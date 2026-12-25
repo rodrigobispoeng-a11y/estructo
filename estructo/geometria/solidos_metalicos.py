@@ -73,19 +73,34 @@ def _tem_secao(viga) -> bool:
 
 
 def da_barra(edificio, barra) -> list[Prisma]:
-    """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo. O corte na face do que ela encontra é da ligação."""
-    from estructo.geometria.solidos import SolidoMalha
+    """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo. O corte na face do que ela encontra é da ligação.
+    MET.9i: a terça com transpasse sai com um perfil por vão, no comprimento de fabricação; de um para o outro, afastados a espessura da alma."""
     from estructo.geometria.solidos_pecas import _na_grade
-    from estructo.geometria.triangulacao import triangular
     from estructo.modelo import barras_metalicas as bm
-    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    from estructo.modelo.perfis_metalicos import catalogo, contorno
     p = catalogo().get(barra.perfil)
     if p is None or barra.comprimento <= pg.TOL:
         return []
+    pav, L = bm.pavimento_da_barra(edificio, barra), barra.comprimento
     x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
     secao = _na_grade(contorno(p))
+    saida = []
+    for k, (s0, s1) in enumerate(bm.perfis_da_linha(barra), 1):
+        lado = p.tw / 1000.0 if k % 2 == 0 else 0.0
+        inicio, fim = (extremo if not lado and s in (0.0, L) else tuple(o + s * c + lado * u for o, c, u in zip(barra.inicio, x, largura))
+                       for s, extremo in ((s0, barra.inicio), (s1, barra.fim)))
+        saida.append(_varrida(p, secao, barra, pav, k, inicio, fim, s1 - s0))
+    return saida
+
+
+def _varrida(p, secao, barra, pav: str, numero: int, inicio, fim, comprimento: float) -> Prisma:
+    from estructo.geometria.solidos import SolidoMalha
+    from estructo.geometria.triangulacao import triangular
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo.perfis_metalicos import vazio
+    x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
     n = len(secao)
-    vertices = tuple(tuple(o + a * u + b * w for o, a, b in zip(ponta, largura, altura)) for ponta in (barra.inicio, barra.fim)
+    vertices = tuple(tuple(o + a * u + b * w for o, a, b in zip(ponta, largura, altura)) for ponta in (inicio, fim)
                      for u, w in secao)
     direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
     tampa = [tuple(t) for t in triangular(secao)[1]]
@@ -99,10 +114,9 @@ def da_barra(edificio, barra) -> list[Prisma]:
         + (() if p.forma == "TC" else tuple((i, i + n) for i in range(n)))
     zs = [v[2] for v in vertices]
     oco = pg.area(vazio(p)) if vazio(p) else 0.0
-    pav = bm.pavimento_da_barra(edificio, barra)
-    return [SolidoMalha(f"{barra.id}:{pav}:1", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
-                        vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
-                        volume_exato=(pg.area(secao) - oco) * barra.comprimento, nome=barra.nome)]
+    return SolidoMalha(f"{barra.id}:{pav}:{numero}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
+                       vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
+                       volume_exato=(pg.area(secao) - oco) * comprimento, nome=barra.nome)
 
 
 def _silhueta(vertices) -> tuple:

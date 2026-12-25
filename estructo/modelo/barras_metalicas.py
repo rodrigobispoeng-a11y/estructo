@@ -100,6 +100,34 @@ def trechos_duplos(b: BarraMetalica) -> list[tuple[float, float]]:
     return sorted((i, j) for i, j in trechos if j - i > 1e-6)
 
 
+def perfis_da_linha(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) vai cada perfil da terça com transpasse, um por vão; sem transpasse, a barra inteira."""
+    L = b.comprimento
+    apoios = sorted(t for t in b.transpasses if 0.0 < t[0] < L)
+    inicios = [0.0, *(max(0.0, x - antes) for x, antes, _depois in apoios)]
+    return list(zip(inicios, [*(min(L, x + depois) for x, _antes, depois in apoios), L]))
+
+
+def transpasses_na_nova_posicao(b: BarraMetalica, inicio, fim) -> tuple[tuple[float, float, float], ...]:
+    """Os transpasses de `b` com as pontas em `inicio` e `fim`. Encurtada ou esticada na mesma reta, cada um fica no lugar dele no espaço e sai o
+    que caiu fora; a que só mudou de lugar os leva junto. Na que mudou de direção, contam da ponta que ficou parada."""
+    L, novo = b.comprimento, math.dist(inicio, fim)
+    if not b.transpasses or min(L, novo) < COMPRIMENTO_MINIMO:
+        return b.transpasses
+    x = [(q - p) / L for p, q in zip(b.inicio, b.fim)]
+    s0, s1 = (sum((c - o) * u for c, o, u in zip(p, b.inicio, x)) for p in (inicio, fim))
+    na_reta = all(math.dist(p, [o + s * u for o, u in zip(b.inicio, x)]) <= _MESMO_PONTO for p, s in ((inicio, s0), (fim, s1)))
+    if na_reta and s1 < s0:                             # desenhada ao contrário
+        postos = [(s0 - s, depois, antes) for s, antes, depois in b.transpasses]
+    elif abs(novo - L) < 1e-6:
+        return b.transpasses
+    else:
+        desloca = s0 if na_reta else L - novo if math.dist(fim, b.fim) <= _MESMO_PONTO else 0.0
+        postos = [(s - desloca, antes, depois) for s, antes, depois in b.transpasses]
+    return tuple(sorted((round(s, 6), min(antes, s), min(depois, novo - s)) for s, antes, depois in postos
+                        if _MESMO_PONTO < s < novo - _MESMO_PONTO))
+
+
 # --- geometria ------------------------------------------------------------------------------------------------------
 def eixos_locais(inicio, fim, angulo: float = 0.0) -> tuple[Ponto3, Ponto3, Ponto3]:
     """(x ao longo da barra, largura da seção, altura da seção), unitários. A altura fica no plano vertical que contém a

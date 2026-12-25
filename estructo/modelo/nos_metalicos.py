@@ -282,7 +282,9 @@ def mover_no(edificio, ponto, destino):
         for f in (f for pav in edificio.pavimentos for f in (*pav.sapatas, *pav.blocos, *pav.tubuloes) if colunas & set(f.pilares)):
             raise cm.ComandoRecusado(f"o pilar tem a fundação {f.nome}: mova-o na planta, com ela")
     for b in depois.barras_metalicas:
-        b.inicio, b.fim = (novo(p) if vai(p) else p for p in (b.inicio, b.fim))
+        pontas = [novo(p) if vai(p) else p for p in (b.inicio, b.fim)]
+        b.transpasses = bm.transpasses_na_nova_posicao(b, *pontas)
+        b.inicio, b.fim = pontas
         if b.comprimento < bm.COMPRIMENTO_MINIMO:
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
     for n in depois.nos_metalicos:

@@ -831,6 +831,17 @@ class ComandosModelador:
         hoje = date.today().strftime("%d/%m/%Y")
         projeto.criterios.extend(criterios_do_tqs(lido, edificio, hoje))
         adicionar_edificio(projeto, edificio, hoje)
+        novo = self.abrir_obra_importada(projeto)
+        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.mostrar_consulta(f"Importar obra do TQS: {novo.nome}", resumo_importacao(novo, avisos),
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
+                              "obra nova; salve-a com Ctrl+S.")
+        return True
+
+    def abrir_obra_importada(self, projeto):
+        """Troca a obra aberta pela que acabou de ser lida de outro programa e abre a primeira planta acima da fundação.
+        Devolve o edifício."""
+        j = self.j
         j.definir_projeto(projeto)
         j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
         j.atualizar_estado_do_projeto()
@@ -843,11 +854,7 @@ class ComandosModelador:
             indice = j.barra_topo.pavimento.findData(alvo.id)
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
-        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
-        self.mostrar_consulta(f"Importar obra do TQS: {novo.nome}", resumo_importacao(novo, avisos),
-                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
-                              "obra nova; salve-a com Ctrl+S.")
-        return True
+        return novo
 
     def conferir_tqs(self) -> bool:
         """TQS › Conferir aço (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
@@ -1493,6 +1500,7 @@ def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
         linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, pé-direito {p.pe_direito:.2f} m{rep})",
                        f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
                        f"nascendo{blocos}, {cargas} cargas"))
-    linhas.append(("Total", f"{len(edificio.pilares)} pilares"))
+    barras = f", {len(edificio.barras_metalicas)} barras metálicas" if edificio.barras_metalicas else ""
+    linhas.append(("Total", f"{len(edificio.pilares)} pilares{barras}"))
     linhas += [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]
     return linhas

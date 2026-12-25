@@ -46,6 +46,13 @@ DICAS = {
                              "pilares, vigas, lajes, sapatas e cotas. Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Calcular no TQS: compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo, vigas por "
                        "vão e pilares por lance, com as tolerâncias (o «Trazer resultados» já abre esta janela).",
+    "bim.importar_tekla": "Lê o modelo aberto no Tekla Structures neste computador e cria uma obra nova com os níveis, os eixos, os "
+                          "pilares, as vigas, as lajes e as barras de aço dele. O modelo do Tekla não muda. As cargas são "
+                          "lançadas depois, no Estructo.",
+    "bim.atualizar_tekla": "Compara este edifício com o modelo aberto no Tekla Structures e traz o que mudou lá: seções, posições, furos e "
+                           "peças novas. Mostra a lista antes de aplicar; as cargas e os critérios ficam. Um Ctrl+Z desfaz.",
+    "bim.enviar_tekla": "Cria este edifício no modelo aberto no Tekla Structures, com peças nativas. Num segundo envio, as mesmas "
+                        "peças são atualizadas, sem duplicar; nas que foram feitas no Tekla só a seção muda. Salve depois no Tekla.",
     "volumetria.trelica": "Clique os dois apoios, como numa viga, na planta ou no 3D. Depois a janela abre com o vão e a "
                           "direção já preenchidos, para escolher a tipologia, os montantes e as alturas. " + CTRL_Z,
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",

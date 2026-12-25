@@ -5,15 +5,14 @@ resistência devolve os estados-limite calculados e os números da conta, para a
 
 A flexão do T, da dupla cantoneira e do I de mesas diferentes está em `monossimetricas.py`.
 
-Fora daqui: formados a frio (NBR 14762), flexão de cantoneira simples (a norma remete a outro procedimento) e a edição de
-2008 (MET.6). Nesses casos sai `NaoPrevisto`, nunca um número.
+Fora daqui: formados a frio (NBR 14762), flexão de cantoneira simples (a norma remete a outro procedimento). Nesses casos sai `NaoPrevisto`, nunca um número.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 
-from estructo.aco.materiais import E, G, GAMA_A1, GAMA_A2, Aco
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
@@ -240,7 +239,7 @@ def momento_critico(s: SecaoAco, lb: float, cb: float) -> float:
 
 def _mesa(s: SecaoAco, fy: float) -> tuple[float, float, float, float]:
     """λ, λp, λr e σcr da mesa do I, H ou U (Tabela D.1, D.2.8-f e D.2.8-h)."""
-    lam = (s.b if s.forma == "U" else s.b / 2) / s.tf
+    lam = max(b / 2 / t for b, t in s.mesas) if s.mesas else (s.b if s.forma == "U" else s.b / 2) / s.tf
     lp = 0.38 * math.sqrt(E / fy)
     if s.soldado:
         k = kc(s)
@@ -431,6 +430,10 @@ def cortante_y(s: SecaoAco, aco: Aco, enrijecedores: float = SEM_ENRIJECEDOR, lv
         if s.h / s.tw > 260:
             raise NaoPrevisto("alma do T com b/t acima de 260 (5.4.3.3)")
         return _cortante(s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.3")
+    if s.forma == "2L":
+        if s.h / s.tw > 260:
+            raise NaoPrevisto("aba da cantoneira com b/t acima de 260 (5.4.3.4)")
+        return _cortante(2 * s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.4")
     if s.forma == "L":
         raise NaoPrevisto("cortante de cantoneira simples")
     a = enrijecedores / h
@@ -447,6 +450,8 @@ def cortante_x(s: SecaoAco, aco: Aco, lv: float | None = None) -> Resistencia:
         return _cortante(2 * plana * s.tf, plana / s.tf, 5.0, aco.fy, "5.4.3.2")
     if s.forma not in ("I", "U"):
         raise NaoPrevisto(f"cortante da seção {s.forma} no plano das mesas")
+    if s.mesas:                             # a esbeltez da pior mesa, a favor da segurança
+        return _cortante(sum(b * t for b, t in s.mesas), max(b / 2 / t for b, t in s.mesas), 1.2, aco.fy, "5.4.3.5")
     return _cortante(2 * s.b * s.tf, (s.b if s.forma == "U" else s.b / 2) / s.tf, 1.2, aco.fy, "5.4.3.5")
 
 

@@ -367,6 +367,9 @@ def ordem_de_cargas(snap) -> Callable[[Any], tuple]:
     return chave
 
 
+COTA_DA_BASE = "gama_z_cota_da_base"          # D-3090: chave do parâmetro com a cota do pavimento mais baixo
+
+
 @dataclass(frozen=True)
 class Parametro:
     chave: str

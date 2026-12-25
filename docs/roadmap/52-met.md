@@ -102,6 +102,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21g «Aproveitamento» em Propriedades abre os perfis da mesma família com o percentual de cada um; clicar num deles pergunta e troca
       no modelo, como no CYPE 3D (pedido do Eng. Rodrigo, 25/12/2026)
 - [x] MET.21h Agrupar perfis: as peças do grupo dividem perfil, extremos e giro; mudar uma muda todas (pedido do Eng. Rodrigo, 25/12/2026)
+- [x] MET.21k Rodada no TQS: sapata e bloco sob pilar em U e origem da carga menor no pórtico (D-3432, D-3433)
 
 **G. Pranchas**
 

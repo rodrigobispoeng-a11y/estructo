@@ -46,26 +46,39 @@ def olhar(azimute: float = AZIMUTE, elevacao: float = ELEVACAO) -> tuple[np.ndar
     return direita, np.cross(para, direita)
 
 
-def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=()):
-    """Todas as peças como estão no modelo. `furos`: [(corpo, segmentos)] de `metalica_cena.aneis_dos_furos`."""
+def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=(), de_onde=(AZIMUTE, ELEVACAO), escala: int = 0, nome: str = "", escalas=None,
+                **dados):
+    """Todas as peças como estão no modelo. `furos`: [(corpo, segmentos)] de `metalica_cena.aneis_dos_furos`; `de_onde`: (azimute, elevação)
+    em graus; `escala` 0: a que couber no papel."""
     if not corpos:
         return None
-    x, y = olhar()
-    q = np.array([p for c in corpos for p in np.array(np.meshgrid(*zip(*c.caixa))).T.reshape(-1, 3)]) @ np.column_stack([x, y])
-    lo, hi = q.min(0), q.max(0)
-    f = _Folha(_escala(ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1])))
+    x, y = olhar(*de_onde)
+    lo, hi = extensao(corpos, x, y)
+    f = _Folha(escala or _escala(escalas or ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1])))
     f.em(0.0, 0.0)
-    ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
-    meio = (lo + hi) / 2
-    ls = [vs.Linha((a.a[0] - meio[0], a.a[1] - meio[1]), (a.b[0] - meio[0], a.b[1] - meio[1]), a.oculta, a.cortada, a.corpo) for a in ls]
-    mv.desenhar(f, ls)
+    linhas_da_perspectiva(f, corpos, x, y, furos)
     x0, y0, x1, _y1 = f.caixa()
     mv.titulo(f, titulo, ((x0 + x1) / 2 - _largura(titulo, 4.0) / 2 * f.mm, y0 - 8.0 * f.mm))
-    d = _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    d = _documento(f, nome or titulo.capitalize(), MONTAGEM, ordem, **dados)
     for n in d.niveis:                                       # a pena fina: na escala dela, parafusos e chapas ficam a menos de 0,3 mm um do outro
         if n.numero in mv.NIVEL_DO_TIPO.values():
             n.nome += " " + PERSPECTIVA
     return d
+
+
+def extensao(corpos, x, y) -> tuple:
+    """(menores, maiores) das caixas dos corpos nas direções x e y da vista, mm."""
+    q = np.array([p for c in corpos for p in np.array(np.meshgrid(*zip(*c.caixa))).T.reshape(-1, 3)]) @ np.column_stack([x, y])
+    return q.min(0), q.max(0)
+
+
+def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
+    """O desenho com o meio dos corpos na origem de `f`."""
+    lo, hi = extensao(corpos, x, y)
+    ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
+    meio = (lo + hi) / 2
+    ls = [vs.Linha((a.a[0] - meio[0], a.a[1] - meio[1]), (a.b[0] - meio[0], a.b[1] - meio[1]), a.oculta, a.cortada, a.corpo) for a in ls]
+    mv.desenhar(f, ls)
 
 
 def da_perspectiva(cena: mc.Cena) -> list:

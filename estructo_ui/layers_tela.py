@@ -125,8 +125,9 @@ class ControleLayers(QObject):
         layers = self.atual() if ident else None
         if layers is None or not layers.bloqueado(ident):
             return False
-        nome = lm.POR_CHAVE[layers.layer(ident)].nome
-        self.j.statusBar().showMessage(f"O layer «{nome}» está bloqueado; desbloqueie na caixa de layers para escolher", 6000)
+        onde = layers.onde_travou(ident)
+        caixa = "grupos" if onde.startswith("o grupo") else "layers"
+        self.j.statusBar().showMessage(f"{onde[0].upper()}{onde[1:]} está bloqueado; desbloqueie na caixa de {caixa} para escolher", 6000)
         return True
 
     def recusa(self, edificio, diferenca) -> str:
@@ -160,6 +161,11 @@ class ControleLayers(QObject):
         for quais, um, varias in ((layers.isoladas, "peça isolada", "peças isoladas"), (estado.pecas, "peça oculta", "peças ocultas")):   # MET.26
             if n := len(quais & layers.mapa.keys()):
                 textos.append(f"{n} {um if n == 1 else varias}")
+        grupos = [g for g in layers.edificio.grupos_3d if g.chaves]                       # MET.22g
+        partes = [f"{n} {um if n == 1 else varios}" for n, um, varios in ((sum(not g.visivel for g in grupos), "oculto", "ocultos"),
+                                                                          (sum(g.bloqueado for g in grupos), "bloqueado", "bloqueados")) if n]
+        if partes:
+            textos.append(f"Grupos: {', '.join(partes)}")
         return " · ".join(textos)
 
     def avisar_estado(self) -> None:

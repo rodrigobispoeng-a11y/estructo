@@ -1,0 +1,100 @@
+"""O arranjo das folhas da fabricação metálica (MET.22e, pedido do Eng. Rodrigo de 25/12/2026): para cada conjunto de peças, uma peça por
+folha em A4, A3 ou A2, ou várias por folha em A2 ou A1. Sem escolha, o de sempre: várias por folha, no formato da Nomenclatura das folhas.
+Sem Qt.
+
+A escolha fica nos critérios de pranchas (`arranjo_metalicas`). Na folha individual, o desenho que não cabe vai para a escala seguinte e, só
+sem escala, para o formato maior. No A3 e no A4 o carimbo é uma faixa no pé da folha (`folha.papel`).
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes.metalica_folha import CHAPAS, CONJUNTOS, LIGACOES
+from estructo.modelo.pranchas import INDIVIDUAL, VARIAS
+
+GRUPOS = {CONJUNTOS: "Peças e conjuntos", CHAPAS: "Chapas", LIGACOES: "Ligações e bases"}
+OPCOES = ((), (INDIVIDUAL, "A4"), (INDIVIDUAL, "A3"), (INDIVIDUAL, "A2"), (VARIAS, "A2"), (VARIAS, "A1"))
+FOLGA_MM = 6.0                         # entre o desenho e a moldura
+SERIE = ("A4", "A3", "A2", "A1", "A0")
+
+
+def rotulo(opcao, padrao: str = "A1") -> str:
+    if not opcao:
+        return f"Várias por folha, {padrao} (padrão)"
+    return f"{'Uma por folha' if opcao[0] == INDIVIDUAL else 'Várias por folha'}, {opcao[1]}"
+
+
+def arranjo(criterios, grupo: str) -> tuple:
+    """(modo, formato) escolhido para o conjunto de peças; vazio: o de sempre."""
+    return tuple((getattr(criterios, "arranjo_metalicas", None) or {}).get(grupo, ()))
+
+
+def espacos(formato: str, criterios=None) -> tuple[tuple[float, float], ...]:
+    """(largura, altura) em mm dos lugares livres da folha, ao lado e acima do carimbo."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo.emissao import CONTEUDO_METALICA
+    p = fl.papel(formato, criterios, CONTEUDO_METALICA)
+    return tuple((r[2] - r[0] - 2 * FOLGA_MM, r[3] - r[1] - 2 * FOLGA_MM) for r in p.faixas_livres
+                 if min(r[2] - r[0], r[3] - r[1]) > 2 * FOLGA_MM)
+
+
+def limites(criterios) -> dict[str, tuple]:
+    """{conjunto de peças: espaços em que o desenho tem de caber} dos que têm formato escolhido."""
+    return {g: espacos(a[1], criterios) for g in GRUPOS if (a := arranjo(criterios, g))}
+
+
+def tamanho(doc) -> tuple[float, float]:
+    """(largura, altura) do desenho em mm de papel."""
+    from estructo.desenho import folha as fl
+    c = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+    return (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+
+
+def _lugar(doc, formato: str, criterios) -> tuple[float, float] | None:
+    """O canto inferior esquerdo do desenho centrado no maior espaço livre em que ele cabe."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo.emissao import CONTEUDO_METALICA
+    w, h = tamanho(doc)
+    faixas = [r for r in fl.papel(formato, criterios, CONTEUDO_METALICA).faixas_livres
+              if w <= r[2] - r[0] - 2 * FOLGA_MM + 1e-6 and h <= r[3] - r[1] - 2 * FOLGA_MM + 1e-6]
+    if not faixas:
+        return None
+    r = max(faixas, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+    return (r[0] + r[2] - w) / 2, (r[1] + r[3] - h) / 2
+
+
+def _nome(doc) -> str:
+    from estructo.aplicacoes import trelicada_desenho as td
+    return f"Conjunto {doc.nome}" if doc.aplicacao.get(td.FOLHA_LAJES) == CONJUNTOS else doc.nome
+
+
+def individuais(edificio, docs, formato: str, criterios, titulo, novas, criados) -> tuple[list, list[str]]:
+    """Uma folha para cada documento, com o desenho centrado e o nome dele no título. `titulo(sufixo)`: o título livre. Devolve (os que
+    não couberam nem na A0, avisos do que passou para um formato maior)."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    fora, maiores = [], {}
+    for doc in docs:
+        achado = next(((f, p) for f in SERIE[SERIE.index(formato):] if (p := _lugar(doc, f, criterios)) is not None), None)
+        if achado is None:
+            fora.append(doc)
+            continue
+        if achado[0] != formato:
+            maiores.setdefault(achado[0], []).append(doc.nome)
+        folha = em.Folha(titulo(f" - {_nome(doc)}"), em.CONTEUDO_METALICA, achado[0], "")
+        edificio.folhas.append(folha)
+        novas.append(folha)
+        dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=achado[1], criterios=criterios)
+        cm.aplicar(edificio, dif)
+        criados.append(dif)
+    return fora, [f"{', '.join(nomes)}: não cabe em {formato}, saiu em {f}" for f, nomes in maiores.items()]
+
+
+def nas_folhas(edificio, nomes=None) -> tuple[list[str], list]:
+    """(ids das vistas dos desenhos metálicos nas folhas ainda não emitidas, folhas que ficam vazias sem elas). `nomes`: só esses desenhos."""
+    from estructo.aplicacoes.metalica_folha import TIPO
+    docs = {d.id for d in edificio.documentos if d.tipo == TIPO and (nomes is None or d.nome in nomes)}
+    abertas = {f.id: f for f in edificio.folhas if f.revisao < 0}
+    vistas = [v for v in edificio.vistas_folha if v.documento_id in docs and v.folha_id in abertas]
+    tiradas = {v.id for v in vistas}
+    com_outras = {v.folha_id for v in edificio.vistas_folha if v.id not in tiradas}
+    return [v.id for v in vistas], [abertas[i] for i in dict.fromkeys(v.folha_id for v in vistas) if i not in com_outras]

@@ -51,7 +51,11 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("filtro", "anexadas", "soldadas", "assembly", "vermelho", "fábrica")),
                             _p("metalica.isolar_conjunto", "Isolar conjunto", "isolar", palavras=("filtro", "só o conjunto", "esconder")),
                             _p("metalica.ocultar_conjunto", "Ocultar conjunto", "sel_ocultar", palavras=("filtro", "esconder")),
-                            _p("metalica.reexibir_pecas", "Reexibir peças", "mostrar_tudo", palavras=("mostrar", "desisolar", "conjunto")))),
+                            _p("metalica.reexibir_pecas", "Reexibir peças", "mostrar_tudo", palavras=("mostrar", "desisolar", "conjunto")),
+                            _p("metalica.vistas_desenho", "Vistas da prancha", "vista_desenho",                  # MET.22g
+                               palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
+                            _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
+                               palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
@@ -90,6 +94,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                      _g("modelo.layers", "Layers", "layers",
                                         palavras=("camadas", "ocultar", "reexibir", "congelar", "bloquear", "isolar", "layoff", "layon",
                                                   "layiso", "layfrz", "laythw", "laylck", "layer")),
+                                     _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
+                                        palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
                                      _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),

@@ -20,6 +20,9 @@ ACOES = (
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
     ("metalica.ocultar_conjunto", lambda j: j.conjuntos.ocultar()),
     ("metalica.reexibir_pecas", lambda j: j.conjuntos.reexibir()),
+    ("metalica.vistas_desenho", lambda j: j.vistas_desenho.abrir()),  # MET.22g
+    ("metalica.detalhar_selecao", "detalhar_selecao"),  # MET.22e
+    ("modelo.grupos", lambda j: j.grupos.abrir_caixa()),  # MET.22g
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),

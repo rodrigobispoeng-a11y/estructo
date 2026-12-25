@@ -27,6 +27,7 @@ from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos,
 from estructo.modelo.pecas_detalhadas import construir_detalhamento
 from estructo.modelo.nos_metalicos import construir_no
 from estructo.modelo.vistas_salvas import construir_vista_salva
+from estructo.modelo.vistas_desenho import construir_vista_de_desenho
 from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
@@ -320,6 +321,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
                                         c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
                                     for k, x in enumerate(e.get("vistas_trabalho", []))],
+                "vistas_desenho": [construir_vista_de_desenho(x, lambda c, d, cam, i=i, k=k: _construir(
+                                       c, d, f"edificios[{i}].vistas_desenho[{k}]"))
+                                   for k, x in enumerate(e.get("vistas_desenho", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

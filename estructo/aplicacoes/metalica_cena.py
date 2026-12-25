@@ -41,6 +41,7 @@ class Peca:
     elemento_id: str = ""
     furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
+    elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
 
     def __post_init__(self) -> None:
         self.caixa = (np.min([c.caixa[0] for c in self.corpos], 0), np.max([c.caixa[1] for c in self.corpos], 0)) if self.corpos else \
@@ -262,7 +263,7 @@ def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
         corpos.append(corpo_do_perfil(c).movido(np.column_stack([s, u, v]), np.array(barra.inicio, float) * 1000))
     corpos += [vs.corpo(c.faces, pd.CHAPA, None, c) for c in x.chapas]
     T = np.array([a[0], a[1], min(p[2] for p in pontos)])
-    q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n)
+    q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n, elementos=tuple(b.id for _k, b in x.barras))
     for c in corpos:
         c.dono = q
     return q

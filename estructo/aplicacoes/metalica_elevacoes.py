@@ -54,6 +54,7 @@ class Plano:
     atravessam: list = field(default_factory=list)         # as vigas que passam pelo plano: só o pedaço junto dele
     niveis: list = field(default_factory=list)             # mm: os que se marcam mesmo sem viga
     prolongar: list = field(default_factory=list)          # x (mm) das linhas de pilar que se veem só como eixo
+    terreno: bool = True                                   # a linha do pé dos pilares
 
     def __post_init__(self) -> None:
         self.para = np.cross(self.direita, mv.Z)            # de quem se vê para quem olha
@@ -114,7 +115,8 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
     for x in pl.prolongar:
         _tracejar(f, N_EIXO, q(x, zp - 300), q(x, zt), mv.EIXO_LONGO)
     # a linha do terreno (o topo dos blocos)
-    f.prim(N_CONCRETO, "Linha", [q(u0 - 6 * f.mm * 1000, zp), q(u1 + 6 * f.mm * 1000, zp)])
+    if pl.terreno:
+        f.prim(N_CONCRETO, "Linha", [q(u0 - 6 * f.mm * 1000, zp), q(u1 + 6 * f.mm * 1000, zp)])
     alto = _marcas(f, cena, pl, vigas, pilares, oc, zp)
     zt = max(zt, zp + (alto - f.p((0, 0))[1]) * 1000)
     if pl.ligacoes:

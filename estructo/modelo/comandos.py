@@ -37,6 +37,8 @@ from estructo.modelo import conjuntos_metalicos as cjm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo.vistas_desenho import VistaDesenho
+from estructo.modelo.vistas_desenho import transformar as transformar_vista
 from estructo.modelo.vistas_trabalho import VistaTrabalho
 from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_detalhadas as pcd
@@ -63,6 +65,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "SoldaMetalica": "soldas_metalicas",
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
+          "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
+          "VistaDesenho": "vistas_desenho",       # MET.22g: vistas criadas para a prancha
           "FamiliaConsolo": "familias_consolo",   # P.12e1c: medidas dos consolos do edifício
           "Consolo": "consolos",         # P.12e1c: consolos hospedados em pilares e vigas
           "Parede": "paredes",           # PS.3: paredes de concreto
@@ -86,7 +90,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica",
-               "DetalhamentoMetalico", "VistaTrabalho")   # tipos guardados no edifício, não no pavimento
+               "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -711,6 +715,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         ps.transladar(obj, dx, dy)
     elif isinstance(obj, VistaTrabalho):
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy, obj.origem[2])
+    elif isinstance(obj, VistaDesenho):                 # MET.22g
+        transformar_vista(obj, lambda q: (q[0] + dx, q[1] + dy), lambda q: q)
     if isinstance(obj, (el.Pilar, Sondagem)):
         obj.x, obj.y = obj.x + dx, obj.y + dy
     elif isinstance(obj, el.Viga):
@@ -883,6 +889,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica",      # MET.25: detalhe de fabricação, fora do cálculo
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
+                            "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
                              "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
@@ -2160,6 +2167,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, VistaTrabalho):
         obj.origem = (*ponto(obj.origem[:2]), obj.origem[2])
         obj.u, obj.v = (*vetor(obj.u[:2]), obj.u[2]), (*vetor(obj.v[:2]), obj.v[2])
+    elif isinstance(obj, VistaDesenho):                 # MET.22g
+        transformar_vista(obj, ponto, vetor)
     elif isinstance(obj, Sondagem):                     # P.17f: só o ponto
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
@@ -2416,7 +2425,7 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
         raise ComandoRecusado("deslocamento e rotação nulos: nada a transformar")
     ids = [p.id for p in edificio.pilares] + [x.id for x in edificio.eixos]
     ids += [b.id for b in (*edificio.barras_metalicas, *edificio.nos_metalicos, *edificio.conjuntos_metalicos, *edificio.chapas_metalicas,
-                             *edificio.parafusos_metalicos, *edificio.detalhamentos_metalicos, *edificio.vistas_trabalho)]     # MET.20c
+                             *edificio.parafusos_metalicos, *edificio.detalhamentos_metalicos, *edificio.vistas_trabalho, *edificio.vistas_desenho)]     # MET.20c
     ids += [o.id for pav in edificio.pavimentos for t, lista in LISTAS.items() if t not in DO_EDIFICIO
             for o in getattr(pav, lista)]
     if not ids:

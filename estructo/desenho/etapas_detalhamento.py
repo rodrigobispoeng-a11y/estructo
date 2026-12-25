@@ -28,6 +28,7 @@ PROTENSAO = "protensao"
 class ResultadoEtapa:
     diferenca: cm.Diferenca
     avisos: list[str] = field(default_factory=list)
+    nomes: tuple = ()                        # dos desenhos gerados (MET.22e)
 
 
 def tem_protensao(edificio, pavimentos=None) -> bool:
@@ -128,25 +129,39 @@ def pecas_pre_moldadas(projeto, edificio) -> ResultadoEtapa:
     return _em_dia(projeto, edificio, "pecas", pd.TIPO, "Fôrmas das peças pré-moldadas")
 
 
-def estrutura_metalica(projeto, edificio) -> ResultadoEtapa:
-    """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`)."""
+def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
+    """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`). `escolha` (MET.22e,
+    `metalica_desenho.Escolha`): só esses são refeitos, e os outros ficam como estão."""
     from estructo.aplicacoes import metalica_folha as mf
-    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica")
+    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha)
 
 
-def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str) -> ResultadoEtapa:
+def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
+    """MET.22e, «Atualizar folhas»: em dia só os desenhos que já existem, quando a estrutura inteira ainda não foi detalhada."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_folha as mf
+    ja = {dt.chave(d) for d in edificio.documentos if d.tipo == mf.TIPO}
+    inteira = any(d.tipo == mf.TIPO and d.nome.startswith(md.LISTA) for d in edificio.documentos)
+    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja)
+
+
+def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escolha=None, so=None) -> ResultadoEtapa:
     """Os desenhos que saem só da geometria, refeitos: o editado ou verificado à mão fica, com a marca ⚠, e o gerado de uma peça que não
-    existe mais sai, também da folha."""
+    existe mais sai, também da folha. Com `escolha`, só os escolhidos mudam; `so`: as chaves dos que podem entrar."""
     from estructo.aplicacoes import detalhar as dt
     from estructo.desenho import verificacao as vf
-    docs, avisos = dt.gerar(projeto, edificio, (detalhador,))
+    docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
+    if so is not None:
+        docs = [d for d in docs if dt.chave(d) in so]
     r = dt.detalhar(projeto, edificio, (detalhador,), docs=docs, avisos=avisos)
     atuais = {dt.chave(d) for d in docs}
-    sobra = [d for d in edificio.documentos if d.tipo == tipo and d.verificacao == vf.GERADA
+    sobra = [] if escolha is not None else [d for d in edificio.documentos if d.tipo == tipo and d.verificacao == vf.GERADA
              and dt.chave(d) not in atuais]
     ja = {x.id for x in r.diferenca.apagados}
     apagados = tuple(x for d in sobra if d.id not in ja for x in dt._entradas_apagar(edificio, d))
     dif = cm.Diferenca(descricao, edificio.id, criados=r.diferenca.criados,
                        alterados=tuple(x for x in r.diferenca.alterados if x.id not in {d.id for d in sobra}),
                        apagados=r.diferenca.apagados + apagados)
-    return ResultadoEtapa(dif, [*r.avisos, *(f"{n}: editado ou verificado, não refeito" for n in r.desatualizados)])
+    return ResultadoEtapa(dif, [*r.avisos, *(f"{n}: editado ou verificado, não refeito" for n in r.desatualizados)],
+                         tuple(d.nome for d in docs))

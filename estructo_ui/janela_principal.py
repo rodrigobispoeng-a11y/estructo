@@ -53,6 +53,8 @@ from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
+from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -348,6 +350,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.layers = ControleLayers(self)               # IU.LM1
         self.conjuntos = ControleConjuntos(self)         # MET.26
+        self.grupos = ControleGrupos(self)               # MET.22g
+        self.vistas_desenho = ControleVistasDesenho(self)
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -782,10 +786,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.botao_layers = QToolButton()            # IU.LM1: só com layer oculto, congelado ou bloqueado; o clique abre a caixa
         self.botao_layers.setObjectName("botaoLayers")
         self.botao_layers.setAutoRaise(True)
-        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, ou peças ocultas. Clique para abrir a caixa de layers.")
+        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, peças ocultas ou grupos ocultos ou bloqueados. Clique para abrir a caixa.")
         pintar(self.botao_layers, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.botao_layers.setVisible(False)
-        self.botao_layers.clicked.connect(lambda: self.layers.abrir_caixa())
+        self.botao_layers.clicked.connect(self._abrir_o_que_esconde)
         barra.addPermanentWidget(self.botao_layers)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
@@ -2094,10 +2098,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if grupos != edificio.grupos_3d:
             self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
 
+    def _abrir_o_que_esconde(self) -> None:
+        """A caixa de grupos quando só há grupo oculto ou bloqueado; senão, a de layers."""
+        layers = self.layers.atual()
+        e = layers.estado if layers is not None else None
+        so_grupos = e is not None and (e.dos_grupos or e.presos) and not (e.fora or e.bloqueados or e.pecas or e.so_pecas)
+        (self.grupos if so_grupos else self.layers).abrir_caixa()
+
     def _grupos_nas_vistas(self, edificio) -> None:
         for janela in self.janelas_3d:
             if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
                 janela.definir_grupos_3d(edificio.grupos_3d)
+        self.grupos.mudaram()                        # MET.22g
 
     def abrir_3d_compatibilizacao(self, edificio=None):
         """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
@@ -4455,6 +4467,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
+        mudados = {e.tipo for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)}
+        if "GrupoOrganizador" in mudados:            # MET.22g
+            self._grupos_nas_vistas(next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None))
+        self.vistas_desenho.modelo_mudou(so_elas=mudados <= {"VistaDesenho"})
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             from estructo.desenho import folha as fl
@@ -5026,6 +5042,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu.addMenu(self.layers.menu(menu))         # IU.LM1
         if self.conjuntos.tem_aco():                 # MET.26
             menu.addMenu(self.conjuntos.menu(menu))
+        menu.addMenu(self.grupos.menu(menu))         # MET.22g
+        self.vistas_desenho.no_menu(menu)
         cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()

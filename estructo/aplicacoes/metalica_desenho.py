@@ -10,6 +10,7 @@ Medidas escritas em mm e níveis em m. As coordenadas do documento são em m de 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
@@ -17,6 +18,7 @@ from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_conjuntos as mj
+from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_plantas as mp
@@ -48,6 +50,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_TITULO
 from estructo.desenho import documento as dd
+from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
@@ -60,40 +63,171 @@ def _criterio(edificio, criterios, chave: str):
     return valor_efetivo(chave, criterios, edificio.norma, edificio=edificio.id).valor
 
 
-def documentos(edificio, criterios=()) -> tuple[list[dd.DocumentoDesenho], list[str]]:
-    """(os desenhos da estrutura metálica, na ordem das folhas, avisos)."""
-    f = fb.fabricacao(edificio, criterios)
+@dataclass
+class Obra:
+    """A estrutura montada uma vez, para os desenhos, a prévia das vistas e a lista do «Gerar detalhamento»."""
+    o: _Obra
+    niveis: list
+    torres: list
+    ligacoes: list
+    bases: list
+    lugares: list                 # metalica_criadas.Lugar de cada nó
+
+    @property
+    def cena(self) -> mc.Cena:
+        return self.o.cena
+
+
+def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | None:
+    """None: o edifício ainda não tem peças de aço."""
+    f = f or fb.fabricacao(edificio, criterios)
     if not f.marcas:
-        return [], f.avisos
+        return None
     o = _Obra(edificio, f, fb.regras(edificio, criterios), {}, _eixos(edificio, f), criterios)
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
-    ligacoes = ml.detalhes(me.fora_das_torres(mc.nos(cena), torres), len(torres) + 1)
+    nos = mc.nos(cena)
+    ligacoes = ml.detalhes(me.fora_das_torres(nos, torres), len(torres) + 1)
+    bases = mb.bases(cena)
+    meus = {id(n) for d in ligacoes for n in d.nos}
+    das_torres = [ml.Detalhe(t.numero, [n for n in nos if id(n) not in meus and any(n.apoio is p for p in (*t.pilares, *t.vigas))]) for t in torres]
+    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, [*das_torres, *ligacoes], bases))
+
+
+@dataclass(frozen=True)
+class Escolha:
+    """O que o «Gerar detalhamento» emite quando não é a estrutura inteira: ids das vistas criadas e nomes dos outros desenhos."""
+    vistas: frozenset = frozenset()
+    desenhos: frozenset = frozenset()
+
+
+def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: dict | None = None) -> tuple[list[dd.DocumentoDesenho], list[str]]:
+    """(os desenhos da estrutura metálica, na ordem das folhas, avisos). `escolha` None: a estrutura inteira, com as vistas marcadas para
+    emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`)."""
+    f = fb.fabricacao(edificio, criterios)
+    obra = montar(edificio, criterios, f)
+    if obra is None:
+        return [], f.avisos
+    o = obra.o
+    itens = inventario(obra)
+    pedidos = [x for x in itens if escolha is None or x.nome in escolha.desenhos]
+    docs = _montagem_pedida(obra, None if escolha is None else {x.nome for x in pedidos if x.grupo in (GRUPO_MONTAGEM, GRUPO_LIGACOES)})
     escalas = {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
-    docs = montagem(o, cena, niveis, torres, ligacoes)
-    docs += [mj.conjunto(o, m, k, _cabecalho, escalas) for k, m in enumerate((*f.pilares, *f.vigas, *f.barras))]
-    docs += [_trelica(o, m, 500 + k) for k, m in enumerate(f.trelicas)]
-    docs += [mj.chapa(o, c, marca, k, _cabecalho) for k, (c, marca) in enumerate(f.chapas.items())]
-    docs += [mj.simbologia(), *_lista(o)]
-    return docs, f.avisos
+    for x in pedidos:
+        if x.grupo == GRUPO_CONJUNTOS:
+            k, m = x.dados
+            livre = (limites or {}).get(CONJUNTOS)
+            docs.append(_trelica(o, m, 500 + k, livre) if x.trelica else mj.conjunto(o, m, k, _cabecalho, escalas, livre))
+        elif x.grupo == GRUPO_CHAPAS:
+            k, c, marca = x.dados
+            docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
+    if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
+        quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
+        docs += [*([mj.simbologia()] if SIMBOLOGIA in quais else ()), *(_lista(o) if LISTA in quais else ())]
+    vistas = [v for v in edificio.vistas_desenho if (v.emitir if escolha is None else v.id in escolha.vistas)]
+    if not vistas:
+        return docs, f.avisos
+    criadas = mk.desenhos(o, o.cena, vistas, obra.lugares, {x.nome for x in itens})
+    return docs + criadas.documentos, [*f.avisos, *criadas.avisos]
 
 
-def montagem(o: _Obra, cena, niveis, torres, ligacoes) -> list:
-    """Perspectiva, locação, plantas, torres, elevações, bases e ligações, na ordem das folhas."""
-    das_torres = {id(v) for t in torres for v in t.vigas}
-    lista = mb.bases(cena)
-    docs = [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))]
-    if lista:
-        docs.append(mb.locacao(o, cena, lista))
-    docs += [mp.planta(o, cena, n, ligacoes, torres, 10 + k) for k, n in enumerate(niveis) if any(id(v) not in das_torres for v in n.vigas)]
-    docs.append(mp.cobertura(o, cena, 19))
-    centro = me.centro_da_obra(cena)
-    for k, t in enumerate(torres):
-        docs += me.da_torre(o, cena, t, centro, 20 + 10 * k)
-    docs += me.dos_eixos(o, cena)
-    docs += mb.detalhes(o, cena, lista)
-    return [d for d in (*docs, *ml.desenhos(o, ligacoes)) if d is not None]
+GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_LISTAS = (
+    "Plantas e elevações de montagem", "Ligações e bases típicas", "Peças e conjuntos", "Chapas", "Simbologia e lista de material")
+GRUPOS = (GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_LISTAS)
+
+
+@dataclass(frozen=True)
+class Item:
+    """Um desenho que se pode pedir: o nome do documento, o que ele mostra e os elementos dele."""
+    grupo: str
+    nome: str
+    texto: str = ""
+    elementos: frozenset = frozenset()
+    dados: tuple = ()
+    trelica: bool = False
+
+
+def inventario(obra: Obra) -> list[Item]:
+    """Os desenhos da estrutura inteira, sem desenhar os conjuntos nem as chapas."""
+    f = obra.o.f
+    tem = {LOCACAO: obra.bases, TORRES: obra.torres}
+    saida = [Item(GRUPO_MONTAGEM, nome) for nome in (PERSPECTIVA, LOCACAO, PLANTAS, TORRES, ELEVACOES) if tem.get(nome, True)]
+    por: dict[str, list] = {}
+    for x in obra.lugares:
+        por.setdefault(x.detalhe, []).append(x)
+    for d in (*(mk.nome_da_base(b) for b in {b.numero: b for b in obra.bases}.values()), *(mk.nome_do_detalhe(d) for d in obra.ligacoes)):
+        onde = por.get(d, [])
+        saida.append(Item(GRUPO_LIGACOES, d, (onde[0].onde + (f" e mais {len(onde) - 1}" if len(onde) > 1 else "")) if onde else "",
+                          frozenset(i for x in onde for i in x.elementos if i)))
+    das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas}
+    for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
+        soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
+        saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.perfil}", frozenset(soldadas | set(m.elementos)), (k, m)))
+    for k, m in enumerate(f.trelicas):
+        saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.tipo}", frozenset(m.elementos), (k, m), True))
+    com = _elementos_das_chapas(obra)
+    for k, (c, marca) in enumerate(f.chapas.items()):
+        saida.append(Item(GRUPO_CHAPAS, f"Chapa {marca}", f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
+    return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
+
+
+SIMBOLOGIA, LISTA = "Simbologia dos furos", "Lista de material"
+
+
+def _elementos_das_chapas(obra: Obra) -> dict[str, frozenset]:
+    """{marca da chapa: ids do modelo das peças que a levam e das chapas lançadas com essa forma}."""
+    from estructo.aco.conjuntos_soldados import chapa_exata
+    f, e = obra.o.f, obra.o.edificio
+    saida: dict[str, set] = {}
+    for m in f.marcas:
+        x = m.peca
+        if isinstance(x, px.Exata):
+            chapas = [c for _p, c in x.geometria.chapas]
+        else:
+            chapas = [p.chapa for p in x.chapas] if x.elemento == fb.TRELICA else [p.chapa.forma for p in x.partes]
+        for c in chapas:
+            if c in f.chapas:
+                saida.setdefault(f.chapas[c], set()).update(m.elementos)
+        if any(c.prefixo == fb.BASE for c in chapas):
+            for c, marca in f.chapas.items():
+                if c.prefixo == fb.ARRUELA:
+                    saida.setdefault(marca, set()).update(m.elementos)
+    for c in e.chapas_metalicas:
+        marca = f.chapas.get(chapa_exata(e, c))
+        if marca:
+            saida.setdefault(marca, set()).add(c.id)
+    return {k: frozenset(v) for k, v in saida.items()}
+
+
+PERSPECTIVA, LOCACAO, PLANTAS, TORRES, ELEVACOES = (
+    "Perspectiva da estrutura", "Locação dos pilares", "Plantas de montagem", "Detalhes das torres e escadas", "Elevações dos eixos")
+
+
+def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
+    """Perspectiva, locação, plantas, torres, elevações, bases e ligações, na ordem das folhas. `nomes`: os itens pedidos (None: todos)."""
+    o, cena = obra.o, obra.cena
+
+    def quer(nome: str) -> bool:
+        return nomes is None or nome in nomes
+    das_torres = {id(v) for t in obra.torres for v in t.vigas}
+    docs = []
+    if quer(PERSPECTIVA):
+        docs.append(mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas)))
+    if obra.bases and quer(LOCACAO):
+        docs.append(mb.locacao(o, cena, obra.bases))
+    if quer(PLANTAS):
+        docs += [mp.planta(o, cena, n, obra.ligacoes, obra.torres, 10 + k) for k, n in enumerate(obra.niveis) if any(id(v) not in das_torres for v in n.vigas)]
+        docs.append(mp.cobertura(o, cena, 19))
+    if quer(TORRES):
+        centro = me.centro_da_obra(cena)
+        for k, t in enumerate(obra.torres):
+            docs += me.da_torre(o, cena, t, centro, 20 + 10 * k)
+    if quer(ELEVACOES):
+        docs += me.dos_eixos(o, cena)
+    docs += mb.detalhes(o, cena, [b for b in obra.bases if quer(mk.nome_da_base(b))])
+    docs += ml.desenhos(o, [d for d in obra.ligacoes if quer(mk.nome_do_detalhe(d))])
+    return [d for d in docs if d is not None]
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------
@@ -112,7 +246,19 @@ def _cabecalho(f: _Folha, marca: fb.Marca, descricao: str, segunda: str, x0: flo
 
 
 # --- treliças ---------------------------------------------------------------------------------------------------------
-def _trelica(o: _Obra, marca: fb.Marca, ordem: int):
+def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
+    """Na primeira escala em que ela cabe num dos espaços `livre` (mm)."""
+    doc = _trelica_na_escala(o, marca, ordem, 0)
+    for esc in ESCALAS_DE_PECA:
+        x0, y0, x1, y1 = fl.caixa_ocupada(doc)
+        if not livre or any((x1 - x0) * 1000 / doc.escala <= a and (y1 - y0) * 1000 / doc.escala <= b for a, b in livre):
+            break
+        if esc > doc.escala:
+            doc = _trelica_na_escala(o, marca, ordem, esc)
+    return doc
+
+
+def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     """A tesoura ou o pilar treliçado no plano dele: as barras com o número da posição e o quadro ao lado."""
     x: fb.Trelica = marca.peca
     pontos = [p for _k, b in x.barras for p in (b.inicio, b.fim)]
@@ -128,7 +274,7 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int):
         return p[0] * d[0] + p[1] * d[1] - ref, p[2] - z0
     qs = [plano(p) for p in pontos]
     L, H = max(q[0] for q in qs), max(q[1] for q in qs)
-    f = _Folha(_escala(ESCALAS_DE_PECA, (1000 * L, PECA_MM), (1000 * H, 300.0)))
+    f = _Folha(escala or _escala(ESCALAS_DE_PECA, (1000 * L, PECA_MM), (1000 * H, 300.0)))
     t = f.t
     grupos: dict[tuple, list] = {}
     for chave, barra in sorted(x.barras, key=lambda i: _ordem_da_barra(i[0])):

@@ -643,7 +643,49 @@ class ReferenciasExternasMixin:
         with self._preparo_parado():
             return self._gerar_detalhamento()
 
-    def _gerar_detalhamento(self):
+    def detalhar_selecao(self):
+        """MET.22e: «Gerar detalhamento» com os desenhos das peças escolhidas já marcados."""
+        if not self.vistas_desenho.cabe or not self._selecao_3d:
+            self.statusBar().showMessage("Detalhar a seleção: escolha antes as peças de aço na planta, no 3D ou na vista de trabalho", 8000)
+            return None
+        with self._preparo_parado():
+            return self._gerar_detalhamento(da_selecao=True)
+
+    def _escolha_metalica(self, edificio):
+        """MET.22e: a árvore dos desenhos do edifício metálico; None nos outros ou sem peças de aço."""
+        from estructo.modelo.emissao import CONTEUDO_METALICA, formatos_preferidos
+        from estructo.modelo.pre_moldado import e_metalico
+        if not e_metalico(edificio) or edificio is not self.vistas_desenho.edificio or self.vistas_desenho.obra() is None:
+            return None
+        from estructo_ui.janelas.gerar_metalica import EscolhaMetalica
+        return EscolhaMetalica(edificio, self.vistas_desenho.obra(), self.projeto.criterios_pranchas, self._selecao_3d,
+                               formatos_preferidos(CONTEUDO_METALICA, self.projeto.criterios_pranchas)[0])
+
+    def _formatos_das_metalicas(self, edificio, metalica) -> None:
+        """Grava os formatos escolhidos nos critérios de pranchas."""
+        import copy
+
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        novos = metalica.arranjos()
+        if novos != {g: list(a) for g, a in self.projeto.criterios_pranchas.arranjo_metalicas.items()}:
+            criterios = copy.deepcopy(self.projeto.criterios_pranchas)
+            criterios.arranjo_metalicas = novos
+            self._configurar(SubstituirCriteriosPranchas(self.projeto, criterios))
+
+    def _tirar_das_folhas(self, edificio, nomes) -> bool:
+        """Os desenhos metálicos `nomes` saem das folhas não emitidas, para voltarem no formato escolhido; a folha que fica vazia sai."""
+        from estructo.desenho import folhas_metalicas as fm
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        vistas, vazias = fm.nas_folhas(edificio, nomes)
+        if vistas and not self._executar_dominio(cm.apagar(edificio, vistas)):
+            return False
+        if vazias:
+            fora = {f.id for f in vazias}
+            self._configurar(SubstituirFolhas(self.projeto, edificio, [f for f in edificio.folhas if f.id not in fora], "Refazer folhas da estrutura metálica"))
+        return True
+
+    def _gerar_detalhamento(self, da_selecao: bool = False):
         """Documentação › Folhas › Gerar detalhamento (pedido de 25/11/2026): o usuário escolhe livremente o que vira
         folha (fôrmas, armaduras de fundações, pilares, vigas, lajes...) e de quais pavimentos; as folhas novas entram
         na lista de emissão e as vistas numa ação só do desfazer. Devolve o `ResultadoGerar` (None se cancelado)."""
@@ -654,7 +696,10 @@ class ReferenciasExternasMixin:
         from estructo.desenho import gerar_folhas as gf
         from estructo_ui.janelas.emissao import SubstituirFolhas
         from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
-        self.janela_gerar = janela = JanelaGerarDetalhamento(e, self)
+        self.janela_gerar = janela = JanelaGerarDetalhamento(e, self, self._escolha_metalica(e))
+        if da_selecao and janela.metalica is not None:
+            janela.marcar({gf.METALICAS})
+            janela.metalica.marcar_selecao()
         if not janela.exec():
             self.janela_gerar = None
             return None
@@ -726,13 +771,22 @@ class ReferenciasExternasMixin:
             return None
         if gf.PRE_MOLDADOS in janela.categorias() and not self._etapa_pecas(e):
             return None
-        if gf.METALICAS in janela.categorias() and not self._etapa_pecas(e, "estrutura_metalica"):
-            return None
+        desenhos = None                                  # MET.22e: os nomes dos desenhos metálicos que vão para as folhas
+        if gf.METALICAS in janela.categorias():
+            if janela.metalica is not None:
+                self._formatos_das_metalicas(e, janela.metalica)
+            escolha = janela.metalica.escolha() if janela.metalica is not None else None
+            etapa = self._etapa_pecas(e, "estrutura_metalica", escolha=escolha)
+            if not etapa:
+                return None
+            desenhos = frozenset(etapa.nomes) if escolha is not None else None
+            if janela.metalica is not None and janela.metalica.refazer.isChecked() and not self._tirar_das_folhas(e, etapa.nomes):
+                return None
         # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o
         # `comandos.aplicar` esquece o que guardou)
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=planta, corte=corte, aviso=a.avisar, formas=formas,
+                         planta=planta, corte=corte, aviso=a.avisar, formas=formas, desenhos=desenhos,
                          processos=processos() if formas is None and gf.FORMAS in janela.categorias() else None)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
@@ -799,7 +853,7 @@ class ReferenciasExternasMixin:
         ids = [f.id for f in edificio.folhas if f.desatualizada and (folha_ids is None or f.id in set(folha_ids))]
         if not ids:
             return []
-        for conteudo, etapa in ((CONTEUDO_PECAS, "pecas_pre_moldadas"), (CONTEUDO_METALICA, "estrutura_metalica")):
+        for conteudo, etapa in ((CONTEUDO_PECAS, "pecas_pre_moldadas"), (CONTEUDO_METALICA, "estrutura_metalica_nas_folhas")):
             if any(f.conteudo == conteudo for f in edificio.folhas if f.id in ids) and not self._etapa_pecas(edificio, etapa):
                 return []
         from estructo_ui.janelas.andamento_passos import andamento
@@ -998,16 +1052,16 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage(r.avisos[0], 15000)
         return r.diferenca.vazia or self._executar_dominio(r.diferenca)
 
-    def _etapa_pecas(self, edificio, etapa: str = "pecas_pre_moldadas") -> bool:
-        """PRE.4 e MET.22: os desenhos das peças (`etapa` de `etapas_detalhamento`) em dia com o modelo, num desfazer. Falso se o
-        comando foi recusado."""
+    def _etapa_pecas(self, edificio, etapa: str = "pecas_pre_moldadas", **opcoes):
+        """PRE.4 e MET.22: os desenhos das peças (`etapa` de `etapas_detalhamento`) em dia com o modelo, num desfazer. Devolve o
+        `ResultadoEtapa`; None se o comando foi recusado."""
         from estructo.desenho import etapas_detalhamento as ed
-        r = getattr(ed, etapa)(self.projeto, edificio)
+        r = getattr(ed, etapa)(self.projeto, edificio, **opcoes)
         for t in r.avisos:
             lista = getattr(self, "lista_processamento", None)
             if lista is not None:
                 lista.addItem(t)
-        return r.diferenca.vazia or self._executar_dominio(r.diferenca)
+        return r if r.diferenca.vazia or self._executar_dominio(r.diferenca) else None
 
     def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None, locacao: str = ""):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da

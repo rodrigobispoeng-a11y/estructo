@@ -18,6 +18,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
+from estructo.desenho import folhas_metalicas as fm
+
 FORMAS = "formas"
 CATEGORIAS = (                                  # (chave, rótulo); as armaduras pela pasta da árvore
     (FORMAS, "Fôrmas"), ("fundacoes", "Armaduras de fundações"), ("pilares", "Armaduras de pilares"),
@@ -140,8 +142,9 @@ def _pecas_com_a_forma_ao_lado(edificio) -> set[str]:
     return {nome for ap in aps if ap.get("forma_ao_lado") for nome in ap.get("pecas", ())}
 
 
-def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
-    """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
+def _livres(edificio, categoria: str, pavimentos, desenhos=None) -> dict[str, list]:
+    """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora. `desenhos` (MET.22e): os
+    nomes dos desenhos metálicos que podem entrar."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho import tarja_igualado as tj
     from estructo.desenho.montagem import chave_natural
@@ -154,6 +157,8 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
         if d.tipo == "forma_pre_moldado" and com_forma.issuperset(d.aplicacao.get("pecas") or ("",)):
             continue
         if not _da_categoria(d, categoria, pasta) or d.id in com_vista or tj.fora_do_projeto(d):
+            continue
+        if categoria == METALICAS and desenhos is not None and d.nome not in desenhos:
             continue
         pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or d.pavimento_id not in ids else d.pavimento_id
         if pavimentos is not None and pav and pav not in pavimentos:
@@ -184,7 +189,7 @@ class FormasProntas:
 
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
           planta=None, corte=None, aviso=None, so_formas: bool = False,
-          formas: FormasProntas | None = None, processos=None) -> ResultadoGerar | FormasProntas:
+          formas: FormasProntas | None = None, processos=None, desenhos=None) -> ResultadoGerar | FormasProntas:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
@@ -201,7 +206,10 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     dois (o «Gerar detalhamento» só muda no meio as plantas de lajes e os cabos).
 
     GD.23 (22/12/2026): `processos` (`formas_em_processos.Processos`): as folhas de fôrmas montadas em processos de
-    trabalho e entregues na mesma ordem; None: uma de cada vez, aqui."""
+    trabalho e entregues na mesma ordem; None: uma de cada vez, aqui.
+
+    MET.22e (25/12/2026): `desenhos`: os nomes dos desenhos da estrutura metálica que vão para as folhas (None = todos); o formato e o
+    número de peças por folha de cada conjunto delas são os dos critérios (`folhas_metalicas`)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -290,7 +298,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for categoria, _rotulo in CATEGORIAS:
             if categoria in (FORMAS, PERSPECTIVAS, CORTES) or categoria not in categorias:
                 continue
-            livres = _livres(edificio, categoria, escolhidos)
+            livres = _livres(edificio, categoria, escolhidos, desenhos)
             if not livres:
                 passo(ROTULOS[categoria])
             # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
@@ -311,17 +319,24 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 docs_pav = [d for d in docs_pav if not _ao_pe(d)]
                 usadas = []
                 for sufixo, docs in _grupos_de_folha(docs_pav) if docs_pav else ():
+                    modo, formato = _arranjo_metalico(categoria, docs, criterios)
+                    if modo == fm.INDIVIDUAL:
+                        docs = _nas_folhas_individuais(edificio, docs, formato, criterios, escritorio, r, novas, criados)
+                        if not docs:
+                            continue
+                        formato = ""
                     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                                   and f.pavimento_id == pav and f.revisao < 0
                                   and (sufixo in f.titulo if sufixo else
-                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))), None)
+                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))
+                                  and (not formato or f.formato == formato)), None)
                     if folha is None:
                         titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
                                                     pav, criterios)
                         titulo = _titulo_das_sapatas(edificio, conteudo, titulo, escritorio, criterios)
                         if sufixo:      # EO.4: as treliçadas em folhas positiva e negativa
                             titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
-                        folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
+                        folha = em.Folha(titulo, conteudo, formato or em.formatos_preferidos(conteudo, criterios)[0], pav)
                         edificio.folhas.append(folha)
                         novas.append(folha)
                     p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios, len(docs) if categoria == METALICAS else 0)
@@ -565,6 +580,31 @@ SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
                  "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
                  "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22
                  "met_chapas": " - chapas e lista de material"}
+
+
+def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:
+    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    return (fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")) if categoria == METALICAS else ("", "")
+
+
+def _nas_folhas_individuais(edificio, docs, formato: str, criterios, escritorio, r, novas, criados) -> list:
+    """MET.22e: cada peça na folha dela. Devolve os que não têm peça (a simbologia e a lista de material), que vão juntos como sempre."""
+    from estructo.aplicacoes.metalica_folha import CHAPAS
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.modelo import emissao as em
+    juntos = [d for d in docs if d.aplicacao.get(td.FOLHA_LAJES) == CHAPAS and not d.aplicacao.get("marca")]
+    pecas = [d for d in docs if all(d is not x for x in juntos)]
+
+    def titulo(sufixo: str) -> str:
+        base = em.titulo_sugerido(em.CONTEUDO_METALICA, "", edificio.folhas, escritorio, "", criterios)
+        return _com_sufixo(base, sufixo, edificio.folhas, "")
+    fora, avisos = fm.individuais(edificio, pecas, formato, criterios, titulo, novas, criados)
+    r.nao_couberam += [d.nome for d in fora]
+    if pecas:
+        r.resumo.append(f"{ROTULOS[METALICAS]}: {len(pecas) - len(fora)} desenho(s), um por folha em {formato}")
+    r.resumo += avisos
+    return juntos
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:

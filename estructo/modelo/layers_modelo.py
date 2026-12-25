@@ -195,6 +195,9 @@ class EstadoLayers:
     bloqueados: frozenset = frozenset()
     pecas: frozenset = frozenset()              # ids ocultos
     so_pecas: frozenset = frozenset()           # com algum, só estes elementos aparecem
+    # MET.22g: chaves dos grupos ocultos e dos bloqueados; vêm do projeto (`LayersDoEdificio.esquecer`), não se guardam aqui
+    dos_grupos: frozenset = field(default=frozenset(), compare=False)
+    presos: frozenset = field(default=frozenset(), compare=False)
     anteriores: list = field(default_factory=list, compare=False)       # os estados de antes de cada ação, do mais antigo ao último
     MAXIMO = 30
 
@@ -205,11 +208,21 @@ class EstadoLayers:
     @property
     def esconde(self) -> bool:
         """Alguma coisa não aparece, por layer ou por peça."""
-        return bool(self.fora or self.pecas or self.so_pecas)
+        return bool(self.fora or self.pecas or self.so_pecas or self.dos_grupos)
 
     @property
     def padrao(self) -> bool:
-        return not (self.esconde or self.bloqueados)
+        return not (self.esconde or self.prende)
+
+    @property
+    def prende(self) -> bool:
+        """Alguma coisa não se escolhe nem se altera, por layer ou por grupo."""
+        return bool(self.bloqueados or self.presos)
+
+    @property
+    def chave(self) -> tuple:
+        """Tudo o que decide o desenho da planta."""
+        return self.fora, self.bloqueados, self.pecas, self.so_pecas, self.dos_grupos, self.presos
 
     def _valor(self) -> tuple:
         return self.ocultos, self.congelados, self.bloqueados, self.pecas, self.so_pecas
@@ -287,11 +300,14 @@ class LayersDoEdificio:
     def __init__(self, edificio, estado: EstadoLayers | None = None) -> None:
         self.edificio, self.estado = edificio, estado or EstadoLayers()
         self._mapa = None
-        self._isoladas = (None, frozenset())
+        self.esquecer()
 
     def esquecer(self) -> None:
         self._mapa = None
         self._isoladas = (None, frozenset())
+        grupos = [g for g in self.edificio.grupos_3d if g.chaves]          # o por regra é da vista 3D
+        self.estado.dos_grupos = frozenset(c for g in grupos if not g.visivel for c in g.chaves)
+        self.estado.presos = frozenset(c.rsplit("@", 1)[0] for g in grupos if g.bloqueado for c in g.chaves)
 
     @property
     def mapa(self) -> dict[str, str]:
@@ -326,27 +342,39 @@ class LayersDoEdificio:
             return True
         layer = self.layer(ident, tipo)
         isoladas = self.isoladas
-        if estado.pecas or isoladas:
-            dono = ident if ident in self.mapa else ident.rsplit("@", 1)[0]
+        if estado.pecas or isoladas or estado.dos_grupos:
+            dono = self._dono(ident)
+            if ident in estado.dos_grupos or dono in estado.dos_grupos:
+                return False
             if dono in estado.pecas or isoladas and dono not in isoladas and layer not in COM_AS_ISOLADAS:
                 return False
         return self.ligado(layer)
 
     def bloqueado(self, ident: str, tipo: str = "") -> bool:
-        return bool(self.estado.bloqueados) and self.layer(ident, tipo) in self.estado.bloqueados
+        estado = self.estado
+        return bool(estado.bloqueados) and self.layer(ident, tipo) in estado.bloqueados or bool(estado.presos) and self._dono(ident) in estado.presos
+
+    def _dono(self, ident: str) -> str:
+        return ident if ident in self.mapa else ident.rsplit("@", 1)[0]
+
+    def onde_travou(self, ident: str) -> str:
+        """«o layer «Vigas metálicas»» ou «o grupo «Pórtico 2»», do elemento bloqueado, e onde se destrava."""
+        dono = self._dono(ident)
+        grupo = next((g for g in self.edificio.grupos_3d if g.bloqueado and any(c.rsplit("@", 1)[0] == dono for c in g.chaves)), None)
+        return f"o grupo «{grupo.nome}»" if grupo is not None else f"o layer «{POR_CHAVE[self.layer(ident)].nome}»"
 
     def recusa(self, diferenca) -> str:
-        """Por que a diferença não pode ser feita: altera ou apaga o que está num layer bloqueado. Vazio: pode."""
-        if not self.estado.bloqueados:
+        """Por que a diferença não pode ser feita: altera ou apaga o que está num layer ou grupo bloqueado. Vazio: pode."""
+        if not self.estado.prende:
             return ""
         presos: dict[str, list[str]] = {}
         for e in (*diferenca.apagados, *diferenca.alterados):
             if self.bloqueado(e.id):
                 nome = getattr(e.objeto if e.antes is None else e.antes, "nome", "") or ""
-                presos.setdefault(self.layer(e.id), []).append(nome)
+                presos.setdefault(self.onde_travou(e.id), []).append(nome)
         if not presos:
             return ""
-        chave, nomes = next(iter(presos.items()))
+        onde, nomes = next(iter(presos.items()))
         nomes = sorted({n for n in nomes if n})
         quais = f" ({', '.join(nomes[:3])}{'…' if len(nomes) > 3 else ''})" if nomes else ""
-        return f"o layer «{POR_CHAVE[chave].nome}»{quais} está bloqueado; desbloqueie na caixa de layers"
+        return f"{onde}{quais} está bloqueado; desbloqueie na caixa de {'grupos' if onde.startswith('o grupo') else 'layers'}"

@@ -824,7 +824,8 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             self._atualizar_previa()
             return
         if ident and self.layers is not None and self.layers.bloqueado(ident):
-            self.avisar("A peça está em layer bloqueado; desbloqueie na caixa de layers do modelador.")
+            onde = self.layers.onde_travou(ident)
+            self.avisar(f"A peça não se escolhe: {onde} está bloqueado; desbloqueie na caixa de {'grupos' if onde.startswith('o grupo') else 'layers'} do modelador.")
             return
         novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
         self.definir_selecao(novo)

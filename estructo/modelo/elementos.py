@@ -1968,6 +1968,13 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     return [lc.pavimento_id for lc in alvos]
 
 
+def _chave_da_peca(chave: str, ids: dict[str, str], pavimentos: dict[str, str]) -> str:
+    """A chave «id» ou «id@pavimento#n» do organizador com os ids novos."""
+    ident, arroba, resto = chave.partition("@")
+    pav, cerquilha, n = resto.partition("#")
+    return ids.get(ident, ident) + arroba + pavimentos.get(pav, pav) + cerquilha + n
+
+
 def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     """Depois de copiar um edifício com ids de pavimento novos: ids novos para todos os elementos e
     as referências (plantas dos pilares, apoios das vigas, vigas do contorno, laje da abertura)
@@ -1995,6 +2002,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
+    novo_do_grupo = {}
+    for g in getattr(edificio, "grupos_3d", ()):
+        antigo, g.id = g.id, _novo_id()
+        novo_do_grupo[antigo] = g.id
     from estructo.modelo.conjuntos_metalicos import trocar_id
     for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
         antigo, c.id = c.id, _novo_id()
@@ -2026,6 +2037,12 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in (*getattr(edificio, "chapas_metalicas", ()), *getattr(edificio, "parafusos_metalicos", ())):
         antigo, c.id = c.id, _novo_id()
         pecas[antigo] = c.id
+    for g in getattr(edificio, "grupos_3d", ()):                          # MET.22g
+        g.chaves = [_chave_da_peca(c, pecas, mapa_pavimentos) for c in g.chaves]
+        g.pavimentos = [mapa_pavimentos.get(p, p) for p in g.pavimentos]
+    for v in getattr(edificio, "vistas_desenho", ()):
+        v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
+        v.elementos = [pecas.get(i, i) for i in v.elementos]
     for s in getattr(edificio, "soldas_metalicas", ()):
         s.id, s.principal = _novo_id(), pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]

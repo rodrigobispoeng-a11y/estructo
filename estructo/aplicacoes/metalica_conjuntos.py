@@ -41,6 +41,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA
 from estructo.desenho import documento as dd
+from estructo.desenho import folha as fl
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
@@ -599,15 +600,15 @@ def _mostra(d: Desenho, para: np.ndarray) -> bool:
     return bool(deste(1) - deste(-1) or chapas(1) - chapas(-1))
 
 
-def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict):
+def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None):
     """A folha da peça. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a escala dos pilares e a das vigas. O
-    desenho que não cabe ao lado nem acima do carimbo de uma A1 vai para a escala seguinte."""
+    desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma A1) vai para a escala seguinte."""
     d = da_peca(o, marca.peca)
     esc = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
     while True:
         doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc)
         maiores = [x for x in ESCALAS if x > esc]
-        if not maiores or any(w <= a and h <= b for a, b in LIVRE_NA_A1):
+        if not maiores or any(w <= a and h <= b for a, b in livre or LIVRE_NA_A1):
             return doc
         esc = maiores[0]
 
@@ -729,9 +730,23 @@ def _soldas(o, c) -> list[str]:
 
 
 # --- chapas -------------------------------------------------------------------------------------------------------------
-def chapa(o, c, marca: str, ordem: int, cabecalho):
+def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
+    """A chapa na maior escala em que ela cabe em `CHAPA_MM` e num dos espaços `livre` (mm)."""
+    esc = next(e for e in ESCALAS if max(c.largura, c.altura) / e <= CHAPA_MM or e == ESCALAS[-1])
+    while True:
+        doc = _chapa_na_escala(o, c, marca, ordem, cabecalho, esc)
+        maiores = [x for x in ESCALAS if x > esc]
+        if not livre or not maiores:
+            return doc
+        x0, y0, x1, y1 = fl.caixa_ocupada(doc)
+        if any((x1 - x0) * 1000 / esc <= a and (y1 - y0) * 1000 / esc <= b for a, b in livre):
+            return doc
+        esc = maiores[0]
+
+
+def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     """O contorno com as cotas dos furos em cima e à esquerda e as dos cantos à direita e embaixo; a dobrada, com a seção."""
-    f = _Folha(next(e for e in ESCALAS if max(c.largura, c.altura) / e <= CHAPA_MM or e == ESCALAS[-1]))
+    f = _Folha(escala)
     mm, n = f.mm, o.f.quantas[c]
     f.em(0.0, 0.0)
     f.anel(N_CHAPA, c.contorno)

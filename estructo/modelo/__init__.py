@@ -24,6 +24,7 @@ from estructo.modelo.pecas_soldadas import validar_todos as validar_pecas_soldad
 from estructo.modelo.nos_metalicos import NoMetalico, validar_no
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
+from estructo.modelo.vistas_desenho import VistaDesenho, validar_vistas_de_desenho
 from estructo.modelo.vistas_trabalho import VistaTrabalho, validar_vistas_de_trabalho
 from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
@@ -370,6 +371,7 @@ class Edificio:
     soldas_metalicas: list[SoldaMetalica] = field(default_factory=list)              # MET.25: os conjuntos de fábrica saem delas
     detalhamentos_metalicos: list[DetalhamentoMetalico] = field(default_factory=list)   # MET.22d: peças já detalhadas, lidas de um IFC
     vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
+    vistas_desenho: list[VistaDesenho] = field(default_factory=list)       # MET.22g: vistas criadas para a prancha (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -828,7 +830,7 @@ class Projeto:
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
                                       *e.nos_metalicos, *e.conjuntos_metalicos, *e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas,
-                                      *e.detalhamentos_metalicos, *e.vistas_trabalho) if isinstance(x.id, str))
+                                      *e.detalhamentos_metalicos, *e.vistas_trabalho, *e.vistas_desenho, *e.grupos_3d) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
@@ -1427,6 +1429,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
         p.extend(validar_pecas_soldadas(e, base))                              # MET.25
         p.extend(Problema(ERRO, f"{base}.detalhamentos_metalicos", f"{e.nome}: {m}") for m in validar_detalhamentos(e.detalhamentos_metalicos))
         p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
+        p.extend(Problema(ERRO, f"{base}.vistas_desenho", f"{e.nome}: {m}") for m in validar_vistas_de_desenho(e.vistas_desenho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
         from estructo.desenho.estilos_plotagem import validar as validar_estilos

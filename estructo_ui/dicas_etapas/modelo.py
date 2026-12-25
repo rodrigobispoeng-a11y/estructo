@@ -23,6 +23,9 @@ DICAS = {
     "metalica.isolar_conjunto": "Deixa só o conjunto da peça escolhida à vista, com os eixos, na planta, no 3D e nas vistas de trabalho.",
     "metalica.ocultar_conjunto": "Oculta o conjunto da peça escolhida em todas as vistas do modelador. As pranchas saem completas.",
     "metalica.reexibir_pecas": "Traz de volta as peças ocultas ou isoladas.",
+    "metalica.vistas_desenho": "Cria vistas 3D, elevações, cortes e detalhes de ligação para a folha, de um grupo, eixo, região ou seleção.",
+    "metalica.detalhar_selecao": "Abre o «Gerar detalhamento» com os desenhos das peças escolhidas já marcados.",
+    "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "

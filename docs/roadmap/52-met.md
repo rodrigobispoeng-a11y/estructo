@@ -44,12 +44,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   colapso plástico, contra a solução exata
 - [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma (D-3052; provado também com a chapa de topo do CYPE Connect)
-- [ ] MET.12b Protensão e atrito nos parafusos; rasgamento em bloco; segundo caso do CYPE Connect e a solda da mesa comprimida (D-3052)
+- [x] MET.12b Solda da mesa comprimida como no CYPE Connect e o segundo caso dele, com a viga girada (D-3053)
+- [x] MET.12c Rasgamento em bloco nas chapas e ligação por atrito, com a protensão da Tabela 19 (D-3054)
 - [x] MET.13 Calculadora «Ligação metálica» (Ferramentas, grupo Aço e unidades): cinco modelos, árvore de barras, esforços e operações, medidas
   sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
   chapa, parafuso e solda com a conta e memorial em PDF
 - [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
-- [ ] MET.14 Modelos prontos (chapa de topo, viga soldada, chapa simples e emendas já calculam, `ligacao_tipos.py`): chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
+- [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
+- [ ] MET.14 Modelos prontos que faltam: nó de treliça com chapa e placa de base sobre concreto
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
 **E. Cobertura metálica sobre o edifício**

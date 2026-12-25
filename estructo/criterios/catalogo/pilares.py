@@ -299,6 +299,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "15.3.2 e 15.8.2; PARTEPL.LST do TQS Pilar (D-3019)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-3131 (VI.11f4h, 25/12/2026): na combinação de tração o TQS Pilar arma o lance com 2 vezes o As do equilíbrio da seção
+    DefinicaoCriterio("pilares_fator_as_tracao",
+                      "Pilares: multiplicador do As do pilar tracionado (2, como o TQS; 1, só o equilíbrio da seção)",
+                      "Pilares: 2ª ordem local", 2.0, 1.0, 3.0, "adimensional",
+                      "LISPIL.LST do TQS Pilar (D-3131); a norma pede o equilíbrio da 17.2.2 e a fissuração da 17.3.3", _TODOS,
+                      ("dimensionamento de pilares",)),
     # D-1842: φ(t∞, t0) da 15.8.4 (Tabela 8.1) para os lances com λ > 90; 2,5 = C20 a C45, umidade 55 %, 2Ac/u = 20 cm,
     # t0 = 30 dias (HIPÓTESE CONSERVADORA para ambiente interno)
     DefinicaoCriterio("pilares_coeficiente_fluencia",
@@ -480,6 +486,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_le_entre_eixos": ("Pilares",),                                          # D-2449
     "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
     "pilares_envoltoria_minima_2a_ordem": ("Pilares",),                              # D-3019
+    "pilares_fator_as_tracao": ("Pilares",),                                         # D-3131
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),
     "pilares_segunda_ordem_1_10_fcd": ("Pilares",),

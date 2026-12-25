@@ -154,6 +154,8 @@ class SecaoLance:
     # (direção x, direção y) da combinação nas seções que levam a 2ª ordem (intermediária e máximo de 1ª ordem), para o
     # memorial escrever αb, λ1, M1d,mín e M2 (U.15b); vazio no método geral
     direcoes: tuple[DirecaoLance, ...] = field(default=(), compare=False, repr=False)
+    # D-3131: por quanto o As do equilíbrio é multiplicado nesta seção (pilar tracionado, como o TQS Pilar); 1 = nada
+    fator_as: float = 1.0
 
 
 def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x: DirecaoLance,
@@ -238,14 +240,16 @@ class ResultadoLance:
 def verificar_secoes_lance(secao, secoes) -> ResultadoLance:
     """Aproveitamento de cada seção (uma varredura da curva Mx-My por valor de N)."""
     from estructo.concreto.secao.elu import aproveitamentos_n_constante
+    from estructo.pilares.tracao import secao_resistente
 
     secoes = list(secoes)
     grupos = defaultdict(list)
     for k, s in enumerate(secoes):
-        grupos[s.n].append(k)
+        grupos[s.n, s.fator_as].append(k)
     u = [0.0] * len(secoes)
-    for n, ks in grupos.items():
-        for k, a in zip(ks, aproveitamentos_n_constante(secao, n, [(secoes[k].mx, secoes[k].my) for k in ks])):
+    resistente = {f: secao_resistente(secao, f) for f in {f for _n, f in grupos}}          # D-3131
+    for (n, f), ks in grupos.items():
+        for k, a in zip(ks, aproveitamentos_n_constante(resistente[f], n, [(secoes[k].mx, secoes[k].my) for k in ks])):
             u[k] = a
     return ResultadoLance(tuple(SecaoVerificada(s, a) for s, a in zip(secoes, u)))
 
@@ -287,7 +291,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
                                 fluencia_phi: float = FLUENCIA_PHI_PADRAO,
                                 metodo_geral_tqs: tuple[bool, bool] = (False, False), n_da_base: bool = False,
-                                envoltoria_com_2a_ordem: bool = False):
+                                envoltoria_com_2a_ordem: bool = False,
+                                fator_as_tracao: float = 1.0):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -321,12 +326,17 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     `envoltoria_com_2a_ordem` (D-3019, critério `pilares_envoltoria_minima_2a_ordem`): a envoltória mínima leva a 2ª ordem
     sempre que o próprio M1d,mín a pede (αb = 1 e λ ≥ λ1 com e1 = M1d,mín/Nd), mesmo quando os momentos reais da combinação a
     dispensam, como o TQS Pilar (PARTEPL.LST, carregamentos «COMB (0)»). Não: segue a dispensa da combinação.
+    `fator_as_tracao` (D-3131, critério `pilares_fator_as_tracao`): multiplicador do As nas combinações de tração, com o
+    momento mínimo delas (`tracao.secoes_na_tracao`), como o TQS Pilar; 1 = só o equilíbrio da seção.
     Devolve (secoes, ResultadoLance | None)."""
+    from estructo.pilares.tracao import secoes_na_tracao
     if not circular and esbelto(lance):
-        return metodo_geral_do_lance_esbelto(lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
-                                             n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
-                                             fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria,
-                                             metodo_geral_tqs=metodo_geral_tqs)
+        secoes, _ = metodo_geral_do_lance_esbelto(
+            lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef, n_pontos_envoltoria=n_pontos_envoltoria,
+            verificar=False, fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria,
+            metodo_geral_tqs=metodo_geral_tqs)
+        secoes = secoes_na_tracao(secoes, lance, fator_as_tracao, m1d_min_coef)
+        return secoes, (verificar_secoes_lance(lance.secao, secoes) if verificar else None)
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
     secao = lance.secao
@@ -409,5 +419,5 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 if n > 0.0:
                     secoes.extend(secoes_envoltoria_minima(comb, n, minimos[0], minimos[1], n_pontos_envoltoria,
                                                             envoltoria_circunscrita))
-    secoes = tuple(secoes)
+    secoes = secoes_na_tracao(secoes, lance, fator_as_tracao, m1d_min_coef)
     return secoes, (verificar_secoes_lance(secao, secoes) if verificar else None)

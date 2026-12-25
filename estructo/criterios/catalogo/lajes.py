@@ -612,6 +612,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
                       "CalcPunc (D5)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e6e (D-3020): medido no TQS com cobrimentos de 2,5 e 3,0 cm; «Não» volta à camada real, com o estribo
+    DefinicaoCriterio("puncao_altura_util_tqs",
+                      "Punção: altura útil única h − (cobrimento + 1,0 cm), sem descontar o estribo de punção (Sim, como o TQS; "
+                      "Não = a de cada camada, pela bitola real e pelo estribo)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.2.1; D-3020 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # D-2240 (Eng. Rodrigo, 13/12/2026, padrões de dimensionamento = TQS): a punção automática do TQS não usa a
     # protensão (D-1236); «Sim» volta à NBR 6118 (σcp, 19.5.3.2, e Σ Pk,inf·sen α, 19.5.5)
     DefinicaoCriterio("puncao_protensao",
@@ -1049,7 +1056,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_estribo_arranjo",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
+                               "puncao_rho_pelas_barras", "puncao_altura_util_tqs", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
                                "puncao_momento_no_contorno_c", "puncao_esforcos_do_portico", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

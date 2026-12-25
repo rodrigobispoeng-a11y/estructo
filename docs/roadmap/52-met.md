@@ -71,8 +71,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
-- [ ] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
-- [ ] MET.21d Importar e enviar ao TQS
+- [x] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
+- [x] MET.21d Importar e enviar ao TQS
 
 **G. Pranchas**
 

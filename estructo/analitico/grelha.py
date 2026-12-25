@@ -140,6 +140,7 @@ CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
 DIVISOR_BARRA_DE_BORDA = 20.0   # D-3128: malha da maciça ÷ largura da barra da borda com a nervurada
+TOL_BORDA_ARTICULADA = 0.03   # m, D-3170: do nó da ponta da barra ao lado articulado da laje
 TOL_BORDA_COMUM = 0.005   # m, entre a ponta da linha e a borda comum das duas lajes
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 CRUZ_NO_FIM_DA_PONTA = 0.002   # m, D-2993: na OBRA-8 o .GRE do TQS guarda o nó no cruzamento a 1,00 e a 1,17 cm da face do
@@ -3636,15 +3637,16 @@ class _Gerador:
             vigas = getattr(self, "_vigas_pela_face", {}).get(pid, ()) \
                 if self.p("grelha_laje_cruza_viga_no_pilar") >= 0.5 else ()
             segs: dict = {}
-            faces = [(self.nos[reg[0]]["xyz"][:2], reg[3]) for reg in regs]
+            faces = [(self.nos[reg[0]]["xyz"][:2], reg[3], reg[1].id) for reg in regs]
             for no_face, laje, r, direcao, largura, fj, secao, fj_barra in regs:
                 q = self.nos[no_face]["xyz"][:2]
                 u = (1.0, 0.0) if direcao == "x" else (0.0, 1.0)
                 corda = self._corda_no_pilar(q, u, poli)
                 p_b = None if corda is None else (q[0] + corda * u[0], q[1] + corda * u[1])
-                if p_b is None or not any(d2 == direcao and math.dist(q2, p_b) <= 1e-3 for q2, d2 in faces):
+                if p_b is None or not any(d2 == direcao and l2 == laje.id and math.dist(q2, p_b) <= 1e-3 for q2, d2, l2 in faces):
                     # a mesma linha não sai do outro lado (célula com fôrma, viga, borda): G11 na face, como o nó
                     # 1971 do P13 (linha y = 46,434 só do lado direito)
+                    # D-3171: do outro lado é a linha de OUTRA laje (P13 do Rooftop da OBRA-8, L603 e L602): cada uma acaba no seu G11
                     self._g11_na_face(laje, no_face, q, u, pilar, poli)
                     continue
                 a, b = sorted((q, p_b))
@@ -5873,6 +5875,27 @@ class _Gerador:
                         self.barra("grelha_laje", i, j, self.secao(largura, float(rm.espessura)), modelo.material_id, origem,
                                    modelo.modificadores[0][1][3] if modelo.modificadores else 1.0, largura=largura)
 
+    def articular_bordas_das_lajes(self) -> None:
+        """D-3170 (FOR0009M.GRE do Rooftop da OBRA-8 e as outras plantas dela, TQS V26): a barra da laje com apoio articulado imposto num lado
+        («APO») tem o momento liberado na ponta que está nesse lado; a laje do outro lado da viga não muda. Fica como está a ponta que só
+        chega a barras de laje (sem viga, elo ou apoio no nó), que perderia o equilíbrio."""
+        lados = {x.id: r.bordas_articuladas for x in self.pav.lajes for r in (pt.ler(x, self.pav.id, self.k),) if r.bordas_articuladas}
+        if not lados:
+            return
+        firmes = {v.no for v in self.vinculos.values()} | {n for b in self.barras if b.tipo != "grelha_laje" for n in (b.no_i, b.no_j)}
+        for k, b in enumerate(self.barras):
+            if b.tipo != "grelha_laje" or not b.origem or b.origem[0].elemento_id not in lados or b.origem[0].motivo == "borda_macica_nervurada":
+                continue
+            xy = [self.nos[n]["xyz"][:2] for n in (b.no_i, b.no_j)]
+            for a, c in lados[b.origem[0].elemento_id]:
+                di, dj = (pg.distancia_ponto_segmento(q, a, c) for q in xy)
+                if min(di, dj) > TOL_BORDA_ARTICULADA or abs(di - dj) <= 1e-3:       # fora da borda, ou correndo sobre ela
+                    continue
+                p, no = ("i", b.no_i) if di < dj else ("j", b.no_j)
+                if no in firmes:
+                    livres = tuple(x or gl == 4 for gl, x in enumerate(getattr(self.barras[k], f"liberacoes_{p}")))
+                    self.barras[k] = replace(self.barras[k], **{f"liberacoes_{p}": livres})
+
     def ligar_pelas_bordas(self) -> None:
         """T.10 (achado da VI.10 na OBRA-1, 02-SUPERIOR, L102: a sacada tem uma cunha entre duas bordas livres, de 0 a
         21 cm, ligada ao resto da laje só pelos cantos). As barras de laje que ficam sem caminho até um apoio se ligam
@@ -6330,6 +6353,7 @@ class _Gerador:
         self.apoiar_vigas_inclinadas()
         self.ligar_macicas_as_nervuradas()
         self.ligar_pelas_bordas()
+        self.articular_bordas_das_lajes()
         self.tirar_lascas_soltas()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}

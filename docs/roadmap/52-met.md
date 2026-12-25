@@ -52,6 +52,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   cisalhamento (D-3056)
 - [x] MET.14c Nó de treliça: chapa soldada no pilar ou banzo I e barras de duas cantoneiras parafusadas, com uma força por barra (D-3057)
 - [ ] MET.14d Treliça com banzo de cantoneiras ou de perfil U parafusado na chapa de nó
+- [ ] MET.14e Força mínima de 45 kN (6.1.5.2) avisada em todos os tipos de ligação, não só no nó de treliça
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
 **E. Cobertura metálica sobre o edifício**

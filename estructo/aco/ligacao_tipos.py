@@ -402,8 +402,8 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
             raise LigacaoInvalida(f"a barra «{nome}» tem de ser cantoneira de abas iguais")
         if abs(d.angulo) > 85:
             raise LigacaoInvalida(f"o ângulo da barra «{nome}» tem de ficar entre −85° e 85°")
-        if d.n < 1:
-            raise LigacaoInvalida(f"a barra «{nome}» não tem parafusos")
+        if d.n < 2:
+            raise LigacaoInvalida(f"a barra «{nome}» precisa de pelo menos dois parafusos: com um só ela gira na chapa")
         q = _NaChapa(d, (face - p.no_x / 1000) * X, np.array([math.cos(a), 0, math.sin(a)]), np.array([-math.sin(a), 0, math.cos(a)]),
                      (2 * p.ponta + (d.n - 1) * p.entre_furos) / 1000, max(2.0 * s.b, 0.10))
         while q.contorno().bounds[0] < face + folga - 1e-9 or any(q.contorno(VAO).distance(o.contorno(VAO)) < folga - 1e-9 for o in r):
@@ -424,6 +424,8 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
     meio = float(np.mean([(q.no + q.r * q.u)[2] for q in barras]))
     contorno = unary_union([*(q.contorno() for q in barras), LineString([(face, meio - h / 2), (face, meio + h / 2)])]).convex_hull
     pe = [face * X + (meio + k * h / 2) * Z for k in (-1, 1)]
+    if abs(meio) + h / 2 > g.extremos[0].origem[2]:
+        raise LigacaoInvalida("a chapa de nó sai do trecho de pilar da análise: diminua o ângulo das barras")
     g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in contorno.simplify(1e-4).exterior.coords[:-1]])], t, p.aco_chapa))
     for lado, txt in ((-1, "esquerda"), (1, "direita")):
         g.soldas.append(Solda(f"{CHAPA_DE_NO}, {txt}", CHAPA_DE_NO, _mesa_do_pilar(p), *pe, lado * Y, p.solda_alma, p.fw))

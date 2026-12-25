@@ -77,7 +77,7 @@ NOTAS_DO_CORTANTE = {bp.ATRITO: "O atrito conta só a compressão que o equilíb
                      bp.ARRUELAS: "As arruelas têm furo-padrão, e a solda delas na placa tem de resistir ao Fv,Rd do chumbador (6.7.2.5).",
                      bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base, e a armadura do bloco tem de segurar o concreto na frente dela (6.7.2.4)."}
 NOTA_TRELICA = ("Treliça (D-3057): cada barra são duas cantoneiras unidas por chapas espaçadoras, com força só no eixo delas. A flambagem da chapa de nó e a das barras "
-                "não são conferidas aqui.")
+                "não são conferidas aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
 
 GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO, PRESSAO = "geometria", "uso", "deformacao", "von_mises", "deslocamento", "pressao"
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),

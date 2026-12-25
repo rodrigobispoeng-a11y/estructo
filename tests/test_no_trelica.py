@@ -80,7 +80,7 @@ def test_barras_nao_se_tocam_e_ficam_na_chapa():
     ({"diagonais": []}, "não tem barras"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", PILAR.secao, S275), 0)]}, "abas iguais"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 88)]}, "85"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 0)] * 2}, "mesmo nome"),
     ({"diagonais": [lt.Diagonal(lt.Barra(n, L70, S355), 10) for n in "ab"]}, "não cabe"),
-    ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 0, 0)]}, "não tem parafusos"), ({"ponta": 5.0}, "encosta na borda")))
+    ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 0, 1)]}, "dois parafusos"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 78)]}, "diminua o ângulo"), ({"ponta": 5.0}, "encosta na borda")))
 def test_no_que_nao_monta_diz_o_motivo(campos, motivo):
     with pytest.raises(lm.LigacaoInvalida, match=motivo):
         lm.malhar(lt.montar(_no((30.0,), (10.0,), **campos)))

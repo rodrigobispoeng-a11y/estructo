@@ -1,8 +1,7 @@
 """SE.3f2b: a prancha das vigas de rigidez da sapata: elevação com os pilares, croquis das barras, seção com a base e estribo. Sem Qt.
 
 Um documento por sapata, com um bloco por viga diferente; as iguais saem num bloco só, «VR2=VR3», com as quantidades somadas. A armadura é a de
-`interacao.detalhe_viga_rigidez` com os esforços da interação solo-estrutura, quando a fundação está agregada ao pórtico e a sapata é flexível; senão, a
-mínima, com aviso, porque a sapata é dimensionada sem as vigas (D-2883).
+`interacao.detalhe_viga_rigidez` com os esforços da interação solo-estrutura, quando a sapata é flexível; senão, a mínima, com aviso e escrita na prancha, porque a sapata é dimensionada sem as vigas (D-2883).
 """
 from __future__ import annotations
 

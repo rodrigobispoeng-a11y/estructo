@@ -4,7 +4,7 @@
 - **Painéis:** contorno, pilares, vigas e aberturas recortam; a sobra vira painel cortado ou faixa no local. Mudar qualquer um deles redistribui na mesma ação (D-3080).
 - **Onde aparece:** planta com as posições LA1, LA2…, 3D com os alvéolos, IFC, DXF, quantitativos, relatório de peças e um desenho por posição.
 - **Cálculo:** peso próprio real e carga só para as vigas em que o painel apoia (D-3081, D-3082). O painel sai «NÃO VERIFICADO».
-- **Avisos novos na Central:** PRE-21 a PRE-26.
+- **Avisos novos na Central:** PRE-31 a PRE-36.
 - **Testes:** `tests/test_laje_alveolar_pre8.py`, com contas à mão das medidas, do volume, do peso e da inércia.
 - **Revisão independente:** achou dez pontos, corrigidos com teste: abertura na junta dos painéis, furo no eixo da linha, corte ao lado de viga interna, espelhar, repetições com exceção, capa mínima e largura por linha. O K6-DESCONEXO fica:
   sai igual com a treliçada no pré-moldado, porque as vigas são articuladas e a laje não liga as paralelas.

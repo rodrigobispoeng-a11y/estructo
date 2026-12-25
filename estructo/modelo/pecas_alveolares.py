@@ -156,22 +156,22 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     longos = [f"{p.nome} ({_numero(p.comprimento)} m)" for p in lista if p.comprimento > cmax + TOL]
     pesados = [f"{p.nome} ({_numero(p.peso / KN_POR_TF)} tf)" for p in lista if p.peso > pmax + 1e-6]
     if longos:
-        saida.append(("PRE-21", f"painéis alveolares mais compridos que o máximo de {_numero(cmax)} m: {_nomes(longos)}."))
+        saida.append(("PRE-31", f"painéis alveolares mais compridos que o máximo de {_numero(cmax)} m: {_nomes(longos)}."))
     if pesados:
-        saida.append(("PRE-22", f"painéis alveolares mais pesados que o máximo de {_numero(pmax / KN_POR_TF)} tf: {_nomes(pesados)}."))
+        saida.append(("PRE-32", f"painéis alveolares mais pesados que o máximo de {_numero(pmax / KN_POR_TF)} tf: {_nomes(pesados)}."))
     estreitos = [f"{p.nome} ({_numero(p.largura * 100, 0)} cm)" for p in lista if p.largura < p.largura_minima - TOL]
     curtos, dentro = _apoios(edificio), _dentro_das_pecas(edificio)
     if curtos:
-        saida.append(("PRE-23", "painéis alveolares com ponta sem viga embaixo ou com menos apoio que o pedido: "
+        saida.append(("PRE-33", "painéis alveolares com ponta sem viga embaixo ou com menos apoio que o pedido: "
                                 f"{_nomes(curtos)}. Ponha uma viga na ponta, mude a direção ou preveja o suporte metálico da abertura."))
     if dentro:
-        saida.append(("PRE-24", "painéis alveolares que entram na parte já fabricada da viga pré-moldada: "
+        saida.append(("PRE-34", "painéis alveolares que entram na parte já fabricada da viga pré-moldada: "
                                 f"{_nomes(dentro)}. A viga precisa de aba ou de capa com a altura da laje."))
     if estreitos:
-        saida.append(("PRE-26", f"painéis alveolares cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
+        saida.append(("PRE-36", f"painéis alveolares cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
                                 "painel cortado, ou concrete a faixa no local."))
     lajes = [x.nome for pav in edificio.pavimentos for x in pav.lajes if al.e_alveolar(x)]
-    saida.append(("PRE-25", f"lajes alveolares NÃO VERIFICADAS: {_nomes(lajes)}. O painel é verificado pela tabela do fabricante (vão × "
+    saida.append(("PRE-35", f"lajes alveolares NÃO VERIFICADAS: {_nomes(lajes)}. O painel é verificado pela tabela do fabricante (vão × "
                             "sobrecarga), que ainda não está cadastrada."))
     return saida
 

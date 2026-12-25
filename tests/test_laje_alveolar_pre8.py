@@ -243,10 +243,10 @@ def test_avisos_do_painel():
     from estructo.modelo import pecas_alveolares as pal
     projeto, e, pav = com_paineis()
     codigos = dict(pal.avisos(e, projeto.criterios))
-    assert "PRE-25" in codigos and "PRE-23" not in codigos and "PRE-21" not in codigos
-    assert "LA2 na L1" in codigos["PRE-24"]                                   # viga retangular, sem aba nem capa: entra na peça
+    assert "PRE-35" in codigos and "PRE-33" not in codigos and "PRE-31" not in codigos
+    assert "LA2 na L1" in codigos["PRE-34"]                                   # viga retangular, sem aba nem capa: entra na peça
     pav.vigas = [v for v in pav.vigas if v.nome != "V1"]                      # sem a viga da ponta
-    assert "LA2 na L1" in dict(pal.avisos(e, projeto.criterios))["PRE-23"]
+    assert "LA2 na L1" in dict(pal.avisos(e, projeto.criterios))["PRE-33"]
 
 
 def test_desenho_do_painel():

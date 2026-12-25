@@ -118,11 +118,12 @@ def test_atualizar_pelo_tekla_num_ctrl_z(janela, monkeypatch):
                 q[0] += 50.0
             p["linha"] = [[*q] for q in (p["inicio"], p["fim"])]
     perguntas = []
-    janela.comandos_modelador.confirmar_atualizacao_tqs = lambda titulo, linhas: perguntas.append(linhas) or len(perguntas) > 1
+    monkeypatch.setattr(comandos_tekla, "confirmar", lambda j, titulo, linhas: perguntas.append(linhas) or len(perguntas) > 1)
     assert not comandos_tekla.atualizar(janela, ponte) and e.pilares[0].x == x      # «Cancelar» na lista
     assert comandos_tekla.atualizar(janela, ponte)
-    assert e.pilares[0].x == pytest.approx(x + 0.05) and "Ctrl+Z" in janela.mostrado[-1][2]
-    janela.grupo_historicos.activeStack().undo()
+    assert e.pilares[0].x == pytest.approx(x + 0.05)
+    assert [r for r, _t in perguntas[1]] == ["Resultado", "Muda"]
+    janela.grupo_desfazer.undo()
     assert e.pilares[0].x == x
 
 
@@ -151,6 +152,16 @@ def test_segundo_envio_do_mesmo_edificio_nao_avisa_de_dobro(qtbot):
     qtbot.addWidget(d)
     d.verificar()
     assert not d.aviso.text() and d.pecas.text() == "3, sendo 3 do Estructo"
+
+
+def test_lista_do_que_vem_do_tekla_tem_aplicar(qtbot):
+    from PySide6.QtWidgets import QPushButton
+
+    from estructo_ui.janelas.consultas import JanelaResultadoConsulta
+    d = JanelaResultadoConsulta("t", [("Muda", "V1")], confirmar="Aplicar")
+    qtbot.addWidget(d)
+    d.findChild(QPushButton, "confirmarConsulta").click()
+    assert d.result() == JanelaResultadoConsulta.DialogCode.Accepted
 
 
 def test_janela_explica_a_falha(qtbot):

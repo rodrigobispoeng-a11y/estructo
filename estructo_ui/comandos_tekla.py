@@ -7,6 +7,8 @@ from estructo.tekla import ponte_windows
 from estructo_ui.janelas.em_segundo_plano import executar
 from estructo_ui.janelas.tekla import DialogoTekla, nome_do_modelo
 
+NOTA_ATUALIZAR = ("Aplicar muda este edifício num passo só; Ctrl+Z desfaz. Depois, confira as cargas dos elementos novos e processe de novo.")
+
 
 def pedir(j, modo: str, ponte, edificio=None):
     """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla) ou None. Gancho dos testes."""
@@ -16,6 +18,12 @@ def pedir(j, modo: str, ponte, edificio=None):
         return (dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked()) if dialogo.exec() else None
     finally:
         dialogo.deleteLater()
+
+
+def confirmar(j, titulo: str, linhas) -> bool:
+    """A lista do que vem do Tekla, com «Aplicar» e «Cancelar». Gancho dos testes."""
+    from estructo_ui.janelas.consultas import JanelaResultadoConsulta
+    return bool(JanelaResultadoConsulta(titulo, linhas, NOTA_ATUALIZAR, j, confirmar="Aplicar").exec())
 
 
 def importar(j, ponte=ponte_windows) -> bool:
@@ -79,9 +87,9 @@ def atualizar(j, ponte=ponte_windows) -> bool:
     if plano.diferenca.vazia:
         c.mostrar_consulta(f"{titulo}: {e.nome}", plano.linhas, "O edifício não mudou.")
         return True
-    if not c.confirmar_atualizacao_tqs(f"{titulo}: {e.nome}", plano.linhas) or not j._executar_dominio(plano.diferenca):
+    if not confirmar(j, f"{titulo}: {e.nome}", plano.linhas) or not j._executar_dominio(plano.diferenca):
         return False
-    c.mostrar_consulta(f"{titulo}: {e.nome}", plano.linhas, "Ctrl+Z desfaz. Confira as cargas dos elementos novos e processe de novo.")
+    c.avisar(f"{titulo}: {plano.linhas[0][1]}. Ctrl+Z desfaz", 8000)
     return True
 
 

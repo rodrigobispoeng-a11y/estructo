@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication                              # noqa: 
 from estructo.tekla import ponte_windows as ponte                        # noqa: E402
 
 
-def main(pasta):
+def main(pasta, mudado=None):
     pasta.mkdir(parents=True, exist_ok=True)
     app = QApplication([])
     from estructo_ui.tema.qt import aplicar_tema
@@ -31,7 +31,7 @@ def main(pasta):
         w.show()
         for _ in range(60):
             app.processEvents()
-        (w.grab() if app.platformName() == "offscreen" else app.primaryScreen().grabWindow(w.winId())).save(str(pasta / f"tk-1-{nome}.png"))
+        (w.grab() if app.platformName() == "offscreen" else app.primaryScreen().grabWindow(w.winId())).save(str(pasta / f"tk-2-{nome}.png"))
     j = JanelaPrincipal()
     j.resize(1600, 900)
     j.show()
@@ -52,10 +52,22 @@ def main(pasta):
     abas = j.ribbon.nomes_das_abas()
     j.ribbon.setCurrentIndex(abas.index("Tekla"))
     foto(j, "obra-importada")
+    d = DialogoTekla("atualizar", ponte, j._edificio_de_trabalho(), j)
+    d.verificar()
+    foto(d, "janela-atualizar")
+    d.close()
     d = DialogoTekla("enviar", ponte, j._edificio_de_trabalho(), j)
     d.verificar()
     foto(d, "janela-enviar")
     d.close()
+    if mudado is not None:                              # o modelo depois das mudanças feitas no Tekla
+        from estructo.tekla.atualizar import planejar
+        plano = planejar(j._edificio_de_trabalho(), mudado)
+        w = JanelaResultadoConsulta("Atualizar pelo Tekla", plano.linhas, comandos_tekla.NOTA_ATUALIZAR, j, confirmar="Aplicar")
+        foto(w, "lista-atualizar")
+        w.close()
+        j._executar_dominio(plano.diferenca)
+        foto(j, "depois-de-atualizar")
     return j
 
 

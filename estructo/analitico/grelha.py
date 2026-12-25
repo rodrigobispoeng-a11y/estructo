@@ -45,7 +45,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
-                                        _eixo_analitico, _encontros_de_vigas, _ponto_em)
+                                        _eixo_analitico, _encontros_de_vigas, _ponto_em, entrada_no_pilar_declarado)
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
@@ -983,8 +983,9 @@ class _Gerador:
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
                         if not self.peca_assenta(v, s, zona=(s0, s1)):         # PRE.6b: a barra rígida da peça sai do eixo do pilar
-                            s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
-                            s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
+                            s = self._ponta_alem_do_desenho(v.id, pilar, poli, r, eixo, c, s0, s1, s)
+                            if (v.id, pilar.id) not in getattr(self, "_pontas_no_declarado", ()):      # D-3132: já na face mais 0,3·h
+                                s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
                         no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
                         regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -1088,7 +1089,7 @@ class _Gerador:
             self.aviso("K3-APOIO-NA-FUNDACAO", f"{v.nome}: ponta sobre a fundação do {pilar.nome}, a "
                        f"{math.dist(q, c):.2f} m dele; apoia nele (como o TQS, D-2297)", pilar.id)
 
-    def _ponta_alem_do_desenho(self, pilar, poli, r, eixo, c, s0, s1, s) -> float:
+    def _ponta_alem_do_desenho(self, v_id, pilar, poli, r, eixo, c, s0, s1, s) -> float:
         """D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a PONTA do eixo que fica na face do pilar
         ou pouco dentro dele apoia (mola G7) na face menos a fração da altura da viga (NBR 6118, 14.6.2.1, a mesma regra
         do trecho rígido), sem passar do meio da corda do eixo no pilar (no retangular, a projeção do centro), além do ponto desenhado: V135 desenhada até
@@ -1107,6 +1108,9 @@ class _Gerador:
         sentido = 1.0 if fim else -1.0
         t = _direcao_em(eixo, ponta) or (1.0, 0.0)
         q = eixo[-1] if fim else eixo[0]
+        if (entra := entrada_no_pilar_declarado(r, eixo, ponta, pilar.id, poli)) is not None:
+            self.__dict__.setdefault("_pontas_no_declarado", {})[(v_id, pilar.id)] = ponta       # D-3132
+            return ponta + sentido * min(entra[1], entra[0] + self.p("grelha_trecho_rigido_fracao_h") * float(r.h))
         if _distancia_poligono(q, poli) > 1e-3:
             return s                                  # ponta fora da face (D-1223: encostada a até b/2): no desenho
         # «sem passar do centro»: o meio da corda do eixo (prolongado) dentro do pilar a partir da face, como o pórtico
@@ -1203,6 +1207,8 @@ class _Gerador:
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
                     if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
                         continue                  # D-1223: encostado na face, as duas já apoiam no mesmo pilar
+                    if self._ponta_no_declarado(ponto, (va.id, ea), (vb.id, eb)):
+                        continue                  # D-3132: a ponta segue até o pilar em que a outra também apoia
                     if any({va.id, vb.id} <= vigas and pg.ponto_no_poligono(ponto, poli) != pg.FORA
                            for poli, vigas in getattr(self, "apoiadas_na_fundacao", {}).values()):
                         continue                  # D-2297: as duas pontas no mesmo bloco, como dentro do pilar
@@ -1247,6 +1253,16 @@ class _Gerador:
                    and any(s0 - 1e-3 <= _abscissa(eixo, ponto) <= s1 + 1e-3 for s0, s1 in self.zona_pilar[(vid, pilar.id)])
                    for vid, eixo in vigas):
                 return True
+        return False
+
+    def _ponta_no_declarado(self, ponto, *vigas) -> bool:
+        """D-3132: o encontro na ponta desenhada da viga que segue até o pilar escolhido como apoio, em que a outra também
+        apoia (OBRA-10, V310 no canto da V309 junto ao P40: no .GRE a V309 termina no P40 e não liga na V310)."""
+        pontas = getattr(self, "_pontas_no_declarado", {})
+        for (v, eixo), (outra, _e) in (vigas, vigas[::-1]):
+            for (vid, pid), s in pontas.items():
+                if vid == v and (outra, pid) in self.zona_pilar and abs(_abscissa(eixo, ponto) - s) <= 1e-3:
+                    return True
         return False
 
     def nascimentos_nas_vigas(self) -> None:

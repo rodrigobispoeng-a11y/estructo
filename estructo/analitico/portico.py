@@ -603,9 +603,9 @@ class _Gerador:
         Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4) da base de cada pilar a ele e o vínculo do
         primeiro pilar (pelo nome) movido para lá, com as origens de todos (motivo «base_bloco»; a ação de cada pilar
         no bloco sai do equilíbrio do nó da base dele, `combinacoes.acoes_na_fundacao`). Só bloco cujos pilares têm
-        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta)."""
-        if self.p("portico_bloco_no_unico") < 0.5:
-            return
+        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta).
+        SE.3f3 (D-2881): o bloco flexível da fundação discretizada fica com um apoio por pilar (`blocos_flexiveis`), que a malha dele liga."""
+        unico = self.p("portico_bloco_no_unico") >= 0.5
         pilares = {p.id: p for p in self.ed.pilares}
         por_pilar: dict[str, list[int]] = defaultdict(list)
         for k, v in enumerate(self.vinculos):
@@ -624,8 +624,15 @@ class _Gerador:
                 if any(p.nasce_em in ("Viga", "Laje") or getattr(p, "apoio_na_planta", False)
                        or str(getattr(p, "vinculo", "")).startswith("Elástico") or len(por_pilar.get(p.id, ())) != 1
                        for p in membros):
-                    self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
-                               "pilar (hipótese D-1964)", bloco.id)
+                    if unico:
+                        self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
+                                   "pilar (hipótese D-1964)", bloco.id)
+                    continue
+                if hasattr(bloco, "contorno") and molas_blocos.um_no_por_pilar(
+                        self, pav, bloco, membros, [self.xyz(self.vinculos[por_pilar[i][0]].no) for i in bloco.pilares if i in pilares]):
+                    self.blocos_flexiveis.add(bloco.id)
+                    continue
+                if not unico:
                     continue
                 vinculos = [self.vinculos[por_pilar[p.id][0]] for p in membros]
                 molas = {(v.restricoes, v.molas) for v in vinculos}
@@ -3202,6 +3209,8 @@ class _Gerador:
         soltas.preparar()                # MET.20c2: as cotas em que as barras chegam aos pilares
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
+        self.blocos_flexiveis: set[str] = set()          # SE.3f3: com um nó de apoio por pilar
+        self.memoria_das_molas: dict = {}                # de `molas_blocos`, no edifício
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
         molas_blocos.aplicar(self)       # P.12e6: molas dos blocos pela sondagem, no apoio de cada um
         self.muros()                     # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro

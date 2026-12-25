@@ -26,15 +26,17 @@ class DetalheInvalido(ValueError):
 
 @dataclass
 class ParteDetalhada:
-    """Um corpo da peça: o contorno de cada face, nos eixos da peça. O furo sai das faces e entra em `furos`."""
+    """Um corpo da peça: o contorno de cada face, nos eixos da peça. O furo redondo sai das faces e entra em `furos`; o
+    vazio de outra forma (a boca do tubo, o furo oblongo) fica nas faces, com o contorno dele em `vazios`."""
     tipo: str = CHAPA
     nome: str = ""                                    # o perfil do catálogo, ou as medidas da chapa
     marca: str = ""
     aco: str = ""
     faces: list = field(default_factory=list)         # [[(s, u, v), ...], ...]
-    furos: list = field(default_factory=list)         # [(s, u, v, direção s, u, v, ø), ...]
+    furos: list = field(default_factory=list)         # [(s, u, v, direção s, u, v, ø, e a distância de cada face furada ao ponto), ...]
     eixo: list = field(default_factory=list)          # do chumbador: os pontos do eixo da barra
     espessura: float = 0.0                            # da chapa, ou o ø do chumbador
+    vazios: list = field(default_factory=list)        # [(índice da face, [(s, u, v), ...]), ...]
 
 
 @dataclass
@@ -65,7 +67,8 @@ class ParafusoDetalhado:
     diametro: str = '3/4"'
     comprimento: str = '2"'
     classe: str = "ASTM A325"
-    lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz), ...]
+    lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz, lx, ly, lz), ...]: l é o lado de `faces`, quando há
+    faces: list = field(default_factory=list)         # o corpo, em mm: z da face de baixo da cabeça para a ponta e x ao longo de l
 
 
 @dataclass
@@ -118,6 +121,38 @@ def assinatura(edificio, elemento) -> str:
         cota = next((p.cota for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)), 0.0)
         dados = (elemento.perfil, [tuple(round(c, 3) for c in p) for p in elemento.pontos], round(cota - elemento.dfs, 3), elemento.alinhamento)
     return repr(dados)
+
+
+def transladar(d: DetalhamentoMetalico, dx: float, dy: float) -> None:
+    """O detalhamento inteiro anda (dx; dy), em m. As assinaturas quem refaz é `reassinar`."""
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem = (x.origem[0] + 1000 * dx, x.origem[1] + 1000 * dy, x.origem[2])
+    for q in d.parafusos:
+        q.lugares = [(x[0] + 1000 * dx, x[1] + 1000 * dy, *x[2:]) for x in q.lugares]
+
+
+def girar(d: DetalhamentoMetalico, centro, angulo: float) -> None:
+    """O detalhamento inteiro gira de `angulo` (rad) em volta do centro (m), em planta."""
+    c, s, cx, cy = math.cos(angulo), math.sin(angulo), 1000 * centro[0], 1000 * centro[1]
+
+    def dire(v):
+        return c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]
+
+    def ponto(p):
+        x, y, z = dire((p[0] - cx, p[1] - cy, p[2]))
+        return x + cx, y + cy, z
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem, x.es, x.eu = ponto(x.origem), dire(x.es), dire(x.eu)
+    for q in d.parafusos:
+        q.lugares = [(*ponto(x[:3]), *(v for k in range(3, len(x), 3) for v in dire(x[k:k + 3]))) for x in q.lugares]
+
+
+def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict) -> None:
+    """Os elementos andaram junto com o detalhe (`novos`: {id: elemento já no lugar novo}): o que valia continua valendo."""
+    fora = vencidos(edificio, antes)
+    depois.assinaturas = {i: assinatura(edificio, novos[i]) if i in novos and i not in fora else a for i, a in antes.assinaturas.items()}
 
 
 def vencidos(edificio, detalhamento) -> set[str]:

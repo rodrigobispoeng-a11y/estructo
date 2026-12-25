@@ -608,7 +608,7 @@ def verificar_tercas_do_topo(pior: _Pior, d: DadosBarra, por_terca: dict[str, fl
     forcas = {c: componente_na_terca(d, f) for c, f in por_terca.items()}
     if max(forcas.values(), default=0.0) <= 1e-6:
         return
-    casos = [("Terça da cumeeira", "Esbeltez da terça da cumeeira", d.carga_cumeeira, 1.0)]
+    casos = [(CUMEEIRA, "Esbeltez da terça da cumeeira", d.carga_cumeeira, 1.0)]
     if d.travamentos == 2:
         casos.append(("Penúltima terça", "", 1.0, -1.0))
     for nome, esbeltez, fracao, sinal in casos:
@@ -624,12 +624,12 @@ def verificar_tercas_do_topo(pior: _Pior, d: DadosBarra, por_terca: dict[str, fl
         for v in r.verificacoes:
             if v.nome == "Esbeltez" and esbeltez and ("Esbeltez" not in pior.itens or v.aproveitamento > pior.itens["Esbeltez"].aproveitamento):
                 pior(replace(v, nome=esbeltez))
-            elif v.nome in LIGACOES_DA_TERCA:                                     # a mesma linha, com a força a mais
-                pior(replace(v, modo=f"{v.modo} ({nome.lower()})"))
+            elif v.nome in TAMBEM_NO_TOPO:                                        # a mesma linha, com a força a mais
+                pior(replace(v, modo=f"{v.modo} ({nome.lower()})".strip()))
 
 
-AXIAL = "Axial com flexão"
-LIGACOES_DA_TERCA = ("Parafusos do transpasse", "Furos do transpasse", "Parafusos do suporte", "Furos do suporte")
+AXIAL, CUMEEIRA, ALMA_TRANSPASSE = "Axial com flexão", "Terça da cumeeira", "Alma no transpasse (M e V)"
+TAMBEM_NO_TOPO = ("Flexão com cortante", ALMA_TRANSPASSE, "Parafusos do transpasse", "Furos do transpasse", "Parafusos do suporte", "Furos do suporte")
 # o que não muda com o perfil da terça: fica fora da busca do mais leve
 FORA_DA_BUSCA = {"Linha de corrente", "Corrente inclinada", "Escora da cumeeira", "Esbeltez da escora", "Parafusos do transpasse",
                  "Parafusos do suporte"}
@@ -747,7 +747,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem, axiais: dict[
     itens = pior.itens.values()
     if dobrada:
         itens = [replace(v, item=_ITEM_DOBRADO.get(v.item, v.item)) for v in itens]
-    avisos = _avisos(d, s, tem_my, ligacoes)
+    avisos = _avisos(d, s, tem_my, ligacoes, CUMEEIRA in pior.itens)
     if dobrada:
         avisos = [*_avisos_do_caixao(d, s, comprime, traciona), *_avisos_da_cantoneira(d, s, comprime, traciona), *avisos]
     if sem_anexo_f:
@@ -805,13 +805,15 @@ def _reacoes(e: Esforcos, d: DadosBarra, p: float) -> tuple[float, float, float,
     return esquerda, -float(e.vy[-1]) + (p if d.posicao_p > d.vao - 1e-6 else 0.0), float(e.mx[0]), float(e.mx[-1])
 
 
-def _avisos_da_cumeeira(d: DadosBarra) -> list[str]:
+def _avisos_da_cumeeira(d: DadosBarra, verificada: bool) -> list[str]:
     if d.esquema == BALANCO:
         return ["No balanço, a corrente inclinada e a escora da cumeeira não estão verificadas."]
     if d.travamentos > 2:
         return ["Com três ou mais linhas de corrente no vão, a corrente inclinada e a escora da cumeeira não estão verificadas."]
     if not d.espacamento_tercas:
         return ["A corrente inclinada e a escora da cumeeira não estão verificadas: falta o espaçamento das terças."]
+    if not verificada:
+        return ["Sem linha de corrente no vão ou sem força nela: a corrente inclinada e a terça da cumeeira não entram na conta."]
     a = [] if d.escora else ["A escora da cumeeira não está verificada: falta o perfil dela."]
     a.append("O topo das correntes inclinadas comprime a terça da cumeeira, de um pórtico ao outro. Ela está verificada com o mesmo perfil e "
              f"{100 * d.carga_cumeeira:.0f} % da carga das outras.")
@@ -840,7 +842,7 @@ def _avisos_da_cantoneira(d: DadosBarra, s: SecaoAco, comprime: bool, traciona: 
     return a
 
 
-def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = None) -> list[str]:
+def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = None, cumeeira: bool = False) -> list[str]:
     a = []
     if ligacoes is not None:
         cada = f"{d.vao / (ligacoes + 1):.2f}".replace(".", ",")
@@ -861,7 +863,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
     if dobrada and not d.apoio_p and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("Alma sem esmagamento sob P: a carga está ligada na alma. Carga sobre a mesa pede o comprimento em que ela assenta.")
     if d.corrente_tercas:
-        a += _avisos_da_cumeeira(d)
+        a += _avisos_da_cumeeira(d, cumeeira)
     if not dobrada and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("A alma sob a carga concentrada e nos apoios (5.7) não está verificada.")
     if s.soldado:

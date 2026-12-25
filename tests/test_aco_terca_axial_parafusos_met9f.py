@@ -113,7 +113,7 @@ def test_espessuras_diferentes_o_furo_da_mais_fina_manda():
 
 
 # --- força axial --------------------------------------------------------------------------------------------------------
-def _viga_coluna(linha: tc.Linha, q: float, n: float, ei: float, por_vao: int = 40) -> np.ndarray:
+def _viga_coluna(linha: tc.Linha, q: float, n: float, ei: float, por_vao: int = 40, carregados: tuple[int, ...] | None = None) -> np.ndarray:
     """Momentos da linha com a rigidez geométrica da força axial (kN, m); `ei` do perfil de inércia relativa 1."""
     x = np.unique(np.round(np.concatenate([np.linspace(a, b, por_vao + 1) for a, b in zip(linha.apoios, linha.apoios[1:], strict=False)]
                                           + [np.array(linha.transpasse(k)) for k in range(1, len(linha.vaos))]), 9))
@@ -126,7 +126,8 @@ def _viga_coluna(linha: tc.Linha, q: float, n: float, ei: float, por_vao: int = 
                                       [6 * h, 2 * h * h, -6 * h, 4 * h * h]])
         kg = n / (30 * h) * np.array([[36, 3 * h, -36, 3 * h], [3 * h, 4 * h * h, -3 * h, -h * h], [-36, -3 * h, 36, -3 * h],
                                       [3 * h, -h * h, -3 * h, 4 * h * h]])
-        fe = q * h * np.array([1 / 2, h / 12, 1 / 2, -h / 12])
+        vao = int(np.searchsorted(linha.apoios, meio)) - 1
+        fe = (q if carregados is None or vao in carregados else 0.0) * h * np.array([1 / 2, h / 12, 1 / 2, -h / 12])
         k[g, g] += ke - kg
         f[g] += fe
         elementos.append((g, ke - kg, fe))
@@ -191,6 +192,17 @@ def test_forca_axial_passa_pelos_parafusos_do_transpasse():
     assert _passos(_de(r, "Furos do transpasse"))["e"] == pytest.approx(40.0)          # a força inclinada também rasga para a ponta
 
 
+def test_carga_alternada_passa_pouco_do_b1():
+    """Só os vãos ímpares carregados: o vão do meio, descarregado, tem na segunda ordem um momento negativo maior que B1·M (D-3069.2)."""
+    ei = E * 1e3 * do.pela_designacao(TERCA.perfil).ix
+    linha = tc.Linha((6.0,) * 3, ((0.6, 0.6),) * 2, (1.0,) * 3)
+    ne = math.pi ** 2 * ei / 36
+    for fracao, limite in ((0.2, 1.10), (0.5, 1.28)):
+        primeira, segunda = (_viga_coluna(linha, 1.0, k * ne, ei, carregados=(0, 2)) for k in (0.0, fracao))
+        b1 = 1 / (1 - fracao)
+        assert segunda.max() <= b1 * primeira.max() and 1.0 < segunda.min() / (b1 * primeira.min()) < limite
+
+
 # --- terça da cumeeira --------------------------------------------------------------------------------------------------
 CUMEEIRA = replace(TERCA, esquema=bc.BIAPOIADA, inclinacao=10.0, variavel=bc.Carga(q=0.6), corrente_tercas=6, corrente_diametro=D,
                    espacamento_tercas=1.5)
@@ -237,13 +249,46 @@ def test_mais_leve_conta_a_cumeeira_e_nao_o_corte_do_parafuso():
     r = bc.mais_leve(d, [pf.UE_DOBRADO])
     assert _de(r, "Terça da cumeeira").ok and _de(r, "Furos do transpasse").ok
     carregada = bc.mais_leve(replace(d, corrente_tercas=30), [pf.UE_DOBRADO])
-    assert carregada is None or bc.massa(carregada.secao) >= bc.massa(r.secao)
+    assert carregada is not None and bc.massa(carregada.secao) >= bc.massa(r.secao)
 
 
 def test_furos_que_nao_cabem_na_alma_dizem_o_motivo():
+    """Reprova a linha dos furos e deixa o resto da conta de pé."""
     with pytest.raises(NaoPrevisto, match="não cabem na alma"):
-        bc.calcular(replace(TERCA, parafusos_ponta=4, parafuso_entre=0.08))
+        pt.conferir_furos(D, 4, 0.08, 0.04, 0.192)
+    r = bc.calcular(replace(TERCA, parafusos_ponta=4, parafuso_entre=0.08))
+    assert not _de(r, "Furos do transpasse").ok and "não cabem na alma" in _de(r, "Furos do transpasse").modo and _de(r, bc.MX).ok
 
+
+def test_ponta_curta_do_perfil_leva_a_forca_dos_parafusos():
+    """Transpasse mínimo em chapa de 1,2 mm. O momento do apoio vem da linha; a força na ponta é M/2 em 0,26 m. O cortante passa do
+    resistente e reprova, com ou sem a verificação dos parafusos."""
+    d = replace(TERCA, perfil="Ze 200 × 65 × 20 × 1,20", variavel=bc.Carga(q=0.8), transpasses=(0.3,) * 3)
+    for diametro in (D, 0.0):
+        r = bc.calcular(replace(d, parafuso_diametro=diametro))
+        m = -r.ultimas[0][1].mx.min()
+        # 9.8.3: h/t = (200 − 4·1,2)/1,2 = 162,7 > 1,4·√(5·E/fy) = 80,8, logo V = 0,905·E·5·t³/h/1,1
+        vrd = 0.905 * E * 5 * 0.0012 ** 3 / 0.1952 / 1.1 * 1000
+        p = _passos(_de(r, bc.ALMA_TRANSPASSE))
+        assert p["Força na ponta do perfil"] == pytest.approx(m / 2 / 0.26) and p["Vrd"] == pytest.approx(vrd, rel=1e-3)
+        assert p["Força na ponta do perfil"] > 1.15 * vrd and not r.ok
+
+
+def test_lados_diferentes_do_transpasse_na_conta_inteira():
+    """0,3 m para o vão extremo e 0,9 m para o interno. No 1º apoio interno a ponta à direita é a do perfil do vão extremo (braço 0,86) e a da esquerda, a
+    do interno (0,26). O perfil da direita entrega ao suporte o cortante do seu lado mais a sua ponta menos a do outro; o da esquerda levanta."""
+    r = bc.calcular(replace(TERCA, transpasses=(0.3, 0.9, 0.6), apoio=0.08))
+    e = r.ultimas[0][1]
+    i = np.flatnonzero(np.isclose(e.x, 6.0))
+    m, antes, depois = -e.mx[i[0]], e.vy[i[0]], e.vy[i[-1]]
+    curta, longa = m / 2 / 0.26, m / 2 / 0.86
+    v = _de(r, "Parafusos do transpasse")
+    assert v.solicitante == pytest.approx(curta / 2) and min(v.x, 18.0 - v.x) == pytest.approx(6.0 - 0.26)
+    da_direita = depois + curta - longa
+    alma = _de(r, "Alma no apoio interno")
+    um = do.forca_concentrada(r.secao, aco(CF30), 0.08, interna=True).rd
+    assert alma.aproveitamento == pytest.approx(da_direita / um) and da_direita > depois - antes
+    assert _de(r, "Parafusos do suporte").solicitante == pytest.approx((da_direita - (depois - antes)) / 2)
 
 def test_distancia_automatica_cabe_na_alma():
     """Alma plana de 192 mm: 80 mm. De 92 mm: 92 − 14,2 − 25,4 = 52,4, ou seja 50 mm. Quatro parafusos em 192 mm: 152,4/3 = 50 mm."""
@@ -251,3 +296,10 @@ def test_distancia_automatica_cabe_na_alma():
     assert pt.distancia_automatica(D, 4, 0.192) == pytest.approx(0.05)
     r = bc.calcular(replace(TERCA, parafusos_ponta=4))
     assert _passos(_de(r, "Parafusos do transpasse"))["Entre centros"] == pytest.approx(50.0)
+
+
+def test_sem_corrente_no_vao_nao_diz_que_verificou_a_cumeeira():
+    for troca in ({"travamentos": 0}, {"inclinacao": 0.0}):
+        r = bc.calcular(replace(CUMEEIRA, **troca))
+        assert "Terça da cumeeira" not in {v.nome for v in r.verificacoes} and not any("Ela está verificada" in a for a in r.avisos)
+        assert any("não entram na conta" in a for a in r.avisos)

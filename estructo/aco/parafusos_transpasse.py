@@ -38,14 +38,13 @@ def furo_padrao(d: float) -> float:
 def conferir_furos(d: float, quantos: int, entre: float, borda: float, alma_plana: float) -> None:
     """10.3.3.1, numa linha vertical de furos: 2·d livres entre eles, d até a ponta do perfil, e todos na parte plana da alma."""
     dh = furo_padrao(d)
+    ocupado = (quantos - 1) * entre + dh + 2 * d
+    if ocupado > alma_plana + 1e-9:
+        raise NaoPrevisto(f"{quantos} parafusos não cabem na alma: pedem {ocupado * 1000:.0f} mm e ela tem {alma_plana * 1000:.0f} mm")
     if quantos > 1 and entre - dh < 2 * d - 1e-9:
         raise ValueError(f"os parafusos estão perto demais: pelo menos {(2 * d + dh) * 1000:.0f} mm entre centros")
     if borda - dh / 2 < d - 1e-9:
         raise ValueError(f"o parafuso está perto demais da ponta do perfil: pelo menos {(d + dh / 2) * 1000:.0f} mm")
-    ocupado = (quantos - 1) * entre + dh + 2 * d
-    if ocupado > alma_plana + 1e-9:
-        raise NaoPrevisto(f"{quantos} parafusos a cada {entre * 1000:.0f} mm não cabem na alma: pedem {ocupado * 1000:.0f} mm de parte plana e ela "
-                          f"tem {alma_plana * 1000:.0f} mm")
 
 
 def distancia_automatica(d: float, quantos: int, alma_plana: float) -> float:
@@ -61,13 +60,13 @@ def corte(d: float, classe: str) -> Resistencia:
                         [Passo("d", d * 1000, "mm"), Passo("Ab", area * 1e4, "cm²", "10.3.7"), Passo("fub", f, "MPa", "Tabela 16")])
 
 
-def furo(d: float, t: float, fu: float, e: float) -> Resistencia:
-    """10.3.4 e 10.3.5 numa chapa. `e` (m): do centro do furo à borda mais próxima, do furo vizinho ou da ponta, na direção da força."""
-    if t > ESPESSURA_MAXIMA + 1e-9:                                         # NBR 8800, 6.3.3.3, com a distância livre
+def furo(d: float, t: float, fu: float, e: float, mais_fina: float | None = None) -> Resistencia:
+    """10.3.4 e 10.3.5 numa chapa. `mais_fina` (m): a menor espessura da ligação, que escolhe a norma. `e` (m): do centro do furo à borda mais próxima, do furo vizinho ou da ponta, na direção da força."""
+    if (mais_fina or t) > ESPESSURA_MAXIMA + 1e-9:                                         # NBR 8800, 6.3.3.3, com a distância livre
         lf = e - furo_padrao(d) / 2
         r = lg.contato(0.0, lf * 1000, d * 1000, t * 1000, fu)
         return Resistencia(r.rd, "Pressão de contato no furo (NBR 8800)", (("Pressão de contato no furo (NBR 8800)", r.rd),), r.passos)
-    alfa = 0.183 * t * 1000 + 1.53
+    alfa = 0.183 * min(t, ESPESSURA_MAXIMA) * 1000 + 1.53
     return _resistencia([("Esmagamento do furo", alfa * d * t * fu / GAMA_CONTATO * KN), ("Rasgamento da chapa", t * e * fu / GAMA_RASGAMENTO * KN)],
                         [Passo("t", t * 1000, "mm"), Passo("αe", alfa, "", "10.3.5"), Passo("e", e * 1000, "mm", "10.3.4"), Passo("fu", fu, "MPa")])
 

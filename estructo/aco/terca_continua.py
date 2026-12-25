@@ -374,8 +374,40 @@ def _anotar(pior: bc._Pior, nome: str, casos: list[_Caso], e: Esforcos, y: np.nd
             pior(Verificacao(nome, abs(float(y[i])), c.r.rd / c.parte, unidade, float(razao[i]), combo, c.r.modo, float(e.x[i]), item, passos))
 
 
-def _alma_nos_apoios(pior: bc._Pior, t: _Terca, e: Esforcos, combo: str) -> None:
-    """Esmagamento da alma com a mesa apoiada (Anexo D). No apoio interno, cada perfil leva a sua parte da reação."""
+def _forcas_no_transpasse(t: _Terca, e: Esforcos, k: int, b1x: float) -> tuple[pt.ForcasNoApoio, tuple[float, float], float, tuple[float, float]]:
+    """No apoio interno `k`: forças, parte da inércia de cada perfil, momento da linha e braço até os parafusos da ponta de cada um. A ponta do
+    perfil que vem da esquerda fica à direita do apoio."""
+    a, dupla, borda = t.linha.apoios[k], t.perfis[k - 1:k + 1], t.d.parafuso_borda
+    i = np.flatnonzero(np.abs(e.x - a) < 1e-6)
+    ix, (esquerda, direita) = sum(s.ix for s in dupla), t.linha.transpasses[k - 1]
+    m, bracos = b1x * float(e.mx[i[0]]), (direita - borda, esquerda - borda)
+    if min(bracos) <= 0:
+        raise ValueError("os parafusos da ponta do transpasse estão além do apoio: diminua a distância até a ponta do perfil")
+    partes = tuple(s.ix / ix for s in dupla)
+    return pt.forcas_no_apoio(m, float(e.vy[i[0]]), float(e.vy[i[-1]]), partes, bracos), partes, m, bracos
+
+
+def _alma_no_transpasse(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str) -> None:
+    """9.8.4 em cada perfil junto do apoio interno. A ponta que passa do apoio leva até os parafusos dela a força que equilibra o momento do
+    perfil, em geral maior que a sua parte do cortante da linha."""
+    if not any(t.d.transpasses):
+        return
+    for k in range(1, len(t.perfis)):
+        f, partes, m, _ = _forcas_no_transpasse(t, e, k, b1x)
+        # cortante de cada perfil dos dois lados do apoio: na ponta, a força dela; no outro lado, o que falta para o suporte
+        for j, s in enumerate(t.perfis[k - 1:k + 1]):
+            cortante = max(abs(f.pontas[j]), abs(f.perfis[j] - f.pontas[j]))
+            m0, v = _so_escoamento(do.flexao_x(s, t.aco, 0.0, sinal=1 if m > 0 else -1)).rd, do.cortante_y(s, t.aco)
+            total = do.momento_e_cortante(partes[j] * m, m0, cortante, v.rd)
+            pior(Verificacao(bc.ALMA_TRANSPASSE, total, 1.0, "", total, combo, "", t.linha.apoios[k], "9.8.4",
+                             (ba.Passo("Momento do perfil no apoio", abs(partes[j] * m), "kN·m"), ba.Passo("M0,rd", m0, "kN·m"),
+                              ba.Passo("Força na ponta do perfil", abs(f.pontas[j]), "kN"), ba.Passo("Cortante do perfil", cortante, "kN"),
+                              ba.Passo("Vrd", v.rd, "kN"))))
+
+
+def _alma_nos_apoios(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str) -> None:
+    """Esmagamento da alma com a mesa apoiada (Anexo D). No apoio interno, cada perfil leva a sua parte da reação, pela inércia ou pelo equilíbrio
+    das pontas do transpasse, a maior."""
     if not t.d.apoio:
         return
     for k, a in enumerate(t.linha.apoios):
@@ -383,7 +415,8 @@ def _alma_nos_apoios(pior: bc._Pior, t: _Terca, e: Esforcos, combo: str) -> None
         interno = 0 < k < len(t.perfis)
         if interno and any(t.d.transpasses):
             dupla = t.perfis[k - 1:k + 1]
-            partes = [(s, s.ix / sum(o.ix for o in dupla)) for s in dupla]
+            entregue, inercia = _forcas_no_transpasse(t, e, k, b1x)[:2]
+            partes = [(s, max(p, r / f if f > 1e-6 else p)) for s, p, r in zip(dupla, inercia, entregue.perfis, strict=True)]
         else:
             partes = [(t.perfis[min(k, len(t.perfis) - 1)], 1.0)]
         for s, parte in partes:
@@ -432,7 +465,7 @@ def _parafusos(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str) -
     """Parafusos na alma: nas pontas do transpasse e nos suportes. Força e resistência de um parafuso."""
     d, linha, aco = t.d, t.linha, t.aco
     diam = d.parafuso_diametro
-    if not diam:
+    if not diam or t.perfis[0].forma == pd.CARTOLA:                                  # a cartola é presa pelas abas
         return
     corrida = not any(d.transpasses)
     r_corte = pt.corte(diam, d.parafuso_classe)
@@ -441,17 +474,22 @@ def _parafusos(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str) -
         na_ponta, alma = nome == "transpasse", min(do.alma_plana(s) for s, _ in nos_furos)
         centros = d.parafuso_entre or pt.distancia_automatica(diam, quantos, alma)
         entre = centros - pt.furo_padrao(diam) / 2                                   # do centro à borda do furo vizinho
-        pt.conferir_furos(diam, quantos, centros, d.parafuso_borda, alma)
+        try:
+            pt.conferir_furos(diam, quantos, centros, d.parafuso_borda, alma)
+        except ba.NaoPrevisto as motivo:                                             # reprova os furos, não a conta toda
+            pior(Verificacao(f"Furos do {nome}", corte / quantos, 0.0, "kN", math.inf, combo, str(motivo), x, "10.3.3"))
+            return
         distancias = ([entre] if quantos > 1 else []) + ([d.parafuso_borda] if na_ponta and (axial or quantos == 1) else [])
         # um parafuso só no suporte: na vertical não há borda perto, e a mesa segura a alma
         e_min = min(distancias, default=alma / 2)
-        passos = (*passos, ba.Passo("Parafusos", quantos), *([ba.Passo("Entre centros", centros * 1000, "mm")] if quantos > 1 else []))
+        passos = (*passos, ba.Passo("Parafusos", quantos), *([ba.Passo("Entre centros", centros * 1000, "mm")] if quantos > 1 else []),
+                  ba.Passo("Força na linha de parafusos", corte, "kN"), ba.Passo("Força em cada parafuso", corte / quantos, "kN"))
         if corte > 1e-6:
             pior(Verificacao(f"Parafusos do {nome}", corte / quantos, r_corte.rd, "kN", corte / quantos / r_corte.rd, combo, r_corte.modo, x, "10.3.7",
                              (*passos, *r_corte.passos)))
         for s, f in nos_furos:
             if f > 1e-6:
-                r = pt.furo(diam, s.tw, aco.fu, e_min)
+                r = pt.furo(diam, s.tw, aco.fu, e_min, min(o.tw for o, _ in nos_furos))
                 pior(Verificacao(f"Furos do {nome}", f / quantos, r.rd, "kN", f / quantos / r.rd, combo, r.modo, x, "10.3.4 e 10.3.5",
                                  (*passos, *r.passos)))
 
@@ -466,20 +504,21 @@ def _parafusos(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str) -
                       (ba.Passo("Reação", abs(reacao), "kN"),))
             continue
         dupla = t.perfis[k - 1:k + 1]
-        ix, area = sum(s.ix for s in dupla), sum(s.area for s in dupla)
-        esquerda, direita = linha.transpasses[k - 1]
-        m = b1x * float(e.mx[i[0]])
-        bracos = (direita - d.parafuso_borda, esquerda - d.parafuso_borda)           # a ponta do perfil da esquerda fica à direita do apoio
-        f = pt.forcas_no_apoio(m, antes, depois, tuple(s.ix / ix for s in dupla), bracos)
-        for s, vertical, braco, x in zip(dupla, f.pontas, bracos, (a + bracos[0], a - bracos[1]), strict=True):
+        area = sum(s.area for s in dupla)
+        f, partes, m, bracos = _forcas_no_transpasse(t, e, k, b1x)
+        for s, parte, vertical, braco, x in zip(dupla, partes, f.pontas, bracos, (a + bracos[0], a - bracos[1]), strict=True):
             axial = abs(e.n) * s.area / area
             total = math.hypot(vertical, axial)
-            passos = [ba.Passo("Momento do perfil no apoio", abs(m) * s.ix / ix, "kN·m"), ba.Passo("Braço até o apoio", braco, "m"),
+            passos = [ba.Passo("Momento do perfil no apoio", abs(m) * parte, "kN·m"), ba.Passo("Braço até o apoio", braco, "m"),
                       ba.Passo("Força na ponta", abs(vertical), "kN")]
             if axial > 1e-6:
                 passos.append(ba.Passo("Parte da força axial", axial, "kN"))
             grupo("transpasse", d.parafusos_ponta, total, [(o, total) for o in dupla], x, tuple(passos), axial)
-        if not pela_mesa:
+        if pela_mesa:                                                                # com lados bem diferentes, um dos perfis levanta
+            levanta = [(s, -v) for s, v in zip(dupla, f.perfis, strict=True) if v < -1e-6]
+            if levanta:
+                grupo("suporte", d.parafusos_suporte, levanta[0][1], levanta, a, (ba.Passo("Perfil que levanta", levanta[0][1], "kN"),))
+        else:
             grupo("suporte", d.parafusos_suporte, max(abs(reacao), *map(abs, f.perfis)),
                   [(s, abs(v)) for s, v in zip(dupla, f.perfis, strict=True)], a, (ba.Passo("Reação", abs(reacao), "kN"),))
 
@@ -580,7 +619,8 @@ def calcular(d: DadosBarra, s: SecaoAco, aco: Aco, axiais: dict[str, float] | No
             if n:
                 passos = [ba.Passo("Nsd/Nrd", float(axial[i]), "", "9.9"), *passos, ba.Passo("B1x", b1x, "", "8800, C.2.2"), ba.Passo("B1y", b1y, "", "8800, C.2.2")]
             pior(Verificacao(bc.AXIAL if n else "Flexão nos dois planos", total, 1.0, "", total, combo, "", float(e.x[i]), "9.9", tuple(passos)))
-        _alma_nos_apoios(pior, t, e, combo)
+        _alma_nos_apoios(pior, t, e, b1x, combo)
+        _alma_no_transpasse(pior, t, e, b1x, combo)
         _parafusos(pior, t, e, b1x, combo)
     if comprime or traciona:
         _esbeltez(pior, t, comprime)
@@ -594,10 +634,10 @@ def calcular(d: DadosBarra, s: SecaoAco, aco: Aco, axiais: dict[str, float] | No
         ("Variável", not d.variavel.nula, acoes[bc.Q]), ("Vento", not d.vento.nula, acoes[bc.V])) if tem)
     peso = sum(k * (b - a) for k, (a, b) in zip(massas, map(linha.perfil_do_vao, range(len(massas))), strict=True))
     return bc.ResultadoBarra(d, s, aco, tuple(sorted(pior.itens.values(), key=lambda v: -v.aproveitamento)), tuple(ultimas), tuple(servico), por_acao,
-                             tuple(_avisos(t, tem_my, corrida, comprime or traciona)), None, peso)
+                             tuple(_avisos(t, tem_my, corrida, comprime or traciona, bc.CUMEEIRA in pior.itens)), None, peso)
 
 
-def _avisos(t: _Terca, tem_my: bool, corrida: bool, tem_n: bool) -> list[str]:
+def _avisos(t: _Terca, tem_my: bool, corrida: bool, tem_n: bool, cumeeira: bool) -> list[str]:
     d, a = t.d, []
     if d.succao_na_telha:
         try:
@@ -606,7 +646,7 @@ def _avisos(t: _Terca, tem_my: bool, corrida: bool, tem_n: bool) -> list[str]:
             a.append("Anexo F: confira a telha, os parafusos e o travamento das duas mesas nos apoios (F.1, f e h a l).")
         except ba.NaoPrevisto as motivo:
             a.append(f"Sucção sem o Anexo F: {motivo}. Vale a flambagem lateral entre travamentos.")
-    if not d.parafuso_diametro:
+    if not d.parafuso_diametro or t.perfis[0].forma == pd.CARTOLA:
         a.append(f"Os parafusos {'do suporte' if corrida else 'do transpasse e do suporte'} não estão verificados.")
     else:
         a.append("Parafusos: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")
@@ -618,4 +658,4 @@ def _avisos(t: _Terca, tem_my: bool, corrida: bool, tem_n: bool) -> list[str]:
     if d.apoio:
         a.append("Mesa apoiada nos apoios internos: o momento junto com o esmagamento da alma não está verificado (a NBR 14762 não traz a "
                  "interação). O suporte preso na alma evita esse estado-limite.")
-    return [*a, *bc._avisos(d, t.perfis[0], tem_my)]
+    return [*a, *bc._avisos(d, t.perfis[0], tem_my, cumeeira=cumeeira)]

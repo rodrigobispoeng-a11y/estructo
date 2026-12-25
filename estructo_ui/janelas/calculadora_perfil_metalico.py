@@ -463,7 +463,8 @@ class CalculadoraPerfilMetalico(QWidget):
     def _mostrar_campos_da_familia(self) -> None:
         for w in (self.corrente_diametro, self.espacamento_tercas, self.escora):
             w.setEnabled(self.corrente_tercas.value() > 0)
-        self.carga_cumeeira.setEnabled(self.corrente_tercas.value() > 0 and self.espacamento_tercas.value() > 0)
+        self.carga_cumeeira.setEnabled(self.corrente_tercas.value() > 0 and self.espacamento_tercas.value() > 0
+                                       and 1 <= self.travamentos.value() <= 2 and self.esquema.currentText() != bc.BALANCO)
         for w in self.dos_parafusos:
             w.setEnabled(self.parafuso_diametro.currentData() > 0)
         com_transpasse = any(w.value() for w in self.transpasses if w.isEnabled())

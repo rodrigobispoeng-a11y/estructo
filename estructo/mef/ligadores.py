@@ -100,7 +100,6 @@ class Lei:
     corte: float
     fy_abre: float = np.inf
     fy_corte: float = np.inf
-    corte2: float | None = None                                 # na direção t2, quando difere (só em ligador elástico ao corte)
 
 
 class Ligadores:
@@ -110,6 +109,7 @@ class Ligadores:
     def __init__(self) -> None:
         self._itens: list = []
         self.lotes: list[_Lote] = []
+        self.solo: list[int] = []                                 # nós com ligador ao chão: o ponto A deles tem peso zero
 
     def novo(self, a: Ponto, b: Ponto, eixos: np.ndarray, lei: Lei) -> int:
         """`eixos` (3, 3): linhas normal (de A para B), t1 e t2. Devolve o número do ligador."""
@@ -122,6 +122,13 @@ class Ligadores:
         self.lotes = [_Lote([self._itens[j] for j in k], k) for k in (np.flatnonzero(n <= 8), *(np.flatnonzero(n == v) for v in
                                                                                              np.unique(n[n > 8]))) if len(k)]
         return self
+
+    def forca_tentada(self) -> np.ndarray:
+        """Como `forca`, na última avaliação, aceita ou não."""
+        f = np.zeros((len(self._itens), 3))
+        for lote in self.lotes:
+            f[lote.quais] = lote.tentativa[1]
+        return f
 
     @property
     def forca(self) -> np.ndarray:
@@ -143,9 +150,16 @@ class _Lote:
             self.b[j, :, :6 * len(nos)] = b
         self.abre, self.fecha, self.corte, self.fya, self.fyc = (np.array([getattr(i[2], c) for i in itens]) for c in
                                                                  ("abre", "fecha", "corte", "fy_abre", "fy_corte"))
-        self.k2 = np.array([i[2].corte if i[2].corte2 is None else i[2].corte2 for i in itens])
         self.aceito = np.zeros((n, 5))                          # δp normal, δp1, δp2 e o encruamento de cada uma das duas direções
         self.forca = np.zeros((n, 3))
+        self.rigidez_inicial = self.avaliar(np.zeros(int(self.gl.max()) + 1), True)[1]
+
+    def rigidez_do_estado(self) -> np.ndarray:
+        """A rigidez elástica do último estado aceito: haste puxada, contato fechado e corte; aberto não segura."""
+        C = np.zeros((len(self.forca), 3, 3))
+        C[:, 0, 0] = np.where(self.forca[:, 0] > 0, self.abre, np.where(self.forca[:, 0] < 0, self.fecha, 0.0))
+        C[:, 1, 1] = C[:, 2, 2] = self.corte
+        return np.einsum("nia,nij,njb->nab", self.b, C, self.b, optimize=True)
 
     def avaliar(self, u: np.ndarray, matriz: bool):
         d = np.einsum("nij,nj->ni", self.b, u[self.gl])
@@ -168,11 +182,11 @@ class _Lote:
         f[:, 0], C[:, 0, 0] = fn, kn
         # corte: isótropo nas duas direções
         dt = d[:, 1:] - est[:, 1:3]
-        ft = np.column_stack([self.corte, self.k2]) * dt
+        ft = self.corte[:, None] * dt
         fm = np.linalg.norm(ft, axis=1)
         h = ENCRUAMENTO * self.corte
         lim = self.fyc + h * est[:, 4]
-        C[:, 1, 1], C[:, 2, 2] = self.corte, self.k2
+        C[:, 1, 1] = C[:, 2, 2] = self.corte
         esc = fm > lim * (1 + 1e-12)
         if esc.any():
             k, he, t = self.corte[esc], h[esc], ft[esc] / fm[esc][:, None]

@@ -951,7 +951,7 @@ class DetalhesTipicosMixin:
 
     def _aplicar_no_tipo(self, objetos, alteracoes: dict) -> bool:
         """Grava as alterações do painel nos objetos (de um tipo só); False se o domínio recusou."""
-        nervura = {k: alteracoes[k] for k in jel.CAMPOS_NERVURA if k in alteracoes}
+        nervura = {k: alteracoes[k] for k in jel.CAMPOS_ALVEOLAR if k in alteracoes}
         if nervura and objetos and all(isinstance(o, jel.AtributosLaje) for o in objetos):    # P.11a: pelo domínio
             alteracoes = {k: v for k, v in alteracoes.items() if k not in nervura}
             if not self._aplicar_nervura(objetos, nervura):
@@ -962,6 +962,8 @@ class DetalhesTipicosMixin:
             return self._aplicar_pelo_dominio(objetos, alteracoes)
         if "ocorrencia" in alteracoes or any(getattr(o, "na_ocorrencia", lambda: False)() for o in objetos):
             return self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
+        if any(getattr(o, "_elemento", None) and getattr(o._elemento(), "grupo_perfil", "") for o in objetos):  # noqa: SLF001 (MET.21h)
+            return self._aplicar_no_grupo(objetos, alteracoes)
         # o sinal do Qt devolve o dicionário em ordem alfabética: volta à ordem dos campos (o
         # escopo da seção do pilar vem antes das dimensões)
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
@@ -996,6 +998,32 @@ class DetalhesTipicosMixin:
             self.projeto.registrar_alteracao()
         return True
 
+    def _aplicar_no_grupo(self, objetos, alteracoes: dict) -> bool:
+        """MET.21h: a viga ou o pilar de um grupo de perfis muda pelo domínio, que leva o que é comum às outras peças do grupo."""
+        import copy
+
+        from estructo.modelo import comandos as cm
+        ids = {o._elemento().id for o in objetos}                               # noqa: SLF001
+        e = next(x for x in self.projeto.edificios
+                 if any(y.id in ids for y in (*x.pilares, *(v for pav in x.pavimentos for v in pav.vigas))))
+        ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes if c not in self.inspector.campos]
+        entradas = []
+        for objeto in objetos:
+            x = objeto._elemento()                                              # noqa: SLF001
+            tipo, pav, _k, _o = cm.localizar(e, x.id)
+            antes = copy.deepcopy(x)
+            try:
+                for chave in ordem:
+                    objeto[chave] = alteracoes[chave]
+                depois = copy.deepcopy(x)
+            finally:
+                for nome in vars(antes):                                        # o modelo só muda pelo comando
+                    setattr(x, nome, copy.deepcopy(getattr(antes, nome)))
+            entradas.append(cm.Entrada(x.id, tipo, pav, antes=antes, depois=depois))
+        feito = self._executar_dominio(cm.Diferenca("Alterar propriedades", e.id, alterados=tuple(entradas)))
+        self._ao_selecionar()
+        return bool(feito)
+
     def _aplicar_nervura(self, objetos, campos: dict) -> bool:
         """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""
         import math
@@ -1004,10 +1032,18 @@ class DetalhesTipicosMixin:
         e = next((x for x in self.projeto.edificios if any(lajes[0] in p.lajes for p in x.pavimentos)), None)
         if e is None:
             return False
+        angulo = math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos else None
         try:
+            if all(lj.nervura.painel is not None for lj in lajes):                      # PRE.8: redistribui os painéis
+                from estructo.modelo import alveolares
+                criterios = {k: campos[f"nervura_{k}"] for k in ("apoio", "ate") if f"nervura_{k}" in campos}
+                if "nervura_armacao" in campos:
+                    armacao = campos["nervura_armacao"]
+                    criterios["armacao"] = "" if armacao == jel.ARMACAO_AUTOMATICA else armacao
+                return bool(self._executar_dominio(alveolares.alterar(e, [lj.id for lj in lajes], campos.get("nervura_capa"), angulo,
+                                                                      **criterios)))
             dif = alterar_nervura(e, [lj.id for lj in lajes], capa=campos.get("nervura_capa"),
-                                  angulo=(math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos
-                                          else None))
+                                  angulo=angulo)
         except (ValueError, ComandoRecusado) as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False

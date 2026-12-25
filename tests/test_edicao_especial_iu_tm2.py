@@ -271,7 +271,7 @@ def test_ajustar_e_cortar_pelos_cliques_da_planta(janela):
     assert "escolha antes" in j.statusBar().currentMessage()
     _escolher(j, v1)
     j.registro.executar("editar.ajustar_ponta")
-    assert planta.comando == "ajustar_ponta"
+    assert planta.comando == "ajustar_pecas"
     planta.ponto_escolhido((12.0, -1.0))
     planta.ponto_escolhido((12.0, 1.0))
     assert v1.pontos[-1] == (12.0, 0.0) and planta.comando is None

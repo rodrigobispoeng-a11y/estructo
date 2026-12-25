@@ -1404,7 +1404,13 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 
     def mesa_em(face: str, x: float | None) -> tuple[float, float] | None:
         """VT.1 (D-1631): (abas, hf) em cm da mesa comprimida no positivo em x (a da seção de flexão do vão, ou a
-        do apoio que contém x); None em cima, sem x ou sem mesa."""
+        do apoio que contém x); None sem x ou sem mesa, e em cima, fora a viga invertida (D-3153: abas, hf, bw, h)."""
+        if face == SUPERIOR and x is not None and ent.mesas_inf:
+            # D-3153: em cima, a seção do vão de x (b e h dele) com a mesa de baixo comprimida
+            v = ent.vao_em(x)
+            (b_, h_), m = ent.secao_vao(v), ent.mesa_inf_vao(v)
+            m = m if m is not None and m[1] < h_ else (0.0, 0.0)
+            return round(m[0] * CM, 6), round(m[1] * CM, 6), round(ent.alma(b_) * CM, 6), round(h_ * CM, 6)
         if face != INFERIOR or x is None or not ent.mesas:
             return None
         ap = next((a for a in apoios if a.s0 - 1e-9 <= x <= a.s1 + 1e-9), None)
@@ -1419,8 +1425,11 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             try:
                 arr, princ = arranjo_misto(n, phi, outros, ent.largura_das_barras(caixa / CM, face == INFERIOR) * CM,
                                            pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
-                sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
-                ver = fx.verificar(sec_, _camadas_de(princ, phi, h), conc if mesa is None else conc_mesa, aco,
+                if face == SUPERIOR and mesa is not None:
+                    sec_ = fx.secao(mesa[2], mesa[3], inf=(mesa[2] + mesa[0], mesa[1]) if mesa[0] > 0.0 else None)
+                else:
+                    sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
+                ver = fx.verificar(sec_, _camadas_de(princ, phi, sec_.h), conc if mesa is None or face == SUPERIOR else conc_mesa, aco,
                                    positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
@@ -2470,6 +2479,8 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         sec_, conc_ = fx.secao(ent.alma(b_ / CM) * CM, h_), conc
         if positivo and mesa is not None and mesa.tipo == pm.SECAO_T and mesa.hf < h_:
             sec_, conc_ = fx.secao(sec_.bw, h_, sec_.bw + mesa.bf - mesa.bw, mesa.hf), concreto_da_mesa(ent, pv)
+        elif not positivo and mesa is not None and mesa.abas_inf > 0 and mesa.hi < h_:              # D-3153
+            sec_ = fx.secao(sec_.bw, h_, inf=(sec_.bw + mesa.abas_inf, mesa.hi))
         return fx.verificar(sec_, _camadas(arr, h_), conc_, aco, positivo=positivo, crit=crit).mrd / CM
 
     def torcao_vao(v) -> float:
@@ -2947,6 +2958,18 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         if arr.ah < arr.ah_min - 1e-9:
             avisos.append(f"{apoio.nome}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
+
+    if pv.compatibilizacao:                           # D-3152: a mínima do apoio já dentro da longa do vizinho não se repete
+        longas = [b for b in barras if b.face == SUPERIOR and b.papel == PRINCIPAL and b.descricao.endswith("(longo)")]
+        for b in sorted(longas, key=lambda x: x.qtd * pm.area_barra(x.phi) * (x.s1 - x.s0)):
+            outra = next((x for x in longas if x is not b and x.s0 <= b.s0 + 1e-6 and x.s1 >= b.s1 - 1e-6
+                          and x.qtd * pm.area_barra(x.phi) >= b.qtd * pm.area_barra(b.phi) - 1e-9
+                          and x.qtd * x.mrd_barra >= b.qtd * b.mrd_barra - 1e-9), None)
+            if outra is not None:
+                longas = [x for x in longas if x is not b]
+                barras[:] = [x for x in barras if x is not b]
+                comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior, {b.descricao}", f"coberto por: {outra.descricao}",
+                                     "viga de compatibilização (D-3152)"))
 
     # negativos no meio do vão, um por trecho (V.5, «Vão k (negativo)», «Vão k (negativo 2)», D-2707): todas as barras
     # onde Md < 0, deslocado de aℓ do vão, mais ℓb; nas pontas da viga, o gancho calculado no apoio extremo ou o mínimo

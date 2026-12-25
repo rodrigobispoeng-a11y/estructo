@@ -493,49 +493,6 @@ class TelaInicialMixin:
         return [produto_do_detalhe(d, f"{local} › {d.pavimento}" if d.pavimento and not pav else local)
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
-    TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
-                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas",
-                          "Consolo": "consolos"}
-
-    def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
-        """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
-        edifício (pilares, fundações), pelo pavimento. None se não há."""
-        nome = getattr(obj, "nome", "")
-        for d in edificio.documentos:
-            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
-                continue
-            if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
-                    (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
-                return d
-        return None
-
-    def abrir_armaduras_da_selecao(self) -> bool:
-        """Armaduras › Armaduras (pedido de 23/11/2026: «deixe liberado os editores de armadura para todos os
-        elementos»): o elemento escolhido na planta (pilar, viga, laje, sapata, viga alavanca, bloco, muro, escada)
-        abre no editor de armaduras do detalhe dele. Sem detalhe, o Detalhar elementos daquele tipo roda antes."""
-        from estructo.modelo import comandos as cm
-        e = self._edificio_de_trabalho()
-        ids = [i for i in self._selecao_3d if i] if self.projeto is not None else []
-        if e is None or not ids:
-            self.statusBar().showMessage("Armaduras: escolha um elemento na planta (pilar, viga, laje, sapata, bloco, "
-                                         "muro ou escada); a pasta do tipo na árvore também abre o editor", 6000)
-            return False
-        try:
-            tipo, pav_id, _i, obj = cm.localizar(e, ids[0])
-        except cm.ComandoRecusado:
-            self.statusBar().showMessage("Armaduras: o escolhido não é um elemento armado", 5000)
-            return False
-        doc = self.detalhe_do_elemento(e, obj, pav_id)
-        if doc is None and tipo in self.TIPO_PARA_DETALHAR:
-            self.detalhar_elementos([self.TIPO_PARA_DETALHAR[tipo]])
-            doc = self.detalhe_do_elemento(e, obj, pav_id)
-        if doc is None:
-            self.statusBar().showMessage(f"Armaduras: {obj.nome} ainda não tem detalhe (veja as ocorrências do "
-                                         "Detalhar elementos)", 8000)
-            return False
-        self.abrir_detalhe(doc.id)
-        return True
-
     def abrir_editor_da_pasta(self, alvo: Alvo) -> bool:
         """Pedido de 23/11/2026 («editor gráfico de vigas ainda aparece em construção»): a pasta de um tipo de elemento
         (Vigas, Lajes, Pilares, Fundações…) abre o editor de armaduras no primeiro detalhe dela; os outros ficam em
@@ -656,6 +613,7 @@ class TelaInicialMixin:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_elemento)
+            self._ligar_menu_do_3d(editor)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento
             # o editor refaz as janelas: fora do evento de dois cliques da planta que vai ser apagada
@@ -1025,9 +983,10 @@ class TelaInicialMixin:
             return None
         return tuple(t for t, m in marcas.items() if m.isChecked())
 
-    def detalhar_elementos(self, tipos=None):
+    def detalhar_elementos(self, tipos=None, pavimentos=None):
         """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um
-        desfazer); devolve o `detalhar.Resultado` (None sem projeto ou cancelado)."""
+        desfazer); devolve o `detalhar.Resultado` (None sem projeto ou cancelado). `pavimentos` (ids, R.16): só os
+        detalhes dessas plantas."""
         from estructo.aplicacoes import detalhar as dtl
         if self.projeto is None or not self.projeto.edificios:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -1038,6 +997,7 @@ class TelaInicialMixin:
                 return None
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
         from estructo_ui.janelas import em_segundo_plano
+        grelhas = self._grelhas_do_global(e)       # R.16: as do último global, se o modelo não mudou; senão, resolve
 
         def detalhar():
             # IU.F20 (06/12/2026): numa linha própria, com a janela de andamento (vigia de 05/12: 4 s de tela parada
@@ -1046,7 +1006,8 @@ class TelaInicialMixin:
                 lambda: dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
                                      sapatas=self.processamentos_sapatas.get(e.id),
                                      blocos=self.processamentos_blocos.get(e.id),
-                                     radiers=self.processamentos_radier.get(e.id)),
+                                     radiers=self.processamentos_radier.get(e.id), grelhas=grelhas,
+                                     pavimentos=pavimentos),
                 "Detalhando os elementos…", self, titulo="Detalhar elementos")
         try:
             res = detalhar()

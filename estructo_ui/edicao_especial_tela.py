@@ -188,7 +188,7 @@ class EdicaoEspecial:
         if self.na_linha is None:
             self.avisar("Ajustar ponta: escolha as barras e a peça até onde elas vão")
             return False
-        return bool(self._pecas("Ajustar ponta")) and self.na_linha("ajustar_ponta")
+        return bool(self._pecas("Ajustar ponta")) and self.na_linha("ajustar_pecas")
 
     def ajustar_ate_a_peca(self) -> bool:
         escolhidos = self._escolhidos(("Pilar", *PECAS))
@@ -211,7 +211,7 @@ class EdicaoEspecial:
         e, ids = planta.edificio, list(self._selecao())
         if e is None:
             return False
-        if tipo == "AjustarPonta":
+        if tipo == "AjustarPecas":
             return self._fazer("Ajustar ponta", lambda: ee.ajustar_na_linha(e, ids, *pontos[:2]))
         if tipo == "CortarLinha":
             return self._fazer("Cortar", lambda: ee.cortar_por_linha(e, ids, *pontos[:3], nomear=self._nomear))

@@ -343,6 +343,7 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5: em test_volumetria_booleanas
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "unir_pecas", "copiar_para_pavimentos",     # IU.TM2: em test_edicao_especial_iu_tm2
+                         "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
                          "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
@@ -366,7 +367,7 @@ PARAMETRIZADO = [n for n in MODELAGEM if n not in FORA_DO_PARAMETRIZADO]
 def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
-                              "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis",
+                              "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis", "desagrupar_perfis",
                               "dividir_pecas", "unir_pecas", "ajustar_ponta", "cortar_pecas", "copiar_para_pavimentos",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",

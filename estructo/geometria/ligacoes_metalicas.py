@@ -24,6 +24,7 @@ PARA_FORA = 0.60                 # m, do corte até bem depois da ponta da peça
 FOLGA_DO_RECORTE = 10.0          # mm, entre a mesa recortada e a da viga que apoia
 FORA_DO_PLANO = 0.02             # seno: as barras da chapa de nó estão no plano dela
 ESQUADRO = 0.02
+TOCO = 0.10                      # m: a sobra da viga além do apoio não é ponta que se ligue
 ABERTURA_MINIMA = math.radians(12.0)
 CONTATO_MINIMO = 15.0            # mm, da face plana da barra que encosta na chapa
 
@@ -142,7 +143,7 @@ class _Obra:
                 self.de[q.id].append(q)
         for i in x.pecas:
             if not self.de[i]:
-                raise LigacaoInvalida(f"{self.nome(i)}: só se liga perfil de aço reto")
+                raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto. A viga inclinada se lança como barra (D-3204)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -206,6 +207,8 @@ def _encontros(obra: _Obra, viga: str, apoio: str) -> list[_Encontro]:
     """Cada ponta da viga (em cada repetição do pavimento) que chega à face do apoio."""
     saida, torta = [], False
     for q in obra.de[viga]:
+        if q.s1 - q.s0 < TOCO:
+            continue
         for ponta, fora in _pontas(q):
             dentro = min(1.0, (q.s1 - q.s0) / 2)
             p = ponta - dentro * fora
@@ -280,7 +283,8 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     # colunas
     quatro = v["colunas"] == "4"
     passo = v["passo_colunas"] or _acima(3 * d)
-    largura = v["largura"] or min(_acima(max(p.b, p.tw + 2 * d + 2 * borda + 20)), cabe)
+    centro = sum(_alma(q)) / 2 if p.forma == "U" else 0.0        # no U a chapa e os furos se centram na alma, não na seção
+    largura = v["largura"] or min(_acima(max(p.b + 2 * abs(centro), p.tw + 2 * d + 2 * borda + 20)), cabe)
     if tubo:
         gabarito = max(_abaixo(p.b - 2 * minima), _acima(3 * d))
     else:
@@ -325,8 +329,10 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     if len(zs) > 1:
         f.auto["passos"] = "; ".join(f"{a - b:.0f}" for a, b in zip(zs, zs[1:]))
     ys = [gabarito / 2, *([gabarito / 2 + passo] if quatro else [])]
-    furos = [(lado * y, z, furo) for z in zs for y in ys for lado in (-1, 1)]
-    contorno = _retangulo(-largura / 2, largura / 2, fundo, alto, v["chanfro"])
+    furos = [(centro + lado * y, z, furo) for z in zs for y in ys for lado in (-1, 1)]
+    if centro and abs(centro) + largura / 2 > cabe / 2 + 0.5:
+        raise LigacaoInvalida("a chapa, centrada na alma do U, não cabe entre as mesas do apoio")
+    contorno = _retangulo(centro - largura / 2, centro + largura / 2, fundo, alto, v["chanfro"])
     secao = Polygon([(a, b / cos) for a, b in _secao_mm(q)])
     if any(secao.distance(Point(y, z)) < 0.75 * d for y, z, _d0 in furos):
         raise LigacaoInvalida("há parafuso em cima do perfil: mude o espaçamento, o gabarito ou a sobra")
@@ -403,7 +409,12 @@ def _ja_furado(obra: _Obra, f: Feito, lugares, direcao) -> bool:
         s = sum(a * b for a, b in zip(w, d))
         return abs(s) < 0.12 and math.dist(w, [s * c for c in d]) < 0.002
     outros = [p for g in (*obra.e.parafusos_metalicos, *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
-    return bool(outros) and all(any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros) for p in lugares)
+    if outros and all(any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros) for p in lugares):
+        return True
+    meio = np.mean(lugares, axis=0)
+    if any(math.dist(o, meio) < 0.20 and abs(float((np.array(o) - meio) @ np.array(d))) < 0.12 for o in outros):
+        f.avisar("A ligação do outro lado da alma tem os parafusos noutra posição: use a mesma furação nas duas.")
+    return False
 
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float) -> None:
@@ -731,6 +742,7 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
     f.auto.update(borda=borda, furo=padrao)
     meio_x = _acima(p.b / 2 + borda) if nx > 1 else 0.0
     meio_y = (_acima(p.h / 2 + borda) if nx == 1 else _acima((p.h / 2 if ny > 2 else p.h / 4))) if ny > 1 else 0.0
+    meio_y = max(meio_y, _acima(1.5 * d * (ny - 1)))              # 3 d entre centros, a preferida da NBR 8800, 6.3.9
     vao_x = v["passo_x"] or ((v["largura"] - 2 * borda) / (nx - 1) if v["largura"] and nx > 1 else 2 * meio_x / max(1, nx - 1))
     vao_y = v["passo_y"] or ((v["comprimento"] - 2 * borda) / (ny - 1) if v["comprimento"] and ny > 1 else 2 * meio_y / max(1, ny - 1))
     if min(vao_x, vao_y) < 0:

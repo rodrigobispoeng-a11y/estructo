@@ -189,8 +189,8 @@ def do_pilar(edificio, pilar, prismas, ligadas=None) -> list[Prisma]:
     for p in prismas:
         z = p.z0
         partes = []
-        for z0, z1 in sorted(faixas):
-            if z0 - z > SOBRA and z0 < p.z1:
+        for z0, z1 in sorted(f for f in faixas if f[0] < p.z1):          # a de cima é dos lances de cima
+            if z0 - z > SOBRA:
                 partes.append((z, z0))
             z = max(z, z1)
         if p.z1 - z > SOBRA:

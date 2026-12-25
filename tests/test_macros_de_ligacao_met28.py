@@ -5,6 +5,7 @@ tf 10,7), W 310 × 38,7 (d 310, bf 165, tw 5,8, tf 9,7) e W 200 × 15,0 (d 200, 
 """
 from __future__ import annotations
 
+import copy
 import math
 from types import SimpleNamespace
 
@@ -162,6 +163,8 @@ def test_emenda_com_chapa_de_topo_num_pilar(g):
     partes = sorted((s.z0, s.z1) for s in solidos_do_elemento(g.e, g.p1.id))
     assert any(z1 == pytest.approx(4.5 - 0.016) for _z0, z1 in partes) and any(z0 == pytest.approx(4.5 + 0.016) for z0, _z1 in partes)
     assert {"CH", "CHB"} <= set(x.criadas)
+    # o lance de baixo segue lá: do chão aos 7 m só falta a espessura das duas chapas
+    assert partes[0][0] == 0.0 and sum(b - a for a, b in partes) == pytest.approx(7.0 - 2 * 0.016)
 
 
 def test_chapa_de_no_com_a_diagonal(g):
@@ -207,6 +210,44 @@ def test_a_que_nao_cabe_fica_de_fora_e_diz_o_motivo(g):
     assert [e.objeto.nome for e in dif.criados if e.tipo == "LigacaoMetalica"] == [boa[0].nome] and "chapa simples" in fora[0]
     with pytest.raises(cm.ComandoRecusado):
         lgm.lancar(g.e, [*ruim, *boa])
+
+
+def test_copiar_uma_peca_so_nao_leva_meia_ligacao(g):
+    fazer(g, lgm.TOPO, g.v1, *g.e.pilares[:3])
+    n = len(g.e.chapas_metalicas), len(g.e.soldas_metalicas), len(g.e.parafusos_metalicos), len(g.e.ligacoes_metalicas)
+    g.h.executar(cm.copiar(g.e, [g.v1.id], 0.0, -10.0))
+    assert (len(g.e.chapas_metalicas), len(g.e.soldas_metalicas), len(g.e.parafusos_metalicos), len(g.e.ligacoes_metalicas)) == n
+
+
+def test_viga_com_vertice_alinhado_no_meio_continua_reta(g):
+    g.v3.pontos = [(3.0, 0.0), (3.0, 2.5), (3.0, 5.0)]
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    assert "CH" in x.criadas
+
+
+def test_placa_de_base_automatica_em_perfil_pequeno_respeita_o_espacamento(g):
+    for lance in g.p1.lances:
+        lance.perfil = "TR 80 × 50 × 2,65"
+    [x] = gl.candidatas(g.e, lgm.BASE, [g.p1.id])
+    feito = gl.gerar(g.e, x)
+    assert feito.auto["passo_y"] >= 2.7 * 25.4 and not any("um do outro" in a for a in feito.avisos)      # NBR 8800:2008, 6.3.9
+
+
+def test_chapa_de_topo_do_perfil_u_centrada_na_alma(g):
+    g.vc.perfil = 'U 10" × 29,76'
+    [x] = fazer(g, lgm.TOPO, g.vc, g.p3)
+    c = chapa(g, x, "CH")
+    us = sorted({round(c.no_plano(q)[0], 4) for q in furos(g, x, "PF")})
+    from estructo.modelo.perfis_metalicos import contorno, perfil
+    p = perfil(g.vc.perfil)
+    da_alma = min(u for u, _v in contorno(p)) + p.tw / 2000                         # a alma fica na borda da seção
+    assert abs(us[0] + us[1]) / 2 == pytest.approx(abs(da_alma), abs=1e-4)
+
+
+def test_toco_alem_do_pilar_nao_ganha_chapa(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.mover(g.e, [g.p1.id], 0.05, 0.0)))
+    assert [k for k in g.e.ligacoes_metalicas[0].criadas if k.startswith("CH")] == ["CH"]
 
 
 # --- a ligação segue as peças ---------------------------------------------------------------------------------------------
@@ -255,6 +296,30 @@ def test_duas_vigas_na_mesma_alma_dividem_os_parafusos(g):
     novas = fazer(g, lgm.TOPO, g.v1, g.p2)                                            # a V1 passa pelo P2: uma chapa de cada lado da alma
     assert len(novas) == 1 and sum(len(q.lugares) for q in g.e.parafusos_metalicos) == 6
     assert len([k for k in novas[0].criadas if k.startswith("CH")]) == 2
+
+
+def test_desfazer_devolve_a_ordem_das_listas(g):
+    fazer(g, lgm.TOPO, g.v1, *g.e.pilares[:3])
+    antes = [[o.id for o in getattr(g.e, c)] for c in ("ligacoes_metalicas", *ps.CAMPOS)]
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.apagar(g.e, [g.p2.id], propagar=True)))
+    g.h.desfazer()
+    assert [[o.id for o in getattr(g.e, c)] for c in ("ligacoes_metalicas", *ps.CAMPOS)] == antes
+
+
+def test_mudar_uma_ligacao_refaz_a_do_outro_lado_da_alma(g):
+    g.v1.pontos = [(0.0, 0.0), (6.0, 0.0)]
+    outra = el.Viga(nome="V9", pontos=[(6.0, 0.0), (12.0, 0.0)], perfil=g.v1.perfil)
+    g.mez.vigas.append(outra)
+    [um] = fazer(g, lgm.TOPO, g.v1, g.p2)
+    [dois] = fazer(g, lgm.TOPO, outra, g.p2)
+    assert "PF" in um.criadas and "PF" not in dois.criadas                            # os parafusos são os mesmos
+    um = next(x for x in g.e.ligacoes_metalicas if x.id == um.id)
+    um = copy.deepcopy(um)
+    um.parametros["linhas"] = 4
+    dif = lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, um))
+    assert dois.id in {e.id for e in dif.alterados}
+    g.h.executar(dif)
+    assert "PF" in next(x for x in g.e.ligacoes_metalicas if x.id == dois.id).criadas
 
 
 def test_copia_giro_e_espelho_levam_a_ligacao(g):
@@ -387,3 +452,8 @@ def test_varias_de_uma_vez_e_troca_de_ferramenta(tela):
         assert not vista.painel_ligacao.isHidden()
     vista._esc()
     assert vista.painel_ligacao.isHidden() and not vista.tipo_da_ligacao and not vista.quadro.previa
+
+
+def test_o_comando_so_aparece_no_edificio_metalico():
+    from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
+    assert "metalica.ligacoes" in SO_NO_METALICO

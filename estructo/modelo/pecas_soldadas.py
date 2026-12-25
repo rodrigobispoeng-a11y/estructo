@@ -340,9 +340,11 @@ def soldas_da(edificio, ident: str) -> list[SoldaMetalica]:
 
 def acompanham(edificio, ids: Iterable[str]) -> list[str]:
     """O que vai junto quando uma peça anda, gira ou é copiada: as chapas soldadas nela e os parafusos que só prendem peças que vão. Perfil
-    soldado em perfil fica no lugar dele, e o parafuso que também prende uma peça que fica, também."""
+    soldado em perfil fica no lugar dele, e o parafuso que também prende uma peça que fica, também. O que uma macro de ligação criou só vai
+    com todas as peças que ela liga (MET.28)."""
     ids = set(ids)
-    chapas = {c.id for c in edificio.chapas_metalicas} - ids if edificio.soldas_metalicas else set()
+    presos = {i for x in edificio.ligacoes_metalicas if not ids.issuperset(x.pecas) for i in x.criadas.values()} - ids
+    chapas = {c.id for c in edificio.chapas_metalicas} - ids - presos if edificio.soldas_metalicas else set()
     saida: list[str] = []
     mudou = bool(chapas)
     while mudou:                                     # a chapa soldada na chapa que foi junto
@@ -350,7 +352,7 @@ def acompanham(edificio, ids: Iterable[str]) -> list[str]:
         ids.update(novas)
         saida += dict.fromkeys(novas)
         mudou = bool(novas)
-    grupos = [g for g in edificio.parafusos_metalicos if g.id not in ids]
+    grupos = [g for g in edificio.parafusos_metalicos if g.id not in ids and g.id not in presos]
     if grupos and any(i in ids for i in pecas(edificio)):
         from estructo.geometria.pecas_de_aco import pegas
         for g in grupos:

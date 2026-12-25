@@ -474,10 +474,17 @@ def _mesmo_furo(f: Furo, g: Furo) -> bool:
     return f.eixo == g.eixo and all(abs(getattr(f, e) - getattr(g, e)) < (40.0 if e == f.eixo else 2.0) for e in "suv")
 
 
+def _cantos(contorno) -> list:
+    """Sem os vértices no meio de um lado reto: a viga com um ponto intermediário alinhado continua reta (MET.28)."""
+    n = len(contorno)
+    return [q for k, q in enumerate(contorno) if abs((q[0] - (a := contorno[k - 1])[0]) * ((b := contorno[(k + 1) % n])[1] - q[1])
+                                                     - (q[1] - a[1]) * (b[0] - q[0])) > 1e-6 * math.dist(a, b)]
+
+
 def _retas_da_viga(prismas, viga):
     """[(prisma, ponta inicial, ponta final em mm no topo, direção)] das barras retas e horizontais."""
     for p in prismas:
-        c = p.contorno
+        c = _cantos(p.contorno)
         if len(c) != 4 or viga.dfs_fim is not None and abs(viga.dfs_fim - viga.dfs) > 1e-6:
             yield p, None, None, None
             continue
@@ -487,8 +494,9 @@ def _retas_da_viga(prismas, viga):
         d = (b[0] - a[0], b[1] - a[1])
         n = math.hypot(*d)
         d = (d[0] / n, d[1] / n) if n > 1e-9 else (1.0, 0.0)
+        reta = all(abs((x - a[0]) * d[1] - (y - a[1]) * d[0]) < 1e-4 for x, y in viga.pontos)
         pares = [(lados[k], lados[k + 2]) for k in (0, 1)]
-        q, r = max(pares, key=lambda x: abs((x[1][0] - x[0][0]) * d[0] + (x[1][1] - x[0][1]) * d[1])) if len(viga.pontos) == 2 else \
+        q, r = max(pares, key=lambda x: abs((x[1][0] - x[0][0]) * d[0] + (x[1][1] - x[0][1]) * d[1])) if reta else \
             max(pares, key=lambda x: math.dist(x[0][:2], x[1][:2]))
         if (r[0] - q[0]) * d[0] + (r[1] - q[1]) * d[1] < 0:
             q, r = r, q

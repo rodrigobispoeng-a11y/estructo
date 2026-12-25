@@ -403,8 +403,8 @@ def ajustar_ligacoes(edificio, dif):
     from estructo.modelo import comandos as cm
     do_comando = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
     mudaram = {e.id for e in dif.alterados}
-    # a que sai podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
-    mudaram |= {i for e in dif.apagados if e.tipo == "LigacaoMetalica" for i in e.objeto.pecas}
+    # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
+    mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and mudaram.intersection(x.pecas)
             and not any(e.id in x.pecas for e in dif.apagados)]
     if not alvo:
@@ -415,7 +415,7 @@ def ajustar_ligacoes(edificio, dif):
     extra = _refeitas(depois, alvo)
     if not any(extra):
         return dif
-    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(dif, *extra))
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
 
 
 def refazer(edificio, ids, descricao: str = "Refazer ligações"):
@@ -464,7 +464,7 @@ def _depois(edificio, dif):
     return novo
 
 
-def _somar(dif, criados, alterados, apagados) -> tuple[tuple, tuple, tuple]:
+def _somar(edificio, dif, criados, alterados, apagados) -> tuple[tuple, tuple, tuple]:
     """As entradas do comando com as das ligações por cima: o mesmo objeto sai uma vez só, de como estava antes do comando a como fica depois."""
     from estructo.modelo import comandos as cm
     novas = {e.id: e for e in alterados}
@@ -486,7 +486,8 @@ def _somar(dif, criados, alterados, apagados) -> tuple[tuple, tuple, tuple]:
             a.append(e)
     antes = dict(sairam)
     nascidos = {e.id for e in dif.criados}
-    ap = [cm.Entrada(e.id, e.tipo, e.pavimento_id, e.indice, antes.get(e.id, e.objeto)) for e in apagados if e.id not in nascidos]
+    lugar = {o.id: k for c in ("ligacoes_metalicas", *ps.CAMPOS) for k, o in enumerate(getattr(edificio, c))}       # o de antes do comando
+    ap = [cm.Entrada(e.id, e.tipo, e.pavimento_id, lugar.get(e.id, e.indice), antes.get(e.id, e.objeto)) for e in apagados if e.id not in nascidos]
     return (*c, *criados), (*a, *novas.values()), (*dif.apagados, *ap)
 
 

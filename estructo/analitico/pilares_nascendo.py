@@ -33,12 +33,13 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from estructo.analitico import aco
 from estructo.analitico import cargas as cg
 from estructo.analitico import contrato as ct
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
-from estructo.geometria.solidos import contorno_do_pilar
+from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
@@ -80,7 +81,7 @@ def ao_lado_do_de_baixo(edificio, pilar) -> bool:
     c = pg.centroide(base)
     if not any(math.dist(q[:2], c) <= float(v.b) / 2 + 1e-3 for v in sempre for q in v.pontos):
         return False
-    chegam = [list(contorno_do_pilar(p, lance, topo=True)) for p in edificio.pilares if p.id != pilar.id
+    chegam = [list(caixa_do_pilar(p, lance, topo=True)) for p in edificio.pilares if p.id != pilar.id
               for lance in (p.lance(pav.id),) if lance is not None]
     return any(pg.area_comum(base, q) > pg.TOL ** 2 for q in chegam) and all(pg.ponto_no_poligono(c, q) == pg.FORA for q in chegam)
 
@@ -104,7 +105,7 @@ def carga_de_cima(projeto, edificio, pilar, resolver) -> dict[str, float]:
         for caso, f in reacao_na_grelha(snap, resultados, pilar.id).items():
             total[caso] = total.get(caso, 0.0) + f
     gama = som.peso_especifico(projeto, edificio)
-    pp = sum(gama * p.volume for p in sol.solidos_do_pilar(edificio, pilar))
+    pp = sum(math.prod(aco.peso_do_lance(p, gama)) for p in sol.solidos_do_pilar(edificio, pilar))
     total["PP"] = total.get("PP", 0.0) + pp
     return total
 
@@ -125,7 +126,7 @@ def _secao_da_base(edificio, pilar) -> list | None:
     lance = p.lance(t.topo.pavimento_id)
     if lance is None:
         return None
-    return list(contorno_do_pilar(p, lance))
+    return list(caixa_do_pilar(p, lance))
 
 
 def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
@@ -334,7 +335,7 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     from estructo.vigas import entrada as ve
     if pavimento.id not in entradas:
         figuras = ve.figuras_ativas(edificio, pavimento.id)
-        fundacao = [contorno_do_pilar(p, p.lances[0]) for p in edificio.pilares
+        fundacao = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
                     if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
         fundacao += [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]     # sapata e tubulão também
         entradas[pavimento.id] = figuras, fundacao
@@ -352,7 +353,7 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     if not centros:
         return None, False
     s = ve.posicao_no_eixo(pontos, c)[0]
-    corpo = ve.trechos_dentro(pontos, contorno_do_pilar(pilar, pilar.lances[0]))
+    corpo = ve.trechos_dentro(pontos, caixa_do_pilar(pilar, pilar.lances[0]))
     so_apoia = any(a0 - 1e-3 <= s <= a1 + 1e-3 or any(s0 <= (a0 + a1) / 2 <= s1 for s0, s1 in corpo) for a0, a1 in vigas)
     limites = sorted({0.0, comprimento, *(min(max(x, 0.0), comprimento) for x in centros)})
     return next(((s0, s1) for s0, s1 in zip(limites, limites[1:]) if s <= s1 + 1e-9), (limites[-2], limites[-1])), so_apoia

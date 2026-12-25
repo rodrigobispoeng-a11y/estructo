@@ -28,6 +28,7 @@ LAJES_PROTENDIDAS = "lajes protendidas"           # LP.8b: colisão dos cabos co
 INCENDIO = "incêndio"                            # INC.3: situação de incêndio (NBR 15200)
 RADIER = "radier"                                # SE.4b: `fundacoes.radier_resultados`
 PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e cobrimento das peças (`modelo.pre_moldado`)
+ESTRUTURA_METALICA = "estrutura metálica"         # MET.20b: `modelo.barras_de_aco`
 RECALQUES = "recalques da fundação"              # SE.10: a bacia do edifício (`fundacoes.interacao.central`)
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
@@ -201,6 +202,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"),
                      (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
                      (PRE_MOLDADOS, "estructo.modelo.pre_moldado", "avisos_da_central"),      # PRE.3
+                     (ESTRUTURA_METALICA, "estructo.modelo.barras_de_aco", "avisos_da_central"),       # MET.20b
                      (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"),   # FR.1 (D-1060)
                      # LP.8b (D-1270): cabos das lajes protendidas × passiva gravada (só pavimento com cabos e plantas)
                      (LAJES_PROTENDIDAS, "estructo.lajes.colisao_passiva", "avisos_de_colisao"))

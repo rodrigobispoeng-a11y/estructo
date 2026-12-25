@@ -2645,6 +2645,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
             if barra is not None:
                 return barra
+            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
+            if detalhe is not None:
+                return detalhe
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
             if eixo is not None:
                 return eixo
@@ -2847,6 +2850,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
             self.inspector.mostrar(jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
             return
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
+                                                  (ParafusosMetalicos, "parafusos_metalicos", jel.descricao_parafusos_metalicos,
+                                                   jel.AtributosParafusosMetalicos)):      # MET.25
+            if objetos and all(isinstance(o, tipo) for o in objetos):
+                e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in getattr(e, campo)))
+                adaptadores = [adaptador(o, e) for o in objetos]
+                self.inspector.mostrar(descricao(adaptadores), adaptadores, objetos[0].nome)
+                return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
             lista = self._hachuras_do_usuario()
             self.inspector.mostrar(jel.descricao_hachura([p.nome for p in lista]),
@@ -6257,6 +6269,45 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         self.vistas_de_trabalho.append(janela)
+        janela.show()
+        return janela
+
+    def soldar_pecas(self):
+        """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""
+        from estructo.modelo import pecas_soldadas as ps
+        from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
+        e = self._edificio_de_trabalho()
+        ids = [i for i in ps.pecas(e) if i in self._selecao_3d] if e is not None else []
+        if len(ids) < 2:
+            self.statusBar().showMessage("Selecione duas ou mais peças de aço (pilares, vigas, barras ou chapas) e repita o comando", 8000)
+            return None
+        janela = JanelaSoldar(e, ids, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.open()
+        return janela
+
+    def separar_pecas(self) -> bool:
+        """MET.25: desfaz as soldas das peças selecionadas."""
+        from estructo.modelo import pecas_soldadas as ps
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            return self._executar_dominio(ps.separar(e, self._selecao_3d))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
+            return False
+
+    def abrir_pecas_e_conjuntos(self):
+        """MET.25: o que sai da fábrica, com marcas e pesos."""
+        from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
         return janela
 

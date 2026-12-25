@@ -1,0 +1,335 @@
+"""As peças de aço como prismas no espaço (MET.25): o que um parafuso atravessa, a folga entre duas peças a soldar e os sólidos das chapas e
+dos parafusos. Sem Qt.
+
+Cada trecho reto de pilar, viga, barra ou chapa é uma seção plana levada ao longo de um eixo. Isso basta para achar a pega do parafuso e o
+contato da solda; os recortes de fabricação são de `aco.fabricacao`. Tudo em m.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from functools import cached_property
+
+import numpy as np
+
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import pecas_soldadas as ps
+
+ALCANCE = 0.15                   # m, do ponto lançado à face da peça que o parafuso prende
+FOLGA_NA_PEGA = 0.003            # m entre peças apertadas pelo mesmo parafuso
+CONTATO = 0.003                  # m: folga até a qual as peças se tocam para soldar (D-3202)
+PASSO = 0.004                    # m entre os pontos com que se mede a folga
+
+
+@dataclass(frozen=True)
+class PrismaDeAco:
+    id: str
+    origem: np.ndarray
+    R: np.ndarray                                    # colunas: ao longo, largura (u) e altura (v)
+    secao: tuple                                     # contorno em (u, v)
+    s0: float
+    s1: float
+    vazio: tuple = ()
+    nome: str = field(default="", compare=False)     # o perfil
+
+    def local(self, p) -> np.ndarray:
+        return (np.asarray(p, float) - self.origem) @ self.R
+
+    @cached_property
+    def faces(self) -> list[np.ndarray]:
+        """Os polígonos da superfície, nos eixos do edifício (o tubo, fechado na ponta)."""
+        n = len(self.secao)
+        a, b = (np.array([(s, u, v) for u, v in self.secao]) for s in (self.s0, self.s1))
+        locais = [a, b, *(np.array([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]]) for i in range(n))]
+        return [f @ self.R.T + self.origem for f in locais]
+
+    @cached_property
+    def caixa(self) -> tuple[np.ndarray, np.ndarray]:
+        p = np.vstack(self.faces[:2])
+        return p.min(0), p.max(0)
+
+    @cached_property
+    def poligono(self):
+        from shapely.geometry import Polygon
+        return Polygon(self.secao, [self.vazio] if self.vazio else [])
+
+    def trechos(self, p, d) -> list[tuple[float, float]]:
+        """Onde a reta p + t·d passa por dentro da peça: [(t0, t1)]."""
+        from shapely.geometry import LineString, Point
+        q, w = self.local(p), np.asarray(d, float) @ self.R
+        t0, t1 = -10.0, 10.0
+        if abs(w[0]) > 1e-9:
+            t0, t1 = sorted(((self.s0 - q[0]) / w[0], (self.s1 - q[0]) / w[0]))
+        elif not self.s0 <= q[0] <= self.s1:
+            return []
+        no_plano = math.hypot(w[1], w[2])
+        if no_plano < 1e-6:
+            return [(t0, t1)] if self.poligono.contains(Point(q[1], q[2])) else []
+        a, b = (q[1:] + t * w[1:] for t in (t0, t1))
+        corte = self.poligono.intersection(LineString([a, b]))
+        partes = [g for g in getattr(corte, "geoms", [corte]) if g.geom_type == "LineString" and g.length > 1e-7]
+        saida = []
+        for g in partes:
+            ts = [float((np.array(c) - a) @ w[1:]) / no_plano ** 2 + t0 for c in (g.coords[0], g.coords[-1])]
+            saida.append((min(ts), max(ts)))
+        return sorted(saida)
+
+
+def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
+    return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
+
+
+def prismas(edificio, ids=None, perto=None) -> list[PrismaDeAco]:
+    """Os prismas das peças de aço. `ids`: só estas; `perto`: (mínimo, máximo) da caixa que interessa."""
+    from estructo.aco.fabricacao import _retas_da_viga
+    from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
+    from estructo.geometria.solidos_metalicos import das_vigas
+    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    cat = catalogo()
+
+    def quer(i: str) -> bool:
+        return ids is None or i in ids
+
+    def na_planta(pontos, folga: float) -> bool:
+        if perto is None:
+            return True
+        p = np.array([q[:2] for q in pontos], float)
+        return bool(np.all(p.min(0) - folga <= perto[1][:2]) and np.all(p.max(0) + folga >= perto[0][:2]))
+
+    def secao(nome: str) -> tuple:
+        p = cat[nome]
+        return tuple(contorno(p)), tuple(vazio(p))
+    saida = []
+    for p in edificio.pilares:
+        if not quer(p.id) or not any(lc.perfil for lc in p.lances) or not na_planta([(p.x, p.y)], 1.5):
+            continue
+        c, s = math.cos(p.angulo), math.sin(p.angulo)
+        for x in solidos_do_pilar(edificio, p):
+            if isinstance(x, PilarDeAco) and x.perfil in cat:
+                q = np.array(x.contorno) @ np.array([[c, -s], [s, c]])               # na largura e na altura do perfil
+                u, v = (q.min(0) + q.max(0)) / 2
+                cs, vz = secao(x.perfil)
+                saida.append(PrismaDeAco(p.id, np.array([u * c - v * s, u * s + v * c, 0.0]), np.array([[0.0, c, -s], [0.0, s, c], [1.0, 0.0, 0.0]]),
+                                         cs, x.z0, x.z1, vz, x.perfil))
+    vigas = {v.id: v for pav in edificio.pavimentos for v in pav.vigas if quer(v.id) and v.perfil in cat and na_planta(v.pontos, 0.5)}
+    for i, barras in (das_vigas(edificio, set(vigas)) if vigas else {}).items():
+        cs, vz = secao(vigas[i].perfil)
+        for _prisma, a, b, d in _retas_da_viga(barras, vigas[i]):
+            if a is not None:
+                o = np.array(a, float) / 1000.0 - (0.0, 0.0, cat[vigas[i].perfil].h / 2000.0)
+                saida.append(PrismaDeAco(i, o, np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]]), cs, 0.0, math.dist(a, b) / 1000.0, vz,
+                                         vigas[i].perfil))
+    for b in edificio.barras_metalicas:
+        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
+            saida.append(PrismaDeAco(b.id, np.array(b.inicio, float), np.column_stack(bm.eixos_locais(b.inicio, b.fim, b.angulo)), secao(b.perfil)[0],
+                                     0.0, b.comprimento, secao(b.perfil)[1], b.perfil))
+    saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
+    if perto is not None:
+        saida = [x for x in saida if np.all(x.caixa[0] <= perto[1]) and np.all(x.caixa[1] >= perto[0])]
+    return saida
+
+
+# --- parafusos ----------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Pega:
+    """O que um parafuso aperta: a face de baixo da cabeça, a espessura e os trechos (peça, do começo ao fim, a partir da cabeça), em m."""
+    cabeca: tuple[float, float, float]
+    espessura: float
+    trechos: tuple[tuple[str, float, float], ...] = ()
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(t[0] for t in self.trechos))
+
+
+def pega(ponto, direcao, vizinhos) -> Pega:
+    """As peças encostadas umas nas outras que a reta do parafuso atravessa junto do ponto dado."""
+    todos = sorted(((a, b, x.id) for x in vizinhos for a, b in x.trechos(ponto, direcao)), key=lambda t: t[:2])
+    pilhas: list[list] = []
+    for t in todos:
+        if pilhas and t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA:
+            pilhas[-1].append(t)
+        else:
+            pilhas.append([t])
+    if not pilhas:
+        return Pega(tuple(ponto), 0.0)
+
+    def longe(pilha) -> tuple:
+        a, b = pilha[0][0], max(x[1] for x in pilha)
+        return max(a, -b, 0.0), -len({x[2] for x in pilha})
+    melhor = min(pilhas, key=longe)
+    if longe(melhor)[0] > ALCANCE:
+        return Pega(tuple(ponto), 0.0)
+    a, b = melhor[0][0], max(x[1] for x in melhor)
+    return Pega(tuple(float(p + a * d) for p, d in zip(ponto, direcao)), b - a, tuple((i, x - a, y - a) for x, y, i in melhor))
+
+
+def pegas(edificio, grupo: ps.ParafusosMetalicos, todos=None) -> list[Pega]:
+    p = np.array(grupo.lugares, float)
+    if todos is None:
+        todos = prismas(edificio, perto=(p.min(0) - ALCANCE, p.max(0) + ALCANCE))
+    return [pega(x, grupo.direcao, todos) for x in grupo.lugares]
+
+
+def comprimento(grupo: ps.ParafusosMetalicos, espessura: float) -> str:
+    """O do grupo ou, sem ele, o comercial que serve à pega; em polegadas."""
+    from estructo.aco.fabricacao import comprimento_do_parafuso
+    return grupo.comprimento or comprimento_do_parafuso(grupo.diametro, 1000.0 * espessura)
+
+
+# --- a folga entre duas peças -------------------------------------------------------------------------------------------
+def folga(a: list[PrismaDeAco], b: list[PrismaDeAco]) -> float:
+    """m, a menor distância entre as superfícies, medida em pontos a cada 4 mm das arestas de uma contra as faces da outra. As peças que se
+    atravessam dão zero ou perto disso."""
+    melhor = math.inf
+    for x in a:
+        for y in b:
+            fora = float(np.linalg.norm(np.maximum(0.0, np.maximum(x.caixa[0] - y.caixa[1], y.caixa[0] - x.caixa[1]))))
+            if fora < melhor:
+                melhor = min(melhor, _ate(x, y), _ate(y, x)) if fora < 0.10 else fora
+    return melhor
+
+
+def _ate(x: PrismaDeAco, y: PrismaDeAco) -> float:
+    lo, hi = y.caixa[0] - 0.10, y.caixa[1] + 0.10
+    pontos = []
+    for f in x.faces:
+        for p, q in zip(f, np.roll(f, -1, 0)):
+            # só o pedaço da aresta que passa perto da outra peça
+            d, t0, t1 = q - p, 0.0, 1.0
+            for k in range(3):
+                if abs(d[k]) < 1e-12:
+                    if not lo[k] <= p[k] <= hi[k]:
+                        t1 = -1.0
+                else:
+                    u0, u1 = sorted(((lo[k] - p[k]) / d[k], (hi[k] - p[k]) / d[k]))
+                    t0, t1 = max(t0, u0), min(t1, u1)
+            if t1 >= t0:
+                n = max(2, math.ceil((t1 - t0) * float(np.linalg.norm(d)) / PASSO) + 1)
+                pontos.append(p + np.linspace(t0, t1, n)[:, None] * d)
+    if not pontos:
+        return math.inf
+    P = np.vstack(pontos)
+    return min(float(_do_poligono(P, f).min()) for f in y.faces)
+
+
+def _do_poligono(P: np.ndarray, f: np.ndarray) -> np.ndarray:
+    """A distância de cada ponto ao polígono plano."""
+    q = f - f[0]
+    n = np.cross(q, np.roll(q, -1, 0)).sum(0)
+    n = n / max(float(np.linalg.norm(n)), 1e-15)
+    k = int(np.argmax(np.abs(n)))
+    i, j = [c for c in range(3) if c != k]
+    alto = (P - f[0]) @ n
+    pe = P - alto[:, None] * n                       # o pé da perpendicular, visto na projeção que derruba o eixo mais próximo da normal
+    dentro = np.zeros(len(P), bool)
+    borda = np.full(len(P), math.inf)
+    for a, b in zip(f, np.roll(f, -1, 0)):
+        if abs(b[j] - a[j]) > 1e-15:
+            cruza = (a[j] > pe[:, j]) != (b[j] > pe[:, j])
+            dentro ^= cruza & (pe[:, i] < (b[i] - a[i]) * (pe[:, j] - a[j]) / (b[j] - a[j]) + a[i])
+        d = b - a
+        t = np.clip(((P - a) @ d) / max(float(d @ d), 1e-18), 0.0, 1.0)
+        borda = np.minimum(borda, np.linalg.norm(P - a - t[:, None] * d, axis=1))
+    return np.where(dentro, np.abs(alto), borda)
+
+
+# --- sólidos para a vista 3D, as perspectivas e o IFC -------------------------------------------------------------------
+def _malha(pecas) -> tuple[list, list, list]:
+    """Junta prismas (contorno, furos, ponto(x, y, z), z0, z1) numa malha só."""
+    from estructo.geometria.triangulacao import triangular_aneis
+    vertices, triangulos, arestas = [], [], []
+    for contorno, furos, ponto, z0, z1 in pecas:
+        contorno = contorno if ps._area(contorno) > 0 else contorno[::-1]
+        furos = [f if ps._area(f) < 0 else f[::-1] for f in furos]
+        planos, tampa = triangular_aneis(contorno, furos)
+        base, n = len(vertices), len(planos)
+        vertices += [ponto(x, y, z) for z in (z0, z1) for x, y in planos]
+        triangulos += [(base + a, base + c, base + b) for a, b, c in tampa] + [(base + n + a, base + n + b, base + n + c) for a, b, c in tampa]
+        inicio = base
+        for k, anel in enumerate((contorno, *furos)):
+            m = len(anel)
+            for i in range(m):
+                a, b = inicio + i, inicio + (i + 1) % m
+                triangulos += [(a, b, b + n), (a, b + n, a + n)]
+                arestas += [(a, b), (a + n, b + n)] + ([(a, a + n)] if k == 0 and m < 12 else [])
+            inicio += m
+    return vertices, triangulos, arestas
+
+
+def _circulo(x: float, y: float, raio: float, n: int = 16) -> list[tuple[float, float]]:
+    return [(x + raio * math.cos(2 * math.pi * k / n), y + raio * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def _solido(edificio, x, tipo: str, pecas, volume: float):
+    from estructo.geometria.solidos import COR_ACO, SolidoMalha
+    from estructo.geometria.solidos_metalicos import _silhueta
+    vertices, triangulos, arestas = _malha(pecas)
+    pav, zs = ps.pavimento_de(edificio, x), [v[2] for v in vertices]
+    return [SolidoMalha(f"{x.id}:{pav}:1", x.id, tipo, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices),
+                        triangulos=tuple(triangulos), arestas=tuple(arestas), cor=COR_ACO, volume_exato=volume, nome=x.nome)]
+
+
+TIPO_CHAPA, TIPO_PARAFUSOS = "Chapa metálica", "Parafusos"
+
+
+def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
+    """(x m, y m, ø mm) dos parafusos perpendiculares à chapa que passam por ela, com o furo-padrão do diâmetro."""
+    from shapely.geometry import Point, Polygon
+
+    from estructo.aco.fabricacao import PARAFUSOS
+    saida, n = [], chapa.normal
+    z0, z1 = chapa.faixa
+    contorno = None
+    for g in edificio.parafusos_metalicos:
+        if abs(abs(ps.escalar(g.direcao, n)) - 1.0) > 1e-4:
+            continue
+        for p in g.lugares:
+            x, y, z = chapa.no_plano(p)
+            if z0 - ALCANCE <= z <= z1 + ALCANCE:
+                contorno = contorno or Polygon(chapa.contorno)
+                if contorno.contains(Point(x, y)):
+                    saida.append((x, y, PARAFUSOS[g.diametro][1]))
+    return saida
+
+
+def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
+    """Os lançados na chapa e os dos parafusos, sem repetir o mesmo furo."""
+    saida = [tuple(map(float, f)) for f in chapa.furos]
+    for f in furos_dos_parafusos(edificio, chapa):
+        if not any(math.dist(f[:2], g[:2]) < 0.002 for g in saida):
+            saida.append(f)
+    return saida
+
+
+def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
+    from shapely.geometry import Polygon
+    furos = furos_da_chapa(edificio, chapa)
+    contorno = Polygon(chapa.contorno)
+    # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
+    dentro = [f for k, f in enumerate(furos) if contorno.contains(ps._disco(f)) and not any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
+    aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
+    area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
+    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+
+
+def solidos_dos_parafusos(edificio, grupo: ps.ParafusosMetalicos) -> list:
+    """Cabeça, haste e porca de cada parafuso, com a haste do comprimento comercial."""
+    from estructo.aco.fabricacao import PARAFUSOS, polegadas
+    d = PARAFUSOS[grupo.diametro][0] / 1000.0
+    w = np.array(grupo.direcao, float)
+    e = np.eye(3)[int(np.argmin(np.abs(w)))]
+    a = np.cross(e, w)
+    a /= np.linalg.norm(a)
+    b = np.cross(w, a)
+    hexa = [(0.92 * d * math.cos(k * math.pi / 3), 0.92 * d * math.sin(k * math.pi / 3)) for k in range(6)]
+    pecas, volume = [], 0.0
+    area_hexa = abs(ps._area(hexa))
+    for g in pegas(edificio, grupo):
+        o, haste = np.array(g.cabeca), polegadas(comprimento(grupo, g.espessura)) / 1000.0
+
+        def ponto(x, y, z, o=o):
+            return tuple(float(c) for c in o + x * a + y * b + z * w)
+        pecas += [(hexa, [], ponto, -0.63 * d, 0.0), (_circulo(0.0, 0.0, d / 2, 12), [], ponto, 0.0, haste), (hexa, [], ponto, g.espessura, g.espessura + 0.98 * d)]
+        volume += area_hexa * 1.61 * d + math.pi * d * d / 4 * (haste - 0.98 * d)
+    return _solido(edificio, grupo, TIPO_PARAFUSOS, pecas, volume)

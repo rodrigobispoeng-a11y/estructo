@@ -157,6 +157,9 @@ def comparar(projeto, principal, variante) -> list[str]:
             _comparar_lista(rotulo, getattr(a, lista), getattr(b, lista), saida, nome)
     _comparar_lista("Pilar", principal.pilares, variante.pilares, saida)
     _comparar_lista("Barra metálica", principal.barras_metalicas, variante.barras_metalicas, saida)
+    _comparar_lista("Chapa metálica", principal.chapas_metalicas, variante.chapas_metalicas, saida)
+    _comparar_lista("Grupo de parafusos", principal.parafusos_metalicos, variante.parafusos_metalicos, saida)
+    _comparar_lista("Solda", principal.soldas_metalicas, variante.soldas_metalicas, saida)
     saida += _comparar_criterios(projeto, principal, variante)
     return saida
 

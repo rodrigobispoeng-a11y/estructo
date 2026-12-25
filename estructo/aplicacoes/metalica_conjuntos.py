@@ -13,6 +13,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_cena as mc
@@ -699,7 +700,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.simples:
         notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     if (soldas := _soldas(o, peca)):
-        notas.append("SOLDA DE FILETE EM TODO O CONTORNO: " + "; ".join(soldas))
+        notas += soldas
     k = 0
     for nota in notas:
         for linha in sd.quebrar(nota, 110):
@@ -712,14 +713,19 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
 
 
 def _soldas(o, c) -> list[str]:
-    """A perna mínima de cada chapa que os critérios montam; as já detalhadas trazem a solda do projeto delas."""
-    if isinstance(c, px.Exata):
-        return []
-    p, pernas = pf.perfil(c.perfil), {}
-    for q in c.partes:
-        outra = {fb.BASE: p.tf, fb.DE_TOPO: p.tf, fb.ENRIJECEDOR: p.tf}.get(q.prefixo, p.tw)
-        pernas[o.f.marca_da_chapa(q)] = fb.lg.perna_minima(min(q.chapa.t, outra))
-    return [f"{m} {_mm(v)} mm" for m, v in sorted(pernas.items())]
+    """As notas de solda: a perna mínima das chapas que os critérios montam e, no conjunto soldado no modelo (MET.25), a solda de cada peça.
+    As lidas de um projeto de fabricação trazem a solda dele."""
+    from estructo.modelo import pecas_soldadas as ps
+    soldas = c.soldas if isinstance(c, px.Exata) else [cs.SoldaNoDetalhe(forma, perna) for forma, perna in fb.pernas_dos_criterios(c)]
+    por: dict[tuple, dict[str, float]] = {}
+    for s in soldas:
+        por.setdefault((s.tipo, s.lados, s.eletrodo), {})[o.f.chapas.get(s.peca) or str(s.peca)] = s.perna
+    notas = []
+    for (tipo, lados, eletrodo), pecas in por.items():
+        onde = {ps.CONTORNO: " EM TODO O CONTORNO", ps.DOIS_LADOS: " NOS DOIS LADOS", ps.UM_LADO: " EM UM LADO"}[lados]
+        aco = f", {eletrodo}" if eletrodo != ps.ELETRODOS[0] else ""           # o E70XX é o da nota geral
+        notas.append(f"SOLDA DE {tipo.upper()}{onde}{aco}: " + "; ".join(f"{m} {_mm(v)} mm" if v else m for m, v in sorted(pecas.items())))
+    return notas
 
 
 # --- chapas -------------------------------------------------------------------------------------------------------------

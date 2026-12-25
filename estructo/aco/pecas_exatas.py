@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from functools import cached_property
 
 import numpy as np
@@ -189,8 +189,11 @@ class Geometria:
     peca: pd.PecaDetalhada
     chapas: list = field(default_factory=list)            # [(ParteDetalhada, ChapaExata)]
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
+    medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, medir: bool) -> None:
+        if not medir:
+            return
         self.chapas = [(p, chapa(p)) for p in self.peca.partes if p.tipo == pd.CHAPA and p.faces]
         self.perfis = [(p, perfil(p)) for p in self.peca.partes if p.tipo == pd.PERFIL and p.faces]
 
@@ -218,6 +221,7 @@ class Exata:
     elemento: str
     funcao: str = ""
     eixo_a_eixo: bool = False
+    soldas: tuple = ()                               # MET.25: [conjuntos_soldados.SoldaNoDetalhe] do conjunto soldado no modelo
 
     @property
     def elemento_id(self) -> str:
@@ -242,11 +246,11 @@ class Exata:
 
     @property
     def perfil(self) -> str:
-        return self.geometria.perfis[0][1].nome
+        return self.geometria.perfis[0][1].nome if self.geometria.perfis else f"Ch {self.geometria.peca.partes[0].nome}"
 
     @property
     def aco(self) -> str:
-        return self.geometria.perfis[0][1].aco
+        return self.geometria.perfis[0][1].aco if self.geometria.perfis else self.geometria.peca.partes[0].aco
 
     @property
     def acabado(self) -> tuple[float, float]:
@@ -254,7 +258,7 @@ class Exata:
 
     @property
     def comprimento(self) -> float:
-        return self.geometria.perfis[0][1].comprimento
+        return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
 
     @property
     def peso(self) -> float:

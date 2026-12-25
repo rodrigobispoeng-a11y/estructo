@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.geometria import vista_de_solidos as vs
@@ -18,6 +19,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
+polegadas = fb.polegadas
 NO_FURO = 3.0                    # mm: o parafuso é do furo quando passa a até isto do eixo dele
 FORA_DA_BASE, COBRE_O_CHUMBADOR = 150.0, 100.0        # mm: do bloco nominal, em volta da chapa e embaixo do gancho
 PERTO_DA_PONTA = 450.0           # mm: a viga chega ao nó pela ponta
@@ -117,15 +119,6 @@ class Cena:
         return ("*" if self.prefixo else "") + marca
 
 
-def polegadas(texto: str) -> float:
-    """mm de «3 1/2"»."""
-    v = 0.0
-    for t in texto.replace('"', " ").replace(".", " ").split():
-        a, _s, b = t.partition("/")
-        v += float(a) / float(b or 1)
-    return v * fb.POLEGADA
-
-
 def diametro(nome: str) -> float:
     return fb.PARAFUSOS[nome][0] if nome in fb.PARAFUSOS else polegadas(nome) if '"' in nome else float(nome.replace(",", "."))
 
@@ -136,7 +129,7 @@ def em_polegadas(texto: str) -> str:
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------
-def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
+def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set, trocados=frozenset()) -> set:
     """Acrescenta o detalhamento à cena. Devolve os ids dos elementos que ele cobre."""
     cobre = set()
     cena.prefixo = cena.prefixo or d.prefixo
@@ -145,7 +138,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
         perfis = [np.vstack(x.faces) for x in peca.partes if x.tipo == pd.PERFIL and x.faces and x.nome == peca.partes[0].nome]
         s = np.concatenate(perfis)[:, 0] if perfis else np.zeros(1)
         for lugar in peca.lugares:
-            if lugar.elemento_id in fora:
+            if lugar.elemento_id in fora or id(lugar) in trocados:
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
@@ -178,28 +171,9 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
 def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     """O perfil com os recortes das mesas: um prisma por trecho e as arestas de `metalica_folha._arestas`."""
     from estructo.aplicacoes.metalica_folha import _arestas
-    p = pf.perfil(c.perfil)
-    secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
-    ss = sorted({c.s0, c.s1, *(x for r in c.recortes for x in r[:2] if c.s0 < x < c.s1)})
-    faces = []
-    for a, b in zip(ss, ss[1:]):
-        baixo, alto = -p.h / 2, p.h / 2
-        for r0, r1, v0, v1 in c.recortes:
-            if r0 <= a + 0.1 and r1 >= b - 0.1:
-                baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
-        contorno = _entre(secao, baixo, alto)
-        faces += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+    faces = cs.faces_do_perfil(c)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
     return vs.Corpo(faces, ar, pd.PERFIL)
-
-
-def _entre(secao, baixo: float, alto: float) -> list:
-    if baixo <= min(v for _u, v in secao) + 0.01 and alto >= max(v for _u, v in secao) - 0.01:
-        return secao
-    from shapely.geometry import Polygon, box
-    q = Polygon(secao).intersection(box(-1e4, baixo, 1e4, alto))
-    q = max(q.geoms, key=lambda g: g.area) if hasattr(q, "geoms") else q
-    return list(q.exterior.coords)[:-1]
 
 
 def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
@@ -224,21 +198,7 @@ def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
 
 
 def corpo_da_parte(q: fb.Parte) -> vs.Corpo:
-    s0, s1, u0, u1, v0, v1 = q.caixa
-    k = q.normal
-    c = q.chapa
-    a, b = q.caixa[2 * k], q.caixa[2 * k + 1]
-    x0, y0 = [q.caixa[2 * j] for j in range(3) if j != k]
-    contorno = [(x0 + x, y0 + y) for x, y in c.contorno] if c.chanfros else \
-        [(x0, y0), (x1 := [q.caixa[2 * j + 1] for j in range(3) if j != k][0], y0), (x1, y1 := [q.caixa[2 * j + 1] for j in range(3) if j != k][1]), (x0, y1)]
-    ordem = [j for j in range(3) if j != k] + [k]
-    faces = []
-    for f in vs.prisma(contorno, a, b).faces:
-        g = np.zeros_like(f)
-        for col, j in enumerate(ordem):
-            g[:, j] = f[:, col]
-        faces.append(g)
-    return vs.corpo(faces, pd.CHAPA, None, q)
+    return vs.corpo(cs.faces_da_parte(q), pd.CHAPA, None, q)
 
 
 def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: set) -> None:
@@ -281,6 +241,7 @@ def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
         s, u, v = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
         c = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento)
         corpos.append(corpo_do_perfil(c).movido(np.column_stack([s, u, v]), np.array(barra.inicio, float) * 1000))
+    corpos += [vs.corpo(c.faces, pd.CHAPA, None, c) for c in x.chapas]
     T = np.array([a[0], a[1], min(p[2] for p in pontos)])
     q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n)
     for c in corpos:
@@ -360,9 +321,11 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras) -> None:
 def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None) -> Cena:
     cena, cobre = Cena(), set()
     for d in edificio.detalhamentos_metalicos:
-        cobre |= _das_detalhadas(cena, d, pd.vencidos(edificio, d))
+        cobre |= _das_detalhadas(cena, d, pd.vencidos(edificio, d), f.trocados if f is not None else frozenset())
     if f is not None:
         _dos_criterios(cena, edificio, f, r, cobre)
+        if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
+            _das_detalhadas(cena, f.do_modelo, set())
     if r is not None:
         _blocos_que_faltam(cena, r)
     _ligar(cena)

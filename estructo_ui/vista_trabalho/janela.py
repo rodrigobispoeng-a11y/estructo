@@ -14,17 +14,20 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSpinBox, QSplitter, QToolBar,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
 from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import macros as mc
+from estructo_ui.vista_trabalho import pecas as pn
 from estructo_ui.vista_trabalho import quadro as qd
 
 SO_TRACAO = 2                       # valor do campo Extremos
@@ -34,7 +37,10 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
              qd.BARRA: "Marque as duas pontas, ou digite a coordenada. Shift trava a 45°, Esc larga o traço.",
              qd.PLANO_2: "Plano vertical: marque dois pontos aqui ou no edifício ao lado.",
              qd.PLANO_3: "Plano inclinado: marque três pontos aqui ou no edifício ao lado. Dá para trocar de vista entre eles.",
-             **mc.COMO}
+             **mc.COMO,
+             qd.CHAPA: "Marque dois cantos opostos da chapa. Esc larga o traço.",
+             qd.CONTORNO: "Marque os vértices da chapa. Enter fecha.",
+             qd.PARAFUSOS: "Marque o centro do grupo de parafusos."}
 
 
 class JanelaVistaTrabalho(QMainWindow):
@@ -93,6 +99,8 @@ class JanelaVistaTrabalho(QMainWindow):
             botao.clicked.connect(funcao)
             barra.addWidget(botao)
         self.addToolBarBreak()
+        self.addToolBar(self._barra_das_pecas(grupo))
+        self.addToolBarBreak()
         self.addToolBar(self._barra_do_perfil())
 
         self.arvore = QTreeWidget(headerHidden=True, minimumWidth=210)
@@ -112,6 +120,11 @@ class JanelaVistaTrabalho(QMainWindow):
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
+        self.painel_pecas = pn.PainelPecas()               # MET.25
+        self.painel_pecas.mudou.connect(self.quadro.update)
+        self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
+        self.painel_pecas.hide()
+        self.quadro.grade_de_parafusos = self._grade_de_parafusos
         self.macro = None                                  # a do edifício que o painel mostra; None quando ele cria uma nova
 
         lado = QWidget()
@@ -130,8 +143,9 @@ class JanelaVistaTrabalho(QMainWindow):
         divisao.addWidget(lado)
         divisao.addWidget(centro)
         divisao.addWidget(self.painel)
+        divisao.addWidget(self.painel_pecas)
         divisao.setStretchFactor(1, 1)
-        divisao.setSizes([270, 1010, 340])
+        divisao.setSizes([270, 1010, 340, 300])
         self.setCentralWidget(divisao)
         self.rotulo_cursor = QLabel("")
         self.statusBar().addPermanentWidget(self.rotulo_cursor)
@@ -139,6 +153,27 @@ class JanelaVistaTrabalho(QMainWindow):
                               ("Ctrl+Y", lambda: self.refazer()), ("F", self.quadro.enquadrar), ("PgUp", lambda: self.ir_para_vizinha(1)),
                               ("PgDown", lambda: self.ir_para_vizinha(-1))):
             QShortcut(QKeySequence(tecla), self, activated=funcao)
+
+    def _barra_das_pecas(self, grupo) -> QToolBar:
+        """MET.25: chapas, parafusos e a solda das peças em conjuntos."""
+        barra = QToolBar("Peças e soldas")
+        barra.setMovable(False)
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        for nome, desenho in ((qd.CHAPA, "chapa_metalica"), (qd.CONTORNO, "chapa_contorno"), (qd.PARAFUSOS, "parafusos")):
+            acao = grupo.addAction(QAction(icone(desenho), pn.TITULOS[nome], self, checkable=True, toolTip=pn.COMO[nome]))
+            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
+            barra.addAction(acao)
+            self.acoes[nome] = acao
+        barra.addSeparator()
+        for nome, texto, desenho, dica, funcao in (
+                ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
+                ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
+                ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos)):
+            acao = QAction(icone(desenho), texto, self, toolTip=dica)
+            acao.triggered.connect(lambda _=False, f=funcao: f())
+            barra.addAction(acao)
+            self.acoes[nome] = acao
+        return barra
 
     def _barra_do_perfil(self) -> QToolBar:
         barra = QToolBar("Perfil")
@@ -314,6 +349,9 @@ class JanelaVistaTrabalho(QMainWindow):
         self.macro = None
         self.tipo_da_macro = ferramenta if macro else ""
         self.painel.setVisible(macro)
+        self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS)
+        if ferramenta in qd.DE_PECAS:
+            self.painel_pecas.abrir(ferramenta)
         if macro:
             self._sugerir_repeticao()
             self.painel.abrir(ferramenta)
@@ -471,6 +509,9 @@ class JanelaVistaTrabalho(QMainWindow):
         if ferramenta == qd.MACRO:
             self._lancar_macro(self._nova_macro(pontos))
             return
+        if ferramenta in qd.DE_PECAS:
+            self.lancar_peca(ferramenta, [self.vista.no_plano(p)[:2] for p in pontos])
+            return
         try:
             vista = (vt.por_dois_pontos if ferramenta == qd.PLANO_2 else vt.por_tres_pontos)(*pontos)
         except vt.PlanoInvalido as erro:
@@ -515,6 +556,70 @@ class JanelaVistaTrabalho(QMainWindow):
         rotulo = {"Pilar": "Pilar", "Viga": "Viga"}.get(novo.tipo, "Barra")
         self.avisar(f"{rotulo} {novo.objeto.nome} em {v['perfil']}.")
         return True
+
+    # --- chapas, parafusos e soldas (MET.25) ----------------------------------------------------------------------
+    def _grade_de_parafusos(self, centro):
+        from estructo.aco.fabricacao import PARAFUSOS
+        v = self.painel_pecas.dos_parafusos()
+        return lp.grade(centro, v), PARAFUSOS[v.diametro][0] / 2000.0
+
+    def lancar_peca(self, ferramenta: str, pontos) -> bool:
+        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou o centro dos parafusos."""
+        painel = self.painel_pecas
+        if ferramenta == qd.PARAFUSOS and not painel.valido():
+            self.avisar("Corrija as distâncias entre os parafusos.")
+            return False
+        try:
+            feito = lp.parafusos(self.edificio, self.vista, pontos[0], painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
+                lp.chapa(self.edificio, self.vista, lp.retangulo(*pontos) if ferramenta == qd.CHAPA else pontos, painel.da_chapa())
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não lançado: {recusa}.")
+            return False
+        if not self.executor(feito.diferenca):
+            self.avisar(self.recusa() or "Não lançado: o modelo recusou.")
+            return False
+        self.avisar(feito.texto)
+        return True
+
+    def _soldaveis(self) -> list[str]:
+        todas = ps.pecas(self.edificio)
+        return [i for i in sorted(self.selecao) if i in todas]
+
+    def soldar_escolhidas(self):
+        from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
+        ids = self._soldaveis()
+        if len(ids) < 2:
+            self.usar(qd.SELECIONAR)
+            self.avisar("Escolha duas ou mais peças de aço (Ctrl soma) e clique em Soldar.")
+            return None
+        janela = JanelaSoldar(self.edificio, ids, self._executar_e_avisar, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.open()
+        return janela
+
+    def _executar_e_avisar(self, dif) -> bool:
+        ok = self.executor(dif)
+        self.avisar(f"{dif.descricao}." if ok else self.recusa() or "Não feito: o modelo recusou.")
+        return ok
+
+    def separar_escolhidas(self) -> bool:
+        try:
+            return self._executar_e_avisar(ps.separar(self.edificio, self.selecao))
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não separado: {recusa}.")
+            return False
+
+    def abrir_pecas_e_conjuntos(self):
+        from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+
+        def escolher(ids) -> None:
+            self.definir_selecao(ids)
+            self.elementoClicado.emit("", True)
+        janela.pecasEscolhidas.connect(escolher)
+        janela.show()
+        return janela
 
     def aplicar_aos_escolhidos(self) -> bool:
         v, alterados = self._valores(), []

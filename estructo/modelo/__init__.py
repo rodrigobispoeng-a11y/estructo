@@ -19,6 +19,8 @@ from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
 from estructo.modelo.barras_metalicas import BarraMetalica, validar_barra
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico, validar_conjuntos
 from estructo.modelo.pecas_detalhadas import DetalhamentoMetalico, validar_detalhamentos
+from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos, SoldaMetalica
+from estructo.modelo.pecas_soldadas import validar_todos as validar_pecas_soldadas
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
 from estructo.modelo.vistas_trabalho import VistaTrabalho, validar_vistas_de_trabalho
@@ -361,6 +363,9 @@ class Edificio:
     familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
     barras_metalicas: list[BarraMetalica] = field(default_factory=list)    # MET.20c: barras de aço em qualquer posição
     conjuntos_metalicos: list[ConjuntoMetalico] = field(default_factory=list)      # MET.20d: macros que geraram barras (parâmetros)
+    chapas_metalicas: list[ChapaMetalica] = field(default_factory=list)              # MET.25: chapas em qualquer posição
+    parafusos_metalicos: list[ParafusosMetalicos] = field(default_factory=list)      # MET.25: grupos de parafusos
+    soldas_metalicas: list[SoldaMetalica] = field(default_factory=list)              # MET.25: os conjuntos de fábrica saem delas
     detalhamentos_metalicos: list[DetalhamentoMetalico] = field(default_factory=list)   # MET.22d: peças já detalhadas, lidas de um IFC
     vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
@@ -820,7 +825,8 @@ class Projeto:
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
-                                      *e.conjuntos_metalicos, *e.detalhamentos_metalicos, *e.vistas_trabalho) if isinstance(x.id, str))
+                                      *e.conjuntos_metalicos, *e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas,
+                                      *e.detalhamentos_metalicos, *e.vistas_trabalho) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
@@ -1411,6 +1417,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             if barra.nome and nomes_barras.count(barra.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.barras_metalicas[{k}].nome", f"{e.nome}: nome de barra repetido ({barra.nome})."))
         p.extend(Problema(ERRO, f"{base}.conjuntos_metalicos", f"{e.nome}: {m}") for m in validar_conjuntos(e.conjuntos_metalicos))
+        p.extend(validar_pecas_soldadas(e, base))                              # MET.25
         p.extend(Problema(ERRO, f"{base}.detalhamentos_metalicos", f"{e.nome}: {m}") for m in validar_detalhamentos(e.detalhamentos_metalicos))
         p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}

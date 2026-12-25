@@ -41,6 +41,8 @@ CLASSES = {
     "Laje": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
+    "Chapa metálica": ("IfcPlate", "SHEET", "Pset_PlateCommon"),        # MET.25
+    "Parafusos": ("IfcMechanicalFastener", "BOLT", None),
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
     "Tubulão": ("IfcFooting", "CAISSON_FOUNDATION", "Pset_FootingCommon"),
@@ -56,7 +58,9 @@ CLASSES = {
     "CabecaTirante": ("IfcTendonAnchor", "TENSIONING_END", None),
 }
 # CA3D: materiais que não são o concreto do elemento
-MATERIAL_DO_TIPO = {"Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("Aço do tirante", "steel"),
+ACO_ESTRUTURAL = ("Aço estrutural", "steel")
+MATERIAL_DO_TIPO = {"Chapa metálica": ACO_ESTRUTURAL, "Parafusos": ACO_ESTRUTURAL,
+                    "Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("Aço do tirante", "steel"),
                     "BulboTirante": ("Calda de cimento", "grout"), "PerfuracaoTirante": ("Calda de cimento", "grout"),
                     "BainhaTirante": ("Bainha de PEAD", "plastic")}
 PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
@@ -280,7 +284,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         classe, predef, pset_comum = classe_ifc(p.tipo)
         nome = nomes.get(p.elemento_id) or p.tipo
-        if p.tipo in MATERIAL_DO_TIPO:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
+        if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
@@ -291,6 +295,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
                                  ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
         elif classe == "IfcTendonAnchor":
+            el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
+                                 ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
+        elif classe == "IfcMechanicalFastener":
             el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
                                  ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
         elif classe == "IfcBuildingElementProxy":
@@ -306,10 +313,10 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif p.tipo in MATERIAL_DO_TIPO:
             valor_fck = None
             nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
-            if nome_mat not in materiais:
-                materiais[nome_mat] = f.createIfcMaterial(nome_mat, None, cat)
-                por_material[materiais[nome_mat]] = []
-            por_material[materiais[nome_mat]].append(el)
+            chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
+            if chave_mat not in materiais:
+                materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)
+            por_material.setdefault(materiais[chave_mat], []).append(el)
         else:
             valor_fck = float(fck(p)) if fck else None
             por_material[material_de(valor_fck)].append(el)

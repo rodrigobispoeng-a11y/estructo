@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
+from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import barras_metalicas as bm
@@ -221,10 +222,11 @@ class Trelica:
     tipo: str
     barras: list                 # (chave na macro, BarraMetalica)
     elemento: str = TRELICA
+    chapas: list = field(default_factory=list)               # as do modelo soldadas nela (`conjuntos_soldados._Parte`)
 
     @property
     def peso(self) -> float:
-        return sum(bm.massa(b) for _k, b in self.barras)
+        return sum(bm.massa(b) for _k, b in self.barras) + sum(c.chapa.peso for c in self.chapas)
 
     @property
     def forma(self) -> tuple:
@@ -232,7 +234,9 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim))))) for k, b in self.barras)))
+        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim))))) for k, b in self.barras)),
+                tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
+                             for c in self.chapas)))
 
 
 @dataclass
@@ -288,6 +292,9 @@ class Fabricacao:
     bases: dict[tuple, int] = field(default_factory=dict)                     # forma da base → número
     avulsas: Counter = field(default_factory=Counter)                         # das já detalhadas: chapa solta → quantidade
     avisos: list[str] = field(default_factory=list)
+    do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
+    trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
+    conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
 
     @property
     def marcas(self) -> list[Marca]:
@@ -379,6 +386,15 @@ def comprimento_do_parafuso(nome: str, pega: float) -> str:
     quartos = math.ceil((pega + PARAFUSOS[nome][2]) / (POLEGADA / 4) - 1e-9)
     inteiro, resto = divmod(quartos, 4)
     return " ".join(x for x in (str(inteiro) if inteiro else "", {0: "", 1: "1/4", 2: "1/2", 3: "3/4"}[resto]) if x) + '"'
+
+
+def polegadas(texto: str) -> float:
+    """mm de «3 1/2"»."""
+    v = 0.0
+    for t in texto.replace('"', " ").replace(".", " ").split():
+        a, _s, b = t.partition("/")
+        v += float(a) / float(b or 1)
+    return v * POLEGADA
 
 
 # --- geometria --------------------------------------------------------------------------------------------------------
@@ -498,6 +514,7 @@ class _Montador:
         self.sem_ligacao: list[str] = []
         self.sem_topo: list[str] = []
         self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
+        self.soldadas = cs.Montagem(self)                                                 # MET.25
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -604,6 +621,8 @@ class _Montador:
         d = tuple(-c for c in q.es) if ponta else q.es
         g = _Quadro(face, d, tuple(-c for c in q.eu) if ponta else q.eu, q.ev, viga.perfil, dono=q)
         pilar = self._pilar_em(face, z0, z1)
+        if pilar is not None and self.soldadas.juntas(viga.id, pilar[0]):          # MET.25: soldada de fábrica, sem chapa nem parafuso
+            return 0.0
         if pilar is not None:
             apoio = self.pilares[pilar[0]]
             na_mesa, na_alma = _reto(_esc(d, apoio.ev)), _reto(_esc(d, apoio.eu))
@@ -646,7 +665,7 @@ class _Montador:
         if em_cima + embaixo > p.h - 100:
             self.sem_ligacao.append(viga.nome)
             return self.r.folga
-        recuo = self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
+        recuo = 0.0 if self.soldadas.juntas(viga.id, i) else self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
         q = g.dono
         for alto, baixo in ((p.h / 2, p.h / 2 - em_cima), (-p.h / 2 + embaixo, -p.h / 2)):
             if alto - baixo > 0.1:
@@ -847,6 +866,9 @@ class _Montador:
             self.montar_pilares()
         self.prontos = [x for x in self.prontos if x.elemento_id not in self.cobertos]
         self.montar_barras()
+        if self.soldadas.ativa:
+            self.soldadas.furar()
+            self.soldadas.montar()
         f = self.f
         usadas = {g[0] for g in self.grupos}
         for alvo, elemento, prefixo in ((f.pilares, PILAR, "PL"), (f.vigas, VIGA, "VG")):
@@ -854,8 +876,8 @@ class _Montador:
         f.barras += _marcar([x for x in self.prontos if x.elemento == BARRA], lambda x: PREFIXO_DA_FUNCAO.get(x.funcao, "BR"))
         f.trelicas += _marcar(self.trelicas, lambda x: PREFIXO_DO_CONJUNTO[x.tipo])
         ordem = {p: k for k, p in enumerate((BASE, DE_TOPO, DE_LIGACAO, ENRIJECEDOR, ARRUELA))}
-        for m in (*f.pilares, *f.vigas):
-            for x in m.pecas:
+        for m, pecas in (*((m, m.pecas) for m in (*f.pilares, *f.vigas)), (None, self.soldadas.absorvidos)):
+            for x in pecas:
                 for p in x.partes:
                     f.quantas[p.chapa.forma] += 1
                     if p.prefixo == BASE:
@@ -890,8 +912,16 @@ class _Montador:
         f.pilares[:0], f.vigas[:0] = novas["Pilar"], novas["Viga"]
         f.quantas.update(self.avulsas)
         f.avulsas = self.avulsas
+        do_modelo = self._juntar_as_do_modelo() if self.soldadas.ativa else []
+        numero = 0
         for c in f.quantas:
-            if c not in f.chapas:
+            if c not in f.chapas and not c.marca:              # a do modelo: um número por forma
+                numero += 1
+                while f"{c.prefixo}{numero}" in marcas:
+                    numero += 1
+                marcas.add(f"{c.prefixo}{numero}")
+                f.chapas[c] = f"{c.prefixo}{numero}"
+            elif c not in f.chapas:
                 marca, k = c.marca, 1
                 while marca in marcas:                     # a mesma marca com outra forma
                     marca, k = f"{c.marca}-{chr(65 + k)}", k + 1
@@ -899,14 +929,36 @@ class _Montador:
                 f.chapas[c] = marca
         f.chapas = dict(sorted(f.chapas.items(), key=lambda i: _ordem_da_marca(i[1]))) if self.grupos else f.chapas
         f.parafusos.update(self.dos_nos)
+        if self.soldadas.ativa:
+            for _marca, g, _iguais, _pecas in do_modelo:
+                for parte, c in g.chapas:
+                    parte.marca = f.chapas[c]
+            f.do_modelo = self.soldadas.detalhamento(do_modelo, f.chapas)
+
+    def _juntar_as_do_modelo(self) -> list:
+        """MET.25: os conjuntos soldados, depois das outras peças, e as chapas lançadas no modelo."""
+        f = self.f
+        saida = self.soldadas.marcar({m.marca for m in f.marcas})
+        for marca, g, iguais, pecas in saida:
+            {PILAR: f.pilares, VIGA: f.vigas}.get(iguais[0].elemento, f.barras).append(Marca(marca, pecas[0], pecas))
+            f.conjuntos[marca] = [x.ids for x in iguais]
+            for _p, c in g.chapas:
+                if isinstance(c, px.ChapaExata):               # as dos critérios já foram contadas
+                    f.quantas[c] += len(pecas)
+        for t in self.trelicas:
+            f.quantas.update(c.chapa for c in t.chapas)
+        f.quantas.update(self.soldadas.soltas)
+        f.avulsas = f.avulsas + self.soldadas.soltas
+        f.trocados = self.soldadas.substituidos
+        return saida
 
     def _arruela(self) -> Chapa:
         d, furo, _x = PARAFUSOS[self.r.chumbador]
         lado = 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
         return Chapa(ARRUELA, lado, lado, 9.5, self.r.aco_chapas, ((lado / 2, lado / 2, furo),)).forma
 
-    def _conferir(self, m: Marca, x: Conjunto) -> None:
-        if x is not m.peca:
+    def _conferir(self, m: Marca | None, x: Conjunto) -> None:
+        if m is None or x is not m.peca:
             return
         for k, a in enumerate(x.partes):
             for b in x.partes[k + 1:]:
@@ -916,6 +968,12 @@ class _Montador:
 
 
 CHUMBADOR = "ASTM A36"
+
+
+def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:
+    """(forma, mm): a perna mínima de cada chapa que os critérios montam na peça, pela NBR 8800:2024, 6.2.6.2.1."""
+    p = _p(c.perfil)
+    return [(q.chapa.forma, lg.perna_minima(min(q.chapa.t, p.tf if q.prefixo in (BASE, DE_TOPO, ENRIJECEDOR) else p.tw))) for q in c.partes]
 
 
 def _ordem_da_marca(marca: str) -> tuple:

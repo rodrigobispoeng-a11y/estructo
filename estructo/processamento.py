@@ -86,6 +86,7 @@ def sem_desenho(dados: dict) -> dict:
     dados = {k: v for k, v in dados.items()
              if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)
              and not (k in VIGA_PECA and v == VIGA_PECA[k])
+             and not (k in ("calice_interface", "calice_parede") and not v)       # PRE.14
              and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)

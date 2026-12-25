@@ -638,6 +638,9 @@ class Pilar:
     # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
     moldada_no_local: bool = False
     altura_fundacao: float | None = None   # m
+    # PRE.14 (D-2973): o cálice do pilar pré-moldado; no padrão valem os critérios e os campos ficam fora da assinatura
+    calice_interface: str = ""             # "", "Lisa", "Rugosa" ou "Com chaves" (`concreto.calice.INTERFACES`)
+    calice_parede: float | None = None     # m, espessura do colarinho
     rebaixo_base: float = 0.0              # m
     desnivel_topo: float = 0.0             # m; positivo para baixo, como o DFS (pedido de 07/11/2026)
     simula_cortina: bool = False
@@ -1536,6 +1539,9 @@ class Abertura:
     # pedido do Eng. Rodrigo (13/11/2026 14h37, Cuiabá): o shaft tem faixa maciça e nervuras em volta e tira os
     # enchimentos; o furo em laje (passagem pequena) não interfere na distribuição
     tipo: str = "Shaft"
+    # D-2934: contorno pelos nós da planta (o «buraco fictício» do TQS, laje dentro de laje: o poço do pilar-parede); interrompe a
+    # grelha como os outros, mas as bordas dele não dividem as tiras da nervurada
+    pelos_nos: bool = False
 
 
 TIPOS_ABERTURA = ("Shaft", "Furo em laje")
@@ -2555,6 +2561,11 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.fck", f"{nome}: fck fora das classes C20 a C90."))
     if pilar.altura_fundacao is not None and not _positivo(pilar.altura_fundacao):
         p.append(Problema(ERRO, f"{base}.altura_fundacao", f"{nome}: altura da fundação deve ser maior que zero."))
+    from estructo.concreto.calice import INTERFACES
+    if pilar.calice_interface and pilar.calice_interface not in INTERFACES:
+        p.append(Problema(ERRO, f"{base}.calice_interface", f"{nome}: interface do cálice desconhecida."))
+    if pilar.calice_parede is not None and not _positivo(pilar.calice_parede):
+        p.append(Problema(ERRO, f"{base}.calice_parede", f"{nome}: a parede do cálice deve ser maior que zero."))
     for campo in ("flambagem_x", "flambagem_y"):
         if not _positivo(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: coeficiente de flambagem deve ser maior que zero."))

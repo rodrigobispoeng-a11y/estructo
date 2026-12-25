@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 
 from estructo.concreto.ancoragem import fctd
 from estructo.normas.materiais_6118 import PESO_ESPECIFICO_CONCRETO_ARMADO, ecs
+from estructo.pilares.peca_ligacoes import faces_fracas
 from estructo.unidades import mm_para_m
 
 GAMA_C, GAMA_S, ES = 1.4, 1.15, 210_000.0          # 12.4.1 e 8.3.5 da NBR 6118
@@ -192,12 +193,15 @@ class FiltroPeca:
     recusados: frozenset = frozenset()
     igual: object = None
     montagem: object = None         # (arranjo) → motivo da recusa ou None (PRE.13)
+    tirantes: tuple = ()            # dos consolos que a face tem de igualar (PRE.13b); vazio = só aviso
 
     def __call__(self, arranjo):
         if self.igual is not None:
             return None if arranjo == self.igual else "armadura única da peça: outro arranjo"
         if arranjo.area < self.area_minima - 1e-12 or arranjo in self.recusados:
             return "armadura única da peça: abaixo da mínima ou não atende outro lance"
+        if self.tirantes and faces_fracas(arranjo, self.tirantes):
+            return "face com menos aço que o tirante do consolo"
         try:
             falha = next((v for v in verificar_fases(arranjo, self.dados, self.estribo_mm) if not v.atende), None)
         except ValueError as erro:
@@ -255,6 +259,17 @@ class FaixaEstribo:
     s1: float
     espacamento_cm: float
     quantidade: int
+    cinta_mm: float | None = None   # bitola dos estribos do cintamento do topo, mais grossos que os da peça (PRE.13b)
+
+
+def com_a_cinta(faixas, comprimento: float, cobrimento: float, altura: float, espacamento_cm: float, bitola_mm: float) -> list[FaixaEstribo]:
+    """As faixas da peça até `altura` abaixo do topo e, dali para cima, a dos estribos do cintamento, com o do fim."""
+    corte = comprimento - altura
+    trechos = [(f.s0, min(f.s1, corte), f.espacamento_cm) for f in faixas if f.s0 < corte - 1e-6]
+    de_baixo = faixas_de_estribos(trechos, corte + cobrimento, cobrimento)
+    de_baixo[-1:] = [replace(f, quantidade=f.quantidade - 1) for f in de_baixo[-1:]]      # o estribo do fim é o primeiro da cinta
+    topo = comprimento - cobrimento
+    return [*de_baixo, FaixaEstribo(corte, topo, espacamento_cm, math.ceil((topo - corte) * 100.0 / espacamento_cm - 1e-6) + 1, bitola_mm)]
 
 
 def faixas_de_estribos(trechos, comprimento: float, cobrimento: float) -> list[FaixaEstribo]:
@@ -300,6 +315,8 @@ class PecaArmada:
     avisos: list[str] = field(default_factory=list)
     montagem: object = None         # `peca_montagem.VerificacaoMontagem`, a pior seção do pilar sozinho (PRE.13)
     dados_montagem: object = None
+    cintamento: object = None       # `peca_ligacoes.Cintamento` (PRE.13b)
+    tirantes: tuple = ()            # `peca_ligacoes.TiranteNaFace`, dos consolos dele
 
     @property
     def altura_util_estribo(self) -> tuple[float, float]:

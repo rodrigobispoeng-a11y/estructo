@@ -37,12 +37,15 @@ DICAS = {
     "calculadora.laje": "Calculadora de laje maciça retangular sobre vigas (grelha e armadura das lajes), fora do modelo.",
     "calculadora.chumbamento": "Calculadora de chumbamento químico de barras da viga em concreto existente (ancoragem "
                                "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
+    "calculadora.calice": "Calculadora do cálice de fundação do pilar pré-moldado, em bloco ou em sapata (NBR 9062), fora do modelo",
     "calculadora.consolo": "Calculadora de consolo curto ou muito curto com almofada de elastômero (NBR 9062), fora do "
                            "modelo.",
     "calculadora.ligacao": "Calculadora da ligação viga-pilar pré-moldada: αR, classe e momento limite da NBR 9062 e o fator de engaste f "
                            "do pórtico, fora do modelo.",
     "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
                              "13.2.5.1), fora do modelo.",
+    "calculadora.perfil_metalico": "Calculadora de perfil metálico laminado, soldado, tubular ou dobrado: esforços, flecha, aproveitamento, "
+                                   "terça com sucção e o perfil mais leve (NBR 8800 e NBR 14762), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
     "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "

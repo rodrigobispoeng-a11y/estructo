@@ -146,6 +146,7 @@ def test_nervurada_sem_faixa_com_o_criterio_0():
     assert _linhas(s, "y") == [0.65, 1.3, 1.95]
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 @pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_nervurada_com_a_faixa_de_borda_por_padrao():
     """K.3d5m2 (D-1079): o detalhamento tira as nervuras das fôrmas; a faixa de borda passa a ser o padrão."""
@@ -154,6 +155,7 @@ def test_nervurada_com_a_faixa_de_borda_por_padrao():
     assert _linhas(s, "y") == pytest.approx([0.3875, 1.3, 2.2125])
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 @pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_nervurada_com_a_faixa_de_borda():
     proj, ed, cob, _laje = caso_nervurada()

@@ -68,7 +68,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                          _g("calculadora.consolo", "Consolo", "consolo",
                                             palavras=("console", "neoprene", "almofada", "elastômero", "pré-moldado")),
                                          _p("calculadora.ligacao", "Ligação viga-pilar", "ligacao_9062",
-                                            palavras=("pré-moldado", "semirrígida", "fator de engaste", "NBR 9062", "αR", "rigidez")))),
+                                            palavras=("pré-moldado", "semirrígida", "fator de engaste", "NBR 9062", "αR", "rigidez")),
+                                         _p("calculadora.calice", "Cálice", "calice",
+                                            palavras=("pré-moldado", "colarinho", "embutimento", "fundação", "NBR 9062")))),
         # Escada junto da punção: a aba tem no máximo 8 grupos
         GrupoRibbon("Lajes e escadas", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                            palavras=("CalcPunc", "pilar", "laje lisa")),
@@ -93,7 +95,11 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                      palavras=("FNSvigas", "cabos")),
                                   _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",
                                      palavras=("cordoalhas", "cabos")))),
-        GrupoRibbon("Unidades", (_g("calculadora.unidades", "Conversor", "unidades",
-                                    palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")),)),
+        # MET.5: o conversor divide o grupo com o aço porque a aba tem no máximo 8 grupos
+        GrupoRibbon("Aço e unidades", (_g("calculadora.perfil_metalico", "Perfil metálico", "perfil_metalico",
+                                          palavras=("aço", "NBR 8800", "viga I", "tubo", "terça", "W", "MetalCheck", "dobrado",
+                                                    "formado a frio", "NBR 14762", "cartola", "linha de corrente")),
+                                       _g("calculadora.unidades", "Conversor", "unidades",
+                                          palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")))),
     )),
 ))

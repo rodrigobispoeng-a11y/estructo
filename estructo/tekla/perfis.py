@@ -134,6 +134,8 @@ def concreto_no_tekla(fck: float, catalogo: dict | None) -> str:
 def aco_no_tekla(aco: str, catalogo: dict | None) -> str:
     """«ASTM A572 Gr. 50» → «A572-GR.50» ou como o ambiente o chama."""
     m = re.match(r"(?:ASTM\s+)?(A\d+)(?:\s+GR\.?\s*(\w+))?", aco.upper())
+    if m is None:                                          # «NBR 6649/6650 CF-26» → «NBR 6649»
+        m = re.match(r"(NBR\s+\d+)()", aco.upper())
     if m is None:
         return aco
     norma, grau = m.group(1), m.group(2)

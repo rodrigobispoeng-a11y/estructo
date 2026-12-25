@@ -9,6 +9,7 @@ O cálculo da armadura única é o de `pilares.peca_unica`.
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass, replace
 
 from estructo.aplicacoes import impossivel_dimensionar as imp
@@ -19,8 +20,10 @@ from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
+from estructo.modelo import reacoes_montagem
 from estructo.normas import pre_moldados_9062 as nb
 from estructo.pilares import armacao as ar
+from estructo.pilares import peca_montagem as pmt
 from estructo.pilares import peca_unica as pu
 
 APLICACAO = "pilar_lance"           # sem os dados do pilar moldado no local: o editor não refaz por lances
@@ -30,6 +33,7 @@ BARRA_1, BARRA_2 = 1.6, 0.9         # x das barras depois do estribo e entre ela
 FAIXA, DIREITA = 1.2, 1.0           # da última barra à linha das faixas e dela ao lado do quadro
 N_CALICE = 234                      # o 231 da fôrma é aqui a seção do lance de cima, tracejada
 ENTRE_QUADROS = 3.0                 # do quadro da armadura à fôrma
+ENTRE_DEITADAS = 0.36               # entre os textos deitados de faixas curtas vizinhas
 CHAMADA_EM = 0.9                    # a chamada da barra acima do pé dela
 
 
@@ -66,7 +70,48 @@ def dados_da_peca(edificio, peca, criterios=()) -> pu.DadosPeca:
                         pc._criterio("pre_moldados_gama_f", edificio, criterios))
 
 
-def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=None) -> PilarArmado:
+def dados_da_montagem(edificio, pilar, peca, dados: pu.DadosPeca, criterios=(), reacoes=None) -> pmt.DadosMontagem | None:
+    """O pilar em pé sozinho, com as vigas que assentam nele; None com o critério desligado e no pilar inclinado."""
+    if peca.cota_base is None or not pc._criterio("pre_moldados_pilar_montagem", edificio, criterios):
+        return None
+    from estructo.geometria.solidos import solidos_do_pilar
+    contorno = min(solidos_do_pilar(edificio, pilar), key=lambda p: p.z0).contorno
+    xs, ys = zip(*contorno)
+    centro = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
+    cos, sen = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    reacoes = reacoes_montagem.reacoes(edificio, criterios) if reacoes is None else reacoes
+    cargas = []
+    for cota, x, y, r in reacoes.get(pilar.nome, ()):
+        dx, dy = x - centro[0], y - centro[1]
+        cargas.append(pmt.Carga(min(cota - peca.cota_base, peca.comprimento), dx * cos + dy * sen, dy * cos - dx * sen, r))
+    return pmt.DadosMontagem(dados.b, dados.h, peca.comprimento, peca.embutimento, peca.peso / peca.comprimento,
+                             pm.fck_da_fase(edificio, "pilar", pm.LEVANTAMENTO, criterios),
+                             pc._criterio("pre_moldados_gama_f_montagem", edificio, criterios), tuple(cargas), dados.fyk)
+
+
+def _filtro_da_montagem(dados: pu.DadosPeca, montagem: pmt.DadosMontagem, casos, estribo_mm: float):
+    def recusa(arranjo):
+        v = pmt.verificar(arranjo, dados, estribo_mm, montagem, casos)
+        return None if v.atende else f"montagem: {v.indice:.2f} da resistência com o pilar sozinho"
+    return recusa
+
+
+def zonas_de_estribos(edificio, peca, criterios=()) -> list[tuple[float, float, float]]:
+    """[(s0, s1, espaçamento cm)] das regiões de estribos mais juntos, as do TQS: abaixo de cada consolo, na altura dele, e no trecho dentro
+    do cálice (D-2971)."""
+    no_consolo, no_calice = (pc._criterio(f"pre_moldados_estribo_{c}", edificio, criterios) * 100.0 for c in ("consolo", "embutimento"))
+    zonas = []
+    for topo, *_onde, h_ponta, h_misula in peca.consolos:
+        fundo = topo - h_ponta - h_misula
+        s0, s1 = max(fundo - h_ponta - h_misula, 0.0), min(fundo, peca.comprimento)
+        if s1 > s0:
+            zonas.append((s0, s1, no_consolo))
+    if peca.embutimento > pc.TOL:
+        zonas.append((0.0, peca.embutimento, no_calice))
+    return zonas
+
+
+def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=None, reacoes=None) -> PilarArmado:
     """A armadura única da peça pelos esforços de ELU de todos os lances, com o concreto e o cobrimento da peça."""
     from estructo.pilares.armacao_modelo import (
         _ao_longo_do_eixo,
@@ -96,9 +141,23 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
                                       pavimento=lance_id.partition("#")[0], elemento=pilar.id)
         return dimensionar_lance_do_modelo(edificio, da_peca, lance_id, por[lance_id], opcoes=opcoes,
                                            cobrimento=dados.cobrimento, restricao=restricao)
+    montagem = dados_da_montagem(edificio, pilar, peca, dados, criterios, reacoes)
+    casos = pmt.casos(montagem) if montagem is not None else []
+    da_montagem, minima = [], pc._criterio("pre_moldados_taxa_minima_pilar", edificio, criterios) * dados.b * dados.h
+    if not all(c.estavel for c in casos):
+        da_montagem = ["na montagem, o pilar sozinho perde a estabilidade: escore-o até ligar as vigas"]
+
+    def arranjos(estribo_mm):
+        filtro = pu.FiltroPeca(dados, estribo_mm, minima)
+        if casos and not da_montagem:
+            try:
+                return pu.arranjo_unico(lances, dimensionar, replace(filtro, montagem=_filtro_da_montagem(dados, montagem, casos, estribo_mm)))
+            except ValueError:                              # nenhum arranjo serve sozinho: a armadura é a das outras situações
+                da_montagem.append("na montagem, o pilar sozinho não resiste com as vigas de um lado só: escore-o até ligar as vigas ou, se houver vigas dos dois lados, monte-as juntas")
+        return pu.arranjo_unico(lances, dimensionar, filtro)
     phi_t = 5.0
     while True:                                             # o estribo mais grosso recua as barras: confere de novo com ele
-        res = pu.arranjo_unico(lances, dimensionar, pu.FiltroPeca(dados, phi_t))
+        res = arranjos(phi_t)
         recusados = [k for k in lances if not res[k].ok]        # biela, estribo ou torção: nunca sai armado
         if recusados:
             raise pu.PecaNaoCoberta(f"o dimensionamento não atende em {len(recusados)} de {len(lances)} lances")
@@ -109,16 +168,24 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
         if any(t is None or t.phi_t is None for t in transversais):
             raise pu.PecaNaoCoberta("sem estribo adotado em algum lance")
         adotado = max(t.phi_t for t in transversais)
-        if adotado <= phi_t or all(v.atende for v in pu.verificar_fases(arranjo, dados, adotado)):
+        if adotado <= phi_t or (all(v.atende for v in pu.verificar_fases(arranjo, dados, adotado)) and (
+                not casos or da_montagem or pmt.verificar(arranjo, dados, adotado, montagem, casos).atende)):
             phi_t = adotado
             break
         phi_t = adotado
     base = (peca.cota_base if peca.cota_base is not None and not getattr(pilar, "inclinado", False)
             else cotas[lances[0]][0] - peca.embutimento)
-    trechos = [(max(cotas[k][0] - base, 0.0), cotas[k][1] - base, t.s / 10.0) for k, t in zip(lances, transversais)]
+    geral = pc._criterio("pre_moldados_estribo_pilar", edificio, criterios) * 100.0
+    trechos = [(max(cotas[k][0] - base, 0.0), cotas[k][1] - base, min(t.s / 10.0, geral)) for k, t in zip(lances, transversais)]
     trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2820)
     trechos[-1] = (trechos[-1][0], dados.comprimento, trechos[-1][2])
-    return _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque)
+    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, pu.apertar(trechos, zonas_de_estribos(edificio, peca, criterios)),
+                     aco_do_estribo(phi_t), arranque)
+    if casos:
+        armado.armada.dados_montagem = montagem
+        armado.armada.montagem = pmt.verificar(arranjo, dados, phi_t, montagem, casos)
+    armado.armada.avisos += da_montagem
+    return armado
 
 
 def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque=None) -> PilarArmado:
@@ -150,6 +217,23 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
     return PilarArmado(peca, armada, lance, estribo, grampos, fases)
 
 
+def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=None) -> dict[str, list]:
+    """{id do pilar: [peça armada, ou o motivo, em texto, da que este cálculo não cobre]}, para o memorial dos pilares pedidos."""
+    lista = [x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)]
+    pilares, reacoes = {p.id: p for p in edificio.pilares}, reacoes_montagem.reacoes(edificio, criterios) if lista else {}
+    saida: dict[str, list] = {}
+    for peca in lista:
+        pilar = pilares[peca.elemento_id]
+        if getattr(pilar, "armadura_tqs", None):
+            continue
+        try:
+            armada = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque, reacoes).armada
+        except (ValueError, KeyError) as erro:
+            armada = str(erro)
+        saida.setdefault(pilar.id, []).append(armada)
+    return saida
+
+
 def assinatura(p: PilarArmado) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a = p.armada
@@ -170,12 +254,13 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     pilares = {p.id: p for p in edificio.pilares}
     grupos: dict[tuple, list[PilarArmado]] = {}
     avisos, feitos = [], set()
+    reacoes = reacoes_montagem.reacoes(edificio, criterios)
     for peca in lista:
         pilar = pilares[peca.elemento_id]
         if getattr(pilar, "armadura_tqs", None) or imp.recusa_pilar(None, edificio, resultados, pilar.id) is not None:
             continue
         try:
-            armado = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque)
+            armado = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque, reacoes)
         except (ValueError, KeyError) as erro:
             avisos.append(f"{peca.nome}: sem a armadura única da peça ({erro}); sai o detalhe por lance")
             continue
@@ -241,6 +326,9 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
     xs = [primeira + BARRA_2 * (len(barras) - 1 - k) for k in range(len(barras))]      # a de baixo à direita
     faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA
     direita = faixa + DIREITA + (0.9 if len(a.faixas) > 1 else 0.0)        # o comprimento das faixas, uma linha a mais
+    deitadas = [pdt.comprimento_linha(_palavras_deitadas(p, f)) for f, y0, y1 in _trechos_das_faixas(p, E, alto) if not _cabe_em_pe(p, f, y0, y1)]
+    if deitadas:
+        direita = max(direita, faixa + pdt.FAIXA_B + max(deitadas) + 0.3)         # e a escala no canto
     d.poli(pdt.N_INDICACAO, [(0.0, 0.0), (direita, 0.0), (direita, alto), (0.0, alto), (0.0, 0.0)])
     d.cota((0.0, 0.0), (0.0, alto), (-1.0, 0.0), f"{round(a.dados.comprimento * 100):d}", afastamento=COMPRIMENTO)
     for y, valor in ((0.0, "0"), (alto, f"{round(a.dados.comprimento * 100):d}")):
@@ -304,22 +392,50 @@ def _barra(d, b, x: float, alto: float) -> None:
     d.simbolo((x + pdt.SIMBOLO, inicio - pdt.SIMBOLO), b.simbolo)
 
 
+def _trechos_das_faixas(p: PilarArmado, E: int, alto: float) -> list[tuple]:
+    """[(faixa, pé, topo em cm de papel)]; a primeira e a última vão até as pontas da peça."""
+    faixas = p.armada.faixas
+    return [(f, 0.0 if k == 0 else f.s0 * 100.0 / E, alto if k == len(faixas) - 1 else f.s1 * 100.0 / E) for k, f in enumerate(faixas)]
+
+
+def _dados_da_faixa(p: PilarArmado, f) -> tuple:
+    return f.quantidade, p.estribo.numero, p.armada.estribo_mm, texto_bitola(f.espacamento_cm), [(g.numero, n) for g, n in p.grampos]
+
+
+def _cabe_em_pe(p: PilarArmado, f, y0: float, y1: float) -> bool:
+    """O texto ao longo da linha cabe na faixa, com o «C/s» na segunda linha se for preciso."""
+    maior = max(pdt.comprimento_linha(palavras) for palavras, *_x in pdt._linhas_da_faixa(y0, y1, *_dados_da_faixa(p, f)))
+    return maior - pdt.T <= y1 - y0                         # o último avanço é só o espaço depois da palavra
+
+
+def _comprimento_da_faixa(f) -> str:
+    return f"({round((f.s1 - f.s0) * 100):d})"
+
+
+def _palavras_deitadas(p: PilarArmado, f) -> list[str]:
+    q, marca, phi, s, grampos = _dados_da_faixa(p, f)
+    return [str(q), f"N{marca}", *(f"{n}XN{m}" if n > 1 else f"N{m}" for m, n in grampos), pdt.palavras_bitola(phi), f"C/{s}", _comprimento_da_faixa(f)]
+
+
 def _faixas(d, p: PilarArmado, x: float, alto: float) -> None:
     """A linha dos estribos com um ponto em cada fim de faixa e, por faixa, «N3 N4» de um lado e «37 ø 8 C/12» do outro; com
-    mais de uma faixa, o comprimento delas embaixo, em cm."""
-    marcas = [(g.numero, n) for g, n in p.grampos]
-    with d.no_conjunto(*(f"N{n}" for n in (p.estribo.numero, *(m for m, _n in marcas)))):
+    mais de uma faixa, o comprimento delas embaixo, em cm. Na faixa mais curta que o texto (junto do consolo) ele sai deitado."""
+    marcas = [g.numero for g, _n in p.grampos]
+    ocupado = -math.inf
+    with d.no_conjunto(*(f"N{n}" for n in (p.estribo.numero, *marcas))):
         d.linha(pdt.N_TEXTOS, (x, -0.3), (x, alto + 0.3))
-        for k, f in enumerate(p.armada.faixas):
-            y0 = 0.0 if k == 0 else f.s0 * 100.0 / d.E
-            y1 = alto if k == len(p.armada.faixas) - 1 else f.s1 * 100.0 / d.E
+        for f, y0, y1 in _trechos_das_faixas(p, d.E, alto):
             for y in (y0, y1):
                 d.circulo(pdt.N_TEXTOS, (x, y), pdt.R_BARRA)
-            dados = (f.quantidade, p.estribo.numero, p.armada.estribo_mm, texto_bitola(f.espacamento_cm), marcas)
+            if not _cabe_em_pe(p, f, y0, y1):
+                ocupado = max((y0 + y1 - pdt.T) / 2.0, ocupado + ENTRE_DEITADAS)
+                d.palavras(pdt.N_TEXTOS, _palavras_deitadas(p, f), (x + pdt.FAIXA_B - pdt.T, ocupado), pdt.T)
+                continue
+            dados = _dados_da_faixa(p, f)
             pdt._texto_faixa(d, x, y0, y1, *dados)
             if len(p.armada.faixas) > 1:
                 depois = len(pdt._linhas_da_faixa(y0, y1, *dados)) - 1          # na faixa curta, o «C/» já ocupa outra linha
-                texto = f"({round((f.s1 - f.s0) * 100):d})"
+                texto = _comprimento_da_faixa(f)
                 y = (y0 + y1) / 2.0 + pdt.FAIXA_CENTRO - pdt.largura(texto) / 2.0
                 d.texto(pdt.N_TEXTOS, texto, (x + pdt.FAIXA_B + pdt.FAIXA_LINHA * depois, y), pdt.T, 90.0)
 

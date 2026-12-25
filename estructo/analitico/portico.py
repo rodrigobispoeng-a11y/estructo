@@ -33,6 +33,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
+from estructo.analitico import rampas
 from estructo.analitico import secao_peca as peca
 from estructo.fundacoes import kv_nspt
 from estructo.geometria import nucleo
@@ -91,7 +92,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_vi_p1_modulo_tangente", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
-                  "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
+                  "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_trecho_rigido_no_bloco", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_molas_dos_blocos", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
                   "portico_viga_torcao_da_alma",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_desempate_so_girado",
@@ -129,6 +130,7 @@ class _Estacao:
     muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
     eixo_fora: bool = False         # D-1528: o eixo passa fora da seção do pilar (D-1523/D-1525): ligação rígida, sem P1
     centro: float | None = None     # D-1932: abscissa do apoio (projeção do centro do pilar) na viga que o atravessa reta
+    fundacao: tuple = ()            # D-3121: contorno do bloco do pilar que a viga da planta da fundação encontra
 
 
 def ml_raio(pilar) -> float:
@@ -1007,6 +1009,7 @@ class _Gerador:
             for v, r in vigas:
                 if v.id in eixos:
                     estacoes[v.id] += self.estacoes_nas_fundacoes(eixos[v.id], r, pav, pilares, estacoes[v.id])
+            self.blocos_nas_estacoes(pav, eixos, estacoes)
         if nivel == 0:
             # D-1521 (FOR0001.POR do TQS: os nós das vigas ficam na cota da planta, com ou sem DFS): a viga que chega a
             # um pilar com o topo mantido na planta (D-1520) vai ao pórtico sem o DFS, com os nós no meio da alma como
@@ -1197,6 +1200,32 @@ class _Gerador:
                                f"seção dele ({math.dist(q, pg.centroide(poli)):.2f} m); ligada à base por trecho rígido "
                                "(como o TQS, D-1853)", pilar.id)
         return saida
+
+    def blocos_nas_estacoes(self, pav, eixos, estacoes) -> None:
+        """D-3121 (OBRA-8, 00-TOPO-FUND, FOR0001.POR do TQS V26, 64 barras; `tools/bench/offsets_na_fundacao_tqs.py`): na planta
+        da fundação o apoio da viga é o bloco, não a seção do pilar que nasce nele: o trecho deformável começa no contorno do
+        bloco menos 0,3·h (NBR 6118:2023, 14.6.2.1), e a ponta liga ao nó da base sem o trecho flexível P1. Critério
+        `portico_trecho_rigido_no_bloco`. Só para blocos: sapata e tubulão seguem na seção do pilar até medir no TQS."""
+        from estructo.modelo import blocos as mb
+        if self.p("portico_trecho_rigido_no_bloco") < 0.5:
+            return
+        contornos = {i: tuple(mb.contorno_na_planta(f)) for f in getattr(pav, "blocos", ()) or ()
+                     for i in (f.pilares if isinstance(f.pilares, list) else [])}
+        for vid, ests in estacoes.items():
+            for e in ests:
+                poli = contornos.get(e.pilar_id) if e.tipo == "pilar" else None
+                if poli and len(poli) >= 3 and pg.ponto_no_poligono(_ponto_em(eixos[vid], (e.s0 + e.s1) / 2), list(poli)) != pg.FORA:
+                    e.fundacao = poli
+
+    def trecho_dentro_dos_blocos(self, ea, eb, eixo, sa, sb, h) -> bool:
+        """D-3121: o trecho entre os apoios cabe inteiro nos blocos (dois pilares no mesmo bloco, V17 da OBRA-8; blocos quase
+        encostados)? Com o contorno do bloco ele não teria parte deformável; vale a seção dos pilares, como antes."""
+        if not (ea.fundacao or eb.fundacao):
+            return False
+        recuo = self.p("portico_trecho_rigido_fracao_h") * h
+        a = _saida_do_poligono(eixo, ea.fundacao, sa, +1) - recuo if ea.fundacao else sa
+        b = _saida_do_poligono(eixo, eb.fundacao, sb, -1) + recuo if eb.fundacao else sb
+        return (bool(ea.fundacao) and ea.fundacao == eb.fundacao) or b - a <= pg.TOL
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
         """S.7d (D-193): viga apoiada no topo do muro integrado da mesma ocorrência. O topo do fuste fica na altura da
@@ -1515,6 +1544,8 @@ class _Gerador:
             if sb - sa <= pg.TOL:
                 continue
             ini, fim = sa, sb
+            if self.trecho_dentro_dos_blocos(ea, eb, eixo, sa, sb, r.h):
+                ea, eb = replace(ea, fundacao=()), replace(eb, fundacao=())
             rk = self.viga_no_trecho(v, r, sa, sb)                    # D-411: a seção do trecho
             todas = self._nivel_lajes
             if self._lajes_da_rampa and not rampa:
@@ -1596,9 +1627,9 @@ class _Gerador:
             # `portico_p1_eixo_fora` (padrão: pelo modelo, VI com a P1, IV só o trecho rígido da D-1528)
             p1_fora = self.p1_eixo_fora()
             mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
-                and not self.no_apoio_na_planta(ea) and (not ea.eixo_fora or p1_fora) else None
+                and not self.no_apoio_na_planta(ea) and not ea.fundacao and (not ea.eixo_fora or p1_fora) else None
             mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
-                and not self.no_apoio_na_planta(eb) and (not eb.eixo_fora or p1_fora) else None
+                and not self.no_apoio_na_planta(eb) and not eb.fundacao and (not eb.eixo_fora or p1_fora) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
@@ -1763,23 +1794,10 @@ class _Gerador:
         todas as vigas ao lado (antes da D-2019). Devolve os ids dessas lajes."""
         if self.p("portico_laje_rampa_so_inclinadas") < 0.5:
             return set()
-        rampas = [(r, eixo) for r, eixo in vigas_eixos if self.eh_rampa(r)]
-        if not rampas:
+        inclinadas = [(r, eixo) for r, eixo in vigas_eixos if self.eh_rampa(r)]
+        if not inclinadas:
             return set()
-        saida = set()
-        for laje, _rl, contorno, _vazios in self._nivel_lajes:
-            usadas = set()                                  # vigas inclinadas que levam uma aresta inteira do contorno
-            for a, b in zip(contorno, contorno[1:] + contorno[:1]):
-                if math.dist(a, b) <= 0.05:
-                    continue
-                m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                for k, (r, eixo) in enumerate(rampas):
-                    if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
-                               for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
-                        usadas.add(k)
-            if len(usadas) >= 2:
-                saida.add(laje.id)
-        return saida
+        return rampas.lajes_sobre_vigas_inclinadas(inclinadas, [(x.id, c) for x, _rl, c, _v in self._nivel_lajes])
 
     def lajes_do_nivel(self, pav, inst) -> list:
         """Lajes maciças da ocorrência: (laje resolvida, contorno, furos e aberturas)."""
@@ -2364,8 +2382,9 @@ class _Gerador:
         rigido = self.p("portico_trecho_rigido") >= 0.5 and viga.apoia_pilar_pelas_faces and not self.transicao(est)
         s = s_apoio
         base = "eixo_pilar"
+        poligono = est.fundacao or est.poligono          # D-3121: na planta da fundação, o contorno do bloco
         if rigido:
-            face = _saida_do_poligono(eixo, est.poligono, s_apoio, sentido)
+            face = _saida_do_poligono(eixo, poligono, s_apoio, sentido)
             extensao = abs(face - s_apoio) - self.p("portico_trecho_rigido_fracao_h") * viga.h
             if extensao <= pg.TOL:
                 extensao = 0.0
@@ -2390,8 +2409,8 @@ class _Gerador:
             # a barra 645 sai com o offset 0,05 = 0,20 − 0,3·0,50): a ponta desenhada dentro do retangular, antes da face
             # menos a fração da altura, também; critério `portico_trecho_rigido_ponta_dentro_retangular`
             dentro = abs(face - s_apoio) > pg.TOL and self.p("portico_trecho_rigido_ponta_dentro_retangular") >= 0.5
-            if (na_face or dentro or len(est.poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
-                meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
+            if (na_face or dentro or len(poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
+                meio = face - sentido * _corda_no_poligono(eixo, poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio
                 s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite
         x, y = _ponto_em(eixo, s)

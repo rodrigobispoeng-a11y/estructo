@@ -89,6 +89,25 @@ def _no_plano(e, x: float, y: float) -> float:
     return da + (db - da) * ((x - a[0]) * ux + (y - a[1]) * uy) / (ux * ux + uy * uy)
 
 
+def lajes_sobre_vigas_inclinadas(vigas_eixos, lajes) -> set:
+    """D-2019: ids das lajes com aresta do contorno sobre o eixo de duas ou mais vigas inclinadas diferentes (a laje plana
+    vizinha encosta numa só). `vigas_eixos`: [(viga resolvida, eixo)] das inclinadas; `lajes`: [(id, contorno)]."""
+    saida = set()
+    for ident, contorno in lajes:
+        usadas = set()                                  # vigas inclinadas que levam uma aresta inteira do contorno
+        for a, b in zip(contorno, contorno[1:] + contorno[:1]):
+            if math.dist(a, b) <= 0.05:
+                continue
+            m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            for k, (r, eixo) in enumerate(vigas_eixos):
+                if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
+                           for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
+                    usadas.add(k)
+        if len(usadas) >= 2:
+            saida.add(ident)
+    return saida
+
+
 def _faixa(pontos, b: float) -> list[list[tuple[float, float]]]:
     saida = []
     for p, q in zip(pontos, pontos[1:]):

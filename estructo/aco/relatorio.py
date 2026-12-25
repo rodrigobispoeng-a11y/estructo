@@ -82,7 +82,7 @@ def _situacao(p: PerfilVerificado) -> str:
 
 def _aproveitamento(v) -> str:
     from estructo import relatorios_resultados as rr
-    return rr.barra(min(v.aproveitamento, 9.99), _pct(v.aproveitamento)) if v is not None else "—"
+    return rr.barra(min(v.aproveitamento, 9.99), _pct(v.aproveitamento), cor=rr.cor_do_perfil(v.aproveitamento)) if v is not None else "—"
 
 
 def _ordem(p: PerfilVerificado):
@@ -130,6 +130,7 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo pelos critérios «Metálicas: travamento lateral das barras» e «Metálicas: telha como travamento das terças».",
+        "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo os parafusos da terça com transpasse" + (
             " e a chapa do suporte das terças." if r.suportes else ". A chapa do suporte das terças só entra com os critérios dela e do parafuso ligados.")))
     return rr._pagina("".join(corpo))
@@ -138,7 +139,8 @@ def pagina(ctx) -> str:
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
-          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
+          "Ombreira": "Ombreiras"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

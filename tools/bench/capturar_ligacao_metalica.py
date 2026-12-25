@@ -1,0 +1,168 @@
+"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
+chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
+
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QPainter  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from estructo.aco import ancoragem as anc  # noqa: E402
+from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_tipos as lt  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
+from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
+from estructo_ui.tema import qt as tema  # noqa: E402
+
+
+def main(saida: Path, qual: str) -> None:
+    app = QApplication([])
+    tema.aplicar_tema(app)
+    c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
+    c.resize(1680, 1000)
+    c.show()
+
+    def foto(nome: str) -> None:
+        for _ in range(8):
+            app.processEvents()
+        q, v = c.grab(), c.vista.imagem()          # o grab não lê o quadro do OpenGL: a imagem da vista vai por cima
+        p = QPainter(q)
+        p.drawImage(c.vista.mapTo(c, QPoint(0, 0)), v)
+        p.end()
+        q.save(str(saida / f"{nome}.png"))
+
+    def base(cortante: str) -> None:
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+        c.cortante.setCurrentIndex(c.cortante.findData(cortante))
+        c.atualizar_previa()
+
+    if qual == lt.TRELICA:
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TRELICA))
+        c.acrescentar_barra()
+        c.barras.item(1, 2).setText("0")
+        c.barras.item(2, 2).setText("-45")
+        c.sugerir()
+        c.atualizar_previa()
+        c.escolher_item(cj.BARRAS)
+        foto("met-14c-modelagem")
+        c.escolher_item(cj.ESFORCOS_ITEM)
+        foto("met-14c-esforcos")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver_forcas.setChecked(True)
+        foto("met-14c-verificacao")
+        c.ver(cj.VON_MISES)
+        c.abas.setCurrentWidget(c.parafusos)
+        foto("met-14c-tensao")
+        c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "banzo":
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TRELICA))
+        for forma in "LU":
+            c.modos.setCurrentIndex(0)
+            c.banzo.setCurrentIndex(c.banzo.findData(forma))
+            c.atualizar_previa()
+            c.escolher_item(cj.PILAR if forma == "L" else cj.PARAFUSOS)
+            foto(f"met-14d-{forma}-modelagem")
+            c.casos.item(0, 1).setText("3")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver_forcas.setChecked(True)
+            foto(f"met-14d-{forma}-verificacao")
+        os._exit(0)
+    if qual == "apoios":
+        def caso(nome: str, tipo: str, apoio: str, item: str, pecas: str = "") -> None:
+            c.modos.setCurrentIndex(0)
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            c.apoio.setCurrentIndex(c.apoio.findData(apoio))
+            for i in range(c.barras.rowCount()) if pecas else ():
+                c.barras.cellWidget(i, 4).setCurrentText(pecas)
+            c.sugerir()
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            foto(f"met-14f-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            c.ver_forcas.setChecked(True)
+            foto(f"met-14f-{nome}-verificacao")
+
+        caso("alma", lt.CHAPA_SIMPLES, lt.ALMA, cj.PILAR)
+        caso("viga", lt.CHAPA_SIMPLES, lt.VIGA, cj.RECORTE)
+        caso("uma-cantoneira", lt.TRELICA, lt.MESA, cj.BARRAS, "1 L")
+        caso("u", lt.TRELICA, lt.ALMA, cj.BARRAS, "2 U")
+        os._exit(0)
+    if qual == "animacao":
+        c.enrijecedores.setValue(0)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver(cj.VON_MISES)
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.AMPLIADA))
+        c.ver_forcas.setChecked(True)
+        c.carga.setValue(630)
+        foto("met-13c-animacao")
+        c.salvar_animacao(str(saida / "met-13c-carga.gif"))
+        c.ver_forcas.setChecked(False)
+        c.ver(cj.FLAMBAGEM)
+        c.salvar_animacao(str(saida / "met-13c-flambagem.gif"))
+        os._exit(0)
+    if qual == "rigidez":
+        c.enrijecedores.setValue(0)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.abas.setCurrentWidget(c.pagina_rigidez)
+        foto("met-15-rigidez")
+        c.abas.setCurrentWidget(c.flambagem)
+        c.flambagem.selectRow(0)
+        foto("met-15-flambagem")
+        c.exportador.exportar_pdf(str(saida / "met-15-memorial.pdf"))
+        c.modos.setCurrentIndex(0)
+        c.escolher_item(cj.ANALISE)
+        foto("met-15-vao")
+        os._exit(0)
+    if qual == "chumbadores":
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+        for tipo in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO):
+            c.modos.setCurrentIndex(0)
+            c.tipo_chumbador.setCurrentIndex(c.tipo_chumbador.findData(tipo))
+            c.atualizar_previa()
+            c.escolher_item(cj.CHUMBADORES)
+            foto(f"met-10d-{tipo}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver_forcas.setChecked(True)
+            c.escolher(vl.CONCRETO, anc.ELEMENTO)
+            foto(f"met-10d-{tipo}-verificacao")
+        c.exportador.exportar_pdf(str(saida / "met-10d-memorial.pdf"))
+        os._exit(0)
+    base(bp.ATRITO)
+    c.escolher_item(cj.CHUMBADORES)
+    foto("met-14b-modelagem")
+    if not c.calcular():
+        raise SystemExit(c.erro.text())
+    c.ver_forcas.setChecked(True)
+    c.escolher(vl.CHUMBADORES, "B3")
+    foto("met-14b-verificacao")
+    c.ver(cj.VON_MISES)
+    foto("met-14b-tensao")
+    c.ver(cj.PRESSAO)
+    foto("met-14b-pressao")
+    c.exportador.exportar_pdf(str(saida / "met-14b-memorial.pdf"))
+    base(bp.CHAVE)
+    c.modos.setCurrentIndex(0)
+    c.escolher_item(cj.CORTANTE)
+    foto("met-14b-chave")
+    os._exit(0)          # o OpenGL sem tela trava ao fechar
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]), sys.argv[2])

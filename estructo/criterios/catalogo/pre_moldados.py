@@ -38,6 +38,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "a partir da face", _G, 0.6667, 0.0, 1.0, "adimensional", "ADR-0022 e D-2837", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_consolo_laje_no_pilar", "Pré-moldados: laje junto do pilar apoia só na viga e chega ao consolo "
                       "(1 sim, 0 apoia também no pilar)", _G, 1.0, 0.0, 1.0, "adimensional", "D-2837", _ESC, _DIM),
+    # PRE.6j (D-2975): desligado, a viga solidarizada vai até o pilar nas cargas que vêm depois da solidarização
+    DefinicaoCriterio("pre_moldados_solidarizada_no_consolo", "Pré-moldados: viga solidarizada apoia no consolo", _G,
+                      False, 0.0, 0.0, "adimensional", "D-2975", _ESC, _DIM, tipo="sim/não"),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),
@@ -149,6 +152,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
                       75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
+    # PRE.8e (D-3311): vigota treliçada na montagem
+    DefinicaoCriterio("pre_moldados_vigota_carga_construcao", "Vigota treliçada: sobrecarga de construção no escoramento", _G,
+                      2.0, 1.0, 5.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_carga_total", "Vigota treliçada: carga total mínima no escoramento", _G,
+                      4.0, 0.0, 10.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_distancia_escoras", "Vigota treliçada: distância máxima entre linhas de escoras", _G,
+                      1.70, 0.50, 3.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_balanco", "Vigota treliçada: balanço máximo no içamento", _G,
+                      1.30, 0.30, 2.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_entre_pontos", "Vigota treliçada: distância máxima entre pontos de içamento", _G,
+                      2.40, 0.50, 4.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

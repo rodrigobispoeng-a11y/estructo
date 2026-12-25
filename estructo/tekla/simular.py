@@ -45,6 +45,11 @@ def _peca(d):
         meia = [abs(p) * h / 2 + abs(q) * b / 2 for p, q in zip(y, z)]
         s.update(linha=[a, f], inicio=[*a[:2], a[2] + meia_altura], fim=[*f[:2], f[2] + meia_altura], eixo_x=x, eixo_y=y, minimo=[min(p, q) - k for p, q, k in zip(a, f, meia)],
                  maximo=[max(p, q) + k for p, q, k in zip(a, f, meia)], tipo_viga="COLUMN" if d["classe"] == "Pilar" else "BEAM")
+        for (_x, _y, z), n in d.get("planos", ()):                         # o pilar inclinado, cortado nos dois níveis
+            if n[2] > 0.9999:
+                s["maximo"][2] = min(s["maximo"][2], z)
+            elif n[2] < -0.9999:
+                s["minimo"][2] = max(s["minimo"][2], z)
     s["cortes"] = [_peca(c) for c in d.get("cortes", ())] + [{"classe": "CutPlane"} for _ in d.get("planos", ())]
     return s
 
@@ -57,6 +62,6 @@ def leitura(envio: dict, identificada: bool = True) -> dict:
         for p in pecas:
             p.update(id="", tipo="", pavimento="", base=None)
     return {"formato": "estructo-tekla", "versao": 1, "tekla": {"modelo": "EST-TEKLA-01.db1"}, "pecas": pecas, "avisos": [], "perfis": [],
-            "malhas": [{"id": "Estructo" if identificada else "", "origem": [0, 0, 0], "eixo_x": [1, 0, 0], "eixo_y": [0, 1, 0],
+            "malhas": [{"id": "Estructo" if identificada else "", "envio": envio.get("envio", ""), "origem": [0, 0, 0], "eixo_x": [1, 0, 0], "eixo_y": [0, 1, 0],
                         **{k: m[k] for k in ("x", "y", "z", "rotulo_x", "rotulo_y", "rotulo_z")}}],
             "outros": {"Reinforcement": 0, "BoltGroup": 0, "BaseWeld": 0}}

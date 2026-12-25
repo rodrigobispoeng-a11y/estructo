@@ -14,6 +14,10 @@ entre o furo e a viga:
 - furo afastado: a faixa junto da viga se divide na borda do furo. A parte da viga corre inteira; a outra para no eixo das tiras.
 Onde falta cubeta também ao lado da moldura, a tira segue até a nervura que tem cubeta do outro lado.
 
+Coluna sem cubeta com um ou mais furos (D-3013), lida no FOR0014M.GRE da OBRA-7 (TQS V26): a largura entre as faces das duas nervuras se
+divide em tiras nas bordas dos furos (0,47 = 0,058 + 0,100 + 0,312, furos de 10 cm), cada uma lançada uma vez ao longo da coluna toda; a que
+passa pelo furo para nas tiras dele, e a linha do centro da célula não existe.
+
 Direções como na grelha: "y" = linha x = c (a barra corre em y); "x" = linha y = c. Coordenadas em m. Módulo puro.
 """
 from __future__ import annotations
@@ -61,12 +65,15 @@ def _retangulo(contorno, na_viga: dict) -> bool:
 class Moldura:
     """`limites`: direção → as duas nervuras inteiras em volta do furo (±inf do lado da viga); `tiras`: [(direção, eixo, de, até,
     b)]; `cortadas`: [(direção, eixo da nervura, de, até sem barra)]; `bordas` (D-2733): [(direção, 0 ou 1 o lado, largura da parte
-    da viga, de, até sem barra)] das faixas junto da viga que o furo corta."""
+    da viga, de, até sem barra)] das faixas junto da viga que o furo corta; `paradas`: direção → (de, até) sem barra na largura do
+    furo; `colunas` (D-3013): [(direção, de face a face, de, até)] das colunas sem cubeta que as tiras já cobrem."""
     furo: tuple                                     # (x0, x1, y0, y1)
     limites: dict = field(default_factory=dict)
     tiras: list = field(default_factory=list)
     cortadas: list = field(default_factory=list)
     bordas: list = field(default_factory=list)
+    paradas: dict = field(default_factory=dict)
+    colunas: list = field(default_factory=list)
 
     @property
     def caixa(self) -> tuple[float, float, float, float]:
@@ -113,6 +120,7 @@ def moldura(contorno, nervuras: dict, bw: dict, cubetas, faces: dict | None = No
     for d in DIRECOES:
         outra = "x" if d == "y" else "y"
         de, ate = (e if e is not None else c for e, c in zip(eixos[outra], lim[outra]))
+        m.paradas[d] = (de, ate)
         m.cortadas += [(d, c, de, ate) for c in nervuras[d] if lim[d][0] + TOL < c < lim[d][1] - TOL]
         m.bordas += [(d, i, max(g, 0.0), de, ate) for i, g in enumerate(folga[d]) if g is not None]
         for i, (c, w) in enumerate(zip(eixos[d], larguras[d])):
@@ -155,7 +163,46 @@ def molduras(furos, nervuras: dict, bw: dict, cubetas, macicos=(), faces: dict |
         return p[0] < q[1] - TOL and p[1] > q[0] + TOL and p[2] < q[3] - TOL and p[3] > q[2] + TOL
     boas = [m for _c, m in achadas if m is not None and not any(sobrepoe(m.caixa, q) for q in macicos)
             and not any(sobrepoe(m.caixa, o.caixa) for _k, o in achadas if o is not None and o is not m)]
+    _tiras_das_colunas(boas, bw)
     return boas, [c for c, m in achadas if not any(m is b for b in boas)]
+
+
+def _tiras_das_colunas(boas: list[Moldura], bw: dict) -> None:
+    """D-3013: troca as tiras que passam da moldura pelas da coluna sem cubeta inteira. Com as de cada furo à parte, dois furos na mesma coluna
+    lançavam as mesmas tiras duas vezes, e o concreto na largura do furo, além dele, ficava sem barra ou com a linha do centro da célula por
+    cima das tiras. Do lado da viga (sem nervura) fica a regra da D-2733: não há caso lido."""
+    for d in DIRECOES:
+        k, outra = 2 * DIRECOES.index(d), "x" if d == "y" else "y"
+        grupos: list[tuple] = []                     # [(limites da coluna, de, até, molduras)]
+        for m in boas:
+            ts = [t for t in m.tiras if t[0] == d]
+            if not ts or any(map(math.isinf, m.limites[d])):
+                continue
+            de, ate, juntas = min(t[2] for t in ts), max(t[3] for t in ts), [m]
+            for g in [g for g in grupos if all(abs(p - q) <= TOL for p, q in zip(g[0], m.limites[d])) and g[1] < ate - TOL and g[2] > de + TOL]:
+                grupos.remove(g)
+                de, ate, juntas = min(de, g[1]), max(ate, g[2]), g[3] + juntas
+            grupos.append((m.limites[d], de, ate, juntas))
+        for lim, de, ate, juntas in grupos:
+            if all(de >= m.limites[outra][0] - TOL and ate <= m.limites[outra][1] + TOL for m in juntas):
+                continue                             # a tira fica na moldura
+            faces = lim[0] + bw[d] / 2, lim[1] - bw[d] / 2
+            cortes = sorted({round(min(max(v, faces[0]), faces[1]), 6) for m in juntas for v in m.furo[k:k + 2]} | {round(v, 6) for v in faces})
+            tiras = []
+            for a, b in zip(cortes, cortes[1:]):
+                if b - a <= B_LINHA:
+                    continue
+                u = de
+                for p, q in sorted(m.paradas[d] for m in juntas if m.furo[k] < (a + b) / 2 < m.furo[k + 1]):
+                    if p - u > TOL:
+                        tiras.append((d, round((a + b) / 2, 6), u, p, round(b - a, 6)))
+                    u = max(u, q)
+                if ate - u > TOL:
+                    tiras.append((d, round((a + b) / 2, 6), u, ate, round(b - a, 6)))
+            for m in juntas:
+                m.tiras = [t for t in m.tiras if t[0] != d]
+            juntas[0].tiras += tiras
+            juntas[0].colunas.append((d, *faces, de, ate))
 
 
 # --- leitura na grelha resolvida, para o dimensionamento -----------------------------------------------------------

@@ -126,12 +126,13 @@ def pecas_pre_moldadas(projeto, edificio) -> ResultadoEtapa:
     marca ⚠, e o gerado de uma peça que não existe mais sai, também da folha."""
     from estructo.aplicacoes import detalhar as dt
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, ("pecas",))
     r = dt.detalhar(projeto, edificio, ("pecas",), docs=docs, avisos=avisos)
     atuais = {dt.chave(d) for d in docs}
     sobra = [d for d in edificio.documentos if d.tipo == pd.TIPO and d.verificacao == vf.GERADA
-             and dt.chave(d) not in atuais]
+             and dt.chave(d) not in atuais and d.aplicacao.get("tipo") != vmd.APLICACAO]        # esta sai com as lajes
     ja = {x.id for x in r.diferenca.apagados}
     apagados = tuple(x for d in sobra if d.id not in ja for x in dt._entradas_apagar(edificio, d))
     dif = cm.Diferenca("Fôrmas das peças pré-moldadas", edificio.id, criados=r.diferenca.criados,

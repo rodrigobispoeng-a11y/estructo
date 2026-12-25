@@ -50,6 +50,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.familias_consolo = []        # nem as famílias de consolo (P.12e1c)
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
     copia.nos_metalicos = []           # MET.20g
+    copia.ponte_tekla = {}             # nem as peças no modelo do Tekla (TK.2b)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.grupos_titulos, copia.cotagens = [], []   # nem os títulos replicados (G.18) nem a cotagem (G.17c)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
@@ -119,6 +120,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("conjuntos_metalicos", None)
     bruto.pop("nos_metalicos", None)
     bruto.pop("vistas_trabalho", None)
+    bruto.pop("ponte_tekla", None)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7

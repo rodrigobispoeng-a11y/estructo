@@ -311,7 +311,7 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
         verifs: list[Verificacao] = []
         nerv = getattr(laje, "nervura", None)
         if lp.trelicada is not None:
-            tr = lp.trelicada
+            tr, cob = lp.trelicada, float(d.parametros.cobrimento_da_vigota)
             uma, hf, h, tipo = True, tr.secao.hf, tr.secao.h, "Treliçada"
             piores = []
             for v in tr.vigotas:

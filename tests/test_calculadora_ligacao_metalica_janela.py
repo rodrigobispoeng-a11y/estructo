@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import shapely
 
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -533,3 +534,71 @@ def test_trocar_o_perfil_de_um_lado_guarda_o_que_se_digitou_no_outro(calc):
     calc.sugerir_bt.click()                                 # o botão refaz as medidas dos dois lados; o aperto e o vão ficam
     q = calc.dados().outra
     assert q.t_chapa != 31.5 and q.vao == 3 and q.furos.atrito == de_la.furos.atrito
+
+
+def _entra(g, corpos) -> dict[tuple[str, str], float]:
+    """mm que uma peça entra na outra, por pontos de dentro de cada elemento com a espessura: a conta não usa nada do desenho além dos corpos."""
+    u = np.array([0.02, 0.25, 0.5, 0.75, 0.98])
+    a, b = (x.ravel() for x in np.meshgrid(u, u))
+    peso = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1)
+    d, r = [], {}
+    for c in (c for c in corpos if c.grupo in (vl.PERFIS, vl.CHAPAS)):
+        p, n = g.peca(c.nome), len(c.p) // 2
+        q = c.faces[(c.faces < n).all(axis=1)]
+        plano = np.linalg.svd(p.normal[None])[2][1:]
+        regiao = shapely.union_all(shapely.polygons(c.p[q] @ plano.T)).buffer(-3e-4)
+        dentro = np.concatenate([np.einsum("wk,qkd->qwd", peso, (1 - s) * c.p[q] + s * c.p[q + n]).reshape(-1, 3) for s in (0.03, 0.5, 0.97)])
+        d.append((p, regiao, plano, c.p[q[0, 0]] - p.normal * p.t / 2, dentro))
+    for p, *_, pontos in d:
+        for o, regiao, plano, x0, _ in d:
+            fundo = o.t / 2 - np.abs((pontos - x0) @ o.normal)
+            m = fundo > 3e-4
+            if o is not p and m.any():
+                m[m] = shapely.contains_xy(regiao, *(pontos[m] @ plano.T).T)
+                if m.any():
+                    r[p.nome, o.nome] = round(1000 * fundo[m].max(), 1)
+    return r
+
+
+@pytest.mark.parametrize(("tipo", "apoio", "dois"), [(lt.TOPO, lt.MESA, True), (lt.CHAPA_SIMPLES, lt.VIGA, False), (lt.CANTONEIRAS, lt.VIGA, True),
+                                                     (lt.CHAPA_SIMPLES, lt.ALMA, False), (lt.EMENDA_TALAS, lt.MESA, False), (lt.BASE, lt.MESA, False),
+                                                     (lt.TRELICA, "L", False), (lt.TRELICA, "U", False)])
+def test_nenhuma_peca_do_3d_entra_na_outra(tipo, apoio, dois):
+    """Pedido do Eng. Rodrigo (25/12/2026): a alma parava no meio da mesa, e as duas abas da cantoneira ocupavam o mesmo canto."""
+    if tipo == lt.TRELICA:
+        s = se.secao('L 2.1/2" × 1/4"' if apoio == "L" else 'U 4" × 8,04')
+        p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra("Diagonal", s, VIGA.aco), 45, 3)])
+    else:
+        p = lt.sugerir(tipo, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), VIGA.aco) if apoio == lt.VIGA else PILAR, apoio=apoio)
+    p.enrijecedores, p.casos = 10 if tipo == lt.TOPO else 0, {"A": (10.0,) if tipo == lt.TRELICA else (0, 0, -60, 0, 0, 0)}
+    if dois:
+        p = lt.sugerir_outra(p)
+        p.outra.casos = dict(p.casos)
+    g = lt.montar(p)
+    _, _, malha, peca = lm.malhar(g)
+    corpos = vl.corpos(g, malha.nos, malha.quads, peca)
+    assert _entra(g, corpos) == {}
+    if tipo == lt.TOPO:                                     # a alma para na face da mesa, sem fresta
+        alma, mesa = (next(c.p for c in corpos if c.nome == f"Viga {n}") for n in ("alma", "mesa superior"))
+        assert alma[:, 2].max() == pytest.approx(VIGA.secao.h / 2 - VIGA.secao.tf) == pytest.approx(mesa[:, 2].min())
+    if tipo == lt.CANTONEIRAS:                              # as duas abas juntas têm a largura inteira da cantoneira, com o canto fechado
+        aba = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga, esq."])
+        assert aba[:, 0].min() == pytest.approx(se.secao("W 410 × 60,0").tw / 2 + p.t_chapa / 1000)
+        do_apoio = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga de apoio, esq."])
+        assert np.ptp(do_apoio[:, 1]) == pytest.approx(p.largura_chapa / 1000)
+
+
+def test_linhas_do_3d_nao_avancam(qtbot):
+    """O avanço proporcional à inclinação punha a aresta de trás de uma chapa fina, e o fuste do parafuso, por cima da face da frente."""
+    from vtkmodules.vtkCommonCore import reference
+    v = vl.VistaLigacao()
+    qtbot.addWidget(v)
+    p = lt.sugerir(lt.SOLDADA, VIGA, PILAR)
+    p.casos = {"A": (0, 0, -60, 0, 0, 0)}
+    g = lt.montar(p)
+    _, _, malha, peca = lm.malhar(g)
+    v.mostrar(vl.corpos(g, malha.nos, malha.quads, peca), malha=True)
+    for nome in ("contornos", "malha"):
+        fator, unidades = reference(0.0), reference(0.0)
+        v._atores[nome].GetMapper().GetCoincidentTopologyLineOffsetParameters(fator, unidades)
+        assert float(fator) == float(unidades) == 0.0

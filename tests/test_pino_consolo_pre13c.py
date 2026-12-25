@@ -41,19 +41,29 @@ def test_valor_e_borda():
 
 
 def dados(**k):
-    base = dict(fck=40.0, hq=0.0, almofada=None, pino=pn.DadosPino(x=0.21, area_almofada=0.35 * 0.35))
+    base = dict(fck=40.0, hq=0.0, almofada=None, pino=pn.DadosPino(x=0.21, lados=(0.30, 0.35)))
     return cc.DadosConsolo(**{**base, **k})
 
 
 def test_basta_o_pino_ou_o_atrito():
-    """Fk = 200 kN: Hd = 1,2 · 1,4 · 0,165 · 200 = 55,4 kN, mais que o pino. σ = 200/0,1225 = 1,633 MPa; com 150 kN permanentes, o atrito dá
-    (0,1 + 0,6/1,633)·150 = 70,1 kN, mais que os 33 kN característicos."""
-    r = cc.calcular(dados()).pino
+    """Fk = 200 kN, toda permanente: Hd = 1,2 · 1,4 · 0,165 · 200 = 55,4 kN, mais que o pino. Almofada de 30 × 35: σ = 200/0,105 = 1,905 MPa,
+    acima de 1 + 30/35 = 1,857, e o atrito dá (0,1 + 0,6/1,905)·200 = 83 kN, mais que os 33 kN característicos. Com 190 kN permanentes, 1,810 MPa:
+    a almofada desliza e não ajuda."""
+    r = cc.calcular(dados(fg=200.0, fq=0.0)).pino
     assert r.hd == pytest.approx(55.44) and not r.resiste
-    assert r.atrito == pytest.approx(70.1, abs=0.1) and r.ok
-    sem = cc.calcular(dados(pino=pn.DadosPino(x=0.21)))
-    assert not sem.pino.ok and any(a.startswith("Pino ø20") for a in sem.avisos) and sem.ok      # avisa, não recusa o consolo
-    assert pn.atrito(1.0, 200.0, 200.0) == 0.0                                                   # 0,2 MPa: a almofada pode deslizar
+    assert r.atrito == pytest.approx(83.0, abs=0.1) and r.ok
+    sem = cc.calcular(dados(fg=190.0, fq=10.0))
+    assert sem.pino.atrito == 0.0 and not sem.pino.ok and any(a.startswith("Pino ø20") for a in sem.avisos)
+    assert sem.ok                                          # avisa, não recusa o consolo
+
+
+def test_atrito_so_quando_a_almofada_nao_desliza():
+    """A mesma almofada na verificação dela e na do pino, com a tensão permanente dos dois lados do limite."""
+    a = cc.DadosAlmofada()
+    for fg in (90.0, 99.0, 101.0, 150.0):
+        r = cc.calcular(cc.DadosConsolo(fg=fg, fq=0.0, hq=0.0, almofada=a, pino=pn.DadosPino(lados=(a.a, a.b))))
+        v, = (v for v in r.almofada.verificacoes if v.nome.startswith("Tensão mínima permanente"))
+        assert (r.pino.atrito > 0.0) == v.ok
 
 
 def test_o_fck_da_viga_vale_se_for_menor():
@@ -92,7 +102,7 @@ def test_pino_em_3d_livre_das_outras_barras(b, n):
 def test_no_modelo_o_pino_vem_da_familia():
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, PONTAS)
     for x in cm.calcular(p, e, {}):
-        assert x.dados.pino == pn.DadosPino(20.0, 0.21, 0.35, 0.01, pytest.approx(0.35 * 0.35), 40.0) and x.resultado.pino.ok
+        assert x.dados.pino == pn.DadosPino(20.0, 0.21, 0.35, 0.01, pytest.approx((0.35, 0.35)), 40.0) and x.resultado.pino.ok
     (doc,), avisos = cm.documentos(p, e, {})
     assert x.dados.cobrimento == 0.025                     # do pilar pré-moldado: 40 − 10,5 − 2,5 − 0,8 = 26,2, ou seja, 26 + 35 + 20
     assert ["50A", 20.0, 1, 81] in doc.aplicacao["aco"] and not avisos
@@ -122,6 +132,37 @@ def test_furo_segue_o_afastamento_do_consolo():
     e.pavimentos[1].consolos[0].afastamento = 0.11
     assert len(vigas(e)[0].furos_pino) == 1
     assert "PRE-21" in {c for c, _m in pc.avisos(e)}
+
+
+@pytest.mark.parametrize("campos, excentricidade, junto", (({}, 0.0, False), ({}, 0.058, True), ({"pino_face": 0.06}, 0.0, True),
+                                                           ({"pino_face": 0.07}, 0.0, False), ({"pino_face": 0.02}, 0.0, True)))
+def test_furo_junto_da_face(campos, excentricidade, junto):
+    """O furo tem raio de 1,9 cm e pede 2,5 cm de concreto: 4,4 cm do eixo à face. Com o consolo 5,8 cm fora do eixo da
+    viga de 20, o furo fica a 10 − 5,8 = 4,2 cm da lateral; a 6 cm da face do pilar, ele fica a 4 cm da ponta, e a 7, a 5."""
+    _p, e = pre_moldado_continuo((0.0, 8.0), 8.0, ((0, 0), (1, 180)))
+    e.familias_consolo = [replace(f, **campos) for f in e.familias_consolo]
+    if excentricidade:
+        for c, s in zip(e.pavimentos[1].consolos, (1, -1)):
+            c.afastamento = s * excentricidade
+    assert ("PRE-22" in {c for c, _m in pc.avisos(e)}) == junto
+
+
+def test_chamada_longe_da_letra_do_corte():
+    """Viga I com maciço nas pontas, cortes A e B: a letra, à direita da seta, não cai na chamada do furo."""
+    _p, e = pre_moldado_continuo((0.0, 8.0), 8.0, ((0, 0), (1, 180)))
+    v = e.pavimentos[1].vigas[0]
+    v.secao_peca, v.b, v.h, v.peca_alma, v.peca_macico = "I", 0.40, 0.80, 0.12, 0.6
+    for c in e.pavimentos[1].consolos:
+        c.rebaixo = 0.81
+    doc = _doc(e)
+    f = pd.sd._Folha(doc.escala)
+    caixas = {o.id: (o.anotacao.texto, f.caixa([o])) for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"}
+    dos_furos = [c for t, c in caixas.values() if "FURO ø" in t or t.startswith("Bainha")]
+    letras = [c for t, c in caixas.values() if t in ("A", "B")]
+    assert dos_furos and letras
+    for a in dos_furos:
+        for b in letras:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
 
 
 def _doc(e, criterios=()):
@@ -171,7 +212,7 @@ def test_calculadora_com_pino(qtbot):
     j.usar_pino.setChecked(True)
     assert j.pino_phi.isEnabled() and j.estado.estado == "desatualizado"
     assert j.calcular() and "Pino ø20: resiste a" in j.resumo.text()
-    assert j.dados().pino == pn.DadosPino(20.0, 0.20, 0.35, 0.01, pytest.approx(0.06))
+    assert j.dados().pino == pn.DadosPino(20.0, 0.20, 0.35, 0.01, (0.20, 0.30))
     assert cd.itens(j.resultado)[-1].peca == "pino"
     j.croqui.grab()
     j.abrir_3d().close()

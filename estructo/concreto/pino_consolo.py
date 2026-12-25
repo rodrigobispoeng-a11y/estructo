@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from estructo.concreto import ancoragem as anc
 
 BORDA_MINIMA, BORDA_LIVRE = 4.0, 6.0        # vezes φ, do eixo do pino à ponta do consolo
-SIGMA_MINIMA = 1.0                          # MPa
 PERNA = 0.20                                # m, a dobra de baixo, como na obra de referência
 
 
@@ -29,7 +28,7 @@ class DadosPino:
     x: float = 0.20               # m, da face do pilar ao eixo
     altura: float = 0.35          # m, acima do topo do consolo
     almofada: float = 0.01        # m, espessura do aparelho de apoio
-    area_almofada: float = 0.0    # m², para o atrito; 0 = sem ele
+    lados: tuple[float, float] | None = None      # m, da almofada (na direção do consolo, na largura), para o atrito
     fck: float = 0.0              # MPa, o da viga; 0 = o do consolo
 
 
@@ -59,13 +58,15 @@ def resistencia(phi: float, fck: float, almofada: float, borda: float = BORDA_LI
     return min(borda / BORDA_LIVRE, 1.0) * d * d * math.sqrt(fcd * fyd) * (math.hypot(1.0, eps) - eps)
 
 
-def atrito(area: float, nk: float, nk_permanente: float) -> float:
-    """kN: (0,1 + 0,6/σ)·N, com σ da carga toda e N da permanente. Abaixo de 1 MPa a almofada pode deslizar: não conta."""
-    sigma = nk / area / 1000.0 if area > 0 else 0.0
-    return (0.1 + 0.6 / sigma) * nk_permanente if sigma >= SIGMA_MINIMA else 0.0
+def atrito(lados, nk: float, nk_permanente: float) -> float:
+    """kN: (0,1 + 0,6/σ)·N, com σ da carga toda e N da permanente. Com a tensão permanente abaixo de (1 + a/b) MPa a almofada desliza
+    (NBR 9062, 7.2.1.4, como em `consolo.calcular_almofada`), e ele não conta."""
+    if not lados or min(lados) <= 0.0 or nk_permanente / (lados[0] * lados[1]) / 1000.0 < 1.0 + lados[0] / lados[1]:
+        return 0.0
+    return (0.1 + 0.6 / (nk / (lados[0] * lados[1]) / 1000.0)) * nk_permanente
 
 
 def calcular(p: DadosPino, comprimento: float, fck: float, hd: float, hk: float, nk: float, nk_permanente: float) -> ResultadoPino:
     borda = (comprimento - p.x) * 1000.0 / p.phi
     return ResultadoPino(resistencia(p.phi, min(fck, p.fck or fck), p.almofada, borda), hd,
-                         atrito(p.area_almofada, nk, nk_permanente), hk, borda)
+                         atrito(p.lados, nk, nk_permanente), hk, borda)

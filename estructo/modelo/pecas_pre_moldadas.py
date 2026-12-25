@@ -635,6 +635,23 @@ def vaos_da_viga(viga, entrada, recebem, folga: float, auxiliar: float) -> list[
         fora |= sem
 
 
+FOLGA_DO_PINO = 0.01                 # m, o furo da viga é pelo menos isto maior que o pino (D-2976)
+CONCRETO_NO_FURO = 0.025             # m, do furo do pino às faces da viga (D-2976)
+
+
+def diametro_do_furo(pino: float, criterio: float) -> float:
+    return max(criterio, pino + FOLGA_DO_PINO)
+
+
+def _furo_junto_da_face(peca, criterio: float) -> bool:
+    for s, u, pino in peca.furos_pino:
+        t = next(t for t in peca.trechos if t.s0 - TOL <= s <= t.s1 + TOL)
+        livre = min(s, peca.comprimento - s, u - t.u0, t.u1 - u) - diametro_do_furo(pino, criterio) / 2
+        if livre < CONCRETO_NO_FURO - TOL:
+            return True
+    return False
+
+
 def _pino_na_ponta(pinos, entrada, ponta, sentido: float, folga: float) -> tuple[float, float, float] | None:
     """(s, afastamento do eixo lançado para a esquerda, diâmetro) do pino do consolo em que a ponta assenta (D-2976)."""
     from estructo.modelo import apoios_pre_moldados as ap
@@ -934,6 +951,11 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if sem_furo:
         saida.append(("PRE-21", "o pino do consolo não cai dentro da viga, ou ela é inclinada, e o furo não sai na fôrma: "
                                 f"{_nomes(sem_furo)}."))
+    furo = _criterio("pre_moldados_furo_pino", edificio, criterios)
+    na_face = list(dict.fromkeys(p.nome for p in lista if _furo_junto_da_face(p, furo)))
+    if na_face:
+        saida.append(("PRE-22", f"o furo do pino do consolo fica a menos de {_numero(CONCRETO_NO_FURO * 100, 1)} cm da ponta ou da lateral da viga: "
+                                f"{_nomes(na_face)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

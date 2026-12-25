@@ -41,7 +41,6 @@ LINHA = 1.8                          # entrelinha das notas (t)
 CORTE_EM = 0.62                      # posição da marca do corte na peça, fora do meio, onde fica o número da cota
 ALCA_MM = 1.5                        # raio da alça na elevação (mm de papel)
 HACHURA_MM = 1.2
-FOLGA_DO_PINO = 0.01                 # m, o furo da viga é pelo menos isto maior que o pino (D-2976)
 PONTA_ALEM_DO_FURO = 0.45            # m de peça mostrados além do furo ou do dente, no detalhe da ponta
 FURO = 0.05                          # diâmetro do furo de levantamento (m)
 COLUNAS_VIGA = (("Pavimento", ""), ("Quant.", ""), ("Volume", "unit. m³"), ("Volume", "total m³"), ("Peso", "unit. tf"),
@@ -760,7 +759,7 @@ def _furos_em_pe(peca, diametro: float) -> list[_FuroEmPe]:
     saida = []
     for s, u, pino in peca.furos_pino:
         faces = arestas_peca._cortes(_trecho_em(peca, s).poligono, u + 1e-6)
-        saida.append(_FuroEmPe(s, u, max(diametro, pino + FOLGA_DO_PINO) / 2, faces[0], faces[-1], s < peca.comprimento / 2))
+        saida.append(_FuroEmPe(s, u, pc.diametro_do_furo(pino, diametro) / 2, faces[0], faces[-1], s < peca.comprimento / 2))
     return saida
 
 
@@ -776,7 +775,7 @@ def _chamadas_dos_furos(f, furos, y: float, fim: float, cortes) -> float:
         f.prim(N_AUXILIAR, "Círculo", [(x.s, y + x.u)], raio=x.raio)
     bainha = "Bainha metálica corrugada"
     largura = (len(bainha) + 1) * sd.LARGURA_LETRA * sd.TEXTO_MM * f.mm
-    ocupados = [(s - 3.5 * t, s + 0.5 * t) for s in cortes]
+    ocupados = [(s - 3.5 * t, s + (2.5 if len(cortes) > 1 else 0.5) * t) for s in cortes]       # a seta e, à direita, a letra
     vaos = []
     for x in furos:
         lado = 1.0 if x.no_inicio else -1.0

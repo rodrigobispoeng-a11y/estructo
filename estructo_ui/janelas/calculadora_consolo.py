@@ -284,7 +284,7 @@ class CalculadoraConsolo(QWidget):
             self.sigma_adm.value(), int(self.camadas.value()) if self.fretada.valor() else 0, self.chapa.value() / 1000,
             self.cob_v.value() / 1000, self.cob_l.value() / 1000) if self.usar_almofada.isChecked() else None
         pino = pn.DadosPino(self.pino_phi.value(), self.pino_x.value() / 100, self.pino_altura.value() / 100,
-                            *((almofada.altura, almofada.a * almofada.b) if almofada else ())) if self.usar_pino.isChecked() else None
+                            *((almofada.altura, (almofada.a, almofada.b)) if almofada else ())) if self.usar_pino.isChecked() else None
         return cs.DadosConsolo(
             self.nome.text().strip() or "CS1", self.b.value() / 100, self.comprimento.value() / 100,
             self.h_ponta.value() / 100, self.h_misula.value() / 100, self.a.value() / 100, self.pilar.value() / 100,
@@ -334,7 +334,7 @@ class CalculadoraConsolo(QWidget):
             f"Hd = {self._forca(r.hd)}. Tirante: {n(r.as_v, 2)} cm² da vertical + {n(r.as_h, 2)} cm² da horizontal; mínimo "
             f"{n(r.as_min, 2)} cm²."
             + (f" Pino ø{cs.texto(d.pino.phi)}: resiste a {self._forca(r.pino.rd)} na horizontal"
-               + (", menos que Hd, mas o atrito da almofada basta." if r.pino.ok and not r.pino.resiste else ".") if r.pino is not None else ""))
+               + ("." if r.pino.resiste else ", menos que Hd, mas o atrito da almofada basta." if r.pino.ok else ", menos que Hd: não basta.") if r.pino is not None else ""))
         self._preencher(self.tabela, r.verificacoes)
         self._preencher(self.tabela_almofada, r.almofada.verificacoes if r.almofada is not None else ())
         self.abas.setTabEnabled(1, r.almofada is not None)

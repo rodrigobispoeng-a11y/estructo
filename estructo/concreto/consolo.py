@@ -412,7 +412,7 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
         if not pino.ok:
             avisos.append(f"Pino ø{texto(d.pino.phi)}: resiste a {texto(pino.rd, 1)} kN e a força horizontal de cálculo é {texto(hd, 1)} kN"
                           + (f", que o atrito da almofada também não segura ({texto(pino.atrito, 1)} kN para {texto(d.hk, 1)} kN)"
-                             if pino.atrito > 0 else "") + ". Aumente o diâmetro, a distância à ponta ou a almofada.")
+                             if pino.atrito > 0 else "") + ". Aumente o diâmetro do pino ou a distância dele à ponta do consolo.")
         if n % 2:
             avisos.append("O tirante tem uma barra no meio da largura, onde passa o pino: desloque-a na montagem.")
     return ResultadoConsolo(d, tipo, util, vd, hd, tau_wd, tau_wu, as_v, as_h, as_min, as_tir, n, phi, as_cost, camadas,

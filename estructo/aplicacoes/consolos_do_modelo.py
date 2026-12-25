@@ -237,7 +237,7 @@ def _pino(edificio, pav, consolo, familia, folga: float, criterios, vigas) -> pn
     lados = [max(v - 2 * BORDA_DA_ALMOFADA, 0.0) for v in (familia.comprimento, familia.b)]
     fcks = [f for v in pav.vigas if v.nome in vigas and (f := fck_final_da_peca(edificio, v, "Viga"))]
     return pn.DadosPino(round(phi * 1000.0, 3), x, altura, pc._criterio("pre_moldados_altura_aparelho", edificio, criterios),
-                        lados[0] * lados[1], min(fcks, default=0.0))
+                        (lados[0], lados[1]), min(fcks, default=0.0))
 
 
 def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.DadosConsolo | str:

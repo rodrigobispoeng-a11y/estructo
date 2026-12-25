@@ -4,7 +4,7 @@
 //   PonteTekla novo PASTA NOME             cria e abre um modelo novo
 //   PonteTekla catalogo SAIDA.json         perfis do catálogo do Tekla, com as medidas
 //   PonteTekla ler SAIDA.json              peças do modelo aberto
-//   PonteTekla gravar ENTRADA.json SAIDA.json   cria ou atualiza as peças do arquivo; nunca apaga nada
+//   PonteTekla gravar ENTRADA.json SAIDA.json   cria ou atualiza as peças do arquivo; só apaga, a pedido, as que o Estructo criou
 //
 // Compilada no computador do usuário pelo csc do .NET Framework (C# 5), contra as bibliotecas do Tekla instalado
 // (`estructo.tekla.ponte_windows`). Medidas em mm e graus, como no Tekla.
@@ -80,12 +80,12 @@ static class Executor
     static Dictionary<string, object> Info()
     {
         var d = new Dictionary<string, object>();
-        d["versao"] = TeklaStructuresInfo.GetCurrentProgramVersion();
-        Model m = new Model();
-        bool ligado = m.GetConnectionStatus();
+        Model m = Ligar();
+        bool ligado = m != null;
         d["ligado"] = ligado;
         if (ligado)
         {
+            d["versao"] = TeklaStructuresInfo.GetCurrentProgramVersion();
             ModelInfo i = m.GetInfo();
             d["modelo"] = i.ModelName ?? "";
             d["pasta"] = i.ModelPath ?? "";
@@ -93,10 +93,24 @@ static class Executor
         return d;
     }
 
+    static Model Ligar()
+    {
+        // sem o Tekla aberto, ou parado na tela de entrada, a biblioteca lança e escreve na saída: aqui é só "não ligado"
+        TextWriter saida = Console.Out;
+        Console.SetOut(TextWriter.Null);
+        try
+        {
+            Model m = new Model();
+            return m.GetConnectionStatus() ? m : null;
+        }
+        catch (Exception) { return null; }
+        finally { Console.SetOut(saida); }
+    }
+
     static Model Aberto()
     {
-        Model m = new Model();
-        if (!m.GetConnectionStatus()) throw new ErroDaPonte("O Tekla Structures não está aberto.");
+        Model m = Ligar();
+        if (m == null) throw new ErroDaPonte("O Tekla Structures não está aberto.");
         if (string.IsNullOrEmpty(m.GetInfo().ModelName)) throw new ErroDaPonte("Não há modelo aberto no Tekla Structures.");
         return m;
     }
@@ -116,16 +130,20 @@ static class Executor
         while (en.MoveNext())
         {
             LibraryProfileItem p = en.Current as LibraryProfileItem;
-            if (p == null) continue;
-            var medidas = new Dictionary<string, object>();
-            foreach (ProfileItemParameter q in p.aProfileItemParameters) medidas[q.Property] = Math.Round(q.Value, 4);
-            perfis.Add(new Dictionary<string, object> { { "nome", p.ProfileName }, { "tipo", p.ProfileItemType.ToString() }, { "medidas", medidas } });
+            if (p != null) perfis.Add(Perfil(p));
         }
         var materiais = new List<object>();
         MaterialItemEnumerator em = new CatalogHandler().GetMaterialItems();
         while (em.MoveNext())
             materiais.Add(new Dictionary<string, object> { { "nome", em.Current.MaterialName }, { "tipo", em.Current.Type.ToString() } });
         return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais } };
+    }
+
+    static Dictionary<string, object> Perfil(LibraryProfileItem p)
+    {
+        var medidas = new Dictionary<string, object>();
+        foreach (ProfileItemParameter q in p.aProfileItemParameters) medidas[q.Property] = Math.Round(q.Value, 4);
+        return new Dictionary<string, object> { { "nome", p.ProfileName }, { "tipo", p.ProfileItemType.ToString() }, { "medidas", medidas } };
     }
 
     // --- leitura ----------------------------------------------------------------------------------------------------
@@ -180,6 +198,7 @@ static class Executor
         Solid solido = p.GetSolid();
         d["minimo"] = P(solido.MinimumPoint);
         d["maximo"] = P(solido.MaximumPoint);
+        d["centro"] = new[] { Medida(p, "COG_X"), Medida(p, "COG_Y"), Medida(p, "COG_Z") };
         var linha = new List<object>();
         foreach (Point q in p.GetCenterLine(false)) linha.Add(P(q));
         d["linha"] = linha;
@@ -229,6 +248,14 @@ static class Executor
                 catch (Exception erro) { avisos.Add(p.Name + " (" + p.Identifier.GUID + "): " + erro.Message); }
             }
             r["pecas"] = pecas;
+            // as medidas dos perfis de catálogo usados: a peça nem sempre as informa
+            var usados = new List<object>();
+            foreach (string nome in pecas.Select(q => (string)((Dictionary<string, object>)q)["perfil"]).Distinct())
+            {
+                LibraryProfileItem item = new LibraryProfileItem();
+                if (item.Select(nome)) usados.Add(Perfil(item));
+            }
+            r["perfis"] = usados;
             var malhas = new List<object>();
             en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Grid) });
             while (en.MoveNext())
@@ -236,7 +263,7 @@ static class Executor
                 Grid g = en.Current as Grid;
                 if (g == null) continue;
                 CoordinateSystem cs = g.GetCoordinateSystem();
-                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "origem", P(cs.Origin) },
+                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "id", Uda(g, ID) }, { "origem", P(cs.Origin) },
                     { "eixo_x", V(cs.AxisX) }, { "eixo_y", V(cs.AxisY) },
                     { "x", g.CoordinateX }, { "y", g.CoordinateY }, { "z", g.CoordinateZ }, { "rotulo_x", g.LabelX }, { "rotulo_y", g.LabelY }, { "rotulo_z", g.LabelZ } });
             }
@@ -270,7 +297,7 @@ static class Executor
             p.Position.Plane = Position.PlaneEnum.MIDDLE;
             p.Position.PlaneOffset = 0.0;
             p.Position.Rotation = Position.RotationEnum.TOP;
-            p.Position.RotationOffset = D(d, "giro", 0.0);
+            p.Position.RotationOffset = Giro((Beam)p, d);
         }
         else
         {
@@ -281,6 +308,45 @@ static class Executor
         p.Position.Depth = Position.DepthEnum.MIDDLE;
         p.Position.DepthOffset = 0.0;
         p.CastUnitType = S(d, "pre_moldada") == "True" ? Part.CastUnitTypeEnum.PRECAST : Part.CastUnitTypeEnum.CAST_IN_PLACE;
+    }
+
+    // --- giro da seção: a entrada diz para onde vai a altura (vetor "altura"); o Tekla mede o giro a partir da posição de
+    // repouso, que é a altura para cima na peça deitada e para -X na de prumo (medido no Tekla 2025)
+    static double sinalDoGiro = 1.0;
+
+    static double Giro(Beam p, Dictionary<string, object> d)
+    {
+        if (L(d, "altura").Length != 3) return 0.0;
+        Vector x = new Vector(p.EndPoint - p.StartPoint);
+        x.Normalize();
+        Vector repouso = Math.Abs(x.Z) > 0.999999 ? new Vector(-1, 0, 0) : new Vector(0, 0, 1);
+        return sinalDoGiro * Angulo(x, repouso, new Vector(Pt(d["altura"])));
+    }
+
+    static double Angulo(Vector x, Vector de, Vector para)
+    {
+        // graus de `de` a `para` em torno de x, as duas direções postas no plano da seção
+        Vector a = de - x * de.Dot(x), b = para - x * para.Dot(x);
+        if (a.GetLength() < 1e-6 || b.GetLength() < 1e-6) return 0.0;
+        return Math.Atan2(x.Dot(a.Cross(b)), a.Dot(b)) * 180.0 / Math.PI;
+    }
+
+    static double Desvio(Beam p, Dictionary<string, object> d)
+    {
+        CoordinateSystem cs = p.GetCoordinateSystem();
+        Vector x = new Vector(cs.AxisX);
+        x.Normalize();
+        return Angulo(x, cs.AxisY, new Vector(Pt(d["altura"])));
+    }
+
+    static bool ConferirGiro(Part p, Dictionary<string, object> d)
+    {
+        Beam b = p as Beam;
+        if (b == null || L(d, "altura").Length != 3 || Math.Abs(Desvio(b, d)) < 0.05) return true;
+        sinalDoGiro = -sinalDoGiro;
+        b.Position.RotationOffset = Giro(b, d);
+        b.Modify();
+        return Math.Abs(Desvio(b, d)) < 0.05;
     }
 
     static Part Nova(string classe)
@@ -297,7 +363,7 @@ static class Executor
         plano.SetCurrentTransformationPlane(new TransformationPlane());
         var mapa = new Dictionary<string, object>();
         var avisos = new List<object>();
-        int criadas = 0, atualizadas = 0;
+        int criadas = 0, atualizadas = 0, apagadas = 0;
         try
         {
             // o que já veio do Estructo: pela identificação gravada na peça
@@ -329,6 +395,7 @@ static class Executor
                     continue;
                 }
                 if (nova) criadas++; else atualizadas++;
+                if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
                 p.SetUserProperty(TIPO, S(d, "tipo"));
                 p.SetUserProperty(PAV, S(d, "pavimento"));
@@ -350,10 +417,15 @@ static class Executor
             }
             var sobra = new List<object>();
             foreach (KeyValuePair<string, Part> e in existentes)
-                if (!enviadas.Contains(e.Key)) sobra.Add(e.Value.Name);
+                if (!enviadas.Contains(e.Key))
+                {
+                    sobra.Add(e.Value.Name);
+                    // só a pedido, e só peça que o próprio Estructo criou
+                    if (S(entrada, "apagar_sobras") == "True") { e.Value.Delete(); apagadas++; }
+                }
             Grade(m, entrada, avisos);
             m.CommitChanges();
-            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "mapa", mapa }, { "fora_do_estructo", sobra },
+            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "mapa", mapa }, { "fora_do_estructo", sobra },
                 { "avisos", avisos }, { "tekla", Info() } };
         }
         finally { plano.SetCurrentTransformationPlane(antes); }
@@ -380,7 +452,7 @@ static class Executor
         Grid g = null;
         ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Grid) });
         while (en.MoveNext())
-            if (en.Current is Grid && ((Grid)en.Current).Name == S(d, "nome")) g = (Grid)en.Current;
+            if (en.Current is Grid && Uda(en.Current, ID) == S(d, "nome")) g = (Grid)en.Current;
         bool nova = g == null;
         if (nova) g = new Grid();
         g.Name = S(d, "nome");
@@ -389,5 +461,6 @@ static class Executor
         double f = D(d, "folga", 2000.0);
         g.ExtensionLeftX = g.ExtensionLeftY = g.ExtensionLeftZ = g.ExtensionRightX = g.ExtensionRightY = g.ExtensionRightZ = f;
         if (!(nova ? g.Insert() : g.Modify())) avisos.Add("O Tekla recusou a malha de eixos e níveis.");
+        else g.SetUserProperty(ID, S(d, "nome"));      // o Tekla não guarda o nome da malha
     }
 }

@@ -78,6 +78,7 @@ class Peca:
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
     pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
     furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
+    bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)
     pino_fora: bool = False         # o pino de um consolo não cai dentro da viga, ou ela é inclinada
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
@@ -110,6 +111,7 @@ class Peca:
                 tuple((mm(s), round(direcao, 3), *map(mm, resto)) for s, direcao, *resto in self.consolos),
                 tuple(p and tuple(map(mm, p)) for p in self.pinos),
                 *((tuple(tuple(map(mm, p)) for p in self.furos_pino),) if self.furos_pino else ()),
+                *((tuple((mm(s), eixo, mm(x), mm(d)) for s, eixo, x, d in self.bainhas),) if self.bainhas else ()),
                 None if self.alca is None else mm(self.alca))
 
 

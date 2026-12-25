@@ -750,7 +750,7 @@ def _unicos(valores) -> list[float]:
 
 
 # --- quadro -----------------------------------------------------------------------------------------
-def _quadro(f, grupo, pavimentos: dict) -> None:
+def _quadro(f, grupo, pavimentos: dict, notas=None, x0: float | None = None) -> None:
     """Quantidade, volume e peso, por pavimento na viga, com a lista das peças de cada um ao lado; embaixo, as notas."""
     peca, mm = grupo.peca, f.mm
     e_viga = peca.elemento == pc.VIGA
@@ -771,7 +771,8 @@ def _quadro(f, grupo, pavimentos: dict) -> None:
     colunas = list(zip(COLUNAS_VIGA, LARGURAS_MM))[0 if e_viga else 1:]
     letra = sd.TEXTO_MM * sd.LARGURA_LETRA
     larguras = [max(w, 4.0 + letra * max(len(x[i]) for x in linhas)) * mm for i, (_c, w) in enumerate(colunas)]
-    x0, y0, *_ = f.caixa()
+    esquerda, y0, *_ = f.caixa()
+    x0 = esquerda if x0 is None else x0
     y0 -= 3.0 * f.t
     xs = [x0, *(x0 + w for w in itertools.accumulate(larguras))]
     ys = [y0, *(y0 - (CABECALHO_MM + LINHA_MM * k) * mm for k in range(len(linhas) + 1))]
@@ -792,7 +793,7 @@ def _quadro(f, grupo, pavimentos: dict) -> None:
     fundo = ys[-1]
     if e_viga:
         fundo = min(fundo, _lista_por_pavimento(f, grupo, pavimentos, xs[-1] + 5.0 * mm, y0))
-    for n, texto in enumerate(_notas(grupo)):
+    for n, texto in enumerate(_notas(grupo) if notas is None else notas):
         f.texto(N_DADOS, texto, (x0, fundo - (1.6 + LINHA * n) * f.t), alinhar="esquerda")
 
 

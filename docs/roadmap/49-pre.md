@@ -62,8 +62,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
-- [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios
-  e verificação pela tabela do fabricante (vão × sobrecarga). Sem tabela cadastrada: «NÃO VERIFICADO»
+- [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
+  planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
+- [ ] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga). Precisa da tabela e da NBR 14861
 
 **C. Etapas construtivas**
 

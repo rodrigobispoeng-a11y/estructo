@@ -59,7 +59,8 @@ ACOES_LOCAIS_VIGA = ("Nenhuma", "Balancim", "Gancho de fachada", "Impacto de ve�
 # no editor de armaduras como protendida (aba «Protensão», elevação dos cabos)
 PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
 
-TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
+ALVEOLAR = "Alveolar"                                    # PRE.8: painéis pré-moldados, só no edifício pré-moldado
+TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada", ALVEOLAR)
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
@@ -884,6 +885,38 @@ QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
 
 
 @dataclass
+class SecaoPainel:
+    """PRE.8: a seção do painel pré-moldado de laje, em m, com x a partir da borda esquerda e y a partir do fundo: o contorno e
+    os alvéolos. Vai com a laje, para o projeto abrir sem a biblioteca de onde ela veio."""
+    nome: str = ""
+    fabricante: str = ""
+    contorno: list[tuple[float, float]] = field(default_factory=list)
+    alveolos: list[list[tuple[float, float]]] = field(default_factory=list)
+
+    @property
+    def largura(self) -> float:
+        return max((x for x, _y in self.contorno), default=0.0)
+
+    @property
+    def altura(self) -> float:
+        return max((y for _x, y in self.contorno), default=0.0)
+
+    @property
+    def area(self) -> float:
+        return pg.area(self.contorno) - sum(pg.area(a) for a in self.alveolos)
+
+
+@dataclass
+class PainelLaje:
+    """PRE.8: um painel na planta (m): o contorno, já recortado nos pilares e nas aberturas, e a faixa da largura da seção que
+    sobra dele, da borda esquerda (`corte_0`) à direita (`corte_1`)."""
+    contorno: list[tuple[float, float]] = field(default_factory=list)
+    furos: list[list[tuple[float, float]]] = field(default_factory=list)
+    corte_0: float = 0.0
+    corte_1: float = 0.0
+
+
+@dataclass
 class NervuraLaje:
     """K.3d8a (D-99): geometria da laje nervurada, como no TQS: fôrma do catálogo (K.3d3a), capa, ângulo da fôrma
     (graus, do x da planta ao x da fôrma, anti-horário), peso do material de enchimento dentro dos vazios (kN/m³; 0 =
@@ -905,6 +938,11 @@ class NervuraLaje:
     # devolvido na ida: {"trelicada": [catálogo, bloco] do ENCHTRE.DAT, "numeros": [linha TRELICADA]}; vazio = laje
     # do Estructo
     dados_tqs: dict = field(default_factory=dict)
+    # PRE.8: laje alveolar. A `forma` é a T de mesma área da seção (a largura do painel é o intereixo) e o `angulo`, a direção
+    # dos painéis; `faixas_moldadas` são os trechos entre as vigas sem painel, concretados no local com a capa
+    painel: SecaoPainel | None = None
+    paineis: list[PainelLaje] = field(default_factory=list)
+    faixas_moldadas: list[list[tuple[float, float]]] = field(default_factory=list)
 
     __deepcopy__ = _copia_da_nervura
 
@@ -2985,7 +3023,8 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     from estructo.modelo import ERRO, Problema
     n = laje.nervura
     if n is None:
-        return []
+        return [Problema(ERRO, f"{base}.nervura", f"{nome}: laje alveolar sem a seção do painel. Use «Laje alveolar».")] \
+            if laje.tipo == ALVEOLAR else []
     caminho = f"{base}.nervura"
     if not isinstance(n, NervuraLaje) or not isinstance(n.forma, FormaNervura):
         return [Problema(ERRO, caminho, f"{nome}: nervura inválida.")]
@@ -3009,6 +3048,15 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
                           f"quantidade fora de {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))})."))
     if not isinstance(n.distribuicao, dict):
         p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: critérios da distribuição inválidos."))
+    if (laje.tipo == ALVEOLAR) != (n.painel is not None):
+        p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: laje alveolar sem a seção do painel." if n.painel is None
+                          else f"{nome}: laje {str(laje.tipo).lower()} com seção de painel alveolar."))
+    elif n.painel is not None:
+        from estructo.modelo.alveolares import problemas_da_secao
+        p.extend(Problema(ERRO, f"{caminho}.painel", f"{nome}: {m}.") for m in problemas_da_secao(n.painel))
+        if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _pontos_validos(q.contorno)
+                                                      and not pg.problemas_poligono(q.contorno) for q in n.paineis):
+            p.append(Problema(ERRO, f"{caminho}.paineis", f"{nome}: painel com contorno inválido."))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -3069,11 +3117,34 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
                     v = VazioLaje(**v)
             lista.append(v)
         n["vazios"] = lista
+    if isinstance(n.get("painel"), dict):                    # PRE.8
+        n["painel"] = _do_painel(SecaoPainel, n["painel"], ("contorno",), ("alveolos",), construir, "laje.nervura.painel")
+    if isinstance(n.get("paineis"), list):
+        n["paineis"] = [_do_painel(PainelLaje, q, ("contorno",), ("furos",), construir, f"laje.nervura.paineis[{i}]")
+                        for i, q in enumerate(n["paineis"])]
+    if isinstance(n.get("faixas_moldadas"), list):
+        n["faixas_moldadas"] = [_pontos_do_arquivo(c) for c in n["faixas_moldadas"]]
     if construir is not None:
         return construir(NervuraLaje, n, "laje.nervura")
     if set(n) <= set(NervuraLaje.__dataclass_fields__):
         return NervuraLaje(**n)
     return dados
+
+
+def _do_painel(classe, dados: Any, poligonos, listas, construir, caminho: str) -> Any:
+    """PRE.8: `SecaoPainel` ou `PainelLaje` do JSON, com os pontos em tuplas."""
+    if not isinstance(dados, dict):
+        return dados
+    d = dict(dados)
+    for campo in poligonos:
+        if isinstance(d.get(campo), list):
+            d[campo] = _pontos_do_arquivo(d[campo])
+    for campo in listas:
+        if isinstance(d.get(campo), list):
+            d[campo] = [_pontos_do_arquivo(c) for c in d[campo]]
+    if construir is not None:
+        return construir(classe, d, caminho)
+    return classe(**d) if set(d) <= set(classe.__dataclass_fields__) else d
 
 
 def validar_laje(laje: Laje, base: str) -> list:

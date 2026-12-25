@@ -100,7 +100,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         partes, avisos = _partes_da_laje(geo, barras, [tuple(map(float, q)) for q in r.contorno],
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id,
-                                         _larguras_da_malha(projeto, edificio, snap, r, barras))
+                                         _larguras_da_malha(projeto, edificio, snap, r, barras),
+                                         direcoes=1 if r.tipo == "Alveolar" else 2)
         diag += avisos
         uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção
@@ -2775,8 +2776,8 @@ def _cargas_da_malha_que_sobra_tqs(geo, partes, larguras, secoes, barras, area, 
     return [(i, vig[i] * f if i in vig else ret[i] * r) for i, _f in partes]
 
 
-def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None):
-    """(barra, fração) da laje: área tributária (largura × comprimento / 2) corrigida pelo fator linear que preserva a
+def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None, direcoes: int = 2):
+    """(barra, fração) da laje: área tributária (largura × comprimento / 2, ou inteira na malha de uma direção só) corrigida pelo fator linear que preserva a
     área e os momentos estáticos da laje (D-59). Com `larguras` (D-2324, a do TQS): o peso de cada barra é a largura da
     malha × comprimento / 2 e um fator único por laje fecha a área (FOR*.GRE do TQS V26: q = p·b/2·A/Σ(b·L/2), o mesmo
     em toda a laje)."""
@@ -2794,7 +2795,7 @@ def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict
     for b in sorted(barras, key=lambda b: geo.ordem(b.id)):         # A2: a soma pela geometria, não pelo id
         (xa, ya, _), (xb, yb, _), comp = geo.trecho(b.id)
         largura = larguras[b.id] if larguras is not None else b.largura_tributaria
-        pesos.append((b.id, largura * comp / 2, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
+        pesos.append((b.id, largura * comp / direcoes, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
     if larguras is not None:                             # D-2324: fator único da laje, como o TQS
         soma = sum(w for _i, w, _x, _y in pesos)
         return [(i, w / soma) for i, w, _x, _y in sorted(pesos)], avisos

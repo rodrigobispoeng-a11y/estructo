@@ -86,6 +86,8 @@ DICAS = {
     "lajes.carregamentos": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "lajes.vinculacoes": "Mostra e troca a vinculação das bordas das lajes (apoiada, engastada, livre).",
     "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
+    "lajes.alveolar": "Escolha o painel do fabricante, a capa e a direção; depois clique as lajes e Enter. Os painéis entram na "
+                      "viga e saem recortados nos pilares e nas aberturas.",
     "lajes.catalogo_vigotas": "Catálogo de treliças e de vigotas metálicas: medidas, peso e as que o dimensionamento "
                               "usa.",
     "lajes.distribuir_nervuras": "Clique a laje: os enchimentos são distribuídos pela direção e pelo catálogo "

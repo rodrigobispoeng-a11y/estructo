@@ -2324,7 +2324,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         from estructo_ui import enchimentos_planta as ench          # P.14
-        planta.enchimentoConcluido.connect(lambda lajes, p=planta: ench.distribuir(self, p, lajes))
+        from estructo_ui import paineis_planta as pap               # PRE.8
+        planta.enchimentoConcluido.connect(lambda lajes, p=planta: (
+            pap if p.rotulo_enchimento == pap.ROTULO else ench).distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
         planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
@@ -2905,7 +2907,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    objetos[0].nome)
             return
         laje_com_forma = bool(objetos) and all(isinstance(o, Laje) and o.nervura is not None for o in objetos)
-        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
+        alveolar = laje_com_forma and all(o.nervura.painel is not None for o in objetos)                 # PRE.8
+        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_ALVEOLAR if alveolar
+                                              else jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
                                               else jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
@@ -6386,6 +6390,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.ribbon.botoes["modelagem.marcadores"].setChecked(True)
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
+        from estructo_ui import paineis_planta as pap                # PRE.8
+        r.definir_acao("lajes.alveolar", lambda: pap.abrir(self))
         from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
         r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

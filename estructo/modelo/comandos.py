@@ -293,6 +293,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
+    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo == el.ALVEOLAR != depois.tipo:
+        depois.nervura = None                           # PRE.8: a seção do painel só vale na alveolar
     if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
         from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
         erro = erro_das_vigas_de_rigidez(depois)
@@ -697,6 +699,9 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.nervura.justapostas = [dataclasses_replace(j, inicio=(j.inicio[0] + dx, j.inicio[1] + dy),
                                                            fim=(j.fim[0] + dx, j.fim[1] + dy))
                                        for j in obj.nervura.justapostas]
+            if obj.nervura.painel is not None:        # PRE.8
+                from estructo.modelo.alveolares import transformar
+                transformar(obj.nervura, lambda q: (q[0] + dx, q[1] + dy))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -1934,6 +1939,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, math.degrees(2 * th) - obj.nervura.angulo, espelhada=True)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
@@ -2111,6 +2119,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, obj.nervura.angulo + math.degrees(angulo))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -2877,6 +2888,13 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         completa = dif
         dif = self._redistribuir_enchimentos(edificio, dif)
+        from estructo.modelo.alveolares import redistribuir_na_diferenca          # PRE.8: painéis das alveolares
+        try:
+            dif = redistribuir_na_diferenca(edificio, dif)
+        except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
+            _restaurar(edificio, instantaneo)
+            self._validacao = guardado
+            raise ComandoRecusado(f"não foi possível redistribuir os painéis alveolares ({type(erro).__name__}: {erro})") from erro
         dif = self._tags_vivas(edificio, dif)
         if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
             retrato = None

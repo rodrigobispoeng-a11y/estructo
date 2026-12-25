@@ -506,7 +506,7 @@ CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes(el.TIPOS_LAJE)),
+    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t != el.ALVEOLAR])),
     Propriedade("espessura", "Altura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
@@ -518,6 +518,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
 # vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
 CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
+CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_apoio")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
 DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
@@ -527,6 +528,20 @@ DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propri
     Propriedade("nervura_angulo", "Ângulo das vigotas", "Nervura", NUMERO, grandeza="angulo", casas=1,
                 ajuda=AJUDA_ANGULO_VIGOTAS),
     Propriedade("nervura_vazios", "Enchimentos", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_vazios")),
+))
+
+# PRE.8: a alveolar muda pelo painel, não pelo tipo nem pela altura; sobre base elástica ela não existe
+DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
+    *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
+    Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
+    Propriedade("nervura_forma", "Painel", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
+    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.03, casas=1),
+    Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
+    Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
+                ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
+    Propriedade("nervura_apoio", "Entrada na viga", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Quanto a ponta do painel passa da face da viga."),
+    Propriedade("nervura_paineis", "Quantidade", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_paineis")),
 ))
 
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
@@ -1996,6 +2011,15 @@ class AtributosLaje(_NaOcorrencia):
         if chave.startswith("nervura_"):                 # P.11a
             if n is None:
                 return padrao
+            if n.painel is not None and chave == "nervura_forma":           # PRE.8
+                return f"{n.painel.nome} {n.painel.fabricante}".strip()
+            if chave == "nervura_altura":
+                return f"{self.laje.espessura * 100:g} cm".replace(".", ",")
+            if chave == "nervura_apoio":
+                from estructo.modelo.alveolares import criterios_guardados
+                return criterios_guardados(n).apoio
+            if chave == "nervura_paineis":
+                return str(len(n.paineis))
             if chave == "nervura_forma":
                 return n.forma.nome or "—"
             if chave == "nervura_capa":

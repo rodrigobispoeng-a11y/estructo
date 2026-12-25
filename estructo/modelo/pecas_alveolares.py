@@ -1,0 +1,217 @@
+"""PRE.8: as posições dos painéis alveolares do edifício (LA1, LA2…): os painéis de mesma seção, planta e recortes são a mesma
+peça de fábrica. Quantidade por pavimento, volume, peso e o que a fábrica ou a montagem não aceitam. Sem Qt."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+from shapely.affinity import rotate, translate
+from shapely.geometry import Polygon, box
+
+from estructo.modelo import alveolares as al
+from estructo.modelo.elementos import SecaoPainel
+from estructo.unidades import KN_POR_TF
+
+GAMA = 25.0                  # kN/m³, concreto armado (NBR 6118, 8.2.2)
+CASAS = 3                    # mm: diferença que a fábrica não distingue
+TOL_APOIO = 0.005            # m
+ENTRA_NA_PECA = 1e-3         # m², área do painel dentro da viga pré-moldada que já é interferência
+
+
+@dataclass
+class PosicaoPainel:
+    """Um painel de fábrica. `planta` (m): o comprimento em x a partir de uma ponta e a largura em y."""
+    nome: str
+    secao: SecaoPainel
+    planta: Polygon
+    corte_0: float
+    corte_1: float
+    onde: Counter = field(default_factory=Counter)          # id do pavimento → painéis em todas as repetições dele
+    lajes: dict = field(default_factory=dict)               # (id do pavimento, nome da laje) → painéis nela, em todas as repetições
+    largura_minima: float = 0.0                              # m, o critério das lajes em que entra
+    capas: set = field(default_factory=set)                 # m, das lajes em que o painel entra
+
+    @property
+    def quantidade(self) -> int:
+        return sum(self.onde.values())
+
+    @property
+    def comprimento(self) -> float:
+        return self.planta.bounds[2]
+
+    @property
+    def largura(self) -> float:
+        return self.planta.bounds[3]
+
+    @property
+    def inteiro(self) -> bool:
+        """Sem corte na largura nem recorte na planta."""
+        return self.planta.equals_exact(box(*self.planta.bounds).normalize(), 1e-6) and self.largura > self.secao.largura - 1e-3
+
+    @property
+    def volume(self) -> float:
+        """m³, com os cortes, os recortes e os alvéolos reais."""
+        from estructo.geometria.solidos_alveolares import malha_local
+        return malha_local(tuple(self.planta.exterior.coords)[:-1], tuple(tuple(f.coords)[:-1] for f in self.planta.interiors),
+                           tuple(map(tuple, self.secao.contorno)), tuple(tuple(map(tuple, a)) for a in self.secao.alveolos),
+                           self.corte_0)[3]
+
+    @property
+    def peso(self) -> float:
+        return GAMA * self.volume                          # kN
+
+    def secao_cortada(self) -> list[Polygon]:
+        """A seção do painel cortado no comprimento, com a borda em x = 0."""
+        corpo = Polygon(self.secao.contorno, self.secao.alveolos)
+        parte = corpo.intersection(box(self.corte_0, -1.0, self.corte_1, self.secao.altura + 1.0))
+        return [translate(p, -self.corte_0) for p in getattr(parte, "geoms", [parte]) if p.area > 1e-6]
+
+
+def posicoes(edificio) -> list[PosicaoPainel]:
+    return _agrupar(edificio)[0]
+
+
+def nomes(edificio, pavimento_id: str) -> dict[str, list[str]]:
+    """Id da laje → a posição de cada painel dela, na ordem de `nervura.paineis`."""
+    return _agrupar(edificio)[1].get(pavimento_id, {})
+
+
+def _agrupar(edificio) -> tuple[list[PosicaoPainel], dict]:
+    from estructo.modelo import pavimento_tipo as pt
+    achadas: dict[tuple, PosicaoPainel] = {}
+    por_pavimento: dict[str, dict[str, list[str]]] = {}
+    for pav in edificio.pavimentos:
+        for laje in sorted((x for x in pav.lajes if al.e_alveolar(x)), key=lambda x: _ordem(x.nome)):
+            dela = por_pavimento.setdefault(pav.id, {}).setdefault(laje.id, [])
+            for vez, q, n in ((k, q, lida.nervura) for k in range(1, len(edificio.instancias_de(pav.id)) + 1)
+                              for lida in (pt.ler(laje, pav.id, k),) if al.e_alveolar(lida) for q in lida.nervura.paineis):
+                chave, planta, cortes = _forma(q, n)
+                p = achadas.get(chave)
+                if p is None:
+                    p = achadas[chave] = PosicaoPainel(f"LA{len(achadas) + 1}", n.painel, planta, *cortes)
+                p.onde[pav.id] += 1
+                p.lajes[(pav.id, laje.nome)] = p.lajes.get((pav.id, laje.nome), 0) + 1
+                p.capas.add(round(n.capa, 4))
+                p.largura_minima = max(p.largura_minima, al.criterios_guardados(n).recorte_minimo)
+                if vez == 1:
+                    dela.append(p.nome)
+    return list(achadas.values()), por_pavimento
+
+
+def _ordem(nome: str) -> tuple:
+    digitos = "".join(c for c in nome if c.isdigit())
+    return (int(digitos) if digitos else 0, nome)
+
+
+def _tupla(pontos) -> tuple:
+    return tuple(map(tuple, pontos))
+
+
+def _forma(q, nervura) -> tuple:
+    """(chave, planta, cortes) do painel; o girado de 180° é o mesmo, se a seção é simétrica."""
+    s = nervura.painel
+    return _forma_guardada(_tupla(q.contorno), tuple(map(_tupla, q.furos)), q.corte_0, q.corte_1, nervura.angulo, s.nome, s.fabricante,
+                           _tupla(s.contorno), tuple(map(_tupla, s.alveolos)))
+
+
+@lru_cache(maxsize=20000)
+def _forma_guardada(contorno, furos, corte_0, corte_1, angulo, nome, fabricante, da_secao, alveolos) -> tuple:
+    """Guardada: a planta mostra as posições e se redesenha a cada comando."""
+    secao = SecaoPainel(nome, fabricante, da_secao, alveolos)
+    planta = rotate(Polygon(contorno, furos), -angulo, origin=(0, 0))
+    x0, y0, x1, y1 = planta.bounds
+    planta = translate(planta, -x0, -y0)
+    lados = [(planta, (corte_0, corte_1))]
+    if _simetrica(secao):
+        girada = translate(rotate(planta, 180, origin=(0, 0)), x1 - x0, y1 - y0)
+        lados.append((girada, (secao.largura - corte_1, secao.largura - corte_0)))
+    opcoes = []
+    for p, cortes in lados:
+        p = Polygon(_mm(p.exterior.coords), [_mm(f.coords) for f in p.interiors]).normalize()
+        cortes = tuple(round(c, CASAS) + 0.0 for c in cortes)
+        opcoes.append(((secao.nome, secao.fabricante, round(secao.altura, 4), round(secao.area, 5), cortes, p.wkt), p, cortes))
+    return min(opcoes, key=lambda o: o[0])
+
+
+def _mm(anel) -> list:
+    return [(round(x, CASAS) + 0.0, round(y, CASAS) + 0.0) for x, y in anel]
+
+
+def _simetrica(secao: SecaoPainel) -> bool:
+    corpo = Polygon(secao.contorno, secao.alveolos)
+    espelho = Polygon([(secao.largura - x, y) for x, y in secao.contorno],
+                      [[(secao.largura - x, y) for x, y in a] for a in secao.alveolos])
+    return corpo.symmetric_difference(espelho).area < 0.01 * corpo.area
+
+
+def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
+    from estructo.modelo.pecas_pre_moldadas import TOL, _criterio, _nomes, _numero
+    lista = posicoes(edificio)
+    if not lista:
+        return []
+    saida = []
+    cmax = _criterio("pre_moldados_comprimento_maximo", edificio, criterios)
+    pmax = _criterio("pre_moldados_peso_maximo", edificio, criterios)
+    longos = [f"{p.nome} ({_numero(p.comprimento)} m)" for p in lista if p.comprimento > cmax + TOL]
+    pesados = [f"{p.nome} ({_numero(p.peso / KN_POR_TF)} tf)" for p in lista if p.peso > pmax + 1e-6]
+    if longos:
+        saida.append(("PRE-21", f"painéis alveolares mais compridos que o máximo de {_numero(cmax)} m: {_nomes(longos)}."))
+    if pesados:
+        saida.append(("PRE-22", f"painéis alveolares mais pesados que o máximo de {_numero(pmax / KN_POR_TF)} tf: {_nomes(pesados)}."))
+    estreitos = [f"{p.nome} ({_numero(p.largura * 100, 0)} cm)" for p in lista if p.largura < p.largura_minima - TOL]
+    curtos, dentro = _apoios(edificio), _dentro_das_pecas(edificio)
+    if curtos:
+        saida.append(("PRE-23", "painéis alveolares com ponta sem viga embaixo ou com menos apoio que o pedido: "
+                                f"{_nomes(curtos)}. Ponha uma viga na ponta, mude a direção ou preveja o suporte metálico da abertura."))
+    if dentro:
+        saida.append(("PRE-24", "painéis alveolares que entram na parte já fabricada da viga pré-moldada: "
+                                f"{_nomes(dentro)}. A viga precisa de aba ou de capa com a altura da laje."))
+    if estreitos:
+        saida.append(("PRE-26", f"painéis alveolares cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
+                                "painel cortado, ou concrete a faixa no local."))
+    lajes = [x.nome for pav in edificio.pavimentos for x in pav.lajes if al.e_alveolar(x)]
+    saida.append(("PRE-25", f"lajes alveolares NÃO VERIFICADAS: {_nomes(lajes)}. O painel é verificado pela tabela do fabricante (vão × "
+                            "sobrecarga), que ainda não está cadastrada."))
+    return saida
+
+
+def _apoios(edificio) -> list[str]:
+    from shapely.ops import unary_union
+
+    from estructo.modelo import pavimento_tipo as pt
+    achados: Counter = Counter()
+    for pav in edificio.pavimentos:
+        dela = nomes(edificio, pav.id)
+        for laje in (x for x in pav.lajes if x.id in dela):
+            n = pt.ler(laje, pav.id, 1).nervura
+            vigas = unary_union([Polygon(c).buffer(0) for c in al.obstaculos(edificio, pav.id, laje)[0]])
+            pedido = al.criterios_guardados(n).apoio - TOL_APOIO
+            for q, nome in zip(n.paineis, dela[laje.id]):
+                if min(al.medidas(q, n.angulo, vigas).apoios) < pedido:
+                    achados[f"{nome} na {laje.nome}"] += 1
+    return list(achados)
+
+
+def _dentro_das_pecas(edificio) -> list[str]:
+    from shapely.strtree import STRtree
+
+    from estructo.geometria import solidos as so
+    from estructo.geometria.solidos_pecas import PecaNaVista, das_vigas
+    faixas = [(p.pavimento_id, Polygon(c), z0, z1) for lista in das_vigas(edificio).values() for p in lista
+              if isinstance(p, PecaNaVista) and p.ocorrencia == 1 for c, z0, z1 in p.faixas]
+    if not faixas:
+        return []
+    arvore, achados = STRtree([f[1] for f in faixas]), {}
+    for pav in edificio.pavimentos:
+        dela = nomes(edificio, pav.id)
+        for laje in (x for x in pav.lajes if x.id in dela):
+            paineis = [p for p in so.solidos_da_laje_na_vista(edificio, laje, pav.id) if p.tipo == "Painel" and p.ocorrencia == 1]
+            for p, nome in zip(paineis, dela[laje.id]):
+                planta = Polygon(p.contorno, p.furos)
+                for k in arvore.query(planta):
+                    do_pav, c, z0, z1 = faixas[k]
+                    if do_pav == pav.id and min(z1, p.z1) - max(z0, p.z0) > 1e-3 and planta.intersection(c).area > ENTRA_NA_PECA:
+                        achados[f"{nome} na {laje.nome}"] = None
+                        break
+    return list(achados)

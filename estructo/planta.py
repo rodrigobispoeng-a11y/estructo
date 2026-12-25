@@ -1832,7 +1832,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
             saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
-                                dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                                dimensao=dimensao_da_laje(lj), nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                                 desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                                 else None,
                                 posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True,
@@ -1863,7 +1863,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             inclinadas = tuple(inclinadas)
         rampa = _rampa_guardada(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
-                            dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                            dimensao=dimensao_da_laje(lj), nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                             else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
@@ -2137,6 +2137,52 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
             saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), _ponto_do_rotulo_do_capitel(contorno),
                           f"CAPITEL h={_cm(laje.espessura)}"))
     return saida
+
+
+def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
+    """PRE.8: os painéis alveolares de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas param na face das vigas e
+    dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
+    from estructo.modelo import alveolares as al
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import pecas_alveolares as pa
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
+    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_alveolar(x)]
+    if not lajes:
+        return []
+    nomes, saida = pa.nomes(edificio, pavimento_id), []
+    for laje in lajes:
+        n = pt.ler(laje, pavimento_id, 1).nervura
+        vigas, pilares, _aberturas = al.obstaculos(edificio, pavimento_id, laje)
+        linhas = _linhas_dos_paineis(tuple(tuple(map(tuple, c)) for q in n.paineis for c in (q.contorno, *q.furos)),
+                                     tuple(tuple(map(tuple, c)) for c in (*vigas, *pilares)))
+        rotulos = []
+        giro = math.remainder(n.angulo, 180.0)              # de −90 a 90: o texto nunca fica de cabeça para baixo
+        for q, nome in zip(n.paineis, nomes[laje.id]):
+            a, b = al.medidas(q, n.angulo).eixo
+            rotulos.append((nome, (a[0] + (b[0] - a[0]) / 4, a[1] + (b[1] - a[1]) / 4), giro if giro > -90.0 + 1e-9 else 90.0))
+        saida.append((laje.id, linhas, tuple(rotulos)))
+    return saida
+
+
+@functools.lru_cache(maxsize=4096)
+def _linhas_dos_paineis(contornos, apoios) -> tuple[tuple[Ponto, ...], ...]:
+    """Guardada: a planta as pede a cada comando. O lado comum de dois painéis sai uma vez só."""
+    from shapely.geometry import Polygon
+    from shapely.ops import linemerge, unary_union
+    linhas = unary_union([Polygon(c).exterior for c in contornos])
+    if apoios:
+        linhas = linhas.difference(unary_union([Polygon(c).buffer(0) for c in apoios]).buffer(1e-4))
+    linhas = linemerge(linhas) if linhas.geom_type == "MultiLineString" else linhas
+    return tuple(tuple(q.coords) for q in getattr(linhas, "geoms", [linhas]) if q.length > 1e-3)
+
+
+def dimensao_da_laje(laje) -> str:
+    """«h=12»; na alveolar, o painel mais a capa: «h=20+5»."""
+    from estructo.modelo.elementos import ALVEOLAR
+    n = getattr(laje, "nervura", None)
+    if laje.tipo == ALVEOLAR and n is not None and n.painel is not None:
+        return f"h={_cm(n.painel.altura)}+{_cm(n.capa)}"
+    return f"h={_cm(laje.espessura)}"
 
 
 def _ponto_do_rotulo_do_capitel(contorno) -> Ponto:

@@ -142,10 +142,14 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
         repeticoes = int(getattr(pav, "repeticoes", 1) or 1) if pav is not None else 1
         q = quant.get((pav_id, eid))
         capa = sum(p.volume for p in uma if p.tipo == "Capa")
-        concreto = sum(p.volume for p in uma) - capa
+        paineis = [p.volume for p in uma if p.tipo == "Painel"]                # PRE.8
+        concreto = sum(p.volume for p in uma) - capa - sum(paineis)
         linhas_q = [("Volume de concreto", f"{_n(concreto, 3)} m³")]
         if capa > 0.0:
             linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
+        if paineis:
+            linhas_q = [("Capa e faixas moldadas no local", f"{_n(concreto, 3)} m³"),
+                        (f"Painéis alveolares ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
         if q is not None and q.forma > 1e-9:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
         if repeticoes > 1:

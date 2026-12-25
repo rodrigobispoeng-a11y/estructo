@@ -28,6 +28,7 @@ from estructo.lajes import negativos_bi as nb
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
 from estructo.lajes import wood_armer as wa
+from estructo.modelo.elementos import ALVEOLAR
 
 
 @dataclass
@@ -236,6 +237,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         if laje.tipo == "Nervurada":
             _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo,
                        minimo, dobra_viga, (pm1, pm2, demais), nervuradas)
+            continue
+        if laje.tipo == ALVEOLAR:
+            lp.erro = (f"{laje.nome}: laje alveolar NÃO VERIFICADA: o painel é verificado pela tabela do fabricante (vão × "
+                       "sobrecarga), que ainda não está cadastrada")
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"

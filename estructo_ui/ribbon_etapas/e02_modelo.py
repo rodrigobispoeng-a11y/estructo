@@ -152,6 +152,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                        palavras=("treliçada", "alvenaria", "parede", "vigota dupla", "EPS")),
                                     _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                        palavras=("cubetas", "limpar")))),
+        GrupoRibbon("Pré-moldados", (_g("lajes.alveolar", "Laje alveolar", "laje_alveolar", funcionalidade="pre_moldados",     # PRE.8
+                                        palavras=("painel", "alvéolo", "laje protendida", "LP", "pré-moldado", "capa")),)),
         GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
                                             _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
                                                palavras=("capitel em L", "capitel em cruz", "região maciça")),

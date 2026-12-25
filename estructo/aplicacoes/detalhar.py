@@ -639,7 +639,9 @@ def _consolos(projeto, edificio, grelhas=None, pavimentos=None):
 
 def _pecas(projeto, edificio):
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
-    return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
+    from estructo.aplicacoes import painel_alveolar_desenho as pad
+    criterios = getattr(projeto, "criterios", ()) or ()
+    return pd.documentos(edificio, criterios) + pad.documentos(edificio, criterios), []
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -808,7 +810,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("consolos", "Consolos (reação das vigas)", {("armadura_consolo", "consolo")},
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
-    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar")},
          lambda c: _pecas(c.projeto, c.edificio)),
 )}
 TIPOS = tuple(DETALHADORES)

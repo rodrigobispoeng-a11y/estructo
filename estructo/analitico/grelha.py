@@ -54,7 +54,7 @@ from estructo.geometria.solidos import contorno_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
+from estructo.modelo.elementos import (ALVEOLAR, APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
                                        trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_final_da_peca
@@ -2022,6 +2022,8 @@ class _Gerador:
                 b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True)
             else:
                 b_rigidez = largura
+            if da_vigota and c in self._nerv.get("larguras_dos_paineis", ()):                # PRE.8: a do próprio painel
+                largura = b_rigidez = self._nerv["larguras_dos_paineis"][c]
             if mac and c in mac:
                 largura = b_rigidez = mac[c]
             elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
@@ -2557,6 +2559,8 @@ class _Gerador:
         from estructo.modelo import formas_nervura as fn
         if r.tipo == "Treliçada":
             return self.trelicada(laje, r)
+        if r.tipo == ALVEOLAR:
+            return self.alveolar(laje, r)
         n = getattr(r, "nervura", None)
         if r.tipo == "Nervurada" and n is not None and getattr(n.forma, "tipo", "") == "unidirecional":
             return self.trelicada(laje, r, nervurada=True)
@@ -2604,6 +2608,30 @@ class _Gerador:
         capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
                 "capiteis": capiteis, "bases_medias": medias}
+
+    # --- PRE.8: laje alveolar --------------------------------------------------------------------------------------
+    def alveolar(self, laje, r) -> dict | None:
+        """Uma linha por painel, no eixo dele, com a seção solidarizada à capa, e nenhuma na transversal: o painel leva a carga
+        só aos apoios das pontas, onde é articulado como a vigota (D-3081). None, com erro, se girado fora dos eixos."""
+        from estructo.modelo import alveolares as al
+        from estructo.modelo.formas_nervura import SecaoNervura
+        n = r.nervura
+        if n is None or not n.paineis:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje alveolar sem painéis distribuídos", laje.id)
+            return None
+        if not _nos_eixos(n.angulo):
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: painéis a {n.angulo:g}° (a malha só segue painéis a 0° ou 90° da planta)",
+                      laje.id)
+            return None
+        dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"
+        larguras = al.linhas_da_grelha(n)
+        eixos = sorted(larguras)
+        b, h = n.painel.largura, n.painel.altura
+        area, yc, inercia = al.propriedades(n.painel, n.capa)
+        bw = n.painel.area / h                            # a alma equivalente, só para a torção
+        return {"trelicada": dv, "intereixo": {dv: b}, "origem": {dv: eixos[0]}, "posicoes": {dv: eixos}, "larguras_dos_paineis": larguras, "bases": [],
+                "secoes": {dv: SecaoNervura("x", bw, bw, h + n.capa, b, area, yc, inercia)}, "capa": n.capa, "espacamento": 0.0,
+                "capiteis": [], "nervuras": [], "divisor": "grelha_divisor_torcao_trelicadas"}
 
     # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
     def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:

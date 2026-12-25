@@ -77,6 +77,23 @@ def test_medidas_do_recorte():
     assert len(next(q for q in lt.montar(livre).pecas if q.nome == "Viga alma").poligonos[0]) == 4
 
 
+@pytest.mark.parametrize("tipo", (lt.CHAPA_SIMPLES, lt.CANTONEIRAS))
+@pytest.mark.parametrize("desnivel", (0.0, 30.0, 60.0, -40.0))
+def test_medidas_sugeridas_cabem_com_qualquer_altura_de_apoio(tipo, desnivel):
+    """A chapa sugerida fica na parte comum das duas almas, também com a viga mais alta que a de apoio. Só a de apoio baixa demais é recusada, e já na sugestão."""
+    nomes, feitas = ("W 310 × 38,7", "W 410 × 60,0", "W 530 × 66,0", "W 610 × 101,0"), 0
+    for viga in nomes:
+        for apoio in nomes:
+            try:
+                p = lt.sugerir(tipo, lt.Barra("Viga", se.secao(viga), ACO), lt.Barra("Viga de apoio", se.secao(apoio), ACO), apoio=lt.VIGA, desnivel=desnivel)
+            except lm.LigacaoInvalida:
+                continue
+            p.casos = dict(V60)
+            lt.montar(p)
+            feitas += 1
+    assert feitas >= 14
+
+
 def test_viga_que_bate_e_recorte_impossivel_dizem_o_motivo():
     p = _sugerida(lt.CANTONEIRAS, lt.VIGA)
     lt.montar(p)

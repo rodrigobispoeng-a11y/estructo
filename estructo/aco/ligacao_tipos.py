@@ -386,7 +386,8 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
             x = 5.0 * math.ceil((1000 * _aba(p) + x) / 5 - 1e-9)
             p.largura_chapa = x + borda + 5
         if apoio == VIGA:                                                                   # no meio da viga ou o mais perto dele que o recorte deixa
-            p.chapa_z = 5.0 * math.floor(max(min(0.0, cima - p.altura_chapa / 2), baixo + p.altura_chapa / 2) / 5 + 1e-9)
+            de, ate = baixo + p.altura_chapa / 2, cima - p.altura_chapa / 2
+            p.chapa_z = 5.0 * math.ceil(de / 5 - 1e-9) if de > 0 else min(0.0, 5.0 * math.floor(ate / 5 + 1e-9))
             zs = [z + p.chapa_z for z in zs]
         p.furos = Furacao(d, posicoes=[(float(x), z) for z in zs])
         if tipo == CANTONEIRAS:

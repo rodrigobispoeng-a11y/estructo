@@ -348,3 +348,11 @@ def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():
     assert [len(q) for q in de.folha(g, g.peca(lt.CHAPA_DE_NO)).filas] == [2, 2, 2, 2]
     doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
     assert not _sobrepostos(doc) and 'D45: U 6" x 12,20' in textos(doc)
+
+
+def test_corte_da_viga_mais_alta_que_a_de_apoio_cota_so_o_que_mostra():
+    """W 410 em W 310, topos iguais: a mesa de baixo sai no recorte. Sobram as cotas da chapa e da altura do apoio, 310."""
+    p = lt.sugerir(lt.CHAPA_SIMPLES, lt.Barra("Viga", se.secao("W 410 × 60,0"), ACO), lt.Barra("Viga de apoio", VIGA.secao, ACO), apoio=lt.VIGA)
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    assert not _sobrepostos(doc) and "407" not in [t for t in textos(doc)[:40]] and "310" in textos(doc)

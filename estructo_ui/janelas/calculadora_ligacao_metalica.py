@@ -256,7 +256,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.sobra_inf.setToolTip("Quanto a chapa passa da mesa de baixo da viga")
         self.altura_chapa, self.largura_chapa = mm(40, 2000, 200, 0), mm(30, 500, 90, 0)
         self.folga = mm(0, 50, 10, 0)
-        self.folga.setToolTip("Entre a ponta da viga e a face do pilar, ou entre as duas pontas na emenda")
+        self.folga.setToolTip("Entre a ponta da viga e o que fica na frente dela: a face ou a borda das mesas do pilar, a alma da viga de apoio, ou a outra ponta na emenda")
         self.dentro = QCheckBox("A viga entra entre as mesas do pilar")
         self.dentro.setToolTip("Desmarcado, a viga para antes das mesas e a chapa vai até ela: a montagem é mais fácil, e os parafusos levam mais momento")
         self.chapa_z = mm(-1000, 1000, 0, 0)

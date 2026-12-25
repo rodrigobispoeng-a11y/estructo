@@ -1022,6 +1022,8 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     z1 = max(float(c[2]) + p.t / 2 for p in dela for pol in p.poligonos for c in pol)
     antes = [(float(p.poligonos[0][:, 0].max()) + abs(p.normal[0]) * p.t / 2, p) for p in g.pecas if p.barra != e.barra]
     antes = [(x, p) for x, p in antes if x <= x0 + 1e-6 and p.grupo == lm.PERFIL]
+    if _viga_em_viga(g):                                    # por cima da mais alta das duas
+        z1 = max(z1, *(float(c[2]) + p.t / 2 for _, p in antes for pol in p.poligonos for c in pol))
     soldada = any(s.de in {p.nome for p in dela} for s in g.soldas)
     if antes and not soldada and 1e-3 < x0 - max(x for x, _ in antes) < 0.05:
         a, b = q.em((max(x for x, _ in antes), z1)), q.em((x0, z1))
@@ -1046,11 +1048,12 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
             f.cadeia([em(c) for c in (-bloco, -placa, placa, bloco)], onde, lado, 0.95, k)
         return 1.4
     solta = next(e.barra for e in g.extremos if not e.preso)
-    dela = [c[2] + s * p.t / 2 * abs(p.normal[2]) for p in g.pecas if p.barra == solta for q in p.poligonos for c in q for s in (-1, 1)]
-    viga = [min(dela), max(dela)]
+    x = -v.corte
+    dela = [q[0, 2] + (1 if q[0, 2] > 0 else -1) * p.t / 2 for p in g.pecas if p.barra == solta and abs(p.normal[2]) > 0.9 for q in p.poligonos if q[:, 0].min() < x < q[:, 0].max()]
+    viga = dela                                             # as mesas que o corte pega: a tirada pelo recorte não aparece
     if _viga_em_viga(g):                                    # e onde ela fica na altura da de apoio
-        viga += [c[2] + s * p.t / 2 for p in g.pecas if p.barra and p.barra != solta and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
-        viga = [min(dela), max(dela), min(viga), max(viga)]
+        apoio = [c[2] + s * p.t / 2 for p in g.pecas if p.barra and p.barra != solta and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
+        viga = [*dela, min(apoio), max(apoio)]
     chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 for pol in p.poligonos for c in pol[:, 2]]
     esq = q.limites()[0]
     ys = [*viga, *((min(chapas), max(chapas)) if chapas else ())]

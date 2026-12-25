@@ -28,7 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
-from estructo.analitico import articulacao, checagem
+from estructo.analitico import aco, articulacao, barras_soltas, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import molas_blocos
@@ -40,7 +40,7 @@ from estructo.fundacoes import kv_nspt
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
-from estructo.geometria.solidos import contorno_do_pilar
+from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
@@ -270,6 +270,15 @@ class _Gerador:
                                                    self.p("portico_j_pilar_poligonal"), False, dims, "tqs_torcao_desprezada")
         return ident
 
+    def material_do_aco(self) -> str:
+        self.materiais.setdefault(aco.MATERIAL, aco.material())
+        return aco.MATERIAL
+
+    def secao_de_aco(self, nome: str) -> str:
+        s = aco.secao(nome)
+        self.secoes.setdefault(s.id, s)
+        return s.id
+
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
         # D-261: "Secante+10%" no pórtico (PORFOR.LST do CT-D1, V26; 1,1 também no .POR do Mod-Padrão, V22)
@@ -350,7 +359,7 @@ class _Gerador:
             # D-590: um lance por trecho físico, guardado na planta do topo; nós e origens com a planta e a ocorrência
             # do topo (a do lance), o nível da base no `pilares_no_nivel` da ocorrência de baixo
             niveis = [(por_id[t.topo.pavimento_id], t.topo, t.base) for t in trechos_do_pilar(self.ed, pilar)]
-            mat = self.material(fck_do_pilar(self.ed, pilar, plantas[0]))
+            concreto = self.material(fck_do_pilar(self.ed, pilar, plantas[0])) if not all(lc.perfil for lc in pilar.lances) else ""
             anterior_topo = None         # nó do topo do lance de baixo
             anterior_corte = None        # e o corte dele nesse nível
             for k, (pav, inst, base_inst) in enumerate(niveis):
@@ -358,7 +367,8 @@ class _Gerador:
                 lance = p.lance(pav.id)
                 if lance is None:
                     continue
-                poligono = contorno_do_pilar(p, lance)
+                mat = self.material_do_aco() if lance.perfil else concreto
+                poligono = caixa_do_pilar(p, lance)
                 cx, cy = pg.centroide(poligono)
                 z0, z1 = base_inst.cota, inst.cota
 
@@ -389,7 +399,9 @@ class _Gerador:
                     z1 -= self.rebaixo_do_topo(pilar, p, (inst.pavimento_id, inst.indice))
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(*em(z0), z0, pav.id, inst.indice, origem_no)
-                if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
+                if lance.perfil:
+                    secao = self.secao_de_aco(lance.perfil)       # MET.20b2
+                elif lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
                     secao = self.secao_poligonal(poligono, p.angulo)        # K.2e3: o L e o U pelo contorno
                 elif pilar.forma == "Circular":
                     secao = self.secao_circular(lance.b)          # K.2e1: diâmetro = b; seção exata, não o polígono
@@ -419,16 +431,18 @@ class _Gerador:
                 duros = sorted({0.0, ajuste_base, comprimento} | {z_e - (z0 - ajuste_base)
                                                                   for z_e in self._cotas_escada.get(pilar.id, ())
                                                                   if z0 + pg.TOL < z_e < z1 - pg.TOL})
-                laminas = self.laminas(pilar, p, lance)
+                if lance.perfil:
+                    mods = mods_barra = aco.SEM_REDUCAO
+                laminas = self.laminas(pilar, p, lance) if not lance.perfil else ()
                 # D-1553: com «Inércia à torção aproximada», o J do lance é o do modelo isolado de faixas do TQS
                 # (`torcao_laminar`), já dividido pelo L106; o divisor dos pilares de barra única não se aplica
-                laminar = self.secao_torcao_laminar(pilar, p, lance, secao, comprimento)
+                laminar = self.secao_torcao_laminar(pilar, p, lance, secao, comprimento) if not lance.perfil else None
                 if laminar is not None:
                     secao = laminar
                     mods_barra = tuple((c, (fa_, fy, fz, 1.0)) for c, (fa_, fy, fz, _fj) in mods)
                 # D-2080: nas verticais, o pilar-parede com torção aproximada fica com a inércia do feixe de faixas
                 # (área × fA, inércia própria × f), como o pórtico do TQS; vento e desaprumo seguem com f·I
-                inercia_faixas = self.inercia_vertical_parede(pilar, p, lance, secao, fa, f) if not laminas else None
+                inercia_faixas = self.inercia_vertical_parede(pilar, p, lance, secao, fa, f) if not laminas and not lance.perfil else None
                 if inercia_faixas is not None:
                     (fy_v, fz_v), _ = inercia_faixas
                     mods_barra = tuple((c, (m[0], fy_v, fz_v, m[3]) if c == "ELU_vertical" else m)
@@ -463,7 +477,7 @@ class _Gerador:
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
                     # Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4); eixos da lâmina girados pelo
-                    # ângulo do pilar (contorno_do_pilar)
+                    # ângulo do pilar (caixa_do_pilar)
                     c, s_ = math.cos(ang), math.sin(ang)
                     for lam in laminas:
                         uc, vc = lam.centro
@@ -716,7 +730,7 @@ class _Gerador:
             if lance is None:
                 self.erro("K2-APOIO-PLANTA", f"{pilar.nome}: apoio na planta sem seção", pilar.id)
                 return
-            poligono = contorno_do_pilar(p, lance)
+            poligono = caixa_do_pilar(p, lance)
             cx, cy = pg.centroide(poligono)
             origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "apoio_na_planta")
             no = self.no(cx, cy, inst.cota, inst.pavimento_id, inst.indice, origem_no)
@@ -1015,6 +1029,8 @@ class _Gerador:
 
     def material_da_viga(self, r, mat) -> str:
         """PRE.6d (D-2920): a viga pré-moldada leva o concreto da peça."""
+        if r.perfil:
+            return self.material_do_aco()
         fck = fck_final_da_peca(self.ed, r, "Viga")
         return mat if fck is None else self.material(fck)
 
@@ -1611,7 +1627,7 @@ class _Gerador:
             # toda barra de viga é a da alma retangular, h·bw³/12, sem a redução de 15.7.3 e sem o P16 (o «10» do .POR
             # não vale: a laje no pórtico faz o diafragma); medida pela flexão no plano de 199 barras, razão 1,000
             modo_lateral = self.modo_inercia_lateral()
-            da_peca = self.secoes[secao].forma == peca.FORMA           # PRE.6d: a inércia lateral e a área da própria peça
+            da_peca = self.secoes[secao].forma in (peca.FORMA, aco.FORMA)           # PRE.6d: a inércia lateral e a área da própria peça
             if da_peca and (modo_lateral == 1 or not com_laje):
                 fiz = 1.0
             elif modo_lateral == 1:
@@ -1640,6 +1656,8 @@ class _Gerador:
                 fa = rk.b * rk.h / self.secoes[secao].area
             mods = tuple((c, (fa, fy * ffle, fiz if fiz is not None else fy, fj_k))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
+            if r.perfil:                                   # MET.20b2: só o diafragma da laje e o divisor que o usuário deu
+                mods = tuple((c, (1.0, ffle, fiz if fiz is not None else 1.0, 1.0)) for c, _m in mods)
             off_i = off_j = None
             assenta_i, assenta_j = bracos.get((k, "inicio")), bracos.get((k + 1, "fim"))        # PRE.6b
             if assenta_i is not None:
@@ -1662,9 +1680,9 @@ class _Gerador:
             # D-1811 (OBRA-9, .RSX do TQS V22 em Modelo VI): lá a mesma V211 tem a mola P1 de lado; critério
             # `portico_p1_eixo_fora` (padrão: pelo modelo, VI com a P1, IV só o trecho rígido da D-1528)
             p1_fora = self.p1_eixo_fora()
-            mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
+            mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.ligacao_de_aco(rk, ea) and not self.transicao(ea) \
                 and not self.no_apoio_na_planta(ea) and not ea.fundacao and (not ea.eixo_fora or p1_fora) else None
-            mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
+            mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.ligacao_de_aco(rk, eb) and not self.transicao(eb) \
                 and not self.no_apoio_na_planta(eb) and not eb.fundacao and (not eb.eixo_fora or p1_fora) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
@@ -1693,6 +1711,7 @@ class _Gerador:
                        trabalho=rk.trabalho)
             if len(self.barras) > n_antes:
                 criadas.append((n_antes, ini, fim, ea, eb))
+                self._trecho_deformavel[self.barras[n_antes].id] = (ini, fim)
         eixo = eixo_viga
         self.engaste_parcial(v, criadas)
         self.articulacoes_em_trecho(v, criadas)
@@ -1925,6 +1944,8 @@ class _Gerador:
         if limite < math.inf:
             abas, flexao = (None if x is None else _abas_ate(x, limite) for x in (abas, flexao))
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
+        if r.perfil:                                       # MET.20b2: sem a mesa da laje (a viga mista é da MET.23)
+            return self.secao_de_aco(r.perfil), aco.altura_do_centroide(r.perfil), com_laje
         ie, id_, hi = (0.0, 0.0, 0.0) if so_alma or not self._nivel_lajes or limite < math.inf else self.abas_inferiores(v, r, eixo, sa, sb, abas)
         if peca.trabalha_como_peca(self.ed, r):
             sem_mesa = self.p("portico_secao_t") < 0.5
@@ -2494,6 +2515,10 @@ class _Gerador:
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
 
+    def ligacao_de_aco(self, viga, est) -> bool:
+        """MET.20b2 (D-3072): a viga ou o pilar é de aço: a barra vai até o eixo do pilar, sem os trechos do concreto."""
+        return bool(viga.perfil) or aco.de_aco(self.pilares_por_id.get(est.pilar_id))
+
     def razao_modulos(self, materiais_pilar, material_viga) -> float:
         """D-1661: Ecs do pilar / Ecs do material da viga (NBR 6118:2023 8.2.8; o αE do agregado e o fator do pórtico
         são os mesmos nos dois e se cancelam). Lances do pilar com fck diferentes: o menor (o mais flexível, a favor do
@@ -2507,7 +2532,8 @@ class _Gerador:
     def ligacao(self, est, eixo, viga, z, s_apoio, sentido, s_vizinho):
         """Offset da ponta da barra no pilar: do nó do pilar ao começo do trecho deformável (seção 5)."""
         # viga de transição (D-51): contínua sob o pilar que nasce nela, sem trecho rígido nem mola
-        rigido = self.p("portico_trecho_rigido") >= 0.5 and viga.apoia_pilar_pelas_faces and not self.transicao(est)
+        rigido = self.p("portico_trecho_rigido") >= 0.5 and viga.apoia_pilar_pelas_faces and not self.transicao(est) \
+            and not self.ligacao_de_aco(viga, est)
         s = s_apoio
         base = "eixo_pilar"
         poligono = est.fundacao or est.poligono          # D-3121: na planta da fundação, o contorno do bloco
@@ -3338,7 +3364,7 @@ class _Gerador:
                 grupos[raiz(b.no_i if hasattr(b, "no_i") else b.nos[0])].add(o.elemento_id)
         nomes = {p.id: p.nome for p in self.ed.pilares} | {v.id: v.nome for p in self.ed.pavimentos for v in p.vigas} \
             | {m.id: m.nome for p in self.ed.pavimentos for m in (getattr(p, "muros", ()) or ())} \
-            | {la.id: la.nome for p in self.ed.pavimentos for la in p.lajes}
+            | {la.id: la.nome for p in self.ed.pavimentos for la in p.lajes} | {b.id: b.nome for b in self.ed.barras_metalicas}
         for r, elementos in sorted(grupos.items()):
             if r not in apoiados:
                 lista = sorted(nomes.get(e, e) for e in elementos)
@@ -3354,6 +3380,9 @@ class _Gerador:
         self._vigas_escada = self.vigas_de_escada()
         self._z_rampa = self.cotas_das_rampas()          # D-2011: depois da escada, que cria `_cotas_escada`
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
+        self._trecho_deformavel: dict[str, tuple[float, float]] = {}      # MET.20c2: barra de viga → abscissas das pontas
+        soltas = barras_soltas.BarrasSoltas(self)
+        soltas.preparar()                # MET.20c2: as cotas em que as barras chegam aos pilares
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
         self.blocos_flexiveis: set[str] = set()          # SE.3f3: com um nó de apoio por pilar
@@ -3366,6 +3395,7 @@ class _Gerador:
         self.pilares_nos_muros()
         self.escadas_em_balanco()
         self.elos_de_encontro()
+        soltas.ligar()                   # MET.20c2
         self.faixas_de_laje()
         self.diafragmas()
         self.conferir_nascimentos()

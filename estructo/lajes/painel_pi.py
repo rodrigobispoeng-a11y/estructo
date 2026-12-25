@@ -308,7 +308,7 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
     if not de_baixo:
         raise PainelNaoAtende(motivo)
     alvo = max(msd, minimo)
-    for cima in _candidatos(d.secao.b_cima, s.h / 2.0, BITOLAS_CIMA, v, phi_t):
+    for cima in _candidatos(d.secao.b_baixo, s.h / 2.0, BITOLAS_CIMA, v, phi_t):      # dentro do estribo, da largura de baixo
         if melhor is not None and cima.area + de_baixo[0].area >= melhor[0]:
             break
         for baixo in de_baixo:

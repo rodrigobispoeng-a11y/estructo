@@ -123,7 +123,7 @@ def test_a_peca_atende_nas_duas_posicoes():
 def test_varios_casos_valem_o_pior_de_cada_um():
     base = dict(secao=SecaoPi(2.5, 0.6, 0.05, 1.25, 0.12, 0.18), comprimento=8.0, vao=7.8, apoio=0.2, capa=0.05, fck=40.0, fck_capa=30.0,
                 fck_saque=12.0, fck_levantamento=28.0, cobrimento=0.02)
-    longe, perto = pp.Caso(1.5, 3.0, (pp.Forca(3.9, 1.25, 8.0, 0.0),)), pp.Caso(1.5, 3.0, (pp.Forca(0.4, 0.35, 8.0, 0.0),))
+    longe, perto = pp.Caso(1.5, 3.0, (pp.Forca(3.9, 1.25, 3.0, 0.0),)), pp.Caso(1.5, 3.0, (pp.Forca(0.4, 0.35, 3.0, 0.0),))
     sozinhos = [pp.dimensionar(pp.DadosPainel(**base, g=c.g, q=c.q, forcas=c.forcas)) for c in (longe, perto)]
     juntos = pp.dimensionar(pp.DadosPainel(**base, g=longe.g, q=longe.q, forcas=longe.forcas, outros=(perto,)))
     assert juntos.msd == pytest.approx(max(s.msd for s in sozinhos))
@@ -240,3 +240,73 @@ def test_janela_da_secao(qtbot):
     j.campos["entre"].definir_valor(2.45)
     j._mostrar()
     assert j.secao is None and "Medidas inválidas" in j.aviso.text()
+
+
+def _textos(doc):
+    return " | ".join(o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.texto)
+
+
+def _desenhos(projeto, e):
+    from estructo.aplicacoes import detalhar as dt
+    docs, _avisos = dt.gerar(projeto, e, ("pecas",))
+    return {d.nome: d for d in docs}
+
+
+def test_desenho_da_peca():
+    """LP2, dois painéis de 8,00 × 2,50 m: barras de ponta a ponta com 2 cm de cobrimento (796 cm), as mesmas nas duas nervuras e nos dois."""
+    from estructo.desenho import relacao_ferros as rf
+    from estructo.desenho import relacao_prancha as rp
+    projeto, e, _pav = com_paineis()
+    peca = {p.nome: p for p in lpi.pecas(e)}["LP2"]
+    doc = _desenhos(projeto, e)["LP2"]
+    a = peca.armado
+    assert (doc.tipo, doc.pasta, doc.multiplicador, rp._marca(doc)) == ("armadura_laje", "pre_moldados", 2, "LP2")
+    ferros = [f for _o, f in rf._ferros(doc)]
+    retas = {f.bitola: f for f in ferros if f.tipo == "reto"}
+    assert retas[a.baixo.phi].quantidade == 2 * a.baixo.n and retas[a.cima.phi].quantidade == 2 * a.cima.n
+    assert all(f.pontos[-1][0] - f.pontos[0][0] == pytest.approx(7.96) for f in retas.values())
+    da_ponta = sum(x.estribos.quantidade for x in a.pontas)
+    assert sum(f.quantidade for f in ferros if f.uso == "estribo") == 2 * (sum(f.quantidade for f in a.faixas) + da_ponta)
+    # o estribo na nervura: 12 − 2 × 2 = 8 cm de largura e, sem entrar na capa, 60 − 4 = 56 cm de altura
+    textos = _textos(doc)
+    assert "Quatro alças, a 160 cm das pontas" in textos and f"Tela da mesa: {a.mesa.tela}" in textos and "FÔRMA DO PAINEL P" in textos
+    assert not a.estribo_na_capa and any(t == "56" for t in textos.split(" | ")) and any(t == "8" for t in textos.split(" | "))
+    # as barras de cima ficam dentro do estribo
+    assert all(b.x - a.cima.phi / 20 >= 2.0 + a.estribo_mm / 10 - 1e-6 and b.x + a.cima.phi / 20 <= 10.0 - a.estribo_mm / 10 + 1e-6
+               for b in a.cima.barras)
+
+
+def test_planta_de_montagem():
+    projeto, e, pav = com_paineis()
+    doc = next(d for n, d in _desenhos(projeto, e).items() if "Montagem" in n)
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.texto]
+    assert doc.tipo == "forma_pre_moldado" and doc.pavimento_id == pav.id and doc.aplicacao["paineis"] == ["LP1", "LP2", "LP3"]
+    assert [textos.count(n) for n in ("LP1", "LP2", "LP3")] == [2, 3, 2]                  # na planta e no quadro
+    assert any("sem escoras" in t for t in textos) and not any("ATENÇÃO" in t for t in textos)
+
+
+def test_sem_verificacao_sai_so_a_forma_e_o_desenho_velho_e_trocado():
+    from estructo.desenho import etapas_detalhamento as et
+    projeto, e, pav = com_paineis()
+    h = cm.Historico(projeto)
+    h.executar(et.pecas_pre_moldadas(projeto, e).diferenca)
+    assert {(d.nome, d.tipo) for d in e.documentos if d.nome.startswith("LP")} == {(f"LP{k}", "armadura_laje") for k in (1, 2, 3)}
+    pav.aberturas = [Abertura("S1", laje_id=pav.lajes[0].id, contorno=[(5.8, 3), (6.3, 3), (6.3, 4), (5.8, 4)])]
+    h.executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, 90.0))
+    h.executar(et.pecas_pre_moldadas(projeto, e).diferenca)
+    com_furo = next(p for p in lpi.pecas(e) if p.armado is None)
+    do_pi = [d for d in e.documentos if d.nome.startswith("LP")]
+    assert len(do_pi) == len({d.nome for d in do_pi}) == len(lpi.pecas(e))
+    doc = next(d for d in do_pi if d.nome == com_furo.nome)
+    assert doc.tipo == "forma_pre_moldado" and "PAINEL NÃO VERIFICADO: abertura na mesa" in _textos(doc)
+    montagem = next(d for d in e.documentos if "Montagem" in d.nome)
+    assert f"ATENÇÃO, {com_furo.nome}: NÃO VERIFICADO" in _textos(montagem)
+
+
+def test_abrir_o_desenho_pela_laje():
+    from estructo import detalhe_do_elemento as de
+    from estructo.desenho import etapas_detalhamento as et
+    projeto, e, pav = com_paineis()
+    cm.Historico(projeto).executar(et.pecas_pre_moldadas(projeto, e).diferenca)
+    assert de.tipos_de_detalhe("Laje", pav.lajes[0]) == ("pecas",)
+    assert [d.nome for d in e.documentos if pav.lajes[0].id in de._ids(d.aplicacao) and d.tipo == "armadura_laje"] == ["LP1", "LP2", "LP3"]

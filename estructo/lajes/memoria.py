@@ -71,13 +71,13 @@ def _armadura(cam: dm.Camada, fmt: _Fmt, h: float, cob: float, posicao: str) -> 
 
 def _memoria_alveolar(lp) -> list[ItemMemoria]:
     """PRE.8b: um item por grupo de painéis de mesmo vão e sobrecarga."""
-    from estructo.modelo.pecas_alveolares import kgf, texto_da_falta, texto_do_apoio
+    from estructo.modelo.pecas_alveolares import kgf, texto_da_falta, texto_do_apoio, textos_da_concentrada
     v = lp.alveolar
     if v.motivo or not v.paineis:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
     grupos: dict[tuple, list] = {}
     for k, p in enumerate(v.paineis, 1):
-        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.limite, p.motivo, p.apoio_curto), []).append((k, p))
+        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.limite, p.motivo, p.apoio_curto, round(p.concentradas, 3)), []).append((k, p))
     saida = []
     for lista in grupos.values():
         p = lista[0][1]
@@ -86,9 +86,13 @@ def _memoria_alveolar(lp) -> list[ItemMemoria]:
         if p.motivo:
             linhas.append(f"NÃO VERIFICADO: {p.motivo}")
         else:
-            linhas.append(f"sobrecarga, sem o painel nem a capa da tabela = {kgf(p.sobrecarga)} kgf/m² ({_n(p.sobrecarga)} kN/m²)")
+            linhas.append(f"sobrecarga, sem o painel nem a capa da tabela = {kgf(p.sobrecarga)} kgf/m² ({_n(p.sobrecarga)} kN/m²), "
+                          "soma dos valores característicos, como na tabela")
+            linhas += textos_da_concentrada(p)
             linhas.append(texto_da_falta(p) if not p.ok else f"limite do fabricante nesse vão = {kgf(p.limite)} kgf/m² com {v.armacao}: "
                           f"{_n(100 * p.aproveitamento, 0)} % OK")
+            linhas.append(f"apoio de {_n(min(x.apoio for _k, x in lista) * 100, 1)} cm; pela NBR 14861:2022, 7.9.2, mínimo de {_n(p.apoio_norma * 100, 1)} cm; metade da "
+                          f"altura do painel, recomendada: {_n(p.apoio_recomendado * 100, 1)} cm")
         if p.apoio_curto:
             linhas.append(f"aviso: {texto_do_apoio(p)}")
         saida.append(ItemMemoria(f"{lp.nome}: {quais} com vão de {_n(p.vao)} m", linhas, ok=p.ok))

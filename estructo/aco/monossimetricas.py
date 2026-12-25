@@ -144,9 +144,9 @@ KI_2L = 0.50                                # duas cantoneiras em T (5.3.6.3-b)
 
 
 def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: float, lz: float | None = None,
-                        aperto_normal: bool = False) -> Resistencia:
+                        aperto_normal: bool = False, quantidade: int | None = None) -> Resistencia:
     """5.3.6 para a dupla cantoneira: `ligacoes` é a distância (m) entre as ligações intermediárias. Só a flambagem em torno
-    de y corta essas ligações, e é nela que Ne diminui. As ligações das pontas são soldadas ou protendidas (5.3.6.2)."""
+    de y corta essas ligações, e é nela que Ne diminui. `quantidade` delas, se conhecida; sem ela, sai do maior KL. As ligações das pontas são soldadas ou protendidas (5.3.6.2)."""
     if s.forma != "2L":
         raise NaoPrevisto("barra composta: só a dupla cantoneira em T")
     rmin = s.rmin_componente
@@ -154,7 +154,7 @@ def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: f
     maxima = max(lx / s.rx, esbeltez_y)
     if entre > 0.75 * maxima + 1e-9:
         raise NaoPrevisto(f"ligações intermediárias afastadas demais: ℓ/rmín = {entre:.0f} passa de 3/4 da esbeltez da barra (5.3.6.1)")
-    if ligacoes > max(lx, ly) / 3 + 1e-9:
+    if (quantidade < 2) if quantidade is not None else (ligacoes > max(lx, ly) / 3 + 1e-9):
         raise NaoPrevisto("a barra composta pede pelo menos duas ligações intermediárias (5.3.6.1)")
     ney = math.pi ** 2 * E * s.iy / ly ** 2
     if aperto_normal:

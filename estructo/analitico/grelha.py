@@ -45,7 +45,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
-                                        _eixo_analitico, _encontros_de_vigas, _ponto_em)
+                                        _eixo_analitico, _encontros_de_vigas, _ponto_em, entrada_no_pilar_declarado)
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
@@ -54,8 +54,8 @@ from estructo.geometria.solidos import contorno_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
-                                       trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
+                                       secoes_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
@@ -156,7 +156,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_laje_na_viga_do_contorno", "grelha_vigas_no_mesmo_eixo_nos_comuns", "grelha_rampa_separada_da_viga",
               "grelha_base_elastica_volta_as_vigas", "grelha_cruzamento_junto_viga_sem_no",
-              "grelha_transversal_ate_a_vigota", "grelha_trelicada_faixa_curta_sem_barra",
+              "grelha_transversal_ate_a_vigota", "grelha_vigota_solta_na_faixa_da_viga",
+              "grelha_trelicada_faixa_curta_sem_barra",
               "grelha_vigota_atravessa_pilar_decrescente",
               "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_ponta_g11_com_nervurada", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
@@ -744,6 +745,11 @@ class _Gerador:
                     continue
                 ref = (t.topo.pavimento_id, t.topo.indice)
             elif chega is not None:
+                # D-3133: como no TQS, o pilar de compatibilização que morre na planta não apoia a grelha dela
+                if chega is trechos[-1] and pilar.trabalho == TRABALHO_PILAR[2]:
+                    self.aviso("K3-COMPATIBILIZACAO", f"{pilar.nome}: pilar de compatibilização que morre nesta planta não "
+                               "apoia a grelha; ele só trabalha no pórtico (D-3133)", pilar.id)
+                    continue
                 ref = (self.pav.id, self.k)                                  # chega de baixo: apoia a planta
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \
                     and pilar.nasce_em not in ("Viga", "Laje"):
@@ -1020,8 +1026,9 @@ class _Gerador:
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
                         if not self.peca_assenta(v, s, zona=(s0, s1)):         # PRE.6b: a barra rígida da peça sai do eixo do pilar
-                            s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
-                            s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
+                            s = self._ponta_alem_do_desenho(v.id, pilar, poli, r, eixo, c, s0, s1, s)
+                            if (v.id, pilar.id) not in getattr(self, "_pontas_no_declarado", ()):      # D-3132: já na face mais 0,3·h
+                                s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
                         no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
                         regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -1125,7 +1132,7 @@ class _Gerador:
             self.aviso("K3-APOIO-NA-FUNDACAO", f"{v.nome}: ponta sobre a fundação do {pilar.nome}, a "
                        f"{math.dist(q, c):.2f} m dele; apoia nele (como o TQS, D-2297)", pilar.id)
 
-    def _ponta_alem_do_desenho(self, pilar, poli, r, eixo, c, s0, s1, s) -> float:
+    def _ponta_alem_do_desenho(self, v_id, pilar, poli, r, eixo, c, s0, s1, s) -> float:
         """D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a PONTA do eixo que fica na face do pilar
         ou pouco dentro dele apoia (mola G7) na face menos a fração da altura da viga (NBR 6118, 14.6.2.1, a mesma regra
         do trecho rígido), sem passar do meio da corda do eixo no pilar (no retangular, a projeção do centro), além do ponto desenhado: V135 desenhada até
@@ -1144,6 +1151,9 @@ class _Gerador:
         sentido = 1.0 if fim else -1.0
         t = _direcao_em(eixo, ponta) or (1.0, 0.0)
         q = eixo[-1] if fim else eixo[0]
+        if (entra := entrada_no_pilar_declarado(r, eixo, ponta, pilar.id, poli)) is not None:
+            self.__dict__.setdefault("_pontas_no_declarado", {})[(v_id, pilar.id)] = ponta       # D-3132
+            return ponta + sentido * min(entra[1], entra[0] + self.p("grelha_trecho_rigido_fracao_h") * float(r.h))
         if _distancia_poligono(q, poli) > 1e-3:
             return s                                  # ponta fora da face (D-1223: encostada a até b/2): no desenho
         # «sem passar do centro»: o meio da corda do eixo (prolongado) dentro do pilar a partir da face, como o pórtico
@@ -1243,6 +1253,8 @@ class _Gerador:
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
                     if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
                         continue                  # D-1223: encostado na face, as duas já apoiam no mesmo pilar
+                    if self._ponta_no_declarado(ponto, (va.id, ea), (vb.id, eb)):
+                        continue                  # D-3132: a ponta segue até o pilar em que a outra também apoia
                     if any({va.id, vb.id} <= vigas and pg.ponto_no_poligono(ponto, poli) != pg.FORA
                            for poli, vigas in getattr(self, "apoiadas_na_fundacao", {}).values()):
                         continue                  # D-2297: as duas pontas no mesmo bloco, como dentro do pilar
@@ -1287,6 +1299,16 @@ class _Gerador:
                    and any(s0 - 1e-3 <= _abscissa(eixo, ponto) <= s1 + 1e-3 for s0, s1 in self.zona_pilar[(vid, pilar.id)])
                    for vid, eixo in vigas):
                 return True
+        return False
+
+    def _ponta_no_declarado(self, ponto, *vigas) -> bool:
+        """D-3132: o encontro na ponta desenhada da viga que segue até o pilar escolhido como apoio, em que a outra também
+        apoia (OBRA-10, V310 no canto da V309 junto ao P40: no .GRE a V309 termina no P40 e não liga na V310)."""
+        pontas = getattr(self, "_pontas_no_declarado", {})
+        for (v, eixo), (outra, _e) in (vigas, vigas[::-1]):
+            for (vid, pid), s in pontas.items():
+                if vid == v and (outra, pid) in self.zona_pilar and abs(_abscissa(eixo, ponto) - s) <= 1e-3:
+                    return True
         return False
 
     def nascimentos_nas_vigas(self) -> None:
@@ -1501,6 +1523,7 @@ class _Gerador:
                     if self._bordo_tqs:
                         trechos[direcao][c] = self.sem_toco_do_bordo_ao_pilar(direcao, c, self.sem_o_bordo_livre(
                             direcao, c, trechos[direcao][c], contorno), contorno)
+                    trechos[direcao][c] = self.vigota_solta_na_faixa_da_viga(direcao, c, trechos[direcao][c], regiao, colados)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
                         trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
@@ -1706,6 +1729,49 @@ class _Gerador:
                     continue                              # muro, furo e bordo livre ficam: não há caso medido
             saida.append((t0, t1))
         return saida
+
+    def vigota_solta_na_faixa_da_viga(self, direcao, c, trechos, regiao, colados=()) -> list:
+        """D-3138: a vigota da treliçada que entra na faixa de uma viga paralela onde nada a apoia segue dentro da faixa até o
+        próximo apoio (sem apoio lá, fica como estava), na própria laje e do lado de coordenada maior do eixo (o lado da
+        D-1976). FOR0006M.GRE do TQS V25 da OBRA-10, L202: a vigota x = 18,529, a 6 cm do eixo da V216 (19 cm), vai até a V205, em y = 28,191; cortada no fim da
+        V216, em 28,773, ficava solta."""
+        if self.p("grelha_vigota_solta_na_faixa_da_viga") < 0.5 or direcao != (self._nerv or {}).get("trelicada"):
+            return trechos
+        p0, d = _reta(direcao, c)
+        saida = []
+        for t0, t1 in trechos:
+            for t, sentido in ((t0, -1.0), (t1, 1.0)):
+                alem = (p0[0] + (t + sentido * 0.02) * d[0], p0[1] + (t + sentido * 0.02) * d[1])
+                if pg.ponto_no_poligono(alem, regiao[0]) == pg.FORA or not self._na_faixa_paralela(alem, d) or \
+                        self._apoio_na_ponta(p0, d, t, sentido):
+                    continue
+                paralelas = {id(poli) for _v, _r, _e, fx in self.faixas for poli in fx
+                             if _ao_longo(poli, p0, d, 0 if direcao == "y" else 1) and pg.ponto_no_poligono(alem, poli) == pg.DENTRO}
+                livres = _intervalos(p0, d, (regiao[0], [o for o in regiao[1] if id(o) not in paralelas]), colados)
+                novo = next((a if sentido < 0 else b for a, b in livres if a - pg.TOL <= t <= b + pg.TOL), t)
+                if (novo - t) * sentido > pg.TOL and self._apoio_na_ponta(p0, d, novo, sentido):      # sem apoio lá, fica
+                    t0, t1 = (novo, t1) if sentido < 0 else (t0, novo)
+            if saida and t0 <= saida[-1][1] + pg.TOL:
+                saida[-1] = (saida[-1][0], max(saida[-1][1], t1))
+            else:
+                saida.append((t0, t1))
+        return saida
+
+    def _apoio_na_ponta(self, p0, d, t, sentido) -> bool:
+        """A ponta da linha em t chega a uma viga que a corta (o alcance de `ponta`), a um pilar ou a um muro."""
+        q = (p0[0] + t * d[0], p0[1] + t * d[1])
+        if any(_distancia_poligono(q, poli) <= 1e-6 for _p, poli, _c in self.pilares) or \
+                any(pg.ponto_no_poligono(q, poli) != pg.FORA for _m, _l, fx in self._muros_laje for poli in fx):
+            return True
+        for _v, r, eixo in self.vigas:
+            alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                seno = abs(d[0] * (b[1] - a[1]) - d[1] * (b[0] - a[0])) / L if L > pg.TOL else 0.0
+                corte = _corte_reta(p0, d, a, b) if seno >= SENO_MINIMO else None
+                if corte is not None and -pg.TOL <= (corte - t) * sentido <= alcance / seno + pg.TOL:
+                    return True
+        return False
 
     def sem_toco_junto_ao_pilar(self, direcao, c, trechos, contorno):
         """VI.10b4l (D-2024): o trecho curto da linha da malha da maciça que vai da viga (ou do bordo) até a face de um

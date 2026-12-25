@@ -1346,6 +1346,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2982: FOR0007M.GRE da OBRA-10)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_vigota_solta_na_faixa_da_viga",
+                      "Grelha: a vigota da treliçada que entra sem apoio na faixa de uma viga paralela segue dentro dela até o "
+                      "próximo apoio (1 = sim, como o TQS; 0 = para na faixa, solta)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4i, D-3138: FOR0006M.GRE da OBRA-10)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_faixa_curta_sem_barra",
                       "Grelha: faixa maciça de borda da treliçada mais curta que um bloco não tem barra; a carga dela vai às "
                       "vigotas (1 = sim, como o TQS; 0 = com barra)",
@@ -2250,6 +2256,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_base_elastica_volta_as_vigas": ("Análise", "Vigas", "Lajes"),
     "grelha_cruzamento_junto_viga_sem_no": ("Análise", "Vigas", "Lajes"),
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
+    "grelha_vigota_solta_na_faixa_da_viga": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),
     "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),

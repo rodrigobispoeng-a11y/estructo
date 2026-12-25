@@ -44,6 +44,8 @@ DICAS = {
                            "do pórtico, fora do modelo.",
     "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
                              "13.2.5.1), fora do modelo.",
+    "calculadora.perfil_metalico": "Calculadora de perfil metálico laminado, soldado ou tubular: esforços, flecha, aproveitamento e o "
+                                   "perfil mais leve (NBR 8800), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
     "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "

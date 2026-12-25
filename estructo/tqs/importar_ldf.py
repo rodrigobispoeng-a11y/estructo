@@ -1440,6 +1440,19 @@ def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:
     return round(max(0.0, min(folgas)), 4), max(folgas) - min(folgas) <= 1e-3
 
 
+def _transicao_ao_lado_do_pilar(e: Edificio, pt: PlantaTQS, p) -> None:
+    """D-3130 (OBRA-13, FOR0001.POR do TQS V22): o pilar «NAS» com o centro ao lado do pilar que morre embaixo dele. O pórtico
+    liga os dois por trecho rígido, como no nascimento sobre pilar, e as vigas que o listam com «RP» (V110; V5 e V13) são
+    enrijecidas inteiras como transição. A geometria do modelo não as acha, porque o pilar nasce em pilar: marca «Sempre»."""
+    if p.apoio or {"COMPAT", "TRACAO", "TIRANTE"} & set((p.extras or "").split()):
+        return
+    recebem = {v.nome for v in pt.planta.vigas if any(a.tipo == "RP" and a.ref == p.nome for a in v.nos)}
+    pav = next((q for q in e.pavimentos if q.nome == pt.nome), None)
+    for v in (pav.vigas if pav is not None else ()):
+        if v.nome in recebem:
+            v.transicao = TRANSICAO_VIGA[1]
+
+
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
     """T.1b (D-523): o pilar que nasce acima da planta mais baixa se apoia no que estiver embaixo dele, como o TQS acha
     sozinho: outro pilar (`AP<pilar>` ou seção da planta de baixo), uma viga (de transição) ou uma laje da planta em que
@@ -1506,6 +1519,8 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
         for candidato in (abaixo, viga, laje):
             pil.nasce_em = candidato
             if apoio_do_pilar(e, pil):
+                if candidato == abaixo:
+                    _transicao_ao_lado_do_pilar(e, pt0, p0)
                 break
         else:
             pil.nasce_em = solo

@@ -68,7 +68,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                          _g("calculadora.consolo", "Consolo", "consolo",
                                             palavras=("console", "neoprene", "almofada", "elastômero", "pré-moldado")),
                                          _p("calculadora.ligacao", "Ligação viga-pilar", "ligacao_9062",
-                                            palavras=("pré-moldado", "semirrígida", "fator de engaste", "NBR 9062", "αR", "rigidez")))),
+                                            palavras=("pré-moldado", "semirrígida", "fator de engaste", "NBR 9062", "αR", "rigidez")),
+                                         _p("calculadora.calice", "Cálice", "calice",
+                                            palavras=("pré-moldado", "colarinho", "embutimento", "fundação", "NBR 9062")))),
         # Escada junto da punção: a aba tem no máximo 8 grupos
         GrupoRibbon("Lajes e escadas", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                            palavras=("CalcPunc", "pilar", "laje lisa")),

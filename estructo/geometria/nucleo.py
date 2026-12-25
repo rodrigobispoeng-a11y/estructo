@@ -17,7 +17,8 @@ em Python, que continuam no lugar e são a resposta oficial:
   `distancia_ao_poligono` (PG.81) = `vigas.dimensionamento.envoltoria_decalada` e `grelha._distancia_poligono`;
   `faixas_das_barras` e `intervalo_na_faixa` (PG.82) = o recorte dos vazios em `analitico/cargas.py` e o corte da RPU em
   `lajes/esforcos_rpu.py`; `obstaculos_do_texto` (PG.83), `linhas_do_texto` e `retangulos_do_texto` (PG.84) = o que o texto toca
-  em `desenho/chamadas_tipicos.py` e na planta de cabos. Devolvem None
+  em `desenho/chamadas_tipicos.py` e na planta de cabos; `mindlin_somas` e `steinbrenner_formas` (SE.10e) = as somas da bacia de
+  recalques em `fundacoes/interacao/fonte.py` e `bases.py`. Devolvem None
   quando a entrada não é float do Python (a referência faz a conta).
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
@@ -110,6 +111,29 @@ def lacos_numpy():
             except Exception:            # noqa: BLE001 (estrutura do numpy diferente: a seção fica no Python)
                 _LACOS = None
     return _LACOS
+
+
+# --- SE.10e (25/12/2026): logaritmo e arco tangente do numpy para a soma de Steinbrenner da bacia de recalques ---------
+_LOG_ARCTAN: object = ...
+
+
+def lacos_log_arctan():
+    """(logaritmo, arco tangente) do numpy, os laços `d->d`, ou None (a bacia fica no Python)."""
+    global _LOG_ARCTAN
+    if _LOG_ARCTAN is ...:
+        _LOG_ARCTAN = None
+        if _rs is not None and hasattr(_rs, "steinbrenner_formas"):
+            try:
+                import numpy as np
+                lacos = _laco_do_ufunc(np.log, b"log", 1), _laco_do_ufunc(np.arctan, b"arctan", 1)
+                rng = np.random.default_rng(20261225)
+                vetores = [10.0 ** rng.uniform(-9.0, 9.0, n) for n in (1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 33, 127, 512, 1000)]
+                if all(laco and np.array_equal(np.array(_rs.laco_numpy_1(laco, x.tolist())).view(np.uint64), f(x).view(np.uint64))
+                       for laco, f in zip(lacos, (np.log, np.arctan)) for x in vetores):
+                    _LOG_ARCTAN = lacos
+            except Exception:            # noqa: BLE001 (estrutura do numpy diferente: a bacia fica no Python)
+                _LOG_ARCTAN = None
+    return _LOG_ARCTAN
 
 
 # --- PG.46 (12/12/2026): Newton do equilíbrio dos pilares no núcleo -----------------------------------------------

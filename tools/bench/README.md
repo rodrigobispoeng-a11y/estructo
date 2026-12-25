@@ -45,6 +45,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
+| `faces_sobre_textos_vigas.py` | textos do detalhe das vigas cruzados pelas linhas das faces dos apoios, numa obra processada, e o que muda entre duas versões (CAL.22) | `faces_sobre_textos_vigas.py <raiz> <estado.pkl> <saida.json>` e `--comparar a.json b.json` |
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 | `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |
@@ -109,6 +110,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `lances_pg70.py`: os lances de pilar e a listagem por bitola de uma obra grande sem refazer o pórtico: `capturar` guarda os esforços dos lances, `rodar` faz tudo com o tempo de cada etapa e de cada lance, `amostra` faz um lance a cada k num processo só (para o perfil), `comparar` confere os textos dos resultados de dois ramos (PG.70).
 - `radier_pg75.py`: o passo «Radier» do global com o pórtico lido do arquivo, com o tempo e a memória de cada parte; `comparar` exige os textos dos radiers iguais (PG.75).
 - `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
+- `capturar_pre14.py`: captura a calculadora de cálice (corte, 3D e ferros em 3D, com `xvfb-run`) e as pranchas do cálice em sapata e em bloco (PRE.14).
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `grelha_do_tipo_pg74.py`: as grelhas da transferência nos processos do global com e sem a grelha única dos andares iguais do tipo, e a maior diferença entre as duas (PG.74; `MODO=com`/`sem` mede um lado só).

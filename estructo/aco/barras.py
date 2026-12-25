@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from estructo.aco.materiais import E, G, GAMA_A1, GAMA_A2, Aco
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
@@ -431,6 +431,10 @@ def cortante_y(s: SecaoAco, aco: Aco, enrijecedores: float = SEM_ENRIJECEDOR, lv
         if s.h / s.tw > 260:
             raise NaoPrevisto("alma do T com b/t acima de 260 (5.4.3.3)")
         return _cortante(s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.3")
+    if s.forma == "2L":
+        if s.h / s.tw > 260:
+            raise NaoPrevisto("aba da cantoneira com b/t acima de 260 (5.4.3.4)")
+        return _cortante(2 * s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.4")
     if s.forma == "L":
         raise NaoPrevisto("cortante de cantoneira simples")
     a = enrijecedores / h

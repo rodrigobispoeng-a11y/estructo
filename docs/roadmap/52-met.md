@@ -21,9 +21,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   a barra carregada da MET.5
 - [x] MET.4b I de mesas diferentes, T e dupla cantoneira fletidos (D.2.3, D.2.4, D.2.8), barra composta de duas cantoneiras (5.3.6) e torção em
   tubos (5.5.2), em `aco/monossimetricas.py` (D-3046)
-- [ ] MET.4c Dupla cantoneira e cantoneira na calculadora «Perfil metálico», com as ligações intermediárias
-- [ ] MET.5 Calculadora «Perfil metálico»: barra com vão, apoios, travamentos e cargas; aproveitamento por verificação com a conta aberta; botão que
-  acha o perfil mais leve; esquema 3D; memória em PDF. Pronto com ok visual
+- [x] MET.4c Dupla cantoneira na calculadora «Perfil metálico»: afastamento, ligações intermediárias e momento dos dois sinais
+- [x] MET.5 Calculadora «Perfil metálico» (`aco/barra_carregada.py`): barra com vão, apoios, travamentos e cargas; combinações, diagramas e
+  flecha; aproveitamento por verificação com a conta aberta; «Achar o mais leve»; seção, esquema 3D e memória em PDF (D-3045)
 - [ ] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024 (notebook), com tolerância aprovada antes `[validação]`
 
 **C. Formados a frio (NBR 14762)**

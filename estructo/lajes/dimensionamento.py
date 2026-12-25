@@ -157,6 +157,7 @@ class Camada:
     s_max: float = 0.0           # m
     avisos: list = field(default_factory=list)
     regioes: tuple = ()          # D-2643: ((t0, t1, n), ...), m: só nestas larguras do lado; n = 0: barras pelo espaçamento
+    nao_coube: bool = False      # VI.10e9: o momento não coube na seção; as barras são as do maior que coube
 
     @property
     def as_necessaria(self) -> float:
@@ -169,7 +170,7 @@ class Camada:
 
     @property
     def ok(self) -> bool:
-        return self.as_efetiva >= self.as_necessaria - 1e-9
+        return not self.nao_coube and self.as_efetiva >= self.as_necessaria - 1e-9
 
 
 @dataclass

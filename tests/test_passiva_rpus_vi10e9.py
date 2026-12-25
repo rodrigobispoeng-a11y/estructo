@@ -1,0 +1,426 @@
+"""VI.10e9 (D-3100): a armadura passiva das lajes protendidas na planta, calculada pelas RPUs. Oráculos à mão."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from estructo.aplicacoes import laje_desenho as ld
+from estructo.lajes import dimensionamento as dm
+from estructo.lajes import passiva_rpus as pr
+from tests.test_lajes_sem_armadura_motivo_d2919 import EM_L, _com_rpus
+
+TUDO = [([(0.0, 2.5), (6.0, 2.5)], 5.0)]
+
+
+@pytest.fixture(scope="module")
+def retangular():
+    return _com_rpus(None, TUDO)
+
+
+@pytest.fixture(scope="module")
+def em_l():
+    return _com_rpus(EM_L, TUDO)
+
+
+def _area(phi, n=1):
+    return n * math.pi * (phi / 10) ** 2 / 4
+
+
+# --- contas soltas
+
+@pytest.mark.parametrize("comprimento, lap, dobras, esperado", [
+    (12.0, 0.6, (0, 0), [(0, 12)]),
+    # 20 m: 12 m e o resto, de 12 − 0,6 = 11,4 até 20
+    (20.0, 0.6, (0, 0), [(0, 12), (11.4, 20)]),
+    # 24 m: sobraria 24 − 22,8 = 1,2 m < 2 m: o segundo pedaço acaba em 24 − 2 + 0,6 = 22,6
+    (24.0, 0.6, (0, 0), [(0, 12), (11.4, 22.6), (22.0, 24)]),
+    # 20 m com dobras de 17 cm: o primeiro tem 12 − 0,17 = 11,83 de reta; o último, 20 − 11,23 = 8,77 (+ 0,17)
+    (20.0, 0.6, (0.17, 0.17), [(0, 11.83), (11.23, 20)]),
+    # 11,9 m de reta com as duas dobras passa de 12 m: 11,9 − 2 + 0,6 = 10,5
+    (11.9, 0.6, (0.17, 0.17), [(0, 10.5), (9.9, 11.9)]),
+])
+def test_pedacos(comprimento, lap, dobras, esperado):
+    partes = pr.pedacos(comprimento, lap, *dobras)
+    assert [tuple(p) for p in partes] == [pytest.approx(e) for e in esperado]
+
+
+def test_traspasse():
+    """C30, φ 8, boa aderência: fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448 MPa; fbd = 2,25·fctd = 3,258; ℓb = 8/4·434,8/3,258 = 267 mm;
+    1,8·267 = 480 → 50 cm; todas na mesma seção, 2,0·267 = 534 → 55 cm."""
+    assert pr.traspasse(30.0, 8.0) == pytest.approx(0.50)
+    assert pr.traspasse(30.0, 8.0, todas=True) == pytest.approx(0.55)
+
+
+def test_barras_no_pilar():
+    """Faixa de 0,96 m, 5 cm de cada lado: 0,86 m entre a primeira e a última. A até 30 cm: 0,86/0,30 = 2,9 → 4 barras (mínimo 4).
+    A não menos de 15 cm cabem 6; de 10 cm, 9.
+    20 cm²: 7 φ 20 (21,99), que só cabem a menos de 15 cm. 12 cm²: 4 φ 20 = 12,57 e 6 φ 16 = 12,06, a menor área.
+    32 cm²: 11 φ 20, não cabem: 9 e o aviso."""
+    b = (10.0, 12.5, 16.0, 20.0)
+    assert pr.barras_no_pilar(20.0, 0.96, b, 27.5) == (20.0, 7, True)
+    assert pr.barras_no_pilar(12.0, 0.96, b, 27.5) == (16.0, 6, True)
+    assert pr.barras_no_pilar(0.0, 0.96, b, 27.5) == (10.0, 4, True)
+    assert pr.barras_no_pilar(32.0, 0.96, b, 27.5) == (20.0, 9, False)
+
+
+def test_quantidade_por_nervura():
+    """0,90 cm²: 2 φ 8 (1,01) contra 1 φ 12,5 (1,23) e 2 φ 6,3 (0,62, não chega). 3,00 cm² não cabe em 2 φ 12,5 (2,45)."""
+    b = (6.3, 8.0, 10.0, 12.5)
+    assert pr.quantidade_por_nervura(0.90, b, 2) == (8.0, 2, True)
+    assert pr.quantidade_por_nervura(3.00, b, 2) == (12.5, 2, False)
+
+
+def test_trechos_curtos_adotam_a_barra_maior():
+    """Nervuras com 1 φ 8 (5), 1 φ 10 (2) e 1 φ 8 (6), mínimo de 4 iguais: as 2 do meio não podem baixar, então o trecho vizinho mais
+    perto em aço sobe para φ 10: 5 + 2 = 7 com φ 10 e 6 com φ 8."""
+    linhas = [(None, 0.0, 5.0, phi, 1, 0.0) for phi in [8.0] * 5 + [10.0] * 2 + [8.0] * 6]
+    trechos = pr._uniformizar(linhas, 4)
+    assert [(g[0][3], len(g)) for g in trechos] == [(10.0, 7), (8.0, 6)]
+    assert all(depois[3] >= antes[3] for antes, depois in zip(linhas, [q for g in trechos for q in g]))
+
+
+# --- a laje inteira, no caso de 6 × 5 m
+
+def _no_ponto(lp, face, d, t, u):
+    """cm² das barras da `face` na direção `d` que passam na linha `t` (a nervura) no ponto `u`."""
+    k = 1 if d == "x" else 0
+    soma = 0.0
+    for p in lp.armacao.posicoes:
+        if p.face != face or p.direcao != d or not p.por_nervura:
+            continue
+        for f in p.faixas:
+            t0, t1 = sorted((f.inicio[k], f.fim[k]))
+            u0, u1 = sorted((f.eixo[0][1 - k], f.eixo[-1][1 - k]))
+            if t0 - 1e-6 <= t <= t1 + 1e-6 and u0 <= u <= u1:
+                soma += _area(p.bitola, p.por_nervura)
+    return soma
+
+
+@pytest.mark.parametrize("d, vao", [("x", 6.0), ("y", 5.0)])
+def test_cada_nervura_tem_o_aco_da_regiao(retangular, d, vao):
+    _cob, _laje, lp = retangular
+    la = lp.passiva_rpus
+    nervuras, _macicas = la.faixas_transversais(d)
+    assert len(nervuras) >= 6
+    (r,) = la.regioes[d]
+    for t in nervuras:
+        for i in range(1, 12):
+            u = vao * i / 12
+            pede = r.em(r.inf, u) / r.em(r.largura, u) * la.intereixo(d)
+            assert _no_ponto(lp, dm.INFERIOR, d, t, u) >= max(pede, r.em(r.rho_inf, u) * la.area_t(d)) - 1e-6
+
+
+def test_negativo_de_borda_chega_a_0_15_do_vao(retangular):
+    """19.3.3.2: 0,15 do vão além da face da viga (0,10 m do eixo): em x, 0,10 + 0,15·6 = 1,00 m; em y, 0,10 + 0,15·5 = 0,85 m."""
+    _cob, _laje, lp = retangular
+    for k, d, vao in ((0, "x", 6.0), (1, "y", 5.0)):
+        fxs = [f for p in lp.armacao.posicoes if p.papel == pr.PAPEL_BORDA and p.direcao == d for f in p.faixas]
+        pontas = sorted(q for f in fxs for q in (f.eixo[0][k], f.eixo[-1][k]))
+        assert len(fxs) == 2
+        assert pontas[1] >= 0.10 + 0.15 * vao - 0.005 and pontas[2] <= vao - 0.10 - 0.15 * vao + 0.005
+
+
+def test_nada_passa_de_12_m_nem_do_contorno(retangular, em_l):
+    for _cob, laje, lp in (retangular, em_l):
+        fora = pr._poligono(laje.contorno).buffer(0.101)          # as barras entram nas vigas de 20 cm
+        from shapely.geometry import LineString
+        for p in lp.armacao.posicoes:
+            assert 0 < p.comprimento_cm <= 1200
+            for f in p.faixas:
+                assert fora.covers(LineString(f.eixo)), (p.nome, p.papel, f.eixo)
+
+
+def test_furo_pequeno_nao_corta_a_barra():
+    """Laje de 6 × 5: o furo de 0,40 m de través fica entre as barras; o de 0,60 m corta a linha em duas."""
+    _cob, _laje, lp = _com_rpus(None, TUDO)
+    la = lp.passiva_rpus
+
+    def linhas(lado):
+        furo = [(3 - lado / 2, 2.5 - lado / 2), (3 + lado / 2, 2.5 - lado / 2), (3 + lado / 2, 2.5 + lado / 2), (3 - lado / 2, 2.5 + lado / 2)]
+        outra = pr.Laje(la.lida, la.c, [r for rs in la.regioes.values() for r in rs], [], la.par, la.op, [furo])
+        return len(outra.linhas("x", 2.5)), len(outra.linhas("y", 3.0))
+    assert linhas(0.40) == (1, 1)
+    assert linhas(0.60) == (2, 2)
+
+
+def test_plantas_da_protendida(retangular):
+    """As duas plantas saem com as cubetas e as barras, sem a tarja."""
+    cob, _laje, lp = retangular
+    ed = _edificio_de(cob)
+    for face in (dm.INFERIOR, dm.SUPERIOR):
+        doc = ld.documento(ed, cob, [lp], face)
+        ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+        assert len(ferros) == sum(len(p.faixas) for p in lp.armacao.da_face(face))
+        assert sum(1 for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO) == len(lp.cubetas) > 0
+
+
+def _edificio_de(cob):
+    from estructo.modelo import Edificio
+    return Edificio("E", "Residencial", pavimentos=[cob])
+
+
+def test_barra_estreita_com_dobra_guarda_a_dobra():
+    """A barra sobre o pilar de borda tem a perna na viga: a escolha da chamada move a barra inteira, sem achatar a perna."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0.0, 0.0), (2.0, 0.0), (2.0, -0.17)], bitola=10.0, aco="50A", marca=1, faixa=[(0.3, -0.4), (0.3, 0.4), 0.2, 5],
+              tipo="generico", comprimento_cm=217)
+    f.faixa_estreita = True
+    ld._posicionar_chamadas_das_faixas_estreitas([dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=f)], 0.05)
+    (_x0, y0), (_x1, y1), (_x2, y2) = f.pontos
+    assert y0 == pytest.approx(y1) and y2 == pytest.approx(y1 - 0.17)
+
+
+def test_memoria_resumo_e_incendio_leem_a_protendida(retangular):
+    """Uma linha por barra em cada saída; sem momentos por metro, que são da elevação da RPU, e sem faixas de concreto armado comum."""
+    from estructo.incendio import verificacao as iv
+    from estructo.lajes import faixas as fx
+    from estructo.lajes import memoria as ml
+    from estructo.lajes import memoria_memorial as mm
+    from estructo.resumos_lajes_contencoes import TIPO_PROTENDIDA, resumo_da_laje
+    _cob, laje, lp = retangular
+    camadas = lp.dimensionamento.camadas
+    assert len({(c.papel, c.direcao, c.lado, c.bitola, round(c.espacamento, 2)) for c in camadas}) == len(camadas)
+    itens = ml.memoria_laje(lp)
+    assert len(itens) == 1 + len(camadas) and itens[1].titulo.startswith("Positiva")
+    memoria = mm.memoria_da_laje(lp)
+    assert len(memoria.secoes[1].blocos[1].linhas) == len(camadas)
+    r = resumo_da_laje(lp)
+    assert (r.tipo, r.ok, len(r.armaduras)) == (TIPO_PROTENDIDA, all(c.ok for c in camadas), len(camadas))
+    assert fx.desenho_da_laje(lp) == []
+    e = iv._laje(lp, laje, "p", 90, iv.Criterios())
+    assert e.tipo == "Protendida" and "protendida" in e.pendencia
+
+
+@pytest.mark.parametrize("n, passo, comprimento, series", [
+    (4, 0.61, 25.0, 2),                                     # 4 nervuras a 61 cm: 2,44 m
+    (3, 0.61, 25.0, 1),                                     # menos de 4 linhas
+    (6, 0.12, 25.0, 1),                                     # 6 barras a 12 cm junto da viga: 0,72 m
+    (4, 0.61, 12.0, 1),                                     # cabe numa barra de usina
+])
+def test_so_a_faixa_larga_desencontra_as_emendas(n, passo, comprimento, series):
+    s = pr._series(list(range(n)), passo, comprimento)
+    assert len(s) == series and sorted(v for g in s for v in g) == list(range(n))
+
+
+# --- negativas, com faixas sintéticas na laje de 6 × 5 m (cm² totais na faixa)
+def _faixa(nome, y0, y1, sup, x1=6.0, d="x"):
+    """RPU de x = 0 a `x1` com as estações a cada 25 cm; `sup`: {u: cm² total}; zero no resto; sem mínima."""
+    from shapely.geometry import box
+    u = np.arange(0.0, x1 + 1e-9, 0.25)
+    v = np.array([sup.get(round(float(q), 2), 0.0) for q in u])
+    z = np.zeros(len(u))
+    return pr.Regiao(nome, d, [box(0, y0, x1, y1) if d == "x" else box(y0, 0, y1, x1)], u, np.where(np.isfinite(v), v, 0.0), z, z, z,
+                     np.full(len(u), y1 - y0), [(q, q, "sup") for q, w in zip(u, v) if not np.isfinite(w)])
+
+
+def _armada(lp, faixas, pilares=()):
+    la = lp.passiva_rpus
+    return pr.armar(la.lida, la.c, [*faixas, _faixa("RY", 0, 6, {}, 5.0, "y")], list(pilares), la.par, la.op, lp.painel)
+
+
+P1 = pr.Pilar("P1", (3.0, 2.5), (2.8, 2.3, 3.2, 2.7), False)
+
+
+def _camada(la, papel, d="x"):
+    return next(c for c in la.camadas if c.papel == papel and c.direcao == d)
+
+
+def _faixa_do_pilar(la):
+    return 0.40 + 3 * la.h                                                    # pilar de 40 cm mais 1,5h de cada lado (20.3.2.6)
+
+
+def test_pilar_na_divisa_recebe_as_duas_faixas(retangular):
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 2.5, {3.0: 5.0}), _faixa("R2", 2.5, 5.0, {3.0: 5.0})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert c.as_calc * _faixa_do_pilar(la) == pytest.approx(10.0)              # 5 + 5 cm²
+    assert c.ok
+
+
+def test_dois_pilares_na_mesma_faixa_dividem_o_total(retangular):
+    par = [pr.Pilar(n, (3.0, y), (2.8, y - 0.2, 3.2, y + 0.2), False) for n, y in (("P1", 1.5), ("P2", 3.5))]
+    c = _camada(_armada(retangular[2], [_faixa("R1", 0.0, 5.0, {3.0: 10.0})], par), dm.NEGATIVA_PILAR)
+    assert c.as_calc * _faixa_do_pilar(retangular[2].passiva_rpus) == pytest.approx(5.0)
+
+
+def test_minima_sobre_o_pilar(retangular):
+    """19.3.3.2: 0,00075·h·ℓ. Em x o vão livre médio é o de cada lado até a viga: (2,8 + 2,8)/2 = 2,8 m."""
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert (c.as_calc, c.as_min * _faixa_do_pilar(la)) == (0.0, pytest.approx(0.00075 * la.h * 2.8 * 1e4))
+    barra = next(p for p in la.posicoes if p.papel == dm.NEGATIVA_PILAR and p.direcao == "x")
+    (x0, _y0), (x1, _y1) = barra.faixas[0].eixo
+    alem = max(2.8 / 6, pr.lb_reta(la.par.fck, barra.bitola))
+    assert x0 <= 2.8 - alem + 1e-6 and x1 >= 3.2 + alem - 1e-6
+
+
+def test_o_pico_da_zona_vale_mesmo_fora_da_face(retangular):
+    sup = {2.0: 4.0, 2.25: 8.0, 2.5: 6.0, 2.75: 5.0, 3.0: 5.0}
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, sup)], [P1])
+    assert _camada(la, dm.NEGATIVA_PILAR).as_calc * _faixa_do_pilar(la) == pytest.approx(8.0)
+
+
+def test_estacao_que_nao_cabe_nao_atende(retangular):
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {3.0: math.inf})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert not c.ok and any("não cabe" in a for a in la.avisos)
+
+
+def test_zona_negativa_encostada_na_viga_de_borda(retangular):
+    """O pico está a 1,50 m da viga: 5 cm² em 5 m = 1 cm²/m, e a barra passa a zona de h + ℓb."""
+    sup = {round(0.25 * i, 2): 3.0 for i in range(13)} | {1.5: 5.0}
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, sup)])
+    c = next(c for c in la.camadas if c.papel == pr.PAPEL_BORDA and c.direcao == "x" and c.as_calc > 0)
+    assert c.as_calc == pytest.approx(1.0)
+    fim = max(f.eixo[1][0] for p in la.posicoes if p.papel == pr.PAPEL_BORDA and p.direcao == "x" for f in p.faixas if f.eixo[0][0] < 1.0)
+    assert fim >= 3.0 + la.h + pr.lb_reta(la.par.fck, c.bitola) - 1e-6
+
+
+@pytest.mark.parametrize("comprimento", [12.5, 14.0, 17.0, 22.8, 23.0, 23.4, 23.8, 24.0, 29.0, 34.8, 36.0, 47.0])
+def test_emendas_de_nervuras_vizinhas_em_secoes_diferentes(comprimento):
+    """9.5.2.1: as emendas das duas séries não se sobrepõem, com mais de 0,2 do traspasse entre elas."""
+    lap = 0.70
+    uma, outra = pr.pedacos(comprimento, lap, 0.17, 0.17), pr.pedacos_da_outra_serie(comprimento, lap, 0.17, 0.17)
+    assert outra is not None
+    for serie in (uma, outra):
+        assert serie[0][0] == pytest.approx(0.0) and serie[-1][1] == pytest.approx(comprimento)
+        assert all(a[1] - b[0] >= lap - 1e-9 for a, b in zip(serie, serie[1:]))
+        assert all(f - i + 0.17 * ((k == 0) + (k == len(serie) - 1)) <= 12.0 + 1e-9 for k, (i, f) in enumerate(serie))
+    emendas = [[(b[0], a[1]) for a, b in zip(v, v[1:])] for v in (uma, outra)]
+    assert all(a1 + 0.2 * lap <= b0 + 1e-9 or b1 + 0.2 * lap <= a0 + 1e-9 for a0, a1 in emendas[0] for b0, b1 in emendas[1])
+
+
+def test_barra_de_cima_da_laje_alta_ancora_em_ma_aderencia(retangular):
+    """9.3.1: fbd cai a 0,7 a mais de 30 cm do fundo, e ℓb cresce 1/0,7."""
+    assert pr.lb_reta(40.0, 16.0, boa=False) == pytest.approx(pr.lb_reta(40.0, 16.0) / 0.7, rel=1e-6)
+
+
+def test_3d_da_protendida_no_contorno_dela(em_l):
+    cob, _laje, lp = em_l
+    d = ld._laje_3d(lp, _edificio_de(cob))
+    assert len(d["contorno"]) == len(lp.contorno_recortado) > 4
+    assert len(d["trechos_vigas"]) == sum(1 for q in lp.passiva_rpus.c.lados if q.apoio.b > 0) > 0
+
+
+# --- reforço dos furos (VI.10e12)
+
+FURO = [(2.6, 2.2), (3.4, 2.2), (3.4, 2.8), (2.6, 2.8)]
+
+
+def _com_furo(lp, furo=FURO, pilares=(), cubetas=()):
+    """A laje com o furo e só 5 ø10 de baixo em x (a cada 10 cm, y = 2,3 a 2,7), cortadas por ele."""
+    from estructo.lajes import armacao as am
+    base = lp.passiva_rpus
+    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], list(pilares), base.par, base.op, [furo],
+                 recebem=pr.apoios_no_furo(pilares, ()))
+    la.caixas = list(cubetas)
+    for a, b in ((0.0, 2.6 - la.par.cobrimento), (3.4 + la.par.cobrimento, 6.0)):
+        fx = am.Faixa([(a, 2.5), (b, 2.5)], (a + 0.5, 2.3), (a + 0.5, 2.7), 5, "", "x", "x", parcial=True)
+        la.posicoes.append(am.PosicaoLaje(0, dm.INFERIOR, dm.INFERIOR, "x", 10.0, 0.10, [0, am._cm(b - a), 0], [fx]))
+    la.reforcos_dos_furos()
+    return la
+
+
+def _reforcos(la):
+    from estructo.lajes import furos as fu
+    return [(p, f) for p in la.posicoes if p.papel == fu.PAPEL_REFORCO for f in p.faixas]
+
+
+def test_reforco_do_furo_repoe_as_barras_cortadas(retangular):
+    """5 ø10 cortadas = 3,93 cm²; metade de cada lado = 1,96 cm² → 3 ø10 (2,36 cm²). Passam ℓb (≥ 50 cm) das faces x = 2,6 e 3,4."""
+    la = _com_furo(retangular[2])
+    feitos = _reforcos(la)
+    assert [(p.direcao, p.face, p.bitola, f.quantidade) for p, f in feitos] == [("x", dm.INFERIOR, 10.0, 3)] * 2
+    alem = max(pr.lb_reta(la.par.fck, 10.0), 0.50)
+    lados = []
+    for _p, f in feitos:
+        assert f.eixo[0][0] == pytest.approx(2.6 - alem) and f.eixo[1][0] == pytest.approx(3.4 + alem)
+        ys = sorted((f.inicio[1], f.fim[1]))
+        assert ys[1] - ys[0] == pytest.approx(0.10)                             # 3 barras a cada 5 cm
+        lados.append(ys)
+    lados.sort()
+    recuo = la.par.cobrimento + 0.005
+    assert lados[0][1] == pytest.approx(2.2 - recuo) and lados[1][0] == pytest.approx(2.8 + recuo)
+
+
+def test_reforco_do_furo_fora_das_cubetas(retangular):
+    """Cubeta de y = 2,85 a 3,20 ao lado do furo: as barras de cima do furo vão para além dela."""
+    la = _com_furo(retangular[2], cubetas=[(2.8, 2.85, 3.2, 3.20)])
+    acima = [y for _p, f in _reforcos(la) for y in (f.inicio[1], f.fim[1]) if y > 2.5]
+    assert min(acima) >= 3.20 and not any("não há lugar" in a for a in la.avisos)
+
+
+def test_poco_dentro_do_nucleo_nao_leva_reforco(retangular):
+    """As barras acabam nas paredes do núcleo; no pilar em L (só a parede de x < 2,6), as do outro lado são repostas."""
+    nucleo = pr.Pilar("P1", (3.0, 2.5), (2.4, 2.0, 3.6, 3.0), False)
+    la = _com_furo(retangular[2], pilares=[nucleo])
+    assert _reforcos(la) == [] and len(la.posicoes) == 2
+    em_l = pr.Pilar("P1", (2.7, 2.2), (2.4, 2.0, 3.6, 3.0), False, ((2.4, 2.0), (3.6, 2.0), (3.6, 2.2), (2.6, 2.2), (2.6, 3.0), (2.4, 3.0)))
+    assert [f.quantidade for _p, f in _reforcos(_com_furo(retangular[2], pilares=[em_l]))] == [3, 3]
+
+
+def _calculada(lp, furo, cubetas=False):
+    """A laje com o furo armada de verdade: (cm² cortados por direção em cada lado do furo, cm² de reforço por direção), da face de baixo.
+    As barras cortadas são contadas aqui: as que, sem o furo, passariam pela linha e nela acabam."""
+    from shapely.geometry import LineString, Polygon
+
+    from estructo.lajes import furos as fu
+    base = lp.passiva_rpus
+    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], [], base.par, base.op, [furo], recebem=pr.apoios_no_furo([], ()))
+    la.caixas = la.caixas if cubetas else []
+    la.positivas()
+    pol, lados, posto = Polygon(furo), {"x": [0.0, 0.0], "y": [0.0, 0.0]}, {"x": 0.0, "y": 0.0}
+    for p in la.posicoes:
+        k = 0 if p.direcao == "x" else 1
+        for f in p.faixas:
+            a, b = sorted((f.eixo[0][k], f.eixo[1][k]))
+            for t, i, j in f.barras or [(t, a, b) for t in fu.posicoes_na_faixa(f)]:
+                pts = [(i, t), (j, t)] if k == 0 else [(t, i), (t, j)]
+                esticada = [(i - 0.05, t), (j + 0.05, t)] if k == 0 else [(t, i - 0.05), (t, j + 0.05)]
+                if pol.intersects(LineString(esticada)):
+                    assert not pol.buffer(-0.001).intersects(LineString(pts))
+                    centro = pol.centroid.coords[0][k]
+                    lados[p.direcao][0 if j < centro else 1] += _area(p.bitola, max(p.por_nervura, 1))
+    la.reforcos_dos_furos()
+    for p, f in _reforcos(la):
+        posto[p.direcao] += _area(p.bitola, f.quantidade)
+    return la, {d: max(v) for d, v in lados.items()}, posto
+
+
+def test_furo_redondo_conta_todas_as_barras_cortadas(retangular):
+    """Furo de 1 m de diâmetro: as barras acabam na circunferência, não na caixa dela."""
+    redondo = [(3 + 0.5 * math.cos(v), 2.5 + 0.5 * math.sin(v)) for v in np.linspace(0, 2 * math.pi, 48, endpoint=False)]
+    _la, cortado, posto = _calculada(retangular[2], redondo)
+    for d in ("x", "y"):
+        assert cortado[d] > 2.0 and posto[d] >= cortado[d] - 1e-6
+
+
+def test_furo_encostado_na_viga(retangular):
+    """Furo de x = 2,5 a 3,5 na face da viga (y = 0,10): tudo do lado da laje nas barras em x, fora da viga, e as barras em y repostas."""
+    la, cortado, posto = _calculada(retangular[2], [(2.5, 0.10), (3.5, 0.10), (3.5, 1.10), (2.5, 1.10)])
+    for d in ("x", "y"):
+        assert cortado[d] > 2.0 and posto[d] >= cortado[d] - 1e-6
+    assert min(v for p, f in _reforcos(la) if p.direcao == "x" for v in (f.inicio[1], f.fim[1])) > 1.10
+    assert all(p.trechos[0] > 0 for p, _f in _reforcos(la) if p.direcao == "y")          # dobra na viga
+
+
+def test_negativo_sobre_a_viga_para_no_furo(retangular):
+    """A barra que passa sobre a viga para a outra protendida (x = 1,5 a 5) acaba no furo de x = 2,6 a 3,4, e as cortadas são repostas."""
+    la = _com_furo(retangular[2])
+    la.posicoes = []
+    la._barras_de_cima(pr.PAPEL_APOIO, "x", [2.3, 2.5, 2.7], lambda _t: (1.5, 5.0), lambda _t: (2.0, 2.0), 10.0, 0.20, "R1", livre=True)
+    pontas = {round(f.eixo[1][0], 3) for p in la.posicoes for f in p.faixas}
+    assert pontas == {round(2.6 - la.par.cobrimento, 3)}
+    la.reforcos_dos_furos()
+    assert sum(f.quantidade for p, f in _reforcos(la) if p.face == dm.SUPERIOR) == 4          # 3 ø10 cortadas: 2 de cada lado
+
+
+def test_faces_do_furo_como_borda_livre(retangular):
+    """As 4 faces com U ø8 c/20: 0,6 m → 3 U; 0,8 m → 4 U; mais 2 barras em cada face."""
+    from estructo.lajes import armacao as am
+    la = _com_furo(retangular[2])
+    us = sorted((f.lado, f.quantidade) for p in la.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE for f in p.faixas)
+    assert us == [("x0", 3), ("x1", 3), ("y0", 4), ("y1", 4)]
+    assert sum(f.quantidade for p in la.posicoes if p.papel == am.PAPEL_BORDA_LIVRE for f in p.faixas) == 8

@@ -73,3 +73,13 @@ def test_trecho_longo_entre_furos_continua_erro(com_trecho):
     com_trecho(1.20, _dois)
     s = _gerar(proj, ed, cob)
     assert "K3-SEM-APOIO" in {d.codigo for d in s.erros}
+
+
+@pytest.mark.parametrize("comprimento, sai", [(0.135, True), (0.25, False)])
+def test_resto_curto_com_uma_ponta_so_no_furo(com_trecho, comprimento, sai):
+    """D-2661 (OBRA-7 07-TIPO-01, L503): 13,5 cm entre o vazio da nervurada e a abertura sai; 25 cm (> 20 cm) segue erro."""
+    proj, ed, cob, _laje = _caso()
+    com_trecho(comprimento, lambda c: _dois(c)[:1])
+    s = _gerar(proj, ed, cob)
+    assert ("K3-SEM-APOIO" not in {d.codigo for d in s.erros}) is sai
+    assert any(d.codigo == "K3-TRECHO-ISOLADO" for d in s.diagnosticos) is sai

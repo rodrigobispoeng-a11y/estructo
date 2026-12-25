@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA = "Maciça", "Treliçada", "Nervurada"
+TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA, TIPO_PROTENDIDA = "Maciça", "Treliçada", "Nervurada", "Protendida"
 
 
 def _razao(num, den) -> float | None:
@@ -141,7 +141,8 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
         geo = dict(h=float(pa.h), vao_x=float(pa.vao_x), vao_y=float(pa.vao_y), lam=float(pa.lam),
                    uma_direcao=bool(pa.uma_direcao))
     tr, nv = getattr(lp, "trelicada", None), getattr(lp, "nervurada", None)
-    tipo = TIPO_TRELICADA if tr is not None else TIPO_NERVURADA if nv is not None else TIPO_MACICA
+    tipo = TIPO_TRELICADA if tr is not None else TIPO_NERVURADA if nv is not None else \
+        TIPO_PROTENDIDA if getattr(lp, "passiva_rpus", None) is not None else TIPO_MACICA
     if lp.dimensionamento is None or lp.erro:
         return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, erro=lp.erro or "laje sem dimensionamento",
                           avisos=tuple(lp.avisos), **geo)
@@ -189,7 +190,11 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
                                        float(mesa.as_calc), float(mesa.as_min), float(area),
                                        mesa.tela or "—", bool(mesa.ok), d=float(mesa.d)))
     from estructo.lajes.macica_recortada import parte_da_camada
-    arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
+    if getattr(lp, "passiva_rpus", None) is not None:                    # VI.10e9
+        from estructo.lajes.memoria import nome_da_passiva
+        arm += [_camada(c, pa, f"{nome_da_passiva(c)}, {c.direcao}") for c in lp.dimensionamento.camadas]
+    else:
+        arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
     return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, armaduras=tuple(arm), avisos=tuple(lp.avisos), **geo)
 
 

@@ -68,6 +68,7 @@ class _Montagem:
         self.pedacos: dict[str, tuple[float, list[tuple[float, float, str]]]] = {}   # barra → (L, [(ta, tb, nova)])
         self.pedacos_laje: dict = {}    # VI.3b: barras de laje divididas na seção do pilar (mesmo formato)
         self.p1_pela_face = False       # D-2561: P1 do nó central perpendicular ao RIGID da face da laje
+        self.laje_na_viga_junto_da_p1 = False   # D-3012
         self.ponta_face = 0.0           # VI.3c: comprimento da ponta plastificada na face do pilar (0 = sem)
         self.divisor_face = 1.0
         self.novas: list[ct.BarraAnalitica] = []
@@ -302,20 +303,30 @@ class _Montagem:
             ponta_i = t <= 0.5
         mola = b.mola_i if ponta_i else b.mola_j
         # o corte fica 1 cm além do trecho P1 (o pedaço da ponta precisa de trecho deformável maior que a P1)
-        alem = mola.comprimento + 0.01 if mola is not None and mola.comprimento else 0.0
-        if not alem or alem >= comp - 1e-3:
+        no = self._corte_alem_da_p1(b, ponta_i, mola, self.nos[face])
+        if no is None:
             return False
+        self.elo(no, face, origem, "vi_laje_pilar")
+        return True
+
+    def _corte_alem_da_p1(self, b, ponta_i: bool, mola, modelo: ct.NoAnalitico) -> str | None:
+        """O nó da barra `b` 1 cm além do trecho P1 (`mola`) da ponta i ou j, criado como o `modelo`. None sem a P1 ou quando a
+        barra não tem trecho deformável maior que ela (e que a da outra ponta)."""
+        pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+        comp = math.dist(pi_, pj)
+        alem = mola.comprimento + 0.01 if mola is not None and mola.comprimento else 0.0
+        outra = b.mola_j if ponta_i else b.mola_i                    # pilares quase encostados: sobra lugar para a P1 da outra ponta
+        if not alem or alem + (outra.comprimento if outra is not None else 0.0) >= comp - 1e-3:
+            return None
         tc = alem / comp if ponta_i else 1.0 - alem / comp
         lista = self.cortes.setdefault(b.id, [])
         no = next((n_ for tt, n_ in lista if abs(tt - tc) <= 1e-6), None)
         if no is None:
             p = tuple(pi_[k] + tc * (pj[k] - pi_[k]) for k in range(3))
             no = ct.id_curto("N", "vi_alem_p1", b.id, ct.arred(tc))
-            f = self.nos[face]
-            self.nos[no] = replace(f, id=no, x=p[0], y=p[1], z=p[2])
+            self.nos[no] = replace(modelo, id=no, x=p[0], y=p[1], z=p[2], gl_ativos=TODOS)
             lista.append((tc, no))
-        self.elo(no, face, origem, "vi_laje_pilar")
-        return True
+        return no
 
     def elo_no_central_da_viga(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem, perto, atravessa: bool = False) -> bool:
         """D-2406 (VI.11d2d; FOR0006MSE.GRE + FOR0006MSEE2p01.RSX da Cobertura do EST-OP-TRANS-5, TQS V26, Modelo VI):
@@ -644,9 +655,17 @@ class _Montagem:
         ci = b.mola_i.comprimento if b.mola_i is not None else 0.0
         cj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         folga = 1e-3 / max(comp, 1e-9)
-        if 0.0 < t <= ci / max(comp, 1e-9) + folga:
+        no_trecho_i, no_trecho_j = 0.0 < t <= ci / max(comp, 1e-9) + folga, 1.0 > t >= 1.0 - cj / max(comp, 1e-9) - folga
+        if self.laje_na_viga_junto_da_p1 and folga < min(t, 1.0 - t) and (no_trecho_i or no_trecho_j):
+            # D-3012: a linha da laje que cruza a viga a menos de 0,10 m do nó do pilar é da viga, que segue contínua sobre ele
+            corte = self._corte_alem_da_p1(b, no_trecho_i, b.mola_i if no_trecho_i else b.mola_j, g)
+            if corte is not None:
+                novo = self.no_novo(g, chave)
+                self.elo(corte, novo, b.origem[0], "vi_laje_junto_da_p1")
+                return novo
+        if no_trecho_i:
             t = 0.0
-        elif 1.0 > t >= 1.0 - cj / max(comp, 1e-9) - folga:
+        elif no_trecho_j:
             t = 1.0
         junto = JUNTO_DO_APOIO / max(comp, 1e-9)
         for off, na_ponta, tc in ((b.offset_i, t <= junto, junto), (b.offset_j, t >= 1.0 - junto, 1.0 - junto)):
@@ -1139,6 +1158,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     no_central = _criterio(projeto, edificio, "portico_vi_no_central_da_viga") >= 0.5   # D-2406
     atravessa_central = _criterio(projeto, edificio, "portico_vi_atravessa_no_central") >= 0.5   # D-2983
     corda_curta = _criterio(projeto, edificio, "portico_vi_corda_curta_no_central") >= 0.5   # D-2561
+    m.laje_na_viga_junto_da_p1 = _criterio(projeto, edificio, "portico_vi_laje_na_viga_junto_da_p1") >= 0.5   # D-3012
     m.p1_pela_face = _criterio(projeto, edificio, "portico_vi_p1_central_pela_face") >= 0.5   # D-2561
     laje_lisa = _criterio(projeto, edificio, "portico_vi_laje_lisa_no_central") >= 0.5   # D-2593
     mais_perto = _criterio(projeto, edificio, "portico_vi_nasce_laje_no_mais_perto") >= 0.5   # D-2407

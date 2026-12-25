@@ -94,6 +94,12 @@ class ProcessamentoGrelha:
     avisos: list[str] = field(default_factory=list)
     ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
     deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
+    # D-3010: (laje, viga, {laje: fator}) da inércia à flexão da grelha das RPUs no Modelo VI (`grelha_das_rpus`);
+    # None = a própria grelha
+    inercia_rpus: tuple | None = None
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k != "_das_rpus"}      # a grelha das RPUs se refaz
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -270,6 +276,39 @@ def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool
     return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
 
 
+def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple | None:
+    """D-3010: no Modelo VI o TQS grava a grelha de esforços do pavimento (FOR<nnnn>M.GRE) com a inércia à flexão da
+    análise global (NBR 6118:2023, 15.7.3: lajes 0,3·Ic e vigas 0,4·Ic) e as molas dos pilares inteiras; é dela que as RPUs
+    tiram os momentos e o hiperestático. A grelha de serviço (GREELSM.GRE) e as do Modelo IV têm a inércia inteira.
+    (laje, viga, {laje: fator do radier}) ou None."""
+    from estructo.criterios import valor_efetivo
+    from estructo.analitico import mola_laje
+    from estructo.fundacoes import radier_estacas
+    if getattr(edificio, "modelo_estrutural", "IV") != "VI" or not getattr(pavimento, "rpus", None) or \
+            valor_efetivo("lajes_prot_grelha_inercia_vi", projeto.criterios, edificio.norma,
+                          edificio=edificio.id, pavimento=pavimento.id).valor != "Sim":
+        return None
+    return (*mola_laje.reducoes(projeto, edificio), radier_estacas.inercias(projeto, edificio, pavimento.id, ocorrencia))
+
+
+def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
+    """D-3010: a grelha de que as RPUs tiram os esforços: `proc` com a inércia de `inercia_rpus` (Modelo VI) e os mesmos
+    casos e combinações, resolvida uma vez e guardada com `proc`; sem ela, o próprio `proc`. As flechas, a fissuração e as
+    outras lajes seguem com `proc`."""
+    from estructo.analitico import mola_laje
+    fatores = getattr(proc, "inercia_rpus", None)
+    if not fatores:
+        return proc
+    guardada = proc.__dict__.get("_das_rpus")
+    if guardada is None or guardada[0] is not proc.snapshot:
+        snap = mola_laje.reduzida(proc.snapshot, *fatores)
+        das_rpus = ProcessamentoGrelha(proc.pavimento_id, snap, {c.id: grelha.resolvido(snap, c.id) for c in snap.casos},
+                                       proc.combinacoes, avisos=proc.avisos)
+        guardada = proc.__dict__["_das_rpus"] = (proc.snapshot, das_rpus)
+    guardada[1].combinacoes = proc.combinacoes
+    return guardada[1]
+
+
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
                     hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
@@ -292,12 +331,13 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
                                 variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     # LP.4: hiperestático de protensão das lajes (só nesta grelha; a da transferência ao pórtico fica sem ele, D-1159)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    fatores = inercia_das_rpus(projeto, edificio, pav, ocorrencia) if pav is not None else None      # D-3010
     if hiperestatico and pav is not None and getattr(pav, "rpus", None):
         from estructo.lajes import hiperestatico as hp
         if automatico and hp.na_grelha(projeto, edificio, pav):
             # D-2103: as RPUs sem o «Calcular hiperestático» com o do processamento, como o caso HIPER do .GRE do TQS
             base = ProcessamentoGrelha(pavimento_id, snap, {c.id: grelha.resolvido(snap, c.id) for c in snap.casos},
-                                       list(combs), avisos=list(avisos))
+                                       list(combs), avisos=list(avisos), inercia_rpus=fatores)
             pav = hp.pavimento_efetivo(projeto, edificio, pav, base=lambda: base, ligado=True)
         com = hp.com_hiperestatico(snap, pav)
         if com is not snap:
@@ -308,7 +348,8 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
     from estructo.analitico import deslocamento_absurdo as da
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
-                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados),
+                               inercia_rpus=fatores)
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial

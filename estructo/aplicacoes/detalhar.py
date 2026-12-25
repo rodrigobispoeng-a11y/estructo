@@ -1092,7 +1092,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
-            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis):
+            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis) \
+                    or _planta_ampliada_refeita(d, criaveis):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
@@ -1114,6 +1115,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     depois = copy.deepcopy(d)
                     depois.desatualizado = True
                     alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+    _avisar_lajes_nas_duas_plantas(existentes, docs, alterados, apagados, res)
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
@@ -1167,6 +1169,17 @@ def _cisalhamento_sem_estribos(doc, docs) -> bool:
     return any(d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == ld.TIPO for d in docs)
 
 
+def _planta_ampliada_refeita(doc, docs) -> bool:
+    """D-3101: a planta à parte cujas lajes saíram agora em outra planta do pavimento: ficar com as
+    duas contaria o aço delas duas vezes."""
+    from estructo.aplicacoes import laje_desenho as ld
+    a = doc.aplicacao or {}
+    if ld.AMPLIADA not in a:
+        return False
+    return any(d.pavimento_id == doc.pavimento_id and set(a["lajes"]) & set((d.aplicacao or {}).get("lajes") or ()) for d in docs
+               if (d.aplicacao or {}).get("tipo") == ld.TIPO)
+
+
 def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) -> None:
     """D-2615: a planta positiva de antes, editada ou verificada, fica como está e ainda traz os estribos, que saem também
     na planta de cisalhamento. O aviso diz para refazê-la, senão a relação de aço conta os estribos duas vezes."""
@@ -1178,6 +1191,23 @@ def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) ->
         if d.pavimento_id in com and ld.leva_estribos(d):
             res.avisos.append(f"{d.nome}: ainda traz os estribos, que agora estão também na planta de cisalhamento; refaça "
                               "esta planta pelo cálculo para não contar os estribos duas vezes")
+
+
+def _avisar_lajes_nas_duas_plantas(existentes: dict, docs, alterados, apagados, res) -> None:
+    """D-3101: a planta do pavimento editada ou verificada fica como está, com as lajes que agora saem também na planta à parte."""
+    from estructo.aplicacoes import laje_desenho as ld
+    depois = {e.id: e.depois for e in alterados}
+    fora = {e.id for e in apagados}
+    partes = [d for d in docs if ld.AMPLIADA in (d.aplicacao or {})]
+    for d in existentes.values():
+        d = depois.get(d.id, d)
+        a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
+        if d.id in fora or a.get("tipo") != ld.TIPO or ld.AMPLIADA in a:
+            continue
+        for p in partes:
+            if p.pavimento_id == d.pavimento_id and p.aplicacao["face"] == a.get("face") and set(p.aplicacao["lajes"]) & set(a.get("lajes") or ()):
+                res.avisos.append(f"{d.nome}: ainda traz as lajes {p.aplicacao[ld.AMPLIADA]}, que agora estão também na planta à parte; refaça "
+                                  "esta planta pelo cálculo para não contar o aço delas duas vezes")
 
 
 def _nomes(k) -> set:

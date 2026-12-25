@@ -352,6 +352,10 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     # D-2590: o TQS arma o bloco baixo para a carga com o aviso do ângulo da biela, em vez de recusar
     if any(pav.blocos for pav in getattr(edificio, "pavimentos", ())):
         saida.append(Criterio("blocos_bielas_rasas", True, "edifício", edificio.id, "TQS: bloco armado com aviso", data))
+    # D-2668 e D-2669: a leitura do momento na largura da RPU e a acomodação da ancoragem que o TQS usou na obra
+    if any(getattr(pav, "rpus", None) for pav in getattr(edificio, "pavimentos", ())):
+        from estructo.tqs.importar_rpus import criterios_das_rpus
+        saida += criterios_das_rpus(ed, edificio)
     return saida
 
 

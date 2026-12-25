@@ -61,6 +61,7 @@ class LajeProcessada:
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     radier: bool = False                                     # SE.4b: armada como radier (`fundacoes.radier`), fora da planta de lajes
+    passiva_rpus: object = None                              # VI.10e9: `passiva_rpus.Laje`, a protendida armada pelas RPUs
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
 
     @property
@@ -211,6 +212,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     from estructo.analitico import rampas
     juntas = rampas.juntas(edificio, pavimento_id, ocorrencia)
     recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
+    protendidas: list = []
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
@@ -222,8 +224,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         sob_rpus = pavplus.fracao_sob_rpus(pav, pt.ler(laje, pav.id, ocorrencia)) if pav.rpus else 0.0
         protendida = sob_rpus > pavplus.FRACAO_PROTENDIDA
         if protendida and laje.tipo != "Treliçada":             # D-2919: armá-la sem a protensão, como laje comum, seria errado
-            lp.erro = (f"{laje.nome}: laje protendida (RPUs em {round(100 * sob_rpus)} % da área): a armadura passiva de cada RPU está no "
-                       "editor de lajes protendidas (Elevação, modo Armaduras); na planta ela não entra nesta versão")
+            lp.erro = f"{laje.nome}: laje protendida sem a armadura passiva das RPUs"          # sai no fim (VI.10e9), depois das de concreto armado
+            protendidas.append((lp, laje))
             continue
         if laje.tipo == "Treliçada":
             if protendida:                                       # a vigota de fábrica tem a armadura dela de qualquer modo
@@ -363,6 +365,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
+    if protendidas:
+        _passiva_das_rpus(projeto, edificio, pav, ocorrencia, proc, protendidas, par, cob_viga, lam, nervuradas, dobra, dobra_viga, submultiplo)
     forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
     for lp in res.lajes.values():
         nd = lp.nervurada
@@ -371,6 +375,18 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         for e in (*estribos, *(fe.estribo for fe in lp.estribos_do_shaft)):
             e.forma = forma
     return res
+
+
+def _passiva_das_rpus(projeto, edificio, pav, ocorrencia, proc, protendidas, par, cob_viga, lam, nervuradas, dobra, dobra_viga, submultiplo) -> None:
+    """VI.10e9 (D-3100): as protendidas saem com a passiva de cada RPU em barras de laje (`lajes.passiva_rpus`)."""
+    from estructo.lajes import passiva_rpus as prp
+    opcoes = prp.Opcoes(
+        bitolas_nervura=nervuradas[0], barras_por_nervura=nervuradas[1],
+        bitolas_pilar=_bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id), dobra_extremo=dobra, dobra_viga=dobra_viga,
+        submultiplo=submultiplo, fracao_continuidade=float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
+        retorno_h=nervuradas[8])
+    prp.armar_no_pavimento(projeto, edificio, pav, ocorrencia, proc, protendidas, par, opcoes, cob_viga, _pilares_da_planta(edificio, pav),
+                           lambda lida: _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True), lam)
 
 
 def _medias(mom, painel, par, piso_md_min: bool, unica: bool, retangulos) -> None:

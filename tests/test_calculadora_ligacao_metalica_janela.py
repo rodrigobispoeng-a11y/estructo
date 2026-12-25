@@ -352,3 +352,21 @@ def test_animacao_vai_de_zero_a_carga_que_a_ligacao_leva(calc, tmp_path):
 def test_trelica_nao_tem_vao_nem_rigidez(calc):
     _tipo(calc, lt.TRELICA)
     assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()
+
+
+def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
+    """MET.13b: sem Calcular, ou com uma entrada mudada depois, o botão recusa; com o resultado, grava a ligação calculada."""
+    import ezdxf
+    recados = []
+    monkeypatch.setattr(calc.exportador, "_aviso", recados.append)
+    assert not calc.exportador.botao_dxf.isHidden()
+    assert calc.exportador.exportar_dxf(str(tmp_path / "a.dxf")) is None and len(recados) == 1
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.nome.setText("LM-07")
+    assert calc.calcular(), calc.erro.text()
+    (arquivo,) = calc.exportador.exportar_dxf(str(tmp_path / "a.dxf"))
+    escrito = [e.dxf.text for e in ezdxf.readfile(arquivo).modelspace().query("TEXT")]
+    assert "LM-07" in escrito and any("W 310 x 38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
+    calc.nome.setText("LM-08")
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()

@@ -175,8 +175,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         cabecalho.adicionar_acao(self.sugerir_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de ligação metálica", nome=lambda: self.nome.text().strip(),
-                                     memorial=self._lados_do_memorial).no_cabecalho(cabecalho)
-        self.exportador.botao_dxf.hide()                           # ainda não há detalhe da ligação
+                                     documentos=self.documentos_do_detalhe, memorial=self._lados_do_memorial).no_cabecalho(cabecalho)
+        self.exportador.botao_dxf.setToolTip("Exporta em DXF (R2018) a elevação, o corte, as chapas com os furos cotados e a lista de materiais")
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -973,6 +973,10 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._enquadrar = False
             self.vista.enquadrar()
         return True
+
+    def documentos_do_detalhe(self) -> list:
+        from estructo.aplicacoes import ligacao_metalica_desenho as de
+        return [de.documento(self.resultado, self.nome.text().strip(), de.perfis_dos(self.dados()))] if self.resultado is not None else []
 
     # --- cálculo -----------------------------------------------------------------------------------------------------
     def calcular(self) -> bool:

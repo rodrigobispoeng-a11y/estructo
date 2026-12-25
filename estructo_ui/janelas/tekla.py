@@ -1,0 +1,119 @@
+"""TK.1 (pedido do Eng. Rodrigo em 25/12/2026): a janela da ponte com o Tekla, para importar o modelo aberto nele ou enviar o edifício.
+
+Mostra o Tekla achado neste computador e o modelo aberto; o botão de concluir só libera com um modelo aberto. A ligação
+(`estructo.tekla.ponte_windows`) entra por parâmetro.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+)
+
+from estructo_ui.janelas.em_segundo_plano import executar
+
+EXPLICA = {
+    "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
+                "O modelo do Tekla não muda.",
+    "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
+}
+
+
+def nome_do_modelo(estado: dict) -> str:
+    return str(estado.get("modelo") or "").removesuffix(".db1")
+
+
+class DialogoTekla(QDialog):
+    def __init__(self, modo: str, ponte, edificio=None, pai=None) -> None:
+        super().__init__(pai)
+        self.modo, self.ponte = modo, ponte
+        self.estado: dict = {}
+        self.setObjectName("dialogoTekla")
+        self.setWindowTitle("Importar do Tekla" if modo == "importar" else "Enviar ao Tekla")
+        self.setMinimumWidth(560)
+        coluna = QVBoxLayout(self)
+        coluna.addWidget(self._texto(EXPLICA[modo]))
+        formulario = QFormLayout()
+        coluna.addLayout(formulario)
+        self.programa, self.modelo, self.pecas = QLabel("…"), QLabel("…"), QLabel("…")
+        linha = QHBoxLayout()
+        linha.addWidget(self.programa, 1)
+        self.verificar_de_novo = QPushButton("Verificar de novo")
+        self.verificar_de_novo.setAutoDefault(False)
+        self.verificar_de_novo.clicked.connect(self.verificar)
+        linha.addWidget(self.verificar_de_novo)
+        formulario.addRow("Tekla:", linha)
+        formulario.addRow("Modelo aberto:", self.modelo)
+        formulario.addRow("Peças no modelo:", self.pecas)
+        self.nome, self.apagar = QLineEdit(), QCheckBox("Apagar no Tekla as peças do Estructo que não estão neste edifício")
+        if modo == "importar":
+            self.nome.setPlaceholderText("Nome da obra nova")
+            self.nome.textChanged.connect(self._liberar)
+            formulario.addRow("Obra nova:", self.nome)
+        else:
+            formulario.addRow("Edifício:", QLabel(edificio.nome))
+            self.apagar.setToolTip("As peças que já vieram do Estructo e não estão mais neste edifício saem do modelo. As feitas no Tekla ficam.")
+            coluna.addWidget(self.apagar)
+        self.aviso = self._texto("")
+        self.aviso.setObjectName("avisoTekla")
+        coluna.addWidget(self.aviso)
+        coluna.addStretch(1)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.concluir = self.botoes.button(QDialogButtonBox.StandardButton.Ok)
+        self.concluir.setText("Importar" if modo == "importar" else "Enviar")
+        self.botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        coluna.addWidget(self.botoes)
+        self._liberar()
+
+    @staticmethod
+    def _texto(texto: str) -> QLabel:
+        rotulo = QLabel(texto)
+        rotulo.setWordWrap(True)
+        rotulo.setTextFormat(Qt.TextFormat.PlainText)
+        return rotulo
+
+    def verificar(self) -> None:
+        """Pergunta ao Tekla o que está aberto. A primeira vez leva alguns segundos (prepara a ponte)."""
+        erro = ""
+        try:
+            estado = executar(self.ponte.estado, "Procurando o Tekla…", self, self.windowTitle())
+        except Exception as e:   # noqa: BLE001 (qualquer falha da ponte vira aviso na janela)
+            estado, erro = {}, str(e)
+        self.mostrar_estado(estado, erro)
+
+    def mostrar_estado(self, estado: dict, erro: str = "") -> None:
+        self.estado = estado
+        ligado, modelo = bool(estado.get("ligado")), nome_do_modelo(estado)
+        self.programa.setText(f"Tekla Structures {estado.get('versao', '')}".strip() if ligado else "não está aberto")
+        self.modelo.setText(modelo or "nenhum")
+        self.modelo.setToolTip(str(estado.get("pasta") or ""))
+        pecas, daqui = int(estado.get("pecas") or 0), int(estado.get("do_estructo") or 0)
+        self.pecas.setText(f"{pecas}, sendo {daqui} do Estructo" if daqui else str(pecas) if modelo else "—")
+        if modelo and not self.nome.text():
+            self.nome.setText(modelo)
+        aviso = erro
+        if not erro and not modelo:
+            aviso = "Abra o Tekla Structures, entre na sua conta e abra o modelo. Depois clique em «Verificar de novo»."
+        elif not erro and self.modo == "importar" and not pecas:
+            aviso = "O modelo aberto no Tekla não tem peças."
+        elif not erro and self.modo == "enviar" and pecas > daqui:
+            aviso = (f"O modelo tem {pecas - daqui} peça(s) feitas no Tekla, que o envio não muda. Se este edifício veio desse modelo, "
+                     "envie para um modelo novo, senão as peças ficam em dobro.")
+        self.aviso.setText(aviso)
+        self._liberar()
+
+    def _liberar(self) -> None:
+        pronto = bool(nome_do_modelo(self.estado))
+        if self.modo == "importar":
+            pronto = pronto and int(self.estado.get("pecas") or 0) > 0 and bool(self.nome.text().strip())
+        self.concluir.setEnabled(pronto)

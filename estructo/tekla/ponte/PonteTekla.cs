@@ -1,6 +1,6 @@
 // Ponte do Estructo com o Tekla Structures (TK.1): lê e grava o modelo aberto no Tekla pela Open API, num arquivo JSON.
 //
-//   PonteTekla info                        estado do Tekla (aberto ou não, modelo, versão)
+//   PonteTekla info                        estado do Tekla (aberto ou não, modelo, versão, quantas peças)
 //   PonteTekla novo PASTA NOME             cria e abre um modelo novo
 //   PonteTekla catalogo SAIDA.json         perfis do catálogo do Tekla, com as medidas
 //   PonteTekla ler SAIDA.json              peças do modelo aberto
@@ -64,7 +64,7 @@ static class Executor
     public static void Rodar(string[] a)
     {
         string comando = a.Length > 0 ? a[0] : "info";
-        if (comando == "info") Console.WriteLine(json.Serialize(Info()));
+        if (comando == "info") Console.WriteLine(json.Serialize(Contado(Info())));
         else if (comando == "novo") Novo(a[1], a[2]);
         else if (comando == "catalogo") Salvar(a[1], Catalogo());
         else if (comando == "ler") Salvar(a[1], Ler());
@@ -90,6 +90,24 @@ static class Executor
             d["modelo"] = i.ModelName ?? "";
             d["pasta"] = i.ModelPath ?? "";
         }
+        return d;
+    }
+
+    // quantas peças o modelo tem e quantas delas o Estructo criou
+    static Dictionary<string, object> Contado(Dictionary<string, object> d)
+    {
+        if (!(bool)d["ligado"]) return d;
+        int todas = 0, daqui = 0;
+        ModelObjectEnumerator.AutoFetch = true;
+        ModelObjectEnumerator en = Aberto().GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Part) });
+        while (en.MoveNext())
+        {
+            if (!(en.Current is Part)) continue;
+            todas++;
+            if (Uda(en.Current, ID) != "") daqui++;
+        }
+        d["pecas"] = todas;
+        d["do_estructo"] = daqui;
         return d;
     }
 

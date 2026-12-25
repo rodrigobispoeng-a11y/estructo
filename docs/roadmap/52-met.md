@@ -39,7 +39,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
 
 - [x] MET.10 Resistência de parafuso, solda, furo e rasgamento pela NBR 8800 (6.2, 6.3 e 6.5), que verifica o que a análise entrega (D-3051)
-- [ ] MET.10b Chumbador e base de pilar (6.7), junto da placa de base da MET.14; parafuso autoatarraxante (14762, 10.5)
+- [x] MET.10b Chumbador e base de pilar (6.7), com a placa de base da MET.14b (D-3056)
+- [ ] MET.10c Parafuso autoatarraxante (14762, 10.5)
 - [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata
 - [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
@@ -51,7 +52,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa, parafuso e solda com a conta e memorial em PDF
 - [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
 - [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
-- [ ] MET.14 Modelos prontos que faltam: nó de treliça com chapa e placa de base sobre concreto
+- [x] MET.14b Placa de base com chumbadores sobre bloco de concreto: pressão no concreto e cortante por atrito, arruelas soldadas ou placa de
+  cisalhamento (D-3056)
+- [ ] MET.14c Nó de treliça com chapa
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
 **E. Cobertura metálica sobre o edifício**

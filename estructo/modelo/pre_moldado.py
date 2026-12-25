@@ -14,7 +14,8 @@ from estructo.normas.pre_moldados_9062 import (ELEMENTOS, FABRICACOES, FCK_MINIM
                                                cobrimento_minimo)
 
 MOLDADA_NO_LOCAL, PRE_MOLDADA = "Concreto moldado no local", "Concreto pré-moldado"
-TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA)
+METALICA = "Metálica"                  # MET.20a
+TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA, METALICA)
 FUNCIONALIDADE = "pre_moldados"
 SAQUE, LEVANTAMENTO = "saque", "levantamento"
 FASES = (SAQUE, LEVANTAMENTO)
@@ -52,6 +53,11 @@ def e_pre_moldado(edificio) -> bool:
     return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == PRE_MOLDADA
 
 
+def e_metalico(edificio) -> bool:
+    """MET.20a: vigas e pilares em perfil de aço; fundações e lajes seguem em concreto."""
+    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == METALICA
+
+
 def ligar_funcionalidade(projeto, edificio) -> bool:
     """O edifício pré-moldado liga a funcionalidade «Pré-moldados» do projeto. True quando ligou agora."""
     if not e_pre_moldado(edificio) or FUNCIONALIDADE in projeto.funcionalidades:
@@ -62,12 +68,13 @@ def ligar_funcionalidade(projeto, edificio) -> bool:
 
 def sem_dados_inativos(dados: dict) -> dict:
     """Dados do edifício (`asdict`) para assinatura e hash: no moldado no local, sem os campos do pré-moldado (nada os
-    lê, e o processamento gravado antes da PRE.3 continua valendo)."""
+    lê, e o processamento gravado antes da PRE.3 continua valendo); no metálico fica o tipo de estrutura."""
     if not dados.get("familias_consolo"):            # P.12e1c: o edifício sem consolo fica com a assinatura que tinha
         dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
-    return {k: v for k, v in dados.items() if k not in ("tipo_estrutura", "pre_moldado")}
+    fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
+    return {k: v for k, v in dados.items() if k not in fora}
 
 
 def criterios_lidos(edificio, criterios) -> list:
@@ -132,7 +139,7 @@ def _mpa(v: float) -> str:
 
 
 def validar(edificio) -> list[tuple[str, str]]:
-    """Erros (campo, mensagem) dos dados do pré-moldado. No moldado no local só o tipo é conferido."""
+    """Erros (campo, mensagem) dos dados do pré-moldado. Nos outros tipos só o tipo é conferido."""
     if edificio.tipo_estrutura not in TIPOS_ESTRUTURA:
         return [("tipo_estrutura", f"tipo de estrutura desconhecido ({edificio.tipo_estrutura}).")]
     dados = edificio.pre_moldado

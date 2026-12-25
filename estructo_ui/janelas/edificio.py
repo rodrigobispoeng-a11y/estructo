@@ -673,7 +673,8 @@ class JanelaEdificio(QDialog):
         self.tipo_estrutura.addItems(pm.TIPOS_ESTRUTURA)
         self.tipo_estrutura.setCurrentText(edificio.tipo_estrutura)
         self.tipo_estrutura.setToolTip("O concreto pré-moldado abre a aba Pré-moldados e liga a funcionalidade "
-                                       "Pré-moldados no projeto.")
+                                       "Pré-moldados no projeto. Na estrutura metálica ficam só as ferramentas de "
+                                       "aço, lajes, cargas e fundações.")
         formulario.addRow("Nome", self.nome)
         formulario.addRow("Uso", self.uso)
         formulario.addRow("Tipo de estrutura", self.tipo_estrutura)

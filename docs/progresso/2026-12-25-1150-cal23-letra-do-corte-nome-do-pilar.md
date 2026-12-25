@@ -8,3 +8,4 @@
   aparece sobreposição nova.
 - Testes: `tests/test_letra_do_corte_nome_do_pilar.py`, que falham na main. Medida: `tools/bench/letra_do_corte_vigas.py`.
 - Revisão independente: aprovada; dela saiu a linha da face do apoio, que para na seta que desceu.
+- VALIDADO por Eng. Rodrigo em 25/12/2026 (11h53, Cuiabá): ok visual nas capturas da V801, V149, V302 e V310.

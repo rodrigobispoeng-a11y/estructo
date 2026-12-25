@@ -86,7 +86,7 @@ def montar_grupos(edificio, agrupar: str = POR_PERFIL, ids=None) -> list[Grupo]:
         if ids is not None and e.id not in ids:
             continue
         perfis: dict[str, list[str]] = defaultdict(list)
-        if tipo == "Pilar":
+        if hasattr(e, "lances"):
             for lance in e.lances:
                 if lance.perfil:
                     perfis[lance.perfil].append(lance.pavimento_id)

@@ -18,6 +18,7 @@ from estructo.modelo.documentos_sob_demanda import ids_dos_documentos
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
 from estructo.modelo.barras_metalicas import BarraMetalica, validar_barra
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico, validar_conjuntos
+from estructo.modelo.nos_metalicos import NoMetalico, validar_no
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
 from estructo.modelo.vistas_trabalho import VistaTrabalho, validar_vistas_de_trabalho
@@ -359,6 +360,7 @@ class Edificio:
     perfis_cabos: list[Any] = field(default_factory=list)
     familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
     barras_metalicas: list[BarraMetalica] = field(default_factory=list)    # MET.20c: barras de aço em qualquer posição
+    nos_metalicos: list[NoMetalico] = field(default_factory=list)          # MET.20g: nós com vínculo, carga ou ainda sem barra
     conjuntos_metalicos: list[ConjuntoMetalico] = field(default_factory=list)      # MET.20d: macros que geraram barras (parâmetros)
     vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
@@ -818,7 +820,7 @@ class Projeto:
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
-                                      *e.conjuntos_metalicos, *e.vistas_trabalho) if isinstance(x.id, str))
+                                      *e.nos_metalicos, *e.conjuntos_metalicos, *e.vistas_trabalho) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
@@ -1408,6 +1410,11 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             p.extend(validar_barra(barra, f"{base}.barras_metalicas[{k}]"))
             if barra.nome and nomes_barras.count(barra.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.barras_metalicas[{k}].nome", f"{e.nome}: nome de barra repetido ({barra.nome})."))
+        nomes_nos = _Contagem([n.nome for n in e.nos_metalicos])                # MET.20g
+        for k, no in enumerate(e.nos_metalicos):
+            p.extend(validar_no(no, f"{base}.nos_metalicos[{k}]"))
+            if no.nome and nomes_nos.count(no.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.nos_metalicos[{k}].nome", f"{e.nome}: nome de nó repetido ({no.nome})."))
         p.extend(Problema(ERRO, f"{base}.conjuntos_metalicos", f"{e.nome}: {m}") for m in validar_conjuntos(e.conjuntos_metalicos))
         p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}

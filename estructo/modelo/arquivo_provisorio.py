@@ -23,6 +23,7 @@ from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.barras_metalicas import construir_barra
 from estructo.modelo.conjuntos_metalicos import construir_conjunto
+from estructo.modelo.nos_metalicos import construir_no
 from estructo.modelo.vistas_salvas import construir_vista_salva
 from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
@@ -299,6 +300,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "barras_metalicas": [construir_barra(x, lambda c, d, cam, i=i, k=k: _construir(
                                          c, d, f"edificios[{i}].barras_metalicas[{k}]"))
                                      for k, x in enumerate(e.get("barras_metalicas", []))],
+                "nos_metalicos": [construir_no(x, lambda c, d, cam, i=i, k=k: _construir(
+                                      c, d, f"edificios[{i}].nos_metalicos[{k}]"))
+                                  for k, x in enumerate(e.get("nos_metalicos", []))],
                 "conjuntos_metalicos": [construir_conjunto(x, lambda c, d, cam, i=i, k=k: _construir(
                                             c, d, f"edificios[{i}].conjuntos_metalicos[{k}]"))
                                         for k, x in enumerate(e.get("conjuntos_metalicos", []))],

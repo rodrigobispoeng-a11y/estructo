@@ -15,6 +15,7 @@ from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_paredes as vp
 from estructo.geometria.solidos import _casco_convexo
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pre_moldado as pm
 from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 
@@ -166,12 +167,13 @@ class Paredes:
         geo, recebe = _Geometria(snap), vt.recebem_vento(edificio)
         # os banzos de um pilar treliçado são um pilar só na divisão da fachada; a parede encosta nos de fora (D-3145)
         self._conjunto = {b.id: q.id for q in pilares_trelicados(edificio)[0] for b in q.banzos}
+        linha = bm.linhas_de_pilar(edificio)                # as barras emendadas na mesma reta são um pilar só (D-3180)
         prumo = []                                          # (pilar, barra, i, j) com o i embaixo ou em cima
         for b in snap.barras:
             if b.tipo == "portico" and b.origem and b.origem[0].elemento_id in recebe:
                 pi, pj, _comp = geo.trecho(b.id)
                 if abs(pj[2] - pi[2]) > 1e-3:
-                    prumo.append((b.origem[0].elemento_id, b, pi, pj))
+                    prumo.append((linha.get(b.origem[0].elemento_id, b.origem[0].elemento_id), b, pi, pj))
         cotas = [i.cota for i in inst]
         topo, pe = vt._nos_dos_pisos(snap, cotas, recebe), vt._nos_da_base(snap, cotas[0], recebe)  # noqa: SLF001
         ponta = {}                                          # nó → (barra, posição): a força no nó vai na ponta da barra

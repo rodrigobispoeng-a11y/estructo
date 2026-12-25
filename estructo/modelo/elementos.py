@@ -1991,6 +1991,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
         barras[antigo] = b.id
+    for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
+        x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
     from estructo.modelo.conjuntos_metalicos import trocar_id

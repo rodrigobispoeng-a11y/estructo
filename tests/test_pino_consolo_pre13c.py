@@ -147,6 +147,19 @@ def test_furo_junto_da_face(campos, excentricidade, junto):
     assert ("PRE-22" in {c for c, _m in pc.avisos(e)}) == junto
 
 
+@pytest.mark.parametrize("secao, alma, macico, fora, junto", (("I", 0.12, 0.0, 0.0, False), ("I", 0.12, 0.0, 0.03, True), ("I", 0.12, 0.0, 0.05, True),
+                                                              ("I", 0.08, 0.0, 0.0, True), ("I", 0.12, 0.6, 0.05, False), ("T", 0.12, 0.0, 0.05, True)))
+def test_furo_conta_o_concreto_da_alma(secao, alma, macico, fora, junto):
+    """Alma de 12 com o furo no meio: 6 − 1,9 = 4,1 cm de cada lado; 3 cm fora do eixo, 1,1. Na de 8, 2,1. Com o maciço na ponta, a largura toda."""
+    _p, e = pre_moldado_continuo((0.0, 8.0), 8.0, ((0, 0), (1, 180)))
+    v = e.pavimentos[1].vigas[0]
+    v.secao_peca, v.b, v.h, v.peca_alma, v.peca_macico = secao, 0.40, 0.80, alma, macico
+    for c, s in zip(e.pavimentos[1].consolos, (1, -1)):
+        c.rebaixo, c.afastamento = 0.81, s * fora
+    assert all(len(x.furos_pino) == 2 for x in vigas(e))
+    assert ("PRE-22" in {c for c, _m in pc.avisos(e)}) == junto
+
+
 def test_chamada_longe_da_letra_do_corte():
     """Viga I com maciço nas pontas, cortes A e B: a letra, à direita da seta, não cai na chamada do furo."""
     _p, e = pre_moldado_continuo((0.0, 8.0), 8.0, ((0, 0), (1, 180)))

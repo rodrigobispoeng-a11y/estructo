@@ -643,10 +643,25 @@ def diametro_do_furo(pino: float, criterio: float) -> float:
     return max(criterio, pino + FOLGA_DO_PINO)
 
 
+def _concreto_ao_lado(poligono, u: float) -> float:
+    """A menor distância na horizontal da linha em pé em `u` à face da seção, em toda a altura dela; 0 onde falta concreto na linha."""
+    from estructo.geometria.arestas_peca import _cortes
+    deitado = [(v, x) for x, v in poligono]
+    niveis = sorted({v for v, _x in deitado})
+    livre = math.inf
+    for a, b in zip(niveis, niveis[1:]):
+        if b - a < TOL:
+            continue
+        for v in (a + 1e-6, b - 1e-6):                     # entre dois vértices a face é reta: os extremos bastam
+            faces = _cortes(deitado, v)
+            livre = min(livre, max((min(u - x0, x1 - u) for x0, x1 in zip(faces[::2], faces[1::2])), default=0.0))
+    return max(livre, 0.0)
+
+
 def _furo_junto_da_face(peca, criterio: float) -> bool:
     for s, u, pino in peca.furos_pino:
         t = next(t for t in peca.trechos if t.s0 - TOL <= s <= t.s1 + TOL)
-        livre = min(s, peca.comprimento - s, u - t.u0, t.u1 - u) - diametro_do_furo(pino, criterio) / 2
+        livre = min(s, peca.comprimento - s, _concreto_ao_lado(t.poligono, u)) - diametro_do_furo(pino, criterio) / 2
         if livre < CONCRETO_NO_FURO - TOL:
             return True
     return False

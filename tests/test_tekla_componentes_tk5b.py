@@ -89,8 +89,8 @@ def test_placa_de_base(g):
 def test_talas(g):
     [x] = fazer(g, lgm.TALAS, g.v2, t_mesa=16.0, t_alma=8.0, folga=12.0, na_mesa=3, linhas=2, passo=70.0, borda=40.0, posicao=2000.0)
     novo, avisos = importar(g.e, x)
-    y = confere(novo, x, t_mesa=16.0, t_alma=8.0, folga=12.0, na_mesa=3, linhas=2, passo=70.0, borda=40.0, posicao=2000.0, internas=False, talas=lgm.MESAS_E_ALMA)
-    assert len(y.criadas) == len(x.criadas)
+    y = confere(novo, x, t_mesa=16.0, t_alma=8.0, folga=12.0, na_mesa=3, linhas=2, passo=70.0, borda=40.0, internas=False, talas=lgm.MESAS_E_ALMA)
+    assert len(y.criadas) == len(x.criadas) and len(y.pecas) == 2         # na volta, a viga emendada são duas
 
 
 def test_viga_soldada(g):

@@ -83,13 +83,14 @@ def test_pilar_intermediario_sem_repeticao(tmp_path):
     for k in falhas:
         assert f"item 4.1.{k}," in tc and f"item 4.1.{k}," in ti
     # o segundo lance repete as dimensões mínimas do primeiro; os passos dos dois lances saem em tabelas
-    assert "4.1.10 (dimensões mínimas e " in ti and "igual a 4.1.2." in ti and "igual a" not in tc
-    for titulo in ("4.1.1 e 4.1.9 Dados do lance", "4.1.3 e 4.1.11 Esbeltez", "4.1.5 e 4.1.13 Flexão composta",
+    # RE.3: as dimensões mínimas numa linha com os dois itens; dados e esbeltez dos lances na mesma tabela
+    assert "4.1.2 e 4.1.10 Dimensões mínimas e " in ti and "igual a" not in tc
+    for titulo in ("4.1.1 e 4.1.9 Dados do lance; esbeltez", "4.1.3 e 4.1.11 (esbeltez", "4.1.5 e 4.1.13 Flexão composta",
                    "4.1.6 e 4.1.14 Armadura longitudinal", "4.1.8 e 4.1.16 Força cortante"):
         assert titulo in ti, titulo
     assert "4.1.8 Compressão da biela" in ti and "4.1.16 Compressão da biela" in ti
     # disposições construtivas numa linha; solicitações só no completo
-    assert "Disposições construtivas" in ti and "Bitola mínima das" not in ti
+    assert "Bitola mínima das" not in ti
     assert "Bitola mínima das" in tc
     assert "solicitações de cálculo" in tc and "solicitações de cálculo" not in ti
     # o passo que não atende abre com a condição

@@ -80,22 +80,40 @@ def avisos_da_conferencia(projeto, edificio) -> list:
     return saida
 
 
-def secoes_do_memorial(projeto, edificio) -> list:
+def _lista_de_itens(itens) -> str:
+    """Código, item e, no OK, a observação inteira (ela pode trazer uma ressalva: «1 laje com furo conferida à mão»)."""
+    from estructo.memoria import limpar
+    return "; ".join(f"{it.codigo} {it.descricao}" + (f" [{limpar(it.observacao)}]" if it.situacao == OK and it.observacao else "")
+                     for it in itens) + "."
+
+
+def secoes_do_memorial(projeto, edificio, enxuto: bool = False) -> list:
     """A seção «Conferência do projeto» do memorial (`memoria.Secao`): a tabela de todos os itens com a situação e,
-    abaixo, os elementos de cada item em ALERTA."""
+    abaixo, os elementos de cada item em ALERTA. `enxuto` (RE.3, fora do Completo): na tabela só o que pede atenção; os itens
+    OK e os que o programa ainda não confere saem em duas linhas, com o código e o nome de cada um."""
     from estructo import memoria as me
     itens = conferir(projeto, edificio)
     if not itens:
         return []
+    from estructo.conferencia.lajes import MANUAL
     linhas = []
+    a_mao = [it for it in itens if enxuto and it.situacao == NAO_VERIFICAVEL and it.observacao == MANUAL]
+    certos = [it for it in itens if enxuto and it.situacao == OK]
     for it in itens:
+        if it in a_mao or it in certos:
+            continue
         obs = it.observacao if it.situacao != ALERTA else f"{len(it.ocorrencias)} ocorrência(s); ver abaixo"
         linhas.append([it.codigo, it.descricao, it.situacao, me.limpar(obs)])
     blocos = [me.Paragrafo("Conferência automática do modelo e dos detalhes pelos checklists de desenho de "
                            "referência do escritório. ALERTA pede a atenção do engenheiro e não muda resultado; NÃO "
-                           "VERIFICÁVEL fica para a conferência manual."),
-              me.Tabela(["Código", "Item conferido", "Situação", "Observação"], linhas,
-                        larguras=[0.15, 0.39, 0.17, 0.29])]
+                           "VERIFICÁVEL fica para a conferência manual.")]
+    if linhas:
+        blocos.append(me.Tabela(["Código", "Item conferido", "Situação", "Observação"], linhas,
+                                larguras=[0.15, 0.36, 0.21, 0.28]))
+    if a_mao:
+        blocos.append(me.Paragrafo(f"Ainda sem conferência automática, a conferir à mão ({len(a_mao)}): {_lista_de_itens(a_mao)}"))
+    if certos:
+        blocos.append(me.Paragrafo(f"Conferidos, OK ({len(certos)}): {_lista_de_itens(certos)}"))
     from estructo.memoria_enxuta import juntar_por_texto
     juntos = juntar_por_texto((oc.elemento, (it.codigo, me.limpar(oc.mensagem))) for it in itens if it.situacao == ALERTA
                               for oc in it.ocorrencias)                   # RE.1: a mesma ocorrência numa linha só

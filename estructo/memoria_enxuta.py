@@ -234,3 +234,70 @@ def hipoteses_uma_vez(textos: list[str], elemento: str, numero: str, vistas: dic
         else:
             iguais[vistas[chave]] = iguais.get(vistas[chave], 0) + 1
     return saida + [f"{'Igual à' if n == 1 else 'Iguais às'} do item {item} ({n})." for item, n in iguais.items()]
+
+
+_ARTIGOS = {"Viga": "às vigas", "Laje": "às lajes", "Sapata": "às sapatas", "Cortina": "às cortinas",
+            "Pilar": "aos pilares", "Bloco": "aos blocos", "Muro": "aos muros"}
+MINIMO_COMUNS = 3               # elementos do mesmo tipo a partir dos quais os dados iguais saem uma vez
+
+
+def _titulo_sem_local(titulo: str) -> str:
+    return titulo.split(": ", 1)[-1]
+
+
+def dados_comuns(memorias) -> tuple[dict[int, tuple[str, list]], list]:
+    """RE.3: os dados (concreto, aço, cobrimento, combinações…) com o mesmo valor em todos os elementos de um tipo saem
+    numa tabela só, antes do primeiro deles. Devolve ({posição do primeiro: (título, pares)}, memórias sem esses pares).
+    O dado que muda num elemento continua em todos, para nenhum valor ficar subentendido. As memórias recebidas não mudam."""
+    grupos: dict[tuple[str, str], list[int]] = {}
+    for i, m in enumerate(memorias):
+        if m.secoes and any(isinstance(b, me.ChaveValor) for b in m.secoes[0].blocos):
+            grupos.setdefault((m.elemento.split()[0], _titulo_sem_local(m.secoes[0].titulo)), []).append(i)
+    tabelas: dict[int, tuple[str, list]] = {}
+    saida = list(memorias)
+    for (tipo, titulo), quais in grupos.items():
+        if len(quais) < MINIMO_COMUNS:
+            continue
+        listas = [b.pares for i in quais for k, s in enumerate(memorias[i].secoes)
+                  if k == 0 or _titulo_sem_local(s.titulo) == titulo
+                  for b in s.blocos if isinstance(b, me.ChaveValor)]
+        comuns = [tuple(p) for p in listas[0] if all(tuple(p) in {tuple(x) for x in ps} for ps in listas)]
+        if len(comuns) < 2:
+            continue
+        tabelas[quais[0]] = (f"Dados comuns {_ARTIGOS.get(tipo, 'aos elementos')}", comuns)
+        for i in quais:
+            m = memorias[i]
+            blocos = []
+            for b in m.secoes[0].blocos:
+                if isinstance(b, me.ChaveValor):
+                    ficam = [p for p in b.pares if tuple(p) not in comuns]
+                    if not ficam:
+                        continue
+                    b = replace(b, pares=ficam)
+                blocos.append(b)
+            saida[i] = replace(m, secoes=[replace(m.secoes[0], blocos=blocos), *m.secoes[1:]])
+    return tabelas, saida
+
+
+def juntar_colunas(a, b):
+    """RE.3: dois grupos de seções em tabela (dados e esbeltez dos lances do pilar), sem verificação e com as mesmas linhas,
+    numa tabela só. A coluna de texto igual em todas as linhas do segundo vira nota. (colunas, linhas, notas) ou None quando
+    não dá para juntar. `a`, `b`: [(item, seção)]."""
+    if len(a) != len(b) or any(isinstance(x, me.Verificacao) for _n, s in (*a, *b) for x in s.blocos):
+        return None
+    if any(sa.resumo[1][0] != sb.resumo[1][0] for (_x, sa), (_y, sb) in zip(a, b, strict=True)):
+        return None
+    colunas, linhas, notas = list(a[0][1].resumo[0]), [list(s.resumo[1]) for _n, s in a], []
+    for j, c in enumerate(b[0][1].resumo[0]):
+        if j == 0:
+            continue
+        valores = [str(s.resumo[1][j]) for _n, s in b]
+        if max(map(len, valores)) > 14:
+            if len(set(valores)) > 1:
+                return None
+            notas.append(f"{c}: {valores[0]}")
+            continue
+        colunas.append(c)
+        for linha, v in zip(linhas, valores, strict=True):
+            linha.append(v)
+    return (colunas, linhas, notas) if len(colunas) <= 9 else None

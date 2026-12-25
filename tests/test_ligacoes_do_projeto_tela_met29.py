@@ -409,8 +409,11 @@ def test_criar_no_no_as_duas_opostas_diferentes(qtbot):
     calc = next(iter(j.ligacoes.calculadoras.values())).calc
     assert x.dois_detalhes and not calc.mesmo_detalhe and not calc.dois_lados.isEnabled() and not calc.desnivel.isEnabled()
     assert calc.viga.currentText() == "W 310 × 38,7"
+    calc._espera.stop()
+    calc.resultado = object()                               # como depois de calcular: ver a outra viga não muda a ligação
     calc.trocar_lado(True)
-    assert calc.viga.currentText() == "W 250 × 32,7"
+    assert calc.viga.currentText() == "W 250 × 32,7" and not calc._espera.isActive()
+    calc.resultado = None
     j.ligacoes.fechar()
 
 

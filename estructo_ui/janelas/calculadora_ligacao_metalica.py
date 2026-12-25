@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
@@ -957,7 +958,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._escrever(q)
         finally:
             self._trocando = False
-        if antes is not None and self.dados() == antes:                    # a mesma ligação: o resultado continua valendo
+        if antes is not None and gd.guardar(self.dados()) == gd.guardar(antes):  # a mesma ligação, sem contar o que o tipo não usa: o resultado continua valendo
             self._detalhar_arvore()
         else:
             self._entrada_mudou()

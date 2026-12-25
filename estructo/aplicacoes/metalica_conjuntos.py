@@ -58,7 +58,7 @@ CORTES_AO_LADO_MM = 620.0        # a vista até isto leva os cortes à direita; 
 MARGEM_MM = 14.0                 # o que fica de peça lisa de cada lado do que se detalha
 VAO_MM = 3.0                     # do trecho interrompido
 INTEIRA = -1.0                   # MET.30e: a peça toda, sem interrupção
-LISA_MIN_MM = 5.0                # MET.30e: da peça lisa de cada lado, por menor que seja o comprimento escolhido
+LISA_MIN_MM = 10.0               # MET.30e: da peça lisa de cada lado, por menor que seja o comprimento escolhido
 ENTRE_DEGRAUS = 80.0            # mm: referências mais perto do que isto, na escada, são uma
 MESMO_GRUPO = 300.0              # mm: chapas e furos do mesmo corte
 ES, EU, EV = np.eye(3)
@@ -186,7 +186,12 @@ def trechos(d: Desenho, escala: int, margem_mm: float = MARGEM_MM, inteira: Dese
     if mostrada == INTEIRA:
         return Trechos(*d.acabado, [], vao)
     if mostrada:
-        return _interrompida(d, _ocupa(d), _lisa_escolhida(inteira or d, escala), vao, vao)
+        toda = inteira or d
+        lisa = _lisa_escolhida(toda, escala)
+        cortes = _interrompida(toda, _ocupa(toda), lisa, vao, vao).cortes
+        (a, b), folga = d.acabado, LISA_MIN_MM * escala      # o pedaço se interrompe onde a peça, sem perder as pontas dele
+        dentro = [(max(x, a + folga), min(y, b - folga)) for x, y in cortes]
+        return Trechos(a, b, [(x, y) for x, y in dentro if y - x >= vao], vao)
     margem = margem_mm * escala
     return _interrompida(d, _ocupa(d), margem, vao, 2 * margem + vao)
 

@@ -97,7 +97,7 @@ def test_menos_que_as_chapas_mostra_o_minimo_e_avisa(galpao, folhas):  # noqa: F
     from estructo.aplicacoes import metalica_refazer as mr
     p, e = galpao
     r = mr.refazer(e, p.criterios, folhas["PL3"], interrupcao=(3.0, 1.0))
-    assert "e não 1: é o mais perto" in r.avisos[0]
+    assert "e não os 1 pedidos" in r.avisos[0]
 
 
 def test_com_titulo_e_escala_no_mesmo_passo(galpao, folhas):  # noqa: F811
@@ -207,8 +207,36 @@ def test_avisa_a_escala_e_o_que_nao_deu_e_volta_ao_padrao(galpao, folhas):  # no
     from estructo.aplicacoes import metalica_refazer as mr
     p, e = galpao
     r = mr.refazer(e, p.criterios, folhas["VG1"], interrupcao=(3.0, 5980.0))
-    assert "e não 5980: é o mais perto" in r.avisos[0] and "(era 1:5)" in r.avisos[1]
+    assert "e não os 5980 pedidos" in r.avisos[0] and "(era 1:5)" in r.avisos[1]
     s = Sessao(folhas["VG1"])
     s.fazer(mp.alterar(s.doc, "alma", vao=20.0, titulo=" ", refazer=_refazer(s, galpao)))
     s.fazer(mp.alterar(s.doc, "alma", vao=3.0, refazer=_refazer(s, galpao)))
     assert "interrupcao" not in s.doc.aplicacao
+
+
+def test_corte_parcial_interrompe_onde_a_peca(galpao, folhas, pecas):  # noqa: F811
+    """O pedaço de 30 a 5 800 mm da VG1 perde o mesmo trecho que a peça inteira; o que acaba dentro da interrupção guarda a ponta."""
+    d = copy.copy(pecas["VG1"].desenho)
+    d.interrupcao = (3.0, 900.0)
+    toda = mj.trechos(d, 5)
+    pedaco = copy.copy(d)
+    pedaco.acabado = (d.acabado[0] + 30.0, d.acabado[1] - 170.0)
+    assert mj.trechos(pedaco, 5, inteira=d).cortes == toda.cortes
+    pedaco.acabado = (d.acabado[0], d.acabado[0] + 3000.0)
+    assert mj.trechos(pedaco, 5, inteira=d).cortes == [(toda.cortes[0][0], d.acabado[0] + 3000.0 - 50.0)]
+
+
+def test_escolha_maior_que_a_peca_de_agora_nao_trava_o_titulo(folhas):  # noqa: F811
+    s = Sessao(folhas["VG1"])
+    s.doc.aplicacao["interrupcao"] = [3.0, 7000.0]           # a peça encurtou no modelo depois da escolha
+    s.fazer(mp.alterar(s.doc, "alma", titulo="NOVO"))
+    assert mp.ler(s.doc, "alma").titulo == "NOVO" and s.doc.aplicacao["interrupcao"] == [3.0, 7000.0]
+
+
+def test_o_minimo_nao_poe_uma_vista_sobre_a_outra_e_o_maximo_do_campo_e_a_peca_inteira(galpao, folhas):  # noqa: F811
+    um, dois = Sessao(folhas["VG1"]), Sessao(folhas["VG1"])
+    um.fazer(mp.alterar(um.doc, "alma", mostrada=1.0, refazer=_refazer(um, galpao)))
+    caixas = list(mp.molduras(um.doc).values())
+    assert not any(mp._cruzam(a, b) for i, a in enumerate(caixas) for b in caixas[i + 1:])
+    dois.fazer(mp.alterar(dois.doc, "alma", mostrada=5989.0, refazer=_refazer(dois, galpao)))
+    assert mp.ler(dois.doc, "alma").mostrada == mj.INTEIRA

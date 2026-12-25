@@ -794,7 +794,7 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
         if comprimento - aparece < 0.1:
             avisos.insert(0, "com essas medidas a peça sai inteira, sem interrupção")
         elif interrupcao[1] and abs(aparece - interrupcao[1]) > 1.0:
-            avisos.insert(0, f"aparecem {aparece:.0f} mm da peça, e não {interrupcao[1]:.0f}: é o mais perto que dá")
+            avisos.insert(0, f"aparecem {aparece:.0f} mm da peça, e não os {interrupcao[1]:.0f} pedidos")
     if ancoras.sairam:
         avisos.insert(0, "saiu do modelo: " + _contados(ancoras.sairam))
     if ancoras.mudou and vp._folha_do(doc) == vp.CHAPAS and not a.get("elementos") and _medidas(a["ancoras"]) != _medidas(novo.aplicacao["ancoras"]):

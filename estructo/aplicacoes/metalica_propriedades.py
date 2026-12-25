@@ -399,7 +399,7 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
     from estructo.aplicacoes import metalica_refazer as mr
     p, novo = ler(doc, nome), copy.deepcopy(doc)
     interrupcao = (p.vao if vao is None else float(vao), p.mostrada if mostrada is None else float(mostrada))
-    if interrupcao[1] >= p.comprimento > 0:
+    if mostrada is not None and interrupcao[1] >= p.comprimento - 0.5 > 0 and interrupcao[1] != p.mostrada:
         interrupcao = (interrupcao[0], mj.INTEIRA)
     if interrupcao != (p.vao, p.mostrada):
         if p.vao is None:

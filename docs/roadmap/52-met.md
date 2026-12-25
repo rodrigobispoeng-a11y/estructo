@@ -64,7 +64,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14f Viga na alma do pilar, viga em viga com recorte e barra de treliça de uma cantoneira só ou de perfil U (pedido da frente que cria a
   ligação a partir do nó do modelo) (D-3234, D-3235)
 - Catálogo das ligações do Tekla (pedido do Eng. Rodrigo, 25/12/2026), em `docs/inventario/ligacoes-tekla.md`; um bloco por vez, na ordem:
-- [ ] MET.14g Vigas dos dois lados do apoio: pilar ou viga de apoio com uma viga de cada lado, na mesma conta (10 componentes)
+- [ ] MET.14g Vigas dos dois lados do apoio: pilar ou viga de apoio com uma viga de cada lado, na mesma conta (10 componentes) (D-3236)
 - [ ] MET.14h Mísula, joelho e cumeeira: pórtico de galpão (6 componentes)
 - [ ] MET.14i Ligação rígida com chapas de mesa: chapas nas mesas soldadas ou parafusadas, reforço da alma do pilar (9 componentes)
 - [ ] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes)

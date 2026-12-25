@@ -405,3 +405,27 @@ def test_embaixo_da_chapa_so_o_numero_e_a_escala():
     assert chapa.furos == f"{len(p.furos.posicoes)} furos ø 20,6"
     assert t.count("P1") == 1 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # lista; lista e furação da alma
     assert sum(x.startswith("P1 - Ch ") for x in t) == 1 and "FURAÇÃO: alma (Viga)" in t
+
+
+def _dos_dois(tipo: str, apoio: str, outra: str | None) -> lt.Parametros:
+    p = parametros(tipo) if apoio == lt.MESA else _apoiada(tipo, apoio)
+    p = lt.sugerir_outra(p, outra and lt.Barra("Viga", se.secao(outra), ACO))
+    p.outra.casos = dict(p.casos)
+    return p
+
+
+@pytest.mark.parametrize("outra", [None, "W 250 × 32,7"])
+@pytest.mark.parametrize("tipo, apoio", [(t, a) for t in lt.DOS_DOIS_LADOS for a in lt.APOIOS_DO_TIPO[t]])
+def test_vigas_dos_dois_lados_no_detalhe(tipo, apoio, outra):
+    """MET.14g: um corte quando os lados são iguais e dois quando não, sem texto em cima de outro, e a lista com os parafusos dos dois lados."""
+    p = _dos_dois(tipo, apoio, outra)
+    g = lt.montar(p)
+    doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert not _sobrepostos(doc) and ("CORTE B-B" in t) is (outra is not None) and "CORTE A-A" in t
+    assert sum(q.n for q in de.lista_de_materiais(g) if q.descricao.startswith("Parafuso")) == len(g.parafusos)
+    caixas = [(o.anotacao.texto, _caixa(o)) for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and ETIQUETA.match(o.anotacao.texto)]
+    riscos = [LineString(np.array(o.primitiva.pontos) / (de.ESCALA / 100)) for o in doc.objetos if o.primitiva is not None and len(o.primitiva.pontos) > 1]
+    assert not [x for x, c in caixas if any(c.intersects(r) for r in riscos)]
+    if outra:
+        assert "W 250x32,7" in t

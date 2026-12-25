@@ -388,7 +388,7 @@ def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
     assert calc.calcular(), calc.erro.text()
     (arquivo,) = calc.exportador.exportar_dxf(str(tmp_path / "a.dxf"))
     escrito = [e.dxf.text for e in ezdxf.readfile(arquivo).modelspace().query("TEXT")]
-    assert "LM-07" in escrito and any("W 310 x 38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
+    assert "LM-07" in escrito and any("W 310x38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
     calc.nome.setText("LM-08")
     calc.t_chapa.setValue(calc.t_chapa.value() + 3)
     assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()
@@ -442,3 +442,61 @@ def test_barra_de_uma_peca_ou_de_u(calc):
     calc.abas.setCurrentWidget(calc.parafusos)
     calc._lados_do_memorial()
     assert "D-3235" in calc.nota.text()
+
+
+def test_vigas_dos_dois_lados_vao_e_voltam_nos_campos(calc):
+    """MET.14g: a outra começa igual à primeira; cada lado guarda perfil, medidas e esforços, e a conta recebe os dois, seja qual for o lado nos campos."""
+    _tipo(calc, lt.TOPO)
+    assert not calc.lado.isVisibleTo(calc)
+    calc.dois_lados.setChecked(True)
+    p = calc.dados()
+    assert p.outra.viga == p.viga and p.outra.casos == p.casos and cj.OUTRA_VIGA in calc._itens
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    calc.casos.item(0, 5).setText("-3")
+    de_la = calc.dados()
+    assert de_la.viga.secao.nome != "W 250 × 32,7" and de_la.outra.viga.secao.nome == "W 250 × 32,7"
+    assert de_la.outra.casos["ELU 1"][4] == pytest.approx(-3 * 9.80665) and de_la.casos == p.casos
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.trocar_lado(False)
+    assert calc.dados() == de_la and calc.viga.currentText() == p.viga.secao.nome
+    calc.dois_lados.setChecked(False)
+    assert calc.dados().outra is None and cj.OUTRA_VIGA not in calc._itens
+
+
+def test_campo_que_nao_se_le_segura_a_troca_de_lado(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.casos.item(0, 3).setText("abc")
+    calc.trocar_lado(True)
+    assert not calc._no_outro and calc.lado.currentData() is False and "abc" in calc.erro.text()
+
+
+def test_tipo_sem_outro_lado_tira_a_outra_viga(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    _tipo(calc, lt.BASE)
+    assert calc.dados().outra is None and not calc.dois_lados.isVisibleTo(calc) and not calc.dois_lados.isChecked()
+
+
+def test_memorial_e_verificacao_dizem_as_duas_vigas(calc):
+    _tipo(calc, lt.CANTONEIRAS)
+    _apoio(calc, lt.VIGA)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    assert calc.calcular(), calc.erro.text()
+    calc._lados_do_memorial()
+    assert calc.nota_outra.text().startswith("Viga deste lado: ") and "Vz = " in calc.nota_outra.text()
+    assert {b.barra for b in calc.resultado.ligacao.extremos if not b.preso} == {"Viga", f"Viga{lt.OUTRO}"}
+
+
+def test_filas_do_apoio_diferentes_das_da_viga(calc):
+    """Com uma viga mais baixa do outro lado, a aba do apoio pode ter menos filas do que a da viga."""
+    _tipo(calc, lt.CANTONEIRAS)
+    calc.alturas.setText("90; 30; -30; -90")
+    calc.alturas_apoio.setText("90; 30; -30")
+    p = calc.dados()
+    assert sorted({z for _, z in p.furos.posicoes}) == [-90, -30, 30, 90] and sorted({z for _, z in p.furos_mesa.posicoes}) == [-30, 30, 90]
+    calc.alturas_apoio.clear()
+    assert len(calc.dados().furos_mesa.posicoes) == 8

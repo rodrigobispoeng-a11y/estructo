@@ -638,12 +638,14 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.combo_escala.setEditText(pl.texto_da_escala(self.vista.doc.escala))
         self.combo_escala.blockSignals(False)
 
+    definir_escala = staticmethod(cd.definir_escala)          # o editor das peças metálicas tem o dele (MET.30b)
+
     def trocar_escala(self, n) -> bool:
         if n is None:
             self.mensagem.setText("Escala: digite 1:N")
             self._mostrar_escala_do_detalhe()
             return False
-        feito = self.vista.comando_documento(cd.definir_escala, n)
+        feito = self.vista.comando_documento(self.definir_escala, n)
         self._mostrar_escala_do_detalhe()
         if feito:
             self.mensagem.setText(f"Escala do detalhe: 1:{int(self.vista.doc.escala)}")

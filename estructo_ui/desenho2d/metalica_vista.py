@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QGraphicsPathItem
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
+from estructo.desenho import projecao_metalica as pj
 from estructo_ui.desenho2d.documento_vista import COR_SELECAO, Z_GRIP, VistaDocumento, caminho_da_primitiva
 
 
@@ -58,6 +59,8 @@ class VistaMetalica(VistaDocumento):
                       ("Mover linha de cota", pede("Mover linha de cota")), ("Combinar com outra", pede("Combinar cotas"))]
         if o.anotacao is not None and o.anotacao.tipo in ("Marca", "Solda") and len(o.anotacao.pontos) > 1:
             acoes.append(("Arrumar posição", pede("arrumar")))
+        if ident in pj.vista_do_objeto(self.doc):
+            acoes.append(("Mover vista", pede("Mover vista")))
         return [*acoes, ("Mover", pede("mover")), ("Copiar", pede("copiar")), ("Apagar", pede("apagar"))]
 
     # --- grips da corrente --------------------------------------------------------------------------------------------
@@ -127,7 +130,7 @@ class VistaMetalica(VistaDocumento):
     def executar(self, dif) -> bool:
         """A corrente refeita continua escolhida: dá para arrastar outro grip em seguida."""
         era = self._corrente_escolhida() is not None
-        feito = super().executar(dif)
+        feito = super().executar(pj.com_as_vistas_vivas(self.doc, dif))
         if feito and era and dif.apagados and dif.criados and self.ferramenta is None:
             self.selecionar([dif.criados[0].id])
         return feito

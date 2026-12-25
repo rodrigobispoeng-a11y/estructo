@@ -65,6 +65,7 @@ class _Folha(sd._Folha):
         self.x0 = self.y0 = 0.0
         self.k = 1.0
         self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self.com_meio = False                     # MET.30b: as correntes escrevem o meio milímetro (12,5)
         self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
     def texto(self, nivel, texto, centro, altura_mm=sd.TEXTO_MM, angulo=0.0, alinhar="centro") -> None:

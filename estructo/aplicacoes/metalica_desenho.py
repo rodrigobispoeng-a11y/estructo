@@ -53,6 +53,7 @@ from estructo.aplicacoes.metalica_folha import (
     _unicos,
 )
 from estructo.aplicacoes.sapata_desenho import N_TITULO
+from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
@@ -281,6 +282,44 @@ def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
     """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
     o = _obra(edificio, criterios, fb.fabricacao(edificio, criterios))
     return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
+
+
+def marca_da_chapa(o, doc) -> str:
+    """A marca de agora da chapa do desenho: a das chapas do modelo que ele mostra ou, na dos critérios, que não é de nenhuma, a mesma."""
+    a, formas = doc.aplicacao, o.f.formas_do_modelo
+    achadas = Counter(m for i in a.get("elementos") or () if i in formas and (m := o.f.chapas.get(formas[i])))
+    if achadas:
+        return a["marca"] if a["marca"] in achadas else achadas.most_common(1)[0][0]
+    if a.get("elementos") or a["marca"] not in o.f.chapas.values():
+        raise cd.ComandoRecusado(f"a chapa {a['marca']} não existe mais no modelo")
+    return a["marca"]
+
+
+def marca_do_conjunto(o, doc) -> fb.Marca:
+    """O conjunto de agora do desenho: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
+    a, marcas = doc.aplicacao, [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    m, meus = next((m for m in marcas if m.marca == a["marca"]), None), set(a.get("elementos") or ())
+    if m is None or meus and not meus & set(mj.ids_do_modelo(o, m)):
+        m = max(marcas, key=lambda m: len(meus & set(mj.ids_do_modelo(o, m))), default=None)
+        if m is None or not meus & set(mj.ids_do_modelo(o, m)):
+            raise cd.ComandoRecusado(f"a peça {a['marca']} não existe mais no modelo")
+    return m
+
+
+def desenho_da_peca(edificio, criterios, doc):
+    """MET.30b: (o desenho do conjunto, da peça simples ou da chapa de `doc` como sai agora, a peça dele)."""
+    from estructo.aplicacoes import metalica_vistas_da_peca as vp
+    from estructo.desenho import folhas_metalicas as fm
+    o, a = _obra(edificio, criterios, fb.fabricacao(edificio, criterios)), doc.aplicacao
+    limites = fm.limites(criterios)
+    if vp._folha_do(doc) == CHAPAS:
+        peca = vp.na_fabricacao(o, marca_da_chapa(o, doc), chapa=True)
+        k, c = next((k, c) for k, (c, m) in enumerate(o.f.chapas.items()) if m == peca.marca)
+        return mj.chapa(o, c, peca.marca, k, _cabecalho, limites.get(CHAPAS)), peca
+    m, marcas = marca_do_conjunto(o, doc), [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    simples = bool(a.get("peca_simples"))
+    novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
+    return novo, vp.na_fabricacao(o, m.marca, simples)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------

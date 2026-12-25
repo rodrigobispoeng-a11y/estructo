@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import copy
 import math
+import uuid
 from collections.abc import Iterable
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import documento as dd
+from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import simbolos_metalica as sm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _ponto
@@ -724,10 +726,21 @@ class VistaDeDetalhe(MarcaDeDetalhe):
         return dif
 
 
-def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta: _Metalica) -> cd.DiferencaDocumento:
-    """Os traços da peça dentro do círculo, ampliados em `k`, em volta de `lugar`."""
+def projecao_do_detalhe(mae: dict | None, ident: str, c: Ponto, r: float, lugar: Ponto, k: float) -> dict:
+    """A projeção da região ampliada em volta de `lugar`, pela da vista de onde ela sai."""
+    def leva(q) -> list[float]:
+        return [lugar[0] + (q[0] - c[0]) * k, lugar[1] + (q[1] - c[1]) * k]
+    mae = mae or {"direita": [1.0, 0.0, 0.0], "cima": [0.0, 1.0, 0.0], "o": [0.0, 0.0], "k": 1.0, "eixo": "", "passos": []}
+    n = 1 if mae["eixo"] == "y" else 0
+    return {"nome": pj.CRIADA + ident, "direita": list(mae["direita"]), "cima": list(mae["cima"]), "o": leva(mae["o"]), "k": k * float(mae["k"]), "eixo": mae["eixo"],
+            "caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k], "passos": [[leva((x, x))[n], s] for x, s in mae["passos"]], "faixas": []}
+
+
+def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta: _Metalica, refeita: dict | None = None) -> cd.DiferencaDocumento:
+    """Os traços da peça dentro do círculo, ampliados em `k`, em volta de `lugar`. `refeita` (MET.30b): a definição de uma já feita, que se
+    desenha de novo sem a marca, que continua no desenho."""
     from shapely.geometry import LineString, Point, Polygon
-    mm, letra = doc.escala / 1000.0, letra_livre(doc)
+    mm, letra = doc.escala / 1000.0, refeita["letra"] if refeita else letra_livre(doc)
     if r < 1e-6 or not 1.0 < k <= 20.0:
         raise cd.ComandoRecusado("o detalhe precisa de um círculo com raio e de uma ampliação entre 1 e 20")
     disco = Point(*c).buffer(r, 64)
@@ -767,22 +780,168 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
         raise cd.ComandoRecusado("não há peça dentro do círculo")
     alto = lugar[1] - r * k
     escala = doc.escala / k
-    marca = MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
+    marca = [] if refeita else MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
     titulo = [ferramenta._marca(doc, f"DETALHE {letra}", [(lugar[0], alto - 5.0 * mm)], "Linha"),
               ferramenta._marca(doc, "ESCALA 1:" + cm.escrever(escala), [(lugar[0], alto - 9.0 * mm)])]
     titulo[0].anotacao.altura_texto = SUBTITULO_MM
     contorno = dd.ObjetoDesenho(ferramenta._nivel(doc), Primitiva("Círculo", [lugar], raio=r * k))
     dif = cd.criar(doc, [*novos, contorno, *titulo, *marca])
-    mae = cm.vista_no_ponto(doc, c) or {}
-    eixo = {"x": 0, "y": 1}.get(mae.get("eixo") or "")
-    passos = [[leva((x, x))[eixo], s] for x, s in mae.get("passos") or ()] if eixo is not None else []
-    vista = {"caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k], "eixo": mae.get("eixo") or "",
-             "k": k * float(mae.get("k") or 1.0), "passos": passos}
-    pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in (doc.aplicacao or {}).get("pecas_no_desenho") or ()
-             if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
     antes = copy.deepcopy(doc.aplicacao or {})
-    depois = {**antes, "vistas": [*(antes.get("vistas") or ()), vista], **({"pecas_no_desenho": [*antes["pecas_no_desenho"], *pecas]} if pecas else {})}
+    depois = {**antes}
+    pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in antes.get("pecas_no_desenho") or ()
+             if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
+    if antes.get("projecoes"):                               # desenho de peça: a vista fica registrada para o refazer do modelo
+        mae = pj.projecao_no_ponto(doc, c)
+        ident = refeita["id"] if refeita else uuid.uuid4().hex
+        depois["projecoes"] = [*antes["projecoes"], projecao_do_detalhe(mae, ident, c, r, lugar, k)]
+        depois["vistas"] = pj.todas_as_vistas(depois)
+        depois["criadas"] = [*(antes.get("criadas") or ()), {**(refeita or {}), "id": ident, "tipo": "detalhe", "letra": letra, "titulo": f"DETALHE {letra}", "k": k,
+                             "centro": [list(c)], "raio": r, "mae": mae["nome"] if mae else "", "objetos": [o.id for o in [*novos, contorno, *titulo]],
+                             "marcas": refeita["marcas"] if refeita else [o.id for o in marca]}]
+    else:
+        mae = cm.vista_no_ponto(doc, c) or {}
+        eixo = {"x": 0, "y": 1}.get(mae.get("eixo") or "")
+        passos = [[leva((x, x))[eixo], s] for x, s in mae.get("passos") or ()] if eixo is not None else []
+        depois["vistas"] = [*(antes.get("vistas") or ()), {"caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k],
+                                                           "eixo": mae.get("eixo") or "", "k": k * float(mae.get("k") or 1.0), "passos": passos}]
+    if pecas:
+        depois["pecas_no_desenho"] = [*antes["pecas_no_desenho"], *pecas]
     return cd.DiferencaDocumento("Vista de detalhe", doc.id, criados=dif.criados, propriedades=(("aplicacao", antes, depois),))
+
+
+# --- vistas tiradas do modelo (MET.30b) -------------------------------------------------------------------------------------
+class _DoModelo(_Metalica):
+    """`peca`: a do modelo (`metalica_vistas_da_peca.Peca`), que a janela procura ao ligar a ferramenta. O último clique põe a vista."""
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int = 10, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
+        super().__init__(nivel, **opcoes)
+        if peca is None:
+            raise cd.ComandoRecusado("abra o desenho da peça pelo projeto para criar vistas dela")
+        self.peca, self.escala, self.cotas, self.ocultas = peca, int(escala), bool(cotas), bool(ocultas)
+        self.definicao: dict | None = None
+        self._feita = None                                  # a vista desenhada, com o meio dela na origem
+
+    def _desenhar(self, doc) -> None:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        feita = vp.desenhar(self.peca, self.definicao, doc.escala)
+        x0, y0, x1, y1 = feita.caixa
+        self._feita = feita.movida(-(x0 + x1) / 2, -(y0 + y1) / 2)
+
+    def previa(self, cursor):
+        return []
+
+    def _da_vista(self, cursor) -> list:
+        """Os traços da vista no cursor, sem os textos: mais leve para arrastar."""
+        x, y = _ponto(cursor)
+        return [dd.ObjetoDesenho(o.nivel, Primitiva(o.primitiva.tipo, [(a + x, b + y) for a, b in o.primitiva.pontos], raio=o.primitiva.raio, fechada=o.primitiva.fechada))
+                for o in self._feita.objetos if o.primitiva is not None]
+
+
+class CriarCorte(_DoModelo):
+    """A linha de corte numa vista, o lado para onde se olha e o lugar: o corte sai do modelo, com a marca na vista de onde ele foi tirado.
+    `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
+    nome = PREFIXO + "Criar corte"
+    pedidos = ("Começo da linha de corte", "Fim da linha de corte", "Lado para onde se olha", "Onde fica o corte")
+
+    def __init__(self, *args, profundidade: float = 0.0, **opcoes) -> None:
+        super().__init__(*args, **opcoes)
+        self.profundidade = float(profundidade)
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        if len(self.pontos) < 3:
+            self.definicao = self._feita = None
+
+    def previa(self, cursor):
+        return [Primitiva("Linha", [self.pontos[0], _ponto(cursor)])] if len(self.pontos) == 1 else []
+
+    def _marca_na_mae(self, doc, lado, letra: str) -> list:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        return vp.marca_do_corte(doc, *self.pontos[:2], lado, letra)
+
+    def objetos_da_previa(self, doc, cursor):
+        if len(self.pontos) == 2:
+            return self._marca_na_mae(doc, _ponto(cursor), letra_livre(doc))
+        return [*self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), *self._da_vista(cursor)] if self._feita is not None else []
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        if len(self.pontos) == 3:
+            try:
+                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala, self.profundidade, self.cotas, self.ocultas)
+                self._desenhar(doc)
+            except cd.ComandoRecusado:
+                self.pontos.pop()
+                self.definicao = self._feita = None
+                raise
+            return None
+        if len(self.pontos) < 4:
+            return None
+        dif = vp.inserir(doc, self.definicao, self._feita.movida(*self.pontos[3]), self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), "Criar corte")
+        self.terminou = True
+        return dif
+
+
+class CriarVista(_DoModelo):
+    """A peça vista de outro lado (`olhar`: um de `metalica_vistas_da_peca.olhares` ou de `isometricas`), posta com um clique."""
+    nome = PREFIXO + "Criar vista"
+    pedidos = ("Onde fica a vista",)
+
+    def __init__(self, *args, olhar: str = "", **opcoes) -> None:
+        super().__init__(*args, **opcoes)
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala, self.cotas, self.ocultas)
+
+    def preparar(self, doc) -> None:
+        """A tela chama ao ligar a ferramenta: a vista já vem no cursor."""
+        self._desenhar(doc)
+
+    def objetos_da_previa(self, doc, cursor):
+        if self._feita is None:
+            self._desenhar(doc)
+        return self._da_vista(cursor)
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        if self._feita is None:
+            self._desenhar(doc)
+        dif = vp.inserir(doc, self.definicao, self._feita.movida(*self.pontos[0]), (), "Criar vista")
+        self.terminou = True
+        return dif
+
+
+class MoverVista(_Metalica):
+    """A vista inteira, com as cotas e as marcas dela, noutro lugar do desenho."""
+    nome = PREFIXO + "Mover vista"
+    pedidos = ("Clique na vista", "Para onde ela vai")
+    recusa_repetido = True
+
+    def _alvo(self, doc) -> dict | None:
+        return pj.projecao_no_ponto(doc, self.pontos[0]) if self.pontos else None
+
+    def previa(self, cursor):
+        return super().previa(cursor) if self.pontos else []
+
+    def objetos_da_previa(self, doc, cursor):
+        v = self._alvo(doc)
+        if v is None:
+            return []
+        dx, dy = (b - a for a, b in zip(self.pontos[0], _ponto(cursor)))
+        x0, y0, x1, y1 = v["caixa"]
+        return [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", [(x + dx, y + dy) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], fechada=True))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        v = self._alvo(doc)
+        if v is None:
+            self.pontos.clear()
+            raise cd.ComandoRecusado("clique numa vista da peça")
+        if len(self.pontos) < 2:
+            return None
+        (a, b), (c, d) = self.pontos
+        dif = pj.mover_vista(doc, v["nome"], c - a, d - b)
+        self.terminou = True
+        return dif
 
 
 # --- linhas -----------------------------------------------------------------------------------------------------------------
@@ -1041,4 +1200,4 @@ def marca_editavel(doc, ident: str) -> cd.DiferencaDocumento | None:
 FERRAMENTAS.update({c.nome: c for c in (
     CotaHorizontal, CotaVertical, CotaOrtogonal, CotaLivre, CotaParalela, CotaPerpendicular, CotaAcumulada, CotaAngular, CotaCurva, CotaRaio, CotaDiametro,
     AdicionarPonto, RemoverPonto, MoverLinhaDeCota, CombinarCotas, Solda, MarcaDaPeca, NotaAssociativa, MarcaDeFuros, Texto, TextoComLinha, Nivel, Revisao,
-    MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})
+    CriarCorte, CriarVista, MoverVista, MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})

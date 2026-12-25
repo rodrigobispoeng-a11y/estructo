@@ -1,0 +1,160 @@
+"""D-2934 (VI.11f3): as linhas da nervurada bidirecional com furos fora do caso da moldura, como o TQS.
+
+Oráculos: larguras e eixos de tira lidos no superelemento do Modelo VI da OBRA-7 (V22, FOR0010MSE.GRE), as linhas da L5 do FOR0003M.GRE
+do EST-OP-LAJES (V25, os mesmos números do teste da D-2616) e uma laje pequena contada à mão.
+"""
+import math
+
+import pytest
+
+from estructo.lajes import particao_bi as pb
+from tests.test_grelha_nervurada_bi_furo_d2616 import GRE, _grelha, _linhas
+
+INF = math.inf
+
+
+def _ret(x0, x1, y0, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def test_larguras_e_eixos_do_superelemento_do_tqs():
+    """Duas colunas de cubetas (41,655 a 42,125 e 42,275 a 42,745) e as bordas de três furos: as nove linhas x = c do TQS."""
+    cubetas = [(41.655, 42.125, 0, 1), (42.275, 42.745, 0, 1)]
+    furos = [_ret(41.912, 42.082, 2.05, 2.55), _ret(42.007, 42.457, 0.15, 1.0), _ret(42.382, 42.552, 2.05, 2.55)]
+    tiras = pb.dividir((41.655, 42.745), cubetas, furos, "y", 0.15)
+    do_tqs = [(41.783, .257), (41.960, .095), (42.045, .075), (42.104, .043), (42.200, .150), (42.328, .107), (42.420, .075),
+              (42.505, .095), (42.649, .193)]
+    assert [(t.eixo, t.b) for t in tiras] == [(pytest.approx(c, abs=1.01e-3), pytest.approx(b, abs=1e-3)) for c, b in do_tqs]
+    assert [t.nervura for t in tiras] == [False] * 4 + [True] + [False] * 4          # só a nervura que nenhum furo toca continua T
+
+
+@pytest.mark.parametrize("face, cubeta, do_tqs", [
+    (25.935, 26.775, [(26.235, .60), (26.655, .24)]),                                # 0,84 m
+    (25.585, 26.775, [(25.885, .60), (26.480, .59)]),                                # 1,19 m
+    (54.485, 54.835, [(54.660, .35)]),
+])
+def test_faixa_larga_da_ponta_em_tiras_de_60(face, cubeta, do_tqs):
+    tiras = pb.dividir((face, cubeta + 0.47), [(cubeta, cubeta + 0.47, 0, 1)], [], "y", 0.15)[:-1]
+    assert [(t.eixo, t.b) for t in tiras] == [(pytest.approx(c, abs=1.5e-3), pytest.approx(b, abs=1e-3)) for c, b in do_tqs]
+
+
+def test_a_l5_do_modelo_padrao_da_as_linhas_do_gre():
+    """O caso da moldura é um caso da partição: furo 7,00 a 8,00 m, cubetas de 44,9 cm a cada 60,95 cm, 3 × 3 a menos, vigas de 15 cm
+    nos eixos 5 e 10."""
+    e, b = 0.6095, 0.6095 - 0.1605
+    eixos = [7.5 + (i - 3) * e for i in range(7)]
+    cubetas = [(x - b / 2, x + b / 2, y - b / 2, y + b / 2) for i, x in enumerate(eixos) for j, y in enumerate(eixos)
+               if not (2 <= i <= 4 and 2 <= j <= 4)]
+    furo = _ret(7, 8, 7, 8)
+    tiras = pb.tiras({d: (5.075, 9.925) for d in "xy"}, {d: 0.1605 for d in "xy"}, cubetas, [furo], _ret(5, 10, 5, 10),
+                     lambda p: None if all(5.075 < v < 9.925 for v in p) else "viga")
+    for d in "xy":
+        achado = {t.eixo: t for t in tiras[d] if t.trechos}
+        assert len(achado) == len(GRE)
+        for (c, t), (c_tqs, trechos) in zip(sorted(achado.items()), sorted(GRE.items())):
+            assert c == pytest.approx(c_tqs, abs=1.5e-3)
+            assert t.b == pytest.approx(float(trechos[0][2].split("x")[0]) / 100, abs=1.1e-3)
+            assert t.nervura == trechos[0][2].endswith("T")
+            pontas = [(5.0 if u == -INF else u, 10.0 if v == INF else v) for u, v in t.trechos]
+            assert pontas == [(pytest.approx(u, abs=1.5e-3), pytest.approx(v, abs=1.5e-3)) for u, v, _s in trechos]
+
+
+def _pequena(furos, outros=(), apoio=lambda p: None):
+    """Laje de 2,63 × 2,63 m com 4 × 4 cubetas de 0,47 m, nervuras de 0,15 m e faixa de 0,15 m na borda; sem a cubeta (1, 1)."""
+    ini = [0.15 + 0.62 * i for i in range(4)]
+    cubetas = [(x, x + 0.47, y, y + 0.47) for i, x in enumerate(ini) for j, y in enumerate(ini) if (i, j) != (1, 1)]
+    return pb.tiras({d: (0.0, 2.63) for d in "xy"}, {d: 0.15 for d in "xy"}, cubetas, furos, _ret(0, 2.63, 0, 2.63), apoio, outros)
+
+
+def test_contada_a_mao_furo_encostado_na_nervura():
+    """Furo de 0,77 a 1,00 × 0,77 a 1,24 m no vão da cubeta que falta. Cortes em x: 0; 0,15; 0,62; 0,77; 1,00; 1,24; 1,39; 1,86; 2,01;
+    2,48; 2,63. A tira x de 1,00 a 1,24 corre ao lado do furo, do eixo da nervura y = 0,695 ao da y = 1,315 (0,62 m). A linha y = 1,005
+    ficaria entre o furo e a cubeta da direita com 1,315 − 1,12 = 0,195 m: não existe."""
+    tiras = _pequena([_ret(0.77, 1.00, 0.77, 1.24)])
+    y = {t.eixo: t for t in tiras["y"]}
+    assert sorted(y) == pytest.approx([0.075, 0.385, 0.695, 0.885, 1.12, 1.315, 1.625, 1.935, 2.245, 2.555])
+    assert y[1.12].b == pytest.approx(0.24) and y[1.12].trechos == ((pytest.approx(0.695), pytest.approx(1.315)),)
+    assert y[0.885].trechos == () and y[0.385].trechos == () and not y[1.12].nervura
+    assert y[0.695].nervura and y[0.695].trechos == ((-INF, INF),)
+    x = {t.eixo: t for t in tiras["x"]}
+    assert x[1.005].trechos == ()
+
+
+def test_furo_longe_divide_a_nervura_no_comprimento_todo():
+    """Um furo de 0,70 a 1,00 m tira parte da nervura x de 0,62 a 0,77: duas tiras, de 8 e de 7 cm, sem a T."""
+    tiras = _pequena([_ret(0.70, 1.00, 0.80, 1.24)])
+    y = {t.eixo: t for t in tiras["y"]}
+    assert (y[0.66].b, y[0.735].b) == (pytest.approx(0.08), pytest.approx(0.07))
+    assert not y[0.66].nervura and y[0.66].trechos == ((-INF, INF),)
+    assert [len(y[0.735].trechos), y[0.735].trechos[0][0], y[0.735].trechos[1][1]] == [2, -INF, INF]     # parada nos dois lados
+
+
+def test_buraco_pelos_nos_interrompe_mas_nao_corta():
+    tiras = _pequena([], [_ret(0.70, 1.00, 0.70, 1.30)])
+    y = {t.eixo: t for t in tiras["y"]}
+    assert 0.695 in y and y[0.695].nervura and 0.885 not in y                        # nenhum corte a mais
+    assert y[1.005].b == pytest.approx(0.47)
+
+
+def test_da_cubeta_a_viga_com_uma_tira_so_nao_tem_linha():
+    """A faixa de 0,15 m junto da viga: a linha do meio da cubeta (x = 0,385) não começa nela; a nervura atravessa."""
+    tiras = _pequena([], apoio=lambda p: "viga" if min(*p) < 0.0 or max(*p) > 2.63 else None)
+    y = {t.eixo: t for t in tiras["y"]}
+    assert y[0.385].trechos == () and y[0.075].trechos == ((-INF, INF),) and y[0.695].trechos == ((-INF, INF),)
+
+
+def test_furo_todo_cercado_nao_encosta_na_laje():
+    furo = _ret(1, 2, 1, 2)
+    assert pb.furos_na_laje([furo], lambda p: True) == [furo]
+    assert pb.furos_na_laje([furo[::-1]], lambda p: not (1 < p[0] < 2 and 1 < p[1] < 2)) == [furo[::-1]]
+    assert pb.furos_na_laje([furo], lambda p: 0.98 < p[0] < 2.02 and 0.98 < p[1] < 2.02) == []      # fresta de 2 cm até a viga
+
+
+FURO_NA_NERVURA = [(7.2, 7.0), (8.0, 7.0), (8.0, 8.0), (7.2, 8.0)]                    # a borda 7,20 dentro da nervura 7,115 a 7,275
+
+
+def test_grelha_com_furo_que_corta_parte_da_nervura():
+    """L5 com a borda do furo em 7,20: a nervura x = 7,195 vira duas tiras, de 7,115 a 7,20 e de 7,20 a 7,275, no comprimento todo."""
+    linhas = _linhas(_grelha(furo=FURO_NA_NERVURA)[0])
+
+    def linha(c):
+        return next((v for (d, cc), v in linhas.items() if d == "y" and abs(cc - c) < 1.5e-3), None)
+    assert linha(7.195) is None
+    esquerda, direita = linha((7.115 + 7.2) / 2), linha((7.2 + 7.2755) / 2)
+    for trechos, b in ((esquerda, 8.5), (direita, 7.55)):
+        assert all(not s.endswith("T") and float(s.split("x")[0]) == pytest.approx(b, abs=0.06) for _a, _b, s in trechos)
+    assert len(esquerda) == 1 and len(direita) == 2                                   # a da direita para no furo
+    desligado = _linhas(_grelha(furo=FURO_NA_NERVURA, grelha_nervurada_bi_particao_furos=0.0)[0])
+    assert any(d == "y" and abs(c - 7.195) < 1.5e-3 for d, c in desligado)
+
+
+
+@pytest.mark.parametrize("caso", ["interrompe a faixa junto da viga", "entre a faixa e a nervura", "encosta na viga",
+                                  "estreita a faixa junto da viga"])
+def test_aco_das_tiras_junto_da_viga(monkeypatch, caso):
+    """O dimensionamento lê a faixa junto da viga e a nervura divididas pela borda do furo: cada tira em que cabe barra tem a dela, na
+    largura e no comprimento dela, com ao menos o Md e o V da malha; a que é estreita demais passa os seus para a linha mais perto.
+    Nenhuma barra entra no furo, e o aviso de caso sem conferência continua."""
+    from estructo.lajes import trechos_uni as tu
+    from tests import test_laje_nervurada_bi_furo_aco_d2616 as aco
+    furo = [tuple(map(float, q)) for q in aco.CASOS[caso]]
+    lp, trechos = aco._malha_e_barras(monkeypatch, furo)
+    assert not lp.erro and aco._barras_no_furo(lp, furo) == []
+    assert any("sem caso conferido (D-2616)" in a for a in lp.avisos)
+    finas = [t for t in trechos if t.b < tu.B_MINIMA]
+    assert finas or caso == "encosta na viga"
+    for t in trechos:
+        if t in finas:
+            continue
+        meio = (t.u0 + t.u1) / 2
+        dele = [n for n in lp.nervurada.nervuras[t.direcao] if abs(n.coord - t.coord) < 0.02
+                and (n.pontas[0] or 0) - 0.05 < meio < (n.pontas[1] or 99) + 0.05]
+        assert len(dele) == 1 and dele[0].faixa == pytest.approx(t.b, abs=1e-3), t
+        n = dele[0]
+        assert n.md >= t.md - 1e-6 and n.v >= t.v - 1e-6
+        assert n.as_min == pytest.approx(0.0015 * n.faixa * 30 * 100, rel=1e-3)
+        assert n.arranjo.area >= n.as_necessaria - 1e-9
+    for t in finas:                                                    # a mais larga ao lado, na mesma altura da laje
+        meio = (t.u0 + t.u1) / 2
+        assert any(n.md >= t.md - 1e-6 and n.v >= t.v - 1e-6 for n in lp.nervurada.nervuras[t.direcao]
+                   if abs(n.coord - t.coord) < 0.90 and (n.pontas[0] or 0) < meio < (n.pontas[1] or 99)), t

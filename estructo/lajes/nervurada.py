@@ -2353,6 +2353,8 @@ def _parar_nos_furos(painel, direcao: str, lista: list, contornos, cobrimento: f
     for n in lista:
         de, ate = (g if p is None else p for g, p in zip((g0, g1), n.pontas))
         meia = max(MEIA_LARGURA_BARRAS, n.b_barras / 2 - cobrimento)      # D-2640: na faixa da borda as barras ocupam a largura dela
+        if n.faixa and not n.b_barras:
+            meia = min(meia, n.faixa / 2 - mb.TOL)                        # D-2934: a tira ao lado do furo mais estreita que as barras da T
         achado = mb.fora_dos_furos(contornos, direcao, n.coord, meia, de, ate, cobrimento)
         if achado is None or (n.pontas == (None, None) and achado != (de, ate, False, False)):
             if n.pontas != (None, None) and ate - de < CURTA:

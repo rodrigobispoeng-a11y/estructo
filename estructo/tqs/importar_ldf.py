@@ -965,7 +965,7 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     de laje: aviso. O tipo «Furo em laje» não mexe na distribuição das nervuras (o TQS não traz o tipo)."""
     from estructo.modelo.elementos import Abertura
     k = len(pav.aberturas)
-    for poli in pt.planta.buracos:
+    for poli, pelos_nos in zip(pt.planta.buracos, pt.planta.buracos_pelos_nos):
         pts = [tuple(q) for q in poli]
         if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
             pts = pts[:-1]
@@ -982,7 +982,8 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                           "importado")
             continue
         k += 1
-        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje"))
+        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje",
+                                      pelos_nos=pelos_nos))
 
 
 def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:

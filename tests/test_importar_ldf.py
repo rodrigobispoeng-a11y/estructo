@@ -596,6 +596,7 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     (f1,) = pav.aberturas
     lt1 = next(lj for lj in pav.lajes if lj.nome == "LT1")
     assert (f1.nome, f1.tipo, f1.laje_id) == ("F1", "Furo em laje", lt1.id)
+    assert not f1.pelos_nos                                      # D-2934: por coordenadas, as bordas dividem a malha da nervurada
     assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
                                                                           (1.2, 0.9)]
     assert any("fora das lajes" in a for a in avisos)
@@ -617,6 +618,7 @@ def test_buraco_pelos_nos_da_geometria_vira_furo_na_laje():
     pav = _pav(e, "Topo")
     (f1,) = pav.aberturas
     assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+    assert f1.pelos_nos                                          # D-2934: o buraco fictício não divide a malha
 
 
 def test_buraco_ficticio_recorta_a_laje_de_fora_e_nao_a_de_dentro():

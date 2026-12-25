@@ -1032,11 +1032,11 @@ class _DoModelo(_Metalica):
     """`peca`: a do modelo (`metalica_vistas_da_peca.Peca`), que a janela procura ao ligar a ferramenta. O último clique põe a vista."""
     recusa_repetido = True
 
-    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int = 10, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int | None = None, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
         super().__init__(nivel, **opcoes)
         if peca is None:
             raise cd.ComandoRecusado("abra o desenho da peça pelo projeto para criar vistas dela")
-        self.peca, self.escala, self.cotas, self.ocultas = peca, int(escala), bool(cotas), bool(ocultas)
+        self.peca, self.escala, self.cotas, self.ocultas = peca, escala, bool(cotas), bool(ocultas)
         self.definicao: dict | None = None
         self._feita = None                                  # a vista desenhada, com o meio dela na origem
 
@@ -1058,7 +1058,7 @@ class _DoModelo(_Metalica):
 
 class CriarCorte(_DoModelo):
     """A linha de corte numa vista, o lado para onde se olha e o lugar: o corte sai do modelo, com a marca na vista de onde ele foi tirado.
-    `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
+    Sai na escala do desenho, do tamanho dos outros cortes. `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
     nome = PREFIXO + "Criar corte"
     pedidos = ("Começo da linha de corte", "Fim da linha de corte", "Lado para onde se olha", "Onde fica o corte")
 
@@ -1087,7 +1087,7 @@ class CriarCorte(_DoModelo):
         from estructo.aplicacoes import metalica_vistas_da_peca as vp
         if len(self.pontos) == 3:
             try:
-                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala, self.profundidade, self.cotas, self.ocultas)
+                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala or doc.escala, self.profundidade, self.cotas, self.ocultas)
                 self._desenhar(doc)
             except cd.ComandoRecusado:
                 self.pontos.pop()
@@ -1109,7 +1109,7 @@ class CriarVista(_DoModelo):
     def __init__(self, *args, olhar: str = "", **opcoes) -> None:
         super().__init__(*args, **opcoes)
         from estructo.aplicacoes import metalica_vistas_da_peca as vp
-        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala, self.cotas, self.ocultas)
+        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala or 10, self.cotas, self.ocultas)
 
     def preparar(self, doc) -> None:
         """A tela chama ao ligar a ferramenta: a vista já vem no cursor."""

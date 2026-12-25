@@ -375,8 +375,8 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         r = self.perguntar_corte(fm.letra_livre(self.vista.doc), antes) if nome == CORTE else self.perguntar_vista(peca, antes)
         if r is None:
             return None
-        self._da_vista = antes | r
-        opcoes = {k: r[k] for k in ("escala", "cotas", "ocultas")} | {"peca": peca}
+        self._da_vista = self._da_vista | r
+        opcoes = {k: r[k] for k in ("escala", "cotas", "ocultas") if k in r and not (k == "escala" and nome == CORTE)} | {"peca": peca}
         return opcoes | ({"profundidade": {"tudo": 0.0, "clique": -1.0}.get(r["ate"], r["distancia"])} if nome == CORTE else {"olhar": r["olhar"]})
 
     def arrumar_marcas(self) -> bool:
@@ -494,7 +494,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
 
     def perguntar_corte(self, letra: str, antes: dict) -> dict | None:
         from estructo_ui.janelas.desenho_metalica import JanelaCorte
-        j = JanelaCorte(letra, **{k: v for k, v in antes.items() if k != "olhar"}, parent=self)
+        j = JanelaCorte(letra, **{k: v for k, v in antes.items() if k not in ("olhar", "escala")}, parent=self)
         return j.valores() if j.exec() == QDialog.DialogCode.Accepted else None
 
     def janela_da_vista(self, peca: vp.Peca, antes: dict):

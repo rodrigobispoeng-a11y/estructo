@@ -347,15 +347,17 @@ class AmostraDaVista(QWidget):
 
 
 class _JanelaDoModelo(_Janela):
-    def _campos_da_vista(self, coluna: QVBoxLayout, escala: int, cotas: bool, ocultas: bool) -> QFormLayout:
+    def _campos_da_vista(self, coluna: QVBoxLayout, escala: int | None, cotas: bool, ocultas: bool) -> QFormLayout:
         from estructo.aplicacoes.metalica_vistas_da_peca import ESCALAS
         form = QFormLayout()
-        self.escala = QComboBox()
-        self.escala.setObjectName("escalaDaVista")
-        for e in sorted({*ESCALAS, int(escala)}):
-            self.escala.addItem(f"1:{e}", e)
-        self.escala.setCurrentIndex(self.escala.findData(int(escala)))
-        form.addRow("Escala", self.escala)
+        self.escala = None
+        if escala is not None:
+            self.escala = QComboBox()
+            self.escala.setObjectName("escalaDaVista")
+            for e in sorted({*ESCALAS, int(escala)}):
+                self.escala.addItem(f"1:{e}", e)
+            self.escala.setCurrentIndex(self.escala.findData(int(escala)))
+            form.addRow("Escala", self.escala)
         coluna.addLayout(form)
         self.cotas = QCheckBox("Com as cotas e as marcas das peças")
         self.cotas.setObjectName("cotasDaVista")
@@ -368,22 +370,23 @@ class _JanelaDoModelo(_Janela):
         return form
 
     def valores(self) -> dict:
-        return {"escala": self.escala.currentData(), "cotas": self.cotas.isChecked(), "ocultas": self.ocultas.isChecked()}
+        return {**({"escala": self.escala.currentData()} if self.escala is not None else {}), "cotas": self.cotas.isChecked(), "ocultas": self.ocultas.isChecked()}
 
 
 class JanelaCorte(_JanelaDoModelo):
-    """Como sai o corte: a escala, até onde ele vê e o que mostra. A linha se marca depois, no desenho."""
+    """Como sai o corte: até onde ele vê e o que mostra. A escala é a do desenho, como nos outros cortes. A linha se marca depois, no desenho."""
     ATE_ONDE = (("Toda a peça depois do corte", "tudo"), ("Até o ponto clicado no lado para onde se olha", "clique"), ("Até a distância:", "distancia"))
 
-    def __init__(self, letra: str, escala: int = 10, cotas: bool = True, ocultas: bool = True, ate: str = "tudo", distancia: float = 100.0, parent=None) -> None:
+    def __init__(self, letra: str, cotas: bool = True, ocultas: bool = True, ate: str = "tudo", distancia: float = 100.0, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaCorte")
         self.setWindowTitle(f"Corte {letra}-{letra}")
         coluna = QVBoxLayout(self)
-        dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no lado para onde se olha e no lugar do corte.")
+        dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no lado para onde se olha e no lugar do corte. "
+                      "Ele sai na escala do desenho, como os outros cortes; para ampliar um pedaço, use «Vista de detalhe».")
         dica.setWordWrap(True)
         coluna.addWidget(dica)
-        form = self._campos_da_vista(coluna, escala, cotas, ocultas)
+        form = self._campos_da_vista(coluna, None, cotas, ocultas)
         self.ate = QComboBox()
         self.ate.setObjectName("ateOndeVe")
         for rotulo, valor in self.ATE_ONDE:

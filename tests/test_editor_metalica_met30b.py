@@ -107,11 +107,32 @@ def test_corte_transversal_fica_onde_se_clicou_e_cota_a_secao(folhas, pecas):
     assert np.asarray(c["ponto"])[0] == pytest.approx(100.0, abs=0.5)                               # 0,10 m da ponta da peça
     assert c["para"] == pytest.approx([1.0, 0.0, 0.0])                                              # quem olha para o começo está do lado do fim
     textos = _textos(novos)
-    assert {"CORTE B-B", "ESCALA 1:5", "165"} <= set(textos) and textos.count("B") == 2
+    assert {"CORTE B-B", "165"} <= set(textos) and "ESCALA 1:5" not in textos and textos.count("B") == 2
     assert {"310", "15"} <= set(textos)                                                             # o perfil e a sobra da chapa: 15 + 310 + 15 = 340
     x0, y0, x1, y1 = s.vista(pj.CRIADA + c["id"])["caixa"]
     assert (x1 - x0, y1 - y0) == pytest.approx((0.165, 0.340), abs=1e-3)
     assert "TP1" in [x["marca"] for x in s.doc.aplicacao["pecas_no_desenho"] if x["caixa"][0] > 1.8]
+
+
+def test_corte_criado_sai_do_tamanho_dos_da_folha(folhas, pecas):
+    """MET.30d: sem escala pedida, o corte junto da chapa de topo repete o corte A da folha: a chapa de 165 × 340 mede o mesmo no papel."""
+    for escala in (5, 10):
+        s = Sessao(folhas["VG1"])
+        if escala != 5:
+            s.fazer(ms.com_a_edicao(s.doc, escala))
+        a = s.vista("alma")["caixa"]
+        s.usar("Criar corte", (a[0] + 0.1, a[1] - 0.02), (a[0] + 0.1, a[3] + 0.02), (a[0], a[1]), (2.0, -2.0), peca=pecas["VG1"])
+        da_folha, criado = s.vista("corte A"), s.vista(pj.CRIADA + s.doc.aplicacao["criadas"][-1]["id"])
+        lados = [[v["caixa"][2] - v["caixa"][0], v["caixa"][3] - v["caixa"][1]] for v in (da_folha, criado)]
+        assert lados[0] == pytest.approx(lados[1], abs=1e-4) and lados[1] == pytest.approx([0.165, 0.340], abs=1e-3)
+        assert not any(t.startswith("ESCALA 1:") for t in _textos(s.doc.objetos))
+
+
+def test_corte_acompanha_a_folha_que_muda_de_escala_ao_refazer(folhas, pecas):
+    s, _n = _corte_da_viga(folhas, pecas)
+    c, novo = s.doc.aplicacao["criadas"][-1], copy.deepcopy(s.doc)
+    novo.escala = 10
+    assert mr._na_escala(novo, pecas["VG1"], c, 1.0, 5, 5)[0]["escala"] == 10
 
 
 def test_ate_onde_o_corte_ve(folhas, pecas):

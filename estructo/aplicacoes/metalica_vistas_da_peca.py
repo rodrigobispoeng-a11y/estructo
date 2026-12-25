@@ -197,6 +197,7 @@ def desenhar(peca: Peca, c: dict, escala_doc: int) -> Desenhada:
     f = _Folha(c["escala"])
     f.com_meio = True
     f.em(0.0, 0.0)
+    f.mesma_escala = c["tipo"] == CORTE and abs(f.escala - escala_doc) < 1e-9      # como os cortes que a folha gera, sem repetir a escala
     feita = (_perspectiva if c["tipo"] == PERSPECTIVA else _plana)(f, peca, c)
     if not f.objetos:
         raise cd.ComandoRecusado("não há peça nessa vista")
@@ -243,7 +244,8 @@ def _titulo(f: _Folha, c: dict, x: float, y: float) -> None:
 
 
 def _escrever_escala(f: _Folha, c: dict, x: float, y: float) -> None:
-    f.texto(N_QUADRO, f"ESCALA 1:{cm.escrever(f.escala)}", (x, y - 4.0 * f.mm), alinhar="esquerda")
+    if not f.mesma_escala:
+        f.texto(N_QUADRO, f"ESCALA 1:{cm.escrever(f.escala)}", (x, y - 4.0 * f.mm), alinhar="esquerda")
 
 
 def _plana(f: _Folha, peca: Peca, c: dict) -> tuple[dict, list]:

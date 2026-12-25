@@ -868,6 +868,8 @@ def _na_escala(novo, peca, c: dict, k: float, gerada: int, escala: int) -> tuple
     distância das cotas são os que se veem."""
     feita_em = int(c.get("escala_doc") or gerada)
     if feita_em == gerada == escala:                         # sem escala escolhida, vale a da folha de agora
+        if c["tipo"] == vp.CORTE and c["escala"] == feita_em:                        # MET.30d: o corte acompanha a escala dos da folha
+            c = {**c, "escala": int(novo.escala)}
         return {**c, "escala_doc": novo.escala}, vp.desenhar(peca, c, novo.escala)
     c = {**c, "escala": pj.escala_inteira(feita_em / k), "escala_doc": feita_em}
     feita, so_ela = vp.desenhar(peca, c, feita_em), copy.copy(novo)

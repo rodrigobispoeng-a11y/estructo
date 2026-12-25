@@ -1060,8 +1060,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
             cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
-            ponta=self.ponta.value(), no_x=self.no_x.value(), n_banzo=self.n_banzo.value(),
-            gabarito_banzo=self.gabarito_banzo.value(), casos=self._casos(), elemento=self.elemento.value())
+            ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(),
+            **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))
 
     def ligacao(self) -> lm.Ligacao:
         g = lt.montar(self.dados())

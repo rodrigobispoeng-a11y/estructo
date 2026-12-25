@@ -201,9 +201,9 @@ class _Envio:
         """TK.3: sapata chanfrada, lance de escada, muro, tubulão e consolo, como placas cortadas por planos. O que tem outra forma fica fora."""
         if p.tipo == "VigaAlavanca":                                     # recortada na sapata chanfrada: vai inteira, por dentro dela
             return self.viga(inteira, inteira, "VigaAlavanca")
-        placas = self._placas(p)
+        enviado, placas = p, self._placas(p)
         if not placas and p is not inteira:
-            placas = self._placas(inteira)
+            enviado, placas = inteira, self._placas(inteira)
             if placas:
                 self.inteiras[p.tipo] = self.inteiras.get(p.tipo, 0) + 1
         if not placas:
@@ -225,6 +225,8 @@ class _Envio:
                          "cortes": [{"classe": "ContourPlate", "nome": FURO, "material": material, "perfil": _medida(q.espessura + 2 * FOLGA),
                                      "contorno": [_p3(*c) for c in f]} for f in q.furos],
                          "planos": [[_p3(*o), [round(c, 9) + 0.0 for c in n]] for o, n in q.planos]}
+            if len(placas) == 1:
+                dados["volume"] = round(enviado.volume * 1e9)
             self.por(p, p.id if len(placas) == 1 else f"{p.id}~{k}", p.tipo, dados)
 
     def _placas(self, p) -> list:

@@ -20,6 +20,7 @@ from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.elementos import Eixo, Laje, LancePilar, Pilar, Viga
 from estructo.tekla import perfis as tp
+from estructo.tekla import receber_fundacoes
 
 TOL_NIVEL = 0.30          # m: a peça a até isto do nível é dele (viga e laje rebaixadas)
 ENTRE_NIVEIS = 1.0        # m: distância mínima entre dois pavimentos
@@ -32,6 +33,8 @@ PAREDE = 1.5              # m: barra deitada de concreto com altura maior que es
 VIGA_CURTA = 0.30         # m
 COBERTO = 0.60            # parte do painel coberta pela placa para ele ser laje
 NOME = re.compile(r"^[A-Z]{1,3}\d+[A-Z]?$")
+NAO_E_FURO = "recorte(s) que não é furo reto ficaram fora."
+ONDE = {"fck": "nas vigas e lajes", "fck_pilares": "nos pilares", "fck_fundacoes": "nas fundações"}
 FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL", re.I)
 
 
@@ -90,6 +93,8 @@ class _Leitura:
         self.vigas: list[Peca] = []
         self.barras: list[Peca] = []
         self.lajes: list[Peca] = []
+        self.fundacoes: list[Peca] = []
+        self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):
             self._classificar(d)
         self._tirar_blocos()
@@ -103,13 +108,12 @@ class _Leitura:
         tipo = str(d.get("tipo") or "")
         if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (
                 "FOOTING" in str(d.get("tipo_viga", "")) or FUNDACAO.search(str(d.get("nome") or "")))):
-            self.fora["fundações"] += 1
+            self._fundacao(d)
             return
         if tipo in ("Muro", "Parede", "Cortina", "Escada", "Consolo"):
             self.fora["muros, paredes, escadas e consolos"] += 1
             return
-        p = Peca(d, [_m(q) for q in d.get("linha", ())], d["minimo"][2] / 1000.0, d["maximo"][2] / 1000.0, concreto,
-                 tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())))
+        p = self._peca(d, concreto)
         partes = str(d.get("id") or "").split(":")
         if len(partes) >= 3:
             p.elemento, p.ocorrencia = partes[0], f"{partes[1]}:{partes[2].split('~')[0]}"
@@ -119,6 +123,26 @@ class _Leitura:
             self._placa(p)
         else:
             self._barra(p)
+
+    @staticmethod
+    def _peca(d: dict, concreto: bool) -> Peca:
+        return Peca(d, [_m(q) for q in d.get("linha", ())], d["minimo"][2] / 1000.0, d["maximo"][2] / 1000.0, concreto,
+                    tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())))
+
+    def _fundacao(self, d: dict) -> None:
+        """A sapata e o bloco, em placa ou em peça de prumo, ficam com o contorno em planta; a estaca, com a seção."""
+        p = self._peca(d, True)
+        if d.get("classe") == "ContourPlate":
+            pontos = [_m(q["p"]) for q in d.get("contorno", ())]
+            planta = Polygon([q[:2] for q in pontos]).buffer(0) if len(pontos) > 2 else Polygon()
+            if planta.geom_type == "Polygon" and planta.area > 0.01 and max(q[2] for q in pontos) - min(q[2] for q in pontos) < 0.005:
+                p.contorno = [tuple(q) for q in planta.exterior.coords[:-1]]
+        elif len(p.linha) > 1 and math.dist(p.linha[0][:2], p.linha[-1][:2]) < 0.02 * math.dist(p.linha[0], p.linha[-1]):
+            h, w = (float(d.get(k) or 0.0) / 1000.0 for k in ("height", "width"))
+            if h and w:
+                p.secao = ("Circular", w) if (d.get("tipo_perfil") or "").upper() == "RU" else ("Retangular", w, h)
+                p.contorno = [tuple(q) for q in self._secao_em_planta(p).exterior.coords[:-1]]
+        self.fundacoes.append(p)
 
     def _placa(self, p: Peca) -> None:
         if not p.concreto:
@@ -137,7 +161,7 @@ class _Leitura:
         furos = [c for c in p.dados.get("cortes", ()) if c.get("classe") == "ContourPlate"]
         outros = len(p.dados.get("cortes", ())) - len(furos)
         if outros:
-            self.avisos.append(f"{p.nome}: {outros} recorte(s) que não é furo reto ficaram fora.")
+            self.avisos.append(f"{p.nome}: {outros} {NAO_E_FURO}")
         p.furos = [f for c in furos if (f := Polygon([_m(q["p"])[:2] for q in c.get("contorno", ())]).buffer(0)).area > 1e-6]
         if p.tipo == "Pilar" or (not p.tipo and espessura > max(x1 - x0, y1 - y0)):
             p.secao = ("Poligonal", tuple(planta.exterior.coords)[:-1])
@@ -151,16 +175,23 @@ class _Leitura:
             p.contorno = [tuple(q) for q in tuple(planta.exterior.coords)[:-1]]
             self.lajes.append(p)
         else:
-            self.fora["placas grossas de concreto"] += 1
+            p.contorno = [tuple(q) for q in tuple(planta.exterior.coords)[:-1]]
+            self.grossas.append(p)
 
     def _tirar_blocos(self) -> None:
-        """A placa em que um pilar nasce, sem outro pilar embaixo, é bloco ou sapata, não laje."""
-        for p in [q for q in self.lajes if not q.tipo]:
+        """A placa em que um pilar nasce, sem outro pilar embaixo, é bloco ou sapata, não laje; a que tem estacas embaixo também."""
+        estacas = [q for q in self.fundacoes if q.secao and q.secao[0] == "Circular"]
+        for p in [q for q in (*self.lajes, *self.grossas) if not q.tipo]:
             planta = Polygon(p.contorno)
             dentro = [q for q in self.pilares if planta.contains(Point(q.linha[0][:2]))]
-            if dentro and any(abs(q.z0 - p.z1) <= 0.10 for q in dentro) and all(q.z0 > p.z0 - 0.01 for q in dentro) and planta.area < 40.0 * len(dentro):
-                self.lajes.remove(p)
-                self.fora["fundações"] += 1
+            sobre = any(abs(q.z0 - p.z1) <= 0.10 for q in dentro) and all(q.z0 > p.z0 - 0.01 for q in dentro) and planta.area < 40.0 * len(dentro)
+            if sobre or any(p.z0 - 0.10 <= q.z1 < p.z1 and planta.contains(Point(q.linha[0][:2])) for q in estacas):
+                lista = self.lajes if p in self.lajes else self.grossas
+                lista.remove(p)
+                self.fundacoes.append(p)
+                self.avisos = [a for a in self.avisos if not (a.startswith(f"{p.nome}: ") and a.endswith(NAO_E_FURO))]    # é o chanfro
+        if self.grossas:
+            self.fora["placas grossas de concreto"] += len(self.grossas)
 
     def _barra(self, p: Peca) -> None:
         if len(p.linha) < 2 or math.dist(p.linha[0], p.linha[-1]) < 0.05:
@@ -669,14 +700,14 @@ class _Leitura:
                     self.e.eixos.append(Eixo(nome.replace("_", " "), pontos=ponta(v)))
 
     def materiais(self) -> None:
-        for campo, pecas in (("fck", (*self.vigas, *self.lajes)), ("fck_pilares", self.pilares)):
+        for campo, pecas in (("fck", (*self.vigas, *self.lajes)), ("fck_pilares", self.pilares), ("fck_fundacoes", self.fundacoes)):
             achados = Counter(f for p in pecas if p.concreto and (f := tp.fck_do_material(p.dados.get("material", ""))))
             if not achados:
                 continue
             setattr(self.e, campo, achados.most_common(1)[0][0])
             if len(achados) > 1:
                 self.avisos.append(f"Concretos diferentes no modelo ({', '.join(f'C{f:g}' for f in sorted(achados))}): o edifício ficou com o "
-                                   f"C{getattr(self.e, campo):g}, o mais usado {'nos pilares' if campo == 'fck_pilares' else 'nas vigas e lajes'}.")
+                                   f"C{getattr(self.e, campo):g}, o mais usado {ONDE[campo]}.")
 
     @staticmethod
     def _numerar(elementos: list, prefixo: str, itens, ordem=None) -> None:
@@ -778,6 +809,7 @@ def ler_modelo(dados: dict, nome: str = "") -> _Leitura:
     r.materiais()
     r.niveis()
     r.montar_pilares()
+    receber_fundacoes.montar(r)
     r.montar_vigas()
     r.montar_lajes()
     r.montar_barras()

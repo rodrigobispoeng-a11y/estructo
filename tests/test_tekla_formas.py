@@ -170,4 +170,4 @@ def test_mesmo_edificio_com_outros_ids_nao_dobra():
 
 def test_na_volta_ficam_no_tekla_e_sao_contadas():
     r = ler_modelo(leitura(edificio_para_tekla(_varios())))
-    assert r.fora["fundações"] == 1 and r.fora["muros, paredes, escadas e consolos"] > 2 and not r.lajes
+    assert len(r.e.pavimentos[0].sapatas) == 1 and r.fora["muros, paredes, escadas e consolos"] > 2 and not r.lajes

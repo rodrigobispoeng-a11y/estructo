@@ -25,7 +25,7 @@ def _peca(d):
     s = {"guid": d.get("id", ""), "classe": "ContourPlate" if d["classe"] == "ContourPlate" else "Beam", "nome": d.get("nome", ""),
          "perfil": d["perfil"], "material": d["material"], "tipo_perfil": codigo, "height": h, "width": b,
          "tipo_material": "CONCRETE" if re.match(r"C\d|FCK", d["material"]) else "STEEL",
-         "id": d.get("id", ""), "tipo": d.get("tipo", ""), "pavimento": d.get("pavimento", ""), "base": d.get("base")}
+         "volume": d.get("volume", 0.0), "id": d.get("id", ""), "tipo": d.get("tipo", ""), "pavimento": d.get("pavimento", ""), "base": d.get("base")}
     if d["classe"] == "ContourPlate":
         c = d["contorno"]
         n = _normal(c)

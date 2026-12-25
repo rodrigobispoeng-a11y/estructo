@@ -36,6 +36,11 @@ reconhecido pelo nome `FURO ESTRUCTO`.
 - A ponte calcula a rotação a partir do vetor da altura e confere a peça depois de criada; se não bater, avisa.
 - Espessuras de alma e mesa faltam nos relatórios da peça; vêm do catálogo de perfis.
 
+## Fundações na volta
+
+`estructo/tekla/receber_fundacoes.py`. É fundação a peça marcada assim, a de nome conhecido (sapata, bloco, estaca, footing, pile), a placa em que um
+pilar nasce e a que tem estacas embaixo. Com estacas é bloco; sem elas, sapata. O chanfro sai do volume da peça (D-3213).
+
 ## Conferência
 
 TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas (lisa, espinha de peixe e em U) e um muro em L, e compara com o

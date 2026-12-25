@@ -34,6 +34,15 @@ def resumo(e):
     return linhas, pilares
 
 
+def fundacoes(e):
+    """Contorno, alturas e pilares das sapatas; estacas dos blocos. O tipo Divisa, o comprimento e o embutimento das estacas não vão ao Tekla."""
+    from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta
+    nomes = {p.id: p.nome for p in e.pilares}
+    return sorted((f.nome, sorted((round(x, 3) + 0.0, round(y, 3) + 0.0) for x, y in contorno_na_planta(f)), round(f.altura, 3), sorted(nomes[i] for i in f.pilares),
+                   round(f.altura_borda, 3) if hasattr(f, "altura_borda") else sorted((round(q[0], 3), round(q[1], 3), s.diametro) for s, q in estacas_na_planta(f)))
+                  for pav in e.pavimentos for f in (*pav.sapatas, *pav.blocos))
+
+
 def main():
     if "--aco" in sys.argv:
         from tekla_de_mentira import edificio_metalico
@@ -73,6 +82,8 @@ def main():
     print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in e.barras_metalicas])
     print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in novo.barras_metalicas])
     print("comparação:", planejar(e, lido, catalogo).linhas[:8])
+    for x, y in zip(fundacoes(e), fundacoes(novo)):
+        print("fundação igual" if x == y else "fundação diferente", x, "" if x == y else y)
     print("pilares iguais" if pa == pb else [q for q in zip(pa, pb) if q[0] != q[1]][:4])
 
 

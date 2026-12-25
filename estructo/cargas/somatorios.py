@@ -37,7 +37,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
+from estructo.modelo.barras_metalicas import comprimento_de_perfil, pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.nos_metalicos import NoMetalico
@@ -296,7 +296,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
-    v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
+    v, comp = secao(barra.perfil).area * comprimento_de_perfil(barra), barra.comprimento
     s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:

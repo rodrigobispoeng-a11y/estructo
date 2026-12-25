@@ -17,7 +17,9 @@ from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
+from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco import terca_do_edificio as te
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -129,6 +131,8 @@ class _Peca:
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
     lances: tuple[tuple[str, int], ...] = ()
+    continua: te.Continua | None = None     # MET.9g: a terça com transpasse, a linha inteira numa peça só
+    motivo: str = ""                        # por que não dá para verificar
 
     @property
     def L(self) -> float:
@@ -220,6 +224,9 @@ class _Pecas:
             if motivo == "lance_pilar" or ident in self.linhas:
                 continue
             corta = self._apoio_da_viga if motivo == "trecho_viga" else self._apoio_da_terca if e.funcao in NAS_TELHAS else lambda *_: False
+            if getattr(e, "transpasses", ()):
+                saida.append(self._continua(e, bs))
+                continue
             partes = self._partir(bs, lambda no: corta(no, ident))
             for k, parte in enumerate(partes, 1):
                 p = self._peca(e, "Viga" if motivo == "trecho_viga" else e.funcao, parte)
@@ -240,9 +247,34 @@ class _Pecas:
         return self.raiz(no) in self.apoiados or any(
             b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.de_pilar for b in self.outras(no, ident))
 
-    def _apoio_da_terca(self, no: str, ident: str) -> bool:
-        return any(b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR)
-                   for b in self.outras(no, ident))
+    def _apoio_da_terca(self, no: str, ident: str, atravessada=None) -> bool:
+        """`atravessada`: a direção da terça, para só contar a peça que passa atravessada a ela."""
+        return any((b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR))
+                   and (atravessada is None or abs(float(np.dot(self.direcao(b), atravessada))) < 0.87) for b in self.outras(no, ident))
+
+    def _trava_a_terca(self, b, ident: str) -> bool:
+        """Se no início da barra `b` da terça chega o que a segura de lado."""
+        return any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87
+                   for o in self.outras(b.no_i, ident)) if self.nas_pecas else self.corrente_segura(b.no_i, self.direcao(b))
+
+    def _continua(self, e, bs) -> _Peca:
+        """D-3320: a terça com transpasse, do primeiro ao último pórtico."""
+        p = self._peca(e, e.funcao, bs)
+        p.rotulo = e.nome
+        nos = [bs[0].no_i, *(b.no_i for b in bs[1:]), bs[-1].no_j]
+        # a viga que corre junto da terça, como a do beiral, não conta como apoio dela
+        apoios = tuple(x for x, no in zip(p.x, nos) if self.raiz(no) in self.apoiados or self._apoio_da_terca(no, e.id, atravessada=self.direcao(bs[0])))
+        travados = tuple(p.x[k] for k, b in enumerate(bs[1:], 1) if p.x[k] not in apoios and self._trava_a_terca(b, e.id))
+        _x, largura, altura = self.eixos[bs[0].id]
+        p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel)
+        cortes = sorted({*p.continua.cortes, *travados})
+        p.trechos = list(zip(cortes, cortes[1:]))
+        kl = p.continua.flambagem()
+        p.lx, p.ly = (max(v[i] for v in kl) for i in (0, 1))
+        solta = {x.id for x in bs}
+        if any(x not in apoios and [b for b in self.chegam[self.raiz(no)] if b.id not in solta] for x, no in ((0.0, nos[0]), (p.x[-1], nos[-1]))):
+            p.motivo = "a terça com transpasse está emendada noutra barra fora do apoio: lance uma barra só"
+        return p
 
     def _partir(self, bs, corta) -> list[list]:
         partes = [[bs[0]]]
@@ -322,7 +354,7 @@ class _Pecas:
                     cortes.append(p.x[k])
         elif p.tipo in (*NAS_TELHAS, "Viga de cobertura"):
             for k, b in enumerate(p.barras[1:], 1):
-                if (self.corrente_segura(b.no_i, self.direcao(b)) if p.tipo in NAS_TELHAS else
+                if (self._trava_a_terca(b, ident) if p.tipo in NAS_TELHAS else
                         any(self.funcao(o) == bm.MAO and self.mao_segura(o, b.no_i) for o in self.outras(b.no_i, ident))):
                     cortes.append(p.x[k])
         cortes = sorted(set(cortes))
@@ -650,6 +682,16 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
                      "Tabela B.1")
 
 
+def _em_ordem(pior: dict) -> tuple[Verificacao, ...]:
+    return tuple(sorted(pior.values(), key=lambda v: (v.nome == "Esbeltez" and v.ok, -v.aproveitamento)))
+
+
+def _sem_vento(combs) -> dict[int, float]:
+    """D-3320: posição → fator da carga variável das combinações sem vento, as que se repetem com ela em vãos alternados."""
+    return {k: f for k, c in enumerate(combs) if not any(n.startswith("Vento") for n, _f in c.parcelas)
+            for n, f in c.parcelas if n == te.VARIAVEL and f > 0.0}
+
+
 class Verificador:
     """As peças de aço do pórtico com os esforços das combinações prontos. `peca(k)` verifica a peça com o perfil dela; `peca(k, nome)`, com
     outro perfil e os mesmos esforços, para a escolha do mais leve (MET.21b)."""
@@ -917,6 +959,30 @@ class Verificador:
             p = replace(p, perfil=perfil)
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
 
+    def _parafusos_das_tercas(self) -> te.Parafusos:
+        v = self._v
+        return te.Parafusos(dict(ptr.DIAMETROS).get(v("metalicas_terca_parafuso"), 0.0), v("metalicas_terca_parafuso_classe"),
+                            round(v("metalicas_terca_parafusos_ponta")), round(v("metalicas_terca_parafusos_suporte")),
+                            v("metalicas_terca_parafuso_borda") / 1000)
+
+    def _terca_continua(self, k: int, p: _Peca, aco: Aco, fator: float, so_flecha: bool = False) -> tuple[dict, list[str]]:
+        """MET.9g: {nome: verificação} da linha inteira e as notas dela."""
+        t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas())
+        ests, x, blocos = self._estacoes[k]
+        pior, notas = (te.bc._Pior(), []) if so_flecha else te.verificar(t, p.continua, self._nomes_da(k), x, self._esforcos(k), _sem_vento(self.ultimas))
+        if k not in self._w:
+            self._w[k] = [("Flecha", w)] if (w := self._deslocamentos(k, p, ests, (0.0, 0.0, -1.0))) is not None else []
+        for _nome, w in self._w[k]:
+            raras, casos = self._raras_da(k), list(self.resultados)
+            esf = {c: b for c, b in zip(casos, blocos)}
+            if k in self._acrescimo:
+                esf.update(zip((c.id for c in self._local[0].casos), self._acrescimo[k]))
+            desce, forcas = (np.stack([sum(f * d[n] for n, f in c.parcelas) for c in raras]) for d in (w, esf))
+            for v in te.flechas(t, p.continua, [c.nome for c in raras], x, desce, forcas, _sem_vento(self.raras),
+                                self._v("metalicas_flecha_cobertura"), fator).itens.values():
+                pior(v)
+        return pior.itens, notas
+
     def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
         if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) or not self.raras or secao(p.perfil).forma == "L":
             return
@@ -980,12 +1046,20 @@ class Verificador:
         que é o teto da resistência. Falso não quer dizer que passa."""
         p, aco, fator = self._com(k, perfil)
         pior = _Pior()
-        self._por_flecha(k, p, fator, pior)
+        if p.continua is not None:
+            try:
+                pior.update(self._terca_continua(k, p, aco, fator, so_flecha=True)[0] if not p.motivo else {})
+            except ba.NaoPrevisto:
+                return True
+        else:
+            self._por_flecha(k, p, fator, pior)
         if any(q.aproveitamento > limite + 1e-6 for q in pior.values()):
             return True
         if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return False
-        s, esf = secao(perfil), np.abs(self._esforcos(k)).max(axis=(0, 1))
+        esf = np.abs(self._esforcos(k))
+        esf = esf if p.continua is None else esf[:, te.fora_do_transpasse(p.continua, self._estacoes[k][1])]
+        s, esf = secao(perfil), esf.max(axis=(0, 1))
         teto = aco.fy / do.GAMA * 1e3
         return max(esf[4] / (s.wx * teto), esf[5] / (s.wy * teto)) > limite + 1e-6
 
@@ -996,13 +1070,17 @@ class Verificador:
         dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=self._locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil,
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=max(b - a for a, b in p.trechos),
                      barras=tuple(b.id for b in p.barras), lances=p.lances)
+        if p.motivo:
+            return PerfilVerificado(**dados, motivo=p.motivo)
         try:
+            if p.continua is not None:
+                pior, notas = self._terca_continua(k, p, aco, fator)
+                return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=tuple(notas))
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
-        return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))),
-                                avisos=tuple(notas))
+        return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=tuple(notas))
 
     def resultado(self) -> ResultadoMetalicas:
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]

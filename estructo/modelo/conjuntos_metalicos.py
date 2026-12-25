@@ -36,6 +36,7 @@ CONTORNOS = {DUAS_AGUAS: tr.DUAS_AGUAS, UMA_AGUA: tr.UMA_AGUA, PARALELOS: tr.PAR
 ALMAS = tuple(dict.fromkeys(alma for alma, _c in tr.TIPOS.values()))
 ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
 RETO, PARALELO = "Reto", "Paralelo ao superior"
+BIAPOIADAS, CONTINUAS, COM_TRANSPASSE = "Biapoiadas", "Contínuas", "Contínuas com transpasse"
 NOS, ESPACAMENTO = "Nos nós da treliça", "Por espaçamento"
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
 TODOS, EXTREMOS, LISTA = "Todos", "Primeiro e último", "Escolher"
@@ -122,7 +123,12 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     TERCAS: (
         Parametro("posicao", "Posição", NOS, opcoes=(NOS, ESPACAMENTO)),
         _medida("espacamento", "Espaçamento de até", 1.50, 0.2, 10.0, se=(("posicao", (ESPACAMENTO,)),), ajuda="Medido na inclinação."),
-        Parametro("apoio", "Apoio", "Biapoiadas", opcoes=("Biapoiadas", "Contínuas")),
+        Parametro("apoio", "Apoio", BIAPOIADAS, opcoes=(BIAPOIADAS, CONTINUAS, COM_TRANSPASSE),
+                  ajuda="Com transpasse: um perfil dobrado por vão, que passa do pórtico e se encaixa no do vão vizinho."),
+        _medida("transpasse", "Transpasse de cada lado", 0.60, 0.10, 5.0, se=(("apoio", (COM_TRANSPASSE,)),),
+                ajuda="Do pórtico à ponta do perfil. No mínimo 1,5 vez a altura da terça."),
+        _medida("transpasse_extremo", "2º e penúltimo (0 = igual)", 0.0, 0.0, 5.0, se=(("apoio", (COM_TRANSPASSE,)),),
+                ajuda="De cada lado, nos pórticos em que o momento costuma ser maior. Zero repete o dos outros."),
         _medida("balanco", "Balanço nas pontas", 0.0, maximo=10.0, ajuda="Além do primeiro e do último pórtico."),
         _perfil("perfil", "Terça", "Ue 200 × 75 × 25 × 2,65"),
         Parametro("permanente", "Telha e forro", 0.10, "pressao", grupo="Carga no telhado", minimo=0.0, maximo=50.0, casas=3,
@@ -662,15 +668,35 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
                 mesma["inclinada"] += faixa
                 mesma["planta"] += faixa * rampa
     saida, x = _Barras(), g.posicoes
-    vaos = [(x[0], x[-1])] if v["apoio"] == "Contínuas" else list(zip(x, x[1:]))
+    continuas = v["apoio"] != BIAPOIADAS
+    transpasses = _transpasses(v, x) if v["apoio"] == COM_TRANSPASSE else ()
+    vaos = [(x[0], x[-1])] if continuas else list(zip(x, x[1:]))
     for k, t in enumerate(tercas, 1):
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
-            solta = v["apoio"] != "Contínuas"
+            solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
             saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), _soma(t["p"], (p, g.n)), _soma(t["p"], (q, g.n)), v["perfil"], "Terça",
                       (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
-                      carga_variavel=round(v["variavel"] * t["planta"], 6))
+                      carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses)
     return saida
+
+
+def _transpasses(v: dict, x: list[float]) -> tuple[tuple[float, float, float], ...]:
+    """MET.9g: (abscissa na terça, para trás, para a frente) em cada pórtico interno."""
+    from estructo.modelo import perfis_metalicos as pf
+    if len(x) < 3:
+        raise ConjuntoInvalido("as terças contínuas com transpasse precisam de três pórticos ou mais")
+    if pf.perfil(v["perfil"]).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        raise ConjuntoInvalido("o transpasse é para terça de perfil U ou Ue dobrado")
+    inicio, extremo = x[0] - v["balanco"], v["transpasse_extremo"] or v["transpasse"]
+    lados = [extremo if k in (1, len(x) - 2) else v["transpasse"] for k in range(1, len(x) - 1)]
+    altura = pf.perfil(v["perfil"]).h / 1000
+    if min(lados) < 1.5 * altura - 1e-6:
+        raise ConjuntoInvalido(f"o transpasse tem de ter pelo menos 1,5 vez a altura da terça ({1500 * altura:.0f} mm) de cada lado do pórtico")
+    pontas = [0.0, *lados, 0.0]
+    if any(b - a - s - t < 0.1 * (b - a) for a, b, s, t in zip(x, x[1:], pontas, pontas[1:])):
+        raise ConjuntoInvalido("os transpasses não cabem no vão entre os pórticos")
+    return tuple((round(p - inicio, 6), s, s) for p, s in zip(x[1:-1], lados))
 
 
 def _vaos_escolhidos(v: dict, total: int) -> list[int]:

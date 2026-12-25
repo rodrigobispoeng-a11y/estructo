@@ -117,6 +117,14 @@ def acrescimo_no_primeiro_lance(edificio, pilar, planta: str, indice: int, acres
     return float(acrescimo) if (topo.pavimento_id, topo.indice) == (planta, indice) else 0.0
 
 
+def com_o_desaprumo_da_peca(opcoes: OpcoesPilar, comprimento: float, menor: float) -> OpcoesPilar:
+    """PRE.13 (D-2782): no pilar pré-moldado a excentricidade mínima é a maior entre a da 11.3.3.4.3 e o desaprumo H/400 do lance (NBR
+    9062:2017, 5.2.3). A parcela fixa sobe até a menor dimensão da seção chegar a H/400; na outra direção sobra (CONSERVADOR)."""
+    fixa, da_altura = opcoes.m1d_min_coef
+    falta = comprimento / 400.0 - da_altura * menor
+    return replace(opcoes, m1d_min_coef=(falta, da_altura)) if falta > fixa else opcoes
+
+
 def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
                                 opcoes: OpcoesPilar | None = None, metodo: str | None = None,
                                 cobrimento: float | None = None, restricao=None):
@@ -155,6 +163,8 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
     fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
+    if fck_final_da_peca(edificio, pilar, "Pilar") is not None:
+        opcoes = com_o_desaprumo_da_peca(opcoes, comprimento, min(b, h))
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):

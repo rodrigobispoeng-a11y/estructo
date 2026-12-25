@@ -117,7 +117,7 @@ def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict) -> None:
                 gerador.aviso(mbl.CODIGO, f"tubulão {t.nome}: sem as molas da sondagem, base pelos critérios ({erro})", t.id)
                 continue
             gerador.vinculos[i] = mbl._com_rigidez(v, f.subestrutura.k, True, 0.0)
-            gerador.aviso(mbl.CODIGO, mbl._texto_do_bloco(t, f, gerador.vinculos[i], tipo="tubulão", hipotese="D-2841"), t.id)
+            gerador.aviso(mbl.CODIGO, mbl._texto_do_bloco(t, f, [gerador.vinculos[i]], tipo="tubulão", hipotese="D-2841"), t.id)
 
 
 __all__ = ["DadosTubulao", "aplicar", "dados_do_tubulao", "fundacao", "pesos_dos_nos", "recalque_do_peso"]

@@ -32,7 +32,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [x] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente (D-3063)
 - [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
-- [ ] MET.9c Corrente inclinada e escora da cumeeira
+- [x] MET.9c Corrente inclinada e escora da cumeeira na mesma calculadora (D-3065). Pronto com ok visual
 - [ ] MET.9d Cantoneira dobrada e seção caixão
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 

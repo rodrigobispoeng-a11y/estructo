@@ -36,6 +36,7 @@ FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.T
             pf.UE_DOBRADO)
 SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze ou cartola, pela designação
 ACO_DA_CORRENTE = "ASTM A36"
+ACO_DO_TUBO = "NBR 8261 C circular"
 # Tabela B.1: uso e denominador do vão (no balanço vale o dobro do comprimento)
 USOS = (("Viga de piso", 350.0), ("Viga ou terça de cobertura", 250.0), ("Travessa ou pilar de fechamento", 250.0),
         ("Viga que suporta pilar", 500.0))
@@ -95,6 +96,8 @@ class DadosBarra:
     apoio_p: float = 0.0                    # comprimento em que P assenta na mesa (m); zero: ligada na alma
     corrente_tercas: int = 0                # terças que a linha de corrente mais carregada segura; zero: não verifica
     corrente_diametro: float = 0.0125       # m
+    espacamento_tercas: float = 0.0         # na água (m), para a corrente inclinada da cumeeira; zero: não verifica
+    escora: str = ""                        # cantoneira ou tubo circular do catálogo entre as duas últimas terças; vazio: não verifica
     ky: float | None = None                 # None: 1,0 entre travamentos; sem travamento, pelo esquema
     afastamento: float = 0.008              # entre as duas cantoneiras: a espessura da chapa de ligação (m)
     ligacoes: int | None = None             # ligações intermediárias da dupla cantoneira; None: o menor número que atende
@@ -119,6 +122,10 @@ class DadosBarra:
             raise ValueError("a carga concentrada está fora do vão")
         if self.corrente_tercas and self.corrente_diametro <= 0:
             raise ValueError("informe o diâmetro da linha de corrente")
+        if self.espacamento_tercas < 0:
+            raise ValueError("o espaçamento das terças não pode ser negativo")
+        if self.escora and perfil(self.escora).forma not in ("L", "TC"):
+            raise ValueError("a escora é de cantoneira ou de tubo circular")
         if not 0 < self.area_liquida <= 1:
             raise ValueError("a relação entre a área líquida efetiva e a bruta fica entre 0 e 1")
         if self.afastamento < 0:
@@ -502,16 +509,55 @@ def forca_na_corrente(d: DadosBarra, e: Esforcos, p: float = 0.0) -> float:
     return maior
 
 
+def _painel_da_cumeeira(d: DadosBarra) -> tuple[float, float]:
+    """(entre terças, da linha de corrente ao pórtico), em m, na água do telhado; na contínua, o maior trecho."""
+    vao = max(d.vao, d.vao_extremo or 0.0) if d.esquema == CONTINUA and d.numero_vaos > 2 else d.vao
+    return d.espacamento_tercas, vao / (d.travamentos + 1)
+
+
+def forcas_na_cumeeira(d: DadosBarra, por_terca: float) -> tuple[float, float]:
+    """(tração na corrente inclinada, compressão na escora), em kN. As diagonais saem da penúltima terça, na linha de corrente, e sobem até a da
+    cumeeira junto do pórtico: duas por nó com uma linha no vão, uma com duas. O nó recebe as terças de baixo, a dele e a da cumeeira,
+    que desce pela escora."""
+    altura, base = _painel_da_cumeeira(d)
+    no = por_terca * (d.corrente_tercas + 2)
+    return no / (2 if d.travamentos == 1 else 1) * math.hypot(altura, base) / altura, por_terca
+
+
 def verificar_corrente(pior: _Pior, d: DadosBarra, por_terca: float, combo: str) -> None:
-    """Barra redonda rosqueada tracionada (NBR 8800, 5.2.7), que soma as reações das terças abaixo dela."""
+    """Linha de corrente, corrente inclinada e escora da cumeeira. As barras redondas são rosqueadas e tracionadas (NBR 8800, 5.2.7); a reta
+    soma as reações das terças abaixo dela."""
     if not d.corrente_tercas or por_terca <= 1e-6:
         return
     aco, area = buscar_aco(ACO_DA_CORRENTE), math.pi * d.corrente_diametro ** 2 / 4
     modos = (("Escoamento da barra", area * aco.fy / GAMA_A1 * 1e3), ("Ruptura da rosca", 0.75 * area * aco.fu / GAMA_A2 * 1e3))
     modo, rd = min(modos, key=lambda m: m[1])
-    f = por_terca * d.corrente_tercas
-    pior(Verificacao("Linha de corrente", f, rd, "kN", f / rd, combo, modo, None, "8800, 5.2.7",
-                     (ba.Passo("Força por terça", por_terca, "kN"), ba.Passo("Terças", d.corrente_tercas), ba.Passo("Ag", area * 1e4, "cm²"))))
+
+    def barra(nome: str, f: float, *passos: ba.Passo) -> None:
+        pior(Verificacao(nome, f, rd, "kN", f / rd, combo, modo, None, "8800, 5.2.7",
+                         (ba.Passo("Força por terça", por_terca, "kN"), *passos, ba.Passo("Ag", area * 1e4, "cm²"))))
+    barra("Linha de corrente", por_terca * d.corrente_tercas, ba.Passo("Terças", d.corrente_tercas))
+    if not d.espacamento_tercas or d.travamentos > 2 or d.esquema == BALANCO:
+        return
+    altura, base = _painel_da_cumeeira(d)
+    inclinada, na_escora = forcas_na_cumeeira(d, por_terca)
+    passos = [ba.Passo("Terças no nó", d.corrente_tercas + 2), ba.Passo("Diagonais no nó", 2 if d.travamentos == 1 else 1),
+              ba.Passo("Ângulo com a terça", math.degrees(math.atan2(altura, base)), "°"),
+              ba.Passo("Componente ao longo da terça", inclinada * base / math.hypot(altura, base), "kN")]
+    barra("Corrente inclinada", inclinada, *passos)
+    if not d.escora:
+        return
+    s = secao(d.escora)
+    aba = s.forma == "L"                                                          # cantoneira ligada por uma aba, com a excentricidade
+    aco_escora = buscar_aco(ACO_DA_CORRENTE if aba else ACO_DO_TUBO)
+    try:
+        r = ba.compressao_por_uma_aba(s, aco_escora, altura) if aba else ba.compressao(s, aco_escora, altura, altura)
+        pior(Verificacao("Escora da cumeeira", na_escora, r.rd, "kN", na_escora / r.rd, combo, r.modo, None, "8800, 5.3", r.passos))
+    except ba.NaoPrevisto as motivo:                                              # esbelta demais: reprova a escora, não a conta toda
+        pior(Verificacao("Escora da cumeeira", na_escora, 0.0, "kN", math.inf, combo, str(motivo), None, "8800, 5.3"))
+    lam = altura / s.rmin
+    pior(Verificacao("Esbeltez da escora", lam, ESBELTEZ_COMPRESSAO, "", lam / ESBELTEZ_COMPRESSAO, "—", d.escora, None, "8800, 5.3.7",
+                     (ba.Passo("ℓ", altura, "m"), ba.Passo("rmín", s.rmin * 100, "cm"))))
 
 
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
@@ -648,6 +694,19 @@ def _reacoes(e: Esforcos, d: DadosBarra, p: float) -> tuple[float, float, float,
     return esquerda, -float(e.vy[-1]) + (p if d.posicao_p > d.vao - 1e-6 else 0.0), float(e.mx[0]), float(e.mx[-1])
 
 
+def _avisos_da_cumeeira(d: DadosBarra) -> list[str]:
+    if d.esquema == BALANCO:
+        return ["No balanço, a corrente inclinada e a escora da cumeeira não estão verificadas."]
+    if d.travamentos > 2:
+        return ["Com três ou mais linhas de corrente no vão, a corrente inclinada e a escora da cumeeira não estão verificadas."]
+    if not d.espacamento_tercas:
+        return ["A corrente inclinada e a escora da cumeeira não estão verificadas: falta o espaçamento das terças."]
+    a = [] if d.escora else ["A escora da cumeeira não está verificada: falta o perfil dela."]
+    a.append("O topo das correntes inclinadas empurra a terça da cumeeira ao longo dela, com a componente que está na conta. Nos pórticos internos "
+             "os dois vãos se equilibram; no de extremidade essa compressão não está na verificação da terça.")
+    return a
+
+
 def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = None) -> list[str]:
     a = []
     if ligacoes is not None:
@@ -669,7 +728,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
     if dobrada and not d.apoio_p and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("Alma sem esmagamento sob P: a carga está ligada na alma. Carga sobre a mesa pede o comprimento em que ela assenta.")
     if d.corrente_tercas:
-        a.append("A corrente inclinada e a escora junto à cumeeira não estão verificadas.")
+        a += _avisos_da_cumeeira(d)
     if not dobrada and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("A alma sob a carga concentrada e nos apoios (5.7) não está verificada.")
     if s.soldado:
@@ -696,7 +755,9 @@ def perfis_da_familia(familia: str) -> list[pf.Perfil]:
 
 def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | None = None, aproveitamento: float = 1.0,
               cancelar: Callable[[], bool] | None = None) -> ResultadoBarra | None:
-    """O primeiro perfil que atende, do mais leve ao mais pesado das famílias; None se nenhum atende."""
+    """O primeiro perfil que atende, do mais leve ao mais pesado das famílias; None se nenhum atende. As linhas de corrente e a escora não
+    dependem dele: ficam fora da busca e voltam no resultado, que pode reprovar por elas."""
+    pedido, d = d, replace(d, corrente_tercas=0)
     verificar, aco, familias = _verificador(d), buscar_aco(d.aco), set(familias)
     for p in sorted((p for p in catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
         if cancelar is not None and cancelar():
@@ -713,5 +774,5 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
         except ba.NaoPrevisto:
             continue
         if r.critica.aproveitamento <= aproveitamento + 1e-6:
-            return r
+            return verificar(replace(pedido, perfil=p.nome), s, aco) if pedido.corrente_tercas else r
     return None

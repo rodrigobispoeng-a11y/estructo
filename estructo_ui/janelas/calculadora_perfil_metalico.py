@@ -68,6 +68,7 @@ from estructo_ui.janelas.croqui_perfil_metalico import (
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
 
 AUTOMATICO = "automático"
+ESCORA_MAXIMA = 80.0                       # mm: maior altura oferecida para a escora da cumeeira
 ACO_DA_FAMILIA = {**dict.fromkeys((pf.U_LAMINADO, bc.DUPLA_CANTONEIRA), "ASTM A36"),
                   pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular",
                   **dict.fromkeys((pf.U_DOBRADO, pf.UE_DOBRADO, bc.SOB_MEDIDA), "NBR 6650 CF-30")}
@@ -245,12 +246,25 @@ class CalculadoraPerfilMetalico(QWidget):
         self.corrente_tercas = QSpinBox()
         self.corrente_tercas.setRange(0, 60)
         self.corrente_tercas.setSpecialValueText("não verificar")
-        self.corrente_tercas.setToolTip("Quantas terças a linha de corrente mais carregada, junto à cumeeira, segura numa água")
+        self.corrente_tercas.setToolTip("Quantas terças a linha de corrente reta mais carregada segura numa água: as que ficam abaixo dela, sem a da cumeeira e a vizinha")
         self.corrente_diametro = QComboBox()
         for texto, mm in (("Ø 3/8\"", 9.5), ("Ø 1/2\"", 12.7), ("Ø 5/8\"", 15.9), ("Ø 3/4\"", 19.05)):
             self.corrente_diametro.addItem(texto, mm / 1000)
         self.corrente_diametro.setCurrentIndex(1)
         self.corrente_diametro.setToolTip("Barra redonda rosqueada de aço ASTM A36")
+
+        self.espacamento_tercas = campo_numero(0.0, 5.0, 0.0, 2, "m")
+        self.espacamento_tercas.setSpecialValueText("não verificar")
+        self.espacamento_tercas.setToolTip("Medido na água do telhado. Com ele se verifica a corrente inclinada, que leva a força das linhas ao pórtico "
+                                           "no último painel, junto à cumeeira")
+        self.escora = QComboBox()
+        self.escora.addItem("não verificar", "")
+        for familia in (pf.CANTONEIRA, pf.TUBO_CIRCULAR):
+            for p in sorted(bc.perfis_da_familia(familia), key=lambda p: p.massa):
+                if p.h <= ESCORA_MAXIMA:
+                    self.escora.addItem(p.nome, p.nome)
+        self.escora.setMaxVisibleItems(18)
+        self.escora.setToolTip("Entre as duas últimas terças, na linha de corrente: cantoneira ligada por uma aba ou tubo por fora da barra")
 
         self.numero_vaos = QSpinBox()
         self.numero_vaos.setRange(2, 20)
@@ -314,7 +328,8 @@ class CalculadoraPerfilMetalico(QWidget):
             "Terça": secao_formulario("Terça", "⌂", (
                 (None, self.succao_na_telha), ("Mesa apoiada em", self.apoio), ("Carga P sobre", self.apoio_p),
                 ("Terças por corrente", self.corrente_tercas),
-                ("Linha de corrente", self.corrente_diametro)), aberta=False),
+                ("Linha de corrente", self.corrente_diametro), ("Espaçamento das terças", self.espacamento_tercas),
+                ("Escora da cumeeira", self.escora)), aberta=False),
             "Ações": secao_formulario("Ações", "↧", (
                 (None, self.acoes), ("Posição de P", self.posicao_p), (None, self.peso_proprio), (None, nota))),
             "Serviço": secao_formulario("Flecha", "⌣", (
@@ -400,6 +415,8 @@ class CalculadoraPerfilMetalico(QWidget):
         return direita
 
     def _mostrar_campos_da_familia(self) -> None:
+        for w in (self.corrente_diametro, self.espacamento_tercas, self.escora):
+            w.setEnabled(self.corrente_tercas.value() > 0)
         form = self.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
         for w in self.so_dupla:
             form.setRowVisible(w, self.familia.currentText() == bc.DUPLA_CANTONEIRA)
@@ -411,7 +428,7 @@ class CalculadoraPerfilMetalico(QWidget):
     def _ligar(self, entrada: QWidget) -> None:
         for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.corrente_tercas, self.ligacoes, self.numero_vaos):
             w.valueChanged.connect(self._entrada_mudou)
-        for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao, self.forma, self.corrente_diametro):
+        for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao, self.forma, self.corrente_diametro, self.escora):
             w.currentIndexChanged.connect(self._entrada_mudou)
         for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal, self.inflexao_trava, self.alternar):
             w.toggled.connect(self._entrada_mudou)
@@ -527,6 +544,7 @@ class CalculadoraPerfilMetalico(QWidget):
             area_liquida=self.area_liquida.value() / 100, kx=self.kx.value() or None, ky=self.ky.value() or None,
             succao_na_telha=self.succao_na_telha.isChecked(), apoio=self.apoio.value() / 1000, apoio_p=self.apoio_p.value() / 1000,
             corrente_tercas=self.corrente_tercas.value(), corrente_diametro=self.corrente_diametro.currentData(),
+            espacamento_tercas=self.espacamento_tercas.value(), escora=self.escora.currentData(),
             afastamento=self.afastamento.value() / 1000, ligacoes=None if self.ligacoes.value() < 0 else self.ligacoes.value(),
             aperto_normal=self.aperto_normal.isChecked(), numero_vaos=self.numero_vaos.value(), vao_extremo=self.vao_extremo.value() or None,
             espessura_extremo=self.espessura_extremo.value() / 1000 or None,

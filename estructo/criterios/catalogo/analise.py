@@ -799,7 +799,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # limpa: V211, V218, V309 e V320 (4 e 6 cm além da face) com 0,75·ℓ; V319 (71 cm) com o balanço contado
     DefinicaoCriterio("portico_mesa_ponta_curta", "Mesa colaborante: pedaço da viga além do pilar da ponta que não "
                       "conta como balanço (até este comprimento livre, como o TQS; 0 conta sempre)", "Pórtico espacial", 0.50, 0.0, 2.0,
-                      "m", "NBR 6118 14.6.2.2; RELGER do TQS V26 na OBRA-10 (D-2988)",
+                      "comprimento", "NBR 6118 14.6.2.2; RELGER do TQS V26 na OBRA-10 (D-2988)",
                       ("escritório", "edifício"), _GLOBAL),
     # D-2442 (VI.11d2g, EST-OP-TRANS-5): a viga que termina na viga de transição no ponto em que um pilar nasce nela se
     # apoia na de baixo (o vão não vira balanço); FOR0001.POR do TQS V25, seção 16 da V8, bf 1,067

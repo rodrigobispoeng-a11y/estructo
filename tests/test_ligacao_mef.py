@@ -87,6 +87,12 @@ def test_chapa_de_topo_como_o_programa_de_referencia():
     assert (q.rigida, q.rotulada) == pytest.approx((83989.36, 1679.79), rel=1e-5)
     assert q.sj == pytest.approx(12525.40, rel=0.04) and q.sj < q.sj_ini == pytest.approx(12598.68, rel=0.05)
     assert [m for _, m in q.curva] == pytest.approx([0, 5, 12.5, 18.75, 25], abs=1e-6)
+    # as etapas da animação: em equilíbrio com cada parcela da carga e, na última, o próprio resultado
+    assert [e.fator for e in c.etapas] == pytest.approx([0.2, 0.5, 0.75, 1.0])
+    fim, meio, zero = c.na_carga(1.0), c.na_carga(0.35), c.na_carga(0.0)
+    assert fim.u == pytest.approx(c.u, abs=1e-12) and fim.von_mises == pytest.approx(c.von_mises) and fim.deformacao == pytest.approx(c.deformacao)
+    assert fim.tracoes == pytest.approx({k: b.tracao for k, b in c.parafusos.items()})
+    assert meio.u == pytest.approx((c.etapas[0].u + c.etapas[1].u) / 2) and not zero.u.any() and set(zero.tracoes.values()) == {0.0}
     # flambagem (D-3231): o primeiro fator é 67,3 no programa; o daqui é menor, a favor da segurança
     assert [m.fator for m in c.flambagem] == sorted(m.fator for m in c.flambagem) and 0.78 * 67.3 < c.flambagem[0].fator < 67.3
 

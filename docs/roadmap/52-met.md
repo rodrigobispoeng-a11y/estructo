@@ -53,6 +53,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
   chapa, parafuso e solda com a conta e memorial em PDF
 - [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
+- [x] MET.13c Animação da ligação de zero à carga que ela leva, e do modo de flambagem, com gravação em GIF
 - [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
 - [x] MET.14b Placa de base com chumbadores sobre bloco de concreto: pressão no concreto e cortante por atrito, arruelas soldadas ou placa de
   cisalhamento (D-3056)

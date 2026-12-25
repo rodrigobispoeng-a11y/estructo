@@ -8,21 +8,25 @@ linha da interface. A tela só monta a entrada e converte unidades.
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -104,6 +108,8 @@ VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela
           ("Flambagem", FLAMBAGEM, "Forma em que as chapas flambam, ampliada; escolha o modo ao lado"),
           ("Pressão no concreto", PRESSAO, "Pressão da placa de base no bloco, vista sem o pilar e a placa"))
 MODELAGEM, VERIFICACAO = 0, 1
+SUBIDA, PARADA, OSCILACAO = 4.0, 1.2, 2.0                 # s da animação: de zero à carga toda, no fim dela e um ciclo do modo de flambagem
+QUADROS, LARGURA_GIF = 40, 900
 ABA_RIGIDEZ, ABA_FLAMBAGEM = "Rigidez", "Flambagem"
 VIGA, PILAR, ESFORCOS_ITEM, CHAPA, ENRIJECEDORES, PARAFUSOS, SOLDAS, ANALISE, CHUMBADORES, CORTANTE, BLOCO, BARRAS = (
     "viga", "pilar", "esforcos", "chapa", "enrijecedores", "parafusos", "soldas", "analise", "chumbadores", "cortante", "bloco", "barras")
@@ -430,12 +436,39 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.currentIndexChanged.connect(lambda *_: self.redesenhar())
         for w in (self.ver_malha, self.ver_forcas):
             w.toggled.connect(lambda *_: self.redesenhar())
+        self.animar_bt = QPushButton("▶ Animar")
+        self.animar_bt.setObjectName("botaoEsquema")
+        self.animar_bt.setCheckable(True)
+        self.animar_bt.setToolTip("Mostra a ligação se deformando de zero até a carga que ela leva, com as cores da vista escolhida; na vista «Flambagem», o modo em movimento")
+        self.carga = QSlider(Qt.Orientation.Horizontal)
+        self.carga.setRange(0, 1000)
+        self.carga.setValue(1000)
+        self.carga.setToolTip("Arraste para ver a ligação com uma parcela da carga do caso")
+        self.texto_carga = QLabel()
+        self.texto_carga.setMinimumWidth(150)
+        self.gravar_bt = QPushButton("Salvar animação…")
+        self.gravar_bt.setObjectName("botaoEsquema")
+        self.gravar_bt.setToolTip("Grava a animação num GIF, com a vista e a posição da câmera de agora")
+        self.animar_bt.toggled.connect(self._animar)
+        self.carga.valueChanged.connect(lambda *_: self.redesenhar())
+        self.carga.sliderPressed.connect(lambda: self.animar_bt.setChecked(False))
+        self.gravar_bt.clicked.connect(lambda *_: self.salvar_animacao())
+        animacao = QHBoxLayout()
+        animacao.setSpacing(12)
+        for w in (self.animar_bt, self.carga, self.texto_carga, self.gravar_bt):
+            animacao.addWidget(w, 1 if w is self.carga else 0)
+        self._relogio = QTimer(self)
+        self._relogio.setInterval(33)
+        self._relogio.timeout.connect(self._quadro)
+        self._inicio, self._onda = 0.0, 1.0
+        self._pontas: tuple | None = None
         self.barra_resultados = QWidget()
         cb = QVBoxLayout(self.barra_resultados)
         cb.setContentsMargins(0, 0, 0, 0)
         cb.setSpacing(6)
         cb.addLayout(cores)
         cb.addLayout(opcoes)
+        cb.addLayout(animacao)
         pintar(self.barra_resultados, _estilo_dos_botoes)
         caixa = QWidget()
         cv = QVBoxLayout(caixa)
@@ -526,7 +559,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.modos.addTab(pagina, "Modelagem")
         self.modos.addTab(verificacao, "Verificação")
         self.modos.setMinimumWidth(500)
-        self.modos.currentChanged.connect(lambda *_: self.redesenhar())
+        self.modos.currentChanged.connect(lambda *_: (self.animar_bt.setChecked(False), self.redesenhar()))
         return self.modos
 
     # --- árvore ------------------------------------------------------------------------------------------------------
@@ -971,6 +1004,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.resultado = None
         self._notas = []
         self._mostrar_notas()
+        self.animar_bt.setChecked(False)
         self.diagrama.mostrar(None)
         for t in (self.resumo, *self._tabelas.values(), self.rigidez, self.flambagem, self.conta):
             t.blockSignals(True)
@@ -987,6 +1021,10 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _mostrar(self, r: lm.Resultado) -> None:
         self._avisar("")
         self.resultado = r
+        self.animar_bt.setChecked(False)
+        self.carga.blockSignals(True)
+        self.carga.setValue(1000)
+        self.carga.blockSignals(False)
         self._malha = (r.ligacao, r.nos, r.quads, r.peca_do_elemento)
         # de cada conferência, o caso em que ela mais pesa
         self._por_elemento: dict[tuple[str, str], list[lm.Verificacao]] = {}
@@ -1287,17 +1325,23 @@ class CalculadoraLigacaoMetalica(QWidget):
         c = r.casos[max(self.caso.currentIndex(), 0)] if r is not None else None
         qual = self.qual
         self.barra_resultados.setVisible(r is not None)
+        parte = self.carga.value() / 1000
+        e = None if c is None else c.na_carga(parte * c.fator)
         escala = 0.0
         if c is not None and self.deformada.currentData() != NENHUMA:
             maior = max(float(np.linalg.norm(c.u[:, :3], axis=1).max()), 1e-9)
             escala = 1.0 if self.deformada.currentData() == REAL else max(1.0, float((nos.max(axis=0) - nos.min(axis=0)).max()) / 12 / maior)
-        u, flamba = None if c is None else c.u, c is not None and qual == FLAMBAGEM and bool(c.flambagem)
+        u, flamba = None if e is None else e.u, c is not None and qual == FLAMBAGEM and bool(c.flambagem)
         self.modo.setVisible(flamba)
         self.deformada.setEnabled(not flamba)
+        self.carga.setEnabled(not flamba)
+        self.texto_carga.setText("" if c is None or flamba else f"Carga: {_pct(e.fator)}" + (" (o máximo)" if c.fator < 1 and parte == 1 else ""))
         if flamba:
-            u = c.flambagem[max(self.modo.currentIndex(), 0)].forma
+            u = self._onda * c.flambagem[max(self.modo.currentIndex(), 0)].forma
             escala = float((nos.max(axis=0) - nos.min(axis=0)).max()) / 12
-        lista = vl.corpos(g, nos, quads, peca, u, escala)
+        if self._pontas is None or self._pontas[0] is not g:
+            self._pontas = g, {b.nome: lm.pontas_do_parafuso(g, b) for b in g.parafusos}
+        lista = vl.corpos(g, nos, quads, peca, u, escala, self._pontas[1])
         uso = campo = maximo = None
         titulo = ""
         if c is not None and qual == USO:
@@ -1305,30 +1349,121 @@ class CalculadoraLigacaoMetalica(QWidget):
             if grupo is not None:                                                           # a ruptura do concreto aparece nos chumbadores que a provocam
                 uso |= {(vl.CHUMBADORES, k): max(uso[vl.CHUMBADORES, k], grupo) for k, (ft, _) in c.base.chumbadores.items()
                         if ft > anc.NULA or g.base.cortante == bp.ARRUELAS}
-        elif c is not None and qual == DESLOCAMENTO:
-            v = 1000 * np.linalg.norm(c.u[:, :3], axis=1)
+        elif c is not None and qual == DESLOCAMENTO:                                        # a escala de cores é a da carga toda, em todas as parcelas
+            v, maximo = 1000 * np.linalg.norm(e.u[:, :3], axis=1), 1000 * float(np.linalg.norm(c.u[:, :3], axis=1).max())
             campo, titulo = {p.nome: v for p in g.pecas}, "mm"
         elif flamba:
             campo, titulo, maximo = {p.nome: np.linalg.norm(u[:, :3], axis=1) for p in g.pecas}, "", 1.0
         elif c is not None and qual == PRESSAO and c.base is not None:
             pe = vl.corpo_da_pressao(g, nos, quads, peca)
             lista = [x for x in lista if x.grupo in (vl.CONCRETO, vl.CHUMBADORES, vl.CHAVE)] + [pe]
-            campo, titulo = {pe.nome: c.base.pressao}, "MPa"
+            campo, titulo, maximo = {pe.nome: e.pressao}, "MPa", max(float(c.base.pressao.max()), 1e-6)
         elif c is not None and qual != FLAMBAGEM:
-            v, titulo = (c.von_mises, "MPa") if qual == VON_MISES else (100 * c.deformacao, "%")
-            maximo = 100 * g.limite if qual == DEFORMACAO else None
-            campo = {g.pecas[i].nome: x for i, x in vl.valores_nos_nos(len(nos), quads, peca, v).items()}
+            v, titulo = (e.von_mises, "MPa") if qual == VON_MISES else (100 * e.deformacao, "%")
+            nas_pecas = lambda q: vl.valores_nos_nos(len(nos), quads, peca, q)  # noqa: E731
+            maximo = 100 * g.limite if qual == DEFORMACAO else max(float(x.max()) for x in nas_pecas(c.von_mises).values())
+            campo = {g.pecas[i].nome: x for i, x in nas_pecas(v).items()}
         self.vista.mostrar(lista, uso, campo, titulo, self.ver_malha.isChecked() and r is not None, maximo)
         forcas = {}
         if c is not None and self.ver_forcas.isChecked():
-            tracoes = {k: b.tracao for k, b in c.parafusos.items()} | ({k: t for k, (t, _) in c.base.chumbadores.items()} if c.base else {})
-            forcas = {k: f"{k}: " + self._valor(t, "kN") for k, t in tracoes.items()}
+            forcas = {k: f"{k}: " + self._valor(t, "kN") for k, t in e.tracoes.items()}
         self.vista.escrever({x.nome: t for x in lista if x.grupo in (vl.PARAFUSOS, vl.CHUMBADORES) and (t := forcas.get(x.nome))})
+
+    # --- animação ----------------------------------------------------------------------------------------------------
+    def _animar(self, sim: bool) -> None:
+        """De zero à carga que a ligação leva, em repetição; o modo de flambagem oscila."""
+        self.animar_bt.setText("❚❚ Parar" if sim else "▶ Animar")
+        if not sim:
+            self._relogio.stop()
+            self._onda = 1.0
+            self.redesenhar()
+            return
+        if self.resultado is None:
+            self.animar_bt.setChecked(False)
+            return
+        self._preparar_animacao()
+        self._inicio = time.perf_counter()
+        self._relogio.start()
+
+    def _preparar_animacao(self) -> None:
+        if self.qual == USO:                                                                # o aproveitamento é um só, o do fim
+            self.ver(VON_MISES)
+        if self.qual != FLAMBAGEM and self.deformada.currentData() == NENHUMA:
+            self.deformada.setCurrentIndex(self.deformada.findData(AMPLIADA))
+
+    def _quadro(self) -> None:
+        self._no_instante(time.perf_counter() - self._inicio)
+
+    def _no_instante(self, t: float) -> None:
+        if self.qual == FLAMBAGEM:
+            self._onda = math.sin(2 * math.pi * t / OSCILACAO)
+            self.redesenhar()
+        else:
+            self._onda = 1.0
+            v = round(1000 * min(t % (SUBIDA + PARADA) / SUBIDA, 1.0))
+            if v != self.carga.value():
+                self.carga.setValue(v)
+
+    def salvar_animacao(self, caminho: str = "") -> str:
+        """Grava um ciclo num GIF; devolve o caminho, ou vazio se a pessoa desistir."""
+        from PIL import Image
+        if self.resultado is None:
+            return ""
+        self.animar_bt.setChecked(False)
+        if not caminho:
+            nome = f"{self.nome.text().strip() or 'ligacao'}-animacao.gif"
+            caminho = QFileDialog.getSaveFileName(self, "Salvar animação", nome, "Animação (*.gif)")[0]
+        if not caminho:
+            return ""
+        caminho = caminho if caminho.lower().endswith(".gif") else caminho + ".gif"
+        self._preparar_animacao()
+        antes, ciclo = self.carga.value(), OSCILACAO if self.qual == FLAMBAGEM else SUBIDA
+        n = QUADROS if ciclo == SUBIDA else QUADROS // 2
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            quadros = []
+            for k in range(n + 1 if ciclo == SUBIDA else n):
+                self._no_instante(ciclo * k / n * (1 - 1e-9))
+                quadros.append(self._foto())
+            paleta = _paleta(quadros[-1] if ciclo == SUBIDA else quadros[n // 4])
+            quadros = [q.quantize(palette=paleta, dither=Image.Dither.NONE) for q in quadros]
+            tempo = [round(1000 * ciclo / n)] * len(quadros)
+            if ciclo == SUBIDA:
+                tempo[-1] = round(1000 * PARADA)
+            quadros[0].save(caminho, save_all=True, append_images=quadros[1:], duration=tempo, loop=0, optimize=False)
+        except OSError as erro:
+            self._avisar(f"⚠ Não foi possível salvar a animação: {erro}")
+            return ""
+        finally:
+            QApplication.restoreOverrideCursor()
+            self._onda = 1.0
+            self.carga.setValue(antes)
+            self.redesenhar()
+        return caminho
+
+    def _foto(self):
+        """O 3D de agora com a parcela da carga escrita."""
+        from PIL import Image
+        q = self.vista.imagem().scaledToWidth(LARGURA_GIF, Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_RGB888)
+        p = QPainter(q)
+        fonte = QFont(self.font())
+        fonte.setPixelSize(20)
+        fonte.setBold(True)
+        p.setFont(fonte)
+        p.setPen(QColor(26, 33, 43))
+        p.drawText(16, 32, self.texto_carga.text() or self.modo.currentText())
+        p.end()
+        a = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())[:, :3 * q.width()].reshape(q.height(), q.width(), 3)
+        return Image.fromarray(a.copy())
 
     def ver(self, qual: str) -> None:
         self.qual = qual
         self.botoes_vista[qual].setChecked(True)
         self.redesenhar()
+
+    def hideEvent(self, evento) -> None:                        # noqa: N802 (nome do Qt)
+        self.animar_bt.setChecked(False)
+        super().hideEvent(evento)
 
     def closeEvent(self, evento) -> None:                       # noqa: N802 (nome do Qt)
         self._espera.stop()
@@ -1346,6 +1481,16 @@ class FiguraDaLigacao(QWidget):
 
     def imagem_do_memorial(self, w: int, h: int):
         return self.vista.imagem_do_memorial(w, h)
+
+
+def _paleta(quadro):
+    """As 256 cores do quadro mais deformado, com as da escala à direita em peso igual ao do resto: a mesma cor vale o mesmo em todos os quadros."""
+    from PIL import Image
+    w, h = quadro.size
+    soma = Image.new("RGB", (2 * w, h))
+    soma.paste(quadro, (0, 0))
+    soma.paste(quadro.crop((int(0.925 * w), 0, int(0.945 * w), h)).resize((w, h), Image.Resampling.NEAREST), (w, 0))
+    return soma.quantize(256)
 
 
 def _peso(c: lig.Conferencia) -> float:

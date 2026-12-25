@@ -123,6 +123,13 @@ class Ligadores:
                                                                                              np.unique(n[n > 8]))) if len(k)]
         return self
 
+    def forca_tentada(self) -> np.ndarray:
+        """Como `forca`, na última avaliação, aceita ou não."""
+        f = np.zeros((len(self._itens), 3))
+        for lote in self.lotes:
+            f[lote.quais] = lote.tentativa[1]
+        return f
+
     @property
     def forca(self) -> np.ndarray:
         """(n, 3): força de cada ligador nos eixos dele, no último estado aceito (kN); normal positiva é tração."""

@@ -318,6 +318,37 @@ def test_fator_entre_3_e_15_avisa(calc, monkeypatch):
     assert "com aviso" in calc.flambagem.item(0, 4).text() and "D-3231" in calc.nota.text()
 
 
+def test_animacao_vai_de_zero_a_carga_que_a_ligacao_leva(calc, tmp_path):
+    from PIL import Image
+    calc.elemento.setValue(50)
+    calc.animar_bt.setChecked(True)
+    assert not calc.animar_bt.isChecked()                                   # sem resultado não há o que animar
+    assert calc.calcular()
+    c = calc.resultado.casos[0]
+    calc.animar_bt.setChecked(True)
+    assert calc._relogio.isActive() and calc.qual == cj.VON_MISES and calc.deformada.currentData() == cj.AMPLIADA
+    calc._no_instante(0.0)
+    parado = np.concatenate([x.p for x in calc.vista.lista])
+    calc._no_instante(cj.SUBIDA / 2)
+    meio = np.concatenate([x.p for x in calc.vista.lista])
+    assert calc.carga.value() == 500 and calc.texto_carga.text() == "Carga: 50 %"
+    calc._no_instante(cj.SUBIDA + cj.PARADA / 2)
+    fim = np.concatenate([x.p for x in calc.vista.lista])
+    assert calc.carga.value() == 1000 and 0 < np.abs(meio - parado).max() < np.abs(fim - parado).max()
+    calc.modos.setCurrentIndex(0)
+    assert not calc._relogio.isActive() and not calc.animar_bt.isChecked()
+    calc.modos.setCurrentIndex(1)
+    assert np.abs(c.na_carga(0.5).u).max() < np.abs(c.u).max()
+    im = Image.open(calc.salvar_animacao(str(tmp_path / "a")))
+    assert im.n_frames > 20 and im.width == cj.LARGURA_GIF and calc.carga.value() == 1000
+    calc.ver(cj.FLAMBAGEM)
+    calc._no_instante(cj.OSCILACAO / 4)
+    cima = np.concatenate([x.p for x in calc.vista.lista])
+    calc._no_instante(3 * cj.OSCILACAO / 4)
+    baixo = np.concatenate([x.p for x in calc.vista.lista])
+    assert (cima + baixo) / 2 == pytest.approx(parado, abs=2e-3) and np.abs(cima - baixo).max() > 0.02
+
+
 def test_trelica_nao_tem_vao_nem_rigidez(calc):
     _tipo(calc, lt.TRELICA)
     assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()

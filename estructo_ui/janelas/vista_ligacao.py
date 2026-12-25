@@ -66,8 +66,9 @@ def _juntar(partes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.concatenate(p), np.concatenate(f), np.concatenate(ln)
 
 
-def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, u: np.ndarray | None = None, escala: float = 0.0) -> list[Corpo]:
-    """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada."""
+def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, u: np.ndarray | None = None, escala: float = 0.0,
+           pontas: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[Corpo]:
+    """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
     for i, p in enumerate(g.pecas):
@@ -87,7 +88,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
                            np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
-        cabeca, porca = lm.pontas_do_parafuso(g, b)
+        cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)
         eixo = (porca - cabeca) / np.linalg.norm(porca - cabeca)
         t1 = np.cross(eixo, np.eye(3)[int(np.argmin(np.abs(eixo)))])
         t1 = t1 / np.linalg.norm(t1)

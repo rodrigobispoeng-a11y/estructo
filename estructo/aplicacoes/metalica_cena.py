@@ -279,9 +279,9 @@ def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
     eu = np.cross((0.0, 0.0, 1.0), es)
     corpos = []
     for _k, barra in x.barras:
-        s, u, v = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
-        c = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento)
-        corpos.append(corpo_do_perfil(c).movido(np.column_stack([s, u, v]), np.array(barra.inicio, float) * 1000))
+        inteira = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento,
+                              origem=(tuple(1000 * c for c in barra.inicio), *bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)))
+        corpos += [corpo_do_perfil(c).movido(np.column_stack(c.origem[1:]), np.array(c.origem[0])) for c in x.cortadas.get(barra.id, (inteira,))]
     corpos += [vs.corpo(c.faces, pd.CHAPA, None, c) for c in x.chapas]
     T = np.array([a[0], a[1], min(p[2] for p in pontos)])
     q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n, elementos=tuple(b.id for _k, b in x.barras))
@@ -458,6 +458,9 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
             _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos if "mm" not in b.comprimento])
             _chumbadores_do_modelo(cena, edificio)
+            for c in f.absorvidos:                           # MET.28c: o pilar soldado a uma chapa do modelo ainda tem a base dos critérios
+                o, *eixos = c.origem
+                _base_dos_criterios(cena, c, Peca("", c.elemento, c.perfil, np.column_stack(eixos).astype(float), np.array(o, float), [], *c.acabado), r)
         _parafusos_dos_furos(cena, furos, r, cena.pecas[n:])
     if r is not None:
         _blocos_que_faltam(cena, r)

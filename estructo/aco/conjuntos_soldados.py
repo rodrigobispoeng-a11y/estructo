@@ -38,15 +38,19 @@ def faces_do_perfil(c) -> list[np.ndarray]:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
         novas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
-        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) else ()):
-            n = c.pontas[k]
-            if n and s == meio:                              # MET.28: até o plano do corte, que passa pelo eixo onde a sobra começa
-                eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * u + n[2] * v) / n[0] for u, v in secao)
-                for f in novas:
-                    na_ponta = np.abs(f[:, 0] - s) < 1e-6
-                    f[na_ponta, 0] = eixo - (n[1] * f[na_ponta, 1] + n[2] * f[na_ponta, 2]) / n[0]
+        for f in novas if any(c.pontas) else ():
+            f[:, 0] = [no_corte(c, secao, *q) for q in f]
         faces += novas
     return faces
+
+
+def no_corte(c, secao, s: float, u: float, v: float) -> float:
+    """O s do ponto da ponta do perfil no plano do corte, que passa pelo eixo onde a sobra começa (MET.28); os outros não mudam."""
+    for k, ponta in enumerate((c.s0, c.s1) if any(c.pontas) else ()):
+        if (n := c.pontas[k]) and abs(s - ponta) < 1e-6:
+            eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * x + n[2] * y) / n[0] for x, y in secao)
+            return eixo - (n[1] * u + n[2] * v) / n[0]
+    return s
 
 
 def _entre(secao, baixo: float, alto: float) -> list:

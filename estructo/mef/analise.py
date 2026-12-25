@@ -974,8 +974,12 @@ def _esforcos_areas(m: Modelo, g: mm.MalhaGerada, lote, eixos, u, grupo) -> dict
 
     cantos = np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, gp)
     esf = nos_nos(cantos)
-    # como o SAP2000, dos momentos de cada elemento; ou dos momentos já médios nos nós, que acerta a borda apoiada (D-2652)
-    cort = lote.cortantes((esf[quads] if m.cortante_dos_medios else cantos)[:, :, 3:6])
+    # como o SAP2000, de cada elemento; ou dos valores já médios nos nós, que acerta a borda apoiada (D-2652): na placa fina,
+    # os momentos; na espessa, o cortante, que é uniforme no elemento e ganha a inclinação dos nós
+    cort = lote.cortantes((esf[quads] if m.cortante_dos_medios else cantos)[:, :, 3:6], ul)
+    if m.cortante_dos_medios and len(lote.espessas):
+        no = nos_nos(np.repeat(cort.mean(axis=1, keepdims=True), 4, axis=1))[quads[lote.espessas]]
+        cort[lote.espessas] += np.einsum("gn,mnec->mgec", np.array([cl._forma(*p)[0] for p in cl.GAUSS]), no - no.mean(axis=1, keepdims=True))
     el = primeiro // 4
     return dict(no=unicos % len(g.nos), quads=quads, esf=np.concatenate([esf, nos_nos(np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, cort))], axis=1),
                 esf_centro=np.concatenate([gp.mean(axis=1), cort.mean(axis=1)], axis=1), t=lote.t[el], nu=lote.nu[el], kv=lote.kv[el], normal=eixos[el, 2])

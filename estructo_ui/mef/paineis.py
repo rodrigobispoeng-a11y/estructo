@@ -202,8 +202,8 @@ class DialogoPropriedades(QDialog):
             coluna.addLayout(topo)
             coluna.addWidget(t, 1)
         coluna.addWidget(nota("Placa espessa: com a deformação por cortante (Reissner-Mindlin), para espessura acima de cerca "
-                              "de 1/10 do vão; só ela difere do SAP2000, em geral pouco, e mais na torção e nos cantos. Módulo do concreto: Ecs da NBR 6118:2023, 8.2.8, com granito; troque se "
-                              "a análise pede outro."))
+                              "de 1/10 do vão; é a «Shell-Thick» do SAP2000. Módulo do concreto: Ecs da NBR 6118:2023, 8.2.8, "
+                              "com granito; troque se a análise pede outro."))
         coluna.addWidget(self.erro)
         fim = QHBoxLayout()
         fim.addStretch(1)

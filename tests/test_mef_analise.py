@@ -56,8 +56,25 @@ def test_elemento_igual_ao_do_sap2000(k):
     meu = np.linalg.inv(lote.rigidez()[0][6:, 6:])
     assert np.abs(meu - u[6:]).max() <= 1e-9 * np.abs(u).max()
     s = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.esforcos(u[None]))
-    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:]))
+    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:], u[None]))
     assert np.abs(np.concatenate([s, q], axis=2)[0] - SAP["esf"][k]).max() <= 1e-9 * np.abs(SAP["esf"][k]).max()
+
+
+ESPESSA = np.load(Path(__file__).parent / "dados" / "sap2000_placa_espessa.npz")
+
+
+@pytest.mark.parametrize("k", range(len(ESPESSA["nu"])),
+                         ids=[f"{f}-{v}-{t}" for f, v, t in zip(ESPESSA["forma"], ESPESSA["nu"], ESPESSA["t"])])
+def test_placa_espessa_igual_a_do_sap2000(k):
+    """O mesmo para um elemento «Shell-Thick» (`sap2000_elemento.py --espessa`): D-2651."""
+    um = np.ones(1)
+    e, nu_, t, u = (ESPESSA[c][k] for c in ("e", "nu", "t", "u"))
+    lote = cl.Lote(ESPESSA["xy"][k][None], um * e, um * nu_, um * t, um * 0, um * e, um * nu_, np.array([False]))
+    meu = np.linalg.inv(lote.rigidez()[0][6:, 6:])
+    assert np.abs(meu - u[6:]).max() <= 1e-9 * np.abs(u).max()
+    s = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.esforcos(u[None]))
+    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:], u[None]))
+    assert np.abs(np.concatenate([s, q], axis=2)[0] - ESPESSA["esf"][k]).max() <= 1e-9 * np.abs(ESPESSA["esf"][k]).max()
 
 
 def test_apoio_elastico_em_lote_igual_ao_do_solver():

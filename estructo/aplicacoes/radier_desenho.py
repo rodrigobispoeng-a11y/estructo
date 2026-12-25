@@ -4,6 +4,7 @@ reforços de `fundacoes.radier_armacao`; o detalhe do reforço em volta de cada 
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -27,6 +28,8 @@ ESCALA_CORTE = 25
 ESCALA_FURO = 25                          # do detalhe do reforço dos furos, como o dos shafts das lajes
 NIVEL_PILAR = 1                           # do detalhe de punção (`puncao_desenho.NIVEL_DA_CAMADA`)
 TRACOS_DA_ESTACA = 20                     # do círculo tracejado
+BEIRA = 0.25                              # m: a faixa entre o furo e a borda em que a chamada das barras paralelas a ela não cabe
+FOLGA_DOS_TEXTOS = 0.8                    # mm no papel, entre um texto e o que está ao lado
 ESCALAS_PUNCAO, LADO_PUNCAO = (20, 25), 0.26      # m no papel: dois detalhes na altura da A1, e não um por folha
 
 
@@ -92,13 +95,13 @@ class _Encontros:
                 + int(ld._toques_matriz(f_caixas, caixas).sum()))
 
 
-def _faixas_livres(objetos, escala: int, todas: bool = False) -> None:
+def _faixas_livres(objetos, escala: int) -> None:
     """As faixas da malha cruzam o radier inteiro: cada uma anda ao longo da barra dela até onde a linha e a cota menos encostam em textos e em
-    barras paralelas; no empate, o mais perto de onde estava. `todas`: também as curtas, do radier com furos."""
+    barras paralelas; no empate, o mais perto de onde estava."""
     import numpy as np
     e = _Encontros(objetos, escala)
     for f in e.ferros:
-        if not f.faixa or not todas and math.dist(f.faixa[0], f.faixa[1]) < 0.5 * max(math.dist(f.pontos[k], f.pontos[k + 1]) for k in range(len(f.pontos) - 1)):
+        if not f.faixa or math.dist(f.faixa[0], f.faixa[1]) < 0.5 * max(math.dist(f.pontos[k], f.pontos[k + 1]) for k in range(len(f.pontos) - 1)):
             continue
         a, b = _trecho(f)
         k = 0 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 1
@@ -117,47 +120,153 @@ def _faixas_livres(objetos, escala: int, todas: bool = False) -> None:
         f.faixa, e.prontas[id(f)] = melhor[1:]
 
 
-def _barras_livres(objetos, escala: int, movem: list) -> None:
-    """Radier com furos: cada barra de `movem` (inteira, de borda a borda ou até o furo) anda dentro da faixa dela até onde os textos e as linhas
-    dela menos encostam nos outros; no empate, o mais perto de onde estava."""
+def _textos_livres(objetos, escala: int, movem: list, de_fora: dict, voltas: int = 3) -> None:
+    """Radier com furos: as barras são muitas e curtas, e as posições de sempre se encontram. Cada uma anda na faixa dela (só as de `movem`,
+    inteiras de borda a borda ou até o furo) e os textos dela andam ao longo da barra, da faixa e das dobras, até onde menos encostam nas linhas
+    e nos textos dos outros. No empate, o mais perto de onde a planta de lajes os pôs. `de_fora`: id do ferro → as posições da chamada fora do
+    radier (`_chamada_da_beira`)."""
     import numpy as np
     e = _Encontros(objetos, escala)
-    for f in movem:
-        a, b = _trecho(f)
-        j = 1 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 0
-        lo, hi = sorted((f.faixa[0][j], f.faixa[1][j]))
-        if hi - lo < 0.05:
-            continue
+    mm = e.mm
+    fixas = [(p, q) for o in objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha")
+             for p, q in zip(o.primitiva.pontos, o.primitiva.pontos[1:])]
+    fixas = np.array([(*p[:2], *q[:2]) for p, q in fixas], dtype=float).reshape(-1, 4)
+    folga = np.array([-1.0, -1.0, 1.0, 1.0]) * FOLGA_DOS_TEXTOS * mm
+    mexidos, vistas = {}, {}                              # os campos que já andaram, na ordem em que apareceram, e a geometria de cada posição
+
+    def melhor_de(f, segs, caixas, opcoes, junto=lambda: 0) -> int:
+        """Aplica a opção de menor custo, que devolve; cada uma é (campos do ferro, distância da posição de sempre)."""
+        melhor = None
+        for campos, longe in opcoes:
+            for nome, valor in campos.items():
+                setattr(f, nome, valor)
+            mexidos.update(dict.fromkeys(campos))
+            como = (id(f), len(mexidos), repr([getattr(f, nome) for nome in mexidos]))
+            if como not in vistas:                        # a mesma posição volta muitas vezes, de volta em volta e de ordem em ordem
+                vistas[como] = e.geometria(f)
+            s_f, c_f = vistas[como]
+            largas = c_f + folga
+            nota = (4 * int(ld._toques_matriz(largas, caixas).sum()) + int(ld._cortes_matriz(s_f, caixas).sum()) + int(ld._cortes_matriz(segs, largas).sum())
+                    + 2 * int(ld._cortes_matriz(segs, c_f).sum())          # cortado pela linha é pior que perto dela
+                    + int(ld._cortes_matriz(s_f, c_f).sum()) + 4 * int(np.triu(ld._toques_matriz(largas, c_f), 1).sum()) + junto(), longe)
+            if melhor is None or nota < melhor[0]:
+                melhor = (nota, campos, (s_f, c_f))
+                if nota == (0, 0.0):                      # já livre onde está
+                    break
+        for nome, valor in melhor[1].items():
+            setattr(f, nome, valor)
+        e.prontas[id(f)] = melhor[2]
+        return melhor[0][0]
+
+    def arrumar(f, a_fundo: bool) -> None:
         segs, caixas = e.dos_outros(f)
-        paralelas = segs[(np.abs(segs[:, j] - segs[:, j + 2]) < 1e-6) & (np.maximum(segs[:, 1 - j], segs[:, 3 - j]) > min(a[1 - j], b[1 - j]))
-                         & (np.minimum(segs[:, 1 - j], segs[:, 3 - j]) < max(a[1 - j], b[1 - j]))]
-        t0, pontos, melhor = a[j], f.pontos, None
-        for t in (t0, *(lo + fr * (hi - lo) for fr in np.arange(0.0, 1.001, 0.05))):
-            f.pontos = [tuple(c + (t - t0) * (i == j) for i, c in enumerate(q)) for q in pontos]
-            s_f, c_f = e.geometria(f)
-            nota = (e.contar(s_f, c_f, segs, caixas) + 2 * int((np.abs(paralelas[:, j] - t) < 1.5 * e.mm).sum()), abs(float(t) - t0))
-            if melhor is None or nota < melhor[0]:
-                melhor = (nota, f.pontos, (s_f, c_f))
-        f.pontos, e.prontas[id(f)] = melhor[1:]
-        if melhor[0][0] and f.chamada_externa is None:
-            _textos_ao_longo(e, f, segs, caixas)
+        segs = np.concatenate([segs, fixas])
+        a, b = _trecho(f)
+        k = 0 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 1
+        if any(f is g for g in movem) and abs(f.faixa[1][1 - k] - f.faixa[0][1 - k]) >= 0.05:
+            opcoes, junto = _andando_na_faixa(f, segs, k, mm)
+            custo = melhor_de(f, segs, caixas, opcoes, junto)
+            if a_fundo and custo and f.chamada_externa is None:       # presa numa posição ruim: a barra e a chamada andam juntas
+                juntas = []
+                for campos, longe in opcoes[1::2]:
+                    a, b = campos["pontos"][-3:-1] if len(f.pontos) == 4 else ld._reta(SimpleNamespace(pontos=campos["pontos"]))
+                    juntas += [({**campos, **textos}, longe + mais) for textos, mais in _ao_longo(f, a, b, mm)[1::2]]
+                melhor_de(f, segs, caixas, [({c: getattr(f, c) for c in juntas[0][0]}, 0.0), *juntas], junto)
+            a, b = _trecho(f)
+        if id(f) in de_fora:
+            melhor_de(f, segs, caixas, [(z, 0.1 * n) for n, z in enumerate(de_fora[id(f)])])
+        elif f.chamada_externa is None:
+            melhor_de(f, segs, caixas, _ao_longo(f, a, b, mm))
+        if len(f.pontos) > 2:
+            c, d = ld._reta(f)                     # a do comprimento escrito: no toco, a dobra
+            melhor_de(f, segs, caixas, [({"meio_reta": f.meio_reta}, 0.0)] + [
+                ({"meio_reta": [p + fr * (q - p) for p, q in zip(c, d, strict=True)], "lado_chamada_laje": lado}, abs(fr - 0.5) + 0.01)
+                for lado in ((f.lado_chamada_laje, 1.0, -1.0) if f.chamada_externa is not None else (f.lado_chamada_laje,))
+                for fr in np.arange(0.06, 0.95, 0.04)])
+        for trecho in (str(n) for n, (p, q) in enumerate(zip(f.pontos, f.pontos[1:])) if abs(p[k] - q[k]) < 1e-9 and math.dist(p, q) > 1e-9):
+            outros = {c: v for c, v in (f.textos_das_dobras or {}).items() if c != trecho}
+            melhor_de(f, segs, caixas, [({"textos_das_dobras": {**outros, trecho: [fr, lado]}}, abs(fr - 0.5) + 0.3 * (lado < 0))
+                                        for lado in (1.0, -1.0) for fr in (0.5, 0.35, 0.65, 0.2, 0.8)])
+        if f.faixa and f.faixa_desenhada:
+            opcoes, junto = _faixa_ao_longo(f, segs, a, b, k, mm)
+            custo = melhor_de(f, segs, caixas, opcoes, junto)
+            if a_fundo and custo and f.chamada_externa is None:                       # a faixa e a chamada andam juntas
+                juntas = [({**campos, **textos}, longe + mais) for campos, longe in opcoes[1::3] for textos, mais in _ao_longo(f, a, b, mm)[1::4]]
+                melhor_de(f, segs, caixas, [({c: getattr(f, c) for c in juntas[0][0]}, 0.0), *juntas], junto)
+            sobra = math.dist(f.faixa[0], f.faixa[1]) / mm - fd.recuo_texto_faixa_laje_mm(f) - 12.0
+            recuo = f.recuo_texto_faixa_mm
+            melhor_de(f, segs, caixas, [({"recuo_texto_faixa_mm": recuo + x, "lado_texto_faixa": lado}, x + 5.0 * (lado < 0))
+                                        for lado in (1.0, -1.0) for x in (0.0, *np.arange(3.0, max(sobra, 0.0), 3.0).tolist())])
+
+    def encontros() -> int:
+        """O que ainda se encontra na planta inteira, com o mesmo peso de `melhor_de`."""
+        segs = np.concatenate([g[0] for g in e.prontas.values()] + [fixas])
+        donas = [g[1] + folga for g in e.prontas.values()]
+        caixas = np.concatenate([*donas, e.nomes])
+        cortados = np.concatenate([g[1] for g in e.prontas.values()] + [e.nomes])
+        return int(ld._cortes_matriz(segs, caixas).sum()) + 2 * int(ld._cortes_matriz(segs, cortados).sum()) + 4 * int(np.triu(ld._toques_matriz(caixas, caixas), 1).sum())
+
+    # a ordem em que as barras se arrumam muda onde a busca para: vale a que deixa menos encontros
+    no_comeco, melhor = {id(f): dict(vars(f)) for f in e.ferros}, None
+    for ordem in (e.ferros, e.ferros[::-1], e.ferros[1::2] + e.ferros[::2]):
+        for f in e.ferros:
+            vars(f).update(no_comeco[id(f)])
+            e.prontas[id(f)] = e.geometria(f)
+        for volta in range(voltas + 3):
+            antes = {i: caixas.tobytes() for i, (_s, caixas) in e.prontas.items()}
+            for f in ordem:
+                arrumar(f, volta >= voltas)
+            if volta >= voltas and all(caixas.tobytes() == antes[i] for i, (_s, caixas) in e.prontas.items()):
+                break
+        sobram = encontros()
+        if melhor is None or sobram < melhor[0]:
+            melhor = (sobram, {id(f): dict(vars(f)) for f in e.ferros})
+        if not sobram:
+            break
+    for f in e.ferros:
+        vars(f).update(melhor[1][id(f)])
 
 
-def _textos_ao_longo(e: _Encontros, f, segs, caixas) -> None:
-    """A chamada e o comprimento andam juntos ao longo da barra, de um lado ou do outro dela, até onde menos encostam; no empate, o mais perto
-    do meio e do lado de sempre."""
+def _andando_na_faixa(f, segs, k: int, mm: float) -> tuple[list, object]:
+    """As posições da barra na faixa dela, com os textos junto, e quantas barras paralelas ficam coladas na escolhida."""
     a, b = _trecho(f)
-    melhor = None
-    for lado in (0.0, 1.0, -1.0):
-        for fr in (0.5, *(k / 20.0 for k in range(3, 18))):
-            f.meio_chamada = f.meio_reta = [p + fr * (q - p) for p, q in zip(a, b, strict=True)]
-            f.lado_chamada_laje = lado
-            s_f, c_f = e.geometria(f)
-            nota = (e.contar(s_f, c_f, segs, caixas), abs(fr - 0.5), abs(lado))
-            if melhor is None or nota < melhor[0]:
-                melhor = (nota, f.meio_chamada, lado, (s_f, c_f))
-    f.meio_chamada, f.lado_chamada_laje, e.prontas[id(f)] = melhor[1:]
-    f.meio_reta = list(f.meio_chamada)
+    j = 1 - k
+    lo, hi = sorted((f.faixa[0][j], f.faixa[1][j]))
+    s0, s1 = sorted((a[k], b[k]))
+    ao_lado = segs[(abs(segs[:, j] - segs[:, j + 2]) < 1e-6) & (segs[:, (k, k + 2)].max(axis=1) > s0) & (segs[:, (k, k + 2)].min(axis=1) < s1)][:, j]
+
+    def movida(passo: float) -> dict:
+        def leva(q):
+            return None if q is None else [c + passo * (i == j) for i, c in enumerate(q)]
+        return {"pontos": [tuple(leva(q)) for q in f.pontos], "meio_chamada": leva(f.meio_chamada), "meio_reta": leva(f.meio_reta),
+                "chamada_externa": leva(f.chamada_externa)}
+    return ([(movida(t - a[j]), abs(t - a[j])) for t in (a[j], *(lo + n / 20.0 * (hi - lo) for n in range(21)))],
+            lambda: 3 * int((abs(ao_lado - _trecho(f)[0][j]) < 1.5 * mm).sum()))
+
+
+def _ao_longo(f, a, b, mm: float) -> list:
+    """A chamada ao longo da barra, dos dois lados, em uma linha ou em duas, sem passar das pontas; o comprimento anda junto do outro lado."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    comp, texto, alt = math.dist(a, b), fd.texto_chamada(f, formato=fd.FORMATO_LAJE), fd._altura("texto.corrente")
+    saida = [({"meio_chamada": f.meio_chamada, "meio_reta": f.meio_reta, "lado_chamada_laje": f.lado_chamada_laje, "vao_chamada": f.vao_chamada}, 0.0)]
+    for vao, maior in ((None, texto), (0.0, max(texto.replace(" C/", "\n").split("\n"), key=len))):
+        metade = min(0.5, 0.5 * largura_do_texto(maior, alt) * mm / comp)
+        for lado in (0.0, 1.0, -1.0):
+            for n in range(21):
+                fr = metade + n / 20.0 * (1.0 - 2.0 * metade)
+                q = [u + fr * (v - u) for u, v in zip(a, b, strict=True)]
+                saida.append(({"meio_chamada": q, "meio_reta": q, "lado_chamada_laje": lado, "vao_chamada": vao},
+                              0.01 + abs(fr - 0.5) + 0.2 * abs(lado) + 0.5 * (vao is not None)))
+    return saida
+
+
+def _faixa_ao_longo(f, segs, a, b, k: int, mm: float) -> tuple[list, object]:
+    """A linha da faixa ao longo da barra, e quantas linhas paralelas ficam coladas nela."""
+    lo, hi = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
+    ao_lado = segs[(abs(segs[:, k] - segs[:, k + 2]) < 1e-6) & (segs[:, (1 - k, 3 - k)].max(axis=1) > lo) & (segs[:, (1 - k, 3 - k)].min(axis=1) < hi)][:, k]
+    u0, resto = f.faixa[0][k], f.faixa[2:]
+    return ([({"faixa": [*ld._faixa_cruzando_em(f, k, u), *resto]}, abs(u - u0)) for u in (u0, *(a[k] + n / 40.0 * (b[k] - a[k]) for n in range(2, 39)))],
+            lambda: 3 * int((abs(ao_lado - f.faixa[0][k]) < 1.5 * mm).sum()))
 
 
 def _circulo_tracejado(x: float, y: float, diametro: float) -> list:
@@ -208,6 +317,7 @@ def _nomes_nos_furos(objetos, pav, r, escala: int) -> list:
         for x0, y0, x1, y1 in map(caixa, contornos[furo]):
             cx, cy = (x0 + x1) / 2.0 - largura / 2.0, (y0 + y1) / 2.0
             lugares = [(cx, cy + 2.0 * e.mm), (cx, cy - 2.0 * e.mm - altura),
+                       *((cx + i * (x1 - x0), (y0 + y1 - altura) / 2.0 + j * (y1 - y0)) for i, j in ((0, 0), (-0.25, 0), (0.25, 0), (0, 0.25), (0, -0.25))),
                        *((x, y) for y in (y1 + folga, y0 - folga - altura) for x in (x0 - folga - largura, x1 + folga))]
 
             def nota(q, larg=largura, alto=altura):
@@ -236,6 +346,28 @@ def _chamada_do_toco(f, contorno, escala: int) -> None:
     else:
         f.chamada_externa = [a[0] - 0.5 * mm, b0 - (6.0 + alt) * mm if perto else b1 + 6.0 * mm]
     f.alinhamento_chamada_externa, f.angulo_chamada_externa = 1.0, math.pi / 2.0 if k == 0 else 0.0
+    f.largura_da_faixa_na_planta = False                       # a da faixa vizinha, do outro lado do furo
+
+
+def _chamada_da_beira(f, contorno, escala: int) -> list[dict]:
+    """Uma ou duas barras entre o furo e a borda, paralelas a ela: não há lugar para a chamada ali. As posições dela fora do radier, junto de uma
+    ponta ou da outra."""
+    mm = escala / 1000.0
+    a, b = _trecho(f)
+    k = 0 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 1
+    j = 1 - k
+    lo, hi = sorted((f.faixa[0][j], f.faixa[1][j]))
+    b0, b1 = min(q[j] for q in contorno), max(q[j] for q in contorno)
+    if f.chamada_externa is not None or hi - lo > BEIRA or min(lo - b0, b1 - hi) > 0.10:
+        return []
+    alt = fd._altura("texto.corrente")
+    perto = lo - b0 < b1 - hi
+    fora = b0 - (6.0 + alt * (k == 0)) * mm if perto else b1 + (6.0 + alt * (k == 1)) * mm
+    saida = []
+    for u, alinhar in ((min(a[k], b[k]), 0.0), (max(a[k], b[k]), 1.0)):
+        saida.append({"chamada_externa": [u, fora] if k == 0 else [fora, u], "alinhamento_chamada_externa": alinhar,
+                      "angulo_chamada_externa": 0.0 if k == 0 else math.pi / 2.0})
+    return saida
 
 
 def _do_furo(r, furo, face: str) -> dict:
@@ -357,7 +489,8 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None 
     posicoes = [p for p in r.posicoes if p.face == face and p.papel != rar.REFORCO_DO_FURO]        # estas, no detalhe do furo
     lp = SimpleNamespace(laje_id=r.laje_id, nome=r.nome, painel=_painel(r),
                          armacao=SimpleNamespace(posicoes=posicoes, da_face=lambda f: posicoes if f == face else []))
-    doc = ld.documento(edificio, pav, [lp], face, escala, True, ld.janela_das_lajes(pav))
+    with ld.textos_rapidos() if r.reforcos_furos else nullcontext():             # com furos, `_textos_livres` arruma tudo de novo
+        doc = ld.documento(edificio, pav, [lp], face, escala, True, ld.janela_das_lajes(pav))
     faixas = [(p, f) for p in posicoes for f in p.faixas]
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
     _marcas(ferros, {} if marcas is None else marcas)
@@ -375,11 +508,10 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None 
                     if p.papel == rar.MALHA and p.trechos[0] and p.trechos[2] and not getattr(fx, "variavel", False)]
         for f in inteiras:
             _chamada_do_toco(f, r.contornos[0], doc.escala)
-        for _volta in range(2):
-            _barras_livres(doc.objetos, doc.escala, inteiras)
-            _faixas_livres(doc.objetos, doc.escala, True)
-            for f in inteiras:
-                _chamada_do_toco(f, r.contornos[0], doc.escala)
+        de_fora = {id(f): z for f in inteiras if (z := _chamada_da_beira(f, r.contornos[0], doc.escala))}
+        for f in inteiras:
+            f.largura_da_faixa_na_planta &= id(f) not in de_fora
+        _textos_livres(doc.objetos, doc.escala, inteiras, de_fora)
         doc.objetos += _nomes_nos_furos(doc.objetos, pav, r, doc.escala)
     else:
         _faixas_livres(doc.objetos, doc.escala)

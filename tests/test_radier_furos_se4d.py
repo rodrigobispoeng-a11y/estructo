@@ -153,3 +153,23 @@ def test_reforco_de_momento_cruza_o_furo_sem_recusar():
         for f in p.faixas:
             (xa, ya), (xb, yb) = f.eixo
             assert not any(4.5 < xa + k * (xb - xa) / 200 < 5.1 and 3.4 < ya + k * (yb - ya) / 200 < 4.0 for k in range(201))
+
+
+def test_planta_com_furos_sem_textos_encostados():
+    """SE.4e: planta 1:50 com três furos. Entre dois textos sobra folga (0,8 mm no papel, metade em cada um) e quase nenhum é cortado por linha
+    (eram 9 encontros entre textos e 20 cortes na face inferior, 7 e 14 na superior)."""
+    import numpy as np
+
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.aplicacoes import radier_desenho as rd
+    from tools.bench import capturar_radier as cap
+    proj = cap.projeto(0.8, 1.0, furos=True)
+    ed = proj.edificios[0]
+    r = ra.do_edificio(proj, ed)[0]
+    for face in ra.FACES:
+        e = rd._Encontros(rd.planta(ed, ed.pavimentos[0], r, face).objetos, 50)
+        linhas = np.concatenate([g[0] for g in e.prontas.values()])
+        textos = np.concatenate([g[1] for g in e.prontas.values()] + [e.nomes])
+        folgados = textos + np.array([-1.0, -1.0, 1.0, 1.0]) * 0.4 * e.mm
+        assert not np.triu(ld._toques_matriz(folgados, folgados), 1).any()
+        assert int(ld._cortes_matriz(linhas, textos).sum()) <= 4

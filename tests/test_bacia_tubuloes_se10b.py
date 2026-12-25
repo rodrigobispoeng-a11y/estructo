@@ -219,7 +219,7 @@ def test_sem_caracteristica_o_tubulao_fica_fora_com_o_motivo(monkeypatch):
     ed, projeto, m = conjunto([900.0, 900.0], "S")
     assert not m.tubuloes and [(nome, motivo) for _i, nome, motivo in m.rasas.fora] == [("T1", "o edifício não tem combinações características")]
     _app, j = _janela(ed, projeto, m)
-    assert "Nenhum bloco ou tubulão ficou com as molas" in j.estado.text() and "T1: fora da bacia" in j.avisos.text()
+    assert "Nenhuma fundação ficou com as molas" in j.estado.text() and "T1: fora da bacia" in j.avisos.text()
 
 
 def test_janela_com_tubulao_sapata_e_bloco():
@@ -233,7 +233,7 @@ def test_janela_com_tubulao_sapata_e_bloco():
     j.grab()
 
 
-@pytest.mark.parametrize("outros, titulo, secao", [(("T",), "Interação solo-estrutura: tubulões", 3), (("S", "B"), "Interação solo-estrutura", 4)])
+@pytest.mark.parametrize("outros, titulo, secao", [(("T",), "Interação solo-estrutura: tubulões", 3), (("S", "B"), "Interação solo-estrutura", 5)])
 def test_relatorio(tmp_path, outros, titulo, secao):
     from pypdf import PdfReader
 
@@ -241,5 +241,5 @@ def test_relatorio(tmp_path, outros, titulo, secao):
     ed, projeto, m = conjunto([1500.0, 900.0, 300.0][:len(outros) + 1], *outros)
     ri.gerar_pdf(projeto, ed, m, tmp_path / "r.pdf", "24/12/2026")
     texto = " ".join(" ".join(p.extract_text() for p in PdfReader(tmp_path / "r.pdf").pages).split())
-    assert titulo in texto and f"{secao}. Bacia de recalques do edifício" in texto and "T1 (tubulão)" in texto and f"{secao - 1}. Tubulões" in texto
+    assert titulo in texto and f"{secao}. Bacia de recalques do edifício" in texto and "T1 (tubulão)" in texto and f"{secao - 1 - ('S' in outros)}. Tubulões" in texto and (f"{secao - 1}. Sapatas" in texto) == ("S" in outros)
     assert f"{secao + 1}. " + ("Bloco B3" if "B" in outros else "Tubulão T1") in texto and "TQS" not in texto

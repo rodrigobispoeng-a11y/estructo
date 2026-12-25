@@ -38,9 +38,9 @@ def _batidas(doc, curta):
     return [c for c in ct.colisoes(doc, largura=fr.largura_do_texto) if valor in c and "C=" in c]
 
 
-@pytest.mark.parametrize("vao", [0.6, 1.0])
-def test_viga_curta_o_valor_fica_livre_da_chamada(vao):
-    doc, passo, curta = _filas(vao)
+def test_viga_curta_o_valor_fica_livre_da_chamada():
+    """Vão de 1,0 m. Abaixo disso a chamada vai para cima da barra (CAL.21, `test_viga_curta_chamada_acima_cal21.py`)."""
+    doc, passo, curta = _filas(1.0)
     assert passo == pytest.approx(1.05, abs=1e-9)
     assert _batidas(doc, curta) == []
 

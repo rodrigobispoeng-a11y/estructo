@@ -611,7 +611,8 @@ class ProcessamentoMixin:
     def _recalques_valem(self, e) -> bool:
         from estructo.fundacoes.interacao import modelo_conjunto as mc
         chave = getattr(self, "chaves_recalques", {}).get(e.id)
-        return chave is not None and chave == mc.chave(self.projeto, e)
+        guardado = mc.guardado(chave)
+        return chave is not None and chave == mc.chave(self.projeto, e) and (guardado is None or mc.serve(self.projeto, e, guardado))
 
     def _gravar_resultados(self, e=None) -> bool:
         """U.15p (D-1040): as memórias do último processamento no arquivo «.resultados» ao lado do projeto, com a

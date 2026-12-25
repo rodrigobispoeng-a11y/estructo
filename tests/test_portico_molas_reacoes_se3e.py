@@ -156,7 +156,7 @@ def test_estaca_unica_excentrica_com_fatores():
     ed, _p, projeto = _edificio([(0.10, 0.10)], modelo=3)
     criterio(projeto, ed, "portico_mola_base_torcao", 10.0)
     criterio(projeto, ed, "portico_molas_horizontal_maximo", 4.0)
-    s, _f = mbl.modelo_com_fatores(projeto, ed, portico.gerar(projeto, ed), mbl.MAXIMO)
+    s, _f, _s = mbl.modelo_com_fatores(projeto, ed, portico.gerar(projeto, ed), mbl.MAXIMO)
     [v] = s.vinculos
     k = np.diag([dict(v.molas)[gl] for gl in ct.GLS])
     for a, b, x in v.acopladas:

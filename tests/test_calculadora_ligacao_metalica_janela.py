@@ -45,7 +45,7 @@ def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     assert calc.atualizar_previa(), calc.erro.text()
     assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
     assert (cj.PARAFUSOS in calc._itens) == (tipo != lt.SOLDADA)
-    assert (cj.SOLDAS in calc._itens) == (tipo != lt.EMENDA_TALAS)
+    assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS))
 
 
 def test_esforcos_chegam_ao_calculo_em_kn(calc):
@@ -104,10 +104,40 @@ def test_dois_casos_carga_que_nao_cabe_e_aviso_da_parcela(calc):
     assert "não atende" in calc.estado.texto.text() and "dessa parcela" in calc.nota.text() and calc.resumo.item(0, 3).text() == "✕"
 
 
-def test_hipotese_da_solda_da_mesa_aparece_na_verificacao(calc):
+def test_hipotese_das_soldas_aparece_na_verificacao_e_no_memorial(calc):
     _tipo(calc, lt.SOLDADA)
     calc.elemento.setValue(calc.elemento.maximum())
-    assert calc.calcular() and "D-3052" in calc.nota.text()
+    assert calc.calcular() and "D-3053" in calc.nota.text() and not calc.nota.isHidden()
+    assert calc._lados_do_memorial()[1].isAncestorOf(calc.nota)
+
+
+def test_cantoneiras_levam_as_colunas_da_viga_e_do_pilar(calc):
+    _tipo(calc, lt.CANTONEIRAS)
+    calc.colunas.setText("50")
+    calc.gabarito.setValue(120)
+    p = calc.dados()
+    assert {x for x, _ in p.furos.posicoes} == {50} and {y for y, _ in p.furos_mesa.posicoes} == {-60, 60}
+    rotulo = lambda w: calc.secoes[cj.PARAFUSOS].layout_conteudo.itemAt(0).layout().labelForField(w).text()  # noqa: E731
+    assert rotulo(calc.gabarito) == "Entre colunas no pilar"
+    _tipo(calc, lt.TOPO)
+    assert rotulo(calc.gabarito) == "Entre colunas"
+
+
+def test_aperto_por_atrito_e_rasgamento_chegam_as_tabelas(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.aperto.setCurrentIndex(1)
+    assert calc.dados().furos.atrito == 0.30 and calc.calcular()
+    assert any(v.conferencia.titulo == "Deslizamento em serviço" for v in calc.resultado.verificacoes)
+    resumo = [calc.resumo.item(i, 0).text() for i in range(calc.resumo.rowCount())]
+    assert "Rasgamento das chapas" in resumo
+    linha = next(i for i in range(calc.chapas.rowCount()) if calc.chapas.item(i, 0).text() == "Chapa simples")
+    assert calc.chapas.item(linha, 5).text().endswith("%")
+    assert "sem o momento" in calc.nota.text() and "70 %" in calc.nota.text()                    # hipóteses da D-3054, também no memorial
+    calc._contas_que_governam()
+    assert any("Rasgamento em bloco" in calc.conta.item(i, 0).text() for i in range(calc.conta.rowCount()))
+    calc.classe.setCurrentText("8.8")
+    assert not calc.calcular() and "protensão" in calc.erro.text()
 
 
 def test_furos_repetidos_dizem_a_causa(calc):

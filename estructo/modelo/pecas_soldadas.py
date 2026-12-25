@@ -316,6 +316,8 @@ def conjuntos(edificio) -> list[ConjuntoSoldado]:
     for _s, ids in soldas:
         for j in ids[1:]:
             raiz[achar(j)] = achar(ids[0])
+    from estructo.modelo.marcas_fixas import principais
+    escolhidas = principais(edificio)                            # AS.2
     grupos: dict[str, list[str]] = {}
     for i in dict.fromkeys(i for _s, ids in soldas for i in ids):
         grupos.setdefault(achar(i), []).append(i)
@@ -324,6 +326,7 @@ def conjuntos(edificio) -> list[ConjuntoSoldado]:
         minhas = [(s, js) for s, js in soldas if js[0] in ids]
         secundarias = {j for s, _js in minhas for j in s.secundarias}
         cabecas = [i for i in ids if any(s.principal == i for s, _js in minhas) and i not in secundarias] or ids
+        cabecas = [i for i in ids if i in escolhidas][:1] or cabecas
         principal = cabecas[0] if len(cabecas) == 1 else max(cabecas, key=lambda i: (massa(edificio, *todas[i]), -ids.index(i)))
         saida.append(ConjuntoSoldado(principal, (principal, *(i for i in ids if i != principal)), tuple(s.id for s, _js in minhas),
                                      all(s.uniao == COMPOSTA for s, _js in minhas)))

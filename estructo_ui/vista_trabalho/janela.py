@@ -784,7 +784,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self)
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         def escolher(ids) -> None:

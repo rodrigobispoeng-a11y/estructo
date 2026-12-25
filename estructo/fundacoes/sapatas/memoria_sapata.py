@@ -20,6 +20,7 @@ from types import SimpleNamespace as NS
 
 from estructo import memoria as me
 from estructo.memoria_enxuta import combinacoes_curtas
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 KN_POR_TF = 9.80665
 NORMA_SOLO = "NBR 6122:2022, 7.6.2"
@@ -105,7 +106,7 @@ def _sapata_do_modelo(edificio, sp):
 
 def _dados(edificio, sp, pav, s) -> me.Secao:
     from estructo.fundacoes.sapatas.calculo import materiais
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     xs = [x for x, _y in s.contorno]
     ys = [y for _x, y in s.contorno]
     mat, cob = materiais(edificio, s)

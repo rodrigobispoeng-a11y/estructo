@@ -40,6 +40,9 @@ def arred(v: float) -> float:
     return 0.0 if r == 0 else r
 
 
+BASE_TRELICADO = "base_trelicado"               # motivo da 2ª origem do apoio do banzo: o pilar treliçado metálico (D-3146)
+
+
 @dataclass(frozen=True)
 class OrigemAnalitica:
     """De onde veio o objeto (seção 8): elemento físico, trecho ao longo dele, ocorrência e regra do gerador."""

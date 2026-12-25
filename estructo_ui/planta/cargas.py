@@ -38,7 +38,7 @@ class CargasPlantaMixin:
     def _cargas_visiveis(self) -> bool:
         # 23/11/2026 10h26: item «Cargas» dos parâmetros de visualização; ligado no modelo, desligado nas fôrmas
         return (self.edificio is not None and bool(self.pavimento_ativo) and self.parte_visivel("Carga", "simbolo")
-                and self.visivel_no_modelo("Carga"))
+                and self.visivel_no_modelo("Carga") and self._layer_ligado("cargas"))
 
     def _pavimento_ativo_obj(self):
         return next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) \
@@ -561,7 +561,7 @@ class CargasPlantaMixin:
         """N.2 (PLANEJAMENTO 15.4): a projeção dos sólidos de volumetria, tracejada, na parte Volumetria › Projeção do
         esquema (liga e desliga nos Parâmetros de visualização; de fábrica, fora das fôrmas). Vai em `itens_desenho`:
         o clique e a caixa escolhem, a seleção pinta, Mover/Copiar/Rodar/Espelhar/Escalar levam a silhueta na prévia."""
-        if not self.parte_visivel("Volumetria", "projecao"):
+        if not self.parte_visivel("Volumetria", "projecao") or not self._layer_ligado("volumetria"):
             return
         from estructo.geometria.volumetria import projecao_planta
         for obj in self._volumetria_do_pavimento():

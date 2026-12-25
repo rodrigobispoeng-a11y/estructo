@@ -23,7 +23,7 @@ GRUPOS = [
     ("analise", "armaduras", "bim", "calculadora", "cargas"),
     ("colocar", "comando", "desenho", "detalhamento", "dimensionamento"),
     ("documentacao", "edificio", "editar", "etapa", "ferramentas", "fundacoes"),
-    ("geotecnia", "janela", "lajes", "material", "modelagem", "modelo"),
+    ("geotecnia", "janela", "lajes", "material", "metalica", "modelagem", "modelo"),
     ("pavimento", "pilares", "piscinas", "programa", "projeto", "protensao", "secao"),
     ("ver", "vigas", "volumetria"),
 ]

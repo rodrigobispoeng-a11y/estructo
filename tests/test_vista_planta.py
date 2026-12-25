@@ -752,7 +752,8 @@ def test_delete_apaga_o_elemento_selecionado(qtbot):
 
 def test_selecionar_e_caixa_de_selecao(qtbot):
     """Pedido de 09/11/2026: botão Selecionar (Esc volta a ele); caixa da esquerda para a direita pega o que fica 100 %
-    dentro, da direita para a esquerda o que ela cruza; vários do mesmo tipo editam juntos, tipos diferentes não."""
+    dentro, da direita para a esquerda o que ela cruza; vários do mesmo tipo editam juntos; tipos diferentes, o que têm
+    em comum (IU.TM1, 25/12/2026)."""
     from estructo.modelo import Obra, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal
     janela = JanelaPrincipal()
@@ -792,7 +793,10 @@ def test_selecionar_e_caixa_de_selecao(qtbot):
     assert planta.caixa_selecao.pen().style() == Qt.PenStyle.DashLine
     planta.soltar_caixa(esq)
     assert {p1.id, v1.id, v4.id} <= janela._selecao_3d      # cruzamento: também as vigas que a caixa corta
-    assert "tipos diferentes" in janela.inspector.dica.text().lower()   # pilar e vigas juntos: sem edição
+    # IU.TM1 (25/12/2026): pilar, vigas e laje juntos; só pilar e vigas na lista de tipos: editam o que é comum
+    assert janela.inspector.botao_tipos.text() == "3 tipos"
+    janela.escolher_tipos_da_selecao(["Pilar", "Viga"])
+    assert "b" in janela.inspector.campos and "nome" not in janela.inspector.campos
     # só vigas (V1 e V3): o inspector mostra as duas juntas e a alteração vale para as duas
     v3 = _el(ed, "V3", "Tipo")
     planta.caixaSelecionou.emit([v1.id, v3.id], False)

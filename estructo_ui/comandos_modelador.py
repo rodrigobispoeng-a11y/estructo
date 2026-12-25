@@ -30,7 +30,7 @@ COMANDOS_PONTO_MODELADOR = {
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
 # «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
-ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py")
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py", "aco_no_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -94,6 +94,8 @@ class ComandosModelador:
         r.definir_acao("ver.chamada", lambda: self.iniciar_ponto("chamada_detalhe"))
         r.definir_acao("ver.isolar", lambda: j._mostrar_menu(self.menu_isolar(), "ver.isolar"))
         r.definir_acao("ver.visibilidade", self.visibilidade)
+        for ident in ("modelo.layers", "ver.layers"):       # IU.LM1
+            r.definir_acao(ident, lambda: j.layers.abrir_caixa())
         r.definir_acao("ver.cortes", lambda: j._mostrar_menu(self.menu_cortes(), "ver.cortes"))
         # lote 2: Vigas
         r.definir_acao("vigas.retificar", self.retificar_vigas)
@@ -1282,6 +1284,8 @@ class ComandosModelador:
         menu.addAction("Isolar a seleção", self.isolar)
         menu.addAction("Ocultar a seleção", self.ocultar)
         menu.addAction("Mostrar tudo", self.mostrar_tudo)
+        menu.addSeparator()
+        menu.addMenu(self.j.layers.menu(menu))
         return menu
 
     def isolar(self) -> bool:

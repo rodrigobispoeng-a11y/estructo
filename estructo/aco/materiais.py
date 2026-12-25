@@ -1,4 +1,5 @@
-"""Aços estruturais e constantes da NBR 8800:2024 (4.6.2.9 e Anexo A) e chapas para dobrados da NBR 14762:2010 (Tabela 1). Tensões em MPa, peso específico em kN/m³."""
+"""Aços estruturais e constantes da NBR 8800:2024 (4.6.2.9 e Anexo A) e chapas para dobrados da NBR 14762:2010 (Tabela 1).
+Tensões em MPa, peso específico em kN/m³."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,7 +27,12 @@ ACOS = tuple(Aco(*a) for a in (
     ("NBR 6649/6650 CF-26", 260, 400), ("NBR 6649/6650 CF-28", 280, 440), ("NBR 6650 CF-30", 300, 490),
     ("NBR 5008 CGR 400", 250, 380), ("NBR 5008 CGR 500", 370, 490),
     ("NBR 8261 B circular", 290, 400), ("NBR 8261 C circular", 317, 427),
-    ("NBR 8261 B quadrado e retangular", 317, 400), ("NBR 8261 C quadrado e retangular", 345, 427)))
+    ("NBR 8261 B quadrado e retangular", 317, 400), ("NBR 8261 C quadrado e retangular", 345, 427),
+    # os que a NBR 14762 acrescenta
+    ("NBR 5920/5921 CFR 400", 250, 380), ("NBR 5920/5921 CFR 500 a frio", 310, 450),
+    ("NBR 5004 F-32/Q-32", 310, 410), ("NBR 5004 F-35/Q-35", 340, 450), ("NBR 5004 Q-40", 380, 480), ("NBR 5004 Q-42", 410, 520),
+    ("NBR 5004 Q-45", 450, 550), ("NBR 7008 ZAR 250", 250, 360), ("NBR 7008 ZAR 280", 280, 380), ("NBR 7008 ZAR 320", 320, 390),
+    ("NBR 7008 ZAR 345", 345, 430), ("NBR 7008 ZAR 400", 400, 450)))
 _POR_NOME = {a.nome: a for a in ACOS}
 
 

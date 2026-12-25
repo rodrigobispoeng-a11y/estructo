@@ -3,7 +3,7 @@
 Entrada em metros (`SecaoAco`, comprimentos) e MPa (`Aco`); saída em kN e kN·m, já dividida por γ, com as mesmas assinaturas de
 `estructo.aco.barras`. Método da seção efetiva (8.4.1-b), com as forças e os momentos críticos local e distorcional tirados das faixas
 finitas da própria seção em vez das tabelas (9.7.2-b permite). Na compressão ele coincide com o da resistência direta (Anexo C); na
-flexão dá sempre menos, e por isso é o padrão; o outro sai nos passos da conta (D-3042).
+flexão quase sempre dá menos; o outro sai nos passos da conta (D-3042).
 
 A flexão é em torno dos eixos paralelos e perpendiculares à alma, com a rotação da linha neutra impedida, também no Z (D-3062).
 Fora daqui: ângulo de enrijecedor diferente de 90°, seção caixão, barras compostas, cantoneira dobrada, shear lag (9.4) e o aumento de fy
@@ -119,7 +119,8 @@ def _comprimida(s: SecaoDobrada, eixo: str, sinal: float) -> float:
 def _larguras(s: SecaoDobrada, esforco: str) -> None:
     """Tabela 4, sem contar com enrijecedor de borda adequado (Is ≥ Ia)."""
     t = s.tw
-    alma = 200 if esforco == "x" else 90 if s.forma in (pd.U, pd.Z) else 500
+    # a alma da cartola tem uma borda na aba: é elemento com enrijecedor de borda simples, como a mesa do Ue
+    alma = 200 if esforco == "x" else 90 if s.forma in (pd.U, pd.Z) else 60 if s.forma == pd.CARTOLA else 500
     mesa = 500 if s.forma == pd.CARTOLA else 60
     for nome, largura, limite in (("alma", s.alma_plana, alma), ("mesa", s.mesa_plana, mesa), ("enrijecedor ou aba", s.aba_plana, 60)):
         if largura / t > limite:
@@ -147,7 +148,8 @@ def _passos_critico(simbolo: str, c: ff.Critico, propriedade: float, unidade: st
 
 # --- tração -------------------------------------------------------------------------------------------------------
 def tracao(s: SecaoAco, aco: Aco, area_liquida: float | None = None, ct: float = 1.0, area_fora: float | None = None) -> Resistencia:
-    """9.6.2. `area_liquida` (An, com `ct`) na ligação e `area_fora` (An0) fora dela, em m²; sem elas, só o escoamento."""
+    """9.6.2. `area_liquida` (An, com `ct`) na ligação e `area_fora` (An0) fora dela, em m²; sem elas, só o escoamento.
+    Na ligação parafusada An é a da 9.6.2, já com o fator 0,9 da norma, e não a da NBR 8800."""
     modos = [("Escoamento da seção bruta", s.area * aco.fy / GAMA * KN)]
     passos = [Passo("A", s.area * 1e4, "cm²", "9.6.2-a")]
     if area_fora is not None:
@@ -183,6 +185,8 @@ def forcas_de_flambagem(s: SecaoAco, lx: float, ly: float, lz: float) -> list[tu
 def compressao(s: SecaoAco, aco: Aco, lx: float, ly: float, lz: float | None = None) -> Resistencia:
     """9.7, com os comprimentos (m) de flambagem por flexão em x, em y e por torção (sem ele, o maior dos dois)."""
     s = _dobrada(s)
+    if min(lx, ly) <= 0:
+        raise ValueError("os comprimentos de flambagem têm de ser maiores que zero")
     _larguras(s, "N")
     npl, c = s.area * aco.fy, criticos(s, "N")
     modos = []
@@ -248,6 +252,8 @@ def _fator_flt(lam0: float) -> float:
 
 
 def _flexao(s: SecaoDobrada, aco: Aco, eixo: str, sinal: float, lb: float, cb: float, cm: float, metodo: str) -> Resistencia:
+    if lb < 0:
+        raise ValueError("distância negativa entre travamentos")
     _larguras(s, eixo)
     fy, c = aco.fy, criticos(s, eixo + ("+" if sinal > 0 else "-"))
     inercia = s.ix if eixo == "x" else s.iy
@@ -307,19 +313,20 @@ def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0, sinal: float | N
     return min((_flexao(s, aco, "x", v, lb, cb, 1.0, metodo) for v in _sentidos(s, "x", sinal)), key=lambda r: r.rd)
 
 
-def flexao_y(s: SecaoAco, aco: Aco, lb: float = 0.0, cm: float = 1.0, sinal: float | None = None, metodo: str = MSE) -> Resistencia:
+def flexao_y(s: SecaoAco, aco: Aco, lb: float, cm: float = 1.0, sinal: float | None = None, metodo: str = MSE) -> Resistencia:
     """9.8.2, momento no plano das mesas. `sinal` do lado comprimido (+ à direita, onde ficam as pontas das mesas do U)."""
     s = _dobrada(s)
     return min((_flexao(s, aco, "y", v, lb, 1.0, cm, metodo) for v in _sentidos(s, "y", sinal)), key=lambda r: r.rd)
 
 
-# Tabela F.1: (altura máxima da alma, forma, biapoiada, contínua)
+# Tabela F.1, biapoiada: (altura máxima da alma, R do U, R do Z)
 _TELHA = ((0.165, 0.70, 0.70), (0.216, 0.65, 0.65), (0.292, 0.40, 0.50))
 
 
 def flexao_sob_telha(s: SecaoAco, aco: Aco, vao: float, continua: bool = False) -> Resistencia:
     """Anexo F: terça com a telha presa na mesa tracionada (sucção do vento) e a outra mesa solta. Verifica as condições de F.1 que são
-    da barra (a, b, c, d, e, g, m); as da telha e dos parafusos (f, h, i, j, k, l) ficam por conta de quem usa."""
+    da barra (a, b, c, d, e, g, m); as da telha e dos parafusos (f, h, i, j, k, l) ficam por conta de quem usa. `continua` só com vãos
+    vizinhos de relação até 1,2 (nota da Tabela F.1). Não vale em balanço nem entre o apoio e a inflexão (F.4)."""
     s = _dobrada(s)
     razoes = ((s.forma in (pd.UE, pd.ZE), "mesas com enrijecedor de borda (F.1-a)"), (s.h <= 0.292 + 1e-9, "alma até 292 mm (F.1-b)"),
               (60 <= s.h / s.tw <= 170, "bw/t entre 60 e 170 (F.1-c)"), (2.8 <= s.h / s.b <= 4.5, "bw/bf entre 2,8 e 4,5 (F.1-d)"),
@@ -401,7 +408,8 @@ _CARTOLA_ENRUGAMENTO = {
 def forca_concentrada(s: SecaoAco, aco: Aco, comprimento: float, interna: bool, duas_mesas: bool = False,
                       conectada: bool = False) -> Resistencia:
     """Anexo D: força ou reação que comprime a alma num `comprimento` (m) da barra, sem enrijecedor transversal, soma das almas.
-    `interna`: a mais de 1,5·h da ponta. `duas_mesas`: há força na mesa oposta a menos de 1,5·h. `conectada`: mesa presa no apoio."""
+    `interna`: a mais de 1,5·h da ponta, ou de 2,5·h em U e Z com mesa conectada e duas mesas carregadas; antes disso é de extremidade
+    (D-3062). `duas_mesas`: há força na mesa oposta a menos de 1,5·h. `conectada`: mesa presa no apoio."""
     s = _dobrada(s)
     t, h, c = s.tw, s.alma_plana, max(comprimento, 0.020)
     if s.forma == pd.CARTOLA:

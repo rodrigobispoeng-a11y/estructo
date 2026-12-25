@@ -10,7 +10,7 @@ from estructo.aco import faixas_finitas as ff
 from estructo.aco import perfis_dobrados as pd
 from estructo.aco import secoes
 from estructo.aco.barras import NaoPrevisto
-from estructo.aco.materiais import Aco
+from estructo.aco.materiais import Aco, aco
 from estructo.aco.parede_fina import propriedades_linha_media
 
 A300, E = Aco("fy 300", 300.0, 400.0), 200_000.0
@@ -114,7 +114,7 @@ def test_flexao_no_plano_das_mesas_escoa_na_ponta():
 
 @pytest.mark.parametrize("forma", BARRAS)
 def test_seccao_efetiva_e_resistencia_direta(forma):
-    """D-3042: na compressão os dois métodos coincidem; na flexão a seção efetiva nunca dá mais."""
+    """D-3042: na compressão os dois métodos coincidem; na flexão a seção efetiva dá menos nestes perfis, no pior sentido."""
     for eixo in (d.flexao_x, d.flexao_y):
         for lb in (0.0, 1.0, 3.0, 6.0):
             efetiva, direta = eixo(BARRAS[forma], A300, lb), eixo(BARRAS[forma], A300, lb, metodo=d.MRD)
@@ -175,6 +175,15 @@ def test_inercia_para_as_flechas():
     assert d.inercia_efetiva(s, ml) == pytest.approx(0.78 * s.ix)          # λ = 1
 
 
+def test_acos_da_tabela_1_e_comprimentos_invalidos():
+    assert [(aco(n).fy, aco(n).fu) for n in ("NBR 7008 ZAR 345", "NBR 5004 Q-40", "NBR 5920/5921 CFR 400")] == [
+        (345, 430), (380, 480), (250, 380)]
+    with pytest.raises(ValueError):
+        d.flexao_x(UE, A300, -1.0)
+    with pytest.raises(ValueError):
+        d.compressao(UE, A300, 0.0, 3.0)
+
+
 def test_esforcos_combinados():
     assert d.interacao(-10, 100, 2, 10, -1, 4) == pytest.approx(0.55)
     assert d.momento_e_cortante(6, 10, 8, 10) == pytest.approx(1.0)
@@ -199,5 +208,7 @@ def test_catalogo_inteiro_e_limites():
         assert n[0] <= s.area * 300 / 1.2 * 1000 and m[0] <= s.wx * 300 / 1.1 * 1000 * (1 + 1e-9)
     with pytest.raises(NaoPrevisto):
         d.compressao(d.secao_dobrada(pd.U, 0.3, 0.05, 0.002), A300, 3, 3)  # alma com b/t > 90
+    with pytest.raises(NaoPrevisto):
+        d.compressao(d.secao_dobrada(pd.CARTOLA, 0.3, 0.1, 0.0012, 0.025), A300, 3, 3)      # alma ligada à aba, b/t > 60
     with pytest.raises(NaoPrevisto):
         d.flexao_x(secoes.secao(next(p.nome for p in catalogo().values() if p.nome.startswith("W "))), A300, 3.0)

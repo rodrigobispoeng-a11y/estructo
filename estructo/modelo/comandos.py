@@ -344,7 +344,7 @@ FORA_DA_COPIA = {
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
-             "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
+             "cargas_lineares", "rampa", "rampa_apoiada"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
     "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica"},
@@ -1393,13 +1393,17 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     parte fica com o ID e o título; a segunda nasce com `nome_novo` (o próximo título livre) e com as mesmas
     propriedades. O encontro entre as duas fica indefinido (asterisco) até o usuário dizer qual apoia em qual. Os furos
     depois do corte passam para a parte nova (posição a partir do corte); o engaste do fim vai com ela, e as articulações
-    de trecho e os engastes parciais ficam no apoio em que estavam (PRE.6e). As escolhas de
+    de trecho e os engastes parciais ficam no apoio em que estavam (PRE.6e). A seção de cada trecho, o desnível no corte e as cargas em trecho ficam como
+    eram (PRE.6f). As escolhas de
     apoio (`apoios`) valem para as duas partes, e quem apoiava na viga inteira passa a apoiar também na parte nova."""
     tipo, pav_id, _i, viga = localizar(edificio, ident)
     if tipo != "Viga":
         raise ComandoRecusado(f"{viga.nome} não é uma viga")
     _sem_excecao_de_eixo(viga)
     _sem_excecao_de_dente(viga)
+    from estructo.modelo import articulacao_trecho as at
+    from estructo.modelo import trechos_viga as tv
+    tv.sem_excecao_para_dividir(viga)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
     total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
     if not pg.TOL < posicao < total - pg.TOL:
@@ -1422,16 +1426,16 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     nova.id, nova.nome, nova.pontos = el._novo_id(), nome_novo, depois
     nova.engaste_inicio, nova.deslocamento_titulo, nova.deslocamento_dimensao = False, None, None
     nova.revisao = 0
-    from estructo.modelo import articulacao_trecho as at
     das_pontas, da_nova = at.ao_dividir(edificio, pav_id, viga, posicao)
-    for campo, valor in da_nova.items():
+    dos_trechos, da_nova_2 = tv.ao_dividir(viga, posicao, antes, depois)
+    for campo, valor in {**da_nova, **da_nova_2}.items():
         setattr(nova, campo, valor)
     sem_dente = {}
     if viga.dente_so_nas_pontas:                         # PRE.4b: o corte não é ponta da viga original
         nova.dente_inicio_c = nova.dente_inicio_h = 0.0
         sem_dente = {"dente_fim_c": 0.0, "dente_fim_h": 0.0}
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
-    alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False, **das_pontas, **sem_dente).alterados)
+    alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False, **das_pontas, **dos_trechos, **sem_dente).alterados)
     for furo in pav.furos_viga:
         if furo.viga_id == ident and furo.posicao > posicao:
             alterados.extend(alterar(edificio, furo.id, viga_id=nova.id, posicao=furo.posicao - posicao).alterados)
@@ -1463,12 +1467,12 @@ def _comprimento(pontos) -> float:
 
 def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     """J.15j (pedido de 11/11/2026 02h04): une duas vigas que se encontram pela ponta numa só e elimina a de maior
-    numeração (empate: fica a primeira). O sentido da que fica é mantido. Se o encontro é reto (mesma direção), o
-    vértice do meio sai. Os furos da eliminada passam para a que fica, com a posição medida no eixo unido; os engastes
+    numeração (empate: fica a primeira). O sentido da que fica é mantido. Se o encontro é reto (mesma direção) e
+    a seção é a mesma, o vértice do meio sai. Os furos da eliminada passam para a que fica, com a posição medida no eixo unido; os engastes
     das pontas livres continuam e os do encontro saem; as articulações de trecho e os engastes parciais das duas ficam no
     apoio em que estavam (PRE.6e); as escolhas de apoio se somam (menos uma na outra); quem apoiava
-    ou era contornado pela eliminada passa a apontar para a que fica. As propriedades (seção, DFS, alinhamento, cargas)
-    são as da que fica. Cotas paramétricas amarradas às duas ficam soltas onde estavam (revisor J.15i)."""
+    ou era contornado pela eliminada passa a apontar para a que fica. Cada trecho mantém a seção, o desnível, o lugar em
+    planta e as cargas que tinha (PRE.6f); as outras propriedades são as da que fica. Cotas paramétricas amarradas às duas ficam soltas onde estavam (revisor J.15i)."""
     ta, pav_a, _i, a = localizar(edificio, id_a)
     tb, pav_b, _j, b = localizar(edificio, id_b)
     if ta != "Viga" or tb != "Viga" or id_a == id_b:
@@ -1482,6 +1486,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm ligações diferentes: iguale a ligação antes de unir")
+    from estructo.modelo import trechos_viga as tv
+    tv.sem_excecao_para_unir(a, b)
     fica, sai = (b, a) if _numero_do_titulo(b.nome) < _numero_do_titulo(a.nome) else (a, b)
     pf = [tuple(map(float, q)) for q in fica.pontos]
     ps = [tuple(map(float, q)) for q in sai.pontos]
@@ -1508,11 +1514,13 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     w = pontos[k]
     cruz = (w[0] - u[0]) * (v[1] - w[1]) - (w[1] - u[1]) * (v[0] - w[0])
     escalar = (w[0] - u[0]) * (v[0] - w[0]) + (w[1] - u[1]) * (v[1] - w[1])
-    if abs(cruz) <= pg.TOL * max(math.dist(u, w), math.dist(w, v), 1.0) and escalar > 0:
+    dos_trechos, muda_a_secao = tv.ao_unir(fica, sai, depois, invertida)
+    reto = abs(cruz) <= pg.TOL * max(math.dist(u, w), math.dist(w, v), 1.0) and escalar > 0 and not muda_a_secao
+    if reto:
         del pontos[k]
     ponta_sai_ini = sai.engaste_fim if invertida else sai.engaste_inicio
     ponta_sai_fim = sai.engaste_inicio if invertida else sai.engaste_fim
-    campos = {"pontos": pontos,
+    campos = {"pontos": pontos, **tv.fechar_uniao(dos_trechos, k if reto else None),
               "engaste_inicio": fica.engaste_inicio if depois else ponta_sai_ini,
               "engaste_fim": ponta_sai_fim if depois else fica.engaste_fim,
               "apoios": list(dict.fromkeys(i for i in (*fica.apoios, *sai.apoios) if i not in (fica.id, sai.id)))}
@@ -1887,6 +1895,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             for exc in obj.excecoes.values():
                 if isinstance(exc, dict) and {ini, fim} & set(exc):
                     exc[ini], exc[fim] = exc.get(fim, v1), exc.get(ini, v0)
+        from estructo.modelo.trechos_viga import ao_espelhar
+        ao_espelhar(obj)
         # AT.1 (D-2290) e PRE.6e: a articulação e o engaste parcial seguem o apoio físico
         from estructo.modelo.articulacao_trecho import ao_contrario
         total = pg.comprimento(obj.pontos)

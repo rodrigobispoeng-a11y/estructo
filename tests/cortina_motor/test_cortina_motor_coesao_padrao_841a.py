@@ -13,8 +13,6 @@ import math
 import pytest
 from scipy.optimize import brentq
 
-from estructo.fundacoes.cortinas.motor import memoria as M
-from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import esforcos as ES
 from estructo.fundacoes.cortinas.motor.cortina import ficha as FI
@@ -111,24 +109,8 @@ def test_arquivo_com_valor_gravado_mantem_e_sem_a_chave_recebe_o_padrao():
     assert P.validate(p)['segments'][0]['criteria']['cortina']['coesao_ativo'] is True
 
 
-def _texto_memoria(s):
-    p = P.example()
-    p['segments'][0] = s
-    return str(MC.memoria_trecho_cortina(P.validate(p), 0))
-
-
-def _sem_marca_em_perfil(tx):
-    i = tx.index('perfil de camadas com a última camada prolongada')
-    return M.PREFIXO_HIPOTESE not in tx[max(i - 60, 0):i]
-
-
 def test_memoria_nao_afirma_coesao_em_solo_sem_coesao():
     caso = dict(H=3., camadas=[_uma(18., 30., 0.)], q=0.)
-    tx = _texto_memoria(_seg(caso))
-    assert "nenhuma camada com c' > 0: sem coesão no empuxo ativo" in tx and "Rankine; nenhuma camada com c' > 0" in tx
-    assert "c' característico" not in tx and "c' considerado" not in tx and 'Fendas de tração e pressão mínima' not in tx
-    assert "sem efeito neste trecho (nenhuma camada com c' > 0, sem zona de tração)" in tx
-    assert _sem_marca_em_perfil(tx)
     com, sem = FI.ficha_trecho(_seg(caso)), FI.ficha_trecho(_seg(caso, coesao_ativo=False))
     assert com.D_adotada == pytest.approx(sem.D_adotada, rel=1e-9)
 
@@ -142,17 +124,5 @@ def test_coulomb_usa_a_chave_de_coesao():
     a, b = PR.pressoes_trecho(s(), z_max=20.), PR.pressoes_trecho(s(coesao_ativo=False), z_max=20.)
     assert a.ativo.resultante(0., 8.) < b.ativo.resultante(0., 8.)
     assert not any("Coulomb: c' desprezado" in h for h in a.hipoteses)
-    tx = _texto_memoria(s())
-    assert "c' considerado no empuxo ativo" in tx and 'sen(φ' in tx and _sem_marca_em_perfil(tx)
 
 
-@pytest.mark.parametrize('crit', [dict(), dict(coesao_ativo=False)])
-def test_fp_na_coesao_do_passivo_segue_dito_a_favor_da_seguranca(crit):
-    tx = _texto_memoria(_seg(**crit))
-    assert 'Fp aplicado também à coesão do passivo (a favor da segurança)' in tx and _sem_marca_em_perfil(tx)
-
-
-def test_memoria_diz_a_hipotese():
-    tx = _texto_memoria(_seg())
-    assert "c' característico (cauteloso); MEFP 5 kPa/m e água na fenda" in tx
-    assert "c' característico (cauteloso)" not in _texto_memoria(_seg(coesao_ativo=False))

@@ -111,6 +111,9 @@ def figura_deslocada(f, dx: float, dy: float):
                 "contorno_abaixo": d(f.contorno_abaixo),
                 "apoios": tuple((a, _deslocar_ponto(q, dx, dy), ang) for a, q, ang in f.apoios),
                 "marcas_apoio": tuple((a, _deslocar_ponto(q, dx, dy)) for a, q in f.marcas_apoio)}
+    if f.pontas_rampa:
+        mudancas["pontas_rampa"] = tuple((_deslocar_ponto(q, dx, dy), z) for q, z in f.pontas_rampa)
+        mudancas["descida"] = tuple(d(x) for x in f.descida)
     if f.marcas_nivel is not None:
         mudancas["marcas_nivel"] = d(f.marcas_nivel)
     return dataclasses.replace(f, **mudancas)

@@ -1005,6 +1005,47 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         real das barras de baixo (cm inteiros, para cima)."""
         return math.ceil(l0(i) + folga_topo(i - 1) - 1e-6)
 
+    def grupos_do_lance(i: int, phi: float, q: int) -> list[tuple]:
+        """[(comprimento, quantidade, medidas, marca)] das `q` barras φ do lance i, a partir do nível da base: as que
+        seguem, as que dobram, as da emenda alternada e as que morrem no topo do lance."""
+        la, grupos = lances[i], []
+        n_morre = barras_que_morrem(lances, i) if not (i + 1 in reduz or i + 1 in engarrafa) else 0
+        if i + 1 in variacao:
+            n_morre = la.n_barras - len(variacao[i + 1])
+        elif i + 1 in chumba:
+            n_morre = la.n_barras        # rotação ou chumbadores sem par nenhum: todas morrem
+        # morrem no nível de cima menos o cobrimento (modelo do TQS, Eng. Rodrigo 19/11/2026; 7.4.7)
+        # e, no 1º lance, o acréscimo da sapata (FR.2a, D-1063)
+        c_morre = math.floor(la.altura * 100.0 - cobrimento * 100.0 + 1e-6) + (acrescimo_sapata_cm if i == 0 else 0)
+        if i + 1 in engarrafa and i + 1 in retas and phi == la.bitola_mm:
+            # escritório (P1 Lance 5): as de dentro seguem retas (○), as da face que recua dobram (◇), as que sobram
+            # sem barra em cima morrem (●)
+            n_reto = len(retas[i + 1])
+            n_dobra = min(la.n_barras, lances[i + 1].n_barras) - n_reto
+            n_morre = la.n_barras - n_reto - n_dobra
+            e, lv, _ = engarrafa[i + 1]
+            if n_reto:
+                grupos.append((comprimento_longitudinal(i, dobra=False), n_reto, (), None))
+            if n_dobra:
+                grupos.append((comprimento_longitudinal(i), n_dobra, (lv, round(e, 1), l0(i + 1)), "engarrafa"))
+            if n_morre:
+                grupos.append((c_morre, n_morre, (), "morre"))
+            return grupos
+        if phi != la.bitola_mm:
+            n_morre = 0
+        q -= n_morre            # o lance de cima tem menos barras: só as que têm par em cima continuam
+        if q > 0 and (i in alterna or i + 1 in alterna):
+            # FR.2b (D-1160): o grupo alternado começa D(pé) acima do nível e termina D(topo) mais acima
+            c_a = comprimento_longitudinal(i)
+            q_b = q // 2
+            grupos.append((c_a, q - q_b, (), None))
+            grupos.append((c_a - alterna.get(i, 0) + alterna.get(i + 1, 0), q_b, (alterna.get(i, 0),), "alternada"))
+        elif q > 0:
+            grupos.append((comprimento_longitudinal(i), q, (), None))
+        if n_morre:                     # logo depois das que continuam (N seguinte, como no modelo)
+            grupos.append((c_morre, n_morre, (), "morre"))
+        return grupos
+
     # o trecho inclinado tem que caber no lance de baixo, acima da emenda do pé dele; senão, esperas (D-312). De baixo
     # para cima: a emenda do pé do lance de baixo já é a final (no pé dele, se a dele foi engarrafada ou se não há
     # redução; com esperas, no lance de baixo dele, e não ocupa este)
@@ -1050,6 +1091,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             pendencias.append("fundação com mais de 2 m: todas as barras do arranque vão até o fundo, porque a emenda "
                               "do 2º lance é alternada e o arranque sai junto com o 1º lance (D-1162)")
             curtas = 0
+        elif curtas and not separado and len(grupos_do_lance(0, lances[0].bitola_mm, lances[0].n_barras)) > 1:
+            pendencias.append("fundação com mais de 2 m: todas as barras do arranque vão até o fundo, porque parte das "
+                              "barras do 1º lance morre ou dobra no topo dele e o arranque sai junto (D-1162)")
+            curtas = 0
     if embutimento_arranque is not None:
         p0 = lances[0]
         resto_arr = l0(0) if separado else comprimento_longitudinal(0)
@@ -1061,10 +1106,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 brutas.append(("arranque", phi, arranque_curto_cm + resto_arr, curtas, p0.nivel,
                                (int(arranque_curto_cm),), "curto"))
                 continue
-            if not separado and 1 in alterna:          # FR.2b: metade do arranque junto sobe D a mais
-                q_b = q // 2
-                brutas.append(("arranque", phi, c, q - q_b, p0.nivel, (), None))
-                brutas.append(("arranque", phi, c + alterna[1], q_b, p0.nivel, (0,), "alternada"))
+            if not separado:
+                # junto (D-317): os mesmos grupos das barras do lance (as que seguem, dobram, morrem ou emendam mais
+                # acima), cada um com o embutimento e o gancho no pé
+                brutas += [("arranque", phi, c - resto_arr + cg, qg, p0.nivel, med, marca)
+                           for cg, qg, med, marca in grupos_do_lance(0, phi, q)]
                 continue
             brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
@@ -1171,49 +1217,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 brutas.append(("grampo", la.estribo_mm, _comprimento_grampo_cm(m, la.estribo_mm, aco_ferro[aco_t]),
                                n_g * n_est, la.nivel, (round(m * 100.0, 1),), round(s_cm, 1)))
     for i, la in enumerate(lances):
-        if i == 0 and embutimento_arranque is not None and not separado:
-            continue                                  # as barras do primeiro lance são o arranque
-        n_morre = barras_que_morrem(lances, i) if not (i + 1 in reduz or i + 1 in engarrafa) else 0
-        if i + 1 in variacao:
-            n_morre = la.n_barras - len(variacao[i + 1])
-        elif i + 1 in chumba:
-            n_morre = la.n_barras        # rotação ou chumbadores sem par nenhum: todas morrem
-        n_reto = n_dobra = None
-        if i + 1 in engarrafa and i + 1 in retas:
-            # escritório (P1 Lance 5): as de dentro seguem retas (○), as da face que recua dobram (◇), as que sobram
-            # sem barra em cima morrem (●)
-            n_reto = len(retas[i + 1])
-            n_dobra = min(la.n_barras, lances[i + 1].n_barras) - n_reto
-            n_morre = la.n_barras - n_reto - n_dobra
-        for phi, q in la.barras_por_bitola:
-            if n_reto is not None and phi == la.bitola_mm:
-                e, lv, _ = engarrafa[i + 1]
-                if n_reto:
-                    brutas.append(("longitudinal", phi, comprimento_longitudinal(i, dobra=False), n_reto, la.nivel,
-                                   (), None))
-                if n_dobra:
-                    brutas.append(("longitudinal", phi, comprimento_longitudinal(i), n_dobra, la.nivel,
-                                   (lv, round(e, 1), l0(i + 1)), "engarrafa"))
-                if n_morre:
-                    brutas.append(("longitudinal", phi, math.floor(la.altura * 100.0 - cobrimento * 100.0 + 1e-6),
-                                   n_morre, la.nivel, (), "morre"))
-                continue
-            if n_morre and phi == la.bitola_mm:
-                # o lance de cima tem menos barras: só as que têm par em cima continuam (com o traspasse); as demais
-                # morrem no nível de cima menos o cobrimento (modelo do TQS, Eng. Rodrigo 19/11/2026; 7.4.7)
-                c_morre = math.floor(la.altura * 100.0 - cobrimento * 100.0 + 1e-6)
-                q -= n_morre
-            if q > 0 and (i in alterna or i + 1 in alterna):
-                # FR.2b (D-1160): o grupo alternado começa D(pé) acima do nível e termina D(topo) mais acima
-                c_a = comprimento_longitudinal(i)
-                q_b = q // 2
-                brutas.append(("longitudinal", phi, c_a, q - q_b, la.nivel, (), None))
-                brutas.append(("longitudinal", phi, c_a - alterna.get(i, 0) + alterna.get(i + 1, 0), q_b, la.nivel,
-                               (alterna.get(i, 0),), "alternada"))
-            elif q > 0:
-                brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
-            if n_morre and phi == la.bitola_mm:   # logo depois das que continuam (N seguinte, como no modelo)
-                brutas.append(("longitudinal", phi, c_morre, n_morre, la.nivel, (), "morre"))
+        # com o arranque junto, as barras do primeiro lance são o próprio arranque (acima)
+        proprias = i > 0 or embutimento_arranque is None or separado
+        for phi, q in la.barras_por_bitola if proprias else ():
+            brutas += [("longitudinal", phi, cg, qg, la.nivel, med, marca)
+                       for cg, qg, med, marca in grupos_do_lance(i, phi, q)]
         if i + 1 in chumba:
             # chumbadores (fatia 5; PE44 e P5 do escritório, Eng. Rodrigo 20/11/2026): um por barra de cima sem par,
             # da bitola dela, 40φ abaixo do nível (arredondado de 5 em 5 cm, regra do escritório, D-424) e subindo o

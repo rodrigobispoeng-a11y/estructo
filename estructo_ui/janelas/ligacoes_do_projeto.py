@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
 from estructo_ui.tema import CORES
@@ -136,7 +137,7 @@ class JanelaLigacoesDoProjeto(QWidget):
                 ocupados.add(chave_do_lugar)
                 item.addChild(self._no(texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x))
             item.setExpanded(abertos.get(x.id, len(e.ligacoes_projeto) <= 4))
-        soltos = [x for x in lida.lugares if x.pecas not in ocupados]
+        soltos, sem_calculo = [x for x in lida.lugares if x.pecas not in ocupados], lgi.sem_calculo(e)
         for titulo, deles in (("Nós sem ligação", [x for x in soltos if x.calculavel]),
                               ("Nós que a calculadora ainda não trata", [x for x in soltos if not x.calculavel])):
             if not deles:
@@ -146,7 +147,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
             t.addTopLevelItem(pai)
             for x, texto in zip(deles, lj.nomes_dos_lugares(e, [x.pecas for x in deles])):
-                pai.addChild(self._no(texto, x.pecas, lida, x, None))
+                pai.addChild(self._no(texto, x.pecas, lida, x, None, sem_calculo.get(x.pecas, "")))
             pai.setExpanded(abertos.get(titulo, not e.ligacoes_projeto))
         for item in self._todos():
             item.setSelected(item.data(0, PAPEL) in marcados)
@@ -176,14 +177,15 @@ class JanelaLigacoesDoProjeto(QWidget):
             yield pai
             yield from (pai.child(j) for j in range(pai.childCount()))
 
-    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao) -> QTreeWidgetItem:
+    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao, no_3d: str = "") -> QTreeWidgetItem:
+        """`no_3d`: a macro lançada neste nó sem passar pelo cálculo (MET.29e)."""
         d = lida._demandas.get(pecas)  # noqa: SLF001 (só o que já foi lido: a lista não espera o pórtico)
         motivo = lugar.motivo if lugar is not None else "o nó não existe mais"
         if ligacao is not None:
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores) if d is not None else "", "", motivo])
+                                _maiores(d.valores) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
         return item
 

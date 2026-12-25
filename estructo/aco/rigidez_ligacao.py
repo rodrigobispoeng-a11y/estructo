@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 import numpy as np
 
 NU = 0.3
-ROTULADA, SEMIRRIGIDA, RIGIDA = "Rotulada", "Semirrígida", "Rígida"
+ROTULADA, SEMIRRIGIDA, RIGIDA, NAO_MEDIDA = "Rotulada", "Semirrígida", "Rígida", "Não medida"
 LIMITE_ROTULADA, LIMITE_RIGIDA, LIMITE_RIGIDA_BASE = 0.5, 25.0, 30.0            # × EI/L; a da base é a da EN 1993-1-8, 5.2.2.5
 MOMENTO_MINIMO = 0.01                                        # do momento de escoamento da barra: abaixo disso não há rigidez a medir
+GIRO_CONTRARIO = 0.2                                         # do giro do limite de rígida: até aí é resíduo do desconto das barras
 XZ, XY = "XZ", "XY"
 
 
@@ -43,10 +44,14 @@ class Rigidez:
     rotulada: float
     curva: list[tuple[float, float]] = field(default_factory=list)       # (giro, momento)
 
+    medida: bool = True                                     # falso: o cortante ou o resíduo das barras domina o giro
+
     @property
     def classe(self) -> str:
-        """Pela rigidez inicial, a que a norma compara com os limites."""
-        return RIGIDA if self.sj_ini >= self.rigida else ROTULADA if self.sj_ini <= self.rotulada else SEMIRRIGIDA
+        """Rotulada pela rigidez inicial; rígida só se a do momento do caso também passar do limite."""
+        if not self.medida:
+            return NAO_MEDIDA
+        return RIGIDA if min(self.sj, self.sj_ini) >= self.rigida else ROTULADA if self.sj_ini <= self.rotulada else SEMIRRIGIDA
 
 
 def _na_face(a: np.ndarray, b: np.ndarray, outras) -> tuple[np.ndarray, np.ndarray]:
@@ -110,7 +115,10 @@ def giro_das_barras(barra: Secao, eixos: np.ndarray, no: np.ndarray, corte: np.n
         q = np.array([-ex[0], -ex[1], ex[2]])
         T = np.zeros((6, 6))
         T[:3, :3] = T[3:, 3:] = q
-        k += T.T @ np.linalg.inv(_balanco(s, float(np.linalg.norm(no - ponta)), e)) @ T
+        L = float(np.linalg.norm(no - ponta))
+        b = _balanco(s, L, e)
+        b[3, 3] *= 1e-6                                             # a torção dela não se desconta: fica no giro da ligação (D-3230)
+        k += T.T @ np.linalg.inv(b) @ T
     if len(portantes):
         giro = giro + r @ np.linalg.solve(k, np.concatenate([f, m + np.cross(fora, f)]))[3:]
     return giro

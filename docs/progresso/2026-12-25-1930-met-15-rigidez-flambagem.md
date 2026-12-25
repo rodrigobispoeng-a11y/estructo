@@ -6,3 +6,4 @@
 - Calculadora: abas «Rigidez», com o diagrama, e «Flambagem», com o modo no 3D; vão da barra em «Análise». As notas de hipótese ficam na aba delas, e no memorial saem todas.
 - Provas: seção e giro das barras à mão, barra sem ligação dá rígida, placa apoiada contra a solução de Bryan e os dois casos do CYPE.
 - Pendências: um segundo caso de base no CYPE; limites da flambagem e a chapa de nó sem travamento lateral (D-3231).
+- Revisor: a torção do pilar e o cortante com pouco momento davam «rígida» por engano. A torção deixou de ser descontada, e o caso em que o cortante domina sai como «não medida».

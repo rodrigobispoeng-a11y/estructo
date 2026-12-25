@@ -68,6 +68,46 @@ def test_classe_nos_limites_da_norma(ini, classe):
     assert rl.Rigidez("V", rl.XZ, 5.0, 1, 1, ini, ini, 25.0, 0.5).classe == classe
 
 
+def test_rigida_pede_tambem_a_rigidez_do_caso_e_a_nao_medida_nao_tem_classe():
+    assert rl.Rigidez("V", rl.XZ, 5.0, 1, 1, 24.0, 26.0, 25.0, 0.5).classe == rl.SEMIRRIGIDA
+    assert rl.Rigidez("V", rl.XZ, 5.0, 1, 1, math.inf, math.inf, 25.0, 0.5, medida=False).classe == rl.NAO_MEDIDA
+
+
+VIGA = lt.Barra("Viga", se.secao_i(0.310, 0.165, 0.0058, 0.0097, 0.010), ACO)
+PILAR = lt.Barra("Pilar", se.secao_i(0.250, 0.254, 0.0086, 0.0142, 0.013), ACO)
+
+
+def _rigidez(tipo, viga, vao=5.0, **casos):
+    p = lt.sugerir(tipo, viga, PILAR)
+    p.casos, p.elemento = casos, 50
+    g = lt.montar(p)
+    g.flambagem, g.vao = 0, vao
+    return {c.caso: {q.plano: q for q in c.rigidez} for c in lm.calcular(g).casos}
+
+
+def test_cortante_que_gira_a_chapa_simples_nao_vira_rigida():
+    """Com M/V menor que a altura da viga não se mede; só com momento, a chapa simples é rotulada: k = Σr²·kp de três parafusos é pequeno."""
+    r = _rigidez(lt.CHAPA_SIMPLES, VIGA, cortante=(0, 0, -60, 0, 2, 0), momento=(0, 0, 0, 0, 5, 0))
+    assert r["cortante"][rl.XZ].classe == rl.NAO_MEDIDA and r["momento"][rl.XZ].classe == rl.ROTULADA
+
+
+def test_momento_lateral_nao_desconta_a_torcao_do_pilar():
+    """Mz torce o pilar. Descontar a torção livre dele (19 mrad com 3 kN·m) dava giro contrário e «rígida»; o giro da ligação fica com ela."""
+    q = _rigidez(lt.TOPO, VIGA, a=(0, 0, 0, 0, 0, 3))["a"][rl.XY]
+    assert q.medida and 0 < q.giro < 2e-3 and q.classe == rl.SEMIRRIGIDA
+
+
+def test_base_com_flexao_nas_duas_direcoes():
+    """Cada plano com o seu momento: 30·EI/L de cada eixo, e a mesma curva de quando o sinal dos dois se inverte."""
+    r = _rigidez(lt.BASE, None, 3.0, a=(-300, 0, 0, 0, 30, 10), b=(-300, 0, 0, 0, -30, -10))
+    a, b = r["a"], r["b"]
+    d, bf, tw, tf = 0.250, 0.254, 0.0086, 0.0142
+    iy, iz = (bf * d ** 3 - (bf - tw) * (d - 2 * tf) ** 3) / 12, (2 * tf * bf ** 3 + (d - 2 * tf) * tw ** 3) / 12
+    assert (a[rl.XZ].rigida, a[rl.XY].rigida) == pytest.approx((30 * 2e8 * iy / 3, 30 * 2e8 * iz / 3), rel=1e-6)
+    for k in (rl.XZ, rl.XY):
+        assert a[k].medida and a[k].sj == pytest.approx(b[k].sj, rel=0.02) and a[k].sj > 0
+
+
 def _barra_continua(esforcos) -> lm.Resultado:
     """Um perfil I só, sem ligação nenhuma: engastado numa ponta e carregado na outra, 0,9 m adiante."""
     d, b, tw, tf, L = 0.300, 0.150, 0.0071, 0.0107, 0.9

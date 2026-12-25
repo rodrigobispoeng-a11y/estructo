@@ -86,10 +86,12 @@ NOTAS_DO_CORTANTE = {bp.ATRITO: "O atrito conta só a compressão que o equilíb
                      bp.ARRUELAS: "As arruelas têm furo-padrão, e a solda delas na placa tem de resistir ao Fv,Rd do chumbador (6.7.2.5).",
                      bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base, e a armadura do bloco tem de segurar o concreto na frente dela (6.7.2.4)."}
 NOTA_TRELICA = ("Treliça (D-3057): cada barra são duas cantoneiras unidas por chapas espaçadoras, com força só no eixo delas. A flambagem da chapa de nó supõe as barras presas para fora do "
-                "plano; a das barras não é conferida aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
+                "plano: sem esse travamento, a chapa com barra comprimida flamba antes do fator dado. A flambagem das barras não é conferida aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
 
-NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, já descontadas as barras. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
+NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
+                "exige também a do momento do caso. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
                 "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
+NOTA_NAO_MEDIDA = ("Rigidez não medida: no caso, o cortante gira a ligação mais que o momento. Para medir, acrescente um caso só com momento.")
 NOTA_FLAMBAGEM = ("Flambagem (D-3231): o menor fator crítico está abaixo de {folga}, e a deformação das chapas não conta esse efeito. Confira se a peça que flamba precisa de "
                   "enrijecedor.")
 
@@ -1084,16 +1086,16 @@ class CalculadoraLigacaoMetalica(QWidget):
         return un.formatar_numero(un.de_interna(v, "momento", self.u_m), 0) if math.isfinite(v) else "sem giro"
 
     def _tabela_rigidez(self, r: lm.Resultado) -> None:
-        self._rigidezes = sorted(((q.sj_ini / q.rigida, k, c.caso, q) for k, c in enumerate(r.casos) for q in c.rigidez), key=lambda x: x[:2])
+        self._rigidezes = sorted(((q.sj_ini / q.rigida if q.medida else math.inf, k, c.caso, q) for k, c in enumerate(r.casos) for q in c.rigidez), key=lambda x: x[:2])
         t = self.rigidez
         t.blockSignals(True)
-        _preencher(t, [(f"{q.barra}, {PLANOS[q.plano]}", self._momento(q.momento), un.formatar_numero(1000 * max(q.giro, 0.0), 2), self._rigido(q.sj),
-                        self._rigido(q.sj_ini), self._rigido(q.rotulada), self._rigido(q.rigida), q.classe, caso) for _, _, caso, q in self._rigidezes])
+        _preencher(t, [(f"{q.barra}, {PLANOS[q.plano]}", self._momento(q.momento), un.formatar_numero(1000 * (max(q.giro, 0.0) if q.medida else q.giro), 2),
+                        *(self._rigido(v) if q.medida else "—" for v in (q.sj, q.sj_ini)), self._rigido(q.rotulada), self._rigido(q.rigida), q.classe, caso) for _, _, caso, q in self._rigidezes])
         for j, nome in ((3, "Sj"), (4, "Sj,ini")):
             t.horizontalHeaderItem(j).setText(f"{nome}\n({self.u_m}/rad)")
         t.blockSignals(False)
         t.setFixedHeight(min(max(t.rowCount(), 1), 4) * 32 + 54)
-        self.diagrama.mostrar(self._rigidezes[0][3] if self._rigidezes else None)
+        self.diagrama.mostrar(self._rigidezes[0][3] if self._rigidezes and self._rigidezes[0][3].medida else None)
 
     def _momento(self, v: float) -> str:
         return f"{un.formatar_numero(un.de_interna(v, 'momento', self.u_m), 2)} {self.u_m}"
@@ -1101,7 +1103,8 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _diagrama_da_linha(self) -> None:
         i = self.rigidez.currentRow()
         if self.resultado is not None and 0 <= i < len(self._rigidezes):
-            self.diagrama.mostrar(self._rigidezes[i][3])
+            q = self._rigidezes[i][3]
+            self.diagrama.mostrar(q if q.medida else None)
 
     def _tabela_flambagem(self, r: lm.Resultado) -> None:
         self._modos = sorted(((m.fator, k, j, m) for k, c in enumerate(r.casos) for j, m in enumerate(c.flambagem)), key=lambda x: x[:3])
@@ -1159,9 +1162,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self._modos:
             a = self._modos[0][0]
             linhas.append(("Flambagem das chapas", f"{n(a, 1)} ×" if a < 1000 else "> 999 ×", f"{n(lm.FATOR_MINIMO, 0)} × a carga", "✓" if a >= lm.FATOR_MINIMO else "✕"))
+        sem_fator = [c.caso for c in r.casos if not c.flambagem]
+        if sem_fator and not self._modos:
+            linhas.append(("Flambagem das chapas", "sem fator", f"{n(lm.FATOR_MINIMO, 0)} × a carga", "não calculada"))
         if self._rigidezes:
             q = self._rigidezes[0][3]
-            linhas.append(("Rigidez da ligação", q.classe, f"rígida desde {self._rigido(q.rigida)} {self.u_m}/rad", f"Sj {self._rigido(q.sj)}"))
+            linhas.append((f"Rigidez da ligação ({q.barra.lower()}, {PLANOS[q.plano]})", q.classe, f"rígida desde {self._rigido(q.rigida)} {self.u_m}/rad",
+                           f"Sj {self._rigido(q.sj)}" if q.medida else "—"))
         self._encher(self.resumo, linhas)
         if self._rigidezes:
             self.resumo.item(len(linhas) - 1, 3).setForeground(QColor(tema.tokens()["texto"]))                  # informa, não aprova nem reprova
@@ -1177,8 +1184,10 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append((vl.PARAFUSOS, NOTA_ATRITO))
         if self._modos and self._modos[0][0] < lm.FATOR_FOLGADO:
             notas.append(("", NOTA_FLAMBAGEM.format(folga=n(lm.FATOR_FOLGADO, 0))))
-        elif not all(c.flambagem for c in r.casos):
-            notas.append((ABA_FLAMBAGEM, "Flambagem: não há fator crítico em algum dos casos, por não haver chapa comprimida ou por uma peça ficar solta sem o contato."))
+        if sem_fator:
+            notas.append(("", f"Flambagem não calculada em {', '.join(sem_fator)}: não há chapa comprimida ou alguma peça fica solta sem o contato."))
+        if any(not q.medida for *_, q in self._rigidezes):
+            notas.append((ABA_RIGIDEZ, NOTA_NAO_MEDIDA))
         if self._rigidezes:
             notas.append((ABA_RIGIDEZ, NOTA_RIGIDEZ))
         if self.tipo.currentData() == lt.TRELICA:

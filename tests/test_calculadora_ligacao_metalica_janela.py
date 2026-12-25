@@ -280,7 +280,7 @@ def test_rigidez_e_flambagem_vao_as_abas_ao_3d_e_ao_memorial(calc):
     assert "D-3230" in calc.nota.text() and "D-3053" not in calc.nota.text() and calc.conta.isHidden()
     assert calc.diagrama.grab().width() > 0
     resumo = {calc.resumo.item(i, 0).text(): calc.resumo.item(i, 1).text() for i in range(calc.resumo.rowCount())}
-    assert resumo["Rigidez da ligação"] == "Semirrígida" and resumo["Flambagem das chapas"].startswith(cj.un.formatar_numero(c.flambagem[0].fator, 1))
+    assert resumo["Rigidez da ligação (viga, alma)"] == "Semirrígida" and resumo["Flambagem das chapas"].startswith(cj.un.formatar_numero(c.flambagem[0].fator, 1))
     calc.flambagem.selectRow(2)
     assert calc.qual == cj.FLAMBAGEM and calc.modo.currentIndex() == 2 and not calc.modo.isHidden() and not calc.deformada.isEnabled()
     calc.ver(cj.USO)
@@ -295,6 +295,28 @@ def test_chapa_que_flamba_cedo_reprova_na_tela(calc, monkeypatch):
     assert calc.calcular() and not calc.resultado.ok
     linha = next(i for i in range(calc.resumo.rowCount()) if calc.resumo.item(i, 0).text() == "Flambagem das chapas")
     assert calc.resumo.item(linha, 3).text() == "✕" and "flamba" in calc.flambagem.item(0, 4).text()
+
+
+def test_rigidez_nao_medida_e_flambagem_sem_fator_nao_passam_por_aprovadas(calc, monkeypatch):
+    """Chapa simples com pouco momento e muito cortante: quem gira a ligação é o cortante."""
+    from estructo.mef import flambagem as fb
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.casos.item(0, 5).setText(cj.un.formatar_numero(cj.un.de_interna(2, "momento", calc.u_m), 2))
+    calc.elemento.setValue(50)
+    monkeypatch.setattr(fb, "fatores", lambda *a: [])
+    assert calc.calcular()
+    assert [calc.rigidez.item(0, j).text() for j in (3, 4, 7)] == ["—", "—", "Não medida"] and calc.diagrama.rigidez is None
+    linhas = {calc.resumo.item(i, 0).text(): calc.resumo.item(i, 3).text() for i in range(calc.resumo.rowCount())}
+    assert linhas["Flambagem das chapas"] == "não calculada" and "Flambagem não calculada em ELU 1" in calc.nota.text()
+    calc.abas.setCurrentWidget(calc.pagina_rigidez)
+    assert "só com momento" in calc.nota.text()
+
+
+def test_fator_entre_3_e_15_avisa(calc, monkeypatch):
+    calc.elemento.setValue(50)
+    monkeypatch.setattr(lm, "FATOR_FOLGADO", 1e4)
+    assert calc.calcular()
+    assert "com aviso" in calc.flambagem.item(0, 4).text() and "D-3231" in calc.nota.text()
 
 
 def test_trelica_nao_tem_vao_nem_rigidez(calc):

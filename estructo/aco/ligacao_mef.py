@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacoes as lig
 from estructo.aco import rasgamento
@@ -348,6 +349,8 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
         # alongam-se 8·d no concreto (EN 1993-1-8, 6.2.6.12) ou, nos chumbadores da EN 1992-4, o trecho do tipo, com a barra cheia; e, com a área da
         # rosca, a argamassa, a placa, a arruela e meia porca
         dentro = c.ancoragem.alongado / 1000 if c.ancoragem else 8 * d / 0.75
+        if c.ancoragem and c.ancoragem.tipo == anc.QUIMICO:
+            dentro /= 0.75                                                                  # a haste do químico é roscada em todo o comprimento
         fora = 0.4 * d + (b.argamassa + b.t + ta) / 1000
         puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 1e-6 * lig.area_bruta(c.d) / (dentro + fora / 0.75), 0.0, 0.0, fy_abre=ft_rd))
         # o cortante entra no plano médio: a flexão do chumbador até a arruela já está na resistência (6.7.2.5)
@@ -630,15 +633,18 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, caso: str, trajeto: list[tuple
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(p, rl.giro_do_corte(malha.nos[corte], u[corte], x.origem, eixos) - p * barras) for p, u in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
-        for k, plano, inercia, w in ((1, rl.XZ, s.iy, s.wy), (2, rl.XY, s.iz, s.wz)):
+        for k, plano, inercia, w, v in ((1, rl.XZ, s.iy, s.wy, dados[2]), (2, rl.XY, s.iz, s.wz, dados[1])):
             m = dados[3 + k]
             if abs(m) < rl.MOMENTO_MINIMO * w * fy:
                 continue
             curva = [(abs(m) * p, float(gi[k]) * math.copysign(1, m)) for p, gi in giros]
-            sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]                    # giro nulo ou contrário: não há folga na ligação
+            sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]
             ei = g.e * 1000 * inercia / g.vao
-            r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei,
-                                rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)]))
+            rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
+            # com excentricidade M/V menor que a altura da barra, o giro é mais do cortante que do momento
+            medida = abs(m) >= abs(v) * 2 * inercia / w and all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
+            r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], rigida,
+                                rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r
 
 

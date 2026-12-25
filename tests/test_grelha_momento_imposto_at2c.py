@@ -173,3 +173,87 @@ def test_fator_zero_e_rotula_tambem_na_passada_elastica():
     assert _no(barras, 3.0, 1).liberacoes_j[4] and _no(barras, 3.0, 0).liberacoes_i[4]
     assert not _no(barras, 3.0, 1).momento_imposto_j and not _no(barras, 3.0, 0).momento_imposto_i
     assert _no(barras, 0.0, 0).momento_imposto_i == (0.9,)
+
+
+@pytest.mark.parametrize("sobra", (0.145, 0.25))
+def test_ponta_curta_alem_do_apoio_e_balanco(sobra):
+    """D-2296: a ponta que passa do apoio 11 cm (V715 da Reserva) ou 14,5 cm (V802 do Lazer) da OBRA-8 tem barra própria no
+    .GRE do TQS V26, sem fator nela nem do outro lado do apoio. Com o fator, essa barra girava livre na passada elástica e a
+    grelha parava em mecanismo. Aqui a V1 segue `sobra` além do P3 e a grelha tem de resolver."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_articulacao_trecho_at1 import _edificio
+
+    from estructo.analitico import cargas as cg
+    from estructo.analitico import grelha
+    from estructo.modelo import Criterio
+    proj, ed, cob, v = _edificio()
+    v.pontos = [*v.pontos, (7.0 + sobra, 0.0)]
+    proj.criterios.append(Criterio("grelha_engaste_parcial_vigas", 0.9, "edifício", ed.id))
+    snap = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, cob.id, 1), cob.id, 1)
+    vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
+    ponta = [b for b in vigas if b.origem[0].intervalo[0] >= 7.0 - 0.005]
+    assert len(ponta) == 1
+    junto = [*ponta, *(b for b in vigas if abs(b.origem[0].intervalo[1] - 7.0) < 0.01)]
+    assert len(junto) == 2 and not any(b.momento_imposto_i or b.momento_imposto_j for b in junto)
+    assert next(b for b in vigas if abs(b.origem[0].intervalo[0]) < 0.01).momento_imposto_i == (0.9,)
+    ss.resolver_snapshot(snap, snap.casos[0].id)          # antes: Mecanismo
+
+
+@pytest.mark.parametrize("no_fundo", (False, True))
+def test_fator_no_pilar_largo_vai_ao_fim_do_trecho_rigido(no_fundo):
+    """D-2298 (FOR0003M.GRE da OBRA-8, TQS V26): a V6 do Térreo entra 0,905 m no pilar-parede (barra 16 em x = 29,228, a
+    0,3·h da face) e a barra traz .9000E+00 nessa ponta. O pilar largo não tira o fator da viga: nem quando a barra começa
+    depois do trecho rígido, longe do centro do pilar, nem quando a viga é desenhada até o fundo dele (não há barra além do
+    apoio, logo não é balanço). P3 de 2,00 m ao longo da viga, com o centro em x = 7,0: face em 6,0 e
+    a barra (h = 0,40) termina em 6,0 + 0,3·h = 6,12."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_articulacao_trecho_at1 import _edificio
+
+    from estructo.analitico import grelha
+    from estructo.modelo import Criterio
+    proj, ed, cob, v = _edificio()
+    p3 = next(p for p in ed.pilares if p.nome == "P3")
+    for lc in p3.lances:
+        lc.b, lc.h = 2.00, 0.20
+    if no_fundo:
+        v.pontos = [*v.pontos[:-1], (7.95, 0.0)]
+    proj.criterios.append(Criterio("grelha_engaste_parcial_vigas", 0.9, "edifício", ed.id))
+    snap = grelha.gerar(proj, ed, cob.id, 1)
+    vigas = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id]
+    ultima = max(vigas, key=lambda b: b.origem[0].intervalo[1])
+    assert ultima.origem[0].intervalo[1] == pytest.approx(6.12)
+    assert ultima.momento_imposto_j == (0.9,)
+    assert not any(b.liberacoes_j[4] or b.liberacoes_i[4] for b in vigas)
+
+
+def test_balanco_do_pilar_com_a_ponta_desenhada_pouco_dentro_dele():
+    """OBRA-8, Tipo 2, V326 no P9: a viga em balanço é desenhada até logo depois da face do pilar, e o apoio da grelha fica
+    além da ponta desenhada (D-2031), com a barra passando da abscissa final do eixo. Segue balanço, sem fator: com ele a
+    barra girava solta. À mão: M no apoio = p·c²/2, com c do apoio à ponta livre."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_articulacao_trecho_at1 import _edificio
+
+    from estructo.analitico import cargas as cg
+    from estructo.analitico import grelha
+    from estructo.modelo import Criterio
+    proj, ed, cob, v = _edificio()
+    p3 = next(p for p in ed.pilares if p.nome == "P3")
+    for lc in p3.lances:
+        lc.b, lc.h = 2.00, 0.20
+    v.pontos = [(4.50, 0.0), (6.02, 0.0)]                # balanço de 1,50 m, desenhado 2 cm para dentro do P3 (face em 6,0)
+    proj.criterios.append(Criterio("grelha_engaste_parcial_vigas", 0.9, "edifício", ed.id))
+    snap = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, cob.id, 1), cob.id, 1)
+    vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
+    assert max(b.origem[0].intervalo[1] for b in vigas) > 1.52 + 0.05          # o apoio passou da ponta desenhada
+    assert not any(b.momento_imposto_i or b.momento_imposto_j for b in vigas)
+    r = ss.resolver_snapshot(snap, "PP")
+    no = {n.id: n for n in snap.nos}[next(v_.no for v_ in snap.vinculos if v_.origem[0].elemento_id == p3.id)]
+    c = no.x - 4.50
+    maior = max(max(abs(e[4]), abs(e[10])) for e in r.esforcos.values())
+    assert maior == pytest.approx(25 * 0.14 * 0.40 * c ** 2 / 2, rel=1e-6)

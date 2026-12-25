@@ -806,9 +806,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # torção aproximada tem a rigidez à flexão do feixe de faixas com a área × MULAXI (`pilares.inercia_faixas`)
     DefinicaoCriterio("portico_parede_inercia_faixas",
                       "Pórtico: pilar-parede com torção aproximada com a inércia das faixas (área × MULAXI) nas "
-                      "cargas verticais (1 sim, 0 não)",
+                      "cargas verticais, no Modelo VI (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (como o TQS, D-2080)", ("escritório", "edifício"), _GLOBAL),
+                      "critério de modelo (como o TQS, D-2080 e D-2991)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_faixa_comprimento_max",
                       "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
                       "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",
@@ -878,9 +878,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
                       "Pórtico: bloco com vários pilares com um apoio só no centro, ligado aos pilares por trechos "
-                      "rígidos (1 sim, 0 um apoio por pilar)",
+                      "rígidos (1 sim, 0 um apoio por pilar); não vale no bloco flexível da fundação discretizada, sempre com um por pilar",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (hipótese D-1964, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      "critério de modelo (hipóteses D-1964, como o Modelo IV do TQS, e D-2881)", ("escritório", "edifício"),
                       _GLOBAL),
     # P.12e6 (decisão do Eng. Rodrigo de 13/12/2026): interação solo-estrutura simplificada nos blocos sobre estacas, pelo
     # motor da calculadora de molas; desligado por padrão, como no TQS (a mola só entra quando o engenheiro a dá)

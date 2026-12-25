@@ -16,6 +16,6 @@ tomada por um componente novo e mudança local desfeita sem o registro. Corrigid
 do projeto sem o registro dos componentes com as peças todas refeitas no Tekla: as ligações de lá entram como novas.
 
 **Pendências**
-- Conferir no Tekla de verdade: não foi feito.
+- Conferir no Tekla de verdade: não foi feito. O roteiro é `tools/bench/tekla_componentes_mudados.py`, ainda não executado.
 - Ligação mudada aqui não muda o componente lá; o envio pode pôr os parafusos dela ao lado dos dele.
 - Componente apagado no Tekla só é listado.

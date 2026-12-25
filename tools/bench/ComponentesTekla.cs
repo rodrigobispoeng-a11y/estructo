@@ -3,6 +3,8 @@
 //   ComponentesTekla lista SAIDA.json                 os componentes do catálogo: número, nome e nome na tela
 //   ComponentesTekla por ENTRADA.json SAIDA.json      {numero, nome, detalhe, principal, secundarias, ponto} → {guid, posto, estado}
 //   ComponentesTekla tirar GUID
+//   ComponentesTekla mudar ENTRADA.json SAIDA.json    {guid, atributo, valor} → {mudou, antes}: um atributo do componente (TK.5c)
+//   ComponentesTekla mover ENTRADA.json SAIDA.json    {guid, desloca} → {mudou}: um grupo de parafusos, em mm
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -39,6 +41,8 @@ static class ComponentesTekla
         if (!m.GetConnectionStatus() || !(m.GetInfo().ModelName ?? "").StartsWith("EST-")) throw new Exception("abra um modelo de teste (EST-...)");
         if (a[0] == "lista") Salvar(a[1], Lista());
         else if (a[0] == "por") Salvar(a[2], Por(m, (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
+        else if (a[0] == "mudar") Salvar(a[2], Mudar(m, (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
+        else if (a[0] == "mover") Salvar(a[2], Mover(m, (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
         else if (a[0] == "tirar")
         {
             ModelObject o = Achar(m, a[1]);
@@ -63,6 +67,28 @@ static class ComponentesTekla
             if (i != null) lista.Add(new Dictionary<string, object> { { "numero", i.Number }, { "nome", i.Name }, { "tela", i.UIName }, { "tipo", i.Type.ToString() } });
         }
         return lista;
+    }
+
+    static object Mudar(Model m, Dictionary<string, object> d)
+    {
+        BaseComponent c = Achar(m, (string)d["guid"]) as BaseComponent;
+        if (c == null) throw new Exception("não é um componente: " + d["guid"]);
+        double antes = 0;
+        bool tinha = c.GetAttribute((string)d["atributo"], ref antes);
+        c.SetAttribute((string)d["atributo"], Convert.ToDouble(d["valor"]));
+        bool mudou = c.Modify();
+        m.CommitChanges();
+        return new Dictionary<string, object> { { "mudou", mudou }, { "antes", tinha ? (object)antes : null } };
+    }
+
+    static object Mover(Model m, Dictionary<string, object> d)
+    {
+        ModelObject o = Achar(m, (string)d["guid"]);
+        if (!(o is BoltGroup) || o.GetFatherComponent() == null) throw new Exception("não é um grupo de parafusos de um componente: " + d["guid"]);
+        double[] v = ((object[])d["desloca"]).Select(q => Convert.ToDouble(q)).ToArray();
+        bool mudou = Tekla.Structures.Model.Operations.Operation.MoveObject(o, new Vector(v[0], v[1], v[2]));
+        m.CommitChanges();
+        return new Dictionary<string, object> { { "mudou", mudou } };
     }
 
     static object Por(Model m, Dictionary<string, object> d)

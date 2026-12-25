@@ -72,6 +72,7 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.armaduras_elemento import ArmadurasElementoMixin
 from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
 from estructo_ui.principal.verificacao_elemento import VerificacaoElementoMixin
@@ -336,7 +337,7 @@ class _RotuloUmaLinha(QLabel):
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
                       ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
-                      VerificacaoElementoMixin, QMainWindow):
+                      VerificacaoElementoMixin, ArmadurasElementoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -4966,6 +4967,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         propriedades.setEnabled(bool(sel))
         if ident in sel:                             # R.15: a calculadora do elemento com os resultados dele
             self.acao_verificacao(menu, ident, len(sel) == 1)
+            self.acao_armaduras(menu, ident, len(sel) == 1)       # R.16: o editor de armaduras dele
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))

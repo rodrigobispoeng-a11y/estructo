@@ -91,6 +91,27 @@ def contato(fc: float, lf: float, d: float, t: float, fu: float) -> Conferencia:
         Passo("lf", lf, "mm"), Passo("db", d, "mm"), Passo("t", t, "mm"), Passo("fu", fu, "MPa"), Passo("γa2", GAMA_A2)))
 
 
+# 6.8.4.1, Tabela 19: protensão mínima (kN) dos parafusos ASTM, por diâmetro em mm: A325 e A490
+PROTENSAO = {12.7: (53, 67), 15.9: (85, 106), 16.0: (91, 114), 19.05: (125, 157), 20.0: (142, 178), 22.0: (176, 221), 22.2: (173, 217), 24.0: (205, 257),
+             25.4: (227, 285), 27.0: (267, 334), 28.6: (286, 358), 30.0: (326, 408), 31.8: (363, 455), 34.9: (433, 542), 36.0: (475, 595), 38.1: (527, 660)}
+ATRITO = {"Classe A: laminada, limpa, sem pintura": 0.30, "Classe B: jateada, sem pintura": 0.50, "Galvanizada a quente": 0.20}       # μ, 6.3.4.3
+
+
+def protensao(d: float, c: ClasseParafuso) -> float:
+    """FTb, kN; `ValueError` para parafuso que a tabela não traz."""
+    if d not in PROTENSAO or not c.nome.startswith(("ASTM A325", "ASTM A490")):
+        raise ValueError(f"não há protensão tabelada para o parafuso {c.nome} de {d:.1f} mm: use ASTM A325 ou A490".replace(".", ","))
+    return float(PROTENSAO[d][c.nome.startswith("ASTM A490")])
+
+
+def deslizamento(fv: float, ft: float, d: float, c: ClasseParafuso, mu: float) -> Conferencia:
+    """6.3.4.4: furo-padrão, um plano, deslizamento como estado-limite de serviço. As forças de serviço são 70 % das de cálculo, `fv` e `ft`."""
+    ftb = protensao(d, c)
+    rk = 0.80 * mu * ftb * max(0.0, 1 - 0.7 * ft / (0.80 * ftb))
+    return Conferencia("Deslizamento em serviço", "6.3.4.4", 0.7 * fv, rk, passos=(
+        Passo("FTb", ftb, "kN"), Passo("μ", mu), Passo("Ft,Sk", 0.7 * ft, "kN")))
+
+
 def espacamento_minimo(s: float, d: float) -> Conferencia:
     """6.3.9: 2,7·db entre centros."""
     return Conferencia("Espaçamento mínimo entre furos", "6.3.9", s, 2.7 * d, "mm", False)
@@ -102,12 +123,12 @@ def espacamento_maximo(s: float, t: float, sujeito_a_corrosao: bool = False) -> 
                        passos=(Passo("t", t, "mm"),))
 
 
-_BORDA = ((12.7, 19.0), (16.0, 22.0), (19.05, 26.0), (20.0, 26.0), (22.2, 28.0), (24.0, 30.0), (25.4, 32.0), (27.0, 34.0), (28.6, 38.0),
-          (30.0, 38.0), (31.8, 42.0), (36.0, 46.0))
+_BORDA = ((12.7, 19.0), (16.0, 22.0), (19.05, 25.0), (20.0, 26.0), (22.2, 28.0), (24.0, 30.0), (25.4, 32.0), (27.0, 34.0), (28.6, 38.0),
+          (30.0, 38.0), (31.8, 41.0))
 
 
 def borda_minima(d: float) -> float:
-    """6.3.11, Tabela 14: borda laminada ou cortada a maçarico, furo-padrão; mm."""
+    """6.3.11, Tabela 16: furo-padrão; mm."""
     for dm, e in _BORDA:
         if d <= dm + 1e-6:
             return e

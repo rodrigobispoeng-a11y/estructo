@@ -1084,6 +1084,9 @@ class Laje:
     # VI.10e7 (D-2917): níveis vinculados do pé e do topo da rampa (`modelo.niveis`); None = o desnível digitado
     nivel_inicio: NivelVinculado | None = None
     nivel_fim: NivelVinculado | None = None
+    # D-3170: lados com apoio articulado imposto («APO» no vértice da laje do LDF, «L1/L2 Vincular» no Modelador do TQS), cada
+    # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
+    bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

@@ -16,12 +16,14 @@ from estructo.aco import faixas_finitas as ff
 from estructo.aco import ligacoes as lg
 from estructo.aco import perfil_malha as pm
 from estructo.aco import perfil_mef as pf
+from estructo.aco import perfil_mef_processo as pp
 from estructo.aco import perfis_dobrados as pd
 from estructo.aco.materiais import E, G
 from estructo.mef import analise as an
 from estructo.mef import cascas_lote as cl
 from estructo.mef import corrotacional as co
 from estructo.mef import nao_linear as nl
+from estructo.processos_trabalho import um_fio_de_algebra
 
 NADA = bc.Carga()
 
@@ -67,13 +69,49 @@ def test_elastica_do_balanco():
     livres = np.arange(12, 6 * len(nos))
     f = np.zeros(6 * len(nos))
     f[[-10, -4]] = e * b * t ** 3 / 12 / L ** 2 / 2                                  # P·L²/EI = 1
-    sis = nl.Sistema(pf._Montagem(k, k[livres][:, livres].tocsr(), livres, type("N", (), {"nos": nos})()), [casca], f)
+    sis = nl.Sistema(pf._Montagem(k, k[livres][:, livres].tocsr(), livres, type("N", (), {"nos": nos})()), [casca], f, em_frentes=True)
+    sis.livre = np.isin(np.arange(len(f)), livres)
     u, achados = np.zeros(len(f)), []
     for p in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0):
         u = pf._equilibrar(sis, u, p, np.linalg.norm(f))
         achados.append(u.reshape(-1, 6)[-1, [2, 0]])
     assert achados[3] == pytest.approx([0.3017, -0.0564], abs=0.002)
     assert achados[7] == pytest.approx([0.4935, -0.1606], abs=0.004)
+
+
+def test_giro_do_triedro_pela_diferenca_dos_triedros():
+    x = np.array([[[0, 0, 0], [1, 0, 0.05], [1.1, 0.9, 0], [0, 1, 0.03]]]) @ co.rotacao(np.array([0.3, 0.5, 0.2]))
+    r, h = co.triedros(x), 1e-6
+    g = co.giro_do_triedro(x, r)[0]
+    for j in range(12):
+        d = np.zeros(12)
+        d[j] = h
+        S = (co.triedros(x + d.reshape(1, 4, 3))[0] - co.triedros(x - d.reshape(1, 4, 3))[0]).T @ r[0] / (2 * h)
+        assert g[:, j] == pytest.approx([S[2, 1], S[0, 2], S[1, 0]], abs=1e-7)
+
+
+def test_tangente_com_grandes_giros_pela_diferenca_das_forcas():
+    """O elemento gira 1 rad como corpo rígido e se deforma pouco: a tangente é a derivada das forças, com o acréscimo dos giros composto (MET.24f)."""
+    nos = np.array([[0.0, 0, 0], [0.05, 0, 0], [0.05, 0.04, 0], [0, 0.04, 0]])
+    um = np.ones(1)
+    lote = cl.Lote(nos[None, :, :2], 2e8 * um, 0.3 * um, 0.002 * um, 0 * um, 2e8 * um, 0.3 * um, um > 0)
+    casca = co.CascaCorrotacional(lote, np.arange(4)[None], 1e9 * um, 1e5 * um, nos)
+    w = np.array([0.6, -0.5, 0.62])
+    u = np.column_stack([nos @ co.rotacao(w).T - nos, np.tile(w, (4, 1))])
+    u[2] += [1e-5, -2e-5, 3e-5, 0, 2e-3, 1e-3]
+    def forca(du):
+        v = u.copy()
+        v[:, :3] += du[:, :3]
+        v[:, 3:] = co.compor(u[:, 3:], du[:, 3:])
+        return casca.avaliar(v.ravel(), False)[0][0]
+    k, h, achada = casca.avaliar(u.ravel(), True)[1][0], 1e-6, np.empty((24, 24))
+    for j in range(24):
+        d = np.zeros(24)
+        d[j] = h
+        achada[:, j] = (forca(d.reshape(4, 6)) - forca(-d.reshape(4, 6))) / (2 * h)
+    achada = (achada + achada.T) / 2
+    escala = np.sqrt(np.outer(np.diag(k), np.diag(k)))
+    assert (np.abs(k - achada) / escala).max() < 0.01
 
 
 # ------------------------------------------------------------------------------------------------ seção
@@ -334,6 +372,27 @@ def test_colapso_fica_com_o_pior_sentido_da_onda_da_chapa(monkeypatch, perfil, a
     sinal, monta = max(cada, key=lambda k: cada[k].fator), m.imperfeicao
     monkeypatch.setattr(m, "imperfeicao", lambda modos, glob, lado, onda: monta(modos, glob, lado, onda * sinal))
     assert m.pior_colapso({bc.Q: 1.0}, e, modos, estimado).fator == pytest.approx(min(fatores), rel=0.003)
+
+
+def test_dois_lados_ao_mesmo_tempo_dao_o_mesmo_que_um_depois_do_outro():
+    """MET.24f: o segundo lado no processo de trabalho. E a flambagem com a matriz deslocada dá os modos da procura direta."""
+    d, op = _dados(perfil="VS 250 × 27", aco="ASTM A36", vao=2.0, variavel=bc.Carga(q=62.0)), pf.Opcoes(finura=3, ponto_da_carga=pm.SOBRE_A_ALMA)
+    with um_fio_de_algebra():
+        m, _, u, e = _analise(d, op)
+        for _ in range(2):                                                            # sem e com as formas da combinação anterior
+            modos, direta = m.flambagem(e), m._modos(m._geometrica(e), m.kl, m.lu, pf.MODOS)
+            assert [k.fator for k in modos] == pytest.approx([k.fator for k in direta], rel=1e-6)
+            assert max(np.abs(a.forma - b.forma).max() for a, b in zip(modos, direta, strict=True)) < 1e-3
+        estimado = pf._estimativa(pf.Combinacao("", {bc.Q: 1.0}, u, m.von_mises(e), modos), m.aco.fy)
+        sozinho, cargas = m.pior_colapso({bc.Q: 1.0}, e, modos, estimado), []
+        with pp.Ajudante(d, op) as ajudante:
+            ajudante.serve = True
+            junto = m.pior_colapso({bc.Q: 1.0}, e, modos, estimado, avanco=cargas.append, ajudante=ajudante)
+            assert ajudante.serve and cargas
+        assert junto.fator == pytest.approx(sozinho.fator, rel=1.5 * pf.PRECISAO)
+        ajudante = pp.Ajudante(d, op)
+        ajudante.serve = False                                                        # sem memória para outro processo
+        assert m.pior_colapso({bc.Q: 1.0}, e, modos, estimado, ajudante=ajudante).fator == pytest.approx(sozinho.fator, rel=1e-9)
 
 
 # ------------------------------------------------------------------------------------------------ MET.24c: força que entra pela mesa

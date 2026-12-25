@@ -1671,8 +1671,8 @@ class _Gerador:
 
     def vigota_solta_na_faixa_da_viga(self, direcao, c, trechos, regiao, colados=()) -> list:
         """D-3138: a vigota da treliçada que entra na faixa de uma viga paralela onde nada a apoia segue dentro da faixa até o
-        próximo apoio, na própria laje e do lado de coordenada maior do eixo (o lado da D-1976). FOR0006M.GRE do TQS V25 da
-        OBRA-10, L202: a vigota x = 18,529, a 6 cm do eixo da V216 (19 cm), vai até a V205, em y = 28,191; cortada no fim da
+        próximo apoio (sem apoio lá, fica como estava), na própria laje e do lado de coordenada maior do eixo (o lado da
+        D-1976). FOR0006M.GRE do TQS V25 da OBRA-10, L202: a vigota x = 18,529, a 6 cm do eixo da V216 (19 cm), vai até a V205, em y = 28,191; cortada no fim da
         V216, em 28,773, ficava solta."""
         if self.p("grelha_vigota_solta_na_faixa_da_viga") < 0.5 or direcao != (self._nerv or {}).get("trelicada"):
             return trechos
@@ -1687,7 +1687,9 @@ class _Gerador:
                 paralelas = {id(poli) for _v, _r, _e, fx in self.faixas for poli in fx
                              if _ao_longo(poli, p0, d, 0 if direcao == "y" else 1) and pg.ponto_no_poligono(alem, poli) == pg.DENTRO}
                 livres = _intervalos(p0, d, (regiao[0], [o for o in regiao[1] if id(o) not in paralelas]), colados)
-                t0, t1 = next(((min(a, t0), max(b, t1)) for a, b in livres if a - pg.TOL <= t0 and t1 <= b + pg.TOL), (t0, t1))
+                novo = next((a if sentido < 0 else b for a, b in livres if a - pg.TOL <= t <= b + pg.TOL), t)
+                if (novo - t) * sentido > pg.TOL and self._apoio_na_ponta(p0, d, novo, sentido):      # sem apoio lá, fica
+                    t0, t1 = (novo, t1) if sentido < 0 else (t0, novo)
             if saida and t0 <= saida[-1][1] + pg.TOL:
                 saida[-1] = (saida[-1][0], max(saida[-1][1], t1))
             else:

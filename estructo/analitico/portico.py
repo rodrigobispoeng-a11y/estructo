@@ -83,7 +83,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_area_pilar_compatibilizacao", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
+                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_ponta_curta", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
                   "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
@@ -1912,20 +1912,32 @@ class _Gerador:
         if antes and depois:
             esq, dir_ = max(antes), min(depois)
             continuas = (esq > inicio + pg.TOL) + (dir_ < fim_viga - pg.TOL)
+            def faces(x):
+                e = sup[apoios.index(x)]
+                # D-2565: no pilar girado, as faces são os cortes do eixo no contorno (os nós da viga no .GRE do
+                # TQS), não a projeção dos cantos
+                corte = _corte_no_contorno(eixo, x, e.poligono) if e.poligono else None
+                if corte is not None:
+                    return corte
+                proj = [_abscissa_reta(eixo, x, q) for q in e.poligono] if e.poligono else [e.s0, e.s1]
+                return min(proj), max(proj)
+
+            curta = self.p("portico_mesa_ponta_curta")
+            if curta > 0.0:
+                # D-2988: o pedaço da viga além do pilar da ponta, até o eixo da viga do canto, não é balanço nem dá
+                # continuidade ao vão (OBRA-10, V211, V218, V309 e V320: BCs do RELGER com 0,75·ℓ)
+                for x, ponta, outros in ((esq, inicio, [a for a in apoios if a < esq - pg.TOL]),
+                                         (dir_, fim_viga, [a for a in apoios if a > dir_ + pg.TOL])):
+                    if outros or sup[apoios.index(x)].tipo != "pilar" or abs(ponta - x) <= pg.TOL:
+                        continue
+                    f0, f1 = faces(x)
+                    if (f0 - ponta if ponta < x else ponta - f1) <= curta + pg.TOL:
+                        continuas -= 1
             ell = dir_ - esq
             if self.p("portico_mesa_vao_eixo_efetivo") >= 0.5:
                 # VI.11u (D-2315): ℓ entre os eixos efetivos (14.6.2.4), como o «L» do RELGER do TQS: cada apoio vale
                 # a face do lado do vão menos mín(t/2; 0,3·h); t pela projeção do contorno do pilar no eixo (a
                 # estação é um ponto)
-                def faces(x):
-                    e = sup[apoios.index(x)]
-                    # D-2565: no pilar girado, as faces são os cortes do eixo no contorno (os nós da viga no .GRE do
-                    # TQS), não a projeção dos cantos
-                    corte = _corte_no_contorno(eixo, x, e.poligono) if e.poligono else None
-                    if corte is not None:
-                        return corte
-                    proj = [_abscissa_reta(eixo, x, q) for q in e.poligono] if e.poligono else [e.s0, e.s1]
-                    return min(proj), max(proj)
                 f0, f1 = faces(esq), faces(dir_)
                 ell = max((f1[0] + min(0.5 * (f1[1] - f1[0]), 0.3 * r.h))
                           - (f0[1] - min(0.5 * (f0[1] - f0[0]), 0.3 * r.h)), pg.TOL)

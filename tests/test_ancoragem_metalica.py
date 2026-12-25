@@ -190,10 +190,11 @@ def test_disposicoes_e_recusas():
     assert all(c.ok for _, c in an.disposicoes(b))
     b.altura = 160
     assert [n for n, c in an.disposicoes(b) if not c.ok] == ["Bloco"]
-    for mudar in ({"furos": lt.Furacao(20.0, "", posicoes=[(0, 0)])}, {"embutimento": 50.0},
-                  {"furos": lt.Furacao(19.05, "", posicoes=[(x, y) for x in (-70, 70) for y in (-180, -60, 60, 180)])}):
-        with pytest.raises(lm.LigacaoInvalida):
-            lt.montar(_base(an.GANCHO, **mudar))
+    for pos in ([(0, 0)], [(x, y) for x in (-70, 70) for y in (-180, -60, 60, 180)]):
+        with pytest.raises(lm.LigacaoInvalida, match="três filas"):
+            lt.montar(_base(an.GANCHO, embutimento=500.0, furos=lt.Furacao(19.05, "", posicoes=pos)))
+    with pytest.raises(lm.LigacaoInvalida, match="trecho reto"):
+        lt.montar(_base(an.GANCHO, embutimento=50.0))
     p = _base(an.PARABOLT)
     p.ancoragem = replace(p.ancoragem, nrk_p=0)
     with pytest.raises(lm.LigacaoInvalida, match="catálogo"):

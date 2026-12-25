@@ -36,7 +36,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 - [x] MET.10 Resistência de parafuso, solda, furo e rasgamento pela NBR 8800 (6.2, 6.3 e 6.5), que verifica o que a análise entrega (D-3051)
 - [x] MET.10b Chumbador e base de pilar (6.7), com a placa de base da MET.14b (D-3056)
-- [ ] MET.10d Chumbador em J, parabolt e químico (haste ASTM A193 B7) na placa de base, pela EN 1992-4 (D-3058)
+- [x] MET.10d Chumbador em J, parabolt e químico (haste ASTM A193 B7) na placa de base, pela EN 1992-4 (D-3058)
 - [ ] MET.10c Parafuso autoatarraxante (14762, 10.5)
 - [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata

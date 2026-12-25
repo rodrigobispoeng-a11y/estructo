@@ -243,6 +243,8 @@ def test_chumbadores_em_j_parabolt_e_quimico(calc):
     assert calc.calcular(), calc.erro.text()
     assert "D-3058" in calc.nota.text() and "resina" in calc.nota.text() and "0,3 mm" in calc.nota.text() and "D-3056" not in calc.nota.text()
     assert calc.concreto.item(0, 0).text() == "Ancoragem" and calc.chumbadores.rowCount() == 4
+    pior = max((v.conferencia for v in calc._por_elemento[vl.CONCRETO, anc.ELEMENTO]), key=lambda c: c.aproveitamento)
+    assert calc.concreto.item(0, 6).text().lower() == f"✕ {pior.titulo}".lower()                 # a falha que governa, não a primeira
     calc.escolher(vl.CONCRETO, anc.ELEMENTO)
     calc.fissurado.setChecked(False)
     assert calc.fendilhamento.isHidden()

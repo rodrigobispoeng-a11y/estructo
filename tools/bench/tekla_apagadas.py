@@ -23,6 +23,7 @@ from tekla_de_mentira import edificio_metalico                           # noqa:
 def enviar(e, catalogo, apagar=False):
     lido, envio = ponte.ler(), nova_marca()
     dados = casar(edificio_para_tekla(e, catalogo), edificio_para_tekla(e), lido, False, pecas_do_modelo(e.ponte_tekla, lido))
+    dados["secoes"] = []                                           # a rodada não toca no que foi feito no Tekla
     feito = ponte.gravar({**dados, "apagar_sobras": apagar, "envio": envio})
     e.ponte_tekla = depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
     print("envio", {k: feito[k] for k in ("criadas", "atualizadas", "apagadas", "avisos")}, "não recriadas:", dados["apagadas_no_tekla"],

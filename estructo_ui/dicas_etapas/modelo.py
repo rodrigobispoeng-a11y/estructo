@@ -65,7 +65,7 @@ DICAS = {
                   "novo.",
     "vigas.retificar": "Alinha as vigas escolhidas com os eixos mais próximos, dentro da tolerância dos critérios.",
     "vigas.inverter": "Inverte o sentido das vigas escolhidas: título e dimensão giram 180°. " + CTRL_Z,
-    "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica.',
+    "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica. Num vão com largura ou excentricidade própria, muda só ele.',
     "vigas.articular": 'Clique perto da ponta da viga: ela alterna entre articulada e engastada na viga de apoio.',
     "vigas.articular_trecho": 'Na janela, o fator de restrição da ponta do trecho à flexão, à flexão lateral, à torção e '
                               'à força normal (0 articulado, 1 engastado); clique perto do apoio, do lado do trecho. '

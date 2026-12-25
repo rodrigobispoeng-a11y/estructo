@@ -847,9 +847,9 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
     do fim na seção variável, que o TQS só usa no 3D; hipótese D-1172) e a carga em trecho (carga linear do TQS sobre o
     eixo, `TPLOAD_CARLIN`, partida nos vértices)."""
     ops: list[tuple] = []
-    geral = (v["b"], v["h"], v.get("dfs", 0.0))
-    trechos = [(t["trecho"], t["b"], t["h"], t["dfs"]) for t in v.get("trechos", ())
-               if (t["b"], t["h"], t["dfs"]) != geral]
+    geral = (v["b"], v["h"], v.get("dfs", 0.0), 0.0)
+    trechos = [t for t in ((t["trecho"], t["b"], t["h"], t["dfs"], t.get("exc", 0.0)) for t in v.get("trechos", ()))
+               if t[1:] != geral]
     if trechos:
         ops.append(("viga_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), tuple(trechos)))
     # D-1622: inércia própria do trecho («INE» do LDF), depois dos trechos de seção (mesma passada de interseções)
@@ -883,17 +883,21 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
     return ops
 
 
-def geometria_por_no(pontos, trechos, nos) -> list[tuple[int, float, float, float]]:
+def geometria_por_no(pontos, trechos, nos) -> list[tuple[int, float, float, float, float]]:
     """PB.5: os trechos da viga no TQS (nó k → nó k+1, contando os nós das interseções) que têm seção ou DFS próprios:
-    [(k, b, h, dfs), ...]. Cada trecho do TQS é casado ao trecho do eixo do Estructo (`pontos`, cm) que contém o meio
-    dele; `trechos` = [(i, b, h, dfs)] só dos trechos do Estructo diferentes da seção geral."""
-    por = {i: (b, h, d) for i, b, h, d in trechos}
+    [(k, b, h, dfs, exc), ...]. Cada trecho do TQS é casado ao trecho do eixo do Estructo (`pontos`, cm) que contém o meio
+    dele; `trechos` = [(i, b, h, dfs, exc)] só dos trechos do Estructo diferentes da geometria geral. A excentricidade é
+    positiva à direita do sentido da viga (D-2927): troca de sinal quando o TQS guardou a viga no outro sentido."""
+    por = {i: (b, h, d, e) for i, b, h, d, e in trechos}
     saida = []
     for k, (a, b) in enumerate(zip(nos, nos[1:])):
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         i = min(range(len(pontos) - 1), key=lambda j: _dist_segmento(meio, pontos[j], pontos[j + 1]))
         if i in por:
-            saida.append((k, *por[i]))
+            largura, altura, dfs, exc = por[i]
+            (x0, y0), (x1, y1) = pontos[i], pontos[i + 1]
+            contrario = (x1 - x0) * (b[0] - a[0]) + (y1 - y0) * (b[1] - a[1]) < 0
+            saida.append((k, largura, altura, dfs, -exc if exc and contrario else exc))
     return saida
 
 
@@ -939,7 +943,7 @@ def inercia_por_no(pontos, por_trecho, nos) -> list[tuple[int, dict]]:
     """D-1622: os trechos do TQS (nó k → k+1) que recebem a inércia própria de um trecho do Estructo, casados pelo meio
     do trecho como na `geometria_por_no`; `por_trecho` = [(i, ((campo, valor), ...))]."""
     ines = {i: dict(campos) for i, campos in por_trecho}
-    return [(k, ines[i]) for k, i, *_ in geometria_por_no(pontos, [(i, i, 0.0, 0.0) for i in ines], nos)]
+    return [(k, ines[i]) for k, i, *_ in geometria_por_no(pontos, [(i, i, 0.0, 0.0, 0.0) for i in ines], nos)]
 
 
 def gravar_inercia(ine, dados: dict) -> None:
@@ -1027,7 +1031,7 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"G {op[4]:g} Q {op[5]:g} tf/m" + _texto_adicionais(op[6]))
         elif tipo == "viga_trechos":
             linhas.append(f"  {op[1]}: viga {op[2]}, " + "; ".join(
-                f"trecho {i + 1} {b:g}/{h:g} DFS {d:g}" for i, b, h, d in op[4]))
+                f"trecho {i + 1} {b:g}/{h:g} DFS {d:g}" + (f" EXC {e:g}" if e else "") for i, b, h, d, e in op[4]))
         elif tipo == "viga_inercia_trechos":
             linhas.append(f"  {op[1]}: viga {op[2]}, inércia própria nos trechos "
                           + ", ".join(str(i + 1) for i, _ in op[4]))
@@ -1807,11 +1811,11 @@ class Montador:
                 continue
             nos = [(viga.GetBeamNode(k).nodeX, viga.GetBeamNode(k).nodeY) for k in range(viga.NumNodes())]
             # o sentido em que o TQS guardou a viga não importa: o casamento é pelo meio de cada trecho
-            for k, b, h, dfs in geometria_por_no(pontos, por_trecho, nos):
+            for k, b, h, dfs, exc in geometria_por_no(pontos, por_trecho, nos):
                 viga.SetSegmentBeamGeometryDefined(k, 1)
                 g = viga.GetSegmentBeamGeometry(k)
-                g.width, g.depth, g.eccentricity, g.recess = b, h, 0.0, dfs
-                self.log(f"{pl}: viga {titulo}, trecho {k + 1} do TQS com {b:g}/{h:g} DFS {dfs:g}")
+                g.width, g.depth, g.eccentricity, g.recess = b, h, exc, dfs
+                self.log(f"{pl}: viga {titulo}, trecho {k + 1} do TQS com {b:g}/{h:g} DFS {dfs:g} EXC {exc:g}")
         for titulo, b, h, dfs, dfs_fim in rampas:
             viga = self._viga(f, titulo)
             if viga is None:

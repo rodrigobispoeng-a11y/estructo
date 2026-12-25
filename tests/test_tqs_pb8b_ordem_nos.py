@@ -76,7 +76,7 @@ def _cenario():
 
 def test_no_no_pilar_que_morre_fica_apoia_em_pilar_com_trecho_na_planta(monkeypatch):
     m, piso, v304, v310, ops = _cenario()
-    monkeypatch.setattr(mt, "geometria_por_no", lambda pontos, por, nos: [(0, 20, 50, 0), (1, 20, 30, 0)])
+    monkeypatch.setattr(mt, "geometria_por_no", lambda pontos, por, nos: [(0, 20, 50, 0, 0), (1, 20, 30, 0, 0)])
     m._nos_e_trechos(lambda pl: piso, ops)
     assert v304.nos[1].crossingType == 4             # «apoia em pilar» sobreviveu
     assert piso.passadas == 1                        # uma só passada de interseções na planta

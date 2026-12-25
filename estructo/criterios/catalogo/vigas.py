@@ -215,8 +215,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
     # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
     # compatibilidade, que se pode desprezar (17.5.1.2). 0,69 kN·m = 1,4 × 0,05 tf·m (Md); 0 = dimensiona todo negativo
-    DefinicaoCriterio("vigas_negativo_desprezivel_apoio_viga", "Vigas do edifício: no apoio extremo em viga, negativo "
-                      "abaixo deste |Md| sem armadura (como o TQS; 0 = dimensiona todo negativo)", "Vigas: dimensionamento",
+    DefinicaoCriterio("vigas_negativo_desprezivel_apoio_viga", "Vigas do edifício: no apoio extremo em viga e em trecho "
+                      "separado no meio do vão, negativo abaixo deste |Md| sem armadura própria (como o TQS; "
+                      "0 = dimensiona todo negativo)", "Vigas: dimensionamento",
                       0.69, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS V26 na obra-padrão (D-2352)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor

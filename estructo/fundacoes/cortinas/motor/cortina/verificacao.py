@@ -70,9 +70,6 @@ from estructo.fundacoes.cortinas.motor import dimensionamento as DM
 ATENDE, NAO_ATENDE = EST.ATENDE, EST.NAO_ATENDE
 NAO_VERIFICADO, NAO_APLICAVEL = EST.NAO_VERIFICADO, EST.NAO_APLICAVEL
 
-# rótulo do elemento na lista única da tela (faixa de pendências, selos): "estaca · Flexão …"
-ROTULOS_ELEMENTO = {SC.ELEMENTO: 'estaca', VE.ELEMENTO: 'vedação',
-                    VG.ELEMENTO: 'viga de coroamento'}
 
 # etapas da base comum: rótulo usado nas mensagens de dependência
 _ETAPAS = {'geometria': 'geometria em planta (espaçamento real)',
@@ -219,12 +216,6 @@ def _avisos_status(r):
     fora_g, fora_e = geo.get('fora_status') or (), est.get('fora_status') or ()
     return ([a for a in geo['avisos'] if a not in fora_g], [a for a in est['avisos'] if a not in fora_e],
             [a for a in geo['avisos'] if a in fora_g])
-
-
-def avisos_p7(avisos):
-    """Os avisos do P7.1/P7.2 dentro de uma lista de avisos (quadro de status da memória)."""
-    pre = (AVISO_SOBRECARGA.split('{')[0], AVISO_COESAO_FINAL.split('{')[0])
-    return [a for a in avisos if a.startswith(pre)]
 
 
 class _Indisponivel(Exception):

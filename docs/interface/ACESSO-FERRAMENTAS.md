@@ -276,14 +276,14 @@ isolar/ocultar, visibilidade e filtros, Parâmetros de visualização com os mod
 
 | Etapa | Abas (antes de Ver) | Grupos principais |
 |---|---|---|
-| 1 Projeto | **Projeto** · **Critérios** · **Bibliotecas** | Projeto: Dados (obra, edifício, pavimentos, corpos e juntas) · Materiais e seções · Durabilidade e incêndio · Normas · Funcionalidades. Critérios: Central de critérios · Alterados do padrão · Comparar com biblioteca · Relatório. Bibliotecas: Aplicar/salvar · Tabela de cargas · Camadas CAD (LAYERST) · Modelos de prancha |
+| 1 Projeto | **Projeto** | [R.13] Dados · Materiais e durabilidade · Funcionalidades · Critérios (Central, alterados do padrão) ⚙ · Biblioteca do escritório · Tabela de cargas · Camadas CAD |
 | 2 Modelo | **Modelo** · **Pilares** · **Vigas** · **Lajes** · **Fundações** · **Instalações** | [D.2L, 07/11/2026, abas de lançamento por elemento, como pedido em MOD-11 a MOD-13] Modelo: Pavimentos · Planta · Elementos · Configurações · Consistência (consistência da planta, processar o pavimento, verificar, conectividade) · Visualização · Eixos (eixos, inserir, editar) · Modificar (mover, copiar, rodar, espelhar, selecionar semelhantes). Pilares: Criar (pilar, pilares nos cruzamentos de eixos) · Dados (dados do pilar, seções por planta, vínculos e molas) · Modificar (ângulo e ponto de inserção, renumerar) · Verificar (interferências). Vigas: Criar (viga, alinhada pela face inferior ou superior) · Dados (dados, furos) · Geometria (dividir, unir, retificar pelos eixos, inverter, mover e ajustar face) · Ligações (viga × viga, articular extremos, ligação forçada com pilar, cruzamentos). Lajes: Criar (laje, abertura, furo em capa) · Dados (dados, carregamentos, vinculações) · Capitéis e nervuras · Radier. Fundações: Criar (fundação, estacas) · Dados (dados, cota de topo ou base, alterar) · Pré-dimensionar · Importar. Instalações: furos e shafts, interferências ⚙. Os comandos ainda não implementados avisam "em construção" |
-| 3 Cargas | **Cargas** · **Casos e combinações** · **Ações horizontais** | Cargas [D.2L]: Criar (pontual, distribuída, adicional em laje, por área sobre viga-faixa) · Elementos (ler cargas, cargas em pilares, peitoris, empuxo, carga móvel, importar concentradas) · Cobertura e reservatórios (plano de cobertura com tipos de cobertura metálica, de madeira ou de alumínio, catálogo de reservatórios; distribuição de carga só no G05) ⚙. Casos e combinações: casos · grupos por finalidade · gerar · matriz · relatório ⚙. Ações horizontais: vento · desaprumo e imperfeições · sismo · temperatura e retração ⚙ |
-| 4 Análise | **Modelos** · **Resultados** · **Estabilidade** | Modelos: pórtico (IV/VI), grelha, MEF de lajes, parâmetros ⚙, gerar · Processar. Resultados: diagramas, deformada, reações, mapas, planta de cargas. Estabilidade: γz, α, P-Δ, não linear, dinâmica ⚙ |
+| 3 Cargas | **Cargas** | [R.13] Criar · Elementos · Cobertura e reservatórios · Combinações (casos, combinações) ⚙ · Ações horizontais (vento, desaprumo) |
+| 4 Análise | **Análise** | [R.13] Processar ⚙ · Fundação e solo ⚙ · Estabilidade ⚙ · Resultados · Relatório |
 | 5 Dimensionamento | **Vigas** · **Pilares** · **Lajes** · **Fundações** · **Outros** (escadas, reservatórios, blocos de transição) · **Protensão** (só com a funcionalidade ligada) | Em todas, os mesmos grupos: Critérios ⚙ · Dados (equivalência, subprojeto, grupos) · Processar (todos, selecionados) · Resultados (solicitações, verificações, "Por quê?") · Relatório e memorial |
-| 6 Armaduras | **Editor** · **Colisões** · **Revisão** | Editor: barras, conjuntos, edição rápida, telas, biblioteca de ferros ⚙. Colisões: verificar, propostas de resolução por situação (D-03), marcadores. Revisão: reconciliação após novo cálculo, comparar revisões |
-| 7 Documentação | **Vistas** · **Folhas** · **Anotar** · **Tabelas** · **Emitir** | Vistas: formas, cortes, elevações, detalhes. Folhas: pranchas, carimbo, revisões. Anotar: cotas, textos, etiquetas, hachuras, blocos. Tabelas: quantitativos, lista de ferros, resumo de materiais. Emitir: DWG, DXF, PDF, lote ⚙ |
-| 8 BIM | **IFC** · **Coordenação** · **TQS** | IFC: exportar, importar, federar ⚙. Coordenação: BCF, conflitos entre disciplinas. TQS: importar modelo (G04T), comparar com baseline |
+| 6 Armaduras | **Armaduras** | [R.13] Editor · Aplicações · Verificar (colisões, D-03) · Revisão (reconciliação após novo cálculo) |
+| 7 Documentação | **Documentação** | [R.13] Folhas · Tabelas · Emitir · Cliente e obra · Revisão · Vistas e textos (em construção) |
+| 8 BIM | **IFC e coordenação** · **TQS** · **Volumetria** | [R.13] IFC e coordenação: IFC · DXF · Coordenação (compatibilização, BCF, relatório, interferências). TQS: importar, armaduras, calcular no TQS |
 
 Comparação de tamanho: o modelador do TQS tem 17 abas numa mesma janela; a etapa mais cheia do
 Estructo (Documentação ou Dimensionamento) tem 6 a 7, e o que é específico de um objeto sai para
@@ -401,7 +401,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | Gerenciador: aba Sistemas | Barra de etapas |
 | Gerenciador: abas Edifício, Ferramentas | Etapa Projeto; Arquivo → Preferências; menu superior Ferramentas (FER-01, D.2N) |
 | Gerenciador: Interfaces BIM | Etapa BIM |
-| Gerenciador: Plotagem | Documentação › Emitir |
+| Gerenciador: Plotagem | Documentação |
 | Gerenciador: Aplicativos e sistemas especializados (Alvest, PREO, Madeira, Paredes de concreto) | Funcionalidades; fora do escopo inicial |
 | Gerenciador: árvore de edifícios e painel de arquivos | Navegador do projeto (objetos) e tela inicial (lista de obras) |
 | Gerenciador: janela de mensagens | Área inferior: Ocorrências e Processamento |
@@ -409,7 +409,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | Barra vertical e faixa de ícones | Não existem (um comando, um lugar) |
 | TQS Formas › Modelador | Etapa Modelo (mesma janela, 3D simultâneo) |
 | TQS Formas › Processamento global | Botão Processar com plano |
-| Pórtico-TQS, Grelha-TQS | Análise › Modelos, Resultados, Estabilidade |
+| Pórtico-TQS, Grelha-TQS | Análise |
 | TQS Lajes | Análise (grelha/MEF) e Dimensionamento › Lajes |
 | TQS Vigas, TQS Pilar, TQS Fundações, Escadas-TQS, Elementos especiais | Dimensionamento › uma aba por tipo, grupos iguais |
 | SISEs | Dimensionamento › Fundações (interação solo-estrutura, funcionalidade) |
@@ -420,7 +420,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | Modelador › Editar (ortogonal, grade, captura) | Barra de estado |
 | Modelador › Exibir, 3D | Aba Ver (fixa) e vista 3D simultânea |
 | Modelador › Exibir › Listar (distância, área, CG, inércia) | Ver › Consultar |
-| Modelador › Desenhar, Blocos, Cotagem, Anotações | Documentação › Anotar (no modelo, só cotas temporárias) |
+| Modelador › Desenhar, Blocos, Cotagem, Anotações | Documentação (no modelo, só cotas temporárias) |
 | Modelador › Modificar | Modelo › Modificar e aba contextual |
 | Modelador › Modelo (pavimento, referência, copiar planta, renumerar) | Modelo › Pavimentos, Planta e Elementos |
 | Modelador › Modelo (consistência da planta) | Modelo › Consistência e painel Ocorrências |
@@ -430,11 +430,11 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | Modelador › Cargas | Etapa Cargas |
 | Modelador › Instalações | Modelo › Instalações |
 | Modelador › Preo | Funcionalidade pré-moldados (futuro) |
-| Modelador › Anotações › BCF | BIM › Coordenação |
+| Modelador › Anotações › BCF | BIM › IFC e coordenação |
 | Diálogos "Dados de pilares/vigas/fundação" | Inspector (seções recolhíveis, tipo × instância) |
 | Botão Critérios de cada sistema | Central de critérios + lançador ⚙ por grupo |
-| Tabela de tipos de cargas | Projeto › Bibliotecas e Cargas › Cargas ⚙ |
-| Listagem de combinações | Cargas › Casos e combinações (matriz visual, grupos por finalidade, coeficientes reais com γf mostrado à parte) |
+| Tabela de tipos de cargas | Projeto e Cargas › Cargas ⚙ |
+| Listagem de combinações | Cargas › Combinações (matriz visual, grupos por finalidade, coeficientes reais com γf mostrado à parte) |
 
 ---
 

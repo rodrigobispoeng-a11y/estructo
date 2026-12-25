@@ -2,7 +2,8 @@
 
 K·φ = ω²·M·φ com a rigidez da análise estática e a massa das cargas verticais dos casos escolhidos (`Modelo.massa`; sem escolha,
 os permanentes inteiros), dividida por g. A massa é concentrada nos nós, só nas translações, como a do SAP2000; a de uma
-barra vai metade para cada ponta dos seus trechos, então `Malha.divisoes_barra` a distribui. O P-Δ não entra.
+barra vai para as pontas dos seus trechos como a reação de engastamento da carga dela (metade para cada, sem articulação), então
+`Malha.divisoes_barra` a distribui. O P-Δ não entra.
 
 Massa modal participante na direção d: (φᵀ·M·e_d)²/(φᵀ·M·φ), sobre a massa que pode se mover naquela direção (Chopra, *Dynamics of
 Structures*, 4.ª ed., 13.2; Clough e Penzien, 2.ª ed., 12-4).
@@ -56,14 +57,8 @@ def massas_nodais(m: Modelo, g: mm.MalhaGerada) -> np.ndarray:
     F = np.zeros((6 * len(g.nos), len(casos)))
     lote, _eixos, gama, _grupo = an._lote(m, g)
     pontas = np.array([(t.i, t.j) for t in g.trechos], int).reshape(-1, 2)
-    q, dq = an._cargas(m, g, {c: k for k, c in enumerate(casos)}, F, lote, gama, None, pontas)
-    f = np.array([fat.get(c, 0.0) for c in casos])
-    peso = -(F.reshape(-1, 6, len(casos))[:, 2] @ f)
-    if len(pontas):
-        L = np.linalg.norm(g.nos[pontas[:, 1]] - g.nos[pontas[:, 0]], axis=1)
-        qa, d = -(q[:, 2] @ f), -(dq[:, 2] @ f)
-        np.add.at(peso, pontas[:, 0], L * (qa / 2 + d / 6))
-        np.add.at(peso, pontas[:, 1], L * (qa / 2 + d / 3))
+    an._cargas(m, g, {c: k for k, c in enumerate(casos)}, F, lote, gama, an._barras(m, g), pontas)
+    peso = -(F.reshape(-1, 6, len(casos))[:, 2] @ [fat.get(c, 0.0) for c in casos])
     if peso.min(initial=0.0) < -1e-6 * max(np.abs(peso).max(initial=0.0), 1e-12):
         raise ModeloInvalido("as cargas escolhidas para a massa puxam algum ponto para cima; tire esse caso da massa")
     if not peso.max(initial=0.0) > 0:

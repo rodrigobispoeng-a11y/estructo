@@ -551,6 +551,12 @@ class Vista3D(PlanosDeCorte, QWidget):
                  "medir": self.medir.menu()}
         for chave, nome_icone, dica in self.GRUPOS_VISTA:
             botao(chave, nome_icone, dica, menus[chave])
+        # R.12: cores pelo aproveitamento; aparece quando a janela principal liga a vista aos resultados
+        self.botao_mapa = botao("mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou pela "
+                                "situação do último processamento")
+        self.botao_mapa.setCheckable(True)
+        self.botao_mapa.setVisible(False)
+        self.botoes_flutuantes.pop("mapa")           # não é um dos grupos de sempre da barra
         separador()
         botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
             lambda: self.enquadrar(self.cena.selecao or None))
@@ -618,6 +624,16 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.barra_flutuante = barra
         self._posicionar_barra_flutuante()
         barra.raise_()
+
+    def mostrar_botao_do_mapa(self) -> None:
+        self.botao_mapa.setVisible(True)
+        self._posicionar_barra_flutuante()
+
+    def definir_mapa(self, cores: dict | None) -> None:
+        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga."""
+        if cores is not self.cena.mapa_cores:
+            self.cena.definir_mapa(cores)
+            self.desenhar()
 
     def barra_expandida(self) -> bool:
         extras = getattr(self, "extras_flutuantes", None)

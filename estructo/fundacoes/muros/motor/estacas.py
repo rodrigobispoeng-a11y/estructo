@@ -139,19 +139,6 @@ def reacoes_binario(N, M, x_front, x_back, s_front, s_back=None, H=0.):
                 P_front=Pf, P_back=Pb, H=H, H_estaca=H / nt)
 
 
-def console_da_linha(x, a, xt, lint, tol=1e-9):
-    """Console em que o eixo x de uma linha de estacas cai: 'ponta' (x < a), 'talão' (x > a +
-    t_base = xt, só se L-INT) ou None (sob o fuste, a <= x <= xt — a reação vai direto ao fuste,
-    sem console; item 6.2b/6.3b, D-55/D-57). Usada pelo detalhamento (feixes) e pela
-    verificação (dimensionamento, D-57 item 8: face sem estaca sob o console fica "Não
-    verificado")."""
-    if x < a - tol:
-        return 'ponta'
-    if lint and x > xt + tol:
-        return 'talão'
-    return None
-
-
 # ============================================================================ trecho
 # item 8.34a (decisão do engenheiro de 2026-10-28, D-148): folga padronizada entre a face da estaca
 # e a face do bloco, na frente e no tardoz, e distância mínima entre eixos das duas linhas
@@ -164,11 +151,6 @@ def eixos_estacas(D, B):
     B − (Ø/2 + 0,10), medidos da face externa da base (x = 0, convenção do CLAUDE.md)."""
     borda = D / 2. + FOLGA_FACE_ESTACA
     return round(borda, 9), round(B - borda, 9)
-
-
-def distancia_entre_eixos(D, B):
-    """e = x_back − x_front = B − Ø − 2·0,10 (D-148)."""
-    return round(B - D - 2. * FOLGA_FACE_ESTACA, 9)
 
 
 def largura_da_base(e, D):
@@ -184,17 +166,6 @@ def e_minimo(D):
 def B_minimo(D):
     """Menor largura de base com e = 2,5·Ø: B = 3,5·Ø + 0,20 (Ø 0,30 → 1,25 m)."""
     return largura_da_base(e_minimo(D), D)
-
-
-def checar_e_minimo(D, B):
-    """Regra de ENTRADA (telas Fundação e Muro): ValueError com a mensagem para o usuário se
-    e = B − Ø − 0,20 < 2,5·Ø. O arquivo já gravado que viola a regra não é recusado: a
-    verificação `verificar_distancia_eixos` fica "Não atende" (D-148)."""
-    e, em = distancia_entre_eixos(D, B), e_minimo(D)
-    if e < em - 1e-6:
-        raise ValueError(f'distância entre eixos das estacas e = B − Ø − 0,20 = {_n(e)} m menor que '
-                         f'2,5·Ø = {_n(em)} m (Ø {_n(D)} m): use B ≥ {_n(B_minimo(D))} m ou e ≥ '
-                         f'{_n(em)} m (folga de 10 cm entre a face da estaca e a do bloco — D-148).')
 
 
 def geometria_estacas(pl, B):
@@ -266,62 +237,6 @@ def dados_estacas(segment):
     return dict(tipo=pl.get('kind'), diametro=g['diametro'], x_front=g['x_front'],
                 x_back=g['x_back'], s_front=sf, s_back=sb, n_front=1. / sf, n_back=1. / sb, B=B,
                 comprimento=g['comprimento'], e=g['e'], e_min=g['e_min'], folga=g['folga'])
-
-
-def borda_minima_estaca(D):
-    """Distância mínima de prática do eixo da estaca à borda (D-53 item 8; D-57 item 6):
-    máx(Ø; Ø/2 + 0,15). Usada tanto no aviso transversal (`avisos_geometria`) quanto na
-    primeira/última estaca de cada linha ao longo do trecho (`estacas_da_linha`)."""
-    return max(D, D / 2. + 0.15)
-
-
-def estacas_da_linha(L, s, D, e0=0., e1=0., b0=None, b1=None):
-    """Estacas de UMA linha ao longo de um trecho de comprimento L (m, linha de referência da
-    planta), espaçamento nominal s (m), diâmetro D (m) — regra de ponta (item 6.3b, D-57):
-    - a linha ocupa de t = −e0 a t = L + e1: e0/e1 (m, negativos se encurta) são o avanço dessa
-      linha além da referência em cada extremo, pela meia-esquadria do canto (D-22;
-      `detalhamento.estacas_projeto`); na ponta livre e0 = e1 = 0;
-    - a PRIMEIRA e a ÚLTIMA estaca ficam a `b0`/`b1` (m; padrão `borda_minima_estaca`(D)) dos
-      extremos DA LINHA, nunca sobre o vértice nem na face do bloco;
-    - o vão útil é dividido em ⌈vão/s⌉ vãos iguais, espaçamento real ≤ s; se o real ficasse < D
-      (estacas sobrepostas) tiram-se estacas, e o espaçamento real PASSA de s (`acima_nominal`
-      True: o chamador deve recalcular o bloco com o s real, D-57);
-    - linha curta demais (vão útil ≤ 0): uma estaca a meio da linha.
-    Devolve {n, s_real, borda (mínima), b0, b1, ts (m, a partir do vértice inicial),
-    acima_nominal}."""
-    borda = borda_minima_estaca(D)
-    b0 = borda if b0 is None else b0
-    b1 = borda if b1 is None else b1
-    a, b = -e0, L + e1
-    vao = (b - b1) - (a + b0)
-    um = dict(n=1, s_real=None, borda=borda, b0=b0, b1=b1, ts=[(a + b) / 2.], acima_nominal=False)
-    if vao <= _TOL:
-        return um
-    vaos = max(1, math.ceil(vao / s - 1e-9))
-    while vaos > 1 and vao / vaos < D - _TOL:
-        vaos -= 1
-    if vao / vaos < D - _TOL:
-        return um
-    s_real = vao / vaos
-    return dict(n=vaos + 1, s_real=s_real, borda=borda, b0=b0, b1=b1,
-                ts=[a + b0 + k * s_real for k in range(vaos + 1)],
-                acima_nominal=s_real > s + _TOL)
-
-
-def estacas_do_trecho(est, L, ext=None, b0=None, b1=None):
-    """Estacas das duas linhas de um trecho de comprimento L (`estacas_da_linha` por linha, cada
-    uma com o seu espaçamento s_front/s_back — D-57). `est` = `dados_estacas`; `ext` =
-    {'frente': (e0, e1), 'tardoz': (e0, e1)} avanço de cada linha na meia-esquadria (padrão 0);
-    `b0`/`b1` = borda nos extremos (padrão a mínima). Sem `ext`, linhas com o mesmo espaçamento
-    têm as MESMAS estações (`comum` True)."""
-    D = est['diametro']
-    ext = ext or {}
-    f = estacas_da_linha(L, est['s_front'], D, *ext.get('frente', (0., 0.)), b0, b1)
-    if abs(est['s_front'] - est['s_back']) <= _TOL and ext.get('frente') == ext.get('tardoz'):
-        b = f
-    else:
-        b = estacas_da_linha(L, est['s_back'], D, *ext.get('tardoz', (0., 0.)), b0, b1)
-    return dict(frente=f, tardoz=b, comum=b is f, n_total=f['n'] + b['n'])
 
 
 def avisos_geometria(est):
@@ -536,11 +451,6 @@ HIPOTESE_CAPACIDADE = ('Capacidade admissível (já com o FS do projeto geotécn
 _FONTE_V = 'NBR 6122:2022 (capacidade admissível × combinação característica); NBR 8681:2003'
 NOME_DISTANCIA_EIXOS = 'Estacas — distância entre eixos'
 NOME_ESPACAMENTO_LONGITUDINAL = 'Estacas — espaçamento ao longo do muro'
-NOMES_VERIFICACAO = (NOME_DISTANCIA_EIXOS, NOME_ESPACAMENTO_LONGITUDINAL,
-                     'Estacas — compressão (linha da frente)',
-                     'Estacas — compressão (linha do tardoz)',
-                     'Estacas — tração (linha da frente)', 'Estacas — tração (linha do tardoz)',
-                     'Estacas — esforço horizontal')
 
 
 # D-219 (05/11/2026): fração da compressão admissível adotada para a tração quando ela não é informada; None = sem padrão

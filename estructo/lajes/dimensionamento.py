@@ -27,6 +27,7 @@ PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "pos
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
 NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
+NEGATIVA_INTERNA = "negativo interno"         # D-2914: canto reentrante e junto de borda livre inclinada, na maciça recortada
 # FR.5c1 (procedimento França 9501, D-1240): malha de cima corrida de viga a viga na casa de máquinas
 MALHA_SUPERIOR = "malha superior"
 INFERIOR, SUPERIOR = "inferior", "superior"
@@ -82,6 +83,9 @@ class ParametrosLaje:
     # no lugar da barra da outra camada (d = h − c − 1,0 − φ/2), nos positivos e nos negativos; desligado: positivo
     # principal embaixo, secundário por cima dele e negativos com d = h − c − φ/2
     camadas_tqs: bool = False
+    # D-2919: a laje ao lado de uma protendida leva o negativo de borda com a reta do de continuidade, esta fração do maior dos menores
+    # vãos das duas (critério `lajes_negativo_continuidade_fracao`)
+    fracao_continuidade: float = 0.25
     # VI.11e3c (D-2463, critério `lajes_minima_md_min_tqs`): mínima das maciças como o TQS grava nas faixas FAP/FAN:
     # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
     # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
@@ -261,7 +265,7 @@ def md_minimo(h: float, par: ParametrosLaje) -> float:
 
 
 # D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1
-_PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR)
+_PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR, NEGATIVA_INTERNA)
 
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:

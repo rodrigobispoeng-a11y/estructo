@@ -89,3 +89,17 @@ def test_retangulo_da_justaposta_a_mao():
     s = g.secoes[g.secao_justaposta(0.13, 2, 0.16)]
     assert s.area == pytest.approx(0.13 * 0.16) and s.iy == pytest.approx(0.13 * 0.16 ** 3 / 12)
     assert s.iz == pytest.approx(0.16 * 0.13 ** 3 / 12)
+
+
+def test_d2948_vao_mais_estreito_que_a_nervura():
+    """OBRA-10 limpa, Superior, L205 (FOR0006M.GRE, TQS V26): blocos de 0,40 com nervura de 0,09 e um vão de 0,06 entre dois
+    blocos. A vigota desse vão é o retângulo 0,06 × 0,16, sem mesa; as vizinhas ficam com a T corrente (mesa de 0,475, a
+    metade do vão de 0,06 mais o bloco e a metade do de 0,09). À mão: I = 0,06 · 0,16³ / 12 = 2,048e-5 m⁴."""
+    g = _gerador([(3.986, 4.076), (4.476, 4.536), (4.936, 5.026)])
+    assert g.justaposta("x", 4.031) is None and g.justaposta("x", 4.981) is None
+    assert g.justaposta("x", 4.506) == (pytest.approx(0.06), 1)
+    s = g.secoes[g.secao_justaposta(0.06, 1, 0.16)]
+    assert s.area == pytest.approx(0.06 * 0.16) and s.iy == pytest.approx(2.048e-5)
+    assert g.justaposta("x", 4.031) is None
+    # a folga de meio centímetro do desenho (nervura de 0,086 no lugar de 0,09) não muda a corrente
+    assert _gerador([(4.476, 4.562)]).justaposta("x", 4.519) is None

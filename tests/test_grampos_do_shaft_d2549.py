@@ -28,7 +28,8 @@ def _processar(*criterios):
 
 @pytest.fixture(scope="module")
 def piso():
-    return _processar()
+    # os cortantes dos grampos são os da malha com a barra na sobra de 4 cm até a viga; o TQS não a tem (D-2947)
+    return _processar(("grelha_trelicada_borda_estreita_tqs", 0.0))
 
 
 @pytest.fixture(scope="module")

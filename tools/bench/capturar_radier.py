@@ -1,8 +1,9 @@
 """SE.4b: capturas do radier pelo processamento global: a janela de resultados (um PNG por mapa), as folhas em PDF e a memória em texto.
 
-Uso: python tools/bench/capturar_radier.py <saída> [h em m] [multiplicador das cargas dos pisos] [bordo] [estacas]
+Uso: python tools/bench/capturar_radier.py <saída> [h em m] [multiplicador das cargas dos pisos] [bordo] [estacas] [furos]
 
-«estacas» (SE.5b): o radier com oito estacas de 40 cm e mola digitada; também a planta, a locação e a janela «Estacas do radier»."""
+«estacas» (SE.5b): o radier com oito estacas de 40 cm e mola digitada; também a planta, a locação e a janela «Estacas do radier».
+«furos» (SE.4d): um shaft de 1,50 × 1,20 m no meio, um poço de 80 cm e um furo de 70 × 60 cm junto da borda."""
 from __future__ import annotations
 
 import os
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, estacas: bool = False, admissivel: float = 150.0):
+def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, estacas: bool = False, admissivel: float = 150.0, furos: bool = False):
     from tools.obra_padrao_radier_tqs import projeto_radier, projeto_radier_bordo
     proj = projeto_radier_bordo() if bordo else projeto_radier(h=h)
     fund, *pisos = proj.edificios[0].pavimentos
@@ -22,6 +23,11 @@ def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, es
     laje.nome, laje.espessura, laje.base_elastica_tensao_admissivel = "R1", h, admissivel
     for carga in (c for pav in pisos for z in pav.lajes for c in z.cargas):
         carga.valor *= multiplicador
+    if furos:
+        import math
+        laje.furos = [[(3.0, 2.9), (4.5, 2.9), (4.5, 4.1), (3.0, 4.1)],
+                      [(8.5 + 0.4 * math.cos(math.pi * k / 12), 3.5 + 0.4 * math.sin(math.pi * k / 12)) for k in range(24)],
+                      [(11.0, 3.2), (11.7, 3.2), (11.7, 3.8), (11.0, 3.8)]]
     if estacas:
         from estructo.modelo import comandos_modelador as cmd
         from estructo.modelo.elementos import EstacaRadier
@@ -51,7 +57,7 @@ def main(argv=None) -> int:
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app)
     traducao_qt.instalar(app)
-    proj = projeto(float(args[1]) if len(args) > 1 else 0.60, float(args[2]) if len(args) > 2 else 1.6, "bordo" in args, "estacas" in args)
+    proj = projeto(float(args[1]) if len(args) > 1 else 0.60, float(args[2]) if len(args) > 2 else 1.6, "bordo" in args, "estacas" in args, furos="furos" in args)
     ed = proj.edificios[0]
     r = eg.executar(proj, ed, ("formas", "grelhas", "portico", "fundacoes", "lajes"), detalhar=True)
     print("passos:", *r.duracao, "erros:", r.erros)

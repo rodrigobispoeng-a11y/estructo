@@ -30,7 +30,7 @@ COMANDOS_PONTO_MODELADOR = {
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
 # «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
-ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py")
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -134,6 +134,7 @@ class ComandosModelador:
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
         r.definir_acao("lajes.estaca_radier", lambda: self.iniciar_ponto("estaca_radier"))
         r.definir_acao("lajes.estacas_radier", self.estacas_do_radier)
+        r.definir_acao("fundacoes.vigas_rigidez", self.vigas_de_rigidez)        # SE.3f2
         # lote 5: Modelo
         r.definir_acao("modelagem.editar_eixos", self.editar_eixos)
         r.definir_acao("modelagem.furos", lambda: j._mostrar_menu(self.menu_furos(), "modelagem.furos"))
@@ -391,6 +392,30 @@ class ComandosModelador:
             return False
         estacas = self.pedir_estacas(e, lajes[0])
         return estacas is not None and self.executar("Estacas do radier", lambda: cmd.definir_estacas_radier(e, lajes[0].id, estacas))
+
+    # --- Fundações › Vigas de rigidez (SE.3f2) --------------------------------------------------------------------------
+    def pedir_vigas_de_rigidez(self, edificio, pavimento, sapata):
+        """Gancho dos testes: a janela; devolve a lista de `VigaRigidez` ou None (cancelada)."""
+        from estructo_ui.janelas.vigas_rigidez import JanelaVigasRigidez
+        janela = JanelaVigasRigidez(edificio, pavimento, sapata, self.j)
+        return janela.vigas() if janela.exec() else None
+
+    def vigas_de_rigidez(self) -> bool:
+        """Da sapata escolhida ou, sem escolha, da única do pavimento."""
+        from estructo.modelo import comandos_modelador as cmd
+        planta = self.planta()
+        e = planta.edificio if planta is not None else self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        sapatas = [(p, s) for p in e.pavimentos for s in p.sapatas if s.id in self.j._selecao_3d]
+        if not sapatas and planta is not None:
+            sapatas = [(p, s) for p in e.pavimentos if p.id == planta.pavimento_ativo for s in p.sapatas]
+        if len(sapatas) != 1:
+            self.avisar("Vigas de rigidez: escolha uma sapata primeiro", 5000)
+            return False
+        [(pav, sapata)] = sapatas
+        vigas = self.pedir_vigas_de_rigidez(e, pav, sapata)
+        return vigas is not None and self.executar("Vigas de rigidez", lambda: cmd.definir_vigas_rigidez(e, sapata.id, vigas))
 
     def vinculacoes_das_lajes(self) -> bool:
         from estructo.modelo import consultas_planta as cq

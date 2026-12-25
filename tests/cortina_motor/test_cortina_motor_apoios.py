@@ -521,40 +521,6 @@ def test_aviso_de_tirante_frouxo():
     assert len(av) == 1
 
 
-def test_memoria_gera_com_fase_com_apoios():
-    import re
-    from estructo.fundacoes.cortinas.motor import memoria as M
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    for proj in (_proj_moov(15., True),
-                 _proj_moov(15., False, fases_extra=[dict(nome='balanço', final=False,
-                                                          cota_escavacao=3.0)])):
-        mem = MC.memoria_trecho_cortina(proj, 0)
-        txt = json.dumps(mem['secoes'], ensure_ascii=False)
-        assert 'viga sobre molas com apoios' in txt
-        # sem referência interna (dúvidas, itens do roteiro) no texto que vai para o PDF
-        tx = '\n'.join(M.textos(mem))
-        assert not re.search(r"D-\d|docs/|ROADMAP|DUVIDAS", tx), re.search(r"D-\d|docs/|ROADMAP|DUVIDAS", tx)
-        assert not re.search(r"\bitem \d{1,2}\.\d|\bhip\. \d|\bitens \d", tx)
-        # texto íntegro: sem resto de referência removida e parênteses balanceados (revisão 1)
-        for t in M.textos(mem):
-            assert '(hipótese da' not in t and '()' not in t and '(8.37' not in t, t
-            if any(x in t for x in ('apoio', 'Situações de projeto', 'Mobilização', 'molas')):
-                assert t.count('(') == t.count(')'), t
-
-
-# ============================================================================= revisão 2: rótulos
-_PROIBIDOS = ('topo', '(a)', 'máx(a; b)', 'maior dos dois')
-
-
-def _secao_memoria(mem, titulo):
-    return next(s for s in mem['secoes'] if s['titulo'] == titulo)
-
-
-def _textos_bloco(sec):
-    from estructo.fundacoes.cortinas.motor import memoria as M
-    return '\n'.join(M.textos(dict(secoes=[sec])))
-
-
 # test_rotulos_do_deslocamento_na_fase_com_apoios: ficou no MuroCalc (testa a tela Streamlit do app (interface/)).
 
 

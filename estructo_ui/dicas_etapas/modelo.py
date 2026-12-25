@@ -65,7 +65,7 @@ DICAS = {
                   "novo.",
     "vigas.retificar": "Alinha as vigas escolhidas com os eixos mais próximos, dentro da tolerância dos critérios.",
     "vigas.inverter": "Inverte o sentido das vigas escolhidas: título e dimensão giram 180°. " + CTRL_Z,
-    "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica.',
+    "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica. Num vão com largura ou excentricidade própria, muda só ele.',
     "vigas.articular": 'Clique perto da ponta da viga: ela alterna entre articulada e engastada na viga de apoio.',
     "vigas.articular_trecho": 'Na janela, o fator de restrição da ponta do trecho à flexão, à flexão lateral, à torção e '
                               'à força normal (0 articulado, 1 engastado); clique perto do apoio, do lado do trecho. '
@@ -80,6 +80,8 @@ DICAS = {
                    "vértice, Esc sai.",
     "lajes.escada": "A janela pede o tipo e os níveis onde a escada nasce e morre; Aplicar segue para os cliques "
                     "na planta.",
+    "lajes.rampa": "Laje inclinada de lados livres: a janela pede os níveis do pé e do topo, a espessura e as cargas; os "
+                   "cliques marcam o pé e o topo, que se ligam ao patamar ou à viga do nível deles.",
     "lajes.dados": "Dados de partida das próximas lajes lançadas: tipo, espessura, desnível e cargas.",
     "lajes.carregamentos": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "lajes.vinculacoes": "Mostra e troca a vinculação das bordas das lajes (apoiada, engastada, livre).",
@@ -105,6 +107,8 @@ DICAS = {
     "fundacoes.estaca_broca": "Clique sobre a viga baldrame onde vai a broca; o diâmetro e a profundidade (do fundo da "
                               "viga à ponta) vêm da janela. A broca nasce na planta de baixo e é detalhada como estaca "
                               "na prancha de fundações.",
+    "fundacoes.vigas_rigidez": "Escolha a sapata reta e abra: a tabela pede direção, posição e seção das vigas que a enrijecem; «Nos pilares» põe uma em cada "
+                               "eixo de pilar. Elas trabalham na interação solo-estrutura, com a sapata flexível.",
     "fundacoes.dados": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para editar.',
     "fundacoes.cota": "Fixa a cota de topo ou de base das fundações escolhidas; as demais medidas se ajustam.",
     "fundacoes.alterar": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para alterar.',

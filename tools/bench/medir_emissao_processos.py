@@ -166,6 +166,8 @@ if __name__ == "__main__":
         """JANELA=s (EM.26): a janela «Emitir» aberta s segundos, com os processos abrindo e aquecendo; fora do tempo."""
         espera = float(os.environ.get("JANELA") or 0)
         prontos = em.processos_prontos(ed, j._processos_da_emissao()) if espera else None
+        if prontos is not None and hasattr(prontos, "adiantar"):       # EM.32
+            prontos.adiantar(p, ed, j._desenho_no_processo(), j._conta_da_entrada())
         time.sleep(espera)
         t = time.perf_counter()
         try:

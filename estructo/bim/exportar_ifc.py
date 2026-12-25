@@ -8,6 +8,7 @@ da ferramenta de comparação (tools/ifc_referencia.py).
 
 Hierarquia IFC4 (buildingSMART, IFC4 ADD2 TC1, 5.4 IfcProductExtension): IfcProject > IfcSite > IfcBuilding >
 IfcBuildingStorey (um por pavimento, Elevation = cota) > elementos, por IfcRelContainedInSpatialStructure.
+MET.25b: as peças de aço soldadas na fábrica vão dentro de um IfcElementAssembly.
 Classes: pilar IfcColumn (.COLUMN.), viga IfcBeam (.BEAM.), laje IfcSlab (.FLOOR.), sapata IfcFooting (.PAD_FOOTING.),
 bloco IfcFooting (.PILE_CAP.), estaca IfcPile (.BORED.), escada IfcStair, muro/parede IfcWall; o resto,
 IfcBuildingElementProxy. Material «Concreto armado» (IfcMaterial, categoria «concrete»), Pset_*Common com
@@ -158,16 +159,24 @@ def _anel(pontos) -> list[tuple[float, float]]:
     return pts
 
 
+@dataclass(frozen=True)
+class ConjuntoIFC:
+    """As peças de aço soldadas na fábrica: a marca e os ids do modelo, a principal primeiro."""
+    marca: str
+    ids: tuple[str, ...]
+
+
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
                  barras: Iterable[BarraIFC] = (), cabos=None, volumetria: dict | None = None,
-                 perfil: Callable | None = None) -> int:
+                 perfil: Callable | None = None, conjuntos: Iterable[ConjuntoIFC] = ()) -> int:
     """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
     `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     `volumetria`: id → ObjetoVolumetria (N.6), para o sólido sair com a primitiva exata, a classe e os atributos dele.
     `perfil(prisma)` → nome do perfil de aço, "" no concreto (MET.20b: material com a seção do catálogo).
+    `conjuntos`: as peças de aço que saem soldadas da fábrica (MET.25b), em IfcElementAssembly.
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -435,6 +444,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                             ancoragens=[*cabos.ancoragens, *das_vigas.ancoragens])
     if cabos is not None:
         _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
+    _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif)
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
@@ -445,6 +455,48 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
+
+
+def _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif) -> None:
+    """MET.25b: um IfcElementAssembly (IFC4 6.1.3.13) por conjunto de fábrica, com as peças dele por IfcRelAggregates. A peça agregada sai da
+    lista do andar, que passa a ter o conjunto, e o lugar dela fica relativo ao do conjunto."""
+    lista = list(conjuntos)
+    if not lista:
+        return
+    por_id: dict[str, list] = {}
+    for el in elementos:
+        if el.is_a("IfcBuildingElement") or el.is_a("IfcElementComponent"):
+            por_id.setdefault(el.Tag, []).append(el)
+    lugar_de = {el.id(): (st, cota) for st, cota, _nome in andares.values() for el in filhos[st]}
+    for c in lista:
+        pecas = [(i, el) for i in c.ids for el in por_id.get(i, ())]
+        if len({i for i, _el in pecas}) < 2:                 # o filtro da exportação deixou só uma: vai como peça
+            continue
+        st, cota = min((lugar_de.get(el.id(), (None, 0.0)) for i, el in pecas if i == pecas[0][0]), key=lambda x: x[1])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, f.createIfcAxis2Placement3D(ponto(0, 0, 0), None, None))
+        conjunto = f.create_entity("IfcElementAssembly", GlobalId=guid("conjunto:" + c.ids[0]), OwnerHistory=dono, Name=c.marca, ObjectType="Conjunto soldado",
+                                   ObjectPlacement=lp, Tag=c.marca, AssemblyPlace="FACTORY", PredefinedType="USERDEFINED")
+        for _i, el in pecas:
+            dele, z = lugar_de.get(el.id(), (None, 0.0))
+            el.ObjectPlacement = f.createIfcLocalPlacement(lp, f.createIfcAxis2Placement3D(ponto(0, 0, z - cota), None, None))
+            (filhos[dele] if dele else sem_andar).remove(el)
+        f.createIfcRelAggregates(guid("agrc:" + c.ids[0]), dono, None, None, conjunto, [el for _i, el in pecas])
+        (filhos[st] if st else sem_andar).append(conjunto)
+
+
+def conjuntos_do_edificio(edificio, criterios=()) -> list[ConjuntoIFC]:
+    """Os conjuntos soldados do modelo, com a marca da fabricação (a mesma das pranchas); sem ela, o nome da peça principal."""
+    from estructo.modelo import pecas_soldadas as ps
+    achados = ps.conjuntos(edificio)
+    if not achados:
+        return []
+    from estructo.aco import fabricacao as fb
+    try:
+        marcas = {i: marca for marca, js in fb.fabricacao(edificio, criterios).conjuntos.items() for ids in js for i in ids}
+    except ValueError:                                       # modelo que a fabricação recusa: a marca não impede o arquivo de sair
+        marcas = {}
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    return [ConjuntoIFC(marcas.get(c.ids[0]) or nomes[c.ids[0]], c.ids) for c in achados]
 
 
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
@@ -627,7 +679,8 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, perfil=perfil, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio))
+                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio),
+                        conjuntos=conjuntos_do_edificio(edificio, getattr(projeto, "criterios", ()) or ()))
 
 
 def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):

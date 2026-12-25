@@ -1,7 +1,7 @@
 """As propriedades de uma vista do desenho da peça metálica: a moldura, o título, a escala e o que ela mostra (MET.30d, 25/12/2026). Sem Qt.
 
 A vista gerada pela folha muda de escala no próprio desenho: o contorno da peça cresce ou diminui e o que está em volta dele (cotas, marcas,
-títulos) mantém a distância e o tamanho de papel. A ampliação fica em `aplicacao["ampliadas"]` ({nome: [k, k da folha]}) para o refazer do modelo a repetir.
+títulos) mantém a distância e o tamanho de papel. A ampliação fica em `aplicacao["ampliadas"]` ({nome: [k, k da folha, âncoras]}) para o refazer do modelo a repetir.
 A vista criada no editor é desenhada de novo do modelo, pela definição dela em `aplicacao["criadas"]`."""
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from estructo.modelo.elementos import DesenhoPlanta
 
 FOLGA_DA_MOLDURA_MM = 3.0                                   # de papel, entre o que é da vista e a moldura
 ENTRE_VISTAS_MM = 12.0
+DO_MODELO = "Propriedades da vista, refeita do modelo"
 _ESCALA = re.compile(r"ESCALA 1:([\d.,]+)")
 
 Caixa = tuple[float, float, float, float]
@@ -152,43 +153,56 @@ def _centro(doc, o) -> tuple[float, float]:
     return (c[0] + c[2]) / 2, (c[1] + c[3]) / 2
 
 
-def levar_gerados(doc, v: dict, w: dict, objetos) -> dict:
-    """{id: objeto} do que a folha gerou para a vista `v`, na projeção `w`. Setas, traços de cota e textos não se deformam."""
-    m, mm, saida = _MapaDaVista(doc, v, w), doc.escala / 1000.0, {}
-    pontas, dos_textos, dobras = {}, {}, {}
-    for o in objetos:                                        # a ponta da chamada fica na peça e o texto que está fora do contorno continua fora
-        if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.tipo == "Hachura":
-            pontas[o.conjunto] = m.desvio(o.anotacao.pontos[0])
-        elif o.conjunto.startswith(cm.MARCA) and o.anotacao is not None:
-            dos_textos[o.conjunto] = _centro(doc, o)
-        elif o.conjunto.startswith(cm.MARCA) and not _deitada(o):
-            dobras[o.conjunto] = o.primitiva.pontos[0]
+def _ancoras(doc, v: dict, objetos) -> dict[str, tuple[float, float]]:
+    """{id: ponto que manda no lugar} do que não se deforma quando a vista muda de escala: textos, setas, traços de cota e marcas de corte. Sai do
+    desenho como a folha o fez e fica guardado em `ampliadas`, para a escala poder ir e voltar sem nada mudar de lugar."""
+    mm, saida, chamadas = doc.escala / 1000.0, {}, {}
     n = 1 if v["eixo"] == "y" else 0
     planos = [pj.da_peca(v, (float(x["plano"]), 0.0, 0.0))[n] for x in (doc.aplicacao or {}).get("projecoes") or () if "plano" in x]
+    for o in objetos:
+        q, d = o.primitiva, o.anotacao
+        if o.conjunto.startswith(cm.MARCA):
+            if d is not None:                                # a seta, pela ponta dela
+                saida[o.id] = tuple(d.pontos[0]) if d.tipo == "Hachura" else _centro(doc, o)
+                chamadas.setdefault(o.conjunto, {})[d.tipo] = o.id
+        elif o.nivel == N_CORTE:                             # a marca do corte anda com o plano dele
+            c = list(_centro(doc, o))
+            perto = min(planos, key=lambda x: abs(x - c[n]), default=c[n])
+            c[n] = perto if abs(perto - c[n]) <= 10.0 * mm else c[n]
+            saida[o.id] = tuple(c)
+        elif q is not None and o.nivel == N_COTA and all(abs(a - b) > 1e-9 for a, b in zip(*q.pontos[:2])) or d is not None and d.tipo == "Texto":
+            saida[o.id] = _centro(doc, o)
+    caixa = v["caixa"]
+    for partes in chamadas.values():                         # o texto fora do contorno continua fora; o de dentro anda com a ponta
+        if len(partes) == 2:
+            t, p = saida[partes["Texto"]], saida[partes["Hachura"]]
+            saida[partes["Texto"]] = tuple(p[i] if caixa[i] <= t[i] <= caixa[i + 2] else t[i] for i in (0, 1))
+    return {i: (float(x), float(y)) for i, (x, y) in saida.items()}
 
-    def do_corte(o) -> tuple[float, float]:                  # a marca do corte anda com o plano dele
-        c = list(_centro(doc, o))
-        perto = min(planos, key=lambda x: abs(x - c[n]), default=c[n])
-        c[n] = perto if abs(perto - c[n]) <= 10.0 * mm else c[n]
-        return m.desvio(c)
 
-    def do_texto(grupo: str) -> tuple[float, float]:
-        c, d = dos_textos.get(grupo), pontas[grupo]
-        if c is None:
-            return d
-        fora, caixa = m.desvio(c), v["caixa"]
-        return tuple(d[i] if caixa[i] <= c[i] <= caixa[i + 2] else fora[i] for i in (0, 1))
+def _guardadas(aplicacao, nome: str) -> dict:
+    return (((aplicacao or {}).get("ampliadas") or {}).get(nome) or [0.0, 0.0, {}])[2]
+
+
+def levar_gerados(doc, v: dict, w: dict, objetos, depois: dict | None = None) -> dict:
+    """{id: objeto} do que a folha gerou para a vista `v`, na projeção `w`. Setas, traços de cota e textos não se deformam. `depois`: os dados do
+    desenho já com a vista em `w`, com as âncoras dela."""
+    m, volta, saida = _MapaDaVista(doc, v, w), _MapaDaVista(doc, w, v), {}
+    ancoras = _ancoras(doc, v, objetos) | {i: volta.leva(p)[0] for i, p in _guardadas(depois, w["nome"]).items()} | _guardadas(doc.aplicacao, v["nome"])
+    pontas, textos, dobras = {}, {}, {}
+    for o in objetos:
+        if not o.conjunto.startswith(cm.MARCA):
+            continue
+        if o.anotacao is not None and o.id in ancoras:
+            (pontas if o.anotacao.tipo == "Hachura" else textos)[o.conjunto] = m.desvio(ancoras[o.id])
+        elif o.primitiva is not None and not _deitada(o):
+            dobras[o.conjunto] = o.primitiva.pontos[0]
     for o in objetos:
         q = o.primitiva
-        inclinada = q is not None and o.nivel == N_COTA and all(abs(a - b) > 1e-9 for a, b in zip(*q.pontos[:2]))
         if o.conjunto in pontas:
-            saida[o.id] = _da_chamada(o, pontas[o.conjunto], do_texto(o.conjunto), dobras.get(o.conjunto))
-        elif o.nivel == N_CORTE:
-            saida[o.id] = pj.deslocado(o, *do_corte(o))
-        elif inclinada:                                      # o traço na ponta da linha de cota
-            saida[o.id] = pj.deslocado(o, *m.desvio(_centro(doc, o)))
-        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
-            saida[o.id] = pj.deslocado(o, *m.desvio(_centro(doc, o)))
+            saida[o.id] = _da_chamada(o, pontas[o.conjunto], textos.get(o.conjunto, pontas[o.conjunto]), dobras.get(o.conjunto))
+        elif o.id in ancoras:
+            saida[o.id] = pj.deslocado(o, *m.desvio(ancoras[o.id]))
         else:
             novo = copy.deepcopy(o)
             alvo = novo.primitiva or novo.anotacao
@@ -245,7 +259,10 @@ def ampliar(doc, nome: str, k: float) -> dict:
     gerados = set(pj.objetos_da_vista(doc, nome))
     antes, depois = doc.aplicacao, copy.deepcopy(doc.aplicacao)
     mapa = _MapaDaVista(copy.copy(doc), v, w)
-    novos = levar_gerados(doc, v, w, [o for o in doc.objetos if o.id in gerados])
+    da_folha = {o.id: o for o in doc.objetos if o.id in gerados} | {o.id: o for o in pj.de_dicts(antes.get("originais") or ()) if o.id in gerados}
+    ancoras = _guardadas(antes, nome) or _ancoras(doc, v, list(da_folha.values()))
+    guarda = {"ampliadas": {nome: [k, 0.0, {i: mapa.leva(p)[0] for i, p in ancoras.items()}]}}
+    novos = levar_gerados(doc, v, w, [o for o in doc.objetos if o.id in gerados], guarda)
     depois["projecoes"] = [w if x["nome"] == nome else x for x in depois["projecoes"]]
     if depois.get("vistas"):
         depois["vistas"] = [x for x in depois["vistas"] if pj._dona(antes, x) != nome]
@@ -254,7 +271,7 @@ def ampliar(doc, nome: str, k: float) -> dict:
         depois["pecas_no_desenho"] = [{**x, "caixa": [*mapa.leva(x["caixa"][:2])[0], *mapa.leva(x["caixa"][2:])[0]]} if pj._dona(antes, x) == nome else x
                                       for x in depois["pecas_no_desenho"]]
     if depois.get("originais"):
-        dela = levar_gerados(doc, v, w, [o for o in pj.de_dicts(depois["originais"]) if o.id in gerados])
+        dela = levar_gerados(doc, v, w, [o for o in pj.de_dicts(depois["originais"]) if o.id in gerados], guarda)
         depois["originais"] = [pj.para_dict(dela[x["id"]]) if x["id"] in dela else x for x in depois["originais"]]
     circulos: set[str] = set()
     for c in depois.get("criadas") or ():                    # a linha do corte e o centro do detalhe andam com a vista mãe
@@ -266,9 +283,9 @@ def ampliar(doc, nome: str, k: float) -> dict:
                 c["raio"], c["k"] = c["raio"] * mapa.r, c["k"] / mapa.r
                 circulos |= set(c["marcas"])
     outras = {n: x for n, x in (depois.pop("ampliadas", None) or {}).items() if n != nome}
-    da_folha = float(((antes.get("ampliadas") or {}).get(nome) or [0.0, v["k"]])[1])
-    if abs(k - da_folha) > 1e-9:
-        outras[nome] = [k, da_folha]
+    k_da_folha = float(((antes.get("ampliadas") or {}).get(nome) or [0.0, v["k"]])[1])
+    if abs(k - k_da_folha) > 1e-9:
+        outras[nome] = [k, k_da_folha, {i: [round(x, 7), round(y, 7)] for i, (x, y) in guarda["ampliadas"][nome][2].items()}]
     if outras:
         depois["ampliadas"] = outras
     doc.aplicacao = depois
@@ -375,8 +392,9 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
     if outra_escala and escala_escrita is None:              # fora da escala do desenho, a vista diz a dela
         escrita = escrita or abs(float(escala) - doc.escala) > 1e-9
     outro_titulo = None if titulo is None or titulo.strip() == p.titulo else titulo
-    if p.criada and escala_escrita is not None and escrita != p.escala_escrita:
-        trocas["escala_escrita"] = escrita                   # na definição, para o refazer do modelo a respeitar
+    if p.criada and escala_escrita is not None and (outra_escala or escrita != p.escala_escrita):
+        sozinha = p.tipo != vp.CORTE or abs(float(escala if outra_escala else p.escala) - doc.escala) > 1e-9
+        trocas["escala_escrita"] = None if escrita == sozinha else escrita           # na definição, para o refazer do modelo a respeitar
     if outro_titulo is not None:
         _escrever(novo, nome, outro_titulo, None, p.escala_escrita)
     if outra_escala or trocas:
@@ -393,7 +411,7 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
         _escrever(novo, nome, None, float(escala) if outra_escala else p.escala, escrita)
     if outra_escala:
         _ao_lado(novo, nome, _por_baixo(doc, nome))
-    dif = dataclasses.replace(mr._diferenca(doc, novo), descricao="Propriedades da vista")
+    dif = dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO if p.criada and (outra_escala or trocas) else "Propriedades da vista")
     if not (dif.criados or dif.alterados or dif.apagados):
         raise cd.ComandoRecusado("nada mudou na vista")
     return dif

@@ -91,7 +91,7 @@ def base_do_desenho(antes, acoes=()) -> dict:
         for v in pj.projecoes(doc):                          # «Mover vista» também não é
             w = velhas.get(v["nome"])
             if w is not None and not v["nome"].startswith(pj.CRIADA) and abs(v["k"] - w["k"]) > 1e-9:      # nem a escala dela (MET.30d)
-                base |= mp.levar_gerados(era, w, v, [base[i] for i, nome in do_objeto.items() if nome == v["nome"] and i in base])
+                base |= mp.levar_gerados(era, w, v, [base[i] for i, nome in do_objeto.items() if nome == v["nome"] and i in base], doc.aplicacao)
                 continue
             dx, dy = (0.0, 0.0) if w is None else (v["o"][0] - w["o"][0], v["o"][1] - w["o"][1])
             if (dx or dy) and dif.alterados:
@@ -690,7 +690,7 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
     mapa = _Mapa(editado, ancoras, {}, fator)
     avisos: list[str] = []
     _casar_vistas(mapa, novo)
-    for nome, (k, _da_folha) in (a.get("ampliadas") or {}).items():                  # MET.30d: a vista na escala escolhida, qualquer que seja a do desenho
+    for nome, (k, *_da_folha) in (a.get("ampliadas") or {}).items():                  # MET.30d: a vista na escala escolhida, qualquer que seja a do desenho
         w = mapa.novas.get(nome)
         if w is not None:
             mapa.novas[nome] = mp.ampliar(novo, w["nome"], k * fator)
@@ -700,6 +700,7 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
             cd.aplicar(novo, pj.mover_vista(novo, w["nome"], dx * fator, dy * fator))
             mapa.novas[nome] = next(v for v in pj.projecoes(novo) if v["nome"] == w["nome"])
     # as vistas criadas, na ordem (um corte pode ter saído de outra)
+    circulos: dict[str, float] = {}
     detalhes, vivos = [], {o.id for o in editado.objetos}
     for c in a.get("criadas") or ():
         nome, pedida = pj.CRIADA + c["id"], (trocas or {}).get(c["id"], {})
@@ -711,6 +712,11 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
         dx, dy = _desvio_da_vista(mapa, editado, meio)
         try:
             if c["tipo"] == vp.DETALHE:
+                mae, dela = mapa.novas.get(c["mae"]), next((v for v in pj.projecoes(editado) if v["nome"] == c["mae"]), None)
+                r = mae["k"] / dela["k"] if mae and dela and c["mae"].startswith(pj.CRIADA) else 1.0
+                if abs(r - 1.0) > 1e-9:                      # MET.30d: a vista de onde ele sai mudou de escala: a mesma região, na escala dele
+                    c = {**c, "raio": c["raio"] * r, "k": c["k"] / r}
+                    circulos |= dict.fromkeys(c["marcas"], r)
                 detalhes.append((c, (meio[0] + dx, meio[1] + dy)))
                 _projetar_detalhe(mapa, c, detalhes[-1][1])
                 continue
@@ -740,6 +746,9 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
             refeitos[o.conjunto] = []
         else:
             levados.append(mao.objeto(o))
+    for o in levados:
+        if o.id in circulos and o.primitiva is not None and o.primitiva.raio:
+            o.primitiva.raio *= circulos[o.id]
     for c, lugar in detalhes:                                # por último: a região ampliada leva as linhas feitas à mão nela
         _refazer_detalhe(mapa, novo, levados, c, lugar, avisos)
     edicoes = _Edicoes(base, editado, novo, mapa)

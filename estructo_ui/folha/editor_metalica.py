@@ -238,7 +238,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             campos["aplicacao"] = {**copy.deepcopy(doc.aplicacao), "originais": mr.originais(self.original, doc, feitas)}
         elif doc.aplicacao != self.original.aplicacao:
             campos["aplicacao"] = doc.aplicacao
-        if self.original.desatualizado and any(d.descricao == mr.DESCRICAO for d in feitas):
+        if self.original.desatualizado and any(d.descricao in (mr.DESCRICAO, mp.DO_MODELO) for d in feitas):
             campos["desatualizado"] = False
         return campos
 
@@ -412,7 +412,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
 
         def refazer(novo, trocas):
             feito = mr.refazer(self.edificio, self.projeto.criterios, novo, mr.base_do_desenho(original, feitas), trocas)
-            avisos.extend(feito.avisos)
+            avisos.extend((["a peça mudou no modelo: o desenho inteiro é atualizado, não só esta vista"] if feito.mudou else []) + feito.avisos)
             return feito.diferenca
         if p.criada and mp.pede_modelo(p, r):
             dif = self._do_modelo(lambda: mp.alterar(doc, nome, refazer=refazer, **r), f"Refazendo {doc.nome} com o modelo de agora…")
@@ -422,7 +422,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             except cd.ComandoRecusado as recusa:
                 self.mensagem.setText(str(recusa)[0].upper() + str(recusa)[1:])
                 return False
-        if dif is None or avisos and not self.confirmar("Mudar a vista? O desenho sai de novo do modelo. Confira depois:\n\n• " + "\n• ".join(avisos)):
+        if dif is None or avisos and not self.confirmar("Mudar a vista? Ela é desenhada de novo do modelo. Confira:\n\n• " + "\n• ".join(avisos)):
             return False
         if not self.vista.executar(dif):
             return False

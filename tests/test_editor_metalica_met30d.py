@@ -292,3 +292,82 @@ def test_janela_das_propriedades(qtbot):
     j = JanelaPropriedadesDaVista(mp.Propriedades("criada x", "corte", "CORTE B-B", 5, False, True, ve=80.0), "corte B-B", 5)
     qtbot.addWidget(j)
     assert j.valores() == {"titulo": "CORTE B-B", "escala": 5.0, "escala_escrita": False, "cotas": True, "ocultas": True, "ve": 80.0}
+
+
+# --- achados da revisão independente ----------------------------------------------------------------------------------------------
+def _lugares(s) -> dict:
+    return {o.id: [tuple(map(float, q)) for q in (o.primitiva or o.anotacao).pontos] for o in s.doc.objetos}
+
+
+@pytest.mark.parametrize("nome", ["PL2", "PL3", "VG1", "Chapa CH1"])
+def test_a_escala_vai_e_volta_sem_nada_mudar_de_lugar(galpao, folhas, nome):  # noqa: F811
+    p, e = galpao
+    for v in [v["nome"] for v in pj.projecoes(folhas[nome])]:
+        s, n = Sessao(folhas[nome]), folhas[nome].escala
+        x, y = s.vista(v)["caixa"][0], s.vista(v)["caixa"][3]
+        for escala in (4 * n, n / 2, 2 * n):
+            s.fazer(mp.alterar(s.doc, v, escala=escala, escala_escrita=False))
+            assert mr.originais(s.original, s.doc, s.acoes) == []
+            assert _refeito(e, p.criterios, s.gravado())[0].igual
+        s.fazer(mp.alterar(s.doc, v, escala=n, escala_escrita=False))
+        c = s.vista(v)["caixa"]
+        if abs(c[0] - x) + abs(c[3] - y) > 1e-9:             # tinha ido para o lado
+            s.fazer(pj.mover_vista(s.doc, v, x - c[0], y - c[3]))
+        era = {o.id: [tuple(map(float, q)) for q in (o.primitiva or o.anotacao).pontos] for o in folhas[nome].objetos}
+        for i, pontos in _lugares(s).items():
+            assert pontos == [pytest.approx(q, abs=5e-6) for q in era[i]]
+
+
+def test_detalhe_de_um_corte_que_mudou_de_escala_mostra_a_mesma_regiao(galpao, folhas, pecas):  # noqa: F811
+    s, _n = _corte_da_viga(folhas, pecas)
+    corte, c = _criada(s), s.vista(_criada(s))["caixa"]
+    s.usar("Vista de detalhe", (c[0], c[3]), (c[0] + 0.05, c[3]), (4.0, -2.0), fator=2.0)
+    detalhe, marcas = _criada(s), s.doc.aplicacao["criadas"][-1]["marcas"]
+    for escala, raio in ((10, 0.025), (2, 0.125)):           # 50 mm da peça num desenho em 1:5
+        s.fazer(mp.alterar(s.doc, corte, escala=escala, refazer=_refazer(s, galpao)))
+        d = next(x for x in s.doc.aplicacao["criadas"] if pj.CRIADA + x["id"] == detalhe)
+        assert d["raio"] == pytest.approx(raio) and mp.ler(s.doc, detalhe).escala == 2.5
+        assert _lados(s.vista(detalhe)) == pytest.approx([0.2, 0.2], abs=1e-6)                      # 2 × 50 mm × 5/2,5
+        assert [o.primitiva.raio for o in s.doc.objetos if o.id in marcas and o.primitiva is not None and o.primitiva.tipo == "Círculo"] == [pytest.approx(raio)]
+
+
+def test_corte_criado_em_outra_escala_sem_a_escala_escrita(galpao, folhas, pecas):  # noqa: F811
+    s, _n = _corte_da_viga(folhas, pecas)
+    s.fazer(mp.alterar(s.doc, _criada(s), escala=2, escala_escrita=False, refazer=_refazer(s, galpao)))
+    assert not mp.ler(s.doc, _criada(s)).escala_escrita
+
+
+def test_modelo_mudado_pergunta_antes(editor, outro_modelo):  # noqa: F811
+    from estructo_ui.folha.editor_metalica import CORTE
+    v = editor.vista
+    a = next(x["caixa"] for x in v.doc.aplicacao["projecoes"] if x["nome"] == "alma")
+    assert v.iniciar_ferramenta(CORTE, peca=editor.peca_do_modelo())
+    for q in ((a[0] + 0.1, a[1] - 0.02), (a[0] + 0.1, a[3] + 0.02), (a[0], a[1]), (2.0, -2.0)):
+        v.clicar_ponto(q)
+    v.doc.aplicacao["ancoras"]["corpos"][1][5] += 5.0        # como se a chapa de topo tivesse outra espessura quando se desenhou
+    perguntas, antes = [], copy.deepcopy(v.doc)
+    editor.confirmar = lambda t: perguntas.append(t) or False
+    editor.perguntar_propriedades_da_vista = lambda p, _n: {"titulo": p.titulo, "escala": 2.0, "escala_escrita": True}
+    assert not editor.propriedades_da_vista(pj.CRIADA + v.doc.aplicacao["criadas"][0]["id"])
+    assert "mudou no modelo" in perguntas[0] and v.doc.objetos == antes.objetos
+
+
+def test_janela_devolve_o_que_nao_se_mexeu(qtbot):
+    from estructo_ui.janelas.desenho_metalica import JanelaPropriedadesDaVista
+    p = mp.Propriedades("criada x", "corte", "CORTE B-B", 18.75, True, True, ve=66.5)
+    j = JanelaPropriedadesDaVista(p, "corte B-B", 25)
+    qtbot.addWidget(j)
+    j.titulo.setText("OUTRO")
+    assert (j.valores()["escala"], j.valores()["ve"]) == (18.75, 66.5) and not mp.pede_modelo(p, j.valores())
+    for texto, escala in (("1:2.5", 2.5), ("1:2,5", 2.5), ("1:1.000", 1000.0), ("7.5", 7.5)):
+        j.escala.setEditText(texto)
+        assert j._escala() == escala
+
+
+def test_vista_3d_muda_de_escala(galpao, folhas, pecas):  # noqa: F811
+    s = Sessao(folhas["VG1"])
+    s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], olhar="Isométrica SO", escala=20)
+    antes = _lados(s.vista(_criada(s)))
+    s.fazer(mp.alterar(s.doc, _criada(s), titulo="PERSPECTIVA", escala=10, refazer=_refazer(s, galpao)))
+    p = mp.ler(s.doc, _criada(s))
+    assert (p.tipo, p.titulo, p.escala) == ("3d", "PERSPECTIVA", 10) and _lados(s.vista(_criada(s))) == pytest.approx([2 * x for x in antes], abs=1e-3)

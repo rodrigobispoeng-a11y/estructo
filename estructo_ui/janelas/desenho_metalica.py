@@ -3,6 +3,7 @@ modelo. Só leem e devolvem valores."""
 from __future__ import annotations
 
 import math
+import re
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
@@ -435,6 +436,7 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
         for e in sorted({*vp.ESCALAS, escala_do_desenho, p.escala}):
             self.escala.addItem(f"1:{escrever(e)}" + (" (a do desenho)" if e == escala_do_desenho else ""), e)
         self.escala.setCurrentIndex(self.escala.findData(p.escala))
+        self._como_estava = self.escala.currentText()
         form.addRow("Escala", self.escala)
         self.mostrar_escala = QCheckBox("Escrever a escala embaixo do título")
         self.mostrar_escala.setObjectName("mostrarEscala")
@@ -453,7 +455,7 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
             self.distancia = QDoubleSpinBox()
             self.distancia.setObjectName("distanciaDoCorte")
             self.distancia.setRange(1.0, 100000.0)
-            self.distancia.setDecimals(0)
+            self.distancia.setDecimals(1)
             self.distancia.setSuffix(" mm")
             self.distancia.setValue(p.ve or 100.0)
             self.distancia.setEnabled(p.ve > 0)
@@ -466,7 +468,11 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
 
     def _escala(self) -> float | None:
         """O número escrito: «1:7,5» ou «7,5»."""
-        texto = self.escala.currentText().split("(")[0].strip().removeprefix("1:").strip().replace(".", "").replace(",", ".")
+        if self.escala.currentText() == self._como_estava:   # sem arredondar a que não se mexeu
+            return float(self._p.escala)
+        texto = self.escala.currentText().split("(")[0].strip().removeprefix("1:").strip()
+        if "," in texto or re.fullmatch(r"\d{1,3}(\.\d{3})+", texto):                                # o ponto separa os milhares
+            texto = texto.replace(".", "").replace(",", ".")
         try:
             return round(float(texto), 1)                    # como o desenho a escreve
         except ValueError:

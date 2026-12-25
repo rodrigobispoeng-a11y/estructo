@@ -287,6 +287,9 @@ def mover_vista(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
             for campo in ("linha", "centro"):
                 if campo in c:
                     c[campo] = [[round(q[0] + dx, 6), round(q[1] + dy, 6)] for q in c[campo]]
+    if nome in (depois.get("ampliadas") or {}):              # MET.30d: as âncoras dos textos dela vão junto
+        k, da_folha, ancoras = depois["ampliadas"][nome]
+        depois["ampliadas"] = {**depois["ampliadas"], nome: [k, da_folha, {i: [round(x + dx, 7), round(y + dy, 7)] for i, (x, y) in ancoras.items()}]}
     if not nome.startswith(CRIADA):
         x, y = (depois.get("deslocadas") or {}).get(nome, (0.0, 0.0))
         depois["deslocadas"] = {**(depois.get("deslocadas") or {}), nome: [round(x + dx, 6), round(y + dy, 6)]}

@@ -64,6 +64,7 @@ def main(pasta: Path) -> None:
     v.close()
     p, e = galpao()
     e.pilares[1].calice_interface = ca.RUGOSA
+    e.pavimentos[0].sapatas[1].altura_borda = 0.30          # P3: sapata chanfrada
     docs, avisos = calices_do_modelo.documentos(p, e)
     print("\n".join(avisos))
     for d in docs:

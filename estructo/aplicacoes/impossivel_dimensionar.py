@@ -409,8 +409,9 @@ def de_calice(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: st
     lado = min(max(d.lado_x, d.ext_x), d.ext_x + 1.0)
     topo, e, i, b = d.altura + d.colarinho, d.ext_x / 2, d.furo_x / 2, lado / 2
     fundo = max(d.fundo, 0.0)
-    corte = [(-b, 0.0), (b, 0.0), (b, d.altura), (e, d.altura), (e, topo), (i, topo), (i, fundo), (-i, fundo), (-i, topo), (-e, topo),
-             (-e, d.altura), (-b, d.altura)]
+    hb, plano = d.topo_da_base("x", b), min(max(e, d.plataforma_x / 2), b)                   # a rampa da sapata chanfrada
+    corte = [(-b, 0.0), (b, 0.0), (b, hb), (plano, d.altura), (e, d.altura), (e, topo), (i, topo), (i, fundo), (-i, fundo), (-i, topo), (-e, topo),
+             (-e, d.altura), (-plano, d.altura), (-b, hb)]
     pe = topo - d.lemb
     vistas = [Vista("PLANTA", contornos=[centrado(d.ext_x, d.ext_y), centrado(d.furo_x, d.furo_y)], pilares=[centrado(d.hx, d.hy)]),
               Vista("CORTE", contornos=[corte], pilares=[_ret(-d.hx / 2, pe, d.hx / 2, topo + 0.2)])]

@@ -13,7 +13,8 @@ Horizontal principal, no terço de cima: H/2 em cada parede longitudinal.
 Vertical: lisa ou rugosa, a parede longitudinal é um consolo engastado no bloco (biela e tirante; acima de tan β = 1, também viga);
   com chaves, flexocompressão da seção vazada com Mbd = Md + Vd·Lemb.
 Suspensão sob a base do pilar: As = α·Nd/fyd (lisa ou rugosa). Mínimo de cada direção: 0,25 % da parede (7.7.5).
-Punção do fundo: na montagem, com o pilar sobre o fundo; em uso, (1 − α)·Nd na área do pilar ou, com chaves, Nd na área do colarinho.
+Punção do fundo: na montagem, com o pilar sobre o fundo; em uso, (1 − α)·Nd na área do pilar ou, com chaves, Nd na altura toda da
+fundação, na área do furo mais o que o colarinho espalha a 45° até a face dele. Na flexão do colarinho com chaves, Nd entra sem γn: ela alivia.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ BITOLAS_CANTO = (10.0, 12.5, 16.0, 20.0, 25.0)
 BITOLAS_PAREDE = (6.3, 8.0, 10.0, 12.5, 16.0)
 BITOLAS_SUSPENSAO = (8.0, 10.0, 12.5, 16.0, 20.0)
 BARRAS_NO_CANTO = 4
+ANCORAGEM = "Ancoragem da barra "                   # a verificação do pilar, não do colarinho
 S_PRINCIPAL, S_SECUNDARIA = 0.10, 0.20               # m, maiores espaçamentos
 S_MIN = 0.05
 MUITO_CURTO, CURTO, LONGO = "muito curto", "curto", "longo"
@@ -82,6 +84,9 @@ class DadosCalice:
     gama_n: float = 1.2           # coeficiente de ajustamento (7.7.1.2)
     somar_direcoes: bool = False  # as barras de canto levam as duas direções da mesma combinação
     cargas: tuple[Carga, ...] = (Carga(600.0, 120.0, 30.0, 60.0, 15.0),)
+    altura_borda: float = 0.0     # m, da sapata chanfrada; 0 = topo reto
+    plataforma_x: float = 0.0     # m, lados do topo plano da sapata chanfrada
+    plataforma_y: float = 0.0
 
     @property
     def furo_x(self) -> float:
@@ -113,6 +118,14 @@ class DadosCalice:
     def fundo(self) -> float:
         """Espessura do concreto sob o furo (m)."""
         return self.colarinho + self.altura - self.furo
+
+    def topo_da_base(self, direcao: str, x: float) -> float:
+        """Altura (m) da fundação a `x` do eixo do pilar: na chanfrada, a rampa sai da plataforma ou da face do colarinho, o que for mais longe."""
+        plano = max(self.ext(direcao), self.plataforma_x if direcao == X else self.plataforma_y) / 2
+        fim = (self.lado_x if direcao == X else self.lado_y) / 2
+        if not 0 < self.altura_borda < self.altura or x <= plano or fim <= plano:
+            return self.altura
+        return self.altura - (self.altura - self.altura_borda) * min((x - plano) / (fim - plano), 1.0)
 
     def lados(self, direcao: str) -> tuple[float, float]:
         """(h no plano do momento, b perpendicular) do pilar."""
@@ -366,19 +379,21 @@ def _puncoes(d: DadosCalice) -> list[Puncao]:
     fcd, saida = d.fck / anc.GAMA_C, []
     rd2 = 0.27 * (1 - d.fck / 250.0) * fcd
     n = max((c.n for c in d.cargas), default=0.0)
-    casos = [("na montagem", d.n_montagem, d.hx, d.hy, d.fundo)] if d.n_montagem > 0 else []
+    casos = [("na montagem", d.n_montagem, d.hx, d.hy, d.fundo, d.fundo)] if d.n_montagem > 0 else []
     if d.interface == CHAVES:                        # pilar, enchimento e colarinho juntos sobre o bloco
-        casos.append(("em uso", n, d.ext_x, d.ext_y, d.altura if d.colarinho > 0 else d.fundo))
+        abre, borda = 2 * min(d.colarinho, d.hc), min(d.altura_borda or d.altura, d.altura)
+        casos.append(("em uso", n, d.furo_x + abre, d.furo_y + abre, d.altura, borda))
     else:
-        casos.append(("em uso", (1 - d.alfa) * n, d.hx, d.hy, d.fundo))
-    for nome, f, x, y, alt in casos:
+        casos.append(("em uso", (1 - d.alfa) * n, d.hx, d.hy, d.fundo, d.fundo))
+    for nome, f, x, y, alt, alt_2d in casos:
         util = alt - d.cobrimento_fundo - 0.01
         if f <= 0:
             continue
         u = 2 * (x + y)
         saida.append(Puncao(f"Punção do fundo {nome}, junto da área carregada", f, u, util, f / (u * util) / 1000.0, rd2))
+        util = alt_2d - d.cobrimento_fundo - 0.01     # na chanfrada com chaves, a da borda: a favor da segurança
         r = 2 * util
-        if d.lado_x < x + 2 * r or d.lado_y < y + 2 * r:
+        if util <= 0 or d.lado_x < x + 2 * r or d.lado_y < y + 2 * r:
             continue
         if d.estacas:
             fora = sum(not _dentro(e, x, y, r) for e in d.estacas) / len(d.estacas)
@@ -513,10 +528,18 @@ def calcular(d: DadosCalice) -> ResultadoCalice:
     avisos = []
     if d.phi_pilar > 0:
         lb = anc.lb(d.fck_pilar, d.phi_pilar) / 1000.0
-        lista.append(Verificacao(f"Ancoragem da barra ø{texto(d.phi_pilar)} do pilar", 100 * lb, 100 * d.lemb, "cm"))
-        if d.interface != CHAVES and lb > d.lemb / 2 + 1e-9:
-            avisos.append(f"A ancoragem das barras do pilar conta a partir da metade do embutimento: ø{texto(d.phi_pilar)} pede "
-                          f"{texto(100 * lb, 0)} cm e tem {texto(50 * d.lemb, 0)} cm. Use gancho na ponta, bitola menor ou mais embutimento.")
+        tem = d.lemb if d.interface == CHAVES else d.lemb / 2                     # 7.7.5
+        lista.append(Verificacao(f"{ANCORAGEM}ø{texto(d.phi_pilar)} do pilar", 100 * lb, 100 * tem, "cm"))
+        if lb > tem + 1e-9:
+            avisos.append(f"A barra ø{texto(d.phi_pilar)} do pilar pede {texto(100 * lb, 0)} cm de ancoragem reta, ou {texto(70 * lb, 0)} cm com "
+                          f"gancho na ponta, e o cálice dá {texto(100 * tem, 0)} cm" + ("" if d.interface == CHAVES else
+                                                                                       " (a segunda metade do embutimento)") +
+                          ": use gancho, bitola menor ou mais embutimento.")
+    if n_susp:
+        lb = anc.lb_nec(d.fck, phi_susp, min(as_susp / (4 * n_susp * _area(phi_susp)), 1.0)) / 1000.0
+        if lb > d.lemb - d.cobrimento + 1e-9:
+            avisos.append(f"A suspensão ø{texto(phi_susp)} pede {texto(100 * lb, 0)} cm de ancoragem acima da base do pilar e tem "
+                          f"{texto(100 * (d.lemb - d.cobrimento), 0)} cm: aumente o embutimento.")
     if d.lemb > LEMB_ESTUDO + 1e-9:
         avisos.append("Embutimento acima de 180 cm: a NBR 9062 pede estudo próprio.")
     if n_max > 0 and min(c.n for c in d.cargas) < 0:

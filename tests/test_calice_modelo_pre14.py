@@ -169,3 +169,50 @@ def test_documento(campos):
     assert "CÁLICE P1" in textos and "Planta de armadura" in textos and "RESUMO DE AÇO" in textos
     titulo = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "CÁLICE P1")
     assert titulo.altura_texto == pytest.approx(4.0)
+
+
+def test_estaca_embutida_e_cobrimento_da_fundacao():
+    p, e = galpao()
+    e.pavimentos[0].blocos[0].embutimento = 0.10
+    e.pavimentos[0].sapatas[0].cobrimento = 0.04
+    a, b, _c = cm.calcular(p, e)
+    assert (a.dados.cobrimento_fundo, b.dados.cobrimento_fundo) == pytest.approx((0.04, 0.10))
+
+
+def test_sapata_chanfrada_sai_com_a_rampa_e_o_aviso():
+    """Base de 2,00 com 70 cm no topo e 25 na borda, topo plano a 5 cm do pilar (50 x 50) e colarinho de 90: faltam 20 cm. A rampa vai de 45 a
+    100 cm do eixo; a 75 cm, 70 − 45·30/55 = 45,45 cm."""
+    p, e = galpao()
+    e.pavimentos[0].sapatas[0].altura_borda = 0.25
+    docs, avisos = cm.documentos(p, e)
+    assert {d.nome for d in docs} == {"P1", "P2=P3"}
+    assert any(a.startswith("P1, cálice: o topo plano") and "20 cm" in a for a in avisos)
+    d = cm.calcular(p, e)[0].dados
+    assert (d.altura_borda, d.plataforma_x, d.plataforma_y) == pytest.approx((0.25, 0.50, 0.50))
+    assert [d.topo_da_base("x", x) for x in (0.45, 0.75, 1.0)] == pytest.approx([0.70, 0.45454, 0.25], abs=1e-4)
+
+
+def test_colarinhos_que_se_cruzam():
+    p, e = galpao()
+    fund, vizinho = e.pavimentos[0], e.pilares[2]
+    vizinho.x, vizinho.y = e.pilares[1].x + 0.60, e.pilares[1].y         # junta de dilatação: colarinhos de 90 cm
+    acoes = {q.id: [("c", Esforcos(500.0, 0, 0, 0, 0, 0))] for q in e.pilares}
+    fund.sapatas[1].origem = (vizinho.x, vizinho.y)
+    guarda = type("G", (), {"bases": acoes})()
+    a, b, c = cm.calcular(p, e, sapatas=guarda, blocos=guarda)
+    assert not a.motivo and "cruza o de P3" in b.motivo and "cruza o de P2" in c.motivo
+
+
+def test_cada_pilar_com_as_acoes_da_fundacao_dele():
+    p, e = galpao()
+    s, b = (type("G", (), {"bases": {q.id: [("c", Esforcos(n, 0, 0, 0, 0, 0))] for q in e.pilares}})() for n in (111.0, 222.0))
+    assert [x.dados.cargas[0].n for x in cm.calcular(p, e, sapatas=s, blocos=b)] == [111.0, 222.0, 111.0]
+
+
+def test_sem_fundacao_e_topo_acima_do_nivel():
+    p, e = galpao()
+    e.pavimentos[0].blocos[0].desnivel_topo = -0.10
+    acoes = type("G", (), {"bases": {q.id: [("c", Esforcos(500.0, 0, 0, 0, 0, 0))] for q in e.pilares}})()
+    del e.pavimentos[0].sapatas[0]
+    a, b, c = cm.calcular(p, e, sapatas=acoes, blocos=acoes)
+    assert "nem em sapata" in a.aviso and "10 cm acima do nível" in b.aviso and not c.aviso

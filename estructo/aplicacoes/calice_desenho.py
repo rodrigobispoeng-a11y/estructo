@@ -301,11 +301,14 @@ def _corte(f: _Folha, r, direcao: str, base, forma: bool, pos=()) -> None:
         return cx + f.sec(x), base[1] + f.sec(z)
     h, topo = d.altura, d.altura + d.colarinho
     fundo = d.fundo
-    perfil = [P(-borda, h), P(-e, h), P(-e, topo), P(-i, topo), P(-i, fundo), P(i, fundo), P(i, topo), P(e, topo), P(e, h), P(borda, h)]
+    hb = d.topo_da_base(direcao, borda)              # chanfrada: a rampa a partir do topo plano
+    plano = min(max(e, (d.plataforma_x if direcao == ca.X else d.plataforma_y) / 2), borda) if hb < h else e
+    direita = [(i, fundo), (i, topo), (e, topo), (e, h), *([(plano, h)] if plano > e else []), (borda, hb)]
+    perfil = [P(-x, z) for x, z in reversed(direita)] + [P(x, z) for x, z in direita]
     f.poli(vd.N_TEXTOS, perfil)
     f.linha(vd.N_TEXTOS, P(-borda, 0), P(borda, 0))
     for s in (-1, 1):
-        a, b = P(s * borda, 0), P(s * borda, h)
+        a, b = P(s * borda, 0), P(s * borda, hb)
         f.linha(vd.N_TEXTOS, a, b) if real else _ruptura(f, a, b)
     if forma:
         hp = d.lados(direcao)[0] / 2

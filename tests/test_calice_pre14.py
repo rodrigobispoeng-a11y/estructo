@@ -181,3 +181,40 @@ def test_area_da_base_na_puncao():
     d = com(colarinho=0.6, altura=0.5, lado_x=3.0, lado_y=3.0, area=18.0)
     p = {q.nome: q for q in ca.calcular(d).puncoes}["Punção do fundo em uso, a 2d"]
     assert p.f == pytest.approx(150 * (1 - 1.2216 / 18), rel=1e-4)
+
+
+def test_puncao_com_a_estaca_embutida():
+    """Pilar 40 x 40, fundo de 25 cm, estacas embutidas 10 cm: d = 25 − 10 − 1 = 14 cm; u = 1,60 + 4π·0,14 = 3,359 m;
+    τ = 0,6·400/(3,359·0,14) = 510 kPa contra 0,13·2·(100·0,0015·25)^(1/3) = 0,404 MPa."""
+    estacas = ((-0.7, -0.7), (0.7, -0.7), (0.7, 0.7), (-0.7, 0.7))
+    d = ca.DadosCalice(cobrimento_fundo=0.10, estacas=estacas, cargas=(ca.Carga(400.0),))
+    p = next(q for q in ca.calcular(d).puncoes if q.nome.endswith("a 2d"))
+    assert (p.d, p.u) == pytest.approx((0.14, 3.3593), rel=1e-4) and (p.tau, p.limite) == pytest.approx((0.5103, 0.4040), rel=1e-3)
+
+
+@pytest.mark.parametrize("interface, tem", [(ca.LISA, 40.0), (ca.RUGOSA, 40.0), (ca.CHAVES, 80.0)])
+def test_ancoragem_da_barra_do_pilar(interface, tem):
+    """7.7.5: a partir de 0,5·Lemb em lisa e rugosa, o embutimento todo com chaves. ø16 no C40: fbd = 2,25·0,7·0,3·40^(2/3)/1,4 = 3,947 MPa;
+    lb = 1,6/4 · 434,8/3,947 = 44,1 cm."""
+    r = ca.calcular(ca.DadosCalice(interface=interface, phi_pilar=16.0))
+    v = next(q for q in r.verificacoes if q.nome.startswith(ca.ANCORAGEM))
+    assert (v.solicitante, v.limite) == pytest.approx((44.06, tem), rel=1e-3) and v.ok == (interface == ca.CHAVES)
+    assert any("com gancho" in a for a in r.avisos) == (not v.ok)
+
+
+def test_puncao_com_chaves_cresce_com_o_colarinho():
+    """A área carregada vai do furo (50 x 50) à face do colarinho (90 x 90) quando ele sobe a espessura da parede, sem salto; d = 1,20 − 0,06."""
+    def u(colarinho):
+        d = ca.DadosCalice(interface=ca.CHAVES, colarinho=colarinho, altura=1.20)
+        q = ca.calcular(d).puncoes[0]
+        assert q.d == pytest.approx(1.14)
+        return q.u
+    assert [u(c) for c in (0.0, 0.01, 0.20, 0.45)] == pytest.approx([2.0, 2.08, 3.6, 3.6])
+
+
+def test_suspensao_sem_ancoragem_avisa():
+    """Pilar 30 x 30, embutimento de 45 cm, Nd = 1200 kN: As = 1,2·0,4·1200/43,48 = 13,25 cm²."""
+    r = ca.calcular(ca.DadosCalice(hx=0.30, hy=0.30, lemb=0.45, colarinho=0.20, cargas=(ca.Carga(1200.0),)))
+    uso = r.as_susp / r.as_susp_ef
+    lb = max(uso * 10 * r.phi_susp / 4 * 434.78 / 2.886, 0) / 100       # C25: fbd = 2,886 MPa
+    assert r.as_susp == pytest.approx(13.25, abs=0.01) and any("suspensão" in a for a in r.avisos) == (lb > 42)

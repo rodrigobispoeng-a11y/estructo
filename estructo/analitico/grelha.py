@@ -57,7 +57,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import (ALVEOLAR, APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
                                        secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
-from estructo.modelo.pre_moldado import fck_final_da_peca
+from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
 
 _LOG_GRELHA = logging.getLogger(__name__)
 
@@ -322,6 +322,7 @@ class _Gerador:
         self.vinculos: dict[str, ct.Vinculo] = {}
         self.diag: list[ct.Diagnostico] = []
         self.material = f"C{edificio.fck_do_pavimento(self.pav):g}"
+        self._fck_da_laje = self.fcks_das_vigotas()       # PRE.8e: laje → fck, quando não é o do pavimento
         self.pilares: list[tuple] = []        # (pilar, polígono, centroide) dos que apoiam a planta
         self.leitura: dict[str, object] = {}   # pilar → leitura na planta de referência (vínculo e molas, S.2b2b)
         self.vigas: list[tuple] = []          # (viga, resolvida, eixo analítico)
@@ -383,10 +384,21 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
+    def fcks_das_vigotas(self) -> dict[str, float]:
+        """PRE.8e (D-3310): a laje treliçada do edifício pré-moldado com vigota mais fraca que a capa trabalha com o fck da vigota."""
+        if not e_pre_moldado(self.ed):
+            return {}
+        fck = float(self.ed.pre_moldado.laje.fck)
+        if fck >= float(self.ed.fck_do_pavimento(self.pav)):
+            return {}
+        return {laje.id: fck for laje in self.pav.lajes if pt.ler(laje, self.pav.id, self.k).tipo == "Treliçada"}
+
     def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None,
               fi=1.0) -> None:
         if ni == nj:
             return
+        if tipo == "grelha_laje" and origem and origem[0].elemento_id in self._fck_da_laje:
+            material = f"C{self._fck_da_laje[origem[0].elemento_id]:g}"
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
         if ident in self._ids_barras:
             # D-2706: duas linhas da mesma laje a menos da precisão dos nós dão duas barras entre os mesmos nós; com o
@@ -6498,6 +6510,7 @@ class _Gerador:
         if rigid is not None:
             materiais.append(rigid)
         pecas = {f"C{f:g}": f for _v, r, _e in self.vigas if (f := fck_final_da_peca(self.ed, r, "Viga")) is not None}
+        pecas |= {f"C{f:g}": f for f in self._fck_da_laje.values()}
         materiais += [ct.MaterialAnalitico(m, f) for m, f in sorted(pecas.items()) if m != self.material]
         if any(r.perfil for _v, r, _e in self.vigas) or any(self.perfil_do_pilar(p) for p, _poli, _c in self.pilares):
             materiais.append(aco.material())

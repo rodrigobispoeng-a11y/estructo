@@ -1,0 +1,129 @@
+"""TK.1: BIM › Tekla › Importar e Enviar, com um Tekla de mentira no lugar da ligação."""
+from __future__ import annotations
+
+import pytest
+
+from estructo.tekla.enviar import edificio_para_tekla
+from estructo.tekla.ponte_windows import ErroDoTekla
+from estructo_ui import comandos_tekla
+from estructo_ui.janelas.tekla import DialogoTekla
+from tekla_de_mentira import edificio_metalico, leitura
+from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
+
+
+class Ponte:
+    """Guarda o que foi enviado e o devolve na leitura."""
+
+    def __init__(self, envio=None, estado=None):
+        self.envio, self.recebido = envio, None
+        self._estado = estado or {"ligado": True, "versao": "2025", "modelo": "EST-1.db1", "pasta": "C:/M/EST-1", "pecas": 12,
+                                  "elementos": {"x": 12}}
+
+    def estado(self):
+        return self._estado
+
+    def catalogo(self):
+        return None
+
+    def ler(self):
+        return leitura(self.envio)
+
+    def gravar(self, dados):
+        self.recebido = dados
+        return {"criadas": len(dados["pecas"]), "atualizadas": 0, "apagadas": 0, "fora_do_estructo": ["V9"], "avisos": ["um aviso"],
+                "tekla": {"modelo": "EST-1.db1"}}
+
+
+@pytest.fixture
+def janela(janela_planta, monkeypatch):  # noqa: F811
+    j = janela_planta[0]
+    j.mostrado = []
+    j.comandos_modelador.mostrar_consulta = lambda titulo, linhas, nota="": j.mostrado.append((titulo, dict(linhas), nota))
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False))
+    j.pode_descartar_alteracoes = lambda: True
+    return j
+
+
+def test_comandos_registrados(janela):
+    assert janela.registro.implementado("bim.importar_tekla") and janela.registro.implementado("bim.enviar_tekla")
+
+
+def test_importar_abre_obra_nova(janela):
+    aberta = janela.projeto
+    assert comandos_tekla.importar(janela, Ponte(edificio_para_tekla(edificio_metalico())))
+    assert janela.projeto is not aberta and janela.projeto.obra.nome == "OBRA-1"
+    novo = janela.projeto.edificios[0]
+    esperado = edificio_metalico()
+    assert len(novo.pilares) == len(esperado.pilares) and len(novo.barras_metalicas) == len(esperado.barras_metalicas)
+    titulo, linhas, nota = janela.mostrado[-1]
+    assert titulo == "Importar do Tekla: OBRA-1" and "cargas" in linhas["Aviso 1"] and "EST-1" not in titulo
+    assert "obra nova" in nota
+
+
+def test_importar_sem_descartar_mantem_a_obra(janela):
+    aberta = janela.projeto
+    janela.pode_descartar_alteracoes = lambda: False
+    assert not comandos_tekla.importar(janela, Ponte(edificio_para_tekla(edificio_metalico())))
+    assert janela.projeto is aberta
+
+
+def test_falha_do_tekla_e_explicada_e_nada_muda(janela):
+    aberta, ponte = janela.projeto, Ponte()
+
+    def falha(*_):
+        raise ErroDoTekla("O Tekla não respondeu.")
+    ponte.ler = ponte.gravar = falha
+    assert not comandos_tekla.importar(janela, ponte) and not comandos_tekla.enviar(janela, ponte)
+    assert janela.projeto is aberta
+    assert [list(linhas.values()) for _, linhas, _ in janela.mostrado] == [["O Tekla não respondeu."]] * 2
+
+
+def test_enviar_manda_o_edificio_de_trabalho(janela, monkeypatch):
+    ponte, e = Ponte(), janela._edificio_de_trabalho()
+    assert comandos_tekla.enviar(janela, ponte)
+    assert ponte.recebido["pecas"] == edificio_para_tekla(e)["pecas"] and ponte.recebido["apagar_sobras"] is False
+    titulo, linhas, nota = janela.mostrado[-1]
+    assert linhas["Modelo no Tekla"] == "EST-1" and linhas["Peças criadas"] == str(len(ponte.recebido["pecas"]))
+    assert linhas["Aviso 1"] == "um aviso" and linhas["Aviso 2"].startswith("1 peça(s) enviadas antes")
+    assert "salve-o no Tekla" in nota
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: None)
+    assert not comandos_tekla.enviar(janela, ponte)
+
+
+@pytest.mark.parametrize("estado,importa,envia,aviso", [
+    ({"ligado": False}, False, False, "Abra o Tekla"),
+    ({"ligado": True, "versao": "2025", "modelo": ""}, False, False, "Abra o Tekla"),
+    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 0, "elementos": {}}, False, True, ""),
+    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 5, "elementos": {"x": 2}}, True, True, "5 peça(s) que não são deste edifício"),
+])
+def test_janela_so_libera_com_modelo_aberto(qtbot, estado, importa, envia, aviso):
+    for modo, libera in (("importar", importa), ("enviar", envia)):
+        d = DialogoTekla(modo, Ponte(estado=estado), edificio_metalico())
+        qtbot.addWidget(d)
+        assert not d.concluir.isEnabled()
+        d.verificar()
+        assert d.concluir.isEnabled() is libera
+        if modo == "enviar":
+            assert aviso in d.aviso.text()
+        elif libera:
+            assert d.nome.text() == "M"
+
+
+def test_segundo_envio_do_mesmo_edificio_nao_avisa_de_dobro(qtbot):
+    e = edificio_metalico()
+    d = DialogoTekla("enviar", Ponte(estado={"ligado": True, "modelo": "M.db1", "pecas": 3, "elementos": {e.pilares[0].id: 3}}), e)
+    qtbot.addWidget(d)
+    d.verificar()
+    assert not d.aviso.text() and d.pecas.text() == "3, sendo 3 do Estructo"
+
+
+def test_janela_explica_a_falha(qtbot):
+    ponte = Ponte()
+
+    def falha():
+        raise ErroDoTekla("O Tekla Structures não está instalado neste computador.")
+    ponte.estado = falha
+    d = DialogoTekla("importar", ponte)
+    qtbot.addWidget(d)
+    d.verificar()
+    assert "não está instalado" in d.aviso.text() and not d.concluir.isEnabled()

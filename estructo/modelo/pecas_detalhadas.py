@@ -71,7 +71,7 @@ class ParafusoDetalhado:
 @dataclass
 class DetalhamentoMetalico:
     nome: str = "Estrutura metálica"
-    prefixo: str = ""                                 # o que as marcas têm em comum e a prancha põe só na legenda («AGP-»)
+    prefixo: str = ""                                 # o que as marcas têm em comum e a prancha põe só na legenda
     pecas: list[PecaDetalhada] = field(default_factory=list)
     parafusos: list[ParafusoDetalhado] = field(default_factory=list)
     assinaturas: dict[str, str] = field(default_factory=dict)             # id do elemento → como ele estava no modelo ao detalhar

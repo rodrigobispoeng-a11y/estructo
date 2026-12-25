@@ -90,6 +90,8 @@ def _mesmos(ps, qs) -> bool:
     if len(ps) != len(qs):
         return False
     a, b = np.array(ps, float), np.array(qs, float)
+    if not len(a) or not len(b):
+        return len(a) == len(b)
     return bool((np.linalg.norm(a[:, None] - b[None], axis=2).min(1) < IGUAL).all())
 
 

@@ -202,6 +202,27 @@ def _entre(secao, baixo: float, alto: float) -> list:
     return list(q.exterior.coords)[:-1]
 
 
+def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
+    """O pilar detalhado num arquivo sem as fundações: um bloco nominal sob a placa dele, como na base pelos critérios."""
+    for q in cena.pilares:
+        pe = q.ponto(q.s0)
+        if any((b.caixa[0][:2] - 1 < pe[:2]).all() and (pe[:2] < b.caixa[1][:2] + 1).all() and abs(b.caixa[1][2] - pe[2]) < 400 for b in cena.blocos):
+            continue
+        chapas = [c for c in q.corpos if c.tipo == pd.CHAPA and c.caixa[0][2] < pe[2] + 5 and c.caixa[1][2] - c.caixa[0][2] < 80]
+        if not chapas or abs(q.R[2, 0]) < 0.95:
+            continue
+        c = min(chapas, key=lambda c: c.caixa[0][2])
+        lo, hi = c.caixa
+        a, h = FORA_DA_BASE, r.embutimento + COBRE_O_CHUMBADOR
+        meia = np.abs((np.vstack(c.faces) - pe) @ q.R[:, 1:]).max(0) + a
+        topo = float(lo[2])
+        eixos = np.column_stack([q.R[:, 1], q.R[:, 2], np.cross(q.R[:, 1], q.R[:, 2])])
+        if eixos[2, 2] < 0:
+            eixos = np.column_stack([q.R[:, 1], -q.R[:, 2], -eixos[:, 2]])
+        cena.blocos.append(vs.prisma([(-meia[0], -meia[1]), (meia[0], -meia[1]), (meia[0], meia[1]), (-meia[0], meia[1])], -h, 0.0, eixos,
+                                     np.array([pe[0], pe[1], topo]), tipo=pd.CONCRETO, dados="nominal"))
+
+
 def corpo_da_parte(q: fb.Parte) -> vs.Corpo:
     s0, s1, u0, u1, v0, v1 = q.caixa
     k = q.normal
@@ -342,6 +363,8 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         cobre |= _das_detalhadas(cena, d, pd.vencidos(edificio, d))
     if f is not None:
         _dos_criterios(cena, edificio, f, r, cobre)
+    if r is not None:
+        _blocos_que_faltam(cena, r)
     _ligar(cena)
     return cena
 

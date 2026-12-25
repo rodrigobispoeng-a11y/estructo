@@ -69,7 +69,10 @@ def _corpos(caminho: str) -> list[_Corpo]:
     import ifcopenshell
     import ifcopenshell.util.placement as up
     import ifcopenshell.util.unit as uu
-    f = ifcopenshell.open(caminho)
+    try:
+        f = ifcopenshell.open(caminho)
+    except (OSError, ifcopenshell.Error) as erro:
+        raise ErroIFCMetalico(f"o arquivo não abre como IFC ({erro}).") from erro
     escala = uu.calculate_unit_scale(f) * 1000.0
     dono = {}
     for r in f.by_type("IfcRelAggregates"):

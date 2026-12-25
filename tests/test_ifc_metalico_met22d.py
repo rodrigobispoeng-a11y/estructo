@@ -129,3 +129,35 @@ def test_trechos_interrompidos_guardam_o_que_se_detalha(lido):
     assert len(tr.fica) == 2 and tr.comprimento < 1000
     assert tr.fica[0][0] == pytest.approx(d.acabado[0]) and tr.fica[-1][1] == pytest.approx(d.acabado[1])
     assert tr.comprimento == pytest.approx(sum(b - a for a, b in tr.fica) + mj.VAO_MM * 5 * (len(tr.fica) - 1), abs=1.0)
+
+
+def test_pilar_sem_bloco_no_arquivo_ganha_um_nominal(desenhado):
+    """O IFC só com o aço: a locação sai com um bloco nominal que passa da placa, com o topo na face de baixo dela."""
+    from estructo.aplicacoes import metalica_cena as mc
+    _p, e, _r = desenhado
+    r = fb.regras(e)
+    cena = mc.montar(e, fb.fabricacao(e), r)
+    assert [b.dados for b in cena.blocos] == ["nominal"] * 2
+    lo, hi = cena.blocos[0].caixa
+    assert hi[2] == pytest.approx(100000.0 - si.PLACA[2])
+    assert sorted((hi - lo)[:2].round(0)) == [si.PLACA[1] + 2 * mc.FORA_DA_BASE, si.PLACA[0] + 2 * mc.FORA_DA_BASE]
+
+
+def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
+    pytest.importorskip("PySide6")
+    from estructo_ui.principal import edificio_do_ifc
+    from tests.test_peca_pre_moldada_tela_pre4 import _janela_com
+    from tools.bench.capturar_met21b import galpao
+    p, _e = galpao()
+    j = _janela_com(qtbot, p)
+    n = len(j.projeto.edificios)
+    monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(caminho))
+    assert j.registro.implementado("bim.edificio_do_ifc")
+    assert edificio_do_ifc.importar(j) and edificio_do_ifc.importar(j)
+    novos = j.projeto.edificios[n:]
+    assert [e.nome for e in novos] == ["portico", "portico 2"]
+    assert len(novos[0].pilares) == 2 and novos[0].detalhamentos_metalicos
+    ruim = caminho.with_name("vazio.ifc")
+    ruim.write_text("nada", encoding="utf-8")
+    monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(ruim))
+    assert not edificio_do_ifc.importar(j) and len(j.projeto.edificios) == n + 2

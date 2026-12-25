@@ -136,7 +136,7 @@ class JanelaVistaTrabalho(QMainWindow):
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
                                        "pavimento vira viga, e o resto vira barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
-                                           "diagonais de um X com o mesmo perfil.")
+                                           "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
         for chave, texto in (("familia", "Série"), ("perfil", "Perfil"), ("modo", "Criar"), ("funcao", "Função"), ("extremos", "Extremos"),
                              ("angulo", "Giro")):
@@ -323,7 +323,10 @@ class JanelaVistaTrabalho(QMainWindow):
 
     # --- lançar e editar ------------------------------------------------------------------------------------------
     def _valores(self) -> dict:
-        return {c: campo.valor() for c, campo in self.campos.items()}
+        v = {c: campo.valor() for c, campo in self.campos.items()}
+        if v["extremos"] == SO_TRACAO and v["funcao"] not in bm.PASSAM:
+            v["funcao"] = bm.PASSAM[0]                   # só o contraventamento e o tirante formam o X só à tração
+        return v
 
     def _rotulo_do_traco(self, a, b) -> str:
         tipo = av.tipo_do_traco(self.edificio, a, b, self.campos["modo"].valor())

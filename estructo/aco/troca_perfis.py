@@ -79,7 +79,10 @@ def montar_grupos(edificio, agrupar: str = POR_PERFIL, ids=None) -> list[Grupo]:
     if ids is not None:
         ids = {*ids, *(pares[i] for i in ids if i in pares)}
     achados: dict[tuple, list] = defaultdict(list)
+    funcoes = {b.id: b.funcao for b in edificio.barras_metalicas}
     for e, tipo, nome in _elementos(edificio):
+        if e.id in pares:                                # Contraventamento com Tirante: um grupo só
+            tipo = min(tipo, funcoes[pares[e.id]])
         if ids is not None and e.id not in ids:
             continue
         perfis: dict[str, list[str]] = defaultdict(list)

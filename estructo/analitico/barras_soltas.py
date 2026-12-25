@@ -70,7 +70,6 @@ class BarrasSoltas:
                        if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO]
         self.cortes: dict[str, list[float]] = {b.id: [0.0, b.comprimento] for b in self.barras}
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
-        self.em_x = bm.pares_em_x(gerador.ed)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -157,6 +156,8 @@ class BarrasSoltas:
         for no, quem in usos.items():
             if no not in outros and all(a for _b, _s, a in quem):
                 presas.add(quem[0][:2])
+        # a diagonal com outra peça ligada entre as pontas tem de levar a carga dela: não afrouxa
+        em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
@@ -169,7 +170,7 @@ class BarrasSoltas:
                 g.barra("portico", ni, nj, altura, g.secao_de_aco(b.perfil), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=_ROTULA if solta_i else _LIVRE, lib_j=_ROTULA if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
-                        modificadores=aco.MEIA_AREA if b.id in self.em_x else aco.SEM_REDUCAO)
+                        modificadores=aco.MEIA_AREA if b.id in em_x else aco.SEM_REDUCAO)
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

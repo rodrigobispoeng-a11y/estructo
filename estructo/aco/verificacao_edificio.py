@@ -22,6 +22,7 @@ from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import combinacoes as cm
+from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
@@ -536,25 +537,38 @@ class Verificador:
         self._borda: dict[int, list] = defaultdict(list)         # peça → (estações na borda, uma diagonal, razão dos comprimentos)
         pares = bm.pares_em_x(edificio)
         onde = {p.elemento.id: k for k, p in enumerate(self.pecas) if p.elemento.id in pares}
-        self._x = {onde[a]: onde[b] for a, b in pares.items() if a in onde and b in onde}
+        frouxas = {k for k in onde.values() if all(b.modificadores == MEIA_AREA for b in self.pecas[k].barras)}
+        self._x = {onde[a]: onde[b] for a, b in pares.items() if {onde.get(a), onde.get(b)} <= frouxas}
         sozinhas = [p.rotulo for k, p in enumerate(self.pecas) if getattr(p.elemento, "so_tracao", False) and k not in self._x]
         if sozinhas:
-            self.avisos.append(f"Só à tração sem par em X (mesmo perfil, cruzando no meio), verificadas também à compressão: "
+            self.avisos.append(f"Só à tração sem par em X (Contraventamento ou Tirante, mesmo perfil, cruzando no meio, sem outra peça ligada "
+                               f"entre as pontas), verificadas também à compressão: "
                                f"{', '.join(sozinhas[:12])}{f' e mais {len(sozinhas) - 12}' if len(sozinhas) > 12 else ''}.")
+        if not self._x:
+            return
+        self.avisos.append("Diagonais só à tração: nas bases dos painéis em X, as reações horizontais são as do pórtico elástico e dividem entre os "
+                           "dois apoios a força que a diagonal tracionada leva a um só. Confira fundação e placa de base com a força inteira.")
         xyz = {n.id: np.array((n.x, n.y, n.z)) for n in self.snap.nos}
+        apoios = [xyz[v.no] for v in self.snap.vinculos]
+        incompletos = []
         for k, outra in self._x.items():
             if outra < k:
                 continue
             a, b = self.pecas[k].elemento, self.pecas[outra].elemento
-            for u in (a.inicio, a.fim):
-                for v in (b.inicio, b.fim):
-                    self._na_borda(xyz, np.array(u), np.array(v), k, a.comprimento)
+            lados = [(np.array(u), np.array(v)) for u in (a.inicio, a.fim) for v in (b.inicio, b.fim)]
+            if not all(self._na_borda(xyz, apoios, u, v, k, a.comprimento) for u, v in lados):
+                incompletos.append(f"{a.nome} e {b.nome}")
+        if incompletos:
+            self.avisos.append(f"Painel em X sem perfil de aço em toda a borda (peça que falta, de concreto ou a mais de {100 * NA_BORDA:.0f} cm das "
+                               f"pontas): a compressão que as diagonais só à tração passam à borda não foi somada ali. {', '.join(incompletos[:12])}"
+                               f"{f' e mais {len(incompletos) - 12}' if len(incompletos) > 12 else ''}.")
 
-    def _na_borda(self, xyz, u, v, k: int, diagonal: float) -> None:
-        """Marca as barras de pilar, viga e outras peças que estão na borda de `u` a `v` do painel da diagonal `k`."""
-        lado = float(np.linalg.norm(v - u))
-        if lado < 0.05:
-            return
+    def _na_borda(self, xyz, apoios, u, v, k: int, diagonal: float) -> bool:
+        """Marca as barras de pilar, viga e outras peças que estão na borda de `u` a `v` do painel da diagonal `k`. Falso se elas não cobrem a
+        borda; entre dois apoios não precisa de peça."""
+        lado, coberto = float(np.linalg.norm(v - u)), 0.0
+        if lado < 0.05 or all(any(np.linalg.norm(p - q) <= NA_BORDA for q in apoios) for p in (u, v)):
+            return True
         eixo = (v - u) / lado
         for n, p in enumerate(self.pecas):
             if n in self._x:
@@ -565,8 +579,10 @@ class Verificador:
                      for no in (b.no_i, b.no_j)]
                 if all(-NA_BORDA <= t <= lado + NA_BORDA and d <= NA_BORDA for t, d in s) and abs(s[1][0] - s[0][0]) > NA_BORDA / 2:
                     na_borda.add(b.id)
+                    coberto += abs(s[1][0] - s[0][0])
             if na_borda:
                 self._borda[n].append((np.array([e.barra in na_borda for e in self._estacoes[n][0]]), k, lado / diagonal))
+        return coberto >= lado - 2 * NA_BORDA
 
     def _com(self, k: int, perfil: str) -> tuple[_Peca, Aco, float]:
         """(peça com o perfil pedido, aço dele, fator da descida pela inércia)."""

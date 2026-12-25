@@ -1,7 +1,7 @@
 """MET.21c1: diagonais em X que só trabalham à tração (D-3077).
 
 Oráculos: o painel com uma diagonal só, a tracionada, resolvido pelo mesmo pórtico (é o que resta quando a comprimida afrouxa), e o equilíbrio do
-painel à mão (T·cos = força horizontal; a borda recebe a parcela da diagonal que some).
+painel à mão (a borda recebe a parcela da diagonal que some, pelos cossenos).
 """
 import math
 
@@ -62,7 +62,7 @@ def test_igual_ao_painel_so_com_a_diagonal_tracionada():
     p, e = _com_vento()
     xs = [_x(e, y) for y in (0.0, 5.0)]
     v = _verificador(p, e)
-    assert not [a for a in v.avisos if "tração" in a]
+    assert not [a for a in v.avisos if "sem par" in a]
     p1, e1 = _com_vento()
     uma = [_x(e1, y, quais=(0,), so_tracao=False)[0] for y in (0.0, 5.0)]                        # tracionada com o vento de +X
     v1 = _verificador(p1, e1)
@@ -73,8 +73,10 @@ def test_igual_ao_painel_so_com_a_diagonal_tracionada():
     assert sobe[maior] == pytest.approx(so[maior], rel=0.05) and desce[maior] == 0.0
     assert min(sobe.values()) == min(desce.values()) == 0.0
     # o pilar comprimido e a travessa do painel, contra o mesmo modelo de uma diagonal
-    pilar, pilar1 = (_normais(q, ed.pilares[1]) for q, ed in ((v, e), (v1, e1)))
-    assert pilar[maior] == pytest.approx(pilar1[maior], rel=0.05)
+    for qual in (lambda ed: ed.pilares[1], lambda ed: ed.pavimentos[1].vigas[0]):
+        peca, peca1 = (_normais(q, qual(ed)) for q, ed in ((v, e), (v1, e1)))
+        assert peca[maior] == pytest.approx(peca1[maior], rel=0.05, abs=0.5) and peca[maior] < -1.0
+    assert not [a for a in v.avisos if "toda a borda" in a] and [a for a in v.avisos if "reações horizontais" in a]
     q = next(x for x in v.peca(next(i for i, y in enumerate(v.pecas) if y.elemento is xs[0][0])).verificacoes if x.nome == "Esbeltez")
     assert q.resistente == 300.0
 
@@ -135,3 +137,33 @@ def test_painel_e_vista_de_trabalho(qtbot):
     assert e.barras_metalicas[0].so_tracao
     h.desfazer()
     assert not e.barras_metalicas[0].so_tracao
+
+
+def test_peca_ligada_no_meio_do_x_desfaz_o_par():
+    p, e = _com_vento()
+    a, b = _x(e)
+    _barra(e, (3.0, 0.0, 2.0), (3.0, 0.0, 4.0), perfil=TUBO, funcao="Montante")
+    v = _verificador(p, e)
+    aviso, = [t for t in v.avisos if "sem par em X" in t]
+    assert a.nome in aviso and b.nome in aviso and not v._x                                    # noqa: SLF001
+
+
+def test_borda_sem_perfil_de_aco_avisa():
+    p, e = _com_vento()
+    k = dict(perfil=TUBO, funcao="Contraventamento", articulada_inicio=True, articulada_fim=True, so_tracao=True)
+    a = _barra(e, (0.0, 0.0, 0.0), (6.0, 0.0, 3.4), **k)               # a viga passa 60 cm acima das pontas
+    _barra(e, (6.0, 0.0, 0.0), (0.0, 0.0, 3.4), **k)
+    assert any("toda a borda" in t and a.nome in t for t in _verificador(p, e).avisos)
+    p, e = _com_vento()
+    a, _b = _x(e)
+    for lance in e.pilares[0].lances:                                  # pilar de concreto
+        lance.perfil = ""
+    assert any("toda a borda" in t and a.nome in t for t in _verificador(p, e).avisos)
+
+
+def test_contraventamento_com_tirante_e_um_grupo_so():
+    _p, e = _galpao()
+    a, b = _x(e)
+    b.funcao = "Tirante"
+    grupo, = [g for g in tp.montar_grupos(e) if a.id in g.alvos]
+    assert b.id in grupo.alvos

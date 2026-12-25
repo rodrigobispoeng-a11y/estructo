@@ -4,7 +4,8 @@ Cada pilar da fachada leva, por metro de altura, (Ce − cpi)·q na largura até
 (Ca·q·Ae, nos nós dos pisos): cada fachada entra junto com o contrário da resultante dela nos nós dos pisos, dividido como o arrasto. O que
 sobra é a flexão local do pilar e a divisão real da força entre as fachadas, sem contar o vento duas vezes.
 
-Onde há longarinas lançadas (MET.20e, D-3148), a pressão da faixa delas age nelas, e não no pilar; elas a levam aos pilares e montantes."""
+Onde há longarinas lançadas (MET.20e, D-3148), a pressão da faixa delas age nelas, e não no pilar; elas a levam aos pilares e montantes.
+Na porta e na janela (MET.20h, D-3362) a pressão da folha vai às peças em que ela se apoia; o vão sem folha não leva pressão."""
 from __future__ import annotations
 
 import math
@@ -16,11 +17,12 @@ from estructo.analitico.desaprumo import VENTO_NA_PAREDE
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_paredes as vp
+from estructo.modelo import aberturas_metalicas as ma
 from estructo.modelo import barras_metalicas as bm
 from estructo.geometria.solidos import _casco_convexo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pre_moldado as pm
-from estructo.modelo.conjuntos_metalicos import pilares_trelicados
+from estructo.modelo.conjuntos_metalicos import FOLHA_EM_PE, FOLHA_NOS_LADOS, pilares_trelicados
 
 RETANGULAR = 0.95            # área do contorno convexo ÷ retângulo: abaixo disto a planta não está na Tabela 6
 NA_FACHADA = 0.50            # m: afastamento dos pilares da mesma fachada
@@ -158,6 +160,7 @@ def avisos_do_edificio(edificio) -> list[str]:
         return sem_vento(edificio)
     faixas, avisos = paredes(edificio)
     avisos += sem_vento(edificio, faixas)
+    avisos += da_abertura_dominante(edificio)
     if faixas:
         cpe, y = min((vp.cpe_medio(f.a, f.b, f.h) for f in faixas), key=lambda p: p[0])
         tem = any(b.funcao == bm.LONGARINA for b in edificio.barras_metalicas)
@@ -169,6 +172,38 @@ def avisos_do_edificio(edificio) -> list[str]:
         if any(f.direcao(c.angulo)[2] for f in faixas for c in edificio.vento.casos):
             avisos.append("Vento oblíquo nas paredes: usados os coeficientes da direção principal mais próxima.")
     return avisos
+
+
+def cpi_das_aberturas(edificio) -> tuple[float, float, list[str]] | None:
+    """(maior cpi, menor cpi, nomes) com cada abertura dominante aberta: o Ce do lugar dela em cada direção do vento (NBR 6123:2023, 6.3.2.1 c,
+    sem a relação de permeabilidade, D-3362). None sem abertura dominante numa parede."""
+    vaos = [v for v in ma.vaos(edificio.conjuntos_metalicos) if v.dominante]
+    valores, nomes, faixas = [], [], paredes(edificio)[0] if vaos else []
+    for f in faixas:
+        for eixo, lado in ((0, -1), (0, 1), (1, -1), (1, 1)):
+            borda = lado * (f.hi if lado > 0 else f.lo)[eixo]
+            for vao in vaos:
+                a = _aberto(f, eixo, lado, borda, vao)
+                if a is None or a.z0 >= f.z1 - 1e-6 and f is not faixas[-1] or a.z1 <= f.z0 + 1e-6:
+                    continue
+                nomes.append(vao.nome)
+                valores += [ce for k in edificio.vento.casos for x0, x1, ce in f.trechos_ce(k.angulo, eixo, lado) if min(x1, a.x1) - max(x0, a.x0) > 0.05]
+    return (max(valores), min(valores), list(dict.fromkeys(nomes))) if valores else None
+
+
+def cpi_a_adotar(edificio) -> tuple[float, float] | None:
+    """O par para os Dados do edifício: o das aberturas dominantes junto com o das paredes fechadas (+0,2 e −0,3)."""
+    if (achado := cpi_das_aberturas(edificio)) is None:
+        return None
+    return max(0.2, math.ceil(achado[0] * 100 - 1e-6) / 100), min(-0.3, math.floor(achado[1] * 100 + 1e-6) / 100)
+
+
+def da_abertura_dominante(edificio) -> list[str]:
+    v, achado = edificio.vento, cpi_das_aberturas(edificio)
+    if achado is None or v.cpi_max >= achado[0] - 0.005 and v.cpi_min <= achado[1] + 0.005:
+        return []
+    return [f"Pressão interna: com a abertura aberta ({_lista(achado[2])}), o cpi vai de {_c(achado[1])} a {_c(achado[0])}, e o edifício está com "
+            f"{_c(v.cpi_min)} a {_c(v.cpi_max)}. Na aba Vento, escolha «Pelas aberturas lançadas»."]
 
 
 def _n(v: float, casas: int) -> str:
@@ -206,6 +241,26 @@ class _Area:
     z1: float
 
 
+@dataclass(frozen=True)
+class _Aberto:
+    """O retângulo de uma porta ou janela na fachada."""
+    x0: float
+    x1: float
+    z0: float
+    z1: float
+    folha: str
+    nome: str = ""
+
+
+def _aberto(f: Faixa, eixo: int, lado: int, borda: float, vao) -> _Aberto | None:
+    """O vão nas coordenadas da fachada; None se ele não está nela."""
+    p, q = (f.no_plano(*w[:2]) for w in (vao.p, vao.q))
+    if max(abs(lado * w[eixo] - borda) for w in (p, q)) > NA_FACHADA or abs(p[1 - eixo] - q[1 - eixo]) < ma.MENOR / 2:
+        return None
+    x0, x1 = sorted((p[1 - eixo], q[1 - eixo]))
+    return _Aberto(x0, x1, vao.z0, vao.z1, vao.v["folha"], vao.nome)
+
+
 class Paredes:
     """As fachadas com os pilares do pórtico, prontas para os casos de vento."""
 
@@ -239,6 +294,15 @@ class Paredes:
             if b.origem and b.origem[0].elemento_id in nomes:
                 pi, pj, _comp = geo.trecho(b.id)
                 longarinas.setdefault(b.origem[0].elemento_id, []).append((b, pi, pj))
+        vaos = ma.vaos(edificio.conjuntos_metalicos) if nomes else []
+        self.lados: list[list[_Area]] = []                  # de cada fachada, as ombreiras em que a folha se apoia, com meia largura
+        self.vazios: list[list[_Area]] = []                 # e o que nem a longarina nem o pilar levam
+        de_pe = {b.id for b in edificio.barras_metalicas if b.funcao in (bm.MONTANTE, bm.OMBREIRA)} if vaos else ()
+        prumos = [(b, i, j) for _p, b, i, j in prumo] if vaos else []
+        for b in snap.barras if vaos else ():
+            if b.origem and b.origem[0].elemento_id in de_pe:
+                pi, pj, _comp = geo.trecho(b.id)
+                prumos.append((b, pi, pj))
         self._coberturas = [(b.inicio, b.fim) for b in edificio.barras_metalicas if b.funcao in FECHAM_NO_ALTO] if nomes else []
         levam = set()
         for f in paredes(edificio)[0]:
@@ -252,13 +316,17 @@ class Paredes:
                     self.fachadas.append((f, eixo, lado, paineis))
                     meus = {b.id for p in paineis for b, _i, _j in p.barras}
                     borda = max(lado * f.no_plano(*q)[eixo] for _p, b, i, j in prumo if b.id in meus for q in (i[:2], j[:2]))
-                    self.areas.append(self._das_longarinas(f, eixo, lado, borda, longarinas, levam))
+                    abertos = [a for vao in vaos if (a := _aberto(f, eixo, lado, borda, vao)) is not None]
+                    self.areas.append(self._das_longarinas(f, eixo, lado, borda, longarinas, levam, abertos))
+                    self.vazios.append([_Area((), a.z0, a.x0, a.x1, a.z0, a.z1) for a in abertos if a.folha != FOLHA_EM_PE])
+                    self.lados.append([x for a in abertos if a.folha == FOLHA_NOS_LADOS for x in self._das_ombreiras(f, eixo, lado, borda, a, prumos)])
         fora = [n for i, n in nomes.items() if i in longarinas and i not in levam]
         if fora:
             self.avisos.append(f"Longarinas sem pressão do vento, por não estarem numa fachada, ou na horizontal: {_lista(fora)}.")
         self.avisos = list(dict.fromkeys(self.avisos))
 
-    def _das_longarinas(self, f: Faixa, eixo: int, lado: int, borda: float, longarinas: dict, levam: set) -> list[_Area]:
+    def _das_longarinas(self, f: Faixa, eixo: int, lado: int, borda: float, longarinas: dict, levam: set,
+                        abertos=()) -> list[_Area]:
         """Cada longarina leva até o meio das vizinhas de cima e de baixo; a de baixo até o meio do pé da parede e a de cima até o meio do
         alto da parede: o último piso ou, mais acima, a barra da cobertura que a fecha (o banzo no oitão, a terça do beiral na lateral)."""
         pe, alto, ultima = self.cotas[0], self.cotas[-1], f.k == len(self.cotas) - 2
@@ -274,12 +342,20 @@ class Paredes:
         cobertura = self._cobertura_na_parede(f, eixo, lado, borda) if ultima else []
         saida, cortes = [], {x for m in minhas for x in m[:2]}
         if minhas:                                          # entre dois cortes a cobertura é uma reta: a cota do meio é a média
+            cortes |= {x for a in abertos for x in (a.x0, a.x1) if min(cortes) < x < max(cortes)}
             cortes |= {x for p, q in cobertura for x in (p[0], q[0]) if min(cortes) < x < max(cortes)}
         cortes = sorted(cortes)
         for x0, x1 in zip(cortes, cortes[1:]):
             if x1 - x0 < 1e-3:
                 continue
             aqui = sorted((z, i) for a, b, z, i in minhas if a <= (x0 + x1) / 2 <= b)
+            vaos = [a for a in abertos if a.x0 <= (x0 + x1) / 2 <= a.x1]
+            folhas, livres = [a for a in vaos if a.folha == FOLHA_EM_PE], [a for a in vaos if a.folha != FOLHA_EM_PE]
+
+            def meio(z, v, folhas=folhas):
+                """Até onde a longarina em `z` leva a telha, no rumo de `v`; a folha da porta chega a ela mesmo quando é mais alta."""
+                ate = abs(v - z) <= SEM_LONGARINA or any(min(z, v) - 0.05 <= a.z0 and a.z1 <= max(z, v) + 0.05 for a in folhas)
+                return (z + v) / 2 if ate else z
             juntas: list[tuple[float, str]] = []
             for z, i in aqui:
                 if not juntas or z - juntas[-1][0] > 0.05:
@@ -287,8 +363,10 @@ class Paredes:
             for n, (z, i) in enumerate(juntas):
                 abaixo = juntas[n - 1][0] if n else min(pe, z)
                 acima = [juntas[n + 1][0]] if n + 1 < len(juntas) else [max(alto, z), *_cotas_em(cobertura, (x0 + x1) / 2, z)]
-                z0, *z1s = (z + d / 2 if abs(d := v - z) <= SEM_LONGARINA else z for v in (abaixo, *acima))
+                z0, *z1s = (meio(z, v) for v in (abaixo, *acima))
                 z1 = max(z1s)
+                for a in livres:                             # o vão sem folha, ou com a folha apoiada nos lados
+                    z0, z1 = (z0, min(z1, a.z0)) if z <= a.z0 + 0.05 else (max(z0, a.z1), z1) if z >= a.z1 - 0.05 else (z0, z1)
                 z0, z1 = max(z0, f.z0), z1 if ultima else min(z1, f.z1)
                 if ultima and z0 < f.z1 - 1e-6 < z1 - 1e-6:  # o que passa do último piso não tem contrário no arrasto: vai à parte
                     saida.append(_Area(tuple(longarinas[i]), z, x0, x1, f.z1, z1))
@@ -296,6 +374,40 @@ class Paredes:
                 if z1 - z0 > 1e-6:
                     saida.append(_Area(tuple(longarinas[i]), z, x0, x1, z0, z1))
         return saida
+
+    def _das_ombreiras(self, f: Faixa, eixo: int, lado: int, borda: float, a: _Aberto, prumos) -> list[_Area]:
+        """Os dois lados da folha: as peças de pé em cada um. `x0` e `x1` são os do vão inteiro; cada lado leva meia largura."""
+        saida, ultima = [], f.k == len(self.cotas) - 2
+        for x in (a.x0, a.x1):
+            perto = []
+            for b, i, j in prumos:
+                p = f.no_plano(*(sum(w) / 2 for w in zip(i[:2], j[:2])))
+                if abs(lado * p[eixo] - borda) <= NA_FACHADA and abs(p[1 - eixo] - x) <= ma.NO_APOIO + 0.05:
+                    perto.append((abs(p[1 - eixo] - x), b, i, j))
+            menor = min((p[0] for p in perto), default=0.0)
+            barras = tuple(p[1:] for p in perto if p[0] <= menor + 0.05)
+            if not barras:
+                self.avisos.append(f"{a.nome}: falta a ombreira em que a folha se apoia, e o vento desse lado ficou de fora.")
+                continue
+            for z0, z1 in ((max(a.z0, f.z0), min(a.z1, f.z1)), *(((max(a.z0, f.z1), a.z1),) if ultima else ())):
+                if z1 - z0 > 1e-6:
+                    saida.append(_Area(barras, (z0 + z1) / 2, a.x0, a.x1, z0, z1))
+        return saida
+
+    def _nas_ombreiras(self, f: Faixa, eixo: int, lados, coeficientes, base: float):
+        """Como `_nas_longarinas`, na folha apoiada nos lados: em cada ombreira, meia largura do vão na altura dele."""
+        for a in lados:
+            if max(a.z0, base) >= a.z1 - 1e-6:
+                continue
+            q = pressao_dinamica(self.ed, (a.z1 if a.z0 >= f.z1 - 1e-6 else f.z1) - base, CLASSE_DA_VEDACAO)
+            w = sum(c * (ate - de) for de, ate, c in coeficientes(a.x0, a.x1)) * q / 2
+            for b, pi, pj in a.barras if w else ():
+                z0, z1 = max(a.z0, base, min(pi[2], pj[2])), min(a.z1, max(pi[2], pj[2]))
+                if z1 - z0 < 1e-6:
+                    continue
+                comp, dz = math.dist(pi, pj), pj[2] - pi[2]
+                xa, xb = sorted((z - pi[2]) / dz * comp for z in (z0, z1))
+                yield replace(a, z=(z0 + z1) / 2), b, xa, xb, comp, w, f.no_plano(*pi[:2])[1 - eixo]
 
     def _cobertura_na_parede(self, f: Faixa, eixo: int, lado: int, borda: float) -> list:
         """[((x, z), (x, z))] das barras da cobertura no plano da parede, da esquerda para a direita."""
@@ -337,6 +449,10 @@ class Paredes:
                     xa, xb = sorted((x - ti) / (tj - ti) * comp for x in (x0, x1))
                     yield a, b, xa, xb, comp, coef * q * (a.z1 - z0), (x0 + x1) / 2
 
+    def _nas_pecas(self, f: Faixa, eixo: int, areas, lados, coeficientes, base: float):
+        yield from self._nas_longarinas(f, eixo, areas, coeficientes, base)
+        yield from self._nas_ombreiras(f, eixo, lados, coeficientes, base)
+
     def _paineis(self, f: Faixa, eixo: int, lado: int, prumo) -> list[_Painel]:
         por_pilar: dict[str, list] = {}
         for pilar, b, pi, pj in prumo:
@@ -371,14 +487,14 @@ class Paredes:
         base = self.cotas[0] if cota_inicial is None else float(cota_inicial)
         q_barra: dict[tuple, list] = {}
         nos: dict[tuple, list] = {}
-        for (f, eixo, lado, paineis), areas in zip(self.fachadas, self.areas):
+        for (f, eixo, lado, paineis), areas, lados, vazios in zip(self.fachadas, self.areas, self.lados, self.vazios):
             if f.z1 <= base + 1e-9:
                 continue
             q = pressao_dinamica(self.ed, f.z1 - base)
             normal = tuple(lado * c for c in (f.u, f.v)[eixo])
             tangente = (f.u, f.v)[1 - eixo]
             partes = {f.k + 1: [0.0, 0.0], f.k: [0.0, 0.0]}             # piso → (força para fora, força × posição)
-            for p, (de, ate, za, zb) in ((p, x) for p in paineis for x in self._livres(f, areas, p.de, p.ate)):
+            for p, (de, ate, za, zb) in ((p, x) for p in paineis for x in self._livres(f, [*areas, *vazios], p.de, p.ate)):
                 w = -(f.ce(angulo, eixo, lado, de, ate) - cpi) * q * (ate - de) / p.dividem         # kN/m para fora
                 for b, pi, pj in p.barras:
                     z0, z1 = max(min(pi[2], pj[2]), za, base), min(max(pi[2], pj[2]), zb)
@@ -395,7 +511,7 @@ class Paredes:
                         partes[piso][0] += forca * parte
                         partes[piso][1] += forca * parte * p.s
             coeficientes = [(x0, x1, cpi - ce) for x0, x1, ce in f.trechos_ce(angulo, eixo, lado)]
-            for a, b, xa, xb, comp, w, s in self._nas_longarinas(f, eixo, areas, _no_trecho(coeficientes), base):
+            for a, b, xa, xb, comp, w, s in self._nas_pecas(f, eixo, areas, lados, _no_trecho(coeficientes), base):
                 trecho = None if xa < 1e-6 and xb > comp - 1e-6 else (ct.arred(xa), ct.arred(xb))
                 soma = q_barra.setdefault((b.id, trecho), [b, 0.0, 0.0])
                 soma[1] += w * normal[0]
@@ -426,7 +542,7 @@ class Paredes:
         """O que a sucção dos cantos (Tabela 6, nota 4) acrescenta às longarinas das paredes paralelas ao vento, como nas terças (D-3110)."""
         base = self.cotas[0] if cota_inicial is None else float(cota_inicial)
         q_barra: dict[tuple, list] = {}
-        for (f, eixo, lado, _paineis), areas in zip(self.fachadas, self.areas):
+        for (f, eixo, lado, _paineis), areas, lados in zip(self.fachadas, self.areas, self.lados):
             ao_longo, sentido, _obliquo = f.direcao(angulo)
             if eixo == (0 if ao_longo else 1) or f.z1 <= base + 1e-9:
                 continue
@@ -435,7 +551,7 @@ class Paredes:
             faixa = (f.lo[do_vento], f.lo[do_vento] + y) if sentido > 0 else (f.hi[do_vento] - y, f.hi[do_vento])
             mais = [(max(x0, faixa[0]), min(x1, faixa[1]), max(0.0, ce - cpe)) for x0, x1, ce in f.trechos_ce(angulo, eixo, lado)]
             normal = tuple(lado * c for c in (f.u, f.v)[eixo])
-            for _a, b, xa, xb, comp, w, _s in self._nas_longarinas(f, eixo, areas, _no_trecho(mais), base):
+            for _a, b, xa, xb, comp, w, _s in self._nas_pecas(f, eixo, areas, lados, _no_trecho(mais), base):
                 trecho = None if xa < 1e-6 and xb > comp - 1e-6 else (ct.arred(xa), ct.arred(xb))
                 soma = q_barra.setdefault((b.id, trecho), [b, 0.0, 0.0])
                 soma[1] += w * normal[0]

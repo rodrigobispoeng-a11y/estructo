@@ -27,6 +27,7 @@ class CaliceCalculado:
     resultado: ca.ResultadoCalice | None = None
     motivo: str = ""                            # por que não dimensiona
     aviso: str = ""                             # por que não foi calculado
+    falta: float = 0.0                          # m, do topo plano da sapata chanfrada à face do colarinho
 
 
 def bases_dos_pilares(edificio, combinacoes, acoes) -> dict[str, list]:
@@ -102,19 +103,19 @@ def dados_do_calice(projeto, edificio, pav, pilar, fundacao, acoes, n_montagem: 
     if fundacao.desnivel_topo < 0:
         raise ValueError(f"o topo da fundação está {ca.texto(-100 * fundacao.desnivel_topo)} cm acima do nível da planta: rebaixe a fundação")
 
-    def lado(poligono, ux: float, uy: float) -> float:
-        return 2 * min(_alcance(poligono, ux, uy), _alcance(poligono, -ux, -uy))
-    topo_plano = None if bloco else sm.plataforma(edificio, pav.id, fundacao)
+    def lados(poligono) -> tuple[float, ...]:
+        return tuple(_alcance(poligono, ux, uy) for ux, uy in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+    topo_plano, bordas = None if bloco else sm.plataforma(edificio, pav.id, fundacao), lados(contorno)
     plano = {}
     if topo_plano is not None:
         u0, u1, v0, v1 = topo_plano
         local = replace(fundacao, contorno=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
         topo_local = [_nos_eixos(p, centro, pilar.angulo) for p in sm.contorno_na_planta(local)]
-        plano = dict(altura_borda=float(fundacao.altura_borda), plataforma_x=lado(topo_local, 1, 0), plataforma_y=lado(topo_local, 0, 1))
+        plano = dict(altura_borda=float(fundacao.altura_borda), planos=lados(topo_local))
     return ca.DadosCalice(
         nome=nome_exibido(pilar), hx=hx, hy=hy, lemb=float(pilar.altura_fundacao), interface=pilar.calice_interface or str(v("interface")),
         parede=float(pilar.calice_parede or v("parede")), folga=float(v("folga")), colarinho=float(fundacao.desnivel_topo),
-        altura=float(fundacao.altura), lado_x=lado(contorno, 1, 0), lado_y=lado(contorno, 0, 1), area=abs(area(planta)), estacas=estacas,
+        altura=float(fundacao.altura), lado_x=2 * min(bordas[:2]), lado_y=2 * min(bordas[2:]), bordas=bordas, area=abs(area(planta)), estacas=estacas,
         fck=float(fundacao.fck) if fundacao.fck is not None else float(edificio.fck_fundacoes), fck_pilar=float(fck_do_pilar(edificio, pilar, pav)),
         phi_pilar=phi_pilar, cobrimento=externo, cobrimento_int=max(externo - 0.01, 0.01),
         cobrimento_fundo=max(bm.cobrimento_do_bloco(edificio, fundacao), fundacao.embutimento if bloco else 0.0), n_montagem=n_montagem, alfa=float(v("alfa")),
@@ -181,7 +182,7 @@ def calcular(projeto, edificio, sapatas=None, blocos=None, pilares=None) -> list
         except ValueError as erro:
             x.aviso = str(erro)
             continue
-    _marcar_sobrepostos(edificio, pavs, lista)
+    _conferir_plantas(edificio, pavs, lista)
     for x in lista:
         if x.aviso or x.motivo:
             continue
@@ -195,8 +196,10 @@ def calcular(projeto, edificio, sapatas=None, blocos=None, pilares=None) -> list
     return lista
 
 
-def _marcar_sobrepostos(edificio, pavs: dict, lista: list[CaliceCalculado]) -> None:
-    """O motivo nos cálices de colarinhos que se cruzam em planta, como os da junta de dilatação: pedem um cálice só, que não é calculado."""
+def _conferir_plantas(edificio, pavs: dict, lista: list[CaliceCalculado]) -> None:
+    """O motivo no colarinho que passa da borda da fundação e nos que se cruzam, como os da junta de dilatação (pedem um cálice só, que não é
+    calculado); e o que falta para o topo plano da sapata chanfrada chegar à face do colarinho."""
+    from estructo.modelo import blocos as bm
     from shapely.geometry import Polygon
     plantas = []
     for x in lista:
@@ -205,10 +208,18 @@ def _marcar_sobrepostos(edificio, pavs: dict, lista: list[CaliceCalculado]) -> N
         (cx, cy), _hx, _hy = _secao(edificio, x.pilar, pavs[x.pavimento_id])
         c, s, a, b = math.cos(x.pilar.angulo), math.sin(x.pilar.angulo), x.dados.ext_x / 2, x.dados.ext_y / 2
         plantas.append((x, Polygon([(cx + c * u - s * v, cy + s * u + c * v) for u, v in ((-a, -b), (a, -b), (a, b), (-a, b))])))
+        bloco = hasattr(x.fundacao, "estacas")
+        if not Polygon((bm if bloco else sm).contorno_na_planta(x.fundacao)).buffer(1e-6).covers(plantas[-1][1]):
+            x.motivo = f"o colarinho passa da borda da fundação {x.fundacao.nome}: aumente a fundação ou afaste o pilar da borda"
+            continue
+        topo = None if bloco else sm.plataforma(edificio, x.pavimento_id, x.fundacao)
+        if topo is not None:
+            cantos = [sm.para_local(x.fundacao, q) for q in plantas[-1][1].exterior.coords]
+            x.falta = max(max(topo[0] - u, u - topo[1], topo[2] - v, v - topo[3]) for u, v in cantos)
     for x, poligono in plantas:
         vizinhos = [y.pilar.nome for y, outro in plantas if y is not x and y.pavimento_id == x.pavimento_id
                     and poligono.intersection(outro).area > 1e-6]
-        if vizinhos:
+        if vizinhos and not x.motivo:
             x.motivo = f"o colarinho cruza o de {', '.join(vizinhos)}: afaste os pilares ou faça um cálice só para eles, que não é calculado aqui"
 
 
@@ -216,8 +227,7 @@ def _forma(x: CaliceCalculado) -> tuple:
     """O que o desenho mostra do concreto; cálices com a mesma forma e a mesma armadura saem num detalhe."""
     d = x.dados
     return (x.pavimento_id, d.interface, d.fck, d.cobrimento, d.cobrimento_int,
-            *(round(v, 4) for v in (d.hx, d.hy, d.lemb, d.hc, d.folga, d.colarinho, d.altura, d.lado_x, d.lado_y, d.altura_borda, d.plataforma_x,
-                                    d.plataforma_y, d.cobrimento_fundo)))
+            *(round(v, 4) for v in (d.hx, d.hy, d.lemb, d.hc, d.folga, d.colarinho, d.altura, *d.bordas, d.altura_borda, *d.planos, d.cobrimento_fundo)))
 
 
 def documentos(projeto, edificio, sapatas=None, blocos=None, pilares=None) -> tuple[list, list[str]]:
@@ -237,11 +247,9 @@ def documentos(projeto, edificio, sapatas=None, blocos=None, pilares=None) -> tu
             grupos.setdefault((*_forma(x), x.motivo), []).append(x)
             continue
         avisos += [f"{x.pilar.nome}, cálice: {a}" for a in x.resultado.avisos]
-        d = x.dados
-        falta = max(d.ext_x - d.plataforma_x, d.ext_y - d.plataforma_y) / 2
-        if d.altura_borda > 0 and falta > 1e-6:
+        if x.falta > 1e-6:
             avisos.append(f"{x.pilar.nome}, cálice: o topo plano da sapata chanfrada {x.fundacao.nome} não chega à face do colarinho. O desenho leva a "
-                          f"rampa até ela; aumente a folga da sapata em {ca.texto(100 * falta, 0)} cm.")
+                          f"rampa até ela; aumente a folga da sapata em {ca.texto(100 * x.falta, 0)} cm.")
         grupos.setdefault((*_forma(x), tuple(cd.itens(x.resultado)), x.resultado.niveis), []).append(x)
     docs = []
     for membros in grupos.values():

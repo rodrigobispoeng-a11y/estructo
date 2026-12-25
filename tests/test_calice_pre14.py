@@ -218,3 +218,23 @@ def test_suspensao_sem_ancoragem_avisa():
     uso = r.as_susp / r.as_susp_ef
     lb = max(uso * 10 * r.phi_susp / 4 * 434.78 / 2.886, 0) / 100       # C25: fbd = 2,886 MPa
     assert r.as_susp == pytest.approx(13.25, abs=0.01) and any("suspensão" in a for a in r.avisos) == (lb > 42)
+
+
+def test_puncao_com_chaves_na_sapata_chanfrada():
+    """Sapata 2,40, 70 cm no colarinho de 90 e 25 na borda, cobrimento 3: a r da face, h = 0,70 − 0,45·r/0,75; r = 2·(h − 0,04) dá r = 0,60 e
+    d = 0,30; u = 3,60 + 2π·0,60 = 7,37 m; dentro do contorno, 0,81 + 3,60·0,60 + π·0,36 = 4,101 de 5,76 m²; τ = 1500·0,288/(7,37·0,30) = 195 kPa."""
+    d = ca.DadosCalice(interface=ca.CHAVES, altura=0.70, altura_borda=0.25, lado_x=2.4, lado_y=2.4, fck=30.0, cobrimento_fundo=0.03,
+                       cargas=(ca.Carga(1500.0),))
+    p = next(q for q in ca.calcular(d).puncoes if q.nome.endswith("a 2d"))
+    assert (p.d, p.u, p.tau) == pytest.approx((0.30, 7.3699, 0.1954), rel=1e-3) and p.limite == pytest.approx(0.390, abs=0.001)
+
+
+def test_estaca_que_chega_ao_furo_e_recusada():
+    for embutida in (0.24, 0.28):
+        with pytest.raises(ValueError, match="altura útil"):
+            ca.calcular(ca.DadosCalice(cobrimento_fundo=embutida))
+
+
+def test_colarinho_maior_que_a_base():
+    r = ca.calcular(ca.DadosCalice(lado_x=0.80))
+    assert [v.nome for v in r.verificacoes if not v.ok] == ["Base em volta do colarinho, direção x"]

@@ -125,7 +125,7 @@ def centros_do_canto(r, direcao: str) -> tuple[float, float]:
 def pe_para_dentro(r) -> bool:
     """A dobra das barras de canto vira para baixo do furo quando não cabe para fora, na base pouco maior que o colarinho."""
     d = r.dados
-    return any(0 < lado and centros_do_canto(r, q)[1] + r.pe_canto > lado / 2 - d.cobrimento for q, lado in ((ca.X, d.lado_x), (ca.Y, d.lado_y)))
+    return any(0 < d.borda(q, s) < centros_do_canto(r, q)[1] + r.pe_canto + d.cobrimento for q in (ca.X, ca.Y) for s in (-1, 1))
 
 
 # ------------------------------------------------------------------------------------------------------------- desenho
@@ -184,10 +184,10 @@ def _ruptura(f: _Folha, a, b) -> None:
     f.poli(vd.N_TEXTOS, [q(0, 0), q(m - 0.15, 0), q(m - 0.06, 0.15), q(m + 0.06, -0.15), q(m + 0.15, 0), q(comp, 0)])
 
 
-def _borda(d, direcao: str) -> tuple[float, bool]:
+def _borda(d, direcao: str, sentido: int) -> tuple[float, bool]:
     """(m do eixo do pilar à borda desenhada da fundação, se é a borda dela)."""
-    lado, limite = (d.lado_x if direcao == ca.X else d.lado_y), d.ext(direcao) / 2 + ABA
-    return (lado / 2, True) if 0 < lado / 2 <= limite + 1e-9 else (limite, False)
+    borda, limite = d.borda(direcao, sentido), d.ext(direcao) / 2 + ABA
+    return (borda, True) if 0 < borda <= limite + 1e-9 else (limite, False)
 
 
 def _planta(f: _Folha, r, base, forma: bool, pos=()) -> None:
@@ -196,10 +196,9 @@ def _planta(f: _Folha, r, base, forma: bool, pos=()) -> None:
 
     def P(x, y):
         return cx + f.sec(x), cy + f.sec(y)
-    (bx, fx), (by, fy) = _borda(d, ca.X), _borda(d, ca.Y)
-    for s in (-1, 1):
-        for a, b, real in ((P(s * bx, -by), P(s * bx, by), fx), (P(-bx, s * by), P(bx, s * by), fy)):
-            f.linha(vd.N_TEXTOS, a, b) if real else _ruptura(f, a, b)
+    (x0, f0), (x1, f1), (y0, f2), (y1, f3) = (_borda(d, q, s) for q in (ca.X, ca.Y) for s in (-1, 1))
+    for a, b, real in ((P(-x0, -y0), P(-x0, y1), f0), (P(x1, -y0), P(x1, y1), f1), (P(-x0, -y0), P(x1, -y0), f2), (P(-x0, y1), P(x1, y1), f3)):
+        f.linha(vd.N_TEXTOS, a, b) if real else _ruptura(f, a, b)
     ex, ey, ix, iy = d.ext_x / 2, d.ext_y / 2, d.furo_x / 2, d.furo_y / 2
     if d.colarinho > 0:
         f.poli(vd.N_TEXTOS, _ret(P(-ex, -ey), P(ex, ey)), fechada=True)
@@ -212,11 +211,11 @@ def _planta(f: _Folha, r, base, forma: bool, pos=()) -> None:
         for a, b in zip(cantos, cantos[1:] + cantos[:1]):
             f.tracos(vd.N_TEXTOS, a, b)
         f.ao_centro(vd.N_TEXTOS, "PILAR", P(0, -0.02))
-        _cadeia(f, paredes_x, lambda v: P(v, -by), (0.0, -1.0), 0.6)
-        _cadeia(f, paredes_y, lambda v: P(-bx, v), (-1.0, 0.0), 0.6)
+        _cadeia(f, paredes_x, lambda v: P(v, -y0), (0.0, -1.0), 0.6)
+        _cadeia(f, paredes_y, lambda v: P(-x0, v), (-1.0, 0.0), 0.6)
         if d.colarinho > 0:
-            _cadeia(f, [-ex, ex], lambda v: P(v, -by), (0.0, -1.0), 1.15)
-            _cadeia(f, [-ey, ey], lambda v: P(-bx, v), (-1.0, 0.0), 1.15)
+            _cadeia(f, [-ex, ex], lambda v: P(v, -y0), (0.0, -1.0), 1.15)
+            _cadeia(f, [-ey, ey], lambda v: P(-x0, v), (-1.0, 0.0), 1.15)
         # as marcas dos cortes na aba da fundação, longe das cotas
         f.marca_deitada(P(-ex, 0)[0] - 0.08, cy, "A", False)
         f.marca_deitada(P(ex, 0)[0] + 0.08, cy, "A", True)
@@ -294,21 +293,22 @@ def _corte(f: _Folha, r, direcao: str, base, forma: bool, pos=()) -> None:
     """O corte pelo eixo do pilar no plano da `direcao`; `base` é o canto de baixo à esquerda."""
     d = r.dados
     e, i = d.ext(direcao) / 2, d.interno(direcao) / 2
-    borda, real = _borda(d, direcao)
+    (esq, corta_e), (borda, corta_d) = (_borda(d, direcao, s) for s in (-1, 1))
     cx = base[0] + f.sec(d.ext(direcao) / 2 + ABA)
 
     def P(x, z):
         return cx + f.sec(x), base[1] + f.sec(z)
     h, topo = d.altura, d.altura + d.colarinho
     fundo = d.fundo
-    hb = d.topo_da_base(direcao, borda)              # chanfrada: a rampa a partir do topo plano
-    plano = min(max(e, (d.plataforma_x if direcao == ca.X else d.plataforma_y) / 2), borda) if hb < h else e
-    direita = [(i, fundo), (i, topo), (e, topo), (e, h), *([(plano, h)] if plano > e else []), (borda, hb)]
-    perfil = [P(-x, z) for x, z in reversed(direita)] + [P(x, z) for x, z in direita]
+    def meio(s: int, fim: float) -> list:            # do fundo do furo à borda; chanfrada: a rampa a partir do topo plano
+        hb, plano = d.topo_da_base(direcao, s * fim), d.plano(direcao, s)
+        quebra = [(plano, h)] if hb < h and e < plano < fim else []
+        return [P(s * x, z) for x, z in ((i, fundo), (i, topo), (e, topo), (e, h), *quebra, (fim, hb))]
+    perfil = meio(-1, esq)[::-1] + meio(1, borda)
     f.poli(vd.N_TEXTOS, perfil)
-    f.linha(vd.N_TEXTOS, P(-borda, 0), P(borda, 0))
-    for s in (-1, 1):
-        a, b = P(s * borda, 0), P(s * borda, hb)
+    f.linha(vd.N_TEXTOS, P(-esq, 0), P(borda, 0))
+    for x, real in ((-esq, corta_e), (borda, corta_d)):
+        a, b = P(x, 0), P(x, d.topo_da_base(direcao, x))
         f.linha(vd.N_TEXTOS, a, b) if real else _ruptura(f, a, b)
     if forma:
         hp = d.lados(direcao)[0] / 2
@@ -319,9 +319,9 @@ def _corte(f: _Folha, r, direcao: str, base, forma: bool, pos=()) -> None:
         f.ao_centro(vd.N_TEXTOS, "PILAR", P(0, (fundo + topo) / 2))
         _cadeia(f, [0.0, fundo, fundo + d.folga, topo], lambda z: P(borda, z), (1.0, 0.0), 0.6)
         if d.colarinho > 0:
-            _cadeia(f, [0.0, h, topo], lambda z: P(-borda, z), (-1.0, 0.0), 0.6)
+            _cadeia(f, [0.0, h, topo], lambda z: P(-esq, z), (-1.0, 0.0), 0.6)
         else:
-            _cadeia(f, [0.0, h], lambda z: P(-borda, z), (-1.0, 0.0), 0.6)
+            _cadeia(f, [0.0, h], lambda z: P(-esq, z), (-1.0, 0.0), 0.6)
         _cadeia(f, [-i, -hp, hp, i], lambda x: P(x, 0), (0.0, -1.0), 0.6)
         _cadeia(f, [-e, -i, i, e] if d.colarinho > 0 else [-i, i], lambda x: P(x, 0), (0.0, -1.0), 1.15)
         return
@@ -343,7 +343,7 @@ def _corte(f: _Folha, r, direcao: str, base, forma: bool, pos=()) -> None:
                         _ponto(f, P(s * x, topo - z))
         chamadas.append((f"N{por_medida[(peca, comp)]}", P(e - c, topo - niveis[0])))
     dentro, fora = centros_do_canto(r, direcao)
-    ponta = fora - r.pe_canto if pe_para_dentro(r) else min(fora + r.pe_canto, borda - 0.03)
+    ponta = fora - r.pe_canto if pe_para_dentro(r) else min(fora + r.pe_canto, min(esq, borda) - 0.03)
     with f.no_conjunto(f"N{marca['canto']}"):
         for s in (-1, 1):
             f.poli(vd.N_ELEVACAO, [P(s * fora, topo - c), P(s * fora, d.cobrimento_fundo), P(s * ponta, d.cobrimento_fundo)])
@@ -368,7 +368,7 @@ def _corte(f: _Folha, r, direcao: str, base, forma: bool, pos=()) -> None:
     _chamar(f, chamadas, P(borda, 0)[0] + 0.45)
     # à esquerda, os níveis de laços do terço de cima e do resto
     cima, resto = r.niveis
-    q = -borda
+    q = -esq
     for a, b, n, s in ((0.0, d.lemb / 3, r.n_h, r.s_h), (d.lemb / 3, d.furo, r.n_h2, r.s_h2)):
         f.cota_em(P(q, topo - b), P(q, topo - a), (-1.0, 0.0), f"{n} c/{_cm(s)}", 0.6)
 

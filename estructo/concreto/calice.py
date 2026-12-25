@@ -85,8 +85,8 @@ class DadosCalice:
     somar_direcoes: bool = False  # as barras de canto levam as duas direções da mesma combinação
     cargas: tuple[Carga, ...] = (Carga(600.0, 120.0, 30.0, 60.0, 15.0),)
     altura_borda: float = 0.0     # m, da sapata chanfrada; 0 = topo reto
-    plataforma_x: float = 0.0     # m, lados do topo plano da sapata chanfrada
-    plataforma_y: float = 0.0
+    bordas: tuple[float, ...] = ()    # m, do eixo do pilar às bordas da base (−x, +x, −y, +y); vazio = pilar no centro
+    planos: tuple[float, ...] = ()    # m, idem às do topo plano da sapata chanfrada
 
     @property
     def furo_x(self) -> float:
@@ -121,11 +121,20 @@ class DadosCalice:
 
     def topo_da_base(self, direcao: str, x: float) -> float:
         """Altura (m) da fundação a `x` do eixo do pilar: na chanfrada, a rampa sai da plataforma ou da face do colarinho, o que for mais longe."""
-        plano = max(self.ext(direcao), self.plataforma_x if direcao == X else self.plataforma_y) / 2
-        fim = (self.lado_x if direcao == X else self.lado_y) / 2
-        if not 0 < self.altura_borda < self.altura or x <= plano or fim <= plano:
+        plano, fim = self.plano(direcao, x), self.borda(direcao, x)
+        if not 0 < self.altura_borda < self.altura or abs(x) <= plano or fim <= plano:
             return self.altura
-        return self.altura - (self.altura - self.altura_borda) * min((x - plano) / (fim - plano), 1.0)
+        return self.altura - (self.altura - self.altura_borda) * min((abs(x) - plano) / (fim - plano), 1.0)
+
+    def borda(self, direcao: str, sentido: float) -> float:
+        """m, do eixo do pilar à borda da base no lado do sinal de `sentido`; 0 = desconhecida."""
+        if self.bordas:
+            return self.bordas[(0 if direcao == X else 2) + (sentido > 0)]
+        return (self.lado_x if direcao == X else self.lado_y) / 2
+
+    def plano(self, direcao: str, sentido: float) -> float:
+        """m, até onde a base é plana: o topo da sapata chanfrada ou a face do colarinho."""
+        return max(self.ext(direcao) / 2, self.planos[(0 if direcao == X else 2) + (sentido > 0)] if self.planos else 0.0)
 
     def lados(self, direcao: str) -> tuple[float, float]:
         """(h no plano do momento, b perpendicular) do pilar."""
@@ -372,26 +381,38 @@ def _dentro(p, x: float, y: float, r: float) -> bool:
     return math.hypot(max(abs(p[0]) - x / 2, 0.0), max(abs(p[1]) - y / 2, 0.0)) <= r + 1e-9
 
 
+def _util_no_contorno(d: DadosCalice, x: float, y: float, util: float) -> float:
+    """d (m) da fundação no contorno a 2d da área x × y: na sapata chanfrada, a da rampa no lado mais baixo, quando menor que `util`."""
+    def ali(r: float) -> float:
+        topo = min(d.topo_da_base(q, s * (v / 2 + r)) for q, v in ((X, x), (Y, y)) for s in (-1, 1))
+        return min(util, topo - d.cobrimento_fundo - 0.01)
+    if ali(2 * util) >= util - 1e-9:
+        return util
+    a, b = 0.0, 2 * util                             # r − 2·d(r) só cresce
+    for _ in range(50):
+        meio = (a + b) / 2
+        a, b = (meio, b) if meio < 2 * ali(meio) else (a, meio)
+    return ali(b)
+
+
 def _puncoes(d: DadosCalice) -> list[Puncao]:
     """O contorno da área carregada (19.5.3.1) e o afastado 2d (19.5.3.2), este quando cabe na planta da fundação."""
-    if d.fundo <= d.cobrimento_fundo + 0.01:
-        return []
     fcd, saida = d.fck / anc.GAMA_C, []
     rd2 = 0.27 * (1 - d.fck / 250.0) * fcd
     n = max((c.n for c in d.cargas), default=0.0)
-    casos = [("na montagem", d.n_montagem, d.hx, d.hy, d.fundo, d.fundo)] if d.n_montagem > 0 else []
+    casos = [("na montagem", d.n_montagem, d.hx, d.hy, d.fundo)] if d.n_montagem > 0 else []
     if d.interface == CHAVES:                        # pilar, enchimento e colarinho juntos sobre o bloco
-        abre, borda = 2 * min(d.colarinho, d.hc), min(d.altura_borda or d.altura, d.altura)
-        casos.append(("em uso", n, d.furo_x + abre, d.furo_y + abre, d.altura, borda))
+        abre = 2 * min(d.colarinho, d.hc)
+        casos.append(("em uso", n, d.furo_x + abre, d.furo_y + abre, d.altura))
     else:
-        casos.append(("em uso", (1 - d.alfa) * n, d.hx, d.hy, d.fundo, d.fundo))
-    for nome, f, x, y, alt, alt_2d in casos:
+        casos.append(("em uso", (1 - d.alfa) * n, d.hx, d.hy, d.fundo))
+    for nome, f, x, y, alt in casos:
         util = alt - d.cobrimento_fundo - 0.01
         if f <= 0:
             continue
         u = 2 * (x + y)
         saida.append(Puncao(f"Punção do fundo {nome}, junto da área carregada", f, u, util, f / (u * util) / 1000.0, rd2))
-        util = alt_2d - d.cobrimento_fundo - 0.01     # na chanfrada com chaves, a da borda: a favor da segurança
+        util = _util_no_contorno(d, x, y, util)
         r = 2 * util
         if util <= 0 or d.lado_x < x + 2 * r or d.lado_y < y + 2 * r:
             continue
@@ -458,6 +479,9 @@ def _validar(d: DadosCalice) -> None:
                          "embutimento ou diminua o desnível do topo da fundação")
     if d.fundo <= 0:
         raise ValueError(f"o furo de {texto(100 * d.furo)} cm atravessa a fundação: aumente a altura dela ou o desnível do topo")
+    if d.fundo <= d.cobrimento_fundo + 0.01:
+        raise ValueError(f"o fundo de {texto(100 * d.fundo)} cm não tem altura útil acima do cobrimento ou da estaca embutida "
+                         f"({texto(100 * d.cobrimento_fundo)} cm): aumente a altura da fundação ou o desnível do topo")
     if d.hc - d.cobrimento - d.cobrimento_int < 0.05:
         raise ValueError("os cobrimentos não cabem na parede do colarinho")
 
@@ -546,9 +570,12 @@ def calcular(d: DadosCalice) -> ResultadoCalice:
         avisos.append("Há combinação com o pilar tracionado: confira a aderência entre o enchimento e o pilar.")
     elif n_max <= 0:
         avisos.append("Pilar tracionado: confira a aderência entre o enchimento e o pilar.")
-    for eixo, lado, ext in ((X, d.lado_x, d.ext_x), (Y, d.lado_y, d.ext_y)):
-        if 0 < lado < ext - 1e-9:
-            avisos.append(f"O colarinho tem {texto(100 * ext, 0)} cm em {eixo} e a fundação só {texto(100 * lado, 0)} cm: aumente a fundação.")
+    for q, lado in ((X, d.lado_x), (Y, d.lado_y)):
+        if lado > 0:
+            lista.append(Verificacao(f"Base em volta do colarinho, direção {q}", 100 * min(d.borda(q, -1), d.borda(q, 1)), 50 * d.ext(q), "cm",
+                                     minimo=True))
+    if d.bordas and max(d.bordas) > 1.05 * min(d.bordas) and not any(p.nome.endswith("a 2d") for p in puncoes):
+        avisos.append("O contorno da punção a 2d passa da borda da fundação perto do pilar e não foi verificado no fundo do cálice.")
     return ResultadoCalice(d, dx, dy, as_h, as_h2, n_h, phi_h, s_h, n_h2, phi_h2, s_h2, as_canto, phi_canto, por_metro * max(vaos),
                            phi_parede, n_parede, as_susp, n_susp, phi_susp, lb_canto, pe_canto, tuple(puncoes), tuple(lista),
                            tuple(avisos))

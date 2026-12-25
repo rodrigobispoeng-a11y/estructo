@@ -188,7 +188,7 @@ def test_sapata_chanfrada_sai_com_a_rampa_e_o_aviso():
     assert {d.nome for d in docs} == {"P1", "P2=P3"}
     assert any(a.startswith("P1, cálice: o topo plano") and "20 cm" in a for a in avisos)
     d = cm.calcular(p, e)[0].dados
-    assert (d.altura_borda, d.plataforma_x, d.plataforma_y) == pytest.approx((0.25, 0.50, 0.50))
+    assert (d.altura_borda, *d.planos) == pytest.approx((0.25, 0.25, 0.25, 0.25, 0.25))
     assert [d.topo_da_base("x", x) for x in (0.45, 0.75, 1.0)] == pytest.approx([0.70, 0.45454, 0.25], abs=1e-4)
 
 
@@ -216,3 +216,28 @@ def test_sem_fundacao_e_topo_acima_do_nivel():
     del e.pavimentos[0].sapatas[0]
     a, b, c = cm.calcular(p, e, sapatas=acoes, blocos=acoes)
     assert "nem em sapata" in a.aviso and "10 cm acima do nível" in b.aviso and not c.aviso
+
+
+@pytest.mark.parametrize("desvio, falha", [(0.50, False), (0.80, True)])
+def test_pilar_fora_do_centro_da_sapata_chanfrada(desvio, falha):
+    """Base de 2,00 com 70/25 cm e topo plano a 25 cm do pilar. A 50 cm do centro: bordas a 0,50 e 1,50 do pilar; no lado comprido a rampa vai de 45 a
+    150 cm: a 75 cm do pilar, 70 − 45·30/105 = 57,14 cm. A 80 cm do centro, a borda fica a 20 cm e o colarinho de 45 passa dela."""
+    p, e = galpao()
+    s = e.pavimentos[0].sapatas[0]
+    s.altura_borda, s.folga, s.origem = 0.25, 0.25, (desvio, 0.0)
+    a = cm.calcular(p, e)[0]
+    assert a.dados.bordas == pytest.approx((1.0 - desvio, 1.0 + desvio, 1.0, 1.0)) and ("passa da borda" in a.motivo) == falha
+    docs, avisos = cm.documentos(p, e)
+    assert imp.eh_impossivel(next(d for d in docs if d.nome == "P1")) == falha
+    if not falha:
+        assert a.dados.topo_da_base("x", 0.75) == pytest.approx(0.5714, abs=1e-4) and a.dados.topo_da_base("x", -0.50) == pytest.approx(0.25)
+        assert any(t.startswith("P1") and "passa da borda da fundação perto do pilar" in t for t in avisos)
+
+
+def test_topo_plano_com_o_pilar_girado():
+    """Pilar a 45° e topo plano da caixa dele (28,28 cm) mais 20: o canto do colarinho fica a 45·√2 = 63,64 cm, faltam 15,36."""
+    p, e = galpao()
+    s = e.pavimentos[0].sapatas[0]
+    e.pilares[0].angulo, s.altura_borda, s.folga = math.pi / 4, 0.25, 0.20
+    s.contorno = [(-1.5, -1.5), (1.5, -1.5), (1.5, 1.5), (-1.5, 1.5)]
+    assert cm.calcular(p, e)[0].falta == pytest.approx(0.1536, abs=1e-4)

@@ -35,7 +35,7 @@ def pilar(r) -> list:
 def concreto(d) -> list[hp.Prisma]:
     """A fundação sob o furo, em volta dele e o colarinho, em caixas que não se sobrepõem. O cobrimento de cada caixa
     é o menor das suas faces: o de dentro do furo é 1 cm menor (D-2973) e o fundo também leva a suspensão sob o furo."""
-    bx, by = (max(lado if lado > 0 else 2 * cd._borda(d, q)[0], d.ext(q)) / 2 for q, lado in ((ca.X, d.lado_x), (ca.Y, d.lado_y)))
+    bx, by = (max(lado if lado > 0 else 2 * cd._borda(d, q, 1)[0], d.ext(q)) / 2 for q, lado in ((ca.X, d.lado_x), (ca.Y, d.lado_y)))
     ix, iy, ex, ey = d.furo_x / 2, d.furo_y / 2, d.ext_x / 2, d.ext_y / 2
     h, topo = d.altura, d.altura + d.colarinho
     fundo = min(d.fundo, h)

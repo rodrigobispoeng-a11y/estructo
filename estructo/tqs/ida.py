@@ -1588,10 +1588,16 @@ def analise(projeto, edificio) -> dict[str, Any]:
     v = edificio.vento
     vento = None
     if horizontais and v.informado:
+        # D-3091: a cota vazia é «Definir cota» desligado, e o TQS começa no Térreo. Com o critério desligado (ou o Térreo no
+        # último piso), o vento do Estructo vem da base: a cota vai escrita
+        terreo = min((p.cota for p in edificio.pavimentos if p.tipo == "Térreo"), default=None)
+        base = min((p.cota for p in edificio.pavimentos), default=None)
+        if terreo is None or terreo <= base + 1e-9 or av.cota_inicial_do_caso(projeto, edificio, None) is not None:
+            base = None
         vento = {"v0": v.v0, "s1": v.s1, "categoria": v.categoria, "classe": v.classe, "s3": v.s3,
                  "excentricidade": v.excentricidade,
                  "casos": [{"angulo": round(math.degrees(c.angulo), 6), "ca": c.ca,
-                            "cota_inicial": c.cota_inicial} for c in v.casos]}
+                            "cota_inicial": c.cota_inicial if c.cota_inicial is not None else base} for c in v.casos]}
     modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
     return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
 

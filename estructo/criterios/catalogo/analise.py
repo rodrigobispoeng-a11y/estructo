@@ -103,6 +103,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "nele, no centro da fachada de cima (sim, como o TQS; não, nos pilares que chegam ao piso)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2627 (padrão como o TQS)",
                       ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
+    # D-3091 (OBRA-4, V26, e uma obra de subsolo e térreo, FOR0001.POR do TQS): com «Definir cota» desligado o vento começa no
+    # piso Térreo: ele só leva a meia faixa de cima, e o S2 das outras tem z medido dele (expoente 0,128 pelas forças)
+    DefinicaoCriterio("vento_cota_inicial_no_terreo", "Vento: com a cota inicial vazia, o vento começa no Térreo (sim, como o "
+                      "TQS; não, no piso mais baixo)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-3091 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     # DIN.1 a DIN.3 (24/12/2026, NBR 6123:2023, seção 9): desligado como o TQS («Análise dinâmica modal e de vento»)
     DefinicaoCriterio("vento_analise_dinamica", "Vento: análise dinâmica (modos do edifício, acelerações de conforto e "
                       "resposta dinâmica nas forças)", "Análise global", "não", 0.0, 0.0, "adimensional",
@@ -262,6 +268,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("segunda_ordem_modulo_tf_tqs",
                       "Estabilidade: γz, FAVt, P-Δ e NLFG com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-3090 (OBRA-4 e outra obra com blocos abaixo da fundação, PORALF.LST do TQS): o M1 é medido da «Cota inicial», a do
+    # pavimento mais baixo, e não do apoio mais fundo (DFS dos blocos, poço do elevador)
+    DefinicaoCriterio("gama_z_cota_do_pavimento",
+                      "Estabilidade: momento de tombamento (M1 do γz e desaprumo) medido do pavimento mais baixo (1 sim, como o TQS; 0 do apoio mais fundo)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-3090)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos
     # deslocamentos de serviço do vento e nas flechas da grelha (na não linear, também o fct e o Es)
@@ -1906,6 +1918,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_no_portico": ("Análise",),
     "vento_base_no_primeiro_piso": ("Análise",),
     "vento_faixa_de_cima_no_pe": ("Análise",),
+    "vento_cota_inicial_no_terreo": ("Análise",),
     "vento_analise_dinamica": ("Análise",),
     "vento_dinamica_modos": ("Análise",),
     "vento_dinamica_amortecimento": ("Análise",),
@@ -1960,6 +1973,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "nlfg_desaprumo_x": ("Análise",),
     "nlfg_desaprumo_y": ("Análise",),
     "nlfg_momento_minimo": ("Análise",),
+    "gama_z_cota_do_pavimento": ("Análise",),                                        # D-3090
     "segunda_ordem_modulo_tf_tqs": ("Análise",),                                     # D-2600
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),

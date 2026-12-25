@@ -100,6 +100,9 @@ class MaterialAnalitico:
     nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
     # D-261 (CT-D1-0, PORFOR.LST "Secante+10%"): E = fator × Ecs; o pórtico do TQS usa 1,1 × o E da grelha
     fator_e: float = 1.0
+    # MET.20b2: E e G próprios em MPa (aço); 0 = os do concreto de resistência fck
+    e_proprio: float = 0.0
+    g_proprio: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -464,7 +467,7 @@ _CAMPOS: dict = {}
 
 # chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
-_SO_COM_VALOR = frozenset({"acopladas", "entre_nos"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
+_SO_COM_VALOR = frozenset({"acopladas", "entre_nos", "e_proprio", "g_proprio"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
 
 
 def _canonico_direto(valor: Any) -> Any:

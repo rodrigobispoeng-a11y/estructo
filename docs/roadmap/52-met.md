@@ -53,7 +53,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20a Tipo de estrutura «Metálica» nos Dados do edifício: só as ferramentas de estrutura metálica habilitadas (pedido do Eng. Rodrigo,
   25/12/2026; o que fica ligado está no escopo, seção 3.2). Pronto com ok visual
 - [x] MET.20b1 Viga e pilar com perfil do catálogo no modelador, no 3D e no IFC (D-3071)
-- [ ] MET.20b2 Aço no pórtico, na grelha e no peso próprio; o processamento calcula os esforços e deixa claro que a verificação é da MET.21
+- [x] MET.20b2 Aço no pórtico, na grelha e no peso próprio; a verificação do perfil é da MET.21 (D-3072)
 - [ ] MET.20c Vistas de trabalho em qualquer plano (eixo, dois pontos, três pontos, face) e barras de aço inclinadas lançadas nelas
       (pedido do Eng. Rodrigo, 25/12/2026; referências: CYPE 3D e SCIA Engineer). Pronto com ok visual
 - [ ] MET.21 Verificação no processamento global, aproveitamento em cores na planta e no 3D, relatório; importar e enviar ao TQS

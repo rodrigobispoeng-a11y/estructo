@@ -44,6 +44,8 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
+from estructo.aco.materiais import PESO_ESPECIFICO
+from estructo.analitico import aco
 from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct, rampas, temperatura
 from estructo.cargas import somatorios as som
@@ -747,7 +749,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             if pp_secao is not None and barras:                                         # D-2330
                 cargas += pp_secao.pilar(pilar, barras, prisma.ocorrencia)
                 continue
-            totais = {(pilar.id, "PP"): gama * prisma.volume}
+            totais = {(pilar.id, "PP"): math.prod(aco.peso_do_lance(prisma, gama))}
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_do_pilar(snap, barras), totais, pilar.nome,
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
@@ -805,7 +807,7 @@ def _soma3(a, b):
 
 def _contornos_dos_pilares(edificio, pav_id):
     """Seção (em planta) de cada pilar que passa pela planta ou chega a ela de baixo."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo.elementos import lance_no_nivel
     saida = {}
     for pilar in edificio.pilares:
@@ -813,7 +815,7 @@ def _contornos_dos_pilares(edificio, pav_id):
         if lance is None:
             continue
         try:
-            saida[pilar.id] = [tuple(map(float, q)) for q in contorno_do_pilar(pilar, lance)]
+            saida[pilar.id] = [tuple(map(float, q)) for q in caixa_do_pilar(pilar, lance)]
         except (TypeError, ValueError, IndexError):
             continue
     return saida
@@ -827,7 +829,7 @@ def _secoes_dos_pilares(edificio, pav_id) -> dict:
     25×19 sobe) deixava o ponto fora dele; a carga de 20 tf ia à ponta de barra mais próxima com o transporte r × F
     (K4-PONTUAL-FORA) e punha 670 kN·m no canto de balanços V303/V330 a 3,4 m. O ponto é do pilar se cai em qualquer
     das duas seções."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo.elementos import lance_no_nivel
     saida = {}
     for pilar in edificio.pilares:
@@ -837,7 +839,7 @@ def _secoes_dos_pilares(edificio, pav_id) -> dict:
             if lance is None:
                 continue
             try:
-                poli = [tuple(map(float, q)) for q in contorno_do_pilar(pilar, lance)]
+                poli = [tuple(map(float, q)) for q in caixa_do_pilar(pilar, lance)]
             except (TypeError, ValueError, IndexError):
                 continue
             if len(poli) >= 3 and poli not in polis:
@@ -2449,6 +2451,9 @@ class _AreaQuePesa:
         chave = (pavimento_id, ocorrencia)
         if chave not in self._pecas:
             self._pecas[chave] = peso_pecas.areas_do_pavimento(self.edificio, *chave, self.projeto.criterios)
+        if any(b.material_id == aco.MATERIAL for b in barras):                          # MET.20b2: γ do aço sobre o do chamador
+            fator = PESO_ESPECIFICO / som.peso_especifico(self.projeto, self.edificio)
+            return [(b, self.secoes[b.secao_id].area * fator, 1.0) for b in barras if b.secao_id in self.secoes]
         trechos = self._pecas[chave].get(viga.id)
         saida = []
         for b in barras:
@@ -2487,9 +2492,10 @@ class _PPDoPorticoPelaSecao:
             _a, _b, comp = self.geo.trecho(b.id)
             if sec is None or sec.area <= 0 or comp <= 0:
                 continue
+            gama = PESO_ESPECIFICO if b.material_id == aco.MATERIAL else self.gama
             nos = math.dist(self.geo.nos[b.no_i], self.geo.nos[b.no_j])   # de nó a nó, também com trecho rígido
             saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, pilar.id, ocorrencia), "PP", b.id,
-                                       (0.0, 0.0, -self.gama * sec.area * nos / comp), origem))
+                                       (0.0, 0.0, -gama * sec.area * nos / comp), origem))
         return saida
 
 

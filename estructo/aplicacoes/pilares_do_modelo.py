@@ -889,6 +889,10 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     avisos += av_mapas + av_extras
     # D-996: `extras` são esforços de outro modelo (transição enrijecida, VTN) que entram na envoltória junto com os deste
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa) + extras
+    # MET.20b2: o lance em perfil de aço não passa pelo dimensionamento de concreto
+    de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
+    if de_aco:
+        esforcos = [x for x in esforcos if (x.pilar, x.lance.partition("#")[0]) not in de_aco]
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return esforcos, avisos, len(resultados) > len(dos_casos)
 
@@ -1374,6 +1378,10 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
             continue
         if getattr(p, "apoio_na_planta", False):
             continue                     # IP.1 (D-1370): apoio elástico na planta, sem lance: nada a detalhar
+        if any(lc.perfil for lc in getattr(p, "lances", ())):
+            if not all(lc.perfil for lc in p.lances):
+                avisos.append(f"{p.nome}: pilar com lances de concreto e de aço, sem detalhe da armadura")
+            continue                     # MET.20b2
         if getattr(p, "estaca_broca", False):
             continue                     # BR.1 (D-1400): a broca sai como estaca, na prancha de fundações
         if so_pilares is not None and p.nome not in so_pilares:

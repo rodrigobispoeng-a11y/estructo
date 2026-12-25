@@ -97,6 +97,7 @@ COR_ACO = (0.47, 0.56, 0.66)              # MET.20b: vigas e pilares em perfil
 class PilarDeAco(Prisma):
     """MET.20b: o lance em perfil de aço, com cor própria no 3D."""
     cor: tuple = field(default=COR_ACO, kw_only=True)
+    perfil: str = field(default="", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -194,6 +195,11 @@ def contorno_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
     from estructo.modelo.pilar_inclinado import esticar
     dx, dy = (lance.dx_topo, lance.dy_topo) if topo else (lance.dx, lance.dy)
     return tuple((x + dx, y + dy) for x, y in esticar(base, (pilar.x, pilar.y), est))
+
+
+def caixa_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
+    """O contorno que a análise usa: no lance em perfil de aço, a caixa b × h dele (MET.20b2); nos outros, o próprio contorno."""
+    return contorno_do_pilar(pilar, replace(lance, perfil="") if getattr(lance, "perfil", "") else lance, topo)
 
 
 def _da_secao(pilar, lance, pontos) -> tuple[Ponto, ...]:
@@ -393,7 +399,7 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
         base = contorno_do_pilar(p, lance)
         if lance.perfil:
             saida.append(PilarDeAco(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, _anti_horario(base),
-                                    _vazio_do_tubo(p, lance), z0, z1))
+                                    _vazio_do_tubo(p, lance), z0, z1, perfil=lance.perfil))
             continue
         saida.append(Prisma(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice,
                             _anti_horario(base), (), z0, z1))

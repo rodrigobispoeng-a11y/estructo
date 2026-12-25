@@ -33,12 +33,13 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from estructo.analitico import aco
 from estructo.analitico import cargas as cg
 from estructo.analitico import contrato as ct
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
-from estructo.geometria.solidos import contorno_do_pilar
+from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
@@ -83,7 +84,7 @@ def carga_de_cima(projeto, edificio, pilar, resolver) -> dict[str, float]:
         for caso, f in reacao_na_grelha(snap, resultados, pilar.id).items():
             total[caso] = total.get(caso, 0.0) + f
     gama = som.peso_especifico(projeto, edificio)
-    pp = sum(gama * p.volume for p in sol.solidos_do_pilar(edificio, pilar))
+    pp = sum(math.prod(aco.peso_do_lance(p, gama)) for p in sol.solidos_do_pilar(edificio, pilar))
     total["PP"] = total.get("PP", 0.0) + pp
     return total
 
@@ -98,7 +99,7 @@ def centro_da_base(edificio, pilar) -> tuple[float, float] | None:
     lance = p.lance(t.topo.pavimento_id)
     if lance is None:
         return None
-    return pg.centroide(list(contorno_do_pilar(p, lance)))
+    return pg.centroide(list(caixa_do_pilar(p, lance)))
 
 
 def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:

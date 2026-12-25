@@ -124,14 +124,14 @@ def _crit(projeto, edificio, chave, pavimento_id=None):
 # --- geometria -------------------------------------------------------------------------------------------------------
 def secao_do_pilar(edificio, pavimento, pilar):
     """(polígono em planta, lance) do lance que chega à planta por baixo; None se o pilar não apoia a planta."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo.elementos import lances_no_nivel
     if lances_no_nivel(edificio, pilar, pavimento.id)[0] is None:       # D-590: o lance da planta é o que chega
         return None
     lance = pilar.lance(pavimento.id)
     if lance is None:
         return None
-    return list(contorno_do_pilar(pilar, lance)), lance
+    return list(caixa_do_pilar(pilar, lance)), lance
 
 
 def _caixa(poli):

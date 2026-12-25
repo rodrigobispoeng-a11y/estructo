@@ -8,7 +8,7 @@ from __future__ import annotations
 from estructo.modelo import perfis_metalicos as pf
 
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
-SEM_CALCULO = "ACO-01"                 # impede o processamento
+SO_ESFORCOS = "ACO-01"
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
@@ -53,13 +53,14 @@ def _nomes(elementos) -> str:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, ERRO_GRAVE, ESTRUTURA_METALICA, Aviso
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
     from estructo.modelo.pre_moldado import e_metalico
     barras = [*edificio.pilares, *_vigas(edificio)]
     aco = [x for x in barras if de_aco(x)]
     saida = []
     if aco:
-        saida.append((SEM_CALCULO, ERRO_GRAVE, "o processamento ainda não calcula barras em perfil de aço: " + _nomes(aco) + "."))
+        saida.append((SO_ESFORCOS, AVISO, "o processamento calcula só os esforços das barras em perfil de aço; a resistência do "
+                      "perfil ainda não é verificada: " + _nomes(aco) + "."))
     if aco and not e_metalico(edificio):
         saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
     if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):

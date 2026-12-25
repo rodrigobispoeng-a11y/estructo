@@ -71,3 +71,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **H. Segunda entrega**
 
 - [ ] MET.23 Vigas, pilares e lajes mistos (Anexos L, M e N); incêndio (NBR 14323); vibração de piso (Anexo I); fadiga (Anexo H)
+
+**I. Barra inteira por elementos finitos (pedido do Eng. Rodrigo, 25/12/2026)**
+
+- [x] MET.24a Perfil em cascas (`aco/perfil_mef.py`): tensões, modos de flambagem com a altura da carga, colapso com imperfeição, tensão residual,
+  escoamento e grandes deslocamentos, e solda alma-mesa do perfil soldado; conferido com solução exata, faixas finitas e fórmulas (D-3190)
+- [ ] MET.24b Na calculadora «Perfil metálico»: vista 3D com tensões, modos e colapso em cores, solda, comparação com a norma e memorial. Pronto com ok visual
+- [ ] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio

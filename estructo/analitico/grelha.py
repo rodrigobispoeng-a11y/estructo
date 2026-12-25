@@ -5709,8 +5709,8 @@ class _Gerador:
     # --- trecho de laje solto ---------------------------------------------------------------------------------------
     def soltar_cruzamentos_junto_das_vigas(self) -> None:
         """D-3126 («Dist min para intersec prox a ponta de barra» do CRITGRE.DAT, 5 cm; .GRE do TQS V26 das OBRA-7 e OBRA-8): a linha da
-        laje que TERMINA numa viga passa sem nó pelas linhas a até `grelha_distancia_contorno` da ponta dela, o eixo da viga (241 cruzamentos
-        de 0,2 a 4,8 cm, 4 com nó; de 5,1 cm em diante todos têm). A que segue do outro lado da viga não acaba ali e guarda o nó (322 de 326 a
+        laje que TERMINA numa viga passa sem nó pelas linhas a até `grelha_distancia_contorno` da ponta dela, o eixo da viga (243 cruzamentos
+        de 0,2 a 4,8 cm, 4 com nó; de 5,1 cm em diante todos têm). A que segue do outro lado da viga não acaba ali e guarda o nó (327 de 329 a
         2,9 e 3,0 cm). Com o nó, a linha de um pilar a 2 cm do eixo trocava com a viga até 190 kN em 30 cm. A linha que termina ganha nó
         próprio no cruzamento: as duas ficam uma sobre a outra, sem se ligar."""
         if self.p("grelha_cruzamento_junto_viga_sem_no") < 0.5 or self.dmin <= 0.0:
@@ -5968,6 +5968,23 @@ class _Gerador:
                     self.aviso("K3-RAMPA-SEM-APOIO", f"{laje.nome}: ponta da rampa em ({px:.2f}; {py:.2f}) sem nó da grelha; "
                                "fica sem o apoio", laje.id)
 
+    def apoiar_vigas_inclinadas(self) -> None:
+        """D-3127 (FOR0004M.GRE do Lazer e FOR0005M.GRE do Tipo 1 da OBRA-8, TQS V26): a viga inclinada que desce até o patamar apoia nas
+        vigas dele, que o TQS tem na mesma grelha. Aqui o patamar é outra grelha (K.9a2) e a rampa ficava em balanço, pendurada no topo
+        (−70 mm no peso próprio, contra −3 mm no TQS); a ponta ganha apoio em Z, com giro livre. No pórtico as duas já se encontram no
+        mesmo nó. No Modelo VI a grelha entra inteira no pórtico e o apoio seria um chão que não existe: fica sem ele."""
+        if self.nivel or self.ed.modelo_estrutural == "VI":
+            return
+        pontas = rampas.pontas_das_vigas_no_patamar(self.ed, self.pav.id, self.k)
+        for viga, r, _eixo in self.vigas:
+            nos = {n for b in self.barras if pontas.get(viga.id) and b.tipo == "grelha_viga" and b.origem
+                   and b.origem[0].elemento_id == viga.id for n in (b.no_i, b.no_j)}
+            for ponto in pontas.get(viga.id, ()) if nos else ():
+                no = min(sorted(nos), key=lambda n: math.dist(self.nos[n]["xyz"][:2], ponto))
+                if math.dist(self.nos[no]["xyz"][:2], ponto) <= float(r.b) and ct.id_curto("V", no) not in self.vinculos:
+                    self.vinculo(no, ct.OrigemAnalitica(viga.id, viga.revisao, "apoio", None, self.k, 1,
+                                                        rampas.MOTIVO_APOIO_VIGA_INCLINADA), None)
+
     def molas_base_elastica(self) -> None:
         """BE.1 (D-2090, medido no FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, TQS V26): laje sobre base elástica («BEL k,
         kx, ky» na dimensão da laje do LDF; `Laje.base_elastica`). O TQS põe uma mola vertical de valor k (tf/m) em CADA
@@ -6196,6 +6213,7 @@ class _Gerador:
         self.soltar_cruzamentos_junto_das_vigas()
         self.molas_base_elastica()
         self.apoiar_rampas()
+        self.apoiar_vigas_inclinadas()
         self.ligar_pelas_bordas()
         self.tirar_lascas_soltas()
         self.conferir_conectividade()

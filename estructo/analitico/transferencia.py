@@ -641,7 +641,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         """('pilar', id) | ('viga', barra da grelha, nó da viga) | None."""
         membros = corpos.do_no(no_id)
         for m in membros:
-            if m in apoio:
+            if m in apoio and apoio[m].origem[0].motivo != rampas.MOTIVO_APOIO_VIGA_INCLINADA:    # D-3127: ali a laje segue na viga
                 o = apoio[m].origem[0]
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
                         grelha.MOTIVO_BASE_ELASTICA: "solo", rampas.MOTIVO_APOIO_RAMPA: "solo"}.get(

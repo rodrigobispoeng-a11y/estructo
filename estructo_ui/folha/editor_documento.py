@@ -200,6 +200,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
                  "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
                  "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
+        if self.refeitos:                             # MET.28b: a escala escolhida fica na aplicação
+            antes["aplicacao"] = self.original.aplicacao
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
         campos = {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
@@ -359,7 +361,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
-        self.original = doc
+        self.original, self.refeitos = doc, ()
         self.vista.abrir(copy.deepcopy(doc))
         if hasattr(self, "preparar_documento_no_editor"):
             self.preparar_documento_no_editor()           # níveis travados como ao abrir (revisão de 27/11/2026)

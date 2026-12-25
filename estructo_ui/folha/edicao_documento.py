@@ -629,12 +629,41 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.combo_escala.setEditText(pl.texto_da_escala(self.vista.doc.escala))
         self.combo_escala.blockSignals(False)
 
+    # MET.28b: `refazer_na_escala(doc, n) -> documento | None` da estrutura metálica: sem edição, o desenho é refeito, com os textos, as cotas, as
+    # etiquetas e os símbolos do mesmo tamanho no papel. Com edição, a peça muda de tamanho e os textos acompanham (`definir_escala`)
+    refazer_na_escala = None
+    refeitos: tuple = ()
+
+    def _refeito_na_escala(self, n: int):
+        doc = self.vista.doc
+        sem_edicao = doc.objetos == self.original.objetos or self.so_a_escala() is not None
+        return self.refazer_na_escala(self.original, n) if sem_edicao and n != doc.escala else None
+
+    def _com_a_edicao(self):
+        from estructo.aplicacoes import metalica_escala as ms
+        return ms.com_a_edicao if ms.tem_escala(self.vista.doc) else cd.definir_escala
+
+    def _por_o_refeito(self, novo) -> bool:
+        from estructo.aplicacoes import metalica_escala as ms
+        if not self.vista.comando_documento(ms.no_editor, novo):
+            return False
+        self.refeitos += (novo,)
+        self.vista.selecionar([])
+        self.vista.enquadrar()
+        return True
+
+    def so_a_escala(self):
+        """O desenho refeito noutra escala e sem edição nenhuma (continua «Gerada»); None nos demais."""
+        doc = self.vista.doc
+        return next((x for x in self.refeitos if x.escala == doc.escala and x.objetos == doc.objetos), None)
+
     def trocar_escala(self, n) -> bool:
         if n is None:
             self.mensagem.setText("Escala: digite 1:N")
             self._mostrar_escala_do_detalhe()
             return False
-        feito = self.vista.comando_documento(cd.definir_escala, n)
+        novo = self._refeito_na_escala(int(n)) if self.refazer_na_escala is not None else None
+        feito = self.vista.comando_documento(self._com_a_edicao(), n) if novo is None else self._por_o_refeito(novo)
         self._mostrar_escala_do_detalhe()
         if feito:
             self.mensagem.setText(f"Escala do detalhe: 1:{int(self.vista.doc.escala)}")

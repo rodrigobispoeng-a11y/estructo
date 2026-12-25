@@ -576,11 +576,11 @@ def _pontos(w) -> list:
 
 
 # --- o conjunto ---------------------------------------------------------------------------------------------------------
-def _escala_do(d: Desenho, preferida: int) -> tuple[int, Trechos]:
+def _escala_do(d: Desenho, preferida: int, exata: bool = False) -> tuple[int, Trechos]:
     papel = ALTA_MM if d.vertical else VISTA_MM
-    for e in (x for x in ESCALAS if x >= preferida):
+    for e in (preferida,) if exata else (x for x in ESCALAS if x >= preferida):
         tr = trechos(d, e)
-        if tr.comprimento / e <= papel:
+        if exata or tr.comprimento / e <= papel:
             for m in (24.0, 34.0, 48.0):                    # a peça lisa não some: sobra lugar para o texto das cotas
                 if tr.cortes and tr.comprimento / e < CURTA_MM:
                     tr = trechos(d, e, m)
@@ -602,8 +602,11 @@ def _mostra(d: Desenho, para: np.ndarray) -> bool:
 
 def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None):
     """A folha da peça. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a escala dos pilares e a das vigas. O
-    desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma A1) vai para a escala seguinte."""
+    desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma A1) vai para a escala seguinte, a não ser
+    que o projetista tenha escolhido a dele."""
     d = da_peca(o, marca.peca)
+    if escolhida := o.escala(marca.marca, 0):
+        return _na_escala(o, marca, d, ordem, cabecalho, escolhida, True)[0]
     esc = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
     while True:
         doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc)
@@ -613,10 +616,10 @@ def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=
         esc = maiores[0]
 
 
-def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int):
+def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, exata: bool = False):
     """(documento, largura, altura em mm do papel, escala usada)."""
     peca = marca.peca
-    esc, tr = _escala_do(d, preferida)
+    esc, tr = _escala_do(d, preferida, exata)
     f = _Folha(esc)
     mm = f.mm
     f.em(0.0, 0.0)
@@ -730,8 +733,14 @@ def _soldas(o, c) -> list[str]:
 
 
 # --- chapas -------------------------------------------------------------------------------------------------------------
+def nome_da_chapa(marca: str) -> str:
+    return f"Chapa {marca}"
+
+
 def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
     """A chapa na maior escala em que ela cabe em `CHAPA_MM` e num dos espaços `livre` (mm)."""
+    if escolhida := o.escala(nome_da_chapa(marca), 0):
+        return _chapa_na_escala(o, c, marca, ordem, cabecalho, escolhida)
     esc = next(e for e in ESCALAS if max(c.largura, c.altura) / e <= CHAPA_MM or e == ESCALAS[-1])
     while True:
         doc = _chapa_na_escala(o, c, marca, ordem, cabecalho, esc)
@@ -798,7 +807,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(0.0, 0.0)
     descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
-    return _documento(f, f"Chapa {marca}", CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3))
+    return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3))
 
 
 def simbologia():

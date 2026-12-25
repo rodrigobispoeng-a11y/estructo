@@ -1,0 +1,16 @@
+## 25/12/2026 — MET.28b: ajustar a escala do detalhe metálico
+
+Pedido do Eng. Rodrigo (25/12/2026, 19h00 UTC): «Permita ajustar a escala do detalhe mantendo a proporção de texto, cotas, tags, etc».
+
+O que mudou:
+- Trocar a escala de um desenho da estrutura metálica o refaz na escala nova (`aplicacoes/metalica_escala.py`): a peça muda de tamanho no papel e os textos, cotas, etiquetas, setas e
+  símbolos ficam com a mesma medida e procuram lugar de novo. Antes, na folha, só a vista mudava de escala e tudo esticava junto.
+- Onde: «Escala da vista» e «Escala…» do botão direito na folha, e a caixa «Escala» do editor do desenho. Uma ação do desfazer. O detalhe continua «Gerada».
+- Na folha, o desenho fica no mesmo centro; se sair da moldura ou cobrir um vizinho, encosta por dentro da moldura ou vai para o primeiro lugar livre.
+- A escala escolhida fica guardada e vale nas próximas gerações. O detalhe típico é reconhecido pelo lugar do nó, porque o número dele muda com o modelo. A vista criada guarda a escala nela.
+- Critérios novos «escala dos detalhes de ligação» (1:10) e «escala dos detalhes de base» (1:20), para todos de uma vez.
+- O desenho editado ou verificado não é refeito, para não perder a edição: a peça muda de tamanho e os textos acompanham (`definir_escala`), sem redistribuir as chamadas.
+
+Testes: `test_escala_do_detalhe_met28b.py` e `test_escala_do_detalhe_tela_met28b.py`. Capturas do galpão sintético por `tools/bench/capturar_met28b.py`.
+
+Pendências: o quadro de nós, as listas e a simbologia não têm escala e ficam como estavam. Concreto armado e protendido não mudaram.

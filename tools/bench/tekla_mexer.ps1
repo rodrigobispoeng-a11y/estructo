@@ -8,8 +8,10 @@ $m = New-Object Tekla.Structures.Model.Model
 if (-not $m.GetInfo().ModelName.StartsWith('EST-')) { throw 'abra um modelo de teste (EST-...)' }
 $v = New-Object Tekla.Structures.Geometry3d.Vector(0, $Dy, 0)
 $pecas = @()
-$en = $m.GetModelObjectSelector().GetAllObjectsWithType([Tekla.Structures.Model.ModelObject+ModelObjectEnum]::BEAM)
-while ($en.MoveNext()) { $pecas += $en.Current }
+foreach ($tipo in 'BEAM', 'CONTOURPLATE') {
+    $en = $m.GetModelObjectSelector().GetAllObjectsWithType([Tekla.Structures.Model.ModelObject+ModelObjectEnum]::$tipo)
+    while ($en.MoveNext()) { $pecas += $en.Current }
+}
 $n = 0
 foreach ($p in $pecas) {
     # só as peças que o Estructo pôs neste modelo de teste, ou, com -SemMarca, as feitas no Tekla

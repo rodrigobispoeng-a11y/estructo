@@ -39,7 +39,7 @@ class LigacaoVinculada(QObject):
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar):
+        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()

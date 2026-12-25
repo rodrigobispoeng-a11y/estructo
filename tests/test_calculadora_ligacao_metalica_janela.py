@@ -461,3 +461,53 @@ def test_cancelar_o_ajuste_guarda_o_resultado_que_estava_na_tela(calc, monkeypat
         raise tela._Cancelado
     monkeypatch.setattr(em_segundo_plano, "executar", cancelado)
     assert not calc.ajustar() and calc.dados() == antes and calc.resultado is r
+
+
+def _apoio(calc, apoio: str) -> None:
+    calc.apoio.setCurrentIndex(calc.apoio.findData(apoio))
+
+
+def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert [calc.apoio.itemData(i) for i in range(calc.apoio.count())] == [lt.MESA, lt.ALMA, lt.VIGA]
+    pilar = calc.pilar.currentText()
+    _apoio(calc, lt.VIGA)
+    assert calc.pilar.currentText() == cj.PERFIL_DE_APOIO and cj.RECORTE in calc._itens and cj.ENRIJECEDORES not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.pilar.nome, p.recorte_cima, p.recorte_comprimento) == (lt.VIGA, "Viga de apoio", 25.0, 100.0)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.desnivel.setValue(60)
+    assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
+    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)
+
+
+def test_viga_que_entra_entre_as_mesas_encurta_a_chapa(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert not calc.dentro.isVisibleTo(calc)
+    _apoio(calc, lt.ALMA)
+    comprida = calc.dados().largura_chapa
+    calc.dentro.setChecked(True)
+    p = calc.dados()
+    assert p.dentro and p.largura_chapa < comprida - 100 and calc.atualizar_previa()
+
+
+def test_barra_de_uma_peca_ou_de_u(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.barras.cellWidget(0, 4).setCurrentText("1 U")
+    d = calc.dados().diagonais[0]
+    assert (d.pecas, d.barra.secao.nome, calc.barras.item(0, 1).text()) == (1, cj.PERFIL_DA_BARRA["U"], cj.PERFIL_DA_BARRA["U"])
+    while calc.barras.rowCount() > 1:
+        calc.barras.setCurrentCell(calc.barras.rowCount() - 1, 0)
+        calc.tirar_barra()
+    calc.acrescentar_barra()                                                                # a nova copia a última
+    assert calc.barras.item(1, 4).text() == "1 U"
+    calc.barras.item(1, 2).setText("-45")
+    calc.sugerir()
+    assert calc.atualizar_previa(), calc.erro.text()
+    assert calc.calcular(), calc.erro.text()
+    calc.abas.setCurrentWidget(calc.parafusos)
+    calc._lados_do_memorial()
+    assert "D-3235" in calc.nota.text()

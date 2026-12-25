@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from itertools import combinations, pairwise
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
@@ -126,10 +127,25 @@ def _bordas(p: lm.Peca, so_contorno: bool = True) -> dict:
     return {k: v[0] for k, v in r.items() if len(v) == 1 or not so_contorno}
 
 
+def _convexas(p: lm.Peca) -> list[np.ndarray]:
+    """Os polígonos da peça, com o de alma recortada partido em triângulos: os prismas do sólido são convexos."""
+    r = []
+    for q in p.poligonos:
+        a = q[1] - q[0]
+        b = np.cross(p.normal, a)
+        a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+        plano = Polygon([(a @ (x - q[0]), b @ (x - q[0])) for x in q])
+        if plano.convex_hull.area - plano.area < 1e-9:
+            r.append(q)
+        else:
+            r += [np.array([q[0] + u * a + v * b for u, v in t.exterior.coords[:-1]]) for t in shapely.constrained_delaunay_triangles(plano).geoms]
+    return r
+
+
 def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     """A peça com a espessura. A aba da cantoneira e a alma param no plano médio da outra chapa do perfil: aqui vão até a face de fora dela."""
     n = p.normal * p.t
-    partes, meio = [_prisma(q - n / 2, n) for q in p.poligonos], np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
+    partes, meio = [_prisma(q - n / 2, n) for q in _convexas(p)], np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
     for o in g.pecas:
         if not p.barra or o is p or o.barra != p.barra or abs(o.normal @ p.normal) > 0.01:
             continue
@@ -337,7 +353,8 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
             if vale and abs(onde) < 1e-3:
                 abertas.add(lado)
     if abertas and furos:                                   # da barra basta o trecho dos furos
-        xs, ys, sobra = [c[0] for c in furos], [c[1] for c in furos], 0.06
+        cantos = _cantos_do_recorte(forma.exterior.coords, (x0, y0, x1, y1))                # e o recorte da viga, inteiro
+        xs, ys, sobra = [c[0] for c in (*furos, *cantos)], [c[1] for c in furos], 0.06
         x0, x1 = (min(xs) - sobra if "esq" in abertas else x0), (max(xs) + sobra if "dir" in abertas else x1)
         y0, y1 = (min(ys) - sobra if "baixo" in abertas else y0), (max(ys) + sobra if "cima" in abertas else y1)
         forma = forma.intersection(box(x0, y0, x1, y1))
@@ -346,16 +363,23 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     if outra is not None:
         a, b = float(u @ dobra), float(v @ dobra)
         quina = min((abs(a - x0), "esq"), (abs(a - x1), "dir"), (abs(b - y0), "baixo"), (abs(b - y1), "cima"))[1]
-    filas: dict[str, list] = {}
-    for b in g.parafusos if p.nome == lt.CHAPA_DE_NO else ():
-        barra = next(g.peca(k).barra for k in b.pecas if g.peca(k).barra)
-        filas.setdefault(barra, []).append(p.projetar(np.asarray(b.centro, float), np.asarray(b.eixo, float)))
-    eixo = {e.barra: e.eixos[0] for e in g.extremos}
-    em_ordem = {k: [(float(u @ c) - x0, float(v @ c) - y0) for c in sorted(cs, key=eixo[k].dot)] for k, cs in filas.items()}
+    filas: dict[tuple, list] = {}
+    eixo = {e.barra: e.eixos for e in g.extremos}
     presas = {e.barra for e in g.extremos if e.preso}
+    for b in g.parafusos if p.nome == lt.CHAPA_DE_NO else ():
+        barra, c = next(g.peca(k).barra for k in b.pecas if g.peca(k).barra), np.asarray(b.centro, float)
+        fila = 0.0 if barra in presas else round(float(eixo[barra][2] @ c), 5)              # a alma do U pode ter duas
+        filas.setdefault((barra, fila), []).append(p.projetar(c, np.asarray(b.eixo, float)))
+    em_ordem = {k: [(float(u @ c) - x0, float(v @ c) - y0) for c in sorted(cs, key=eixo[k[0]][0].dot)] for k, cs in filas.items()}
     return Folha([(round(x - x0, 7), round(y - y0, 7)) for x, y in list(forma.exterior.coords)[:-1]], [(x - x0, y - y0, d) for x, y, d in furos], 1000 * p.t,
-                 p.aco.nome, tuple(sorted(abertas)), filas=[q for k, q in em_ordem.items() if k not in presas],
-                 banzo=[q for k in presas & em_ordem.keys() for q in em_ordem[k]], quina=quina)
+                 p.aco.nome, tuple(sorted(abertas)), filas=[q for k, q in em_ordem.items() if k[0] not in presas],
+                 banzo=[q for k, v in em_ordem.items() if k[0] in presas for q in v], quina=quina)
+
+
+def _cantos_do_recorte(contorno, caixa) -> list[tuple[float, float]]:
+    """Os cantos de dentro do contorno: os que não estão em nenhum lado da caixa dele."""
+    x0, y0, x1, y1 = caixa
+    return [(x, y) for x, y in contorno if x0 + 1e-4 < x < x1 - 1e-4 and y0 + 1e-4 < y < y1 - 1e-4]
 
 
 def _quina(g: lm.Ligacao, p: lm.Peca) -> tuple[np.ndarray | None, lm.Peca | None]:
@@ -491,6 +515,7 @@ class Linha:
     descricao: str
     aco: str
     peso: float | None = None                               # kg, de todas
+    furos: str = ""                                         # de cada uma
 
 
 def aperto(g: lm.Ligacao, b: lm.Parafuso) -> float:
@@ -500,7 +525,7 @@ def aperto(g: lm.Ligacao, b: lm.Parafuso) -> float:
 
 
 def lista_de_materiais(g: lm.Ligacao) -> list[Linha]:
-    r = [Linha(q.marca, q.n, f"{q.nome} {q.medidas}", q.folhas[0].aco, q.n * q.peso) for q in posicoes(g)]
+    r = [Linha(q.marca, q.n, f"{q.nome} {q.medidas}", q.folhas[0].aco, q.n * q.peso, _furos_iguais(q.folhas)) for q in posicoes(g)]
     grupos: dict[tuple, int] = {}
     for b in g.parafusos:
         k = (b.d, b.classe, comprimento_do_parafuso(aperto(g, b), b.d), b.atrito > 0)
@@ -706,11 +731,14 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
     filas, chapa_de_no = x.filas, bool(x.filas)
     furos = [q[0] for q in filas] if filas else x.furos      # nas filas inclinadas só o primeiro; os outros, pela fila
     niveis = []
+    recorte = [em(q) for q in _cantos_do_recorte(x.contorno, (0, 0, x.largura, x.altura))] if x.abertas else []
     for i, (fixo, lado, (ini, fim), c0, tam) in enumerate(((y0, (0, -1), ("esq", "dir"), x0, L), (x0, (-1, 0), ("baixo", "cima"), y0, H))):
         pontas = [e for e, l in ((c0, ini), (c0 + tam, fim)) if l not in x.abertas]
         cadeias = [[em(q)[i] for q in furos] + pontas] if furos and not (chapa_de_no and i == 0) else []
         if chapa_de_no and i == 0:
             cadeias.append([em(q)[i] for q in x.contorno])
+        if recorte:                                         # até onde ele vai e, na cadeia dos furos, a altura dele
+            cadeias = [c + [q[1] for q in recorte] for c in cadeias] if i else [*cadeias, [c0, *(q[0] for q in recorte)]]
         if x.banzo:
             cadeias.insert(0, [em(q)[i] for q in x.banzo] + [c0] + [c0 + tam] * (i == 1))
         cadeias = [c for c in cadeias if len({round(q, 3) for q in c}) > 2 or x.abertas or (x.banzo and i == 0)]
@@ -754,6 +782,10 @@ def _cortes_das_barras(g: lm.Ligacao, v: Vista) -> list:
         if np.linalg.norm(d) > 0.99:
             r.append((np.array(v.no_papel(e.origem)), np.array([-d[1], d[0]]), e.barra))
     return r
+
+
+def _viga_em_viga(g: lm.Ligacao) -> bool:
+    return any(e.preso and abs(e.eixos[0][1]) > 0.9 for e in g.extremos)
 
 
 def _tem_chapa_de_no(g: lm.Ligacao) -> bool:
@@ -867,7 +899,7 @@ def perfis_dos(p: lt.Parametros) -> dict[str, str]:
         r[p.pilar.nome] = f"2 {p.pilar.secao.nome}"
     if p.viga is not None:
         r[f"{p.viga.nome} (outro lado)"] = p.viga.secao.nome
-    return {**r, **{d.barra.nome: f"2 {d.barra.secao.nome}" for d in p.diagonais}}
+    return {**r, **{d.barra.nome: f"{'2 ' if d.pecas == 2 else ''}{d.barra.secao.nome}" for d in p.diagonais}}
 
 
 def _chamadas_da_elevacao(g: lm.Ligacao, q: _Quadro, lista: list[Posicao], perfis: dict[str, str]) -> tuple[list, list]:
@@ -914,7 +946,10 @@ def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista) -> None:
     p = np.array(q.de(ponto))
     x0, y0, x1, y1 = q.limites()
     if abs(d[0]) > 0.99:                                    # fora do desenho todo
-        pontas = [np.array([p[0], y0 - 0.25]), np.array([p[0], y1 + 0.25])]
+        baixo, cima = y0 - 0.25, y1 + 0.25
+        while cima < y1 + 2 and not f.livre(p[0] - 0.4, cima - 0.15, p[0] + 0.15, cima + 0.95):    # na viga de apoio, a cota da folga fica logo ali
+            cima += 0.15
+        pontas = [np.array([p[0], baixo]), np.array([p[0], cima])]
     elif abs(d[1]) > 0.99:
         pontas = [np.array([x0 - 0.25, p[1]]), np.array([x1 + 0.25, p[1]])]
     else:
@@ -988,6 +1023,8 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     z1 = max(float(c[2]) + p.t / 2 for p in dela for pol in p.poligonos for c in pol)
     antes = [(float(p.poligonos[0][:, 0].max()) + abs(p.normal[0]) * p.t / 2, p) for p in g.pecas if p.barra != e.barra]
     antes = [(x, p) for x, p in antes if x <= x0 + 1e-6 and p.grupo == lm.PERFIL]
+    if _viga_em_viga(g):                                    # por cima da mais alta das duas
+        z1 = max(z1, *(float(c[2]) + p.t / 2 for _, p in antes for pol in p.poligonos for c in pol))
     soldada = any(s.de in {p.nome for p in dela} for s in g.soldas)
     if antes and not soldada and 1e-3 < x0 - max(x for x, _ in antes) < 0.05:
         a, b = q.em((max(x for x, _ in antes), z1)), q.em((x0, z1))
@@ -1011,22 +1048,29 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
             f.cadeia([em(c) for c in (-placa, perfil[j], perfil[j + 2], placa)], onde, lado, 0.45, k)
             f.cadeia([em(c) for c in (-bloco, -placa, placa, bloco)], onde, lado, 0.95, k)
         return 1.4
-    viga = max(v.cortadas, key=lambda a: a.bounds[3] - a.bounds[1]).bounds
+    solta = next(e.barra for e in g.extremos if not e.preso)
+    x = -v.corte
+    dela = [q[0, 2] + (1 if q[0, 2] > 0 else -1) * p.t / 2 for p in g.pecas if p.barra == solta and abs(p.normal[2]) > 0.9 for q in p.poligonos if q[:, 0].min() < x < q[:, 0].max()]
+    viga = dela                                             # as mesas que o corte pega: a tirada pelo recorte não aparece
+    if _viga_em_viga(g):                                    # e onde ela fica na altura da de apoio
+        apoio = [c[2] + s * p.t / 2 for p in g.pecas if p.barra and p.barra != solta and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
+        viga = [*dela, min(apoio), max(apoio)]
     chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 for pol in p.poligonos for c in pol[:, 2]]
     esq = q.limites()[0]
-    ys = [viga[1], viga[3], *((min(chapas), max(chapas)) if chapas else ())]
+    ys = [*viga, *((min(chapas), max(chapas)) if chapas else ())]
     f.cadeia([q.em((0, y))[1] for y in ys], esq, (-1, 0), 0.45, k)
-    f.cadeia([q.em((0, y))[1] for y in (min(ys), max(ys))], esq, (-1, 0), 0.95, k)
+    if len(ys) > 2:                                         # sem chapa, a altura já é a cota de dentro
+        f.cadeia([q.em((0, y))[1] for y in (min(ys), max(ys))], esq, (-1, 0), 1.25 if _viga_em_viga(g) else 0.95, k)
     return 1.4
 
 
 def _tabela(f: _Prancha, linhas: list[Linha], x: float, y: float) -> tuple[float, float]:
     """A lista de materiais com o canto de cima à esquerda em (x, y). Devolve o canto de baixo à direita."""
     pesos = [q.peso for q in linhas if q.peso is not None]
-    corpo = [(q.marca or "-", str(q.n), q.descricao, q.aco, "-" if q.peso is None else _kg(q.peso)) for q in linhas]
-    cab = ("POS.", "QTD.", "DESCRIÇÃO", "AÇO", "PESO (kg)")
-    larg = [max(largura(t[i]) for t in (cab, *corpo)) + 0.3 for i in range(5)]
-    xs = [x + sum(larg[:i]) for i in range(6)]
+    corpo = [(q.marca or "-", str(q.n), q.descricao, q.furos or "-", q.aco, "-" if q.peso is None else _kg(q.peso)) for q in linhas]
+    cab = ("POS.", "QTD.", "DESCRIÇÃO", "FUROS POR PEÇA", "AÇO", "PESO (kg)")
+    larg = [max(largura(t[i]) for t in (cab, *corpo)) + 0.3 for i in range(6)]
+    xs = [x + sum(larg[:i]) for i in range(7)]
     f.ao_centro("LISTA DE MATERIAIS", ((xs[0] + xs[-1]) / 2, y - 0.38), 0.25)
     alturas, topo = [y, y - 0.55], y - 0.55
     for i, t in enumerate(cab):
@@ -1035,19 +1079,19 @@ def _tabela(f: _Prancha, linhas: list[Linha], x: float, y: float) -> tuple[float
     alturas.append(topo)
     for q in corpo:
         for i, t in enumerate(q):
-            if i in (2, 3):
+            if i in (2, 4):
                 f.texto(vd.N_TEXTOS, t, (xs[i] + 0.15, topo - 0.3), pd.T)
             else:
                 f.ao_centro(t, ((xs[i] + xs[i + 1]) / 2, topo - 0.3), pd.T)
         topo -= 0.42
         alturas.append(topo)
     f.texto(vd.N_TEXTOS, "Peso das chapas, sem descontar os furos", (xs[0] + 0.15, topo - 0.3), pd.T)
-    f.ao_centro(_kg(sum(pesos)), ((xs[4] + xs[5]) / 2, topo - 0.3), pd.T)
+    f.ao_centro(_kg(sum(pesos)), ((xs[5] + xs[6]) / 2, topo - 0.3), pd.T)
     fim = topo - 0.42
     for a in (*alturas, fim):
         f.linha(vd.N_TEXTOS, (xs[0], a), (xs[-1], a))
     for i, a in enumerate(xs):
-        f.linha(vd.N_TEXTOS, (a, y if i in (0, 5) else y - 0.55), (a, fim if i in (0, 4, 5) else topo))
+        f.linha(vd.N_TEXTOS, (a, y if i in (0, 6) else y - 0.55), (a, fim if i in (0, 5, 6) else topo))
     return xs[-1], fim
 
 
@@ -1096,7 +1140,8 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     ini = _chamar(f, esq, borda - (1.3 if no else 1.7 if g.base is not None else 0.8), False)
     fim = _chamar(f, dir_ + (_parafusos_por_vista(g, q) if no else []), x1 + (1.7 if g.base is not None else 0.8), True)
     _marcar_corte(f, q, ponto, vista)
-    base = y0 - 1.6
+    embaixo = abs(vista.fundo[0]) > 0.99 and q.de(ponto)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3           # a letra do corte cai em cima do título
+    base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)
     # o corte ao lado, na mesma altura quando é a mesma direção para cima
     if no:                                                  # só a barra cortada, a chapa e os parafusos dela
@@ -1119,35 +1164,33 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     longe = max(longe, cx1 + 1.0)
     # as peças soltas, em filas até a largura do que está em cima
     x, y, funda = ini, base, base
-    itens = [(p.marca, f"{p.n}x {p.medidas}" if not p.perfil else f"{p.n}x {p.perfil}", p.folhas, p.nome) for p in lista]
-    itens += [("", "", [x_], f"FURAÇÃO: {nome_}") for nome_, x_ in pontas_furadas(g)]
+    itens = [(p.marca, p.folhas) for p in lista] + [(f"FURAÇÃO: {nome_}", [x_]) for nome_, x_ in pontas_furadas(g)]
+    marcas = {p.marca for p in lista}
     fila: list = []
     limite = max(longe - ini, 24.0)
     k = 10.0 * ESCALA_CHAPA
 
     def larg(it) -> float:
-        soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[2]) + 1.4 * (len(it[2]) - 1)
-        return max(soma, largura(it[1]) + 0.4, largura(it[3], 0.3) + 1.0, largura(_furos_iguais(it[2])) + 0.4) + 0.8
+        soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[1]) + 1.4 * (len(it[1]) - 1)
+        return max(soma, 2.4 if it[0] in marcas else max(largura(it[0], 0.3) + 1.0, largura(_furos_iguais(it[1])) + 0.4)) + 0.8
 
     def fechar(fila, y):
-        alto = max(1000 * x_.altura / k for it in fila for x_ in it[2])
+        alto = max(1000 * x_.altura / k for it in fila for x_ in it[1])
         baixo, x = y, ini
-        for it in fila:
+        for titulo, folhas in fila:
             px = x + 1.5
-            for x_ in it[2]:
+            for x_ in folhas:
                 *_, d, _c = _solta(f, x_, px, y - alto - 0.3)
-                if len(it[2]) > 1:
+                if len(folhas) > 1:
                     f.ao_centro(x_.titulo, (px + 500 * x_.largura / k, y - alto + 1000 * x_.altura / k - 0.15), pd.T)
                 px = d + 2.6
-            t = y - alto - 0.3 - (2.95 if it[2][0].banzo else 2.3 if it[2][0].filas else 1.9)
-            _titulo(f, f"{it[0]} - {it[3]}" if it[0] else it[3], it[1] or f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
-            sub = [it[2][0].aco] if it[0] else []
-            if furos := _furos_iguais(it[2]):
-                sub.append(furos)
-            for i, txt in enumerate(sub):
-                f.texto(vd.N_TEXTOS, txt, (x + 0.2, t - 0.72 - 0.32 * i), pd.T)
-            baixo = min(baixo, t - 0.72 - 0.32 * len(sub))
-            x += larg(it)
+            t = y - alto - 0.3 - (2.95 if folhas[0].banzo else 2.3 if folhas[0].filas else 1.9)
+            da_chapa = titulo in marcas                     # medidas, furos e aço dela estão na lista
+            _titulo(f, f"DET. {titulo}" if da_chapa else titulo, f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
+            if not da_chapa:
+                f.texto(vd.N_TEXTOS, _furos_iguais(folhas), (x + 0.2, t - 0.72), pd.T)
+            baixo = min(baixo, t - (0.72 if da_chapa else 1.04))
+            x += larg((titulo, folhas))
         return baixo - 0.7
 
     for it in itens:

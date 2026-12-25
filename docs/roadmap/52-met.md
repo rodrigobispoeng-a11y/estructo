@@ -33,7 +33,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente (D-3063)
 - [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
 - [x] MET.9c Corrente inclinada e escora da cumeeira na mesma calculadora (D-3065). Pronto com ok visual
-- [ ] MET.9d Cantoneira dobrada e seção caixão
+- [x] MET.9d Cantoneira dobrada (D-3066) e caixão de dois U ou Ue (D-3067) na mesma calculadora. Pronto com ok visual
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -74,7 +74,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
 - [x] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
-- [ ] MET.21d Importar e enviar ao TQS
+- [x] MET.21d Importar e enviar ao TQS
 
 **G. Pranchas**
 
@@ -83,3 +83,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **H. Segunda entrega**
 
 - [ ] MET.23 Vigas, pilares e lajes mistos (Anexos L, M e N); incêndio (NBR 14323); vibração de piso (Anexo I); fadiga (Anexo H)
+
+**I. Barra inteira por elementos finitos (pedido do Eng. Rodrigo, 25/12/2026)**
+
+- [x] MET.24a Perfil em cascas (`aco/perfil_mef.py`): tensões, modos de flambagem com a altura da carga, colapso com imperfeição, tensão residual,
+  escoamento e grandes deslocamentos, e solda alma-mesa do perfil soldado; conferido com solução exata, faixas finitas e fórmulas (D-3190)
+- [x] MET.24b Na calculadora «Perfil metálico»: vista 3D com tensões, modos e colapso em cores, solda, comparação com a norma e memorial.
+  Pronto com ok visual
+- [ ] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio

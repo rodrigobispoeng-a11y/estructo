@@ -33,7 +33,7 @@ COMANDOS_PONTO_MODELADOR = {
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono", "recortar_painel")
 # «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
-ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py")
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py", "aco_no_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "

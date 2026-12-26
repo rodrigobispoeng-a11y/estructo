@@ -22,7 +22,8 @@ _PREFIXO = re.compile(r"[^\W\d_](?:[\w.-]{0,6}[^\W\d_]|-)?")               # let
 # a função da peça, ou o prefixo com que `aco.fabricacao` conhece a chapa → a chave do critério «metalicas_prefixo_…»
 DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cobertura": "viga_cobertura", "Contraventamento": "contraventamento",
              "Tirante": "tirante", "Corrente": "corrente", "Longarina": "longarina", "Montante de fechamento": "montante",
-             "Mão-francesa": "mao_francesa", "Tesoura": "tesoura", "Pilar treliçado": "pilar_trelicado", "Conjunto de chapas": "conjunto"}
+             "Mão-francesa": "mao_francesa", "Tesoura": "tesoura", "Pilar treliçado": "pilar_trelicado", "Conjunto de chapas": "conjunto",
+             "Cantoneira de ligação": "cantoneira"}
 DA_CHAPA = {"CH": "chapa", "B": "chapa_base", "TP": "chapa_topo", "LT": "chapa_ligacao", "ER": "enrijecedor", "AR": "arruela"}
 
 
@@ -81,7 +82,8 @@ class Numerador:
         for forma, funcao, onde, objeto in itens:
             grupos.setdefault(forma, Linha("", classe, funcao, forma, [], objeto)).pecas.append(onde)
         self.linhas += grupos.values()
-        por_forma = {m.forma: m for m in reversed(self.guardadas) if m.classe == classe}
+        # a marca trocada à mão deixa a antiga aposentada com a mesma forma: vale a que tem peças
+        por_forma = {m.forma: m for m in sorted(reversed(self.guardadas), key=lambda m: bool(m.pecas)) if m.classe == classe}
         livres = {m.marca: m for m in self.guardadas if m.classe == classe}
         for x in grupos.values():
             m = por_forma.get(x.forma)
@@ -133,7 +135,7 @@ class Numerador:
     def fora_do_modelo(self) -> list[mf.MarcaFixa]:
         """As guardadas que nenhuma peça tem agora."""
         aqui = {(x.classe, x.marca) for x in self.linhas}
-        return [m for m in self.guardadas if (m.classe, m.marca) not in aqui]
+        return [m for m in self.guardadas if m.classe in (PECA, CHAPA) and (m.classe, m.marca) not in aqui]
 
     def conferir(self) -> list[str]:
         """Os avisos da obra numerada."""

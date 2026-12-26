@@ -31,6 +31,7 @@ PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e co
 ESTRUTURA_METALICA = "estrutura metálica"         # MET.20b: `modelo.barras_de_aco`
 PERFIS_DE_ACO = "perfis de aço"                  # MET.21: a verificação do último processamento (`aco.relatorio`)
 RECALQUES = "recalques da fundação"              # SE.10: a bacia do edifício (`fundacoes.interacao.central`)
+CONFERENCIA_DO_ACO = "conferência do aço"         # AS.1b: `aco.conferencia_modelo`
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
 
@@ -204,7 +205,9 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
                      (PRE_MOLDADOS, "estructo.modelo.pre_moldado", "avisos_da_central"),      # PRE.3
                      (ESTRUTURA_METALICA, "estructo.modelo.barras_de_aco", "avisos_da_central"),       # MET.20b
+                     (ESTRUTURA_METALICA, "estructo.aplicacoes.numerar_pecas", "avisos_da_central"),   # AS.2b
                      (ESTRUTURA_METALICA, "estructo.aplicacoes.importar_ligacoes", "avisos_da_central"),       # AS.4i
+                     (CONFERENCIA_DO_ACO, "estructo.aco.conferencia_modelo", "avisos_da_central"),      # AS.1b
                      (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"),   # FR.1 (D-1060)
                      # LP.8b (D-1270): cabos das lajes protendidas × passiva gravada (só pavimento com cabos e plantas)
                      (LAJES_PROTENDIDAS, "estructo.lajes.colisao_passiva", "avisos_de_colisao"))

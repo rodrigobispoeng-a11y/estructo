@@ -103,8 +103,8 @@ def test_guardar_e_desenhar(perfil, vira):
     assert [(c.perna, c.dois_lados, c.bordas, c.comprimento) for c in dos_tubos] == [(6.0, True, 2, p.cobre)] * 2 and len(de.cordoes(g)) == 3
     r = lm.calcular(g, rigidez=False)
     textos = " ".join(o.anotacao.texto for o in de.documento(r, "LG1", de.perfis_dos(p)).objetos if o.anotacao is not None)
-    assert textos.split().count(f"{p.cobre:.0f}") == 4                         # a perna e o comprimento, dos dois lados da linha do símbolo
-    assert "D1 e D2: ponta com rasgo de 11 x" in textos and "Parafuso" not in textos and perfil.split(" ×")[0] in textos
+    assert textos.split().count(f"{p.cobre:.0f}") == 6                         # nos dois lados de cada símbolo de solda e a cota de cada tubo na chapa solta
+    assert "PONTA: D1 e D2" in textos and f"rasgo de 11 x {p.cobre + 10:.0f} mm" in textos and "Parafuso" not in textos and perfil.split(" ×")[0] in textos
 
 
 def test_ajuste_aumenta_o_comprimento_soldado():

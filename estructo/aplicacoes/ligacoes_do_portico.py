@@ -229,7 +229,7 @@ class Esforcos:
         ests, sentido = self.v._estacoes[k][0], float(e @ X)  # noqa: SLF001
         s = na_secao(self._prontos[k], ests, b.id, t, sentido)
         no = na_secao(self._prontos[k], ests, b.id, 0.0 if sentido > 0 else float(np.linalg.norm(self.xyz[b.no_j] - self.xyz[b.no_i])), sentido)
-        # a torção que só a escada marinheiro faz sai em aviso (D-3810) e não tira a rótula da ponta
+        # a torção que só a escada marinheiro faz se confere no perfil (D-3813) e não tira a rótula da ponta
         sem_escada = [not n.endswith(SOMA) for n in self.v._nomes_da(k)]  # noqa: SLF001
         rotulada = bool(max(np.abs(no[:, 4:]).max(), np.abs(no[sem_escada, 3]).max()) < SEM_MOMENTO)
         s = s if sentido > 0 else -s

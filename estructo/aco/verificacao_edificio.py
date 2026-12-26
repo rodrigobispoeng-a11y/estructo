@@ -18,6 +18,7 @@ from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco import torcao_barras as tb
 from estructo.aco.apoio_marinheiro import SOMA, NoPortico, somar
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
@@ -54,6 +55,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADO.values()}}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
+TORCAO = "Torção com flexão"
 
 
 @dataclass(frozen=True)
@@ -596,7 +598,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         pior.por("Esbeltez", esb, 200.0, "", "—", "", None, "9.7.4" if dobrado else "5.3.7")
     elif r_t is not None:
         pior.por("Esbeltez", max(p.L / s.rmin, 0.0), 300.0, "", "—", "", None, "9.6" if dobrado else "5.2.8")
-    if not (tem_mx or tem_my):
+    com_torcao = [c for c, nome in enumerate(nomes) if nome.endswith(SOMA) and np.abs(esf[c, :, 3]).max() > tol] if tb.tem_conta(s) else []
+    if not (tem_mx or tem_my or com_torcao):
         return pior, avisos
     nc = np.maximum(n, 0.0).max(axis=1)                                           # C.2.2, com a carga no vão (Cm = 1)
     if (nc >= min(nex, ney)).any():
@@ -640,6 +643,17 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                  (ba.Passo("Nsd/Nrd", float(axial[c, k])), ba.Passo("Mx,sd/Mx,rd", float(razao_x[c, k])),
                   ba.Passo("My,sd/My,rd", float(razao_y[c, k])), ba.Passo("B1x", float(b1x[c]), "", "C.2.2"),
                   ba.Passo("B1y", float(b1y[c]), "", "C.2.2")))
+    if com_torcao:                                                                # AS.10f (D-3813)
+        t = esf[com_torcao][..., 3]
+        por_t, passos = (q := tb.razoes(s, aco, p.L, _exigir(r["MY"]).rd))[:2], q[2]
+        corte = sum(np.abs(v[com_torcao]) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
+        momentos = (razao_x + razao_y)[com_torcao]
+        soma = tb.com_flexao(s, t, por_t, axial[com_torcao], momentos, corte)
+        c, k = np.unravel_index(soma.argmax(), soma.shape)
+        if soma[c, k] > 0.0:
+            pior.por(TORCAO, soma[c, k], 1.0, "", nomes[com_torcao[c]], "", float(x[k]), "5.5.2.2" if s.forma in tb.TUBOS else "5.5.2.3", (
+                ba.Passo("TSd", float(abs(t[c, k])), "kN·m"), *passos, ba.Passo("Nsd/Nrd", float(axial[com_torcao][c, k])), ba.Passo("ΣMsd/Mrd", float(momentos[c, k])),
+                ba.Passo("ΣVsd/Vrd", float(corte[c, k]))))
     return pior, avisos
 
 
@@ -733,7 +747,7 @@ class Verificador:
         """D-3810: as peças do pórtico que a escada marinheiro solicita repetem cada combinação com a força de quem sobe."""
         if not self.marinheiros:
             return
-        da_escada = self._da_escada = self.marinheiros.envoltorias(self.pecas, grupos)
+        da_escada = self._da_escada = self.marinheiros.envoltorias(self.pecas, grupos, self._juncoes.linhas, set(self._juncoes.emendadas))
         frouxas = {k: float(-da_escada[k][0][:, 0].min()) for k in da_escada if k in self._x}
         zeros = lambda k: (np.zeros_like(self._estacoes[k][2][0]),) * 2  # noqa: E731
         for n, bordas in self._borda.items():                    # e comprime a borda do painel, como em `_do_portico`
@@ -1063,6 +1077,15 @@ class Verificador:
 
     def da_peca(self, elemento_id: str) -> list[int]:
         return [k for k, p in enumerate(self.pecas) if p.elemento.id == elemento_id]
+
+    def tensao(self, elemento_id: str) -> float:
+        """A maior tensão normal do elemento sobre fy, em qualquer seção; 1 sem ele no pórtico."""
+        maior = []
+        for k in self.da_peca(elemento_id):
+            p, aco, _f = self._com(k, "")
+            s, esf = secao(p.perfil), np.abs(self._esforcos(k))
+            maior.append(float((esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy).max()) / (1e3 * aco.fy))
+        return max(maior, default=1.0)
 
     def no_apoio(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:
         """(combinações, combinação × (x, y, z) globais, kN) da força da barra sobre o que a segura numa ponta (AS.5c)."""

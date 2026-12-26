@@ -521,12 +521,13 @@ def _nos_apoios(edificio, c, x: Resolvida, aco_do_perfil, falta, portico) -> dic
         falta(f"flexão de {', '.join(fora)} com quem sobe na escada")
     if do_portico:
         falta("flecha dos perfis com quem sobe na escada")
-        if do_portico.torcao > 0.01:
-            falta(f"torção que ela causa nos perfis do pórtico, de até {do_portico.torcao:.2f} kN·m".replace(".", ",", 1))
+        if do_portico.sem_torcao:
+            falta(f"torção que ela causa em {', '.join(sorted(do_portico.sem_torcao))}, de até " + f"{max(do_portico.sem_torcao.values()):.2f} kN·m".replace(".", ","))
         if do_portico.somados & portico.nos_trelicados:
             falta("flambagem do pilar treliçado inteiro com quem sobe na escada")
     soldas = {q.id: q for q in edificio.soldas_metalicas}
-    return {k: ap.conferencias(x, k, aco_do_perfil, falta, _solda(edificio, soldas, c.criadas.get(f"ST{k + 1}"))) for k in x.apoios}
+    return {k: ap.conferencias(x, k, aco_do_perfil, falta, _solda(edificio, soldas, c.criadas.get(f"ST{k + 1}")),
+                                portico.tensao(x.s.fixacoes[k].id) if portico is not None else 1.0) for k in x.apoios}
 
 
 def _como_na_macro(c, feitas, por_id) -> bool:

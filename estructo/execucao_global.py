@@ -615,7 +615,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 esforcos_da_puncao()
                 if PORTICO in r.passos and PORTICO not in r.erros:
                     checar()
-                    _diafragmas(projeto, edificio, r)     # PRE.23j: as pranchas levam o aço dele
+                    _diafragmas(projeto, edificio, r, portico)     # PRE.23j: as pranchas levam o aço dele
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif passo == INCENDIO:
                 avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
@@ -740,8 +740,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         if (not r.cancelado and portico is not None and PORTICO not in r.erros and portico_da_memoria is None
                 and arquivo_portico is not None and os.path.exists(arquivo_portico)):
             mg.gravar_portico_do_arquivo(k_portico, arquivo_portico)      # PG.56: o mesmo arquivo que o global leu
-        if portico is None and arquivo_portico is not None and os.path.exists(arquivo_portico) and _diafragma_com_desaprumo(projeto, edificio):
-            portico = _portico_do_arquivo(arquivo_portico, apagar=False)       # PRE.23m: com as cargas verticais
+        if (portico is None and not r.cancelado and r.diafragmas is None and PORTICO not in r.erros and arquivo_portico is not None
+                and os.path.exists(arquivo_portico) and _diafragma_com_desaprumo(projeto, edificio)):
+            try:                               # PRE.23m: com as cargas verticais; sem ele, o diafragma monta as dele
+                portico = _portico_do_arquivo(arquivo_portico, apagar=False)
+            except Exception:                  # noqa: BLE001
+                portico = None
         if arquivo_portico is not None and os.path.exists(arquivo_portico):    # PG.55: o pórtico não lido
             try:
                 os.remove(arquivo_portico)

@@ -62,6 +62,18 @@ def test_pares_que_se_somam():
     resultados = dict.fromkeys(("Vento 0°", "Vento 45°", "Desaprumo 0°", "Desaprumo 90°", "Desaprumo 180°"))
     pares = [x for _a, x in dg._grupos(casos, resultados) if len(x) > 1]
     assert pares == [("Vento 0°", "Desaprumo 0°"), ("Vento 45°", "Desaprumo 0°"), ("Vento 45°", "Desaprumo 90°")]
+    todos = [x for _a, x in dg._grupos(casos, resultados, False) if len(x) > 1]
+    assert len(todos) == 2 * 3 and ("Vento 0°", "Desaprumo 90°") in todos
+
+
+def test_o_global_que_detalha_nao_remonta_o_portico(monkeypatch):
+    from estructo.aplicacoes import pilares_do_modelo as pmo
+    projeto, e, _pav = galpao()
+    com_desaprumo(projeto, e)
+    vezes, original = [], pmo.montar_volta
+    monkeypatch.setattr(pmo, "montar_volta", lambda *a, **k: vezes.append(a[2]) or original(*a, **k))
+    r = eg.executar(projeto, e, ("grelhas", "portico"), detalhar=True)
+    assert r.diafragmas and all(d.com_desaprumo for d in r.diafragmas) and "o diafragma" not in vezes
 
 
 def test_em_pedacos_e_no_segundo_piso():

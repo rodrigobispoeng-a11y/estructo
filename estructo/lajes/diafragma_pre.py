@@ -540,12 +540,13 @@ def _desaprumos(snap) -> list[str]:
     return [c.id for c in snap.casos if c.id in nomes]
 
 
-def _grupos(casos, resultados) -> list[tuple[float, tuple[str, ...]]]:
-    """[(ângulo, casos somados)]: cada vento, cada desaprumo e os pares em que os dois se somam, como nas combinações do pórtico (D-376)."""
+def _grupos(casos, resultados, so_os_que_somam: bool = True) -> list[tuple[float, tuple[str, ...]]]:
+    """[(ângulo, casos somados)]: cada vento, cada desaprumo e os pares dos dois, como nas combinações do pórtico: com a regra de 30 %, só os que se somam (D-376);
+    sem ela, todos (D-215)."""
     desaprumos = [(math.radians(d), dp.nome_do_caso(d)) for d in dp.DIRECOES if dp.nome_do_caso(d) in resultados]
     ventos = [(c.angulo, c.nome) for c in casos]
     return [*((a, (n,)) for a, n in (*ventos, *desaprumos)),
-            *((a, (n, m)) for a, n in ventos for b, m in desaprumos if math.cos(a - b) > 1e-9)]
+            *((a, (n, m)) for a, n in ventos for b, m in desaprumos if not so_os_que_somam or math.cos(a - b) > 1e-9)]
 
 
 def verificar(projeto, edificio, portico_do_global=None) -> list[Diafragma]:
@@ -573,10 +574,11 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
     por_id = {p.id: p for p in edificio.pavimentos}
     instancias = edificio.instancias()
     com = [k for k, i in enumerate(instancias) if any(al.e_de_paineis(x) for x in por_id[i.pavimento_id].lajes)]
-    from estructo.analitico.combinacoes import coeficientes_do_projeto
+    from estructo.analitico.combinacoes import coeficientes_do_projeto, pares_do_projeto
     snap, resultados, pedacos = portico
     casos = [c for c in vt.casos_do_edificio(projeto, edificio)[0] if c.nome in resultados]
     gama = coeficientes_do_projeto(projeto, edificio)[0].gama_q
+    grupos = _grupos(casos, resultados, pares_do_projeto(projeto, edificio))
     lances = Lances(edificio, snap) if casos else None
     dos_paineis = _conectores_sem_capa(projeto, edificio)
     saida = []
@@ -590,14 +592,14 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
         baixo = (instancias[k - 1].cota + inst.cota) / 2.0 if k else None
         cima = (inst.cota + instancias[k + 1].cota) / 2.0 if k + 1 < len(instancias) else None
         por_direcao: dict[int, list] = {}
-        for angulo, somados in _grupos(casos, resultados):
+        for angulo, somados in grupos:
             por_direcao.setdefault(round(math.degrees(angulo)) % 180, []).append((angulo, somados))
         for pedaco in pedacos.get((pav.id, inst.indice)) or [None]:
             numero = pedaco.numero if pedaco else 0
             este = piso.so(numero)
             trechos = este.trechos({k: v for (p, vez, k), v in dos_paineis.items() if (p, vez) == (pav.id, inst.indice)})
             base = Diafragma(pav.nome, inst.indice, "", pavimento_id=pav.id, pedaco=numero, tem_sem_capa=any(c <= 0.0 for _p, c in este.capas),
-                             com_desaprumo=any(len(x) > 1 for _a, x in _grupos(casos, resultados)))
+                             com_desaprumo=any(len(x) > 1 for _a, x in grupos))
             for graus, deles in por_direcao.items():
                 saida.append(_da_direcao(este, trechos, lances, resultados, deles, gama, baixo, cima, replace(base, direcao=f"{graus}°", graus=graus), pedaco))
     nomes = {v.id: v.nome for p in edificio.pavimentos for v in p.vigas}

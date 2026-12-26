@@ -7,5 +7,4 @@
 - O nó de treliça e a escora só valem como apoio quando algo segura a emenda de lado. As escoras da cobertura das macros não saem mais no aviso.
 - Bloqueio: o revisor reprovou nas cinco rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que liberou a quinta. Todos os achados foram
   corrigidos, com teste; os últimos ficaram sem nova revisão.
-
-AGUARDA VALIDAÇÃO: como liberar o MET.20r depois da quinta revisão.
+- O Eng. Rodrigo liberou a entrada na fila em 26/12/2026, sem nova revisão da última correção.

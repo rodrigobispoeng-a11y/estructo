@@ -31,12 +31,13 @@ class Grupo:
 
 def donas(edificio) -> dict[str, object]:
     """id da macro → a ligação do projeto de que ela é o detalhe no 3D."""
-    return {q.macro: x for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
+    return {i: x for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares for i in q.macros}
 
 
 def _lados(edificio) -> dict[str, str]:
-    """id da macro → a chave do grupo dela na ligação do projeto: nas vigas opostas de detalhes diferentes (MET.29d), cada lado é um grupo."""
-    return {q.macro: f"{x.id}/{q.lado}" for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
+    """id da macro → a chave do grupo dela na ligação do projeto: nas vigas opostas de detalhes diferentes (MET.29d), cada lado é um grupo; no canto da
+    treliça (AS.4t), as chapas de topo e as de nó são dois."""
+    return {i: f"{x.id}/{q.lado}/{'nó' if i == q.macro_no else ''}" for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares for i in q.macros}
 
 
 def grupos(edificio, ligacoes=None) -> list[Grupo]:
@@ -90,17 +91,18 @@ def sem_calculo(edificio) -> dict[tuple, str]:
 
 @dataclass(frozen=True)
 class CantoSemCalculo:
-    """AS.4r (D-4060): a ponta de um perfil I curvo no apoio, que o programa detalha e ainda não calcula."""
+    """AS.4r (D-4060): a ponta de um perfil I curvo no apoio, detalhada sem um cálculo aceito."""
     banzo: str
     apoio: str
     macros: tuple[lgm.LigacaoMetalica, ...]
 
 
-def cantos_sem_calculo(edificio) -> list[CantoSemCalculo]:
+def cantos_sem_calculo(edificio, aceitas=()) -> list[CantoSemCalculo]:
+    """`aceitas`: as macros que são o detalhe de um canto calculado, em dia e que atende (`importar_ligacoes.cantos_aceitos`, AS.4t)."""
     curvos = {b.id for b in edificio.barras_metalicas if b.flecha and pf.perfil(b.perfil).forma == "I"}
-    dona, juntas = donas(edificio) if curvos else {}, {}
+    juntas: dict[tuple, list] = {}
     for x in edificio.ligacoes_metalicas if curvos else ():
-        if x.id in dona or x.problema:
+        if x.id in aceitas or x.problema:
             continue
         pares = [(x.pecas[0], x.pecas[1])] if x.tipo in lgm.DE_PONTA else [(i, x.pecas[0]) for i in x.pecas[1:]] if x.tipo == lgm.NO else []
         for banzo, apoio in pares:
@@ -109,15 +111,15 @@ def cantos_sem_calculo(edificio) -> list[CantoSemCalculo]:
     return [CantoSemCalculo(*q, tuple(xs)) for q, xs in juntas.items()]
 
 
-def texto_sem_calculo(edificio, cabem: int = 6) -> str:
+def texto_sem_calculo(edificio, aceitas=(), cabem: int = 6) -> str:
     """Vazio quando não há nenhum."""
-    cantos = cantos_sem_calculo(edificio)
+    cantos = cantos_sem_calculo(edificio, aceitas)
     if not cantos:
         return ""
     nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
     lista = [f"{' e '.join(x.nome for x in c.macros)} ({nomes.get(c.banzo, '?')} com {nomes.get(c.apoio, '?')})" for c in cantos]
     return ("ligação sem verificação, perfil I curvo no apoio: " + ", ".join(lista[:cabem]) + (f" e mais {len(lista) - cabem}" if len(lista) > cabem else "") +
-            ". O programa detalha e não calcula: confira a resistência antes de fabricar.")
+            ". Dimensione em «Ligações do projeto» e importe para o 3D, ou confira a resistência antes de fabricar.")
 
 
 def seguem_o_projeto(edificio) -> dict[tuple, tuple]:

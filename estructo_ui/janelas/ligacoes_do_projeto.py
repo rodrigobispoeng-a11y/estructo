@@ -132,8 +132,10 @@ class JanelaLigacoesDoProjeto(QWidget):
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
-            if x.no == lgp.TRELICA:
-                perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
+            if x.no in lgp.COM_BARRAS:
+                barras = [d["perfil"] for d in x.entrada["diagonais"]]
+                do_banzo = [x.entrada["viga"]["perfil"]] if x.no == lgp.CANTO else []
+                perfis = f"{' e '.join(dict.fromkeys(do_banzo + barras))} em {x.entrada['pilar']['perfil']}"
             if x.dois_detalhes:
                 perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
@@ -199,7 +201,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
+                                _maiores(d.valores, (lugar if lugar is not None else ligacao).no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
         return item
 
@@ -332,7 +334,7 @@ class JanelaLigacoesDoProjeto(QWidget):
 def _maiores(v: np.ndarray, so_normal: bool = False) -> str:
     """Os maiores esforços, só os que contam: tração e compressão, cortante e momento."""
     uf, um = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
-    n = v if so_normal else v[:, 0]
+    n = v if so_normal else v[:, [0, *range(6, v.shape[1])]]              # no canto da treliça, com a normal das barras
     pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca")]
     if not so_normal:
         pares += [("V ", float(np.hypot(v[:, 1], v[:, 2]).max()), "forca"), ("M ", float(np.abs(v[:, 4]).max()), "momento")]

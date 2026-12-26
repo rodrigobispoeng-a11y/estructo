@@ -96,7 +96,8 @@ def pagina(ctx) -> str:
         por_tipo[p.tipo].append(p)
     corpo = ["<h1>Perfis de aço</h1>", "<p class='sub'>NBR 8800:2024 e, nos perfis dobrados, NBR 14762:2010. " + escape(mensagem(r).partition(": ")[2]) + ".</p>"]
     corpo += [f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(a)}</span></p>" for a in r.avisos if not a.startswith("S6-")]
-    if sem := texto_sem_calculo(ctx.edificio):
+    from estructo.aplicacoes.importar_ligacoes import cantos_aceitos
+    if sem := texto_sem_calculo(ctx.edificio, cantos_aceitos(ctx.projeto, ctx.edificio)):
         corpo.append(f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(sem[0].upper() + sem[1:])}</span></p>")
     ordem = {"Pilar": 0, "Pilar treliçado": 1, "Viga": 1.5}
     for tipo, lista in sorted(por_tipo.items(), key=lambda t: (ordem.get(t[0], 2), t[0])):

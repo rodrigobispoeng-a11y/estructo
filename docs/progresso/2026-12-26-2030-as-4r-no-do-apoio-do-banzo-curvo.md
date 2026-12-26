@@ -1,4 +1,4 @@
-# AS.4r: nó do apoio do banzo curvo e chapa do contraventamento (26/12/2026)
+## 26/12/2026 — AS.4r: nó do apoio do banzo curvo e chapa do contraventamento
 
 - Onde a tesoura de banzo curvo chega ao apoio, a macro «Chapa de nó» aceita o banzo: o tubo entra rasgado e soldado; com o perfil I, a chapa fecha o
   canto e se recorta em volta da chapa de topo. O montante ou o pilar cresce até cobrir a ligação (D-4060).

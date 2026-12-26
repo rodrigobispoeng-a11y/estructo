@@ -1,4 +1,4 @@
-# AS.4s: canto da treliça de banzo em perfil I calculado (26/12/2026)
+## 26/12/2026 — AS.4s: canto da treliça de banzo em perfil I calculado
 
 - Calculadora «Ligação metálica», modelo novo «Canto de treliça, com chapa de topo e chapa de nó»: banzo inclinado, montante ou pilar, chapa de topo, chapa de nó e as
   barras (cantoneira, U ou tubo) na mesma análise. Cada caso tem os seis esforços do banzo e a força de cada barra. D-4063.

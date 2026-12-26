@@ -371,6 +371,7 @@ class _Obra:
     eixos: list                   # (nome, ponto, direção)
     criterios: tuple = ()
     cena: object = None           # metalica_cena.Cena
+    cantos: frozenset = frozenset()                          # as macros dos cantos de treliça calculados (`importar_ligacoes.cantos_aceitos`)
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
     def escala(self, nome: str, padrao: int) -> int:

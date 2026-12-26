@@ -432,10 +432,10 @@ def sem_as_pecas(edificio, ids) -> list[str]:
 _LISTA_DO_TIPO = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas"}
 
 
-def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None):
+def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None, ficam=()):
     """A diferença que cria as ligações ou, das que já estão no edifício, que as refaz com os parâmetros dados. Com `puladas`, a que não cabe fica
     de fora e o motivo entra na lista; sem ela, a primeira que não cabe recusa tudo. As escravas da mestre que muda se refazem junto (MET.29e); a que não
-    cabe com o detalhe novo fica sem chapas e com o motivo em `problema`."""
+    cabe com o detalhe novo fica sem chapas e com o motivo em `problema`. `ficam`: os ids das escravas que não se refazem."""
     from estructo.geometria.ligacoes_metalicas import gerar, muitas
     from estructo.modelo import comandos as cm
     from estructo.modelo.ligacoes_iguais import a_refazer
@@ -452,7 +452,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
             while True:
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
                 vivas = [x for x in ligacoes if x.id not in sem]
-                escravas = a_refazer(edificio, vivas)
+                escravas = [x for x in a_refazer(edificio, vivas) if x.id not in ficam]
                 cantos = _nos_do_canto(edificio, [*vivas, *escravas])
                 aqui = _acumulador(edificio, [*vivas, *escravas, *cantos])
                 for x in ligacoes:

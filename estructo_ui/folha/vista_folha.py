@@ -206,6 +206,7 @@ class VistaFolha(VistaDesenho2D):
         self._em_conflito: set = set()
         self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
+        self._caixas_do_arrasto: dict | None = None    # {vista: caixa no papel} do arrasto em andamento
         self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
         self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self.trocar_largura_da_vista = None     # 07/12/2026: «Largura do corte…» (a aba põe o trocar_largura_corte)
@@ -254,6 +255,7 @@ class VistaFolha(VistaDesenho2D):
         resto (papel, carimbo, template, marca d'água, tarja, relação) é o mesmo e não se refaz. Qualquer outra
         mudança (vista nova ou apagada, documento, conflito, nome, carimbo) redesenha tudo, como antes. A cena sai
         igual nos dois caminhos: os itens ficam na mesma ordem."""
+        self._caixas_do_arrasto = None
         self.redesenhos = getattr(self, "redesenhos", 0) + 1
         self._dados_carimbo = None
         try:
@@ -721,6 +723,7 @@ class VistaFolha(VistaDesenho2D):
         else:
             self.selecionar_vistas(self.selecionadas, principal=vista)
         self._pressao = (vista, ponto, QPointF(pixel))
+        self._caixas_do_arrasto = None
         self._deslocamento = (0.0, 0.0)
 
     # --- caixa de seleção (pedido de 04/12/2026), como no CAD -------------------------------------------------------
@@ -804,12 +807,16 @@ class VistaFolha(VistaDesenho2D):
         """O deslocamento ajustado ao alinhamento dos outros desenhos (bordas e centros), com as linhas auxiliares
         na tela enquanto alinhado."""
         self._limpar_guias()
-        docs = self._documentos()
-        caixas = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas() if v.documento_id in docs}
+        if self._caixas_do_arrasto is None:       # uma vez por arrasto; o redesenho da folha a solta
+            docs = self._documentos()
+            self._caixas_do_arrasto = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas()
+                                       if v.documento_id in docs}
+        caixas = self._caixas_do_arrasto
         r = caixas.get(vista_id)
         if r is None:
             return dx, dy
-        outros = [c for i, c in caixas.items() if c is not None and i != vista_id]
+        juntas = {vista_id, *(self.selecionadas if self._pressao is not None else ())}   # as que andam com ela não servem
+        outros = [c for i, c in caixas.items() if c is not None and i not in juntas]
         a = fl.alinhar((r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy), outros,
                        TOLERANCIA_ALINHAR_PX / max(self.escala(), 1e-9))
         caneta = QPen(QColor(COR_GUIA), 0)
@@ -1167,6 +1174,7 @@ class VistaFolha(VistaDesenho2D):
         """Mover como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
         cancela."""
         self._movimento = (vista_id, QPointF(base), False)
+        self._caixas_do_arrasto = None
         self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
         self.canvas.setFocus()
 

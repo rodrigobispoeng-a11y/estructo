@@ -1188,6 +1188,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "elásticas com 10 vezes o E do concreto e seção 1 × 1 m (1, como o TQS; 0 corpo rígido)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2419)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3784 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): na maciça os 5 cm contam do início da ponta de 1 cm
+    DefinicaoCriterio("grelha_cruzamento_ponta_macica",
+                      "Grelha: na laje maciça, o cruzamento junto do pilar fica sem nó até a distância mínima contada do início da "
+                      "ponta plastificada (1, como o TQS; 0 contada da face do pilar)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3784)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3785 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): cruzamentos entre a face e o eixo da viga a 45° (V9)
+    DefinicaoCriterio("grelha_cruzamento_faixa_viga_obliqua",
+                      "Grelha: na laje maciça, as linhas da malha se cruzam com nó também entre a face e o eixo da viga oblíqua, e vão "
+                      "de eixo a eixo no canto de duas vigas (1, como o TQS; 0 só fora das faixas das vigas)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3785)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2420 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): no capitel, junto do pilar sem viga,
     # só o cruzamento na ponta de 1 cm fica sem nó (P6, 0,5 cm da face); além dela o nó fica (P7 girado, 4,5 cm da face)
     DefinicaoCriterio("grelha_cruzamento_ponta_capitel",
@@ -1406,7 +1418,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (VI.11h6, D-3126: CRITGRE.DAT e .GRE das OBRA-7 e OBRA-8)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_cruzamento_dentro_da_viga",
-                      "Grelha: nó onde duas linhas da laje se cruzam entre a face e o eixo de uma viga inclinada em relação à malha "
+                      "Grelha: na laje com nervuras, nó onde duas linhas se cruzam entre a face e o eixo de uma viga inclinada "
                       "(1 = sim, como o TQS; 0 = as linhas passam sem se ligar)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11j4, D-3899: FOR0004M, FOR0005M e FOR0006M.GRE da OBRA-6)",

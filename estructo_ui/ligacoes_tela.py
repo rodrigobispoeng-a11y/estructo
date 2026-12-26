@@ -11,11 +11,17 @@ from PySide6.QtWidgets import QMenu, QMessageBox
 
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 
 SEM_PROJETO = "Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)"
 TITULO = "Ligações do projeto"
 SO_MACRO = "Use a macro da barra «Ligações», sem cálculo"
+
+
+def _de_fora(partes: list[str], r) -> None:
+    if r.fora:
+        partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
 
 
 class ControleLigacoes(QObject):
@@ -126,7 +132,7 @@ class ControleLigacoes(QObject):
         novas, saem = lj.sugerir_grupos(lida, tolerancia)
         if not novas:
             self.avisar("Todos os nós que a calculadora trata já têm ligação." if any(x.calculavel for x in lida.lugares) else
-                        "Não achei nós que a calculadora trate: pé de pilar, viga na mesa do pilar ou emenda, com perfis I ou H.")
+                        "Não achei nós que a calculadora trate: pé de pilar, viga no pilar ou em outra viga e emenda, com perfis I ou H.")
             return False
         if not self.guardar(novas, f"Sugerir {len(novas)} ligações" if len(novas) > 1 else f"Sugerir {novas[0].nome}", saem):
             return False
@@ -161,57 +167,66 @@ class ControleLigacoes(QObject):
         return aberta
 
     def importar(self, ids=None) -> bool:
-        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura."""
+        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças e longarinas quando se pedem todas."""
         from estructo.aplicacoes import importar_ligacoes as il
         e = self.edificio
         if e is None:
             self.avisar(SEM_PROJETO)
             return False
-        if not e.ligacoes_projeto:
-            self.avisar("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
-            return False
-        r = il.importar(e, ids, self.chave(), self.j.projeto, self.leitura(com_esforcos=False).por_pecas())
-        feito = r.diferenca is not None and self.executar(r.diferenca)
-        partes = []
-        if feito:
-            partes.append(f"{', '.join(r.ligacoes)} no 3D, em {_conta(r.lugares, 'nó', 'nós')}." if r.lugares else f"{', '.join(r.ligacoes)} no 3D.")
-        elif r.em_dia and not r.fora:
-            partes.append("O 3D já está igual às ligações dimensionadas.")
-        if r.fora:
-            partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
+        partes, feito = [], False
+        suportes = ids is None and self._importar_suportes(partes)
+        if e.ligacoes_projeto:
+            r = il.importar(e, ids, self.chave(), self.j.projeto, self.leitura(com_esforcos=False).por_pecas())
+            feito = r.diferenca is not None and self.executar(r.diferenca)
+            if feito:
+                partes.append(f"{', '.join(r.ligacoes)} no 3D, em {_conta(r.lugares, 'nó', 'nós')}." if r.lugares else f"{', '.join(r.ligacoes)} no 3D.")
+                juntas = lgi.sem_dona(e, r.diferenca)
+                for titulo, xs in (("Com o mesmo detalhe e sem cálculo próprio", [x.nome for x in juntas if not x.problema]),
+                                   ("Sem chapas, porque o detalhe novo não cabe", [x.nome for x in juntas if x.problema])):
+                    if xs:
+                        partes.append(f"{titulo}: {', '.join(xs[:4])}" + (f" e mais {len(xs) - 4}" if len(xs) > 4 else "") + ".")
+            elif r.em_dia and not r.fora:
+                partes.append("O 3D já está igual às ligações dimensionadas.")
+            _de_fora(partes, r)
+        elif not partes:
+            partes.append("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
         self.avisar(" ".join(partes) or "Nada foi importado.")
+        return feito or suportes
+
+    def _importar_suportes(self, partes: list[str]) -> bool:
+        """MET.9m: os suportes das terças e das longarinas, com os esforços do pórtico de agora."""
+        from estructo.aplicacoes import importar_suportes as sp
+        from estructo_ui.janelas import em_segundo_plano
+        e = self.edificio
+        if not sp.tem_o_que_verificar(e):
+            return False
+
+        def verificar():
+            from estructo.aco import verificacao_edificio as ve
+            from estructo.execucao_global import portico_para_consulta
+            return ve.verificar(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "suportes das terças e longarinas"))
+        try:
+            resultado = em_segundo_plano.executar(verificar, "Verificando os suportes das terças e longarinas…", self.j, titulo=TITULO)
+        except Exception as erro:  # noqa: BLE001 (sem pórtico não há suporte, e as ligações do projeto ainda entram)
+            partes.append(f"Sem os suportes das terças e longarinas: {erro}.")
+            return False
+        r = sp.importar(e, resultado)
+        feito = r.diferenca is not None and self.executar(r.diferenca)
+        if feito:
+            partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')}{r.de_que} no 3D.")
+        elif r.em_dia and not r.fora:
+            partes.append("Os suportes já estão no 3D.")
+        _de_fora(partes, r)
         return feito
 
     def calcular(self, ids=None, pai=None) -> int:
         """Calcula em sequência as que ainda não têm resultado; devolve quantas."""
         from estructo.aplicacoes import importar_ligacoes as il
         from estructo.aplicacoes import ligacoes_do_projeto as lj
-        from estructo_ui.janelas import em_segundo_plano
-        e = self.edificio
-        nos = self.leitura(com_esforcos=False).por_pecas()
-        quais = [copy.deepcopy(x) for x in e.ligacoes_projeto if (ids is None or x.id in ids) and x.origem != lgp.DE_EXEMPLO
-                 and il.situacao(e, x, self.chave(), self.j.projeto, nos).nome == il.A_DIMENSIONAR]
-        if not quais:
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR,), lj.calcular, "Analisando as ligações por elementos finitos…", pai)
+        if feitas is None:
             self.avisar("Não há ligação com esforços esperando cálculo.")
             return 0
-        feitas, falhas = [], []
-
-        def rodar(aviso):
-            for k, x in enumerate(quais):
-                casos = list(x.entrada["casos"])
-
-                def avanco(caso, parte, k=k, x=x, casos=casos):
-                    if aviso.cancelar():
-                        raise _Parar
-                    aviso(int(1000 * (k + (casos.index(caso) + parte) / len(casos))), 1000 * len(quais), f"{x.nome} ({k + 1} de {len(quais)}): {caso}")
-                try:
-                    aviso(1000 * k, 1000 * len(quais), f"{x.nome} ({k + 1} de {len(quais)})")
-                    feitas.append(lj.calcular(x, avanco))
-                except LigacaoInvalida as erro:
-                    falhas.append(f"{x.nome}: {erro}")
-                except _Parar:
-                    return
-        em_segundo_plano.executar(rodar, "Analisando as ligações por elementos finitos…", pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
         if feitas:
             self.guardar(feitas, f"Dimensionar {_conta(len(feitas), 'ligação', 'ligações')}")
         atendem = sum(1 for x in feitas if x.resultado["ok"])
@@ -219,9 +234,58 @@ class ControleLigacoes(QObject):
                     + (" Não calculadas: " + "; ".join(falhas) + "." if falhas else ""))
         return len(feitas)
 
+    def ajustar(self, ids=None, pai=None) -> int:
+        """MET.29c: engrossa o detalhe das que não atendem, e das ainda sem resultado, até passar; devolve quantas passaram."""
+        from estructo.aplicacoes import importar_ligacoes as il
+        from estructo.aplicacoes import ligacoes_do_projeto as lj
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), lj.ajustar, "Ajustando as ligações por elementos finitos…", pai)
+        if feitas is None:
+            self.avisar("Não há ligação com esforços que precise de ajuste.")
+            return 0
+        if feitas:
+            self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}")
+        partes = [f"{x.nome} atende" + (": " + "; ".join(f"{m.o_que.lower()} de {m.antes} para {m.depois}" for m in a.mudancas) if a.mudancas else " sem mudar nada")
+                  for x, a in feitas if a.ok]
+        partes += [f"{x.nome} continua sem atender, e o detalhe não mudou: {a.motivo}" for x, a in feitas if not a.ok]
+        self.avisar(". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado.")
+        return sum(1 for _x, a in feitas if a.ok)
+
+    def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):
+        """(`conta` de cada ligação em `situacoes`, as que nem se calculam); (None, []) quando não há nenhuma. Cancelar fica com as já feitas."""
+        from estructo.aplicacoes import importar_ligacoes as il
+        from estructo_ui.janelas import em_segundo_plano
+        e = self.edificio
+        nos = self.leitura(com_esforcos=False).por_pecas()
+        quais = [copy.deepcopy(x) for x in e.ligacoes_projeto if (ids is None or x.id in ids) and x.origem != lgp.DE_EXEMPLO
+                 and il.situacao(e, x, self.chave(), self.j.projeto, nos).nome in situacoes]
+        if not quais:
+            return None, []
+        feitas, falhas = [], []
+
+        def rodar(aviso):
+            for k, x in enumerate(quais):
+                nome, casos = f"{x.nome} ({k + 1} de {len(quais)})", list(x.entrada["casos"])
+
+                def avanco(*onde, k=k, nome=nome, casos=casos):
+                    if aviso.cancelar():
+                        raise _Parar
+                    *rodada, caso, parte = onde
+                    feito = (casos.index(caso) + parte) / len(casos) if not rodada else min(rodada[0] / (rodada[0] + 2), 0.95)
+                    aviso(int(1000 * (k + feito)), 1000 * len(quais), f"{nome}: {caso}" + (f", análise {rodada[0]}" if rodada else ""))
+                try:
+                    aviso(1000 * k, 1000 * len(quais), nome)
+                    feitas.append(conta(x, avanco))
+                except LigacaoInvalida as erro:
+                    falhas.append(f"{x.nome}: {erro}")
+                except _Parar:
+                    return
+        em_segundo_plano.executar(rodar, texto, pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
+        return feitas, falhas
+
     # --- a partir do nó ---------------------------------------------------------------------------------------------------
     def opcoes_do_no(self, nos) -> list[tuple[str, object, bool]]:
         """(texto, o que fazer, se dá) para os nós escolhidos na vista 3D: dimensionar a que existe, criar a que falta ou o motivo de não dar."""
+        from estructo.aplicacoes import ligacoes_do_portico as lp
         from estructo.aplicacoes import ligacoes_do_projeto as lj
         from estructo.modelo import nos_metalicos as nm
         lida, e = self.leitura(com_esforcos=False), self.edificio
@@ -229,7 +293,7 @@ class ControleLigacoes(QObject):
         escolhidos = {k for k, n in enumerate(todos) if any(_mesmo(n.ponto, q.ponto) for q in nos)}
         lugares = [x for k, xs in lj.do_no(lida.lugares, todos).items() if k in escolhidos for x in xs]
         nomes = dict(zip((x.pecas for x in lugares), lj.nomes_dos_lugares(e, [x.pecas for x in lugares])))
-        saida, vistas, novas = [], set(), {}
+        saida, vistas, novas = [], set(), []
         for x in lugares:
             ja = lgp.do_lugar(e, x.pecas)
             if ja is not None:
@@ -237,10 +301,10 @@ class ControleLigacoes(QObject):
                     vistas.add(ja.id)
                     saida.append((f"Dimensionar {ja.nome} ({nomes[x.pecas]})", lambda i=ja.id: self.abrir(i), True))
             elif x.calculavel:
-                novas.setdefault((x.no, x.perfis), []).append(x)
+                novas.append(x)
             else:
                 saida.append((f"{nomes[x.pecas]}: {x.motivo}. {SO_MACRO}", None, False))
-        for xs in novas.values():
+        for xs in (g.lugares for g in lp.agrupar(e, self.j.projeto, novas, None, 1.0)):
             texto = nomes[xs[0].pecas] + (f" e mais {len(xs) - 1}" if len(xs) > 1 else "")
             saida.insert(0, (f"Criar a ligação {('da base ' if xs[0].no == lgp.BASE else 'de ')}{texto}", lambda xs=xs: self.criar(xs), True))
         return saida

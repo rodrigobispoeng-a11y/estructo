@@ -227,9 +227,11 @@ def _larguras(contorno) -> list[tuple[float, float, float, float]]:
     return saida
 
 
-def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
+def _malha(eixo: _Eixo, secoes, linhas=None) -> tuple[tuple, tuple, tuple]:
     """(vértices, triângulos para fora, arestas) da seção varrida. No encontro de dois trechos só fica a parte da face
-    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela."""
+    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela. `linhas`: no perfil de aço, os vértices que,
+    além das quinas, têm aresta ao longo da peça (MET.33); sem elas, todos têm."""
+    from estructo.geometria.malha3d import _quinas
     from estructo.geometria.triangulacao import triangular
     indice: dict[tuple, int] = {}
     vertices: list[tuple] = []
@@ -266,7 +268,7 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
                 aresta(no(s, a), no(s, b))
     for k, (s0, s1, contorno) in enumerate(secoes):
         estacoes = [s0, *eixo.vertices(s0, s1), s1]
-        for a, b in zip(contorno, [*contorno[1:], contorno[0]]):
+        for a, b, quina in zip(contorno, [*contorno[1:], contorno[0]], [True] * len(contorno) if linhas is None else _quinas(contorno)):
             for j, (x, y) in enumerate(zip(estacoes, estacoes[1:])):
                 antes = _no_lado(a, b, encontros[k][0] if j == 0 else ())
                 depois = _no_lado(a, b, encontros[k + 1][0] if j == len(estacoes) - 2 else ())
@@ -280,7 +282,8 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
                     else:
                         triangulos.append((baixo[i], cima[m + 1], cima[m]))
                         m += 1
-                aresta(baixo[0], cima[0])
+                if quina or a in linhas:
+                    aresta(baixo[0], cima[0])
                 if j and eixo.dobra(x):
                     aresta(baixo[0], baixo[-1])
     return tuple(vertices), tuple(triangulos), tuple(arestas)

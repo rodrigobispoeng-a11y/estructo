@@ -280,6 +280,10 @@ class Modo3D:
             barra.insertAction(antes, acao)
             acao.setVisible(False)
             self.acoes[nome] = acao
+        self.acao_tabela = QAction(icone("tabela_cargas"), "Tabela de nós", self, visible=False,
+                                   toolTip="Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.")
+        self.acao_tabela.triggered.connect(self.abrir_tabela)
+        barra.insertAction(antes, self.acao_tabela)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
@@ -330,6 +334,7 @@ class Modo3D:
             self.acoes[nome].setVisible(not em_3d)
         for nome in SO_3D:
             self.acoes[nome].setVisible(em_3d)
+        self.acao_tabela.setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
@@ -436,6 +441,12 @@ class Modo3D:
         return self._fazer(lambda: nm.definir(self.edificio, pontos, **self.painel_nos.valores()),
                            "Nó atualizado." if len(pontos) == 1 else f"{len(pontos)} nós atualizados.")
 
+    def abrir_tabela(self):
+        from estructo_ui.vista_trabalho.tabela_nos import DialogoTabelaNos
+        self.tabela_nos = DialogoTabelaNos(self.edificio, self.executor, self.recusa, self)
+        self.tabela_nos.open()
+        return self.tabela_nos
+
     def ligar_nos(self) -> None:
         """MET.29: a ligação dos nós escolhidos, na calculadora."""
         escolhidos = [n for n in self.quadro_3d.conteudo.nos if any(math.dist(n.ponto, p) <= nm.MESMO_NO for p in self.painel_nos.pontos)]
@@ -477,5 +488,5 @@ class Modo3D:
         self.quadro_3d.marcar(tuple(round(c, 6) + 0.0 for c in p))
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
-        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"]) == "Barra":
+        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":
             valores["funcao"] = e3.funcao_do_traco(self.edificio, a, b, valores["funcao"])

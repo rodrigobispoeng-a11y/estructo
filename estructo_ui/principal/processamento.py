@@ -662,7 +662,7 @@ class ProcessamentoMixin:
             mensagem = ra.mensagem(r.metalicas)
             self.lista_processamento.addItem(mensagem)
             mensagens.append(mensagem)
-            if (r.metalicas.reprovados or r.metalicas.sem_verificacao) and estado == "ok":
+            if (r.metalicas.reprovados or r.metalicas.sem_verificacao or r.metalicas.suportes_a_ver) and estado == "ok":
                 estado = "aviso"
         elif av.PERFIS_DE_ACO in self.central.por_origem:
             self.central.registrar(av.PERFIS_DE_ACO, [])
@@ -2184,6 +2184,12 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
+
+    def abrir_calculadora_dente(self):
+        """PRE.12: calculadora do dente Gerber e do apoio da viga pré-moldada (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_dente import CalculadoraDente
+        self._calculadora_dente = _mostrar_e_calcular(vigiar_verificacao(CalculadoraDente(calcular_ao_abrir=False)))
+        return self._calculadora_dente
 
     def abrir_calculadora_calice(self):
         """PRE.14: calculadora do cálice de fundação do pilar pré-moldado (NBR 9062:2017). Nada entra no projeto."""

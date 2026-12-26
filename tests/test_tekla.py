@@ -38,7 +38,7 @@ def _pontos(q):
 # --- perfis e materiais ---------------------------------------------------------------------------------------------
 def test_todo_perfil_do_catalogo_volta_do_nome_parametrico():
     for p in pm.catalogo().values():
-        if p.familia in pm.FAMILIAS_DE_ACO:
+        if p.familia in pm.FAMILIAS_DE_ACO and not p.forma.startswith("2"):               # os compostos não vão (AS.4a)
             assert tp.perfil_do_estructo({"perfil": tp.parametrico(p)}) == (p.nome, True), p.nome
 
 

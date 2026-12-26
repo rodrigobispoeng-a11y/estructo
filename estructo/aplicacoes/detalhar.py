@@ -689,6 +689,8 @@ def _pecas(projeto, edificio, grelhas=None):
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     from estructo.aplicacoes import painel_alveolar_desenho as pad
+    from estructo.aplicacoes import painel_pi_desenho as pip
+    from estructo.aplicacoes import painel_pi_montagem_desenho as ppm
     from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
@@ -700,7 +702,8 @@ def _pecas(projeto, edificio, grelhas=None):
     bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios), avisos
+    do_pi = pip.documentos(edificio, criterios) + ppm.documentos(edificio, criterios)
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
 def _metalicas(projeto, edificio, escolha=None):
@@ -711,7 +714,9 @@ def _metalicas(projeto, edificio, escolha=None):
     from estructo.modelo.pre_moldado import e_metalico
     if not e_metalico(edificio):
         return [], []
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)))
+    from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
+    modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -882,7 +887,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("calices", "Cálices dos pilares pré-moldados", {("armadura_calice", "calice")}, _calices),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
-    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar")},
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar"),
+                                                ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
+                                                ("forma_pre_moldado", "montagem_paineis_pi")},
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
@@ -926,7 +933,9 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
-                                               "vistas", "pecas_no_desenho")}                      # MET.30: só para as cotas e marcas do editor
+                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
+                                               "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -1056,7 +1065,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if not mudou_forma and not forcar and _otimizada_fica(atual, novo):
             res.iguais.append(atual.nome)         # PG.34: a planta de lajes otimizada não volta ao arranjo rápido
             continue
-        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and not mesmo_desenho(atual, novo)
+        # MET.30b e 30c: o desenho de peça metálica de antes ganha as projeções, para criar vistas no editor, e os dados que as tags leem
+        sem_projecoes = any(c in (novo.aplicacao or {}) and c not in (atual.aplicacao or {}) for c in ("projecoes", "dados_das_pecas"))
+        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and (sem_projecoes or not mesmo_desenho(atual, novo))
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS

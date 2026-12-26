@@ -723,7 +723,7 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         avisos = []
         snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
         if snap.erros:
-            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+            raise ValueError(f"o pórtico não monta ({snap.erros[0].mensagem}, {snap.erros[0].codigo})")
         if antes_das_grelhas is not None:
             antes_das_grelhas()
         try:                               # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
@@ -869,7 +869,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
+    from estructo.pilares.dimensionamento import com_o_quase_permanente, unir_lances_sem_travamento
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, dos_casos, combs, avisos = portico
     avisos = list(avisos)
@@ -891,6 +891,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     avisos += av_mapas + av_extras
     # D-996: `extras` são esforços de outro modelo (transição enrijecida, VTN) que entram na envoltória junto com os deste
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa) + extras
+    esforcos = com_o_quase_permanente(snap, resultados, combs, esforcos)    # D-3511
     # MET.20b2: o lance em perfil de aço não passa pelo dimensionamento de concreto
     de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
     if de_aco:

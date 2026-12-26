@@ -65,7 +65,7 @@ def test_catalogo_nomes_niveis_e_assinatura():
                                  "consistencia", "mover", "copiar", "girar", "apagar", "criar_volumetria",
                                  "alterar_volumetria", "apagar_volumetria"}
     for nome, e in cat.CATALOGO.items():
-        assert e.nome == nome and e.nivel in (cat.LEITURA, cat.MODELAGEM, cat.PROCESSAMENTO, cat.EMISSAO) and e.descricao
+        assert e.nome == nome and e.nivel in (cat.LEITURA, cat.MODELAGEM, cat.PROCESSAMENTO, cat.EMISSAO, cat.PONTE) and e.descricao
         params = assinatura(e).parameters
         assert "projeto" not in params and "edificio" not in params
         if e.nivel == cat.MODELAGEM:
@@ -338,6 +338,7 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5: em test_volumetria_booleanas
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "posicionar_perfis", "encostar_perfis",     # idem, em test_posicao_perfis_met32
+                         "numerar_pecas", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
                          "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
@@ -364,6 +365,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis",
                               "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
+                              "numerar_pecas", "escolher_peca_principal",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",

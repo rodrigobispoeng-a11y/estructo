@@ -96,6 +96,7 @@ class Figura:
     arestas_ocultas: tuple[tuple[Ponto, Ponto], ...] = ()
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
     #                                         estacas do bloco
+    linhas_calice: tuple[tuple[Ponto, Ponto], ...] = ()     # PRE.14b: o colarinho e o furo do pilar, com a caneta do contorno
     # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
     # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
@@ -317,17 +318,27 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
 
 
 def _figuras_dos_trelicados(edificio, pavimento) -> list[Figura]:
-    """O pilar treliçado metálico (MET.20f2) nas plantas por onde passa: as seções dos banzos e o nome dele. A figura leva o id do primeiro banzo."""
-    from estructo.modelo.conjuntos_metalicos import contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados
-    feitos = {q.id: q for q in pilares_trelicados(edificio)[0]}
+    """Os pilares metálicos feitos de barras nas plantas por onde passam, com a seção real e o nome: o pilar treliçado (MET.20f2), pelo id do
+    primeiro banzo, e o prumo (D-3430), pelo da barra que está na planta."""
+    from estructo.modelo.conjuntos_metalicos import contornos_do_prumo, contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
+    if not getattr(edificio, "barras_metalicas", None):
+        return []
+    feitos = {q.id: q for q in (*pilares_trelicados(edificio)[0], *prumos_da_fundacao(edificio))}
+    cota = next((i.cota for i in edificio.instancias() if i.pavimento_id == pavimento.id), 0.0) if feitos else 0.0
     saida = []
     for pilar in pilares_da_fundacao(edificio) if feitos else ():
         f = _figura_do_pilar(edificio, pavimento, pilar) if pilar.id in feitos else None
-        if f is not None:
-            q = feitos[pilar.id]
-            perfis = list(dict.fromkeys(b.perfil for b in q.banzos))
-            saida.append(replace(f, elemento_id=q.banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
-                                 dimensao=f"{len(q.banzos)} × {perfis[0]}" if len(perfis) == 1 else " + ".join(perfis)))
+        if f is None:
+            continue
+        q = feitos[pilar.id]
+        banzos = getattr(q, "banzos", None)
+        if banzos is None:
+            b = q.barra_em(cota)
+            saida.append(replace(f, elemento_id=b.id, contornos=tuple(_anti_horario(c) for c in contornos_do_prumo(q, cota)), dimensao=b.perfil))
+            continue
+        perfis = list(dict.fromkeys(b.perfil for b in banzos))
+        saida.append(replace(f, elemento_id=banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
+                             dimensao=f"{len(banzos)} × {perfis[0]}" if len(perfis) == 1 else " + ".join(perfis)))
     return saida
 
 
@@ -2157,13 +2168,13 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
 
 
 def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
-    """PRE.8: os painéis alveolares de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
+    """PRE.8: os painéis pré-moldados de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
     painel, sobre a viga (PRE.8d), e param na face dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
     from estructo.modelo import alveolares as al
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pecas_alveolares as pa
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
-    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_alveolar(x)]
+    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_de_paineis(x)]
     if not lajes:
         return []
     nomes, saida = pa.nomes(edificio, pavimento_id), []
@@ -2194,10 +2205,10 @@ def _linhas_dos_paineis(contornos, apoios) -> tuple[tuple[Ponto, ...], ...]:
 
 
 def dimensao_da_laje(laje) -> str:
-    """«h=12»; na alveolar, o painel mais a capa: «h=20+5»."""
-    from estructo.modelo.elementos import ALVEOLAR
+    """«h=12»; na laje de painéis, o painel mais a capa: «h=20+5»."""
+    from estructo.modelo.elementos import LAJES_DE_PAINEIS
     n = getattr(laje, "nervura", None)
-    if laje.tipo == ALVEOLAR and n is not None and n.painel is not None:
+    if laje.tipo in LAJES_DE_PAINEIS and n is not None and n.painel is not None:
         return f"h={_cm(n.painel.altura)}+{_cm(n.capa)}"
     return f"h={_cm(laje.espessura)}"
 
@@ -2287,7 +2298,20 @@ def _segmentos_da_estaca(cx: float, cy: float, r: float, variante: int) -> list[
     return saida
 
 
-def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
+def _calices(edificio, pavimento, fundacao) -> tuple:
+    """PRE.14b: os cálices do bloco ou da sapata, como no 3D."""
+    from estructo.geometria import solidos_pecas
+    from estructo.modelo import calices
+    return calices.da_fundacao(edificio, pavimento.id, fundacao, solidos_pecas.criterios_do_projeto)
+
+
+def _linhas_do_calice(calices) -> tuple:
+    """O contorno de fora do colarinho (o furo na fundação sem colarinho não o tem) e o do furo."""
+    aneis = [a for c in calices for a in ((c.colarinho, c.furo) if c.dados.colarinho > 0 else (c.furo,))]
+    return tuple((a[k], a[(k + 1) % len(a)]) for a in aneis for k in range(len(a)))
+
+
+def _figuras_blocos(edificio, pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
     """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
     arestas. Rótulo (pedido de 21/11/2026 23h) por fora, na face lateral direita: título, dimensão em planta "B/L" (cm, no
     sistema do bloco) e, embaixo, "HF=80" (altura) e "NE=4 Ø=40" (número e diâmetro das estacas, cm). Bloco com
@@ -2325,7 +2349,7 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             # D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação,
                             # igual a hachura de sapata»): na plotagem, o topo do bloco cinza claro com a hachura de
                             # concreto, como a plataforma da sapata
-                            faces=((contorno, "clara"),)))
+                            faces=((contorno, "clara"),), linhas_calice=_linhas_do_calice(_calices(edificio, pavimento, bloco))))
     return saida
 
 
@@ -2365,6 +2389,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
     divisa ao equilíbrio (`sapatas.eixo_da_viga_alavanca`), com "25x60". Geometria inválida não desenha (a validação
     acusa). Cotas, hachura e o chanfro ficam para o P.6i3."""
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.calices import plataforma
     saida = []
     for s in getattr(pavimento, "sapatas", []):
         try:
@@ -2379,8 +2404,9 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         desnivel = float(s.desnivel_topo)
         arestas = []
         faces: tuple = ()
+        calices = _calices(edificio, pavimento, s)
         try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
-            plat = sp.plataforma(edificio, pavimento.id, s)
+            plat = plataforma(edificio, pavimento.id, s, calices)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             plat = None
         if plat is not None:
@@ -2411,7 +2437,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
                             posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
-                            arestas_continuas=True, faces=faces))
+                            arestas_continuas=True, faces=faces, linhas_calice=_linhas_do_calice(calices)))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):
@@ -2473,7 +2499,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_paredes(pavimento, "ativo")       # PS.3b
     saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
     saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
-    saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
+    saida += _figuras_blocos(edificio, pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     saida += _figuras_tubuloes(pavimento, "ativo")      # SE.6b1
     pilares = _figuras_pilares(edificio, pavimento)
@@ -3664,7 +3690,7 @@ def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
 
 
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0, "furo_viga": 2.0,
-                    "consolo": 2.0}
+                    "consolo": 2.4}                       # a da seção do pilar (Eng. Rodrigo, 26/12/2026)
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 
 

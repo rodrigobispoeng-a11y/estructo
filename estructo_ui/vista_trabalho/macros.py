@@ -42,7 +42,7 @@ class _CampoPerfil(QWidget):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], familia),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS if f not in ba.COM_MEDIDAS], familia),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)
@@ -70,7 +70,7 @@ class PainelMacro(QFrame):
     listar = Signal()
     verificar_laje = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
-    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
+    AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)

@@ -185,3 +185,20 @@ def test_atalho_em_uso_pergunta_deixar_em_branco_ou_cancelar(qtbot, tmp_path, mo
     qtbot.keyClick(t, Qt.Key.Key_O, Qt.KeyboardModifier.ControlModifier)
     assert (t.item(novo, 2).text(), t.item(abrir, 2).text()) == ("Ctrl+O", "")
     assert j.conflitos() == [] and j.barra.botao_aplicar.isEnabled()
+
+
+def test_cada_opcao_mudada_liga_o_ok(qtbot, tmp_path):
+    """Revisão de 26/12: mudar só o tamanho do texto, a IA ou os comandos em construção deixava o OK desligado."""
+    for nome in ("ocultar_em_construcao", "ia_ao_abrir", "vista_escura", "recuperacao", "salvamento"):
+        j = _janela(qtbot, tmp_path)
+        assert not j.barra.botao_aplicar.isEnabled()
+        getattr(j, nome).click()
+        assert j.barra.botao_aplicar.isEnabled(), nome
+        getattr(j, nome).click()
+        assert not j.barra.botao_aplicar.isEnabled(), nome
+    for nome in ("tamanho_texto", "ia_nivel", "intervalo", "versoes", "processos_global"):
+        j = _janela(qtbot, tmp_path)
+        combo = getattr(j, nome)
+        combo.setCurrentIndex((combo.currentIndex() + 1) % combo.count())
+        combo.activated.emit(combo.currentIndex())
+        assert j.barra.botao_aplicar.isEnabled(), nome

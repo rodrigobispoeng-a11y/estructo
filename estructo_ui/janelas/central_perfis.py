@@ -25,11 +25,12 @@ from estructo_ui.tema.qt import pintar
 FABRICA, ESCRITORIO, PROJETO = "Biblioteca padrão", "Biblioteca do escritório", "Do projeto aberto"
 PAPEL = Qt.ItemDataRole.UserRole
 FILTRO = f"Perfis e materiais (*{bb.EXTENSAO})"
-_USO, _NOME, _MEDIDAS = 0, 1, ("h", "b", "tw", "tf", "enrijecedor")
-_TITULO = {"h": "d\nmm", "b": "b\nmm", "tw": "tw\nmm", "tf": "tf\nmm", "enrijecedor": "D\nmm"}
+_USO, _NOME, _MEDIDAS = 0, 1, ("h", "b", "tw", "tf", "b_inf", "tf_inf", "enrijecedor")
+_DE_BAIXO = {"b_inf": 0, "tf_inf": 1}
+_TITULO = {"h": "d\nmm", "b": "b\nmm", "tw": "tw\nmm", "tf": "tf\nmm", "b_inf": "bi\nmm", "tf_inf": "tfi\nmm", "enrijecedor": "D\nmm"}
 _LARGURA = {"Massa": 58, "A": 56, "Ix": 74, "Iy": 66}
-_DICA = {"h": "Altura ou diâmetro", "b": "Largura", "tw": "Espessura da alma, da chapa ou da parede", "tf": "Espessura da mesa",
-         "enrijecedor": "Enrijecedor de borda"}
+_DICA = {"h": "Altura ou diâmetro", "b": "Largura", "tw": "Espessura da alma, da chapa ou da parede", "tf": "Espessura da mesa", "b_inf": "Largura da mesa de baixo",
+         "tf_inf": "Espessura da mesa de baixo", "enrijecedor": "Enrijecedor de borda"}
 
 
 class ModeloPerfis(QAbstractTableModel):
@@ -47,7 +48,8 @@ class ModeloPerfis(QAbstractTableModel):
         self.perfis, self._props = list(perfis), {}
         formas = {p.forma for p in perfis}
         fora = ({"tf"} if formas <= {"L", "TC", "TR", "Ue", "2L", "2Ue", "2U"} or {p.familia for p in perfis} <= set(pf.DOBRADOS) else set()) \
-            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas == {"TC"} else set())
+            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas == {"TC"} else set()) \
+            | (set() if any(p.mesas for p in perfis) else set(_DE_BAIXO))
         self.medidas = [m for m in _MEDIDAS if m not in fora]
         self.colunas = ["", "Perfil", "Massa\nkg/m", *(_TITULO[m] for m in self.medidas), "A\ncm²", "Ix\ncm⁴", "Wx\ncm³", "Zx\ncm³",
                         "Iy\ncm⁴", "Wy\ncm³"]
@@ -61,7 +63,10 @@ class ModeloPerfis(QAbstractTableModel):
 
     def valor(self, p: pf.Perfil, c: int) -> tuple[float, int]:
         if 3 <= c < 3 + len(self.medidas):
-            return getattr(p, self.medidas[c - 3]), -1
+            m = self.medidas[c - 3]
+            if m in _DE_BAIXO:
+                return pf.mesas_do_i(p)[1][_DE_BAIXO[m]] if p.forma == "I" else 0.0, -1
+            return pf.mesas_do_i(p)[0][m == "tf"] if p.mesas and m in ("b", "tf") else getattr(p, m), -1
         if p.nome not in self._props:
             self._props[p.nome] = {s: (v, casas) for s, v, _u, casas in bb.propriedades(p)}
         return self._props[p.nome][self.colunas[c].split("\n")[0]]
@@ -202,8 +207,8 @@ class JanelaPerfil(QDialog):
         self.mesa.setToolTip("Face de dentro da mesa: 16,67 % no padrão americano, 8 % na UPN até 300 mm e 5 % acima, paralela na UPE")
         form.addRow("Mesa", self.mesa)
         self.medidas: dict[str, QDoubleSpinBox] = {}
-        for campo, unidade in (("h", "mm"), ("b", "mm"), ("enrijecedor", "mm"), ("tw", "mm"), ("tf", "mm"), ("raio", "mm"), ("area", "cm²"),
-                               ("massa", "kg/m")):
+        for campo, unidade in (("h", "mm"), ("b", "mm"), ("enrijecedor", "mm"), ("tw", "mm"), ("tf", "mm"), ("b_inf", "mm"),
+                               ("tf_inf", "mm"), ("raio", "mm"), ("area", "cm²"), ("massa", "kg/m")):
             c = self.medidas[campo] = QDoubleSpinBox()
             c.setObjectName(f"perfil_{campo}")
             c.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
@@ -259,7 +264,10 @@ class JanelaPerfil(QDialog):
         rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Aba em pé" if t.forma == "L" else "Altura",
                    "b": "Aba deitada" if t.forma == "L" else "Largura",
                    "enrijecedor": "Enrijecedor", "tw": "Espessura da alma" if "tf" in t.medidas else "Espessura", "tf": "Espessura da mesa",
+                   "b_inf": "Largura da mesa de baixo", "tf_inf": "Espessura da mesa de baixo",
                    "raio": "Raio entre alma e mesa" if t.forma != "L" else "Raio entre as abas", "area": "Área publicada", "massa": "Massa publicada"}
+        if "b_inf" in t.medidas:
+            rotulos |= {"b": "Largura da mesa de cima", "tf": "Espessura da mesa de cima"}
         self.form.setRowVisible(self.mesa, t.familia == pf.U_LAMINADO)
         for campo, c in self.medidas.items():
             opcional = campo in t.opcionais

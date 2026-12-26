@@ -186,6 +186,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_mbt_triangular", "Blocos: MBT do TQS no bloco de três estacas em triângulo (1 sim, 0 não)",
                       "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
                       "BLOCO.LST do TQS: Rs = Rd·c/(z·√3); D-3787", _B_ESC, _BLOCOS),
+    # D-3861 (26/12/2026, BLOCO.LST do TQS, seis blocos de cinco estacas): pentágono e quadrado com uma estaca no centro
+    DefinicaoCriterio("blocos_mbt_cinco_estacas", "Blocos: MBT do TQS com cinco estacas, em pentágono ou em quadrado com uma no centro "
+                      "(1 sim, 0 não)", "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: Rs = Rd·c/(z·2·sen 36°) no pentágono e FEq/4 por canto no quadrado; D-3861", _B_ESC, _BLOCOS),
     # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
     DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
                       "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",
@@ -258,6 +262,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o TQS; não, a largura em x, a da seção)", "Sapatas", True, 0.0, 0.0,
                       "adimensional", "DIMSAP.LST do TQS: Mdmin de 12 sapatas (D-3689)", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
+    # D-3863 (26/12/2026, DIMSAP.LST de três associadas): embaixo, também a S1 do pilar único que envolve todos, com γn e a mínima dela
+    DefinicaoCriterio("sapatas_associada_envolvente_tqs", "Sapatas: associada também armada embaixo pela seção S1 do pilar que envolve "
+                      "todos, com a mínima pelo Md,mín (sim, como o TQS; não, só os cortes com os pilares no lugar e a Tabela 17.3)",
+                      "Sapatas", True, 0.0, 0.0, "adimensional", "DIMSAP.LST do TQS: pilar fictício da associada (D-3863)", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
@@ -303,6 +312,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
                                    "blocos_mbt_pilar_excentrico", "blocos_mbt_varios_pilares", "blocos_mbt_triangular",
+                                   "blocos_mbt_cinco_estacas",
                                    "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min", "estacas_armadura_por",
@@ -321,6 +331,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "sapatas_momento_10kn_tf_tqs": ("Fundações",),                     # D-2499
     "sapatas_minima_md_min": ("Fundações",),                           # D-3688
     "sapatas_plataforma_y_nas_duas_tqs": ("Fundações",),               # D-3689
+    "sapatas_associada_envolvente_tqs": ("Fundações",),                # D-3863
     "fundacoes_materiais_kgf_tqs": ("Fundações",),                     # D-2430
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

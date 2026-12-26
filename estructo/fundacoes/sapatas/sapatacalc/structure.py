@@ -251,6 +251,56 @@ def _fora_do_dominio(motivo):
     return [check(n, NAO_VERIFICADO, motivo) for n in ITENS_ESTRUTURAIS]
 
 
+def _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, d_camada):
+    """(a, M, c, s, d, texto) da flexão embaixo na S1 do CEB-70 (0,15 do pilar para dentro da face), com as escolhas do TQS da
+    `footing` (D-2366, D-2499, D-3688, D-3689); `caixa` do pilar (x0, x1, y0, y1): o da isolada ou a envolvente dos da associada (D-3863)."""
+    x0, x1, y0, y1 = caixa
+    balancos = ((B/2-x1, x0+B/2), (L/2-y1, y0+L/2))
+    larg = (L, B)
+    dim = (x1-x0, y1-y0)[eixo]
+    centro = ((x0+x1)/2, (y0+y1)/2)[eixo]
+    Ms = []
+    for lado, cbal in zip((1, -1), balancos[eixo]):
+        # Estructo (sapata de divisa sem alavanca, 20/11/2026): face do pilar rente à borda não tem balanço, e
+        # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
+        if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
+            continue
+        # D-2366 (critério de projeto do TQS, DIMSAP.LST): `s1_recuo` recua a S1 para dentro do pilar (o
+        # colar da sapata); 0 = a S1 do CEB-70 a 0,15·ap da face
+        s = centro+lado*(dim/2-.15*dim-float(f.get('s1_recuo') or 0.))
+        # CEB-70: só a reação do solo entre S1 e a borda (a carga do pilar não entra)
+        M_s1 = dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1]
+        if f.get('flexao_pressao_bruta'):    # D-2366: TQS não desconta o peso próprio da pressão
+            M_s1 += dz.momento_do_peso(campo, eixo, s, lado, B, L)
+        Ms.append((M_s1*float(f.get('gama_n') or 1.), cbal, s))    # D-2366: γn do TQS (GamaN do DIMSAP.LST)
+    M, cbal, s = max(Ms, key=lambda t: t[0])
+    d_ef = min(d_camada, 1.5*cbal)
+    # D-2499 (critério de projeto do TQS, DIMSAP.LST): a área sai do momento em tf·m × 10 kN; M listado não muda
+    M_as = max(M, 0.)*(10./9.80665 if f.get('momento_10kn_tf') else 1.)
+    real = forma.perfil(eixo, s) if trap else (np.array([0., larg[eixo]]), np.array([h, h]))
+    if trap:    # zona comprimida na seção real (plataforma e rampas); As,mín pela área real
+        secao = _perfil_da_plataforma_y(forma) if eixo == 1 and f.get('plataforma_y_nas_duas') else real
+        a = dz.armadura_flexao_secao(M_as, *secao, d_ef, mat)
+        extra = (f'; compressão na seção real (largura média comprimida {a["b_c"]:.3f} m; '
+                 f'plataforma {forma.plataforma[1-eixo]:.3f} m)' if a['b_c'] else '')
+    else:
+        a = dz.armadura_flexao(M_as, larg[eixo], d_ef, h, mat)
+        extra = ''
+    if f.get('minima_md_min_fck'):
+        # D-3688 (DIMSAP.LST do TQS): mínima = a As do Md,mín da seção, com piso de 0,15 % da área real
+        Mmin = dz.momento_minimo_da_secao(*(secao if trap else real), float(f['minima_md_min_fck']))
+        a0_ = (dz.armadura_flexao_secao(Mmin, *secao, d_ef, mat) if trap else
+               dz.armadura_flexao(Mmin, larg[eixo], d_ef, h, mat))
+        a['As_min'] = max(a0_['As'] or 0., rules.RHO_MIN_ABSOLUTO*float(np.trapezoid(real[1], real[0])))
+        extra += f'; Md,mín = {Mmin:.2f} kN·m e 0,15 % da seção (17.3.5.2.1; D-3688)'
+    a['Md'] = max(M, 0.)
+    if (f.get('gama_n') or 1.) != 1.:
+        extra += f'; M com γn = {float(f["gama_n"]):.2f} (D-2366)'
+    if f.get('momento_10kn_tf'):
+        extra += '; As pelo momento a 10 kN/tf (D-2499)'
+    return a, M, cbal, s, d_ef, extra
+
+
 def dimensionar(project, case_id, campo, modelo, resumo=None):
     """Verificações estruturais de uma combinação de cálculo. modelo: 'rígido' ou 'placa'
     (resumo = resumo_placa). Devolve (checks, detalhe)."""
@@ -391,52 +441,11 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                            phi=phi_de(face, eixo), fixo=fixo_de(face, eixo))
     elif isolada:
         p, c = pilares[0], cargas[0]
-        balancos = ((B/2-p.caixa[1], p.caixa[0]+B/2), (L/2-p.caixa[3], p.caixa[2]+L/2))
         for eixo in (0, 1):
-            dim = (p.bx, p.by)[eixo]
-            centro = (p.x, p.y)[eixo]
-            Ms = []
-            for lado, cbal in zip((1, -1), balancos[eixo]):
-                # Estructo (sapata de divisa sem alavanca, 20/11/2026): face do pilar rente à borda não tem balanço, e
-                # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
-                if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
-                    continue
-                # D-2366 (critério de projeto do TQS, DIMSAP.LST): `s1_recuo` recua a S1 para dentro do pilar (o
-                # colar da sapata); 0 = a S1 do CEB-70 a 0,15·ap da face
-                s = centro+lado*(dim/2-.15*dim-float(f.get('s1_recuo') or 0.))
-                # CEB-70: só a reação do solo entre S1 e a borda (a carga do pilar não entra)
-                M_s1 = dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1]
-                if f.get('flexao_pressao_bruta'):    # D-2366: TQS não desconta o peso próprio da pressão
-                    M_s1 += dz.momento_do_peso(campo, eixo, s, lado, B, L)
-                Ms.append((M_s1*float(f.get('gama_n') or 1.), cbal, s))    # D-2366: γn do TQS (GamaN do DIMSAP.LST)
-            M, cbal, s = max(Ms, key=lambda t: t[0])
+            a, M, cbal, s, d_ef, extra = _flexao_s1(f, forma, trap, campo, mat, eixo, p.caixa, B, L, h, dl[eixo])
             if not h/2 <= cbal <= 2*h:
                 flex_nv.append(f"balanço c = {cbal:.3f} m fora de h/2 ≤ c ≤ 2h (CEB-70) na direção {'xy'[eixo]}"
                                + ('; use o modelo de placa' if cbal > 2*h else '; trata-se de bloco'))
-            d_ef = min(dl[eixo], 1.5*cbal)
-            # D-2499 (critério de projeto do TQS, DIMSAP.LST): a área sai do momento em tf·m × 10 kN; M listado não muda
-            M_as = max(M, 0.)*(10./9.80665 if f.get('momento_10kn_tf') else 1.)
-            real = forma.perfil(eixo, s) if trap else (np.array([0., larg[eixo]]), np.array([h, h]))
-            if trap:    # zona comprimida na seção real (plataforma e rampas); As,mín pela área real
-                secao = _perfil_da_plataforma_y(forma) if eixo == 1 and f.get('plataforma_y_nas_duas') else real
-                a = dz.armadura_flexao_secao(M_as, *secao, d_ef, mat)
-                extra = (f'; compressão na seção real (largura média comprimida {a["b_c"]:.3f} m; '
-                         f'plataforma {forma.plataforma[1-eixo]:.3f} m)' if a['b_c'] else '')
-            else:
-                a = dz.armadura_flexao(M_as, larg[eixo], d_ef, h, mat)
-                extra = ''
-            if f.get('minima_md_min_fck'):
-                # D-3688 (DIMSAP.LST do TQS): mínima = a As do Md,mín da seção, com piso de 0,15 % da área real
-                Mmin = dz.momento_minimo_da_secao(*(secao if trap else real), float(f['minima_md_min_fck']))
-                a0_ = (dz.armadura_flexao_secao(Mmin, *secao, d_ef, mat) if trap else
-                       dz.armadura_flexao(Mmin, larg[eixo], d_ef, h, mat))
-                a['As_min'] = max(a0_['As'] or 0., rules.RHO_MIN_ABSOLUTO*float(np.trapezoid(real[1], real[0])))
-                extra += f'; Md,mín = {Mmin:.2f} kN·m e 0,15 % da seção (17.3.5.2.1; D-3688)'
-            a['Md'] = max(M, 0.)
-            if (f.get('gama_n') or 1.) != 1.:
-                extra += f'; M com γn = {float(f["gama_n"]):.2f} (D-2366)'
-            if f.get('momento_10kn_tf'):
-                extra += '; As pelo momento a 10 kN/tf (D-2499)'
             det['secoes'].append(dict(eixo='xy'[eixo], s=s, M=M, c=cbal, d=d_ef, ref='S1 (CEB-70)'))
             _registrar(det, arm, 'inferior', eixo, a, larg[eixo], h0, cover, mat, B, L,
                        f'S1 em {"xy"[eixo]} = {s:.3f} m; M = {M:.2f} kN·m; d = {d_ef:.4f} m (camada {"externa" if eixo == mat.externa else "interna"})'+extra,
@@ -466,6 +475,14 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
         xs_c = [p.x for p in pilares]
         ys_c = [p.y for p in pilares]
         longo = 0 if np.ptp(xs_c) >= np.ptp(ys_c) else 1
+        # D-3863 (DIMSAP.LST do TQS): embaixo, também a flexão na S1 do pilar único que envolve todos, com a mínima dela
+        envolve = {}
+        if f.get('associada_envolvente'):
+            cx = [p.caixa for p in pilares]
+            caixa = (min(c[0] for c in cx), max(c[1] for c in cx), min(c[2] for c in cx), max(c[3] for c in cx))
+            for eixo in (0, 1):
+                if (B, L)[eixo]-(caixa[2*eixo+1]-caixa[2*eixo]) > 1e-6:
+                    envolve[eixo] = _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, dl[eixo])
         # cortes em toda a largura nas duas direções: na longitudinal, momento positivo e negativo;
         # na transversal, o negativo entre linhas de pilares (reação do solo entre eles, tração no
         # topo), que as faixas em balanço sob cada pilar não enxergam (auditoria independente, 0.7.28)
@@ -513,6 +530,10 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 else:
                     a = dz.armadura_flexao(abs(M) if (M > 0) == (face == 'inferior') else 0., larg[eixo_c], dl[eixo_c], h, mat)
                     extra = f'd = {dl[eixo_c]:.4f} m'
+                if face == 'inferior' and eixo_c in envolve and a['As'] is not None:
+                    e_ = envolve[eixo_c]
+                    a, texto = _com_envolvente(a, e_[0])
+                    extra += f"; {texto}: S1 em {e_[3]:.3f} m, M = {e_[1]:.2f} kN·m, d = {e_[4]:.4f} m{e_[5]} (D-3863)"
                 det['secoes'].append(dict(eixo='xy'[eixo_c], s=s, M=M, ref=f'corte em toda a largura ({face})'))
                 if face == 'superior':
                     sup_txt.append(f"em {'xy'[eixo_c]}: momento negativo {M:.2f} kN·m em {s:.3f} m (tração no topo"
@@ -567,7 +588,8 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             det['faixas'].append(dict(pilar=p.id, largura=largura, M=M, As=cm2(a['As']), d=dt_,
                                       As_min=cm2(a['As_min']), arranjo=None, x_d=a['x_d'],
                                       centro=(f0+f1)/2,
-                                      req_m=None if a['As'] is None else max(a['As'], a['As_min'])/largura))
+                                      req_m=None if a['As'] is None else
+                                      (a['As'] if trans in envolve else max(a['As'], a['As_min']))/largura))
             if a['As'] is None or not a['ok']:
                 flex_ok = False
                 flex_motivos.append(f'faixa transversal de {p.id}: compressão excessiva (aumente h)')
@@ -584,8 +606,18 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 fx['req_m'] = q_t
                 fx['tirante'] = max(ts)
         S = (B, L)[longo]
-        malha = _malha_transversal_unica(det['faixas'], S, h, cover, mat, h0, phi0=phi_proj,
-                                         phi_fixo=escolha.get(f"inferior_{'xy'[trans]}"))
+        extras = det['faixas']
+        minima = None
+        if trans in envolve:
+            a_e = envolve[trans][0]
+            if a_e['As'] is None or not a_e['ok']:
+                flex_ok = False
+                flex_motivos.append(f"S1 do pilar envolvente em {'xy'[trans]}: compressão excessiva (aumente h)")
+            else:
+                minima = a_e['As_min']/S
+                extras = extras+[dict(pilar='o pilar envolvente (D-3863)', req_m=a_e['As']/S)]
+        malha = _malha_transversal_unica(extras, S, h, cover, mat, h0, phi0=phi_proj,
+                                         phi_fixo=escolha.get(f"inferior_{'xy'[trans]}"), q_min=minima)
         det['transversal'] = 'xy'[trans]
         det['malha_transversal'] = malha
         arm[('inferior', trans)] = dict(n=malha['n'], phi=malha['phi'], s=malha['s'], As=malha['As'], ok=malha['ok'],
@@ -1591,18 +1623,28 @@ def _coords(r):
     return np.column_stack([gx.ravel(), gy.ravel()])
 
 
-def _malha_transversal_unica(faixas, S, h, cover, mat, h_borda=None, phi0=None, phi_fixo=None):
+def _com_envolvente(a, e):
+    """(a, texto) do corte de toda a largura da associada com a flexão `e` da S1 do pilar envolvente (D-3863): a maior As das duas e a
+    mínima da envolvente (a do Md,mín da seção); a compressão excessiva em qualquer uma reprova."""
+    if e['As'] is None:
+        return dict(a, As=None, ok=False), 'pilar envolvente com compressão excessiva'
+    maior = e if e['As'] > a['As'] else a
+    return (dict(maior, As_min=e['As_min'], ok=a['ok'] and e['ok']),
+            f"pilar envolvente {'governa a flexão' if maior is e else 'não governa a flexão'}")
+
+
+def _malha_transversal_unica(faixas, S, h, cover, mat, h_borda=None, phi0=None, phi_fixo=None, q_min=None):
     """Malha transversal única da associada, uniforme ao longo do comprimento S: a taxa exigida
     (m²/m) é a maior entre as faixas sob os pilares (máx(As,calc; As,mín)/largura, Bastos 1.12.2)
     e a mínima ρmín·h. Com o Ø do projeto, o espaçamento é o que dá a taxa, até 10 cm; abaixo
     disso passa à bitola seguinte (rules.BITOLAS). Espaçamento máximo 20.1 (≤ 2h e ≤ 20 cm) e
     livre mínimo 18.3.2.2. Áreas em m². phi0: Ø de partida (o do projeto); phi_fixo: Ø escolhido
-    pelo usuário, usado sem trocar de bitola."""
+    pelo usuário, usado sem trocar de bitola. q_min: a taxa mínima já calculada (D-3863); None, a de ρmín·h."""
     phi0 = mat.phi if phi0 is None else phi0
     rho = rules.rho_min_material(mat.fck, mat.fyk, mat.gamma_c, mat.gamma_s)
     hb = h if h_borda is None else h_borda
     smax = min(rules.ESPACAMENTO_MAX, 2*hb)
-    q_min = rho*h
+    q_min = rho*h if q_min is None else q_min
     q_fx = [(fx['req_m'], fx['pilar']) for fx in faixas if fx.get('req_m') is not None]
     q_req, gov = max(q_fx+[(q_min, 'mínima')])
     util = max(S-2*cover-(phi_fixo or phi0)/1000, 1e-3)

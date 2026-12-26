@@ -44,6 +44,7 @@ from typing import Any
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
+from estructo.fundacoes.blocos.mbt_tqs import quadrado_com_centro
 from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
                                         carga_linear_da_viga, tem_desnivel_por_trecho)
@@ -1000,7 +1001,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         sy = min((abs(q.y - p.y) for p in ests for q in ests if abs(q.x - p.x) < tol and abs(q.y - p.y) > tol),
                  default=0.0)
         formato = 0
-        if not malha:
+        # D-3862: o quadrado com uma no centro é o formato 0 do TQS com 5 estacas (BLOCO.LST: «Retang.», DisX e DisY entre as de canto)
+        if not malha and not quadrado_com_centro(ests):
             # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
             # 1 do TQS (triangular/poligonal no LDF, T.1c) com o espaçamento = a menor distância entre eixos
             # (hipótese D-1117, a conferir na rodada)

@@ -70,7 +70,7 @@ def test_fundacoes_em_c50():
     dados = _pacote(projeto_fundacoes_c50())
     por = {tuple(f["pilares"]): f for f in dados["plantas"][0]["fundacoes"]}
     assert len(por) == 15 and sum(len(k) for k in por) == 17            # todo pilar com a sua fundação
-    assert [por[k]["estacas"] for k in (("P4",), ("P5",), ("P10",), ("P14",), ("P15",), ("P9", "P17"))] == [2, 3, 4, 3, 5, 6]
+    assert [por[k]["estacas"] for k in (("P4",), ("P5",), ("P10",), ("P14",), ("P15",), ("P9", "P17"))] == [2, 5, 4, 3, 5, 6]
     assert por[("P3",)]["altura"] == 60.0 and por[("P3",)]["rodape"] == 40.0
     e = projeto_fundacoes_c50().edificios[0]
     assert (e.fck, e.fck_pilares, e.fck_fundacoes) == (30.0, 50.0, 50.0)

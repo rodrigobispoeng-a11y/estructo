@@ -7,8 +7,8 @@ padrão). Em todas as anteriores as sapatas e os blocos vão até C40, e a VI.11
 - Pilares 40 × 40 e fundações em C50; vigas e lajes em C30.
 - SAPATAS (x ≤ 11,5): de DIVISA com viga alavanca (P1, P6, P11 até P2, P7, P12), isoladas trapezoidais, de ALTURA CONSTANTE (P13),
   BAIXA e larga (P3, a flexão manda) e ASSOCIADA (P8 e P16).
-- BLOCOS (x ≥ 15), estacas ø40 de 12 m: 2 (P4), 3 em triângulo (P5), 4 (P10), 3 em linha (P14), 5 (P15) e 6 sob dois pilares
-  (P9 e P17), e as cintas entre eles.
+- BLOCOS (x ≥ 15), estacas ø40 de 12 m: 2 (P4), 5 em pentágono (P5), 4 (P10), 3 em linha (P14), 4 com uma no centro (P15) e 6
+  sob dois pilares (P9 e P17), e as cintas entre eles.
 
 Valores redondos em tf. Nada aqui é projeto: são dados de entrada de validação.
 
@@ -33,7 +33,7 @@ ABA, H_SAPATA, H_BAIXA, H_BORDA = 1.00, 0.80, 0.60, 0.40          # m
 DIVISA_B, DIVISA_L = 1.60, 2.60               # m
 ALAVANCA_B, ALAVANCA_H = 0.40, 0.80           # m
 ESTACA_D, ESTACA_L = 0.40, 12.0               # m
-BLOCOS = {("P4",): (2, "2 em linha"), ("P5",): (3, "Triangular"), ("P10",): (4, "Quadrado 2 × 2"),
+BLOCOS = {("P4",): (2, "2 em linha"), ("P5",): (5, "Pentágono"), ("P10",): (4, "Quadrado 2 × 2"),
           ("P14",): (3, "3 em linha"), ("P15",): (5, "Quadrado com estaca central"), ("P9", "P17"): (6, "2 × 3")}
 
 

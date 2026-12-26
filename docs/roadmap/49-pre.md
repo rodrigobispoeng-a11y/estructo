@@ -110,7 +110,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 26/12/2026: D-3626
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
-- [ ] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
+- [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
+  Feito em 26/12/2026: D-3620; o enchimento em volta do pilar é peça à parte
 
 **E. Produzir e montar**
 

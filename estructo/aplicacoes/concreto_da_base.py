@@ -41,8 +41,10 @@ class Concreto:
 # --- a leitura ----------------------------------------------------------------------------------------------------------
 def sob_o_pe(edificio, ident: str, pe, alma) -> tuple[Concreto | None, str]:
     """(o concreto sob a peça `ident`, por que não serve). `pe` em m; `alma`: a direção da alma do perfil. (None, "") sem fundação lançada."""
+    from estructo.modelo.conjuntos_metalicos import banzos_na_fundacao
     from estructo.modelo.sapatas import fundacao_do_pilar
-    achado = next(((pav, f) for pav in edificio.pavimentos if (f := fundacao_do_pilar(pav, ident)) is not None), None)
+    dono = banzos_na_fundacao(edificio).get(ident, ident)
+    achado = next(((pav, f) for pav in edificio.pavimentos if (f := fundacao_do_pilar(pav, dono)) is not None), None)
     if achado is None:
         return None, ""
     pav, f = achado

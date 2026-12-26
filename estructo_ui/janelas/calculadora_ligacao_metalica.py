@@ -108,6 +108,7 @@ NOTA_MINIMA = ("Força mínima: {barras} abaixo dos {minima} que a NBR 8800 (6.1
 NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, sem o cortante e já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
                 "exige também a do momento do caso. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
                 "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
+NOTA_CANTONEIRA = "Rigidez não medida: na cantoneira o momento gira a barra nos dois planos, e o giro da ligação não se separa do dela (D-3555)."
 NOTA_NAO_MEDIDA = "Rigidez não medida: outro esforço do caso, ou a viga do outro lado, gira a ligação ao contrário do momento. Para medir, acrescente um caso só com momento."
 NOTA_FLAMBAGEM = ("Flambagem (D-3231): o menor fator crítico está abaixo de {folga}, e a deformação das chapas não conta esse efeito. Confira se a peça que flamba precisa de "
                   "enrijecedor.")
@@ -786,16 +787,17 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _listar_perfis(self) -> None:
         """Os perfis do pilar ou da viga de apoio ou, no nó de treliça, os da seção escolhida para o banzo. Cada um guarda o perfil dele para quando voltar."""
-        forma = self.banzo.currentData() if self.tipo.currentData() == lt.TRELICA else "I"
+        forma = self.banzo.currentData() if self.tipo.currentData() == lt.TRELICA else "ILU" if self.tipo.currentData() == lt.BASE else "I"
         chave = lt.VIGA if self._apoio() == lt.VIGA else forma
-        self._perfil_da_forma[self._forma_do_apoio] = self.pilar.currentText()
+        antiga, antes = self._forma_do_apoio, self.pilar.currentText()
+        self._perfil_da_forma[antiga] = antes
         if self._forma_do_apoio == chave:
             return
         self._forma_do_apoio = chave
         self.pilar.blockSignals(True)
         self.pilar.clear()
         self.pilar.addItems(_nomes_dos_perfis(forma))
-        self.pilar.setCurrentText(self._perfil_da_forma[chave])
+        self.pilar.setCurrentText(antes if {antiga, chave} == {"I", "ILU"} and self.pilar.findText(antes) >= 0 else self._perfil_da_forma.get(chave, antes))
         self.pilar.blockSignals(False)
 
     def _mostrar_campos_do_tipo(self) -> None:
@@ -1762,7 +1764,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         if sem_fator:
             notas.append(("", f"Flambagem não calculada em {', '.join(sem_fator)}: não há chapa comprimida ou alguma peça fica solta sem o contato."))
         if any(not q.medida for *_, q in self._rigidezes):
-            notas.append(("", NOTA_NAO_MEDIDA))
+            em_l = any(q.nome.endswith(lt.ABAS_NA_BASE[0]) for q in r.ligacao.pecas)
+            notas.append(("", NOTA_CANTONEIRA if em_l else NOTA_NAO_MEDIDA))
         if self._rigidezes:
             notas.append((ABA_RIGIDEZ, NOTA_RIGIDEZ))
         if self.tipo.currentData() == lt.TRELICA:
@@ -2093,8 +2096,9 @@ def _peso(c: lig.Conferencia) -> float:
 
 
 def _nomes_dos_perfis(forma: str) -> list[str]:
-    familias = {"I": (pf.W_HP, *pf.SOLDADO.values()), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}[forma]
-    return [p.nome for p in pf.catalogo().values() if p.familia in familias]
+    """`forma`: uma letra ou as que a placa de base aceita."""
+    familias = {"I": (pf.W_HP, *pf.SOLDADO.values()), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}
+    return [p.nome for f in forma for p in pf.catalogo().values() if p.familia in familias[f]]
 
 
 def _frase(erro: Exception) -> str:

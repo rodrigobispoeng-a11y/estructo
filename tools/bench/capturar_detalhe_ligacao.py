@@ -1,7 +1,7 @@
 """MET.13b: o detalhe da ligação metálica de cada tipo, com medidas sugeridas, em DXF e em PNG com as cores da folha. Não calcula: serve para ver o desenho.
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
-«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
+«base_parabolt», «base_quimico», «base_u», «base_l», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ from estructo.desenho import dxf_documento, saida_folha
 ACO = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)
 VIGA, PILAR = lt.Barra("Viga", se.secao("W 310 × 38,7"), ACO), lt.Barra("Pilar", se.secao("W 250 × 73,0"), ACO)
 BANZOS = {lt.TRELICA: "W 250 × 73,0", "trelica_l": 'L 3" × 5/16"', "trelica_u": 'U 8" × 17,10'}
+PES = {"base_u": 'U 6" × 12,20', "base_l": 'L 4" × 1/4"'}                   # MET.20o
 ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 
@@ -57,7 +58,7 @@ def parametros(tipo: str) -> lt.Parametros:
         p = lt.sugerir(lt.TRELICA, None, banzo, diagonais=[lt.Diagonal(lt.Barra(n, cantoneira, ACO), a, 3) for n, a in (("Diagonal", 45), ("Montante", 0), ("Diagonal de baixo", -45))])
         p.casos = {"ELU 1": (60.0, 60.0, -60.0)}
         return p
-    p = lt.sugerir(lt.BASE if tipo in ANCORAGENS else tipo, VIGA, PILAR)
+    p = lt.sugerir(lt.BASE if tipo in ANCORAGENS or tipo in PES else tipo, VIGA, lt.Barra("Pilar", se.secao(PES[tipo]), ACO) if tipo in PES else PILAR)
     if tipo in ANCORAGENS:
         lt.ancorar(p, ANCORAGENS[tipo])
     p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}

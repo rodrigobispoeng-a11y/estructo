@@ -276,7 +276,7 @@ LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
 SO_LONGITUDINAL = ("Na viga, só as barras longitudinais se duplicam ou se juntam assim; estribos e armadura lateral mudam nos "
                    "comandos deles")
-PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
+PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "edicao_do_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
                      "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido", "bitolas_pedido")
 
@@ -1355,7 +1355,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 pedidos.append(juncao.especificacao_editar(barra[0], barra[1], m1[0], m1[1], float(fd.bitola),
                                                            int(fd.quantidade), g_e, g_d))
             except ValueError as erro:
-                self.mensagem.setText(f"Editar ferro: {erro}")
+                return self._voltar_desenho_recusado(f"Editar ferro: {erro}")
         for e in dif.criados:
             o = e.depois if getattr(e, "depois", None) is not None else e.antes
             if o is None or o.ferro is None:
@@ -1368,12 +1368,27 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 pedidos.append(juncao.especificacao_inserir(barra[0], m[0], m[1], float(o.ferro.bitola),
                                                             int(o.ferro.quantidade), m[2], m[3]))
             except ValueError as erro:
-                self.mensagem.setText(f"Inserir ferro: {erro}")
+                return self._voltar_desenho_recusado(f"Inserir ferro: {erro}")
         if not pedidos:
             return False
-        self.juntar_pedido = pedidos
+        self.juntar_pedido, self.edicao_do_pedido = pedidos, dif
         self.pedir_ao_modelo()
         return True
+
+    def desfazer_desenho(self, dif) -> None:
+        """Tira do desenho a edição `dif`, já gravada, sem novo pedido ao modelo."""
+        ao_criar, self.vista.ao_criar = self.vista.ao_criar, None
+        try:
+            self.vista.executar(dif.inversa())
+        finally:
+            self.vista.ao_criar = ao_criar
+
+    def _voltar_desenho_recusado(self, motivo: str) -> bool:
+        """A barra que a armação da viga não aceita não fica no desenho: a última edição volta, sem ir ao refazer."""
+        self.vista.desfazer()
+        self.vista.historico.refazer_pilha.clear()
+        self.mensagem.setText(motivo)
+        return False
 
     def selecionar_semelhantes(self) -> bool:
         """«Selecionar semelhantes»: os ferros da mesma bitola e aço, ou os objetos do mesmo tipo no mesmo nível."""

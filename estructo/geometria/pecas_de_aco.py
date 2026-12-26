@@ -127,8 +127,9 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
         for _prisma, a, b, d in _retas_da_viga(barras, vigas[i]):
             if a is not None:
                 o = np.array(a, float) / 1000.0 - (0.0, 0.0, cat[vigas[i].perfil].h / 2000.0)
-                saida.append(PrismaDeAco(i, o, np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]]), cs, 0.0, math.dist(a, b) / 1000.0, vz,
-                                         vigas[i].perfil))
+                R, L = np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]]), math.dist(a, b) / 1000.0
+                ns = [ligadas[i].normal_em(o + s * R[:, 0], R[:, 0]) if i in ligadas else None for s in (0.0, L)]      # MET.34
+                saida.append(PrismaDeAco(i, o, R, cs, 0.0, L, vz, vigas[i].perfil, *(tuple((np.array(n) @ R).tolist()) if n else None for n in ns)))
     for b in edificio.barras_metalicas:
         if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
             for t in trechos_da_barra(b, ligadas.get(b.id)):

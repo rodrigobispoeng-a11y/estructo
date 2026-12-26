@@ -13,13 +13,14 @@ from typing import Any, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton,
+    QComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSizePolicy, QToolButton,
     QVBoxLayout, QWidget,
 )
 
+from estructo import conjuntos_propriedades as cp
 from estructo import unidades as un
 from estructo.propriedades import (
-    CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, valores_comuns,
+    CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, descricao_comum, valores_comuns,
 )
 from estructo_ui.cartao_resultado import CartaoResultado
 from estructo_ui.entrada import (
@@ -37,6 +38,7 @@ LARGURA_PROPRIEDADES = 320  # AB.6: px do painel Propriedades no modelador (ante
 # cada comando na OBRA-7. Os painéis montados ficam guardados pela forma (as mesmas propriedades, unidades e opções) e
 # a seleção seguinte só troca os valores; os menos usados saem.
 PAINEIS_GUARDADOS = 6
+SEM_CONJUNTO = frozenset({"Projeto", "Referência externa"})      # IU.TM1: não são peças
 
 
 class _Painel:
@@ -137,7 +139,13 @@ class CampoTexto(QLineEdit):
 
 class RotuloElidido(QLabel):
     """AB.6: rótulo de uma linha só; o que não cabe vira «…» e o texto inteiro vai para a dica (antes o rótulo
-    quebrava em 3 ou 4 linhas no painel estreito e às vezes ficava espremido na vertical)."""
+    quebrava em 3 ou 4 linhas no painel estreito e às vezes ficava espremido na vertical).
+
+    IU.TM1: com a propriedade `alterado`, uma caixa marcada fica à esquerda do texto, como no painel do Tekla; o clique
+    nela desmarca (`desmarcado`): o campo volta ao valor de antes e fica fora do Aplicar."""
+
+    desmarcado = Signal()
+    CAIXA, FOLGA = 12, 5
 
     def __init__(self, texto: str) -> None:
         super().__init__(texto)
@@ -154,13 +162,46 @@ class RotuloElidido(QLabel):
         p = QPainter(self)
         p.setPen(self.palette().color(self.foregroundRole()))
         p.setFont(self.font())
-        texto = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
-        p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), texto)
+        area = self.rect()
+        if self.property("alterado"):
+            area.setLeft(self.CAIXA + self.FOLGA)
+            self._pintar_caixa(p)
+        texto = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, area.width())
+        p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), texto)
         p.end()
         cortado = texto != self.text()
         if cortado != bool(self.property("cortado")):
             self.setProperty("cortado", cortado)
             self.setToolTip(self.text() if cortado else "")
+
+    def _pintar_caixa(self, p) -> None:
+        from PySide6.QtCore import QPointF, QRectF
+        from PySide6.QtGui import QColor, QPainter, QPen
+        lado, y = self.CAIXA, (self.height() - self.CAIXA) / 2
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(CORES.ambar))
+        p.drawRoundedRect(QRectF(0, y, lado, lado), 2, 2)
+        p.setPen(QPen(QColor("#FFFFFF"), 1.6))
+        p.drawPolyline([QPointF(2.8, y + 6.2), QPointF(5.2, y + 8.6), QPointF(9.4, y + 3.6)])
+        p.restore()
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if self.property("alterado") and evento.button() == Qt.MouseButton.LeftButton \
+                and 0 <= evento.position().x() <= self.CAIXA + self.FOLGA:
+            self.desmarcado.emit()
+            return
+        super().mouseReleaseEvent(evento)
+
+    def event(self, evento) -> bool:
+        from PySide6.QtCore import QEvent
+        if evento.type() == QEvent.Type.ToolTip and self.property("alterado"):
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(evento.globalPos(), f"{self.text()}: alterado, ainda não aplicado. Clique na caixa para "
+                              "desmarcar e voltar ao valor de antes.", self)
+            return True
+        return super().event(evento)
 
 
 class GrupoRecolhivel(QWidget):
@@ -217,6 +258,9 @@ class Inspector(QWidget):
     aplicado = Signal(dict)
     trocou = Signal()                   # outro conteúdo: a seleção ou os valores do modelo
     acaoCampo = Signal(str, str)        # (chave do campo, ação) dos botões ao lado do campo
+    tiposEscolhidos = Signal(object)    # IU.TM1: rótulos dos tipos marcados na lista de tipos da seleção
+    conjuntosAlterados = Signal(object)   # IU.TM1: a lista nova de conjuntos de propriedades, para gravar
+    aviso = Signal(str)                 # IU.TM1: mensagem para a barra de estado
 
     def __init__(self) -> None:
         super().__init__()
@@ -233,6 +277,12 @@ class Inspector(QWidget):
         self.subtitulo = QLabel()                 # AB.6: o tipo do elemento ao lado do nome
         self.subtitulo.setObjectName("textoSecundario")
         cabecalho.addWidget(self.subtitulo)
+        self.botao_tipos = QToolButton()          # IU.TM1: os tipos da seleção, como a lista de tipos do Tekla
+        self.botao_tipos.setObjectName("tiposDaSelecao")
+        self.botao_tipos.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.botao_tipos.setToolTip("Tipos na seleção: marque os que ficam selecionados")
+        self.botao_tipos.hide()
+        cabecalho.addWidget(self.botao_tipos)
         coluna.addLayout(cabecalho)
         self.cartao = CartaoResultado()           # R.11: o resultado do elemento no último processamento
         caixa_cartao = QHBoxLayout()
@@ -249,6 +299,7 @@ class Inspector(QWidget):
         caixa_busca.setContentsMargins(8, 0, 8, 4)
         caixa_busca.addWidget(self.busca)
         coluna.addLayout(caixa_busca)
+        coluna.addWidget(self._montar_faixa_de_conjuntos())
         self.dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.setWordWrap(True)
         self.dica.setContentsMargins(8, 0, 8, 0)
@@ -282,6 +333,10 @@ class Inspector(QWidget):
         self.figura: FiguraElemento | None = None
         self.descricao: DescricaoObjeto | None = None
         self.objetos: list[dict[str, Any]] = []
+        self.partes: list[tuple[DescricaoObjeto, list]] = []        # IU.TM1: (descrição, objetos) de cada tipo da seleção
+        self.valores: dict[str, Any] = {}              # os valores mostrados ao abrir (a que o desmarcar volta)
+        self.conjuntos: list[cp.Conjunto] = []
+        self.copiado: tuple[cp.Conjunto, DescricaoObjeto] | None = None
         self.painel_externo: QWidget | None = None
         self.rodape_externo: QWidget | None = None
         self._paineis: OrderedDict = OrderedDict()     # M7: forma → _Painel guardado (fora da tela)
@@ -304,7 +359,9 @@ class Inspector(QWidget):
         """Um painel pronto de outra tela (as propriedades da folha, pedido de 14/11/2026), sem Aplicar/Cancelar;
         `rodape` fica fixo embaixo, fora da rolagem (a marcação vermelha de atualizar). Painel e rodapé continuam do
         dono: trocar a seleção devolve-os sem apagar (o rodapé volta a ser filho do painel)."""
-        self.descricao, self.objetos = None, []
+        self.descricao, self.objetos, self.partes = None, [], []
+        self.faixa_conjuntos.hide()
+        self.botao_tipos.hide()
         self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -371,7 +428,9 @@ class Inspector(QWidget):
 
     def limpar(self, titulo: str = "Nada selecionado", dica: str | None = None) -> None:
         self._soltar_painel()
-        self.descricao, self.objetos = None, []
+        self.descricao, self.objetos, self.partes = None, [], []
+        self.faixa_conjuntos.hide()
+        self.botao_tipos.hide()
         self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -394,7 +453,9 @@ class Inspector(QWidget):
 
     def espelhar(self, outro: Inspector) -> None:
         """MET.27: o mesmo objeto que `outro` mostra, com os valores do modelo."""
-        if outro.descricao is not None:
+        if outro.descricao is not None and len(outro.partes) > 1:        # IU.TM1: peças de tipos diferentes
+            self.mostrar_varios(outro.partes)
+        elif outro.descricao is not None:
             self.mostrar(outro.descricao, outro.objetos, outro.titulo.text())
         elif outro.painel_externo is not None:           # as propriedades da folha ficam no lugar delas
             self.limpar("Folha aberta no modelador", "Volte ao modelo na janela principal para ver as propriedades da peça aqui.")
@@ -405,12 +466,14 @@ class Inspector(QWidget):
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
         self._soltar_painel()
         self.descricao, self.objetos = descricao, list(objetos)
+        self.partes = [(descricao, self.objetos)]
+        self.botao_tipos.hide()                   # quem seleciona põe a lista de tipos da seleção nova
         self.cartao.mostrar(None)                 # quem seleciona põe o do elemento novo
         self.simbolo.setPixmap(icone(descricao.icone).pixmap(20, 20))
         self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
         self.subtitulo.setText(descricao.tipo if len(objetos) == 1 and descricao.tipo != titulo else "")
         self.dica.hide()
-        valores = valores_comuns(descricao, objetos)
+        valores = self.valores = valores_comuns(descricao, objetos)
         forma = self._forma(descricao, objetos)
         no_lugar = forma is not None and self._painel is not None and self._painel[0] == forma \
             and self.conteudo_da_rolagem() is self._painel[1].conteudo
@@ -466,7 +529,227 @@ class Inspector(QWidget):
         self._filtrar("")
         self.barra.show()
         self.barra.atualizar()
+        self._atualizar_conjuntos()
         self.trocou.emit()
+
+    def mostrar_varios(self, partes: Sequence[tuple[DescricaoObjeto, Sequence]]) -> None:
+        """IU.TM1: seleção de tipos diferentes, como no Tekla: as propriedades comuns a todos (o que difere fica
+        «(vários)»), e Aplicar grava em todas as peças. Sem nenhuma comum, o painel diz como escolher um tipo."""
+        comum = descricao_comum([d for d, _o in partes])
+        objetos = [o for _d, lista in partes for o in lista]
+        if not comum.propriedades:
+            self.limpar(f"{len(objetos)} elementos",
+                        "Os tipos selecionados não têm propriedades em comum. Escolha os tipos na lista acima.")
+            return
+        self.mostrar(comum, objetos, "")
+        self.partes = [(d, list(lista)) for d, lista in partes]
+        self.titulo.setText(f"{len(objetos)} elementos")
+        self.simbolo.setPixmap(icone("semelhantes").pixmap(20, 20))
+        self._atualizar_conjuntos()
+
+    def definir_tipos(self, tipos: Sequence[tuple[str, int, bool]]) -> None:
+        """A lista de tipos da seleção: (rótulo, quantidade, marcado). Um tipo só: sem lista."""
+        self.botao_tipos.setVisible(len(tipos) > 1)
+        if len(tipos) < 2:
+            return
+        marcados = [r for r, _n, m in tipos if m]
+        self.botao_tipos.setText(f"{len(marcados)} de {len(tipos)} tipos" if len(marcados) < len(tipos)
+                                 else f"{len(tipos)} tipos")
+        menu = QMenu(self.botao_tipos)
+        menu.setObjectName("menuTiposDaSelecao")
+        for rotulo, n, marcado in tipos:
+            acao = menu.addAction(f"{rotulo} ({n})")
+            acao.setCheckable(True)
+            acao.setChecked(marcado)
+            novos = [r for r in marcados if r != rotulo] if marcado else [*marcados, rotulo]
+            acao.setEnabled(bool(novos))                       # o último marcado não sai
+            acao.triggered.connect(lambda *_a, x=novos: self.tiposEscolhidos.emit(x))
+        menu.addSeparator()
+        for rotulo, _n, _m in tipos:
+            menu.addAction(f"Só {rotulo.lower()}", lambda r=rotulo: self.tiposEscolhidos.emit([r]))
+        menu.addAction("Todos os tipos", lambda: self.tiposEscolhidos.emit([r for r, _n, _m in tipos]))
+        antigo = self.botao_tipos.menu()
+        self.botao_tipos.setMenu(menu)
+        if antigo is not None:
+            antigo.deleteLater()
+
+    # --- IU.TM1: conjuntos de propriedades por nome e copiar entre peças -------------------------------------
+    def _montar_faixa_de_conjuntos(self) -> QWidget:
+        self.faixa_conjuntos = QWidget()
+        self.faixa_conjuntos.setObjectName("faixaConjuntos")
+        linha = QHBoxLayout(self.faixa_conjuntos)
+        linha.setContentsMargins(8, 0, 8, 4)
+        linha.setSpacing(2)
+        self.lista_conjuntos = QComboBox()
+        self.lista_conjuntos.setObjectName("listaConjuntos")
+        self.lista_conjuntos.setPlaceholderText("Conjunto de propriedades")
+        self.lista_conjuntos.setToolTip("Preenche o painel com um conjunto salvo; Aplicar grava na seleção")
+        self.lista_conjuntos.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.lista_conjuntos.activated.connect(lambda i: self.carregar_conjunto(self.lista_conjuntos.itemText(i)))
+        linha.addWidget(self.lista_conjuntos, 1)
+
+        def botao(nome: str, desenho: str, dica: str, acao) -> QToolButton:
+            b = QToolButton()
+            b.setObjectName(nome)
+            b.setIcon(icone(desenho))
+            b.setToolTip(dica)
+            b.setAutoRaise(True)
+            b.clicked.connect(lambda *_: acao())
+            linha.addWidget(b)
+            return b
+        self.botao_salvar = botao("salvarConjunto", "salvar", "Salvar as propriedades com um nome", self.abrir_salvar)
+        self.botao_apagar = botao("apagarConjunto", "apagar", "Apagar o conjunto escolhido na lista",
+                                  lambda: self.apagar_conjunto(self.lista_conjuntos.currentText()))
+        self.botao_copiar = botao("copiarPropriedades", "copiar_propriedades",
+                                  "Copiar as propriedades desta peça", self.copiar_propriedades)
+        self.botao_colar = botao("colarPropriedades", "colar_propriedades", "", self.colar_propriedades)
+        self.faixa_conjuntos.hide()
+        return self.faixa_conjuntos
+
+    def tipo_dos_conjuntos(self) -> str:
+        return " + ".join(sorted({d.tipo for d, _o in self.partes}))
+
+    def definir_conjuntos(self, conjuntos: Sequence[cp.Conjunto]) -> None:
+        self.conjuntos = list(conjuntos)
+        self._atualizar_conjuntos()
+
+    def _atualizar_conjuntos(self) -> None:
+        serve = self.descricao is not None and self.descricao.tipo not in SEM_CONJUNTO and any(cp.guardavel(p) for p in self.descricao.propriedades)
+        self.faixa_conjuntos.setVisible(serve)
+        if not serve:
+            return
+        tipo = self.tipo_dos_conjuntos()
+        nomes = [c.nome for c in self.conjuntos if c.tipo == tipo]
+        self.lista_conjuntos.clear()
+        self.lista_conjuntos.addItems(nomes)
+        self.lista_conjuntos.setCurrentIndex(-1)
+        self.lista_conjuntos.setEnabled(bool(nomes))
+        self.botao_apagar.setEnabled(False)
+        self.botao_colar.setEnabled(self.copiado is not None)
+        self.botao_colar.setToolTip(f"Preencher com as propriedades copiadas de {self.copiado[0].nome}; Aplicar grava "
+                                    "na seleção" if self.copiado else "Colar propriedades: copie as de uma peça antes")
+
+    def valores_do_painel(self) -> dict[str, Any]:
+        """O que está nos campos à vista e serve a outras peças (o que difere entre as peças fica de fora)."""
+        if self.descricao is None:
+            return {}
+        return {p.chave: self.campos[p.chave].valor() for p in self.descricao.propriedades
+                if cp.guardavel(p) and p.chave not in self.ocultos and self.campos[p.chave].valido()
+                and self.campos[p.chave].valor() is not VALOR_MISTO and not cp.recusa(p, self.campos[p.chave].valor())}
+
+    def copiar_propriedades(self, avisar: bool = True) -> None:
+        if self.descricao is None:
+            return
+        nome = self.titulo.text()
+        self.copiado = (cp.Conjunto(nome, self.tipo_dos_conjuntos(), self.valores_do_painel()), self.descricao)
+        self._atualizar_conjuntos()
+        if avisar:
+            self.aviso.emit(f"Propriedades de {nome} copiadas: selecione outras peças e clique em Colar propriedades")
+
+    def colar_propriedades(self) -> list[str]:
+        """Preenche o painel com as propriedades copiadas; noutro tipo de peça, só as que têm o mesmo sentido."""
+        if self.copiado is None or self.descricao is None:
+            return []
+        conjunto, origem = self.copiado
+        if conjunto.tipo != self.tipo_dos_conjuntos():
+            comuns = {p.chave for p in descricao_comum([origem, *(d for d, _o in self.partes)]).propriedades}
+            conjunto = cp.Conjunto(conjunto.nome, conjunto.tipo,
+                                   {k: v for k, v in conjunto.valores.items() if k in comuns})
+        return self._carregar(conjunto)
+
+    def carregar_conjunto(self, nome: str) -> list[str]:
+        tipo = self.tipo_dos_conjuntos()
+        conjunto = next((c for c in self.conjuntos if (c.nome, c.tipo) == (nome, tipo)), None)
+        if conjunto is None:
+            return []
+        ignorados = self._carregar(conjunto)
+        self.lista_conjuntos.setCurrentText(nome)
+        self.botao_apagar.setEnabled(True)
+        return ignorados
+
+    def salvar_conjunto(self, nome: str, valores: dict[str, Any]) -> None:
+        nome = nome.strip()
+        if not nome or not valores:
+            return
+        self.definir_conjuntos(cp.com(self.conjuntos, cp.Conjunto(nome, self.tipo_dos_conjuntos(), dict(valores))))
+        self.lista_conjuntos.setCurrentText(nome)
+        self.botao_apagar.setEnabled(True)
+        self.conjuntosAlterados.emit(self.conjuntos)
+        self.aviso.emit(f"Conjunto «{nome}» salvo com {len(valores)} propriedade(s)")
+
+    def apagar_conjunto(self, nome: str) -> None:
+        if not nome:
+            return
+        self.definir_conjuntos(cp.sem(self.conjuntos, nome, self.tipo_dos_conjuntos()))
+        self.conjuntosAlterados.emit(self.conjuntos)
+        self.aviso.emit(f"Conjunto «{nome}» apagado da lista. As peças não mudam")
+
+    def abrir_salvar(self) -> None:
+        from estructo_ui.janelas.conjunto_propriedades import JanelaSalvarConjunto
+        janela = JanelaSalvarConjunto(self, self.window())
+        if janela.exec():
+            self.salvar_conjunto(janela.nome(), janela.valores())
+        janela.deleteLater()
+
+    def texto_do_campo(self, chave: str) -> str:
+        campo = self.campos[chave]
+        if isinstance(campo, CampoNumerico):
+            return f"{campo.editor.text()} {campo.unidade or ''}".strip() or "vazio"
+        return campo.currentText() if isinstance(campo, QComboBox) else campo.text()
+
+    def _carregar(self, conjunto: cp.Conjunto) -> list[str]:
+        """Põe os valores nos campos como se fossem digitados: o que difere fica marcado para o Aplicar. Devolve os
+        rótulos do que não serviu à seleção."""
+        por_chave = {p.chave: p for p in self.descricao.propriedades}
+        ignorados = []
+        for chave, valor in cp.para_descricao(conjunto, self.descricao).items():
+            p, campo = por_chave[chave], self.campos[chave]
+            if not campo.isEnabled():
+                if campo.valor() != valor:
+                    ignorados.append(p.rotulo)
+                continue
+            if chave == "perfil" and isinstance(campo, CampoEscolha) and campo.findData(valor) < 0:
+                from estructo.modelo.barras_de_aco import familia_de
+                if isinstance(valor, str) and familia_de(valor):   # a lista só tem as séries em uso na seleção
+                    campo.addItem(valor, valor)
+                    self._painel = (None, self._painel[1])     # o painel com a opção a mais não se reaproveita
+                else:
+                    ignorados.append(p.rotulo)
+                    continue
+            elif cp.recusa(p, valor):
+                ignorados.append(p.rotulo)
+                continue
+            self._por_valor(campo, valor)
+            self._marcar_alterado(chave)
+        self._reavaliar_ocultos()
+        if self.figura is not None:
+            self._atualizar_figura()
+        self.barra.atualizar()
+        n = len(self.alteracoes())
+        texto = f"{conjunto.nome}: {n} propriedade(s) a aplicar" if n else f"{conjunto.nome}: a seleção já está igual"
+        self.aviso.emit(texto + (f". Não servem aqui: {', '.join(ignorados)}" if ignorados else ""))
+        return ignorados
+
+    @staticmethod
+    def _por_valor(campo: QWidget, valor: Any) -> None:
+        if isinstance(campo, CampoTexto):
+            campo.setText("" if valor is None else str(valor))
+            campo._ao_editar(campo.text())
+        else:
+            campo.definir_valor(valor)
+
+    def desmarcar(self, chave: str) -> None:
+        """Tira a alteração de um campo só: volta ao valor que o painel mostrou ao abrir."""
+        campo = self.campos[chave]
+        if isinstance(campo, CampoTexto):
+            campo.redefinir(self.valores[chave])
+        else:
+            campo.definir_valor(self.valores[chave])
+        self._marcar_alterado(chave)
+        self._reavaliar_ocultos()
+        if self.figura is not None:
+            self._atualizar_figura()
+        self.barra.atualizar()
 
     def _montar(self, descricao: DescricaoObjeto, valores: dict[str, Any]) -> _Painel:
         """Monta o painel da descrição (campos, grupos, figura) com os valores; as ligações dos sinais valem para
@@ -499,6 +782,7 @@ class Inspector(QWidget):
                 painel.linhas[p.chave] = (rotulo, caixa_rotulo, caixa, nome_grupo)
                 if p.editavel:
                     self.barra.acompanhar(campo)
+                    rotulo.desmarcado.connect(lambda c=p.chave: self.desmarcar(c))
                     for nome in ("valorAlterado", "escolhaAlterada", "textoAlterado"):
                         sinal = getattr(campo, nome, None)
                         if sinal is not None:

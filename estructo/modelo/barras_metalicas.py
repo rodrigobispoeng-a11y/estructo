@@ -288,6 +288,22 @@ def _cruzam(p, q) -> bool:
 
 
 # --- comandos: mover, girar, espelhar -------------------------------------------------------------------------------
+def giro_do_espelho(perfil: str) -> float:
+    """MET.34: o giro a mais que põe a seção no lugar da refletida. O U refletido é o próprio U de cabeça para baixo, e a cantoneira de abas
+    iguais, ela girada de 90°. A de abas desiguais não tem par: fica com a posição das abas trocada, e a tela avisa."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    if p is None or p.forma not in ("U", "Ue", "L"):
+        return 0.0
+    return math.pi if p.forma != "L" else math.pi / 2 if abs(p.b - p.h) < 0.1 else 0.0
+
+
+def tem_espelho(perfil: str) -> bool:
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    return p is None or p.forma != "L" or abs(p.b - p.h) < 0.1
+
+
 def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
     b.inicio, b.fim = (tuple(c + d for c, d in zip(p, (dx, dy, dz))) for p in (b.inicio, b.fim))
 
@@ -299,7 +315,7 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     p0 = ponto((0.0, 0.0))
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        b.angulo = -b.angulo
+        b.angulo = math.remainder(-b.angulo + giro_do_espelho(b.perfil), 2 * math.pi) + 0.0
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
     if vertical:                                        # a referência da vertical é fixa: o giro leva a seção junto
@@ -307,6 +323,8 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
+        if espelho:                                     # a largura refletida é a contrária da que o quadro da seção pede
+            b.angulo = math.remainder(b.angulo + giro_do_espelho(b.perfil) + math.pi, 2 * math.pi) + 0.0
         if any(d):
             q = ponto(d[:2])
             _manter_lugar(b, (q[0] - p0[0], q[1] - p0[1], 0.0))

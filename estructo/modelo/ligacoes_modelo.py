@@ -20,8 +20,9 @@ from estructo.modelo.elementos import _novo_id
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
+ENCONTRO = "Recorte no encontro"                            # MET.34: só corta o perfil, sem chapa nem solda
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, ENCONTRO)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", ENCONTRO: "RE"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
@@ -31,10 +32,16 @@ MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
+RETO, MEIA_ESQUADRIA = "Reto", "Meia esquadria"
+NA_FACE, ANTES_DAS_MESAS = "Na face que encontra", "Antes das mesas"
+NO_ANGULO, NO_ESQUADRO = "No ângulo da face", "No esquadro da peça"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
 CLASSES_DE_CHUMBADOR = ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A307", "SAE 1020", "CA-50", DO_CATALOGO)
+
+
+COSSENO_DO_CORTE = 0.3           # entre a normal do corte e o eixo da peça: daí para menos o corte sai no esquadro
 
 
 class LigacaoInvalida(ValueError):
@@ -68,6 +75,7 @@ class LigacaoMetalica:
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
 CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil"
+CORTE = "Corte do perfil"
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
@@ -103,6 +111,11 @@ def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
             _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.", se=se))
 
 
+def _inclina(chave, rotulo, ajuda) -> Parametro:
+    return Parametro(chave, rotulo, 0.0, "angulo", minimo=-math.radians(60), maximo=math.radians(60), casas=1, grupo="Inclinação", ajuda=ajuda)
+
+
+_RETO = (("forma", (RETO,)),)
 _ACO = Parametro("aco", "Aço da chapa", "ASTM A36", opcoes=ACOS, grupo=CHAPA)
 _CHANFRO = _mm("chanfro", "Chanfro dos cantos", 0.0, 0.0, 500.0)
 _SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
@@ -191,7 +204,19 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("altura", "Altura", None, 20.0, ajuda="Vazio: de mesa a mesa. Menor, encosta na mesa de cima."),
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
-        _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+        _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO),
+        _inclina("inclina_altura", "Na altura", "Zero: no esquadro da peça. O enrijecedor lançado pelo SCU traz a inclinação do plano dele."),
+        _inclina("inclina_largura", "Na largura", "Zero: no esquadro da peça.")),
+    ENCONTRO: (                                                             # MET.34
+        Parametro("forma", "Corte", RETO, opcoes=(RETO, MEIA_ESQUADRIA), grupo=CORTE, ajuda="Meia esquadria corta as duas peças, de canto a canto."),
+        Parametro("trocar", "Cortar a outra peça", False, grupo=CORTE, se=_RETO),
+        Parametro("onde", "Parar", AUTOMATICO, opcoes=(AUTOMATICO, NA_FACE, ANTES_DAS_MESAS), grupo=CORTE, se=_RETO,
+                  ajuda="Automático leva o perfil até a alma ou a mesa em que ele bate e para antes das mesas quando elas não deixam passar."),
+        Parametro("angulo", "Ponta", NO_ANGULO, opcoes=(NO_ANGULO, NO_ESQUADRO), grupo=CORTE, se=_RETO),
+        _mm("folga", "Folga", 0.0, 0.0, 200.0, grupo=CORTE, ajuda="Entre o perfil cortado e a outra peça."),
+        _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Vazio: o que a mesa da outra pede. Zero: sem recorte."),
+        _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO),
+        _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Da face da outra peça ao fim do recorte.")),
 }
 
 
@@ -251,6 +276,15 @@ class NoPerfil:
     cortes: list = field(default_factory=list)               # [(A, B, n)]
     recortes: list = field(default_factory=list)             # [(A, B, v0, v1)]
     desvios: dict = field(default_factory=dict)              # ponta → vetor
+
+    def normal_em(self, ponto, direcao, folga: float = 0.005):
+        """A normal, no sentido de `direcao`, do corte inclinado que acaba neste ponto do eixo (m); None no esquadro ou sem corte."""
+        for a, _b, n in self.cortes:
+            if math.dist(a, ponto) < folga:
+                cos = sum(x * y for x, y in zip(n, direcao))
+                if COSSENO_DO_CORTE < abs(cos) < 0.99999:
+                    return tuple(math.copysign(1.0, cos) * x for x in n)
+        return None
 
 
 def dos_perfis(edificio) -> dict[str, NoPerfil]:
@@ -522,6 +556,15 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
         q = ponto((v[0], v[1]))
         return q[0] - o[0], q[1] - o[1], v[2]
     _nos_pontos(x, lambda p: (*ponto(p[:2]), p[2]), vetor)
+
+
+def virar_recortes(objetos) -> None:
+    """MET.34: no espelho, o U fica de cabeça para baixo na seção dele, e o recorte de cima passa a ser o de baixo nos eixos dela."""
+    from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
+    viradas = {b.id for b in objetos if isinstance(b, BarraMetalica) and abs(giro_do_espelho(b.perfil) - math.pi) < 1e-9}
+    for x in objetos if viradas else ():
+        if isinstance(x, LigacaoMetalica):
+            x.recortes = [(i, a, b, -v1, -v0) if i in viradas else (i, a, b, v0, v1) for i, a, b, v0, v1 in x.recortes]
 
 
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:

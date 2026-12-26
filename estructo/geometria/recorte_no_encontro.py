@@ -1,0 +1,239 @@
+"""O recorte do perfil no encontro com outro (MET.34, pedido do Eng. Rodrigo de 25/12/2026: «recortar no encontro com outro perfil», como no
+Advance Steel). Sem Qt.
+
+É uma macro de ligação que só corta: reto na face da outra peça, com as mesas recortadas onde elas se cruzam, ou em meia esquadria nas duas. O
+perfil que acaba antes da outra peça cresce até ela. A linha lançada não muda, e o pórtico continua o mesmo.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+
+from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.ligacoes_modelo import LigacaoInvalida
+
+PARA_DENTRO = 1.0                # m: a peça que passa da outra se corta até aqui
+ENTRE_EIXOS = 0.10               # m: até aqui os eixos das duas peças da meia esquadria se encontram
+COSSENO = lm.COSSENO_DO_CORTE + 0.01
+
+
+def recortar(obra, v: dict, f) -> None:
+    (_meia_esquadria if v["forma"] == lm.MEIA_ESQUADRIA else _reto)(obra, v, f)
+
+
+def _cortavel(obra, ident: str) -> None:
+    if obra.tipo(ident) == ps.PILAR:
+        raise LigacaoInvalida(f"{obra.nome(ident)} é um pilar, e o recorte é da viga ou da barra que chega nele (D-3460)")
+
+
+def _alcanca(obra, ident: str, ponto) -> None:
+    """A viga do pavimento não cresce além da linha dela: quem a leva até o apoio é a linha."""
+    if obra.tipo(ident) != ps.VIGA:
+        return
+    pontos = obra.todas[ident][1].pontos
+    a, b, p = (np.array(x[:2], float) for x in (pontos[0], pontos[-1], ponto))
+    L = float(np.linalg.norm(b - a))
+    s = float((p - a) @ (b - a)) / L
+    if not -0.005 <= s <= L + 0.005:
+        raise LigacaoInvalida(f"a linha de {obra.nome(ident)} acaba antes da outra peça: leve a ponta até lá com «Ajustar ponta»")
+
+
+def encontros(obra, peca: str, outra: str) -> list:
+    """Cada ponta da peça que chega à face da outra, também fora do esquadro. Como `ligacoes_metalicas._encontros`, sem pedir que a face fique
+    perpendicular à largura da peça."""
+    saida, rasa = [], False
+    for q in obra.de[peca]:
+        if q.s1 - q.s0 < gl.TOCO:
+            continue
+        for ponta, fora in gl._pontas(q):  # noqa: SLF001
+            dentro = min(PARA_DENTRO, (q.s1 - q.s0) / 2)
+            p = ponta - dentro * fora
+            batidas = [(ts[0][0], w) for w in obra.de[outra] if (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
+            batidas = [b for b in batidas if -1e-6 <= b[0] <= dentro + gl.ALEM]
+            if not batidas:
+                continue
+            t, w = min(batidas, key=lambda b: b[0])
+            face = p + t * fora
+            n = gl._normal(w, face, fora)  # noqa: SLF001
+            cos = float(-n @ fora)
+            if cos < COSSENO:
+                rasa = True
+                continue
+            Z = np.cross(n, q.R[:, 1])
+            Z = gl._uni(Z if Z @ q.R[:, 2] > 0 else -Z)  # noqa: SLF001
+            Y = gl._uni(q.R[:, 1] - (q.R[:, 1] @ n) * n)  # noqa: SLF001
+            em_pe = abs(float(w.R[:, 0] @ Z)) >= abs(float(w.R[:, 0] @ Y))
+            saida.append(gl._Encontro(q, w, face, n, Y, Z, float(-fora @ Z) / cos, cos, ponta + 0.005 * fora, em_pe))  # noqa: SLF001
+    if not saida:
+        raise LigacaoInvalida(f"{obra.nome(peca)} chega quase paralela à face de {obra.nome(outra)}" if rasa else
+                              f"nenhuma ponta de {obra.nome(peca)} chega a {obra.nome(outra)}")
+    return saida
+
+
+def _reto(obra, v: dict, f) -> None:
+    peca, outra = obra.x.pecas[:2][::-1] if v["trocar"] else obra.x.pecas[:2]
+    _cortavel(obra, peca)
+    for e in encontros(obra, peca, outra):
+        p, w, fora = pf.perfil(e.q.nome), pf.perfil(e.w.nome), -_eixo(e)
+        folga = v["folga"]
+        pontos = [(u * e.q.R[:, 1] + b * e.q.R[:, 2]) for u, b in e.q.secao]                       # m, do eixo a cada quina da seção
+        corre = 1000 * max(float(-(x @ e.X)) for x in pontos)                                    # mm que a quina mais avançada passa do eixo
+        aba = gl._extensao(e.w, e, e.X)[1]  # noqa: SLF001
+        aba = aba if aba > 1.0 else 0.0
+        cima = baixo = 0.0
+        onde = v["onde"]
+        if aba and onde != lm.ANTES_DAS_MESAS:
+            cima, baixo, passa = _mesas(e, p, w)
+            if onde == lm.AUTOMATICO:
+                onde = lm.NA_FACE if passa else lm.ANTES_DAS_MESAS
+        if onde == lm.ANTES_DAS_MESAS:
+            cima = baixo = 0.0
+        f.auto.update(recorte_cima=cima, recorte_baixo=baixo)
+        cima = cima if v["recorte_cima"] is None else v["recorte_cima"]
+        baixo = baixo if v["recorte_baixo"] is None else v["recorte_baixo"]
+        if cima + baixo > p.h - 20.0:
+            raise LigacaoInvalida("os recortes tiram quase toda a alma: pare o perfil antes das mesas")
+        x = folga + (aba if onde == lm.ANTES_DAS_MESAS else 0.0)
+        if v["angulo"] == lm.NO_ESQUADRO:
+            x += corre
+
+        def no_eixo(x, e=e, fora=fora):
+            return e.o - fora * (x / e.cos / 1000.0)
+        ponto = no_eixo(x)
+        _alcanca(obra, peca, ponto)
+        f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+        # o recorte acaba depois da mesa da outra também na quina mais avançada da largura
+        de_lado = 1000 * max(float(-(u * (e.q.R[:, 1] @ e.X))) for u, _b in e.q.secao)
+        f.auto["recorte_comprimento"] = gl._acima(aba + de_lado + gl.FOLGA_DO_RECORTE) if cima or baixo else 0.0  # noqa: SLF001
+        ate = f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
+        for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
+            if tira and ate > x + 0.5:
+                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000))  # noqa: SLF001
+                fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
+                borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
+                f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001
+        f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+
+
+def _eixo(e) -> np.ndarray:
+    """Do apoio para dentro da peça."""
+    x = e.q.R[:, 0]
+    return x if x @ e.X > 0 else -x
+
+
+def _mesas(e, p, w) -> tuple[float, float, bool]:
+    """(recorte em cima, embaixo, a peça passa entre as mesas da outra?), em mm."""
+    if w.forma in ("TR", "TC"):
+        return 0.0, 0.0, True
+    fora = -_eixo(e)
+    if e.em_pe:                                              # a outra corre na altura da peça: as mesas dela ficam dos lados
+        y0, y1 = gl._extensao(e.w, e, e.Y)  # noqa: SLF001
+        meia = p.b / 2 * e.cos / math.hypot(e.cos, float(fora @ e.Z))
+        return 0.0, 0.0, -meia >= y0 + w.tf - 0.5 and meia <= y1 - w.tf + 0.5
+    # só a inclinação em elevação estica a altura da seção na face
+    alto = replace(e, cos=e.cos / math.hypot(e.cos, float(fora @ e.Z)))
+    cima, baixo = gl._recortes_na_viga(alto, p, w)  # noqa: SLF001
+    return cima, baixo, not (cima or baixo) or p.forma in ("I", "U", "Ue") and cima + baixo <= p.h - 60.0
+
+
+def _meia_esquadria(obra, v: dict, f) -> None:
+    """As duas peças no plano que passa pelos dois cantos em que as faces delas se encontram; nas de mesma altura é a bissetriz."""
+    a, b = obra.x.pecas[:2]
+    _cortavel(obra, a)
+    _cortavel(obra, b)
+    achadas = []
+    for q in obra.de[a]:
+        for r in obra.de[b]:
+            for p, fp in gl._pontas(q):  # noqa: SLF001
+                for s, fs in gl._pontas(r):  # noqa: SLF001
+                    if (x := _cruzamento(p, fp, s, fs)) is not None:
+                        achadas.append((*x, q, fp, r, fs))
+    if not achadas:
+        raise LigacaoInvalida(f"as pontas de {obra.nome(a)} e {obra.nome(b)} não se encontram")
+    perto = min(x[0] for x in achadas)
+    for longe, o, q, fp, r, fs in achadas:
+        if longe > perto + 0.05:
+            continue
+        Z = np.cross(fp, fs)
+        if float(np.linalg.norm(Z)) < 0.10:
+            raise LigacaoInvalida("as duas peças estão alinhadas: use uma emenda")
+        Z = gl._uni(Z)  # noqa: SLF001
+        # em cada peça, a direção do plano que olha para o lado de fora do canto
+        lados = []
+        for x, d, outra in ((q, fp, fs), (r, fs, fp)):
+            u = gl._uni(np.cross(Z, d))  # noqa: SLF001
+            u = u if u @ outra > 0 else -u
+            c = [float((s * x.R[:, 1] + t * x.R[:, 2]) @ u) for s, t in x.secao]
+            lados.append((d, u, min(c), max(c)))
+        (d1, u1, i1, j1), (d2, u2, i2, j2) = lados
+        cantos = [_encontro_de_retas(m1 * u1, d1, m2 * u2, d2) for m1, m2 in ((i1, i2), (j1, j2))]
+        no_plano = cantos[1] - cantos[0]
+        n = gl._uni(np.cross(Z, no_plano))  # noqa: SLF001
+        for ident, x, d in ((a, q, fp), (b, r, fs)):
+            m = n if n @ d > 0 else -n
+            cos = float(m @ d)
+            if cos < COSSENO:
+                raise LigacaoInvalida("o ângulo entre as peças é fechado demais para a meia esquadria")
+            ponto = o + (float((cantos[0] @ m)) - v["folga"] / 2000.0) / cos * d
+            eixo = x.origem + ((ponto - x.origem) @ x.R[:, 0]) * x.R[:, 0]
+            _alcanca(obra, ident, eixo)
+            fim = max(float((p - eixo) @ d) for p, _f in gl._pontas(x))  # noqa: SLF001
+            f.cortar(ident, eixo, eixo + max(fim + 0.005, 0.01) * d, m)
+            f.linhas += _contorno(x, eixo, m)
+
+
+def _cruzamento(p, fp, s, fs):
+    """(o que falta ou sobra até o cruzamento, ele) dos dois eixos; None quando passam longe um do outro ou das pontas."""
+    c, w = float(fp @ fs), p - s
+    if abs(c) > 0.995:
+        return (float(np.linalg.norm(w)), (p + s) / 2) if float(np.linalg.norm(w)) < gl.ALEM else None
+    d, e = float(fp @ w), float(fs @ w)
+    t, u = (c * e - d) / (1 - c * c), (e - c * d) / (1 - c * c)
+    a, b = p + t * fp, s + u * fs
+    if max(abs(t), abs(u)) > gl.ALEM + 0.25 or float(np.linalg.norm(a - b)) > ENTRE_EIXOS:
+        return None
+    return max(abs(t), abs(u)), (a + b) / 2
+
+
+def _encontro_de_retas(p, d, q, e) -> np.ndarray:
+    """O cruzamento de duas retas do mesmo plano."""
+    t, _r, _p, _s = np.linalg.lstsq(np.column_stack([d, -e]), q - p, rcond=None)
+    return p + t[0] * d
+
+
+def _contorno(q, ponto, n) -> list:
+    """O contorno da seção no plano do corte, para a prévia: [(ponto, ponto)]."""
+    x = q.R[:, 0]
+    pts = []
+    for u, b in q.secao:
+        w = u * q.R[:, 1] + b * q.R[:, 2]
+        pts.append(gl._t(ponto + w - float(w @ n) / float(x @ n) * x))  # noqa: SLF001
+    return list(zip(pts, [*pts[1:], pts[0]]))
+
+
+def candidatas(edificio, ids, todas, nova, v: dict) -> list:
+    """Uma ligação por par que se encontra. Quando qualquer das duas podia ser cortada, corta-se a mais leve."""
+    ja = {frozenset(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo == lm.ENCONTRO}
+    if v["forma"] == lm.MEIA_ESQUADRIA:
+        return [nova(ids)] if len(ids) == 2 and frozenset(ids) not in ja else []
+
+    def massa(i) -> float:
+        return pf.perfil(ps.perfis_da_peca(*todas[i])[0]).massa
+    saida, feitos = [], set(ja)
+    with gl.muitas(edificio, len(ids)):
+        for i in sorted((i for i in ids if todas[i][0] != ps.PILAR), key=massa):
+            for j in ids:
+                if i == j or frozenset((i, j)) in feitos or not gl._perto(todas[i], todas[j]):  # noqa: SLF001
+                    continue
+                try:
+                    encontros(gl._Obra(edificio, lm.LigacaoMetalica(tipo=lm.ENCONTRO, pecas=[i, j])), i, j)  # noqa: SLF001
+                except LigacaoInvalida:
+                    continue
+                feitos.add(frozenset((i, j)))
+                saida.append(nova([i, j]))
+    return saida

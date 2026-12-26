@@ -275,7 +275,7 @@ def test_travessa_partida_vale_como_a_inteira(fracoes):
     assert all(_v(q, ve.MX).resistente == pytest.approx(ba.flexao_x(secao(W), GR50, 6.0, 1.0).rd) for q in qs)
     assert max(_v(q, "Flecha").solicitante for q in qs) == pytest.approx(_v(q0, "Flecha").solicitante, rel=1e-2)
     assert all(_v(q, "Flecha").resistente == pytest.approx(6000 / 350) for q in qs)
-    assert any("linha inteira" in a for a in r.avisos)
+    assert any("a linha até o apoio" in a for a in r.avisos)
 
 
 @pytest.mark.parametrize("fracoes", [(5 / 9,), (0.3, 0.7)])
@@ -306,3 +306,35 @@ def test_so_o_trecho_da_emenda_passa_dela():
     _barra(e, (1.0, 0.0, 2.0), (1.0, 1.0, 2.0))
     r = _verificar(p, e)
     assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([5.0, 5.0])
+
+
+@pytest.mark.parametrize("x", [17.0, 19.0])
+def test_a_transversal_que_so_liga_dois_balancos_nao_os_apoia(x):
+    """Dois balanços paralelos de 9 m partidos a 5 m do engaste, ligados por uma transversal na emenda ou adiante dela: a linha vai até a ponta."""
+    p, e = _galpao()
+    pares = [_em_partes(e, (12.0, y, 2.0), (21.0, y, 2.0), (5 / 9,), carga_variavel=0.3) for y in (0.0, 5.0)]
+    _barra(e, (x, 0.0, 2.0), (x, 5.0, 2.0))
+    r = _verificar(p, e)
+    for b in sum(pares, []):
+        q, = _de(r, b)
+        assert q.destravado == pytest.approx(9.0) and q.flambagem == pytest.approx((18.9, 18.9))
+        assert _v(q, "Flecha").resistente == pytest.approx(18000 / 350)
+
+
+def test_a_viga_entre_pilares_apoia_a_emenda():
+    """A viga de pilar a pilar recebe duas barras em linha: cada uma termina nela."""
+    p, e = _galpao()
+    _barra(e, (6.0, 0.0, 2.0), (6.0, 5.0, 2.0))
+    a, b = _em_partes(e, (2.0, 2.5, 2.0), (10.0, 2.5, 2.0), (0.5,), carga_variavel=1.0)
+    r = _verificar(p, e)
+    assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([4.0, 4.0]) and not any("emendadas" in t for t in r.avisos)
+
+
+def test_a_viga_apoiada_em_vigas_dos_dois_lados_tambem_apoia():
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 0.0, 2.0), (x, 5.0, 2.0))
+    _barra(e, (0.0, 2.5, 2.0), (6.0, 2.5, 2.0))
+    a, b = _em_partes(e, (3.0, 1.0, 2.0), (3.0, 4.0, 2.0), (0.5,), carga_variavel=1.0)
+    r = _verificar(p, e)
+    assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([1.5, 1.5])

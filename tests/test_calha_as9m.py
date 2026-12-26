@@ -268,7 +268,7 @@ def test_solidos_com_a_espessura_da_peca():
 
 def test_avisos():
     _p, _e, _t, pag = _com_calha()
-    assert not any("pequen" in a for a in pag.avisos) and any("calha cheia pesa" in a for a in pag.avisos) and any("NBR 10844" in a for a in pag.avisos)
+    assert not any("pequen" in a for a in pag.avisos) and any("NBR 10844" in a for a in pag.avisos)
     assert not any("NBR 10844" in a for a in _com_calha(chuva=180)[3].avisos)
     pequena = _com_calha(calha_b=0.10, calha_a=0.05, condutor_d=0.075, chuva=400)[3].avisos
     assert any(a.startswith("Calha pequena") for a in pequena) and any(a.startswith("Condutor pequeno") for a in pequena)

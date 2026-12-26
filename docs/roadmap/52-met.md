@@ -119,7 +119,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9m Calha do beiral, suportes, pingadeira e condutores no modelo e na prancha de telhamento (D-3589). Pronto com ok visual
 - [x] AS.9n Uma terça de cada lado da cumeeira, com o contraventamento preso nelas (D-3588). Pronto com ok visual
 - [ ] AS.9o Calha entre duas águas, com as terças afastadas para ela
-- [ ] AS.9p Peso da calha cheia e torção na conta da terça do beiral
+- [x] AS.9p Peso da calha cheia e torção na conta da terça do beiral (D-3900)
+- [ ] AS.9q Calha apoiada também na parede, e telha como trava ao giro da terça do beiral
 - [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
 - [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
   fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual

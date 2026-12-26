@@ -32,6 +32,10 @@ class Secao:
     altura: float                             # m, do lado mais baixo
     abertura: float = 0.0
 
+    @property
+    def area_cheia(self) -> float:
+        return (self.b + self.abertura * self.altura / 2) * self.altura
+
     def capacidade(self, lamina: float, declividade: float) -> float:
         area = (self.b + self.abertura * lamina / 2) * lamina
         perimetro = self.b + lamina * (1 + math.hypot(1.0, self.abertura))

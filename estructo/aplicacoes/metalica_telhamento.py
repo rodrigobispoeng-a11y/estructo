@@ -770,7 +770,10 @@ def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
         s = next((a + 0.06 for a in face.apoios if z0 < a + 0.06 < z1), (z0 + z1) / 2)
         lado = sinal * float(np.dot(face.t, direita))
         meia = (-180.0, 620.0) if lado < 0 else (-620.0, 180.0)
-        deitado("CANTO", t, s, (meia, (-160.0, 560.0)))
+        # com a telha por dentro, a outra aba atravessa a onda para o lado dela: a janela vai até a ponta
+        ate = max((float(np.dot(1000 * np.array(p) - _mm_em(face, t, s), n)) for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS
+                   for aba in x.abas for p in aba), default=0.0)
+        deitado("CANTO", t, s, (meia, (-max(160.0, ate + 40.0), 560.0)))
     for x0, x1, z0, z1, no_pe in face.vaos[:1] if d.valores["rufo"] else ():
         meio = (x0 + x1) / 2
         em_pe("VERGA", z1, (z1 + 1e-3, min(z1 + 0.25, s1)), meio, ((-380.0, 220.0), (-150.0, 350.0)))

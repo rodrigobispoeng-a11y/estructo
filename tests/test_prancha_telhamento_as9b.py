@@ -321,13 +321,30 @@ def test_parafuso_no_meio_da_mesa_e_a_60_mm_da_ponta(monkeypatch):
 
 
 def test_a_cabeca_do_parafuso_fica_do_lado_de_fora(monkeypatch):
-    """Na verga e no peitoril o de fora é a direita; na ombreira e no canto, vistos do alto, embaixo. Com a telha por dentro, o contrário."""
+    """Na verga e no peitoril o de fora é a direita; na ombreira e no canto, vistos do alto, embaixo."""
     p, e, _f, _telha = _parede(aberturas=((JANELA, {}),))
     do = _nos_cortes(monkeypatch, p, e, "TP1")
     for titulo, sentido in (("VERGA", (1, 0)), ("PEITORIL", (1, 0)), ("OMBREIRA", (0, -1)), ("CANTO", (0, -1))):
         feitos = do(titulo)[2]
         assert 22.0 in [compr for _q, _n, compr in feitos], titulo                             # há costura no arremate
         assert all(n == pytest.approx(np.array(sentido, float), abs=1e-6) for _q, n, _c in feitos), titulo
+
+
+@pytest.mark.parametrize("produto", [_produto("Trapezoidal 40/980", "0,43 mm"), _produto("Trapezoidal 25/1020", "0,50 mm"), _produto("Ondulada 17/980", "0,50 mm")])
+def test_telha_por_dentro_tem_a_costura(monkeypatch, produto):
+    """No peitoril a chapa contorna a janela em dois trechos e a crista dela sai assim mesmo; no canto cabem as duas abas de 150 mm.
+
+    O parafuso entra pela telha: a cabeça fica do lado oposto ao da longarina, que o corte põe à direita (e embaixo, visto do alto).
+    """
+    p, e, _f, _telha = _parede(produto=produto, aberturas=((JANELA, {}),), lado=cj.POR_DENTRO)
+    do = _nos_cortes(monkeypatch, p, e, "TP1")
+    for titulo, sentido in (("PEITORIL", (1, 0)), ("CANTO", (0, -1))):
+        feitos = do(titulo)[2]
+        assert [compr for _q, _n, compr in feitos].count(22.0) == 1, titulo
+        assert all(n == pytest.approx(np.array(sentido, float), abs=1e-6) for _q, n, _c in feitos), titulo
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TP1"])
+    canto = t[next(k for k, x in enumerate(t) if x.endswith("- CANTO")):next(k for k, x in enumerate(t) if x.endswith("- VERGA"))]
+    assert canto.count("150") == 2
 
 
 def test_no_canto_o_parafuso_fica_na_longarina(monkeypatch):

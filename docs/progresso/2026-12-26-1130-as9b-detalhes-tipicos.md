@@ -9,3 +9,4 @@
 - Testes: `tests/test_prancha_telhamento_as9b.py`. Capturas: `docs/capturas/AS.9b-*.png`.
 
 Pendências: calha, condutor e pingadeira (manual, parte 2, p. 73 a 81); duas terças junto à cumeeira na macro das terças; suporte da terça e da longarina nos cortes.
+Pendência fina: na ombreira, quando a aba de 150 mal alcança a onda alta, o corte sai sem o parafuso de costura; falta a nota.

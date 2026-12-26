@@ -162,8 +162,8 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
                     x = chapa.t0 + (i + 1) * passo
                     if min(ts) + 0.02 < x < max(ts) - 0.02 and any(a + 0.02 < x < b - 0.02 for a, b in trechos):
                         a, topo = (na_folha(1000 * face.no_espaco(x, s, h)) for h in (0.0, 0.1))
-                        if visivel(a):
-                            n = (topo - a) / np.linalg.norm(topo - a)
+                        n = (topo - a) / np.linalg.norm(topo - a)
+                        if visivel(a) and all(np.linalg.norm(a + e * n - p) > 1.0 for p, _n in postos):      # no transpasse, um só
                             postos.append((a + e * n, n))
     for p, n in postos:
         parafuso(f, p, n, compr)
@@ -252,25 +252,24 @@ def crista(d, c, ls, partes, no_corte) -> list:
         if abs(t @ para) < 0.99:
             continue
         for chapa in d.p.chapas:
-            if d.p.faces[chapa.face] is not face or (trecho := _em_t(chapa, onde)) is None:
-                continue
-            cotas = [trecho[0], *(float(s) for s in face.s[1:-1] if trecho[0] < s < trecho[1]), trecho[1]]
-            q = [[no_corte(1000 * face.no_espaco(onde, s, h))[:2] for s in cotas] for h in (alto - d.p.produto.altura, alto)]
-            for a, b in [*pairwise(q[1]), (q[0][0], q[1][0]), (q[0][-1], q[1][-1])]:
-                for meia in partes:
-                    if (r := _aparada(a, b, meia)) is not None and not any(_coberta(r, x) for x in das_telhas):
-                        saida.append((corpo, *r))
+            for s0, s1 in _em_t(chapa, onde) if d.p.faces[chapa.face] is face else ():
+                cotas = [s0, *(float(s) for s in face.s[1:-1] if s0 < s < s1), s1]
+                q = [[no_corte(1000 * face.no_espaco(onde, s, h))[:2] for s in cotas] for h in (alto - d.p.produto.altura, alto)]
+                for a, b in [*pairwise(q[1]), (q[0][0], q[1][0]), (q[0][-1], q[1][-1])]:
+                    for meia in partes:
+                        if (r := _aparada(a, b, meia)) is not None and not any(_coberta(r, x) for x in das_telhas):
+                            saida.append((corpo, *r))
     return saida
 
 
-def _em_t(chapa, t: float) -> tuple[float, float] | None:
-    """De que s a que s vai a chapa em t."""
+def _em_t(chapa, t: float) -> list[tuple[float, float]]:
+    """De que s a que s vai a chapa em t: dois trechos na que contorna uma janela."""
     from shapely.geometry import LineString, Polygon
     ts, ss = zip(*chapa.contorno)
     if not min(ts) < t < max(ts):
-        return None
+        return []
     nela = Polygon(chapa.contorno).intersection(LineString([(t, min(ss) - 1), (t, max(ss) + 1)]))
-    return (nela.bounds[1], nela.bounds[3]) if nela.geom_type == "LineString" and nela.length > 1e-3 else None
+    return [(x.bounds[1], x.bounds[3]) for x in getattr(nela, "geoms", [nela]) if x.length > 1e-3]
 
 
 def _aparada(a, b, meia) -> tuple | None:

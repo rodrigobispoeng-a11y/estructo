@@ -406,8 +406,8 @@ def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> cal
         if min(abs(k) for k in (*x, longe((*p.eixo, 0.0)))) <= DO_BEIRAL:
             pilares.append(_escalar((*p.eixo, 0.0), u))
             parede = max([parede, *(k for k in x if k <= DO_BEIRAL)])
-    na_parede = _longarinas_do_beiral(edificio, linha, origem, u, fora)
-    parede = max([parede, *(x for _z, x in na_parede)])      # AS.9q: a longarina por fora do pilar, também sem a telha da parede
+    na_parede, faces = _longarinas_do_beiral(edificio, linha, origem, u, fora)
+    parede = max([parede, *faces])      # AS.9q: a longarina por fora do pilar, também sem a telha da parede
     parede = max(parede, meia * abs(normal[2]) + linha[3] * math.hypot(*normal[:2]) + 2 * calhas.MAIOR_ESPESSURA)
     beiral = calhas.Beiral(origem, u, fora, abs(trecho[2]) / math.hypot(*trecho[:2]), linha[3], *_alma(origem, fora, normal, tercas), parede, topo, [],
                          math.dist(caminho[0][:2], caminho[-1][:2]), abs(caminho[-1][2] - caminho[0][2]), pilares, _piso(edificio),
@@ -416,8 +416,9 @@ def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> cal
     return beiral
 
 
-def _longarinas_do_beiral(edificio, linha, origem, u, fora) -> list[tuple[float, float]]:
-    """AS.9q: [(z do eixo, x da face de fora)] das longarinas que correm o beiral todo, a partir do eixo da terça, da mais alta à mais baixa."""
+def _longarinas_do_beiral(edificio, linha, origem, u, fora) -> tuple[list[tuple[float, float]], list[float]]:
+    """AS.9q: ([(z do eixo, x da face de fora)] das longarinas que correm o beiral todo, a partir do eixo da terça, da mais alta à mais baixa; x da face de cada uma embaixo
+    dele, mesmo que não o corra todo)."""
     niveis: list[list] = []                                  # [z, face, trechos em t]
     for b, eixo, meia in longarinas_da_parede(edificio, u, fora):
         x = _escalar([p - q for p, q in zip(eixo[0], origem)], fora) + meia
@@ -429,7 +430,8 @@ def _longarinas_do_beiral(edificio, linha, origem, u, fora) -> list[tuple[float,
             niveis.append(nivel := [z, x, []])
         nivel[2].append(tuple(sorted(_escalar(p, u) for p in eixo)))
     sem = calhas.FALTA_NAS_PONTAS
-    return [(z, x) for z, x, ts in sorted(niveis, reverse=True) if all(any(c - sem <= a and b <= d + sem for c, d in _unir(ts)) for a, b in _unir(linha[2]))]
+    inteiras = [(z, x) for z, x, ts in sorted(niveis, reverse=True) if all(any(c - sem <= a and b <= d + sem for c, d in _unir(ts)) for a, b in _unir(linha[2]))]
+    return inteiras, [x for _z, x, ts in niveis if any(c < b and a < d for c, d in ts for a, b in linha[2])]
 
 
 def longarinas_da_parede(edificio, u, fora) -> list[tuple]:

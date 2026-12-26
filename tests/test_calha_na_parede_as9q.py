@@ -148,6 +148,20 @@ def test_torque_da_terca_a_mao():
     assert min(torques, key=lambda q: abs(q[0] - x))[1][1] == pytest.approx(c.variavel * (longe + c.empuxo * acima), rel=1e-6)
 
 
+def test_terca_aberta_para_fora_e_projeto_sem_a_escolha():
+    """Com a alma para dentro, o parafuso vai à face de dentro da alma, a 37,5 - 2,65 mm do meio da caixa, do outro lado. Sem o parâmetro gravado, só na terça."""
+    _p, e, telha = _com_parede()
+    for b in e.barras_metalicas:
+        if b.funcao == "Terça" and min(b.inicio[0], 12 - b.inicio[0]) < 0.01:
+            b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo
+    c = next(c for c in cc.do_edificio(e)[0] if c.ponto[0] < 1)
+    assert -c.ponto[0] == pytest.approx(-(0.0375 - 0.00265) * math.sqrt(1.01) + 0.1 * (c.ponto[2] - 6.0), abs=1e-6)
+    com = cc.nas_barras(e)
+    del telha.parametros["apoio"]
+    cargas, empuxos, _f = cc.nas_barras(e)
+    assert com[1] and not empuxos and all(c.empuxo == 0.0 for c in cargas)
+
+
 def test_somatorio_so_tem_o_peso():
     p, e, _telha = _com_parede()
     parcelas = [x for i in e.instancias() for x in som.somar(p, e, i.pavimento_id, i.indice).parcelas if x.parte.startswith("calha:")]
@@ -172,9 +186,9 @@ def test_longarina_longe_ou_atras_da_terca_nao_conta(alto):
     pag = fc.paginar(e, telha)
     calha = pag.faces[0].calha
     assert calha.z_da_longarina is None and calha.empuxo == 0.0 and not calha.caminho_da_escora()
-    assert any("Longarina no alto do painel" in a for a in pag.avisos)
+    assert any("Nenhuma longarina serve" in a for a in pag.avisos)
     _q, e2, t2 = _com_parede(alto=alto, apoio=cj.SO_NA_TERCA)
-    assert calha.momento == pytest.approx(_calha(e2, t2).momento) and not any("alto do painel" in a for a in fc.paginar(e2, t2).avisos)
+    assert calha.momento == pytest.approx(_calha(e2, t2).momento) and not any("Nenhuma longarina serve" in a for a in fc.paginar(e2, t2).avisos)
     assert not cc.nas_barras(e)[1]
 
 
@@ -212,6 +226,15 @@ def test_longarina_por_fora_afasta_a_calha_sem_a_telha_da_parede():
     longarina = next(b for b in e.barras_metalicas if b.funcao == "Longarina" and b.inicio[0] < 1)
     a = fc.bm.eixo_montado(longarina)[0]
     assert calha.beiral.parede == pytest.approx(-a[0] + 0.10) and calha.caminho_da_escora()[0][0] > calha.beiral.parede
+
+
+def test_longarina_so_num_vao_tambem_afasta_a_calha():
+    """Não serve de apoio, mas a calha e o condutor passam por fora dela."""
+    _p, e, telha = _com_parede(encosto=cj.POR_FORA_DO_PILAR)
+    inteira = _calha(e, telha)
+    e.barras_metalicas = [b for b in e.barras_metalicas if b.funcao != "Longarina" or min(b.inicio[1], b.fim[1]) < 1.0]
+    calha = _calha(e, telha)
+    assert calha.z_da_longarina is None and calha.beiral.parede == pytest.approx(inteira.beiral.parede)
 
 
 def test_longarina_atras_da_calha_dispensa_a_escora():

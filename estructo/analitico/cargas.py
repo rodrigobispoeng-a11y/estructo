@@ -1461,7 +1461,7 @@ def _calhas(edificio, geo, cargas, soltas: dict, diag) -> list:
     for c in cargas:
         barras = soltas.get(c.barra.id)
         if not barras:
-            diag.append(ct.Diagnostico("aviso", "K4-CALHA-SEM-TERCA", f"{c.macro}: {c.barra.nome} não está no modelo; o peso da calha nela não entra na análise", c.barra.id))
+            diag.append(ct.Diagnostico("aviso", "K4-CALHA-SEM-TERCA", f"{c.macro}: {c.barra.nome} não está no modelo; a carga da calha nela não entra na análise", c.barra.id))
             continue
         parcelas = ([*(f * k for k in c.por_kn), 0.0, 0.0] for f in (c.permanente, c.variavel))
         ponto = CargaPontual(c.barra.nome, c.barra.id, [c.ponto[:2]], *parcelas, "", "", revisao=c.barra.revisao)

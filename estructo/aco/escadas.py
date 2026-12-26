@@ -7,6 +7,7 @@ metálicas."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -143,8 +144,15 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     t, frente = v["espessura"], _frente(v)
     largura = 1000 * (max(ys) - min(ys)) + (2 * t if grade else 0.0)
     i = cg.inercia_da_grade(largura, v["grade"]) if grade else degrau_de_chapa(largura / 1000, t / 1000, frente / 1000, aco)[0]
+    # as frentes soldadas nas pontas: escada de chapa lançada antes da AS.5i não tem
+    presas = [{x for k, y in c.criadas.items() if y in grupos and k.startswith("SL" if parafusado else "SD") and k[-1 if parafusado else 2] == lado for x in grupos[y].secundarias}
+              for lado in "ED"]
+    fim = f"DG{lisos[-1]}R"
+    precisa = {f"DG{k}{x}" for k in lisos for x in "FT"} - ({f"DG{lisos[-1]}T"} if fim in c.criadas or not parafusado else set()) | ({fim} & set(c.criadas))
+    fechado = all(c.criadas[k] in y for k in precisa for y in presas)
+    pernas = {grupos[y].perna for k, y in c.criadas.items() if y in grupos and k.startswith(("SDG", "SL") if parafusado else ("SDE", "SDD"))}
     d = cg.Degrau(v["largura"], largura, _piso_do_degrau(v), frente, t, i, *(
-        (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "")
+        (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "", fechado, min(pernas, default=0.0))
     vao, b = d.vao, largura / 1000
     permanente = v_["gama_peso_proprio"] * peso(pecas) + v_["gama_permanente"] * v["permanente"] * b * vao
     return s, piso, aco, d, (permanente / 2, v_["gama_variavel"] * max(v["variavel"] * b * vao / 2, CONCENTRADA))
@@ -168,6 +176,7 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
     if feito is None:
         return None
     s, piso, aco, d, reacao = feito
+    d = replace(d, fechado=False)                            # a contenção não conta com as frentes (D-3722)
     lados = _pecas_das_longarinas(c, s, portico)
     if lados is None:
         return falta("um degrau ou uma longarina não está no modelo")
@@ -235,8 +244,10 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
     # no vão: a distribuída inteira, sem ψ0, e a força no corrimão inteira
     md = (2 * reacao[0] + v_["gama_variavel"] * v["variavel"] * largura * d.vao) * d.vao / 8
     aco_da_longarina = aco_do_perfil(sec.nome)
+    estreito = min(d.largura, 1000 * (s.fundo(s.degraus[-1]) - s.degraus[-1].x + s.bocel))
+    ultimo = replace(d, largura=estreito, entre=estreito - 2 * cg.DA_BORDA if d.lateral else 0.0)
     travessa = (next(iter(travessas.values()))[0], aco_do_perfil(next(iter(travessas.values()))[0].nome).fy, do_piso) if travessas else None
-    casos = cr.conferir(esf, sec, aco_da_longarina.fy, flexao, p / (g + p) if g + p > 0.0 else 0.0, d, w, na_ponta, md, reacao, travessa, aco)
+    casos = cr.conferir(esf, sec, aco_da_longarina.fy, flexao, p / (g + p) if g + p > 0.0 else 0.0, d, w, na_ponta, md, reacao, travessa, aco, ultimo)
     return piso, d.vao, aco, _conferidas(casos, "Força no corrimão")
 
 

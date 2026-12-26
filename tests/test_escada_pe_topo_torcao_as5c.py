@@ -227,13 +227,14 @@ def _horizontal(v, c):
 
 
 @pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
-def test_a_forca_no_corrimao_dentro_da_escada_e_avisada(prender):
+def test_a_forca_no_corrimao_dentro_da_escada_se_verifica(prender):
     p, e = _com_viga()
     c = _escada(e, prender=prender)
     _v, r = _resolver(p, e)
     assert not any("sem verificação" in a for a in r.avisos)
     g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     _v, r = _resolver(p, e)
-    assert [a for a in r.avisos if g.nome in a and "flexão de lado e torção das longarinas, degraus e travessas" in a]
-    nomes = {v.nome for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes}
-    assert "Flexão da alma do apoio" in nomes and not any("degrau" in n or "ongarina" in n for n in nomes)
+    assert not any("sem verificação" in a for a in r.avisos)
+    nomes = {t: {v.nome for x in r.perfis if x.tipo == t for v in x.verificacoes} for t in {x.tipo for x in r.perfis}}
+    assert {"Longarina com a força no corrimão", "Flexão do degrau", "Solda do degrau", "Flexão da travessa"} <= nomes["Escada com a força no corrimão"]
+    assert "Flexão da alma do apoio" in nomes["Guarda-corpo"] and not any("degrau" in n or "ongarina" in n for n in nomes["Guarda-corpo"])

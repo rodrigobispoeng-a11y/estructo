@@ -74,7 +74,7 @@ class Trecho:
 @dataclass
 class Travessa:
     """Barra entre as duas longarinas: `braco_*`, do centroide do nó à ponta dela; `mola` = (giro em torno do rumo da escada, em torno da vertical),
-    kN·m/rad, infinitas quando soldada. `forte`: inércia na vertical."""
+    kN·m/rad; `apoio`: kN/m, a da alma de cada longarina empurrada de través. `forte`: inércia na vertical."""
     a: int
     b: int
     braco_a: np.ndarray
@@ -85,12 +85,13 @@ class Travessa:
     mola: tuple[float, float]
     eixos: np.ndarray
     vao: float
+    apoio: float = math.inf
 
     def rigidez(self) -> np.ndarray:
         """12 × 12 nas pontas de fora das molas, em eixos locais (x de uma longarina à outra, y no rumo da escada, z para cima)."""
         c = self.vao
         k = np.zeros((12, 12))
-        for gl, m, s in (((0, 6), E_KN * self.area / c * np.array([[1, -1], [-1, 1]]), (1, 1)), ((1, 5, 7, 11), _hermite(E_KN * self.fraca, c), (1, 1, 1, 1)),
+        for gl, m, s in (((0, 6), 1 / (c / (E_KN * self.area) + 2 / self.apoio) * np.array([[1, -1], [-1, 1]]), (1, 1)), ((1, 5, 7, 11), _hermite(E_KN * self.fraca, c), (1, 1, 1, 1)),
                          ((2, 4, 8, 10), _hermite(E_KN * self.forte, c), (1, -1, 1, -1))):
             k[np.ix_(gl, gl)] += m * np.outer(s, s)
         # as molas em série: gl 4 e 10 (em torno do rumo da escada), 5 e 11 (da vertical)
@@ -112,10 +113,52 @@ class Travessa:
 
 
 @dataclass
+class Mola:
+    """Entre um ponto da longarina, a `braco` do centroide do nó `a`, e o nó `b`, no próprio ponto: kN/m e kN·m/rad nos seis graus globais."""
+    a: int
+    b: int
+    braco: np.ndarray
+    k: tuple[float, ...]
+
+    def alonga(self) -> tuple[list[int], np.ndarray]:
+        """(graus globais, matriz que dá o quanto a mola se abre)."""
+        t = np.zeros((6, 12))
+        t[:3, :3] = t[3:, 3:6] = np.eye(3)
+        t[:3, 3:6] = _cruz(self.braco)
+        t[:, 6:] = -np.eye(6)
+        return [GL * n + i for n in (self.a, self.b) for i in range(6)], t
+
+
+@dataclass
+class Painel:
+    """A chapa do piso do patamar entre duas travessas, presa ao longo delas: só o cisalhamento no plano. `cantos`: (nó, braço do centroide ao canto,
+    x, y), com x no rumo da escada; `rigidez_ao_corte`: G·t·largura, kN."""
+    cantos: list[tuple[int, np.ndarray, float, float]]
+    rigidez_ao_corte: float
+
+    def distorcao(self) -> tuple[list[int], np.ndarray]:
+        """(graus globais, vetor que dá γ)."""
+        xs, ys = ({c[i] for c in self.cantos} for i in (2, 3))
+        a, b, gl, g = max(xs) - min(xs), max(ys) - min(ys), [], []
+        for no, r, x, y in self.cantos:
+            t = np.hstack((np.eye(3), _cruz(r)))
+            gl += range(GL * no, GL * no + 6)
+            g.append(math.copysign(0.5 / a, x - sum(xs) / 2) * t[1] + math.copysign(0.5 / b, y - sum(ys) / 2) * t[0])
+        return gl, np.concatenate(g)
+
+    @property
+    def comprimento(self) -> float:
+        xs = [c[2] for c in self.cantos]
+        return max(xs) - min(xs)
+
+
+@dataclass
 class Quadro:
     nos: list[np.ndarray] = field(default_factory=list)
     trechos: list[Trecho] = field(default_factory=list)
     travessas: list[Travessa] = field(default_factory=list)
+    molas: list[Mola] = field(default_factory=list)
+    paineis: list[Painel] = field(default_factory=list)
     presos: set[int] = field(default_factory=set)
 
     def no(self, p) -> int:
@@ -124,6 +167,10 @@ class Quadro:
 
     def prender(self, no: int, *quais: int) -> None:
         self.presos |= {GL * no + q for q in quais}
+
+    def soltar_o_giro(self, nos: list[int]) -> None:
+        """Em torno do rumo da escada."""
+        self.presos -= {GL * no + 3 for no in nos}
 
     def resolver(self, cargas: list[tuple[int, np.ndarray, np.ndarray]]) -> "Resposta":
         """`cargas`: (nó, força em kN, braço do centroide ao ponto dela em m)."""
@@ -136,6 +183,12 @@ class Quadro:
             ke = x.rigidez() @ t
             k[np.ix_(gl, gl)] += t.T @ ke
             feitas.append((gl, ke))
+        for x in self.molas:
+            gl, t = x.alonga()
+            k[np.ix_(gl, gl)] += t.T @ np.diag(x.k) @ t
+        dos_paineis = [p.distorcao() for p in self.paineis]
+        for p, (gl, g) in zip(self.paineis, dos_paineis):
+            np.add.at(k, np.ix_(gl, gl), p.rigidez_ao_corte * p.comprimento * np.outer(g, g))
         for no, forca, braco in cargas:
             f[GL * no:GL * no + 3] += forca
             f[GL * no + 3:GL * no + 6] += np.cross(braco, forca)
@@ -144,7 +197,9 @@ class Quadro:
         u[livres] = np.linalg.solve(k[np.ix_(livres, livres)], f[livres])
         forcas = [ke @ u[gl] for gl, ke in feitas]
         m = len(self.trechos)
-        return Resposta(u.reshape(-1, GL), np.array(forcas[:m]).reshape(-1, 2, GL), np.array(forcas[m:]).reshape(-1, 2, 6), (k @ u - f).reshape(-1, GL))
+        return Resposta(u.reshape(-1, GL), np.array(forcas[:m]).reshape(-1, 2, GL), np.array(forcas[m:]).reshape(-1, 2, 6), (k @ u - f).reshape(-1, GL),
+                        np.array([p.rigidez_ao_corte * float(g @ u[gl]) for p, (gl, g) in zip(self.paineis, dos_paineis)]),
+                        np.array([x.k * (t @ u[gl]) for x in self.molas for gl, t in (x.alonga(),)]).reshape(-1, 6))
 
 
 @dataclass(frozen=True)
@@ -153,6 +208,8 @@ class Resposta:
     trechos: np.ndarray                                      # trecho × ponta × (N, Vy, Vz, T, My, Mz, B), forças do nó sobre a barra
     travessas: np.ndarray                                    # travessa × ponta × (N, Vy, Vz, T, My, Mz)
     reacoes: np.ndarray
+    paineis: np.ndarray                                      # kN de corte em cada um, de través
+    molas: np.ndarray                                        # mola × (Fx, Fy, Fz, Mx, My, Mz) globais
 
 
 # ------------------------------------------------------------------------------------------------ tensões
@@ -175,7 +232,12 @@ def cantos(s, lado: float) -> list[tuple[float, float, float]]:
     return saida
 
 
-def tensao(s, lado: float, forcas: np.ndarray) -> np.ndarray:
-    """MPa: a maior tensão normal em cada ponta de cada trecho; `forcas`: trecho × ponta × (N, Vy, Vz, T, My, Mz, B)."""
+def tensoes(s, lado: float, forcas: np.ndarray) -> np.ndarray:
+    """MPa, com sinal, em cada ponto de `cantos`; `forcas`: trecho × ponta × (N, Vy, Vz, T, My, Mz, B)."""
     n, my, mz, b = (forcas[..., k] * np.array([-1.0, 1.0]) for k in (0, 4, 5, 6))
-    return np.max([np.abs(n / s.area + my * z / s.ix - mz * y / s.iy + b * w / s.cw) for y, z, w in cantos(s, lado)], axis=0) / 1000.0
+    return np.array([n / s.area + my * z / s.ix - mz * y / s.iy + b * w / s.cw for y, z, w in cantos(s, lado)]) / 1000.0
+
+
+def tensao(s, lado: float, forcas: np.ndarray) -> np.ndarray:
+    """MPa: a maior tensão normal em cada ponta de cada trecho."""
+    return np.abs(tensoes(s, lado, forcas)).max(axis=0)

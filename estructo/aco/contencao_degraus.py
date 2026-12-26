@@ -39,6 +39,8 @@ class Degrau:
     entre: float = 0.0                   # entre os dois parafusos
     parafuso: float = 0.0
     grade: str = ""
+    fechado: bool = False                # as frentes soldadas à chapa lateral ou à longarina
+    perna: float = 0.0                   # dos filetes dele; zero: a mínima
 
     @property
     def ate_o_piso(self) -> float:
@@ -82,31 +84,62 @@ def rigidez_do_degrau(d: Degrau) -> float:
     return 1 / (d.vao / (2 * E * 1000 * d.inercia) + 1 / rigidez_da_ligacao(d))
 
 
+def corte_da_grade(grade: str, largura: float) -> float:
+    """kN por radiano, no plano dela: as portantes numa `largura` (mm) e as barras de ligação formam um quadro."""
+    e, (alto, tb, passo, malha) = E / 1000, ps.medidas_da_grade(grade)
+    n = math.floor(largura / passo + 1e-6)
+    barras, ligacao = n * alto * tb ** 3 / 12, (n - 1) * ps.LIGACAO_DA_GRADE ** 4 / 12
+    return 1 / (malha ** 2 / (12 * e * barras) + malha * passo / (12 * e * ligacao))
+
+
 def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
     """kN·m/rad em cada ponta, no plano do piso, com os dois giros no mesmo sentido: o degrau em curvatura dupla e a alma da longarina, `h` × `tw`,
     empurrada num parafuso e puxada no outro, com a chapa lateral e o piso que levam a força até ele."""
-    e = E / 1000
-    if d.grade:                                              # as portantes e as barras de ligação formam um quadro: rigidez ao deslizamento, kN
-        (n, alto, tb), (_h, _t, passo, malha) = portantes(d), ps.medidas_da_grade(d.grade)
-        barras, ligacao = n * alto * tb ** 3 / 12, (n - 1) * ps.LIGACAO_DA_GRADE ** 4 / 12
-        desliza = 1 / (malha ** 2 / (12 * e * barras) + malha * passo / (12 * e * ligacao))
-        degrau = d.vao * desliza / 2
+    if d.grade:
+        degrau = d.vao * corte_da_grade(d.grade, d.largura) / 2
     else:
         degrau = 6 * E * 1000 * d.piso * d.largura ** 3 / 12 * 1e-12 / d.vao
     return 1 / (1 / degrau + 1 / mola_de_lado(d, h, tw))
 
 
-def mola_de_lado(d: Degrau, h: float, tw: float) -> float:
-    """kN·m/rad: a alma da longarina, a lateral e o piso, sem o degrau, contra o giro em torno da vertical."""
+def _na_faixa(h: float, u: float, v: float, w: float) -> float:
+    """Flecha no ponto de altura `v`, de uma força na altura `w` a `u` ao longo da faixa de largura `h` apoiada nas bordas (alturas do meio dela), em vezes
+    P·h²/D: série de Lévy (Timoshenko e Woinowsky-Krieger, 1959, art. 36)."""
+    soma = 0.0
+    for m in range(1, 60):
+        a = m * math.pi / h
+        soma += (1 + a * abs(u)) * math.exp(-a * abs(u)) * math.sin(a * (v + h / 2)) * math.sin(a * (w + h / 2)) / m ** 3
+    return soma / (2 * math.pi ** 3)
+
+
+def com_os_vizinhos(braco: float, h: float, passo: float, inclina: float, antes: int = 6, depois: int = 6) -> float:
+    """Flecha da alma sob cada força do binário de um degrau, em vezes P·h²/D, quando os degraus vizinhos giram para o mesmo lado: a força de trás de um
+    fica junto da de frente do outro, que empurra ao contrário. `passo` na inclinação, em mm; `inclina`: do lance, em radianos; `antes` e `depois`: quantos
+    degraus há de cada lado (além do sexto não muda)."""
+    c, s = braco / 2 * math.cos(inclina), braco / 2 * math.sin(inclina)
+    duas = ((-c, s), (c, -s))
+    return sum((1 if i == j else -1) * _na_faixa(h, k * passo + duas[j][0] - duas[i][0], duas[j][1], duas[i][1])
+               for k in range(-min(antes, 6), min(depois, 6) + 1) for i in (0, 1) for j in (0, 1)) / 2
+
+
+def mola_de_lado(d: Degrau, h: float, tw: float, na_alma: float = FAIXA) -> float:
+    """kN·m/rad: a alma da longarina, a lateral e o piso, sem o degrau, contra o giro em torno da vertical. `na_alma`: a flecha dela, em vezes P·h²/D."""
     e = E / 1000
     placa = e * tw ** 3 / (12 * (1 - POISSON ** 2))
     braco = d.entre or 2 * d.largura / 3
-    mole = FAIXA * h ** 2 / placa                             # mm/kN em cada parafuso
-    if d.lateral:
+    mole = na_alma * h ** 2 / placa                           # mm/kN em cada parafuso
+    if d.lateral and not d.fechado:
         mole += d.ate_o_piso ** 3 / (3 * e * d.faixa * d.lateral ** 3 / 12)
         if not d.grade:
             mole += d.ate_o_piso ** 2 * (d.largura / 8) / (e * d.faixa * d.piso ** 3 / 12)
     return braco ** 2 / (2 * mole) / 1000
+
+
+def alma_empurrada(h: float, tw: float, largura: float = 0.0) -> float:
+    """kN/m: a alma, faixa apoiada nas mesas, empurrada de través no meio da altura: uma força só ou uma linha de `largura` ao longo da longarina, que é
+    a força espalhada por `largura`, sem os extremos."""
+    placa = E / 1000 * tw ** 3 / (12 * (1 - POISSON ** 2))
+    return 1000 * max(1 / (FAIXA * h ** 2 / placa), 48 * placa * largura / h ** 3 + 1 / (FAIXA * h ** 2 / placa) if largura else 0.0)
 
 
 def rigidez_da_alma(ho: float, tw: float) -> float:
@@ -136,38 +169,71 @@ def fora_do_centro(s) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ a ligação
-def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0) -> list[Conferencia]:
+def faixas_da_lateral(d: Degrau, fy: float) -> list[tuple[float, float, float, float, float]]:
+    """A chapa lateral de um degrau com as frentes soldadas nela, puxada num parafuso: (força que a faixa leva em kN, largura, vão até a borda, espessura
+    da chapa em que ela se solda, momento plástico na borda em kN·mm/mm). Uma faixa vai do parafuso ao piso, em balanço; a outra, de uma frente à outra,
+    com charneira na borda e no parafuso. Na borda manda a chapa mais fina. A soma está em equilíbrio sem passar do escoamento em nenhum ponto: fica abaixo
+    do colapso (teorema estático). `fy`: de cálculo, kN/mm²."""
+    def mp(t: float) -> float:
+        return t ** 2 / 4 * fy
+    z, a = d.ate_o_piso, DA_BORDA - d.t
+    no_piso, na_frente = mp(d.lateral if d.grade else min(d.lateral, d.piso)), mp(min(d.lateral, d.t))
+    alta = min(2 * z, 3.5 * a)
+    return [(d.faixa / z * no_piso, d.faixa, z, d.piso, no_piso), (alta / a * (mp(d.lateral) + na_frente), alta, a, d.t, na_frente)]
+
+
+def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0, local: tuple[float, float] = (0.0, 0.0)) -> list[Conferencia]:
     """`m` e `de_lado`: kN·m numa ponta do degrau, em torno do eixo da longarina e do eixo vertical. O pior sentido de `m` é o que afasta a parte de
-    baixo: só a chapa lateral e o piso trabalham, sem contar com as frentes. `reacao`: kN do degrau, que
-    chega junto com o momento dela e vai inteira à borda da frente, a favor da segurança."""
+    baixo: só a chapa lateral e o piso trabalham; as frentes contam quando `fechado`. `reacao`: kN do degrau, que
+    chega junto com o momento dela e vai inteira à borda da frente, a favor da segurança. `local`: o que se soma aos dois momentos por rigidez, e não por
+    equilíbrio: as chapas, escoando, o aliviam, e só o parafuso e a solda o levam."""
     fy, fw, saida = aco.fy / GAMA_A1 / 1000, eletrodo("E70XX"), []
     passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("V", reacao, "kN"))
     m, de_lado = 1000 * m, 1000 * de_lado
+    m_fragil, de_lado_fragil = m + 1000 * local[0], de_lado + 1000 * local[1]
+    outra, na_solda, das_portantes = d.lateral or tw, 0.0, 1.0
     if d.lateral:
         z = d.ate_o_piso
         puxa = m / z / 2 + de_lado / d.entre                 # em cada parafuso
-        c = lg.combinados(puxa, reacao * (0.5 + d.largura / 2 / d.entre), d.parafuso, lg.classe("ASTM A325"))
+        if d.fechado:                  # o encosto no canto oposto, em cima da frente, faz o binário com o parafuso
+            puxa = max(m / z / 2, de_lado / (d.largura - DA_BORDA))
+        no_parafuso = m_fragil / z / 2 + de_lado_fragil / d.entre
+        c = lg.combinados(no_parafuso, reacao * (0.5 + d.largura / 2 / d.entre), d.parafuso, lg.classe("ASTM A325"))
         saida.append(Conferencia("Parafuso do degrau", c.item, c.sd, c.rd, "", passos=(*passos, Passo("braço", z, "mm"), *c.passos)))
-        saida.append(Conferencia("Flexão da chapa lateral", "5.4.2", puxa * z / 1000, d.faixa * d.lateral ** 2 / 4 * fy / 1000, "kN·m", passos=(
-            Passo("força no parafuso", puxa, "kN"), Passo("do parafuso ao piso", z, "mm"), Passo("largura que trabalha", d.faixa, "mm"))))
-    outra = d.lateral or tw
+        if d.fechado:                                        # na borda soldada, a chapa mais fina manda
+            faixas = faixas_da_lateral(d, fy)
+            rd = sum(x[0] for x in faixas)
+            saida.append(Conferencia("Flexão da chapa lateral", "5.4.2", puxa, rd, passos=(Passo("força no parafuso", puxa, "kN"), Passo("do parafuso ao piso", z, "mm"),
+                Passo("do parafuso à frente", DA_BORDA - d.t, "mm"), Passo("ao piso", faixas[0][0], "kN"), Passo("às frentes", faixas[1][0], "kN"))))
+            das_portantes = faixas[0][0] / rd
+            for leva, faixa, braco, t, mp in faixas[1 if d.grade else 0:]:         # nos dois filetes, N/mm: a força e o momento da borda, que não passa do que a chapa escoando leva
+                f = no_parafuso * leva / rd / faixa
+                na_solda = max(na_solda, 1000 * (f / 2 + min(f * braco, 1.25 * GAMA_A1 * mp) / t))
+        else:
+            saida.append(Conferencia("Flexão da chapa lateral", "5.4.2", puxa * z / 1000, d.faixa * d.lateral ** 2 / 4 * fy / 1000, "kN·m", passos=(
+                Passo("força no parafuso", puxa, "kN"), Passo("do parafuso ao piso", z, "mm"), Passo("largura que trabalha", d.faixa, "mm"))))
     if d.grade:
         n, alto, tb = portantes(d)                          # soldadas em pé, dos dois lados
-        q = 1000 * (3 * m / (n * alto ** 2) + 3 * de_lado / (n * alto * d.largura))
+        q = max(na_solda, 1000 * das_portantes * (3 * m_fragil / (n * alto ** 2) + 3 * de_lado_fragil / (n * alto * d.largura)))
         corre = 1000 * 4 * reacao / (2 * n * alto)
-        perna = lg.perna_minima(min(tb, outra))
+        perna = d.perna or lg.perna_minima(min(tb, outra))
     else:                                                    # o piso, com um filete de cada lado
-        saida.append(Conferencia("Flexão do piso na ligação", "5.4.2", m / 1000, d.largura * d.piso ** 2 / 4 * fy / 1000, "kN·m", passos=(
-            Passo("largura", d.largura, "mm"), Passo("t", d.piso, "mm"))))
-        q = 1000 * (m / (d.largura * d.piso) + 3 * de_lado / d.largura ** 2)
-        corre = 1000 * 4 * reacao / d.largura                # a reação inteira na metade de um filete só, a favor da segurança
-        perna = lg.perna_minima(min(d.piso, outra))
+        if not d.fechado:
+            saida.append(Conferencia("Flexão do piso na ligação", "5.4.2", m / 1000, d.largura * d.piso ** 2 / 4 * fy / 1000, "kN·m", passos=(
+                Passo("largura", d.largura, "mm"), Passo("t", d.piso, "mm"))))
+        q = na_solda or 1000 * (m_fragil / (d.largura * d.piso) + 3 * de_lado_fragil / d.largura ** 2)
+        # a reação inteira na metade de um filete só ou, com as frentes ajudando, dos dois
+        corre = 1000 * 4 * reacao / d.largura / (2 if d.fechado else 1)
+        perna = d.perna or lg.perna_minima(min(d.piso, outra))
     saida.append(cordao("Solda do degrau", math.hypot(q, corre), perna, fw, *passos))
     plastico = tw ** 2 / 4 * fy_alma / GAMA_A1 / 1000        # kN·mm/mm
     if d.lateral:                                            # força concentrada na alma: charneira em leque, 2π·mp
         saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", puxa, 2 * math.pi * plastico, passos=(Passo("força no parafuso", puxa, "kN"), Passo("tw", tw, "mm"))))
     else:
-        saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", (m + de_lado) / 1000, d.largura * plastico / 1000, "kN·m", passos=(Passo("tw", tw, "mm"),)))
+        # em torno da longarina, uma charneira acima e outra abaixo da linha do piso; de lado, um binário com o leque de 2π·mp em cada metade
+        em_torno, deitado = 2 * d.largura * plastico, 2 * math.pi * plastico * 2 * d.largura / 3
+        saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", m / em_torno + de_lado / deitado, 1.0, "", passos=(
+            Passo("tw", tw, "mm"), Passo("Mrd em torno da longarina", em_torno / 1000, "kN·m"), Passo("Mrd de lado", deitado / 1000, "kN·m"))))
     return saida
 
 

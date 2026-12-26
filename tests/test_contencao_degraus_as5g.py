@@ -68,12 +68,15 @@ def test_ligacao_parafusada_a_mao():
 
 def test_ligacao_da_grade_a_mao():
     """Grade 25 × 5 / 30 × 100 de 280 mm: 9 portantes, e só elas chegam à lateral ou à alma. Solda: 3 · 200000/(9 · 25²) = 106,7 N/mm.
-    Na alma, o degrau soldado: 200 contra 280 · 6,1²/4 · 250/1,1 = 592 kN·mm."""
+    Na alma, o degrau soldado, com uma charneira de cada lado da linha do piso: 200 contra 2 · 280 · 6,1²/4 · 250/1,1 = 1184 kN·mm; de lado, 19 contra
+    2π · 2,1142 · 2 · 280/3 = 2480 kN·mm."""
     g = replace(CHAPA, piso=25.0, frente=70.0, grade="25 × 5 / 30 × 100")
     assert _por_nome(cg.da_ligacao(g, 0.2, 0.0, A36, 6.1, 250.0))["Solda do degrau"].sd == pytest.approx(106.7, rel=1e-3)
     s = _por_nome(cg.da_ligacao(replace(g, lateral=0.0, entre=0.0, parafuso=0.0), 0.2, 0.0, A36, 6.1, 250.0))
     assert s["Solda do degrau"].sd == pytest.approx(106.7, rel=1e-3)
-    assert (s["Flexão da alma da longarina"].sd, s["Flexão da alma da longarina"].rd) == (pytest.approx(0.2), pytest.approx(0.592, rel=1e-3))
+    assert s["Flexão da alma da longarina"].aproveitamento == pytest.approx(200 / 1184, rel=1e-3)
+    s = _por_nome(cg.da_ligacao(replace(g, lateral=0.0, entre=0.0, parafuso=0.0), 0.2, 0.019, A36, 6.1, 250.0))
+    assert s["Flexão da alma da longarina"].aproveitamento == pytest.approx(200 / 1184 + 19 / 2480, rel=1e-3)
     # 9 · 5 · 25³/12 = 58 594 mm⁴
     assert cg.inercia_da_grade(280.0, g.grade) == pytest.approx(5.8594e-8, rel=1e-4)
 

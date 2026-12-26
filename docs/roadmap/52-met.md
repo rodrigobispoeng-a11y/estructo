@@ -165,8 +165,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
 - [x] AS.5g Escada metálica: degraus conferidos como contenção lateral das longarinas, em força e rigidez, e as duas longarinas juntas (D-3721 e D-3722)
-- [ ] AS.5e Escada metálica: a força do corrimão por dentro da escada, conferida por modelo de cascas (D-3639); torção do guarda-corpo na viga de apoio, com força axial e
-  flexão lateral, em balanço, em concreto e em viga que não é I; chegada numa viga de viés; rodapé do patamar que passa abaixo do pé do montante, quando a longarina sobe acima do piso
+- [x] AS.5i Escada metálica: a força do corrimão pelas longarinas, degraus e travessas, conferida por modelo de cascas, e valores de partida que atendem a 1,0 kN/m (D-3723)
+- [ ] AS.5e Escada metálica: torção do guarda-corpo na viga de apoio, com força axial e
+  flexão lateral, em balanço, em concreto e em viga que não é I; chegada numa viga de viés; montante na alma do U; vão menor que 0,75 m com dobra no meio
 - [x] AS.5h Degrau de grade: a escada metálica passa a soldar as frentes à longarina ou às chapas laterais, como a conta supõe (D-3636)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)

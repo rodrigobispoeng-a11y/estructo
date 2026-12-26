@@ -368,14 +368,23 @@ def _degraus(s: Escada, v: dict, f) -> None:
             fora = canto if sufixo == "T" else 0.0
             f.chapa(nome + sufixo, s.ponto(x, y0 + fora, g.z - s.alt), s.w, Z, _ret(y1 - y0 - 2 * fora, alto), tf, v["aco"])
             juntas.append(nome + sufixo)
+        if parafusado and canto:                                         # a traseira não chega às laterais: outra fecha o degrau na ponta delas
+            f.chapa(nome + "R", s.ponto(fundo - tf / 2000, y0, g.z - s.alt), s.w, Z, _ret(y1 - y0, g.z - t / 1000 - (g.z - s.alt)), tf, v["aco"])
+            juntas.append(nome + "R")
         if parafusado and not g.patamar:
             for sufixo, lado in (("E", 1), ("D", -1)):
                 f.chapa(nome + sufixo, s.ponto(x0, lado * (s.largura / 2 - FOLGA - tl / 2000), g.z - s.alt), s.d, Z, _ret(fundo - x0, s.alt), tl, v["aco"])
                 juntas.append(nome + sufixo)
-        f.soldar("S" + nome, nome, juntas, {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
-        if grade and parafusado and not g.patamar:                       # as frentes levam quase toda a carga: vão até as laterais
+        f.soldar("S" + nome, nome, juntas, {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+        if parafusado and not g.patamar:                                 # sem isto a lateral trabalha em balanço, só presa ao piso (D-3723)
             for lado in "ED":
-                f.soldar(f"SL{g.k}{lado}", nome + lado, [nome + x for x in ("F" if canto else "FT")], {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+                f.soldar(f"SL{g.k}{lado}", nome + lado, [nome + x for x in ("FR" if canto else "FT")], {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+
+
+def _perna(v: dict, na_longarina: bool = False) -> float:
+    """mm: os filetes do degrau levam o que a chapa escoando manda (D-3723), e não só a perna mínima; soldado direto na longarina, a espessura dela."""
+    from estructo.aco.ligacoes import perna_minima
+    return max(perna_minima(v["espessura"]), math.ceil((1.0 if na_longarina else 0.75) * v["espessura"] - 1e-9))
 
 
 def _cargas(s: Escada, v: dict, f) -> dict:
@@ -387,7 +396,7 @@ def _cargas(s: Escada, v: dict, f) -> dict:
             continue
         nome = f"DG{g.k}"
         area = g.comprimento * s.largura
-        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in "FTED"]) + area * v["permanente"]
+        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in "FTEDR"]) + area * v["permanente"]
         antes = saida.get(("lance", k), (0.0, 0.0))
         saida[("lance", k)] = (antes[0] + fixa / 2, antes[1] + area * v["variavel"] / 2)
     return saida
@@ -444,21 +453,19 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
         if v["prender"] != cj.PARAFUSADO:
             aqui, fim = chaves[s.trecho(g.x + (g.comprimento - s.bocel) / 2)], g.x + g.comprimento
             pecas = soldadas.setdefault(aqui, [])
-            pecas.append(f"DG{g.k}")
-            if v["degrau"] == cj.DE_GRADE:
-                pecas.append(f"DG{g.k}F")
-                if g is not s.degraus[-1]:
-                    pecas.append(f"DG{g.k}T")
-                # no último, a traseira cai na chegada ou passa da ponta da longarina
-                elif s.fundo(g) > fim - 1e-6 and (s.apoio is None or fim < s.apoio.face - v["t_topo"] / 1000 + 1e-6):
-                    soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
+            pecas += [f"DG{g.k}", f"DG{g.k}F"]
+            if g is not s.degraus[-1]:
+                pecas.append(f"DG{g.k}T")
+            # no último, a traseira cai na chegada ou passa da ponta da longarina
+            elif s.fundo(g) > fim - 1e-6 and (s.apoio is None or fim < s.apoio.face - v["t_topo"] / 1000 + 1e-6):
+                soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
             continue
         x0, x1 = g.x - s.bocel, s.fundo(g)
         z = g.z - (_piso_do_degrau(v) / 1000 + s.alt) / 2
         lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
         f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
     for chave, pecas in soldadas.items():
-        f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": 0.0, "lados": ps.DOIS_LADOS})
+        f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": _perna(v, True), "lados": ps.DOIS_LADOS})
 
 
 def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: float) -> None:

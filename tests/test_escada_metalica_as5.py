@@ -267,7 +267,7 @@ def test_degrau_montante_e_corrimao_no_resultado():
     v = degrau.verificacoes[0]
     s = _resolvida(e, c)
     larg = s.p + s.bocel
-    _i, w, _ = ed.degrau_de_chapa(larg, 0.00475, 0.050, aco("ASTM A36"))
+    _i, w, _ = ed.degrau_de_chapa(larg, 0.00475, 0.075, aco("ASTM A36"))
     # 1,5 · 2,5 · 1,0/4 = 0,9375 kN·m, mais o peso do degrau, perto de 0,2 kN/m: 1,25 · 0,22/8 = 0,035
     assert v.combinacao == "Concentrada de 2,5 kN"
     assert v.solicitante == pytest.approx(0.9375 + 0.035, rel=0.02)
@@ -478,8 +478,8 @@ def test_ligacao_do_degrau_a_mao():
     solda, corte, lateral, alma = le.do_degrau(v, 3.75, 0.40, 300.0, 4.75, [45.0, 255.0], 25.0, (5.59, 400.0), aco("ASTM A36"))
     assert corte.sd == pytest.approx(3.75 * (0.5 + 150 / 210) + 0.20)
     assert corte.rd == pytest.approx(0.4 * math.pi * 12.7 ** 2 / 4 * 825 / 1.35 / 1000)
-    # chapa lateral de 6,35: lf = 25 − 14/2 = 18; 1,2 · 18 · 6,35 · 400/1,35 = 40,64 kN, menor que 2,4 · 12,7 · 6,35 · 400/1,35 = 57,35
-    assert lateral.rd == pytest.approx(40.64, abs=0.01) and alma.rd == pytest.approx(min(1.2 * 25.4, 2.4 * 12.7) * 5.59 * 400 / 1350)
+    # chapa lateral de 8: lf = 25 − 14/2 = 18; 1,2 · 18 · 8 · 400/1,35 = 51,20 kN, menor que 2,4 · 12,7 · 8 · 400/1,35 = 72,25
+    assert lateral.rd == pytest.approx(51.20, abs=0.01) and alma.rd == pytest.approx(min(1.2 * 25.4, 2.4 * 12.7) * 5.59 * 400 / 1350)
     # filete de 3 mm, 300 de comprimento e a força na ponta: V/L + 6 · V · 150/L² = 4 V/L
     assert solda.sd == pytest.approx(4 * 3750 / 300 + 400 / 300) and solda.rd == pytest.approx(0.6 * 485 * 3 * 0.70711 / 1.35, rel=1e-4)
 
@@ -629,7 +629,7 @@ def test_ligacoes_na_verificacao_e_na_central():
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga()
-    c = _escada(e)
+    c = _escada(e, longarina='U 8" × 17,10')
     g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA, vao_escada=1.3)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
@@ -640,8 +640,8 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
     assert any(f"{g.nome}-M" in x and " %" in x for x in textos)
-    # o pé e o topo saem do pórtico: só a força do corrimão dentro da escada fica sem verificação
-    assert ["pela escada" in x for x in textos if "sem verificação" in x] == [True]
+    # o pé e o topo saem do pórtico, e a força do corrimão dentro da escada, do quadro dela: nada fica sem verificação
+    assert not [x for x in textos if "sem verificação" in x]
     pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
     assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
     # a chapa não tem comprimento de barra: um traço no quadro e nada na página dela

@@ -5,7 +5,7 @@ import os
 import sys
 
 
-def mezanino():
+def mezanino(**v):
     """Um piso de aço a 3,40 m, com a escada de chapa por fora e o guarda-corpo dela e das vigas."""
     from estructo.modelo import Edificio, Material, Pavimento, Projeto
     from estructo.modelo import conjuntos_metalicos as cj
@@ -21,8 +21,8 @@ def mezanino():
     for k, (a, b) in enumerate(((0, 1), (2, 3), (0, 2), (1, 3)), 1):
         pts = [(e.pilares[i].x, e.pilares[i].y) for i in (a, b)]
         pavs[1].vigas.append(el.Viga(nome=f"V{k}", pontos=pts, perfil="W 250 × 32,7" if k < 3 else "W 310 × 38,7", apoios=[e.pilares[a].id, e.pilares[b].id]))
-    escada = _por(e, cj.ESCADA, [(3.0, -6.1, 0.0), (3.0, 0.0, 3.4)], longarina='U 10" × 22,77')
-    grade = _por(e, cj.ESCADA, [(1.5, 11.0, 0.0), (1.5, 5.0, 3.4)], degrau=cj.DE_GRADE, patamares="1", longarina='U 10" × 22,77')
+    escada = _por(e, cj.ESCADA, [(3.0, -6.1, 0.0), (3.0, 0.0, 3.4)], **v)
+    grade = _por(e, cj.ESCADA, [(1.5, 11.0, 0.0), (1.5, 5.0, 3.4)], degrau=cj.DE_GRADE, patamares="1", **v)
     _por(e, cj.GUARDA_CORPO, base=[escada.barras["LE1"], escada.barras["LD1"]])
     _por(e, cj.GUARDA_CORPO, base=[grade.barras["LE1"], grade.barras["LD1"]], fechar=cj.BALAUSTRES, fixacao=cj.COM_PLACA)
     _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[2].id, pavs[1].vigas[3].id], fixacao=cj.COM_PLACA)

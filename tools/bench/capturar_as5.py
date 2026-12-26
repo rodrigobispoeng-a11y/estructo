@@ -107,5 +107,7 @@ if __name__ == "__main__":
     foto(janela, "degrau")
     t.setHtml(relatorio.pagina_do_elemento(ctx, next(p for p in r.perfis if p.tipo == "Guarda-corpo").elemento_id))
     foto(janela, "montante")
+    t.setHtml(relatorio.pagina_do_elemento(ctx, next(p for p in r.perfis if p.nome.endswith("-topo")).elemento_id))
+    foto(janela, "contas-topo")
     sys.stdout.flush()
     os._exit(0)

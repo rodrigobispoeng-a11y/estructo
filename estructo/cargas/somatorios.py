@@ -34,6 +34,7 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.aco.materiais import PESO_ESPECIFICO as PESO_DO_ACO
 from estructo.geometria import poligonos as pg
+from estructo.modelo import cargas_da_calha
 from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
@@ -169,6 +170,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             if pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
         _steel_deck((c for c in csd.nas_barras(edificio, gama) if pavimento_da_barra(edificio, _da_barra(edificio, c)) == pavimento_id), s)
+        _calhas(edificio, pavimento_id, s)
         for no in edificio.nos_metalicos:                                                # MET.20g
             if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
                 for c in no.cargas:
@@ -310,6 +312,14 @@ def _steel_deck(cargas, s: Somatorio) -> None:
             if q:
                 s.parcelas.append(Parcela(caso, c.apoio.id, c.apoio.nome, f"{c.macro}: {texto} (trecho {c.x0:.2f}–{c.x1:.2f} m)".replace(".", ","), q, comp,
                                           q * comp, f"steel_deck:{k}:{c.x0:.4f}:{c.x1:.4f}"))
+
+
+def _calhas(edificio, pavimento_id: str, s: Somatorio) -> None:
+    """AS.9p (D-3900): o aço e a água da calha cheia, de cada suporte à terça do beiral."""
+    for k, c in enumerate(cargas_da_calha.do_edificio(edificio)[0]):
+        if pavimento_da_barra(edificio, c.barra) == pavimento_id:
+            for caso, texto, f in (("Permanente", "calha e suporte", c.permanente), ("Variável", "água da calha cheia", c.variavel)):
+                s.parcelas.append(Parcela(caso, c.barra.id, c.barra.nome, f"{c.macro}: {texto}", f, 1.0, f, f"calha:{k}"))
 
 
 def _barra_metalica(barra, s: Somatorio) -> None:

@@ -165,6 +165,9 @@ def assinatura_edificio(edificio, criterios=()) -> str:
         from estructo.modelo.cargas_steel_deck import assinatura
         if do_deck := assinatura(edificio):
             dados["cargas_steel_deck"] = do_deck
+        from estructo.modelo.cargas_da_calha import assinatura as das_calhas
+        if calhas := das_calhas(edificio):                 # AS.9p
+            dados["cargas_da_calha"] = calhas
         from estructo.modelo.vigas_mistas import assinatura as das_mistas
         if mistas := das_mistas(edificio):                 # AS.9g
             dados["vigas_mistas"] = mistas

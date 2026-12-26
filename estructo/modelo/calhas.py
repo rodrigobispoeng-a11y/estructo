@@ -80,7 +80,12 @@ def secao(v: dict) -> ap.Secao:
 
 def peso_cheia(s: ap.Secao, desenvolvimento: float) -> float:
     """kN/m, com água até a borda de fora."""
-    return 10.0 * (s.b + s.abertura * s.altura / 2) * s.altura + 7850 * ESPESSURA * desenvolvimento * 9.81e-3
+    return 10.0 * s.area_cheia + 7850 * ESPESSURA * desenvolvimento * 9.81e-3
+
+
+def meio_da_cheia(s: ap.Secao) -> float:
+    """m, do lado da parede ao meio da boca, um pouco além do centro de gravidade da água."""
+    return s.b / 2 + s.abertura * s.altura / 2
 
 
 def _longe(v: dict, barra: tuple) -> float:
@@ -91,7 +96,7 @@ def _longe(v: dict, barra: tuple) -> float:
 def no_suporte(v: dict, beiral: Beiral, peso: float, barra: tuple, faixa: float) -> float:
     """kN·m de cálculo: a barra chata em balanço do pé da aba dela, na alma da terça, ao meio da calha cheia. A parede não conta como apoio."""
     s = secao(v)
-    braco = beiral.dentro - beiral.x_da_alma(beiral.z_do_suporte - ABA_DO_SUPORTE) + s.b / 2 + s.abertura * s.altura / 2
+    braco = beiral.dentro - beiral.x_da_alma(beiral.z_do_suporte - ABA_DO_SUPORTE) + meio_da_cheia(s)
     return GAMA_F * braco * (peso * faixa + 77.0 * barra[1] * barra[2] * braco / 2)
 
 
@@ -152,12 +157,27 @@ class Calha:
 
     @property
     def momento(self) -> float:
-        faixa = 0.0                                          # a maior que um suporte recebe
+        faixa = max((m for _t, m in self.faixas_dos_suportes()), default=0.0)
+        return no_suporte(self.v, self.beiral, self.peso_cheia, self.barra, faixa)
+
+    def faixas_dos_suportes(self) -> list[tuple[float, float]]:
+        """[(t do suporte, m de calha que ele recebe)]."""
+        saida = []
         for t0, t1 in self.beiral.faixas:
             ts = self.posicoes_dos_suportes(t0, t1)
             divisas = [t0, *((a + b) / 2 for a, b in zip(ts, ts[1:])), t1]
-            faixa = max([faixa, *(b - a for a, b in zip(divisas, divisas[1:]))])
-        return no_suporte(self.v, self.beiral, self.peso_cheia, self.barra, faixa)
+            saida += [(t, b - a) for t, a, b in zip(ts, divisas, divisas[1:])]
+        return saida
+
+    def forcas_na_terca(self) -> list[tuple[float, float, float]]:
+        """AS.9p: [(t do suporte, kN de aço, kN de água)], no x de `x_da_forca`. O condutor se apoia na parede."""
+        agua, caminho = 10.0 * self.secao.area_cheia, self.caminho_do_suporte()
+        suporte = 77.0 * self.barra[1] * self.barra[2] * sum(math.dist(a, b) for a, b in zip(caminho, caminho[1:]))
+        return [(t, (self.peso_cheia - agua) * m + suporte, agua * m) for t, m in self.faixas_dos_suportes()]
+
+    @property
+    def x_da_forca(self) -> float:
+        return self.beiral.dentro + meio_da_cheia(self.secao)
 
     @property
     def resistente(self) -> float:
@@ -178,7 +198,6 @@ class Calha:
             saida.append("O suporte da calha não cabe na alma da terça do beiral. Use uma terça mais alta.")
         elif self.beiral.topo is not None and z - self.barra[2] / 2 < self.beiral.topo + FOLGA_DO_SUPORTE:
             saida.append("A parede sobe até o suporte da calha. Baixe a telha dela ou use uma terça mais alta no beiral.")
-        saida.append(f"A calha cheia pesa {num(self.peso_cheia, 2)} kN/m, fora do eixo da terça do beiral. Esse peso e a torção não estão na conta dela.")
         return saida
 
     def nota(self) -> str:

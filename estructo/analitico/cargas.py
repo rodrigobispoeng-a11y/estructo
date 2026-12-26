@@ -53,6 +53,7 @@ from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
+from estructo.modelo import cargas_da_calha
 from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.ids import ordem_estavel
@@ -833,6 +834,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     do_deck, falhas = csd.do_edificio(edificio, gama)                                            # AS.9f (D-3675)
     diag += [ct.Diagnostico("aviso", "K4-STEEL-DECK-SEM-APOIO", texto, macro) for macro, texto in falhas]
     momentos += _steel_deck(edificio, geo, do_deck, {**vigas, **{(i, 1): bs for i, bs in soltas.items()}}, diag)
+    da_calha, falhas = cargas_da_calha.do_edificio(edificio)                                     # AS.9p (D-3900)
+    diag += [ct.Diagnostico("aviso", "K4-CALHA-SEM-TERCA", texto, macro) for macro, texto in falhas]
+    momentos += _calhas(edificio, geo, da_calha, soltas, diag)
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
@@ -1447,6 +1451,25 @@ def _steel_deck(edificio, geo, cargas, barras_de: dict, diag) -> list:
                     saida.append(_concentrada(ponto, natureza, bid, pos, forca, _transporte((p[0] - p3[0], p[1] - p3[1], 0.0), forca), c.apoio.ocorrencia,
                                               arredondar=False, edificio=edificio))
     return _juntar_cobertura(saida, "carga_steel_deck", "SD")
+
+
+def _calhas(edificio, geo, cargas, soltas: dict, diag) -> list:
+    """AS.9p (D-3900): a calha cheia na terça do beiral, uma força por suporte, com o momento do transporte do meio da calha ao eixo da terça."""
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for c in cargas:
+        barras = soltas.get(c.barra.id)
+        if not barras:
+            diag.append(ct.Diagnostico("aviso", "K4-CALHA-SEM-TERCA", f"{c.macro}: {c.barra.nome} não está no modelo; o peso da calha nela não entra na análise", c.barra.id))
+            continue
+        ponto = CargaPontual(c.barra.nome, c.barra.id, [c.ponto[:2]], [0.0, 0.0, c.permanente, 0.0, 0.0], [0.0, 0.0, c.variavel, 0.0, 0.0], "", "", revisao=c.barra.revisao)
+        pos, p3, _d, bid = min((_projecao(geo, b.id, c.ponto[:2]) + (b.id,) for b in barras), key=lambda x: (x[2], geo.ordem(x[3])))
+        for natureza in NATUREZAS_CARGA:
+            forca, _m = _vetores(ponto, natureza)
+            if any(forca):
+                saida.append(_concentrada(ponto, natureza, bid, pos, forca, _transporte((c.ponto[0] - p3[0], c.ponto[1] - p3[1], 0.0), forca), 1, arredondar=False,
+                                          edificio=edificio))
+    return _juntar_cobertura(saida, "carga_da_calha", "CH")
 
 
 def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True,

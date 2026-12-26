@@ -1,0 +1,75 @@
+"""A calha cheia na terça do beiral (AS.9p, D-3900). Sem Qt.
+
+Cada suporte entrega à terça o aço e a água da faixa de calha dele, no meio da calha. As forças saem do modelo de agora e não ficam gravadas nas barras: mudou a calha,
+a telha ou a terça, elas mudam junto. O aço vai no caso Permanente e a água no Variável, para não aliviar a sucção do vento."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fechamentos as fc
+from estructo.modelo.conjuntos_metalicos import _escalar, _soma
+
+NA_LINHA = 0.05              # m, do suporte à linha da terça que o segura
+
+
+@dataclass(frozen=True)
+class CargaDaCalha:
+    """Um suporte: as forças para baixo, características, em kN."""
+    macro: str
+    barra: bm.BarraMetalica
+    ponto: tuple[float, float, float]         # o meio da calha, no prumo da força
+    permanente: float
+    variavel: float
+    fora: tuple[float, float, float]          # da terça para a calha, na horizontal
+
+    @property
+    def braco(self) -> float:
+        """m na horizontal, do eixo do perfil da terça ao meio da calha."""
+        a, _b = bm.eixo_montado(self.barra)
+        return _escalar([p - q for p, q in zip(self.ponto, a)], self.fora)
+
+
+def _barra_do_suporte(barras, p):
+    """A terça cuja linha passa pelo ponto; perto das pontas, onde a calha passa da terça, a última dela."""
+    def longe(b) -> tuple[float, float]:
+        d = [y - x for x, y in zip(b.inicio, b.fim)]
+        t = _escalar([y - x for x, y in zip(b.inicio, p)], d) / _escalar(d, d)
+        q, dentro = (_soma(b.inicio, (k, d)) for k in (t, min(max(t, 0.0), 1.0)))
+        return math.dist(q, p), math.dist(dentro, p)
+    da_linha = [(longe(b)[1], k) for k, b in enumerate(barras) if longe(b)[0] <= NA_LINHA]
+    return barras[min(da_linha)[1]] if da_linha else None
+
+
+def do_edificio(edificio) -> tuple[list[CargaDaCalha], list[tuple[str, str]]]:
+    """(as cargas, [(id da macro, o que não chegou a terça nenhuma)])."""
+    cargas, falhas = [], []
+    tercas = None
+    for c in edificio.conjuntos_metalicos:
+        if c.tipo != cj.COBRIR or c.parametros.get("calha", cj.SEM_CALHA) == cj.SEM_CALHA:
+            continue
+        try:
+            calhas = fc.calhas_do_telhado(edificio, c)
+        except cj.ConjuntoInvalido as erro:
+            falhas.append((c.id, f"{c.nome}: {erro}; o peso da calha não entra na análise"))
+            continue
+        tercas = [b for b in edificio.barras_metalicas if b.funcao == "Terça"] if tercas is None else tercas
+        for calha in calhas:
+            soltos = 0
+            for t, aco, agua in calha.forcas_na_terca():
+                no_eixo = _soma(calha.beiral.origem, (t, calha.beiral.t))
+                barra = _barra_do_suporte(tercas, no_eixo)
+                if barra is None:
+                    soltos += 1
+                    continue
+                cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (calha.x_da_forca, calha.beiral.fora)), aco, agua, calha.beiral.fora))
+            if soltos:
+                falhas.append((c.id, f"{c.nome}: {soltos} suportes da calha sem terça; o peso deles não entra na análise"))
+    return cargas, falhas
+
+
+def assinatura(edificio) -> list:
+    """Os números das cargas, para as assinaturas do processamento."""
+    return sorted([c.barra.id, *(round(x, 6) for x in (*c.ponto, *c.fora, c.permanente, c.variavel))] for c in do_edificio(edificio)[0])

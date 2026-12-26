@@ -240,6 +240,12 @@ def _largura_do_perfil(b) -> float:
     return catalogo()[b.perfil].b / 1000 if b.perfil in catalogo() else 0.0
 
 
+def calhas_do_telhado(edificio, conjunto) -> list[calhas.Calha]:
+    """AS.9p: as calhas de uma telha de cobertura, sem paginar as chapas."""
+    v = cj.conferir(conjunto.tipo, conjunto.parametros)
+    return [f.calha for f in _aguas_do_telhado(edificio, conjunto, v) if f.calha] if v["calha"] != cj.SEM_CALHA else []
+
+
 def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     from shapely.geometry import box
     from shapely.ops import unary_union

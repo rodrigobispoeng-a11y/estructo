@@ -47,6 +47,7 @@ class Face:
     bordas: list = field(default_factory=list)
     cantos: list = field(default_factory=list)
     vaos: list = field(default_factory=list)
+    obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
 
     def __post_init__(self) -> None:
@@ -75,6 +76,15 @@ class Apoio:
     ocorrencia: int
     x0: float                                 # m, no eixo da peça, em t0
     sentido: float                            # +1 quando o eixo da peça corre com t
+
+    def peca(self, edificio):
+        """(a viga ou barra, o eixo dela em planta)."""
+        if self.tipo == "Barra":
+            b = next(b for b in edificio.barras_metalicas if b.id == self.id)
+            return b, [b.inicio[:2], b.fim[:2]]
+        from estructo.modelo import pavimento_tipo as pt
+        viga = next(v for p in edificio.pavimentos if p.id == self.pavimento_id for v in p.vigas if v.id == self.id)
+        return viga, pt.ler(viga, self.pavimento_id, self.ocorrencia).pontos
 
     def no_eixo(self, a: float, b: float) -> tuple[float, float]:
         """O trecho [a, b] em t, no eixo da peça."""
@@ -443,21 +453,26 @@ def areas(edificio, c, v: dict) -> list[Face]:
         em_u = {cj.HORIZONTAL_DA_VISTA: True, cj.VERTICAL_DA_VISTA: False}.get(v["sentido"], total[0] > total[1] if any(total) else lados[0] < lados[1])
         s, t, ls, lt, apoios = (u, w, *lados, nos_eixos[0]) if em_u else (w, u, *lados[::-1], nos_eixos[1])
         faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, box(0.0, 0.0, lt, ls),
-                           _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios,
+                           _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios, obliquas=_obliquas(edificio, o, u, w, n, lados),
                            pavimento_id=bm.pavimento_da_cota(edificio, max(o[2], _soma(o, (ls, s))[2]))))
     return faces
 
 
 def _pecas_sob_a_area(edificio):
-    """(ponta, ponta, folga para o plano, tipo, elemento, pavimento, ocorrência, abscissa da primeira ponta no eixo da peça)."""
+    """O topo de cada peça: (ponta, ponta, folga para o plano, tipo, elemento, pavimento, ocorrência, abscissa da primeira ponta no eixo da peça)."""
+    from estructo.modelo import desnivel_do_nivel
     from estructo.modelo import pavimento_tipo as pt
     por_id = {p.id: p for p in edificio.pavimentos}
     for i in edificio.instancias():
         for viga in por_id[i.pavimento_id].vigas:
             r, x = pt.ler(viga, i.pavimento_id, i.indice), 0.0
+            comprimento = sum(math.dist(p, q) for p, q in zip(r.pontos, r.pontos[1:]))
+            topo = i.cota - desnivel_do_nivel(por_id[i.pavimento_id], r.nivel_auxiliar) - r.dfs
+            cai = (r.dfs_fim - r.dfs) / comprimento if r.dfs_fim is not None and comprimento else 0.0        # a viga inclinada
             for p, q in zip(r.pontos, r.pontos[1:]):
-                yield (*p, i.cota - r.dfs), (*q, i.cota - r.dfs), NA_LINHA, "Viga", viga, i.pavimento_id, i.indice, x
-                x += math.dist(p, q)
+                y = x + math.dist(p, q)
+                yield (*p, topo - cai * x), (*q, topo - cai * y), NA_LINHA, "Viga", viga, i.pavimento_id, i.indice, x
+                x = y
     for b in edificio.barras_metalicas:
         if b.funcao not in bm.NAO_CRUZAM:
             yield b.inicio, b.fim, _altura_do_perfil(b) / 2 + NA_LINHA, "Barra", b, "", 1, 0.0
@@ -478,6 +493,18 @@ def _apoios_da_area(edificio, o, u, w, n, lados) -> tuple[list[Apoio], list[Apoi
                 sentido = 1.0 if t1 > t0 else -1.0
                 saida[k].append(Apoio(s0, de, ate, tipo, peca.id, peca.nome, pav, ocorrencia, x + sentido * (de - t0), sentido))
     return saida
+
+
+def _obliquas(edificio, o, u, w, n, lados) -> list[str]:
+    from shapely.geometry import LineString, box
+    dentro, saida = box(NA_LINHA, NA_LINHA, lados[0] - NA_LINHA, lados[1] - NA_LINHA), []
+    for p, q, folga, _tipo, peca, *_ in _pecas_sob_a_area(edificio):
+        w0, w1 = ([a - b for a, b in zip(z, o)] for z in (p, q))
+        a, b = ((_escalar(x, u), _escalar(x, w)) for x in (w0, w1))
+        if max(abs(_escalar(w0, n)), abs(_escalar(w1, n))) <= folga and min(abs(a[0] - b[0]), abs(a[1] - b[1])) > NA_LINHA \
+                and LineString([a, b]).intersection(dentro).length > NA_LINHA:
+            saida.append(peca.nome)
+    return list(dict.fromkeys(saida))
 
 
 # --- a macro inteira ------------------------------------------------------------------------------------------------
@@ -507,8 +534,10 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append("Faltam vigas ou barras sob as chapas nesta área.")
     if conjunto.tipo == cj.AREA and v["leva_carga"] and any(0.1 < f.normais[0][2] and not csd.horizontal(f) for f in p.faces):
         saida.append("A área inclinada não leva carga às vigas.")
-    if conjunto.tipo == cj.AREA and v["leva_carga"] and (lajes := [n for f in p.faces if csd.horizontal(f) for n in csd.lajes_no_lugar(edificio, f)]):
-        saida.append(f"Já há laje lançada aqui ({', '.join(dict.fromkeys(lajes))}): a carga dela se soma à desta área.")
+    if conjunto.tipo == cj.AREA and v["leva_carga"] and (outras := [n for f in p.faces if csd.horizontal(f) for n in csd.no_mesmo_lugar(edificio, conjunto, f)]):
+        saida.append(f"Já há laje lançada aqui ({', '.join(dict.fromkeys(outras))}): a carga dela se soma à desta área.")
+    if conjunto.tipo == cj.AREA and v["leva_carga"] and (tortas := list(dict.fromkeys(n for f in p.faces if csd.horizontal(f) for n in f.obliquas))):
+        saida.append(f"{', '.join(tortas)}: oblíqua às chapas, não recebe a carga da área.")
     if p.variante.apoio and p.apoio > p.variante.apoio + 0.01:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
     if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):

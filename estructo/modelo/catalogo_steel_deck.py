@@ -137,6 +137,8 @@ def importar(edificio, texto: str) -> dict:
     """O catálogo do projeto com as tabelas do CSV nas chapas dele."""
     from types import SimpleNamespace
     atual = SimpleNamespace(catalogo_steel_deck=dict(getattr(edificio, "catalogo_steel_deck", None) or {}))
-    for (produto, espessura), (tabela, _fonte) in tabelas_do_csv(texto).items():
-        atual.catalogo_steel_deck = com_mudanca(atual, produto, espessura, replace(dados(atual, produto, espessura), tabela=tabela))
+    for (produto, espessura), (tabela, fonte) in tabelas_do_csv(texto).items():
+        d = dados(atual, produto, espessura)
+        fontes = [x for x in (d.fonte.partition("; tabela: ")[0], f"tabela: {fonte}" if fonte else "") if x]
+        atual.catalogo_steel_deck = com_mudanca(atual, produto, espessura, replace(d, tabela=tabela, fonte="; ".join(fontes)))
     return atual.catalogo_steel_deck

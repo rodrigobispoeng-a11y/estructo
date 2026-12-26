@@ -402,3 +402,60 @@ def test_laje_de_concreto_no_mesmo_lugar_avisa():
     assert not any("laje lançada" in a for a in fc.paginar(e, c).avisos)
     e.pavimentos[-1].lajes.append(el.Laje(nome="L1", contorno=[(1.0, 1.0), (4.0, 1.0), (4.0, 4.0), (1.0, 4.0)]))
     assert any("laje lançada aqui (L1)" in a for a in fc.paginar(e, c).avisos)
+
+
+# --- o que a revisão independente achou -----------------------------------------------------------------------------
+def test_andar_repetido_com_a_carga_em_outro_lugar_tem_grelha_propria():
+    from estructo.analitico import grelha_repetida as rep
+    p, e = _galpao()
+    pav = e.pavimentos[-1]
+    pav.repeticoes = 3
+
+    def area(y0, y1, z):
+        return [(0.0, y0, z), (12.0, y0, z), (12.0, y1, z), (0.0, y1, z)]
+    _deck(e, area(0.0, 5.0, H))
+    _deck(e, area(5.0, 10.0, 2 * H))
+    assert rep.representante(p, e, pav.id, 2) == 2
+    e.conjuntos_metalicos[1].pontos = area(0.0, 5.0, 2 * H)
+    assert rep.representante(p, e, pav.id, 2) == 1
+
+
+def test_viga_em_outra_cota_nao_apoia_a_laje():
+    from estructo.modelo import NivelAuxiliar
+    _p, e = _galpao()
+    v = _viga(e, 6.0)
+    _deck(e)
+    assert set(_por_apoio(e)) == {"V1", "V6", "V2"}
+    v.dfs_fim = 3.0
+    assert set(_por_apoio(e)) == {"V1", "V2"}
+    v.dfs_fim = None
+    e.pavimentos[-1].niveis_auxiliares.append(NivelAuxiliar(numero=1, desnivel=1.5))
+    v.nivel_auxiliar = 1
+    assert set(_por_apoio(e)) == {"V1", "V2"}
+
+
+def test_viga_obliqua_e_macro_invalida_saem_ditas():
+    from estructo.modelo import fechamentos as fc
+    _p, e = _galpao()
+    e.pavimentos[-1].vigas.append(el.Viga(nome="V9", pontos=[(5.0, 0.0), (7.0, 5.0)], perfil="W 200 × 15,0"))
+    c = _deck(e)
+    assert any("V9: oblíqua" in a for a in fc.paginar(e, c).avisos) and "V9 é oblíqua" in csd.do_edificio(e)[1][0][1]
+    c.parametros["espessura"] = "9 mm"
+    assert csd.do_edificio(e)[0] == [] and "não entra na análise" in csd.do_edificio(e)[1][0][1]
+
+
+def test_area_que_passa_centimetros_da_ponta_nao_perde_carga():
+    p, e = _galpao(porticos=2)
+    _deck(e, [(0.0, -0.04, H), (12.0, -0.04, H), (12.0, 5.04, H), (0.0, 5.04, H)])
+    snap = _portico_carregado(p, e)
+    assert sum(_fz(snap, v, "Variável") for v in e.pavimentos[-1].vigas) == pytest.approx(12 * 5.08 * Q, rel=1e-6)
+
+
+def test_area_gravada_antes_abre_sem_levar_carga():
+    from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
+    p, e = _galpao()
+    c = _deck(e, leva_carga=True)
+    assert csd.do_edificio(de_dicionario(para_dicionario(p)).edificios[0])[0]
+    for chave in ("leva_carga", "revestimento", "sobrecarga"):
+        c.parametros.pop(chave, None)
+    assert csd.do_edificio(de_dicionario(para_dicionario(p)).edificios[0]) == ([], [])

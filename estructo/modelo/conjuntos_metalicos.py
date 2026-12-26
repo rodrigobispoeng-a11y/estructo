@@ -1172,6 +1172,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
         dados["pontos"] = [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]
     if dados.get("tipo") == FECHAMENTO and isinstance(dados.get("parametros"), dict):       # AS.9e: a parede de antes fica como estava
         dados["parametros"] = {"encosto": NO_EIXO, **dados["parametros"]}
+    if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
+        dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
     return construir(ConjuntoMetalico, dados, "macro")
 
 

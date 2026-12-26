@@ -8,5 +8,7 @@
   O que falta no catálogo sai «não verificado». Resultado também na Central e no relatório «Perfis de aço».
 - Oráculos: soluções exatas de viga contínua, contas à mão, exemplo resolvido de TCC (UniEVANGÉLICA, 2018) e de artigo do CILAMCE 2019.
 - Testes: `tests/test_laje_steel_deck_as9f.py`. Capturas: `docs/capturas/AS.9f-*.png` (`tools/bench/capturar_as9f.py`).
+- Revisão independente: reprovou a grelha de um andar repetido usada com a carga noutro lugar e a viga em outra cota contada como apoio. Corrigidos, com a
+  viga oblíqua, a ponta de poucos centímetros, a macro inválida e a área gravada antes, cada um com teste; a verificação com escoras ficou 40 vezes mais rápida.
 
 Pendências: catálogo da Metform para conferir as propriedades e preencher m, k e as tabelas; viga mista com conectores (AS.9g).

@@ -112,28 +112,38 @@ def reacoes(posicoes, comprimento: float) -> list[float]:
     return r
 
 
-def horizontais(edificio):
+def horizontais(edificio, falhas: list | None = None):
+    """(macro, parâmetros, faces na horizontal) de cada área; em `falhas`, as que não se montam."""
     for c in edificio.conjuntos_metalicos:
         if c.tipo != cj.AREA:
             continue
         try:
             v = cj.conferir(c.tipo, c.parametros)
             faces = [f for f in fc.areas(edificio, c, v) if horizontal(f)]
-        except cj.ConjuntoInvalido:
-            continue                                         # a lista de chapas já diz o motivo
+        except cj.ConjuntoInvalido as erro:
+            if falhas is not None:
+                falhas.append((c.id, f"{c.nome}: {erro}; a carga dela não entra na análise"))
+            continue
         if faces:
             yield c, v, faces
 
 
-def lajes_no_lugar(edificio, face: fc.Face) -> list[str]:
-    """As lajes lançadas no mesmo nível que a área pega: a carga delas se somaria à da área."""
+def no_mesmo_lugar(edificio, conjunto, face: fc.Face) -> list[str]:
+    """As lajes e as outras áreas no mesmo nível que a área pega: a carga delas se soma à dela."""
     from shapely.geometry import Polygon
 
     from estructo.modelo import pavimento_tipo as pt
-    x0, y0, x1, y1 = face.regiao.bounds
-    area = Polygon([tuple(face.no_espaco(t, s, 0.0))[:2] for t, s in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
-    por_id, z = {p.id: p for p in edificio.pavimentos}, face.pontos[0][2] - face.afastamento
-    return [r.nome for i in edificio.instancias() if abs(i.cota - z) < 0.30 for laje in por_id[i.pavimento_id].lajes
+
+    def planta(f) -> Polygon:
+        x0, y0, x1, y1 = f.regiao.bounds
+        return Polygon([tuple(f.no_espaco(t, s, 0.0))[:2] for t, s in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+
+    def cota(f) -> float:
+        return f.pontos[0][2] - f.afastamento
+    area, por_id, z = planta(face), {p.id: p for p in edificio.pavimentos}, cota(face)
+    outras = [c.nome for c, v, faces in horizontais(edificio) if v["leva_carga"] and c.id != conjunto.id
+              for f in faces if abs(cota(f) - z) < 0.30 and planta(f).intersection(area).area > 0.05]
+    return outras + [r.nome for i in edificio.instancias() if abs(i.cota - z) < 0.30 for laje in por_id[i.pavimento_id].lajes
             for r in [pt.ler(laje, i.pavimento_id, i.indice)] if len(r.contorno) > 2 and Polygon(r.contorno).buffer(0).intersection(area).area > 0.05]
 
 
@@ -141,21 +151,23 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
     """(as cargas, [(id da macro, o que não chegou a apoio nenhum)])."""
     from estructo.unidades import formatar_numero as num
     cargas, falhas = [], []
-    for c, v, faces in horizontais(edificio):
+    for c, v, faces in horizontais(edificio, falhas):
         if not v["leva_carga"]:
             continue
         q = por_area(v, gama)
         for face in faces:
-            comprimento = face.s[-1]
+            comprimento = float(face.s[-1])
+            falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
             for f in faixas(face):
                 if len(f.apoios) < 2:
                     falhas.append((c.id, f"{c.nome}: {num(f.largura * comprimento, 1)} m² sem duas vigas ou barras de apoio; a carga dessa parte "
                                          "não entra na análise"))
                     continue
                 posicoes = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
-                fator = f.largura / (f.t1 - f.t0)
                 for a, m in zip(f.apoios, reacoes(posicoes, comprimento)):
-                    cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(f.t0, f.t1), q.permanente * m * fator, q.sobrecarga * m * fator))
+                    de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
+                    fator = f.largura / (ate - de)
+                    cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))
     return cargas, falhas
 
 

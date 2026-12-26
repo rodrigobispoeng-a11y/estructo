@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -46,7 +47,7 @@ class Item:
     def quanto(self) -> str:
         """O que não atende nunca aparece como «100 %»."""
         if not math.isfinite(self.aproveitamento):
-            return "fora da tabela"
+            return "fora da tabela" if self.norma == "Catálogo" else "não passa"
         return f"{100 * self.aproveitamento:.0f} %" if self.ok else f"{math.ceil(100 * self.aproveitamento):d} %"
 
 
@@ -97,6 +98,12 @@ class _Continua:
         self.momento, self.linha, self.cortante = momento[:, :len(self.vaos)], momento[:, len(self.vaos):], cortante
 
 
+@lru_cache(maxsize=128)
+def _continua(comprimento: float, apoios: tuple[float, ...], ei: float) -> _Continua:
+    """As chapas iguais se repetem pelas faixas, pelos andares e a cada mudança na tela."""
+    return _Continua(comprimento, apoios, ei)
+
+
 def _alma(produto: Produto, d: DadosDeck) -> float:
     """kN/m: força cortante resistente das almas da fôrma, no plano vertical (NBR 14762:2010, 9.8.3), sem contar as mossas."""
     h, t = math.hypot(produto.altura, produto.rampa) * 1000, d.t
@@ -117,7 +124,7 @@ def concretagem(produto: Produto, d: DadosDeck, comprimento: float, apoios, esco
     if not (d.fy and d.modulo and d.inercia):
         return [], ["a fôrma na concretagem: falta no catálogo o fy, o módulo resistente ou a inércia dela"], []
     todos = [x for a, b in zip(apoios, apoios[1:]) for x in np.linspace(a, b, escoras + 2)[:-1]] + [apoios[-1]]
-    v = _Continua(comprimento, todos, E * 1000 * d.inercia * 1e-12)
+    v = _continua(round(float(comprimento), 6), tuple(round(float(x), 6) for x in todos), E * 1000 * d.inercia * 1e-12)
     limites = np.array([b - a if a >= todos[0] - 1e-6 and b <= todos[-1] + 1e-6 else 2 * (b - a) for a, b in v.vaos])      # no balanço, o dobro
 
     def flecha(q: float) -> tuple[float, int]:

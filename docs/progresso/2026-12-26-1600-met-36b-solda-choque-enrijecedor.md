@@ -14,3 +14,5 @@
 Testes: `tests/test_solda_choque_enrijecedor_met36b.py`. Capturas e GIF: `tools/bench/capturar_met36b.py`.
 
 AGUARDA VALIDAÇÃO: ok visual das três ferramentas no 3D.
+
+VALIDADO por Eng. Rodrigo em 26/12/2026.

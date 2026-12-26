@@ -257,7 +257,7 @@ def sugerir(viga: lt.Barra, pilar: lt.Barra, d_max: float = 22.2, como: str = PA
     p.enrijecedores = lt._chapa(0.8 * tf)
     if tampa:
         _sugerir_a_tampa(p, q, d, borda, entre, b, passo)
-    ponta = q.largura_sup if q.largura_sup < b and (tampa or como != SOLDADAS) else 0.0              # a chapa mais larga que a mesa não tem cordão na ponta
+    ponta = q.largura_sup if q.largura_sup < b and como != SOLDADAS else 0.0              # a chapa mais larga que a mesa não tem cordão na ponta
     q.comprimento = folga + 10.0 * math.ceil(max(b, (forca / por_mm - ponta) / 2 if como != PARAFUSADAS or tampa else 0) / 10)
     p.mesas = q
     return p

@@ -597,7 +597,7 @@ def _a_mesma(a: Geometria, b: Geometria) -> bool:
 
 
 # --- o que o elemento vencido leva embora ------------------------------------------------------------------------------
-def _mm(comprimento: str) -> float:
+def em_mm(comprimento: str) -> float:
     """O comprimento do parafuso («2 1/4"» ou «60 mm») em mm."""
     if comprimento.rstrip().endswith("mm"):
         return float(comprimento.replace("mm", "").replace(",", "."))
@@ -654,7 +654,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
             if -NA_CABECA < ao < comprimento + 1.0 and np.linalg.norm(w - ao * v) < 3.0:
                 return True
         return False
-    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, _mm(b.comprimento)))]) for b in d.parafusos]
+    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, em_mm(b.comprimento)))]) for b in d.parafusos]
 
 
 def exatas(edificio):

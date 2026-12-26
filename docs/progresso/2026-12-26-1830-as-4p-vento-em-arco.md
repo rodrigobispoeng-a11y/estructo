@@ -6,6 +6,8 @@
 - Edifício metálico em arco já calculado: reprocessar. A sucção pode inverter o banzo inferior, que passa a pedir travamento.
 - Testes: `tests/test_vento_em_arco_as4p.py`, com as resultantes à mão. O caso «arco» do teste da MET.21c2 passou a ser o de flecha acima da tabela, porque o
   de 1/5 agora se calcula. Capturas: `tools/bench/capturar_as4p.py`.
-- Dúvidas: D-3980 e D-3981 (aberta: largura das pontas na Figura 7-b).
+- Dúvidas: D-3980 e D-3981. A largura das pontas (0,1 do vão) foi lida na Figura 7-b, no PDF da norma. A figura da Tabela 7 abriu o item MET.21m.
 - Revisão: duas rodadas. Corrigidos, com teste: arco abatido ao longo da geratriz e na sucção local, telhado que muda de forma no comprimento, topo plano e
   mansarda lidos como arco, também com terça dupla.
+
+Ok visual do Eng. Rodrigo no cartão, em 26/12/2026.

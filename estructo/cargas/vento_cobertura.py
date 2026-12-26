@@ -39,6 +39,7 @@ TABELA_15 = {0.1: {0.125: (-1.0, -0.4, -0.4, -0.4, -0.4, -0.3), 0.25: (-1.2, -0.
                    1.0: (-1.4, -0.8, -0.9, -0.9, -0.4, -0.4), 5.0: (-1.8, -1.0, -1.1, -1.2, -0.8, -0.7)}}
 TABELA_16 = (-0.8, -0.6, -0.3, -0.2)        # quatro partes iguais de ℓ1, com o vento ao longo da geratriz
 PONTA_DO_ARCO = -1.8                        # Tabela 17: partes A1 e D1, com o vento oblíquo; só para telhas, fixações e terças
+LARGURA_DA_PONTA = 0.1                      # do vão do arco, em cada extremidade do comprimento (Figura 7-b)
 ENSAIADO = (0.5, 3.0)                       # ℓ1/ℓ2 dos modelos das Tabelas 15 a 17
 FOLGA = 1e-3                                # nos limites de f/ℓ2 e h/ℓ2
 NAS_PONTAS_LONGAS = -0.2                    # partes I e J com a/b ≥ 2

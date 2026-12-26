@@ -107,6 +107,11 @@ class Cobertura:
         return self.raio * (1.0 - math.cos(self.abertura))
 
     @property
+    def ponta(self) -> float:
+        """m: a largura das partes A1 e D1 do telhado em arco (Figura 7-b), que lá tem ℓ1 como o vão, porque o vento corre ao longo da geratriz."""
+        return min(vc.LARGURA_DA_PONTA * self.vao, (self.t1 - self.t0) / 2)
+
+    @property
     def abatido(self) -> bool:
         """Arco sem linha na Tabela 15, entre o de 1/10 e o telhado plano."""
         return self.forma == vc.EM_ARCO and self.flecha / self.vao < min(vc.TABELA_15) - vc.FOLGA
@@ -485,7 +490,7 @@ def _cobertura(edificio, u, tercas, panos, base):
 def _ressalvas_do_arco(c: Cobertura) -> list[str]:
     prop = (c.t1 - c.t0) / c.vao
     saida = [f"Vento na {c.nome}: com vento oblíquo, a sucção local nas pontas do telhado chega a cpe {_c(vc.PONTA_DO_ARCO)}. As terças são verificadas "
-             "com ela no primeiro e no último quarto do comprimento; confira à parte as telhas e as fixações. A norma dá estes coeficientes "
+             f"com ela em {_n(c.ponta, 1)} m de cada extremidade; confira à parte as telhas e as fixações. A norma dá estes coeficientes "
              "como orientação e pede estudo especial em edificação de grandes dimensões."]
     if not vc.ENSAIADO[0] < prop < vc.ENSAIADO[1]:
         saida.append(f"Vento na {c.nome}: o comprimento é {_n(prop, 1)} vez(es) o vão, fora da faixa ensaiada, de 0,5 a 3.")
@@ -595,11 +600,11 @@ def _na_faixa(p: Pano, a: float, b: float) -> float:
 
 
 def _acrescimos_do_arco(c: Cobertura, p: Pano, coef: Coeficientes):
-    """Tabela 17: as partes A1 e D1, tomadas nos quartos inteiros das pontas (D-3981). No arco abatido, também as bordas do telhado plano."""
-    quarto, y = (c.t1 - c.t0) / 4, faixa_local(c) if c.abatido else 0.0
+    """Tabela 17: as partes A1 e D1, nas duas extremidades do comprimento (D-3981). No arco abatido, também as bordas do telhado plano."""
+    y = faixa_local(c) if c.abatido else 0.0
     borda = vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h / c.b) if c.abatido else 0.0
     no_beiral = min(1.0, _na_faixa(p, c.s0, c.s0 + y) + _na_faixa(p, c.s1 - y, c.s1))
-    cortes = sorted({c.t0, c.t0 + min(y, quarto), c.t0 + quarto, c.t1 - quarto, c.t1 - min(y, quarto), c.t1})
+    cortes = sorted({c.t0, c.t0 + y, c.t0 + c.ponta, c.t1 - c.ponta, c.t1 - y, c.t1})
     for f0, f1, ce in coef.faixas(p.s, _em_planta(p) / 2):
         for t0, t1 in zip(cortes, cortes[1:]):
             a, b = max(p.t0, f0, t0), min(p.t1, f1, t1)
@@ -607,7 +612,7 @@ def _acrescimos_do_arco(c: Cobertura, p: Pano, coef: Coeficientes):
                 continue
             meio = (a + b) / 2
             longe = min(meio - c.t0, c.t1 - meio)                       # do oitão mais próximo
-            ponta = min(0.0, vc.PONTA_DO_ARCO - ce) if longe < quarto else 0.0
+            ponta = min(0.0, vc.PONTA_DO_ARCO - ce) if longe < c.ponta else 0.0
             na_borda = min(ponta, borda - ce)
             mais = na_borda if longe < y else no_beiral * na_borda + (1.0 - no_beiral) * ponta
             if mais < 0.0:
@@ -716,7 +721,7 @@ def quadro(edificio) -> list[tuple[str, list[tuple[str, str]]]]:
         for k in edificio.vento.casos:
             por_texto.setdefault(c.ce(k.angulo).texto(), []).append(f"{round(math.degrees(k.angulo), 6):g}°")
         if c.forma == vc.EM_ARCO:
-            local = f"cpe {_c(vc.PONTA_DO_ARCO)} no primeiro e no último quarto do comprimento, com vento oblíquo"
+            local = f"cpe {_c(vc.PONTA_DO_ARCO)} em {_n(c.ponta, 1)} m de cada extremidade, com vento oblíquo"
             if c.abatido:
                 local += f"; {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h / c.b))} na faixa de {_n(faixa_local(c), 1)} m junto às bordas"
             saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", local)]))

@@ -103,13 +103,13 @@ def test_resultante_com_o_vento_ao_longo_da_geratriz():
 
 
 def test_succao_local_das_pontas_so_nas_tercas():
-    """Tabela 17: −1,8 nos quartos das pontas. Com o vento a 0°, falta −1,0 no primeiro quarto e −1,6 no último."""
+    """Tabela 17 e Figura 7-b: −1,8 em 0,1 do vão de 10 m, ou 1 m, em cada extremidade. Com o vento a 0°, falta −1,0 na primeira e −1,6 na última."""
     p, e = abobada()
     s, _av = carregado(p, e)
     local, de_qual = vcb.com_succao_local(e, s)
     q = vcb.pressao_dinamica(e, vcb.coberturas(e)[0][0])
     assert de_qual["Vento 0° cpi +0,20"] == "Vento 0° sucção local"
-    assert resultante(local, "Vento 0° sucção local")[2] == pytest.approx(q * B * 5 * (1.0 + 1.6), rel=1e-5)
+    assert resultante(local, "Vento 0° sucção local")[2] == pytest.approx(q * B * 1.0 * (1.0 + 1.6), rel=1e-5)
 
 
 @pytest.mark.parametrize("telhado", [cj.ARCO, cj.ARCO_CURVO])
@@ -224,4 +224,4 @@ def test_quadro_da_tela_e_do_relatorio():
     textos = dict(linhas)
     assert textos["90° e 270°"].endswith("-1,20; -0,70; -0,90; -0,80; -0,30; -0,20")
     assert textos["0° e 180°"] == "ao longo da geratriz: -0,80 de 0,0 a 5,0 m; -0,60 de 5,0 a 10,0 m; -0,30 de 10,0 a 15,0 m; -0,20 de 15,0 a 20,0 m"
-    assert "-1,80" in textos["Só as terças"]
+    assert "-1,80 em 1,0 m de cada extremidade" in textos["Só as terças"]

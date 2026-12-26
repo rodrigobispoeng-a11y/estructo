@@ -222,4 +222,5 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   barra só (D-3737)
 - [x] AS.4p Vento na cobertura em arco: o arco lido das terças, coeficientes da NBR 6123:2023 (Tabelas 15 a 17) nas seis partes do arco e nos quatro
   quartos do comprimento, sucção das pontas nas terças, avisos, quadro da aba Vento e do relatório (D-3980, D-3981)
+- [ ] MET.21m Duas águas pela figura da Tabela 7 da NBR 6123:2023: limite de 2h na faixa de barlavento e o cpe médio de cada zona (D-3078)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

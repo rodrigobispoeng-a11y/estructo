@@ -1508,8 +1508,8 @@ class JanelaBlocoFlexivel(QWidget):
         # Q.7c: as reações da grelha (R3) e da placa (R4) sobre molas contra as do sólido, sob pedido (três malhas)
         self.tab_modelos = QTableWidget(0, 6)
         self.tab_modelos.setObjectName("tabelaModelos")
-        self.tab_modelos.setHorizontalHeaderLabels(["Estaca", "Sólido R5 (kN)", "Grelha R3 (kN)", "Δ R3",
-                                                    "Placa R4 (kN)", "Δ R4"])
+        self.tab_modelos.setHorizontalHeaderLabels(["Estaca", f"Sólido R5 ({uf})", f"Grelha R3 ({uf})", "Δ R3",
+                                                    f"Placa R4 ({uf})", "Δ R4"])
         self.tab_modelos.setToolTip("Δ = (R − R5) / maior R5. R3 e R4 na malha mais fina da convergência (h/2, h/4, "
                                     "h/8). Só compara: o projeto do bloco flexível é pelo sólido.")
         for t in (self.tab_modelos,):
@@ -1608,7 +1608,22 @@ class JanelaBlocoFlexivel(QWidget):
         nome = self.combinacao.currentData()
         self.carga = next(c for c in self.envoltoria.cargas if c.nome == nome)
         self.setWindowTitle(f"Bloco {self.bloco.id} — sólido 3D — {nome}")
+        self._largar_comparacoes()
         self.calcular()
+
+    def _largar_comparacoes(self) -> None:
+        """As comparações feitas sob pedido (grelha e placa, armaduras e topologia) são da combinação anterior: saem da tela
+        até serem pedidas de novo."""
+        self.tab_modelos.setRowCount(0)
+        self.nota_modelos.setText("")
+        self.tab_armaduras.setRowCount(0)
+        if self.topologia is None:
+            return
+        self.topologia = self.trelica_b5 = None
+        self.barras_b5 = []
+        self.tab_b5.setRowCount(0)
+        self.resumo_b5.setText("A combinação mudou: clique em Otimizar para refazer a topologia.")
+        self.vista_topologia.mostrar(None, self.bloco)
 
     def calcular(self) -> None:
         if self.envoltoria is not None:
@@ -1653,11 +1668,11 @@ class JanelaBlocoFlexivel(QWidget):
         t.setRowCount(0)
         escala = max(abs(v) for v in q.colunas["R5"]) or 1.0
         for k, est in enumerate(q.estacas):
-            linha = [est, _fmt(q.colunas["R5"][k])]
+            linha = [est, un.formatar_grandeza(q.colunas["R5"][k], "forca")]
             for nome in ("R3", "R4"):
                 col = q.colunas.get(nome)
                 linha += (["—", "—"] if col is None else
-                          [_fmt(col[k]), f"{_fmt(100 * (col[k] - q.colunas['R5'][k]) / escala)} %"])
+                          [un.formatar_grandeza(col[k], "forca"), f"{_fmt(100 * (col[k] - q.colunas['R5'][k]) / escala)} %"])
             self._linha(t, linha)
         partes = [f"{nome}: máx. {_fmt(100 * d)} % na {e}" for nome, (d, e) in q.diferencas.items()]
         partes += [f"{nome}: {m}" for nome, m in q.motivos.items()]

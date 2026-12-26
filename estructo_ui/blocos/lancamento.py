@@ -17,10 +17,11 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QHeaderView, QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.fundacoes.blocos import arranjos as ar
+from estructo_ui.sapatas.lancamento import _campo
 from estructo_ui.tema import CORES
 
 
@@ -152,16 +153,6 @@ class PreviaBloco(QWidget):
             if not eixos or v - eixos[-1] > 1e-6:
                 eixos.append(v)
         return [min(borda)] + eixos + [max(borda)]
-
-
-def _campo(minimo: float, maximo: float, valor: float, sufixo: str, passo: float = 0.05) -> QDoubleSpinBox:
-    campo = QDoubleSpinBox()
-    campo.setRange(minimo, maximo)
-    campo.setDecimals(2)
-    campo.setSingleStep(passo)
-    campo.setValue(valor)
-    campo.setSuffix(sufixo)
-    return campo
 
 
 class DialogoBloco(QDialog):
@@ -321,16 +312,10 @@ class DialogoBloco(QDialog):
         self.erro_livre.setVisible(livre)
 
     def estacas_livres(self, pontos=None):
-        """Sem argumento: os eixos da tabela [(x, y)] (m; linha com número inválido fica de fora). Com `pontos`:
-        preenche a tabela."""
+        """Sem argumento: os eixos da tabela [(x, y)] (m; a linha com número inválido fica de fora, e `problemas` a recusa).
+        Com `pontos`: preenche a tabela."""
         if pontos is None:
-            saida = []
-            for i in range(self.tabela.rowCount()):
-                try:
-                    saida.append(tuple(float(self.tabela.item(i, k).text().replace(",", ".")) for k in (0, 1)))
-                except (AttributeError, ValueError):
-                    continue
-            return saida
+            return [q for q in map(self._lida, range(self.tabela.rowCount())) if q is not None]
         self._carregando = True
         self.tabela.blockSignals(True)
         self.tabela.setRowCount(0)
@@ -340,12 +325,27 @@ class DialogoBloco(QDialog):
         self._carregando = False
         return None
 
+    def _lida(self, i: int) -> tuple[float, float] | None:
+        """O eixo da linha `i` (m); a célula que ninguém mudou devolve o valor inteiro, não o arredondado da tela. None: número
+        inválido."""
+        try:
+            saida = []
+            for k in (0, 1):
+                item = self.tabela.item(i, k)
+                mostrado, exato = item.data(Qt.ItemDataRole.UserRole) or (None, 0.0)
+                saida.append(exato if item.text() == mostrado else float(item.text().replace(",", ".")))
+            return saida[0], saida[1]
+        except (AttributeError, ValueError):
+            return None
+
     def _linha(self, x: float, y: float) -> None:
         i = self.tabela.rowCount()
         self.tabela.insertRow(i)
         self.tabela.setVerticalHeaderItem(i, QTableWidgetItem(f"E{i + 1}"))
         for k, v in enumerate((x, y)):
-            self.tabela.setItem(i, k, QTableWidgetItem(f"{v:.3f}".replace(".", ",")))
+            item = QTableWidgetItem(f"{v:.3f}".replace(".", ","))
+            item.setData(Qt.ItemDataRole.UserRole, (item.text(), float(v)))
+            self.tabela.setItem(i, k, item)
 
     def _renumerar(self) -> None:
         for i in range(self.tabela.rowCount()):
@@ -375,7 +375,11 @@ class DialogoBloco(QDialog):
         return self.arranjo.currentData()
 
     def problemas(self) -> list[str]:
-        return ar.problemas_livre(self.estacas_livres(), self.diametro.value()) if self.e_livre() else []
+        if not self.e_livre():
+            return []
+        ilegiveis = [f"E{i + 1}" for i in range(self.tabela.rowCount()) if self._lida(i) is None]
+        return ([f"posição inválida em {', '.join(ilegiveis)}"] if ilegiveis else
+                ar.problemas_livre(self.estacas_livres(), self.diametro.value()))
 
     def _atualizar_previa(self, *_args) -> None:
         if getattr(self, "_carregando", False) or not hasattr(self, "previa"):

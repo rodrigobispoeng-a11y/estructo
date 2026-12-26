@@ -923,7 +923,7 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
     if not gravada.get("elementos"):
         if tipo in POR_PECA and str(doc.tipo).startswith("armadura"):         # a caixa da laje ou da viga não diz onde a peça fica
-            avisos.append(f"{nome}: sem lugar no modelo para a armadura (refaça o detalhe; a viga que dobra em planta fica de fora)")
+            avisos.append(f"{nome}: sem lugar no modelo para a armadura (refaça o detalhe; a viga inclinada ou que dobra em planta fica de fora)")
             return True
         return False
     if atual and pd.mudou(gravada, atual):

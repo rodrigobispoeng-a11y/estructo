@@ -101,11 +101,14 @@ def test_repeticao_do_pavimento_e_viga_mudada(engastada):
     assert not [b for b in barras if b.posicao.startswith("capa ")] and any("sem lugar no modelo" in a for a in avisos)
 
 
-@pytest.mark.parametrize("campos", (dict(xs=(0.0, 9.0, 11.0, 18.0), q=35.0), dict(xs=(0.0, 7.0, 14.0), q=45.0, capa_alma_h=0.20), dict(xs=(0.0, 8.0), q=20.0)))
+@pytest.mark.parametrize("campos", (dict(xs=(0.0, 9.0, 11.0, 18.0), q=35.0), dict(xs=(0.0, 7.0, 14.0), q=45.0, capa_alma_h=0.20), dict(xs=(0.0, 8.0), q=20.0),
+                                    dict(xs=(0.0, 6.0, 11.0, 19.0), q=35.0), dict(xs=(0.0, 7.0, 10.0, 17.0, 24.0), q=35.0)))
 def test_sem_barra_atravessada(campos):
-    """Vão curto no meio, duas camadas e viga de um vão só."""
+    """Vão curto no meio, duas camadas, um vão só, duas emendas na mesma barra fina e duas barras que correm só no vão no mesmo canto."""
     docs, _avisos = detalhar.gerar(*_engastada(**campos), ("vigas",))
-    assert not _graves(co.do_documento(_capas(docs)[0]))
+    c = co.do_documento(_capas(docs)[0])
+    assert not _graves(c)
+    assert all([p[0] for p in b.pontos] == sorted(p[0] for p in b.pontos) for b in c.barras if b.pontos[0][1] == b.pontos[-1][1])
 
 
 def test_desenho_antigo_pede_para_refazer(engastada):
@@ -113,3 +116,29 @@ def test_desenho_antigo_pede_para_refazer(engastada):
     del doc.aplicacao["modelo_3d"]
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)
+
+
+def test_grampo_de_ancoragem_deitado_na_ponta(monkeypatch):
+    """U ø10 com a curva a 2,5 cm da face de fora do P1 (−20 + 2,5) e pernas de 40 cm: a curva fica com o eixo 5 mm para dentro, e as pernas a
+    2,5 + 1 + 0,575 da face da viga de 30, com o ø envolvente de 1,15 cm: ± 10,925 do eixo."""
+    from estructo.aplicacoes import viga_capa_desenho as vcd
+    from estructo.colisao import capa_3d
+    from estructo.vigas.armacao import GrampoAncoragem
+    guardado = {}
+
+    def com_grampo(capa, faixas):
+        g = GrampoAncoragem("P1", 1, 10.0, -0.175, 0.225, 1, 40, 25, "superior")
+        capa.armacao.grampos_ancoragem.append(g)
+        capa.armacao.marcas[id(g)] = 99
+        guardado["d"] = original(capa, faixas)
+        return guardado["d"]
+    original = capa_3d.dados
+    monkeypatch.setattr(vcd.capa_3d, "dados", com_grampo)
+    detalhar.gerar(*_engastada(), ("vigas",))
+    barras, _concreto, _contatos = capa_3d.colocar(guardado["d"], "V1")
+    (u,) = [b for b in barras if b.marca == 99]
+    ponta, curva, volta, fim = u.pontos
+    assert (curva[0], volta[0], ponta[0], fim[0]) == pytest.approx((-0.17 - 0.22, -0.17 - 0.22, 0.225 - 0.22, 0.225 - 0.22))
+    assert volta[1] - curva[1] == pytest.approx(0.2185) and (volta[1] + curva[1]) / 2 == pytest.approx(0.15)
+    de_cima = [b for b in barras if b.marca != 99 and b.pontos[0][0] < 0.2]
+    assert all(p[2] - b.bitola / 2000 >= curva[2] + 0.005 for b in de_cima for p in b.pontos[1:])

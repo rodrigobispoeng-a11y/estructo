@@ -220,6 +220,9 @@ def _posicao_da_capa(edificio, d: dict) -> dict:
     return {"elementos": elementos} if elementos else {}
 
 
+MESMA = 1e-4                       # m²
+
+
 def _posicao_dos_paineis(edificio, ap: dict) -> dict:
     """PRE.13m: cada painel π da peça em cada repetição da laje. O que mudou de forma depois do desenho fica de fora."""
     from shapely.affinity import rotate, translate
@@ -250,7 +253,7 @@ def _posicao_dos_paineis(edificio, ap: dict) -> dict:
         girado = translate(rotate(local, 180, origin=(0, 0)), a1, b1)
         falta, (a, b), graus = min(((forma.symmetric_difference(planta).area, canto, g) for forma, canto, g in (
             (no_lugar, (a0, b0), nervura.angulo), (girado, (a1, b1), nervura.angulo + 180.0))), key=lambda v: v[0])   # o recorte pequeno também decide
-        if falta < 0.002 * (x1 + y1):                                                     # as medidas da peça são em mm
+        if falta < 0.001 * (x1 + y1) + MESMA:                                             # as medidas da peça são em mm
             t, w = math.radians(nervura.angulo), math.radians(graus)
             elementos.append({"id": laje_id, "chave": q.id, "pavimento": pav_id, "x": a * math.cos(t) - b * math.sin(t),
                               "y": a * math.sin(t) + b * math.cos(t), "z": q.z0, "cota": "edificio", "angulo": math.atan2(math.sin(w), math.cos(w))})

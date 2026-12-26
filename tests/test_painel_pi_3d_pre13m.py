@@ -103,8 +103,8 @@ def test_tela_recortada_com_o_painel(pronto):
     d["planta"] = [[0.4, 0.0], [8.0, 0.0], [8.0, 2.5], [0.0, 2.5], [0.0, 0.3], [0.4, 0.3]]
     barras, concreto, _contatos = p3.colocar(d)
     fios = [b for b in barras if b.id.startswith("TELA")]
-    assert min(p[0] for b in fios for p in b.pontos if p[1] < 0.31) == pytest.approx(0.42, abs=0.1) and \
-        not [b.id for b in fios for x, y, _z in b.pontos if x < 0.42 - 1e-6 and y < 0.32 - 1e-6]
+    assert {round(min(p[0] for p in b.pontos), 6) for b in fios if "-L#" in b.id and b.pontos[0][1] < 0.31} == {0.42}
+    assert not [b.id for b in fios for x, y, _z in b.pontos if x < 0.42 - 1e-6 and y < 0.32 - 1e-6]
     assert sum(1 for h in concreto if ":mesa" in h.id) == 2
 
 
@@ -145,13 +145,21 @@ def test_o_painel_girado_de_180_graus_e_a_mesma_peca(pronto):
     assert abs(math.remainder(antes["angulo"] - depois["angulo"], 2 * math.pi)) == pytest.approx(math.pi)
 
 
-def test_laje_mudada_tira_o_painel_e_avisa(pronto):
+def test_laje_mudada_avisa(pronto):
     e, pav = pronto
     outro = copy.deepcopy(e)
     laje = outro.pavimentos[1].lajes[0]
     laje.nervura.paineis = laje.nervura.paineis[1:]
     _barras, avisos = barras_do_edificio(outro, solidos_da_laje_na_vista(outro, laje, pav.id), {laje.id: "L1"})
     assert any("mudou de lugar" in a for a in avisos)
+
+
+def test_recorte_pequeno_feito_depois_do_desenho_avisa(pronto):
+    """Recorte de 13 × 13 cm na planta da peça: ela não é mais o painel do modelo."""
+    e, _pav = pronto
+    doc = copy.deepcopy(next(d for d in e.documentos if d.nome == "LP2"))
+    doc.aplicacao["modelo_3d"]["planta"] = [[0.13, 0.0], [8.0, 0.0], [8.0, 2.5], [0.0, 2.5], [0.0, 0.13], [0.13, 0.13]]
+    assert pd.posicao_analitica(e, doc) == {}
 
 
 def test_desenho_antigo_pede_para_refazer(pronto):

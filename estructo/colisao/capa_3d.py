@@ -42,6 +42,7 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
     borda = cob + capa.estribo_mm / 1000.0
     usadas: dict[tuple, int] = {}
     saida: list[dict] = []
+    so_no_vao: set[str] = set()
     for b in arm.barras:
         marca, r = arm.marca(b), b.phi / 2000.0
         apoio = next((a for a in capa.apoios if b.s0 - MESMO <= no_eixo[a.nome] <= b.s1 + MESMO and sum(q[3] == marca for q in a.posicoes)
@@ -55,6 +56,8 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
             meia = largura / 2 - borda - r
             lugares = [(-meia + 2 * meia * (k / (b.qtd - 1) if b.qtd > 1 else 0.5), ent.h - borda - r, True) for k in range(b.qtd)]
         entra = max(0.0, pino / 2000.0 - r) * CANTO                     # a de canto assenta na dobra do estribo (D-383)
+        if apoio is None:
+            so_no_vao |= {f"N{marca}:superior:{len(saida) + k}" for k in range(b.qtd)}
         for u, z, da_camada_de_cima in lugares:
             lado = 0.0 if abs(u) < largura / 2 - borda - r - 0.001 else -math.copysign(1.0, u)
             if da_camada_de_cima:
@@ -62,6 +65,7 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
             saida.append({"id": f"N{marca}:superior:{len(saida)}", "marca": marca, "phi": b.phi, "aco": arm.aco, "uso": "longitudinal",
                           "papel": "longitudinal", "lado": [0.0, lado, -1.0],
                           "pontos": [[round(v * 100.0, 4) for v in q] for q in _pontos(b, b.s0 - zero, b.s1 - zero, centro + u + lado * entra, z)]})
+    _afastar_do_canto([p for p in saida if p["id"] in so_no_vao], saida, centro * 100.0)
     v3._recuar_das_pernas(saida)
     for p in saida:
         p["pontos"] = [list(q) for q in p["pontos"]]                    # listas, como o arquivo do edifício as devolve
@@ -75,6 +79,34 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
             saida.append({"id": f"N{marca}:grampo:{len(saida)}", "marca": marca, "phi": g.phi, "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal",
                           "pontos": [[round(v * 100.0, 4) for v in q] for q in pontos], "sem_engarrafar": True, "encosta_face": "superior"})
     return saida
+
+
+def _afastar_do_canto(do_vao: list[dict], todas: list[dict], centro: float) -> None:
+    """A barra que corre só no vão sai do canto (cm) quando outra corre inteira ao lado dela ali, ou quando já há duas emendadas: o canto
+    recebe uma barra e a emenda dela. Vai para dentro, até a primeira posição com folga para a vizinha e a emenda da vizinha."""
+    def env(p) -> float:
+        return b3.diametro_envolvente(p["phi"]) / 10.0
+
+    def trecho(p) -> tuple[float, float]:
+        xs = [q[0] for q in p["pontos"]]
+        return min(xs), max(xs)
+
+    for p in sorted(do_vao, key=lambda p: (trecho(p)[1] - trecho(p)[0])):              # a mais curta é a que sai
+        (a, b), y, z = trecho(p), p["pontos"][0][1], p["pontos"][-1][2]
+        ao_lado = [(o, *trecho(o)) for o in todas if o is not p and min(b, trecho(o)[1]) > max(a, trecho(o)[0]) + MESMO
+                   and abs(o["pontos"][len(o["pontos"]) // 2][2] - z) < (env(o) + env(p)) / 2]
+        no_canto = [(o, c, d) for o, c, d in ao_lado if abs(o["pontos"][0][1] - y) < (env(o) + env(p)) / 2]
+        inteira = any((c <= a + MESMO and d >= b - MESMO) for _o, c, d in no_canto)
+        tres = any(min(b, d, f) > max(a, c, e) + MESMO for k, (_o, c, d) in enumerate(no_canto) for _q, e, f in no_canto[k + 1:])
+        if not (inteira or tres):
+            continue
+        for k in range(1, int(abs(y - centro) / 0.1) + 1):
+            novo = y + math.copysign(0.1 * k, centro - y)
+            if all(abs(o["pontos"][0][1] - novo) >= (env(o) + env(p)) / 2 + min(env(o), env(p)) for o, _c, _d in ao_lado) and \
+                    abs(novo - centro) >= env(p):                                       # a simétrica dela vem do outro lado
+                for q in p["pontos"]:
+                    q[1] = round(novo, 4)
+                break
 
 
 def _pontos(b, x0: float, x1: float, y: float, z: float) -> list[tuple]:

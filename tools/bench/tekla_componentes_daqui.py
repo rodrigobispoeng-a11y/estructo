@@ -4,7 +4,7 @@ conferir a tabela de `enviar_componentes`. Não salva o modelo e só tira o que 
 
     python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda]
 
-`--segunda` (TK.5e): a perna da solda, as talas das mesas, a viga inclinada e a numeração das soldas dos componentes que faltam.
+`--segunda` (TK.5e): a perna da solda, as talas das mesas, a viga inclinada, a viga em viga com recorte (TK.5f) e a numeração das soldas dos componentes que faltam.
 """
 import copy
 import json
@@ -50,6 +50,8 @@ SEGUNDA = (
     *((n, nome, caso, PERNA, ()) for n, nome, caso in ((144, "End plate", "na alma"), (144, "End plate", "na mesa"), (146, "Shear plate simple", "na alma"),
                                                        (1042, "Base plate", "base"), (1003, "Stiffeners", "enrijecedor"))),
     *((n, nome, "inclinada", (LINHAS_INCLINADAS[n],), ({**DE_CIMA, "lba": 100.0},)) for n, nome in ((144, "End plate"), (146, "Shear plate simple"))),
+    # TK.5f: a viga que chega a outra viga, com as mesas recortadas
+    *((n, nome, "viga em viga", ({"espessura": 16.0}, *PERNA), ()) for n, nome in ((144, "End plate"), (29, "End plate"), (146, "Shear plate simple"))),
     (77, "Splice connection", "emenda", ({"t_alma": 16.0}, {"t_mesa": 16.0}), tuple({f"tpl{n}": 17.0} for n in (2, 3, 6, 7, 8, 9, 10))),
     *((n, nome, caso, (), TODAS_AS_SOLDAS) for n, nome, caso in (
         (128, "Welded column with stiffeners", "na mesa"), (31, "Welded column", "na mesa"), (29, "End plate", "na alma"), (101, "End plate", "na alma"),
@@ -156,6 +158,8 @@ def main():
             print(numero, nome, posto, flush=True)
             leitura = do_teste.ler()
             tudo[-1]["leitura"] = leitura
+            if caso == "viga em viga":
+                print("  cortes da viga:", [q.get("cortes") for q in leitura["pecas"] if q["guid"] in outras], flush=True)
             aqui, avisos = tekla_para_edificio(leitura)
             print("  aqui:", [(x.nome, x.tipo, x.parametros) for x in aqui.ligacoes_metalicas] or avisos, flush=True)
             etapas = [] if "--sem-sondar" in sys.argv else [lambda g=posto["guid"], q=sondas, p=passos: sondar(do_teste, g, q, p)]

@@ -558,6 +558,15 @@ def test_no_com_escolha_que_deixa_viga_sem_apoio_ou_invertida_avisa():
     assert len(a) == 1 and "a V3 fica sem apoio definido" in a[0]
 
 
+def test_escolhas_que_se_contrariam_no_no_avisam():
+    """D-3797: a V1 se apoia na V3 por escolha e a V2 na V1, no mesmo nó: a V1 não pode receber e se apoiar. Vale uma, a outra avisa."""
+    vigas = [_viga("V1", (-300, 0), (300, 0), h=60.0, apoios=["V3"]), _viga("V2", (0, 0), (200, 200), h=60.0, apoios=["V1"]),
+             _viga("V3", (0, 0), (0, -300), h=30.0)]
+    assert _papeis(*vigas) == {("V1", "V2"), ("V1", "V3")}
+    (a,) = _avisos_do_no(*vigas)
+    assert "a escolha V1 apoiada em V3 não vale" in a
+
+
 def test_aviso_diz_mais_alta_so_da_mais_alta():
     """D-991: a V1 (h 60) recebe a V2 (h 40) no canto, com o aviso da mais alta; a V2 escolhida para receber a V4 (h 30), com a V1 no
     mesmo canto, não ganha esse texto."""

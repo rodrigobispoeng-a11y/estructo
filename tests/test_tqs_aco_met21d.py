@@ -2,9 +2,11 @@
 
 Oráculos: medidas do catálogo da Gerdau (W 310 × 38,7: 310 × 165 × 5,8 × 9,7 mm; W 200 × 35,9: 201 × 165 × 6,2 × 10,2 mm) passadas a
 cm, e fy/fu do ASTM A572 Gr. 50 (345/450 MPa)."""
+import contextlib
 import json
 import math
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -309,7 +311,7 @@ def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, err
     assert feitas == chamadas
 
 
-def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path):
+def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path, monkeypatch):
     """D-3850: 4 pilares com 10.000 tf na grelha (40.022,41 tf), sem o cálculo da carga deles, é erro; com ele, ou com 431,60 tf, não."""
     m, _ = _modulos()
     linha = " Somatória de cargas verticais.(barras). {:>9.2f} tf      (só vigas)\r\n"
@@ -320,6 +322,13 @@ def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path):
         (tmp_path / nome / "GREFOR.LST").write_bytes(texto.encode("cp1252"))
     erro = m.carga_provisoria(tmp_path)
     assert erro.startswith("Ruim:") and "10.000 tf" in erro and "Boa" not in erro and "Torre" not in erro
+    monkeypatch.setattr(m, "_vigia", lambda _pasta: contextlib.nullcontext(SimpleNamespace(fechadas=[])))
+    tarefa = type("T", (), {"FOLDER_FRAMES": 0, "__init__": lambda self, *a, **k: None})
+    exec_tqs = SimpleNamespace(Job=lambda: SimpleNamespace(EnterTask=lambda _t: None, Execute=lambda: None), TaskFolder=tarefa,
+                               TaskGlobalProc=tarefa)
+    monkeypatch.chdir(tmp_path)
+    assert m.processar(exec_tqs, "EST-X", tmp_path, plantas_prontas=True) == erro
+    assert m.processar(exec_tqs, "EST-X", tmp_path) is None                    # no lote normal o TQS calcula a carga
     (tmp_path / "Ruim" / "GREFOR.LST").unlink()
     assert m.carga_provisoria(tmp_path) is None
 

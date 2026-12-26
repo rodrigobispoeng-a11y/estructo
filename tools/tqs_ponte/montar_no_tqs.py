@@ -533,7 +533,10 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                 else:
                     avisos.append(f"{planta}: cruzamento {onde} sem apoio escolhido no Estructo e vigas iguais; defina no TQS quem "
                                   "recebe quem")
-        for v in {q["nome"]: q for p in pares for q in p[:2]}.values():
+        no_no = {q["nome"]: q for p in pares for q in p[:2]}
+        avisos += [f"{planta}: a escolha {a} apoiada em {r} não vale no nó ({x:g}; {y:g}): contraria outro apoio escolhido ali; defina no "
+                   "TQS (D-3797)" for a, v in no_no.items() for r in v.get("apoios", ()) if r in no_no and (r, a) not in resolvidos]
+        for v in no_no.values():
             if v["nome"] not in papel and papel:
                 avisos.append(f"{planta}: a {v['nome']} fica sem apoio definido no nó ({x:g}; {y:g}), com outras vigas; defina no TQS "
                               "(D-3797)")

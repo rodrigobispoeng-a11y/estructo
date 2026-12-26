@@ -50,6 +50,7 @@ FECHA = 0.02                         # da força do piso: o erro do equilíbrio 
 PEQUENA = 0.02                       # da força do piso: o cortante que pode sobrar onde não há laje
 ENCOSTA = 0.60                       # m, do eixo do pilar à laje: o pilar de canto com a laje na face da viga
 NA_LAJE = 0.05                       # m, do nó da viga à laje com as vigas dela
+MESMO_NIVEL = 0.01                   # m, entre lajes do mesmo piso
 FRESTA = 0.0025                      # m, a metade da folga de desenho entre a laje e a viga que se fecha
 TOL = 1e-6
 RIGIDO = "portico_diafragma_mestre_escravo"
@@ -80,6 +81,7 @@ class Trecho:
     dispensa: float                  # kN/m, sem tela
     limite: float                    # kN/m, com ela: as bielas da capa; sem capa, a própria dispensa
     sem_capa: str = ""               # GRAUTE ou CONECTORES
+    deslocado: bool = False          # algum conector saiu do lugar por um recorte ou furo
     conectores: tuple = ()           # (força vertical por metro / resistência, resistência ao longo da junta em kN, distância de agora), de cada painel
 
     def passo(self, v: float) -> float:
@@ -120,6 +122,7 @@ class Diafragma:
     onde_tela: tuple = ()            # PRE.23j: ((s0, s1), …), as faixas de través ao vento em que a junta passa da dispensa
     pedaco: int = 0                  # PRE.23l: 1, 2, … na laje em pedaços separados
     sem_capa: str = ""               # GRAUTE ou CONECTORES, na junta mais solicitada
+    deslocado: bool = False          # com conector fora do lugar por um recorte ou furo: a distância que serve não se sabe de antemão
     passo: float = 0.0               # m, entre os conectores, quando os de agora não servem; 0: só com capa
     viga: str = ""                   # a viga mais solicitada entre o pedaço e o resto do piso
     viga_kn: float = 0.0
@@ -196,7 +199,7 @@ def nos_conectores(conectores) -> Trecho | None:
     if any(x is None or x.espacamento <= 0.0 or x.rd_horizontal <= 0.0 for x, _a in conectores):
         return None
     leva = min(max(1.0 - (a := trecho or x.vd / x.v) * x.v / x.rd_vertical, 0.0) * x.rd_horizontal / a for x, trecho in conectores)
-    return Trecho(leva, leva, CONECTORES, tuple(dict.fromkeys((x.v / x.rd_vertical, x.rd_horizontal, x.espacamento) for x, _a in conectores)))
+    return Trecho(leva, leva, CONECTORES, any(a for _x, a in conectores), tuple(dict.fromkeys((x.v / x.rd_vertical, x.rd_horizontal, x.espacamento) for x, _a in conectores)))
 
 
 # --- pórtico -------------------------------------------------------------------------------------------------------------
@@ -380,11 +383,18 @@ class Piso:
         # a laje solta, sem painel, não participa
         self.tudo = unary_union([q for q in getattr(inteira, "geoms", [inteira]) if any(q.intersects(p) for p, _c in self.capas)])
         self.fck = float(edificio.fck_do_pavimento(pavimento))
+        self.rebaixos = [(Polygon(x.contorno).buffer(0), float(x.rebaixo)) for x in lidas]
 
     @property
     def pedacos(self) -> list:
         """Os corpos separados, da esquerda para a direita e de baixo para cima."""
         return sorted(getattr(self.tudo, "geoms", [self.tudo]), key=lambda p: (round(p.bounds[0], 2), round(p.bounds[1], 2)))
+
+    @property
+    def em_niveis(self) -> bool:
+        """Se há lajes em níveis diferentes: a junta entre elas é um degrau, e a força não passa de uma à outra no plano."""
+        deles = [z for p, z in self.rebaixos if self.tudo.intersection(p).area > 1e-6]
+        return bool(deles) and max(deles) - min(deles) > MESMO_NIVEL
 
     def so(self, numero: int) -> Piso:
         """Só o pedaço `numero` (1, 2, …); 0: o piso inteiro."""
@@ -542,6 +552,8 @@ def _conectores_sem_capa(projeto, edificio) -> dict:
 
 
 def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: float, baixo, cima, base: Diafragma, pedaco: Pedaco | None) -> Diafragma:
+    if piso.em_niveis:
+        return replace(base, motivo="as lajes do piso estão em níveis diferentes: o degrau entre elas não passa a força no plano")
     if None in trechos:
         return replace(base, motivo=SEM_CONECTOR)
     if pedaco is not None and pedaco.motivo:
@@ -606,7 +618,7 @@ def _na_junta(x: Diafragma, t: Trecho, vd: float, v: float) -> Diafragma:
     if (x.dispensa > 0.0 or x.junta > 0.0) and ordem(v, t.dispensa, t.limite) <= ordem(x.junta, x.dispensa, x.biela):
         return x
     falta = t.sem_capa == CONECTORES and v > t.limite * (1.0 + TOL)
-    return replace(x, vd=vd, junta=v, dispensa=t.dispensa, biela=t.limite, sem_capa=t.sem_capa, passo=t.passo(v) if falta else 0.0)
+    return replace(x, vd=vd, junta=v, dispensa=t.dispensa, biela=t.limite, sem_capa=t.sem_capa, passo=t.passo(v) if falta and not t.deslocado else 0.0, deslocado=t.deslocado)
 
 
 def _unidas(faixas) -> tuple:
@@ -627,7 +639,8 @@ def situacao(d: Diafragma) -> str:
     if not d.ok and d.sem_capa == GRAUTE:
         texto = "não atende: o graute das juntas não leva a força; preveja a capa"
     elif not d.ok and d.sem_capa == CONECTORES:
-        texto = ("não atende com os conectores das mesas: " + (f"limite a {_n(d.passo)} m, nos critérios, a distância entre eles" if d.passo else "preveja a capa"))
+        texto = ("não atende com os conectores das mesas: " + (f"limite a {_n(d.passo)} m, nos critérios, a distância entre eles" if d.passo else
+                 "há conector fora do lugar por recorte ou furo; reduza a distância entre eles, nos critérios, ou preveja a capa" if d.deslocado else "preveja a capa"))
     elif not d.ok:
         texto = "não atende: a capa não leva a compressão; aumente a espessura dela"
     elif d.tela > 0.0:

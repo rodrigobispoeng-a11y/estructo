@@ -51,7 +51,10 @@ def test_conector_com_a_vertical_e_a_do_plano():
     t = dg.nos_conectores([(x, None)])
     assert t.dispensa == t.limite == pytest.approx(12.0)
     assert t.passo(20.0) == pytest.approx(0.60) and t.passo(40.0) == 0.0
-    assert dg.nos_conectores([(x, None), (x, 1.5)]).dispensa == pytest.approx(5.333, abs=1e-3)
+    fora = dg.nos_conectores([(x, None), (x, 1.5)])
+    assert fora.dispensa == pytest.approx(5.333, abs=1e-3) and fora.deslocado and not t.deslocado
+    d = dg._na_junta(dg.Diafragma("Piso", 1, "0°"), fora, 60.0, 10.0)
+    assert not d.ok and "reduza a distância" in dg.situacao(d)
     assert dg.nos_conectores([(x, None), (None, None)]) is None
     assert dg.nos_conectores([(jp.Conector(0.0, 9.0, 5.0, 20.0, 0.35), None)]) is None
 
@@ -195,3 +198,13 @@ def test_repeticoes_com_laje_diferente():
     pav.lajes[1].excecoes[pt.chave(pav.id, 2)] = {"contorno": [(10, 0), (18, 0), (18, 8), (10, 8)]}
     docs, avisos = dgd.documentos(projeto, e, dg.verificar(projeto, e))
     assert docs == [] and "muda entre as repetições" in avisos[0]
+
+
+def test_lajes_em_niveis_diferentes():
+    """O vão do meio 1 m abaixo: o piso não é um corpo só. Sozinha no nível dela, com um vazio entre, cada laje volta a ser conferida."""
+    projeto, e, pav = galpao()
+    pav.lajes[1].rebaixo = 1.0
+    assert all("níveis diferentes" in d.motivo for d in dg.verificar(projeto, e))
+    del pav.lajes[1]
+    pav.lajes[1].rebaixo = 1.0
+    assert not any(d.motivo for d in dg.verificar(projeto, e))

@@ -363,6 +363,7 @@ def test_chegada_larga_reprova_a_parede_fina():
     assert max(q.aproveitamento for x in _verificar(e, c).values() for q in x.verificacoes if q.nome == nome) > 1.0
     _p, e = _predio()
     c = _alinhada(e, chegada=math.pi / 2, poste="TC 168,30 × 9,50")
+    assert _s(e, c)[0].piso is not None
     assert not [q for x in _verificar(e, c).values() for q in x.verificacoes if q.nome == nome]
 
 
@@ -388,7 +389,11 @@ def test_pilar_no_lugar_da_chegada(x, ligada):
 def test_chegada_larga_demais_diz_o_que_mudar():
     _p, e = _predio()
     s, _v = _s(e, _alinhada(e, chegada=math.radians(110)))
-    assert s.piso is None and any("a chegada é larga demais" in a for a in s.avisos)
+    dito = next(a for a in s.avisos if "a chegada é larga demais" in a)
+    assert s.piso is None
+    ate = int(dito.split("use até ")[1].split("°")[0])
+    _p, e = _predio()
+    assert not any("larga demais" in a for a in _s(e, _alinhada(e, chegada=math.radians(ate)))[0].avisos)
 
 
 def test_borda_da_viga_com_a_chegada_torta():

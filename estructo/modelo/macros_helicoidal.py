@@ -272,7 +272,7 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
     partes = max(3, math.ceil((math.tan(min(a1 - rumo, GIRO_NA_FRENTE)) - math.tan(max(a0 - rumo, -GIRO_NA_FRENTE))) * longe / PAINEL - 1e-6))
     angulos = [a0 + (a1 - a0) * i / partes for i in range(partes + 1)]
     if a1 - a0 > 2 * GIRO_NA_FRENTE + 1e-6:
-        s.avisos.append(nada + f"a chegada é larga demais para uma viga só; use até {_br(math.degrees(2 * GIRO_NA_FRENTE - v['sobrepoe'] / s.R), 0)}°.")
+        s.avisos.append(nada + f"a chegada é larga demais para uma viga só; use até {math.floor(math.degrees(2 * GIRO_NA_FRENTE - v['sobrepoe'] / s.R))}°.")
         return
     if rumo < a1 - GIRO_NA_FRENTE - 1e-6 or rumo > a0 + GIRO_NA_FRENTE + 1e-6:
         s.avisos.append(nada + f"gire o começo da escada em {_br(math.degrees(s.sentido * (rumo - meio)), 0)}° para ela olhar para a viga.")
@@ -308,7 +308,7 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
     if t[0] > -canto or t[1] < canto:
         s.avisos.append(nada + "a viga acaba antes da chegada.")
         return
-    if nome := _no_caminho(edificio, s, minhas, rumo, longe, canto):
+    if nome := _no_caminho(edificio, s, minhas, rumo, longe, canto, v["h_topo"] / 1000 + 0.02):
         s.avisos.append(nada + f"o pilar {nome} está no lugar dela.")
         return
     g.nervuras[:] = angulos
@@ -324,12 +324,12 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
         s.avisos.append(f"a passagem da chegada ficou com {_br(100 * passagem, 0)} cm; aumente o ângulo dela.")
 
 
-def _no_caminho(edificio, s: Helicoidal, minhas: set, rumo: float, longe: float, canto: float) -> str:
-    """O nome do pilar que a chegada atravessaria, do poste à face da viga e até `canto` m de cada lado."""
+def _no_caminho(edificio, s: Helicoidal, minhas: set, rumo: float, longe: float, canto: float, desce: float) -> str:
+    """O nome do pilar que a chegada atravessaria, do poste à face da viga e até `canto` m de cada lado, nos `desce` m abaixo do piso."""
     from shapely.geometry import Polygon
 
     from estructo.geometria.solidos import solidos_do_pilar
-    baixo, alto = float(s.O[2]) + s.H - 0.40, float(s.O[2]) + s.topo
+    baixo, alto = float(s.O[2]) + s.H - desce, float(s.O[2]) + s.topo
     chegada = Polygon([(s.O + n * s.rumo(rumo) + t * s.de_lado(rumo))[:2] for n, t in ((0.0, 0.0), (longe, -canto), (longe, canto))])
     for pilar in edificio.pilares:
         if math.dist((pilar.x, pilar.y), s.O[:2]) > s.R + 6.0:

@@ -9,5 +9,6 @@
 - Parâmetros novos no grupo «Piso de cima» da macro. Capturas: `tools/bench/capturar_as10d.py`.
 - 1ª revisão independente: reprovada, e corrigido o que ela achou. A carga do pé não entrava nos painéis alveolares e π; a parede do poste não se conferia com três ou mais
   nervuras juntas (a 60° e com a parede padrão, agora reprova); a nervura alta descia no degrau de baixo; a chegada atravessava pilar; a borda dos chumbadores com a chegada torta.
+- 2ª revisão independente: aprovada. Acertados o limite arredondado da chegada larga e a faixa de altura em que um pilar atrapalha.
 
 Pendências: a sobrecarga de um lado só e a força no corrimão ainda não viram casos do edifício; a flexão de lado e a torção da viga ficam em aviso.

@@ -103,7 +103,7 @@ def montar(s: mm.Marinheiro, v: dict) -> tuple[Modelo, dict]:
         x = f.face
         if f.travessa:
             x += secoes[TRAVESSA].b / 2
-            presos = {f.eixo + lado * _na_travessa(f): lado for lado in (1, -1)}
+            presos = {_na_travessa(s, f, braco, lado): lado for lado in (1, -1)}
             m.linha(TRAVESSA, [(x, y, f.z) for y in sorted({s.y, -s.y, *presos}, reverse=True)], secoes[TRAVESSA], para_cima)
             m.presos.update({m.no(x, y, f.z): (k, lado) for y, lado in presos.items()})
             if f.parafusos:
@@ -366,9 +366,10 @@ class Resolvida:
     apoios: dict[int, object]                                # fixação → o prisma do perfil que a segura
     com_giro: bool
 
-    def parafuso(self, k: int) -> float:
-        """m do eixo do pilar a cada ponto em que a travessa se prende."""
-        return _na_travessa(self.s.fixacoes[k])
+    def na_travessa(self, k: int, lado: int) -> float:
+        """m do eixo do pilar ao ponto em que a travessa se prende, daquele lado."""
+        f = self.s.fixacoes[k]
+        return _na_travessa(self.s, f, self.secoes[BRACO], lado) - f.eixo
 
     def tracao_da_travessa(self, F, M) -> float:
         """kN num parafuso dela, com a ação da escada no nó: o binário entre ele e a borda do U, e a força vertical na meia largura do U."""
@@ -376,9 +377,11 @@ class Resolvida:
         return abs(float(F[0])) + 1000 * (abs(float(M[1])) + abs(float(F[2])) * trav.b / 2 + abs(float(M[2]))) / (500 * trav.h)
 
 
-def _na_travessa(f: mm.Fixacao) -> float:
-    """O parafuso, o meio da mesa que fica de topo para ela ou, na face soldada, 50 mm."""
-    return f.parafusos / 1000 or (sum(f.mesas) / 2 if f.mesas else 0.05)
+def _na_travessa(s: mm.Marinheiro, f: mm.Fixacao, braco: SecaoAco, lado: int) -> float:
+    """y em que a travessa se prende: no parafuso, no meio da mesa que fica de topo para ela ou, na face soldada, a 50 mm do eixo do pilar. A menos de meia largura do
+    braço, os dois contam no mesmo ponto: o toco entre eles não trabalha como barra."""
+    y = f.eixo + lado * (f.parafusos / 1000 or (sum(f.mesas) / 2 if f.mesas else 0.05))
+    return next((q for q in (s.y, -s.y) if abs(y - q) <= braco.b / 2), y)
 
 
 def resolvida(edificio, c, gamas: dict) -> Resolvida:
@@ -391,7 +394,7 @@ def resolvida(edificio, c, gamas: dict) -> Resolvida:
         feitas = mm.escada_marinheiro(c, v, edificio)
     except cj.ConjuntoInvalido:                              # o perfil que a segurava saiu do lugar
         raise SemConta("resistência; aplique a macro de novo") from None
-    if not _como_na_macro(c, feitas, {x.id: x for x in (*edificio.barras_metalicas, *edificio.chapas_metalicas)}):
+    if not _como_na_macro(c, feitas, {x.id: x for x in (*edificio.barras_metalicas, *edificio.chapas_metalicas)}) or not _parafusos_da_macro(edificio, c, feitas):
         raise SemConta("resistência, porque as peças não estão como a macro as faz; aplique a macro de novo")
     m, secoes = montar(s, v)
     peso = {n: (0.0, 0.0, -gamas["gama_peso_proprio"] * q, 0.0, 0.0, 0.0) for n, q in m.peso.items()}
@@ -532,6 +535,12 @@ def _como_na_macro(c, feitas, por_id) -> bool:
             return False
     return all((x := por_id.get(c.criadas.get(k))) is not None and x.espessura == q.espessura and x.contorno == q.contorno and math.dist(x.origem, q.origem) < 1e-4
                for k, q in feitas.feito.chapas.items())
+
+
+def _parafusos_da_macro(edificio, c, feitas) -> bool:
+    achados = {g.id: g.lugares for g in edificio.parafusos_metalicos}
+    return all(len(q := achados.get(c.criadas.get(k), ())) == len(g.lugares) and all(math.dist(a, b) < 1e-4 for a, b in zip(q, g.lugares))
+               for k, g in feitas.feito.parafusos.items())
 
 
 def _solda_do_degrau(f: np.ndarray, s: SecaoAco, poste: SecaoAco, fw: float) -> Conferencia:

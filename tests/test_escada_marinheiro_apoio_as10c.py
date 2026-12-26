@@ -287,6 +287,37 @@ def test_travessa_alcanca_o_pilar_alto():
         assert r["EM1-apoio P1"].verificacoes and any(q.nome == "Solda da travessa no pilar" for q in r["EM1-fixação"].verificacoes)
 
 
+@pytest.mark.parametrize("lado", [cj.A_DIREITA, cj.A_ESQUERDA])
+def test_meio_da_escada_na_ponta_da_mesa(lado):
+    """A 115 mm do eixo do HP 250, o meio da escada cai na espessura de uma mesa (112,3 a 123): entre as mesas só há a alma, e a travessa leva solda."""
+    _p, e = _galpao(2)
+    c = _por(e, cj.MARINHEIRO, [(0.0, 0.115, 0.0), (0.0, 0.115, 6.0)], lado=lado, fixacao=cj.NO_PERFIL)
+    assert "PT1" not in c.criadas and "ST1" in c.criadas
+
+
+@pytest.mark.parametrize("perfil, y", [("W 530 × 72,0", 0.0), ("VS 800 × 173", 0.133)])
+def test_mesa_junto_do_braco(perfil, y):
+    """A mesa a poucos milímetros do braço conta no mesmo ponto: sem isso, o toco entre os dois levava à torção o momento do braço (0,78 e 1,54)."""
+    _p, e = _galpao(2)
+    for q in e.pilares:
+        q.lances[0].perfil = perfil
+    c = _por(e, cj.MARINHEIRO, [(0.0, y, 0.0), (0.0, y, 6.0)], lado=cj.A_DIREITA, fixacao=cj.NO_PERFIL)
+    x = am.resolvida(e, c, GAMAS)
+    assert any(abs(abs(x.m.nos[n][1]) - 0.255) < 1e-6 for n in x.m.presos)
+    r = {q.nome: q for q in am.verificar(e, c, lambda _n: A572, GAMAS, {})}
+    assert next(q for q in r["EM1-fixação"].verificacoes if q.nome == "Tensão na travessa").aproveitamento < 0.35
+
+
+def test_parafusos_fora_do_lugar_da_macro():
+    """Os parafusos que uma versão antiga pôs no meio da escada, e não do pilar, tiram a conta e pedem a macro de novo."""
+    _p, e = _galpao(2)
+    c = _por(e, cj.MARINHEIRO, [(0.08, 0.0, 0.0), (0.08, 0.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL)
+    g = next(q for q in e.parafusos_metalicos if q.id == c.criadas["PT1"])
+    g.lugares = [(x + 0.08, y, z) for x, y, z in g.lugares]
+    faltas: dict = {}
+    assert am.verificar(e, c, lambda _n: A572, GAMAS, faltas) == [] and any("aplique a macro de novo" in t for _k, t in faltas)
+
+
 def test_travessa_de_mesa_a_mesa():
     """Girando, a travessa do VS 800 é biapoiada nas mesas: o momento nela, onde o braço chega, é a reação da mesa vezes 0,3875 − 0,255 = 0,1325 m."""
     _p, e = _galpao(2)

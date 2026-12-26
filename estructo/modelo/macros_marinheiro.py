@@ -219,7 +219,8 @@ def _nos_perfis(s: Marinheiro, c, v: dict, edificio, recuo: float, poste) -> Non
         for z in novas:
             for z0, z1, x, frente, q in pilares:
                 if z0 + 0.06 <= z <= z1 - 0.06:
-                    escolhidas.append(Fixacao(z, frente, q.id, True, _no_pilar(q, v, frente - x), 0.0, float((q.origem - s.O) @ s.w), _mesas_de_topo(q, s.n)))
+                    mesas = _mesas_de_topo(q, s.n)
+                    escolhidas.append(Fixacao(z, frente, q.id, True, _no_pilar(q, v, frente - x, mesas is not None), 0.0, float((q.origem - s.O) @ s.w), mesas))
                     break
     s.fixacoes = sorted(escolhidas, key=lambda f: f.z)
     zs = [0.0, *(f.z for f in s.fixacoes)]
@@ -251,11 +252,12 @@ def _na_viga(q, v: dict) -> tuple[float, float]:
     return (_ate_o_parafuso(v, braco.b), alta) if alta >= braco.h + 20.0 else (0.0, 0.0)
 
 
-def _no_pilar(q, v: dict, recuo: float) -> float:
-    """mm do eixo do pilar a cada parafuso da travessa: no meio de cada aba do I. A alma ou a mesa que fica atrás da ponta das abas leva solda."""
+def _no_pilar(q, v: dict, recuo: float, de_topo: bool) -> float:
+    """mm do eixo do pilar a cada parafuso da travessa: no meio de cada aba do I. A alma ou a mesa que fica atrás da ponta das abas leva solda; `de_topo`: a
+    alma está de frente, mesmo que o meio da escada caia na ponta de uma aba."""
     from estructo.aco.fabricacao import PARAFUSOS
     p, d = perfil(q.nome), PARAFUSOS[v["diametro"]][0]
-    if v["prender"] != cj.PARAFUSADO or p.forma != "I" or recuo > 0.002 or min(p.b / 4, p.b / 4 - p.tw / 2) < 1.25 * d:
+    if v["prender"] != cj.PARAFUSADO or p.forma != "I" or de_topo or recuo > 0.002 or min(p.b / 4, p.b / 4 - p.tw / 2) < 1.25 * d:
         return 0.0
     return p.b / 4
 

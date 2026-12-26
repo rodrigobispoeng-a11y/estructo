@@ -311,7 +311,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     def conferir(forcas):
         F = sum(a for a, _m in forcas.values())
         # no eixo do pilar, na face dele: os nós ficam a meia largura do U dela
-        M = sum(m + np.cross((trav.b / 2, lado * x.parafuso(k), 0.0), a) for lado, (a, m) in forcas.items())
+        M = sum(m + np.cross((trav.b / 2, x.na_travessa(k, lado), 0.0), a) for lado, (a, m) in forcas.items())
         perfil, da_solda = [], []
         if linhas is not None:
             da_solda.append(grupo_de_filetes("Solda da travessa no pilar", linhas, F, M, perna_na_dobra(solda[0], v["travessa"]), solda[1]))

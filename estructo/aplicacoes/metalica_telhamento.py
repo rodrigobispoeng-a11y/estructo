@@ -979,8 +979,11 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
     for texto, trechos in alvos.items():                     # do trecho mais comprido; não havendo lugar livre, de outro ponto da peça
         trechos.sort(key=lambda t: (-t[0], t[1], t[2]))
         alvos[texto] = [tuple(np.add(a, np.subtract(b, a) * u)) for u in (0.5, 0.25, 0.75) for n, a, b in trechos[:3] if n >= 0.5 * trechos[0][0]]
-    for texto, pontos in sorted(alvos.items(), key=lambda i: i[1][0]):
+    da_calha = f"  {ar.NOMES[ar.CALHA].upper()}" if c.titulo == COM_CALHA else None
+    for texto, pontos in sorted(alvos.items(), key=lambda i: (da_calha is not None and not i[0].endswith(da_calha), i[1][0])):
         _chamar(f, oc, [texto], pontos, c.meia)
+        if da_calha and texto.endswith(da_calha):            # dentro da calha só a chamada dela
+            oc.caixa(*f.p((x0 + 1.0, fundo + 1.0)), *f.p((x1, fora)))
     return f.caixa(f.objetos[desde:])
 
 

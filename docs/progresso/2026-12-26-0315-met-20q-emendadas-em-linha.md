@@ -5,6 +5,7 @@
 - As barras que o comando de dividir deixa em linha entram na mesma regra.
 - Testes em `tests/test_verificacao_metalica_met21.py`: a barra inteira contra as partes e o momento crítico do balanço.
 - Bloqueio: o revisor reprovou nas três rodadas. As duas primeiras foram corrigidas (transversal que só liga; três vigas paralelas entre pilares).
+  Os apoios corrigidos no MET.20r (nó de treliça e escora presos também de lado) valem aqui.
   A terceira achou o mesmo apoio em volta quando a viga chega a outras vigas. A regra passou a ser a articulação e a rigidez (D-3508), com teste.
 
 AGUARDA VALIDAÇÃO: o critério de apoio entre vigas que se cruzam (D-3508) e a quarta rodada de revisão.

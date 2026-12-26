@@ -480,11 +480,77 @@ def test_tesoura_de_traves_nao_segura_o_banzo_emendado(montante):
     assert all(_de(r, b)[0].motivo == ve.EMENDADA for b in partes)
 
 
-def test_banzo_partido_no_no_da_trelica_continua_verificado():
-    """Treliça de banzos paralelos: o montante de prumo leva ao outro banzo, no mesmo plano."""
-    p, e = _galpao()
-    partes = [_barra(e, VAO[0], VAO[1], funcao="Banzo inferior"), _barra(e, VAO[1], VAO[2], funcao="Banzo inferior")]
+def _trelica(e, partes, diagonais=True):
+    """Banzos paralelos de 6 m a 1 m um do outro, com o montante do meio e as duas diagonais; o inferior em `partes` barras."""
+    inferior = [_barra(e, a, b, funcao="Banzo inferior", carga_variavel=1.0) for a, b in ([(VAO[0], VAO[1]), (VAO[1], VAO[2])] if partes == 2 else [(VAO[0], VAO[2])])]
     _barra(e, (0.0, 0.0, 3.0), (6.0, 0.0, 3.0), funcao="Banzo")
     _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 3.0), funcao="Montante")
+    for x in (0.0, 6.0) if diagonais else ():
+        _barra(e, (x, 0.0, Z), (3.0, 0.0, 3.0), funcao="Diagonal")
+    return inferior
+
+
+def _presa_de_lado(e, z=Z):
+    """Uma escora na direção Y do nó do meio até um contraventamento."""
+    _barra(e, (3.0, 0.0, z), (3.0, 5.0, z), **ROTULADA)
+    _barra(e, (0.0, 0.0, z), (3.0, 5.0, z), funcao="Contraventamento")
+
+
+@pytest.mark.parametrize("diagonais, de_lado, verificada", [(True, True, True), (True, False, False), (False, True, False)],
+                         ids=["treliça presa de lado", "treliça solta de lado", "banzos sem diagonais"])
+def test_banzo_partido_no_no_da_trelica(diagonais, de_lado, verificada):
+    """A treliça segura o nó no plano dela; de lado, o pedaço só vale se algo o segurar, e então flamba como o banzo inteiro (3 m)."""
+    p, e = _galpao()
+    partes = _trelica(e, 2, diagonais)
+    if de_lado:
+        _presa_de_lado(e)
     r = _verificar(p, e)
-    assert not any(_de(r, b)[0].motivo for b in partes)
+    assert all((not _de(r, b)[0].motivo) == verificada for b in partes)
+    if verificada:
+        p, e = _galpao()
+        inteira, = _trelica(e, 1)
+        _presa_de_lado(e)
+        q, = _de(_verificar(p, e), inteira)
+        assert all(_de(r, b)[0].flambagem == pytest.approx(q.flambagem) for b in partes)
+
+
+@pytest.mark.parametrize("de_lado", [False, True])
+def test_escora_num_plano_so_nao_basta(de_lado):
+    """Viga e coluna partidas no meio, com uma escora rotulada no plano XZ até a base do pilar: sem nada na direção Y, contam a linha."""
+    p, e = _galpao()
+    viga = [_barra(e, VAO[0], VAO[1], carga_variavel=5.0), _barra(e, VAO[1], VAO[2], carga_variavel=5.0)]
+    _barra(e, VAO[1], (6.0, 0.0, 0.0), **ROTULADA)
+    if de_lado:
+        _presa_de_lado(e)
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].destravado == pytest.approx(3.0 if de_lado else 6.0) for b in viga)
+
+
+def test_coluna_barra_com_escora_num_plano_so_conta_a_linha():
+    p, e = _galpao()
+    _barra(e, (3.0, 0.0, 4.0), (6.0, 0.0, 4.0))
+    _barra(e, (0.0, 0.0, 4.0), (3.0, 0.0, 4.0))
+    coluna = [_barra(e, (3.0, 0.0, 0.0), (3.0, 0.0, Z)), _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 4.0))]
+    _barra(e, VAO[1], (6.0, 0.0, 0.0), **ROTULADA)
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].flambagem == pytest.approx((4.0, 4.0)) for b in coluna)
+
+
+def test_barra_que_so_liga_duas_tercas_emendadas_nao_as_apoia():
+    p, e = _galpao()
+    partes = [_barra(e, (a, y, Z), (b, y, Z), funcao="Terça", carga_variavel=5.0) for y in (0.0, 5.0) for a, b in ((0.0, 3.0), (3.0, 6.0))]
+    _barra(e, (3.0, 0.0, Z), (3.0, 5.0, Z))
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].destravado == pytest.approx(6.0) for b in partes)
+
+
+def test_escora_rotulada_em_linha_com_a_que_nao_gira():
+    """A escora articulada que chega à viga de cobertura está apoiada nela, ainda que a barra seguinte seja contínua no nó; a contínua, não."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        _barra(e, (0.0, y, Z), (3.0, y, 2.3), funcao="Viga de cobertura")
+        _barra(e, (3.0, y, 2.3), (6.0, y, Z), funcao="Viga de cobertura")
+    escora = _barra(e, (3.0, 0.0, 2.3), (3.0, 5.0, 2.3), **ROTULADA)
+    segue = _barra(e, (3.0, 5.0, 2.3), (3.0, 7.0, 2.3), carga_variavel=1.0)
+    r = _verificar(p, e)
+    assert _de(r, escora)[0].destravado == pytest.approx(5.0) and _de(r, segue)[0].destravado == pytest.approx(7.0)

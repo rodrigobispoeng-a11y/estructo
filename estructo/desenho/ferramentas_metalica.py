@@ -12,11 +12,16 @@ from __future__ import annotations
 
 import copy
 import math
+import re
+import uuid
 from collections.abc import Iterable
+
+import numpy as np
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import documento as dd
+from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import simbolos_metalica as sm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _ponto
@@ -125,9 +130,9 @@ class _Metalica(Ferramenta):
         return dd.ObjetoDesenho(nivel=self._nivel(doc), anotacao=DesenhoPlanta(tipo=tipo, pontos=[_ponto(q) for q in pontos],
                                                                               altura_texto=campos.pop("altura_texto", self.altura), **campos))
 
-    def _marca(self, doc, texto: str, pontos, moldura: str = "", origem: str = "") -> dd.ObjetoDesenho:
+    def _marca(self, doc, texto: str, pontos, moldura: str = "", origem: str = "", modelo: str = "") -> dd.ObjetoDesenho:
         return self._anotacao(doc, "Marca", pontos, texto=texto, conteudo={"moldura": moldura or self.opcoes.get("moldura") or sm.MOLDURAS[0],
-                                                                         **({"origem": origem} if origem else {})})
+                                                                         **({"origem": origem} if origem else {}), **({"modelo": modelo} if modelo else {})})
 
     def objetos_da_previa(self, doc, cursor) -> list[dd.ObjetoDesenho]:
         return []
@@ -489,39 +494,254 @@ class Solda(_DoisCliques):
         return [self._anotacao(doc, "Solda", [a, b], conteudo=self._espec(doc, a))]
 
 
+class SoldaRapida(Solda):
+    """O símbolo pronto do botão, com a perna que a peça apontada tem no modelo ou, sem ela, a última usada. Muda depois nas propriedades."""
+    nome = PREFIXO + "Solda de filete"
+    tipo, dois_lados, contorno = "Filete", False, False
+
+    def _espec(self, doc, a: Ponto) -> dict:
+        lado = sm.lado(self.tipo)
+        if self.tipo == "Filete":
+            x = peca_no_ponto(doc, a, max(self.raio_face, 1.0 * doc.escala / 1000.0)) or {}
+            do_modelo = ((x.get("solda") or {}).get("abaixo") or {})
+            lado["tamanho"] = do_modelo.get("tamanho") if do_modelo.get("tipo") == "Filete" and do_modelo.get("tamanho") else str(self.opcoes.get("tamanho") or "6")
+        return sm.solda(lado, dict(lado) if self.dois_lados else None, contorno=self.contorno)
+
+
+class FileteDosDoisLados(SoldaRapida):
+    nome = PREFIXO + "Filete dos dois lados"
+    dois_lados = True
+
+
+class FileteNoContorno(SoldaRapida):
+    nome = PREFIXO + "Filete em todo o contorno"
+    contorno = True
+
+
+class SoldaDeMeioV(SoldaRapida):
+    nome = PREFIXO + "Solda de meio V"
+    tipo = "Meio V (bisel)"
+
+
+class SoldaEmV(SoldaRapida):
+    nome = PREFIXO + "Solda em V"
+    tipo = "Chanfro em V"
+
+
+ESCAMA_MM = 1.6                                             # o cordão visto de frente: passo e largura das escamas, no papel
+
+
+class CordaoDeSolda(_Metalica):
+    """O cordão visto de frente, em escamas ao longo da junta, do lado do terceiro clique."""
+    nome = PREFIXO + "Cordão de solda"
+    nivel_proprio = N_SOLDA
+    pedidos = ("Começo do cordão", "Fim do cordão", "Lado do cordão")
+    recusa_repetido = True
+
+    def _feito(self, doc, a, b, lado) -> list:
+        passo, n = ESCAMA_MM * doc.escala / 1000.0, math.dist(a, b)
+        u = ((b[0] - a[0]) / n, (b[1] - a[1]) / n)
+        fora = (lado[0] - a[0]) * -u[1] + (lado[1] - a[1]) * u[0]
+        v = (-u[1], u[0]) if fora >= 0 else (u[1], -u[0])
+        quantas = max(1, round(n / passo))
+        t, pts = n / quantas, []
+        for k in range(quantas):                             # cada escama: do traço da junta até fora e de volta
+            pts += [(a[0] + u[0] * t * (k + x) + v[0] * passo * y, a[1] + u[1] * t * (k + x) + v[1] * passo * y)
+                    for x, y in ((0.0, 0.0), (0.12, 0.55), (0.38, 0.95), (0.62, 0.95), (0.88, 0.55))]
+        return [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", [*pts, tuple(b)]))]
+
+    def previa(self, cursor):
+        return super().previa(cursor) if len(self.pontos) == 1 else []
+
+    def objetos_da_previa(self, doc, cursor):
+        return self._feito(doc, *self.pontos, _ponto(cursor)) if len(self.pontos) == 2 else []
+
+    def _depois_do_clique(self, doc, selecionados):
+        return self._criar(doc, *self._feito(doc, *self.pontos)) if len(self.pontos) == 3 else None
+
+
+class FileteEmCorte(_DoisCliques):
+    """O triângulo cheio do filete visto em corte, no canto entre as duas chapas; `perna` em mm da peça."""
+    nome = PREFIXO + "Filete em corte"
+    nivel_proprio = N_SOLDA
+    pedidos = ("Canto entre as duas chapas", "Para dentro de qual canto")
+
+    def _feito(self, doc, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        if abs(dx) < 1e-9 or abs(dy) < 1e-9:
+            raise cd.ComandoRecusado("clique na diagonal do canto, entre as duas chapas")
+        perna = float(self.opcoes.get("perna") or 6.0) / 1000.0 * float((cm.vista_no_ponto(doc, a) or {}).get("k") or 1.0)
+        pts = [a, (a[0] + math.copysign(perna, dx), a[1]), (a[0], a[1] + math.copysign(perna, dy))]
+        return [dd.ObjetoDesenho(self._nivel(doc), anotacao=DesenhoPlanta(tipo="Hachura", pontos=pts, padrao_hachura="Sólida"))]
+
+
 # --- marcas e textos --------------------------------------------------------------------------------------------------------
 class MarcaDaPeca(_DoisCliques):
     nome = PREFIXO + "Marca da peça"
     pedidos = ("Peça a marcar", "Onde vai a marca")
     modelo = "<marca>"
 
-    def _peca(self, doc, a) -> dict:
-        x = peca_no_ponto(doc, a, self.raio_face)
-        if x is not None:
-            return x
-        marca = str((doc.aplicacao or {}).get("marca") or "")
-        if not marca:
-            raise cd.ComandoRecusado("não há peça com marca neste ponto")
-        return {"marca": marca, "tipo": "", "caixa": [*a, *a]}
+    def _texto(self, doc, a) -> tuple[str, str]:
+        """(o texto com os dados da peça apontada, o modelo dele)."""
+        modelo = self.opcoes.get("texto") or self.modelo
+        texto = texto_associado(doc, modelo, peca_apontada(doc, a))
+        if not texto.strip():
+            raise cd.ComandoRecusado("esta peça não tem esse dado")
+        return texto, modelo
 
     def _conferir(self, doc, a):
-        self._peca(doc, a)
+        self._texto(doc, a)
 
     def _feito(self, doc, a, b):
-        return [self._marca(doc, texto_associado(doc, self.opcoes.get("texto") or self.modelo, self._peca(doc, a)), [a, b], origem="peca")]
+        texto, modelo = self._texto(doc, a)
+        return [self._marca(doc, texto, [a, b], origem="peca", modelo=modelo if "<" in modelo else "")]
+
+
+class EspessuraDaPeca(MarcaDaPeca):
+    nome = PREFIXO + "Espessura da peça"
+    pedidos = ("Chapa ou perfil", "Onde vai a espessura")
+    modelo = "e = <espessura>"
+
+
+class DimensaoDaPeca(MarcaDaPeca):
+    nome = PREFIXO + "Dimensão da peça"
+    pedidos = ("Chapa ou perfil", "Onde vai a dimensão")
+    modelo = "<dimensao>"
+
+
+class MarcaEDimensao(MarcaDaPeca):
+    nome = PREFIXO + "Marca e dimensão"
+    pedidos = ("Chapa ou perfil", "Onde vai a tag")
+    modelo = "<marca>\n<dimensao>"
 
 
 class NotaAssociativa(MarcaDaPeca):
-    """O texto com os dados da peça apontada: <marca>, <tipo>, <solda>, <conjunto>, <quantidade> e <peso>."""
+    """O texto com os dados da peça apontada, os de `CAMPOS_DA_PECA`, misturados com o que se escrever."""
     nome = PREFIXO + "Nota associativa"
     pedidos = ("Peça da nota", "Onde vai a nota")
+
+
+CAMPOS_DA_PECA = ("marca", "tipo", "espessura", "dimensao", "comprimento", "aco", "solda", "conjunto", "quantidade", "peso")
+DO_CATALOGO = ("espessura", "dimensao", "comprimento", "aco")
+
+
+FOLGA_DA_PECA_MM = 1.5            # de papel: até onde, fora do contorno, a ponta ainda é da peça; a mesma ao criar, mover e refazer
+
+
+def _corpos(doc) -> list[dict]:
+    """Uma entrada por perfil, chapa ou barra que o desenho mostra: a marca («» se não tem) e a chave dela em `dados_das_pecas`."""
+    a = doc.aplicacao or {}
+    saida = [{"marca": x[0], "tipo": x[1], "chave": x[0] or (f"#{k}" if k else "")} for k, x in enumerate((a.get("ancoras") or {}).get("corpos") or ())]
+    return saida or [{"marca": "", "tipo": x["tipo"], "chave": f"#{k}"} for k, x in enumerate(a.get("barras_do_desenho") or ())]
+
+
+def _nas_vistas(doc, p: Ponto, folga: float) -> list[tuple[float, int]]:
+    """(área, corpo) dos corpos em que o ponto cai, pela caixa de cada um na vista clicada; a perspectiva não separa um do outro."""
+    v = pj.projecao_no_ponto(doc, p, FOLGA_DA_PECA_MM)
+    c = next((c for c in pj.criadas(doc) if v is not None and pj.CRIADA + c["id"] == v["nome"]), None)
+    if v is None or c is not None and "angulos" in c:
+        return []
+    q, sobra, eixos, saida = pj.na_vista(v, p), folga * 1000.0 / v["k"], [np.array(v[e], float) for e in ("direita", "cima")], []
+    para = np.cross(*eixos)
+    for k, x in enumerate(doc.aplicacao["ancoras"]["corpos"]):
+        if "corpos" in v and k not in v["corpos"]:
+            continue
+        cantos = np.array([[x[i], x[j], x[n]] for i in (2, 5) for j in (3, 6) for n in (4, 7)], float)
+        if c is not None and c.get("para"):
+            z = cantos @ para
+            perto = float(np.array(c["ponto"], float) @ para) if c["tipo"] == "corte" else math.inf
+            if z.min() > perto - 0.1 or c.get("ve") and z.max() < perto - c["ve"] + 0.1:
+                continue
+        lados = [(float((cantos @ e).min()), float((cantos @ e).max())) for e in eixos]
+        if all(a - sobra <= t <= b + sobra for t, (a, b) in zip(q, lados)):
+            saida.append((math.prod(b - a for a, b in lados), k))
+    return saida
+
+
+def pecas_no_ponto(doc, p: Ponto) -> list[dict]:
+    """O que está sob o ponto, da menor à maior: as chapas e os perfis das vistas e dos cortes, ou as barras da treliça."""
+    a, folga = doc.aplicacao or {}, FOLGA_DA_PECA_MM * doc.escala / 1000.0
+    if barras := a.get("barras_do_desenho"):
+        perto = [(d, k) for k, x in enumerate(barras) if (d := _ao_trecho(p, tuple(x["a"]), tuple(x["b"]))[0]) <= x["meia"] + folga]
+    else:
+        perto = _nas_vistas(doc, p, folga) if (a.get("ancoras") or {}).get("corpos") else []
+    corpos, soldas = _corpos(doc), {x["marca"]: x["solda"] for x in a.get("pecas_no_desenho") or () if x.get("solda")}
+    saida = []
+    for _area, k in sorted(perto):
+        x = corpos[k]
+        saida.append({**x, "marca": x["marca"] or a.get("marca", ""), **({"solda": soldas[x["marca"]]} if x["marca"] in soldas else {})})
+    return saida
+
+
+def da_folha(doc) -> dict:
+    """O conjunto ou a chapa do desenho inteiro. Com mais de um corpo, as medidas só saem de um deles."""
+    marca = str((doc.aplicacao or {}).get("marca") or "")
+    if not marca:
+        raise cd.ComandoRecusado("não há peça com marca neste ponto")
+    return {"marca": marca, "tipo": "", "chave": "" if len(_corpos(doc)) < 2 else None}
+
+
+def peca_apontada(doc, a: Ponto) -> dict:
+    """A menor peça em que o ponto cai ou, fora delas, a do desenho."""
+    return next(iter(pecas_no_ponto(doc, a)), None) or da_folha(doc)
+
+
+def _do_catalogo(doc, modelo: str, peca: dict) -> dict:
+    pedidos = [c for c in DO_CATALOGO if f"<{c}>" in modelo]
+    if not pedidos:
+        return {}
+    if peca.get("chave", "") is None:
+        raise cd.ComandoRecusado("clique em cima da chapa, do perfil ou da barra que a tag vai ler")
+    dados = (doc.aplicacao or {}).get("dados_das_pecas") or {}
+    achados = dados.get(peca.get("chave", ""))
+    if achados is None and len(_corpos(doc)) < 2:
+        achados = dados.get("")
+    if achados is None:
+        raise cd.ComandoRecusado("este desenho ainda não tem as medidas das peças: use «Refazer do modelo»")
+    if any(not achados.get(c) for c in pedidos):
+        raise cd.ComandoRecusado("esta peça não tem esse dado")
+    return achados
+
+
+def _le(doc, d, peca: dict) -> bool:
+    """O texto da tag é o que o modelo dela lê dessa peça."""
+    try:
+        return texto_associado(doc, d.conteudo["modelo"], peca) == d.texto
+    except cd.ComandoRecusado:
+        return False
+
+
+def _todas(doc) -> list[dict]:
+    a = doc.aplicacao or {}
+    return [{**x, "marca": x["marca"] or a.get("marca", "")} for x in _corpos(doc)] + ([da_folha(doc)] if a.get("marca") else [])
+
+
+def lida_no_ponto(doc, d, p: Ponto) -> tuple[int, dict] | None:
+    """(posição entre as que estão sob o ponto, a peça) de onde saiu o texto da tag; a do desenho inteiro fica por último, com −1."""
+    achada = next(((n, x) for n, x in enumerate(pecas_no_ponto(doc, p)) if _le(doc, d, x)), None)
+    if achada is None and (doc.aplicacao or {}).get("marca") and _le(doc, d, da_folha(doc)):
+        return -1, da_folha(doc)
+    return achada
+
+
+def reler(doc, d, velho: Ponto) -> None:
+    """A ponta mudou de lugar: a tag que ainda diz o que leu de uma peça lê a que está sob a ponta agora. A trocada à mão fica como está."""
+    if d.tipo != "Marca" or not d.conteudo.get("modelo") or not any(_le(doc, d, x) for x in _todas(doc)):
+        return
+    onde, era = tuple(d.pontos[0]), lida_no_ponto(doc, d, velho)
+    if era is not None and era[0] > 0 and any(x["chave"] == era[1]["chave"] for x in pecas_no_ponto(doc, onde)):
+        return                                               # já era a de trás e continua sob a ponta
+    try:
+        d.texto = texto_associado(doc, d.conteudo["modelo"], peca_apontada(doc, onde))
+    except cd.ComandoRecusado:                               # fora das peças ou sem o dado, o texto fica
+        pass
 
 
 def texto_associado(doc, modelo: str, peca: dict) -> str:
     a = doc.aplicacao or {}
     peso = a.get("peso")
     campos = {"marca": peca.get("marca", ""), "tipo": peca.get("tipo", ""), "solda": sm.descricao(peca["solda"]) if peca.get("solda") else "sem solda",
-              "conjunto": a.get("marca", ""), "quantidade": str(a.get("quantidade", "")), "peso": "" if peso is None else f"{peso:.1f}".replace(".", ",") + " kg"}
+              "conjunto": a.get("marca", ""), "quantidade": str(a.get("quantidade", "")), "peso": "" if peso is None else f"{peso:.1f}".replace(".", ",") + " kg", **_do_catalogo(doc, modelo, peca)}
     for k, v in campos.items():
         modelo = modelo.replace(f"<{k}>", str(v))
     return modelo
@@ -724,10 +944,21 @@ class VistaDeDetalhe(MarcaDeDetalhe):
         return dif
 
 
-def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta: _Metalica) -> cd.DiferencaDocumento:
-    """Os traços da peça dentro do círculo, ampliados em `k`, em volta de `lugar`."""
+def projecao_do_detalhe(mae: dict | None, ident: str, c: Ponto, r: float, lugar: Ponto, k: float) -> dict:
+    """A projeção da região ampliada em volta de `lugar`, pela da vista de onde ela sai."""
+    def leva(q) -> list[float]:
+        return [lugar[0] + (q[0] - c[0]) * k, lugar[1] + (q[1] - c[1]) * k]
+    mae = mae or {"direita": [1.0, 0.0, 0.0], "cima": [0.0, 1.0, 0.0], "o": [0.0, 0.0], "k": 1.0, "eixo": "", "passos": []}
+    n = 1 if mae["eixo"] == "y" else 0
+    return {"nome": pj.CRIADA + ident, "direita": list(mae["direita"]), "cima": list(mae["cima"]), "o": leva(mae["o"]), "k": k * float(mae["k"]), "eixo": mae["eixo"],
+            "caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k], "passos": [[leva((x, x))[n], s] for x, s in mae["passos"]], "faixas": []}
+
+
+def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta: _Metalica, refeita: dict | None = None) -> cd.DiferencaDocumento:
+    """Os traços da peça dentro do círculo, ampliados em `k`, em volta de `lugar`. `refeita` (MET.30b): a definição de uma já feita, que se
+    desenha de novo sem a marca, que continua no desenho."""
     from shapely.geometry import LineString, Point, Polygon
-    mm, letra = doc.escala / 1000.0, letra_livre(doc)
+    mm, letra = doc.escala / 1000.0, refeita["letra"] if refeita else letra_livre(doc)
     if r < 1e-6 or not 1.0 < k <= 20.0:
         raise cd.ComandoRecusado("o detalhe precisa de um círculo com raio e de uma ampliação entre 1 e 20")
     disco = Point(*c).buffer(r, 64)
@@ -767,22 +998,168 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
         raise cd.ComandoRecusado("não há peça dentro do círculo")
     alto = lugar[1] - r * k
     escala = doc.escala / k
-    marca = MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
+    marca = [] if refeita else MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
     titulo = [ferramenta._marca(doc, f"DETALHE {letra}", [(lugar[0], alto - 5.0 * mm)], "Linha"),
               ferramenta._marca(doc, "ESCALA 1:" + cm.escrever(escala), [(lugar[0], alto - 9.0 * mm)])]
     titulo[0].anotacao.altura_texto = SUBTITULO_MM
     contorno = dd.ObjetoDesenho(ferramenta._nivel(doc), Primitiva("Círculo", [lugar], raio=r * k))
     dif = cd.criar(doc, [*novos, contorno, *titulo, *marca])
-    mae = cm.vista_no_ponto(doc, c) or {}
-    eixo = {"x": 0, "y": 1}.get(mae.get("eixo") or "")
-    passos = [[leva((x, x))[eixo], s] for x, s in mae.get("passos") or ()] if eixo is not None else []
-    vista = {"caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k], "eixo": mae.get("eixo") or "",
-             "k": k * float(mae.get("k") or 1.0), "passos": passos}
-    pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in (doc.aplicacao or {}).get("pecas_no_desenho") or ()
-             if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
     antes = copy.deepcopy(doc.aplicacao or {})
-    depois = {**antes, "vistas": [*(antes.get("vistas") or ()), vista], **({"pecas_no_desenho": [*antes["pecas_no_desenho"], *pecas]} if pecas else {})}
+    depois = {**antes}
+    pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in antes.get("pecas_no_desenho") or ()
+             if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
+    if antes.get("projecoes"):                               # desenho de peça: a vista fica registrada para o refazer do modelo
+        mae = pj.projecao_no_ponto(doc, c)
+        ident = refeita["id"] if refeita else uuid.uuid4().hex
+        depois["projecoes"] = [*antes["projecoes"], projecao_do_detalhe(mae, ident, c, r, lugar, k)]
+        depois["vistas"] = pj.todas_as_vistas(depois)
+        depois["criadas"] = [*(antes.get("criadas") or ()), {**(refeita or {}), "id": ident, "tipo": "detalhe", "letra": letra, "titulo": f"DETALHE {letra}", "k": k,
+                             "centro": [list(c)], "raio": r, "mae": mae["nome"] if mae else "", "objetos": [o.id for o in [*novos, contorno, *titulo]],
+                             "marcas": refeita["marcas"] if refeita else [o.id for o in marca]}]
+    else:
+        mae = cm.vista_no_ponto(doc, c) or {}
+        eixo = {"x": 0, "y": 1}.get(mae.get("eixo") or "")
+        passos = [[leva((x, x))[eixo], s] for x, s in mae.get("passos") or ()] if eixo is not None else []
+        depois["vistas"] = [*(antes.get("vistas") or ()), {"caixa": [lugar[0] - r * k, lugar[1] - r * k, lugar[0] + r * k, lugar[1] + r * k],
+                                                           "eixo": mae.get("eixo") or "", "k": k * float(mae.get("k") or 1.0), "passos": passos}]
+    if pecas:
+        depois["pecas_no_desenho"] = [*antes["pecas_no_desenho"], *pecas]
     return cd.DiferencaDocumento("Vista de detalhe", doc.id, criados=dif.criados, propriedades=(("aplicacao", antes, depois),))
+
+
+# --- vistas tiradas do modelo (MET.30b) -------------------------------------------------------------------------------------
+class _DoModelo(_Metalica):
+    """`peca`: a do modelo (`metalica_vistas_da_peca.Peca`), que a janela procura ao ligar a ferramenta. O último clique põe a vista."""
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int = 10, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
+        super().__init__(nivel, **opcoes)
+        if peca is None:
+            raise cd.ComandoRecusado("abra o desenho da peça pelo projeto para criar vistas dela")
+        self.peca, self.escala, self.cotas, self.ocultas = peca, int(escala), bool(cotas), bool(ocultas)
+        self.definicao: dict | None = None
+        self._feita = None                                  # a vista desenhada, com o meio dela na origem
+
+    def _desenhar(self, doc) -> None:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        feita = vp.desenhar(self.peca, self.definicao, doc.escala)
+        x0, y0, x1, y1 = feita.caixa
+        self._feita = feita.movida(-(x0 + x1) / 2, -(y0 + y1) / 2)
+
+    def previa(self, cursor):
+        return []
+
+    def _da_vista(self, cursor) -> list:
+        """Os traços da vista no cursor, sem os textos: mais leve para arrastar."""
+        x, y = _ponto(cursor)
+        return [dd.ObjetoDesenho(o.nivel, Primitiva(o.primitiva.tipo, [(a + x, b + y) for a, b in o.primitiva.pontos], raio=o.primitiva.raio, fechada=o.primitiva.fechada))
+                for o in self._feita.objetos if o.primitiva is not None]
+
+
+class CriarCorte(_DoModelo):
+    """A linha de corte numa vista, o lado para onde se olha e o lugar: o corte sai do modelo, com a marca na vista de onde ele foi tirado.
+    `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
+    nome = PREFIXO + "Criar corte"
+    pedidos = ("Começo da linha de corte", "Fim da linha de corte", "Lado para onde se olha", "Onde fica o corte")
+
+    def __init__(self, *args, profundidade: float = 0.0, **opcoes) -> None:
+        super().__init__(*args, **opcoes)
+        self.profundidade = float(profundidade)
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        if len(self.pontos) < 3:
+            self.definicao = self._feita = None
+
+    def previa(self, cursor):
+        return [Primitiva("Linha", [self.pontos[0], _ponto(cursor)])] if len(self.pontos) == 1 else []
+
+    def _marca_na_mae(self, doc, lado, letra: str) -> list:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        return vp.marca_do_corte(doc, *self.pontos[:2], lado, letra)
+
+    def objetos_da_previa(self, doc, cursor):
+        if len(self.pontos) == 2:
+            return self._marca_na_mae(doc, _ponto(cursor), letra_livre(doc))
+        return [*self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), *self._da_vista(cursor)] if self._feita is not None else []
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        if len(self.pontos) == 3:
+            try:
+                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala, self.profundidade, self.cotas, self.ocultas)
+                self._desenhar(doc)
+            except cd.ComandoRecusado:
+                self.pontos.pop()
+                self.definicao = self._feita = None
+                raise
+            return None
+        if len(self.pontos) < 4:
+            return None
+        dif = vp.inserir(doc, self.definicao, self._feita.movida(*self.pontos[3]), self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), "Criar corte")
+        self.terminou = True
+        return dif
+
+
+class CriarVista(_DoModelo):
+    """A peça vista de outro lado (`olhar`: um de `metalica_vistas_da_peca.olhares` ou de `isometricas`), posta com um clique."""
+    nome = PREFIXO + "Criar vista"
+    pedidos = ("Onde fica a vista",)
+
+    def __init__(self, *args, olhar: str = "", **opcoes) -> None:
+        super().__init__(*args, **opcoes)
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala, self.cotas, self.ocultas)
+
+    def preparar(self, doc) -> None:
+        """A tela chama ao ligar a ferramenta: a vista já vem no cursor."""
+        self._desenhar(doc)
+
+    def objetos_da_previa(self, doc, cursor):
+        if self._feita is None:
+            self._desenhar(doc)
+        return self._da_vista(cursor)
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        if self._feita is None:
+            self._desenhar(doc)
+        dif = vp.inserir(doc, self.definicao, self._feita.movida(*self.pontos[0]), (), "Criar vista")
+        self.terminou = True
+        return dif
+
+
+class MoverVista(_Metalica):
+    """A vista inteira, com as cotas e as marcas dela, noutro lugar do desenho."""
+    nome = PREFIXO + "Mover vista"
+    pedidos = ("Clique na vista", "Para onde ela vai")
+    recusa_repetido = True
+
+    def _alvo(self, doc) -> dict | None:
+        return pj.projecao_no_ponto(doc, self.pontos[0]) if self.pontos else None
+
+    def previa(self, cursor):
+        return super().previa(cursor) if self.pontos else []
+
+    def objetos_da_previa(self, doc, cursor):
+        v = self._alvo(doc)
+        if v is None:
+            return []
+        dx, dy = (b - a for a, b in zip(self.pontos[0], _ponto(cursor)))
+        x0, y0, x1, y1 = v["caixa"]
+        return [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", [(x + dx, y + dy) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], fechada=True))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        v = self._alvo(doc)
+        if v is None:
+            self.pontos.clear()
+            raise cd.ComandoRecusado("clique numa vista da peça")
+        if len(self.pontos) < 2:
+            return None
+        (a, b), (c, d) = self.pontos
+        dif = pj.mover_vista(doc, v["nome"], c - a, d - b)
+        self.terminou = True
+        return dif
 
 
 # --- linhas -----------------------------------------------------------------------------------------------------------------
@@ -1033,12 +1410,152 @@ def marca_editavel(doc, ident: str) -> cd.DiferencaDocumento | None:
     cotovelo, alvo = linhas[1]
     nova = dd.ObjetoDesenho(objetos[0].nivel, anotacao=DesenhoPlanta(tipo="Marca", pontos=[tuple(alvo), tuple(cotovelo)], texto="\n".join(t.texto for t in textos),
                                                                     altura_texto=textos[0].altura_texto, conteudo={"moldura": sm.MOLDURAS[0]}))
+    for x in pecas_no_ponto(doc, tuple(alvo)):               # «2x CH1» e «CH2 (L.A.)» também acompanham a marca
+        modelo, n = re.subn(rf"(?<!\w){re.escape(x['marca'])}(?!\w)", "<marca>", nova.anotacao.texto) if x["marca"] else ("", 0)
+        if n:
+            nova.anotacao.conteudo |= {"origem": "peca", "modelo": modelo}
+            break
     saem = cd.apagar(doc, ids)
     return cd.DiferencaDocumento("Editar marca", doc.id, apagados=saem.apagados,
                                  criados=(cd.EntradaDocumento(nova.id, len(doc.objetos) - len(saem.apagados), nova),))
 
 
+# --- a linha de chamada (MET.30c) -------------------------------------------------------------------------------------------
+def chamada_de(doc, ident: str) -> tuple[dd.ObjetoDesenho, cd.DiferencaDocumento | None] | None:
+    """(a marca ou a solda com linha, None) ou, da chamada que a folha gerou, (a marca editável dela, a diferença que a troca); None nos demais."""
+    o = next((x for x in doc.objetos if x.id == ident), None)
+    if o is None:
+        return None
+    if o.anotacao is not None and o.anotacao.tipo in ("Marca", "Solda"):
+        return o, None
+    dif = marca_editavel(doc, ident)
+    return None if dif is None else (dif.criados[0].objeto, dif)
+
+
+def pontos_da_chamada(doc, ident: str) -> list[Ponto]:
+    """Onde ficam os grips: as pontas, as dobras e o texto e, depois, o meio de cada trecho da linha, que vira uma dobra ao ser arrastado."""
+    achada = chamada_de(doc, ident)
+    if achada is None:
+        return []
+    d = achada[0].anotacao
+    pts = [tuple(map(float, q)) for q in d.pontos]
+    linha = [pts[0], *sm.dobras(d), pts[-1]] if len(pts) > 1 else []
+    return pts + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(linha, linha[1:])]
+
+
+def _com_a_chamada(doc, ident: str, descricao: str, mudar) -> cd.DiferencaDocumento:
+    """`mudar(anotação)` na marca ou na solda; a chamada da folha vira uma marca editável no mesmo passo."""
+    achada = chamada_de(doc, ident)
+    if achada is None:
+        raise cd.ComandoRecusado("escolha uma tag ou um símbolo de solda com linha de chamada")
+    o, troca = achada
+    novo = copy.deepcopy(o)
+    mudar(novo.anotacao)
+    if (problemas := sm.erros(novo.anotacao)):
+        raise cd.ComandoRecusado(problemas[0])
+    if troca is not None:
+        return cd.DiferencaDocumento(descricao, doc.id, apagados=troca.apagados, criados=(cd.EntradaDocumento(novo.id, troca.criados[0].indice, novo),))
+    if novo == o:
+        raise cd.ComandoRecusado("nada mudou")
+    return cd.DiferencaDocumento(descricao, doc.id, alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=novo),))
+
+
+def mover_da_chamada(doc, ident: str, k: int, ponto) -> cd.DiferencaDocumento:
+    """O grip `k` de `pontos_da_chamada` em `ponto`. A ponta levada a outra peça faz a tag ler os dados dela."""
+    ponto = _ponto(ponto)
+
+    def mudar(d) -> None:
+        n, pts = sm.setas(d), [tuple(q) for q in d.pontos]
+        if k >= len(pts):                                    # o meio de um trecho: uma dobra nova
+            pts.insert(n + k - len(pts), ponto)
+        else:
+            pts[k] = ponto
+        if len(pts) > 1 and any(math.dist(q, pts[-1]) < 1e-9 for q in pts[:-1]):
+            raise cd.ComandoRecusado("o texto não pode ficar em cima da ponta da linha")
+        velho, d.pontos = tuple(d.pontos[0]), pts
+        if k == 0:
+            reler(doc, d, velho)
+    return _com_a_chamada(doc, ident, "Mover tag", mudar)
+
+
+def com_a_seta(doc, ident: str, ponto) -> cd.DiferencaDocumento:
+    def mudar(d) -> None:
+        if len(d.pontos) < 2:
+            raise cd.ComandoRecusado("esta tag não tem linha de chamada")
+        n = sm.setas(d)
+        d.pontos = [*d.pontos[:n], _ponto(ponto), *d.pontos[n:]]
+        d.conteudo = {**d.conteudo, "setas": n + 1}
+    return _com_a_chamada(doc, ident, "Adicionar seta", mudar)
+
+
+def sem_a_seta(doc, ident: str, ponto) -> cd.DiferencaDocumento:
+    """Tira a seta com a ponta mais perto de `ponto`; uma sempre fica."""
+    def mudar(d) -> None:
+        n = sm.setas(d)
+        if n < 2:
+            raise cd.ComandoRecusado("esta tag só tem uma seta")
+        fora = min(range(n), key=lambda i: math.dist(d.pontos[i], ponto))
+        velho, d.pontos = tuple(d.pontos[0]), [q for i, q in enumerate(d.pontos) if i != fora]
+        d.conteudo = {**{c: v for c, v in d.conteudo.items() if c != "setas"}, **({"setas": n - 1} if n > 2 else {})}
+        if fora == 0:
+            reler(doc, d, velho)
+    return _com_a_chamada(doc, ident, "Tirar seta", mudar)
+
+
+def sem_dobras(doc, ident: str) -> cd.DiferencaDocumento:
+    def mudar(d) -> None:
+        if len(d.pontos) < 2 or not sm.dobras(d):
+            raise cd.ComandoRecusado("esta linha de chamada não tem dobras")
+        d.pontos = [*d.pontos[:sm.setas(d)], d.pontos[-1]]
+    return _com_a_chamada(doc, ident, "Endireitar linha", mudar)
+
+
+def chamada_perto(doc, p: Ponto, raio: float) -> str:
+    """O id da tag ou da solda com linha mais perto do ponto."""
+    melhor, mm = ("", math.inf), doc.escala / 1000.0
+    for o in doc.editaveis():
+        achada = chamada_de(doc, o.id) if o.conjunto.startswith(cm.MARCA) or o.anotacao is not None and o.anotacao.tipo in ("Marca", "Solda") else None
+        if achada is None or len(achada[0].anotacao.pontos) < 2:
+            continue
+        for q in sm.partes(achada[0].anotacao, mm).linhas:
+            d = min((_ao_trecho(p, a, b)[0] for a, b in zip(q, q[1:])), default=math.inf)
+            if d < melhor[1]:
+                melhor = (o.id, d)
+    if melhor[1] > max(raio, 3.0 * mm):
+        raise cd.ComandoRecusado("clique numa tag ou num símbolo de solda com linha de chamada")
+    return melhor[0]
+
+
+class AdicionarSeta(_EditarCota):
+    """Outra seta para a mesma tag ou o mesmo símbolo de solda."""
+    nome = PREFIXO + "Adicionar seta"
+    pedidos = ("Tag ou símbolo de solda", "Ponta da seta nova")
+
+    def com_selecao(self, doc, selecionados):
+        self.ident = next((i for i in selecionados if (c := chamada_de(doc, i)) is not None and len(c[0].anotacao.pontos) > 1), "")
+        return None
+
+    def objetos_da_previa(self, doc, cursor):
+        if not self.ident:
+            return []
+        try:
+            dif = self._planejar(doc, _ponto(cursor))
+        except cd.ComandoRecusado:
+            return []
+        return [e.depois for e in dif.alterados] + [e.objeto for e in dif.criados]
+
+    def clicar(self, doc, selecionados, ponto):
+        if not self.ident:
+            self.ident = chamada_perto(doc, _ponto(ponto), self.raio_face)
+            return None
+        return super().clicar(doc, selecionados, ponto)
+
+    def _planejar(self, doc, ponto):
+        return com_a_seta(doc, self.ident, ponto)
+
+
 FERRAMENTAS.update({c.nome: c for c in (
     CotaHorizontal, CotaVertical, CotaOrtogonal, CotaLivre, CotaParalela, CotaPerpendicular, CotaAcumulada, CotaAngular, CotaCurva, CotaRaio, CotaDiametro,
-    AdicionarPonto, RemoverPonto, MoverLinhaDeCota, CombinarCotas, Solda, MarcaDaPeca, NotaAssociativa, MarcaDeFuros, Texto, TextoComLinha, Nivel, Revisao,
-    MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})
+    AdicionarPonto, RemoverPonto, MoverLinhaDeCota, CombinarCotas, Solda, SoldaRapida, FileteDosDoisLados, FileteNoContorno, SoldaDeMeioV,
+    SoldaEmV, CordaoDeSolda, FileteEmCorte, AdicionarSeta, MarcaDaPeca, EspessuraDaPeca, DimensaoDaPeca, MarcaEDimensao, NotaAssociativa, MarcaDeFuros, Texto, TextoComLinha, Nivel, Revisao,
+    CriarCorte, CriarVista, MoverVista, MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})

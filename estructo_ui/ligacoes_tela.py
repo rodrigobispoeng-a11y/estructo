@@ -186,38 +186,64 @@ class ControleLigacoes(QObject):
         """Calcula em sequência as que ainda não têm resultado; devolve quantas."""
         from estructo.aplicacoes import importar_ligacoes as il
         from estructo.aplicacoes import ligacoes_do_projeto as lj
-        from estructo_ui.janelas import em_segundo_plano
-        e = self.edificio
-        nos = self.leitura(com_esforcos=False).por_pecas()
-        quais = [copy.deepcopy(x) for x in e.ligacoes_projeto if (ids is None or x.id in ids) and x.origem != lgp.DE_EXEMPLO
-                 and il.situacao(e, x, self.chave(), self.j.projeto, nos).nome == il.A_DIMENSIONAR]
-        if not quais:
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR,), lj.calcular, "Analisando as ligações por elementos finitos…", pai)
+        if feitas is None:
             self.avisar("Não há ligação com esforços esperando cálculo.")
             return 0
-        feitas, falhas = [], []
-
-        def rodar(aviso):
-            for k, x in enumerate(quais):
-                casos = list(x.entrada["casos"])
-
-                def avanco(caso, parte, k=k, x=x, casos=casos):
-                    if aviso.cancelar():
-                        raise _Parar
-                    aviso(int(1000 * (k + (casos.index(caso) + parte) / len(casos))), 1000 * len(quais), f"{x.nome} ({k + 1} de {len(quais)}): {caso}")
-                try:
-                    aviso(1000 * k, 1000 * len(quais), f"{x.nome} ({k + 1} de {len(quais)})")
-                    feitas.append(lj.calcular(x, avanco))
-                except LigacaoInvalida as erro:
-                    falhas.append(f"{x.nome}: {erro}")
-                except _Parar:
-                    return
-        em_segundo_plano.executar(rodar, "Analisando as ligações por elementos finitos…", pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
         if feitas:
             self.guardar(feitas, f"Dimensionar {_conta(len(feitas), 'ligação', 'ligações')}")
         atendem = sum(1 for x in feitas if x.resultado["ok"])
         self.avisar(f"{_conta(len(feitas), 'ligação calculada', 'ligações calculadas')}, {atendem} {'atende' if atendem == 1 else 'atendem'}."
                     + (" Não calculadas: " + "; ".join(falhas) + "." if falhas else ""))
         return len(feitas)
+
+    def ajustar(self, ids=None, pai=None) -> int:
+        """MET.29c: engrossa o detalhe das que não atendem, e das ainda sem resultado, até passar; devolve quantas passaram."""
+        from estructo.aplicacoes import importar_ligacoes as il
+        from estructo.aplicacoes import ligacoes_do_projeto as lj
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), lj.ajustar, "Ajustando as ligações por elementos finitos…", pai)
+        if feitas is None:
+            self.avisar("Não há ligação com esforços que precise de ajuste.")
+            return 0
+        if feitas:
+            self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}")
+        partes = [f"{x.nome} atende" + (": " + "; ".join(f"{m.o_que.lower()} de {m.antes} para {m.depois}" for m in a.mudancas) if a.mudancas else " sem mudar nada")
+                  for x, a in feitas if a.ok]
+        partes += [f"{x.nome} continua sem atender, e o detalhe não mudou: {a.motivo}" for x, a in feitas if not a.ok]
+        self.avisar(". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado.")
+        return sum(1 for _x, a in feitas if a.ok)
+
+    def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):
+        """(`conta` de cada ligação em `situacoes`, as que nem se calculam); (None, []) quando não há nenhuma. Cancelar fica com as já feitas."""
+        from estructo.aplicacoes import importar_ligacoes as il
+        from estructo_ui.janelas import em_segundo_plano
+        e = self.edificio
+        nos = self.leitura(com_esforcos=False).por_pecas()
+        quais = [copy.deepcopy(x) for x in e.ligacoes_projeto if (ids is None or x.id in ids) and x.origem != lgp.DE_EXEMPLO
+                 and il.situacao(e, x, self.chave(), self.j.projeto, nos).nome in situacoes]
+        if not quais:
+            return None, []
+        feitas, falhas = [], []
+
+        def rodar(aviso):
+            for k, x in enumerate(quais):
+                nome, casos = f"{x.nome} ({k + 1} de {len(quais)})", list(x.entrada["casos"])
+
+                def avanco(*onde, k=k, nome=nome, casos=casos):
+                    if aviso.cancelar():
+                        raise _Parar
+                    *rodada, caso, parte = onde
+                    feito = (casos.index(caso) + parte) / len(casos) if not rodada else min(rodada[0] / (rodada[0] + 2), 0.95)
+                    aviso(int(1000 * (k + feito)), 1000 * len(quais), f"{nome}: {caso}" + (f", análise {rodada[0]}" if rodada else ""))
+                try:
+                    aviso(1000 * k, 1000 * len(quais), nome)
+                    feitas.append(conta(x, avanco))
+                except LigacaoInvalida as erro:
+                    falhas.append(f"{x.nome}: {erro}")
+                except _Parar:
+                    return
+        em_segundo_plano.executar(rodar, texto, pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
+        return feitas, falhas
 
     # --- a partir do nó ---------------------------------------------------------------------------------------------------
     def opcoes_do_no(self, nos) -> list[tuple[str, object, bool]]:

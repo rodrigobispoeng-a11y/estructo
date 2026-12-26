@@ -117,7 +117,7 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
-        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação."))
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as do degrau e as da base do montante do guarda-corpo."))
     return rr._pagina("".join(corpo))
 
 

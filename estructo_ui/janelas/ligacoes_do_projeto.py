@@ -67,6 +67,8 @@ class JanelaLigacoesDoProjeto(QWidget):
         for nome, texto, dica, funcao in (
                 ("dimensionar", "Dimensionar", "Abre a ligação escolhida na calculadora, ou cria a dos nós escolhidos. O duplo clique faz o mesmo", self.dimensionar),
                 ("calcular", "Calcular as que faltam", "Calcula em sequência as ligações ainda sem resultado", lambda: controle.calcular(self.escolhidas_ids() or None, self)),
+                ("ajustar", "Ajustar até passar", "Engrossa solda, chapa e parafuso das ligações que não atendem, só no que reprova, até passarem. Sem escolha, "
+                 "vale para todas as que não atendem ou ainda não têm resultado", lambda: controle.ajustar(self.escolhidas_ids() or None, self)),
                 ("juntar", "Juntar", "As ligações escolhidas passam a usar o detalhe da primeira", self.juntar),
                 ("separar", "Separar", "Os nós escolhidos saem para uma ligação nova", self.separar),
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
@@ -164,6 +166,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.nota.setVisible(bool(lados))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)
+        self.botoes["ajustar"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) + contas.get(il.NAO_ATENDE, 0) > 0)
         self._ligar_botoes()
 
     def _todos(self):

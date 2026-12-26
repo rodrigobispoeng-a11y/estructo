@@ -248,12 +248,14 @@ class SegundaOrdemFaixa:
     m1d_min: float
     alfa_b: float
     dispensada: bool         # lâmina dispensada pela 15.9.2 ou faixa com λ < λ1 (15.8.2)
-    md_tot: float            # kN·m
+    md_tot: float            # kN·m; com `nm1r`, o momento de 1ª ordem que cada arranjo amplifica
+    nm1r: bool = False       # D-3512: λ entre 90 e 140, amplificado com a rigidez secante da seção armada da faixa
 
 
 def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
                              m1d_min_coef=None, cargas_transversais: bool = False, caso_d: str | None = None,
-                             altera_mb_tqs: bool = False) -> list[SegundaOrdemFaixa]:
+                             altera_mb_tqs: bool = False, nm1r: bool = False, fluencia_phi: float = 0.0,
+                             fck: float = 0.0, n_qp: float | None = None) -> list[SegundaOrdemFaixa]:
     """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
@@ -263,7 +265,9 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
     - ℓe da faixa: a norma não diz qual (D-308). Padrão CONSERVADOR: ℓe = ℓ (`comprimento`, a faixa como pilar
       isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
       é só da verificação da dispensa e não entra aqui. λ = ℓe·√12/h; dispensa pela 15.8.2 (λ < λ1).
-    - λ ≥ 90 na faixa com 2ª ordem: fora do processo aproximado (15.9.3), `ForaDoDominio`.
+    - λ ≥ 90 na faixa com 2ª ordem: fora do κ aproximado, `ForaDoDominio`; com `nm1r` (D-3512, critério
+      `pilares_esbeltos_nm1r`) e λ ≤ 140, a faixa leva o αb·M1d,A com a fluência da 15.8.4 (`fluencia_phi`, `fck` em
+      MPa; N quase permanente do pilar `n_qp`, na proporção da área da faixa) e cada arranjo o amplifica pelo N-M-1/r (`md_tot_da_faixa`), como o TQS.
     - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão).
     - `cargas_transversais`, `caso_d` e `altera_mb_tqs` vão para o αb como no lance (`esbeltez.analisar_direcao`)."""
     from estructo.pilares.esbeltez import (
@@ -271,10 +275,12 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         M1D_MIN_COEF,
         analisar_direcao,
     )
-    from estructo.pilares.pilar_padrao import ForaDoDominio, kappa_aproximado_direto
+    from estructo.pilares.fluencia import momento_com_fluencia
+    from estructo.pilares.pilar_padrao import LAMBDA_MAX_ACOPLADO, ForaDoDominio, kappa_aproximado_direto
 
     coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
     por_lamina = {lam.id: lam for lam in verificacao.laminas}
+    area = sum(f.largura * f.espessura for f in topo)
     out = []
     for ft, fb in zip(topo, base):
         if (ft.lamina, ft.indice) != (fb.lamina, fb.indice):
@@ -295,15 +301,20 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o
         # ℓe = ℓ da faixa, uma lâmina curta dispensada não tira da 2ª ordem as faixas dela (CONSERVADOR)
         sem_2a = verificacao.dispensa or d.lam < d.lambda_1
-        if not sem_2a and d.lam >= LIMITE_PROCESSO:
+        pelo_nm1r = nm1r and not sem_2a and LIMITE_PROCESSO <= d.lam <= LAMBDA_MAX_ACOPLADO + 1e-9
+        if not sem_2a and d.lam >= LIMITE_PROCESSO and not pelo_nm1r:
             raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "
                                 "da 15.9.3")
         if sem_2a:
             md = d.m1d_a
+        elif pelo_nm1r:
+            md = momento_com_fluencia(m1=ab * d.m1d_a, nd=ni, n_qp=None if n_qp is None else n_qp * a * h / area,
+                                      phi=fluencia_phi, fck=fck, ic=a * h ** 3 / 12.0, le=le)
         else:
             md = kappa_aproximado_direto(nd=ni, h=h, ac=a * h, fcd=fcd, le=le, lam=d.lam, m1d_a=d.m1d_a,
                                          alfa_b=ab).md_tot
-        out.append(SegundaOrdemFaixa(ft.lamina, ft.indice, a, h, le, d.lam, ni, d.m1d_a, d.m1d_min, ab, sem_2a, md))
+        out.append(SegundaOrdemFaixa(ft.lamina, ft.indice, a, h, le, d.lam, ni, d.m1d_a, d.m1d_min, ab, sem_2a, md,
+                                     pelo_nm1r))
     return out
 
 
@@ -375,14 +386,35 @@ def _secoes_das_faixas(laminas, barras, concreto):
     return secao
 
 
+def md_tot_da_faixa(sec, f) -> float | None:
+    """Md,tot da faixa `f` com a seção armada `sec`: o do processo aproximado ou, com λ entre 90 e 140 (D-3512), o do
+    pilar-padrão N-M-1/r com a rigidez secante dela (`pilar_padrao.secante_nm1r`), nunca abaixo do M1d,A. None: sem
+    equilíbrio (a faixa não resiste a Ni ou perde a estabilidade)."""
+    if not f.nm1r:
+        return f.md_tot
+    from estructo.pilares.pilar_padrao import ForaDoDominio, secante_nm1r
+    try:
+        # Mx (flexão na espessura) nos dois sentidos, com a menor rigidez: o sinal do momento na faixa não é conhecido
+        return max(f.m1d_a, *(secante_nm1r(sec, nd=f.ni, beta=b, le=f.le, lam=f.lam, m1=f.md_tot).md_tot
+                              for b in (math.pi / 2.0, -math.pi / 2.0)))
+    except ForaDoDominio:
+        return None
+
+
 def _resiste(sec, f) -> bool:
     from estructo.concreto.secao.elu import dentro_da_superficie
-    return all(dentro_da_superficie(sec, f.ni, m, 0.0) for m in (f.md_tot, -f.md_tot))
+    md = md_tot_da_faixa(sec, f)
+    return md is not None and all(dentro_da_superficie(sec, f.ni, m, 0.0) for m in (md, -md))
 
 
 def _motivo(f, sec, combinacao) -> str:
+    md = md_tot_da_faixa(sec, f)
+    if md is None:
+        return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
+                f"{len(sec.barras)} barras, λ = {f.lam:.0f}) sem equilíbrio no N-M-1/r com Ni = {f.ni:.1f} kN "
+                f"({combinacao}; 15.9.3)")
     return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
-            f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {f.md_tot:.2f} kN·m "
+            f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {md:.2f} kN·m "
             f"({combinacao}; 15.9.3)")
 
 

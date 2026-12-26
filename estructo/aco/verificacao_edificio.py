@@ -1807,8 +1807,8 @@ class Verificador:
         """D-3360: a força e a rigidez que a peça tem de ter para travar as outras (NBR 8800:2024, 4.12)."""
         if k not in self._travamento.exigido:
             return {}, []
-        dobrado = pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-        rds = _rd_fixas(secao(p.perfil), aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4))
+        dobrado = pf.perfil(p.perfil).familia in pf.DOBRADOS
+        rds = _rd_fixas(secao(p.perfil), aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4))
         return self._travamento.verificar(k, secao(p.perfil), secao(self.pecas[k].perfil), rds)
 
     def resultado(self) -> ResultadoMetalicas:

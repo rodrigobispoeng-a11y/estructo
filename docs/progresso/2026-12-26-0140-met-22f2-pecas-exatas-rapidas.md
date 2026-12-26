@@ -11,3 +11,4 @@
 - Testes: `tests/test_pecas_exatas_rapidas_met22f2.py`.
 - Revisão independente: aprovado; acertados a vez largada entre duas contas e o teste da tela.
 - Pendências: medir no notebook. O ramo `mt1` da frente de fluidez muda `vista_de_solidos.normal` à mão: ao juntar, fica uma das duas.
+- Tela da MET.22f (chapas, parafusos e nomes dos nós no 3D) aprovada pelo Eng. Rodrigo em 26/12 08h28 UTC.

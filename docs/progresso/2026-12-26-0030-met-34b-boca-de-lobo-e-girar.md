@@ -14,4 +14,4 @@ Continuação da MET.34, sobre o #2454.
 
 **Pendências:** MET.34c, gabarito 1:1 do corte e boca de lobo na viga do pavimento em tubo.
 
-**Capturas:** `docs/capturas/MET.34b-*.png`, aguardam o ok visual do Eng. Rodrigo.
+- VALIDADO por Eng. Rodrigo em 26/12/2026 (04h43, Cuiabá): ok visual nas seis capturas `docs/capturas/MET.34b-*.png`.

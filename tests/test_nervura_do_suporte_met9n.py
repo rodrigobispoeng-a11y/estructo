@@ -19,13 +19,13 @@ COM = {"nervura": lgm.COM_NERVURA}
 
 # --- a escolha --------------------------------------------------------------------------------------------------------
 def test_ordem_em_que_se_tentam():
-    """A chapa sozinha até 12,5 mm; depois com nervura até 12,5; só então as mais grossas."""
+    """A chapa sozinha até 12,5 mm; depois com nervura até 12,5, da mais curta à mais comprida; só então as mais grossas."""
     lista = [t for _n, t in sd.CHAPAS_DO_SUPORTE]
     ops = sd._opcoes(lista, True)
     assert ops[:5] == [(t, 0.0) for t in lista[:5]]
-    assert ops[5:7] == [(0.00475, 0.060), (0.00475, 0.080)] and ops[15:17] == [(0.016, 0.0), (0.019, 0.0)]
-    assert len(ops) == 21 and sd._opcoes(lista, False) == [(t, 0.0) for t in lista]
-    assert sd._opcoes([0.016], True) == [(0.016, 0.0), (0.016, 0.060), (0.016, 0.080)]            # espessura do critério: a nervura só se faltar
+    assert ops[5:11] == [*((t, 0.060) for t in lista[:5]), (0.00475, 0.080)] and ops[25:27] == [(0.016, 0.0), (0.019, 0.0)]
+    assert len(ops) == 35 and sd._opcoes(lista, False) == [(t, 0.0) for t in lista]
+    assert sd._opcoes([0.016], True) == [(0.016, c) for c in (0.0, 0.060, 0.080, 0.120, 0.150)]            # espessura do critério: a nervura só se faltar
 
 
 def test_so_ganha_nervura_o_que_nao_passa_sozinho():
@@ -68,7 +68,7 @@ def test_o_relatorio_diz_o_que_falta_conferir_e_por_que_nao_ha_nervura():
     for b in _tercas(e):
         b.carga_variavel *= 2.2
     s, = _resultado(p, e).suportes
-    assert s.ok and s.detalhe.chapa.nervura is not None and sd.MESA_SEM_CONTA in s.avisos
+    assert s.ok and s.detalhe.chapa.nervura is not None and sd.MESA_SEM_CONTA not in s.avisos and sd.st.FACE in {q.nome for q in s.verificacoes}
     assert not any("A nervura não coube" in a for a in s.avisos)
     _viga(e, 2).perfil = "U 200 × 50 × 4,75"
     suportes = _resultado(p, e).suportes

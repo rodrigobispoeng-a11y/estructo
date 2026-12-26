@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.aco import ligacoes as lg
+from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import suporte_terca as st
 from estructo.aco import terca_continua as tc
 from estructo.aco import terca_do_edificio as te
@@ -29,10 +30,9 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 
 ACO, PERNA = "ASTM A36", 0.005
-MESA_SEM_CONTA = ("A flexão da mesa ou da parede de quem recebe a chapa, pelo momento dela, não é verificada: confira à parte, sobretudo no "
-                  "banzo em U ou tubo de parede fina.")
+MESA_SEM_CONTA = "A flexão da mesa ou da parede de quem recebe a chapa não é verificada em tubo redondo, perfil girado, pilar ou outra forma: confira à parte."
 SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
-NERVURA, NERVURAS = 0.0063, (0.060, 0.080)       # m: espessura e comprimentos, no limite de esbeltez da NBR 8800
+NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m: comprimento e espessura, no limite de esbeltez da NBR 8800
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
 QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
 
@@ -50,6 +50,8 @@ class _NoDeApoio:
     avisos: tuple[str, ...] = ()
     apoio: str = ""                              # o id da viga ou do banzo
     mesa: float = 0.0                            # m, a largura da face que recebe a chapa; zero: não se conhece
+    face: ms.Apoio | None = None                 # a mesa que se dobra com o momento da chapa; None: não se conhece
+    face_na_ponta: bool = False                  # como `na_ponta`, mas na cumeeira e na emenda a outra viga continua a mesa
     rampa: tuple[float, float] = (0.0, 0.0)      # quanto quem apoia cai (m/m) na largura da terça: para as costas da alma e para o outro lado
 
     @property
@@ -159,8 +161,12 @@ class _Leitor:
         # nos eixos da primeira terça; `p` para baixo
         forcas = np.stack([-(forcas @ altura), forcas @ largura, forcas @ x], axis=2)
         s, aco = self._viga(viga)
-        return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
-                          (x, largura, altura), avisos, viga.origem[0].elemento_id, self._mesa(viga), self._rampa(apoios, no, largura, altura))
+        face = self._face(viga)
+        limite = max(s.h, 10 * s.tf) if s is not None else face.largura if face is not None else 0.0
+        ponta = limite > 0.0 and self._perto_da_ponta(viga, no, limite)
+        return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, ponta,
+                          (x, largura, altura), avisos, viga.origem[0].elemento_id, self._mesa(viga), face,
+                          ponta and not self._continua(apoios, no), self._rampa(apoios, no, largura, altura))
 
     def _de_pe(self, apoios, altura) -> tuple[str, ...]:
         """A chapa acompanha a alma da terça: a conta vale com a alma de pé sobre a viga. Na cumeeira, a referência é a média das duas águas."""
@@ -190,6 +196,12 @@ class _Leitor:
                 falta -= math.dist(self.j.xyz[b.no_i], self.j.xyz[b.no_j])
                 n = self.j._na_outra_ponta(b, n)
         return False
+
+    def _continua(self, apoios, no: str) -> bool:
+        """Se do outro lado do nó segue outra viga ou banzo do mesmo tipo, a menos de 45° do prolongamento da primeira."""
+        def saida(b) -> np.ndarray:
+            return np.array(self.j.direcao(b), float) * (1.0 if self.j.raiz(b.no_i) == no else -1.0)
+        return any(self.j.funcao(b) == self.j.funcao(apoios[0]) and float(saida(b) @ saida(apoios[0])) < -0.7 for b in apoios[1:])
 
     def _sai(self, b, no: str, sentido) -> bool:
         """Se a barra segue do nó nesse sentido."""
@@ -253,6 +265,12 @@ class _Leitor:
         nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
         return st.mesa_do_apoio(nome, getattr(e, "angulo", 0.0)) if nome and abs(self.j.direcao(b)[2]) <= 0.7 else 0.0
 
+    def _face(self, b) -> ms.Apoio | None:
+        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
+        if not nome or abs(self.j.direcao(b)[2]) > 0.7:
+            return None
+        return ms.do_perfil(nome, getattr(e, "angulo", 0.0), self.v._aco_do(nome).fy)
+
     def _viga(self, b) -> tuple[SecaoAco | None, Aco | None]:
         """A seção da viga, para a mesa e a alma dela: só a I de pé."""
         nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
@@ -264,7 +282,7 @@ class _Leitor:
 # --- dimensionamento ------------------------------------------------------------------------------------------------
 def _opcoes(lista: list[float], nervura: bool) -> list[tuple[float, float]]:
     """(espessura da chapa, comprimento da nervura ou zero), na ordem em que se tentam."""
-    com = [(t, c) for t in lista for c in NERVURAS] if nervura else []
+    com = [(t, c) for c in NERVURAS for t in lista] if nervura else []
     sozinhas = [(t, 0.0) for t in lista]
     if len(lista) == 1:
         return [*sozinhas, *com]
@@ -275,14 +293,16 @@ def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) 
     """`nervura`: o comprimento dela; no meio da chapa que recebe duas terças e dos dois lados da que tem uma linha só de parafusos."""
     perna, folga = max(PERNA, lg.perna_minima(espessura * 1000) / 1000), folga + n.mais_alta(espessura)
     altura = max(st.altura_automatica(q, folga) for q in n.pontas)
-    x = st.lugar_das_nervuras(n.largura, n.mesa, NERVURA) if len(n.pontas) == 1 else 0.0
-    reforco = st.Nervura(NERVURA, nervura, altura, x) if nervura else None
+    reforco = None
+    if nervura:
+        t = NERVURAS[nervura]
+        reforco = st.Nervura(t, nervura, altura, st.lugar_das_nervuras(n.largura, n.mesa, t) if len(n.pontas) == 1 else 0.0)
     return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna, nervura=reforco)
 
 
 def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> dict[str, Verificacao]:
     chapa, forcas = _chapa(n, espessura, folga, nervura), (n.forcas[:, :, q] for q in range(3))
-    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
+    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, n.face, n.face_na_ponta)
 
 
 def suportes(v) -> list:
@@ -331,15 +351,24 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
 
     melhor, menor = primeira, _pior(contas)
     if menor > 1.0:
+        perto = []
         critico = max(range(len(nos)), key=lambda k: _pior(contas[k:k + 1]))
         for opcao in outras:
             so_ele = contar(opcao, nos[critico:critico + 1])        # o pior de todos primeiro: se nem ele passa, os outros não precisam da conta
-            if so_ele is None or _pior(so_ele) > 1.0 and _pior(so_ele) >= menor or (todos := contar(opcao, nos)) is None:
+            if so_ele is None:
                 continue
-            if _pior(todos) < menor:                                # se nenhuma passa, fica a que chega mais perto
-                melhor, menor, contas = opcao, _pior(todos), todos
-            if menor <= 1.0:
-                break
+            if _pior(so_ele) > 1.0:
+                perto.append((_pior(so_ele), opcao))
+            elif (todos := contar(opcao, nos)) is not None:
+                perto.append((_pior(todos), opcao))
+                if _pior(todos) <= 1.0:
+                    melhor, menor, contas = opcao, _pior(todos), todos
+                    break
+        else:                                                       # nenhuma passa: fica a que chega mais perto no suporte mais solicitado
+            for quanto, opcao in sorted(perto, key=lambda q: q[0]):
+                if quanto < menor and (todos := contar(opcao, nos)) is not None:
+                    melhor, contas = opcao, todos
+                    break
     # o tamanho sai com a chapa que ficou: na cumeeira a altura também depende da espessura
     finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
     for n, r in zip(nos, contas, strict=True):
@@ -378,8 +407,9 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
     if any(0 < x.mesa < s.largura - 1e-6 for x in nos):
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
     if any(x.viga is None for x in nos):
-        avisos.append("A mesa e a alma de quem recebe a chapa só são verificadas na viga I de pé.")
-    avisos.append(MESA_SEM_CONTA)
+        avisos.append("A mesa tracionada e a alma pela NBR 8800 (5.7) só são verificadas na viga I de pé.")
+    if any(x.face is None for x in nos):
+        avisos.append(MESA_SEM_CONTA)
     avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
     chapa = f"Chapa {mm} mm"

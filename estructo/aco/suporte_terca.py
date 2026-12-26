@@ -21,6 +21,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import ligacoes as lg
+from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import parafusos_transpasse as pt
 from estructo.aco.barra_carregada import Verificacao, _Pior
 from estructo.aco.barras import KN, NaoPrevisto, Passo
@@ -36,6 +37,7 @@ CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafuso
 SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura do suporte"
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
 MESA, ALMA = "Mesa da viga no suporte", "Alma da viga no suporte"
+FACE = "Flexão da mesa sob o suporte"
 
 
 @dataclass(frozen=True)
@@ -214,9 +216,11 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
 
 
 def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde: float | None = None,
-              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0) -> dict[str, Verificacao]:
+              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0,
+              face: ms.Apoio | None = None, face_na_ponta: bool = False) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
-    `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326)."""
+    `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326);
+    `face`: a mesa ou a parede que se dobra com o momento da chapa (D-3328)."""
     conferir(s, pontas)
     p, t, a = (np.asarray(v, float).reshape(len(nomes), len(pontas)) for v in (p, t, a))
     pior, fy, inteira = _Pior(), s.aco.fy, s
@@ -291,6 +295,12 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
         _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], anotar)
     if viga is not None and viga.forma == "I" and aco_da_viga is not None:
         _na_viga(viga, aco_da_viga, normal, s, na_ponta, anotar)
+    if face is not None:
+        n = s.nervura
+        mrd, nrd = ms.resistencias(face, s.largura, s.espessura + 2 * s.perna, n.lugares if n else (), n.comprimento if n else 0.0, face_na_ponta)
+        anotar(FACE, mx / mrd + np.abs(normal) / nrd, 1.0, "", "8800, 5.7.3 e charneiras plásticas", "Dobra em volta da chapa", lambda k: (
+            Passo("M fora do plano", float(mx[k]), "kN·m"), Passo("Mrd da mesa", mrd, "kN·m"),
+            Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
     return pior.itens
 
 

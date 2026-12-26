@@ -21,6 +21,7 @@ JUNTO_DA_PONTA = 0.09            # m, da ponta do aço ao montante, para a placa
 JUNTOS = 0.25                    # m: dois montantes mais próximos que isto viram um
 DA_LAJE = 0.30                   # m, do eixo da viga à borda da laje vizinha
 DA_ESCADA = 0.60                 # m, da ponta da longarina à borda em que a escada chega
+MESMO_LUGAR = 0.05               # m entre os eixos de dois guarda-corpos que seriam o mesmo
 NIVEL_VIZINHO = 0.05             # m entre as faces de cima de dois pisos por que se passa andando
 
 
@@ -90,7 +91,7 @@ def linhas(c, v: dict, edificio, conjuntos) -> tuple[list[list], list[str], list
     do_piso = cj.conferir(cj.PISO, macro.parametros)
     s = mp.resolver(macro, do_piso, edificio)
     vigas = _vigas(s, macro, edificio)
-    fora = _onde_se_passa(s, macro, edificio, conjuntos)
+    fora = _onde_se_passa(s, macro, edificio, conjuntos).union(_ja_guardado(c, s, edificio, conjuntos))
     aneis = []
     if v["onde"] != cj.SO_ABERTURAS:
         aneis.append(("a borda", [(0.0, 0.0), (s.S, 0.0), (s.S, s.T), (0.0, s.T)], 1))
@@ -103,6 +104,7 @@ def linhas(c, v: dict, edificio, conjuntos) -> tuple[list[list], list[str], list
     saida, avisos = [], []
     for nome, cantos, dentro in aneis:
         feitas, sem = _anel(s, v, cantos, dentro, vigas, fora)
+        fora = fora.union(_faixas([(s.local(x.a), s.local(x.b)) for linha in feitas for x in linha]))      # a borda e as aberturas podem dividir a viga
         saida += feitas
         if sem:
             avisos.append(f"{nome} tem {_metros(sem)} sem viga embaixo: ali o guarda-corpo não foi criado" +
@@ -183,6 +185,20 @@ def _onde_se_passa(s, macro, edificio, conjuntos):
             x, y = s.local(b.inicio)
             formas.append(box(x - 0.10, y - 0.10, x + 0.10, y + 0.10))
     return unary_union(formas)
+
+
+def _faixas(trechos):
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    return unary_union([LineString([a, b]).buffer(MESMO_LUGAR, cap_style=2) for a, b in trechos if math.dist(a, b) > 0.01])
+
+
+def _ja_guardado(c, s, edificio, conjuntos):
+    """Onde já corre o corrimão de outro guarda-corpo no nível deste piso: quem chegou antes fica."""
+    from estructo.modelo.macros_guarda_corpo import e_corrimao
+    barras, z = {b.id: b for b in edificio.barras_metalicas}, float(s.O[2]) + s.t
+    tubos = [barras[i] for x in conjuntos if x.tipo == cj.GUARDA_CORPO and x.id != c.id for k, i in x.barras.items() if i in barras and e_corrimao(k)]
+    return _faixas([(s.local(b.inicio), s.local(b.fim)) for b in tubos if abs(b.inicio[2] - b.fim[2]) < 0.01 and 0.30 < b.inicio[2] - z < 3.0])
 
 
 def _entre(a, b):
@@ -396,8 +412,10 @@ def abrir_ate_a_abertura(q, aberturas, menor: float):
     return q
 
 
-def acompanhar(edificio, dif):
-    """A diferença com o que depende um do outro refeito na mesma ação: o guarda-corpo do piso que mudou e o piso em que mudou o guarda-corpo."""
+def acompanhar(edificio, dif, tolera: bool = False):
+    """`tolera`: o que não se refaz mais fica como está, em vez de recusar (ao apagar).
+
+    A diferença com o que depende um do outro refeito na mesma ação: o guarda-corpo do piso que mudou e o piso em que mudou o guarda-corpo."""
     from estructo.modelo import comandos as cm
     from estructo.modelo.ligacoes_modelo import _depois, _somar
     tipos = {c.tipo for c in edificio.conjuntos_metalicos} | {e.objeto.tipo for e in dif.criados if e.tipo == "ConjuntoMetalico"}
@@ -420,19 +438,30 @@ def acompanhar(edificio, dif):
         try:
             mais = cj.lancar_so(como_fica(d), c)
         except cm.ComandoRecusado as erro:
+            if tolera:
+                return d
             raise cm.ComandoRecusado(f"{c.nome} não acompanha a mudança: {erro}") from None
         return cm.Diferenca(d.descricao, d.edificio_id, *_somar(edificio, d, mais.criados, mais.alterados, mais.apagados))
     antes = {b.id: b for b in edificio.barras_metalicas}
     pisos, feitos = mudados(dif, cj.PISO), set(mudados(dif, cj.GUARDA_CORPO))
     agora = como_fica(dif)
     cotas = [(x, z0) for x, z0, _z1 in _cotas(agora, agora.conjuntos_metalicos) if x.id in pisos]
+    de_antes = [(x, z0) for x, z0, _z1 in _cotas(edificio, edificio.conjuntos_metalicos) if x.id in pisos]
+    # o guarda-corpo do piso ao lado: a divisa deixou de ser borda livre ou voltou a ser
+    ao_lado = [_retangulo(x) for x, _z0 in (*cotas, *de_antes)]
+    ao_lado = {x.id for x in agora.conjuntos_metalicos if x.tipo == cj.PISO and any(_retangulo(x).distance(q) < 2 * PERTO for q in ao_lado)}
     barras = {b.id: b for b in agora.barras_metalicas}
     # a escada que chegou, mudou ou saiu abre ou fecha o guarda-corpo do piso em que ela encosta
     escadas = [Point(p[:2]) for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico"
                for x in (e.antes, e.depois, e.objeto) if x is not None and x.tipo == cj.ESCADA for p in x.pontos]
     com_escada = {x.id for x in agora.conjuntos_metalicos if escadas and x.tipo == cj.PISO and any(_retangulo(x).distance(p) < DA_ESCADA for p in escadas)}
-    for c in agora.conjuntos_metalicos if cotas or com_escada else ():
-        if c.tipo == cj.GUARDA_CORPO and c.id not in feitos and (com_escada.intersection(c.base) or any(x.id in c.base or encosta(c, barras, x, z0) for x, z0 in cotas)):
+    # o guarda-corpo que mudou ou saiu devolve o lugar dele ao do mesmo piso
+    com_outro = {i for x in mudados(dif, cj.GUARDA_CORPO).values() if x is not None for i in x.base} if feitos else set()
+    com_outro |= {x.id for x, z0, _z1 in (_cotas(agora, agora.conjuntos_metalicos) if feitos else ())
+                  if any(q is not None and encosta(q, antes, x, z0) for q in mudados(dif, cj.GUARDA_CORPO).values())}
+    com_outro &= {x.id for x in agora.conjuntos_metalicos if x.tipo == cj.PISO}
+    for c in [x for x in agora.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO and x.id not in feitos]:
+        if (ao_lado | com_escada | com_outro).intersection(c.base) or any(encosta(c, barras, x, z0) for x, z0 in (*cotas, *de_antes)):
             dif = refazer(dif, c)
     dos_gc = mudados(dif, cj.GUARDA_CORPO)
     if not dos_gc:

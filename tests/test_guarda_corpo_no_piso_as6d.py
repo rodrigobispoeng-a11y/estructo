@@ -136,7 +136,64 @@ def test_abertura_sem_viga_em_parte_da_borda_nao_ganha_montante_solto():
     assert not [x for x in _postes(e, g).values() if 1.5 < x.inicio[0] < 3.0]
 
 
-def test_abertura_no_piso_em_balanco_nenhum_montante_fora_do_aco():
+def _repetidos(e) -> list:
+    """Pares de tubos deitados de guarda-corpo que correm um em cima do outro."""
+    from shapely.geometry import LineString
+    q = [b for b in e.barras_metalicas if b.funcao == bm.GUARDA_CORPO and abs(b.inicio[2] - b.fim[2]) < 1e-6]
+    return [(a.nome, b.nome) for k, a in enumerate(q) for b in q[k + 1:] if abs(a.inicio[2] - b.inicio[2]) < 0.02
+            and LineString([a.inicio[:2], a.fim[:2]]).buffer(0.02).intersection(LineString([b.inicio[:2], b.fim[:2]])).length > 0.10]
+
+
+@pytest.mark.parametrize("abertura", [
+    [(1.8, 0.0, 2.7, 0.9)], [(1.8, 0.04, 2.7, 0.9)], [(0.0, 1.1, 0.9, 1.9)], [(0.0, 0.0, 1.0, 0.9)], [(1.55, 0.0, 2.95, 4.0)],
+    [(0.6, 1.1, 1.45, 1.9), (1.55, 1.1, 2.4, 1.9)],
+])
+def test_a_viga_que_serve_a_dois_contornos_leva_um_guarda_corpo_so(abertura):
+    _p, e, c = _com_piso(*(p for a in abertura for p in _abertura(*a)), contorno=True)
+    g = _gc(e, c)
+    assert _repetidos(e) == [] and _batem(e, g, _atual(e, c)) == [] and sem_contato(e) == []
+    ps_ = [(round(x.inicio[0], 2), round(x.inicio[1], 2)) for x in _postes(e, g).values()]
+    assert len(set(ps_)) == len(ps_)
+
+
+def test_abertura_na_borda_cerca_os_outros_tres_lados():
+    _p, e, c = _com_piso(*_abertura(1.8, 0.0, 2.7, 0.9), contorno=True)
+    g = _gc(e, c)
+    corrimao = [x for k, x in _das(e, g).items() if k.endswith("CM")]
+    # a volta de 20 m inteira e o U: o fundo de 1,00 m, em y = 0,95, e dois lados que param no primeiro montante, a 5 + 15 cm da borda ou pouco mais
+    assert sum(x.comprimento for x in corrimao if round(x.inicio[1], 3) != 0.95 and round(x.fim[1], 3) != 0.95) == pytest.approx(20.0)
+    assert [x.comprimento for x in corrimao if x.inicio[1] == x.fim[1] and round(x.inicio[1], 3) == 0.95] == [pytest.approx(1.0)]
+    assert len([x for x in corrimao if x.inicio[0] == x.fim[0] and round(max(x.inicio[1], x.fim[1]), 3) == 0.95]) == 2
+
+
+@pytest.mark.parametrize("primeiro", ["viga", cj.SO_BORDAS, cj.SO_ABERTURAS])
+def test_outro_guarda_corpo_no_mesmo_lugar_nao_se_repete_e_devolve_o_lugar(primeiro):
+    _p, e, c = _com_piso(*_abertura(0.0, 1.1, 0.9, 1.9))
+    a = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id]) if primeiro == "viga" else _gc(e, c, onde=primeiro)
+    b = _gc(e, _atual(e, c), onde=cj.SO_ABERTURAS if primeiro == cj.SO_BORDAS else cj.SO_BORDAS)
+    assert _repetidos(e) == []
+
+    def corrido() -> float:
+        return sum(x.comprimento for k, x in _das(e, _atual(e, b)).items() if k.endswith("CM"))
+    antes = corrido()
+    cm.aplicar(e, cm.apagar(e, [*_atual(e, a).barras.values(), a.id], propagar=True))
+    assert corrido() > antes + 0.5
+
+
+@pytest.mark.parametrize("piso", [cj.DE_GRADE, cj.DE_XADREZ])
+@pytest.mark.parametrize("abertura", [(1.8, 1.1, 2.7, 1.9), (3.2, 0.5, 4.2, 2.5), (0.3, 2.2, 1.2, 3.4), (4.7, 1.0, 5.8, 1.6)])
+def test_com_o_requadro_automatico_a_primeira_vez_ja_e_a_ultima(abertura, piso):
+    _p, e, c = _com_piso(*_abertura(*abertura), contorno=True, requadro=cj.AUTOMATICO, piso=piso)
+    barras, previsto = set(c.barras), cj.gerar(cj.ConjuntoMetalico("GX", cj.GUARDA_CORPO, [], (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), [c.id], {}), e.barras_metalicas, **cj.entorno(e))
+    g = _gc(e, c)
+    assert set(_atual(e, c).barras) == barras                 # o recorte dos montantes não põe nem tira requadro
+    assert len(g.barras) == len(previsto)                     # e sai o que a prévia mostrou
+    antes = sorted((b.inicio, b.fim) for b in _das(e, g).values())
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(_atual(e, g))))
+    assert sorted((b.inicio, b.fim) for b in _das(e, _atual(e, g)).values()) == antes
+
+
+def test_nenhum_montante_fora_do_aco():
     _p, e, c = _com_piso(*ABERTURA, contorno=True)
     g = _gc(e, c)
     mesas = [q for q in pa.prismas(e, {x for x in g.base if x != c.id and any(b.id == x for b in e.barras_metalicas)})]
@@ -258,6 +315,37 @@ def test_piso_vizinho_no_mesmo_nivel_nao_ganha_guarda_corpo_na_divisa():
     assert {round(x.inicio[0], 3) for x in _postes(e, g).values()} == {0.0}
 
 
+def test_o_piso_vizinho_que_sai_ou_recua_fecha_a_divisa():
+    def piso(a, b):
+        return [(a, 0.0, COTA), (b, 0.0, COTA), (b, 4.0, COTA), (a, 4.0, COTA)]
+
+    def xs():
+        return {round(x.inicio[0], 3) for x in _postes(e, _atual(e, g)).values()}
+    _p, e = _mezanino()
+    a, b = _por(e, cj.PISO, piso(0.0, 3.0)), _por(e, cj.PISO, piso(3.0, 6.0))
+    g = _gc(e, a)
+    assert xs() == {0.0}
+    recuado = copy.deepcopy(_atual(e, b))
+    recuado.pontos = piso(4.5, 6.0)
+    cm.aplicar(e, cj.lancar(e, recuado))
+    assert xs() == {0.0, 3.0}
+    recuado = copy.deepcopy(_atual(e, b))
+    recuado.pontos = piso(3.0, 6.0)
+    cm.aplicar(e, cj.lancar(e, recuado))
+    assert xs() == {0.0}
+    b = _atual(e, b)
+    cm.aplicar(e, cm.apagar(e, [i for i in b.criadas.values() if any(i == q.id for q in e.chapas_metalicas)], propagar=True))
+    assert b.id not in {x.id for x in e.conjuntos_metalicos} and xs() == {0.0, 3.0}
+
+
+def test_apagar_o_piso_desce_o_guarda_corpo_das_vigas():
+    _p, e, c = _com_piso()
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    c = _atual(e, c)
+    cm.aplicar(e, cm.apagar(e, [i for i in c.criadas.values() if any(i == q.id for q in e.chapas_metalicas)], propagar=True))
+    assert {round(x.inicio[2], 4) for k, x in _das(e, _atual(e, g)).items() if k.endswith("CM")} == {round(COTA + 1.10 - TUBO / 2, 4)}
+
+
 def test_a_chegada_da_escada_fica_aberta():
     _p, e, c = _com_piso(contorno=True)
     _por(e, cj.ESCADA, [(3.0, -4.0, 0.0), (3.0, 0.0, COTA)])
@@ -366,7 +454,7 @@ def test_na_janela_um_clique_no_piso(qtbot):
     w._peca_clicada(next(iter(pecas)), False)
     assert w.aplicar_macro()
     g = next(x for x in e.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO)
-    assert g.base[0] == c.id and w.macro is g
+    assert g.base[0] == c.id and w.macro is g and len(_postes(e, g)) == 18
     w.apagar_macro()
     assert [x.tipo for x in e.conjuntos_metalicos] == [cj.PISO]
 

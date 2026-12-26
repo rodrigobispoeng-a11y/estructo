@@ -425,7 +425,7 @@ def resolver(c, v: dict, edificio) -> Piso:
         if q.area > 1e-6:
             s.aberturas.append(q)
     # a abertura encostada na borda do piso ou na junta: sem a folga, o arredondamento deixaria um fio de largura zero entre as duas
-    furos = [q.buffer(ENCOSTADA, join_style=2) for q in s.aberturas]
+    furos, dos_montantes = [q.buffer(ENCOSTADA, join_style=2) for q in s.aberturas], []
     minhas = set(c.criadas.values())
     dos_guarda_corpos = gcp.pecas_do_edificio(edificio)
     for ident, forma in _obstaculos(edificio, minhas, z, z + s.t):
@@ -433,25 +433,31 @@ def resolver(c, v: dict, edificio) -> Piso:
         if ident in dos_guarda_corpos:                       # AS.6d
             q = gcp.abrir_ate_a_abertura(q, s.aberturas, RETALHO)
         if q.intersects(box(0.0, 0.0, S, T)):
-            furos.append(q)
-    fora = unary_union(furos) if furos else None
-    retalhos, deitam = 0, ao_longo(todas, O, d, w, z)
-    for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
-        cortes = _emendas(ap, S, tira, v["comprimento"])
-        limites, n = [0.0, *cortes, S], 0
-        for a, b in zip(limites, limites[1:]):
-            forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
-            for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga):
-                x0, y0, x1, y1 = g.bounds
-                if min(x1 - x0, y1 - y0) < RETALHO or g.buffer(-RETALHO / 2).is_empty:
-                    retalhos += 1
-                    continue
-                n += 1
-                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap, deitam)))
+            (dos_montantes if ident in dos_guarda_corpos else furos).append(q)
+    deitam = ao_longo(todas, O, d, w, z)
+
+    def dividir(furos) -> tuple[list[Peca], int]:
+        fora, pecas, retalhos = unary_union(furos) if furos else None, [], 0
+        for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
+            cortes = _emendas(ap, S, tira, v["comprimento"])
+            limites, n = [0.0, *cortes, S], 0
+            for a, b in zip(limites, limites[1:]):
+                forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
+                for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga):
+                    x0, y0, x1, y1 = g.bounds
+                    if min(x1 - x0, y1 - y0) < RETALHO or g.buffer(-RETALHO / 2).is_empty:
+                        retalhos += 1
+                        continue
+                    n += 1
+                    pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap, deitam)))
+        return pecas, retalhos
+    s.pecas, retalhos = dividir([*furos, *dos_montantes])
+    # o requadro se decide sem os recortes dos montantes: ele não aparece nem some porque o guarda-corpo entrou
+    sem_montantes = dividir(furos)[0] if dos_montantes and s.aberturas and v["requadro"] == cj.AUTOMATICO else s.pecas
     if not s.pecas:
         raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
     from estructo.modelo import requadro_piso
-    requadro_piso.por(s, v, todas, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
+    requadro_piso.por(s, v, todas, sem_montantes, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
     _avisar(s, edificio, z, retalhos)
     return s
 

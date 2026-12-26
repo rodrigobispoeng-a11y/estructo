@@ -18,6 +18,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -247,6 +248,22 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     if x.origem == lgp.DIGITADOS:
         _somar_casos(z.entrada, casos, outro, z.dois_detalhes)
     return z
+
+
+def por_nos(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.LigacaoDeProjeto:
+    """`x` com mais estes nós, ainda sem ligação, e os esforços deles (MET.29f). A macro que já segue o detalhe de `x` no 3D passa a ser a do nó."""
+    todos, seguem = leitura.por_pecas(), lgi.seguem_o_projeto(leitura.edificio)
+    listas = [tuple(q) for q in listas]
+    entram, iguais = [todos.get(q) for q in listas], {todos[tuple(q.pecas)].perfis for q in x.lugares if tuple(q.pecas) in todos}
+    if any(q is None or not q.calculavel or q.no != x.no or q.perfis not in iguais for q in entram):
+        raise lm.LigacaoInvalida(f"em {x.nome} só entram nós do mesmo tipo e com os mesmos perfis")
+    y = com_lugares(leitura, x, [*(q.pecas for q in x.lugares), *listas])
+    do_lado = {q.lado: q.macro for q in reversed(y.lugares) if q.macro}
+    for q in y.lugares:
+        dela, macro = seguem.get(tuple(q.pecas), (None, None))
+        if not q.macro and dela is not None and dela.id == x.id and lgi.mestre_de(leitura.edificio, macro.id).id == do_lado.get(q.lado):
+            q.macro = macro.id                       # a que segue o outro lado se refaz na importação
+    return y
 
 
 def _casos_da(leitura: Leitura, x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> tuple[dict, dict]:

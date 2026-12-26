@@ -160,7 +160,7 @@ def test_abertura_larga_sem_viga_na_borda_avisa():
     assert not s.avisos
     assert {(0.5, 1.5), (0.2, 1.5)} <= {(round(b, 3), round(L, 3)) for p in s.pecas for f in p.faixas for b, L in f.balancos}
     # de 1,0 a 3,2 a faixa da esquerda só pisa na viga de 0: 0,3975 m em cada metade da tira partida (0,80 − 0,005)/2
-    c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, 1.1, 3.2, 1.9)])
+    c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, 1.1, 3.2, 1.9)], requadro=cj.SEM_REQUADRO)
     (aviso,) = _resolvido(e, c).avisos
     assert "borda sem apoio de até 0,40 m" in aviso
 

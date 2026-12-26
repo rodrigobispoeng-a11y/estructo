@@ -9,7 +9,7 @@ from html import escape
 from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
-GRANDEZA = {"kN": "forca", "kN·m": "momento"}
+GRANDEZA = {"kN": "forca", "kN·m": "momento", "kN/m": "forca_por_comprimento"}
 PEQUENOS = {"kN·cm": (1000 / 9.80665 / 100, "kgf·m"), "kN·m/m": (1000 / 9.80665, "kgf·m/m")}          # AS.6: com a tela em tf·m, dois zeros não dizem nada
 
 
@@ -104,7 +104,7 @@ def pagina(ctx) -> str:
         linhas, com_local = [], any(p.local for p in lista)
         for p in sorted(lista, key=_ordem):
             v = p.verificacoes[0] if p.verificacoes else None
-            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
+            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento) if p.comprimento else "—",
                            escape(v.nome + (f" ({v.modo.lower()})" if v.modo and not v.nome.startswith("Flecha") else "")) if v else escape(p.motivo or "Sem esforço"),
                            _aproveitamento(v), _situacao(p)])
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
@@ -130,7 +130,8 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
           "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
-          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos", "Peça de piso": "Peças de piso"}
+          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos", "Peça de piso": "Peças de piso",
+          "Requadro de piso": "Requadros de piso", "Ligação do requadro": "Ligações do requadro"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
@@ -151,7 +152,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     corpo = [f"<h1>{nome}</h1>"]
     for p in sorted(lista, key=lambda p: p.nome):
         corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}. {_situacao(p)}</p>"]
+                  f"<p class='sub'>{f'L = {_n(p.comprimento)} m' if p.comprimento else ''}{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}{'. ' if p.comprimento else ''}{_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

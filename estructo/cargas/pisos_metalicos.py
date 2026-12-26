@@ -46,20 +46,23 @@ def pecas(c, chapas: dict, vigas) -> list[tuple[str, object, object, list]]:
         if i in chapas and E_PECA.fullmatch(k):
             q = chapas[i]
             forma, O = Polygon(q.contorno), np.array(q.origem) - (0.0, 0.0, q.espessura / 2000.0)
-            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, O, np.array(q.u), np.array(q.v), float(O[2]), forma))))
+            eixos = O, np.array(q.u), np.array(q.v), float(O[2])
+            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos))))
     return saida
 
 
 def por_area(c, chapas: dict, barras: dict) -> tuple[float, float]:
-    """kN/m² no piso: o peso de todas as chapas da macro, com grampos, rodapés e nervuras, mais a carga permanente; e a sobrecarga."""
+    """kN/m² no piso: o peso de todas as chapas da macro, com grampos, rodapés e nervuras, mais a carga permanente; e a sobrecarga.
+    O requadro fica de fora: ele é barra do pórtico e leva o próprio peso."""
     from estructo.aco.materiais import PESO_ESPECIFICO
     from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
     from estructo.modelo.macros_escada import peso
     from estructo.modelo.perfis_metalicos import catalogo
     v = cj.conferir(cj.PISO, c.parametros)
     minhas = {k: chapas[i] for k, i in c.criadas.items() if i in chapas}
     area = sum(q.area for k, q in minhas.items() if E_PECA.fullmatch(k))
-    das_barras = sum(b.comprimento * catalogo()[b.perfil].area for i in c.barras.values() if (b := barras.get(i)) and b.perfil in catalogo()) / 1e4 * PESO_ESPECIFICO
+    das_barras = sum(b.comprimento * catalogo()[b.perfil].area for i in c.barras.values() if (b := barras.get(i)) and b.funcao in FORA_DO_PORTICO and b.perfil in catalogo()) / 1e4 * PESO_ESPECIFICO
     return ((peso(minhas.values()) + das_barras) / area if area else 0.0) + v["permanente"], v["variavel"]
 
 

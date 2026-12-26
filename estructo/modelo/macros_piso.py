@@ -3,7 +3,8 @@ Sem Qt.
 
 O painel é o retângulo marcado na planta. Ele assenta nas vigas e nas barras que têm a face de cima no mesmo nível e atravessam a direção em
 que ele vence o vão, com emenda só em cima delas. Os pontos além dos quatro primeiros são as aberturas, de quatro em quatro cantos. A macro não
-cria barra a não ser a nervura de cantoneira: o resto é chapa, parafuso e solda. A carga chega às vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
+cria barra a não ser a nervura de cantoneira e o requadro das aberturas (`requadro_piso`): o resto é chapa, parafuso e solda. A carga chega às
+vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ class Viga:
     topo: float
     meia: float                  # m, meia mesa
     perfil: str = ""             # vazio: concreto
+    requadro: bool = False       # AS.6c: para na mesa das barras em que se liga
 
 
 @dataclass(frozen=True)
@@ -71,12 +73,13 @@ def vigas(edificio) -> list[Viga]:
                                       v.perfil if aco else ""))
     for b in edificio.barras_metalicas:
         if b.funcao not in bm.FORA_DO_PORTICO and b.perfil in cat and b.comprimento > 0.05 and abs(b.inicio[2] - b.fim[2]) <= NIVEL and abs(math.sin(b.angulo)) < PARALELA:
-            saida.append(Viga(b.id, 1, b.inicio[:2], b.fim[:2], (b.inicio[2] + b.fim[2]) / 2 + cat[b.perfil].h / 2000, cat[b.perfil].b / 2000, b.perfil))
+            saida.append(Viga(b.id, 1, b.inicio[:2], b.fim[:2], (b.inicio[2] + b.fim[2]) / 2 + cat[b.perfil].h / 2000, cat[b.perfil].b / 2000, b.perfil, b.funcao == bm.REQUADRO))
     return saida
 
 
-def apoios(todas, O, d, w, z: float, forma=None) -> list[Apoio]:
-    """As que passam por baixo do plano `z`, atravessadas em relação a `d`, nos eixos (O, d, w); com `forma`, só as que ela pisa."""
+def apoios(todas, O, d, w, z: float, forma=None, outras=None) -> list[Apoio]:
+    """As que passam por baixo do plano `z`, atravessadas em relação a `d`, nos eixos (O, d, w); com `forma`, só as que ela pisa. A travessa do
+    requadro conta só entre as mesas em que chega, procuradas em `outras` (ou nas próprias): em cima delas a peça já está deitada."""
     from shapely.geometry import box
     saida = []
     for v in todas:
@@ -86,10 +89,24 @@ def apoios(todas, O, d, w, z: float, forma=None) -> list[Apoio]:
         (s0, t0), (s1, t1) = ((float(p @ d[:2]), float(p @ w[:2])) for p in (a, b))
         if abs(s1 - s0) > PARALELA * math.dist(v.a, v.b):
             continue
-        x = Apoio(v, (s0 + s1) / 2, min(t0, t1), max(t0, t1))
+        s, t0, t1 = (s0 + s1) / 2, min(t0, t1), max(t0, t1)
+        if v.requadro:
+            em = todas if outras is None else outras
+            t0, t1 = t0 + _mesa_na_ponta(v, s, t0, em, O, d, w), t1 - _mesa_na_ponta(v, s, t1, em, O, d, w)
+        x = Apoio(v, s, t0, t1)
         if forma is None or forma.intersection(box(x.s - v.meia, x.t0, x.s + v.meia, x.t1)).area > 1e-6:
             saida.append(x)
     return sorted(saida, key=lambda x: (x.s, x.t0, x.viga.id))
+
+
+def _mesa_na_ponta(v: Viga, s: float, t: float, outras, O, d, w) -> float:
+    """Meia mesa da barra ao longo do vão em que a ponta (s, t) da travessa chega; zero se não há nenhuma."""
+    for x in outras:
+        if x is not v and abs(x.topo - v.topo) <= NIVEL:
+            (s0, t0), (s1, t1) = ((float(p @ d[:2]), float(p @ w[:2])) for p in (np.array(x.a) - O[:2], np.array(x.b) - O[:2]))
+            if abs(t1 - t0) <= PARALELA * math.dist(x.a, x.b) and abs((t0 + t1) / 2 - t) < 0.02 and min(s0, s1) <= s <= max(s0, s1):
+                return x.meia
+    return 0.0
 
 
 # --- a peça em faixas, para o vão e para a carga ----------------------------------------------------------------------------------
@@ -102,6 +119,7 @@ class Faixa:
     b: float
     apoios: list[Apoio] = field(default_factory=list)
     pende: list[bool] = field(default_factory=lambda: [False, False])         # em cada ponta: um recorte estreito a tirou do apoio
+    deitada: list[tuple[float, float]] = field(default_factory=list)          # de onde até onde ela está inteira sobre a mesa de uma viga ao longo do vão
 
     @property
     def largura(self) -> float:
@@ -118,6 +136,11 @@ class Faixa:
         return list(zip(s, s[1:]))
 
     @property
+    def vaos_livres(self) -> list[tuple[float, float]]:
+        """Sem os que a faixa vence deitada na mesa de uma viga."""
+        return [(a, b) for a, b in self.vaos if not any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)]
+
+    @property
     def balancos(self) -> list[tuple[float, float]]:
         """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura."""
         v = self.vaos
@@ -125,7 +148,18 @@ class Faixa:
         return [x for x, pende in zip(pontas, self.pende) if not pende]
 
 
-def faixas(forma, os_apoios) -> list[Faixa]:
+def ao_longo(todas, O, d, w, z: float) -> list[tuple[float, float, float, float]]:
+    """[(s0, s1, t0, t1)]: as mesas das que correm ao longo do vão, no plano `z`."""
+    saida = []
+    for v in todas:
+        (s0, t0), (s1, t1) = ((float(p @ d[:2]), float(p @ w[:2])) for p in (np.array(v.a) - O[:2], np.array(v.b) - O[:2]))
+        if abs(v.topo - z) <= NIVEL and abs(t1 - t0) <= PARALELA * math.dist(v.a, v.b):
+            saida.append((min(s0, s1), max(s0, s1), max(t0, t1) - v.meia, min(t0, t1) + v.meia))
+    return saida
+
+
+def faixas(forma, os_apoios, deitam=()) -> list[Faixa]:
+    """`deitam`: as mesas de `ao_longo`."""
     from shapely.geometry import LineString
     x0, y0, x1, y1 = forma.bounds
     pontos = [p for anel in (forma.exterior, *forma.interiors) for p in anel.coords]
@@ -152,7 +186,7 @@ def faixas(forma, os_apoios) -> list[Faixa]:
                         juntos[-1] = x
                 else:
                     juntos.append(x)
-            saida.append(Faixa(t0, t1, a, b, juntos))
+            saida.append(Faixa(t0, t1, a, b, juntos, deitada=[(s0, s1) for s0, s1, m0, m1 in deitam if m0 <= t0 + 1e-4 and t1 <= m1 + 1e-4]))
     if saida:
         _pendurar(saida)
     return saida
@@ -223,6 +257,8 @@ class Piso:
     apoios: list[Apoio] = field(default_factory=list)
     pecas: list[Peca] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    requadro: list = field(default_factory=list)              # AS.6c: `requadro_piso.BarraDoRequadro`
+    todas: list = field(default_factory=list)                 # as vigas e barras do edifício, sem as desta macro
 
     def ponto(self, s: float, t: float, z: float = 0.0) -> np.ndarray:
         return self.O + s * self.d + t * self.w + z * Z
@@ -362,7 +398,7 @@ def resolver(c, v: dict, edificio) -> Piso:
     if edificio is None:
         raise ConjuntoInvalido("o piso precisa das vigas do edifício")
     canto, u, A, B = _retangulo(c)
-    todas = vigas(edificio)
+    todas = [x for x in vigas(edificio) if x.id not in set(c.barras.values())]
     z = _nivel(todas, _eixos(c, u)[0], u, A, B, float(canto[2]))
     outro = np.cross(Z, u)
     escolhas = []
@@ -377,7 +413,7 @@ def resolver(c, v: dict, edificio) -> Piso:
         _nome, O, d, w, S, T, ap, vao = next(x for x in escolhas if x[0] == v["direcao"])
     if vao == math.inf:
         raise ConjuntoInvalido("o piso precisa de duas vigas que o atravessem no mesmo nível" + ("" if v["direcao"] == cj.AUTOMATICO else " nesta direção"))
-    s = Piso(O, d, w, S, T, espessura(v) / 1000.0, apoios=ap)
+    s = Piso(O, d, w, S, T, espessura(v) / 1000.0, apoios=ap, todas=todas)
     folga = v["folga"] / 1000.0
     s.aberturas = []
     for k in range(4, len(c.pontos), 4):
@@ -391,7 +427,7 @@ def resolver(c, v: dict, edificio) -> Piso:
         if q.intersects(box(0.0, 0.0, S, T)):
             furos.append(q)
     fora = unary_union(furos) if furos else None
-    retalhos = 0
+    retalhos, deitam = 0, ao_longo(todas, O, d, w, z)
     for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
         cortes = _emendas(ap, S, tira, v["comprimento"])
         limites, n = [0.0, *cortes, S], 0
@@ -403,9 +439,11 @@ def resolver(c, v: dict, edificio) -> Piso:
                     retalhos += 1
                     continue
                 n += 1
-                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap)))
+                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap, deitam)))
     if not s.pecas:
         raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
+    from estructo.modelo import requadro_piso
+    requadro_piso.por(s, v, todas, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
     _avisar(s, edificio, z, retalhos)
     return s
 
@@ -461,6 +499,7 @@ def _avisar(s: Piso, edificio, z: float, retalhos: int) -> None:
 # --- a macro -----------------------------------------------------------------------------------------------------------------------
 def piso(c, v: dict, edificio) -> _Barras:
     from estructo.geometria.ligacoes_metalicas import Feito
+    from estructo.modelo import requadro_piso
     from estructo.modelo.ligacoes_modelo import LigacaoInvalida
     s, saida = resolver(c, v, edificio), _Barras()
     saida.feito = f = Feito()
@@ -474,6 +513,7 @@ def piso(c, v: dict, edificio) -> _Barras:
             f.chapas[p.chave].xadrez = not grade
             if v["rodape"]:
                 _rodapes(s, v, f, p)
+        requadro = requadro_piso.criar(s, v, f, saida, edificio, c)
         fixacoes = _fixar(s, v, f, saida)
         nervuras = "" if grade or v["nervura"] == cj.SEM_NERVURA else _nervurar(s, v, f, saida, edificio)
     except LigacaoInvalida as erro:
@@ -483,7 +523,7 @@ def piso(c, v: dict, edificio) -> _Barras:
     vaos = [b - a for p in s.pecas for q in p.faixas for a, b in q.vaos]
     n = len({(x.viga.id, x.viga.ocorrencia) for x in s.apoios})
     saida.resumo = (f"{len(s.pecas)} {'painéis' if len(s.pecas) > 1 else 'painel'}, {formatar_numero(sum(p.forma.area for p in s.pecas), 2)} m². " +
-                    (f"Maior vão {formatar_numero(max(vaos), 2)} m, em {n} apoios. " if vaos else "") + nervuras + fixacoes)
+                    (f"Maior vão {formatar_numero(max(vaos), 2)} m, em {n} apoios. " if vaos else "") + requadro + nervuras + fixacoes)
     return saida
 
 
@@ -587,9 +627,10 @@ class _EmbaixoDoPiso:
         from shapely.geometry import LineString, Polygon, box
 
         from estructo.geometria.solidos import solidos_do_pilar
+        from estructo.modelo import requadro_piso
         dentro, apoiam = box(0.0, 0.0, s.S, s.T), {(x.viga.id, x.viga.ocorrencia, x.viga.a) for x in s.apoios}
         self.ao_longo, self.cruzam = [], []
-        for v in vigas(edificio):
+        for v in [*s.todas, *(requadro_piso.viga(s, b) for b in s.requadro)]:
             if z - 0.15 < v.topo <= z + NIVEL and (v.id, v.ocorrencia, v.a) not in apoiam:
                 (s0, t0), (s1, t1) = s.local(v.a), s.local(v.b)
                 eixo = LineString([(s0, t0), (s1, t1)])
@@ -643,7 +684,7 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
         s.avisos.append(f"a chapa em balanço, na borda ou na abertura, fica a {100 * ponta:.0f} % do que resiste ou do limite de flecha, e a nervura não ajuda ali. "
                         "Ponha uma viga ou uma barra na borda ou diminua o balanço.")
     if v["nervura"] == cj.AUTOMATICO:
-        casos = [x for p in pecas for x in ap.da_peca(p.faixas, v, v["permanente"], ap.peso_da_xadrez(v), CRITERIOS)[1] if not x.combinacao.startswith("Balanço")]
+        casos = [x for p in pecas for x in ap.da_peca(p.faixas, v, v["permanente"], ap.peso_do_piso(v), CRITERIOS)[1] if not x.combinacao.startswith("Balanço")]
         if all(x.ok for x in casos):
             return ""
     if v["nervura"] == cj.CANTONEIRA:
@@ -706,6 +747,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
 
     from estructo.modelo.macros_escada import _chumbar
     from estructo.modelo.perfis_metalicos import perfil
+    from estructo.modelo.requadro_piso import DA_LIGACAO
     grade = v["piso"] == cj.DE_GRADE
     pede = (cj.PARAFUSADO if grade else cj.SOLDADO) if v["fixacao"] == cj.AUTOMATICO else v["fixacao"]
     parafusos = chumbadores = 0
@@ -716,7 +758,9 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
         x0, y0, x1, y1 = p.forma.bounds
         for x in s.apoios:
             aco, meia = bool(x.viga.perfil), x.viga.meia
-            if min(x1, x.s + meia) - max(x0, x.s - meia) < min(ASSENTO, meia) - 1e-6 or min(y1, x.t1) - max(y0, x.t0) < RETALHO:
+            fora = DA_LIGACAO if x.viga.requadro else 0.0          # a ponta da travessa tem a mesa recortada
+            t0, t1 = max(y0, x.t0 + fora), min(y1, x.t1 - fora)
+            if min(x1, x.s + meia) - max(x0, x.s - meia) < min(ASSENTO, meia) - 1e-6 or t1 - t0 < RETALHO:
                 continue
             parafusa = pede == cj.PARAFUSADO
             if aco and parafusa and perfil(x.viga.perfil).forma != "I":
@@ -727,7 +771,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
                 continue
             lado = 1.0 if x1 - x.s >= x.s - x0 else -1.0          # para dentro da peça, na meia mesa em que ela assenta
             linha = x.s + lado * meia / 2
-            corte = p.forma.intersection(LineString([(linha, max(y0, x.t0)), (linha, min(y1, x.t1))]))
+            corte = p.forma.intersection(LineString([(linha, t0), (linha, t1)]))
             for g in getattr(corte, "geoms", [corte]):
                 if g.geom_type != "LineString" or g.length < RETALHO:
                     continue
@@ -754,7 +798,8 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
                 _chumbar(f, f"{p.chave}CB", pontos, -Z, {"chumbador": v["diametro"]})
                 chumbadores += len(qs)
     for k, (ident, chaves) in enumerate(soldadas.items(), 1):
-        f.de_fora.add(ident)
+        if ident not in saida:                                 # a barra do requadro é da própria macro
+            f.de_fora.add(ident)
         f.soldar(f"SV{k}", ident, list(dict.fromkeys(chaves)), {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)
     if sem_mesa:
         s.avisos.append(f"no {', '.join(sorted(sem_mesa))} não há mesa dos dois lados para parafusar: ali o piso vai soldado.")

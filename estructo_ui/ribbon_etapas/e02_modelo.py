@@ -108,7 +108,7 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                                   "layiso", "layfrz", "laythw", "laylck", "layer")),
                                      _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
                                         palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
-                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                     _p("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",

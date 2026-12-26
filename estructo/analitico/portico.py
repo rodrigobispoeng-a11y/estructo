@@ -2000,6 +2000,10 @@ class _Gerador:
         so_alma = self._mesa_so_dimensionamento
         flexao = self._abas_flexao
         limite = self.mesa_maxima_do_trecho(r, (sa + sb) / 2)
+        if so_alma and (inercia_do_trecho(r, (sa + sb) / 2) or {}).get("mesa", True):
+            # D-3371: onde a rigidez já é a da alma (treliçada, unidirecional, furo da nervurada encostado na viga), a largura
+            # máxima do «INE» não corta a mesa da capa na flexão (BCs do RELGER)
+            limite = math.inf
         if limite < math.inf:
             abas, flexao = (None if x is None else _abas_ate(x, limite) for x in (abas, flexao))
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)

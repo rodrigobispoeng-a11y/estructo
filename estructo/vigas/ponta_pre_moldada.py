@@ -28,6 +28,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.concreto import ancoragem as anc
+from estructo.vigas import peca_etapas as pe
 
 FYD_MAX, FYK = 435.0, 500.0
 MU = 1.4                                            # concreto monolítico
@@ -118,6 +119,7 @@ class DadosPonta:
     asw: float = 0.0                # cm²/m, estribos que o cortante no apoio pede (ponta sem recorte)
     pela_norma: bool = False        # tirante, costuras e comprimentos pela NBR 9062, 7.3 a 7.5
     da_junta: float = 0.0           # cm²/m, estribos que a ligação com a capa pede (já dentro de `asw`; no dente, à parte)
+    capa_sem_costura: float | None = None           # m, a altura da capa quando o estribo leva o cortante todo (NBR 9062, 6.3.5)
 
 
 @dataclass(frozen=True)
@@ -276,6 +278,8 @@ def _dente(d: DadosPonta) -> PontaArmada:
         grampos = FRACAO_DO_TIRANTE * preciso
         as_e = max(as_e, grampos)
     as_e = max(as_e, d.da_junta * comprimento)
+    if d.capa_sem_costura is not None:                       # D-3347: no dente, com a altura útil dele e a da capa
+        as_e = max(as_e, pe.estribo_inteiro(d.reacao, util + d.capa_sem_costura) * comprimento)
     estribos = _verticais(as_e, 0.0, comprimento, d.s_dente, 1 if d.pela_norma else MINIMO_VERTICAIS)
     adicionais, as_a = _adicionais(d, vd * para_cm2, zona, fundo, grampos)
     return PontaArmada(d, vd, hd, tirante, costura, suspensao, estribos, adicionais,

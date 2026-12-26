@@ -40,6 +40,7 @@ MEDIDA_CURTA = 1.6                   # trecho em que o texto da cota encosta no 
 TRACO, VAO_TRACO = 4.0, 2.0          # tracejado (mm de papel)
 LINHA = 1.8                          # entrelinha das notas (t)
 CORTE_EM = 0.62                      # posição da marca do corte na peça, fora do meio, onde fica o número da cota
+MARCA_LIVRE = 4.5                    # alturas de texto, entre as marcas de dois cortes
 ALCA_MM = 1.5                        # raio da alça na elevação (mm de papel)
 HACHURA_MM = 1.2
 PONTA_ALEM_DO_FURO = 0.45            # m de peça mostrados além do furo ou do dente, no detalhe da ponta
@@ -409,7 +410,10 @@ def _cortes_do_pilar(peca, consolos, t: float) -> list[tuple]:
     consolos, olhando para baixo, de cima para baixo; níveis iguais levam a mesma letra."""
     secoes = _secoes_do_corpo(peca)
     if not consolos:
-        return [(letra, x, [peca.comprimento if len(secoes) == 1 else s], []) for letra, x, s in secoes]
+        # a bainha da cinta fica junto do topo (PRE.23n): a marca da seção desce para baixo da marca dela
+        perto = [q[0] for q in peca.bainhas if peca.comprimento - q[0] < MARCA_LIVRE * t]
+        alto = min(perto) - MARCA_LIVRE * t if perto else peca.comprimento
+        return [(letra, x, [alto if len(secoes) == 1 else s], []) for letra, x, s in secoes]
     grupos: list[list] = []
     for c in consolos:                                     # de cima para baixo: os que se cruzam na altura vão juntos
         if grupos and c.topo > min(x.base for x in grupos[-1]) + pc.TOL:
@@ -1122,7 +1126,7 @@ def _notas(grupo) -> list[str]:
         notas += sd.quebrar("Pino dos consolos, " + "; ".join(
             f"ø{pc._numero(d * 1000, 1).removesuffix(',0')} mm, {_cm(alto)} cm acima do topo" for d, alto in pinos))
     if peca.bainhas:
-        notas += sd.quebrar("Bainhas corrugadas de face a face, para a armadura da capa; diâmetro interno. Grautear depois de colocar as barras, com fck "
+        notas += sd.quebrar("Bainhas corrugadas de face a face, para a armadura da capa ou da cinta; diâmetro interno. Grautear depois de colocar as barras, com fck "
                             "de pelo menos 30 MPa")
     if peca.esperas:
         notas += sd.quebrar(f"Barras retas saindo {_cm(peca.esperas[0].para_fora)} cm do topo: dobrar na obra, depois de montar as lajes, e concretar na capa do piso")

@@ -1,5 +1,7 @@
 """PRE.23j (D-4102 a D-4104): planta com a armadura que o vento pede na capa das lajes de painéis, uma por pavimento. Sem Qt.
 
+Na laje sem capa (PRE.23n, D-4210), o aço vai na cinta sobre as vigas, e as pontas dos painéis levam uma barra em cada junta.
+
 A fôrma do pavimento com as barras corridas junto das bordas, as que ligam o piso a cada pilar e a região da tela a mais; embaixo, o quadro
 das ligações, as notas e, ampliados, o corte de cada borda e a planta e o corte de cada tipo de ligação. É ferro da obra, posto antes da capa: não entra
 na prancha nem na tabela das peças.
@@ -35,13 +37,16 @@ NIVEIS = (*(x for x in ld.NIVEIS if x[0] != ld.N_NUMERO), (N_TELA, "Tela a mais"
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 DO_DETALHE = 20                      # 1:N dos detalhes
 TEXTO_MM, NOTA_MM, ENTRE_MM = 2.0, 3.6, 14.0
+LARGURA_DOS_DETALHES_MM = 420.0       # de cada fila deles, com a cinta
 DETALHE_MM = 4.0                     # título de detalhe de armadura
 NOMES_NO_TITULO = 3
 DEGRAU_MM = 1.6                      # entre as barras emendadas, no desenho
 PONTO_MM = 0.5
-CHAMADA_MM = 24.0                    # do texto de uma barra
+CHAMADA_MM = 28.0                    # do texto de uma barra
 RISCO_MM = 7.0                       # entre os riscos da tela
 TRACO_MM, VAZIO_MM = 2.0, 1.0
+COTA_JUNTA = 0.10                    # m: abaixo disso, as distâncias iguais entre as barras saem numa cota só
+VIGA_NO_DETALHE, PAINEL_NO_DETALHE = 0.16, 0.30                      # m, até a linha de interrupção
 COLUNAS = (("Pilares", "", 24.0), ("N", "tf", 13.0), ("V", "tf", 13.0), ("As", "cm²", 13.0), ("Barras", "", 22.0), ("Bainha", "mm", 15.0),
            ("Na capa", "cm", 15.0), ("Compr.", "cm", 15.0))
 
@@ -50,13 +55,14 @@ def documentos(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) ->
     """Um por pavimento com laje de painéis verificada, e os avisos."""
     saida, avisos = [], []
     por_id = {p.id: p for p in edificio.pavimentos}
-    for nome in dict.fromkeys(por_id[d.pavimento_id].nome for d in diafragmas or () if d.tem_sem_capa and (pavimentos is None or d.pavimento_id in pavimentos)):
-        avisos.append(f"{nome}: laje sem capa: o aço do vento vai na viga de contorno ou numa cinta, e não está em desenho; as forças estão no relatório "
-                      "das peças pré-moldadas")
+    for pav in edificio.pavimentos:
+        if any(d.pavimento_id == pav.id for d in diafragmas or ()) and da.com_capa(pav) is None and (pavimentos is None or pav.id in pavimentos):
+            avisos.append(f"{pav.nome}: lajes de painéis com capa e sem capa no mesmo piso: o aço do vento não está em desenho; as forças estão no relatório das peças "
+                          "pré-moldadas")
     for arm in da.do_edificio(projeto, edificio, diafragmas, ocupadas, pavimentos):
         pav = por_id[arm.pavimento_id]
         avisos += [f"{pav.nome}: {a}" for a in arm.avisos]
-        if not arm.bordas and not arm.tela and all(x.motivo for x in arm.ligacoes):
+        if not arm.bordas and not arm.tela and not arm.pontas and all(x.motivo for x in arm.ligacoes):
             continue
 
         def valor(chave, pav=pav):
@@ -106,7 +112,7 @@ class _Desenho:
     def planta(self, titulos: bool) -> None:
         f, mm, rotulos = self.f, self.mm, []
         ld._forma(f.objetos, self.edificio, self.pav.id, mm, titulos, rotulos)  # noqa: SLF001
-        ferros = [*self._das_bordas(), *self._das_ligacoes()]
+        ferros = [*self._das_bordas(), *self._das_ligacoes(), *self._das_pontas()]
         self._tela(ferros)
         self._nomes(ferros)
         ld._deslocar_titulos_das_vigas(f.objetos, rotulos, ferros, f.escala, mm)  # noqa: SLF001
@@ -127,6 +133,8 @@ class _Desenho:
                 fora = (k % 2) * DEGRAU_MM * self.mm              # emendadas, uma ao lado da outra
                 p = (b.a[0] + u[0] * s + b.dentro[0] * fora, b.a[1] + u[1] * s + b.dentro[1] * fora)
                 saida.append(self._ferro(p, (p[0] + u[0] * c, p[1] + u[1] * c), b.phi, b.n, _lado(u, b.dentro)))
+                if self.arm.cinta:
+                    self._chamada_por_fora(saida[-1], b.dentro, b.recuo + fora)
         return saida
 
     def _das_ligacoes(self) -> list[Ferro]:
@@ -140,6 +148,49 @@ class _Desenho:
             para_fora = (meio[0] - (x0 + x1) / 2, meio[1] - (y0 + y1) / 2)
             saida.append(self._ferro(x.a, x.b, x.phi, x.n, _lado(u, para_fora)))
         return saida
+
+    def _das_pontas(self) -> list[Ferro]:
+        """PRE.23n: as barras das juntas numa ponta da laje: todas desenhadas, e a do meio leva a chamada, no vão."""
+        saida = []
+        for deles in self._pontas_iguais(lambda b: (b.laje_id, *(round(q, 3) for q in _direcao(b.a, b.b)))):
+            meio = sorted(deles, key=lambda b: b.a)[len(deles) // 2]
+            for b in deles:
+                if b is not meio:
+                    for p, q in zip(b.pontos, b.pontos[1:]):
+                        self.f.prim(ld.N_FERRO, "Linha", [p, q])
+            u, mm = _direcao(meio.a, meio.b), self.mm
+            ferro = Ferro(pontos=[tuple(q) for q in meio.pontos], bitola=meio.phi, marca=self.marca(meio.phi, meio.comprimento), quantidade=len(deles),
+                          tipo="generico" if meio.gancho else "reto", chamada_uma_linha=True, lado_chamada_laje=1.0, comprimento_cm=round(meio.comprimento * 100),
+                          meio_chamada=[meio.a[k] - u[k] * (CHAMADA_MM / 2 + 2.0) * mm for k in (0, 1)], medidas_na_planta=False)
+            if meio.gancho:                                       # a chamada em linha com a barra, do lado de dentro dela
+                ang = math.atan2(u[1], u[0])
+                para_tras = ang > math.pi / 2 + 1e-6 or ang <= -math.pi / 2 + 1e-6
+                legivel = ang + math.pi if para_tras else ang
+                n = (-math.sin(legivel), math.cos(legivel))
+                ferro.chamada_externa = [meio.a[k] - u[k] * 2.0 * mm - n[k] * TEXTO_MM / 2 * mm for k in (0, 1)]
+                ferro.angulo_chamada_externa, ferro.alinhamento_chamada_externa = legivel, 0.0 if para_tras else 1.0
+            saida.append(ferro)
+        return saida
+
+    def _chamada_por_fora(self, ferro, dentro, recuo: float) -> None:
+        """PRE.23n: a chamada da barra da cinta fora do piso, no fim dela, longe das barras das juntas e do nome da viga."""
+        a, b = ferro.pontos
+        u = _direcao(a, b)
+        if u[0] < -1e-6 or (abs(u[0]) <= 1e-6 and u[1] < 0.0):
+            b, u = a, (-u[0], -u[1])
+        n = (-u[1], u[0])                                         # para cima, na leitura
+        acima = -(n[0] * dentro[0] + n[1] * dentro[1]) > 0.0
+        fora = recuo + (1.2 if acima else 1.2 + TEXTO_MM) * self.mm
+        ferro.chamada_externa = [b[k] - dentro[k] * fora for k in (0, 1)]
+        ferro.angulo_chamada_externa, ferro.alinhamento_chamada_externa = math.atan2(u[1], u[0]), 1.0
+        meio = [b[k] - u[k] * CHAMADA_MM / 2 * self.mm - dentro[k] * recuo for k in (0, 1)]
+        ferro.meio_chamada, ferro.lado_chamada_laje = meio, 1.0 if acima else -1.0
+
+    def _pontas_iguais(self, extra=lambda _b: ()) -> list[list]:
+        saida: dict = {}
+        for b in self.arm.pontas:
+            saida.setdefault((b.phi, b.na_junta, b.na_cinta, bool(b.gancho), *extra(b)), []).append(b)
+        return list(saida.values())
 
     def _esperas(self) -> None:
         """PRE.23o: as abas das barras que saem do topo dos pilares. São aço deles: na planta vão só as linhas, fora da tabela desta prancha."""
@@ -240,12 +291,12 @@ class _Desenho:
     def _faixa_do_texto(self, ferro):
         """O retângulo do texto da barra: no meio dela, do lado da chamada."""
         from shapely.geometry import LineString
-        (ax, ay), (bx, by) = ferro.pontos
-        n = math.dist(*ferro.pontos)
+        (ax, ay), (bx, by) = ferro.pontos[:2]
+        n = math.dist(*ferro.pontos[:2])
         ux, uy = (bx - ax) / n, (by - ay) / n
         if ux < -1e-6 or (abs(ux) <= 1e-6 and uy < 0.0):
             ux, uy = -ux, -uy
-        c, d = ((ax + bx) / 2, (ay + by) / 2), CHAMADA_MM / 2 * self.mm
+        c, d = ferro.meio_chamada or ((ax + bx) / 2, (ay + by) / 2), CHAMADA_MM / 2 * self.mm
         faixa = LineString([(c[0] - ux * d, c[1] - uy * d), (c[0] + ux * d, c[1] + uy * d)])
         return faixa.buffer(ferro.lado_chamada_laje * 4.0 * self.mm, cap_style=2, single_sided=True)
 
@@ -274,9 +325,15 @@ class _Desenho:
         saida: dict = {}
         for x in self.arm.ligacoes:
             if not x.motivo:
-                saida.setdefault((x.phi, x.n, x.passa, round(x.comprimento, 3), x.posicoes, x.bainha, x.esperas), []).append(x)
+                saida.setdefault((x.phi, x.n, x.passa, round(x.comprimento, 3), x.posicoes, x.bainha, x.esperas, self._termina(x)), []).append(x)
         # os nomes em ordem: P2, P3, P10
         return [sorted(x, key=lambda q: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", q.nome)]) for x in saida.values()]
+
+    def _termina(self, lig) -> bool:
+        """PRE.23n: se o topo do pilar é o da cinta."""
+        pilar = next(q for q in self.edificio.pilares if q.id == lig.pilar_id)
+        topo = max(p.z1 for p in topo_na_capa.solidos(self.edificio, pilar))
+        return self.arm.cinta and any(abs(topo - i.cota) < self.arm.capa / 2 for i in self.edificio.instancias_de(self.pav.id))
 
     def quadro_e_notas(self, x0: float, topo: float) -> float:
         def n(v, casas=2):
@@ -288,9 +345,10 @@ class _Desenho:
             linhas.append((", ".join(nomes), n(pior.n_kn / KN_POR_TF), n(pior.v_kn / KN_POR_TF), n(pior.necessaria), f"{pior.n} ø {texto_bitola(pior.phi)}",
                            n(pior.bainha * 1000, 0) if pior.bainha else "-", n(pior.ancoragem * 100, 0), str(math.ceil(pior.comprimento * 100 - 1e-6))))
         y = topo
+        colunas = [("Na cinta", *c[1:]) if c[0] == "Na capa" and self.arm.cinta else c for c in COLUNAS]
         self.direita = x0
         if linhas:
-            y = td.quadro_simples(self.f.objetos, "Ligação do piso com os pilares", COLUNAS, linhas, x0, topo, self.mm) - 6.0 * self.mm
+            y = td.quadro_simples(self.f.objetos, "Ligação do piso com os pilares", colunas, linhas, x0, topo, self.mm) - 6.0 * self.mm
         for texto in self.notas():
             for linha in sd.quebrar(texto, 92):
                 td._txt(self.f.objetos, td.N_TABELA_TEXTO, linha, x0, y - TEXTO_MM * self.mm, TEXTO_MM, mm=self.mm)  # noqa: SLF001
@@ -306,7 +364,9 @@ class _Desenho:
     def notas(self) -> list[str]:
         a, n = self.arm, da.dg._n  # noqa: SLF001
         notas = [f"Armadura do vento na capa, a mais da que a laje já tem. Colocar antes de concretar a capa de {n(a.capa * 100, 1)} cm, com fck {n(a.fck, 0)} MPa. Aço CA-50."]
-        if a.bordas:
+        if a.cinta:
+            notas = self._notas_da_cinta()
+        elif a.bordas:
             lt = sorted({(b.phi, b.traspasse) for b in a.bordas if len(b.pecas) > 1})
             notas.append("Barras de borda retas e corridas, por dentro dos pilares" + (", com traspasse de "
                          + " e ".join(f"{t * 100:.0f} cm no ø {texto_bitola(p)}" for p, t in lt) if lt else "") + ".")
@@ -318,7 +378,7 @@ class _Desenho:
             notas.append("Pilar que termina neste piso: a peça para no fundo da capa, que passa por cima dela. As barras saem do topo do pilar e estão na prancha dele, "
                          "fora da tabela desta. Dobrar na capa, a 90°, depois de montar as lajes; limpar e molhar o topo antes de concretar.")
         if any(not x.motivo and not x.esperas for x in a.ligacoes):
-            notas.append(f"Ligação com o pilar: barras retas por bainhas corrugadas na fôrma dele, no meio da capa; grautear com fck de pelo menos {n(da.FCK_GRAUTE, 0)} MPa.")
+            notas.append(f"Ligação com o pilar: barras retas por bainhas corrugadas na fôrma dele, no meio da {'cinta' if a.cinta else 'capa'}; grautear com fck de pelo menos {n(da.FCK_GRAUTE, 0)} MPa.")
         if any(not x.motivo for x in a.ligacoes):
             notas.append("N: força do piso ao longo das barras; V: de través, por atrito na face do pilar. Valores de cálculo do pior pilar do grupo.")
         vezes = len(self.edificio.instancias_de(self.pav.id))
@@ -326,17 +386,36 @@ class _Desenho:
             notas.append(f"A planta se repete em {vezes} pavimentos; as quantidades são de um.")
         return [*notas, *(f"ATENÇÃO: {x}." for x in a.avisos)]
 
+    def _notas_da_cinta(self) -> list[str]:
+        a, n = self.arm, da.dg._n  # noqa: SLF001
+        notas = [f"Laje sem capa: o aço do vento vai na cinta concretada sobre as vigas, entre os painéis, com {n(a.capa * 100, 1).removesuffix(',0')} cm de altura e fck {n(a.fck, 0)} MPa. Aço CA-50.",
+                 "Grautear as juntas e concretar a cinta juntas, com o graute das juntas de resistência igual ou maior que a da cinta."]
+        if a.bordas:
+            notas.append("Barras da cinta retas, de pilar a pilar, no meio da altura, dentro dos estribos que saem da viga. Nos pilares do meio de cada lado, as da ligação emendam "
+                         "nelas; o traspasse já conta a distância entre umas e outras.")
+        if a.pontas:
+            notas.append("Ponta dos painéis: uma barra em cada junta, no meio da altura" + ("; o gancho fica deitado na cinta, por cima das barras dela." if any(b.gancho for b in a.pontas) else "."))
+        return notas
+
     # --- detalhes ------------------------------------------------------------------------------------------------------------
     def detalhes(self, x: float, topo: float) -> None:
-        for bordas in self._bordas_iguais():
-            x = max(self._corte_da_borda(bordas, x, topo), self.fim_do_titulo) + ENTRE_MM * self.mm
-        for tipo in self.tipos():
-            x = max((self._ligacao_do_topo if tipo[0].esperas else self._ligacao)(tipo, x, topo), self.fim_do_titulo) + ENTRE_MM * self.mm
+        desenhos = [(self._corte_da_cinta if self.arm.cinta else self._corte_da_borda, b) for b in self._bordas_iguais()]
+        desenhos += [(self._ponta_do_painel, b) for b in self._pontas_iguais()]
+        desenhos += [(self._ligacao_do_topo if tipo[0].esperas else self._ligacao, tipo) for tipo in self.tipos()]
+        inicio, mm = x, self.mm
+        for k, (desenhar, deles) in enumerate(desenhos):
+            antes = len(self.f.objetos)
+            fim = max(desenhar(deles, x, topo), self.fim_do_titulo)
+            if self.arm.cinta and k and fim - inicio > LARGURA_DOS_DETALHES_MM * mm and x > inicio:
+                del self.f.objetos[antes:]                        # não cabe nesta fila: vai para a de baixo
+                x, topo = inicio, self.f.caixa()[1] - ENTRE_MM * mm
+                fim = max(desenhar(deles, x, topo), self.fim_do_titulo)
+            x = fim + ENTRE_MM * mm
 
     def _bordas_iguais(self) -> list[list]:
         saida: dict = {}
         for b in self.arm.bordas:
-            saida.setdefault((b.phi, b.n, b.recuo), []).append(b)
+            saida.setdefault((b.phi, b.n, b.recuo, b.largura), []).append(b)
         return list(saida.values())
 
     def _titulo(self, texto: str, x: float, topo: float) -> float:
@@ -379,6 +458,77 @@ class _Desenho:
         td._txt(f.objetos, sd.N_COTA, f"{b.n} ø {texto_bitola(b.phi)}", centros[-1][0], y - (capa + baixo) * k - 6.0 * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
         f.prim(sd.N_COTA, "Linha", [(centros[-1][0], centros[-1][1] - 1.2 * mm), (centros[-1][0], y - (capa + baixo) * k - 3.4 * mm)])
         return x1
+
+    def _viga_e_cinta(self, x0: float, x1: float, y: float, fecha: tuple) -> float:
+        """A cinta cortada, de `x0` a `x1`, com a viga embaixo; `fecha`: os lados sem painel. Devolve o y do fundo."""
+        f, k, mm, alto = self.f, self.k, self.mm, self.arm.capa * self.k
+        if x1 - x0 > 1e-6:                                         # painéis até o eixo: um encosta no outro
+            self._cheio(N_CAPA, [(x0, y - alto), (x1, y - alto), (x1, y), (x0, y)])
+            f.prim(sd.N_SECAO, "Linha", [(x0, y), (x1, y)])
+        fundo = y - alto - VIGA_NO_DETALHE * k
+        for xx, livre in zip((x0, x1), fecha):
+            if livre:
+                f.prim(sd.N_SECAO, "Linha", [(xx, y), (xx, fundo)])
+        self._ruptura((x0 - 2.0 * mm, fundo), (x1 + 2.0 * mm, fundo))
+        return fundo
+
+    def _painel_no_corte(self, face: float, sentido: float, comprimento: float, y: float, apoio: float) -> None:
+        """O painel que chega à cinta em `face` e entra `apoio` m na viga."""
+        f, k, mm, baixo = self.f, self.k, self.mm, y - self.arm.capa * self.k
+        longe = face + sentido * comprimento * k
+        f.prim(sd.N_SECAO, "Polilinha", [(longe, y), (face, y), (face, baixo), (longe, baixo)])
+        self._ruptura((longe, y + 2.0 * mm), (longe, baixo - 2.0 * mm))
+        if apoio:
+            f.prim(sd.N_SECAO, "Linha", [(face + sentido * apoio * k, baixo), (face + sentido * apoio * k, baixo - VIGA_NO_DETALHE * k)])
+
+    def _corte_da_cinta(self, bordas, x: float, topo: float) -> float:
+        """PRE.23n: da borda do piso para dentro: a cinta sobre a viga, o painel e as barras."""
+        f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, bordas[0], self.arm.capa
+        numeros = sorted({self.marca(q.phi, c) for q in bordas for c in q.pecas})
+        y = self._titulo("CINTA: " + ", ".join(f"N{i}" for i in numeros), x, topo)
+        x1 = x + b.largura * k
+        fundo = self._viga_e_cinta(x, x1, y, (True, False))
+        self._painel_no_corte(x1, 1.0, PAINEL_NO_DETALHE, y, 0.0)
+        centros = [(x + (b.recuo + i * da.ENTRE_BARRAS) * k, y - alto / 2 * k) for i in range(b.n)]
+        for c in centros:
+            self._barra_cortada(c, b.phi)
+        self._cota((x, y), (x1, y), (0.0, 1.0), 2.5 * t, b.largura)
+        self._cota((x, y - alto * k), (x, y), (-1.0, 0.0), 2.5 * t, alto)
+        td._txt(f.objetos, sd.N_COTA, "Painel", x1 + PAINEL_NO_DETALHE / 2 * k, y - (alto * k + TEXTO_MM * mm) / 2, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        td._txt(f.objetos, sd.N_COTA, "Viga", centros[-1][0] + 1.5 * mm, fundo + (VIGA_NO_DETALHE * k - TEXTO_MM * mm) / 2, TEXTO_MM, mm=mm)  # noqa: SLF001
+        for i, texto in enumerate((f"{b.n} ø {texto_bitola(b.phi)} a cada {da.ENTRE_BARRAS * 100:.0f} cm", f"a primeira a {b.recuo * 100:.0f} cm da borda")):
+            td._txt(f.objetos, sd.N_COTA, texto, x, fundo - 6.0 * mm - i * NOTA_MM * mm, TEXTO_MM, mm=mm)  # noqa: SLF001
+        f.prim(sd.N_COTA, "Linha", [(centros[-1][0], centros[-1][1] - 1.2 * mm), (centros[-1][0], fundo - 3.4 * mm)])
+        return x1 + PAINEL_NO_DETALHE * k
+
+    def _ponta_do_painel(self, deles, x: float, topo: float) -> float:
+        """PRE.23n: o corte pela junta entre painéis, com a barra; na borda, com o gancho rebatido."""
+        f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, deles[0], self.arm.capa
+        numero, gancho = self.marca(b.phi, b.comprimento), bool(b.gancho)
+        y = self._titulo(f"{'PONTA DOS PAINÉIS' if gancho else 'APOIO DO MEIO'}: N{numero}", x, topo)
+        fora = b.na_junta + 0.10
+        x0 = x if gancho else x + fora * k
+        x1 = x0 + (b.na_cinta + (da.COBRIMENTO if gancho else 0.0)) * k
+        fundo = self._viga_e_cinta(x0, x1, y, (gancho, False))
+        if not gancho:
+            self._painel_no_corte(x0, -1.0, fora, y, 0.0)
+        self._painel_no_corte(x1, 1.0, fora, y, 0.0)
+        meio = y - alto / 2 * k
+        ini, fim = (x0 + da.COBRIMENTO * k if gancho else x0 - b.na_junta * k), x1 + b.na_junta * k
+        f.prim(ld.N_FERRO, "Linha", [(ini, meio), (fim, meio)])
+        if gancho:
+            self._barra_cortada((ini, meio), b.phi)
+        cotas = [ini, x0, x1, fim] if not gancho else [ini, x1, fim]
+        for p, q in zip(cotas, cotas[1:]):
+            if q - p > 1e-6:
+                self._cota((p, y), (q, y), (0.0, 1.0), 2.5 * t, (q - p) / k)
+        yt = fundo - 6.0 * mm
+        textos = [f"N{numero} ø {texto_bitola(b.phi)} C={math.ceil(b.comprimento * 100 - 1e-6)}, uma por junta"]
+        if gancho:
+            textos.append(f"gancho de {math.dist(b.b, b.gancho) * 100:.0f} cm deitado na cinta")
+        for i, texto in enumerate(textos):
+            td._txt(f.objetos, sd.N_COTA, texto, (x + x1 + fora * k) / 2, yt - i * NOTA_MM * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        return x1 + fora * k
 
     def _titulo_da_ligacao(self, nome: str, tipo, x: float, topo: float) -> float:
         nomes = ", ".join(pd.lista_de_nomes([q.nome for q in tipo]))
@@ -472,11 +622,18 @@ class _Desenho:
         self._cota((xp0, y), (xp1, y), (0.0, 1.0), 2.5 * t, ao_longo)
         niveis = [y0, *sorted(linhas), y]
         direita = x1 if depois else xp1
+        passos = [(q - p) / k for p, q in zip(niveis[1:-1], niveis[2:-1])]
+        if len(passos) > 1 and max(passos) < COTA_JUNTA and max(passos) - min(passos) < 1e-3:
+            medida = sd.texto_cm(passos[0]).replace(".", ",")      # estreitas demais para uma cota cada
+            self._cota((direita, niveis[1]), (direita, niveis[-2]), (1.0, 0.0), 2.5 * t, sum(passos), texto=f"{len(passos)}x{medida}")
+            niveis = [niveis[0], niveis[1], None, niveis[-2], niveis[-1]]
         for p, q in zip(niveis, niveis[1:]):
-            self._cota((direita, p), (direita, q), (1.0, 0.0), 2.5 * t, (q - p) / k)
+            if None not in (p, q):
+                self._cota((direita, p), (direita, q), (1.0, 0.0), 2.5 * t, (q - p) / k)
         # corte
         yc = y0 - 16.0 * mm
-        acima, abaixo = 0.18, 0.20
+        no_topo = self._termina(lig)
+        acima, abaixo = 0.0 if no_topo else 0.18, 0.20
         for p, q in ((x, xp0), (xp1, x1)):
             if q - p > 1e-6:
                 self._cheio(N_CAPA, [(p, yc - capa * k), (q, yc - capa * k), (q, yc), (p, yc)])
@@ -486,7 +643,9 @@ class _Desenho:
                 self._ruptura((fora, yc + 2.0 * mm), (fora, yc - capa * k - 2.0 * mm))
         for xx in (xp0, xp1):
             f.prim(sd.N_SECAO, "Linha", [(xx, yc + acima * k), (xx, yc - (capa + abaixo) * k)])
-        for yy in (yc + acima * k, yc - (capa + abaixo) * k):
+        if no_topo:
+            f.prim(sd.N_SECAO, "Linha", [(xp0, yc), (xp1, yc)])
+        for yy in (yc + acima * k, yc - (capa + abaixo) * k)[no_topo:]:
             self._ruptura((xp0 - 2.0 * mm, yy), (xp1 + 2.0 * mm, yy))
         meio = yc - capa / 2 * k
         f.prim(ld.N_FERRO, "Linha", [(a, meio), (b, meio)])
@@ -525,6 +684,11 @@ class _Desenho:
         def q(s, t):
             return a[0] + u[0] * s - u[1] * t, a[1] + u[1] * s + u[0] * t
         self.f.prim(sd.N_COTA, "Polilinha", [a, q(n / 2 - z, 0.0), q(n / 2 - z / 2, z), q(n / 2 + z / 2, -z), q(n / 2 + z, 0.0), b])
+
+
+def _direcao(a, b) -> tuple:
+    n = math.dist(a, b)
+    return (b[0] - a[0]) / n, (b[1] - a[1]) / n
 
 
 def _lado(u, para) -> float:

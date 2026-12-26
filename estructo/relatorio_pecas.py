@@ -87,7 +87,8 @@ def _do_diafragma(lista, tabela) -> list[str]:
               if any(d.viga for d in lista) else []),
             *(["<p>Sem capa, o graute das juntas da laje alveolar ou os conectores das mesas da π levam a força, com as juntas fechadas por aço corrido em volta "
                "do piso: o das bordas e o dos pilares vai na viga de contorno ou numa cinta concretada no local, com barras também na ponta dos painéis, "
-               "sobre as vigas do meio, para a força da junta. Esses detalhes não estão nas pranchas.</p>"] if any(d.tem_sem_capa for d in lista) else []),
+               "sobre as vigas do meio, para a força da junta. O detalhe está na prancha «Armadura do diafragma»; ali não entram as chapas da ponta da π nem o piso que mistura lajes com e "
+               "sem capa.</p>"] if any(d.tem_sem_capa for d in lista) else []),
             "<p>A laje leva o vento da fachada aos pilares como viga deitada, com o piso rígido no plano. A tela das juntas soma-se à que a capa já tem; "
             "o aço das bordas é corrido de ponta a ponta, na capa ou nas vigas de contorno ligadas de vão a vão, dos dois lados; o do pilar liga a laje a ele. "
             + ("O desaprumo está somado ao vento, como no pórtico. " if any(d.com_desaprumo for d in lista) else "") + "Aço CA-50.</p>"]

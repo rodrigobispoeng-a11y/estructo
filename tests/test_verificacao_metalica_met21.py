@@ -332,3 +332,15 @@ def test_peca_ligada_na_ponta_nao_vira_apoio_do_balanco(funcao, fim):
                 _barra(e, (x, 0.0, 2.0), (x, 1.0, 2.0), carga_permanente=0.0)
         vs.append(_flecha_de(_verificar(p, e), b))
     assert vs[0].resistente == vs[1].resistente and vs[1].aproveitamento >= vs[0].aproveitamento > 1.0 * (funcao == "Barra")
+
+
+def test_o_pilar_pendurado_na_barra_nao_a_apoia():
+    """Barra entre os topos dos pilares, com um pilar que nasce numa viga do mezanino e sobe até ela: o vão continua de 5 m."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m, c = e.pavimentos[1:]
+    m.vigas.append(el.Viga(nome="V8", pontos=[(0.0, 0.0), (0.0, 5.0)], perfil=W))
+    e.pilares.append(el.Pilar(nome="P9", x=0.0, y=2.5, nasce_pavimento_id=m.id, morre_pavimento_id=c.id, nasce_em="Viga"))
+    e.pilares[-1].lances = [el.LancePilar(c.id, perfil=e.pilares[0].lances[0].perfil)]
+    b = _barra(e, (0.0, 0.0, 7.0), (0.0, 5.0, 7.0), carga_variavel=10.0)
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(5000 / 350)

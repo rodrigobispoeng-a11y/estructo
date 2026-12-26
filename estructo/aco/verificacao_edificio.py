@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -162,7 +162,6 @@ class _Pecas:
                 for n in (b.no_i, b.no_j):
                     self.chegam[self.raiz(n)].append(b)
         self.apoiados = {self.raiz(v.no) for v in snap.vinculos}
-        self.presos_em_z = {self.raiz(v.no) for v in snap.vinculos if v.restricoes[2] or any(g == "UZ" for g, _ in v.molas)}
         self.banzos_de_pilar = banzos_de_pilar(edificio)
 
     def raiz(self, n: str) -> str:
@@ -316,17 +315,24 @@ class _Pecas:
         p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
         p.lb = {q: trechos[q][1] - trechos[q][0] for q in balanco}
 
-    def _descansa(self, no: str, ident: str) -> bool:
-        """Se o nó está preso na vertical ou em cima de um pilar; o pilar que nasce na barra é carga dela."""
-        z = self.xyz[self.raiz(no)][2]
-        return self.raiz(no) in self.presos_em_z or any(
-            (b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.banzos_de_pilar) and self.xyz[self._na_outra_ponta(b, no)][2] < z - 0.01
-            for b in self.outras(no, ident))
+    @cached_property
+    def em_pe(self) -> set[str]:
+        """D-3731: os nós presos na vertical e os dos pilares que sobem deles; o pilar que nasce numa viga, pendurado ou plantado, fica de fora."""
+        fila = [self.raiz(v.no) for v in self.snap.vinculos if v.restricoes[2] or any(g == "UZ" for g, _ in v.molas)]
+        achados: set[str] = set()
+        while fila:
+            no = fila.pop()
+            if no in achados:
+                continue
+            achados.add(no)
+            fila += [q for b in self.chegam[no] if b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.banzos_de_pilar
+                     for q in [self._na_outra_ponta(b, no)] if self.xyz[q][2] > self.xyz[no][2]]
+        return achados
 
     def _comprimentos(self, p: _Peca, ident: str) -> None:
         if ident not in self.banzos_de_pilar:
-            p.apoios = tuple(x for x, b in zip(p.x[1:-1], p.barras[1:]) if self._descansa(b.no_i, ident))
-            p.sem_pilar = "".join(q for q, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)) if not self._descansa(no, ident))
+            p.apoios = tuple(x for x, b in zip(p.x[1:-1], p.barras[1:]) if self.raiz(b.no_i) in self.em_pe)
+            p.sem_pilar = "".join(q for q, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)) if self.raiz(no) not in self.em_pe)
         if p.tipo in BANZOS:
             self._do_banzo(p, ident)
             return

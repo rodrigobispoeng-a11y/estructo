@@ -46,6 +46,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    if p.tipo != lt.TRELICA or not p.passo_chapa:            # a guardada antes de haver o critério não o tem, e fica com as medidas exatas
+        d.pop("passo_chapa")
     if p.tipo == lt.TRELICA:
         d["diagonais"] = [{**das(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
     if p.outra is not None:

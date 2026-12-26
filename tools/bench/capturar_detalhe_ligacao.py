@@ -1,7 +1,7 @@
 """MET.13b: o detalhe da ligação metálica de cada tipo, com medidas sugeridas, em DXF e em PNG com as cores da folha. Não calcula: serve para ver o desenho.
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
-«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l);
+«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -33,7 +33,9 @@ ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 APOIOS = {f"{t}_{a}": (t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t != lt.TRELICA}       # MET.14f
 UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA),
-            "trelica_tc": ("TC 73,00 × 3,75", 1, lt.MESA), "trelica_tr": ("TR 100 × 50 × 3,00", 1, lt.MESA)}              # MET.29l
+            "trelica_tc": ("TC 73,00 × 3,75", 1, lt.MESA), "trelica_tr": ("TR 100 × 50 × 3,00", 1, lt.MESA),              # MET.29l
+            "trelica_no_tq": ("TC 48,30 × 3,00", 1, lt.MESA), "trelica_no_tc": ('L 2" × 3/16"', 2, lt.MESA)}
+EM_TUBO = {"trelica_no_tq": "TQ 100 × 4,75", "trelica_no_tc": "TC 114,30 × 6,30"}                                 # MET.29m
 
 
 def parametros(tipo: str) -> lt.Parametros:
@@ -53,7 +55,7 @@ def parametros(tipo: str) -> lt.Parametros:
         return p
     if tipo in UMA_PECA:
         perfil, pecas, apoio = UMA_PECA[tipo]
-        p = lt.sugerir(lt.TRELICA, None, PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
+        p = lt.sugerir(lt.TRELICA, None, lt.Barra("Pilar", se.secao(EM_TUBO[tipo]), ACO) if tipo in EM_TUBO else PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
         p.casos = {"ELU 1": (30.0, -30.0)}
         return p
     if tipo.startswith(lt.TRELICA):

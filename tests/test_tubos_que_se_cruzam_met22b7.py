@@ -35,8 +35,9 @@ def _barras(e) -> dict:
 
 
 def _eixos(e) -> dict:
-    """Cada X vai do nó de baixo ao de cima, e em cima o ponto de trabalho desce do nível do pavimento ao eixo da viga W 310: 155 mm (D-3403)."""
-    return {b.id: (np.array(b.inicio), np.array(b.fim) - (0, 0, 0.155)) for b in e.barras_metalicas if b.funcao == "Contraventamento"}
+    """Cada X vai do nó de baixo ao de cima, e em cima o ponto de trabalho desce do nível do pavimento à face de baixo da viga W 310, 310 mm; no pé,
+    sobe ao topo da chapa de base, 75 mm (D-3751 e D-3752)."""
+    return {b.id: (np.array(b.inicio) + (0, 0, 0.0 if b.inicio[2] else 0.075), np.array(b.fim) - (0, 0, 0.310)) for b in e.barras_metalicas if b.funcao == "Contraventamento"}
 
 
 def _uni(q):
@@ -44,8 +45,8 @@ def _uni(q):
 
 
 def test_a_chapa_pela_conta_a_mao(obra):
-    """TC 88,9 nos dois. Largura da chapa: 88,9 + 2·15 = 118,9 mm. Cobre 1,5·88,9 = 133,35 → 135 mm de cada metade. A metade começa onde a quina dela fica a 15 mm da face
-    do tubo que passa: (44,45 + 15 + 44,45·|cos θ|)/sen θ, de 5 em 5 mm."""
+    """TC 88,9 nos dois. Largura da chapa: 88,9 + 2·15 = 118,9 → 120 mm. Cobre 88,9 → 90 mm de cada metade. A metade começa onde a quina dela fica a 10 mm da face
+    do tubo que passa: (44,45 + 10 + 44,45·|cos θ|)/sen θ, de 5 em 5 mm."""
     _p, e, t = obra
     m = _eixos(e)
     assert len(t.cruzamentos) == 4 and not t.sem_cruzamento
@@ -54,10 +55,10 @@ def test_a_chapa_pela_conta_a_mao(obra):
         a, b = m[no.apoios[0][0]], m[no.barras[0].ident]
         u, v = (_uni(q) for q in (a, b))
         cos = abs(float(u @ v))
-        para = math.ceil((44.45 + 15 + 44.45 * cos) / math.sqrt(1 - cos ** 2) / 5) * 5
+        para = math.ceil((44.45 + 10 + 44.45 * cos) / math.sqrt(1 - cos ** 2) / 5) * 5
         c = f.chapas["CH1"]
-        assert sorted(1000 * x for x in c.medidas) == pytest.approx([118.9, 2 * (para + 135)])
-        assert [q.inicio for q in no.barras] == [(-para, 0), (para, 0)] and [q.comprimento for q in no.barras] == [135, 135]
+        assert sorted(1000 * x for x in c.medidas) == pytest.approx([120, 2 * (para + 90)])
+        assert [q.inicio for q in no.barras] == [(-para, 0), (para, 0)] and [q.comprimento for q in no.barras] == [90, 90]
         # o ponto do cruzamento está nos dois eixos
         for q, d in ((a, u), (b, v)):
             assert np.linalg.norm(np.cross(np.array(c.origem) - q[0], d)) < 0.2
@@ -125,8 +126,8 @@ def test_onde_a_chapa_sai_do_tubo(obra):
     u, v = (_uni(q) for q in (m[no.apoios[0][0]], m[no.barras[0].ident]))
     (x0, y0), (x1, y1) = vc.apoio_no_tubo(no, [(1000 * x, 1000 * y) for x, y in f.chapas["CH1"].contorno], 1.0)
     assert (x0 + x1) / 2 == pytest.approx(44.45 / float(np.linalg.norm(np.cross(u, v))), abs=0.05)
-    assert abs(y1 - y0) == pytest.approx(118.9, abs=0.1)
-    assert math.dist((x0, y0), (x1, y1)) == pytest.approx(118.9 / float(np.linalg.norm(np.cross(u, v))), abs=0.2)
+    assert abs(y1 - y0) == pytest.approx(120, abs=0.1)
+    assert math.dist((x0, y0), (x1, y1)) == pytest.approx(120 / float(np.linalg.norm(np.cross(u, v))), abs=0.2)
 
 
 def test_o_cruzamento_entra_na_verificacao(obra):

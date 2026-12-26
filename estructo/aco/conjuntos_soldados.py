@@ -129,12 +129,14 @@ def faces_da_parte(q) -> list[np.ndarray]:
 
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
-    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
+    """A chapa como sai do corte, no retângulo menor. Aquele em que todos os cantos ficam em múltiplos de 5 mm passa na
+    frente se tiver até o dobro da área: é nele que a chapa se cota (MET.22b11). Duas chapas iguais,
+    viradas, giradas ou espelhadas pela outra face, dão a mesma."""
     pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
-    melhor = None
+    achadas = []
     for espelho in (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
         ps_ = ps_ if espelho > 0 else ps_[::-1]
@@ -153,8 +155,9 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             k = contorno.index(min(contorno))
             os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in fs for gx, gy in [girar(x, y)]))
             chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
-            if melhor is None or chave < melhor[0]:
-                melhor = (chave, a, b)
+            achadas.append((chave, a, b))
+    menor = min(x[0][0] for x in achadas)
+    melhor = min(achadas, key=lambda x: (x[0][0] > 2.0 * menor or any(abs(w - 5 * round(w / 5)) > 0.11 for q in x[0][2] for w in q), x[0]))
     (_area, _deitada, contorno, os_furos), a, b = melhor
     return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
 

@@ -100,8 +100,8 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=f
 def _faces_do_tubo(g: lm.Ligacao, pecas: list[np.ndarray]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
     """Das faces planas do tubo redondo, [(nós comuns com a vizinha, para onde a superfície sai neles)]: na bissetriz, as duas se fecham sem fresta."""
     r: dict[int, list] = {}
-    for q in g.tubos:
-        faces = [i for i, p in enumerate(g.pecas) if q.redondo and p.barra == q.barra]
+    for barra in g.redondos:
+        faces = [i for i, p in enumerate(g.pecas) if p.barra == barra]
         for i in faces:
             for j in faces:
                 comuns, ni, nj = np.intersect1d(pecas[i], pecas[j]), g.pecas[i].normal, g.pecas[j].normal

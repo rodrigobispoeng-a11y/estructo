@@ -40,8 +40,10 @@ def test_base_dos_criterios():
 
 
 def test_tubo_para_acima_da_chapa_de_base():
-    """A diagonal vai de (0; 0) a (6,00; 3,845) m, 32,65°. O tubo de raio 44,45 fica 15 mm acima da chapa de base:
-    (75 + 15 + 44,45·cos)/sen = 127,42/0,5395 = 236,2 mm do nó, em múltiplo de 5 mm: 240."""
+    """A diagonal vai do topo da chapa de base, (0; 0,075), a (6,00; 3,69) m: sen 0,5161 e cos 0,8565. A quina da arruela, de 9,5 mm, vai a 56,6 mm do chumbador, em
+    (140; 80): a ponta do tubo tem de ficar a mais de 61,6 mm do centro dela. O pé da perpendicular desse centro ao eixo está a 140·cos + 9,5·sen = 124,8 mm do ponto de
+    trabalho, e a distância é √((140·sen − 9,5·cos)² + 80²) = 102,5. Com a ponta a 145 mm, √(20,2² + (102,5 − 44,45)²) = 61,5, não chega; a folga seguinte sob o tubo, de
+    45 mm, dá (45 + 44,45·cos)/sen = 161,0 → 165 mm, e 70,6."""
     p, e = galpao()
     t = fb.nos_da_fabricacao(e, p.criterios)
     assert not t.sem_no
@@ -49,12 +51,12 @@ def test_tubo_para_acima_da_chapa_de_base():
     assert len(nos) == 4
     for _f, n, c in nos:
         b = n.barras[0]
-        assert math.dist(b.eixo, b.inicio) == pytest.approx(240, abs=0.1)
+        assert math.dist(b.eixo, b.inicio) == pytest.approx(165, abs=0.1)
         contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
         assert min(c.ponto(x, y)[2] for x, y in c.contorno) == pytest.approx(0.075, abs=1e-5)
         assert {i for i, _s in vc.apoios_da_chapa(n, contorno)} == {n.apoios[0][0], gl.NA_BASE}
-        pe = [s for i, s in vc.apoios_da_chapa(n, contorno) if i == gl.NA_BASE][0]                            # da alma, a 3,8, até 10 mm da borda, a 195
-        assert math.dist(*pe) == pytest.approx(185 - 3.8, abs=0.1)
+        pe = [s for i, s in vc.apoios_da_chapa(n, contorno) if i == gl.NA_BASE][0]                            # da alma, a 3,8, sem passar de 185, a 10 mm da borda
+        assert math.dist(*pe) == pytest.approx(170, abs=0.1)
 
 
 def test_chumbador_perto_da_chapa():
@@ -65,6 +67,7 @@ def test_chumbador_perto_da_chapa():
     f, _n, _c = next(x for x in _do_pe(t) if x[1].apoios[0][0] == e.pilares[0].id)
     b = _base(p, e)
     assert not bn.bate(b, e, f)
+    f = replace(f, cortes=[])                                # só a chapa: o tubo também bateria
     assert bn.bate(replace(b, chumbadores=((0.14, 0.060),)), e, f)
     assert bn.bate(replace(b, chumbadores=((0.14, 0.0662),)), e, f)
     assert not bn.bate(replace(b, chumbadores=((0.14, 0.067),)), e, f)
@@ -82,10 +85,13 @@ def test_tubo_grosso_sobe_ate_passar_das_porcas():
     b = _base(p, e)
     for f, _n, _c in nos:
         for _i, a, _b, n in f.cortes:
-            eixo = [np.array(a) - s * np.array(n) for s in np.linspace(0, 1.0, 400)]
+            a, dentro = np.array(a), -np.array(n)
             for x, y in b.chumbadores:
-                livre = min(np.linalg.norm(q - (x, y, b.topo + z / 1000)) for q in eixo for z in np.linspace(0, b.alto, 20)) * 1000
-                assert livre > 127 / 2 + 1.625 * 25.4 / math.sqrt(3) + 4.9
+                for z in np.linspace(0, b.alto, 100):
+                    q = 1000 * (np.array((x, y, b.topo + z / 1000)) - a)
+                    s = float(q @ dentro)                    # ao longo do tubo, que começa em s = 0
+                    livre = math.hypot(max(0.0, -s), max(0.0, float(np.linalg.norm(q - s * dentro)) - 127 / 2))
+                    assert livre > 1.625 * 25.4 / math.sqrt(3) + 4.9
 
 
 def test_chumbador_no_plano_da_chapa_fica_no_aviso():

@@ -1172,7 +1172,7 @@ class Verificador:
         if onde[0] > onde[1]:                                                     # a peça corre ao contrário do eixo do elemento
             vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=tuple(replace(q, x0=p.L - q.x1, x1=p.L - q.x0) for q in vao.obra))
         s, esf = secao(p.perfil), self._esforcos(k)
-        if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(p.perfil).familia in pf.DOBRADOS:
             return None, "o perfil é dobrado"
         if mistas.laje_de_concreto(self.edificio, da_peca[0]):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
@@ -1340,8 +1340,9 @@ class Verificador:
         """D-3360: a força e a rigidez que a peça tem de ter para travar as outras (NBR 8800:2024, 4.12)."""
         if k not in self._travamento.exigido:
             return {}, []
-        dobrado = pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-        rds = _rd_fixas(secao(p.perfil), aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(max(b - a for a, b in p.trechos), 4))
+        dobrado = pf.perfil(p.perfil).familia in pf.DOBRADOS
+        rds = _rd_fixas(secao(p.perfil), aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(max(b - a for a, b in p.trechos), 4),
+                        round(p.L, 4))
         return self._travamento.verificar(k, secao(p.perfil), secao(self.pecas[k].perfil), rds)
 
     def resultado(self) -> ResultadoMetalicas:

@@ -149,7 +149,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
-- [ ] MET.28d Cantoneiras na alma pelas macros; ligação típica dos critérios na viga inclinada e no pilar U
+- [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
+- [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
+- [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
 - [x] MET.25c Soldas lançadas no processamento global, na Central de avisos e no relatório dos perfis; força da mesa da viga nos enrijecedores (D-3413). Pronto com ok visual
 - [x] MET.25d Solda do enrijecedor com o desconto do que a mesa e a alma do pilar resistem sozinhas (NBR 8800, 5.7; D-3414) e com a viga de altura variável (D-3415)
@@ -167,6 +169,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.32 Posição dos perfis em relação à linha, como no Tekla: nove lugares, giro, deslocamentos, pontas e encostar noutra peça (pedido do Eng. Rodrigo,
   25/12/2026; D-3390)
 - [x] MET.32b [validação] Encostar também a viga metálica do pavimento, inclusive inclinada, de eixo quebrado e em pavimento que se repete (D-3391). Pronto com ok visual
+- [x] MET.32c Encostar a barra inclinada em apoio de várias partes (dupla cantoneira, viga partida pelos pilares) sem entrar em nenhuma (D-3392)
 - [x] AS.2 Marcas fixas das peças de aço: «Numerar peças» guarda a marca no projeto, com prefixo por função, peça principal escolhida, aviso do que
   mudou depois de numerado e comparação de duas peças (pedido do Eng. Rodrigo, 25/12/2026; D-3490 a D-3492). Pronto com ok visual
 - [x] AS.2b Marca digitada à mão, aviso na Central de avisos e no «Gerar detalhamento», e nome fixo dos nós, das bases e das torres (D-3493 e D-3494).
@@ -214,8 +217,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10f Escada marinheiro: parede do pilar em tubo ou U sob a travessa e torção dos perfis que a seguram (D-3813, D-3814)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
-- [ ] AS.1c Conferir o modelo de aço: parafusos lidos de IFC; furo da laje em volta do pilar de aço, para poder comparar os dois;
-  a pergunta da emissão dizer quais peças ficaram fora da conferência
+- [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão
+- [x] AS.1d Furo da laje em volta do pilar de aço: não se abre, a laje fica encostada no perfil (D-3484, decisão de 26/12/2026)
+- [ ] AS.1e Conferir o modelo de aço: chumbadores lidos de IFC e parafuso do modelo que prende chapa lida de um arquivo
 - [x] MET.20q Barras emendadas em linha: flexão e flecha pela linha inteira (D-3508)
 - [x] MET.20s Flecha da barra que passa por cima dos pilares, vão a vão, com o balanço dos dois lados (D-3731)
 - [x] MET.20t Flecha entre os apoios certos: peças soltas no meio do vão, barra por cima de outras vigas e linha que troca de função (D-3731)
@@ -243,5 +247,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
 - [x] AS.4j [validação] Emenda, chapa de topo, viga soldada e chapa simples no I de altura variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3694 a D-3696). Pronto com ok visual
-- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693); base do pilar de altura variável calculada a partir das «Ligações do projeto»
+- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

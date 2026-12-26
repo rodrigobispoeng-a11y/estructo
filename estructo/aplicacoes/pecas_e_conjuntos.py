@@ -74,6 +74,7 @@ def _partes(f: fb.Fabricacao, x) -> list[Item]:
 def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
     """Tudo o que sai da fábrica. `f`: a fabricação, se quem chama já a tem."""
     f = f or fb.fabricacao(edificio, criterios)
+    edificio = f.edificio or edificio                        # MET.28d: com as ligações típicas das macros
     todas = ps.pecas(edificio)
     compostas = {i for c in ps.conjuntos(edificio) if c.composta for i in c.ids}
     grupos: dict[str, list[Item]] = {g: [] for g in GRUPOS}
@@ -93,7 +94,8 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         grupos[CONJUNTOS if varias and not uma_so else INDIVIDUAIS].append(item)
     por_forma: dict[object, list[str]] = {}
     for c in edificio.chapas_metalicas if f.avulsas else ():
-        por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
+        if not c.perfil:
+            por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
     for c, n in f.avulsas.items():
         donos = [i for i in por_forma.get(c, []) if not _tem_conjunto(edificio, i)]
         grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, c.texto(), ps.SIMPLES, n, c.peso, tuple(donos),

@@ -689,6 +689,16 @@ class ReferenciasExternasMixin:
         return EscolhaMetalica(edificio, self.vistas_desenho.obra(), self.projeto.criterios_pranchas, self._selecao_3d,
                                formatos_preferidos(CONTEUDO_METALICA, self.projeto.criterios_pranchas)[0])
 
+    def _numerar_pecas(self, edificio) -> bool:
+        """AS.2b: guarda as marcas antes de desenhar; em dia, segue."""
+        from estructo.aplicacoes import numerar_pecas as np
+        from estructo.modelo.comandos import ComandoRecusado
+        try:
+            dif = np.numerar(edificio, self.projeto.criterios)
+        except ComandoRecusado:
+            return True
+        return self._executar_dominio(dif)
+
     def _formatos_das_metalicas(self, edificio, metalica) -> None:
         """Grava os formatos escolhidos nos critérios de pranchas."""
         import copy
@@ -819,6 +829,8 @@ class ReferenciasExternasMixin:
             if janela.metalica is not None:
                 self._formatos_das_metalicas(e, janela.metalica)
             escolha = janela.metalica.escolha() if janela.metalica is not None else None
+            if janela.metalica is not None and janela.metalica.numerar.isChecked() and not self._numerar_pecas(e):
+                return None
             etapa = self._etapa_pecas(e, "estrutura_metalica", escolha=escolha)
             if not etapa:
                 return None

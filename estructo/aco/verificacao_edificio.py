@@ -373,10 +373,13 @@ class _Pecas:
         return self.raiz(no) in self.firmes
 
     def _seguinte(self, no: str, b, fora):
-        """A barra que continua `b` na mesma reta por `no`, entre as que não estão em `fora`; a do mesmo elemento vem antes."""
+        """A barra que continua `b` na mesma reta por `no`, entre as que não estão em `fora`; a do mesmo elemento vem antes. A corrente,
+        a mão-francesa, o tirante e o contraventamento não continuam uma peça rígida."""
+        fracas = (*SEM_TRAVAR, bm.CORRENTE, bm.MAO)
         def saindo(x):
             return np.asarray(self.direcao(x)) * (1.0 if self.raiz(x.no_i) == self.raiz(no) else -1.0)
-        seguem = [o for o in self.chegam[self.raiz(no)] if o.id != b.id and o.id not in fora and float(np.dot(saindo(o), saindo(b))) <= -RETA]
+        seguem = [o for o in self.chegam[self.raiz(no)] if o.id != b.id and o.id not in fora and float(np.dot(saindo(o), saindo(b))) <= -RETA
+                  and (self.funcao(o) not in fracas or self.funcao(b) in fracas)]
         return min(seguem, key=lambda o: o.origem[0].elemento_id != b.origem[0].elemento_id, default=None)
 
     def _fim_da_reta(self, b, no: str) -> tuple[str, set[str]]:
@@ -391,11 +394,23 @@ class _Pecas:
     def _leva_a_firme(self, b, no: str) -> bool:
         return self._firme(self._fim_da_reta(b, no)[0])
 
-    def _ligada(self, b, no: str, sem=()) -> bool:
-        """Se a reta de `b`, para longe de `no`, chega a um nó firme ou a outra peça, que não conta com as funções `sem`; a que termina solta não
-        apoia nada."""
+    def _ligada(self, b, no: str) -> bool:
+        """Se a reta de `b`, para longe de `no`, chega a um nó firme ou a outra peça; a que termina solta não apoia nada."""
         fim, vistas = self._fim_da_reta(b, no)
-        return self._firme(fim) or any(o.id not in vistas and self.funcao(o) not in (bm.CORRENTE, bm.MAO, *sem) for o in self.chegam[fim])
+        return self._firme(fim) or any(o.id not in vistas and self.funcao(o) not in (bm.CORRENTE, bm.MAO) for o in self.chegam[fim])
+
+    def _desce_a_firme(self, b, no: str) -> bool:
+        """Se de `b`, para longe de `no`, se chega a um nó firme sem passar por terças, longarinas, correntes ou contraventamentos: a barra que só
+        liga umas terças às outras, reta ou em quina, não apoia nenhuma."""
+        vistos, fila = {self.raiz(no)}, [self._na_outra_ponta(b, no)]
+        while fila:
+            n = fila.pop()
+            if self._firme(n):
+                return True
+            if n not in vistos:
+                vistos.add(n)
+                fila += [self._na_outra_ponta(o, n) for o in self.chegam[n] if self.funcao(o) not in (*NAS_TELHAS, *SEM_TRAVAR, bm.CORRENTE, bm.MAO)]
+        return False
 
     def _gira(self, b, no: str) -> bool:
         """Se a ponta de `b` no nó é articulada, pela rótula da barra ou pela articulação do trecho da viga."""
@@ -419,19 +434,33 @@ class _Pecas:
         return any(self.funcao(x) in ALMA and abs(self.direcao(x)[2]) < 0.99 for x in la) or any(
             abs(float(np.dot(u, v))) < RETA for k, u in enumerate(banzos) for v in banzos[:k])       # a diagonal ou a quina dos banzos
 
-    def _presa(self, no: str, eixo, fora) -> bool:
-        """D-3730: se uma peça que chega ao nó, fora as de `fora`, o segura na direção `eixo`: vai em linha até um nó firme ou a um contraventamento."""
-        def segura(o):
-            cosseno, funcao = abs(float(np.dot(self.direcao(o), eixo))), self.funcao(o)
-            if o.id in fora or funcao == bm.CORRENTE or cosseno <= SEGURA:
-                return False
-            if funcao == bm.MAO:
-                return abs(eixo[2]) < 0.5 and self.mao_segura(o, no)
-            if funcao in ALMA:
-                return self._ligada(o, no)
-            return (cosseno > 0.5 or funcao in SEM_TRAVAR) and (
-                self._leva_a_firme(o, no) or self._contraventada(no, self.direcao(o)) or self.nas_pecas and self._ligada(o, no))
-        return any(segura(o) for o in self.chegam[self.raiz(no)])
+    def _seguram(self, no: str, b, fora) -> np.ndarray:
+        """D-3730: as peças que chegam ao nó, fora as de `fora`, e o seguram ao longo delas, por irem em linha até um nó firme ou a um
+        contraventamento: uma linha por peça, com a direção dela nos eixos da largura e da altura da seção de `b`."""
+        eixos, saida = self.eixos[b.id][1:], []
+        for o in self.chegam[self.raiz(no)]:
+            funcao, v = self.funcao(o), np.array([float(np.dot(self.direcao(o), eixo)) for eixo in eixos])
+            if o.id in fora or funcao == bm.CORRENTE:
+                continue
+            if funcao == bm.MAO:                                 # só segura de lado (D-3149)
+                v = np.where([abs(eixo[2]) < 0.5 for eixo in eixos], v, 0.0)
+                segura = self.mao_segura(o, no)
+            elif funcao in ALMA:
+                segura = self._ligada(o, no)
+            else:
+                segura = self._leva_a_firme(o, no) or self._contraventada(no, self.direcao(o)) or self.nas_pecas and funcao not in SEM_TRAVAR and self._ligada(o, no)
+            if segura:
+                saida.append(v)
+        return np.array(saida).reshape(-1, 2)
+
+    def _presa_de_lado(self, no: str, b, fora) -> bool:
+        """Se algo segura o banzo `b` fora do plano da treliça, como nos nós do banzo inteiro (D-3141)."""
+        return bool((np.abs(self._seguram(no, b, fora)[:, 0]) > SEGURA).any())
+
+    def _presa_nas_duas(self, no: str, b, fora) -> bool:
+        """Se o nó está preso em todo o plano da seção: uma peça só, mesmo inclinada nos dois eixos, deixa livre a direção perpendicular a ela."""
+        v = self._seguram(no, b, fora)
+        return len(v) > 1 and float(np.linalg.eigvalsh(v.T @ v)[0]) > 0.25                  # cosseno 0,5, ao quadrado, na direção mais fraca
 
     def _emenda_apoiada(self, p: _Peca, no: str, b, segue) -> bool:
         """D-3730: se há apoio certo na emenda: pilar; treliça, se algo a segura também de lado; a peça sob a terça; um poste ou escora até um nó
@@ -439,13 +468,12 @@ class _Pecas:
         firme a outro e a linha emendada não chega a nenhum. A coluna precisa estar presa nas duas direções."""
         if self._firme(no):
             return True
-        if p.tipo in NAS_TELHAS and any(self._ligada(o, no, sem=NAS_TELHAS) for o in self._sob_a_terca(no, "", atravessada=self.direcao(b))):
+        if p.tipo in NAS_TELHAS and any(self._desce_a_firme(o, no) for o in self._sob_a_terca(no, "", atravessada=self.direcao(b))):
             return True
         passam = [o for o in self.chegam[self.raiz(no)] if o.id not in (b.id, segue.id) and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")]
         if p.tipo in (*ALMA, *BANZOS) and any(self._da_trelica(o, no, b) for o in passam):
-            de_lado = np.cross(self.direcao(b), (0.0, 0.0, 1.0))
-            return p.tipo in ALMA or self._presa(no, de_lado / max(float(np.linalg.norm(de_lado)), 1e-9), (b.id, segue.id))
-        preso = all(self._presa(no, eixo, (b.id, segue.id)) for eixo in self.eixos[b.id][1:])
+            return p.tipo in ALMA or self._presa_de_lado(no, b, (b.id, segue.id))
+        preso = self._presa_nas_duas(no, b, (b.id, segue.id))
         if abs(self.direcao(b)[2]) > 0.87:
             return preso
         if preso and any(abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):

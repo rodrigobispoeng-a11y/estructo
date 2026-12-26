@@ -404,8 +404,37 @@ def test_coluna_barra_com_escora_num_plano_so_sai_sem_verificacao():
     assert all(_de(r, b)[0].motivo == ve.EMENDADA for b in coluna)
 
 
-def test_barra_que_so_liga_duas_tercas_emendadas_nao_as_apoia():
+@pytest.mark.parametrize("escoras, verificada", [(((0.0, 1.0),), False), (((3.0, 3.0),), False), (((3.0, 3.0), (3.0, -3.0)), True)],
+                         ids=["num eixo", "a 45°", "duas a 45°"])
+def test_coluna_presa_por_escoras_em_planta(escoras, verificada):
+    """Uma escora segura o nó só ao longo dela, mesmo inclinada nos dois eixos da seção: com 45° em planta, a coluna de 4 m partida a 2 m continua
+    livre na perpendicular, com o Pcr do comprimento inteiro."""
+    from estructo.modelo import nos_metalicos as nm
     p, e = _galpao()
+    x, y = 3.0, 2.5
+    coluna = [_barra(e, (x, y, 0.0), (x, y, Z)), _barra(e, (x, y, Z), (x, y, 4.0))]
+    for k, (dx, dy) in enumerate(escoras):
+        _barra(e, (x, y, Z), (x + dx, y + dy, Z), **ROTULADA)
+        e.nos_metalicos.append(nm.NoMetalico(f"N{k}", ponto=(x + dx, y + dy, Z), vinculo=nm.ENGASTADO))
+    r = _verificar(p, e)
+    assert all((not _de(r, b)[0].motivo) == verificada for b in coluna)
+
+
+def test_barra_em_linha_com_corrente_nao_e_emenda():
+    """A corrente não continua a barra rígida: não há como lançar as duas numa só."""
+    p, e = _galpao()
+    b = _barra(e, (0.0, 0.0, Z), (3.0, 0.0, Z), **ROTULADA)
+    _barra(e, (3.0, 0.0, Z), (6.0, 0.0, Z), funcao=bm.CORRENTE, **ROTULADA)
+    _barra(e, (3.0, 0.0, 0.0), (3.0, 0.0, Z))
+    assert not _de(_verificar(p, e), b)[0].motivo
+
+
+@pytest.mark.parametrize("quina", [False, True])
+def test_barra_que_so_liga_duas_tercas_emendadas_nao_as_apoia(quina):
+    """Nem quando outra barra segue dela em quina, solta na ponta."""
+    p, e = _galpao()
+    if quina:
+        _barra(e, (3.0, 5.0, Z), (3.0, 6.0, 2.5))
     partes = [_barra(e, (a, y, Z), (b, y, Z), funcao="Terça", carga_variavel=5.0) for y in (0.0, 5.0) for a, b in ((0.0, 3.0), (3.0, 6.0))]
     _barra(e, (3.0, 0.0, Z), (3.0, 5.0, Z))
     r = _verificar(p, e)

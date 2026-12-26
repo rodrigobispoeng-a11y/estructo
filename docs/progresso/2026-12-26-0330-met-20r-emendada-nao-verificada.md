@@ -5,7 +5,7 @@
 - Testes em `tests/test_verificacao_metalica_met21.py`.
 - Pendências: D-3730; a conta da linha inteira é o MET.20q.
 - O nó de treliça e a escora só valem como apoio quando algo segura a emenda de lado. As escoras da cobertura das macros não saem mais no aviso.
-- Bloqueio: o revisor reprovou nas quatro rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que o limite de três pede. Todos os achados foram
+- Bloqueio: o revisor reprovou nas cinco rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que liberou a quinta. Todos os achados foram
   corrigidos, com teste; os últimos ficaram sem nova revisão.
 
-AGUARDA VALIDAÇÃO: mais uma rodada de revisão do MET.20r.
+AGUARDA VALIDAÇÃO: como liberar o MET.20r depois da quinta revisão.

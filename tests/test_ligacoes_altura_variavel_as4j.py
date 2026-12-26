@@ -134,13 +134,14 @@ def test_viga_em_viga_com_recorte():
 
 
 def test_apoio_na_alma_do_pilar_de_altura_variavel():
-    """O pilar IV 300/800 de 6 m abre 0,08333 por metro: na alma dele, com viga de 310 mm, a parte reta perde 155 · 0,0833 = 12,9 mm de cada lado."""
+    """O pilar IV 300/800 de 6 m abre 0,08333 por metro: na alma dele, com viga de 310 mm, a parte reta, de
+    400 − 12,5 − 5 (filete da alma de 8 mm) = 382,5 mm para cada lado do meio, perde 155 · 0,0833 = 12,9 mm."""
     p = pronta(lt.CHAPA_SIMPLES, lt.barra_do_perfil("Viga", "W 310 × 38,7", ACO), lt.ALMA, "IV 300/800 × 200 × 8 × 12,5")
     lt.montar(p)
     assert p.pilar.secao.h == pytest.approx(0.8)
-    lt._caber_entre_as_mesas(p, 2 * (0.3875 - 0.0130), "a viga")
+    lt._caber_entre_as_mesas(p, 2 * (0.3825 - 0.0130), "a viga")
     with pytest.raises(lm.LigacaoInvalida, match="não cabe entre as mesas"):
-        lt._caber_entre_as_mesas(p, 2 * (0.3875 - 0.0128), "a viga")
+        lt._caber_entre_as_mesas(p, 2 * (0.3825 - 0.0128), "a viga")
     with pytest.raises(lm.LigacaoInvalida, match="joelho"):
         lt.montar(replace(p, apoio=lt.MESA))
 
@@ -182,3 +183,11 @@ def test_a_altura_constante_monta_como_antes():
         p = pronta(tipo, lt.Barra("Viga", se.secao("W 410 × 60,0"), ACO))
         for a, b in zip(lt.montar(p).pecas, lt.montar(replace(p, viga=replace(p.viga, reta=lt.BAIXO))).pecas):
             assert all(np.array_equal(u, v) for u, v in zip(a.poligonos, b.poligonos))
+
+
+def test_a_tala_da_alma_livra_o_filete():
+    """No VS 400 × 44 (d 400, mesas de 9,5 mm, alma de 4,8 mm, filete mínimo de 3 mm) a parte reta tem 400 − 2 × (9,5 + 3) = 375 mm."""
+    p = pronta(lt.EMENDA_TALAS, barra("VS 400 × 44"))
+    lt.montar(replace(p, altura_chapa=375.0))
+    with pytest.raises(lm.LigacaoInvalida, match="parte reta da alma"):
+        lt.montar(replace(p, altura_chapa=377.0))

@@ -275,10 +275,16 @@ def _mesas(s: SecaoAco) -> tuple[tuple[float, float], tuple[float, float]]:
     return s.mesas or ((s.b, s.tf), (s.b, s.tf))
 
 
+def _ate_a_parte_reta(s: SecaoAco) -> float:
+    """m, da mesa à parte plana da alma: o raio do laminado ou, no perfil soldado, a perna mínima do filete da alma (NBR 8800:2024, 6.2.6.2.1), como na macro."""
+    return s.raio or lig.perna_minima(1000 * s.tw) / 1000
+
+
 def _reta(s: SecaoAco) -> tuple[float, float]:
     """A parte reta da alma, a partir do meio da altura: (embaixo, em cima), em m."""
     (_, ts), (_, ti) = _mesas(s)
-    return -s.h / 2 + ti + s.raio, s.h / 2 - ts - s.raio
+    raio = _ate_a_parte_reta(s)
+    return -s.h / 2 + ti + raio, s.h / 2 - ts - raio
 
 
 def _face(p: Parametros) -> float:
@@ -419,11 +425,6 @@ def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca
          *([(xr, zs(xr)), *canto(topo, 1)[::-1]] if cima else [])]
     return [menores[0] if cima else inteira[0], menores[1] if baixo else inteira[1],
             Peca(f"{nome} alma", [np.array([x * X + z * Z for x, z in c])], s.tw, p.viga.aco, lm.PERFIL, nome)]
-
-
-def _ate_a_parte_reta(s: SecaoAco) -> float:
-    """m, da mesa à parte plana da alma: o raio do laminado ou, no perfil soldado, a perna mínima do filete da alma (NBR 8800:2024, 6.2.6.2.1), como na macro."""
-    return s.raio or lig.perna_minima(1000 * s.tw) / 1000
 
 
 def _altura_livre(p: Parametros) -> tuple[float, float]:
@@ -1194,7 +1195,7 @@ def _emenda_talas(p: Parametros, g: Ligacao) -> None:
         comp = meia + max(x for x, _ in p.furos.posicoes) / 1000 + 1.75 * p.furos.d / 1000
         h = p.altura_chapa / 1000
         (_, ts), (_, ti) = _mesas(s)
-        if any(min(cima - ts, -baixo - ti) < h / 2 + s.raio - 1e-9 for baixo, cima in (daqui.no_trecho(0.0, comp), de_la.no_trecho(0.0, comp))):
+        if any(min(cima - ts, -baixo - ti) < h / 2 + _ate_a_parte_reta(s) - 1e-9 for baixo, cima in (daqui.no_trecho(0.0, comp), de_la.no_trecho(0.0, comp))):
             raise LigacaoInvalida("a tala da alma é mais alta que a parte reta da alma")
         for k, nome in ((1, "direita"), (-1, "esquerda")):
             y = k * (s.tw + t) / 2 * Y

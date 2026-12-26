@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo.perfis_metalicos import medidas_do_variavel
 
 Intervalo = tuple[float, float]
 TOL = 1e-6                                       # m
@@ -85,6 +86,13 @@ def _sem_ligacao_nem_solda(edificio, pecas) -> None:
     for o in pecas:
         if o.id in presas:
             raise cm.ComandoRecusado(f"{o.nome} tem ligação ou solda: apague-a antes e lance de novo depois")
+
+
+def _sem_altura_variavel(barras) -> None:
+    """AS.4b: o nome do perfil leva as alturas das duas pontas da peça inteira; no pedaço, a variação toda se repetiria."""
+    for b in barras:
+        if medidas_do_variavel(b.perfil):
+            raise cm.ComandoRecusado(f"{b.nome} tem altura variável: lance cada trecho com as suas alturas")
 
 
 def _mudar_barra(edificio, barra, **campos) -> cm.Diferenca:
@@ -161,8 +169,9 @@ def _nomes_de_barra(edificio):
 
 
 def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criadas: int = 0) -> cm.Diferenca:
-    """A barra reduzida aos `pedacos` (abscissas): o primeiro fica com ela. A ponta que nasce do corte é contínua; a que era
-    da barra mantém a articulação."""
+    """A barra reduzida aos `pedacos` (abscissas): o primeiro fica com ela. A ponta que nasce do corte é contínua e termina na
+    linha; a que era da barra mantém a articulação e o quanto o perfil passa dela (MET.32)."""
+    _sem_altura_variavel([barra])
     total = barra.comprimento
 
     def ponto(s: float):
@@ -174,7 +183,9 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
 
     def campos(s0: float, s1: float) -> dict:
         return {"inicio": ponto(s0), "fim": ponto(s1), "articulada_inicio": barra.articulada_inicio and s0 <= TOL,
-                "articulada_fim": barra.articulada_fim and s1 >= total - TOL}
+                "articulada_fim": barra.articulada_fim and s1 >= total - TOL,
+                "ponta_inicio": barra.ponta_inicio if s0 <= TOL else 0.0,
+                "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0}
     dif = _mudar_barra(edificio, barra, **campos(*pedacos[0]))
     criados = []
     for s0, s1 in pedacos[1:]:
@@ -227,6 +238,7 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         raise cm.ComandoRecusado("escolha duas ou mais barras que se encontram pela ponta")
     for b in barras:
         _livre_de_macro(edificio, b)
+    _sem_altura_variavel(barras)
     fica = min(barras, key=lambda b: (cm._numero_do_titulo(b.nome), b.nome))  # noqa: SLF001
     for campo, rotulo in (("perfil", "perfis"), ("funcao", "funções"), ("carga_permanente", "cargas"), ("carga_variavel", "cargas"),
                           ("so_tracao", "comportamentos à compressão")):
@@ -245,14 +257,18 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
             raise cm.ComandoRecusado(f"{b.nome} não está na mesma reta de {fica.nome}")
         if abs(sum(p * q for p, q in zip(bm.eixos_locais(b.inicio, b.fim, b.angulo)[2], altura))) < 1.0 - 1e-6:
             raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm giros da seção diferentes: iguale antes de unir")
-        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio), (abscissa(b.fim), b.fim, b.articulada_fim)))
+        if math.dist(bm.deslocamento(b), bm.deslocamento(fica)) > 1e-6:                            # MET.32
+            raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm posições diferentes em relação à linha: iguale antes de unir")
+        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio, b.ponta_inicio),
+                         (abscissa(b.fim), b.fim, b.articulada_fim, b.ponta_fim)))
         trechos.append((pontas[0], pontas[1], b))
     trechos.sort(key=lambda t: t[0][0])
     for (_a, fim, b), (inicio, _b, c) in zip(trechos, trechos[1:]):
         if abs(inicio[0] - fim[0]) > bm._MESMO_PONTO:  # noqa: SLF001
             raise cm.ComandoRecusado(f"{b.nome} e {c.nome} precisam se encontrar pela ponta")
     primeira, ultima = trechos[0][0], trechos[-1][1]
-    dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2])
+    dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
+                     ponta_inicio=primeira[3], ponta_fim=ultima[3])
     indices = {b.id: k for k, b in enumerate(edificio.barras_metalicas)}
     saem = tuple(cm.Entrada(b.id, "BarraMetalica", "", indices[b.id], b) for b in barras if b is not fica)
     return cm.Diferenca(f"Unir {len(barras)} barras em {fica.nome}", edificio.id, alterados=dif.alterados, apagados=saem)

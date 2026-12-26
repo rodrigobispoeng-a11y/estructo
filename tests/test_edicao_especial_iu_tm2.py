@@ -67,6 +67,43 @@ def test_dividir_peca_de_um_grupo_nao_solta_a_ponta_das_outras():
     assert len(e.barras_metalicas) == 3 and {b.grupo_perfil for b in e.barras_metalicas} == {"G1"}
 
 
+def test_dividir_e_unir_levam_a_folga_so_nas_pontas_de_fora():
+    """MET.32 com IU.TM2: o perfil passa 0,10 m do início e para 0,05 m antes do fim; no corte, os dois terminam na linha.
+    Com uma das partes lançada ao contrário, a folga do fim da reta é a do início dela."""
+    e, _pav = _edificio()
+    b1 = e.barras_metalicas[0]
+    b1.ponta_inicio, b1.ponta_fim = 0.10, -0.05
+    _aplicar(e, ee.dividir(e, [b1.id], partes=2))
+    outra = e.barras_metalicas[-1]
+    assert [(b.ponta_inicio, b.ponta_fim) for b in (b1, outra)] == [(0.10, 0.0), (0.0, -0.05)]
+    outra.inicio, outra.fim = outra.fim, outra.inicio
+    outra.ponta_inicio, outra.ponta_fim = outra.ponta_fim, outra.ponta_inicio
+    outra.articulada_inicio, outra.articulada_fim = outra.articulada_fim, outra.articulada_inicio
+    _aplicar(e, ee.unir(e, [b1.id, outra.id]))
+    assert (b1.ponta_inicio, b1.ponta_fim) == (0.10, -0.05) and b1.fim == (4.0, 0.0, 6.0) and b1.articulada_fim
+
+
+def test_unir_recusa_posicoes_diferentes_em_relacao_a_linha():
+    e, _pav = _edificio()
+    b1 = e.barras_metalicas[0]
+    _aplicar(e, ee.dividir(e, [b1.id], partes=2))
+    outra = e.barras_metalicas[-1]
+    outra.desloc_lateral = 0.03
+    with pytest.raises(cm.ComandoRecusado, match="posições diferentes"):
+        ee.unir(e, [b1.id, outra.id])
+
+
+def test_barra_de_altura_variavel_nao_se_divide_nem_se_une():
+    from estructo.modelo.perfis_metalicos import nome_variavel
+    e, _pav = _edificio()
+    b1, b2 = e.barras_metalicas
+    b1.perfil = b2.perfil = nome_variavel(400, 800, 200, 8, 12.5)
+    b2.inicio, b2.fim = b1.fim, (8.0, 0.0, 9.0)
+    for comando in (lambda: ee.dividir(e, [b1.id], partes=2), lambda: ee.unir(e, [b1.id, b2.id])):
+        with pytest.raises(cm.ComandoRecusado, match="altura variável"):
+            comando()
+
+
 def test_dividir_por_distancia_da_ponta_final():
     e, pav = _edificio()
     _aplicar(e, ee.dividir(e, [pav.vigas[1].id, e.barras_metalicas[0].id], distancia=1.0, do_fim=True))

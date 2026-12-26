@@ -152,3 +152,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.24e Enrugamento da alma no perfil dobrado: o ponto de contato rola para a alma quando a dobra gira (D-3191)
 - [x] MET.24f Tempo da barra por elementos finitos: terça contínua de três vãos de 309 s para 88 s (tangente exata, elementos elásticos sem camadas,
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
+- [x] AS.5 Escada metálica reta com patamares e guarda-corpo sobre vigas e longarinas, como macros: degraus de chapa ou de grade, pé e topo ligados, cargas
+  no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
+- [ ] AS.5b Escada metálica: corrimão de 80 a 92 cm, chegada numa viga de viés, verificação das ligações do degrau e da placa do montante

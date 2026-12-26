@@ -26,6 +26,7 @@ from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_steel_deck as dk
+from estructo.aplicacoes import metalica_telhamento as mt
 from estructo.aplicacoes import metalica_viga_mista as vm
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -93,6 +94,7 @@ class Obra:
     bases: list
     lugares: list                 # metalica_criadas.Lugar de cada nó
     lajes: list                   # AS.9j: as áreas de steel deck, `armadura_laje_mista.DaArea`
+    telhas: list                  # AS.9b: as macros de telha e de painel, `metalica_telhamento.DaMacro`
 
     @property
     def cena(self) -> mc.Cena:
@@ -112,7 +114,8 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
     o.escalas = ms.escolhidas(edificio, ligacoes, bases)
-    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), dk.areas(edificio, float(_criterio(edificio, criterios, "peso_especifico_concreto_armado"))))
+    lajes = dk.areas(edificio, float(_criterio(edificio, criterios, "peso_especifico_concreto_armado")))
+    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), lajes, mt.das_macros(edificio, {x.macro.id for x in lajes}))
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,8 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia()] if SIMBOLOGIA in quais else ()), *(_lista(o) if LISTA in quais else ())]
+        if mt.LISTA in quais and (das_telhas := mt.lista(edificio, _em_colunas, 1995)) is not None:
+            docs.append(das_telhas)
     # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
     ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
@@ -195,6 +200,13 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos)))
     if obra.lajes:
         saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoio interno e bordas"))
+    for v in mt.vistas(obra.o.eixos, obra.telhas):                                      # AS.9b
+        saida.append(Item(GRUPO_MONTAGEM, v.nome, f"{v.d.p.produto.nome}, {_dec(v.area, 1)} m²"))
+    for d in obra.telhas:
+        if d.cortes:
+            saida.append(Item(GRUPO_LIGACOES, f"{mt.CORTES} - {d.nome}", ", ".join(x.titulo.lower() for x in d.cortes)))
+        if mt.tem_recortadas(d):
+            saida.append(Item(GRUPO_LIGACOES, f"{mt.RECORTADAS} - {d.nome}", d.p.produto.nome))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas}
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
         soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
@@ -204,7 +216,7 @@ def inventario(obra: Obra) -> list[Item]:
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
         saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
-    return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
+    return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA), *([Item(GRUPO_LISTAS, mt.LISTA)] if obra.telhas or obra.lajes else [])]
 
 
 SIMBOLOGIA, LISTA = "Simbologia dos furos", "Lista de material"
@@ -279,9 +291,28 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
                 docs.append(dk.planta(o, x, nome, lista, _tabela, 150 + k))
         if quer(dk.CORTES):
             docs.append(dk.cortes(o, obra.lajes))
+    docs += _telhamento(obra, quer)
     if quer(vm.NOME):
         docs.append(vm.documento(o.edificio, _tabela))
     return [d for d in docs if d is not None]
+
+
+def _telhamento(obra: Obra, quer) -> list:
+    """AS.9b: as plantas e as vistas das telhas, os cortes e as chapas recortadas de cada macro."""
+    o, docs = obra.o, []
+    for k, v in enumerate(mt.vistas(o.eixos, obra.telhas)):
+        if quer(v.nome):
+            docs.append(mt.paginacao(o, v, _tabela, 200 + k))
+    dos_cortes = [d for d in obra.telhas if d.cortes and quer(f"{mt.CORTES} - {d.nome}")]
+    corpos = mt.corpos(o.edificio, obra.telhas) if dos_cortes else []
+    docs += [mt.detalhes(o, d, corpos, 1000 + 10 * k) for k, d in enumerate(dos_cortes)]
+    for k, d in enumerate(obra.telhas):
+        if quer(nome := f"{mt.RECORTADAS} - {d.nome}"):
+            novos = mt.recortadas(o, d, 1500 + 10 * k)
+            for x in novos:
+                x.aplicacao[ITEM] = nome
+            docs += novos
+    return docs
 
 
 def _quadro_de_nos(bases, nos):

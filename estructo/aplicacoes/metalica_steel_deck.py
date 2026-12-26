@@ -84,8 +84,9 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     if pontas:                                                               # as barras que entram na laje vizinha
         caixa = (*(min(caixa[k], *(p[k] for p in pontas)) for k in (0, 1)), *(max(caixa[2 + k], *(p[k] for p in pontas)) for k in (0, 1)))
     # as chapas, com a marca da lista
-    chapas = [c for c in fc.paginar(o.edificio, x.macro).chapas if c.face == x.numero]
-    marcas = {(i.comprimento, i.largura, i.corte): i.marca for i in itens if i.macro == x.macro.nome}
+    p = fc.paginar(o.edificio, x.macro)
+    chapas = [c for c in p.chapas if c.face == x.numero]
+    marcas = fc.marcas(x.macro.nome, p)[0]
     for c in chapas:
         for anel in (c.contorno, *c.furos):
             f.prim(N_CHAPA, "Polilinha", [q(*p) for p in anel], fechada=True)
@@ -128,7 +129,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         if max(ts) - min(ts) <= 1.3 * sd.TEXTO_MM * f.mm:
             finas.append(c)
             continue
-        marca = marca_da(c, marcas)
+        marca = marcas[c]
         w, h = _largura(marca, sd.TEXTO_MM) * f.mm / 2 + 0.6 * f.mm, 1.5 * f.mm
         w, h = (w, h) if em_x else (h, w)
         lugares = [q(min(ts) + k * (max(ts) - min(ts)), _s_da_marca(face, c)) for k in (0.5, 0.3, 0.7)]
@@ -178,7 +179,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), qa(t0, a.s), qa(t1, a.s), meia)
     for c in finas:
         ts = [k[0] for k in c.contorno]
-        mv.chamada_livre(f, oc, [marca_da(c, marcas)], q((min(ts) + max(ts)) / 2, _s_da_marca(face, c)))
+        mv.chamada_livre(f, oc, [marcas[c]], q((min(ts) + max(ts)) / 2, _s_da_marca(face, c)))
     # o sentido das nervuras
     c0, c1 = q(lt * 0.93, ls * 0.04), q(lt * 0.93, min(ls * 0.04 + 25.0 * f.mm, ls * 0.4))
     f.prim(N_QUADRO, "Linha", [c0, c1])
@@ -191,14 +192,9 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     return _documento(f, nome, MONTAGEM, ordem)
 
 
-def marca_da(c, marcas: dict) -> str:
-    cheia = c.area > c.largura * c.comprimento - 1e-6
-    return marcas.get((round(c.comprimento, 2), round(c.largura, 2), "Inteira" if c.inteira else "Cortada" if cheia else "Recortada"), "")
-
-
 def _da_planta(x: al.DaArea, itens, chapas, marcas: dict, pinos: int) -> list:
     """Os itens da lista de material com o que é desta planta: a macro pode ter outras áreas."""
-    quantas = Counter(marca_da(c, marcas) for c in chapas)
+    quantas = Counter(marcas[c] for c in chapas)
     saida = []
     for i in itens:
         n = (pinos if i.corte == fc.CONECTOR else quantas[i.marca]) * x.vezes
@@ -331,14 +327,7 @@ def _viga_da_borda(o, x: al.DaArea):
 def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls: float, evitar: list[float]) -> None:
     """A no apoio de dentro, B na ponta das chapas, C na borda ao longo delas e D na viga ao longo delas; em B e C a borda sai à direita, como no desenho do corte."""
     def corte(letra: str, a, b) -> None:
-        a, b = np.array(q(*a)), np.array(q(*b))
-        d = (b - a) / np.linalg.norm(b - a)
-        olha = np.array([-d[1], d[0]])
-        for p, s in ((a, 1.0), (b, -1.0)):
-            f.prim(mv.N_CORTE, "Linha", [tuple(p), tuple(p + s * d * 4.0 * f.mm)])
-            mv.marca_de_vista(f, tuple(p + olha * 4.2 * f.t), tuple(olha), letra)
-            c = p + olha * 3.0 * f.mm
-            oc.caixa(*c - 5.0 * f.mm, *c + 5.0 * f.mm)
+        mv.marca_do_corte(f, oc, q(*a), q(*b), letra)
     meio, fora = 0.35, 0.25
     if (a := _apoio_de_dentro(x)) is not None:
         t = a.t0 + 0.78 * (a.t1 - a.t0)

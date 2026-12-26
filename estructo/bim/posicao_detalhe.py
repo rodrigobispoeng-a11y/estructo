@@ -16,6 +16,8 @@ sem ambiguidade (D-930):
   pilar poligonal, em L/U/T ou inclinado fica sem posição (a colocação 3D não monta esses, D-930).
 - tubulão (SE.6d): eixo do fuste na origem, z = 0 no TOPO do fuste (cota da planta − `desnivel_topo`); os elementos vêm pelos ids de
   `aplicacao["elementos"]`. No detalhe comum a tubulões de comprimentos diferentes, a gaiola é a mesma, contada do topo.
+- viga pré-moldada por peça (PRE.13e): a origem no canto de baixo da ponta inicial, x ao longo da peça e y à esquerda, com a cota do
+  edifício e uma posição por peça e por repetição (`"chave"`: a do sólido).
 Os outros tipos (viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
 Sem Qt."""
 from __future__ import annotations
@@ -89,6 +91,8 @@ def posicao_analitica(edificio, doc) -> dict:
     tipo = ap.get("tipo")
     if tipo == "pilar_lance" and ap.get("modelo_3d"):
         return _posicao_das_pecas(edificio, ap)
+    if tipo == "viga_peca" and ap.get("modelo_3d"):
+        return _posicao_das_vigas(edificio, ap)
     if tipo not in TIPOS:
         return {}
     if tipo == "pilar":
@@ -160,6 +164,27 @@ def _posicao_das_pecas(edificio, ap: dict) -> dict:
     return {"elementos": elementos} if elementos else {}
 
 
+def _posicao_das_vigas(edificio, ap: dict) -> dict:
+    """PRE.13e: cada peça da viga pré-moldada em cada repetição do pavimento, com a origem no canto da ponta inicial, como em
+    `colisao.viga_pre_3d`. A mesma viga tem uma posição por peça: a `chave` é a do sólido dela. A repetição em que a peça tem outra medida
+    fica de fora: ela tem o desenho dela."""
+    from estructo.geometria import solidos_pecas as sp
+    pedidas = {tuple(e) for e in ap.get("elementos") or ()}
+    solidos, elementos = sp.das_vigas(edificio, {ident for ident, _pav, _n in pedidas}), []
+    volume = ap["modelo_3d"]["volume"]
+    for ident, pavimento, n in sorted(pedidas):
+        for q in solidos.get(ident, ()):
+            if q.tipo != "Viga" or q.pavimento_id != pavimento or q.id.rpartition(":")[2] != str(n):
+                continue
+            (x0, y0), (x1, y1) = q.contorno[:2]
+            comprimento = math.dist((x0, y0), (x1, y1))
+            if abs(comprimento - ap["comprimento"]) > 0.001 or abs(q.volume_exato - volume) > 0.001 * volume:
+                continue
+            elementos.append({"id": ident, "chave": q.id, "pavimento": pavimento, "x": x0, "y": y0, "z": q.z0, "cota": "edificio",
+                              "angulo": math.atan2(y1 - y0, x1 - x0)})
+    return {"elementos": elementos} if elementos else {}
+
+
 def gravar_posicoes(edificio, documentos) -> None:
     """Grava `posicao_modelo` nos documentos gerados (`aplicacoes.detalhar.gerar`)."""
     for doc in documentos:
@@ -170,8 +195,8 @@ def gravar_posicoes(edificio, documentos) -> None:
 
 def mudou(gravada: dict, atual: dict, tolerancia: float = 0.005) -> bool:
     """O elemento saiu do lugar do detalhe (± `tolerancia` m, ou 0,001 rad)?"""
-    a = {p["id"]: p for p in (gravada or {}).get("elementos", ())}
-    b = {p["id"]: p for p in (atual or {}).get("elementos", ())}
+    a = {p.get("chave", p["id"]): p for p in (gravada or {}).get("elementos", ())}
+    b = {p.get("chave", p["id"]): p for p in (atual or {}).get("elementos", ())}
     if set(a) != set(b):
         return True
     if any(a[k].get("lances") is not None and b[k].get("lances") is not None and (

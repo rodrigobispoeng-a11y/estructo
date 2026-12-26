@@ -936,7 +936,12 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
             c = replace(c, barras=[replace(b, pontos=tuple((x, y + lado, z) for x, y, z in b.pontos)) for b in c.barras])
     for p in gravada["elementos"]:
         eid = p["id"]
-        if eid in feitos or eid not in solidos:
+        if p.get("chave", eid) in feitos or eid not in solidos:
+            continue
+        if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada, em cada repetição
+            for b in barras_da_colocacao(c.barras, p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
+                barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}"))
+            feitos |= {p["chave"], eid}
             continue
         if p.get("cota") == "edificio":
             # BIM.8b (pilar): o detalhe já está na cota do edifício e cobre todos os lances; vai uma vez, e cada

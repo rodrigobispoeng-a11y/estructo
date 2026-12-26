@@ -16,6 +16,7 @@ from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import viga_pre_moldada_armadura as va
+from estructo.colisao import viga_pre_3d as vp3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
@@ -89,7 +90,9 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
     primeiro, quantos = membros[0], sum(m.peca.quantidade for m in membros)
     d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
     com_estribos = pc._criterio("pre_moldados_estribos_na_elevacao", edificio, criterios) >= 0.5
-    _Prancha(d, primeiro, com_estribos).desenhar(marca, quantos)
+    prancha = _Prancha(d, primeiro, com_estribos)
+    prancha.desenhar(marca, quantos)
+    modelo_3d = vp3.dados(prancha)                                  # PRE.13e: só os ferros da peça, antes da fôrma e das notas
     _notas(d, primeiro)
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
     if com_forma:
@@ -114,6 +117,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                      "flechas": [{"fase": f.nome, "cm": round(f.flecha * 100, 3), "limite_cm": round(f.limite * 100, 3), "den": f.den}
                                  for f in a.flecha.fases] if a.flecha else [],
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
+                     "modelo_3d": modelo_3d, "elementos": [[m.peca.elemento_id, m.peca.pavimento_id, m.peca.ordem] for m in membros],
                      "objetos": [o.id for o in d.objetos]}
     return doc
 

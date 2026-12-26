@@ -83,6 +83,7 @@ class Peca:
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
     alca: float | None = None       # viga: a distância digitada das alças às pontas (PRE.11d)
+    ordem: int = 0                  # viga: o número da peça ao longo do eixo, 1, 2..., como em `geometria.solidos_pecas`
 
     @property
     def comprimento(self) -> float:
@@ -733,7 +734,7 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
             dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL),
-            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None, alca=viga.alca_ponta))
+            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None, alca=viga.alca_ponta, ordem=i))
     return saida
 
 

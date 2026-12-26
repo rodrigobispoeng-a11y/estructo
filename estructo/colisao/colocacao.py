@@ -1437,6 +1437,17 @@ def _pilar_lance(doc) -> Colocacao:
     return Colocacao([], editavel=False, origem="pilar")
 
 
+def _viga_peca(doc) -> Colocacao:
+    """PRE.13e: a viga pré-moldada, com a peça inteira."""
+    from estructo.colisao import viga_pre_3d as vp3
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("documento da viga pré-moldada sem os dados da armação (refaça o detalhe)")
+    barras, hosp, contatos = vp3.colocar(d)
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_peca")
+
+
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
 COR_ACO_NU = (0.55, 0.57, 0.60)   # LP.8: a cordoalha sem a capa, fora da placa (aço nu, mais escuro que o concreto claro)
 D_CAPA_MM = 15.0               # envolvente da monocordoalha engraxada (capa de PEAD, `protensao_3d.D_CAPA`)
@@ -3130,10 +3141,10 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca, "tubulao": _estaca,
               "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
-              "cortina": _cortina}
+              "cortina": _cortina, "viga_peca": _viga_peca}
 
 
-REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")
+REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca")
 
 
 def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Colocacao:
@@ -3149,8 +3160,9 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Col
             # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco: defasagem só no fim
             # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
-            pb = c.origem in ("pilar", "bloco")
-            c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else ())
+            pb = c.origem in ("pilar", "bloco", "viga_peca")
+            c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
+                                     so_livres=c.origem == "viga_peca")
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

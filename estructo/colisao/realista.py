@@ -131,13 +131,15 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     return replace(b, pontos=tuple(cadeia), fechada=False)
 
 
-def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=()) -> list:
+def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=(),
+              so_livres: bool = False) -> list:
     """Os estribos fechados (papel «estribo», uso «estribo», 4 cantos) com ganchos de 135° e defasagem; o resto igual.
     A defasagem vai para o lado do meio da distribuição (o centro dos estribos paralelos do mesmo elemento): o primeiro
     e o último estribo não avançam para as dobras das barras na ponta da peça (D-550). `sentido` (±1 na normal do
     plano, de componente dominante positiva) fixa o lado. `local`: defasagem só no fim do lado que fecha (D-551).
     `livrar`: o gancho vai para o primeiro canto (a partir do de cima, no sentido do polígono) cujas pontas não cruzam
-    as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551)."""
+    as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551).
+    `so_livres`: sem nenhum canto livre, o estribo fica fechado, sem os ganchos (D-3624)."""
     alvo = [b for b in barras if b.fechada and b.papel == "estribo" and b.uso == "estribo" and len(b.pontos) == 4]
     grupos: dict = {}
     for b in alvo:
@@ -179,7 +181,7 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
                         break
                 if achou:
                     break
-            b = novo if novo is not None else b
+            b = novo if novo is not None and (achou or not so_livres) else b
         saida.append(b)
     return saida
 

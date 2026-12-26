@@ -20,18 +20,26 @@ JOELHO, CUMEEIRA = "joelho", "cumeeira"              # do pórtico de cobertura 
 DE_PORTICO = (JOELHO, CUMEEIRA)
 NO_APOIO = (MESA, ALMA, VIGA)                        # os de ponta de viga, com os nomes dos apoios da calculadora
 TRELICA = "trelica"                                  # as barras que se encontram no eixo de um pilar, viga ou banzo de perfil I (MET.29h)
-NOS = (*NO_APOIO, BASE, EMENDA, TRELICA, *DE_PORTICO)
+CANTO = "canto"                                      # o do banzo da treliça em perfil I com o montante ou pilar e as barras (AS.4t)
+COM_BARRAS = (TRELICA, CANTO)                        # os que têm barras presas na chapa de nó
+NOS = (*NO_APOIO, BASE, EMENDA, *COM_BARRAS, *DE_PORTICO)
 DO_PORTICO, DIGITADOS, DE_EXEMPLO = "Pórtico", "Digitados", "Exemplo"
 ORIGENS = (DO_PORTICO, DIGITADOS, DE_EXEMPLO)
 
 
 @dataclass
 class LugarDaLigacao:
-    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
+    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça; no canto dela, o
+    apoio, o banzo e as barras), e a macro criada no 3D. `macro_no`: a da chapa de nó do canto, que tem também a de topo. `lado`: 1 na viga que é a do outro lado do
     apoio na entrada, quando as duas têm detalhes diferentes (D-3266)."""
     pecas: list[str] = field(default_factory=list)
     macro: str = ""
     lado: int = 0
+    macro_no: str = ""
+
+    @property
+    def macros(self) -> tuple[str, ...]:
+        return tuple(i for i in (self.macro, self.macro_no) if i)
 
 
 @dataclass
@@ -114,7 +122,7 @@ def guardar(edificio, ligacoes, descricao: str = "", apagar=()):
 def trocar_ids(x: LigacaoDeProjeto, mapa: dict[str, str]) -> None:
     for q in x.lugares:
         q.pecas = [mapa.get(i, i) for i in q.pecas]
-        q.macro = mapa.get(q.macro, q.macro)
+        q.macro, q.macro_no = mapa.get(q.macro, q.macro), mapa.get(q.macro_no, q.macro_no)
 
 
 def construir_ligacao_de_projeto(dados: dict, construir) -> LigacaoDeProjeto:

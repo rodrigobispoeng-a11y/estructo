@@ -19,7 +19,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 
 A_CONFERIR = "A CONFERIR"
-SEM_CHAVE = "?"                                       # não se sabe a chave do pórtico: a ligação com esforços lidos dele não conta como em dia
+SEM_CHAVE = il.SEM_CHAVE
 TIPICAS = "Ligações e bases típicas, montadas pelos critérios, sem verificação da resistência."
 PERTO = 0.7                                          # m: a ligação vizinha que divide o nó, também quando a prancha não a desenha
 CABEM = 6                                            # nomes por extenso numa nota
@@ -87,15 +87,15 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
         return Verificacoes(projeto=False)
     projeto, por_pecas = SimpleNamespace(criterios=criterios), il.lugares_por_pecas(edificio)
     leitura = lj.Leitura(projeto, edificio, list(por_pecas.values()))
-    macros = {q.macro for x in edificio.ligacoes_projeto for q in x.lugares}
+    macros = {i for x in edificio.ligacoes_projeto for q in x.lugares for i in q.macros}
     mexidas = lgm.mexidas(edificio, macros)
-    prontas: dict[tuple, tuple] = {}                 # peças → (ligação, macro)
+    prontas: dict[tuple, list] = {}                  # peças → [(ligação, macro)], duas no canto da treliça
     sem_painel = set()
     for x in edificio.ligacoes_projeto:
         s = il.situacao(edificio, x, modelo, projeto, por_pecas, mexidas)
         if s.nome not in (il.PRONTA, il.NO_3D) or not s.no_3d:
             continue
-        prontas.update({tuple(q.pecas): (x, q.macro) for q in x.lugares if il.no_3d(edificio, x, q, mexidas=mexidas)})
+        prontas.update({tuple(q.pecas): [(x, i) for i in q.macros] for q in x.lugares if il.no_3d(edificio, x, q, mexidas=mexidas)})
         if lj.falta_o_outro_lado(leitura, x):
             sem_painel.add(x.id)
     soltas = {m.id for m in edificio.ligacoes_metalicas if m.id in macros and _parafuso_solto(edificio, m)}
@@ -113,7 +113,7 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
         # a que divide o nó e a prancha não desenha, como a viga soldada no mesmo pilar, também tem de estar verificada
         juntas = dele + [q for q, d in todos.items() if q not in dele and d <= PERTO]
         feito = dele and {i for q in dele for i in q} == meus and all(q in prontas for q in juntas)
-        por_detalhe[no.detalhe].append([prontas[q] for q in juntas] if feito else [])
+        por_detalhe[no.detalhe].append([y for q in juntas for y in prontas[q]] if feito else [])
     saida = Verificacoes()
     for detalhe, nos in por_detalhe.items():
         usadas = {x.id: x for no in nos for x, _m in no}

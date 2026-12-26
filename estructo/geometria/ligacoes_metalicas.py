@@ -550,7 +550,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         f.cortar(viga, *e.corte(t), -e.X)
         _recortar(f, viga, e, p, t, cima, baixo, ate, raio)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and (not na_alma or v["atras"]):
-            _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, s, z, na_alma)
+            _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, s, t * e.tan, na_alma)      # onde as mesas chegam à chapa
         if f.vista is None:
             f.vista = Vista(contorno, furos, [_secao_recortada(e.q, e.cos, (cima, baixo))], "Chapa de topo, vista da viga")
 
@@ -597,7 +597,8 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float) -> list:
 
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float, atras: bool = False) -> None:
-    """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar. `atras`: só a chapa do outro lado da alma, na viga que chega a ela."""
+    """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar. `z`: mm que a viga inclinada sobe até onde acaba.
+    `atras`: só a chapa do outro lado da alma, na viga que chega a ela."""
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
     t = v["t_enrijecedor"] or next((c for c in CHAPAS_COMERCIAIS if c >= p.tf - 0.4), CHAPAS_COMERCIAIS[-1])
     f.auto["t_enrijecedor"] = t
@@ -607,7 +608,7 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
     outras = [c for c in (*obra.e.chapas_metalicas, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
     feitas = []
     for nome, nivel in (("C", p.h / 2 - p.tf / 2), ("B", -p.h / 2 + p.tf / 2)):
-        ponto = e.p(0.0, 0.0, nivel / e.cos)
+        ponto = e.p(0.0, 0.0, z + nivel / e.cos)
         sa = float((ponto - e.w.origem) @ a)
         topo = max(x.s1 for x in obra.de[apoio]) if a[2] > 0 else math.inf
         sa = min(sa, topo - t / 2000)
@@ -1782,10 +1783,10 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
     for caixa in caixas:                                     # a chapa segue pelo apoio até sair de trás da chapa de topo
         g = meios[1][1]
         x = max((c[0] for c in caixa.exterior.coords), key=lambda x: x * g[0])
-        pontos.append(np.array([x + math.copysign(v["pe"] or PE_NO_CANTO, g[0]), apoios[0].face]))
+        pontos.append(np.array([x + math.copysign(PE_NO_CANTO, g[0]), apoios[0].face]))
         lado = np.array([-g[1], g[0]]) * math.copysign(1.0, g[0])                       # AS.4s: e pelo banzo também, mesmo com a diagonal em pé
         y = max(c[1] for c in caixa.exterior.coords)
-        pontos.append(canto + ((y - canto[1]) / lado[1] + (v["pe"] or PE_NO_CANTO)) * lado)
+        pontos.append(canto + ((y - canto[1]) / lado[1] + PE_NO_CANTO) * lado)
     if apoios[0].centro is not None:                         # do lado de dentro do arco, a borda desce no meio até a face
         pes = [c[0] for c in pontos if abs(c[1] - apoios[0].na_face(c[0])) < 0.01]
         pontos += [np.array([x, apoios[0].na_face(x)]) for x in (np.linspace(min(pes), max(pes), 33) if pes else ())]

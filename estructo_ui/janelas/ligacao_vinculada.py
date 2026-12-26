@@ -59,7 +59,7 @@ class LigacaoVinculada(QObject):
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
         for w in (c.viga, c.pilar, c.banzo, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
-                  *((c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar) if x.no in lgp.DE_PORTICO else ())):
+                  *((c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar) if x.no in lgp.DE_PORTICO else (c.inclinacao,) if x.no == lgp.CANTO else ())):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -101,7 +101,7 @@ class LigacaoVinculada(QObject):
         self.calc.nome.setText(self.x.nome)
         try:
             self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
-            if self.x.no == lgp.TRELICA:
+            if self.x.no in lgp.COM_BARRAS:
                 self.calc.travar_barras(DO_PROJETO)
             self.ilegivel = ""
         except LigacaoInvalida as erro:

@@ -1411,9 +1411,11 @@ def encomendar_textos(projeto, edificio, documento_ids=None, grelhas=None, proce
 
         from estructo.processos_trabalho import limitar_fios_de_algebra
         from estructo.vigas import processamento as pv
+        from estructo.lajes import do_portico as das_lajes
         from estructo.puncao import do_portico
         limitar_fios_de_algebra()
         do_portico.garantir(projeto, edificio)             # D-2739: uma vez aqui, e não em cada processo
+        das_lajes.garantir(projeto, edificio)              # D-3944
         inicio, args = pv.iniciadores(projeto, pilha)      # GD.10b: o projeto em pickle uma vez só
         ex = pilha.enter_context(ProcessPoolExecutor(min(processos, len(com_grelha)), initializer=inicio,
                                                      initargs=args))

@@ -77,14 +77,19 @@ def caixa_da_marca(d, mm: float) -> tuple:
         pts += [(u0, y), (u0 + w, y + h * mm)]
     if d.conteudo.get("moldura") not in (sm.MOLDURAS[0], sm.MOLDURAS[1]) and d.tipo == "Marca" and p.linhas:
         pts += p.linhas[0]
+    if d.tipo == "Solda":                                   # o símbolo todo, com a linha de referência; a de chamada, não
+        joelho = tuple(d.pontos[-1])
+        de = next((k for k, x in enumerate(p.linhas) if tuple(x[0]) == joelho and abs(x[1][1] - joelho[1]) < 1e-9), 0)
+        pts += [q for x in p.linhas[de:] for q in x]
     if not pts:
         pts = [q for x in p.linhas for q in x]
     f = 0.8 * mm
     return min(q[0] for q in pts) - f, min(q[1] for q in pts) - f, max(q[0] for q in pts) + f, max(q[1] for q in pts) + f
 
 
-def lugar_livre(doc, d, oc: Ocupado) -> tuple:
-    """O joelho da anotação no lugar mais livre em volta da ponta dela; reserva o lugar em `oc`."""
+def melhor_lugar(doc, d, oc: Ocupado, das_linhas: float = 1.0) -> tuple[float, tuple]:
+    """(peso, joelho) do lugar mais livre em volta da ponta da anotação; peso perto de 0: nada ali. `das_linhas`: quanto pesa cada linha do
+    desenho sob a anotação."""
     mm, alvo, melhor = doc.escala / 1000.0, tuple(d.pontos[0]), None
     teste, pontas = copy.deepcopy(d), [tuple(q) for q in d.pontos[:sm.setas(d)]]
     for n, dist in enumerate(DISTANCIAS_MM):
@@ -93,15 +98,28 @@ def lugar_livre(doc, d, oc: Ocupado) -> tuple:
             joelho = (alvo[0] + dist * mm * math.cos(a), alvo[1] + dist * mm * math.sin(a))
             teste.pontos = [*pontas, joelho]
             caixa = caixa_da_marca(teste, mm)
-            v = oc.peso(caixa) + 1.5 * sum(oc.cruza(q, joelho) for q in pontas) + 0.35 * n + 0.15 * (1 - (math.cos(a) + math.sin(a)) / 1.42) + 0.2 * (abs(math.cos(a)) < 0.25)
+            v = oc.peso(caixa) + (das_linhas - 1.0) * oc.linhas(caixa) + 1.5 * sum(oc.cruza(q, joelho) for q in pontas) + 0.35 * n
+            v += 0.15 * (1 - (math.cos(a) + math.sin(a)) / 1.42) + 0.2 * (abs(math.cos(a)) < 0.25)
             if melhor is None or v < melhor[0]:
-                melhor = (v, joelho, caixa)
+                melhor = (v, joelho)
         if melhor[0] < 1.0:
             break
-    _v, joelho, caixa = melhor
-    oc.caixa(*caixa)
-    for q in pontas:
-        oc.reta(q, joelho)
+    return melhor
+
+
+def reservar(doc, d, oc: Ocupado) -> None:
+    """A anotação, no lugar em que está, passa a ocupar o desenho."""
+    oc.caixa(*caixa_da_marca(d, doc.escala / 1000.0))
+    for q in d.pontos[:sm.setas(d)]:
+        oc.reta(tuple(q), tuple(d.pontos[-1]))
+
+
+def lugar_livre(doc, d, oc: Ocupado) -> tuple:
+    """O joelho da anotação no lugar mais livre em volta da ponta dela; reserva o lugar em `oc`."""
+    _v, joelho = melhor_lugar(doc, d, oc)
+    posta = copy.deepcopy(d)
+    posta.pontos = [*(tuple(q) for q in d.pontos[:sm.setas(d)]), joelho]
+    reservar(doc, posta, oc)
     return joelho
 
 

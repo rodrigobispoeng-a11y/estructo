@@ -674,9 +674,13 @@ class TaxaFlexao:
     largura: float           # m, da faixa de referência (pilar + 3d de cada lado, até a borda da laje)
     d: float                 # cm
     rho: float               # adimensional
+    necessaria: bool = False # D-3945: a área é a do aço necessário das barras contadas, não a delas
 
     @property
     def texto(self) -> str:
+        if self.necessaria and self.area > 0.0:
+            return (f"ρ{self.direcao} = {_br(self.area, 2)} cm² necessários / ({_br(self.largura * 100.0, 1)} × {_br(self.d, 2)}) = "
+                    f"{_br(self.rho * 100.0, 3)} %")
         if not self.barras:
             return f"ρ{self.direcao} = mínima da Tabela 17.3 = {_br(self.rho * 100.0, 3)} % (sem barra de cima sobre o pilar)"
         return (f"ρ{self.direcao} = {self.barras} ø {_br(self.bitola, 1).replace(',0', '')} "
@@ -722,13 +726,25 @@ def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
     return saida
 
 
+def _largura_livre(a: float, b: float, cobertos) -> float:
+    """m de [a, b] fora dos trechos `cobertos` (que podem se sobrepor)."""
+    livre, t = 0.0, a
+    for c0, c1 in sorted(cobertos):
+        if c0 >= b:
+            break
+        livre += max(0.0, c0 - t)
+        t = max(t, c1)
+    return livre + max(0.0, b - t)
+
+
 def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_de_phi, rho_min: float,
-                    bordos=(False,) * 4) -> TaxaFlexao:
+                    bordos=(False,) * 4, necessaria: dict | None = None) -> TaxaFlexao:
     """L.10n7 (D-506): ρ da `direcao` pelas barras de cima que passam sobre o pilar (trecho reto cobrindo a face do
     pilar mais 3d dos dois lados) e caem na faixa de referência (19.5.3.2); ρ = ΣAs/(largura·d), a largura inteira
     mesmo onde a faixa sai do capitel (lá as barras das nervuras não contam: conservador). `caixa_pilar` = (x0, x1,
     y0, y1) m; `limites` = (x0, x1, y0, y1) m da laje; `d_de_phi(φ) -> d` (cm) da direção; sem barra: `rho_min`. `bordos`:
-    quais dos `limites` são bordo livre; neles a barra que chega ao bordo conta, com menos de 3d além do pilar (D-3021)."""
+    quais dos `limites` são bordo livre; neles a barra que chega ao bordo conta, com menos de 3d além do pilar (D-3021). `necessaria`: a chave de cada faixa ->
+    (As necessária em cm²/m, t0, t1), para ρ com o aço necessário na largura da faixa, sem contar barras (D-3945)."""
     x0, x1, y0, y1 = caixa_pilar
     lx0, lx1, ly0, ly1 = limites
     (u0, u1), (p0, p1), (l0, l1) = ((x0, x1), (y0, y1), (ly0, ly1)) if direcao == "x" else \
@@ -745,24 +761,35 @@ def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_
     # D-3021: faixas de pilares desalinhados se sobrepõem na mesma camada; no trecho comum conta só a de mais aço por metro
     from estructo.lajes import dimensionamento as ldm
     i, cobertos = (1 if direcao == "x" else 0), []
-    for p, f in sorted(sobre, key=lambda pf: -pm.area_barra(pf[0].bitola) / pf[0].espacamento):
+    pedida = necessaria or {}
+
+    def por_metro(p, f):
+        return pedida[f.chave][0] if f.chave in pedida else pm.area_barra(p.bitola) / p.espacamento
+
+    for p, f in sorted(sobre, key=lambda pf: -por_metro(*pf)):
         negativo = p.papel == ldm.NEGATIVA_PILAR
         k = barras_da_faixa_dentro(f, direcao, b0, b1, cobertos if negativo else ())
+        if f.chave in pedida:
+            as_m, t0, t1 = pedida[f.chave]
+            aco = as_m * _largura_livre(max(t0, b0), min(t1, b1), cobertos)
+        else:
+            t0, t1 = sorted((float(f.inicio[i]), float(f.fim[i])))
+            aco = k * pm.area_barra(p.bitola)
         if negativo:
-            cobertos.append(sorted((float(f.inicio[i]), float(f.fim[i]))))
-        if k:
+            cobertos.append([t0, t1])
+        if aco > 0.0:
             n += k
-            area += k * pm.area_barra(p.bitola)
+            area += aco
             phi = max(phi, float(p.bitola))
-    if not n:
+    if area <= 0.0:
         return TaxaFlexao(direcao, 0.0, 0, 0.0, b1 - b0, d_de_phi(None), rho_min)
     d = d_de_phi(phi)
-    return TaxaFlexao(direcao, phi, n, area, b1 - b0, d, area / ((b1 - b0) * 100.0 * d))
+    return TaxaFlexao(direcao, phi, n, area, b1 - b0, d, area / ((b1 - b0) * 100.0 * d), necessaria is not None)
 
 
 def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, phi_t_mm: float | None,
-                     phi_padrao_mm: float, rho_min: float, d_unico: float | None = None, bordos=(False,) * 4
-                     ) -> tuple[TaxaFlexao, TaxaFlexao]:
+                     phi_padrao_mm: float, rho_min: float, d_unico: float | None = None, bordos=(False,) * 4,
+                     necessaria: dict | None = None) -> tuple[TaxaFlexao, TaxaFlexao]:
     """(ρx, ρy) pelas barras do capitel (L.10n7, D-506). Alturas úteis pela regra do CalcPunc (`alturas_uteis`: estribo
     entre a face e as barras, camada externa em x) com a bitola REAL de cada direção (revisão da D-490):
     dx = h − c − φt − φx/2, dy = h − c − φt − φx − φy/2; sem barra numa direção, a bitola dos critérios. A faixa de
@@ -781,9 +808,9 @@ def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, p
         dx, dy = ds(phis["x"], phis["y"])
         d_m = (dx + dy) / 200.0
         taxas = {"x": taxa_na_direcao(posicoes, "x", caixa_pilar, d_m, limites,
-                                      lambda f, ph=phis: ds(f or ph["x"], ph["y"])[0], rho_min, bordos),
+                                      lambda f, ph=phis: ds(f or ph["x"], ph["y"])[0], rho_min, bordos, necessaria),
                  "y": taxa_na_direcao(posicoes, "y", caixa_pilar, d_m, limites,
-                                      lambda f, ph=phis: ds(ph["x"], f or ph["y"])[1], rho_min, bordos)}
+                                      lambda f, ph=phis: ds(ph["x"], f or ph["y"])[1], rho_min, bordos, necessaria)}
         novas = {k: (t.bitola or phi_padrao_mm) for k, t in taxas.items()}
         if novas == phis:
             break
@@ -791,11 +818,11 @@ def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, p
     # a bitola de y entra no dx só pela camada de cima; refaz o d de cada direção com as bitolas finais
     dx, dy = ds(phis["x"], phis["y"])
     tx, ty = taxas["x"], taxas["y"]
-    if tx.barras:
+    if tx.area > 0.0:
         tx.rho, tx.d = tx.area / (tx.largura * 100.0 * dx), dx
     else:
         tx.d = dx
-    if ty.barras:
+    if ty.area > 0.0:
         ty.rho, ty.d = ty.area / (ty.largura * 100.0 * dy), dy
     else:
         ty.d = dy
@@ -878,8 +905,8 @@ def _bordos_livres(pavimento, limites, centro) -> tuple[bool, bool, bool, bool]:
                  for p in alem)
 
 
-def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, phi_t, phi_f, rho_min, pilar_nome, d_unico=None
-                        ) -> tuple[tuple[TaxaFlexao, TaxaFlexao], str, object] | None:
+def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, phi_t, phi_f, rho_min, pilar_nome, d_unico=None,
+                        aco_necessario=False) -> tuple[tuple[TaxaFlexao, TaxaFlexao], str, object] | None:
     """As taxas do pilar pelas barras dimensionadas: num capitel da nervurada (L.10n7, D-506) ou num pilar interno da
     laje lisa maciça com o negativo sobre ele (L.7c1, D-1031; L.7c2, D-495). (taxas, origem, laje processada); None
     nos outros casos ou se a laje não se armou (aí valem os critérios, D-490)."""
@@ -893,15 +920,20 @@ def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, p
     lp = _laje_processada(projeto, edificio, pav, laje, lajes, proc)
     if lp is None:
         return None
+    necessaria = None
     if origem != "capitel":
         from estructo.lajes import dimensionamento as ldm
         # só o pilar interno que recebeu o negativo da L.7c1; os outros seguem os critérios (sem mudança)
         if not any(f.pilar == pilar_nome and f.camada.papel == ldm.NEGATIVA_PILAR for f in lp.faixas_pilar):
             return None
+        if aco_necessario:
+            # a faixa de borda leva na planta a chave «lado:t0», sem o nome da faixa de esforços
+            necessaria = {(f"{f.pilar.removeprefix('borda ')}:{f.t0:.3f}" if f.zona == "borda" else f.chave):
+                          (min(f.camada.as_necessaria, f.camada.as_efetiva), f.t0, f.t1) for f in lp.faixas_pilar}
     xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
     limites = (min(xs), max(xs), min(ys), max(ys))
     return (taxas_do_capitel(lp.armacao.posicoes, _caixa(poli), limites, h, c, phi_t, phi_f, rho_min, d_unico,
-                             _bordos_livres(pav, limites, (cx, cy))), origem, lp)
+                             _bordos_livres(pav, limites, (cx, cy)), necessaria), origem, lp)
 
 
 def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None) -> PuncaoPilar:
@@ -943,7 +975,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     adic_x = adic_y = None
     if bool(_crit(projeto, edificio, "puncao_rho_pelas_barras", pav.id)):
         achado = _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c,
-                                     phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome, d_unico)
+                                     phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome, d_unico,
+                                     _sim(_crit(projeto, edificio, "puncao_rho_aco_necessario", pav.id)))
         if achado is not None:
             taxas, origem, lp_barras = achado
     if taxas is not None:
@@ -957,7 +990,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
         if origem == "capitel":
             avisos.append(f"{pilar.nome}: taxas pelas barras do capitel (19.5.3.2, D-506): {tx.texto}; {ty.texto}")
         else:
-            avisos.append(f"{pilar.nome}: taxas pelas barras do negativo sobre o pilar (19.5.3.2, D-495): "
+            avisos.append(f"{pilar.nome}: taxas pel{'o aço necessário' if tx.necessaria or ty.necessaria else 'as barras'} do negativo sobre o pilar "
+                          f"(19.5.3.2, D-495{', D-3945' if tx.necessaria or ty.necessaria else ''}): "
                           f"{tx.texto}; {ty.texto}")
             if not ang:
                 # L.7c2 (D-495 item 3): colapso progressivo (19.5.4) pelas barras de baixo que atravessam o pilar

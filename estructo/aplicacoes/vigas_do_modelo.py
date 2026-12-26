@@ -44,8 +44,10 @@ def _portico_das_vigas(projeto, edificio, avisos: list):
     from estructo.aplicacoes import pilares_do_modelo as pm
     try:
         portico = pm.portico_resolvido(projeto, edificio, "vigas")
+        from estructo.lajes import do_portico as das_lajes
         from estructo.puncao import do_portico
         do_portico.guardar(projeto, edificio, portico)     # D-2739: a punção das lajes não o resolve de novo
+        das_lajes.guardar(projeto, edificio, portico)      # D-3944: nem o dimensionamento delas
         return portico
     except Exception as erro:                    # noqa: BLE001 (pórtico que não monta: vigas pela grelha)
         avisos.append(f"vigas pela grelha: o pórtico não resolveu ({str(erro)[:160]})")

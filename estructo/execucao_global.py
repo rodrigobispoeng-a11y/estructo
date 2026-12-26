@@ -338,14 +338,15 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         if r.pilares is not None:
             r.pilares.portico = portico
 
-    def esforcos_da_puncao():
-        """D-2739: no Modelo VI, os esforços da punção das lajes saem do pórtico assim que ele está à mão, antes das
-        flechas (as lajes delas passam pelo colapso progressivo) e dos processos do detalhamento."""
+    def esforcos_das_lajes():
+        """D-2739 e D-3944: no Modelo VI, os esforços das lajes e da punção delas saem do pórtico assim que ele está à
+        mão, antes das flechas (que dimensionam as lajes) e dos processos do detalhamento."""
+        from estructo.lajes import do_portico as ldp
         from estructo.puncao import do_portico as dp
-        if not dp.vale_no_edificio(projeto, edificio):
+        if not dp.vale_no_edificio(projeto, edificio) and not ldp.vale_no_edificio(projeto, edificio):
             return
         resultado_portico()
-        _guardar_esforcos_da_puncao(projeto, edificio, portico, falhou=PORTICO in r.erros)
+        _guardar_esforcos_das_lajes(projeto, edificio, portico, falhou=PORTICO in r.erros)
 
     def portico_da_fundacao(passo):
         """O pórtico para o passo da fundação, ou None se o que ela lê dele já está em `acoes`."""
@@ -424,7 +425,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == VIGAS:
                 grelhas_prontas = getattr(portico_futuro, "grelhas", None) or {}     # PG.23
                 if processos <= 1:
-                    esforcos_da_puncao()
+                    esforcos_das_lajes()
                 pavs = [p for p in edificio.pavimentos if p.vigas]
                 n_pavs = len(pavs)
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
@@ -580,7 +581,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         checar()
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
-                    esforcos_da_puncao()
+                    esforcos_das_lajes()
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
                     # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
                     # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
@@ -610,7 +611,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
                     gravando_vigas.join()
                 voltar_portico()
-                esforcos_da_puncao()
+                esforcos_das_lajes()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif passo == INCENDIO:
                 avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
@@ -698,11 +699,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == METALICAS:
-                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço")
+                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço e das soldas")
                 voltar_portico()
                 try:
-                    from estructo.aco import verificacao_edificio as ve
-                    r.metalicas = ve.verificar(projeto, edificio, portico, checar=checar)
+                    from estructo.aplicacoes import soldas_do_modelo as sdm
+                    r.metalicas = sdm.com_os_perfis(projeto, edificio, portico, checar=checar)
                 except Cancelado:
                     raise
                 except Exception as erro:            # noqa: BLE001
@@ -827,6 +828,11 @@ def _guardado(projeto, edificio, chave):
     if portico is not None:
         guardar_portico(chave, portico)
     return portico
+
+
+def portico_da_sessao(projeto, edificio):
+    """MET.25b: o pórtico do modelo como está agora, se já está na memória; None sem ele. Não resolve nem lê o disco."""
+    return _PORTICOS.get(chave_do_portico(projeto, edificio))
 
 
 def _portico_do_ultimo_global(projeto, edificio):
@@ -1741,17 +1747,19 @@ def _textos_das_lajes_no_global(projeto, edificio) -> bool:
                                  edificio.norma, edificio=edificio.id).valor)
 
 
-def _guardar_esforcos_da_puncao(projeto, edificio, portico, falhou: bool = False) -> None:
-    """D-2739: os esforços da punção pelo pórtico do global, guardados no projeto (os processos de trabalho recebem o
-    projeto, não o pórtico). Sem o pórtico à mão e sem erro nele (planta isolada pela memória do global), o guardado em
+def _guardar_esforcos_das_lajes(projeto, edificio, portico, falhou: bool = False) -> None:
+    """D-2739 e D-3944: os esforços da punção e das lajes pelo pórtico do global, guardados no projeto (os processos de
+    trabalho recebem o projeto, não o pórtico). Sem o pórtico à mão e sem erro nele (planta isolada pela memória do global), o guardado em
     disco. O que falha fica com a grelha, com aviso."""
+    from estructo.lajes import do_portico as ldp
     from estructo.puncao import do_portico as dp
-    if dp.em_dia(projeto, edificio):
-        return
-    if portico is None and not falhou:
-        dp.garantir(projeto, edificio)
-    else:
-        dp.guardar(projeto, edificio, None if falhou else portico)
+    for modulo in (dp, ldp):
+        if not modulo.vale_no_edificio(projeto, edificio) or modulo.em_dia(projeto, edificio):
+            continue
+        if portico is None and not falhou:
+            modulo.garantir(projeto, edificio)
+        else:
+            modulo.guardar(projeto, edificio, None if falhou else portico)
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, processos: int = 1) -> None:

@@ -292,13 +292,18 @@ def so_reprova(perfis: list, tubo: str, falta) -> list:
     """As fórmulas da parede dos tubos vêm de um guia publicado, mas sem exemplo resolvido que as confira com momento (D-3712): elas reprovam a escada e
     nunca dizem que ela atende. A que passa sai do resultado e vira aviso, com o número. `perfis`: `PerfilVerificado` da escada."""
     def da_parede(v):
-        return v.nome.startswith(("Parede do ", "Punção na parede do ")) and v.aproveitamento <= 1.0
-    fora = [v for p in perfis for v in p.verificacoes if da_parede(v)]
+        return v.nome.startswith(("Parede do ", "Punção na parede do "))
+
+    def passa(v):
+        return da_parede(v) and v.aproveitamento <= 1.0
+    todas = [v for p in perfis for v in p.verificacoes if da_parede(v)]
+    fora = [v for v in todas if passa(v)]
     if fora:
         pior = max(fora, key=lambda v: v.aproveitamento)
-        falta(f"parede do {tubo} nas soldas: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
+        resto = ", fora a conta que já reprova" if len(fora) < len(todas) else ""
+        falta(f"parede do {tubo} nas soldas{resto}: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
               "mas a fórmula ainda não foi conferida com um exemplo resolvido")
-    return [replace(p, verificacoes=tuple(v for v in p.verificacoes if not da_parede(v))) for p in perfis]
+    return [replace(p, verificacoes=tuple(v for v in p.verificacoes if not passa(v))) for p in perfis]
 
 
 # --- fixações ---------------------------------------------------------------------------------------------------------

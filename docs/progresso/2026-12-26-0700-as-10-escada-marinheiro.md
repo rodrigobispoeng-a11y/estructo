@@ -18,3 +18,4 @@ As três rodadas acabaram e a última correção só tem o teste: o item fica ab
 Pendências: AS.10b (helicoidal) e AS.10c (força de quem sobe no perfil que segura a escada).
 - Conferência das fórmulas da parede do montante (EN 1993-1-8, 7.5.2) no guia da Tata Steel; só a força axial tem exemplo publicado que as confira. Sem exemplo para o
   momento, a parede do montante não diz mais «atende»: reprova, ou sai como não verificada, com o número no aviso (D-3712).
+- 4ª revisão, só das últimas correções: aprovado. Ajustados o aviso da parede quando outra conta dela reprova e o 1,10 na D-3712.

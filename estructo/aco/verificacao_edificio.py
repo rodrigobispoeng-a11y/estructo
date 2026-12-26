@@ -54,6 +54,7 @@ GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado n
 MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da média e da grande deslocabilidade
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
 CB_MAXIMO = 3.0
+PERTO_DO_MAIOR = 0.3             # do que a carga concentrada acrescenta: as posições a menos disso da que mais pede também se verificam
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 MOMENTO_NA_PONTA = 0.02                      # AS.9g: do maior momento do vão; acima disto a ponta não conta como articulada na viga mista
 DE_PISO = ("Viga", "Barra")                  # AS.9h: as peças que descarregam laje numa viga mista
@@ -946,16 +947,20 @@ class Verificador:
             todas = set().union(*(juntas[k] for k in ks))
             for k in todas:
                 juntas[k] = todas
-        escolhidos = {k: self._posicoes_que_pedem(k, dela[k]) for k in juntas}
+        na_barra = defaultdict(set)                                               # a posição, pela barra em que a força está
+        for c in local.cargas_concentradas:
+            na_barra[c.barra_id].add(casos.index(c.caso))
+        escolhidos = {k: self._posicoes_que_pedem(k, dela[k], set().union(*(na_barra.get(b.id, ()) for b in self.pecas[k].barras))) for k in juntas}
         for k, grupo in juntas.items():
             if quais := sorted(set().union(*(escolhidos[j] for j in grupo))):
                 self._moveis[k] = [casos[c] for c in quais], dela[k][quais]
 
-    def _posicoes_que_pedem(self, k: int, meu: np.ndarray) -> set[int]:
-        """As posições da carga (linhas de `meu`) dos extremos de cada esforço e, em cada combinação, a de maior soma de axial com flexão."""
+    def _posicoes_que_pedem(self, k: int, meu: np.ndarray, na_peca: set[int]) -> set[int]:
+        """As posições da carga (linhas de `meu`) a verificar: todas as de cima da peça (`na_peca`), as dos extremos de cada esforço e, em cada
+        combinação, as de soma de axial com flexão perto da maior. A soma é estimada com Cb = 1 e só com o perfil; a folga cobre o que falta nela."""
         if np.abs(meu).max() <= 1e-3:
             return set()
-        base, saida = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0)), set()
+        base, saida = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0)), set(na_peca)
         for q in range(6):
             pico = np.unravel_index(np.abs(base[..., q]).argmax(), base.shape[:2])[1]
             for v in (meu[..., q], meu[:, [pico], q]):
@@ -972,11 +977,12 @@ class Verificador:
         except ba.NaoPrevisto:
             pass
         for c in self._com_sobrecarga:
-            esf = base[c] + self._f_ultimas[c] * meu                              # posição × estação × 6
+            esf = base[c] + self._f_ultimas[c] * np.concatenate([meu, np.zeros_like(meu[:1])])      # posição × estação × 6; a última, sem a carga
             axial = np.where(esf[..., 0] < 0, -esf[..., 0] / nc, esf[..., 0] / nt)
             flexao = np.abs(esf[..., 4]) / mx + np.abs(esf[..., 5]) / my
             uso = (axial + flexao if dobrado else np.where(axial >= 0.2, axial + 8 / 9 * flexao, axial / 2 + flexao)).max(axis=1)
-            saida.add(int(uso.argmax()))
+            maior = uso[:-1].max()
+            saida |= set(np.flatnonzero(uso[:-1] >= maior - PERTO_DO_MAIOR * max(maior - uso[-1], 0.0) - 1e-12).tolist())
         return saida
 
     def _da_sobrecarga(self, c) -> float:

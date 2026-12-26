@@ -95,23 +95,23 @@ def test_flecha_a_mao(com_e_sem):
     assert a - b == pytest.approx(1000 * P * 125 / (48 * 200e6 * secao("W 310 × 28,3").ix), rel=0.03)       # com a deformação por cortante do pórtico
 
 
-def _todas_as_posicoes(monkeypatch):
-    monkeypatch.setattr(ve.Verificador, "_posicoes_que_pedem", lambda self, k, meu: set(range(len(meu))))
-
-
 def _verificados(p, e):
     s = cg.carregar_portico(p, e, po.gerar(p, e))
     return {q.nome: q for q in ve.verificar(p, e, (s, cm.resolver_casos(s))).perfis}
 
 
-def test_as_posicoes_escolhidas_governam_como_todas(monkeypatch):
-    p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=50.0)
+@pytest.mark.parametrize("perfil, mista, carga", (("W 310 × 28,3", False, 50.0), ("W 310 × 28,3", True, 50.0), ("W 310 × 28,3", True, 12.0),
+                                                  ("W 310 × 38,7", False, 10.0), ("W 250 × 17,9", False, 8.0)))
+def test_as_posicoes_escolhidas_governam_como_todas(monkeypatch, perfil, mista, carga):
+    """Verificação por verificação. O Cb e, na viga mista, os pinos mudam a resistência com a posição da carga."""
+    p, e, _a = _piso(perfil, viga_mista=mista, carga_concentrada=carga)
     e.vento.v0 = 45.0
     escolhidas = _verificados(p, e)
-    _todas_as_posicoes(monkeypatch)
+    monkeypatch.setattr(ve.Verificador, "_posicoes_que_pedem", lambda self, k, meu, na_peca: set(range(len(meu))))
     for nome, q in _verificados(p, e).items():
-        if q.verificacoes:
-            assert escolhidas[nome].aproveitamento == pytest.approx(q.aproveitamento, rel=2e-3), nome
+        de = {v.nome: v.aproveitamento for v in escolhidas[nome].verificacoes}
+        for v in q.verificacoes:
+            assert de[v.nome] >= v.aproveitamento * 0.998 - 1e-3, (nome, v.nome)
 
 
 def test_pilar_trelicado_com_a_carga():

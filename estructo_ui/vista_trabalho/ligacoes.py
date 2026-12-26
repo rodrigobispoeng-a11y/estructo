@@ -70,8 +70,8 @@ class DesenhoDaChapa(QWidget):
         v, fm = self.vista, self.fontMetrics()
         xs, ys = zip(*v.contorno)
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-        embaixo, ao_lado = fm.height() + 14, fm.horizontalAdvance("0000") + 14
-        area = QRectF(8, fm.height() + 8, self.width() - ao_lado - 12, self.height() - embaixo - fm.height() - 12)
+        embaixo, margem = fm.height() + 14, fm.horizontalAdvance("0000") + 14
+        area = QRectF(8, fm.height() + 8, self.width() - margem - 12, self.height() - embaixo - fm.height() - 12)
         k = min(area.width() / max(x1 - x0, 1.0), area.height() / max(y1 - y0, 1.0), 2.0)
         cx, cy, mx, my = area.center().x(), area.center().y(), (x0 + x1) / 2, (y0 + y1) / 2
 
@@ -96,7 +96,10 @@ class DesenhoDaChapa(QWidget):
         p.restore()
         # as duas medidas da chapa, com o fundo limpo
         a, b, folga = t(x0, y0), t(x1, y1), 2
-        for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2), (formatar_numero(y1 - y0, 0), None, (a.y() + b.y()) / 2)):
+        ao_lado = [y for x, y in v.contorno if x > x1 - 0.5] if v.altura else (y0, y1)
+        no_meio = t(x1, (min(ao_lado) + max(ao_lado)) / 2).y()
+        for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2),
+                            (formatar_numero(v.altura or y1 - y0, 0), None, no_meio)):
             largura = fm.horizontalAdvance(texto) + 2 * folga
             caixa = QRectF((x - largura / 2) if x is not None else b.x() + 5, y - fm.height() / 2, largura, fm.height())
             p.fillRect(caixa, QColor(CORES.fundo_vista))

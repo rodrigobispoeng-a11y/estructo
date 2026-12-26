@@ -312,7 +312,7 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple
         return False
     try:
         # a macro gravada antes de um parâmetro novo vale com o padrão dele
-        return m.tipo == MACRO[x.entrada["tipo"]] and {**lgm.padroes(m.tipo), **m.parametros} == (dos_lados(x) if v is None else v)[lugar.lado]
+        return m.tipo == MACRO[x.entrada["tipo"]] and lgm.completos(m) == (dos_lados(x) if v is None else v)[lugar.lado]
     except (NaoVaiAo3D, EntradaInvalida):
         return False
 
@@ -381,7 +381,7 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
         for k, q in enumerate(x.lugares):
             v = dos_dois[q.lado]
             m = existentes.get(q.macro) or _nas_pecas(edificio, x.no, q.pecas)
-            if m is not None and m.tipo == tipo and m.parametros == v and not m.problema and q.macro == m.id and m.id not in mexidas:
+            if m is not None and m.tipo == tipo and lgm.completos(m) == v and not m.problema and q.macro == m.id and m.id not in mexidas:
                 continue
             if m is None or m.tipo != tipo:
                 nomes.append(lgm.proximo_nome(edificio, tipo, nomes))

@@ -88,6 +88,8 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
               for p in pilares if (cs := perfis_do_pilar(edificio, p, pavimento_id))}
     placas = {p.nome: [q.levar(lambda c: (c[0] * ex[0] + c[1] * ex[1] - uc, c[0] * ey[0] + c[1] * ey[1] - vc)) for q in ps]
               for p in pilares if (ps := placas_de_base.do_pilar(edificio, p, sapata))}
+    if placas and sm.viga_por_cima(next(q for q in edificio.pavimentos if q.id == pavimento_id), sapata) is not None:
+        placas = {}                              # a placa assenta na viga alavanca: sai no detalhe dela (D-3556)
     cob = cobrimento_do_bloco(edificio, sapata)
     chanfrada = float(sapata.altura_borda) < float(sapata.altura) - 1e-9
     malhas = {}
@@ -145,8 +147,11 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
     da viga (bitolas, estribos, pele) é o de `base`, com a quantidade da armadura principal e da de distribuição
     refeita em B1 e A1. A sapata 2 só existe quando o equilíbrio é uma sapata (com `base_sapata2`). ValueError com o
     motivo."""
+    from estructo.modelo import placas_de_base
     from estructo.modelo import sapatas as sm
     from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.modelo.conjuntos_metalicos import perfis_do_pilar
+    from estructo.modelo.elementos import Sapata
     sapatas = {s.id: s for s in getattr(pavimento, "sapatas", [])}
     s1 = sapatas.get(va.sapata_divisa)
     if s1 is None or not s1.pilares:
@@ -193,9 +198,10 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
     if s2 is not None:
         if not s2.pilares:
             raise ValueError(f"{va.nome}: a sapata de equilíbrio não tem pilar")
-        p2, _ = pilar_av(s2.pilares[0])
+        id2 = s2.pilares[0]
     else:
-        p2, _ = pilar_av(va.equilibrio)
+        id2 = va.equilibrio
+    p2, _ = pilar_av(id2)
     B1, A1 = b1 - b0, t1 - t0
     cob = cobrimento_do_bloco(edificio, s1)
 
@@ -212,6 +218,24 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
         principal=arranjo(base.principal, B1), distribuicao=arranjo(base.distribuicao, A1))
     d2 = (dados_da_sapata(edificio, pavimento.id, s2, base_sapata2, eixo_x=d) if s2 is not None and base_sapata2
           else None)
+    # MET.20p (D-3556): sob pilar metálico, a seção real dele e a placa de base, que assenta no topo da viga
+    perfis, placas = {}, {}
+    for pid, meio in ((s1.pilares[0], (ax, ay)), (id2, (bx_, by_))):
+        def no_eixo(c, meio=meio):
+            u, v = c[0] - meio[0], c[1] - meio[1]
+            return u * d[0] + v * d[1], u * n[0] + v * n[1]
+        p = por_id[pid]
+        if not (cs := perfis_do_pilar(edificio, p, pavimento.id)):
+            continue
+        perfis[p.nome] = [[no_eixo(q) for q in c] for c in cs]
+        if (ps := placas_de_base.do_pilar(edificio, p, va)):
+            placas[p.nome] = [q.levar(no_eixo) for q in ps]
+    if perfis:
+        dados = dataclasses.replace(dados, perfis=perfis, placas=placas,
+                                    alem=max(0.0, _extensao(sm.contorno_na_planta(sob), d)[1] - (bx_ * d[0] + by_ * d[1]) - p2.bx / 2)
+                                    if isinstance(sob := sm.fundacao_do_equilibrio(pavimento, va), Sapata) and p2.id in perfis else 0.0)
+        if d2 is not None:                       # a placa aparece no corte da viga, e não outra vez na sapata sem ela
+            d2 = dataclasses.replace(d2, placas={})
     return dados, d2
 
 

@@ -239,8 +239,6 @@ def test_o_que_a_macro_nao_faz_nao_vai_ao_3d():
     p.outra.t_chapa = 25.0
     with pytest.raises(il.NaoVaiAo3D, match="dois lados"):
         il.parametros(p)
-    with pytest.raises(il.NaoVaiAo3D, match="alma do pilar"):
-        il.parametros(entrada(lt.TOPO, apoio=lt.ALMA))
 
 
 def test_chapa_simples_fora_do_meio_da_viga():

@@ -522,6 +522,20 @@ def test_vigas_dos_dois_lados_vao_e_voltam_nos_campos(calc):
     assert calc.dados().outra is None and cj.OUTRA_VIGA not in calc._itens
 
 
+def test_trocar_so_o_lado_nos_campos_guarda_o_resultado(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.dois_lados.setChecked(True)
+    calc.elemento.setValue(60)
+    assert calc.calcular(), calc.erro.text()
+    r, estado = calc.resultado, calc.estado.estado
+    for outro in (True, False):
+        calc.trocar_lado(outro)
+        assert not calc._espera.isActive() and calc.resultado is r and calc.estado.estado == estado
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)         # agora mudou
+    calc.trocar_lado(True)
+    assert calc._espera.isActive() and calc.estado.estado != estado
+
+
 def test_campo_que_nao_se_le_segura_a_troca_de_lado(calc):
     _tipo(calc, lt.TOPO)
     calc.dois_lados.setChecked(True)

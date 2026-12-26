@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -74,37 +74,49 @@ def do_no(lugares: list[lp.Lugar], nos) -> dict[int, list[lp.Lugar]]:
     return saida
 
 
+def _lugares_de(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> list[lp.Lugar]:
+    todos = leitura.por_pecas()
+    return [todos[tuple(q.pecas)] for q in x.lugares if tuple(q.pecas) in todos]
+
+
 def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta."""
-    todos = leitura.por_pecas()
-    return x.no == lgp.MESA and bool(lp.opostas([todos[tuple(q.pecas)] for q in x.lugares if tuple(q.pecas) in todos]))
+    return bool(lp.opostas(_lugares_de(leitura, x)))
 
 
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
-    """Se algum nó da ligação tem viga também do outro lado do pilar e ela não está na conta: porque é de outra ligação, tem outro perfil ou outro nível,
-    ou porque os esforços foram digitados só para um lado (D-3262)."""
-    if x.no != lgp.MESA:
+    """Se algum nó da ligação tem viga também do outro lado do apoio e ela não está na conta: porque é de outra ligação, porque o detalhe é um só e ela tem outro
+    perfil ou outro nível, ou porque os esforços foram digitados só para um lado (D-3262)."""
+    if x.no not in lgp.NO_APOIO:
         return False
-    meus = {tuple(q.pecas) for q in x.lugares}
-    dela = lambda pares: {frozenset(((a.pecas, i), (b.pecas, j))) for (a, i), (b, j) in pares if a.pecas in meus or b.pecas in meus}  # noqa: E731
-    na_conta = {q for q in dela(lp.opostas(leitura.lugares)) if all(pecas in meus for pecas, _k in q)}
+    lado = {tuple(q.pecas): q.lado for q in x.lugares}
+    dela = lambda pares: {frozenset(((a.pecas, i), (b.pecas, j))) for (a, i), (b, j) in pares if a.pecas in lado or b.pecas in lado}  # noqa: E731
+    juntas = lambda a, b: a[0].pecas in lado and b[0].pecas in lado and (lado[a[0].pecas] != lado[b[0].pecas] if x.dois_detalhes else lp.iguais(a, b))  # noqa: E731
+    na_conta = dela(par for par in lp.opostas(leitura.lugares, lp.MESMO_PAINEL) if juntas(*par))
     so_uma = "outra" not in x.entrada or x.origem != lgp.DO_PORTICO and not any(map(any, gd.casos_da_outra(x.entrada).values()))
     return bool(na_conta and so_uma or dela(lp.opostas(leitura.lugares, lp.MESMO_PAINEL, todas=True)) - na_conta)
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
-def _casos(leitura: Leitura, lugares: list[lp.Lugar], perfil: str, aco: str) -> tuple[dict[str, tuple], dict[str, tuple]]:
-    """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do pilar; vazios quando falta o esforço de algum
-    lugar ou não há esforço que dimensione."""
+def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None) -> tuple[dict[str, tuple], dict[str, tuple]]:
+    """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do apoio; vazios quando falta o esforço de algum
+    lugar ou não há esforço que dimensione. `barra`: a principal da entrada. `lado` e `outra`: de cada lugar e a viga do lado 1, com detalhes diferentes."""
     demandas = [leitura.demanda(x) for x in lugares]
     if not demandas or any(d is None or not len(d) for d in demandas):
         return {}, {}
     nomes = lp.titulos(nomes_dos_lugares(leitura.edificio, [x.pecas for x in lugares]))        # uma viga e uma barra podem ter o mesmo nome
     if max(float(np.abs(d.valores).max()) for d in demandas) < SEM_ESFORCO:
         return {}, {}
-    rd, por_nome, nome = lp.resistencias(perfil, buscar_aco(aco).fy), dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
-    pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
-    return lp.casos_dos_dois_lados(por_nome, pares, rd) if pares else (lp.casos_de_calculo(por_nome, rd), {})
+    rd = lp.resistencias(barra["perfil"], buscar_aco(barra["aco"]).fy)
+    por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
+    na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
+    if outra is None:
+        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
+        return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma) if pares else (lp.casos_de_calculo(por_nome, rd), {})
+    pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
+    return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
+                                   rd_da_outra=lp.resistencias(outra["perfil"], buscar_aco(outra["aco"]).fy),
+                                   do_outro_lado={nome[q] for q, k in lado.items() if k and q in nome}, na_alma=na_alma)
 
 
 def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -124,33 +136,44 @@ def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
     return round(min(achados), 2) if achados else gd.VAO
 
 
-def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str) -> tuple[dict, str]:
+def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, dif: lp.DoisLados | None) -> tuple[dict, str]:
     """(entrada, origem dos esforços) para um detalhe novo."""
-    x = lugares[0]
+    x = next(q for q in lugares if not lado[q.pecas])
     aco = lambda perfil: lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)  # noqa: E731
     viga = gd.barra("Viga", x.perfis[0], aco(x.perfis[0])) if x.perfis[0] else None
     pilar = gd.barra("Pilar", x.perfis[1], aco(x.perfis[1])) if x.perfis[1] else None
-    p = lt.sugerir(tipo, viga, pilar)
-    principal = pilar if x.no == lgp.BASE else viga
-    p.casos, outro = _casos(leitura, lugares, principal.secao.nome, principal.aco.nome)
+    p = lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel)
+    if dif is not None:
+        p.casos = {"": SEM_CARGA}
+        p = lt.sugerir_outra(p, gd.barra("Viga", dif.perfis[1], aco(dif.perfis[1])), dif.desniveis[1])
+    principal, da_outra = (pilar if x.no == lgp.BASE else viga), p.outra and {"perfil": p.outra.viga.secao.nome, "aco": p.outra.viga.aco.nome}
+    p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     if not p.casos:
         p.casos = {"ELU 1": (-300.0, 0.0, -30.0, 0.0, 60.0, 0.0) if x.no == lgp.BASE else
                    (0.0, 0.0, -60.0, 0.0, 0.0 if tipo == lt.CHAPA_SIMPLES else 60.0, 0.0)}
-    entrada = gd.guardar(p, vao=vao_do_grupo(leitura, lugares))
-    if lp.opostas(lugares):
-        gd.por_a_outra(entrada, outro or {c: SEM_CARGA for c in p.casos})      # a de exemplo vai sem carga: o momento dela aliviaria o painel
+    outro = outro or {c: SEM_CARGA for c in p.casos}                           # a de exemplo vai sem carga: o momento dela aliviaria o painel
+    if dif is not None:
+        p.outra = replace(p.outra, casos=outro, vao=vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]]))
+    entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
+    if dif is None and lp.opostas(lugares):
+        gd.por_a_outra(entrada, outro)
     return entrada, origem
 
 
 def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) -> lgp.LigacaoDeProjeto:
-    """A ligação dos `lugares`, todos com o mesmo tipo de nó e os mesmos perfis, com as medidas usuais e os casos que governam."""
-    if len({(x.no, x.perfis) for x in lugares}) != 1 or not lugares[0].calculavel:
+    """A ligação dos `lugares`, todos com o mesmo tipo de nó e os mesmos perfis, com as medidas usuais e os casos que governam. As vigas opostas de perfis ou níveis
+    diferentes entram juntas, cada uma com o seu detalhe (D-3266)."""
+    if not lugares[0].calculavel or len({x.no for x in lugares}) != 1:
         raise lm.LigacaoInvalida("só nós do mesmo tipo e com os mesmos perfis recebem o mesmo detalhe")
-    rotuladas = [d is not None and d.rotulada for d in map(leitura.demanda, lugares)]
-    partida = lp.tipo_de_partida(lugares[0], leitura.demanda(lugares[0])) if all(rotuladas) else lp.TIPOS_DO_NO[lugares[0].no][0]
-    entrada, origem = _entrada(leitura, lugares, tipo or partida)
-    return lgp.LigacaoDeProjeto(lgp.proximo_nome(leitura.edificio, nomes), lugares[0].no, [lgp.LugarDaLigacao(list(x.pecas)) for x in lugares],
+    lado, dif = lp.lados(lugares)
+    no, tipos = lugares[0].no, [lp.tipo_de_partida(x, leitura.demanda(x)) for x in lugares]
+    if not tipo:
+        tipo = lp.mais_rigido(no, tipos) if dif is None else lp.tipo_do_par(no, tipos, lugares[0].perfis[1], dif)
+    if not tipo:
+        raise lm.LigacaoInvalida("as duas vigas opostas não cabem na mesma conta com as medidas usuais: crie a ligação de cada uma")
+    entrada, origem = _entrada(leitura, lugares, tipo, lado, dif)
+    return lgp.LigacaoDeProjeto(lgp.proximo_nome(leitura.edificio, nomes), no, [lgp.LugarDaLigacao(list(x.pecas), lado=lado[x.pecas]) for x in lugares],
                                 entrada, origem, leitura.modelo if origem == lgp.DO_PORTICO else "")
 
 
@@ -185,7 +208,11 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
         return []
     ocupados = {tuple(q.pecas) for y in leitura.edificio.ligacoes_projeto if not intocada(y) or y.id == x.id for q in y.lugares}
     ocupados |= {q.pecas for q in dentro}
-    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and (q.no, q.perfis) == (dentro[0].no, dentro[0].perfis)]
+    iguais = {(q.no, q.perfis) for q in dentro}
+    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and (q.no, q.perfis) in iguais]
+    podem = {q.pecas for q in (*dentro, *candidatos)}          # a que tem oposta diferente só entra com ela
+    sos = {q[0].pecas for a, b in lp.opostas(leitura.lugares, lp.MESMO_PAINEL) if not lp.iguais(a, b) and not {a[0].pecas, b[0].pecas} <= podem for q in (a, b)}
+    candidatos = [q for q in candidatos if q.pecas not in sos]
     if not candidatos:
         return []
     grupos = lp.agrupar(leitura.edificio, leitura.projeto, [*dentro, *candidatos], leitura, tolerancia)
@@ -199,22 +226,22 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     y = copy.deepcopy(x)
     macros = {tuple(q.pecas): q.macro for z in (*leitura.edificio.ligacoes_projeto, x) for q in z.lugares}
     y.lugares = [lgp.LugarDaLigacao(list(q), macros.get(tuple(q), "")) for q in listas]
+    antigos = {tuple(q.pecas): q.lado for q in x.lugares}
+    _dar_os_lados(leitura, y, antigos, x.dois_detalhes)
     z = reler(leitura, y)
-    antigos = {tuple(q.pecas) for q in x.lugares}
     novos = [tuple(q) for q in listas if tuple(q) not in antigos]
     if not novos or x.origem == lgp.DE_EXEMPLO:
         return z
     todos = leitura.por_pecas()
-    principal = z.entrada["pilar" if z.no == lgp.BASE else "viga"]
     quais = [tuple(q.pecas) for q in z.lugares]
     if x.origem == lgp.DIGITADOS:                    # os que entram, com as vigas opostas a eles que já estavam na ligação
-        pares = [{a.pecas, b.pecas} for (a, _i), (b, _j) in lp.opostas([todos[q] for q in quais])]
+        pares = [{a.pecas, b.pecas} for (a, _i), (b, _j) in lp.opostas([todos[q] for q in quais], lp.MESMO_PAINEL if z.dois_detalhes else lp.MESMO_NIVEL)]
         quais = [q for q in quais if q in novos or any(q in p and p & set(novos) for p in pares)]
-    casos, outro = _casos(leitura, [todos[q] for q in quais], principal["perfil"], principal["aco"])
+    casos, outro = _casos_da(leitura, z, [todos[q] for q in quais])
     if not casos:
         raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
     if x.origem == lgp.DIGITADOS:
-        _somar_casos(z.entrada, casos, outro)
+        _somar_casos(z.entrada, casos, outro, z.dois_detalhes)
     return z
 
 
@@ -222,18 +249,57 @@ def por_nos(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.LigacaoDeP
     """`x` com mais estes nós, ainda sem ligação, e os esforços deles (MET.29f). A macro que já segue o detalhe de `x` no 3D passa a ser a do nó."""
     todos, seguem = leitura.por_pecas(), lgi.seguem_o_projeto(leitura.edificio)
     listas = [tuple(q) for q in listas]
-    entram = [todos.get(q) for q in listas]
-    if any(q is None or not q.calculavel or q.no != x.no or tuple(p for p in q.perfis if p) != _perfis(x) for q in entram):
+    entram, iguais = [todos.get(q) for q in listas], {todos[tuple(q.pecas)].perfis for q in x.lugares if tuple(q.pecas) in todos}
+    if any(q is None or not q.calculavel or q.no != x.no or q.perfis not in iguais for q in entram):
         raise lm.LigacaoInvalida(f"em {x.nome} só entram nós do mesmo tipo e com os mesmos perfis")
     y = com_lugares(leitura, x, [*(q.pecas for q in x.lugares), *listas])
+    do_lado = {q.lado: q.macro for q in reversed(y.lugares) if q.macro}
     for q in y.lugares:
         dela, macro = seguem.get(tuple(q.pecas), (None, None))
-        if not q.macro and dela is not None and dela.id == x.id:
-            q.macro = macro.id
+        if not q.macro and dela is not None and dela.id == x.id and lgi.mestre_de(leitura.edificio, macro.id).id == do_lado.get(q.lado):
+            q.macro = macro.id                       # a que segue o outro lado se refaz na importação
     return y
 
 
-def _somar_casos(entrada: dict, casos: dict, outro: dict) -> None:
+def _casos_da(leitura: Leitura, x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> tuple[dict, dict]:
+    """Os de `lugares`, com as barras e os lados de `x`."""
+    lado = {tuple(q.pecas): q.lado for q in x.lugares} if x.dois_detalhes else None
+    return _casos(leitura, lugares, x.entrada["pilar" if x.no == lgp.BASE else "viga"], lado, x.entrada["outra"]["viga"] if lado else None)
+
+
+def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple, int], tinha: bool) -> None:
+    """Põe em `y`, com os lugares novos, o lado de cada um, e acerta o detalhe: a viga oposta de outro perfil ou nível entra com as medidas usuais dela; quando ela sai,
+    fica o detalhe do lado que ficou."""
+    todos = leitura.por_pecas()
+    lugares = [todos.get(tuple(q.pecas)) for q in y.lugares]
+    if any(q is None or not q.calculavel for q in lugares):
+        return                                       # quem relê diz o que falta
+    lado, dif = lp.lados(lugares, antigos)
+    for q in y.lugares:
+        q.lado = lado[tuple(q.pecas)]
+    if tinha and dif is None:
+        ficou = {antigos[tuple(q.pecas)] for q in y.lugares if tuple(q.pecas) in antigos}
+        y.entrada = _um_lado(y.entrada, 1 if ficou == {1} else 0)
+    elif dif is not None and not tinha:
+        limite, vao, aco = y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO), lp.aco_do_perfil(leitura.projeto, leitura.edificio, dif.perfis[1])
+        p = replace(gd.ler(y.entrada), outra=None)
+        p = lt.sugerir_outra(p, gd.barra("Viga", dif.perfis[1], aco), dif.desniveis[1])
+        p.outra.vao = vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]])
+        y.entrada = gd.guardar(p, limite, vao)
+
+
+def _um_lado(entrada: dict, lado: int) -> dict:
+    """Só a viga de um dos lados, com o detalhe e os esforços dela."""
+    e = copy.deepcopy(entrada)
+    outra = e.pop("outra")
+    if lado:
+        e = {**e, **outra, "desnivel": outra.get("desnivel", 0.0) if e.get("apoio") == lt.VIGA else 0.0}
+    com_carga = {k: v for k, v in e["casos"].items() if any(v)}                # os que só carregavam a outra não dizem nada desta
+    e["casos"] = com_carga or e["casos"]
+    return e
+
+
+def _somar_casos(entrada: dict, casos: dict, outro: dict, detalhe_proprio: bool = False) -> None:
     zero, dela = SEM_CARGA, dict(gd.casos_da_outra(entrada))
     junto = lambda nome, v, o: tuple(round(float(c), 3) for c in (*v, *o.get(nome, zero)))  # noqa: E731
     ja = {junto(nome, v, dela) for nome, v in entrada["casos"].items()}
@@ -245,7 +311,7 @@ def _somar_casos(entrada: dict, casos: dict, outro: dict) -> None:
             titulo, k = f"{nome} ({k})", k + 1
         entrada["casos"][titulo] = list(v)
         dela[titulo] = list(outro.get(nome, zero))
-    gd.por_a_outra(entrada, dela if outro or "outra" in entrada else {})
+    gd.por_a_outra(entrada, dela if outro or "outra" in entrada else {}, detalhe_proprio)
 
 
 def com_a_oposta(leitura: Leitura, x: lgp.LigacaoDeProjeto, casos: dict) -> tuple[dict, dict]:
@@ -256,21 +322,47 @@ def com_a_oposta(leitura: Leitura, x: lgp.LigacaoDeProjeto, casos: dict) -> tupl
     gd.por_a_outra(entrada, {k: ja.get(k, SEM_CARGA) for k in casos})
     todos = leitura.por_pecas()
     if not set(casos) <= set(ja) and leitura.esforcos is not None and all(tuple(q.pecas) in todos for q in x.lugares):
-        _somar_casos(entrada, *_casos(leitura, [todos[tuple(q.pecas)] for q in x.lugares], entrada["viga"]["perfil"], entrada["viga"]["aco"]))
+        _somar_casos(entrada, *_casos(leitura, [todos[tuple(q.pecas)] for q in x.lugares], entrada["viga"]))
     return entrada["casos"], gd.casos_da_outra(entrada)
 
 
 def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.LigacaoDeProjeto:
-    """Todas com o detalhe da primeira e os esforços de todas, também os digitados nas outras."""
-    if len({(x.no, _perfis(x)) for x in ligacoes}) != 1:
+    """Todas com o detalhe da primeira e os esforços de todas, também os digitados nas outras. A da viga oposta de outro perfil ou nível entra com o detalhe
+    que já tinha, se as duas couberem juntas com ele."""
+    if len({x.no for x in ligacoes}) != 1 or len({_perfis(x) for x in ligacoes}) != 1 and ligacoes[0].no not in lgp.NO_APOIO:
         raise lm.LigacaoInvalida("só se juntam ligações do mesmo tipo de nó e com os mesmos perfis")
     y = com_lugares(leitura, ligacoes[0], [q.pecas for x in ligacoes for q in x.lugares])
+    lado = {tuple(q.pecas): q.lado for q in y.lugares}
+    if y.dois_detalhes and not ligacoes[0].dois_detalhes:
+        for x in ligacoes[1:]:
+            if not x.dois_detalhes and x.entrada["tipo"] == y.entrada["tipo"] and all(lado[tuple(q.pecas)] for q in x.lugares) and _com_o_detalhe(y, x):
+                break
     if y.origem != lgp.DE_EXEMPLO:
         for x in ligacoes[1:]:
             if x.origem == lgp.DIGITADOS:
-                _somar_casos(y.entrada, x.entrada["casos"], gd.casos_da_outra(x.entrada))
+                meus, dela = x.entrada["casos"], gd.casos_da_outra(x.entrada)
+                if y.dois_detalhes and lado[tuple(x.lugares[0].pecas)] != x.lugares[0].lado:           # a primeira viga de lá é a segunda daqui
+                    meus, dela = {k: dela.get(k, y.entrada["casos"].get(k, SEM_CARGA)) for k in meus}, meus
+                _somar_casos(y.entrada, meus, dela, y.dois_detalhes)
                 y.origem, y.modelo = lgp.DIGITADOS, ""
     return y
+
+
+def _com_o_detalhe(y: lgp.LigacaoDeProjeto, x: lgp.LigacaoDeProjeto) -> bool:
+    """Põe em `y` o detalhe de `x` na viga do outro lado, se ele se monta com o desta."""
+    outra = {**copy.deepcopy(x.entrada), **{k: y.entrada["outra"][k] for k in ("casos", "desnivel", "vao", "viga")}}
+    outra.pop("outra", None)
+    if y.entrada.get("apoio") == lt.ALMA:
+        outra["enrijecedores"] = 0.0
+    entrada = {**y.entrada, "outra": outra}
+    try:
+        g = gd.montar(entrada)
+        for b in g.parafusos:
+            lm.pontas_do_parafuso(g, b)
+    except lm.LigacaoInvalida:
+        return False
+    y.entrada = entrada
+    return True
 
 
 def separar(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> list[lgp.LigacaoDeProjeto]:
@@ -295,29 +387,53 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     lugares = [todos.get(tuple(q.pecas)) for q in y.lugares]
     if any(q is None or not q.calculavel for q in lugares):
         raise lm.LigacaoInvalida(f"{x.nome}: um dos nós não existe mais ou mudou de tipo. Separe-o ou apague a ligação")
-    if len({q.perfis for q in lugares}) != 1:
+    entrada, dois = copy.deepcopy(y.entrada), y.dois_detalhes
+    com_o_aco = lambda b, perfil: {**b, "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}  # noqa: E731
+    if dois:
+        dif = lados_do_modelo(y, lugares)
+        if dif is None:
+            raise lm.LigacaoInvalida(f"{x.nome}: as vigas opostas mudaram, e os nós não são mais iguais. Separe os que mudaram")
+        entrada["desnivel"], entrada["outra"]["desnivel"] = dif.desniveis
+        entrada["outra"]["viga"] = com_o_aco(entrada["outra"]["viga"], dif.perfis[1])
+        entrada["outra"]["pilar"] = com_o_aco(entrada["outra"]["pilar"], lugares[0].perfis[1])
+        perfis = dif.perfis[0], lugares[0].perfis[1]
+    elif len({q.perfis for q in lugares}) != 1:
         raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
-    entrada = copy.deepcopy(y.entrada)
-    for chave, perfil in zip(("viga", "pilar"), lugares[0].perfis):
+    else:
+        perfis, niveis = lugares[0].perfis, [q.desnivel for q in lugares]
+        if y.no == lgp.VIGA and max(niveis) - min(niveis) > 1000 * lp.MESMO_NIVEL:
+            raise lm.LigacaoInvalida(f"{x.nome}: as vigas não estão mais todas no mesmo nível em relação à de apoio. Separe as que mudaram")
+        if y.no == lgp.VIGA and abs(entrada.get("desnivel", 0.0) - lugares[0].desnivel) > 1000 * lp.MESMO_NIVEL:
+            entrada["desnivel"] = lugares[0].desnivel
+    for chave, perfil in zip(("viga", "pilar"), perfis):
         if perfil and entrada.get(chave):
-            entrada[chave] = {**entrada[chave], "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}
-    if "outra" in entrada:                           # com os mesmos perfis; e sai com o último par de vigas opostas
+            entrada[chave] = com_o_aco(entrada[chave], perfil)
+    if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
         if "outra" not in entrada:                   # a viga que fica pode ser qualquer das duas: os esforços da oposta viram casos dela
             _somar_casos(entrada, {k: v for k, v in dela.items() if any(v)}, {})
     if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
-        principal = entrada["pilar" if y.no == lgp.BASE else "viga"]
-        casos, outro = _casos(leitura, lugares, principal["perfil"], principal["aco"])
+        casos, outro = _casos_da(leitura, replace(y, entrada=entrada), lugares)
         if casos:
             if not _mesmos(casos, outro, entrada):
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
-                gd.por_a_outra(entrada, outro)
+                gd.por_a_outra(entrada, outro, dois)
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
         elif y.origem == lgp.DO_PORTICO:
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
     y.entrada = entrada
     return y
+
+
+def lados_do_modelo(x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> lp.DoisLados | None:
+    """O que os lados têm de diferente no modelo de agora; None quando os lugares não se dividem mais como na ligação."""
+    lado = {tuple(q.pecas): q.lado for q in x.lugares}
+    try:
+        agora, dif = lp.lados(lugares, lado)
+    except lm.LigacaoInvalida:
+        return None
+    return dif if agora == lado else None
 
 
 def _mesmos(casos: dict, oposta: dict, entrada: dict) -> bool:

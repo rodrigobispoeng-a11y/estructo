@@ -15,7 +15,8 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
-from estructo.aplicacoes.ligacoes_do_portico import Lugar, aco_do_perfil
+from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_NIVEL, MESMO_PAINEL, Lugar, aco_do_perfil
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
@@ -25,6 +26,7 @@ MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.
          lt.BASE: lgm.BASE}
 CHUMBADOR = {anc.NBR8800: ps.COM_PLACA, anc.GANCHO: ps.GANCHO, anc.PARABOLT: ps.PARABOLT, anc.QUIMICO: ps.QUIMICO}
 ACO_DO_CHUMBADOR = {"CA-50 nervurado": "CA-50"}
+NOME_DO_NO = {lgp.MESA: "viga na mesa do pilar", lgp.ALMA: "viga na alma do pilar", lgp.VIGA: "viga em viga", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda"}
 RAIZ2 = 2 ** 0.5
 FW_DO_3D = lig.ELETRODOS["E70"]
 MM = 0.05                        # mm: diferença que não é diferença
@@ -42,10 +44,8 @@ def parametros(p: lt.Parametros) -> dict:
     """Os parâmetros da macro para o detalhe calculado; `NaoVaiAo3D` com o motivo."""
     if p.tipo not in MACRO:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
-    if p.apoio != lt.MESA:
-        raise NaoVaiAo3D("a ligação na alma do pilar ou em outra viga ainda não tem macro no 3D")
-    if p.outra is not None and parametros(replace(p, outra=None)) != parametros(replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar)):
-        raise NaoVaiAo3D("os detalhes dos dois lados do pilar são diferentes, e a ligação do projeto tem um só")
+    if p.outra is not None and parametros(replace(p, outra=None)) != parametros(_da_outra(p)):
+        raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
     if p.tipo not in (lt.SOLDADA, lt.BASE) and p.furos.atrito > 0:
@@ -53,6 +53,19 @@ def parametros(p: lt.Parametros) -> dict:
     if p.fw > FW_DO_3D:
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
+
+
+def _da_outra(p: lt.Parametros) -> lt.Parametros:
+    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None)
+
+
+def dos_lados(x: lgp.LigacaoDeProjeto) -> tuple[dict, dict]:
+    """Os parâmetros da macro de cada lado do apoio (`LugarDaLigacao.lado`); iguais quando o detalhe é um só."""
+    p = gd.ler(x.entrada)
+    if not x.dois_detalhes:
+        v = parametros(p)
+        return v, v
+    return parametros(replace(p, outra=None)), parametros(_da_outra(p))
 
 
 def _diametro(d: float) -> str:
@@ -98,8 +111,14 @@ def _mesas(s) -> float:
     return 1000 * max([s.b, *(m[0] for m in s.mesas)])
 
 
+def _mesas_do_apoio(p: lt.Parametros) -> float:
+    """m, a largura da mesa mais larga."""
+    return max([p.pilar.secao.b, *(m[0] for m in p.pilar.secao.mesas)])
+
+
 def _enrijecer(p: lt.Parametros) -> dict:
-    return {"enrijecer": p.enrijecedores > 0, "t_enrijecedor": p.enrijecedores or None}
+    return {"enrijecer": p.enrijecedores > 0, "atras": p.enrijecedores > 0 and p.apoio == lt.ALMA, "t_enrijecedor": p.enrijecedores or None,
+            **({"chanfro_enrijecedor": p.chanfro} if p.enrijecedores > 0 else {})}
 
 
 def _na_chapa_de_topo(p: lt.Parametros) -> dict:
@@ -125,9 +144,12 @@ def _soldada(p: lt.Parametros) -> dict:
 def _simples(p: lt.Parametros) -> dict:
     xs, zs = _em_grade(p.furos.posicoes, "os parafusos")
     passo = _passo(xs, "as colunas de parafusos")
-    return {"espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
+    na_alma = p.apoio == lt.ALMA
+    ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if na_alma and not p.dentro else 0.0)          # a viga para antes das mesas do pilar
+    recortes = {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento} if p.apoio == lt.VIGA else {}
+    return {**recortes, "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
             "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
-            "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - p.folga, 3),
+            "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - ate_a_viga, 3),
             "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
 
 
@@ -201,11 +223,39 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
     if agora is None:
         return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar"
     if agora.no != x.no:
-        return agora.motivo or "o nó mudou de tipo"
+        return agora.motivo or f"o nó mudou de tipo: agora é {NOME_DO_NO[agora.no]}"
+    lado = next((q.lado for q in x.lugares if tuple(q.pecas) == agora.pecas), 0)
+    e = x.entrada["outra"] if lado else x.entrada
+    if x.no == lgp.VIGA and abs(e.get("desnivel", 0.0) - agora.desnivel) > 1000 * MESMO_NIVEL:
+        return f"o topo da viga de apoio está a {agora.desnivel:.0f} mm do desta, e o cálculo usou {e.get('desnivel', 0.0):.0f} mm"
     for c, perfil in zip(("viga", "pilar"), agora.perfis):
-        q = x.entrada.get(c)
+        q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
+    return ""
+
+
+def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
+    """Das vigas opostas com detalhes diferentes: se o par ainda é o da conta."""
+    if not x.dois_detalhes:
+        return ""
+    dif, outra = lj.lados_do_modelo(x, [lugares[tuple(q.pecas)] for q in x.lugares]), x.entrada["outra"]
+    if dif is None or dif.perfis != (x.entrada["viga"]["perfil"], outra["viga"]["perfil"]) or \
+            any(abs(a - e.get("desnivel", 0.0)) > 1000 * MESMO_NIVEL for a, e in zip(dif.desniveis, (x.entrada, outra))):
+        return "as vigas opostas mudaram de lugar ou de nível"
+    return ""
+
+
+def _atras_da_alma(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
+    """Os enrijecedores por trás da alma do pilar pedem o lugar livre, também de peça que a calculadora não trata."""
+    if x.no != lgp.ALMA or not x.entrada.get("enrijecedores"):
+        return ""
+    for q in x.lugares:
+        meu = lugares[tuple(q.pecas)]
+        for y in lugares.values():
+            if len(y.pecas) == 2 and y.pecas[1] == meu.pecas[1] and any(
+                    sum(a * b for a, b in zip(p.X, r.X)) < -0.5 and abs(p.o[2] - r.o[2]) < MESMO_PAINEL for p in meu.pontas for r in y.pontas):
+                return "os enrijecedores atrás da alma do pilar batem na peça que chega do outro lado: tire-os"
     return ""
 
 
@@ -213,14 +263,15 @@ def lugares_por_pecas(edificio) -> dict[tuple, Lugar]:
     return {x.pecas: x for x in ler_lugares(edificio)}
 
 
-def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: dict | None = None, mexidas: set | None = None) -> bool:
-    """Se o detalhe da ligação está no 3D neste lugar, como foi calculado. `v`: os `parametros` dela, quando já se têm. `mexidas`: as macros com peças
+def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple[dict, dict] | None = None, mexidas: set | None = None) -> bool:
+    """Se o detalhe da ligação está no 3D neste lugar, como foi calculado. `v`: os `dos_lados` dela, quando já se têm. `mexidas`: as macros com peças
     alteradas à mão (`lgm.mexidas`), quando já se têm."""
     m = next((m for m in edificio.ligacoes_metalicas if m.id == lugar.macro), None)
     if m is None or m.problema or m.id in (lgm.mexidas(edificio, {m.id}) if mexidas is None else mexidas):
         return False
     try:
-        return m.tipo == MACRO[x.entrada["tipo"]] and m.parametros == (parametros(gd.ler(x.entrada)) if v is None else v)
+        # a macro gravada antes de um parâmetro novo vale com o padrão dele
+        return m.tipo == MACRO[x.entrada["tipo"]] and {**lgm.padroes(m.tipo), **m.parametros} == (dos_lados(x) if v is None else v)[lugar.lado]
     except (NaoVaiAo3D, EntradaInvalida):
         return False
 
@@ -237,7 +288,9 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
     for q in x.lugares:
         if mudou := mudou_no_lugar(x, lugares.get(tuple(q.pecas))):
             return Situacao(DESATUALIZADA, mudou)
-    for q in (x.entrada.get("viga"), x.entrada.get("pilar")) if projeto is not None else ():
+    if mudou := _mudou_o_par(x, lugares):
+        return Situacao(DESATUALIZADA, mudou)
+    for q in (x.entrada.get("viga"), x.entrada.get("pilar"), (x.entrada.get("outra") or {}).get("viga")) if projeto is not None else ():
         if q and (aco := aco_do_perfil(projeto, edificio, q["perfil"])) != q["aco"]:
             return Situacao(DESATUALIZADA, f"o aço de {q['perfil']} agora é {aco}")
     if modelo and x.origem == lgp.DO_PORTICO and x.modelo != modelo:
@@ -246,9 +299,11 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
         uso, governa = x.resultado.get("aproveitamento"), str(x.resultado.get("governa", "")).lower()
         return Situacao(NAO_ATENDE, f"{governa} com {100 * uso:.0f} %" if governa and uso and uso > 1 else "mude o detalhe e calcule de novo")
     try:
-        v = parametros(gd.ler(x.entrada))
+        v = dos_lados(x)
     except (NaoVaiAo3D, EntradaInvalida) as erro:
         return Situacao(PRONTA, str(erro))
+    if batem := _atras_da_alma(x, lugares):
+        return Situacao(PRONTA, batem)
     mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares}) if mexidas is None else mexidas
     feitas = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares)
     return Situacao(NO_3D if feitas == len(x.lugares) else PRONTA, no_3d=feitas)
@@ -280,9 +335,10 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
         if s.nome != PRONTA or s.motivo:
             r.fora.append((x.nome, s.motivo))
             continue
-        tipo, v = MACRO[x.entrada["tipo"]], parametros(gd.ler(x.entrada))
+        tipo, dos_dois = MACRO[x.entrada["tipo"]], dos_lados(x)
         mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares})
         for k, q in enumerate(x.lugares):
+            v = dos_dois[q.lado]
             m = existentes.get(q.macro) or _nas_pecas(edificio, x.no, q.pecas)
             if m is not None and m.tipo == tipo and m.parametros == v and not m.problema and q.macro == m.id and m.id not in mexidas:
                 continue

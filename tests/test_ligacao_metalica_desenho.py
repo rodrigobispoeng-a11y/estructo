@@ -68,14 +68,16 @@ def test_comprimento_do_parafuso():
 
 def test_lista_da_chapa_de_topo():
     """Chapa de 16 × (165 + 20) × 410: 0,016·0,185·0,410·7850 = 9,527 kg. Quatro enrijecedores de 8 mm, iguais dos dois lados da alma, numa linha só:
-    entre mesas 253 − 2·14,2 = 224,6; largura 254/2 − 8,6/2 = 122,7 → 4·0,008·0,2246·0,1227·7850 = 6,923 kg."""
+    entre mesas 253 − 2·14,2 = 224,6; largura 254/2 − 8,6/2 = 122,7, menos dois cantos de 25 × 25 → 4·0,008·(0,2246·0,1227 − 0,025²)·7850 = 6,766 kg."""
     p = parametros(lt.TOPO)
     p.sobra_sup, p.sobra_inf, p.sobra_lat = 80.0, 20.0, 10.0
     linhas = {q.descricao.split(" CH")[0].split(" ø")[0]: q for q in de.lista_de_materiais(lt.montar(p))}
     topo, enr, par = linhas["Chapa de topo"], linhas["Enrijecedor"], linhas["Parafuso"]
     assert (topo.n, topo.descricao, topo.peso) == (1, "Chapa de topo CH 16 x 185 x 410", pytest.approx(9.527, abs=2e-3))
-    assert (enr.n, enr.descricao, enr.peso) == (4, "Enrijecedor CH 8 x 122,7 x 224,6", pytest.approx(6.923, abs=5e-3))
+    assert (enr.n, enr.descricao, enr.peso) == (4, "Enrijecedor CH 8 x 122,7 x 224,6", pytest.approx(6.766, abs=5e-3))
     assert (par.n, par.descricao) == (6, 'Parafuso ø 3/4" x 2 1/2", porca e arruela')
+    doc = de.documento(resultado(lt.montar(p)), "LM1")
+    assert {"25", "174,6", "97,7", "122,7", "224,6"} <= set(textos(doc)) and not any("concordância" in t for t in textos(doc))
 
 
 def test_cantoneira_e_uma_posicao_com_a_quina_contada_uma_vez():
@@ -371,10 +373,13 @@ def test_furacao_da_viga_recortada_mostra_e_cota_o_recorte():
     p = _apoiada(lt.CHAPA_SIMPLES, lt.VIGA)
     g = lt.montar(p)
     (_, f), = de.pontas_furadas(g)
-    recorte = de._cantos_do_recorte(f.contorno, (0, 0, f.largura, f.altura))
-    assert recorte == [pytest.approx((0.090, 0.310 - 0.025), abs=2e-4)]
+    (canto, raio), = de._recortes(f.contorno, (0, 0, f.largura, f.altura))
+    assert canto == pytest.approx((0.090, 0.310 - 0.025), abs=2e-4) and raio == pytest.approx(0.015, abs=2e-4)
+    p.recorte_raio = 0.0
+    vivo = de.pontas_furadas(lt.montar(p))[0][1]
+    assert [r for _, r in de._recortes(vivo.contorno, (0, 0, vivo.largura, vivo.altura))] == [0.0]
     assert f.altura - 0.025 - max(y for _, y, _ in f.furos) == pytest.approx(0.040, abs=2e-4)
-    assert {"25", "40", "90", "310"} <= set(textos(de.documento(resultado(g), "LM1")))
+    assert {"25", "40", "90", "310", "R15"} <= set(textos(de.documento(resultado(g), "LM1")))
 
 
 def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():

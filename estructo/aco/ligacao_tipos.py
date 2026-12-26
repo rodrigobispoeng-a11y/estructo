@@ -28,6 +28,7 @@ APOIOS_DO_TIPO = {TOPO: (MESA, ALMA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MES
 DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)  # os que aceitam outra viga do outro lado do apoio (MET.14g, D-3236)
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
+CHANFRO, RAIO_DO_RECORTE = 25.0, 20.0                       # mm, do enrijecedor e do canto do recorte: os que o CYPE Connect propõe
 FOLGA_DO_RECORTE = 10.0                                     # mm, entre a viga recortada e a mesa da que a apoia
 CHAPA_DE_NO = "Chapa de nó"
 COSTAS = (-1, "esq."), (1, "dir.")                          # as duas peças de uma barra composta, uma de cada lado da chapa
@@ -92,6 +93,7 @@ class Parametros:
     furos: Furacao = field(default_factory=Furacao)
     furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga; cantoneiras no pilar: (y, z)
     enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
+    chanfro: float = 0.0                                    # dos cantos do enrijecedor junto da alma do pilar, que livra o raio de concordância; 0 = vivos
     # placa de base: dimensões na direção da alma (x) e das mesas (y); os chumbadores vão em `furos`, (x, y) do eixo do pilar
     placa_x: float = 400.0
     placa_y: float = 300.0
@@ -122,6 +124,7 @@ class Parametros:
     recorte_cima: float = 0.0                               # altura tirada da viga, do topo e do fundo dela; 0 = sem recorte
     recorte_baixo: float = 0.0
     recorte_comprimento: float = 0.0                        # da face da alma de apoio ao fim do recorte
+    recorte_raio: float = 0.0                               # do canto de dentro do recorte; 0 = vivo
     casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga ou no pilar da placa de base; na treliça, N por barra
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
@@ -239,6 +242,23 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     return _face(p)
 
 
+def _enrijecedor(p: Parametros, nome: str, a: np.ndarray, c: np.ndarray, fora: np.ndarray, soldas_em) -> tuple[Peca, list[Solda]]:
+    """A chapa do pé `a`–`c` na alma até a borda livre, `fora`, com os dois cantos da alma chanfrados e cordões nos dois lados. `soldas_em`: a peça da
+    alma, a mesa em `c` e a em `a`, cada uma com o texto do cordão."""
+    q, larg = p.chanfro / 1000, float(np.linalg.norm(fora))
+    ao_longo, para_fora = (c - a) / np.linalg.norm(c - a), fora / larg
+    if q > min(larg - 0.020, np.linalg.norm(c - a) / 2 - 0.020):
+        raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda do enrijecedor: diminua-o")
+    pol = [a + q * ao_longo, c - q * ao_longo, c + q * para_fora, c + fora, a + fora, a + q * para_fora] if q else [a, c, c + fora, a + fora]
+    (alma, onde_alma), (mesa_c, onde_c), (mesa_a, onde_a) = soldas_em
+    soldas = []
+    for k, face in ((1, "em cima"), (-1, "embaixo")):
+        for na, onde, x, y in ((alma, onde_alma, a + q * ao_longo, c - q * ao_longo), (mesa_c, onde_c, c + q * para_fora, c + fora),
+                               (mesa_a, onde_a, a + q * para_fora, a + fora)):
+            soldas.append(Solda(f"{nome}, {onde}, {face}", nome, na, x, y, k * Z, p.solda_alma, p.fw))
+    return Peca(nome, [np.array(pol)], p.enrijecedores / 1000, p.aco_chapa), soldas
+
+
 def _enrijecer_a_mesa(p: Parametros, g: Ligacao, nome: str, z0: float) -> None:
     """Duas chapas entre as mesas do pilar, uma de cada lado da alma."""
     s = p.pilar.secao
@@ -246,13 +266,10 @@ def _enrijecer_a_mesa(p: Parametros, g: Ligacao, nome: str, z0: float) -> None:
         larg, alt = (s.b - s.tw) / 2, s.h / 2 - s.tf
         peca = f"Enrijecedor {nome} {txt}"
         a, c, y0 = -alt * X + z0 * Z, alt * X + z0 * Z, lado * s.tw / 2 * Y
-        g.pecas.append(Peca(peca, [_faixa(a + y0, c + y0, lado * larg * Y)], p.enrijecedores / 1000, p.aco_chapa))
-        for k, face in ((1, "em cima"), (-1, "embaixo")):
-            g.soldas.append(Solda(f"{peca}, na alma, {face}", peca, f"{p.pilar.nome} alma", a + y0, c + y0, k * Z, p.solda_alma, p.fw))
-            for q, mesa in ((c, MESAS_DO_PILAR[0]), (a, MESAS_DO_PILAR[1])):
-                onde = "na mesa da viga" if q is c else "na outra mesa"
-                g.soldas.append(Solda(f"{peca}, {onde}, {face}", peca, f"{p.pilar.nome} {mesa}", q + y0, q + y0 + lado * larg * Y, k * Z,
-                                      p.solda_alma, p.fw))
+        chapa, soldas = _enrijecedor(p, peca, a + y0, c + y0, lado * larg * Y, (
+            (f"{p.pilar.nome} alma", "na alma"), (f"{p.pilar.nome} {MESAS_DO_PILAR[0]}", "na mesa da viga"), (f"{p.pilar.nome} {MESAS_DO_PILAR[1]}", "na outra mesa")))
+        g.pecas.append(chapa)
+        g.soldas += soldas
 
 
 def _enrijecer_a_alma(p: Parametros, g: Ligacao, nome: str, z0: float) -> None:
@@ -260,11 +277,9 @@ def _enrijecer_a_alma(p: Parametros, g: Ligacao, nome: str, z0: float) -> None:
     s, peca = p.pilar.secao, f"Enrijecedor {nome}"
     (bs, ts), (bi, ti) = _mesas(s)
     a, c, fora = (-s.h / 2 + ti) * Y - s.tw / 2 * X + z0 * Z, (s.h / 2 - ts) * Y - s.tw / 2 * X + z0 * Z, -(min(bs, bi) - s.tw) / 2 * X
-    g.pecas.append(Peca(peca, [_faixa(a, c, fora)], p.enrijecedores / 1000, p.aco_chapa))
-    for k, face in ((1, "em cima"), (-1, "embaixo")):
-        g.soldas.append(Solda(f"{peca}, na alma, {face}", peca, _no_apoio(p), a, c, k * Z, p.solda_alma, p.fw))
-        for q, mesa in ((c, MESAS_NA_BASE[0]), (a, MESAS_NA_BASE[1])):
-            g.soldas.append(Solda(f"{peca}, na {mesa}, {face}", peca, f"{p.pilar.nome} {mesa}", q, q + fora, k * Z, p.solda_alma, p.fw))
+    chapa, soldas = _enrijecedor(p, peca, a, c, fora, ((_no_apoio(p), "na alma"), *((f"{p.pilar.nome} {m}", f"na {m}") for m in MESAS_NA_BASE[:2])))
+    g.pecas.append(chapa)
+    g.soldas += soldas
 
 
 def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
@@ -278,7 +293,7 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
 
 
 def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca]:
-    """O I de x0 a x1 sem a mesa e o pedaço de alma que o recorte tira, de x0 a xr. Os cantos do recorte ficam vivos."""
+    """O I de x0 a x1 sem a mesa e o pedaço de alma que o recorte tira, de x0 a xr, com os cantos de dentro no raio pedido."""
     s, nome = p.viga.secao, p.viga.nome
     (_, ts), (_, ti) = _mesas(s)
     cima, baixo = p.recorte_cima / 1000, p.recorte_baixo / 1000
@@ -291,12 +306,20 @@ def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca
         raise LigacaoInvalida("o recorte tem de passar da ponta da viga: aumente o comprimento dele")
     if xr > x1 - 0.20:
         raise LigacaoInvalida("o recorte é comprido demais para o trecho da análise")
+    raio = p.recorte_raio / 1000
+    if raio and (raio > min(q - t for q, t in ((cima, ts), (baixo, ti)) if q) + 1e-6 or raio > xr - x0 - 0.005):
+        raise LigacaoInvalida(f"o raio de {p.recorte_raio:.0f} mm não cabe no canto do recorte: ele vai no máximo da alma até a mesa da viga")
+
+    def canto(z: float, sinal: int) -> list[tuple[float, float]]:
+        """Da ponta para dentro, o canto na altura `z`; `sinal` diz para que lado fica a mesa."""
+        voltas = np.linspace(0, np.pi / 2, 7)
+        return [(xr - raio + raio * math.sin(v), z + sinal * raio * (1 - math.cos(v))) for v in voltas] if raio else [(xr, z)]
     inteira = perfil_i(p.viga, x0 * X, x1 * X, Y, Z)
     menores = perfil_i(p.viga, xr * X, x1 * X, Y, Z)
     zs, zi = s.h / 2 - ts / 2, -s.h / 2 + ti / 2
-    c = [(x0, s.h / 2 - cima), (x0, -s.h / 2 + baixo), (xr, -s.h / 2 + baixo), (xr, zi)] if cima and baixo else \
-        [(x0, s.h / 2 - cima), (x0, zi)] if cima else [(x0, zs), (x0, -s.h / 2 + baixo), (xr, -s.h / 2 + baixo), (xr, zi)]
-    c += [(x1, zi), (x1, zs), *([(xr, zs), (xr, s.h / 2 - cima)] if cima else [])]
+    topo, fundo = s.h / 2 - cima, -s.h / 2 + baixo
+    c = [(x0, topo if cima else zs), *([(x0, fundo), *canto(fundo, -1), (xr, zi)] if baixo else [(x0, zi)]), (x1, zi), (x1, zs),
+         *([(xr, zs), *canto(topo, 1)[::-1]] if cima else [])]
     return [menores[0] if cima else inteira[0], menores[1] if baixo else inteira[1],
             Peca(f"{nome} alma", [np.array([x * X + z * Z for x, z in c])], s.tw, p.viga.aco, lm.PERFIL, nome)]
 
@@ -414,6 +437,7 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
             p.furos_mesa = Furacao(d, posicoes=[(float(x), y) for x in (borda, borda + entre, borda + 2 * entre) for y in (-gabarito / 2, gabarito / 2)])
     if tipo in (TOPO, SOLDADA):
         p.enrijecedores = _chapa(0.8 * tf)
+    p.chanfro = CHANFRO if pilar is None else max(CHANFRO, 5.0 * math.ceil(200 * pilar.secao.raio - 1e-9))
     return p
 
 
@@ -529,6 +553,8 @@ def _sugerir_recortes(p: Parametros) -> None:
     p.recorte_cima = acima(max(h - cima, 1000 * tvs)) if h > cima and -h < m + ha else 0.0
     p.recorte_baixo = acima(max(h + baixo, 1000 * tvi)) if -h < baixo and h > m - ha else 0.0
     p.recorte_comprimento = acima(1000 * _aba(p) + FOLGA_DO_RECORTE) if p.recorte_cima or p.recorte_baixo else 0.0
+    cabe = min((q - 1000 * t for q, t in ((p.recorte_cima, tvs), (p.recorte_baixo, tvi)) if q), default=0.0)
+    p.recorte_raio = min(RAIO_DO_RECORTE, 5.0 * math.floor(cabe / 5 + 1e-9))
     if p.recorte_cima + p.recorte_baixo > 2 * h - 60:
         raise LigacaoInvalida("a viga de apoio é baixa demais: os recortes tirariam quase toda a alma da viga")
 

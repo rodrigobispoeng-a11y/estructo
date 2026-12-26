@@ -110,7 +110,10 @@ _SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, ajuda="Do topo 
                "parafusos para fora do perfil."),
            _mm("sobra_baixo", "Sobra embaixo", None, 0.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa."))
 _NO_PILAR = (Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrijecedores", ajuda="Na altura das mesas da viga que chega à mesa do pilar."),
-             _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),)))
+             Parametro("atras", "Também atrás da alma", False, grupo="Enrijecedores", se=(("enrijecer", (True,)),),
+                       ajuda="Na viga que chega à alma do pilar: uma chapa na altura de cada mesa dela, do outro lado da alma."),
+             _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),)),
+             _mm("chanfro_enrijecedor", "Chanfro", 20.0, 0.0, 200.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),), ajuda="Dos cantos junto da alma do pilar; livra o raio do perfil."))
 _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", opcoes=("2", "4"), grupo=FURACAO),
             _mm("borda", "Da borda de cima ao furo", None, 5.0, grupo=FURACAO), _passos("passos", "Entre as linhas"),
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
@@ -145,7 +148,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _chapa(9.5), _mm("largura", "Largura", None, 30.0, ajuda="Da face do apoio à ponta da chapa."), _mm("altura", "Altura", None, 30.0),
         Parametro("lado", "Posição na alma", UM_LADO, opcoes=(UM_LADO, OUTRO_LADO, DOIS_LADOS), grupo=CHAPA),
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
-        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0), _ACO, _CHANFRO,
+        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
+        Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -326,21 +330,33 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
         raise cm.ComandoRecusado("nenhuma ligação a criar")
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
-        pares, aqui = [], _acumulador(edificio)
+        for x in ligacoes:
+            x.parametros = conferir(x.tipo, x.parametros)
         with muitas(edificio, len(ligacoes)):
-            for x in ligacoes:
-                x.parametros = conferir(x.tipo, x.parametros)
-                try:
-                    pares.append((x, gerar(aqui, x)))
-                except LigacaoInvalida as erro:
-                    if puladas is None:
-                        raise
-                    puladas.append(Pulada(str(erro), x.id))
-                    continue
-                _acumular(aqui, *pares[-1])
+            fora: list[Pulada] = []
+            while True:
+                pares, novas_fora, sem = [], [], {q.id for q in fora}
+                vivas = [x for x in ligacoes if x.id not in sem]
+                escravas = a_refazer(edificio, vivas)
+                aqui = _acumulador(edificio, [*vivas, *escravas])
+                for x in ligacoes:
+                    if x.id in sem:
+                        continue
+                    try:
+                        pares.append((x, gerar(aqui, x)))
+                    except LigacaoInvalida as erro:
+                        if puladas is None:
+                            raise
+                        novas_fora.append(Pulada(str(erro), x.id))
+                        continue
+                    _acumular(aqui, *pares[-1])
+                fora += novas_fora
+                if not any(q.id in existentes for q in novas_fora):
+                    break                            # senão, a que já existia fica como está, e as outras têm de contar com as peças dela
+            if puladas is not None:
+                puladas += fora
         if not pares:
             raise LigacaoInvalida(puladas[0])
-        escravas = a_refazer(edificio, [x for x, _f in pares])
         with muitas(edificio, len(escravas)):
             for x in escravas:
                 pares.append(_refeita(aqui, x))
@@ -357,10 +373,11 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
 
 
-def _acumulador(edificio):
-    novo = copy.copy(edificio)
+def _acumulador(edificio, refeitas=()):
+    """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha."""
+    novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
     for campo in ps.CAMPOS:
-        setattr(novo, campo, list(getattr(edificio, campo)))
+        setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
     return novo
 
 
@@ -428,8 +445,10 @@ def ajustar_ligacoes(edificio, dif):
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
-    alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and mudaram.intersection(x.pecas)
-            and not any(e.id in x.pecas for e in dif.apagados)]
+    podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
+    # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
+    mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    alvo = [x for x in podem if mudaram.intersection(x.pecas)]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)
@@ -452,7 +471,7 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 
 def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
-    pares, edificio_ = [], _acumulador(edificio)
+    pares, edificio_ = [], _acumulador(edificio, alvo)
     with muitas(edificio, len(alvo)):
         for x in alvo:
             pares.append(_refeita(edificio_, copy.deepcopy(x)))

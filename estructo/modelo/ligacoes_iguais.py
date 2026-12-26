@@ -32,11 +32,16 @@ def donas(edificio) -> dict[str, object]:
     return {q.macro: x for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
 
 
+def _lados(edificio) -> dict[str, str]:
+    """id da macro → a chave do grupo dela na ligação do projeto: nas vigas opostas de detalhes diferentes (MET.29d), cada lado é um grupo."""
+    return {q.macro: f"{x.id}/{q.lado}" for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
+
+
 def grupos(edificio, ligacoes=None) -> list[Grupo]:
     """Todos os grupos de duas ou mais. Se a mestre foi apagada, a primeira das que a seguiam passa a valer como mestre. `ligacoes`: as macros, quando
     não são as do edifício."""
     ligacoes = edificio.ligacoes_metalicas if ligacoes is None else ligacoes
-    por_id, dona = {x.id: x for x in ligacoes}, donas(edificio)
+    por_id, dona = {x.id: x for x in ligacoes}, _lados(edificio)
 
     def raiz(x) -> str:
         vistos = set()
@@ -45,11 +50,14 @@ def grupos(edificio, ligacoes=None) -> list[Grupo]:
             if x.mestre not in por_id:
                 return x.mestre
             x = por_id[x.mestre]
-        return dona[x.id].id if x.id in dona else x.id
+        return dona.get(x.id, x.id)
     juntas: dict[str, list] = {}
     for x in ligacoes:
         juntas.setdefault(raiz(x), []).append(x)
-    primeiras = {x.id: next((q.macro for q in x.lugares if q.macro in por_id), "") for x in dona.values()}
+    primeiras: dict[str, str] = {}
+    for macro, chave in dona.items():
+        if macro in por_id:
+            primeiras.setdefault(chave, macro)
     saida = []
     for chave, xs in juntas.items():
         if len(xs) > 1:

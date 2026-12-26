@@ -360,7 +360,7 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
             if vale and abs(onde) < 1e-3:
                 abertas.add(lado)
     if abertas and furos:                                   # da barra basta o trecho dos furos
-        cantos = _cantos_do_recorte(forma.exterior.coords, (x0, y0, x1, y1))                # e o recorte da viga, inteiro
+        cantos = [c for c, _ in _recortes(forma.exterior.coords[:-1], (x0, y0, x1, y1))]            # e o recorte da viga, inteiro
         xs, ys, sobra = [c[0] for c in (*furos, *cantos)], [c[1] for c in furos], 0.06
         x0, x1 = (min(xs) - sobra if "esq" in abertas else x0), (max(xs) + sobra if "dir" in abertas else x1)
         y0, y1 = (min(ys) - sobra if "baixo" in abertas else y0), (max(ys) + sobra if "cima" in abertas else y1)
@@ -383,10 +383,22 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
                  banzo=[q for k, v in em_ordem.items() if k[0] in presas for q in v], quina=quina)
 
 
-def _cantos_do_recorte(contorno, caixa) -> list[tuple[float, float]]:
-    """Os cantos de dentro do contorno: os que não estão em nenhum lado da caixa dele."""
+def _recortes(contorno, caixa) -> list[tuple[tuple[float, float], float]]:
+    """(canto, raio) de cada canto de dentro do contorno, o que não está em nenhum lado da caixa dele. No arredondado, o canto é o encontro dos lados."""
     x0, y0, x1, y1 = caixa
-    return [(x, y) for x, y in contorno if x0 + 1e-4 < x < x1 - 1e-4 and y0 + 1e-4 < y < y1 - 1e-4]
+    dentro = [x0 + 1e-4 < x < x1 - 1e-4 and y0 + 1e-4 < y < y1 - 1e-4 for x, y in contorno]
+    if all(dentro) or not any(dentro):
+        return []
+    k = dentro.index(False)                                 # a partir de um ponto da caixa, para não partir um arco
+    r, trecho = [], []
+    for q, sim in [*zip(contorno[k:], dentro[k:]), *zip(contorno[:k], dentro[:k]), (None, False)]:
+        if sim:
+            trecho.append(q)
+        elif trecho:
+            (xa, ya), (xb, yb), meio = trecho[0], trecho[-1], trecho[len(trecho) // 2]
+            r.append((min(((xb, ya), (xa, yb)), key=lambda c: math.dist(c, meio)), abs(xb - xa)))  # noqa: B023
+            trecho = []
+    return r
 
 
 def _quina(g: lm.Ligacao, p: lm.Peca) -> tuple[np.ndarray | None, lm.Peca | None]:
@@ -744,11 +756,18 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
     filas, chapa_de_no = x.filas, bool(x.filas)
     furos = [q[0] for q in filas] if filas else x.furos      # nas filas inclinadas só o primeiro; os outros, pela fila
     niveis = []
-    recorte = [em(q) for q in _cantos_do_recorte(x.contorno, (0, 0, x.largura, x.altura))] if x.abertas else []
+    cantos = _recortes(x.contorno, (0, 0, x.largura, x.altura)) if x.abertas else []
+    recorte = [em(q) for q, _ in cantos]
+    for (cx, cy), raio in cantos:
+        if raio:                                            # no lado da peça, na diagonal do canto
+            sobe = 1 if cy < y0 + H / 2 else -1
+            f.texto(vd.N_TEXTOS, f"R{_mm(raio)}", (em((cx, cy))[0] + 0.12, em((cx, cy))[1] + (0.12 if sobe > 0 else -0.28)), 0.16)
     for i, (fixo, lado, (ini, fim), c0, tam) in enumerate(((y0, (0, -1), ("esq", "dir"), x0, L), (x0, (-1, 0), ("baixo", "cima"), y0, H))):
         pontas = [e for e, l in ((c0, ini), (c0 + tam, fim)) if l not in x.abertas]
         cadeias = [[em(q)[i] for q in furos] + pontas] if furos and not (chapa_de_no and i == 0) else []
         if chapa_de_no and i == 0:
+            cadeias.append([em(q)[i] for q in x.contorno])
+        if not (furos or x.abertas or len(x.contorno) == 4):                    # os cantos chanfrados do enrijecedor
             cadeias.append([em(q)[i] for q in x.contorno])
         if recorte:                                         # até onde ele vai e, na cadeia dos furos, a altura dele
             cadeias = [c + [q[1] for q in recorte] for c in cadeias] if i else [*cadeias, [c0, *(q[0] for q in recorte)]]
@@ -1252,7 +1271,7 @@ def _notas(r: lm.Resultado) -> list[str]:
         a = g.base.ancoragem
         if a is not None and a.tipo == anc.GANCHO:
             n.append(f"Gancho do chumbador com {_num(a.pino)} mm de diâmetro interno na dobra; o embutimento vai até o fundo dela.")
-    if any(p.nome.startswith("Enrijecedor") for p in g.pecas):
+    if any(p.nome.startswith("Enrijecedor") and len(p.poligonos[0]) == 4 for p in g.pecas):
         n.append("Enrijecedores: prever o recorte dos cantos no raio de concordância do perfil.")
     if minimos := lm.abaixo_do_minimo(g):
         n.append(f"Força de cálculo abaixo dos 45 kN da NBR 8800 (6.1.5.2): {', '.join(b for b, _ in minimos)}.")

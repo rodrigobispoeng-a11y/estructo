@@ -410,9 +410,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-3121 (OBRA-8, FOR0001.POR do TQS V26, 64 barras da planta da fundação): a viga que chega ao bloco começa a deformar
     # no contorno dele menos 0,3·h e liga à base do pilar sem a mola P1. 1 = como o TQS; 0 = na seção do pilar.
     DefinicaoCriterio("portico_trecho_rigido_no_bloco",
-                      "Pórtico: viga da fundação com o trecho deformável a partir do contorno do bloco (1 sim, 0 não)",
+                      "Pórtico: viga da fundação com o trecho deformável a partir do contorno do bloco ou da sapata (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-3121, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+                      "critério de modelo (D-3121, .POR do TQS V26; D-4237, V25)", ("escritório", "edifício"), _GLOBAL),
     # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
     # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
     DefinicaoCriterio("portico_p1_inclinada_corda_eixo",

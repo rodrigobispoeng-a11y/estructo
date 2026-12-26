@@ -2,10 +2,13 @@
 
     python tools/bench/residuo_com_deslocamentos_tqs.py montar <pasta do edifício> <pórtico.pkl> [critério=valor ...]
     python tools/bench/residuo_com_deslocamentos_tqs.py comparar <pasta do edifício> <pórtico.pkl> [mínimo em kN ou kN·m]
+    python tools/bench/residuo_com_deslocamentos_tqs.py todos <pasta do edifício> <pórtico.pkl> [mínimo em kN ou kN·m]
 
 `montar` importa o edifício, resolve o pórtico e o guarda. `comparar` põe em cada nó de pilar os seis deslocamentos do FOR0001.RSX (casos VTN de peso
 próprio, permanente e variável), resolve o resto e lista o que falta para o equilíbrio. Com a mesma rigidez e a mesma carga sobra zero: o nó com
-resíduo aponta a peça que difere, sem o efeito das vizinhas. Achou as D-4080, D-4081 e D-4084. Só lê a pasta do TQS; o pickle fica fora do repositório."""
+resíduo aponta a peça que difere, sem o efeito das vizinhas. Achou as D-4080, D-4081 e D-4084. `todos` (Modelo VI) põe também os
+deslocamentos dos nós de viga e de laje dos superelementos (FOR*MSE.GRE e .RSX, casos 8 a 10) e soma o resíduo dos nós a menos de 45 cm: aponta a
+viga ou a laje, e não só o pilar. Só lê a pasta do TQS; o pickle fica fora do repositório."""
 import os
 import pickle
 import struct
@@ -59,7 +62,45 @@ def deslocamentos_do_tqs(pasta):
                      for k, n in enumerate(por.nos)}
 
 
-def comparar(pasta, pkl, minimo):
+def nos_dos_superelementos(pasta, ed):
+    """[(x, y, cota da planta, nome do nó, a soma dos seis deslocamentos dos casos 8 a 10: peso próprio, permanente e variável)]."""
+    saida = []
+    for pav in ed.pavimentos:
+        for gre in (Path(pasta) / pav.nome).glob("FOR0*MSE.GRE"):
+            rsx = next(gre.parent.glob(gre.stem + "*.RSX"), None)
+            if rsx is None:
+                continue
+            linhas = gre.read_text(encoding="cp850").splitlines()
+            i = next(k for k, t in enumerate(linhas) if t.startswith("NOS"))
+            pontos = [t.split() for t in linhas[i + 1:i + 1 + int(linhas[i].split()[1])]]
+            dados = rsx.read_bytes()
+            cab = struct.unpack_from("<15i", dados, 0)
+            desl = sum(np.frombuffer(dados, "<f8", 6 * cab[1], 60 + (c - 1) * sum(cab[11:14])).reshape(-1, 6) for c in (8, 9, 10))
+            saida += [(float(q[1]), float(q[2]), pav.cota, f"{q[0]} da planta", d) for q, d in zip(pontos, desl)]
+    return saida
+
+
+def agrupados(alvos, r, raio=0.45):
+    """[(nó, peças, resíduo somado no nó de maior resíduo)] dos nós da mesma cota a menos de `raio` dele."""
+    grupos = []
+    for alvo in sorted(alvos, key=lambda e: -np.abs(r[e[3]]).max()):
+        q = alvo[0]
+        grupo = next((g for g in grupos if abs(g[0][0].z - q.z) < 0.01 and np.hypot(g[0][0].x - q.x, g[0][0].y - q.y) < raio), None)
+        if grupo is None:
+            grupos.append([alvo])
+        else:
+            grupo.append(alvo)
+    saida = []
+    for grupo in grupos:
+        q0, soma = grupo[0][0], np.zeros(6)
+        for q, _par, _nomes, gl in grupo:
+            soma += r[gl]
+            soma[3:] += np.cross((q.x - q0.x, q.y - q0.y, q.z - q0.z), r[gl][:3])
+        saida.append((q0, ", ".join(sorted({n for a in grupo for n in a[2].split(", ") if n})), soma))
+    return saida
+
+
+def comparar(pasta, pkl, minimo, todos=False):
     nos_tqs, desl = deslocamentos_do_tqs(pasta)
     with open(pkl, "rb") as f:
         _proj, ed, p, vtn, _ = pickle.load(f)
@@ -81,24 +122,37 @@ def comparar(pasta, pkl, minimo):
         if b.tipo == "portico":
             for q in (b.no_i, b.no_j):
                 pecas.setdefault(q, set()).add((b.origem[0].motivo, nomes.get(b.origem[0].elemento_id, "?")))
+    da_planta = {}
+    for s in nos_dos_superelementos(pasta, ed) if todos else ():
+        da_planta.setdefault(round(s[2], 2), []).append(s)
     alvos, u, preso = [], np.zeros(len(ind)), np.zeros(len(ind), bool)
     for i, q in enumerate(montados[0].nos):
         papel = pecas.get(q.id, set())
-        if "lance_pilar" not in {motivo for motivo, _ in papel}:
-            continue
-        folga = lambda c: max(abs(c[0] - q.x), abs(c[1] - q.y), abs(c[2] - dz - q.z))      # noqa: E731
-        par = min(nos_tqs, key=lambda c: folga(nos_tqs[c]))
         gl = [6 * i + j for j in range(6)]
-        if folga(nos_tqs[par]) > IGUAL or not all(g in pos and livre[pos[g]] for g in gl):
+        if not all(g in pos and livre[pos[g]] for g in gl):
             continue
-        for g, valor in zip(gl, desl[par]):
+        if "lance_pilar" in {motivo for motivo, _ in papel}:
+            folga = lambda c: max(abs(c[0] - q.x), abs(c[1] - q.y), abs(c[2] - dz - q.z))      # noqa: E731
+            par = min(nos_tqs, key=lambda c: folga(nos_tqs[c]))
+            valores = desl[par] if folga(nos_tqs[par]) <= IGUAL else None
+        else:
+            _x, _y, _z, par, valores = next((s for s in da_planta.get(round(q.z, 2), ()) if max(abs(s[0] - q.x), abs(s[1] - q.y)) <= IGUAL),
+                                            (0, 0, 0, "", None))
+        if valores is None:
+            continue
+        for g, valor in zip(gl, valores):
             preso[pos[g]], u[pos[g]] = True, valor
         alvos.append((q, par, ", ".join(sorted({nome for _, nome in papel})), [pos[g] for g in gl]))
     solto = livre & ~preso
     a = k[solto]
     u[solto] = splu(a[:, solto].tocsc()).solve(f[solto] - a @ u)
     r = k @ u - f
-    print(f"{len(alvos)} nós de pilar com os deslocamentos do TQS; resíduo Fx Fy Fz Mx My Mz (kN, kN·m)")
+    print(f"{len(alvos)} nós{'' if todos else ' de pilar'} com os deslocamentos do TQS; resíduo Fx Fy Fz Mx My Mz (kN, kN·m)")
+    if todos:
+        for q, nomes_q, soma in sorted(agrupados(alvos, r), key=lambda e: (e[0].z, -np.abs(e[2]).max())):
+            if np.abs(soma).max() >= minimo:
+                print(f"z {q.z:7.2f}  ({q.x:.3f}; {q.y:.3f})  {nomes_q}:", *(f"{v:.1f}" for v in soma))
+        return
     for q, par, nomes_q, gl in sorted(alvos, key=lambda e: (e[0].z, -np.abs(r[e[3]]).max())):
         if np.abs(r[gl]).max() >= minimo:
             print(f"z {q.z:7.2f}  ({q.x:.3f}; {q.y:.3f})  nó {par} do TQS  {nomes_q}:", *(f"{v:.1f}" for v in r[gl]))
@@ -109,4 +163,4 @@ if __name__ == "__main__":
     if modo == "montar":
         montar(pasta_, pkl_, {k: float(v) for k, v in (a.split("=") for a in resto)})
     else:
-        comparar(pasta_, pkl_, float(resto[0]) if resto else 2.0)
+        comparar(pasta_, pkl_, float(resto[0]) if resto else 2.0, modo == "todos")

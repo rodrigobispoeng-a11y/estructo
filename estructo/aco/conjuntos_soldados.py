@@ -23,6 +23,8 @@ MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medid
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
 MEIA_ALMA = 25.0                 # mm, do eixo da peça
 
+AVISO_DAS_SOLDAS = "soldas dos conjuntos: verifique a resistência em «Peças e conjuntos», aba «Soldas», antes de fabricar."
+
 
 # --- faces das peças pelos critérios ------------------------------------------------------------------------------------
 def faces_do_perfil(c) -> list[np.ndarray]:
@@ -476,7 +478,7 @@ class Montagem:
         for a, b in sem_contato(self.e):
             self.m.f.avisos.append(f"{a} e {b} estão soldadas, mas não se encostam; confira a posição.")
         if any(s.uniao != ps.OBRA for s in self.e.soldas_metalicas):
-            self.m.f.avisos.append("soldas dos conjuntos sem verificação da resistência: confira na calculadora «Ligação metálica» antes de fabricar.")
+            self.m.f.avisos.append(AVISO_DAS_SOLDAS)
 
     # -- as marcas
     def marcar(self, marca) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:

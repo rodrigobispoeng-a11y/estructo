@@ -437,8 +437,10 @@ def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
     x0, y0, x1, y1 = min(xs) - ALCANCE, min(ys) - ALCANCE, max(xs) + ALCANCE, max(ys) + ALCANCE
     saida = []
     for p in pilares:
+        if p.z0 >= z1 - pg.TOL or p.z1 <= z0 + pg.TOL:
+            continue
         a0, b0, _z, a1, b1, _z1 = p.caixa
-        if p.z0 < z1 - pg.TOL and p.z1 > z0 + pg.TOL and a0 < x1 and x0 < a1 and b0 < y1 and y0 < b1:
+        if a0 < x1 and x0 < a1 and b0 < y1 and y0 < b1:
             saida.append((((*p.contorno,),), (*p.contorno,) if getattr(p, "perfil", "") else (), None))
     return saida
 

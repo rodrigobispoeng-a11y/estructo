@@ -6603,7 +6603,7 @@ class _Gerador:
                     continue
                 c, d = xy(outra.no_i), xy(outra.no_j)
                 lv, det = math.dist(c, d), (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
-                if abs(det) < 1e-6 * lu * lv:
+                if abs(det) <= 1e-6 * lu * lv:              # paralelas, ou uma barra de comprimento nulo
                     continue
                 t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / det
                 s = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / det

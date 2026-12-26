@@ -1079,12 +1079,16 @@ class Verificador:
         return [k for k, p in enumerate(self.pecas) if p.elemento.id == elemento_id]
 
     def tensao(self, elemento_id: str) -> float:
-        """A maior tensão normal do elemento sobre fy, em qualquer seção; 1 sem ele no pórtico."""
+        """A maior tensão normal do elemento sobre fy, em qualquer seção, com o bimomento da torção que a escada faz (D-3813); 1 sem ele no pórtico."""
         maior = []
         for k in self.da_peca(elemento_id):
             p, aco, _f = self._com(k, "")
             s, esf = secao(p.perfil), np.abs(self._esforcos(k))
-            maior.append(float((esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy).max()) / (1e3 * aco.fy))
+            soma = esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy
+            if s.forma in tb.ABERTAS and tb.tem_conta(s):
+                da_escada = np.array([n.endswith(SOMA) for n in self._nomes_da(k)])
+                soma = soma + np.where(da_escada[:, None], 1e3 * tb.na_aberta(s).normal * esf[..., 3], 0.0)
+            maior.append(float(soma.max()) / (1e3 * aco.fy))
         return max(maior, default=1.0)
 
     def no_apoio(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:

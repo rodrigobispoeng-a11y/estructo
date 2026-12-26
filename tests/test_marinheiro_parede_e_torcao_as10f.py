@@ -177,16 +177,32 @@ def test_parede_do_u_a_mao():
 
 
 def test_tensao_do_pilar_na_parede_do_u():
-    """Faixa em fibras, com a tensão n·fy ao longo do pilar na espessura toda: a de través, em cada face, é a raiz de σ² − nσ + n² = 1, e a linha neutra é a que zera a força."""
+    """Faixa em fibras, com a tensão n·fy/γa1 ao longo do pilar na espessura toda: a de través, em cada face, é a raiz de σ² − nσ + n² = 1, e a linha neutra é a que zera a força."""
     s = secao("U 200 × 75 × 4,75")
-    rd = lambda n: ap.parede_do_u((2.0, 0, 0), (0, 0.1, 0.02), s, A572, True, 100.0, 3000.0, n).rd  # noqa: E731
+    rd = lambda n: ap.parede_do_u((2.0, 0, 0), (0, 0.1, 0.02), s, A572, True, 100.0, 3000.0, n / GAMA_A1).rd  # noqa: E731
     for n in (0.3, 0.5, 0.8, 0.95):
         puxada, apertada = max(np.roots([1, -n, n * n - 1])), min(np.roots([1, -n, n * n - 1]))
         z = np.linspace(-1, 1, 200001)
         neutra = (puxada + apertada) / (puxada - apertada)
         momento = np.mean(np.where(z > neutra, puxada, apertada) * z) * 2          # sobre o de n = 0
         assert abs(np.mean(np.where(z > neutra, puxada, apertada))) < 1e-4 and rd(n) / rd(0.0) == pytest.approx(momento, rel=1e-3)
-    assert rd(1.2) == 0.0
+    assert rd(1.0) == 0.0
+
+
+def test_tensao_do_pilar_em_u_leva_o_bimomento():
+    """N/A + Mx/Wx + My/Wy mais o do bimomento a·T*·ω/Cw, só nas combinações com a escada."""
+    p, e = _galpao(2)
+    for q in e.pilares:
+        q.lances[0].perfil = "U 200 × 75 × 4,75"
+    _no_pilar(e)
+    v = _verificador(p, e)
+    ident = next(q.elemento.id for q in v.pecas if q.rotulo == "P1")
+    (k,), s = v.da_peca(ident), secao("U 200 × 75 × 4,75")
+    esf, fy = np.abs(v._esforcos(k)), v._com(k, "")[1].fy
+    sem = (esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy) / (1e3 * fy)
+    com = np.array([n.endswith(ap.SOMA) for n in v._nomes_da(k)])
+    t = v._da_escada[k][1][0, 3]
+    assert t > 0.05 and v.tensao(ident) == pytest.approx(max(sem[~com].max(), sem[com].max() + t * tb.na_aberta(s).normal / fy), rel=1e-3)
 
 
 def test_filetes_no_u():

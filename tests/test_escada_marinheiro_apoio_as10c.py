@@ -386,6 +386,7 @@ def test_linhas_do_apoio_e_avisos():
     assert len(apoios) == 4 and "EM1-apoio V1" in apoios and all(x.verificacoes for x in apoios.values())
     avisos = [a for a in r.avisos if "EM1" in a]
     assert not any("torção que ela causa" in a for a in avisos) and any("pontas dos perfis com a torção" in a for a in avisos)
+    assert any("giro da escada impõe ao W 200" in a for a in avisos)
     assert any("flecha dos perfis com quem sobe" in a for a in avisos)
     assert not any("flexão de" in a or "solda da travessa" in a for a in avisos)
 

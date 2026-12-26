@@ -275,7 +275,7 @@ def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, linha: float, t1:
 def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: float, n: float) -> Conferencia:
     """A travessa soldada na mesa do pilar em U, em balanço da alma até o meio dela, ou nas costas da alma, que vence de mesa a mesa. Cada filete leva metade da força e o
     binário do momento; o momento de lado flete a parede direto. Faixas como em `mesa_do_u` e `alma_de_frente`. A tensão do pilar sobre fy, `n`, atravessa a faixa e tira
-    resistência dela: von Mises em estado plano, (1 − n²)/√(1 − 3n²/4) do momento plástico."""
+    resistência dela: von Mises em estado plano, (1 − r²)/√(1 − 3r²/4) do momento plástico, com r = n·γa1."""
     f, m = [float(q) for q in f], [float(q) for q in m]
     cada = abs(f[0]) / 2 + 1000 * abs(m[1]) / alto
     if de_mesa:
@@ -285,7 +285,8 @@ def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: 
         vao, t = 1000 * s.h, 1000 * s.tw
         espalha, na_parede = vao / 2, cada * vao / 4e3 + abs(m[2]) / 4
     faixa = min(espalha, alto / 2) + min(espalha, max(ponta - alto / 2, 0.0))
-    kn = (1 - n * n) / math.sqrt(1 - 0.75 * n * n) if n < 1.0 else 0.0
+    r = n * GAMA_A1                                          # a faixa resiste com fy/γa1
+    kn = (1 - r * r) / math.sqrt(1 - 0.75 * r * r) if r < 1.0 else 0.0
     return Conferencia("Flexão da parede do pilar", "5.4.2", na_parede, kn * faixa * t * t / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
         ba.Passo("em cada filete", cada, "kN"), ba.Passo("vão da parede", vao, "mm"), ba.Passo("faixa", faixa, "mm"), ba.Passo("t", t, "mm"), ba.Passo("tensão do pilar/fy", n, ""),
         ba.Passo("kn", kn, ""), ba.Passo("fy", aco.fy, "MPa")))
@@ -440,6 +441,8 @@ def _na_viga(x, f, p: SecaoAco, aco: Aco, de_mesa: bool, pontas, comprimento: fl
         falta(f"alma e da mesa do {nome}, que acaba junto da escada")
         return None
     if p.forma in ("I", "U", "Ue") and not de_mesa:
+        if x.com_giro:                                       # medido em vigas de Vlasov engastadas: até 9 % (D-3813)
+            falta(f"torção que o giro da escada impõe ao {nome}, perto de 10 % da resistência junto de ponta engastada")
         return de_cada(lambda fx, e: [alma_de_frente(abs(fx), p, aco, entre, e)])
     if p.forma in ("U", "Ue"):
         return de_cada(lambda fx, e: [mesa_do_u(abs(fx), p, aco, f.parafusos, 1000 * braco.b, entre, e)])

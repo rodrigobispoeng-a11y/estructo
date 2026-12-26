@@ -107,11 +107,13 @@ DICAS = {
     "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
     "lajes.alveolar": "Escolha o painel do fabricante, a capa e a direção; depois clique as lajes e Enter. Os painéis apoiam na "
                       "viga até o eixo dela ou passam direto, e saem recortados nos pilares e nas aberturas.",
-    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+    "lajes.pi": "Escolha a seção π (duplo T), a capa e a direção; depois clique as lajes e Enter. Os painéis saem em concreto armado, "
+                "com as barras, os estribos e as telas calculados.",
+    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis em volta "
                                 "passam a contorná-lo. O recorte acompanha o elemento quando ele anda. " + CTRL_Z,
-    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis alveolares e Enter; dois cantos opostos fazem um "
+    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis e Enter; dois cantos opostos fazem um "
                              "retângulo. " + CTRL_Z,
-    "lajes.ajustar_ponta": "Clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
+    "lajes.ajustar_ponta": "Clique no painel, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
                            "sobre a viga. " + CTRL_Z,
     "lajes.retirar_ajustes": "Tira os recortes e as pontas ajustadas das lajes escolhidas: os painéis voltam à distribuição "
                              "automática. " + CTRL_Z,

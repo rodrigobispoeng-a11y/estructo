@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, EntradaCatalogo, como_json
+from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PONTE, PROCESSAMENTO, EntradaCatalogo, como_json
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.mcp.sessao import NIVEL_EXECUCAO, PermissaoNegada, Sessao
 
@@ -95,6 +95,9 @@ def _anotacoes(entrada: EntradaCatalogo) -> ToolAnnotations:
     if entrada.nivel == EMISSAO:             # M.4b: grava arquivos e revisões; não se desfaz
         return ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                                open_world_hint=False)
+    if entrada.nivel == PONTE:               # TK.6: mexe num programa de fora ou troca a obra aberta; a pessoa conclui
+        return ToolAnnotations(read_only_hint=False, destructive_hint=not entrada.desfaz, idempotent_hint=False,
+                               open_world_hint=True)
     if entrada.nivel == PROCESSAMENTO:       # M.3a: só lê o modelo, mas demora e guarda o resultado da sessão
         return ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=False,
                                open_world_hint=False)

@@ -330,7 +330,8 @@ def _passo_da_segunda_ordem(res, minimo: str = MINIMO) -> list:
             # D-1081: com o mínimo só pela envoltória mínima (15.3.2), a seção intermediária leva o M1d,A real
             ("M1d,A (com o mínimo)" if d.m1d_a >= e.m1d_min - 1e-9 else
              "M1d,A (real; o mínimo fica na envoltória mínima, 15.3.2)", f"{_tf(d.m1d_a)} tf·m"),
-            ("Md,tot (15.8.3.3)", f"{_tf(d.md_tot)} tf·m"),
+            ("Md,tot (15.8.3.3.4, com a fluência da 15.8.4 somada ao M1d,A)" if e.lam > 90.0 else "Md,tot (15.8.3.3)",
+             f"{_tf(d.md_tot)} tf·m"),
             ("M2 = Md,tot − M1d,A", f"{_tf(max(0.0, d.md_tot - d.m1d_a))} tf·m")]
             # D-1760: na seção intermediária vai αb·M1d,A + M2, sem o «≥ M1d,A» (coberto pelo topo e pela base)
             + ([("Seção intermediária: αb·M1d,A + M2 (D-1760)", f"{_tf(d.md_meio)} tf·m")]

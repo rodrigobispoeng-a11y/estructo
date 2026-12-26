@@ -11,4 +11,4 @@ Continua o MET.33 (pedido do Eng. Rodrigo: perfis sempre com a geometria real).
 - Testes: área do corte igual à do contorno (0,1 %) e à publicada (3,5 %), conta à mão da mesa e da aba, casca fechada, e a varredura em pé.
 - Montar a treliça de 19 peças passa de cerca de 25 para 65 ms (triângulos de 934 para 3.466).
 - Tesoura já inserida num projeto fica como estava; a nova sai com os raios.
-- Pendência: ok visual do Eng. Rodrigo.
+- VALIDADO por Eng. Rodrigo em 26/12/2026 (04h26, Cuiabá): ok visual nas capturas das tesouras e da ligação.

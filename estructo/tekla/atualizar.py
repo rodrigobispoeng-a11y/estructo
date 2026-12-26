@@ -20,10 +20,12 @@ from shapely.geometry import LineString, Point, Polygon
 
 from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
 from estructo.modelo import comandos as cmd
+from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
+from estructo.tekla import atualizar_ligacoes
 from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
@@ -104,12 +106,15 @@ def _itens(r) -> list[_Item]:
 class _Plano:
     def __init__(self, edificio, lido: dict, catalogo, criterios):
         self.e = edificio
-        agora = {d["id"]: d for d in edificio_para_tekla(edificio, catalogo, criterios)["pecas"]}
+        self.envio = edificio_para_tekla(edificio, catalogo, criterios)
+        agora = {d["id"]: d for d in self.envio["pecas"]}
         self.lido = lido
         self.conhecidas = pecas_do_modelo(edificio.ponte_tekla, lido)
         self.no_modelo = {p.get("guid") for p in lido["pecas"]}
         self.tekla = ler_modelo(lido, pecas=self.conhecidas, fundacoes={
-            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)})
+            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)},
+            chapas=[(c, lm.da_peca(edificio, c.id) is not None) for c in edificio.chapas_metalicas],
+            ligacoes=edificio.ligacoes_metalicas)
         self.simulado = leitura(edificio_para_tekla(edificio))
         self.daqui = ler_modelo(self.simulado)
         self.agora = agora
@@ -128,6 +133,11 @@ class _Plano:
         for g, d in self.conhecidas.items():
             for i in d["ids"]:
                 self.guids.setdefault(chave_da_peca(i)[0], {})[g] = i
+
+    def daqui_do_lido(self, ident: str) -> str:
+        """O elemento daqui de um elemento lido do Tekla; vazio se ele não entrou."""
+        return next((m.chave[0] for m, ts in self.juntas if any(t.obj.id == ident for t in ts)),
+                    next((novo for t, novo, _o in self.nascidos if t.obj.id == ident), ""))
 
     # --- pares ------------------------------------------------------------------------------------------------------
     def _nivel(self, cota: float | None):
@@ -340,7 +350,11 @@ class _Plano:
             if fim is not None:
                 dfs, fim = fim, dfs
         if len(pontos) != len(a.pontos) or any(math.dist(p, q) > TOL for p, q in zip(a.pontos, pontos)):
-            yield "pontos", c, pontos, "traçado", _linha(a.pontos), _linha(pontos)
+            # com as pontas cortadas pelas ligações, a peça não vai de eixo a eixo: vem o quanto cada ponto andou
+            real = cmd.localizar(self.e, m.chave[0])[3].pontos
+            if len(pontos) == len(a.pontos) == len(real):
+                pontos = [tuple(round(i + k - j, 6) for i, j, k in zip(*q)) for q in zip(real, a.pontos, pontos)]
+            yield "pontos", c, pontos, "traçado", _linha(real), _linha(pontos)
         if a.perfil or b.perfil:
             if a.perfil != b.perfil and b.perfil:
                 yield "perfil", c, b.perfil, "perfil", a.perfil or _bh(a.b, a.h), b.perfil
@@ -367,7 +381,9 @@ class _Plano:
         invertida = math.dist(a.inicio, b.inicio) > math.dist(a.inicio, b.fim)
         p, q = (b.fim, b.inicio) if invertida else (b.inicio, b.fim)
         if math.dist(a.inicio, p) > TOL or math.dist(a.fim, q) > TOL:
-            yield "pontas", None, (tuple(p), tuple(q)), "posição", _linha((a.inicio, a.fim)), _linha((p, q))
+            real = cmd.localizar(self.e, m.chave[0])[3]
+            p, q = (tuple(round(i + k - j, 6) for i, j, k in zip(*r)) for r in ((real.inicio, a.inicio, p), (real.fim, a.fim, q)))
+            yield "pontas", None, (p, q), "posição", _linha((real.inicio, real.fim)), _linha((p, q))
         if a.perfil != b.perfil:
             yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
         if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a.inicio, p) + math.dist(a.fim, q) <= 2 * TOL:
@@ -853,6 +869,7 @@ def planejar(edificio, lido: dict, catalogo: dict | None = None, criterios=None)
     p.aplicar()
     p.criar()
     p.ausentes()
+    atualizar_ligacoes.comparar(p, p.envio)
     alterados = [x for x in p.alterados.values() if x.antes != x.depois]
     if any(x.tipo in ("Pilar", "Sapata") for x in alterados):       # como ao mover: a sapata que não cobre mais o pilar se solta dele
         alterados = cmd._soltar_sapatas_dos_pilares(edificio, alterados)

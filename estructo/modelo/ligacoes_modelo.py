@@ -105,9 +105,9 @@ def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
 
 _ACO = Parametro("aco", "Aço da chapa", "ASTM A36", opcoes=ACOS, grupo=CHAPA)
 _CHANFRO = _mm("chanfro", "Chanfro dos cantos", 0.0, 0.0, 500.0)
-_SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
-               "parafusos para fora do perfil."),
-           _mm("sobra_baixo", "Sobra embaixo", None, 0.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa."))
+_SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, -2000.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
+               "parafusos para fora do perfil. Negativa: a chapa acaba antes do topo."),
+           _mm("sobra_baixo", "Sobra embaixo", None, -2000.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa. Negativa: a chapa acaba antes do fundo."))
 _NO_PILAR = (Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrijecedores", ajuda="Na altura das mesas da viga que chega à mesa do pilar."),
              _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),)))
 _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", opcoes=("2", "4"), grupo=FURACAO),
@@ -144,7 +144,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _chapa(9.5), _mm("largura", "Largura", None, 30.0, ajuda="Da face do apoio à ponta da chapa."), _mm("altura", "Altura", None, 30.0),
         Parametro("lado", "Posição na alma", UM_LADO, opcoes=(UM_LADO, OUTRO_LADO, DOIS_LADOS), grupo=CHAPA),
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
-        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0), _ACO, _CHANFRO,
+        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
+        Parametro("entre_mesas", "Viga entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar: a viga entra até perto da alma. Sem marcar, "
+                  "ela para antes das mesas."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -453,6 +455,16 @@ def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
                 feito, x.problema = None, str(erro)
             pares.append((x, feito))
     return _diferenca(edificio, pares)
+
+
+def mexidas(edificio, ids) -> set[str]:
+    """Das ligações `ids`, as que já não têm no modelo as peças que elas geram: alguém trocou, tirou ou moveu uma chapa, um parafuso ou uma solda."""
+    alvo = [x for x in edificio.ligacoes_metalicas if x.id in ids]
+    if not alvo:
+        return set()
+    criados, alterados, apagados = _refeitas(edificio, alvo)
+    mudaram = {e.id for e in (*alterados, *apagados)}
+    return {x.id for x in alvo if x.id in mudaram or mudaram.intersection(x.criadas.values())}
 
 
 def _depois(edificio, dif):

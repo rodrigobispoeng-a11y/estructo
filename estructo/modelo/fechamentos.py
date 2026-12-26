@@ -25,7 +25,6 @@ MENOR_CHAPA = 0.30           # m
 NO_CANTO = 0.01              # m: faixa em que se mede a altura do canto
 SEM_AREA = 1e-3              # m²: resto menor que isto não é chapa
 MAXIMO_DE_CHAPAS = 20000
-VAO_DA_CUMEEIRA = 1.0        # m: duas terças de cumeeira a menos disto fecham-se pela cumeeira, sem chapa entre elas
 INCLINACAO_MINIMA = 0.05     # Eternit, catálogo de telhas metálicas: 5 % com recobrimento
 DOBRA = math.radians(5.0)    # duas águas que se encontram com menos giro que isto são a mesma cobertura (arco)
 
@@ -257,7 +256,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         linha[2].append((min(p[0], q[0]), max(p[0], q[0])))
     linhas.sort()
     aguas = _aguas([x[:2] for x in linhas]) if len(linhas) > 1 else []
-    curtas = [a for a in aguas if abs(linhas[a[0]][1] - linhas[a[-1]][1]) < 0.01 and abs(linhas[a[0]][0] - linhas[a[-1]][0]) < VAO_DA_CUMEEIRA]
+    curtas = [a for a in aguas if abs(linhas[a[0]][1] - linhas[a[-1]][1]) < 0.01 and abs(linhas[a[0]][0] - linhas[a[-1]][0]) < cj.VAO_DA_CUMEEIRA]
     aguas = [a for a in aguas if a not in curtas]
     if not aguas:
         raise ConjuntoInvalido("a telha precisa de duas terças da mesma água")

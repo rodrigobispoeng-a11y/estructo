@@ -66,6 +66,12 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     return [a for a in saida if len(a) > 1]
 
 
+def na_cumeeira(filas, agua) -> bool:
+    """AS.9n: o par de terças dos dois lados da cumeeira. Entre elas vai só a corrente reta."""
+    (s0, z0), (s1, z1) = filas[agua[0]], filas[agua[-1]]
+    return len(agua) == 2 and abs(z0 - z1) < 0.01 and abs(s0 - s1) < cj.VAO_DA_CUMEEIRA
+
+
 def correntes(c, v: dict, barras, grupos) -> _Barras:
     ids = set(c.base)
     for g in grupos:                                         # uma terça da macro traz todas as dela, também as que ela ganhar depois
@@ -115,7 +121,9 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         n = v["linhas"] or (1 if t1 - t0 <= DUAS_LINHAS + PERTO else 2)
         for q, agua in enumerate(_aguas(filas)):
             pontos = [(lambda t, s=filas[i][0], z=filas[i][1]: _soma((0.0, 0.0, z), (t, u), (s, w))) for i in agua]
-            _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA, v["inclinadas"] == cj.NAS_DUAS)
+            par = na_cumeeira(filas, agua)
+            _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA and not par,
+                    v["inclinadas"] == cj.NAS_DUAS and not par)
     if not saida:
         raise ConjuntoInvalido(f"as correntes precisam de duas terças do mesmo vão a até {VIZINHA:.0f} m uma da outra")
     return saida
@@ -335,7 +343,8 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
         escolhidas = sorted({*range(0, len(nela), v["cada"]), *(() if not nela else (len(nela) - 1,))})
         for i in escolhidas:
             de_cima = g.no(k, nela[i], 0.0)
-            if any(math.dist(de_cima, p) <= NA_LINHA for p in feitos):          # a cumeeira é das duas águas
+            # a cumeeira é das duas águas; com uma terça de cada lado, uma mão-francesa basta
+            if any(math.dist(de_cima, p) <= (cj.VAO_DA_CUMEEIRA if i == len(nela) - 1 and abs(de_cima[2] - p[2]) < 0.01 else NA_LINHA) for p in feitos):
                 continue
             feitos.append(de_cima)
             for j, x in enumerate(g.posicoes, 1):

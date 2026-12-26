@@ -42,6 +42,8 @@ def _galpao(porticos: int = 4):
 
 
 def _por(e, tipo, pontos=(), base=(), u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0), **valores):
+    if tipo == cj.TERCAS:                                    # as contas daqui são com uma terça só na cumeeira; com duas: test_tercas_na_cumeeira_as9n
+        valores.setdefault("cumeeira", cj.UMA)
     c = cj.ConjuntoMetalico(cj.proximo_nome(e, tipo), tipo, list(pontos), u, normal, list(base), valores)
     cm.aplicar(e, cj.lancar(e, c))
     return next(x for x in e.conjuntos_metalicos if x.id == c.id)
@@ -320,7 +322,7 @@ def test_macro_pela_vista_de_trabalho(qtbot):
     # terças clicando num banzo
     w.usar(cj.TERCAS)
     clicar((3.0, 6.81))
-    assert w.painel.resumo.text().startswith("27 barras")
+    assert w.painel.resumo.text().startswith("30 barras")        # três vãos de cinco terças por água, com uma de cada lado da cumeeira
     w.painel.botao_aplicar.click()
     assert [c.nome for c in e.conjuntos_metalicos] == ["TS1", "TR1"]
     # clicar numa barra da tesoura abre os parâmetros dela; mudar e aplicar refaz as duas macros
@@ -331,9 +333,9 @@ def test_macro_pela_vista_de_trabalho(qtbot):
     w.painel._ao_mudar()
     w.painel.botao_aplicar.click()
     assert e.conjuntos_metalicos[0].parametros["trelicado"] == "Howe"
-    assert max(b.fim[2] for b in e.barras_metalicas if b.funcao == "Terça") == pytest.approx(7.7)
+    assert max(b.fim[2] for b in e.barras_metalicas if b.funcao == "Terça") == pytest.approx(7.7 - 0.15 * 0.2 / math.sqrt(1.04), abs=1e-5)      # a 15 cm da cumeeira
     janela.desfazer_modelo()
     w.recarregar()
     assert w.painel.valores()["trelicado"] == "Pratt"
     w.painel.botao_soltar.click()
-    assert [c.nome for c in e.conjuntos_metalicos] == ["TR1"] and len(e.barras_metalicas) == 107 and not w.painel.isVisible()
+    assert [c.nome for c in e.conjuntos_metalicos] == ["TR1"] and len(e.barras_metalicas) == 110 and not w.painel.isVisible()

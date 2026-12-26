@@ -34,6 +34,7 @@ from estructo.cargas.somatorios import peso_especifico
 from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas as mistas
 from estructo.modelo.aberturas_metalicas import atravessadas
@@ -388,13 +389,15 @@ class _Pecas:
             segue = [b for b in self.chegam[self.raiz(nos[k])] if b.id not in {x.id for x in p.barras}]
             livres.append(not segue and self.raiz(nos[k]) not in self.apoiados)
         for nome, eixo in (("x", altura), ("y", largura)):
+            def seguro(k: int, eixo=eixo) -> bool:
+                # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
+                return any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
+                           and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o))
+                                or self.funcao(o) == bm.MAO and self.mao_segura(o, nos[k]))
+                           for o in self.outras(nos[k], ident)) or ident in self.banzos_de_pilar and self.segura_pilar(nos[k], {ident}, eixo)
             presos = [0.0, p.L]
             for k in range(1, len(nos) - 1):
-                # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
-                if any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
-                       and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o))
-                            or self.funcao(o) == bm.MAO and self.mao_segura(o, nos[k]))
-                       for o in self.outras(nos[k], ident)) or ident in self.banzos_de_pilar and self.segura_pilar(nos[k], {ident}, eixo):
+                if seguro(k):
                     presos.append(p.x[k])
                     if any(self.funcao(o) in ALMA and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA for o in self.outras(nos[k], ident)):
                         da_alma.add((nome, k))
@@ -404,10 +407,15 @@ class _Pecas:
             else:
                 contam = [k for k, no in enumerate(nos) if (nome, k) not in da_alma and (
                     p.x[k] in presos[1:-1] or nome == "y" and k in (0, len(nos) - 1) and self._segue_igual(no, p))]
-            self._contida(p, eixo, presos, [(p.x[k], nos[k], tv.LINHA) for k in contam], False, "Pilar" if ident in self.banzos_de_pilar else "")
             trechos = list(zip(presos, presos[1:]))
+            # AS.9n (D-3588): com uma terça de cada lado da cumeeira, é nelas que o banzo está seguro, e não na ponta entre as duas
+            entre = {k: q for k, q in ((0, 0), (len(nos) - 1, len(trechos) - 1)) if nome == "y" and k in contam and len(trechos) > 1
+                     and trechos[q][1] - trechos[q][0] < cj.VAO_DA_CUMEEIRA / 2 and not seguro(k)}
+            contam = [k for k in contam if k not in entre]
+            self._contida(p, eixo, [x for x in presos if x not in [p.x[k] for k in entre]], [(p.x[k], nos[k], tv.LINHA) for k in contam], False,
+                          "Pilar" if ident in self.banzos_de_pilar else "")
             balanco = {q for q, livre in ((0, livres[0]), (len(trechos) - 1, livres[1])) if livre}
-            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 1.0) for q, (a, b) in enumerate(trechos))
+            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 2.0 if q in entre.values() else 1.0) for q, (a, b) in enumerate(trechos))
         p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
 
     def _comprimentos(self, p: _Peca, ident: str) -> None:
@@ -428,8 +436,16 @@ class _Pecas:
         cortes = sorted(set(cortes))
         p.trechos = list(zip(cortes, cortes[1:]))
         nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
-        self._contida(p, self.eixos[p.barras[0].id][1], cortes, [(x, no, self._como(p, no)) for x, no in zip(p.x, nos) if x in cortes[1:-1]]
-                      + [(x, no, tv.LINHA) for x, no in ((0.0, nos[0]), (p.L, nos[-1])) if p.tipo == "Viga de cobertura" and self._segue_igual(no, p)])
+        presos, nas_pontas = set(cortes), {}
+        for k in (0, len(nos) - 1) if p.tipo == "Viga de cobertura" else ():
+            if self._segue_igual(nos[k], p):
+                junto = self._terca_junto(p, nos, k)
+                nas_pontas[k if junto is None else junto] = tv.LINHA
+                if junto is not None:
+                    presos = presos - {p.x[k]} | {p.x[junto]}
+        self._contida(p, self.eixos[p.barras[0].id][1], sorted(presos), [(x, no, self._como(p, no)) for k, (x, no) in enumerate(zip(p.x, nos))
+                                                                         if x in cortes[1:-1] and k not in nas_pontas]
+                      + [(p.x[k], nos[k], como) for k, como in nas_pontas.items()])
         for ponta, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)):
             segue = [b for b in self.chegam[self.raiz(no)] if b.id not in {x.id for x in p.barras}]
             if not segue and self.raiz(no) not in self.apoiados:
@@ -437,6 +453,14 @@ class _Pecas:
         k = K_FLAMBAGEM[BALANCO] if p.livre else 1.0
         p.lx, p.ly = k * p.L, k * max(b - a for a, b in p.trechos)
         self._emendada(p)
+
+    def _terca_junto(self, p: _Peca, nos, k: int) -> int | None:
+        """AS.9n (D-3588): o nó da terça desta água junto da cumeeira, quando a peça acaba entre duas terças e nada a segura na ponta."""
+        def presa(no: str) -> bool:
+            return any(self.funcao(o) not in bm.NAO_CRUZAM and abs(float(np.dot(self.direcao(o), self.eixos[p.barras[0].id][1]))) > 0.87
+                       and self._contraventada(no, self.direcao(o)) for o in self.outras(no, p.elemento.id))
+        perto = [q for q in range(1, len(nos) - 1) if abs(p.x[q] - p.x[k]) < cj.VAO_DA_CUMEEIRA / 2 and presa(nos[q])]
+        return min(perto, key=lambda q: abs(p.x[q] - p.x[k])) if perto and not presa(nos[k]) else None
 
     def _como(self, p: _Peca, no: str) -> str:
         """Por onde vai a força do ponto travado no meio da peça."""

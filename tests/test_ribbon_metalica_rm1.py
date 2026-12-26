@@ -53,7 +53,8 @@ def test_comando_novo_sem_lugar_no_arranjo_nao_some():
 DE_OUTRAS_FRENTES = {
     "metalica.abertura": "Porta ou janela", "metalica.posicao": "Posição do perfil", "metalica.conferir_modelo": "Conferir modelo",
     "metalica.telhas": "Telhas da cobertura", "metalica.telhas_parede": "Telhas da parede", "metalica.steel_deck": "Steel deck e painéis",
-    "metalica.escada": "Escada metálica", "metalica.guarda_corpo": "Guarda-corpo", "metalica.piso": "Piso metálico", "metalica.numerar": "Numerar peças",
+    "metalica.escada": "Escada metálica", "metalica.escada_marinheiro": "Escada marinheiro",
+    "metalica.escada_helicoidal": "Escada helicoidal", "metalica.laje_mista": "Laje de steel deck", "metalica.curvar": "Curvar perfil", "metalica.guarda_corpo": "Guarda-corpo", "metalica.piso": "Piso metálico", "metalica.numerar": "Numerar peças",
     "metalica.listas": "Listas e lotes", "metalica.lista_chapas": "Lista de chapas",
     "metalica.biblioteca_ligacoes": "Biblioteca de ligações"}
 

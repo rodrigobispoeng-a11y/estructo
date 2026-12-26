@@ -47,6 +47,7 @@ class Feito:
     soldas: dict = field(default_factory=dict)
     cortes: list = field(default_factory=list)
     recortes: list = field(default_factory=list)
+    comuns: list = field(default_factory=list)               # ids das chapas de outra ligação que esta usa (AS.3b)
     desvios: list = field(default_factory=list)
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
@@ -1157,14 +1158,19 @@ def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
     fazer(obra, v, f)
 
 
+def _montada(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.ligacao_montada import fazer
+    fazer(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico}
+            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico, lm.MONTADA: _montada}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
     """Tudo o que a ligação cria; `LigacaoInvalida` com o motivo quando ela não cabe."""
     v = lm.conferir(x.tipo, x.parametros)
-    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
+    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA, lm.MONTADA) else 2
     if len(x.pecas) < minimas:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
                               "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
@@ -1206,6 +1212,16 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
             t, o = todas[i]
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
         return [nova(sorted(ids, key=ordem))]
+    if tipo == lm.MONTADA:                                    # AS.3b
+        from estructo.geometria.ligacao_montada import que_formam
+        ja = [(set(x.pecas), x) for x in edificio.ligacoes_metalicas if len(x.pecas) > 1 or x.tipo == tipo]
+        saida = []
+        for pecas, extra in que_formam(edificio, ids, v):
+            nova_ = {**v, **extra}
+            if not any(p == set(pecas) and (len(pecas) > 1 or all(x.parametros.get(k) == nova_[k] for k in ("ponta", "posicao"))) for p, x in ja):
+                saida.append(nova(pecas))
+                saida[-1].parametros = nova_
+        return saida
     if tipo in lm.DE_PORTICO:
         from estructo.geometria.ligacoes_portico import pares
         return [nova(p) for p in pares(edificio, tipo, ids)]

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from estructo.modelo import ligacoes_modelo as lgm
 
 SEM_LUGAR = "estas peças já têm esta ligação, ou não a formam"
-DO_LUGAR = frozenset({"posicao"})                    # diz onde a ligação fica na peça, não como ela é
+DO_LUGAR = frozenset({"posicao", "ponta"})                    # diz onde a ligação fica na peça, não como ela é
 
 
 @dataclass
@@ -75,11 +75,14 @@ def sem_calculo(edificio) -> dict[tuple, str]:
     dona, saida = donas(edificio), {}
     segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
     for x in edificio.ligacoes_metalicas:
-        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO):
+        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO, lgm.MONTADA):
             continue
         pecas = tuple(x.pecas[:2])
         texto = f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "")
-        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO) else (pecas,))})
+        if x.tipo == lgm.MONTADA and len(x.pecas) > 2:       # cada peça com a que recebe a ligação
+            saida.update({q: texto for i in x.pecas[1:] for q in ((x.pecas[0], i), (i, x.pecas[0]))})
+            continue
+        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO, lgm.MONTADA) else (pecas,))})
     return saida
 
 
@@ -134,7 +137,7 @@ def _mesmo_lugar(a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
     if set(a.pecas) != set(b.pecas) or a.tipo != b.tipo and not {a.tipo, b.tipo} <= set(lgm.DE_EMENDA):
         return False
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes
-        return a.parametros.get("posicao") == b.parametros.get("posicao")
+        return all(a.parametros.get(k) == b.parametros.get(k) for k in DO_LUGAR)
     return True
 
 

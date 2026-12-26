@@ -46,6 +46,9 @@ def encontro_da_macro(edificio, x: lgm.LigacaoMetalica) -> bl.Encontro | None:
     perfis = [ps.perfis_da_peca(*todas[i]) for i in x.pecas]
     if not all(perfis):
         return None
+    if x.tipo == lgm.MONTADA:                                # AS.3b: o encontro inteiro está no modelo dela
+        pecas = (x.parametros.get(lgm.MODELO) or {}).get("pecas")
+        return bl.Encontro("", tuple(p["perfil"] for p in pecas) if pecas else tuple(p[0] for p in perfis))
     if x.tipo == lgm.BASE:                                   # o lance que chega ao chão
         try:
             de = gl._Obra(edificio, x).de[x.pecas[0]]  # noqa: SLF001
@@ -103,6 +106,54 @@ def da_macro(edificio, x: lgm.LigacaoMetalica, obra: str = "") -> bl.DetalheGuar
                            parametros={k: v for k, v in lgm.conferir(x.tipo, x.parametros).items() if k not in lgi.DO_LUGAR})
     d.nome = nome_sugerido(d)
     return d
+
+
+def da_montada(edificio, ids, obra: str = "") -> bl.DetalheGuardado:
+    """AS.3b: as chapas, os parafusos e as soldas soltos de um nó, como modelo. `ids`: pelo menos uma das chapas; o que está preso nela vem junto."""
+    from estructo.geometria.ligacao_montada import modelo, reunir
+    try:
+        pecas, m = modelo(edificio, ids)
+    except lgm.LigacaoInvalida as erro:
+        raise LigacaoInvalida(str(erro)) from erro
+    x = lgm.LigacaoMetalica(tipo=lgm.MONTADA, pecas=pecas, parametros={**lgm.padroes(lgm.MONTADA), lgm.MODELO: m},
+                            criadas={c.id: c.id for r in [reunir(edificio, ids)] for c in (*r.chapas, *r.parafusos)})
+    try:
+        gl.gerar(edificio, x)
+    except lgm.LigacaoInvalida as erro:                          # o modelo tem de caber no lugar de onde saiu
+        raise LigacaoInvalida(f"o modelo não se repete no próprio nó: {erro}") from erro
+    d = bl.DetalheGuardado("", lgm.MONTADA, "", [p["perfil"] for p in m["pecas"]], obra=obra, data=date.today().isoformat(), vista=_vista(edificio, x),
+                           parametros={lgm.MODELO: m})
+    d.nome = nome_sugerido(d)
+    return d
+
+
+def macro_escolhida(edificio, ids) -> lgm.LigacaoMetalica | None:
+    """A ligação do 3D quando as chapas escolhidas são todas dela, sem nada solto preso nelas: ela se guarda como macro, que se ajusta a cada lugar."""
+    from estructo.geometria.ligacao_montada import reunir
+    chapas = {c.id for c in edificio.chapas_metalicas}
+    x = next((lgm.da_peca(edificio, i) for i in ids if i in chapas), None)
+    if x is None:
+        return None
+    r = reunir(edificio, ids)
+    todas = {o.id for o in (*r.chapas, *r.parafusos, *r.soldas)}
+    return x if todas <= set(x.criadas.values()) and x.id not in lgm.mexidas(edificio, {x.id}) else None
+
+
+def montadas(edificio, b: bl.Biblioteca, ids) -> list[bl.DetalheGuardado]:
+    """Os modelos da biblioteca para as peças escolhidas: os que cabem nelas; sem nenhum, os que ainda pedem outras peças."""
+    from estructo.geometria.ligacao_montada import que_formam
+    todos, pecas = [d for d in b.detalhes if d.tipo == lgm.MONTADA and d.parametros], ps.pecas(edificio)
+    tem = [set(ps.perfis_da_peca(*pecas[i])) for i in ids if i in pecas]
+    if not tem:
+        return todos
+    ha, cabem = set().union(*tem), []
+    for d in todos:
+        try:
+            if ha.issuperset(map(str, d.perfis)) and que_formam(edificio, list(ids), na_macro(d, {}), basta_um=True):
+                cabem.append(d)
+        except lgm.LigacaoInvalida:                          # modelo estragado
+            pass
+    return cabem or [d for d in todos if len(tem) < len(d.perfis) and all(t.intersection(map(str, d.perfis)) for t in tem)]
 
 
 def _vista(edificio, x: lgm.LigacaoMetalica) -> dict:

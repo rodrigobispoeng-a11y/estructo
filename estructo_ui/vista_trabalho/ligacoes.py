@@ -26,14 +26,16 @@ from estructo_ui.vista_trabalho.biblioteca import FaixaBiblioteca, UsoDaBibliote
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
-            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
+            lgm.MONTADA: "ligacao_montada"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 COPIAR, COPIAR_VARIAS = "copiar_ligacao", "copiar_varias"          # MET.29e
@@ -112,6 +114,7 @@ class PainelLigacao(mc.PainelMacro):
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
+        self.modelo: dict = {}                          # AS.3b: o da montada à mão, que não tem campo
         self.so_do_lugar = False                        # escrava: só a posição dela se muda aqui
         self.desenho = DesenhoDaChapa()
         self.desenho.hide()
@@ -148,6 +151,8 @@ class PainelLigacao(mc.PainelMacro):
 
     def abrir(self, tipo: str, conjunto=None) -> None:
         super().abrir(tipo, conjunto)
+        if conjunto is not None and tipo == lgm.MONTADA:
+            self.como.setText("O detalhe se troca pela biblioteca. A ligação se refaz sozinha quando uma das peças muda.")
         self.botao_aplicar.show()
         self.botao_soltar.hide()                        # solta, a chapa ficaria com o perfil inteiro por cima
         self.mostrar_feito(None)
@@ -155,6 +160,17 @@ class PainelLigacao(mc.PainelMacro):
         self.trocar.hide()
         self.biblioteca.hide()                          # quem abre diz se há biblioteca
         self._travar(False)
+
+    def valores(self) -> dict:
+        return {**super().valores(), **({lgm.MODELO: self.modelo} if self.tipo == lgm.MONTADA else {})}
+
+    def _escrever(self, valores: dict) -> None:
+        self.modelo = valores.get(lgm.MODELO) or {}
+        super()._escrever(valores)
+
+    def _so_o_lugar_se_muda(self) -> bool:
+        """Se a ligação tem, na peça, um lugar que se escolhe."""
+        return not lgi.DO_LUGAR.isdisjoint(lgm.valendo(self.tipo, self.valores()))
 
     def _travar(self, so_do_lugar: bool) -> None:
         self.so_do_lugar = so_do_lugar
@@ -172,7 +188,7 @@ class PainelLigacao(mc.PainelMacro):
             if dona is not None:
                 texto += f" É o detalhe calculado de {dona.nome}: mudado aqui, deixa de ser o que foi verificado."
         else:
-            texto = f"Segue {grupo.mestre.nome}: os valores se mudam nela" + ("" if lgi.DO_LUGAR.isdisjoint(self.campos) else ", menos a posição") + "."
+            texto = f"Segue {grupo.mestre.nome}: os valores se mudam nela" + (", menos a posição" if self._so_o_lugar_se_muda() else "") + "."
             if dona is not None:
                 texto += f" As duas são o detalhe calculado de {dona.nome}; para mudar só este nó, separe-o em «Ligações do projeto»."
             else:
@@ -186,7 +202,7 @@ class PainelLigacao(mc.PainelMacro):
         self._travar(not mestre)
         if not mestre:
             self.como.setText("A ligação se refaz sozinha quando a mestre ou uma das peças muda.")
-        self.botao_aplicar.setVisible(mestre or not lgi.DO_LUGAR.isdisjoint(self.campos))
+        self.botao_aplicar.setVisible(mestre or self._so_o_lugar_se_muda())
 
     def abrir_copia(self, modelo, seguir: bool) -> None:
         """Os valores de `modelo`, para criar as cópias dele."""
@@ -403,11 +419,12 @@ class ModoLigacoes(UsoDaBiblioteca):
         """O desenho, a prévia no edifício e a conta do que o painel vai criar."""
         if not self.tipo_da_ligacao and self.ligacao is None:
             return
-        from estructo.geometria.ligacoes_metalicas import gerar
+        from estructo.geometria.ligacoes_metalicas import gerar, muitas
         painel, previa, feito, pode, texto = self.painel_ligacao, [], None, False, ""
-        self._seguir_a_biblioteca()
         try:
-            dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
+            with muitas(self.edificio, len(self.selecao)):
+                self._seguir_a_biblioteca()
+                dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
             prontas = [e.objeto if e.objeto is not None else e.depois for e in (*dif.criados, *dif.alterados)]
             ligacoes = [o for o in prontas if isinstance(o, lgm.LigacaoMetalica)] or [self.ligacao]
             feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))

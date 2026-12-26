@@ -822,6 +822,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
+    from estructo.analitico import cargas_nas_barras                                             # MET.35
+    nas_pecas, pontuais = cargas_nas_barras.no_portico(edificio, snap, geo, diag)
+    momentos += pontuais
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
     from estructo.analitico.empuxo_carga import cargas_de_empuxo
@@ -842,7 +845,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
     nodais += _empuxo_das_escadas(projeto, edificio, snap, diag)                                 # K.9d4, D-2801
     nodais += barras_soltas.cargas_dos_nos(edificio, snap)                                       # MET.20g
-    carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
+    carregado = _com_cargas(snap, [*cargas, *nas_pecas], diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                             usuario=_casos_do_usuario(projeto, edificio),
                             excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
                             empuxos=sorted({c.caso for c in empuxos}))
@@ -3304,7 +3307,7 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
         juntas[c.id].append(c)
-    unicas = [replace(v[0], q=(0.0, 0.0, math.fsum(x.q[2] for x in v))) for v in juntas.values()]   # A2: soma exata, sem depender da ordem
+    unicas = [replace(v[0], q=tuple(math.fsum(x.q[k] for x in v) for k in range(3))) for v in juntas.values()]   # A2: soma exata, sem depender da ordem
     diagnosticos = tuple(sorted(set(snap.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     ordem = ct.ordem_de_cargas(snap)                    # A2: pela geometria de quem recebe, não pelo id

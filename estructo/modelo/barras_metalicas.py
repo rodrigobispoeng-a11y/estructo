@@ -43,6 +43,7 @@ class BarraMetalica:
     revisao: int = 0
     so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
 
     @property
     def comprimento(self) -> float:
@@ -51,7 +52,8 @@ class BarraMetalica:
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
-    return construir(BarraMetalica, dados, "barra")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(BarraMetalica, com_cargas(dados, construir), "barra")
 
 
 def validar_barra(b: BarraMetalica, base: str) -> list:
@@ -83,6 +85,9 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("angulo", "giro da seção inválido.")
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if b.cargas_3d:
+        from estructo.modelo.cargas_3d import problemas_da_peca
+        saida += problemas_da_peca(b, base, "barra", b.comprimento if validos else None)
     return saida
 
 
@@ -194,7 +199,7 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes = eixos_locais(b.inicio, b.fim, b.angulo)[1]
-    p0 = ponto((0.0, 0.0))
+    p0, locais = ponto((0.0, 0.0)), eixos_locais(b.inicio, b.fim, b.angulo)
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
         b.angulo = -b.angulo
@@ -203,3 +208,10 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
+    if b.cargas_3d:                                     # MET.35
+        from estructo.modelo.cargas_3d import transformar
+
+        def levar(v):
+            q = ponto(v)
+            return q[0] - p0[0], q[1] - p0[1]
+        transformar(b.cargas_3d, locais, eixos_locais(b.inicio, b.fim, b.angulo), levar, espelho)

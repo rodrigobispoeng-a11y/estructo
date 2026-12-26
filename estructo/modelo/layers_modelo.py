@@ -146,6 +146,7 @@ def dos_elementos(edificio) -> dict[str, str]:
     from estructo.modelo.rampas_lancamento import em_rampa
     mapa = {p.id: "pilares" for p in edificio.pilares}
     mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
+    mapa.update((c.id, "cargas") for c in edificio.cargas_de_plano)              # MET.35
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:

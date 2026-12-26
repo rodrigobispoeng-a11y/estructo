@@ -97,7 +97,7 @@ def _sem_desenho(classe_e_campos, fora=()):
     `fora`; nas exceções do pavimento-tipo, também sem os campos de desenho (como `processamento.sem_desenho`)."""
     from estructo.processamento import CAMPOS_DE_DESENHO
     classe, campos = classe_e_campos
-    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora}
+    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora and (v or k != "cargas_3d")}
     if isinstance(limpo.get("excecoes"), dict):
         limpo["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in limpo["excecoes"].items()}
@@ -120,6 +120,8 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
         if nos := campos.pop("nos_metalicos", None):                     # MET.20g
             campos["nos_metalicos"] = [_sem_desenho(n) for n in nos]
+        if planos := campos.pop("cargas_de_plano", None):                # MET.35
+            campos["cargas_de_plano"] = [_sem_desenho(c) for c in planos]
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

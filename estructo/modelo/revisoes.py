@@ -58,7 +58,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     if copiar:
         dados = copy.deepcopy(dados)
     e = dados["edificio"]
-    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", [])]
+    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", []), *e.get("cargas_de_plano", [])]
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -87,6 +87,8 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
         e["barras_metalicas"] = sorted(e["barras_metalicas"], key=lambda d: d["id"])
     if "nos_metalicos" in e:                                 # MET.20g
         e["nos_metalicos"] = sorted(e["nos_metalicos"], key=lambda d: d["id"])
+    if "cargas_de_plano" in e:                               # MET.35
+        e["cargas_de_plano"] = sorted(e["cargas_de_plano"], key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):

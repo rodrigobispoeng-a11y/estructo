@@ -40,6 +40,7 @@ from estructo.modelo import peso_pecas
 from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo.nos_metalicos import NoMetalico
 
 CASOS = ("PP", "Permanente", "Variável")
@@ -172,6 +173,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                 for c in no.cargas:
                     if c.fz:
                         s.parcelas.append(Parcela(_caso(edificio, c), no.id, no.nome, "carga no nó", c.fz, 1.0, c.fz))
+    _nas_pecas(edificio, pavimento_id, ocorrencia, s)                                    # MET.35
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -294,6 +296,36 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     return s
 
 
+def _nas_pecas(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:
+    """MET.35: a parte vertical das cargas lançadas nas peças e em planos. Com `parte`, porque vão ao pórtico pela posição."""
+    com = {x.id: x for x in c3.com_carga(edificio)}
+    for caminho in c3.caminhos(edificio) if com else ():
+        peca = com.get(caminho.id)
+        if peca is None:
+            continue
+        if caminho.tipo == "Viga":
+            meu = (caminho.pavimento_id, caminho.ocorrencia) == (pavimento_id, ocorrencia)
+        else:
+            topo = max(p[2] for t in caminho.trechos for p in (t.a, t.b))
+            meu = ocorrencia == 1 and pavimento_da_cota(edificio, topo) == pavimento_id
+        for c in peca.cargas_3d if meu else ():
+            kn = 0.0
+            for k, t in enumerate(caminho.trechos):
+                v = c3.vetor(c, caminho.eixos(k))
+                if c.tipo == c3.CONCENTRADA:
+                    kn += -v[2] * c.valor if t.s0 <= c.inicio and (c.inicio < t.s1 or k == len(caminho.trechos) - 1 and c.inicio <= t.s1 + c3.PLANO) else 0.0
+                elif c.tipo != c3.MOMENTO:
+                    pedacos = (c3._recortado(q, t.s0, t.s1) for q in c3.trechos(c, caminho.comprimento))  # noqa: SLF001
+                    kn += -v[2] * c3.fator_projetado(c, t.eixo) * sum((q[1] + q[3]) / 2 * (q[2] - q[0]) for q in pedacos if q is not None)
+            if abs(kn) > 1e-9:
+                s.parcelas.append(Parcela(_caso(edificio, c), peca.id, peca.nome, f"carga {c.tipo.lower()} na peça", kn, 1.0, kn, "peca"))
+    for c in edificio.cargas_de_plano if ocorrencia == 1 else ():
+        area = c3.area(c.pontos)
+        q = -c3.vetor_do_plano(c)[2] * c.valor * c3.fator_do_plano(c)
+        if abs(q) > 1e-9 and pavimento_da_cota(edificio, max(p[2] for p in c.pontos)) == pavimento_id:
+            s.parcelas.append(Parcela(_caso(edificio, c), c.id, c.nome, "carga em plano", q, area, q * area, "plano"))
+
+
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
     v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
@@ -332,7 +364,7 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
     nomes = {}
     for _onde, dono, c in cargas_do_edificio(edificio):
-        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico):           # a do nó não tem descrição lançada
+        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico) and not isinstance(c, (c3.CargaNaBarra, c3.CargaDePlano)):       # estas não têm descrição lançada
             nomes[id(c)] = caso_da_carga(edificio, c).nome
     if not nomes:
         return

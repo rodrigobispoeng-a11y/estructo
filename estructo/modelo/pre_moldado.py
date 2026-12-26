@@ -77,9 +77,12 @@ def sem_dados_inativos(dados: dict) -> dict:
     if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
     else:                                            # MET.21h: o nome do grupo só organiza a edição
-        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil"} for b in dados["barras_metalicas"]]}
+        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (v or k != "cargas_3d")}
+                                              for b in dados["barras_metalicas"]]}
     if not dados.get("nos_metalicos"):               # MET.20g
         dados = {k: v for k, v in dados.items() if k != "nos_metalicos"}
+    if not dados.get("cargas_de_plano"):             # MET.35
+        dados = {k: v for k, v in dados.items() if k != "cargas_de_plano"}
     if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
         dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:

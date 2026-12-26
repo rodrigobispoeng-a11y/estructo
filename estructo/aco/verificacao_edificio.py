@@ -22,6 +22,7 @@ from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.analitico import cargas_nas_barras
 from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
@@ -129,6 +130,7 @@ class _Peca:
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
     lances: tuple[tuple[str, int], ...] = ()
+    carga_no_vao: bool = False              # MET.35: carga lançada que não segue o eixo da peça
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
 
     @property
@@ -559,7 +561,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if s.forma == "L":
         b = p.elemento
         if not (getattr(b, "articulada_inicio", False) and getattr(b, "articulada_fim", False)) or \
-                getattr(b, "carga_permanente", 0.0) or getattr(b, "carga_variavel", 0.0):
+                getattr(b, "carga_permanente", 0.0) or getattr(b, "carga_variavel", 0.0) or p.carga_no_vao:
             raise ba.NaoPrevisto("flexão de cantoneira: só verifica rotulada nas duas pontas e sem carga no vão")
         mx, my, vx, vy = (np.zeros_like(n) for _ in range(4))
         avisos.append("A flexão do peso próprio da cantoneira não está na conta.")
@@ -676,6 +678,9 @@ class Verificador:
         um = next(iter(resultados.values()))
         self._juncoes = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS)
         self.pecas = self._juncoes.todas()
+        com = cargas_nas_barras.fora_do_eixo(snap)
+        for p in self.pecas:
+            p.carga_no_vao = any(b.id in com for b in p.barras)
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
         if not self.pecas:

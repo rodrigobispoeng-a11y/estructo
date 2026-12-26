@@ -605,6 +605,7 @@ class Pilar:
     morre_pavimento_id: str = ""       # planta em cujo nível morre (chega o último lance; D-590)
     lances: list[LancePilar] = field(default_factory=list)
     grupo_perfil: str = ""             # MET.21h: pilares de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde a base
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
@@ -729,6 +730,7 @@ class Viga:
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o 1º ponto
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
@@ -2126,7 +2128,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
         barras[antigo] = b.id
-    for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
+    for x in (*getattr(edificio, "nos_metalicos", ()), *getattr(edificio, "cargas_de_plano", ())):     # MET.20g e MET.35
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
@@ -2331,7 +2333,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto.get("estiramento"), list) and len(bruto["estiramento"]) == 3:     # D-576
         bruto["estiramento"] = tuple(bruto["estiramento"])
-    return construir(Pilar, bruto, "pilar")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(Pilar, com_cargas(bruto, construir), "pilar")
 
 
 def _pontos_do_arquivo(valor: Any) -> Any:
@@ -2489,7 +2492,8 @@ def validar_impacto_pilar(c: Any, base: str, pilares_ids) -> list:
 
 
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
-    return construir(Viga, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "viga")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(Viga, com_cargas(_cargas_do_arquivo(_geometria_do_arquivo(dados), construir), construir), "viga")
 
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
@@ -2780,6 +2784,9 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     for campo in ("flambagem_x", "flambagem_y"):
         if not _positivo(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: coeficiente de flambagem deve ser maior que zero."))
+    if pilar.cargas_3d:                                   # MET.35
+        from estructo.modelo import cargas_3d
+        p.extend(cargas_3d.problemas_da_peca(pilar, base, "pilar"))
     if not pilar.detalhar:
         p.append(Problema(AVISO, f"{base}.detalhar", f"{nome}: marcado para não detalhar."))
     return p
@@ -2847,6 +2854,9 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.cobrimento is not None and not _positivo(viga.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
     p.extend(validar_geometria_viga(viga, base))
+    if viga.cargas_3d:                                    # MET.35
+        from estructo.modelo import cargas_3d
+        p.extend(cargas_3d.problemas_da_peca(viga, base, "viga"))
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p

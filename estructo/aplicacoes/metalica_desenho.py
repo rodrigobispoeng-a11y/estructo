@@ -340,6 +340,11 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
+def _chegam_no_meio(m, para, diagonais) -> bool:
+    """Alguma diagonal parte do ponto `m` para o lado de `para`."""
+    return any(math.dist(m, a) < 0.02 and (b[0] - a[0]) * para[0] + (b[1] - a[1]) * para[1] > 0 for q in diagonais for a, b in (q, q[::-1]))
+
+
 def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     """A tesoura ou o pilar treliçado no plano dele: as barras com o número da posição e o quadro ao lado."""
     x: fb.Trelica = marca.peca
@@ -363,6 +368,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         grupos.setdefault((barra.funcao, barra.perfil, _corte_da_barra(x, barra)), []).append((chave, barra))
     numero = {id(q[1]): i for i, (_c, lista) in enumerate(grupos.items(), 1) for q in lista}
     ja, oc = set(), mv.Ocupado()
+    diagonais = [(plano(b.inicio), plano(b.fim)) for _k, b in x.barras if b.funcao == "Diagonal"]
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
         largura, altura = (p.b, p.h)
@@ -381,8 +387,11 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
                 oc.reta(p1, p2)
         _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
         oc.reta((x0, y0), (x1, y1))
-        m = ((x0 + x1) / 2, (y0 + y1) / 2)
+        k = 0.30 if x.cruzadas and barra.funcao == "Diagonal" else 0.5             # longe do cruzamento do X
+        m = (x0 + k * (x1 - x0), y0 + k * (y1 - y0))
         fora = (meia + 1.9 * t) * (1 if ny >= 0 else -1) * (-1 if barra.funcao == "Banzo inferior" else 1)
+        if barra.funcao == "Montante" and _chegam_no_meio(m, (nx * fora, ny * fora), diagonais):        # no K, do lado sem diagonais
+            fora = -fora
         centro = (m[0] + nx * fora, m[1] + ny * fora)
         f.prim(N_MARCA, "Círculo", [centro], raio=1.3 * t)
         f.texto(N_MARCA, str(numero[id(barra)]), centro)
@@ -426,6 +435,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
                               for c, q in lista])[1])
     notas = ["Comprimento de corte pela ponta mais comprida; pontas: ângulo entre o corte e o eixo da barra. Solda de filete em todo o contorno dos encontros.",
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
+             *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else [])]
     for k, nota in enumerate(notas):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 2.0 * k) * t), alinhar="esquerda")

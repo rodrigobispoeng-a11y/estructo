@@ -131,6 +131,7 @@ class _Obra:
     def __init__(self, edificio, x: lm.LigacaoMetalica) -> None:
         from estructo.geometria.pecas_de_aco import prismas
         self.e, self.x = edificio, x
+        self.lados: dict = {}
         self.todas = ps.pecas(edificio)
         if not x.pecas or any(i not in self.todas for i in x.pecas):
             raise LigacaoInvalida("uma das peças desta ligação não existe mais")
@@ -938,10 +939,9 @@ def _da_reta(q, p) -> float:
 def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
-    X = _uni(np.cross(Y, N))
-    if X @ a < 0:
-        X, N = -X, -N
-    desvio = v["desvio"] if N @ np.cross(a, Y) > 0 else -v["desvio"]
+    X, desvio = _uni(np.cross(Y, N)), v["desvio"]
+    if X @ a < 0:                                            # a do outro lado do perfil: o deslocamento é para o mesmo lado das duas
+        X, N, desvio = -X, -N, -desvio
     t, d_furo = v["espessura"], _d(v)
     d = d_furo[0]
     soldada = v["prender"] == lm.SOLDADA
@@ -970,7 +970,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             trechos = [sorted((ws[j], ws[(j + 1) % len(ws)])) for j in range(len(ws))
                        if abs(ns[j] - extremo) < 0.05 and abs(ns[(j + 1) % len(ns)] - extremo) < 0.05]
             faces[lado] = max(trechos, key=lambda c: c[1] - c[0]) if trechos else (0.0, 0.0)
-        lado = {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"]) or max((1, -1), key=lambda x: faces[x][1] - faces[x][0])
+        lado = int(math.copysign(1.0, float(obra.lados[i] @ N))) if i in obra.lados else {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"]) or max((1, -1), key=lambda x: faces[x][1] - faces[x][0])
         contato = faces[lado]
         if contato[1] - contato[0] < CONTATO_MINIMO:
             raise LigacaoInvalida(f"{obra.nome(i)} não tem face plana para encostar na chapa " +
@@ -1106,14 +1106,17 @@ _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.S
             lm.ENRIJECEDORES: _enrijecedores}
 
 
-def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
-    """Tudo o que a ligação cria; `LigacaoInvalida` com o motivo quando ela não cabe."""
+def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None) -> Feito:
+    """Tudo o que a ligação cria; `LigacaoInvalida` com o motivo quando ela não cabe. `lados`: na chapa de nó, barra → direção, no edifício, do lado
+    da chapa em que ela fica, no lugar do parâmetro."""
     v = lm.conferir(x.tipo, x.parametros)
     minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
     if len(x.pecas) < minimas:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha as peças da ligação")
     f = Feito()
-    _DO_TIPO[x.tipo](_Obra(edificio, x), v, f)
+    obra = _Obra(edificio, x)
+    obra.lados = lados or {}
+    _DO_TIPO[x.tipo](obra, v, f)
     return f
 
 

@@ -112,7 +112,7 @@ def _dos_parafusos(n: mc.No, q: np.ndarray) -> np.ndarray:
 def _origem(n: mc.No) -> np.ndarray:
     """O ponto do nó que não depende do lado da cabeça dos parafusos, que a montagem escolhe."""
     meio = np.mean([b.meio for b in n.parafusos], 0)
-    if n.tipo == mc.DE_BARRA:
+    if n.tipo in mc.DAS_BARRAS:
         return n.ponto
     if n.tipo == mc.EMENDA:                                  # no plano em que as duas se encostam
         faces = []
@@ -146,8 +146,8 @@ def _forma(n: mc.No) -> _Forma:
     dirs = [direcao(v, meio) for v in chegam]
     for v, d in zip(chegam, dirs):
         pontos["chega", *_da_peca(v)].append(meio + BRACO * d)
-    ao_longo = n.eixo_do_apoio if n.tipo == mc.DE_BARRA else _eixo_junto(n.apoio, meio)[0]
-    if n.tipo in (mc.NA_VIGA, mc.DE_BARRA):
+    ao_longo = n.eixo_do_apoio if n.tipo in mc.DAS_BARRAS else _eixo_junto(n.apoio, meio)[0]
+    if n.tipo in (mc.NA_VIGA, *mc.DAS_BARRAS):
         pontos["apoio",] += [meio + BRACO * k * ao_longo for k in (1, -1)]
     pontos = {k: _com(v) for k, v in pontos.items()}
     perto = {k: np.ones(len(v), bool) for k, v in pontos.items()}
@@ -171,7 +171,7 @@ def _forma(n: mc.No) -> _Forma:
             pontos[k], perto[k] = q[d < alcance], d[d < alcance] < EM_VOLTA
     pontos = {k: v - np.append(meio, 0.0) for k, v in pontos.items()}
     quantos = tuple(sorted((k, len(v)) for k, v in pontos.items() if k[0] in ("parafuso", "chega")))
-    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo == mc.DE_BARRA else _da_peca(n.apoio)
+    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo == mc.DE_BARRA else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
@@ -242,7 +242,7 @@ def comparar(a: _Forma, b: _Forma) -> int:
     return 0
 
 
-ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4}
+ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5}
 
 
 def _lugar(n: mc.No) -> tuple:
@@ -288,7 +288,8 @@ def titulo(t: Tipo) -> tuple[str, str]:
     return f"{t.nome} ({t.quantidade}X)", f"SENDO {e} ESPELHADO{'S' if e > 1 else ''}" if e else ""
 
 
-LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga", mc.DE_BARRA: "Contraventamento"}
+LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga", mc.DE_BARRA: "Contraventamento",
+           mc.CRUZAMENTO: "Cruzamento do X"}
 
 
 def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
@@ -298,7 +299,8 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
     saida = []
     for t in lista:
         n = t.nos[0]
-        bs = Counter((b.nome, b.comprimento) for b in n.parafusos)
-        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
-                      " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))])
+        bs = Counter((b.nome, b.comprimento) for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra))
+        presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
+        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
+                      presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])
     return saida

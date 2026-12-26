@@ -129,9 +129,12 @@ def recortada(cena: mc.Cena, janela: Janela | None, ids=None) -> mc.Cena:
     ficam = [(b, replace(b, pecas=[novas[id(p)] for p in b.pecas if id(p) in novas])) for b in cena.parafusos
              if fica(b.meio) and any(id(p) in novas for p in b.pecas)]
     saida.parafusos = [x for _b, x in ficam]
+    das_soldas = [(b, replace(b, pecas=[novas[id(p)] for p in b.pecas], chapa=next((c for c in novas[id(b.pecas[0])].corpos if c.dados is b.chapa.dados), b.chapa)))
+                  for b in cena.soldas if fica(b.meio) and all(id(p) in novas for p in b.pecas)]
+    saida.soldas = [x for _b, x in das_soldas]
     if cena.nomes:                                          # o nome do nó (MET.28) fica com cada parafuso dele que aparece
         do_no = {id(b): cena.nomes[n.chave] for n in mc.nos(cena) if n.chave in cena.nomes for b in n.parafusos}
-        saida.nomes = {id(x): do_no[id(b)] for b, x in ficam if id(b) in do_no}
+        saida.nomes = {id(x): do_no[id(b)] for b, x in (*ficam, *das_soldas) if id(b) in do_no}
     pes = [p.ponto(p.s0) for p in cena.pilares if id(p) in novas]
 
     def sob(c) -> bool:
@@ -444,7 +447,7 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         ml._no_pilar(f, oc, n)
         return f, "VISTA SUPERIOR EM CORTE"
     if n is not None and n.tipo != mc.NO_PILAR and qual == vd.FRONTAL:
-        ml._contraventamento(o, f, oc, n, False) if n.tipo == mc.DE_BARRA else ml._em_vista(f, oc, n)
+        ml._contraventamento(o, f, oc, n, False) if n.tipo == mc.DE_BARRA else ml._cruzamento(o, f, oc, n) if n.tipo == mc.CRUZAMENTO else ml._em_vista(f, oc, n)
         return f, "VISTA FRONTAL"
     frente, lado = horizontais(lugar)
     if qual == vd.SUPERIOR:
@@ -511,7 +514,7 @@ def _vista_do_no(f: _Folha, oc, o, cena: mc.Cena, vista, lugar: Lugar, x, y) -> 
     for comp in sorted({b.comprimento for b in bs}):       # uma chamada para cada comprimento, no parafuso dele
         iguais = [b for b in bs if b.comprimento == comp]
         b = min(iguais, key=lambda b: (round(float((b.p - ref) @ y)), -float((b.p - ref) @ x)))
-        q = b.p + b.d * mv.pega(b) / 2 - ref
+        q = b.p + b.d * (0.0 if isinstance(b, mc.SoldaDaBarra) else mv.pega(b) / 2) - ref
         chamadas.append((ml._textos(iguais), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45, -1.0])))
     if bs:
         _cotas_dos_furos(f, oc, bs, meus, ref, x, y)

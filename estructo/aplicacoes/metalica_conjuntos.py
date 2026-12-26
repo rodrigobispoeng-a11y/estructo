@@ -1007,10 +1007,11 @@ def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
         while j < comeco + n and igual[j % n]:
             j += 1
         if j - k >= 3:
-            a, b, c = (np.array(contorno[i % n]) for i in (k, (k + j) // 2, j))
-            u, v = b - a, c - a
-            area = abs(u[0] * v[1] - u[1] * v[0]) / 2
-            arcos.append((tuple(map(float, b)), float(math.dist(a, b) * math.dist(b, c) * math.dist(c, a) / (4 * area))))
+            q = np.array([contorno[i % n] for i in range(k, j + 1)], float)
+            meio = q[len(q) // 2]
+            r = q - meio                                                     # a circunferência que melhor passa por todos, por causa dos décimos
+            u, v, w = np.linalg.lstsq(np.c_[2 * r, np.ones(len(r))], (r * r).sum(axis=1), rcond=None)[0]
+            arcos.append((tuple(map(float, meio)), math.sqrt(w + u * u + v * v)))
             fora |= {i % n for i in range(k, j + 1)}
         k = j + 1
     return arcos, [p for i, p in enumerate(contorno) if i not in fora]

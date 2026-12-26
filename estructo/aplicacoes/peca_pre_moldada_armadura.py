@@ -16,6 +16,7 @@ from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes.ligacoes_do_pilar import nas_pecas
+from estructo.colisao import pilar_pre_3d as pp3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
@@ -370,7 +371,8 @@ def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "
     doc.multiplicador = len(membros)
     doc.aplicacao = {"tipo": APLICACAO, "pilar": primeiro.peca.nome, "peca_pre_moldada": True, "formato": FORMATO_TQS,
                      "escala": E, "escala_secao": S, "titulo": marca, "marca": marca, "forma_ao_lado": com_forma,
-                     "pecas": [m.peca.nome for m in membros], "comprimento": round(primeiro.peca.comprimento, 6),
+                     "pecas": [m.peca.nome for m in membros], "elementos": [m.peca.elemento_id for m in membros],
+                     "modelo_3d": pp3.dados(primeiro), "comprimento": round(primeiro.peca.comprimento, 6),
                      "icamento": [{"fase": v.fase.nome, "face": v.face, "msd": round(v.msd, 3), "mrd": round(v.mrd, 3),
                                    "sigma": round(v.sigma, 1), "limite": v.limite} for v in a.verificacoes],
                      "objetos": [o.id for o in d.objetos]}

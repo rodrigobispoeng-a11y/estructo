@@ -22,6 +22,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
@@ -29,6 +30,7 @@ SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
+PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
@@ -149,17 +151,20 @@ class BarrasSoltas:
 
     def _nas_mesas(self) -> None:
         """D-3149: a mão-francesa que chega à mesa de baixo da viga de alma cheia liga ao eixo dela por braço rígido."""
-        from estructo.modelo.perfis_metalicos import perfil
-        cheias = [(b, perfil(b.perfil).h / 2000 + FOLGA) for b in self.barras if b.funcao == "Viga de cobertura"]
+        cheias = [b for b in self.barras if b.funcao == "Viga de cobertura"]
+
+        def longe(b, x: float) -> tuple[float, bool]:        # da ponta ao eixo do perfil, e se ela está na altura dele
+            t = bm.fracao(b, x)
+            d = math.dist(ponta, _soma(_em(b.inicio, b.fim, x), bm.deslocamento(b, t)))
+            return d, d <= na_altura(perfil(b.perfil), t).h / 2000 + FOLGA
         for m in self.barras if cheias else ():
             if m.funcao != bm.MAO:
                 continue
             ponta, s = (m.inicio, 0.0) if m.inicio[2] < m.fim[2] else (m.fim, m.comprimento)
-            perto = [(math.dist(ponta, _em(b.inicio, b.fim, x)), k, x) for k, (b, meia) in enumerate(cheias)
-                     if math.dist(ponta, _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))) <= meia]
+            perto = [(d, k, x) for k, b in enumerate(cheias) for x in (_abscissa(ponta, b.inicio, b.fim),) for d, dentro in (longe(b, x),) if dentro]
             if perto:
                 _d, k, x = min(perto)
-                self.na_mesa[(m.id, s)] = (cheias[k][0], self._corte(cheias[k][0], x))
+                self.na_mesa[(m.id, s)] = (cheias[k], self._corte(cheias[k], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
         cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA
@@ -199,6 +204,8 @@ class BarrasSoltas:
             for s in (s for trecho in bm.trechos_duplos(b) for s in trecho):
                 if min(abs(c - s) for c in self.cortes[b.id]) > FOLGA:
                     self.cortes[b.id].append(ct.arred(s))
+        inteiras = {b.id for b in self.barras if len(self.cortes[b.id]) == 2}                # sem outra peça entre as pontas
+        self._partir_variaveis()
         inst = {i.pavimento_id: i for i in reversed(g.instancias)}
         nos = {}
         for b in self.barras:
@@ -222,11 +229,11 @@ class BarrasSoltas:
             if no not in outros and no not in self.no_chao and all(a for _b, _s, a in quem):
                 # de preferência a que está engastada na outra ponta ou passa inteira por outro nó: a terça articulada nas duas giraria com o nó
                 usadas = {i for i, _s in presas}
-                presas.add(min(quem, key=lambda q: (rotulada[q[0]] and len(self.cortes[q[0]]) == 2, q[0] in usadas))[:2])
+                presas.add(min(quem, key=lambda q: (rotulada[q[0]] and q[0] in inteiras, q[0] in usadas))[:2])
         # a diagonal com outra peça ligada entre as pontas tem de levar a carga dela: não afrouxa
         # os nós das correntes que não são nem horizontais nem de prumo
         seguros = {nos[(b.id, s)] for b in self.barras if b.funcao == bm.CORRENTE and 0.05 < abs(b.fim[2] - b.inicio[2]) / b.comprimento < 0.95 for s in self.cortes[b.id]}
-        em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
+        em_x = {i for i, j in bm.pares_em_x(g.ed).items() if i in inteiras and j in inteiras}
         excentricas = EXCENTRICIDADE in g.par and g.p(EXCENTRICIDADE) >= 0.5
         from estructo.modelo.encosto_longarinas import do_edificio
         por_fora = do_edificio(g.ed) if excentricas else []
@@ -244,15 +251,19 @@ class BarrasSoltas:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
             pecas = bm.pecas_da_linha(b)
-            fora = bm.deslocamento(b) if excentricas else (0.0, 0.0, 0.0)          # MET.32 (D-3390): da linha ao eixo do perfil
+            variavel = bool(perfil(b.perfil).alturas)
+
+            def no_eixo(s, b=b):                             # MET.32 (D-3390): da linha ao eixo do perfil
+                p = _em(b.inicio, b.fim, s)
+                return _soma(p, bm.deslocamento(b, bm.fracao(b, s))) if excentricas else p
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
                 off_i, off_j = (g.offset(n, _menos(p, g.xyz(n)), "eixo_barra", p, "barra_fora_do_no")
-                                for n, p in ((ni, _soma(_em(b.inicio, b.fim, s0), fora)), (nj, _soma(_em(b.inicio, b.fim, s1), fora))))
+                                for n, p in ((ni, no_eixo(s0)), (nj, no_eixo(s1))))
                 perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas
-                g.barra("portico", ni, nj, altura, g.secao_de_aco(perfis[0]), g.material_do_aco(),
+                g.barra("portico", ni, nj, altura, g.secao_de_aco(perfis[0], ct.arred(bm.fracao(b, (s0 + s1) / 2)) if variavel else None), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else
@@ -381,6 +392,16 @@ class BarrasSoltas:
             g.elo(no, centro, [(pilar, 0, 1)], ct.BASE_TRELICADO)
         antes = next(v for v in g.vinculos if v.no == nos[0])
         g.vinculos = [v for v in g.vinculos if v.no not in nos] + [replace(antes, id=ct.id_curto("V", centro), no=centro)]
+
+    def _partir_variaveis(self) -> None:
+        """AS.4b: nós ao longo da barra de altura variável, com a seção do meio de cada trecho."""
+        for b in self.barras:
+            if not perfil(b.perfil).alturas:
+                continue
+            cortes = sorted(self.cortes[b.id])
+            for s0, s1 in zip(cortes, cortes[1:]):
+                n = max(1, math.ceil((s1 - s0) * PEDACOS / b.comprimento - 1e-6))
+                self.cortes[b.id] += [ct.arred(s0 + (s1 - s0) * k / n) for k in range(1, n)]
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

@@ -316,6 +316,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and catalogo()[x].alturas:
+            raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
             if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or p.inteiro and x != int(x):
                 raise ConjuntoInvalido(f"{p.rotulo}: valor inválido")
@@ -427,6 +429,8 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
                 saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)), n if deitada else None)
+                if nome == "BI" and not deitada and perfil.startswith("2L"):          # AS.4a: as costas para dentro da tesoura, como no de cima
+                    saida[f"{r}{nome}{k}"].angulo = math.pi
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:
             if papel == "Montante":
@@ -644,20 +648,20 @@ def _como_pilar(ident: str, nome: str, pe, barras, u, nasce: str, plantas: list[
                  morre_pavimento_id=plantas[-1], lances=[LancePilar(i, b=round(lado_b, 6), h=round(lado_h, 6)) for i in plantas])
 
 
-def _contorno_da_barra(b) -> list[tuple[float, float]]:
-    """O perfil na planta, no pé da barra."""
-    from estructo.modelo.perfis_metalicos import contorno, perfil
+def _contornos_da_barra(b) -> list[list[tuple[float, float]]]:
+    """O perfil na planta, no pé da barra; os dois, no de dupla cantoneira."""
+    from estructo.modelo.perfis_metalicos import contornos, perfil
     _x, larg, alt = bm.eixos_locais(b.inicio, b.fim, b.angulo)
-    return [_soma(_pe_e_topo(b)[0], (u, larg), (v, alt))[:2] for u, v in contorno(perfil(b.perfil))]
+    return [[_soma(_pe_e_topo(b)[0], (u, larg), (v, alt))[:2] for u, v in c.contorno] for c in contornos(perfil(b.perfil))]
 
 
 def contornos_dos_banzos(q: PilarTrelicado) -> list[list[tuple[float, float]]]:
-    """O contorno de cada banzo na planta."""
-    return [_contorno_da_barra(b) for b in q.banzos]
+    """O contorno de cada banzo na planta; os dois, no de dupla cantoneira."""
+    return [c for b in q.banzos for c in _contornos_da_barra(b)]
 
 
-def contorno_do_prumo(q: Prumo, cota: float) -> list[tuple[float, float]]:
-    return _contorno_da_barra(q.barra_em(cota))
+def contornos_do_prumo(q: Prumo, cota: float) -> list[list[tuple[float, float]]]:
+    return _contornos_da_barra(q.barra_em(cota))
 
 
 def perfis_do_pilar(edificio, pilar, pavimento_id: str) -> list[list[tuple[float, float]]]:
@@ -670,7 +674,7 @@ def perfis_do_pilar(edificio, pilar, pavimento_id: str) -> list[list[tuple[float
             return contornos_dos_banzos(q)
     prumo = next((q for q in prumos_da_fundacao(edificio) if q.id == pilar.id), None)
     if prumo is not None:
-        return [contorno_do_prumo(prumo, prumo.pe[2])]
+        return contornos_do_prumo(prumo, prumo.pe[2])
     lances = getattr(pilar, "lances", None) or []
     lance = next((lc for lc in lances if lc.pavimento_id == pavimento_id), lances[0] if lances else None)
     return [list(contorno_do_pilar(pilar, lance))] if lance is not None and getattr(lance, "perfil", "") else []

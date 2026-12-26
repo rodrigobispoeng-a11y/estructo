@@ -319,7 +319,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
 def _figuras_dos_trelicados(edificio, pavimento) -> list[Figura]:
     """Os pilares metálicos feitos de barras nas plantas por onde passam, com a seção real e o nome: o pilar treliçado (MET.20f2), pelo id do
     primeiro banzo, e o prumo (D-3430), pelo da barra que está na planta."""
-    from estructo.modelo.conjuntos_metalicos import contorno_do_prumo, contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
+    from estructo.modelo.conjuntos_metalicos import contornos_do_prumo, contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
     if not getattr(edificio, "barras_metalicas", None):
         return []
     feitos = {q.id: q for q in (*pilares_trelicados(edificio)[0], *prumos_da_fundacao(edificio))}
@@ -333,7 +333,7 @@ def _figuras_dos_trelicados(edificio, pavimento) -> list[Figura]:
         banzos = getattr(q, "banzos", None)
         if banzos is None:
             b = q.barra_em(cota)
-            saida.append(replace(f, elemento_id=b.id, contornos=(_anti_horario(contorno_do_prumo(q, cota)),), dimensao=b.perfil))
+            saida.append(replace(f, elemento_id=b.id, contornos=tuple(_anti_horario(c) for c in contornos_do_prumo(q, cota)), dimensao=b.perfil))
             continue
         perfis = list(dict.fromkeys(b.perfil for b in banzos))
         saida.append(replace(f, elemento_id=banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
@@ -3674,7 +3674,7 @@ def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
 
 
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0, "furo_viga": 2.0,
-                    "consolo": 2.0}
+                    "consolo": 2.4}                       # a da seção do pilar (Eng. Rodrigo, 26/12/2026)
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 
 

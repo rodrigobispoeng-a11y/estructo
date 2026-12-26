@@ -1277,6 +1277,25 @@ def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cim
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
 
 
+def _criterios_da_sessao():
+    projeto = _PROJETO.get()
+    return projeto.criterios if projeto is not None else ()
+
+
+@registrar("numerar_pecas", MODELAGEM, "Guarda no projeto as marcas das peças de aço (pilares, vigas, conjuntos e chapas): daqui em diante, mudar uma peça não "
+           "renumera as outras. `do_zero` esquece as marcas guardadas e recomeça no número 1; só com as pranchas ainda não emitidas.")
+def numerar_pecas(edificio, do_zero: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.numerar(edificio, _criterios_da_sessao(), do_zero)
+
+
+@registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "
+           "função, a marca e a posição do desenho.")
+def escolher_peca_principal(edificio, id: str):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.trocar_principal(edificio, id, _criterios_da_sessao())
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd

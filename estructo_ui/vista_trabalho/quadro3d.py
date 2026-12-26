@@ -14,14 +14,19 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes.cargas_em_3d import PESO_PROPRIO
 from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo import nos_metalicos as nm
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
+from estructo_ui.vista_trabalho import cargas_desenho as cd
 from estructo_ui.vista_trabalho import quadro as qd
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2}
+CARGA_NO, CARGA_BARRA, CARGA_PLANO, EDITAR_CARGA = DE_CARGA = ("carga_no", "carga_barra", "carga_plano", "editar_carga")     # MET.35
+ESCOLHEM = (*qd.ESCOLHEM, CARGA_NO, CARGA_BARRA, EDITAR_CARGA)
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, CARGA_PLANO: 1000}      # o plano fecha no primeiro ponto ou com Enter
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX, ANDOU_PX = 8.0, 4.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
@@ -37,6 +42,8 @@ class Quadro3D(QWidget):
     cursorMudou = Signal(str)
     nosEscolhidos = Signal(object, bool)      # pontos, somando
     janelaEscolheu = Signal(object, object, bool)          # ids, pontos dos nós, somando
+    cargaClicada = Signal(str, str, int)                   # MET.35: de quê, id, índice
+    pontoRecusado = Signal(str)
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -62,6 +69,10 @@ class Quadro3D(QWidget):
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
+        self.figuras_de_carga: list = []                      # MET.35: `cargas_em_3d.Figura`
+        self.alvos_de_carga: list = []                        # as da última pintura, para o clique
+        self.casos_ocultos, self.casos_do_usuario = frozenset(), ()
+        self.carga_escolhida: tuple | None = None
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -78,7 +89,7 @@ class Quadro3D(QWidget):
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
             self.ferramenta, self.marcados, self.apontado = nome, [], None
-        self.setCursor(Qt.CursorShape.ArrowCursor if nome in qd.ESCOLHEM else Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if nome in ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
     def largar_traco(self) -> bool:
@@ -106,6 +117,8 @@ class Quadro3D(QWidget):
         """Mais um ponto na ferramenta. A barra continua do último ponto até o traço ser largado."""
         if self.ferramenta not in PONTOS:
             return
+        if self.ferramenta == CARGA_PLANO and self._canto_do_plano(tuple(ponto)):
+            return
         self.marcados.append(tuple(ponto))
         if len(self.marcados) >= PONTOS[self.ferramenta]:
             prontos, self.marcados = self.marcados, []
@@ -113,6 +126,29 @@ class Quadro3D(QWidget):
                 self.marcados = [prontos[-1]]
             self.pontosMarcados.emit(self.ferramenta, prontos)
         self.update()
+
+    def _canto_do_plano(self, ponto) -> bool:
+        """MET.35: o ponto que fecha o plano da carga, ou o que não entra nele."""
+        if any(math.dist(ponto, q) <= nm.MESMO_NO for q in self.marcados):
+            if len(self.marcados) >= 3 and math.dist(ponto, self.marcados[0]) <= nm.MESMO_NO:
+                self.fechar_plano()
+            return True
+        if len(self.marcados) >= 3 and c3.desvio_do_plano([*self.marcados, ponto]) > c3.PLANO:
+            self.pontoRecusado.emit("Este ponto está fora do plano dos outros. Marque outro, ou feche com Enter.")
+            return True
+        return False
+
+    def fechar_plano(self) -> None:
+        if self.ferramenta == CARGA_PLANO and len(self.marcados) >= 3:
+            prontos, self.marcados = self.marcados, []
+            self.pontosMarcados.emit(CARGA_PLANO, prontos)
+            self.update()
+
+    def keyPressEvent(self, ev) -> None:  # noqa: N802
+        if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta == CARGA_PLANO:
+            self.fechar_plano()
+        else:
+            super().keyPressEvent(ev)
 
     # --- mouse --------------------------------------------------------------------------------------------------------
     def _camera(self) -> e3.Camera:
@@ -129,7 +165,7 @@ class Quadro3D(QWidget):
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
-        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
+        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in ESCOLHEM:
             self._botao = None
             self.apontar(ev.position(), ev.modifiers())
             if self.apontado is not None and not (self.ferramenta == MOVER and not self.marcados and self.apontado.tipo != "Nó"):
@@ -169,7 +205,10 @@ class Quadro3D(QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
-        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
+        if self.ferramenta == EDITAR_CARGA and (carga := cd.alvo_no_ponto(self.alvos_de_carga, QPointF(*q))) is not None:
+            self.cargaClicada.emit(*carga)
+            return
+        no = None if self.ferramenta == CARGA_BARRA else min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
@@ -189,7 +228,7 @@ class Quadro3D(QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        self.apontado = None if self.ferramenta in qd.ESCOLHEM else e3.apontar(
+        self.apontado = None if self.ferramenta in ESCOLHEM else e3.apontar(
             self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
             preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and bool(self.marcados))
         self.cursorMudou.emit(self._texto_do_cursor())
@@ -218,9 +257,12 @@ class Quadro3D(QWidget):
         self._previa(p)
         if self.mostrar_nos:
             self._nos(p)
+        self.alvos_de_carga = []
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)
+        if self.mostrar_cargas:
+            self._pintor.escrever_pesos()
         self._destaque(p)
         self._traco(p)
         self._eixos(p)
@@ -401,13 +443,20 @@ class Quadro3D(QWidget):
 
     def _cargas(self, p) -> None:
         """As forças de cada nó como setas na direção real; os momentos, no texto. O valor segue a regra dos outros rótulos."""
+        figuras = [f for f in self.figuras_de_carga if f.indice != PESO_PROPRIO] if self._girando else self.figuras_de_carga      # o peso de tudo espera parar
+        self._pintor = cd.Pintor(self, p, figuras, self.casos_do_usuario, self.carga_escolhida,                 # MET.35
+                                 self._de_perto and not self._girando)
+        self.alvos_de_carga = self._pintor.pintar()
         escolhidos = {_chave(q) for q in self.nos_escolhidos}
         p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
         for n in self.conteudo.nos:
-            if n.guardado is None or not n.guardado.cargas:
+            cargas = [x for x in n.guardado.cargas if f"{x.natureza}|{x.caso}" not in self.casos_ocultos] if n.guardado is not None else ()
+            if not cargas:
                 continue
+            casos = {f"{x.natureza}|{x.caso}" for x in cargas}                       # MET.35: na cor do caso, quando é um só
+            cor = cd.cor_do_caso(casos.pop(), self.casos_do_usuario) if len(casos) == 1 else QColor(CORES.vermelho)
             q, textos, escolhido = self._t(n.ponto), [], _chave(n.ponto) in escolhidos
-            somas = {c: sum(getattr(x, c) for x in n.guardado.cargas) for c in nm.COMPONENTES}
+            somas = {c: sum(getattr(x, c) for x in cargas) for c in nm.COMPONENTES}
             for i, (c, sinal) in enumerate((("fx", 1.0), ("fy", 1.0), ("fz", -1.0))):
                 v = somas[c]
                 if abs(v) < 1e-9:
@@ -418,21 +467,21 @@ class Quadro3D(QWidget):
                 if math.hypot(ux, uy) < 0.15:
                     textos.append(f"{c[0].upper()}{c[1]} {_valor(v, 'forca')}")
                     continue
-                self._seta(p, QPointF(q.x() - SETA_PX * ux, q.y() - SETA_PX * uy), QPointF(q.x() - 5 * ux, q.y() - 5 * uy))
+                self._seta(p, QPointF(q.x() - SETA_PX * ux, q.y() - SETA_PX * uy), QPointF(q.x() - 5 * ux, q.y() - 5 * uy), cor)
                 if escolhido or self._de_perto:
-                    self._texto(p, QPointF(q.x() - (SETA_PX + 6) * ux, q.y() - (SETA_PX + 6) * uy), _valor(abs(v), "forca"), QColor(CORES.vermelho),
+                    self._texto(p, QPointF(q.x() - (SETA_PX + 6) * ux, q.y() - (SETA_PX + 6) * uy), _valor(abs(v), "forca"), cor,
                                 True, sempre=escolhido)
             textos += [f"{c[0].upper()}{c[1]} {_valor(somas[c], 'momento')}" for c in ("mx", "my", "mz") if abs(somas[c]) > 1e-9]
             if textos and (escolhido or self._de_perto):
-                self._texto(p, QPointF(q.x() + 12, q.y() + 20), "  ".join(textos), QColor(CORES.vermelho), sempre=escolhido)
+                self._texto(p, QPointF(q.x() + 12, q.y() + 20), "  ".join(textos), cor, sempre=escolhido)
             p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
 
-    def _seta(self, p, a: QPointF, b: QPointF) -> None:
+    def _seta(self, p, a: QPointF, b: QPointF, cor: QColor) -> None:
         n = math.hypot(b.x() - a.x(), b.y() - a.y()) or 1.0
         ux, uy = (b.x() - a.x()) / n, (b.y() - a.y()) / n
-        p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
+        p.setPen(qd._caneta(cor, 1.8))  # noqa: SLF001
         p.drawLine(a, b)
-        p.setBrush(QColor(CORES.vermelho))
+        p.setBrush(cor)
         p.drawPolygon(QPolygonF([b, QPointF(b.x() - 8 * ux - 3.5 * uy, b.y() - 8 * uy + 3.5 * ux), QPointF(b.x() - 8 * ux + 3.5 * uy, b.y() - 8 * uy - 3.5 * ux)]))
         p.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -520,9 +569,18 @@ class Quadro3D(QWidget):
 
     def _traco(self, p) -> None:
         a = self.apontado
-        if self.ferramenta in qd.ESCOLHEM:
+        if self.ferramenta in ESCOLHEM:
             return
         ultimo = self.ultimo_ponto
+        if self.ferramenta == CARGA_PLANO and self.marcados:       # MET.35: o contorno já marcado, com o fechamento
+            cor = QColor(CORES.ambar)
+            p.setPen(qd._caneta(cor, 2.0))  # noqa: SLF001
+            p.drawPolyline(QPolygonF([self._t(q) for q in self.marcados]))
+            cor.setAlpha(40)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(cor)
+            p.drawPolygon(QPolygonF([self._t(q) for q in (*self.marcados, *([a.ponto] if a is not None else []))]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
         if ultimo is not None and a is not None:
             if a.eixo is not None:                                 # a guia do eixo preso
                 d = [0.6 * max(self.width(), self.height()) / self.camera.escala * c for c in e3.EIXOS[a.eixo]]

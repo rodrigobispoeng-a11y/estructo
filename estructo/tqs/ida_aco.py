@@ -71,6 +71,10 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
     if caixas:
         avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I de mesas iguais como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
+    com_carga = [x.nome for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas)) if x.cargas_3d]           # MET.35
+    if com_carga or edificio.cargas_de_plano:
+        avisos.append(f"{_lista([*com_carga, *(c.nome for c in edificio.cargas_de_plano)])}: as cargas lançadas na estrutura 3D (em barra e em plano) "
+                      "não vão ao TQS. Lance-as lá antes de comparar os resultados")
     if soltas := edificio.barras_metalicas:
         avisos.append(f"{len(soltas)} barra{'s' if len(soltas) > 1 else ''} de aço fora das plantas "
                       f"({_lista(b.nome for b in soltas)}): o Modelador do TQS não tem barra em qualquer posição; ficam no Estructo, com "

@@ -26,7 +26,7 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 
 FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_id",
-         "nasce_pavimento_id", "morre_pavimento_id", "lances", "perfil",
+         "nasce_pavimento_id", "morre_pavimento_id", "lances", "perfil", "cargas_3d",
          # P.6c7d e K.10: os níveis vinculados valem em todas as ocorrências (o derivado é que varia, `niveis`)
          "nivel_topo", "nivel_base", "nivel_inicio", "nivel_fim",
          "regiao"}                      # PRE.9: a etapa diz até que piso a região está montada

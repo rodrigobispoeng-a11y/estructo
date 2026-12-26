@@ -6501,6 +6501,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.activateWindow()
         return janela
 
+    def abrir_cargas_na_estrutura(self, ferramenta: str):
+        """MET.35: a estrutura 3D com a ferramenta de carga na mão; vazia, a tabela das cargas."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.usar(ferramenta) if ferramenta else janela.abrir_tabela_de_cargas()
+        return janela
+
     def conferir_modelo_de_aco(self):
         """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
         janela = self.abrir_nos_e_barras()

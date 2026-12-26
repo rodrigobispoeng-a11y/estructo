@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
                                QWidget)
 
 from estructo import unidades as un
+from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
@@ -160,9 +161,9 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.A_DIMENSIONAR, "a dimensionar", "a dimensionar"), (il.DESATUALIZADA, "desatualizada", "desatualizadas"),
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
-        lados = [x.nome for x in e.ligacoes_projeto if lj.dos_dois_lados(lida, x)]
-        self.nota.setText(f"{', '.join(lados)}: há viga dos dois lados do pilar. Cada lado é conferido sozinho; confira à parte o painel da alma do "
-                          "pilar com os dois momentos juntos." if lados else "")
+        lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
+        self.nota.setText(f"{', '.join(lados)}: há viga do outro lado do pilar fora da conta. Junte as duas, se têm os mesmos perfis e o mesmo nível, ou "
+                          "confira à parte o painel da alma do pilar com os dois momentos juntos." if lados else "")
         self.nota.setVisible(bool(lados))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)
@@ -188,7 +189,7 @@ class JanelaLigacoesDoProjeto(QWidget):
 
     @staticmethod
     def _dos_casos(x) -> str:
-        casos = list(x.entrada.get("casos", {}).values())
+        casos = [v for c in (x.entrada.get("casos", {}), gd.casos_da_outra(x.entrada)) for v in c.values()]
         if x.origem == lgp.DE_EXEMPLO or not casos:
             return "faltam os do projeto"
         return _maiores(np.array(casos)) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")

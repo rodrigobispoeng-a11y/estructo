@@ -381,12 +381,20 @@ def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:
     return 10.0 * math.ceil((grupo.graute + espessura + 9.5 + 3 * PARAFUSOS[grupo.diametro][0] + 10) / 10.0)
 
 
+def raio_do_gancho(grupo: ps.ParafusosMetalicos) -> float:
+    """mm, no eixo da barra: o pino de dobramento da NBR 6118, 9.4.2.3, que é o da conta da ancoragem (`aco.ancoragem.Ancoragem.pino`)."""
+    from estructo.aco.ancoragem import pino_de_dobramento
+    from estructo.aco.fabricacao import PARAFUSOS
+    d = PARAFUSOS[grupo.diametro][0]
+    return (pino_de_dobramento(d, 500.0 if grupo.classe in ("CA-50", "ASTM A193 B7") else 250.0) + d) / 2
+
+
 def corte_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:
-    """mm da barra: a haste e, no gancho em J, a meia volta com raio 2·d no eixo e a ponta de 2·d, como nos critérios."""
+    """mm da barra: a haste e, no gancho em J, a meia volta (`raio_do_gancho`) e a ponta de 2·d."""
     from estructo.aco.fabricacao import PARAFUSOS
     d = PARAFUSOS[grupo.diametro][0]
     haste = grupo.embutimento + rosca_do_chumbador(grupo, espessura)
-    return 10.0 * math.ceil((haste + (2 * math.pi * d - 0.5 * d if grupo.tipo == ps.GANCHO else 0.0)) / 10.0 - 1e-9)
+    return 10.0 * math.ceil((haste + ((math.pi - 1) * raio_do_gancho(grupo) + 1.5 * d if grupo.tipo == ps.GANCHO else 0.0)) / 10.0 - 1e-9)
 
 
 def _solido_dos_chumbadores(edificio, grupo: ps.ParafusosMetalicos) -> list:
@@ -414,7 +422,7 @@ def _solido_dos_chumbadores(edificio, grupo: ps.ParafusosMetalicos) -> list:
                   (hexa, [], ponto, 0.0095 + 0.98 * d, 0.0095 + 1.6 * d)]
         volume += abs(ps._area(hexa)) * 1.6 * d + math.pi * (1.3 * d) ** 2 * 0.0095
         if grupo.tipo == ps.GANCHO:
-            raio = 2 * d
+            raio = raio_do_gancho(grupo) / 1000.0
             pecas.append((redondo, [], ponto, fundo + d / 2 + raio, alto))
             r = centro - o
             r = r - (r @ w) * w

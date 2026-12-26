@@ -1,6 +1,6 @@
 """MET.9o: a mesa ou a parede de quem recebe a chapa do suporte da terça, sob o momento e a força dela (D-3328). Sem Qt.
 
-A chapa e as nervuras são rígidas e a mesa se dobra em volta delas. Os termos vêm do trabalho em charneiras plásticas (a placa da mesa) somado ao escoamento
+A chapa e as nervuras são rígidas e a mesa se dobra em volta delas, ou gira com a chapa no plano dela (D-3776). Os termos vêm do trabalho em charneiras plásticas (a placa da mesa) somado ao escoamento
 da alma embaixo da chapa, com o mesmo espraiamento da NBR 8800, 5.7.3. A soma foi conferida com a casca elastoplástica do `mef`, em viga I, U e tubo.
 
 Medidas em m, forças em kN, tensões em MPa.
@@ -66,3 +66,19 @@ def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float,
                 m += mp * (comprimento ** 2 / (2 * e) + comprimento)
     metade = 0.5 if na_ponta else 1.0
     return m * metade / GAMA_A1, n * metade / GAMA_A1
+
+
+def no_plano(a: Apoio, largura: float, frente: float, na_ponta: bool = False) -> float:
+    """Mrd (kN·m) do momento no plano da chapa, em torno do eixo da viga (D-3776). `largura` e `frente` como em `resistencias`."""
+    fy = a.fy * KN
+    mp, diretas = a.espessura ** 2 / 4 * fy, [y for y in a.almas if abs(y) - largura / 2 <= ENCOSTA * a.espessura]
+    direto = frente + ESPRAIA * a.espessura
+    if len(a.almas) == 1:                                           # a mesa gira com a chapa, torce dos dois lados dela e dobra a alma que a segura
+        torcao = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3)
+        m = 2 * torcao + (min(a.alma, a.espessura) ** 2 / 4 * fy * direto if diretas else 0.0)
+    else:                                                           # um binário: uma parede comprimida e a outra tracionada
+        m = 0.0
+        for y in a.almas:
+            longe = abs(y) - largura / 2
+            m += a.alma * fy * direto * abs(y) if y in diretas else 2 * mp * (frente + 2 * longe) / longe * largura / 2
+    return m * (0.5 if na_ponta else 1.0) / GAMA_A1

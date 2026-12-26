@@ -52,6 +52,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9o Mesa ou parede de quem recebe o suporte da terça (viga I, banzo em U e tubo) sob o momento da chapa (D-3328)
 - [x] MET.9p Chanfros na nervura do suporte: no alto e no canto das soldas, no 3D, na prancha, no cálculo e na importação (D-3329). Visual aprovado em 26/12
 - [x] MET.9q Suporte da longarina no 3D, na prancha, no cálculo e na importação, com a chapa entre as mesas no pilar de lado para a parede (D-3775). Visual aprovado em 26/12
+- [x] MET.9r Momento no plano da chapa do suporte: na mesa de quem a recebe ou, quando ela não aguenta, de volta na terça pelos parafusos (D-3776)
+- [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

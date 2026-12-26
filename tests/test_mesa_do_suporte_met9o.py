@@ -70,9 +70,9 @@ def test_entra_na_verificacao_do_suporte():
 
 
 def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125,
-             ponta: float | None = None) -> float:
-    """O fator de (M, P) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
-    chapa sem andar de lado nem girar no plano dela, como na terça. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
+             ponta: float | None = None, no_plano: float = 0.0) -> float:
+    """O fator de (M, P) e do momento `no_plano` da chapa (kN·m) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
+    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
     trecho, alto, et = 0.5, 0.10, 200.0
     duro = mo.aco()
     duro.nome = "Rígido"
@@ -103,11 +103,13 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
                 presa((x0, y, z), (x1, y, z), mo.ENGASTE)
         for x in a.almas:
             presa((x, y, -h), (x, y, 0), mo.ENGASTE)
-    q = (0.0, m_kNm / alto / larg, -p_kN / larg)
+    def q(x):
+        return 0.0, m_kNm / alto / larg, -p_kN / larg - 12 * no_plano / larg ** 3 * x
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
         p0, p1 = (x0, 0, alto), (x1, 0, alto)
-        presa(p0, p1, (True, False, False, False, True, True))
-        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q, q))
+        if not no_plano:
+            presa(p0, p1, (True, False, False, False, True, True))
+        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
     return nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(a.fy, et)}, ate=4.0, limite=0.05, precisao=0.005).fator
 
 

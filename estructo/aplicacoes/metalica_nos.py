@@ -172,6 +172,21 @@ def _forma(n: mc.No) -> _Forma:
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
+def chave(n: mc.No) -> tuple:
+    """O tipo do nó, os perfis e os parafusos, sem a posição."""
+    return _forma(n).chave
+
+
+def chapas(n: mc.No) -> tuple[list[list], list[list]]:
+    """[[aço, espessura em mm]] das chapas em volta dos parafusos e das que ficam na beira de `EM_VOLTA`: estas, milímetros põem ou tiram."""
+    dentro, beira = [], []
+    for c in (c for p in (n.apoio, *n.vigas) for c in p.corpos if c.tipo == pd.CHAPA):
+        d = _dos_parafusos(n, _cantos(c)).min(initial=np.inf)
+        if d < EM_VOLTA + 2 * IGUAL:
+            (dentro if d < EM_VOLTA - 2 * IGUAL else beira).append([_aco(c), round(_espessura(c), 1)])
+    return sorted(dentro), sorted(beira)
+
+
 def _forma_do(v: mc.Peca) -> str:
     try:
         return pf.perfil(v.perfil).forma

@@ -21,6 +21,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import ligacoes as lg
+from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import parafusos_transpasse as pt
 from estructo.aco.barra_carregada import Verificacao, _Pior
 from estructo.aco.barras import KN, NaoPrevisto, Passo
@@ -36,6 +37,7 @@ CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafuso
 SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura do suporte"
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
 MESA, ALMA = "Mesa da viga no suporte", "Alma da viga no suporte"
+FACE = "Flexão da mesa sob o suporte"
 
 
 @dataclass(frozen=True)
@@ -109,8 +111,9 @@ def mesa_do_apoio(perfil: str, angulo: float) -> float:
     p = pf.perfil(perfil)
     if p.forma not in ("I", "U", "Ue", "TR"):
         return 0.0
-    seno = abs(math.sin(angulo))
-    return p.b / 1000 if seno < 0.1 else p.h / 1000 if seno > 0.99 and p.forma != "I" else 0.0
+    seno = math.sin(angulo)
+    deitado = seno < -0.99 or seno > 0.99 and p.forma == "TR"                              # o U de alma para baixo só tem as bordas das mesas em cima
+    return p.b / 1000 if abs(seno) < 0.1 else p.h / 1000 if deitado and p.forma != "I" else 0.0
 
 
 def altura_automatica(ponta: Ponta, folga: float) -> float:
@@ -214,9 +217,12 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
 
 
 def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde: float | None = None,
-              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0) -> dict[str, Verificacao]:
+              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0,
+              faces: Sequence[ms.Apoio] = (), atras: float = math.inf, adiante: float = math.inf) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
-    `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326)."""
+    `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326);
+    `faces`: as mesas ou paredes que se dobram com o momento da chapa, a de cada viga que chega ao suporte (D-3328); `atras` e `adiante`: da chapa às
+    pontas livres da viga, para o lado da nervura e para o da terça."""
     conferir(s, pontas)
     p, t, a = (np.asarray(v, float).reshape(len(nomes), len(pontas)) for v in (p, t, a))
     pior, fy, inteira = _Pior(), s.aco.fy, s
@@ -291,6 +297,14 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
         _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], anotar)
     if viga is not None and viga.forma == "I" and aco_da_viga is not None:
         _na_viga(viga, aco_da_viga, normal, s, na_ponta, anotar)
+    for face in faces:
+        n = s.nervura
+        comprimento = min(n.comprimento, max(atras, 0.0)) if n else 0.0                    # só o que tem viga embaixo
+        na_borda = min(atras - comprimento, adiante) < face.largura
+        mrd, nrd = ms.resistencias(face, s.largura, s.espessura + 2 * s.perna, n.lugares if n else (), comprimento, na_borda)
+        anotar(FACE, mx / mrd + np.abs(normal) / nrd, 1.0, "", "8800, 5.7.3 e charneiras plásticas", "Dobra em volta da chapa", lambda k: (
+            Passo("M fora do plano", float(mx[k]), "kN·m"), Passo("Mrd da mesa", mrd, "kN·m"),
+            Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
     return pior.itens
 
 

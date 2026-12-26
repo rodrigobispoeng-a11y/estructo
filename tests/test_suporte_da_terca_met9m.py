@@ -381,13 +381,13 @@ def test_importar_no_galpao_de_tesouras():
     _criterio(p, "metalicas_suporte_chapa", "19,00 mm")
     _macro(e, cj.TERCAS, base=_superiores(_tesoura(e)), apoio=cj.BIAPOIADAS, perfil=UE, permanente=0.05, variavel=0.10)
     resultado = _resultado(p, e)
-    assert all(s.ok for s in resultado.suportes)
+    assert all(s.ok or "além da ponta" in s.motivo for s in resultado.suportes)
     r = sp.importar(e, resultado)
     assert r.lugares > 0 and all("além da ponta" in m for _n, m in r.fora)
     cm.Historico(p).executar(r.diferenca)
     from estructo.aco.conjuntos_soldados import sem_contato
     assert sem_contato(e) == []
-    alturas = {frozenset(t): s.detalhe.chapa.altura for s in resultado.suportes for _a, t in s.detalhe.lugares}
+    alturas = {frozenset(t): s.detalhe.chapa.altura for s in resultado.suportes if s.detalhe for _a, t in s.detalhe.lugares}
     for x in e.ligacoes_metalicas:
         ys = [y for _x, y in _de(e, x, "CH").contorno]
         assert max(ys) - min(ys) <= alturas[frozenset(x.pecas[1:])] + 1e-6

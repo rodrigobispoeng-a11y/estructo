@@ -61,6 +61,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                          "Advance Steel")),
                             _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
                                palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
+                            _p("metalica.listas", "Listas e lotes", "listas_aco",                                # AS.8
+                               palavras=("lista de material", "planilha", "Excel", "lote", "fase", "busca", "filtro", "peso", "centro de gravidade", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -75,6 +77,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
                                palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
                                          "Tekla", "position")),
+                            _p("metalica.curvar", "Curvar perfil", "curvar_perfil",                    # AS.4c
+                               palavras=("calandrar", "calandrado", "arco", "raio", "flecha", "curvo", "endireitar")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),

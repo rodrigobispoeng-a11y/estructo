@@ -5,6 +5,8 @@ import math
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+import numpy as np
+
 from estructo.aco import fabricacao as fb
 from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
@@ -262,6 +264,9 @@ def _arestas(c: fb.Conjunto):
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
         geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
+    if c.curva is not None:                                                          # AS.4c: as linhas no arco e o contorno das duas pontas
+        linhas = [c.curva.linha(q) for q in geratrizes] + [np.vstack([a, a[:1]]) for q in secoes for a in (c.curva.seccao(q, 0.0), c.curva.seccao(q, 1.0))]
+        return [(tuple(a), tuple(b), False, False) for x in linhas for a, b in pairwise(x.tolist())]
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]

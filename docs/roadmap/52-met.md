@@ -163,7 +163,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28h Raio do canto do recorte também nas cantoneiras e na chapa de topo em viga com viga, no 3D, na prancha e no CNC (D-3263)
 - [ ] MET.28i Raio do canto do recorte no envio ao Tekla, sem mudar o que se lê de volta (D-3263)
+- [ ] MET.28j Alça do comprimento da cantoneira no desenho («Ligar peças», MET.36): por enquanto só as linhas de parafusos mudam por clique
 - [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
+- [x] AS.8 «Listas e lotes» das peças de aço: busca por propriedade salva com nome, peso e centro de gravidade da seleção (também no 3D), lote e fase por peça e
+  lista de material em planilha `.xlsx` (pedido do Eng. Rodrigo, 25/12/2026; D-3640 e D-3641). Ok visual em 26/12/2026
+- [ ] AS.8b Cores por lote ou fase no 3D, lote no painel Propriedades e na lista das pranchas, parafusos por lote, buscas no template do escritório
 - [x] MET.25c Soldas lançadas no processamento global, na Central de avisos e no relatório dos perfis; força da mesa da viga nos enrijecedores (D-3413). Pronto com ok visual
 - [x] MET.25d Solda do enrijecedor com o desconto do que a mesa e a alma do pilar resistem sozinhas (NBR 8800, 5.7; D-3414) e com a viga de altura variável (D-3415)
 - [x] MET.25e Critério «Soldas» no mapa de cores: cordões no 3D e a pior solda de cada peça na planta. Pronto com ok visual
@@ -231,6 +235,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   DXF, IFC e calculadoras (D-3450). Pronto com ok visual
 - [x] MET.33b Tesouras paramétricas da cobertura (`trelicas_cobertura`) com os mesmos raios; na calculadora de ligação, a mesa inclinada do U e a
   ponta arredondada das abas
+- [x] MET.36 Ligar peças clicando em ordem e Enter, e mudar a ligação no desenho, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): alças que puxam a
+  chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
+- [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 
@@ -239,7 +246,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   e caixões vazado nas pranchas. Pronto com ok visual
 - [x] AS.4b [validação] Perfil I soldado de altura variável, lançado como barra (coluna ou viga de pórtico): as medidas se digitam, a mesa de fora
   pode ficar reta, 3D e pranchas com a inclinação real, pórtico em trechos, verificação pelo Anexo G, pesos e IFC (D-3503). Pronto com ok visual
-- [ ] AS.4c Perfil curvo (calandrado)
+- [x] AS.4c [validação] Perfil curvo (calandrado): janela «Curvar perfil» com flecha ou raio e lado, pórtico sobre o arco, verificação com os
+  efeitos da curvatura, 3D, vistas, IFC e pranchas com corda, flecha, raio e desenvolvimento (D-3505 a D-3507). Pronto com ok visual
+- [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
+      automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
+- [x] AS.4g Barras retas emendadas em linha: feito no MET.20q e no MET.20t (D-3508, D-3731)
 - [ ] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla (dois U laminados: MET.29k)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e
   no CNC, em três chapas (D-3690, D-3691). Pronto com ok visual

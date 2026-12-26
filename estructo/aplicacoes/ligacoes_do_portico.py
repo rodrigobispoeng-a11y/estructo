@@ -342,7 +342,7 @@ def _na_ponta_da_viga(i: str, x) -> Ponta:
 
 
 def _pe(edificio, i: str, todas) -> Lugar:
-    q, pe, fora = min(((q, p, n) for q in _obra(edificio, lgm.BASE, [i]).de[i] for p, n in gl._pontas(q)), key=lambda t: t[1][2])  # noqa: SLF001
+    q, pe, fora = min(_obra(edificio, lgm.BASE, [i]).pontas(i), key=lambda t: t[1][2])
     motivo = "" if _de_i(q.nome) and fora[2] < -0.9999 else f"base de {q.nome}: a calculadora só tem perfil I ou H a prumo"
     motivo = _sem_bloco(todas[i][1], pe, todas) or motivo or (VARIAVEL.format(q.nome) if pf.medidas_do_variavel(q.nome) else "")
     ponta = _ponta(i, pe, np.array([0.0, 0.0, 1.0]), q.R[:, 2])                      # N, Vy e Vz da base: para cima, nas mesas e na alma
@@ -463,7 +463,7 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
         obra = _obra(edificio, lgm.EMENDA_TOPO, (i, j))
     except lgm.LigacaoInvalida:                      # a dupla cantoneira não tem emenda
         return None
-    pontas = {k: np.array([gl._meio_em(q, float(q.local(p)[0])) for q in obra.de[k] for p, _n in gl._pontas(q)]) for k in (i, j)}  # noqa: SLF001
+    pontas = {k: np.array([gl._meio_em(q, float(q.local(p)[0])) for q, p, _n in obra.pontas(k)]) for k in (i, j)}  # noqa: SLF001
     if np.min(np.linalg.norm(pontas[i][:, None] - pontas[j][None], axis=2)) > 0.10:
         return None
     try:

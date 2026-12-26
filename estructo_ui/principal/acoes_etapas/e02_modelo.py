@@ -13,7 +13,7 @@ ACOES = (
     ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
     ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
-    ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("Chapa de topo")),  # MET.28
+    ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("ligar_pecas")),  # MET.28
     ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
     ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
     ("metalica.soldar", "soldar_pecas"),  # MET.25
@@ -21,6 +21,7 @@ ACOES = (
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
     ("metalica.conferir_modelo", "conferir_modelo_de_aco"),  # AS.1
     ("metalica.numerar", lambda j: j.abrir_pecas_e_conjuntos(marcas=True)),  # AS.2
+    ("metalica.listas", "abrir_listas_do_aco"),  # AS.8
     ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
     ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
@@ -33,6 +34,7 @@ ACOES = (
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.posicao", "posicionar_perfis"),  # MET.32
+    ("metalica.curvar", "curvar_perfis"),  # AS.4c
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),

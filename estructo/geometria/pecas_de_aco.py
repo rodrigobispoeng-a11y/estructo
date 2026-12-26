@@ -114,6 +114,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     from estructo.aco.fabricacao import _retas_da_viga
     from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
     from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, eixos_do_trecho, reta_inclinada, trechos_da_barra
+    from estructo.modelo.barras_metalicas import linha
     from estructo.modelo.ligacoes_modelo import dos_perfis
     from estructo.modelo.perfis_metalicos import catalogo, contorno, contornos, na_altura
     cat = catalogo()
@@ -155,7 +156,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
                 saida.append(PrismaDeAco(i, o, np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]]), cs, 0.0, math.dist(a, b) / 1000.0, vz,
                                          vigas[i].perfil))
     for b in edificio.barras_metalicas:
-        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5 + cat[b.perfil].h / 1000.0):
+        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta(linha(b), 0.5 + cat[b.perfil].h / 1000.0):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
                 if cat[b.perfil].alturas:                    # AS.4b
                     R = np.column_stack(eixos_do_trecho(b, t))

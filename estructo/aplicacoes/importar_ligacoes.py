@@ -322,6 +322,7 @@ class Situacao:
     nome: str
     motivo: str = ""                                 # o que falta, quando não está pronta nem no 3D
     no_3d: int = 0                                   # quantos lugares já estão no 3D como calculados
+    diferentes: int = 0                              # em quantos o 3D tem a ligação com outro detalhe (MET.36)
 
 
 def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
@@ -465,8 +466,8 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
     if batem := _atras_da_alma(x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _sairia_outro(x, lugares, v) or _outra_chapa_de_no(edificio, x):
         return Situacao(PRONTA, batem)
     mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares}) if mexidas is None else mexidas
-    feitas = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares)
-    return Situacao(NO_3D if feitas == len(x.lugares) else PRONTA, no_3d=feitas)
+    feitas, macros = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares), {m.id for m in edificio.ligacoes_metalicas}
+    return Situacao(NO_3D if feitas == len(x.lugares) else PRONTA, no_3d=feitas, diferentes=sum(q.macro in macros for q in x.lugares) - feitas)
 
 
 # --- o comando ----------------------------------------------------------------------------------------------------------

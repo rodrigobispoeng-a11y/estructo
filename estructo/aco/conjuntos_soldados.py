@@ -51,6 +51,8 @@ def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
 def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
     p = pf.perfil(c.perfil)
     secao, vazio = ([(u * 1000, v * 1000) for u, v in q] for q in (contorno_m, vazio_m))
+    if c.curva is not None:                                  # AS.4c
+        return c.curva.faces(secao, vazio)
     inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
     ss = sorted({c.s0, c.s1, *(x for r in c.recortes for x in r[:2] if c.s0 < x < c.s1)})
     faces, vazios = [], []
@@ -192,6 +194,7 @@ class _Parte:
     rasgos: list = field(default_factory=list)       # [(A, B, normal da chapa, largura)] do tubo
     marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
+    curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -213,7 +216,8 @@ def _do_conjunto(c) -> list[_Parte]:
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
-                    solta=c if c.funcao == CANTONEIRA else None)]
+                    solta=c if c.funcao == CANTONEIRA else None,
+                    curva=None if c.curva is None else (c.curva, T, R))]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))
@@ -262,7 +266,15 @@ class Soldado:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
         giros = {pd.PILAR: ((1, 1, 1), (1, -1, -1)), pd.VIGA: ((1, 1, 1), (-1, -1, 1))}.get(
             self.elemento, ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)))
-        self.chave, self.origem, self.R = min((self._em(g) for g in giros), key=lambda x: x[0])
+        # AS.4f: o perfil curvo se desenha com a curva para cima
+        self.chave, self.origem, self.R = min((self._em(g) for g in giros), key=lambda x: (self._para_baixo(x[2]), x[0]))
+
+    def _para_baixo(self, R) -> bool:
+        if self.partes[0].curva is None:
+            return False
+        c, _T, eixos = self.partes[0].curva
+        n = np.asarray(eixos) @ np.array([0.0, *c.n]) @ R
+        return bool(n[1 + int(np.argmax(np.abs(n[1:])))] < 0)
 
     def _em(self, giro) -> tuple:
         R = self.R * np.array(giro, float)
@@ -304,7 +316,15 @@ class Soldado:
                 chapas.append((q, x.chapa))
         g = px.Geometria(pd.PecaDetalhada("", self.elemento, partes, []), medir=False)
         g.chapas = chapas
-        g.perfis = [(q, px.perfil(q)) for q in partes if q.tipo == pd.PERFIL]
+        perfis = [(q, x) for q, x in zip(partes, self.partes) if q.tipo == pd.PERFIL]
+        g.perfis = [(q, px.perfil(q) if x.curva is None else replace(px.perfil(q), comprimento=x.curva[0].desenvolvimento)) for q, x in perfis]
+        if self.partes[0].curva is not None:
+            curva, T, R = self.partes[0].curva
+            g.curva = curva.noutros_eixos(T, R, self.origem, self.R)
+        for q, x in zip(partes, self.partes):
+            if x.curva is not None:
+                curva, T, R = x.curva
+                g.curvas[id(q)] = (curva, R.T @ self.R, R.T @ (self.origem - T))
         return g
 
 
@@ -436,7 +456,7 @@ class Montagem:
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
                                          tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
-                                         getattr(x, "onde", i)))
+                                         getattr(x, "onde", "") or i))
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
@@ -510,7 +530,7 @@ class Montagem:
             x = xs[0]
             g = x.geometria()
             g.peca.marca, g.peca.lugares = marca(x), [y.lugar() for y in xs]
-            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas)
+            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas, y.onde)
                                                 for y, lugar in zip(xs, g.peca.lugares)]))
         return saida
 

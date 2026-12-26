@@ -19,6 +19,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
+from estructo.aco.peca_curva import CurvaDaPeca, da_barra
 from estructo.geometria.canto_do_recorte import raio_que_cabe
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
@@ -34,6 +35,7 @@ BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"   
 CANTONEIRA = "Cantoneira de ligação"        # MET.28d: a função do pedaço de perfil das ligações
 EM_TRELICA = (cj.TESOURA, cj.PILAR)
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
+PERTO_DA_PONTA = 0.6            # m: de uma peça à ponta livre de um perfil curvo
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
              '7/8"': (22.2, 24.0, 32.5), '1"': (25.4, 27.0, 36.0), '1 1/4"': (31.8, 34.0, 45.5), '1 1/2"': (38.1, 42.0, 52.0),
              '1 3/4"': (44.5, 48.0, 62.0), '2"': (50.8, 54.0, 70.0)}
@@ -154,11 +156,12 @@ class Conjunto:
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
     alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
     rasgos: tuple = ()           # MET.22b10: do tubo, um por parede: (A, B, normal da chapa, largura), nos eixos da peça
+    curva: CurvaDaPeca | None = None         # AS.4c: a da barra calandrada, com `s` ao longo da corda
 
     @property
     def comprimento(self) -> float:
-        """Do perfil."""
-        return self.s1 - self.s0
+        """Do perfil; no curvo, o desenvolvimento do eixo."""
+        return self.s1 - self.s0 if self.curva is None else self.curva.desenvolvimento
 
     @property
     def acabado(self) -> tuple[float, float]:
@@ -277,7 +280,11 @@ class Conjunto:
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
         pontas = tuple(n and ((n[0], n[1], -n[2]) if k == 1 else (n[0], -n[1], -n[2])) for n in (self.pontas[::-1] if k == 1 else self.pontas))
         alturas = tuple((h, fv * c) for h, c in self.variacao)
-        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem,
+        curva = self.curva
+        if curva is not None:
+            (s, u, v), (nu, nv) = curva.centro, curva.n
+            curva = replace(curva, centro=(fs(s), -u, fv * v), n=(-nu, fv * nv))
+        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem, curva=curva,
                        perfil=pf.invertido(self.perfil) if k == 1 else self.perfil, alturas=alturas[::-1] if k == 1 else alturas,
                        pontas=pontas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
@@ -292,7 +299,8 @@ class Conjunto:
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
-        return (self.elemento, self.funcao, self.perfil, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
+        curva = () if self.curva is None else (round(self.curva.raio), round(self.curva.desenvolvimento), *(round(x, 3) + 0.0 for x in self.curva.n))
+        return (self.elemento, self.funcao, self.perfil, curva, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
                 n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
@@ -319,9 +327,10 @@ class Conjunto:
     @property
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
-        if self.elemento == BARRA:
+        if self.elemento == BARRA and self.curva is None:
             return min([self._chave(), *(self._na_barra(k) if k > 2 else self._virado(k)._chave() for k in self._giros())])
-        return min(self._virado(k)._chave() for k in ((0, 1, 2) if self.variacao else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
+        vira = self.variacao or self.curva is not None and pf.perfil(self.perfil).forma in ("I", *pf.FECHADAS)      # a seção volta sobre ela mesma
+        return min(self._virado(k)._chave() for k in ((0, 1, 2) if vira else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
 
 
 def _sobra(n, k: int, secao, cheia: float = 0.0, altura: float = 0.0, dh: float = 0.0, dc: float = 0.0) -> float:
@@ -705,6 +714,7 @@ class _Montador:
         self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.pecas_da_vista: list | None = None
         self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
@@ -1095,6 +1105,21 @@ class _Montador:
             q.partes.append(Parte(DE_TOPO, (x0, x0 + r.t_topo, -larg / 2, larg / 2, -alt / 2, alt / 2), furos, r.aco_chapas))
         self.f.parafusos[(r.parafuso, comprimento_do_parafuso(r.parafuso, 2 * r.t_topo), r.classe)] += len(furos)
 
+    def _ponta_livre(self, b, k: int) -> bool:
+        """AS.4f: a ponta 0 ou 1 do perfil curvo não chega a nada (a da marquise): ela já é o fim da peça. Na dúvida, com peça perto, no nível mais
+        baixo ou num nó preso, falta a ligação."""
+        from estructo.aplicacoes.vista_de_trabalho import pecas
+        from estructo.modelo.nos_metalicos import distancia
+        from estructo.modelo.pilar_inclinado import eh_inclinado                          # as peças da vista não o trazem
+        if any(map(eh_inclinado, self.e.pilares)):
+            return False
+        if self.pecas_da_vista is None:
+            self.pecas_da_vista = [(q.id, list(q.linha)) for q in pecas(self.e)]
+        p = bm.ponto_em(b, 0.0 if k == 0 else bm.desenvolvimento(b))
+        baixo = min(r[2] for _i, linha in self.pecas_da_vista for r in linha)
+        return (p[2] > baixo + PERTO_DA_PONTA and not any(any(n.presos or ()) and math.dist(n.ponto, p) < PERTO_DA_PONTA for n in self.e.nos_metalicos)
+                and not any(distancia(p, u, v) < PERTO_DA_PONTA for i, linha in self.pecas_da_vista if i != b.id for u, v in pairwise(linha)))
+
     def montar_barras(self) -> None:
         """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, como as ligações do modelo (MET.28) ou as chapas de nó
         típicas (MET.22b) as cortam, ou de eixo a eixo (D-3162)."""
@@ -1111,8 +1136,13 @@ class _Montador:
 
     def _pedacos(self, b) -> list[Conjunto]:
         """A barra como as ligações do modelo a cortam: um conjunto por pedaço."""
-        from estructo.geometria.solidos_metalicos import trechos_da_barra
+        from estructo.geometria.solidos_metalicos import pontas_cortadas, trechos_da_barra
         x = self.ligadas.get(b.id)
+        if b.flecha:                                         # AS.4c
+            curva, origem = da_barra(b, x)
+            s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
+            solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
+            return [Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=solta, origem=origem, curva=curva)]
         return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
 
     def _pontas_soltas(self, ident: str, t) -> tuple[bool, bool]:

@@ -338,7 +338,8 @@ def test_viga_inclinada_dada_pela_outra_ponta(tmp_path):
     assert vistas == 2
 
 
-def test_apoio_que_deixa_de_valer_na_revisao(tmp_path):
+@pytest.mark.parametrize("perfil", ["", "W 250 × 73,0"])
+def test_apoio_que_deixa_de_valer_na_revisao(tmp_path, perfil):
     def obra(viga):
         a = _Advance()
         _dois_andares(a)
@@ -349,9 +350,13 @@ def test_apoio_que_deixa_de_valer_na_revisao(tmp_path):
             a.pilar(3000.0, (3000.0, 2500.0, 0.0))
         return a
     e = _montar(obra(True), tmp_path)
-    assert _pilar(e, 3.0, 2.5)[0].nasce_em == NA_VIGA
+    p = _pilar(e, 3.0, 2.5)[0]
+    assert p.nasce_em == NA_VIGA
+    p.lances[0].perfil = perfil or p.lances[0].perfil                    # trocado no programa: fica, e só o apoio muda
+    esperado = p.lances[0].perfil
     _r, e = _revisar(e, obra(False), tmp_path)
-    assert _pilar(e, 3.0, 2.5, "Nível 1")[0].nasce_em == NO_PILAR and _codigos(e) == []
+    p = _pilar(e, 3.0, 2.5, "Nível 1")[0]
+    assert p.nasce_em == NO_PILAR and p.lances[0].perfil == esperado and _codigos(e) == []
 
 
 def test_apoio_escolhido_no_programa_fica(tmp_path):

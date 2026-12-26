@@ -477,6 +477,8 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     _cotas_do_programa(r, cotas)
     _apoios(r, dos_pilares)
     r.refazem = {i for i in r.continuam & set(aqui) - r.mantidos if aqui[i][0] != novos[i][0] or not _fica(r, aqui[i][1], novos[i][1])}
+    r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
+                  and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
     return r
 
@@ -611,7 +613,11 @@ def _diferenca(r: Revisao, criterios):
             cm.aplicar(copia, cm.criar(copia, novo, pav))
             refeitos.add(i)
             continue
-        if i not in aqui or i in r.mantidos:             # apagado no programa, ou só mudado nele
+        if i not in aqui:                                # apagado no programa
+            continue
+        if i in r.mantidos:                              # só mudado nele: do arquivo vem o apoio, se o dele não vale mais
+            if i in r.refazem:
+                cm.aplicar(copia, cm.alterar(copia, i, nasce_em=novo.nasce_em))
             continue
         era_pav, era = aqui[i]
         if i not in r.refazem:

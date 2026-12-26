@@ -1,6 +1,10 @@
 """PRE.11f (D-3708): a prancha da capa com vãos curtos e carga alta trazia 4 ø12,5 de 3 cm.
 
-Oráculo: conta à mão no trecho em que as barras finas do P2 não bastam sozinhas. Vãos de 3, 3 e 6 m, 45 kN/m, viga 30 × 65 com a capa, fck 30, d = 61 cm."""
+Oráculo: conta à mão no trecho em que as barras finas do P2 não bastam sozinhas. Vãos de 3, 3 e 6 m, 45 kN/m, viga 30 × 65 com a capa, fck 30, d = 61 cm.
+
+A conta supõe os momentos do pórtico com a rigidez da NBR 6118, 15.7.3 (pilares 0,8, vigas 0,4) e os pilares sem encurtar nos casos verticais, que
+era a do pré-moldado antes da D-3610 (PRE.7): `RIGIDEZ_DA_CONTA` a fixa. Com a da D-3610, o negativo passa do P1 e do P4 para o P3 (192 → 197 kN·m) e
+as barras finas do P2 não chegam ao limite que a conta examina; `test_com_a_rigidez_do_pre_moldado` confere as mesmas vigas com ela."""
 import math
 from collections import Counter
 
@@ -12,7 +16,19 @@ from estructo.aplicacoes import viga_capa_armadura as vca
 from estructo.vigas import armacao as am
 
 
-def _capa(monkeypatch, xs, q):
+RIGIDEZ_DA_CONTA = {"pre_moldados_inercia_pilares_ate_1": 0.8, "pre_moldados_inercia_vigas": 0.4, "pre_moldados_mulaxi": True}
+VAOS_E_CARGAS = (((0.0, 3.0, 6.0, 12.0), 45.0), ((0.0, 3.0, 6.0, 12.0), 50.0), ((0.0, 2.5, 5.5, 11.5), 70.0),
+                 ((0.0, 3.0, 6.0, 13.0, 18.0), 50.0), ((0.0, 2.5, 8.5, 15.5), 70.0), ((0.0, 3.0, 7.0, 10.5, 17.5), 50.0))
+
+
+def _modelo(xs, q, rigidez):
+    p, e = _engastada(xs=xs, q=q)
+    for chave, valor in rigidez.items():
+        next(c for c in p.criterios if c.chave == chave).valor = valor
+    return p, e
+
+
+def _capa(monkeypatch, xs, q, rigidez=RIGIDEZ_DA_CONTA):
     """(documento, `CapaArmada`)."""
     guardadas = []
     original = vca.CapaArmada.__init__
@@ -21,7 +37,7 @@ def _capa(monkeypatch, xs, q):
         original(self, *a, **k)
         guardadas.append(self)
     monkeypatch.setattr(vca.CapaArmada, "__init__", guarda)
-    docs, _avisos = detalhar.gerar(*_engastada(xs=xs, q=q), ("vigas",))
+    docs, _avisos = detalhar.gerar(*_modelo(xs, q, rigidez), ("vigas",))
     return _capas(docs)[0], guardadas[-1]
 
 
@@ -30,11 +46,22 @@ def _lb(phi: float) -> float:
     return phi / 4000.0 * (500.0 / 1.15) / (2.25 * 0.7 * 0.21 * 30.0 ** (2 / 3) / 1.4)
 
 
-@pytest.mark.parametrize("xs, q", (((0.0, 3.0, 6.0, 12.0), 45.0), ((0.0, 3.0, 6.0, 12.0), 50.0), ((0.0, 2.5, 5.5, 11.5), 70.0),
-                                   ((0.0, 3.0, 6.0, 13.0, 18.0), 50.0), ((0.0, 2.5, 8.5, 15.5), 70.0), ((0.0, 3.0, 7.0, 10.5, 17.5), 50.0)))
+@pytest.mark.parametrize("xs, q", VAOS_E_CARGAS)
 def test_nenhuma_barra_mais_curta_que_a_ancoragem(monkeypatch, xs, q):
     _doc, capa = _capa(monkeypatch, xs, q)
     assert all(b.s1 - b.s0 > _lb(b.phi) for b in capa.armacao.barras if b.papel == am.PRINCIPAL)
+
+
+@pytest.mark.parametrize("xs, q", [c for c in VAOS_E_CARGAS if c != VAOS_E_CARGAS[3]])
+def test_com_a_rigidez_do_pre_moldado(monkeypatch, xs, q):
+    _doc, capa = _capa(monkeypatch, xs, q, {})
+    assert all(b.s1 - b.s0 > _lb(b.phi) for b in capa.armacao.barras if b.papel == am.PRINCIPAL)
+
+
+def test_negativo_que_nao_cabe_na_capa_e_recusado():
+    """Com a rigidez da D-3610, o negativo do P3 cresce e pede mais de 3 camadas na capa de 15 cm: sai a recusa, e não uma prancha errada."""
+    docs, avisos = detalhar.gerar(*_modelo(*VAOS_E_CARGAS[3], {}), ("vigas",))
+    assert not _capas(docs) and any("barras negativas do apoio P3 não cabem na capa" in a for a in avisos)
 
 
 def test_o_p2_fica_so_com_as_finas(monkeypatch):

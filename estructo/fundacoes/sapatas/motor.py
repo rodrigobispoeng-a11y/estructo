@@ -90,7 +90,7 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`).
     `flexao_tqs` (D-2366, critérios `sapatas_s1_recua_colar` e `sapatas_flexao_pressao_bruta`): (a S1 do CEB-70
     recua o colar da sapata trapezoidal para dentro do pilar, a flexão usa a pressão bruta sem descontar o peso
-    próprio); as demais posições são as de `processamento.escolhas_tqs` (a última, o γn do DIMSAP.LST do TQS)."""
+    próprio); as demais posições são as de `processamento.escolhas_tqs` (a oitava, o γn do DIMSAP.LST do TQS; a nona, a associada pelo pilar envolvente, D-3863)."""
     from estructo.fundacoes.sapatas import cargas as sc
     from estructo.fundacoes.sapatas import calculo as sk
     from estructo.modelo import sapatas as sm
@@ -122,6 +122,8 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
         footing["plataforma_y_nas_duas"] = True
     if len(flexao_tqs) > 7 and flexao_tqs[7] != 1.0:                            # D-2366: γn da flexão
         footing["gama_n"] = float(flexao_tqs[7])
+    if len(flexao_tqs) > 8 and flexao_tqs[8] and len(sapata.pilares) > 1:       # D-3863
+        footing["associada_envolvente"] = True
     if df is not None:
         footing["backfill_gamma"] = float(gama_reaterro)
     pilares, locais = sm.secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)

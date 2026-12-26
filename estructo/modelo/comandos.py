@@ -1577,6 +1577,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm ligações diferentes: iguale a ligação antes de unir")
+    if a.regiao != b.regiao:
+        raise ComandoRecusado(f"{a.nome} e {b.nome} são de regiões de montagem diferentes: iguale a região antes de unir")
     if a.alca_ponta != b.alca_ponta:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm as alças em distâncias diferentes: iguale a distância antes de unir")
     from estructo.modelo import trechos_viga as tv

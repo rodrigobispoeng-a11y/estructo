@@ -492,6 +492,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # da transferência que faltarem); os processos novos da troca e das flechas nascem já, do processo
                     # principal ainda sem o pórtico (OBRA-7: nascidos depois, cada um começava com os 11 GB dele, e as
                     # flechas estouravam a memória)
+                    _esperar_atento(getattr(portico_futuro, "etapas", ()), checar)
                     paralelo.shutdown(wait=True)
                     paralelo = None
                     executor().submit(int)
@@ -1274,8 +1275,19 @@ def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, 
 
 
 @_pt.soltando_memorias
+def _etapa_no_processo(edificio_id, k: int):
+    """PRE.10b3: a `k`-ésima etapa de montagem do pré-moldado num processo de trabalho."""
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    return ec.num_processo(projeto, edificio, edificio.pre_moldado.etapas[k])
+
+
+@_pt.soltando_memorias
 def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: str | None = None,
-                         grelhas_em: str | None = None, hiperestatico_em: str | None = None, vigas: bool = False):
+                         grelhas_em: str | None = None, hiperestatico_em: str | None = None, vigas: bool = False,
+                         etapas_em: str | None = None):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
     (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos.
     `arquivo` (PG.55): o pórtico vai para esse arquivo e volta `PorticoEmArquivo` (o processo principal fecha este
@@ -1284,7 +1296,9 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
     carrega enquanto as grelhas rodam nos outros processos.
     `hiperestatico_em` (RR.26): o hiperestático das RPUs de cada planta, feito nos processos das grelhas
     (`_hiperestatico_no_processo`), chega nesse arquivo depois das grelhas e entra no contexto antes do pórtico pedir.
-    `vigas` (PG.57): o global faz as vigas depois; a 2ª ordem delas vai pronta (`_segunda_ordem_das_vigas`)."""
+    `vigas` (PG.57): o global faz as vigas depois; a 2ª ordem delas vai pronta (`_segunda_ordem_das_vigas`).
+    `etapas_em` (PRE.10b3): as etapas de montagem, feitas nos processos das grelhas, chegam nesse arquivo."""
+    from estructo.aplicacoes import etapas_no_calculo as ec
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
@@ -1293,7 +1307,7 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
     if isinstance(prontas, bytes):               # PG.55: empacotadas, para a lista viva não ficar presa nos argumentos
         import pickle
         prontas = pickle.loads(prontas)
-    with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+    with grelha.mesas_guardadas(), ec.recebendo(etapas_em):     # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
         for (pav_id, k, nivel), (snap, res) in _abertas(prontas):
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         prontas = snap = res = None              # PG.55: soltas depois da transferência (`soltar_grelhas`)
@@ -1362,14 +1376,22 @@ def _insistir(acao):
             time.sleep(ESPERA_DAS_GRELHAS)
 
 
+def _esperar_atento(futuros, checar) -> None:
+    """PRE.10b3: espera as etapas de montagem sem deixar de atender o Cancelar."""
+    from concurrent.futures import wait
+    faltam = set(futuros)
+    while faltam:
+        checar()
+        faltam = wait(faltam, timeout=0.2).not_done
+
+
 def _esperar_grelhas(caminho: str) -> list:
     """RR.25: as grelhas da transferência que `_portico_com_grelhas_em_paralelo` grava em `caminho` quando todas
     terminam (`_entregar_grelhas`); a falha de uma delas chega no lugar e sobe aqui. Sem o processo principal (pai
     morto), desiste."""
     import pickle
-    pai = os.getppid()
     while not os.path.exists(caminho):
-        if os.getppid() != pai:
+        if _pt.programa_morto():
             raise RuntimeError("processo principal encerrado antes das grelhas")
         time.sleep(ESPERA_DAS_GRELHAS)
     try:
@@ -1463,7 +1485,7 @@ def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
     if modelo_conjunto.tem_fundacao_profunda(edificio):
         return
     try:
-        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)
+        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico, etapas=False)
         if modelo.rasas:
             bacia.dos_pilares(modelo)
         r.recalques = modelo
@@ -1698,10 +1720,24 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     # OBRA-7, no caminho crítico) sai nos processos das grelhas, parados enquanto o pórtico se monta e se carrega
     caminho_hp = _nome_livre("estructo-hiperestatico-") if (
         ex_portico is not None and _plantas_do_hiperestatico(edificio)) else None
+    # PRE.10b3: as etapas de montagem nos processos das grelhas, depois delas; o do pórtico as recebe por arquivo. Com RPUs, não: ficariam na
+    # frente do hiperestático delas, que está no caminho crítico
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    caminho_et = _nome_livre("estructo-etapas-") if (
+        ex_portico is not None and extras and not caminho_hp and ec.nos_processos(edificio)) else None
+    if caminho_et and ec.anunciar(caminho_et):
+        etapas = externo.etapas = [ex.submit(_etapa_no_processo, edificio.id, k) for k in range(len(edificio.pre_moldado.etapas))]
+        entrega = threading.Thread(target=ec.entregar, args=(caminho_et, etapas), name="etapas-pre10b3", daemon=True)
+        entrega.start()
+
+        def limpar():                            # o pórtico que falhou ou foi cancelado antes de ler deixa o arquivo
+            entrega.join()
+            ec.apagar_entrega(caminho_et)
+        externo.add_done_callback(lambda _f: threading.Thread(target=limpar, daemon=True).start())
     if ex_portico is not None and cedo:
         caminho = _nome_livre("estructo-grelhas-")
         futuro_portico = ex_portico.submit(_portico_no_processo, edificio.id, (), extras, arquivo, caminho,
-                                           caminho_hp, vigas)
+                                           caminho_hp, vigas, caminho_et)
 
     def seguir():
         try:
@@ -1731,7 +1767,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
                 resultados = [f.result() for f in futs]
                 prontas = pickle.dumps(list(zip(lista, resultados)), pickle.HIGHEST_PROTOCOL)
                 futuro = (ex_portico or ex).submit(_portico_no_processo, edificio.id, prontas, extras, arquivo,
-                                                   None, caminho_hp, vigas)
+                                                   None, caminho_hp, vigas, caminho_et)
                 feitos = {}
                 try:
                     if caminho_hp:

@@ -65,8 +65,10 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2927
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
   - [x] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974). Feito em 25/12/2026: D-2975
-- [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
+  - [ ] PRE.6k Mola da ligação da calculadora com a rigidez da viga no ELU: a mola aplicada tem de ser o Rsec (D-3613)
+- [x] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
+  Feito em 26/12/2026: D-3610 a D-3612; tipo da edificação deduzido das lajes, limites da tabela 7 e critério para o γz inteiro
 - [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
   planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
 - [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
@@ -77,10 +79,17 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 **C. Etapas construtivas**
 
-- [ ] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
+- [x] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
   (peso próprio, parte das permanentes, vento, desaprumo), 3D colorido por etapa com controle para avançar a montagem
+  - [x] PRE.9a Regiões e etapas no modelo e o edifício de cada etapa deduzido, com avisos e sugestão. Feito em 25/12/2026: D-3614
+  - [x] PRE.9b Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa. Feito em 25/12/2026; ok visual no PR
 - [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
   dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
+  - [x] PRE.10a Cálculo de cada etapa e envoltória em vigas, pilares, sapatas e blocos; tempo e memória medidos. Feito em 26/12/2026: D-3615
+  - [x] PRE.10b1 Radier, brocas, tubulões, punção, planta de cargas e flecha das vigas pela envoltória das etapas. Feito em 26/12/2026: D-3616
+  - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual no PR
+  - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
+  - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**
 
@@ -173,9 +182,11 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.23a3 Desenho da peça (fôrma, armadura e tabela de ferros) e planta de montagem (D-3346)
 - [x] PRE.23b Laje π: alça de içamento em barra lisa A36, na memória e na prancha (D-3880)
 - [x] PRE.23c Laje π: junta entre painéis conferida na capa e conector soldado das mesas, na prancha e na montagem (D-3881)
-- [ ] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer
+- [x] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer (D-3883)
+- [x] PRE.23e Laje π: alça ao espaçamento mínimo das barras de baixo e conectores fora de recorte e furo com a carga conferida, na prancha, na montagem e no 3D (D-3883)
+- [ ] PRE.23f Laje π: cantoneira do conector no IFC e no Viewer; em «Ferros em 3D», fio longitudinal da tela da mesa a 0,5 mm do estribo na nervura larga (20/24)
 - [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
 - [x] PRE.23j Diafragma nas pranchas: barras de borda, tela a mais nas juntas e ligação com o pilar por bainhas (D-4102 a D-4104)
-- [ ] PRE.23k Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados
-- [ ] PRE.23l Diafragma: desaprumo junto do vento; ligação no topo do pilar que termina no piso
+- [ ] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados
+- [ ] PRE.23m Diafragma: desaprumo junto do vento; ligação no topo do pilar que termina no piso
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

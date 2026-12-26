@@ -1027,7 +1027,10 @@ def lancar_so(edificio, conjunto: ConjuntoMetalico):
         c.base = c.base if feitas.base is None else feitas.base
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}
-        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
+        # AS.6d: o guarda-corpo do piso cede o lugar ao da viga e se refaz em seguida (`acompanhar`)
+        cedem = {i for x in edificio.conjuntos_metalicos if x.tipo == GUARDA_CORPO and no_piso(x, edificio.conjuntos_metalicos) for i in x.barras.values()} \
+            if c.tipo == GUARDA_CORPO and not no_piso(c, edificio.conjuntos_metalicos) else set()
+        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus and i not in cedem}
         novas: dict[str, str] = {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:

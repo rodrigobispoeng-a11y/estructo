@@ -36,9 +36,9 @@ def pisos(edificio) -> list:
     return [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo == PISO]
 
 
-def pecas(c, chapas: dict, vigas, edificio=None) -> list[tuple[str, object, object, list]]:
-    """[(chave, chapa, contorno em (s, t), faixas)] das peças da macro que ainda existem, com as vigas de agora embaixo delas. Com o `edificio`, as faixas
-    saem da peça sem os recortes dos montantes, para a verificação (AS.6d); a carga nas vigas sai da peça como ela é."""
+def pecas(c, chapas: dict, vigas, edificio) -> list[tuple[str, object, object, list]]:
+    """[(chave, chapa, contorno em (s, t), faixas)] das peças da macro que ainda existem, com as vigas de agora embaixo delas. As faixas
+    saem da peça sem os recortes dos montantes: a faixa cortada passa a reação às vizinhas, que assentam na mesma viga (D-3744)."""
     from shapely.geometry import Polygon
 
     from estructo.modelo import conjuntos_metalicos as cj
@@ -56,7 +56,7 @@ def pecas(c, chapas: dict, vigas, edificio=None) -> list[tuple[str, object, obje
             forma, O = Polygon(q.contorno), np.array(q.origem) - (0.0, 0.0, q.espessura / 2000.0)
             eixos = O, np.array(q.u), np.array(q.v), float(O[2])
             local = lambda p: (float((np.array((*p[:2], O[2])) - O) @ eixos[1]), float((np.array((*p[:2], O[2])) - O) @ eixos[2]))
-            formas = cortes(float(O[2]), q.espessura / 1000.0) if edificio is not None else []
+            formas = cortes(float(O[2]), q.espessura / 1000.0)
             aberturas = [Polygon([local(p) for p in c.pontos[j:j + 4]]) for j in range(4, len(c.pontos), 4)] if formas else []
             postes = [mp.em_volta(x, local, folga, aberturas) for x in formas]
             saida.append((k, q, forma, mp.peca(k, forma, postes, aberturas, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos)).faixas))
@@ -99,7 +99,7 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
         g, q = por_area(c, chapas, barras)
         linhas: dict[tuple, list] = {}
         perdido = 0.0
-        for _k, chapa, forma, fs in pecas(c, chapas, vigas):
+        for _k, chapa, forma, fs in pecas(c, chapas, vigas, edificio):
             todos = {(x.viga, x.s): x for f in fs for x in f.apoios}
             O, d, w = np.array(chapa.origem[:2]), np.array(chapa.u[:2]), np.array(chapa.v[:2])
             if not todos:

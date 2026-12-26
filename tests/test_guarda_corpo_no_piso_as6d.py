@@ -209,7 +209,17 @@ def test_o_da_viga_lancado_depois_toma_o_lugar():
     _p, e, c = _com_piso(contorno=True)
     g = _gc(e, c)
     v = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
-    assert _repetidos(e) == [] and _postes(e, v) and not [x for x in _postes(e, _atual(e, g)).values() if abs(x.inicio[0]) < 1e-6]
+    assert _repetidos(e) == [] and not [x for x in _postes(e, _atual(e, g)).values() if abs(x.inicio[0]) < 1e-6]
+    # o montante que caía no mesmo ponto do outro fica: os mesmos de quando não há guarda-corpo no piso, e refazer não muda nada
+    _p, so, c = _com_piso(contorno=True)
+    sozinho = _por(so, cj.GUARDA_CORPO, base=[so.pavimentos[1].vigas[0].id])
+
+    def ys(e, x):
+        return sorted(round(b.inicio[1], 4) for b in _postes(e, _atual(e, x)).values())
+    antes = ys(e, v)
+    assert antes == ys(so, sozinho)
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(_atual(e, v))))
+    assert ys(e, v) == antes and _repetidos(e) == []
 
 
 @pytest.mark.parametrize("ordem", [(cj.SO_BORDAS, cj.SO_ABERTURAS), (cj.SO_ABERTURAS, cj.SO_BORDAS)])
@@ -261,6 +271,23 @@ def test_peca_boa_continua_boa_com_o_guarda_corpo(abertura, piso, fixacao):
     # o recorte da placa tira 18 cm do apoio; quem já passava continua passando
     assert depois[0][0] <= max(1.0, 1.5 * antes)
     assert "sem dois apoios" not in _avisos(e, _atual(e, c))
+
+
+@pytest.mark.parametrize("fixacao", [cj.EM_CIMA, cj.COM_PLACA])
+def test_a_viga_da_borda_nao_perde_a_carga_por_causa_dos_recortes(fixacao):
+    """À mão: a viga em x = 0 leva meio vão de 0,75 m nos 3,985 m de piso (4 m menos três juntas de 5 mm); a em x = 1,5, o dobro. Os recortes não mudam isso:
+    a faixa cortada se pendura nas vizinhas, que assentam na mesma viga. A carga por m² leva o peso da macro inteira, e a área é a que ficou."""
+    from estructo.cargas import pisos_metalicos as pc
+    _p, e, c = _com_piso(contorno=True)
+    _gc(e, c, fixacao=fixacao)
+    area = sum(Polygon(x.contorno).area for x in _pecas(e, _atual(e, c)).values())
+    por_x = {}
+    for x in pc.cargas(e):
+        if abs(x.a[0] - x.b[0]) < 1e-6:
+            por_x[round(x.a[0], 2)] = por_x.get(round(x.a[0], 2), 0.0) + x.variavel * math.dist(x.a, x.b)
+    q = _atual(e, c).parametros.get("variavel", cj.conferir(cj.PISO, {})["variavel"])
+    for x, largura in ((0.0, 0.75), (1.5, 1.5), (3.0, 1.5), (4.5, 1.5), (6.0, 0.75)):
+        assert por_x[x] == pytest.approx(q * largura * 3.985 * area / (6 * 3.985), rel=0.006)
 
 
 def test_a_peca_que_fica_em_cima_do_requadro_pesa_nele():

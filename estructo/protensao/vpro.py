@@ -283,6 +283,15 @@ def viga_do_modelo(entrada, prot) -> VigaVPro:
                  series["G"][1], series["Q"][1], _mpp_do_modelo(prot.modelo, sec.area, x_no0, xs), "modelo", s0)
     if do_elu is not None:
         v.mg_els, v.mq_els = grelha["G"][0], grelha["Q"][0]
+    if prot.moveis:                       # D-4224: a carga concentrada do piso, no sentido em que ela agrava em cada seção
+        def somar(g, q, maior, menor):
+            return q + np.where(g + q >= 0.0, np.maximum(maior, 0.0), np.minimum(menor, 0.0))
+        for k, onde in (("m", ("mg", "mq")), ("v", ("vg", "vq"))):
+            y = np.array([[d.valor(k, min(max(si, d.x[0]), d.x[-1])) for si in s] for d in prot.moveis])
+            setattr(v, onde[1], somar(getattr(v, onde[0]), getattr(v, onde[1]), y.max(axis=0), y.min(axis=0)))
+        cg = prot.dimensionamento.cg
+        if cg.movel is not None and v.mq_els is not None:
+            v.mq_els = somar(v.mg_els, v.mq_els, *(np.interp(s - prot.s_origem, cg.x, y, left=0.0, right=0.0) for y in cg.movel))
     v.cabos = [cabo_padrao(v, n=max(1, int(prot.dimensionamento.n)))]
     v.secoes = v.secoes_padrao()
     return v

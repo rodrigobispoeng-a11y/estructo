@@ -153,8 +153,14 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
     momentos = {m.combinacao: m for m in diagramas.grandezas["M"].curvas}
     for v in diagramas.grandezas["V"].curvas:
         if v.tipo == ELU and (m := momentos.get(v.combinacao)) is not None:
-            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + da_laje.get(v.combinacao, 0.0))
+            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + _da_combinacao(da_laje, v.combinacao))
     return max(reacoes, default=0.0)
+
+
+def _da_combinacao(da_laje: dict[str, float], nome: str) -> float:
+    """A parcela da laje na combinação do diagrama, que leva no nome a mais a variante do pórtico, a posição da carga concentrada do piso ou a
+    ocorrência do pavimento (D-4225)."""
+    return da_laje.get(max((c for c in da_laje if nome == c or nome.startswith(f"{c} ")), key=len, default=""), 0.0)
 
 
 def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_lados: bool) -> dict[str, float]:

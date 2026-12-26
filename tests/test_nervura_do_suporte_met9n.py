@@ -62,6 +62,20 @@ def test_a_escolhida_e_a_primeira_que_passa():
         assert (c.espessura, c.nervura.comprimento if c.nervura else 0.0) == esperada
 
 
+def test_o_relatorio_diz_o_que_falta_conferir_e_por_que_nao_ha_nervura():
+    """Numa viga de mesa de 50 mm não há lugar entre as nervuras: 50/2 − 10 − 6,3 = 8,7 mm, menos que a porca. O aviso diz de que terça é o suporte."""
+    p, e = _nas_vigas(3, continua=True)
+    for b in _tercas(e):
+        b.carga_variavel *= 2.2
+    s, = _resultado(p, e).suportes
+    assert s.ok and s.detalhe.chapa.nervura is not None and sd.MESA_SEM_CONTA in s.avisos
+    assert not any("A nervura não coube" in a for a in s.avisos)
+    _viga(e, 2).perfil = "U 200 × 50 × 4,75"
+    suportes = _resultado(p, e).suportes
+    assert suportes and not any(s.ok for s in suportes)
+    assert all(any("A nervura não coube no suporte de T1" in a for a in s.avisos) for s in suportes)
+
+
 # --- a macro ----------------------------------------------------------------------------------------------------------
 def test_uma_de_cada_lado_na_terca_continua():
     p, e = _nas_vigas(continua=True)

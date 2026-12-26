@@ -29,6 +29,8 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 
 ACO, PERNA = "ASTM A36", 0.005
+MESA_SEM_CONTA = ("A flexão da mesa ou da parede de quem recebe a chapa, pelo momento dela, não é verificada: confira à parte, sobretudo no "
+                  "banzo em U ou tubo de parede fina.")
 SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
 NERVURA, NERVURAS = 0.0063, (0.060, 0.080)       # m: espessura e comprimentos, no limite de esbeltez da NBR 8800
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
@@ -279,7 +281,8 @@ def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) 
 
 
 def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> dict[str, Verificacao]:
-    return st.verificar(_chapa(n, espessura, folga, nervura), n.pontas, *(n.forcas[:, :, q] for q in range(3)), n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
+    chapa, forcas = _chapa(n, espessura, folga, nervura), (n.forcas[:, :, q] for q in range(3))
+    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
 
 
 def suportes(v) -> list:
@@ -312,11 +315,19 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
                 n = _SemConta(n.tercas, str(motivo))
         if isinstance(n, _SemConta):
             sem_conta.append(n)
+    barrada = ""
+
     def contar(opcao, quais) -> list[dict] | None:
-        try:
-            return [_verificar(n, opcao[0], leitor.folga, opcao[1]) for n in quais]
-        except NaoPrevisto:                                         # não cabe: a mais grossa ou a nervura junto da porca
-            return None
+        nonlocal barrada
+        saida = []
+        for n in quais:
+            try:
+                saida.append(_verificar(n, opcao[0], leitor.folga, opcao[1]))
+            except NaoPrevisto as motivo:                           # não cabe: a mais grossa ou a nervura junto da porca
+                if opcao[1] and not barrada:
+                    barrada = f"A nervura não coube no suporte de {' e '.join(e.nome for e in n.tercas)} e ficou fora de todos: {motivo}."
+                return None
+        return saida
 
     melhor, menor = primeira, _pior(contas)
     if menor > 1.0:
@@ -333,9 +344,10 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
     finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
     for n, r in zip(nos, contas, strict=True):
         s = _chapa(n, melhor[0], leitor.folga, melhor[1])
-        for lista_, x in zip(finais[(s.largura, s.altura, s.nervura.quantas if s.nervura else 0)], (n, r), strict=True):
+        nervuras = (s.nervura.quantas, round(s.nervura.x, 5)) if s.nervura else (0, 0.0)
+        for lista_, x in zip(finais[(s.largura, s.altura, *nervuras)], (n, r), strict=True):
             lista_.append(x)
-    saida = [_juntar(g.nome, quais, feitos, melhor, leitor) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
+    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)
@@ -348,7 +360,7 @@ def _pior(contas: list[dict]) -> float:
     return max((q.aproveitamento for r in contas for q in r.values()), default=0.0)
 
 
-def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[float, float], leitor: _Leitor):
+def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[float, float], leitor: _Leitor, barrada: str = ""):
     pior, quem = {}, {}
     for n, r in zip(nos, feitos, strict=True):
         for chave, q in r.items():
@@ -367,6 +379,8 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
     if any(x.viga is None for x in nos):
         avisos.append("A mesa e a alma de quem recebe a chapa só são verificadas na viga I de pé.")
+    avisos.append(MESA_SEM_CONTA)
+    avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
     chapa = f"Chapa {mm} mm"
     if s.nervura is not None:

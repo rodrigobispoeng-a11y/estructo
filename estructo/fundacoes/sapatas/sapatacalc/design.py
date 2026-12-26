@@ -470,6 +470,15 @@ def _varredura_guardada(u, t, d, mat, conta):
     return ms
 
 
+def momento_minimo_da_secao(u, t, fck):
+    """D-3688: Md,mín = 0,8·W0·fctk,sup (kN·m; NBR 6118:2023, 17.3.5.2.1) da seção real de espessura t(u) e fundo plano, tração
+    embaixo; fctk,sup = 1,3·fctm do fck da classe (MPa)."""
+    u, t = np.asarray(u, dtype=float), np.asarray(t, dtype=float)
+    area, s1, i0 = (float(np.trapezoid(v, u)) for v in (t, t*t/2, t**3/3))
+    yc = s1/area
+    return .8*(i0-area*yc**2)/yc*1.3*rules.fctm(fck)*1000.
+
+
 def _bloco_no_nucleo(t, w, h, d, b_topo, ac_fcd, Md, y_max, n):
     """PG.77 (24/12/2026): a bissecção do `mr_escalar` no núcleo compilado (nucleo/src/sapata.rs, igual bit a bit), com o
     produto escalar da OpenBLAS do numpy; None sem ele (a bissecção em Python, a referência)."""

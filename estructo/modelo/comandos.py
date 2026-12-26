@@ -67,6 +67,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "SoldaMetalica": "soldas_metalicas",
           "LigacaoMetalica": "ligacoes_metalicas",     # MET.28: macros de ligação
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
+          "NumeracaoMetalica": "numeracao_metalica",   # AS.2: as marcas guardadas das peças de aço
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
@@ -94,7 +95,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
+               "NumeracaoMetalica", "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -322,8 +323,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
-    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo == el.ALVEOLAR != depois.tipo:
-        depois.nervura = None                           # PRE.8: a seção do painel só vale na alveolar
+    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo in el.LAJES_DE_PAINEIS and depois.tipo != obj.tipo:
+        depois.nervura = None                           # PRE.8: a seção do painel só vale no tipo dela
     if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
         from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
         erro = erro_das_vigas_de_rigidez(depois)
@@ -901,6 +902,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
+                            "NumeracaoMetalica",                # AS.2
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
@@ -1309,6 +1311,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, ps.SoldaMetalica):                     # MET.25
             novo.principal = mapa.get(novo.principal, novo.principal)
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
+            novo.manda = mapa.get(novo.manda, "")
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29
@@ -2082,8 +2085,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.tipo == "Extrusão":
             obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
         if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
-            obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
-            obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
+            if obj.em_pe:                                # MET.33b: em pé, o y local é o −v da seção; o caminho fica
+                obj.secao = [(u, -v + 0.0) for u, v in obj.secao]
+            else:
+                obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
+                obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
         for op in obj.operandos:                         # N.5: o diag(1, −1) nos operandos é o espelho pelo x local
             _espelhar_objeto(op, (0.0, 0.0), (1.0, 0.0))
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
@@ -2521,9 +2527,15 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
     z0 = min((z for _, z in obj.perfil), default=0.0)
     obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
-    obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
-    v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
-    obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
+    if obj.em_pe:                                                             # MET.33b: em pé, quem sobe é o caminho
+        from estructo.geometria.volumetria import cotas
+        sobe = (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)
+        obj.caminho = [(x * fator, z * fator + sobe) for x, z in obj.caminho]
+        obj.secao = [(u * fator, v * fator) for u, v in obj.secao]
+    else:
+        obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]        # N.2c: a varredura, como a revolução,
+        v0 = min((v for _, v in obj.secao), default=0.0)                      # escala o v em volta do mais baixo
+        obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
     if obj.operandos:                     # N.5: dentro do composto a homotetia é em volta da origem local, também no z,
         from estructo.geometria.volumetria import cotas        # e o conjunto desce ou sobe para o fundo dele não sair
         obj.cota_base += (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)       # do lugar (D-101)

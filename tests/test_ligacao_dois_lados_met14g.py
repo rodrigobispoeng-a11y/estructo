@@ -67,7 +67,9 @@ def test_momentos_iguais_nao_cortam_o_painel_e_contrarios_somam():
     m = lambda v: (0.0, 0.0, 0.0, 0.0, v, 0.0)  # noqa: E731
     reacao, painel, rigidez = {}, {}, {}
     for outro in (30.0, 0.0, -30.0):
-        r = lm.calcular(lt.montar(_dois(lt.SOLDADA, lt.MESA, "HP 250 × 62,0", m(30.0), m(outro))))
+        p = _dois(lt.SOLDADA, lt.MESA, "HP 250 × 62,0", m(30.0), m(outro))
+        p.chanfro = p.outra.chanfro = 0.0                   # enrijecedor retangular: com o chanfro a malha dele não é simétrica (0,5 % na rigidez)
+        r = lm.calcular(lt.montar(p))
         c = r.casos[0]
         assert c.fator == 1.0
         topo = r.nos[:, 2] > max(x.origem[2] for x in r.ligacao.extremos if x.preso) - 1e-6
@@ -174,3 +176,14 @@ def test_vao_e_media_da_solda_sao_de_cada_viga():
     for barra, perfil, vao in (("Viga", "W 310 × 38,7", 6.0), (f"Viga{lt.OUTRO}", "W 200 × 26,6", 3.0)):
         assert r[barra].vao == vao
         assert r[barra].rigida == pytest.approx(25 * 2e8 * se.secao(perfil).ix / vao, rel=0.06)       # a do cálculo não tem os raios
+
+
+def test_a_viga_do_outro_lado_tem_os_raios_do_perfil_dela():
+    """MET.33 com a MET.29b: a curva entre a alma e a mesa sai nas duas vigas, cada uma com o raio do perfil dela, e no pilar uma vez só."""
+    from estructo.aco import concordancia as cc
+    v = (0.0, 0.0, -40.0, 0.0, 0.0, 0.0)
+    g = lt.montar(_dois(lt.CHAPA_SIMPLES, lt.MESA, "W 250 × 73,0", v, v, outra="W 250 × 32,7"))
+    barras = {x.barra for x in g.pecas if x.grupo == lm.PERFIL}
+    assert {"Viga", "Viga" + lt.OUTRO, "Pilar"} == barras and barras <= set(g.raios)
+    assert g.raios["Viga"] == cc.da_secao(se.secao("W 310 × 38,7")) and g.raios["Viga" + lt.OUTRO] == cc.da_secao(se.secao("W 250 × 32,7"))
+    assert g.raios["Viga" + lt.OUTRO][0] > 0 and "Pilar" + lt.OUTRO not in g.raios

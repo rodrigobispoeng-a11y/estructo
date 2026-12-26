@@ -10,10 +10,12 @@ from datetime import date
 import numpy as np
 
 from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import biblioteca_ligacoes as bl
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
@@ -45,9 +47,14 @@ def encontro_da_macro(edificio, x: lgm.LigacaoMetalica) -> bl.Encontro | None:
     if not all(perfis):
         return None
     if x.tipo == lgm.BASE:                                   # o lance que chega ao chão
-        de = gl._Obra(edificio, x).de[x.pecas[0]]  # noqa: SLF001
+        try:
+            de = gl._Obra(edificio, x).de[x.pecas[0]]  # noqa: SLF001
+        except lgm.LigacaoInvalida:                          # peça que não recebe ligação (D-3500)
+            return None
         return bl.Encontro(lgp.BASE, (min(de, key=lambda q: min(p[2] for p, _n in gl._pontas(q))).nome,)) if de else None  # noqa: SLF001
     perfis = tuple(p[0] for p in perfis)
+    if x.tipo in lgm.DE_PORTICO:                             # a altura variável com o nome que a calculadora usa, seja qual for a ponta lançada antes
+        return bl.Encontro(lgp.JOELHO if x.tipo == lgm.JOELHO else lgp.CUMEEIRA, tuple(map(gp.canonico, perfis)))
     if x.tipo in lgm.DE_EMENDA:
         return bl.Encontro(lgp.EMENDA, (perfis * 2)[:2])     # numa peça só, os dois lados são dela
     return bl.Encontro("", perfis)
@@ -62,7 +69,7 @@ def _topo_da_viga(e) -> float:
 
 
 def encontro_da_ligacao(x: lgp.LigacaoDeProjeto) -> bl.Encontro:
-    e, chaves = x.entrada, {lgp.BASE: ("pilar",), lgp.EMENDA: ("viga", "viga")}.get(x.no, ("viga", "pilar"))
+    e, chaves = x.entrada, {lgp.BASE: ("pilar",), lgp.EMENDA: ("viga", "viga"), lgp.CUMEEIRA: ("viga", "viga")}.get(x.no, ("viga", "pilar"))
     return bl.Encontro(x.no, tuple((e.get(c) or {}).get("perfil", "") for c in chaves), float(e.get("desnivel", 0.0)))
 
 
@@ -135,6 +142,10 @@ def com_detalhe(x: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDe
     y = copy.deepcopy(x)
     oposta = gd.casos_da_outra(x.entrada)
     y.entrada = {**copy.deepcopy(d.entrada), **{k: v for k, v in y.entrada.items() if k in DA_OBRA and k != "outra"}}
+    if q := x.entrada.get("portico"):                        # a inclinação da cobertura e o pilar que segue acima da viga são da obra
+        novo = y.entrada["portico"] = {**y.entrada.get("portico", {}), **{k: q[k] for k in ("angulo", "angulo_outro") if k in q}}
+        if po.CONTINUA in (q.get("fim"), novo.get("fim")):
+            novo["fim"] = q.get("fim", po.RETO)
     gd.por_a_outra(y.entrada, oposta)
     y.entrada = gd.guardar(gd.ler(y.entrada), y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO))      # campo que falta entra com o padrão
     gd.montar(y.entrada)

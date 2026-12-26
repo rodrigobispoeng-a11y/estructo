@@ -2,7 +2,10 @@
 
 O TQS calcula o momento na seção S1 do CEB-70 recuada do colar (a folga da trapezoidal) para dentro do pilar, com a
 pressão bruta no solo (N + PP, sem descontar o peso próprio). O SapataCalc usa a S1 a 0,15·ap da face e a pressão
-líquida (q − g). Os dois viram critérios (`sapatas_s1_recua_colar`, `sapatas_flexao_pressao_bruta`), padrão = TQS.
+líquida (q − g). Os dois viraram critérios (`sapatas_s1_recua_colar`, `sapatas_flexao_pressao_bruta`).
+
+Revisto em 26/12/2026 (VI.11g7): com 59 sapatas de cinco obras-padrão a leitura certa é a S1 a 0,15·ap, a pressão líquida e
+o GamaN = 1,20 do DIMSAP.LST (`sapatas_gama_n`); os dois critérios acima ficaram desligados.
 
 Oráculo (cálculo manual, sapata trapezoidal do exemplo do SapataCalc, centrada):
 - B = L = 2,40 m; h = 0,70 m; h0 = 0,25 m; folga (colar) 0,025 m; pilar 0,40 × 0,40 m; γc = 25 kN/m³.
@@ -69,8 +72,21 @@ def test_criterios_padrao_tqs_e_desligaveis():
     from estructo.fundacoes.sapatas import processamento as psp
     from estructo.modelo import Criterio
     ed = SimpleNamespace(id="E1", norma="NBR 6118:2023")
-    assert valor_efetivo("sapatas_s1_recua_colar", (), ed.norma).valor is True
-    assert valor_efetivo("sapatas_flexao_pressao_bruta", (), ed.norma).valor is True
-    assert psp.flexao_tqs(SimpleNamespace(criterios=()), ed) == (True, True)
-    crit = (Criterio("sapatas_s1_recua_colar", False), Criterio("sapatas_flexao_pressao_bruta", False))
-    assert psp.flexao_tqs(SimpleNamespace(criterios=crit), ed) == (False, False)
+    assert valor_efetivo("sapatas_s1_recua_colar", (), ed.norma).valor is False
+    assert valor_efetivo("sapatas_flexao_pressao_bruta", (), ed.norma).valor is False
+    assert psp.escolhas_tqs(SimpleNamespace(criterios=()), ed)[7] == 1.2
+    crit = (Criterio("sapatas_s1_recua_colar", True), Criterio("sapatas_flexao_pressao_bruta", True),
+            Criterio("sapatas_gama_n", 1.0))
+    assert psp.flexao_tqs(SimpleNamespace(criterios=crit), ed) == (True, True)
+    assert psp.escolhas_tqs(SimpleNamespace(criterios=crit), ed)[7] == 1.0
+
+
+def test_gama_n_multiplica_o_momento_liquido():
+    """M = γn × (N/B·c²/2 + parcela do peso que não se anula): o peso próprio da borda fina é menor que a média.
+
+    À mão: no balanço c = 1,06 m, com a borda de 0,25 m, a rampa vai da plataforma (0,225 m do eixo) à borda (1,20 m);
+    o momento líquido fica entre o de N puro, 1260/2,40·1,06²/2 = 294,95 kN·m, e o bruto, 315,40 kN·m.
+    """
+    m1, m = _secoes()["x"]["M"], _secoes(gama_n=1.2)["x"]["M"]
+    assert m == pytest.approx(1.2 * m1, rel=1e-12)
+    assert 294.95 < m1 < 315.40

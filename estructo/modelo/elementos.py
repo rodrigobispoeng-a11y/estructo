@@ -60,7 +60,9 @@ ACOES_LOCAIS_VIGA = ("Nenhuma", "Balancim", "Gancho de fachada", "Impacto de ve�
 PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
 
 ALVEOLAR = "Alveolar"                                    # PRE.8: painéis pré-moldados, só no edifício pré-moldado
-TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada", ALVEOLAR)
+LAJE_PI = "Painel π"                                      # PRE.23: painéis duplo T, também só no pré-moldado
+LAJES_DE_PAINEIS = (ALVEOLAR, LAJE_PI)
+TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada", ALVEOLAR, LAJE_PI)
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
@@ -243,6 +245,33 @@ def _copiar_vazios_do_nucleo():
 _copiar_vazios_rs = ...           # na 1ª cópia (a classe `VazioLaje` vem depois)
 
 
+def _copia_de_pontos(valor, memo):
+    """MT.2b: o `deepcopy` de um contorno, ou de uma lista deles: listas novas com as mesmas tuplas de números, que o `deepcopy` também não copia.
+    A nervura de uma laje de painéis tem centenas de pontos e é copiada várias vezes por comando. Qualquer outro conteúdo cai no `deepcopy`."""
+    if type(valor) is not list:
+        return copy.deepcopy(valor, memo)
+    ja = memo.get(id(valor))
+    if ja is not None:
+        return ja
+    nova: list = []
+    memo[id(valor)] = nova
+    for x in valor:
+        if type(x) is tuple and _ATOMOS_SET.issuperset(map(type, x)):
+            nova.append(x)
+        else:
+            nova.append(_copia_de_pontos(x, memo))
+    copy._keep_alive(valor, memo)
+    return nova
+
+
+def _copia_dos_paineis(self, memo):
+    """MT.2b: como `_copia_funda`, com os contornos pela `_copia_de_pontos`."""
+    novo = object.__new__(type(self))
+    memo[id(self)] = novo
+    novo.__dict__.update({k: v if type(v) in _ATOMOS_SET else _copia_de_pontos(v, memo) for k, v in self.__dict__.items()})
+    return novo
+
+
 def _copia_da_nervura(self, memo):
     """IU.F107: como `_copia_funda`, com os vazios pela `_copia_dos_vazios`."""
     cls = type(self)
@@ -255,6 +284,8 @@ def _copia_da_nervura(self, memo):
             estado[chave] = valor
         elif chave == "vazios":
             estado[chave] = _copia_dos_vazios(valor, memo)
+        elif chave in ("paineis", "faixas_moldadas"):
+            estado[chave] = _copia_de_pontos(valor, memo)
         else:
             estado[chave] = copy.deepcopy(valor, memo)
     novo.__dict__.update(estado)
@@ -915,6 +946,8 @@ class SecaoPainel:
     contorno: list[tuple[float, float]] = field(default_factory=list)
     alveolos: list[list[tuple[float, float]]] = field(default_factory=list)
 
+    __deepcopy__ = _copia_dos_paineis
+
     @property
     def largura(self) -> float:
         return max((x for x, _y in self.contorno), default=0.0)
@@ -939,6 +972,8 @@ class ArmacaoPainel:
     def rotulo(self) -> str:
         return self.nome + (", alvéolos preenchidos" if self.preenchido else "")
 
+    __deepcopy__ = _copia_dos_paineis
+
 
 @dataclass
 class TabelaPainel:
@@ -952,6 +987,8 @@ class TabelaPainel:
     fonte: str = ""
     armacoes: list[ArmacaoPainel] = field(default_factory=list)
 
+    __deepcopy__ = _copia_dos_paineis
+
 
 @dataclass
 class PainelLaje:
@@ -961,6 +998,8 @@ class PainelLaje:
     furos: list[list[tuple[float, float]]] = field(default_factory=list)
     corte_0: float = 0.0
     corte_1: float = 0.0
+
+    __deepcopy__ = _copia_dos_paineis
 
 
 @dataclass
@@ -1497,6 +1536,7 @@ TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Seta aberta", "Círculo", "
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
 ALINHAMENTOS_CHAMADA = ("", "esquerda", "direita", "centro")   # DT.2c: linhas do texto da chamada
 CHAMADA_MAX_PONTOS = 6                 # ponta, até quatro dobras e a quebra (DT.2c)
+TAG_MAX_PONTOS = 24                    # MET.30c: as setas, as dobras e o texto da «Marca» e da «Solda»
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
 
 
@@ -1512,7 +1552,7 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
         return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
     if d.tipo in ("Solda", "Marca"):                         # MET.30: [ponta, *dobras, joelho]; a marca pode ficar sem linha
-        return tuple(range(PONTOS_DO_DESENHO[d.tipo], CHAMADA_MAX_PONTOS + 1))
+        return tuple(range(PONTOS_DO_DESENHO[d.tipo], TAG_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -2136,6 +2176,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         pecas[antigo] = s.id
         s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
+        s.manda = pecas.get(s.manda, s.manda)
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
@@ -2146,6 +2187,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "ligacoes_projeto", ()):
         x.id = _novo_id()
         trocar_lugares(x, pecas)
+    from estructo.modelo.marcas_fixas import trocar_ids as trocar_pecas                  # AS.2
+    for x in getattr(edificio, "numeracao_metalica", ()):
+        x.id = _novo_id()
+        trocar_pecas(x, pecas)
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
@@ -2817,8 +2862,12 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
         return []
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
@@ -3189,8 +3238,9 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     from estructo.modelo import ERRO, Problema
     n = laje.nervura
     if n is None:
-        return [Problema(ERRO, f"{base}.nervura", f"{nome}: laje alveolar sem a seção do painel. Use «Laje alveolar».")] \
-            if laje.tipo == ALVEOLAR else []
+        comando = "Laje π" if laje.tipo == LAJE_PI else "Laje alveolar"
+        return [Problema(ERRO, f"{base}.nervura", f"{nome}: laje sem a seção do painel. Use «{comando}».")] \
+            if laje.tipo in LAJES_DE_PAINEIS else []
     caminho = f"{base}.nervura"
     if not isinstance(n, NervuraLaje) or not isinstance(n.forma, FormaNervura):
         return [Problema(ERRO, caminho, f"{nome}: nervura inválida.")]
@@ -3214,11 +3264,13 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
                           f"quantidade fora de {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))})."))
     if not isinstance(n.distribuicao, dict):
         p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: critérios da distribuição inválidos."))
-    if (laje.tipo == ALVEOLAR) != (n.painel is not None):
-        p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: laje alveolar sem a seção do painel." if n.painel is None
-                          else f"{nome}: laje {str(laje.tipo).lower()} com seção de painel alveolar."))
+    if (laje.tipo in LAJES_DE_PAINEIS) != (n.painel is not None):
+        p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: laje de painéis sem a seção do painel." if n.painel is None
+                          else f"{nome}: laje {str(laje.tipo).lower()} com seção de painel pré-moldado."))
     elif n.painel is not None:
-        from estructo.modelo.alveolares import APOIOS, problemas_da_secao
+        from estructo.modelo.alveolares import APOIOS, problemas_da_secao, tipo_da_secao
+        if not problemas_da_secao(n.painel) and laje.tipo != tipo_da_secao(n.painel):
+            p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: a seção do painel não é a de {laje.tipo}."))
         if isinstance(n.distribuicao, dict) and n.distribuicao.get("ate", APOIOS[0]) not in APOIOS:
             p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: apoio do painel na viga desconhecido."))
         p.extend(Problema(ERRO, f"{caminho}.painel", f"{nome}: {m}.") for m in problemas_da_secao(n.painel))
@@ -3661,9 +3713,9 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     if aponta_para is None:                             # MET.20c
-        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        from estructo.modelo.barras_metalicas import pavimento_da_barra, posicao_de
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
-                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+                                 (None,), (b.perfil, b.angulo, *posicao_de(b)), (), b) for b in getattr(edificio, "barras_metalicas", ())]
         from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
         saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
                                  (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]

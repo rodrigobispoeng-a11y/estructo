@@ -8,12 +8,14 @@ from __future__ import annotations
 import copy
 
 import pytest
-from test_ligacoes_do_projeto_met29 import dimensionada, entrada, importar, na_mesa
+from test_ligacoes_do_projeto_met29 import dimensionada, entrada, importar, leitura, na_mesa
 from test_ligacoes_do_projeto_met29 import galpao as girado
+from test_ligacoes_do_projeto_met29d import aprovada, com_opostas, no_meio
 from test_macros_de_ligacao_met28 import chapa, fazer, furos, galpao, lados
 
 from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
@@ -398,3 +400,38 @@ def test_a_lista_e_o_painel_dizem_o_que_foi_calculado(qtbot, tmp_path):
     j.ligacoes.avisou.connect(avisos.append)
     assert j.ligacoes.importar() and f"sem cálculo próprio: {c.nome}." in avisos[-1]
     j.ligacoes.fechar()
+
+
+# --- com as vigas opostas da MET.29d ----------------------------------------------------------------------------------
+def test_cada_lado_de_detalhe_diferente_e_um_grupo():
+    """W 310 de um lado do pilar e W 250 do outro: a chapa mudada num lado não vai para o outro, e a cópia segue o lado de que saiu."""
+    g = com_opostas(True)
+    x = lj.nova(leitura(g), no_meio(g, lgp.MESA), lt.TOPO)
+    x.entrada["t_chapa"], x.entrada["outra"]["t_chapa"] = 25.0, 19.0
+    aprovada(g, x)
+    importar(g)
+    x = g.e.ligacoes_projeto[0]
+    por_lado = {q.lado: da(g, q.macro) for q in x.lugares}
+    assert set(por_lado) == {0, 1} and lgi.grupos(g.e) == []
+    livres = no_meio(g, lgp.MESA, 5.0)
+    [do_outro] = [q for q in livres if q.perfis[0] == x.entrada["outra"]["viga"]["perfil"]]
+    [c] = copiar(g, por_lado[1], *pecas(g, do_outro.pecas), seguir=True)
+    assert chapa(g, c, "CH").espessura == 19.0
+    mudar(g, por_lado[0], espessura=31.5)
+    assert [chapa(g, da(g, i), "CH").espessura for i in (por_lado[0].id, por_lado[1].id, c.id)] == [31.5, 19.0, 19.0]
+    mudar(g, por_lado[1], espessura=22.4)
+    assert [chapa(g, da(g, i), "CH").espessura for i in (por_lado[0].id, por_lado[1].id, c.id)] == [31.5, 22.4, 22.4]
+
+
+def test_mestre_e_escrava_na_mesma_alma_nao_perdem_os_parafusos_comuns():
+    """As duas vigas opostas na alma do pilar têm os mesmos parafusos: 3 linhas × 2 colunas = 6, uma vez só, e 4 × 2 = 8 depois de mudar a mestre."""
+    g = com_opostas(False, "W 310 × 38,7")
+    a, b = no_meio(g, lgp.ALMA)
+    [m] = fazer(g, lgm.TOPO, *pecas(g, a.pecas), linhas=3)
+    copiar(g, m, *pecas(g, b.pecas), seguir=True)
+
+    def quantos():
+        return sum(len(q.lugares) for q in g.e.parafusos_metalicos)
+    antes = quantos()
+    mudar(g, m, espessura=25.0, linhas=4)
+    assert (antes, quantos()) == (6, 8) and {chapa(g, x, "CH").espessura for x in g.e.ligacoes_metalicas} == {25.0}

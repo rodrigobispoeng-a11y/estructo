@@ -262,6 +262,9 @@ TESTES_LENTOS = {
     "tests/test_aceite_g05a.py::test_cenario_da_5_3_sem_divergencia",                          # ~22 s
     "tests/test_lances_editor_pilar.py::test_copiar_lance_no_editor",                          # ~21 s
     "tests/test_muro_p6c9b.py::test_talao_com_gama_por_caso_e_o_pior_das_escolhas",            # ~21 s
+    # 26/12/2026: ~290 s num processo só (igual desde 20/12, não é regressão); sob carga no lote passava dos 600 s do
+    # faulthandler_timeout e derrubava o worker («gw2 crashed»), levando dois lotes (#2542/#2564, #2445/#2456)
+    "tests/test_pilar_poligonal_memoria_pg54.py::test_mesmo_resultado_com_menos_metodo_geral",
 }
 
 

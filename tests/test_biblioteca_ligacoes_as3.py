@@ -95,12 +95,13 @@ def test_o_recorte_guardado_so_serve_na_mesma_altura():
 
 
 def test_sem_linha_na_biblioteca_a_placa_de_base_do_padrao_nasce_valida():
-    """No Advance Steel o padrão usado sem linha na biblioteca pôs chumbador fora da chapa (teste de 25/12/2026). Aqui, em todos os perfis do catálogo, o
+    """No Advance Steel o padrão usado sem linha na biblioteca pôs chumbador fora da chapa (teste de 25/12/2026). Aqui, em todos os perfis de pilar, o
     centro do chumbador fica a 1,5 d ou mais das bordas da chapa."""
     from estructo.geometria import ligacoes_metalicas as gl
+    from estructo.modelo import barras_de_aco as ba
     from estructo.modelo import perfis_metalicos as pf
     g = galpao()
-    for nome, p in pf.catalogo().items():
+    for nome in (n for n, p in pf.catalogo().items() if p.familia not in ba.SO_DE_BARRA):               # os que o pilar aceita
         for t in g.p1.lances:
             t.perfil = nome
         [x] = gl.candidatas(g.e, lgm.BASE, [g.p1.id])
@@ -220,6 +221,39 @@ def test_a_macro_de_uma_ligacao_calculada_guarda_tambem_o_calculo():
     g.h.executar(lgm.lancar(g.e, y))                                                        # mudada à mão, já não é a calculada
     d = lb.da_macro(g.e, g.e.ligacoes_metalicas[0])
     assert d.entrada == {} and d.parametros["espessura"] == 25.0
+
+
+@pytest.mark.parametrize("tipo, no", [(lgm.JOELHO, lgp.JOELHO), (lgm.CUMEEIRA, lgp.CUMEEIRA)])
+@pytest.mark.parametrize("variavel", [False, True])
+def test_o_portico_de_outra_inclinacao(tipo, no, variavel):
+    """A cobertura da obra nova sobe 1,5 m em 10 m, e não 1 m: 8,53° no lugar de 5,71°. O detalhe é o mesmo; a inclinação é a dela."""
+    from test_joelho_calculado_as4i import aceita, partida
+    from test_joelho_e_cumeeira_as4h import COLUNA, VIGA, portico
+    fazer_portico = (lambda: portico(COLUNA, VIGA, por_fora=True)) if variavel else portico
+    g, nova = fazer_portico(), fazer_portico()
+    d = lb.da_ligacao(g.e, aceita(g, partida(g, no, t_chapa=22.4), no))
+    assert d.tipo == tipo and d.no == no and d.parametros["espessura"] == 22.4
+    if not variavel:
+        for v in (nova.V1, nova.V2):
+            v.fim = (*v.fim[:2], 7.5)
+    x = aceita(nova, partida(nova, no), no)
+    y = lb.com_detalhe(x, d)
+    assert y.entrada["t_chapa"] == 22.4 and il.situacao(nova.e, y).nome == il.A_DIMENSIONAR
+    assert abs(y.entrada["portico"]["angulo"]) == pytest.approx(5.71 if variavel else 8.53, abs=0.01)
+    assert (y.entrada["portico"]["angulo"], y.entrada["portico"]["angulo_outro"]) == (x.entrada["portico"]["angulo"], x.entrada["portico"]["angulo_outro"])
+    pecas = [nova.V1, nova.C1] if no == lgp.JOELHO else [nova.V1, nova.V2]
+    [m] = fazer(nova, tipo, *pecas)                          # e a macro do 3D acha o mesmo detalhe
+    assert bl.Biblioteca([d]).servem(tipo, lb.encontro_da_macro(nova.e, m)) == [d]
+
+
+def test_o_pilar_que_segue_acima_da_viga_e_da_obra():
+    from test_joelho_calculado_as4i import aceita, partida
+    from test_joelho_e_cumeeira_as4h import portico
+    g = portico()
+    d = lb.da_ligacao(g.e, aceita(g, partida(g)))
+    x = aceita(g, partida(g))
+    x.entrada["portico"]["fim"] = "continua"
+    assert d.entrada["portico"]["fim"] != "continua" and lb.com_detalhe(x, d).entrada["portico"]["fim"] == "continua"
 
 
 def test_so_entra_sozinho_o_da_mesma_rigidez():

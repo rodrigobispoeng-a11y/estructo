@@ -36,7 +36,7 @@ def test_pontas_do_trecho_rigido():
 
 def test_reacao_pelo_salto_entre_as_pontas():
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[P6]), esforco=EsforcoViga("v", SOLVER, (D,)))
-    assert cv._reacoes_estructo(vp, 1.4)["P6"] == pytest.approx((50.0, 50.0))
+    assert cv._reacoes_estructo(vp, 1.4)["P6"][0] == pytest.approx((50.0, 50.0))
 
 
 def test_reacao_no_apoio_extremo_com_o_diagrama_comecando_no_pilar():
@@ -51,8 +51,8 @@ def test_reacao_no_apoio_extremo_com_o_diagrama_comecando_no_pilar():
     d = DiagramaViga("ELU1", ELU, xs, (0.0, -8.0, 40.0, -6.0, 0.0), (42.0, 42.0, 7.0, -28.0, -28.0))
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[p3, p4]), esforco=EsforcoViga("v", SOLVER, (d,)))
     r = cv._reacoes_estructo(vp, 1.4)
-    assert r["P3"] == pytest.approx((30.0, 30.0))
-    assert r["P4"] == pytest.approx((20.0, 20.0))
+    assert r["P3"][0] == pytest.approx((30.0, 30.0))
+    assert r["P4"][0] == pytest.approx((20.0, 20.0))
 
 
 def test_reacao_com_a_barra_do_portico_comecando_dentro_do_pilar_e_estacao_alem_da_face():
@@ -69,5 +69,5 @@ def test_reacao_com_a_barra_do_portico_comecando_dentro_do_pilar_e_estacao_alem_
     d = DiagramaViga("ELU1", ELU, xs, (0.0,) * 6, v)
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[p3, p4]), esforco=EsforcoViga("v", SOLVER, (d,)))
     r = cv._reacoes_estructo(vp, 1.4)
-    assert r["P3"] == pytest.approx((170.0 / 1.4, 170.0 / 1.4))
-    assert r["P4"] == pytest.approx((207.0 / 1.4, 207.0 / 1.4))
+    assert r["P3"][0] == pytest.approx((170.0 / 1.4, 170.0 / 1.4))
+    assert r["P4"][0] == pytest.approx((207.0 / 1.4, 207.0 / 1.4))

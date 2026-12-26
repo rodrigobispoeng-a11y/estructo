@@ -98,8 +98,10 @@ class DialogoDetalhe(QDialog):
 def _papel(d: bl.DetalheGuardado, k: int) -> str:
     if d.no == "base":
         return "pilar"
-    if d.no == "emenda":
-        return "peça"
+    if d.no in bl.DE_IGUAIS:
+        return "viga" if d.no == "cumeeira" else "peça"
+    if d.no == "joelho":
+        return "viga" if k == 0 else "pilar"
     if d.tipo == lgm.NO:
         return "apoio" if k == 0 else "barra"
     if d.tipo == lgm.ENRIJECEDORES:

@@ -21,6 +21,7 @@ EXTENSAO = ".estructo-ligacoes.json"
 NOME_ARQUIVO = "ligacoes-do-escritorio" + EXTENSAO
 QUALQUER = ""                                                # no lugar do perfil: vale para todos
 PELO_NIVEL = ("do_topo", "recorte_cima", "recorte_baixo")    # medidas que só servem na mesma altura em relação à viga de apoio
+DE_IGUAIS = ("emenda", "cumeeira")                           # as duas peças têm o mesmo papel
 MESMO_NIVEL = 5.0                                            # mm
 
 
@@ -28,7 +29,7 @@ MESMO_NIVEL = 5.0                                            # mm
 class DetalheGuardado:
     nome: str = ""
     tipo: str = ""                                           # o da macro (`ligacoes_modelo.TIPOS`); vazio quando ela não repete o detalhe calculado
-    no: str = ""                                             # onde se apoia: mesa, alma, viga, base ou emenda; vazio na chapa de nó e no enrijecedor
+    no: str = ""                                             # onde se apoia: mesa, alma, viga, base, emenda, joelho ou cumeeira; vazio na chapa de nó e no enrijecedor
     perfis: list[str] = field(default_factory=list)          # viga e apoio; pilar; as duas da emenda; apoio e barras do nó
     desnivel: float = 0.0                                    # mm, do topo da viga ao da que a apoia, para cima
     parametros: dict = field(default_factory=dict)           # da macro
@@ -70,7 +71,7 @@ def serve(d: DetalheGuardado, lugar: Encontro) -> bool:
     if (d.entrada or any(d.parametros.get(k) is not None for k in PELO_NIVEL)) and abs(d.desnivel - lugar.desnivel) > MESMO_NIVEL:
         return False
     if d.no or len(d.perfis) < 2:                            # a emenda não tem primeira nem segunda viga
-        ordens = (d.perfis, d.perfis[::-1]) if d.no == "emenda" else (d.perfis,)
+        ordens = (d.perfis, d.perfis[::-1]) if d.no in DE_IGUAIS else (d.perfis,)
         return any(all(a in (QUALQUER, b) for a, b in zip(o, lugar.perfis)) for o in ordens)
     return d.perfis[0] in (QUALQUER, lugar.perfis[0]) and _barras_servem(d.perfis[1:], list(lugar.perfis[1:]))
 
@@ -179,6 +180,6 @@ def texto_dos_perfis(d: DetalheGuardado) -> str:
         return f"{', '.join(nomes[1:-1])} e {nomes[-1]} em {nomes[0]}"
     if d.tipo == lgm.NO:
         nomes = nomes[::-1]
-    if d.no == "emenda":
+    if d.no in DE_IGUAIS:
         return " com ".join(dict.fromkeys(nomes))
     return " em ".join(nomes)

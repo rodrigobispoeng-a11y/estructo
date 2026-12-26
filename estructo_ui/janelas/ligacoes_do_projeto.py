@@ -25,10 +25,16 @@ from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Ligação e nós", "Perfis", "Detalhe", "Maiores esforços", "Uso", "Situação")
 PAPEL = Qt.ItemDataRole.UserRole
-NO = {lgp.MESA: "viga no pilar", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda"}
+NO = il.NOME_DO_NO
 VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pórtico em cada nó e junta os de mesmos perfis e esforços parecidos num detalhe só. "
          "Para uma ligação de cada vez, escolha o nó na vista «Nós e barras 3D» e use «Criar ligação».")
 CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
+
+
+def _detalhe(x) -> str:
+    """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
+    nome = lt.TIPOS[x.entrada["tipo"]]
+    return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
 
 
 class JanelaLigacoesDoProjeto(QWidget):
@@ -128,9 +134,11 @@ class JanelaLigacoesDoProjeto(QWidget):
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
+            if x.dois_detalhes:
+                perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
             nome = s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "")
-            item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, lt.TIPOS[x.entrada["tipo"]], self._dos_casos(x),
+            item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
                                     f"{100 * r['aproveitamento']:.0f} %" if r else "", nome + (f": {s.motivo}" if s.motivo else "")])
             item.setData(0, PAPEL, x.id)
             fonte = item.font(0)
@@ -169,8 +177,8 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
         lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
-        self.nota.setText(f"{', '.join(lados)}: há viga do outro lado do pilar fora da conta. Junte as duas, se têm os mesmos perfis e o mesmo nível, ou "
-                          "confira à parte o painel da alma do pilar com os dois momentos juntos." if lados else "")
+        self.nota.setText(f"{', '.join(lados)}: há viga do outro lado do apoio fora da conta. Junte as duas ligações ou confira à parte "
+                          "a alma do apoio com as duas vigas juntas." if lados else "")
         self.nota.setVisible(bool(lados))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)

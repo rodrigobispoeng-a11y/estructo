@@ -32,11 +32,16 @@ def donas(edificio) -> dict[str, object]:
     return {q.macro: x for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
 
 
+def _lados(edificio) -> dict[str, str]:
+    """id da macro → a chave do grupo dela na ligação do projeto: nas vigas opostas de detalhes diferentes (MET.29d), cada lado é um grupo."""
+    return {q.macro: f"{x.id}/{q.lado}" for x in getattr(edificio, "ligacoes_projeto", ()) for q in x.lugares if q.macro}
+
+
 def grupos(edificio, ligacoes=None) -> list[Grupo]:
     """Todos os grupos de duas ou mais. Se a mestre foi apagada, a primeira das que a seguiam passa a valer como mestre. `ligacoes`: as macros, quando
     não são as do edifício."""
     ligacoes = edificio.ligacoes_metalicas if ligacoes is None else ligacoes
-    por_id, dona = {x.id: x for x in ligacoes}, donas(edificio)
+    por_id, dona = {x.id: x for x in ligacoes}, _lados(edificio)
 
     def raiz(x) -> str:
         vistos = set()
@@ -45,11 +50,14 @@ def grupos(edificio, ligacoes=None) -> list[Grupo]:
             if x.mestre not in por_id:
                 return x.mestre
             x = por_id[x.mestre]
-        return dona[x.id].id if x.id in dona else x.id
+        return dona.get(x.id, x.id)
     juntas: dict[str, list] = {}
     for x in ligacoes:
         juntas.setdefault(raiz(x), []).append(x)
-    primeiras = {x.id: next((q.macro for q in x.lugares if q.macro in por_id), "") for x in dona.values()}
+    primeiras: dict[str, str] = {}
+    for macro, chave in dona.items():
+        if macro in por_id:
+            primeiras.setdefault(chave, macro)
     saida = []
     for chave, xs in juntas.items():
         if len(xs) > 1:
@@ -67,11 +75,11 @@ def sem_calculo(edificio) -> dict[tuple, str]:
     dona, saida = donas(edificio), {}
     segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
     for x in edificio.ligacoes_metalicas:
-        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA):
+        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO):
             continue
         pecas = tuple(x.pecas[:2])
         texto = f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "")
-        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in lgm.DE_EMENDA else (pecas,))})
+        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO) else (pecas,))})
     return saida
 
 

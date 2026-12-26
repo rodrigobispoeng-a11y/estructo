@@ -121,6 +121,17 @@ class ResultadoMetalicas:
 
 
 # --- peças ----------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _PontaDaLinha:
+    """O que a linha emendada passa de um lado da peça. `estacoes` e `alem` (m além da peça): os apoios de prumo que ela atravessa e, por último,
+    a ponta. A linha que `passa` segue contínua por cima do apoio em que se mediu; a `sem_apoio` acaba em outra peça, que pode ser só carga."""
+    estacoes: tuple
+    alem: tuple[float, ...]
+    solta: bool
+    passa: bool
+    sem_apoio: bool
+
+
 @dataclass
 class _Peca:
     elemento: object
@@ -140,7 +151,7 @@ class _Peca:
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
     motivo: str = ""                        # por que não dá para verificar
     duvida: bool = False                    # D-3508: chega à emenda uma peça que pode apoiá-la: a flecha também se mede na peça só
-    linha: tuple = ()                       # D-3181: na emendada, de cada lado (estação da ponta da linha, m além da peça, se é livre)
+    linha: tuple = ()                       # D-3181: na emendada, a `_PontaDaLinha` de cada lado
 
     @property
     def L(self) -> float:
@@ -609,6 +620,19 @@ class _Pecas:
         return any(self.funcao(o) == bm.MAO and self.mao_segura(o, no) or self.nas_pecas and self.funcao(o) not in SEM_TRAVAR
                    and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87 for o in chegam)
 
+    def _estacao_no(self, b, no: str):
+        return cm.Estacao(b.id, 0.0 if self.raiz(no) == self.raiz(b.no_i) else cm._comprimento(self.snap, b), "esq")  # noqa: SLF001
+
+    def _ponta_da_linha(self, p: _Peca, b, no: str, solta: bool, medidos) -> _PontaDaLinha:
+        """`b`: a última barra da linha, que acaba em `no`. A que segue pelo nó sem rótula, na mesma barra lançada, passa por cima dele."""
+        dono, fim = b.origem[0].elemento_id, self.raiz(no)
+        segue = [o for o in self.chegam[fim] if o.id != b.id and o.origem[0].elemento_id == dono]
+        apoiada = p.elemento.id in self.banzos_de_pilar or (
+            self._sustenta(no, dono) if p.tipo in (*NAS_TELHAS, "Viga") else fim in self.em_pe)
+        passa = apoiada and bool(segue) and not any(self._gira(o, no) for o in (b, *segue))
+        estacoes, alem = zip(*medidos)
+        return _PontaDaLinha(estacoes, alem, solta, passa, not apoiada and not segue)
+
     def _emendada(self, p: _Peca) -> None:
         """D-3181: a barra que segue na mesma reta por um nó que nada apoia flamba com as que a continuam. O que chega à emenda sem a apoiar só
         segura de lado, e só como seguraria o meio de uma peça (D-3147, D-3149, D-3508)."""
@@ -616,7 +640,7 @@ class _Pecas:
         livre, outras = bool(p.livre), {x.id for x in p.barras}
         pontas = []
         for q, no, b in ((0, p.barras[0].no_i, p.barras[0]), (len(p.trechos) - 1, p.barras[-1].no_j, p.barras[-1])):
-            solta_de_lado, solta, alem = True, False, {"x": 0.0, "y": 0.0}
+            solta_de_lado, solta, alem, apoios = True, False, {"x": 0.0, "y": 0.0}, []
             while not self._firme(no):
                 chegam = [o for o in self.chegam[self.raiz(no)] if o.id not in outras]
                 if all(self.funcao(o) in (bm.CORRENTE, bm.MAO) for o in chegam):
@@ -624,11 +648,15 @@ class _Pecas:
                     livre |= solta
                     break
                 seguinte = self._seguinte(no, b, outras)
+                if p.tipo in SEM_TRAVAR and len(chegam) > 1:      # no X partido no cruzamento, uma diagonal segura a outra
+                    break
                 if seguinte is None or seguinte.origem[0].elemento_id == p.elemento.id or self._emenda_apoiada(p, no, b, seguinte):
                     break
                 p.duvida |= any(o is not seguinte and self.funcao(o) not in (bm.CORRENTE, bm.MAO) for o in chegam)
                 if self._segura_a_emenda(p, no, b, [o for o in chegam if o is not seguinte]):
                     solta_de_lado = False
+                if self.raiz(no) in self.em_pe:
+                    apoios.append((self._estacao_no(b, no), alem["x"]))
                 b = seguinte
                 outras.add(b.id)
                 trecho = cm._comprimento(self.snap, b)  # noqa: SLF001
@@ -639,7 +667,7 @@ class _Pecas:
                 linha[eixo] += alem[eixo]
             if alem["y"]:                                        # D-3508: na flexão, o trecho destravado passa pela emenda
                 p.lb[q] = p.lb.get(q, p.trechos[q][1] - p.trechos[q][0]) + alem["y"]
-            pontas.append((cm.Estacao(b.id, 0.0 if no == b.no_i else cm._comprimento(self.snap, b), "esq"), alem["x"], solta))  # noqa: SLF001
+            pontas.append(self._ponta_da_linha(p, b, no, solta, [*apoios, (self._estacao_no(b, no), alem["x"])]))
         if len(outras) > len(p.barras):
             k = K_FLAMBAGEM[BALANCO] if livre else 1.0
             p.lx = max(p.lx, k * linha["x"])
@@ -925,15 +953,23 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
 
 def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha") -> None:
     """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
-    def medidas(total, antes=0.0, depois=0.0, livre=p.livre, wi=None, wj=None):
-        """(estações, de onde se mede, vão) de cada vão entre os pilares por onde a barra passa (D-3731). Na emendada, `antes` e `depois` são
-        o que a linha passa da peça (D-3181), e `wi` e `wj`, a descida das pontas dela."""
-        inicio, fim = -antes, p.L + depois
-        xs, ws = [inicio, *x, fim], [total[0] if wi is None else wi, *total, total[-1] if wj is None else wj]
-        cortes = [inicio, *p.apoios, fim]
+    def medidas(total, lados=(), extras=()):
+        """(estações, de onde se mede, vão) de cada vão entre os pilares por onde a barra passa (D-3731). Na emendada, os `lados` são o que a
+        linha passa da peça (D-3181), e os `extras`, as descidas nas estações deles."""
+        if lados:
+            onde_i, onde_j = [-d for d in lados[0].alem], [p.L + d for d in lados[1].alem]
+            livre, sem = ("".join(q for q, lado in zip("ij", lados) if getattr(lado, campo)) for campo in ("solta", "sem_apoio"))
+        else:
+            onde_i, onde_j, livre, sem, extras = [0.0], [p.L], p.livre, p.sem_pilar, (total[0], total[-1])
+        n, (inicio, fim) = len(onde_i), (onde_i[-1], onde_j[-1])
+        xs, ws = [*onde_i[::-1], *x, *onde_j], [*extras[:n][::-1], *total, *extras[n:]]
+        apoios = [*onde_i[:-1][::-1], *p.apoios, *onde_j[:-1]]
+        cortes = [inicio, *apoios, fim]
         # a medida de ponta a ponta fica junto: se um dos apoios ceder, ela pega o vão inteiro
-        for a, b in [*zip(cortes, cortes[1:]), *([(inicio, fim)] if p.apoios else [])]:
+        for a, b in [*zip(cortes, cortes[1:]), *([(inicio, fim)] if apoios else [])]:
             onde = np.flatnonzero((x > a - 1e-6) & (x < b + 1e-6))
+            if not len(onde) or b - a < 1e-6:
+                continue
             de_a, de_b = np.interp((a, b), xs, ws)
             i, j = a == inicio, b == fim
             # a ponta livre, em relação ao apoio; a que não está em pilar e recebe outra peça, das duas maneiras: a peça pode ser carga ou apoio
@@ -941,19 +977,20 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
                 yield onde, de_a if j and "j" in livre else de_b, 2.0 * (b - a)   # Tabela B.1, nota a: o dobro no balanço
             else:
                 yield onde, de_a + (de_b - de_a) * (x[onde] - a) / (b - a), b - a
-            if p.apoios and (a, b) != (inicio, fim):
-                for ponta, de, vale in (("i", de_b, i), ("j", de_a, j)):
-                    if vale and ponta in p.sem_pilar:
-                        yield onde, de, 2.0 * (b - a)
+            if apoios and i and j:
+                continue
+            if i and "i" in sem and (not j or lados and lados[1].passa):
+                yield onde, de_b, 2.0 * (b - a)
+            if j and "j" in sem and (not i or lados and lados[0].passa):
+                yield onde, de_a, 2.0 * (b - a)
 
     todas = np.arange(len(x))
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
-        total, extras = total[:len(x)], total[len(x):]                            # depois das estações, os balanços e as pontas da linha
+        total, extras = total[:len(x)], total[len(x):]                            # depois das estações, os balanços e as da linha
         casos = [(todas, no_apoio, 2.0 * ate_a_ponta) for no_apoio, (_e, ate_a_ponta) in zip(extras, p.balancos)]
         if p.linha:
-            (_a, antes, solta_i), (_b, depois, solta_j) = p.linha
-            casos += medidas(total, antes, depois, "i" * solta_i + "j" * solta_j, *extras[-2:])
+            casos += medidas(total, p.linha, extras[len(p.balancos):])
         if p.duvida or not p.linha:                                               # se a emenda estiver apoiada, vale o vão da peça
             casos += medidas(total)
         for onde, reta, L in casos:
@@ -1249,8 +1286,8 @@ class Verificador:
             yield "Flecha do vento", self._juncoes.eixos[p.barras[0].id][2]
 
     def _deslocamentos(self, k: int, p: _Peca, ests, para) -> dict | None:
-        """Nas estações da peça e, na emendada, nas duas pontas da linha."""
-        ests = [*ests, *(e for e, _alem, _solta in p.linha)]
+        """Nas estações da peça e, na emendada, nas de cada lado da linha."""
+        ests = [*ests, *(e for lado in p.linha for e in lado.estacoes)]
         w = _descidas(p, self.snap, self.resultados, self.raras, ests, para)
         if w is not None and k in self._acrescimo:
             w.update(_descidas(p, *self._local, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._local[1]))], ests, para))

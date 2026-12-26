@@ -822,3 +822,45 @@ def test_emendada_que_passa_por_cima_dos_pilares_vale_como_a_inteira(inicio, fim
         r = _verificar(p, e)
         piores.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
     assert (piores[1].solicitante, piores[1].resistente) == pytest.approx((piores[0].solicitante, piores[0].resistente), rel=0.01)
+
+
+def _piores_da_linha(linhas, nos=(), vizinhas=(), **campos):
+    """A pior flecha de cada lançamento da mesma reta; `nos`: x dos nós presos só na vertical."""
+    from estructo.modelo import nos_metalicos as nm
+    piores = []
+    for pontos in linhas:
+        p, e = _galpao()
+        bs = [_barra(e, (a, 0.0, Z), (b, 0.0, Z), **campos) for a, b in zip(pontos, pontos[1:])]
+        for u, v in vizinhas:
+            _barra(e, u, v)
+        e.nos_metalicos += [nm.NoMetalico(f"N{x:.0f}", ponto=(x, 0.0, Z), vinculo=nm.OUTRO, restricoes=(False, False, True, False, False, False)) for x in nos]
+        r = _verificar(p, e)
+        piores.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
+    return piores
+
+
+@pytest.mark.parametrize("apoio, emenda, fim", [(16.0, 16.0, 20.0), (18.0, 18.0, 21.0), (20.0, 19.0, 22.0)])
+def test_emendada_sobre_apoio_so_de_prumo_vale_como_a_inteira(apoio, emenda, fim):
+    """O nó preso só na vertical divide o vão da linha, na emenda ou fora dela: vale o balanço além dele."""
+    inteira, partida = _piores_da_linha([(12.0, fim), (12.0, emenda, fim)], [apoio], perfil="W 200 × 59,0", carga_variavel=7.0)
+    assert (partida.solicitante, partida.resistente) == pytest.approx((inteira.solicitante, inteira.resistente), rel=0.01)
+
+
+@pytest.mark.parametrize("vizinhas", [[((15.0, 0.0, Z), (15.0, 5.0, Z)), ((12.0, 5.0, Z), (15.0, 5.0, Z))], [((15.0, 0.0, Z), (15.0, 1.0, Z))]],
+                         ids=["testeira", "transversal solta"])
+@pytest.mark.parametrize("emenda", [13.0, 14.0])
+def test_emenda_no_balanco_com_peca_na_ponta_vale_como_a_inteira(emenda, vizinhas):
+    """Barra de x = 6 a 15 por cima do pilar de x = 12, com outra peça na ponta: a emenda no balanço não esconde a descida da ponta."""
+    inteira, partida = _piores_da_linha([(6.0, 15.0), (6.0, emenda, 15.0)], vizinhas=vizinhas, perfil="W 200 × 46,1", carga_variavel=12.0)
+    assert (partida.solicitante, partida.resistente) == pytest.approx((inteira.solicitante, inteira.resistente), rel=0.01)
+
+
+@pytest.mark.parametrize("funcao", ["Contraventamento", "Tirante"])
+def test_diagonal_do_x_partida_no_cruzamento_flamba_ate_ele(funcao):
+    """X de 6 × 2 m em quatro barras: uma diagonal segura a outra no cruzamento, e cada barra flamba no comprimento dela."""
+    p, e = _galpao()
+    meio, z0, z1 = (3.0, 0.0, 1.0), 0.0, 2.0
+    bs = [_barra(e, u, v, perfil="W 150 × 13,0", funcao=funcao)
+          for u, v in (((0.0, 0.0, z0), meio), (meio, (6.0, 0.0, z1)), ((0.0, 0.0, z1), meio), (meio, (6.0, 0.0, z0)))]
+    r = _verificar(p, e)
+    assert [lk for b in bs for q in _de(r, b) for lk in q.flambagem] == pytest.approx([10 ** 0.5] * 8)

@@ -8,5 +8,8 @@
   Os apoios corrigidos no MET.20r (nó de treliça e escora presos também de lado) valem aqui.
   A terceira achou o mesmo apoio em volta quando a viga chega a outras vigas. A regra passou a ser a articulação e a rigidez (D-3508), com teste.
   A quarta, liberada pelo Eng. Rodrigo com o critério aprovado, achou o erro com viga de concreto na emenda e a linha apoiada em viga fraca; corrigidos.
+  A quinta, também liberada por ele, achou a emenda sobre nó preso só na vertical, a emenda no balanço com peça na ponta e o X partido no cruzamento;
+  corrigidos, com teste.
+- Já com o MET.20r e o MET.20s dentro: a emendada que passa por cima de pilares mede cada vão entre eles.
 
-AGUARDA VALIDAÇÃO: como liberar o MET.20q depois da quarta revisão.
+AGUARDA VALIDAÇÃO: como liberar o MET.20q depois da quinta revisão.

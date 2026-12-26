@@ -4,7 +4,8 @@ comparação o fator ηc (NBR 6118:2023, 8.2.10.1, fck > 40 MPa), o αc, o λ e 
 fct,m do grupo II, a armadura mínima deles, os cobrimentos da CAA III nem o γn do pilar estreito (13.2.3). Aqui, no Modelo IV:
 
 - Malha 3 × 2 vãos (x 0–21 de 7 em 7 m, y 0–14); Fundação, Piso 1, Tipo 1 e Tipo 2 com 3 repetições cada e Cobertura.
-- Vigas 20 × 60 e lajes maciças de 16 cm em C50 (o TQS não grava o edifício com elas acima disso, D-3685); pilares em C70 até o Tipo 1 e em C50 acima; fundações em C40; CAA III.
+- Vigas 20 × 60 e lajes maciças de 16 cm em C50 (o TQS não grava o edifício com elas acima disso, D-3685);
+  pilares em C70 até o Tipo 1 e em C50 acima; fundações em C40; CAA III.
 - Pilares: P1 e P4 15 × 80 (γn = 1,20), P6 ø60 circular, P7 40 × 50, P2 e P3 70 × 20 (esbeltos no térreo de 4,50 m), os
   outros 20 × 60 e 30 × 30.
 - Sapatas isoladas e o vento da obra-padrão.

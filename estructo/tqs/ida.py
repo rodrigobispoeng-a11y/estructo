@@ -69,6 +69,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
 FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje",
                  "linhas_cotagem_cabos")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
+FCK_MAXIMO_VIGAS_LAJES_TQS = 50.0   # MPa: maior fck de vigas e lajes com que o TQS V26.8 grava o edifício (D-3685)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
 ELEMENTOS_COBRIMENTO = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
@@ -1642,6 +1643,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # com vigas e lajes abaixo de C35, mesmo com a verificação de fck desligada
         avisos.append(f"CAA {edificio.caa_projeto} com vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício "
                       f"abaixo de C{FCK_MINIMO_CAA_TQS:g} nessa classe; suba o fck ou revise a CAA antes de enviar")
+    if fck_vl > FCK_MAXIMO_VIGAS_LAJES_TQS:
+        avisos.append(f"Vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício acima de "
+                      f"C{FCK_MAXIMO_VIGAS_LAJES_TQS:g} nelas (os pilares podem passar); reduza o fck antes de enviar")
     _escadas(edificio, projeto, plantas, avisos)
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros

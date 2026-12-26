@@ -21,3 +21,9 @@ def test_secoes_que_acionam_o_gama_n_e_o_circular():
     pilares = {p.nome: p for p in projeto_car().edificios[0].pilares}
     assert pilares["P6"].forma == "Circular"
     assert {lc.b for lc in pilares["P1"].lances} == {0.15}          # < 19 cm: γn = 1,95 − 0,05·15 = 1,20 (13.2.3)
+
+
+def test_avisa_que_o_tqs_nao_grava_vigas_e_lajes_acima_de_c50():
+    p = projeto_car()
+    p.edificios[0].fck = 55.0
+    assert any("C55" in a and "recusa gravar" in a for a in ida.pacote(p.edificios[0], p)["avisos"])

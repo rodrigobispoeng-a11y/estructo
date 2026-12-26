@@ -741,9 +741,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                fator = _cb(x, (mx if sob_a_laje is None else sob_a_laje)[c], a, b)
-                if sob_a_laje is not None and (com := vmc.cb_sob_a_laje(x, -sob_a_laje[c], a, b)) is not None:
-                    fator = math.floor(min(com, CB_MAXIMO) * 20 + 1e-9) / 20
+                fator = _cb(x, mx[c], a, b) if sob_a_laje is None else math.floor(min(vmc.cb_sob_a_laje(x, -sob_a_laje[c], a, b), CB_MAXIMO) * 20 + 1e-9) / 20
                 solta = _rd_mx(s, aco, dobrado, round(b - a, 4), fator)
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
@@ -1296,6 +1294,10 @@ class Verificador:
             return None, "a alma do perfil não está de pé"
         if presas is None:
             return None, "a viga tem ponta em balanço ou não tem momento positivo"
+        if np.maximum(-esf[..., 4], 0.0)[:, [0, -1]].max() > MOMENTO_NA_PONTA * np.maximum(-esf[..., 4], 0.0).max():      # D-4127
+            return None, "o momento muda de sinal numa ponta, com o vento ou outra força horizontal"
+        if any(presas) and self._apoio_que_cede(k):
+            return None, "a viga é contínua e a linha dela se apoia em outra viga, que cede"
         if np.abs(esf[..., 0]).max() > AXIAL_DE_VIGA * s.area * aco.fy / ba.GAMA_A1 * 1e3:
             return None, "a viga tem força axial"
         if vao.escorada:                                                          # AS.9l: nada chega no perfil sozinho
@@ -1313,6 +1315,27 @@ class Verificador:
             return None
         return tuple(bool(np.abs(m[:, i]).max() > MOMENTO_NA_PONTA * positivo) for i in (0, -1))
 
+    def _apoio_que_cede(self, k: int) -> bool:
+        """D-4127: se a peça, ou uma que segue rígida na linha dela, tem ponta fora de pilar e de apoio do modelo."""
+        donas, vistas, fila = self._donas(), set(), [k]
+        while fila:
+            p = self.pecas[j := fila.pop()]
+            vistas.add(j)
+            for no, presa, b in zip((p.barras[0].no_i, p.barras[-1].no_j), self._presas(j) or (True, True), (p.barras[0], p.barras[-1])):
+                if not self._juncoes._apoio_da_viga(no, p.elemento.id):                              # noqa: SLF001
+                    if p.livre:                                                                   # o balanço não depende da rigidez
+                        continue
+                    return True
+                if presa:
+                    seguem = (donas.get(o.id) for o in self._juncoes.chegam[self._juncoes.raiz(no)]
+                              if abs(float(np.dot(self._juncoes.direcao(o), self._juncoes.direcao(b)))) > 0.7)
+                    fila += [i for i in seguem if i is not None and i not in vistas]
+        return False
+
+    def _donas(self) -> dict[str, int]:
+        self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
+        return self._peca_da_barra
+
     def _biapoiada(self, k: int) -> bool:
         return self._presas(k) == (False, False)
 
@@ -1320,12 +1343,11 @@ class Verificador:
         """AS.9h: as reações, na concretagem, das vigas que chegam no vão da peça `k`, com o peso do perfil de agora de cada uma."""
         if k in self._de_obra:
             return self._de_obra[k]
-        p, saida = self.pecas[k], []
-        self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
+        p, saida, donas = self.pecas[k], [], self._donas()
         for x, b in zip(p.x[1:], p.barras[1:]):
             # a que chega quase no sentido da viga carrega, mas não segura a mesa de lado
             trava = self._juncoes.trava(b.no_i, {p.elemento.id}, self._juncoes.eixos[b.id][1])
-            for j in dict.fromkeys(self._peca_da_barra.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
+            for j in dict.fromkeys(donas.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
                 saida.append(self._reacao_de_obra(j, x, b.no_i, (*acima, k), trava))
         self._de_obra[k] = tuple(saida)
         return self._de_obra[k]

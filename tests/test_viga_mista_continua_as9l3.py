@@ -1,5 +1,5 @@
-"""AS.9l3: viga mista contínua ou de ponta rígida, com a laje só no momento positivo (D-4126 a D-4128). Contas à mão no próprio teste; a mudança dos
-momentos com a laje contra uma linha de vigas resolvida inteira por elementos de barra, aqui no teste."""
+"""AS.9l3: viga mista contínua ou de ponta rígida, com a laje só no momento positivo (D-4126 a D-4128). Contas à mão no próprio teste; o limite do
+momento do vão contra pórticos resolvidos inteiros por elementos de barra, aqui no teste."""
 import math
 
 import numpy as np
@@ -10,28 +10,29 @@ from estructo.aco import viga_mista as vm
 from estructo.aco import viga_mista_continua as vc
 from tests.test_viga_mista_as9g import GR350, PINOS, PS, X, _de, _em_areas, _laje, _resultado
 
-N = 40                                                        # elementos por vão
+N = 20                                                        # elementos por vão
 
 
-def _linha(vaos, cargas, inercia, mola, pontas):
-    """(momentos, descidas) por vão da linha contínua com EI = 1 junto dos apoios com momento e `inercia` no resto; `mola` nos apoios do meio e
-    `pontas` nos extremos, ao giro."""
-    nos, ultimo = N * len(vaos) + 1, len(vaos) - 1
-    K, F, partes = np.zeros((2 * nos, 2 * nos)), np.zeros(2 * nos), []
+def _portico(vaos, cargas, inercia, fissurada, pilar, engastado, forca=0.0):
+    """(momentos, descidas) por vão de um pórtico de um andar de 0,6 de altura, com EI = `inercia` nas vigas, 1 nos 15 % junto dos apoios se
+    `fissurada`, `pilar` nos pilares, e a força horizontal no topo. O último grau de liberdade é o deslocamento lateral."""
+    nos, H = N * len(vaos) + 1, 0.6
+    K, F, partes = np.zeros((2 * nos + 1, 2 * nos + 1)), np.zeros(2 * nos + 1), []
     for v, (L, q) in enumerate(zip(vaos, cargas)):
         h = L / N
         for i in range(N):
-            xi = (i + 0.5) / N
-            fissurada = ((v > 0 or pontas[0]) and xi < 0.15) or ((v < ultimo or pontas[1]) and xi > 0.85)
-            k = (1.0 if fissurada else inercia) / h ** 3 * np.array([[12, 6 * h, -12, 6 * h], [6 * h, 4 * h * h, -6 * h, 2 * h * h],
-                                                                    [-12, -6 * h, 12, -6 * h], [6 * h, 2 * h * h, -6 * h, 4 * h * h]])
+            ei = 1.0 if fissurada and not 0.15 < (i + 0.5) / N < 0.85 else inercia
+            k = ei / h ** 3 * np.array([[12, 6 * h, -12, 6 * h], [6 * h, 4 * h * h, -6 * h, 2 * h * h],
+                                        [-12, -6 * h, 12, -6 * h], [6 * h, 2 * h * h, -6 * h, 4 * h * h]])
             f, d = q * h / 2 * np.array([1, h / 6, 1, -h / 6]), 2 * (v * N + i) + np.arange(4)
             K[np.ix_(d, d)] += k
             F[d] += f
             partes.append((d, k, f))
     for j in range(len(vaos) + 1):
+        giro = [2 * j * N + 1, 2 * nos]
         K[2 * j * N, 2 * j * N] += 1e9
-        K[2 * j * N + 1, 2 * j * N + 1] += pontas[0] if j == 0 else pontas[1] if j > ultimo else mola
+        K[np.ix_(giro, giro)] += pilar / H ** 3 * np.array([[4 * H * H, 6 * H], [6 * H, 12]] if engastado else [[3 * H * H, 3 * H], [3 * H, 3]])
+    F[-1] = forca
     u, saida = np.linalg.solve(K, F), []
     for v in range(len(vaos)):
         forcas = [k @ u[d] - f for d, k, f in partes[v * N:(v + 1) * N]]
@@ -39,45 +40,50 @@ def _linha(vaos, cargas, inercia, mola, pontas):
     return saida
 
 
-def test_a_linha_do_teste_contra_as_formulas():
-    (m, w), = _linha([2.0], [3.0], 1.0, 0.0, (0.0, 0.0))
-    assert m[N // 2] == pytest.approx(3 * 4 / 8) and w[N // 2] == pytest.approx(5 * 3 * 16 / 384, rel=1e-4)
-    (m, _w), _ = _linha([1.0, 1.0], [1.0, 1.0], 1.0, 0.0, (0.0, 0.0))
-    assert m[-1] == pytest.approx(-1 / 8, rel=1e-4)
+def test_o_portico_do_teste_contra_as_formulas():
+    (m, w), = _portico([2.0], [3.0], 1.0, False, 1e-9, False)
+    assert m[N // 2] == pytest.approx(3 * 4 / 8, rel=1e-5) and w[N // 2] == pytest.approx(5 * 3 * 16 / 384, rel=1e-3)
+    (m, _w), = _portico([2.0], [3.0], 1.0, False, 1e7, True)
+    assert m[0] == pytest.approx(-3 * 4 / 12, rel=1e-3)
+    (m, _w), = _portico([2.0], [0.0], 1.0, False, 1.0, False, 5.0)                 # rotulado na base: a força vezes a altura, metade em cada nó
+    assert abs(m[0]) == pytest.approx(5 * 0.6 / 2, rel=1e-6) and m[-1] == pytest.approx(-m[0])
 
 
-def test_momento_e_flecha_com_a_laje_contra_a_linha_inteira():
-    """400 linhas de 2 a 4 vãos desiguais, com cargas alternadas e pilares moles e rígidos: o momento do vão e a flecha não ficam abaixo dos da linha
-    resolvida com a laje, a menos de 1 % de qL²/8 e de 0,5 % da flecha biapoiada (D-4127)."""
-    rng, dos_momentos, das_flechas = np.random.default_rng(7), [], []
-    for _ in range(400):
-        n = int(rng.integers(2, 5))
-        vaos, cargas = rng.uniform(0.7, 1.3, n), np.where(rng.random(n) < 0.3, 0.4, 1.0)
-        razao, mola, pontas = rng.uniform(1.3, 5.0), rng.choice([0.0, 2.0, 10.0]), rng.choice([0.0, 4.0], 2)
-        so_perfil, com = _linha(vaos, cargas, 1.0, mola, pontas), _linha(vaos, cargas, razao, mola, pontas)
+def test_o_limite_do_vao_contra_porticos_inteiros():
+    """700 pórticos de 1 a 3 vãos desiguais, cargas alternadas, pilares moles e rígidos e força horizontal nos dois sentidos, com a laje fissurada ou não
+    junto dos apoios. Onde nenhuma ponta muda de sinal, o momento do vão não passa do limite, o do apoio não passa do pórtico só com o perfil se um vão
+    não tem mais que 1,5 vez o vizinho (4.11.7 a), e senão passa até 0,02 de qL²/8; a flecha passa no máximo 5 % da biapoiada do perfil (D-4127)."""
+    rng, do_vao, do_apoio, da_flecha = np.random.default_rng(7), [], [], []
+    for _ in range(700):
+        n = int(rng.integers(1, 4))
+        vaos, cargas, razao = rng.uniform(0.7, 1.3, n), np.where(rng.random(n) < 0.3, 0.4, 1.0), rng.uniform(1.3, 5.0)
+        pilar, engastado, forca = rng.choice([0.2, 1.0, 3.0, 10.0]), rng.random() < 0.5, rng.choice([0.0, 0.05, 0.1, 0.3])
+        so_perfil = [_portico(vaos, cargas, 1.0, False, pilar, engastado, lado * forca) for lado in (1, -1)]
+        com = {fissurada: [_portico(vaos, cargas, razao, fissurada, pilar, engastado, lado * forca) for lado in (1, -1)] for fissurada in (True, False)}
         for v, L in enumerate(vaos):
-            if cargas[v] < 1.0:
+            x, meus = np.linspace(0.0, L, N + 1), [q[v] for q in so_perfil]
+            if max(m[k] for m, _w in meus for k in (0, -1)) > 0.02 * max(m.max() for m, _w in meus):
                 continue
-            presas = bool(v > 0 or pontas[0]), bool(v < n - 1 or pontas[1])
-            m, mais = vc.com_a_laje(np.linspace(0.0, L, N + 1), so_perfil[v][0], L, 1.0, razao, presas)
-            dos_momentos.append((m.max() - com[v][0].max()) / (L * L / 8))
-            das_flechas.append(((so_perfil[v][1] + mais * vc.E * 1000).max() - com[v][1].max()) / (5 * L ** 4 / 384))
-    assert min(dos_momentos) > -0.01 and np.median(dos_momentos) < 0.06
-    assert min(das_flechas) > -0.005 and np.median(das_flechas) < 0.03
+            exatos = [q[v] for deles in com.values() for q in deles]
+            do_vao.append((max(vc.aliviado(x, m, L, 0.0).max() for m, _w in meus) - max(m.max() for m, _w in exatos)) / (L * L / 8))
+            negativo = max(-min(m[0], m[-1]) for q in com[True] for m in (q[v][0],))
+            if negativo > 0.1 * L * L / 8:
+                meu = max(-min(m[0], m[-1]) for m, _w in meus)
+                do_apoio.append((meu / negativo, (meu - negativo) / (L * L / 8), all(max(a, b) <= 1.5 * min(a, b) for a, b in zip(vaos, vaos[1:]))))
+            limite = max(np.minimum(w, vc.descida(x, vc.aliviado(x, m, L, 0.0), L, razao) * vc.E * 1000).max() for m, w in meus)
+            da_flecha.append((limite - max(w.max() for _m, w in exatos)) / (5 * L ** 4 / 384))
+    assert len(do_vao) > 700
+    assert min(do_vao) > 0.0 and min(da_flecha) > -0.05
+    assert min(razao for razao, _falta, parecidos in do_apoio if parecidos) > 1.0 and min(falta for _razao, falta, _p in do_apoio) > -0.02
 
 
-def test_momento_das_pontas_a_mao():
-    """Biengastada, inércia 3 vezes maior entre 0,15L e 0,85L. O engastamento é ∫M0/I ÷ ∫1/I: com M0 = 4ξ(1−ξ), ∫ de 0 a 0,15 é 2·0,15² − 4·0,15³/3 = 0,0405,
-    e o do vão, 2/3. Com a laje (0,081 + 0,585667/3)/(0,3 + 0,7/3) = 0,517917; sem ela 0,666667; a razão, 0,776875."""
+def test_alivio_e_descida_a_mao():
     x = np.linspace(0.0, 8.0, 33)
     m0 = 10 * x * (8 - x) / 2
-    novo, _w = vc.com_a_laje(x, m0 - 10 * 64 / 12, 8.0, 1.0, 3.0, (True, True))
-    assert novo[0] == pytest.approx(-10 * 64 / 12 * 0.776875 * vc.FOLGA, rel=2e-3) and novo[16] - novo[0] == pytest.approx(80.0)
-    # articulada: o momento não muda e a flecha é a da inércia nova
-    novo, mais = vc.com_a_laje(x, m0, 8.0, PS.ix, 3 * PS.ix, (False, False))
-    assert novo == pytest.approx(m0) and mais[16] == pytest.approx(-2 / 3 * 5 * 10 * 8 ** 4 / (384 * vc.E * 1000 * PS.ix), rel=1e-3)
-    # o momento que traciona embaixo, na ponta, não baixa
-    assert vc.com_a_laje(x, m0 + 20.0, 8.0, 1.0, 3.0, (True, True))[0][0] == pytest.approx(20.0)
+    assert vc.aliviado(x, m0 - 10 * 64 / 12, 8.0, 0.0) == pytest.approx(m0)
+    assert vc.aliviado(x, m0 - 40.0 * x / 8, 8.0, 0.25) == pytest.approx(m0 - 10.0 * x / 8)
+    assert vc.aliviado(x, m0 + 20.0, 8.0, 0.0) == pytest.approx(m0 + 20.0)                     # o que traciona embaixo na ponta fica
+    assert vc.descida(x, m0, 8.0, PS.ix)[16] == pytest.approx(5 * 10 * 8 ** 4 / (384 * vc.E * 1000 * PS.ix), rel=1e-3)
 
 
 def test_regiao_positiva():
@@ -95,8 +101,8 @@ def test_cb_com_a_mesa_de_cima_presa_na_laje():
     assert vc.cb_sob_a_laje(x, np.array([-8.0, 4.0, 0.0]), 0.0, 1.0) == pytest.approx(3 + 8 / 3 * 4 / 8)
     assert vc.cb_sob_a_laje(x, np.array([-1.0, -1.0, -1.0]), 0.0, 1.0) == pytest.approx(1.0)
     assert vc.cb_sob_a_laje(x, np.array([4.0, 6.0, -8.0]), 0.0, 1.0) == pytest.approx(3 + 2 / 3 * 4 / 8 + 8 / 3 * 6 / 8)
-    assert vc.cb_sob_a_laje(x, np.array([-1.0, -3.0, -1.0]), 0.0, 1.0) is None                 # a carga para cima
-    assert vc.cb_sob_a_laje(x, np.array([0.0, 3.0, 0.0]), 0.0, 1.0) is None
+    # a carga para cima: 2,0 com as pontas sem momento ou tracionando embaixo (alínea b), 1,0 no resto (alínea c)
+    assert [vc.cb_sob_a_laje(x, np.array(m), 0.0, 1.0) for m in ([0.0, -3.0, 0.0], [2.0, -1.0, 2.0], [-12.0, -10.0, -1.0], [-1.0, -3.0, -1.0])] == [2.0, 2.0, 1.0, 1.0]
 
 
 def test_armadura_da_fissura_a_mao():
@@ -116,19 +122,21 @@ def _engastada(antes=8.0, depois=10.0, pinos=PINOS, sinal=1.0, **k):
 
 def test_viga_engastada_a_mao():
     r, qd = _engastada(), 1.35 * 8 + 1.5 * 10
-    curta = vm.homogeneizada(PS, _laje(), False).inercia / PS.ix
-    # a razão dos engastamentos, como na conta de cima, com a inércia curta
-    ponta = qd * 64 / 12 * (0.081 + (2 / 3 - 0.081) / curta) / (0.3 + 0.7 / curta) * 1.5 * vc.FOLGA
-    meio = qd * 8 - ponta
-    livre = math.sqrt(2 * meio / qd)                                                # do meio ao momento nulo
-    lado = sum(4 - livre < p < 4 for p in PINOS)
-    eta = lado * 0.8 * 70.97 / 1438.47                                              # os pinos e a interação completa do exemplo publicado
+    razoes, etas = {}, {}
+    for fica in (0.0, 0.25, 0.5, 0.75, 1.0):
+        meio = qd * 8 - fica * qd * 64 / 12
+        livre = math.sqrt(2 * meio / qd)                                            # do meio ao momento nulo
+        for x in X:
+            sd = meio - qd * (x - 4) ** 2 / 2
+            quantos = min(sum(4 - livre < p < x for p in PINOS), sum(x < p < 4 + livre for p in PINOS))
+            if sd > 0:
+                razoes[fica, x] = sd / (vm.plastica(PS, GR350, _laje(), quantos * 0.8 * 70.97).mrd if quantos else 185.02)
+        etas[fica] = meio, sum(4 - livre < p < 4 for p in PINOS) * 0.8 * 70.97 / 1438.47
+    assert _de(r, vm.MOMENTO).aproveitamento == pytest.approx(max(razoes.values()), rel=3e-3)
+    # só o vão que passa da resistência do perfil sozinho (185) depende do mínimo de pinos: fica = 0 (206) e não os outros (172 ou menos)
+    assert [m > 185.02 for m, _eta in etas.values()] == [True, False, False, False, False]
     g = _de(r, vm.INTERACAO)
-    assert g.resistente == pytest.approx(eta, rel=2e-3)
-    m = _de(r, vm.MOMENTO)
-    dos_pinos = {x: min(sum(4 - livre < p < x for p in PINOS), sum(x < p < 4 + livre for p in PINOS)) * 0.8 * 70.97 for x in X[8:25]}
-    razoes = {x: (meio - qd * (x - 4) ** 2 / 2) / vm.plastica(PS, GR350, _laje(), c).mrd for x, c in dos_pinos.items() if c}
-    assert m.aproveitamento == pytest.approx(max(razoes.values()), rel=3e-3)
+    assert g.resistente == pytest.approx(etas[0.0][1], rel=2e-3)
     # no apoio, em serviço, só o perfil
     assert _de(r, vc.TENSAO_NO_APOIO).solicitante == pytest.approx(18 * 64 / 12 / (PS.ix / 0.175) / 1000, rel=1e-3)
     # na concretagem: 1,30·(8 + 3)·8²/12 no apoio, com Cb = 12,5/(2,5 + 3·0,125 + 4·0,5 + 3·0,125) = 2,381
@@ -138,11 +146,19 @@ def test_viga_engastada_a_mao():
     assert len(r.notas) == 2 and "5,2 cm²/m" in r.notas[0]
 
 
-def test_flecha_da_engastada_entre_a_do_perfil_e_a_da_mista():
-    f, do_perfil = _de(_engastada(), vm.FLECHA).solicitante, 1000 * 18 * 8 ** 4 / (384 * 200e6 * PS.ix)
-    concreto = 1000 * 8 * 8 ** 4 / (384 * 200e6 * PS.ix)                                          # esse fica no perfil
-    toda = 10 / 18 * do_perfil * PS.ix / vm.homogeneizada(PS, _laje(), False).inercia
-    assert concreto + toda < f < do_perfil
+def test_flecha_da_engastada_nao_passa_da_do_perfil_nem_da_mista_apoiada():
+    """O concreto fica no perfil engastado, 8·L⁴/384EI; a sobrecarga é a menor entre o perfil engastado e a mista apoiada. Aqui governa o perfil."""
+    k = 8 ** 4 / (384 * 200e6)
+    r = _engastada()
+    assert _de(r, vm.FLECHA).solicitante == pytest.approx(1000 * k * 18 / PS.ix, rel=2e-3)
+    # uma ponta quase solta: governa a mista
+    x, solta = X, X * (8 - X) / 2
+    w = X * (512 - 16 * X ** 2 + X ** 3) / (24 * 200e6 * PS.ix)
+    q = vc.verificar(PS, GR350, _laje(), 8.0, PINOS, [vm.Obra(0.0, 8.0, 0.0, 8.0, 3.0)], x, ["C1"], np.array([25 * (solta - 0.1 * x)]), ["R1"],
+                     [vm.Rara(solta * 8.0, solta * 10.0, w * 8.0, w * 10.0)], 0.4, 350.0, (False, True), [(0.0, 8.0)])
+    eta = 14 * 0.8 * 70.97 / 1438.47
+    lon, cur = (vm.inercia_efetiva(PS, vm.homogeneizada(PS, _laje(), longa).inercia, eta) for longa in (True, False))
+    assert _de(q, vm.FLECHA).solicitante == pytest.approx(1000 * 5 * k * (8 / PS.ix + 10 * (0.4 / lon + 0.6 / cur)), rel=5e-3)
 
 
 def test_o_vento_para_cima_nao_muda_a_concretagem():
@@ -176,6 +192,39 @@ def test_viga_rigida_nos_pilares_sai_mista():
     sem = next(q for q in _resultado(p, e).perfis if q.nome == "V1")
     assert _de(sem, "Flexão no plano da alma (Mx)").solicitante == pytest.approx(apoio.solicitante, rel=1e-3)
     assert _de(sem, "Flexão no plano da alma (Mx)").resistente <= apoio.resistente
+
+
+def test_ponta_que_muda_de_sinal_volta_ao_perfil():
+    """A viga do pórtico que segura o vento fica mais rígida com a laje e puxa mais momento dele: a conta do pórtico não serve (D-4127)."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.analitico import cargas, portico
+    from estructo.analitico import combinacoes as cm
+    p, e = _em_areas((-0.2, 12.2, {}))
+    s = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    v = ve.Verificador(p, e, (s, cm.resolver_casos(s)))
+    k = next(k for k, q in enumerate(v.pecas) if q.rotulo == "V1")
+    esf = v._esforcos(k)                                                                          # noqa: SLF001
+    esf[0, 0, 4] = -0.5 * np.maximum(-esf[..., 4], 0.0).max()
+    v._esforcos = lambda _k: esf                                                                  # noqa: SLF001
+    assert "muda de sinal" in v._mista(k, *v._com(k, "")[:2])[1]                                  # noqa: SLF001
+
+
+def test_continua_sobre_outra_viga_volta_ao_perfil():
+    """Secundárias em dois lances de 5 m, rígidas sobre a principal de 12 m: com a laje, a principal cede e o momento do apoio pode inverter (D-4127)."""
+    from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo import elementos as el
+    from tests.test_macros_metalicas_met20d import H, _galpao, _por
+    p, e = _galpao(porticos=3)
+    vigas = e.pavimentos[-1].vigas
+    for y in (0.0, 5.0, 10.0):
+        vigas.append(el.Viga(nome=f"P{y:g}", pontos=[(0.0, y), (12.0, y)], perfil="W 460 × 52,0"))
+    vigas.append(el.Viga(nome="Sa", pontos=[(6.0, 0.0), (6.0, 5.0)], perfil="W 200 × 15,0", articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}]))
+    vigas.append(el.Viga(nome="Sb", pontos=[(6.0, 5.0), (6.0, 10.0)], perfil="W 200 × 15,0", articulacoes=[{"s": 5.0, "lado": "fim", "flexao": 0.0}]))
+    _por(e, cj.AREA, [(0.0, 0.0, H), (12.0, 0.0, H), (12.0, 10.0, H), (0.0, 10.0, H)], normal=(0.0, 0.0, 1.0),
+         sentido=cj.HORIZONTAL_DA_VISTA, espessura="0,95 mm", viga_mista=True)
+    perfis = {q.nome: q for q in _resultado(p, e).perfis}
+    assert all("se apoia em outra viga" in perfis[nome].sem_laje for nome in ("Sa", "Sb"))
+    assert not any("mista" in v.nome for v in perfis["Sa"].verificacoes)
 
 
 def test_viga_em_balanco_continua_so_com_o_perfil():

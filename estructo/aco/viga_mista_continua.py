@@ -3,8 +3,9 @@
 A viga é mista só na região de momento positivo, como a L.1.1.2 d permite; junto dos apoios o perfil trabalha sozinho, porque a flambagem lateral com
 distorção (4.11.6) tira de quase todo perfil de viga a conta com a armadura. Unidades, sinais e itens como em `viga_mista`.
 
-Os momentos vêm do pórtico, que usa a inércia do perfil na viga inteira. Com a laje o meio do vão fica mais rígido e puxa momento dos apoios: a conta
-do vão baixa os momentos das pontas (`com_a_laje`), e a do apoio fica com o momento do pórtico, sem esse alívio.
+Os momentos vêm do pórtico, que usa a inércia do perfil na viga inteira. Com a laje o meio do vão fica mais rígido e puxa momento dos apoios, tanto mais
+quanto mais moles eles forem. O apoio fica com o momento do pórtico, sem esse alívio, e o vão atende da ponta como no pórtico até a ponta sem momento
+(`FICA`), entre as quais está o momento verdadeiro (D-4127).
 """
 from __future__ import annotations
 
@@ -18,8 +19,8 @@ from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.secoes import SecaoAco
 
-SEM_LAJE = 0.15                                                # do vão, junto do apoio com momento negativo: a laje fissurada (EN 1994-1-1, 5.4.2.3)
-FOLGA = 0.85                                                   # D-4127: do momento negativo, para o do vão não ficar abaixo do da linha inteira
+FICA = (0.0, 0.25, 0.5, 0.75, 1.0)                              # a parte do momento negativo das pontas que fica com a laje
+PONTA_NULA = 0.02
 EXTREMO, INTERNO = 0.80, 0.70                                  # L.2.2.2 a: a região positiva sobre o vão
 TENSAO_NO_APOIO, OBRA_NO_APOIO = "Tensão no perfil em serviço, no apoio", "Momento no apoio na concretagem"
 FCT, WK, BARRA, CA50 = 3.0, 0.3, 10.0, 500.0                    # L.5.2: MPa, mm (agressividade II), mm, MPa
@@ -29,49 +30,19 @@ def regiao_positiva(presas: tuple[bool, bool]) -> float:
     return INTERNO if all(presas) else EXTREMO if any(presas) else 1.0
 
 
-def _malha(x, vao: float) -> np.ndarray:
-    return np.unique(np.concatenate([x, np.linspace(0.0, vao, 201), [SEM_LAJE * vao, (1 - SEM_LAJE) * vao]]))
+def aliviado(x, m, vao: float, fica: float) -> np.ndarray:
+    """O momento com só a parte `fica` do momento negativo de cada ponta; o das cargas do vão não muda."""
+    x, m = np.asarray(x), np.asarray(m)
+    return m - (1 - fica) * (min(float(m[0]), 0.0) * (1 - x / vao) + min(float(m[-1]), 0.0) * x / vao)
 
 
-def _descida(g: np.ndarray, m: np.ndarray, inercia: np.ndarray) -> np.ndarray:
-    """Em m, em relação à reta entre os apoios; `m` e `inercia` no meio de cada pedaço da malha."""
-    h = np.diff(g)
-    giro = np.concatenate([[0.0], np.cumsum(m / (E * 1000 * inercia) * h)])
+def descida(x, m, vao: float, inercia: float) -> np.ndarray:
+    """Em m, em relação à reta entre os apoios, com o diagrama `m` e uma inércia só."""
+    g = np.unique(np.concatenate([x, np.linspace(0.0, vao, 201)]))
+    curvatura, h = np.interp(g, x, m) / (E * 1000 * inercia), np.diff(g)
+    giro = np.concatenate([[0.0], np.cumsum((curvatura[1:] + curvatura[:-1]) / 2 * h)])
     w = -np.concatenate([[0.0], np.cumsum((giro[1:] + giro[:-1]) / 2 * h)])
-    return w - w[-1] * g / g[-1]
-
-
-def com_a_laje(x, m, vao: float, do_perfil: float, mista: float, presas: tuple[bool, bool]) -> tuple[np.ndarray, np.ndarray]:
-    """(momento, acréscimo da descida) nas estações, do vão com a inércia `mista` fora das faixas junto das pontas presas, a partir do momento `m` do
-    vão todo com a inércia `do_perfil`. O momento negativo de cada ponta baixa na razão dos momentos de engastamento perfeito, com e sem a laje, e mais
-    `FOLGA`; o que puxa a laje para baixo na ponta fica como está."""
-    g = _malha(x, vao)
-    meio, h, mg = (g[1:] + g[:-1]) / 2, np.diff(g), np.interp(g, x, m)
-    mu, xi = (mg[1:] + mg[:-1]) / 2, meio / vao
-    inercia = np.full(len(meio), float(mista))
-    if presas[0]:
-        inercia[meio < SEM_LAJE * vao] = do_perfil
-    if presas[1]:
-        inercia[meio > (1 - SEM_LAJE) * vao] = do_perfil
-    pontas = np.array([m[0], m[-1]], dtype=float)
-    muda, quais = np.zeros(2), [k for k in (0, 1) if presas[k]]
-    if quais:
-        formas = np.array([1 - xi, xi])
-        dele, isostatico = formas[quais], mu - pontas @ formas
-
-        def engaste(i) -> np.ndarray:
-            return np.linalg.solve((dele * h / i) @ dele.T, dele @ (isostatico * h / i))
-        sem = engaste(np.full(len(meio), do_perfil))
-        razao = np.divide(engaste(inercia), sem, out=np.ones(len(quais)), where=np.abs(sem) > 1e-9)
-        for k, q in zip(quais, razao):
-            if pontas[k] < 0:
-                muda[k] = pontas[k] * (FOLGA * min(max(float(q), 0.0), 1.0) - 1.0)
-        mu_novo = mu + muda @ formas
-        m = np.asarray(m) + muda @ np.array([1 - np.asarray(x) / vao, np.asarray(x) / vao])
-    else:
-        mu_novo = mu
-    descida = _descida(g, mu_novo, inercia) - _descida(g, mu, np.full(len(meio), do_perfil))
-    return np.asarray(m), np.interp(x, g, descida)
+    return np.interp(x, g, w - w[-1] * g / vao)
 
 
 def entre_nulos(x, m) -> tuple[float, float]:
@@ -98,12 +69,14 @@ def _isostatico(x, m, vao: float) -> float:
     return float(np.max(np.asarray(m) - m[0] - (m[-1] - m[0]) * np.asarray(x) / vao))
 
 
-def cb_sob_a_laje(x, m, a: float, b: float) -> float | None:
-    """5.4.2.4-a: o Cb do trecho destravado de `a` a `b`, com a mesa de cima presa na laje e a carga para baixo; nada fora desse caso."""
+def cb_sob_a_laje(x, m, a: float, b: float) -> float:
+    """5.4.2.4: o Cb do trecho destravado de `a` a `b`, com a mesa de cima presa na laje. A carga é para baixo se o diagrama fica acima da corda."""
     ma, mb, meio = (float(np.interp(v, x, m)) for v in (a, b, (a + b) / 2))
-    m1, m2 = min(ma, mb), max(ma, mb)
-    if m1 >= 0 or meio < (ma + mb) / 2:
-        return None
+    m1, m2, nulo = min(ma, mb), max(ma, mb), PONTA_NULA * abs(meio)
+    if m1 >= -nulo:
+        return 2.0                                                                  # b: só a carga para cima comprime a mesa de baixo
+    if meio < (ma + mb) / 2 - 1e-3 * abs(m1):
+        return 1.0                                                                  # c
     return 3.0 - 2 / 3 * m2 / m1 - 8 / 3 * meio / (m1 + min(m2, 0.0))
 
 
@@ -134,36 +107,40 @@ def verificar(s: SecaoAco, aco: Aco, laje: vm.Laje, vao: float, linhas, obra, x,
         if quantas not in resistencias:
             resistencias[quantas] = vm.plastica(s, aco, laje, quantas * cada).mrd
         return resistencias[quantas]
-    pior, menor, maior = None, None, None                                           # (razão, …) do momento, da interação e do maior momento
+    pior, exigidos, maior, fluxo = None, [], None, (-1.0, [])                                          # exigidos: (o que falta de interação, mínimo, η, combinação, x)
     for nome, do_portico in zip(nomes, momentos):
-        m, _w = com_a_laje(x, do_portico, vao, s.ix, curta.inercia, presas)          # interação completa: é o que mais puxa momento para o vão
-        if m.max() <= 1e-3:
-            continue
-        a, b = entre_nulos(x, m)
+        for fica in FICA:
+            m = aliviado(x, do_portico, vao, fica)
+            if m.max() <= 1e-3:
+                continue
+            a, b = entre_nulos(x, m)
 
-        def pinos(onde: float) -> tuple[int, int]:
-            de, em, ate = np.searchsorted(linhas, (a, onde - 1e-6, b + 1e-6))
-            return max(int(em - de), 0), max(int(ate - np.searchsorted(linhas, onde + 1e-6)), 0)
-        rd = np.array([mrd(min(pinos(v))) if a <= v <= b else apoiado for v in x])
-        razao = np.maximum(m, 0.0) / rd
-        i, k = int(razao.argmax()), int(m.argmax())
-        if pior is None or razao[i] > pior[0]:
-            pior = float(razao[i]), nome, float(m[i]), float(rd[i]), float(x[i]), min(pinos(float(x[i]))) * cada, b - a
-        lados = pinos(float(x[k]))
-        eta = min(min(lados) * cada / completa, 1.0)
-        minimo = vm.eta_minimo(aco.fy, b - a, float(m[k] / rd[k]), vm.COM_ESCORA if escorada else vm.SEM_ESCORA)
-        if menor is None or minimo * menor[1] > menor[0] * eta:
-            menor = minimo, eta, nome, float(x[k])
-        if maior is None or m[k] > maior[0]:
-            maior = float(m[k]), eta, [(q * cada, d) for q, d in zip(lados, (float(x[k]) - a, b - float(x[k])))]
+            def pinos(onde: float) -> tuple[int, int]:
+                de, em, ate = np.searchsorted(linhas, (a, onde - 1e-6, b + 1e-6))
+                return max(int(em - de), 0), max(int(ate - np.searchsorted(linhas, onde + 1e-6)), 0)
+            rd = np.array([mrd(min(pinos(v))) if a <= v <= b else apoiado for v in x])
+            razao = np.maximum(m, 0.0) / rd
+            i, k = int(razao.argmax()), int(m.argmax())
+            if pior is None or razao[i] > pior[0]:
+                pior = float(razao[i]), nome, float(m[i]), float(rd[i]), float(x[i]), min(pinos(float(x[i]))) * cada, b - a
+            lados = pinos(float(x[k]))
+            eta = min(min(lados) * cada / completa, 1.0)
+            minimo = vm.eta_minimo(aco.fy, b - a, float(m[k] / rd[k]), vm.COM_ESCORA if escorada else vm.SEM_ESCORA)
+            exigido = minimo / eta if eta > 0 else math.inf, minimo, eta, nome, float(x[k])
+            if m[k] > apoiado:                                                      # senão o perfil sozinho basta, sem depender dos pinos
+                exigidos.append(exigido)
+            if maior is None or m[k] > maior[0]:
+                maior = float(m[k]), eta, exigido
+            dos_lados = [(q * cada, d) for q, d in zip(lados, (float(x[k]) - a, b - float(x[k])))]
+            fluxo = max(fluxo, (max(min(c, completa) / d if d > 1e-6 else 0.0 for c, d in dos_lados), dos_lados))
     razao, nome, sd, rd_, onde, dos_pinos, regiao = pior
     r.verificacoes.append(Verificacao(vm.MOMENTO, sd, rd_, "kN·m", razao, nome, "Plastificação da seção mista", onde, "L.2.3.1.1", (
         ba.Passo("Largura efetiva", laje.b, "m", "L.2.2.2"), ba.Passo("Região de momento positivo", regiao, "m", "L.2.2.2"),
         ba.Passo("Pinos até o momento nulo", dos_pinos, "kN", "L.4.2.1"), ba.Passo("Interação completa", completa, "kN", "L.2.3.1.1.2"))))
-    minimo, eta, nome, onde = menor
+    _falta, minimo, eta, nome, onde = max(exigidos or [maior[2]])
     r.verificacoes.append(Verificacao(vm.INTERACAO, minimo, eta, "", minimo / eta if eta > 0 else math.inf, nome, "", onde, "L.2.3.1.1.2"))
-    _m, eta, lados = maior
-    r.costura, corte = vm.na_laje(s, laje, completa, lados)
+    eta = maior[1]
+    r.costura, corte = vm.na_laje(s, laje, completa, fluxo[1])
     r.verificacoes.append(corte)
     if not escorada:
         r.verificacoes += vm.concretagem(s, aco, vao, obra, travas)                 # no vão, sem contar com a continuidade: os vizinhos podem estar vazios
@@ -180,11 +157,14 @@ def verificar(s: SecaoAco, aco: Aco, laje: vm.Laje, vao: float, linhas, obra, x,
         m0, w0 = antes * q.m_permanente, antes * q.w_permanente
         partes = [(longa, (1 - antes) * q.m_permanente + psi2 * q.m_variavel, (1 - antes) * q.w_permanente + psi2 * q.w_variavel),
                   (curta, (1 - psi2) * q.m_variavel, (1 - psi2) * q.w_variavel)]
-        tensao, flecha = m0 / wa, w0
+        tensao = m0 / wa
+        so_perfil, mista = w0, w0                                                   # as duas passam da flecha verdadeira
         for h, m, w in partes:
-            m, mais = com_a_laje(x, m, vao, s.ix, grandes[h][0], presas)
-            tensao, flecha = tensao + m / grandes[h][1], flecha + w + mais
-        permanente = q.w_permanente + com_a_laje(x, (1 - antes) * q.m_permanente, vao, s.ix, grandes[curta][0], presas)[1]
+            solto = aliviado(x, m, vao, 0.0)
+            tensao = tensao + solto / grandes[h][1]
+            so_perfil, mista = so_perfil + w, mista + descida(x, solto, vao, grandes[h][0])
+        flecha = np.minimum(so_perfil, mista)
+        permanente = np.minimum(q.w_permanente, w0 + descida(x, aliviado(x, (1 - antes) * q.m_permanente, vao, 0.0), vao, grandes[curta][0]))
         r.permanente, da_obra = max(r.permanente, float(permanente.max())), max(da_obra, float(w0.max()))
         flechas.append((flecha, permanente))
         do_apoio = np.maximum(-(q.m_permanente + q.m_variavel), 0.0) / wa / 1000

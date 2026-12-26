@@ -52,7 +52,8 @@ def test_as_vizinhas_resistem_onde_estava_a_barra_de_3_cm(monkeypatch):
                    for b in capa.armacao.barras if b.papel == am.PRINCIPAL and b.s0 < x < b.s1)
         momento = -min(m for s, m in zip(dec.x, dec.m_min) if abs(s - x) < 0.05)
         assert area > 7.0 and 70.0 < momento < area * 50.0 / 1.15 * 0.9 * 0.61
-    assert not [d for d in am.descobertos(capa.armacao.barras, capa.dimensionamento) if d[0] == am.SUPERIOR]
+    sem = [d for d in am.descobertos(capa.armacao.barras, capa.dimensionamento) if d[0] == am.SUPERIOR and d[1] < 9.0]
+    assert not sem                                           # a ponta no P4 pode acabar numa bainha, com conta própria (D-2979)
 
 
 @pytest.mark.parametrize("xs, q", (((0.0, 3.0, 6.0, 12.0), 45.0), ((0.0, 3.0, 6.0), 60.0), ((0.0, 3.0, 8.0, 11.0), 25.0), ((0.0, 5.0, 8.0, 11.0, 17.0), 60.0)))

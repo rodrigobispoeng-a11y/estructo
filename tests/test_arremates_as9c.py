@@ -5,12 +5,13 @@ import math
 
 import pytest
 
+from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from tests.test_aberturas_met20h import JANELA, PORTAO
 from tests.test_fechamentos_as9a import L, _fechada, _parede, _telhado
 from tests.test_macros_metalicas_met20d import _por
-from tests.test_macros_metalicas_met20e import LATERAL, OITAO
+from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas
 
 ACO = 7850 * 0.0005          # kg/m² da chapa de 0,50 mm
 
@@ -104,5 +105,66 @@ def test_lateral_revestida_depois_tambem_encosta():
     # as peças dos cantos do oitão correm no plano da lateral, a 0,10 + onda do eixo dos pilares; a lateral só tem os cantos que sobram
     p = fc.paginar(e, telha)
     d = 0.100 + p.produto.alto(p.variante) + 0.002
-    assert {round(abs(q[0] - 6.0), 6) for a in _pecas(e, telha, "Cantos") for q in a.abas[1]} == {round(6.0 + d, 6)}
+    assert {round(abs(q[0] - 6.0), 6) for a in _pecas(e, telha, "Cantos") for q in a.abas[1]} == {round(6.0 + d, 6), 6.1}   # do outro lado, a ponta da telha
     assert fc.paginar(e, lateral).arremates()["Cantos"] < 13.0
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+def _duas_paredes(**v):
+    _p, e, *_ = _com_tercas()
+    a, b = _por(e, cj.FECHAMENTO, **LATERAL), _por(e, cj.FECHAMENTO, **OITAO)
+    return e, a, b, {"beiral": False, **v}
+
+
+def test_por_dentro_a_aba_segue_a_outra_parede():
+    """Quina a 0,10 + onda dos eixos, para dentro do galpão; as duas abas correm mais 0,15 m para dentro."""
+    e, a, b, v = _duas_paredes(lado=cj.POR_DENTRO)
+    primeira = _por(e, cj.REVESTIR, base=list(a.barras.values())[:1], **v)
+    _por(e, cj.REVESTIR, base=list(b.barras.values())[:1], **v)
+    p = fc.paginar(e, primeira)
+    d = 0.100 + p.produto.alto(p.variante) + 0.002
+    peca = min(_pecas(e, primeira, "Cantos"), key=lambda x: min(q[1] for q in _pontos(x)))
+    for eixo in (0, 1):
+        assert (min(q[eixo] for q in _pontos(peca)), max(q[eixo] for q in _pontos(peca))) == pytest.approx((d, d + 0.15))
+
+
+def test_uma_macro_em_duas_paredes_tem_tres_cantos():
+    e, a, b, v = _duas_paredes()
+    c = _por(e, cj.REVESTIR, base=[next(iter(a.barras.values())), next(iter(b.barras.values()))], **{**v, "superior": 0.0})
+    pecas = _pecas(e, c, "Cantos")
+    assert len(pecas) == 3 and fc.paginar(e, c).arremates()["Cantos"] == pytest.approx(sum(x.comprimento for x in pecas))
+
+
+def test_parede_mais_alta_ganha_a_peca_de_cima():
+    """Lateral até 3,0 + 0,1 m e oitão até o alto: no canto comum, a peça do oitão começa em 3,10 m."""
+    _p, e, *_ = _com_tercas()
+    baixa = _por(e, cj.FECHAMENTO, **{**LATERAL, "pontos": [(*p[:2], min(p[2], 3.0)) for p in LATERAL["pontos"]]})
+    alta = _por(e, cj.FECHAMENTO, **OITAO)
+    _por(e, cj.REVESTIR, base=list(baixa.barras.values())[:1], beiral=False)
+    c = _por(e, cj.REVESTIR, base=list(alta.barras.values())[:1])
+    pes = sorted(min(q[2] for q in _pontos(x)) for x in _pecas(e, c, "Cantos"))
+    assert pes == pytest.approx([0.0, 3.1])
+
+
+@pytest.mark.parametrize("inferior, comprimento", [(-2.0, 2 + 2 * 0.6), (-3.0, None), (-5.0, None)])
+def test_abertura_na_mureta(inferior, comprimento):
+    """Janela de 1,60 a 2,60 m: com a telha a partir de 2,00 m sobram os lados de 0,60 m e o alto de 2 m; acima dela, nada."""
+    _p, e, _f, telha = _parede(aberturas=((JANELA, {}),), inferior=inferior)
+    pecas = _pecas(e, telha, "Contorno das aberturas")
+    assert [x.comprimento for x in pecas] == pytest.approx([comprimento] if comprimento else [])
+    assert fc.paginar(e, telha).arremates().get("Contorno das aberturas", 0.0) == pytest.approx(comprimento or 0.0)
+
+
+@pytest.mark.parametrize("graus", [10, 30, 45, 90])
+def test_galpao_girado_tem_as_mesmas_pecas(graus):
+    _p, e, _t, telha = _telhado()
+    ids = [b.id for b in e.barras_metalicas]
+    cm.aplicar(e, cm.girar(e, ids, (0.0, 0.0), math.radians(graus)))
+    c = next(x for x in e.conjuntos_metalicos if x.tipo == cj.COBRIR)
+    assert sorted(x.comprimento for x in _pecas(e, c)) == pytest.approx([L + 0.1] * 4 + [15.2])
+
+
+def test_janela_no_canto_nao_passa_da_telha():
+    ponta = {**JANELA, "pontos": [(p[0], p[1] - min(q[1] for q in JANELA["pontos"]), p[2]) for p in JANELA["pontos"]]}
+    _p, e, _f, telha = _parede(aberturas=((ponta, {}),), lateral=0.0)
+    assert min(q[1] for x in _pecas(e, telha, "Contorno das aberturas") for q in _pontos(x)) >= -1e-6

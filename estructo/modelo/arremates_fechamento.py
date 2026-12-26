@@ -12,6 +12,7 @@ ESPESSURA = 0.0005           # m
 PESO = 7850 * ESPESSURA      # kg/m²: NBR 8800, massa específica do aço
 NOME = "chapa de aço 0,50 mm"
 FOLGA = 0.002                # m: a aba fica sobre a onda, sem tocar nela
+MENOR_PECA = 0.30           # m: resto de canto menor que isto fica com a peça vizinha
 MESMO_CANTO = 0.5            # m entre os eixos de duas paredes que se encontram
 CUMEEIRA, LATERAIS, ALTO, CANTOS, CONTORNO = "Cumeeira", "Laterais", "Fechamento no alto", "Cantos", "Contorno das aberturas"
 
@@ -32,7 +33,8 @@ class Arremate:
 
     @property
     def massa(self) -> float:
-        return self.comprimento * self.desenvolvimento * PESO
+        """kg, pela área das abas."""
+        return PESO * sum(math.dist(a, b) * math.dist(b, c) for a, b, c, _d in self.abas)
 
 
 def montar(edificio, conjunto, v: dict, produto, variante, faces) -> list[Arremate]:
@@ -85,59 +87,74 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
 
 def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate]:
     aba, saida = v["rufo"], []
-    outras = _vizinhas(edificio, conjunto, v)
+    vizinhas = _paredes_do_lado(edificio, conjunto, v, alto, faces)
     for f in faces:
+        minha = next(x for x in vizinhas if x[1] is f)[0]
         metros = 0.0
+        x_min, z_min, x_max, z_max = f.regiao.bounds
         for t, sinal, eixo, z0, z1 in f.cantos:
-            vizinha = next((x for x in outras if x[0].cantos and _encontram(f, sinal, eixo, x[0])), None)
-            if vizinha is not None and vizinha[2]:            # a peça é da macro que veio antes
-                continue
-            metros += z1 - z0
-            if not aba:
-                continue
-            if vizinha is not None:                           # as duas abas encostam nas duas paredes
-                o, alto_dela, _antes = vizinha
-                n = o.normais[0]
-                falta = sum((o.pontos[0][k] + alto_dela * n[k] - f.pontos[0][k]) * n[k] for k in range(3))
-                t = falta / sum(a * b for a, b in zip(f.t, n))
-            dentro = t - sinal * aba
-            saida.append(Arremate(CANTOS, f.pavimento_id, z1 - z0, 2 * aba, [_quadro(f, [t, t, dentro, dentro], [z0, z1, z1, z0], [alto] * 4),
-                                                                            _quadro(f, [t] * 4, [z0, z1, z1, z0], [alto, alto, alto - aba, alto - aba])]))
+            juntas = [(ordem, o, alto_dela, dela) for ordem, o, alto_dela in vizinhas for dela in _do_encontro(f, eixo, o)]
+            # o trecho em que a outra veio antes já tem a peça dela
+            for a, b in _o_que_sobra(z0, z1, [dela[3:] for ordem, _o, _a, dela in juntas if ordem < minha]):
+                metros += b - a
+                if not aba:
+                    continue
+                onde, para_fora = t, v["lado"] == cj.POR_DENTRO
+                junta = next(((o, alto_dela) for _ordem, o, alto_dela, dela in juntas if min(b, dela[4]) - max(a, dela[3]) > MENOR_PECA), None)
+                if junta is not None:                         # as duas abas encostam nas duas paredes
+                    o, alto_dela = junta
+                    n = o.normais[0]
+                    onde = sum((o.pontos[0][k] + alto_dela * n[k] - f.pontos[0][k]) * n[k] for k in range(3)) / sum(p * q for p, q in zip(f.t, n))
+                    o0, _z0, o1, _z1 = o.regiao.bounds
+                    meio = o.no_espaco((o0 + o1) / 2, 0.0, 0.0)
+                    para_fora = sum((meio[k] - (*eixo, 0.0)[k]) * f.normais[0][k] for k in range(2)) > 0
+                dentro, fundo = onde - sinal * aba, alto + (aba if para_fora else -aba)
+                saida.append(Arremate(CANTOS, f.pavimento_id, b - a, 2 * aba, [_quadro(f, [onde, onde, dentro, dentro], [a, b, b, a], [alto] * 4),
+                                                                              _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])]))
         f.arremates[CANTOS] = metros
         for x0, x1, z0, z1, no_pe in f.vaos if aba else ():
-            pe = z0 if no_pe else z0 - aba
-            abas = []
-            for x, fora in ((x0, -aba), (x1, aba)):
-                abas += [_quadro(f, [x, x, x + fora, x + fora], [pe, z1 + aba, z1 + aba, pe], [alto] * 4),
-                         _quadro(f, [x] * 4, [z0, z1, z1, z0], [alto, alto, alto - aba, alto - aba])]
-            for z, fora in ((z1, aba), *(() if no_pe else ((z0, -aba),))):
-                abas += [_quadro(f, [x0, x1, x1, x0], [z, z, z + fora, z + fora], [alto] * 4),
-                         _quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto - aba, alto - aba])]
+            # a aba de fora não passa da ponta da telha
+            e, d, baixo, cima = max(x0 - aba, x_min), min(x1 + aba, x_max), z0 if no_pe else max(z0 - aba, z_min), min(z1 + aba, z_max)
+            abas = [_quadro(f, [x, x, y, y], [baixo, cima, cima, baixo], [alto] * 4) for x, y in ((x0, e), (x1, d)) if abs(x - y) > 1e-6]
+            abas += [_quadro(f, [x] * 4, [z0, z1, z1, z0], [alto, alto, alto - aba, alto - aba]) for x in (x0, x1)]
+            for z, w in ((z1, cima), *(() if no_pe else ((z0, baixo),))):
+                if abs(z - w) > 1e-6:
+                    abas.append(_quadro(f, [x0, x1, x1, x0], [z, z, w, w], [alto] * 4))
+                abas.append(_quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto - aba, alto - aba]))
             saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas))
     return saida
 
 
-def _vizinhas(edificio, conjunto, v: dict) -> list[tuple]:
-    """(face, altura da onda, se a macro vem antes desta) das outras paredes revestidas do mesmo lado."""
+def _paredes_do_lado(edificio, conjunto, v: dict, alto: float, faces) -> list[tuple]:
+    """(ordem, face, altura da onda) de todas as paredes revestidas do mesmo lado, com as desta macro. A de ordem menor fica com a peça do canto: a
+    que foi lançada antes, e a que não tem arremate por último."""
     from estructo.modelo import fechamentos as fc
     from estructo.modelo import produtos_fechamento as pr
-    ordem = [c.id for c in edificio.conjuntos_metalicos]
-    minha = ordem.index(conjunto.id) if conjunto.id in ordem else len(ordem)
-    saida = []
-    for k, c in enumerate(edificio.conjuntos_metalicos):
+    ids = [c.id for c in edificio.conjuntos_metalicos]
+    minha = ids.index(conjunto.id) if conjunto.id in ids else len(ids)
+    saida = [((not v["rufo"], minha, k), f, alto) for k, f in enumerate(faces)]
+    for i, c in enumerate(edificio.conjuntos_metalicos):
         if c.tipo != cj.REVESTIR or c.id == conjunto.id:
             continue
         try:
             dela = cj.conferir(c.tipo, c.parametros)
             if dela["lado"] == v["lado"]:
                 produto, variante = pr.do_painel(dela)
-                saida += [(f, produto.alto(variante) + FOLGA, k < minha) for f in fc._paredes(edificio, c, dela)]  # noqa: SLF001
+                saida += [((not dela["rufo"], i, k), f, produto.alto(variante) + FOLGA) for k, f in enumerate(fc._paredes(edificio, c, dela))]  # noqa: SLF001
         except cj.ConjuntoInvalido:
             continue
     return saida
 
 
-def _encontram(f, sinal: float, eixo, outra) -> bool:
-    if abs(sum(a * b for a, b in zip(f.t, outra.normais[0]))) < 0.5:
-        return False
-    return any(math.dist(eixo, x) <= MESMO_CANTO for _t, _s, x, *_z in outra.cantos)
+def _do_encontro(f, eixo, outra) -> list[tuple]:
+    """Os cantos da `outra` parede que estão neste `eixo`, se as duas fazem quina."""
+    if outra is f or abs(sum(a * b for a, b in zip(f.t, outra.normais[0]))) < 0.5:
+        return []
+    return [x for x in outra.cantos if math.dist(eixo, x[2]) <= MESMO_CANTO]
+
+
+def _o_que_sobra(z0: float, z1: float, tirar) -> list[tuple[float, float]]:
+    sobra = [(z0, z1)]
+    for a, b in tirar:
+        sobra = [(p, q) for x, y in sobra for p, q in ((x, min(y, a)), (max(x, b), y)) if q - p > 1e-6]
+    return [(a, b) for a, b in sobra if b - a > MENOR_PECA or (a, b) == (z0, z1)]

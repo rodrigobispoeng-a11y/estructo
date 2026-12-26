@@ -254,7 +254,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             de, ate = ss[k] - (passa[0] if k == 0 else 0.0), ss[k + 1] + (passa[1] if k + 2 == len(agua) else 0.0)
             caixas += [box(a - v["lateral"], de, b + v["lateral"], ate) for a, b in comuns]
             for t, sinal in ((x, s) for a, b in comuns for x, s in ((a - v["lateral"], -1.0), (b + v["lateral"], 1.0))):
-                antes = next((x for x in bordas if x[1:3] == [t, sinal] and abs(x[4] - de) < 1e-6), None)
+                antes = next((x for x in bordas if x[2] == sinal and abs(x[1] - t) + abs(x[4] - de) < 1e-4), None)
                 if antes is not None:                        # a mesma borda, no trecho de cima
                     antes[4] = ate
                 else:
@@ -344,19 +344,24 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
             buracos = [(x, vao) for vao in abertos if (x := na_parede(vao, pe, u, largura))]
             regiao = cheia.difference(unary_union([box(x[0], vao.z0, x[1], vao.z1) for x, vao in buracos])) if buracos else cheia
             regiao = regiao.simplify(1e-4)
-            x0, _z0, x1, _z1 = regiao.bounds
-            arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x, vao in buracos if vao.z0 <= pe[2] + NA_LINHA), "Cantos": 0.0}
+            x0, pe_da_telha, x1, alto_da_telha = regiao.bounds
+            vaos_na_telha = []                                # (x0, x1, z0, z1, se o vão chega ao pé da telha)
+            for x, vao in buracos:
+                z0, z1 = max(vao.z0, pe_da_telha), min(vao.z1, alto_da_telha)
+                if z1 - z0 > NA_LINHA:
+                    vaos_na_telha.append((*x, z0, z1, vao.z0 <= max(pe[2], pe_da_telha) + NA_LINHA))
+            arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x in vaos_na_telha if x[4]), "Cantos": 0.0}
             cantos = []
             for x, y, sinal in ((x0, -v["lateral"], -1.0), (x1, largura + v["lateral"], 1.0)):
                 if abs(x - y) <= PERTO:
                     _a, z0, _b, z1 = regiao.intersection(box(x - NO_CANTO, -1e4, x + NO_CANTO, 1e4)).bounds
                     cantos.append((x, sinal, _soma(pe, (0.0 if sinal < 0 else largura, u))[:2], z0, z1))
-            if buracos:
-                arremates["Contorno das aberturas"] = sum(2 * vao.altura + (x[1] - x[0]) * (1 if vao.z0 <= pe[2] + NA_LINHA else 2) for x, vao in buracos)
+            if vaos_na_telha:
+                arremates["Contorno das aberturas"] = sum(2 * (b - a) + (q - p) * (1 if no_pe else 2) for p, q, a, b, no_pe in vaos_na_telha)
             base = (pe[0], pe[1], 0.0)
             faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], _altura_do_perfil(minhas[0]) / 2, u, regiao,
                                _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo), cantos=cantos,
-                               vaos=[(*x, max(vao.z0, pe[2] - v["inferior"]), vao.z1, vao.z0 <= pe[2] + NA_LINHA) for x, vao in buracos]))
+                               vaos=vaos_na_telha))
     if not faces:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     return faces

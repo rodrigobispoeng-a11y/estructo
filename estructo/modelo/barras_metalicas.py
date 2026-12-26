@@ -210,9 +210,9 @@ def posicao_de(b: BarraMetalica) -> tuple:
 
 
 def posicao_no_sentido(b: BarraMetalica, outra: BarraMetalica) -> dict:
-    """Os campos da posição de `b` para valerem em `outra`, que pode correr no sentido contrário: a direita vira esquerda e o começo, fim."""
+    """Os campos da posição de `b` para valerem em `outra`, que pode ser paralela em sentido contrário: a direita vira esquerda e o começo, fim."""
     p = {c: getattr(b, c) for c in POSICAO}
-    if sum((f - i) * (g - h) for i, f, h, g in zip(b.inicio, b.fim, outra.inicio, outra.fim)) >= 0:
+    if sum((f - i) * (g - h) for i, f, h, g in zip(b.inicio, b.fim, outra.inicio, outra.fim)) >= -0.9 * b.comprimento * outra.comprimento:
         return p
     p["ponta_inicio"], p["ponta_fim"] = p["ponta_fim"], p["ponta_inicio"]
     antes, agora = (quadro_da_posicao(x.inicio, x.fim, x.angulo)[0] for x in (b, outra))

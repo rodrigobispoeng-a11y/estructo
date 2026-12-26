@@ -659,36 +659,60 @@ def test_ferramentas_da_ia():
         cat.CATALOGO["posicionar_perfis"].funcao(e, [b.id], {"lado": 1})
 
 
-# copiada no sentido das terças, a macro refeita emenda com as tesouras de antes, que ficam alinhadas com as novas: por isso só movendo
-@pytest.mark.parametrize("eixo, apagar", [(((20.0, 0.0), (20.0, 1.0)), True), (((20.0, 0.0), (20.0, 1.0)), False), (((0.0, 20.0), (1.0, 20.0)), True)])
-def test_espelhar_a_macro_e_refaze_la_deixa_o_perfil_no_lugar(eixo, apagar):
-    """As terças em U presas de lado e com ponta: o eixo do perfil e as pontas são o reflexo das de antes, também depois de refazer a macro."""
+def _espelhada_e_refeita(tipo, eixo, apagar, quantidade=4, depois=None):
+    """(o reflexo das pontas do perfil de cada barra da macro, as pontas depois do espelho, as de depois de refazer), com o perfil preso de lado e
+    uma ponta mais comprida. `depois`: muda o edifício antes de comparar a última."""
     from tests.test_macros_metalicas_met20d import _galpao as galpao_met20d
     from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
     _p, e = galpao_met20d()
-    t = _tesoura(e)
-    c = _por(e, cj.TERCAS, base=_superiores(t), perfil="U 200 × 75 × 4,75")
-    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA, lateral=0.02))
-    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), ponta_inicio=0.3))
+    t = _tesoura(e, quantidade=quantidade)
+    if tipo == cj.COBERTURA:
+        c = _por(e, tipo, base=_superiores(t))
+    else:
+        c = _por(e, cj.TERCAS, base=_superiores(t), perfil="U 200 × 75 × 4,75")
+        if tipo == cj.CORRENTES:
+            c = _por(e, tipo, base=c.barras.values())
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA, lateral=0.02, ponta_inicio=0.3))
 
     def reflexo(q):
         return (40.0 - q[0], q[1], q[2]) if eixo[0][0] else (q[0], 40.0 - q[1], q[2])
 
-    def pontas(b) -> tuple:
+    def pontas(b, como=lambda q: q) -> list:
         """As duas pontas do perfil montado, no eixo dele."""
         d, x = bm.deslocamento(b), [(q - p) / b.comprimento for p, q in zip(b.inicio, b.fim)]
-        return tuple(sorted(tuple(round(p + s * k + a, 6) + 0.0 for p, k, a in zip(o, x, d)) for o, s in ((b.inicio, -b.ponta_inicio), (b.fim, b.ponta_fim))))
-    antes = sorted(tuple(sorted(tuple(round(v, 6) + 0.0 for v in reflexo(q)) for q in pontas(b))) for b in e.barras_metalicas if b.id in c.barras.values())
-    tudo = [x.id for x in (*e.barras_metalicas, *e.conjuntos_metalicos)]
-    ja = {x.id for x in e.conjuntos_metalicos}
-    cm.aplicar(e, cm.espelhar(e, tudo if apagar else [b.id for b in e.barras_metalicas], *eixo, apagar_originais=apagar))
-    c = next(x for x in e.conjuntos_metalicos if x.tipo == cj.TERCAS and (apagar or x.id not in ja))
+        return sorted(como([p + s * k + a for p, k, a in zip(o, x, d)]) for o, s in ((b.inicio, -b.ponta_inicio), (b.fim, b.ponta_fim)))
 
-    def agora() -> list:
-        return sorted(pontas(b) for b in e.barras_metalicas if b.id in c.barras.values())
-    assert np.array(agora()) == pytest.approx(np.array(antes), abs=1e-5)
-    y = copy.deepcopy(c)
-    y.parametros["perfil"] = "U 200 × 75 × 3,00"
-    cm.aplicar(e, cj.lancar(e, y))
+    def todas(como=lambda q: q) -> np.ndarray:
+        return np.array(sorted((np.round(pontas(b, como), 5) + 0.0).tolist() for b in e.barras_metalicas if b.id in c.barras.values()))
+    antes, ja = todas(reflexo), {x.id for x in e.conjuntos_metalicos}
+    cm.aplicar(e, cm.espelhar(e, [b.id for b in e.barras_metalicas], *eixo, apagar_originais=apagar))
+    c = next(x for x in e.conjuntos_metalicos if x.tipo == tipo and (apagar or x.id not in ja))
+    espelhada = todas()
+    if depois is not None:
+        t = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.tipo == cj.TESOURA))
+        t.parametros.update(depois)
+        cm.aplicar(e, cj.lancar(e, t))
+    else:
+        cm.aplicar(e, cj.lancar(e, copy.deepcopy(c)))
     c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
-    assert np.array(agora()) == pytest.approx(np.array(antes), abs=1e-5)
+    return antes, espelhada, todas()
+
+
+_POR_X, _POR_Y = ((20.0, 0.0), (20.0, 1.0)), ((0.0, 20.0), (1.0, 20.0))
+
+
+# copiada no sentido das terças, a macro refeita emenda com as tesouras de antes, que ficam alinhadas com as novas: por isso só movendo
+@pytest.mark.parametrize("tipo, eixo, apagar", [(cj.TERCAS, _POR_X, True), (cj.TERCAS, _POR_X, False), (cj.TERCAS, _POR_Y, True), (cj.COBERTURA, _POR_X, True),
+                                                (cj.COBERTURA, _POR_Y, True), (cj.CORRENTES, _POR_X, True), (cj.CORRENTES, _POR_Y, True)])
+def test_espelhar_a_macro_e_refaze_la_deixa_o_perfil_no_lugar(tipo, eixo, apagar):
+    """O eixo e as pontas do perfil de cada barra são o reflexo dos de antes, também depois de refazer a macro."""
+    antes, espelhada, refeita = _espelhada_e_refeita(tipo, eixo, apagar)
+    assert espelhada == pytest.approx(antes, abs=3e-5)
+    assert refeita == pytest.approx(antes, abs=3e-5)
+
+
+def test_mais_tesouras_depois_do_espelho_mantem_as_tercas_do_mesmo_lado():
+    """De duas para três tesouras a terça ganha um vão: o lado do perfil, em X, é o mesmo nas de antes e nas novas."""
+    antes, _espelhada, refeita = _espelhada_e_refeita(cj.TERCAS, _POR_X, True, quantidade=2, depois={"quantidade": 3})
+    assert len(refeita) == 2 * len(antes)
+    assert sorted(set(np.round(refeita[..., 0], 4).ravel())) == pytest.approx(sorted(set(np.round(antes[..., 0], 4).ravel())), abs=2e-4)

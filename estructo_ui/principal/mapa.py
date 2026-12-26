@@ -18,7 +18,8 @@ class MapaAproveitamentoMixin:
     _mapa_desligadas: dict | None = None           # critério → classes sem cor
     _mapa_lido = None                              # (contexto, Mapa)
     _versao_do_mapa = 0                            # muda quando o `Mapa` é outro
-    _mapa_do_3d = None                             # (chave, notas, cores) das vistas 3D, iguais em todas
+    _mapa_do_3d = None                             # (chave, notas, cores, soldas) das vistas 3D, iguais em todas
+    _soldas_montadas = None                        # MET.25e: (`Mapa`, {chave: (sólido, peças)})
 
     def classes_desligadas(self) -> frozenset:
         return (self._mapa_desligadas or ma.DESLIGADAS)[self.mapa_criterio]
@@ -71,6 +72,8 @@ class MapaAproveitamentoMixin:
         for vista, _planta in vistas:
             self._ligar_botao_do_mapa(vista)
         mapa = self._mapa_do_resultado() if self.mapa_ligado else None
+        if mapa is not None and self.mapa_criterio == ma.SOLDAS and not mapa.soldas:       # o resultado novo não tem soldas
+            self.mapa_criterio = ma.APROVEITAMENTO
         if mapa is None:
             self.mapa_ligado = False
         for vista, planta in vistas:
@@ -112,16 +115,19 @@ class MapaAproveitamentoMixin:
             self._esconder_legenda(planta)
             return
         chave = (self._versao_do_mapa, self.mapa_criterio, self.classes_desligadas())
+
+        def notas_da(pavimento_id: str) -> dict:
+            return mapa.pecas_soldadas() if self.mapa_criterio == ma.SOLDAS else mapa.da_planta(pavimento_id)
         if planta.mapa is None or getattr(planta, "_chave_do_mapa", None) != chave:
             criterio, desligadas, guardadas = self.mapa_criterio, self.classes_desligadas(), {}
 
             def cores(pavimento_id: str) -> dict:
                 if pavimento_id not in guardadas:
-                    guardadas[pavimento_id] = ma.cores(mapa.da_planta(pavimento_id), criterio, desligadas)
+                    guardadas[pavimento_id] = ma.cores(notas_da(pavimento_id), criterio, desligadas)
                 return guardadas[pavimento_id]
             planta._chave_do_mapa = chave
             planta.definir_mapa(cores)
-        notas = mapa.da_planta(planta.pavimento_ativo)
+        notas = notas_da(planta.pavimento_ativo)
         ids = {f.elemento_id for f in planta.figuras if f.camada == "ativo"}
         self._mostrar_legenda(planta, planta.canvas, [n for i, n in notas.items() if i in ids])
 
@@ -133,15 +139,24 @@ class MapaAproveitamentoMixin:
             return
         chave = (self._versao_do_mapa, self.mapa_criterio, self.classes_desligadas())
         if self._mapa_do_3d is None or self._mapa_do_3d[0] != chave:
-            notas = mapa.das_pecas(e)
+            soldas = self._soldas_do_mapa(mapa, e) if self.mapa_criterio == ma.SOLDAS else {}
+            notas = mapa.das_soldas() if soldas else mapa.das_pecas(e)
             self._mapa_do_3d = (chave, notas, {k: QColor(c).getRgbF()[:3] for k, c in
-                                               ma.cores(notas, self.mapa_criterio, self.classes_desligadas()).items()})
-        _chave, notas, cores = self._mapa_do_3d
-        vista.definir_mapa(cores)
+                                               ma.cores(notas, self.mapa_criterio, self.classes_desligadas()).items()}, soldas)
+        _chave, notas, cores, soldas = self._mapa_do_3d
+        vista.definir_mapa(cores, soldas)
         if self._ao_lado_da_planta(vista):           # a legenda da planta vale para as duas
             self._esconder_legenda(vista)
         else:
             self._mostrar_legenda(vista, vista.area_desenho, notas.values())
+
+    def _soldas_do_mapa(self, mapa, edificio) -> dict:
+        """MET.25e: chave → (sólido, peças), montados uma vez por processamento."""
+        if self._soldas_montadas is None or self._soldas_montadas[0] is not mapa:
+            from estructo.geometria.pecas_de_aco import solido_da_solda
+            feitos = {k: (solido_da_solda(edificio, k, s.linhas, s.perna), s.pecas) for k, s in mapa.soldas.items()}
+            self._soldas_montadas = (mapa, {k: v for k, v in feitos.items() if v[0] is not None})
+        return self._soldas_montadas[1]
 
     def _ao_lado_da_planta(self, vista) -> bool:
         for i in range(1, self.abas_centrais.count()):
@@ -158,6 +173,7 @@ class MapaAproveitamentoMixin:
             legenda.criterioEscolhido.connect(self.escolher_criterio_do_mapa)
             legenda.classeLigada.connect(self.ligar_classe_do_mapa)
             legenda.fecharPedido.connect(lambda: self.alternar_mapa(False))
+        legenda.oferecer(self._mapa_lido[1].criterios())
         legenda.mostrar(self.mapa_criterio, self._mapa_lido[1].classes(self.mapa_criterio), ma.contar(notas, self.mapa_criterio), self.classes_desligadas(),
                         self.modelo_mudou_depois_do_resultado())
 

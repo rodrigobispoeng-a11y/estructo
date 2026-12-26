@@ -112,9 +112,11 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
     if getattr(r, "metalicas", None) is not None:             # MET.21
         from estructo.aco import relatorio as ra
         nomes_aco = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas),
-                                            *edificio.barras_metalicas)}
+                                            *edificio.barras_metalicas, *edificio.chapas_metalicas)}
         for a in ra.avisos_dos_perfis(None, edificio, r.metalicas):
-            add({ra.NAO_ATENDE: ERRO, ra.NAO_VERIFICADO: SEM_DIMENSIONAMENTO}.get(a.codigo, AVISO), "Perfis de aço", "",
+            add({ra.NAO_ATENDE: ERRO, ra.SOLDA_NAO_ATENDE: ERRO, ra.NAO_VERIFICADO: SEM_DIMENSIONAMENTO, ra.SOLDA_SEM_CONTA: SEM_DIMENSIONAMENTO,
+                 ra.ALMA_NAO_ATENDE: ERRO, ra.ALMA_SEM_CONTA: SEM_DIMENSIONAMENTO}.get(a.codigo, AVISO),
+                "Soldas" if a.codigo in (ra.SOLDA_NAO_ATENDE, ra.SOLDA_SEM_CONTA) else "Perfis de aço", "",
                 nomes_aco.get(a.elemento_id, ""), a.mensagem)
     muros = {m.id: (m.nome, p.nome) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
     for muro_id, res in r.muros.items():

@@ -800,10 +800,10 @@ class Vista3D(PlanosDeCorte, QWidget):
             self.renderer.ren.AddActor(ator)
         self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
 
-    def definir_mapa(self, cores: dict | None) -> None:
-        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga."""
+    def definir_mapa(self, cores: dict | None, soldas: dict | None = None) -> None:
+        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga. `soldas`: MET.25e, as da cena."""
         if cores is not self.cena.mapa_cores:
-            self.cena.definir_mapa(cores)
+            self.cena.definir_mapa(cores, soldas)
             self.desenhar()
 
     def barra_expandida(self) -> bool:

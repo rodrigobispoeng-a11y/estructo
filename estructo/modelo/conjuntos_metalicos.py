@@ -346,7 +346,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("t_topo", "Espessura dela", 12.5, "comprimento_armadura", minimo=8.0, maximo=31.5, casas=2, grupo="Piso de cima", se=(("topo", (PRESO,)),),
                   ajuda="Vale também para as chapas que a ligam na alma da viga de aço."),
         Parametro("h_chegada", "Altura das nervuras da chegada", 140.0, "comprimento_armadura", minimo=60.0, maximo=250.0, casas=0, grupo="Piso de cima", se=(("topo", (PRESO,)),),
-                  ajuda="Com a chegada ligada na viga. Não passam da altura da chapa da frente."),
+                  ajuda="Com a chegada ligada na viga. Não passam da chapa da frente nem descem até o degrau de baixo."),
         Parametro("parafuso_topo", "Parafusos na viga de aço", '5/8"', opcoes=('1/2"', '5/8"', '3/4"', '7/8"'), grupo="Piso de cima", se=(("topo", (PRESO,)),)),
         Parametro("chumbador_topo", "Chumbadores no concreto", '1/2"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Piso de cima", se=(("topo", (PRESO,)),)),
         Parametro("topo", "Topo do poste", PRESO, opcoes=(PRESO, LIVRE), grupo="Verificação", ajuda="Preso: a chegada se fixa na viga do piso de cima que estiver de frente para ela e segura o poste. "

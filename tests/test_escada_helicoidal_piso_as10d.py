@@ -341,3 +341,96 @@ def test_escada_mudada_muda_as_forcas():
     depois = eh.forcas(e)
     q = [sum(x.variavel[2] for lista in f.por_planta.values() for x in lista) for f in (antes, depois)]
     assert q[1] == pytest.approx(2 * q[0])
+
+
+# --- 1ª revisão independente ------------------------------------------------------------------------------------------
+def test_nervuras_da_chegada_juntas_na_parede_do_poste():
+    """Três nervuras a −15°, 0 e 15°, cada uma com M = 2 kN·m, h = 140 mm e tubo 141,3 × 6,3 de 290 MPa: ΣM = 2 · (1 + 2·cos 15°) = 5,864 kN·m; punção
+    6·M/h² = 1795 N/mm contra 2 · 6,3 · 290/√3/1,1 = 1918 N/mm, os mesmos dois planos de uma nervura só."""
+    from estructo.aco.secoes import secao
+    f = np.zeros((3, 6))
+    f[:, 4] = 2.0
+    c = ah.paredes_no_grupo(f, [math.radians(x) for x in (-15, 0, 15)], secao("TC 141,30 × 6,30"), 140.0, 9.5, 290.0, 0.0)
+    puncao = next(q for q in c if q.titulo.startswith("Punção"))
+    assert (puncao.sd, puncao.rd) == (pytest.approx(1795.0, rel=1e-3), pytest.approx(1918.0, rel=1e-3))
+
+
+def test_chegada_larga_reprova_a_parede_fina():
+    """A 90° as sete nervuras puxam juntas: a conta de duas em duas passava e a do grupo reprova; com a parede de 9,5 mm passa."""
+    _p, e = _predio()
+    c = _alinhada(e, chegada=math.pi / 2)
+    nome = "Punção na parede do poste nas nervuras da chegada juntas"
+    assert max(q.aproveitamento for x in _verificar(e, c).values() for q in x.verificacoes if q.nome == nome) > 1.0
+    _p, e = _predio()
+    c = _alinhada(e, chegada=math.pi / 2, poste="TC 168,30 × 9,50")
+    assert not [q for x in _verificar(e, c).values() for q in x.verificacoes if q.nome == nome]
+
+
+def test_nervura_alta_nao_desce_no_degrau_de_baixo():
+    _p, e = _predio()
+    c = _alinhada(e, h_chegada=250.0, h_topo=250.0)
+    s, v = _s(e, c)
+    # espelho de 187,5 mm, menos 20 de folga e o piso de 6,35: 161
+    assert mh.altura_da_chegada(v, s.e) == 161.0
+    n, pecas = len(s.degraus), _pecas(e, c)
+    baixo = min(p[2] for p in pa.da_chapa(pecas[f"RB{n}A"]).caixa)
+    assert baixo >= max(p[2] for p in pa.da_chapa(pecas[f"DG{n - 1}"]).caixa) + 0.02 - 1e-6
+
+
+@pytest.mark.parametrize("x, ligada", [(3.4, False), (2.8, True)])
+def test_pilar_no_lugar_da_chegada(x, ligada):
+    _p, e = _predio()
+    s, _v = _s(e, _alinhada(e, x=x))
+    assert (s.piso is not None) is ligada
+    assert ligada or any("o pilar P3 está no lugar dela" in a for a in s.avisos)
+
+
+def test_chegada_larga_demais_diz_o_que_mudar():
+    _p, e = _predio()
+    s, _v = _s(e, _alinhada(e, chegada=math.radians(110)))
+    assert s.piso is None and any("a chegada é larga demais" in a for a in s.avisos)
+
+
+def test_borda_da_viga_com_a_chegada_torta():
+    """A borda que vale é a do meio dos chumbadores à ponta mais próxima, e não a do poste."""
+    _p, e = _predio()
+    s, _v = _s(e, _alinhada(e, desvio=math.radians(20)))
+    meio = sum(s.piso.lugares) / 2
+    assert abs(meio) > 0.2 and s.piso.pontas == pytest.approx(4.0 - abs(meio), abs=1e-6)
+
+
+def test_sem_viga_o_pe_leva_tudo():
+    _p, e = _predio()
+    c = _alinhada(e, dist=1.60)
+    com = eh.reacoes(c, e, 6.0)[1]
+    c.parametros["topo"] = cj.LIVRE
+    assert com == eh.reacoes(c, e, 6.0)[1] and len(com) == 1
+
+
+@pytest.mark.parametrize("sobe", [1, 3])
+def test_no_pavimento_tipo_so_a_repeticao_dela(sobe):
+    _p, e = _predio()
+    f, t, s = e.pavimentos
+    t.repeticoes, s.cota = 3, 15.0
+    c = _alinhada(e, z=3.0 * sobe, dist=1.05)
+    lugares = set(eh.forcas(e).por_planta)
+    assert (t.id, sobe) in lugares and lugares <= {(t.id, sobe), (t.id, sobe + 1)} and c.nome == "EH1"
+
+
+def test_no_painel_alveolar_como_a_carga_pontual():
+    """O pé em cima de uma laje de painéis entra na conta deles igual a uma carga concentrada com as mesmas forças."""
+    from estructo.lajes import paineis_alveolares as lpa
+    from tests.test_tabela_alveolar_pre8b import com_tabela
+    _p, e, pav = com_tabela("pesada")
+    laje = pav.lajes[0]
+    antes = lpa.verificar(e, pav.id, laje)
+    _por(e, cj.HELICOIDAL, [(3.8, 2.5, pav.cota), (4.8, 2.5, pav.cota)], altura=3.0)
+    com = lpa.verificar(e, pav.id, laje)
+    (pe,), = eh.forcas(e).por_planta.values()
+    _p, e2, pav2 = com_tabela("pesada")
+    pav2.cargas_pontuais = [el.CargaPontual("EH1", pontos=[pe.ponto], permanente=pe.permanente, variavel=pe.variavel)]
+    igual = lpa.verificar(e2, pav2.id, pav2.lajes[0])
+    assert antes.ok and not com.ok
+    assert [(x.sobrecarga, x.motivo) for x in com.paineis] == [(x.sobrecarga, x.motivo) for x in igual.paineis]
+    do_pe = [[x[2:] for x in lpa._concentradas(q, w.id, w.lajes[0], 1)] for q, w in ((e, pav), (e2, pav2))]  # noqa: SLF001
+    assert do_pe[0] == do_pe[1] != []

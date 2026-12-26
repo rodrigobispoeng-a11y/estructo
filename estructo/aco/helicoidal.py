@@ -49,7 +49,7 @@ class Modelada:
         self.s, self.v, self.m = s, v, Modelo()
         self.secoes = {POSTE: secao(v["poste"]), MONTANTE: secao(v["montante"]), NERVURA: _Chata(v["h_nervura"] / 1000, v["t_nervura"] / 1000)}
         self.secoes[PONTA] = self.secoes[NERVURA]
-        self.secoes[CHEGADA] = _Chata(mh.altura_da_chegada(v) / 1000, v["t_nervura"] / 1000)
+        self.secoes[CHEGADA] = _Chata(mh.altura_da_chegada(v, s.e) / 1000, v["t_nervura"] / 1000)
         self.secoes[FRENTE] = self.secoes[COSTELA] = _Chata(v["h_topo"] / 1000, v["t_topo"] / 1000)
         m, meia_altura = self.m, s.alt - v["h_nervura"] / 2000
         # em meia altura das nervuras
@@ -268,6 +268,19 @@ def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: flo
     return [_plastifica(titulo, axial, m, s, h, 4 + 20 * beta ** 2, 1 + 0.25 * eta, fy, n), _punciona(titulo, axial, m, s, h, fy)]
 
 
+def paredes_no_grupo(raizes: np.ndarray, angulos, s: SecaoAco, h: float, t: float, fy: float, n: float) -> list[Conferencia]:
+    """Três ou mais nervuras seguidas da chegada: como em `parede_no_par`, com a soma das forças no rumo do meio delas e a largura de fora a fora. Na punção
+    a faixa inteira sai só com os dois planos de fora, qualquer que seja o número delas (D-3718)."""
+    saida = []
+    for quantas in range(3, len(angulos) + 1):
+        for i in range(len(angulos) - quantas + 1):
+            a = np.array(angulos[i:i + quantas])
+            soma = (raizes[i:i + quantas] * np.cos(a - (a[0] + a[-1]) / 2)[:, None]).sum(axis=0)[None]
+            larg = 1000 * s.h * math.sin(min((a[-1] - a[0]) / 2, math.pi / 2)) + t
+            saida += parede_no_par("Parede do poste nas nervuras da chegada juntas", soma, np.zeros_like(soma), s, h, larg, fy, n)
+    return saida
+
+
 def _punciona(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fy: float) -> Conferencia:
     por_mm, t0 = 1000 * axial / h + 6e6 * m / h ** 2, 1000 * s.tw                # N/mm, na ponta mais puxada
     k = int(np.argmax(por_mm))
@@ -469,7 +482,7 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
     lb = max(s.corda(g) / math.cos(g.meia) for g in normais) - s.r0
     da_chegada = max(s.piso.frente / math.cos(a - s.piso.rumo) for a in s.degraus[-1].nervuras) - s.r0 if s.piso else 0.0
     entre = 2000 * s.r0 * math.sin(min(g.meia for g in s.degraus))
-    perna, h, t, h_chegada = lg.perna_minima(v["t_nervura"]), v["h_nervura"], v["t_nervura"], mh.altura_da_chegada(v)
+    perna, h, t, h_chegada = lg.perna_minima(v["t_nervura"]), v["h_nervura"], v["t_nervura"], mh.altura_da_chegada(v, s.e)
     cheias = len(na_raiz) - (len(s.degraus[-1].nervuras) if s.piso else 0)       # as nervuras dos degraus vêm antes das da chegada ligada na viga
     por: dict[str, list[Verificacao]] = {}
     piores = {"n": 0.0, "m": 0.0, "h": 0.0, "topo": 0.0, "v": 0.0}
@@ -496,6 +509,8 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
                 somar(chave, [duas_linhas("Solda da nervura no poste", raiz[quais], alto, t, v["perna"], fw),
                               *parede_do_tubo("Parede do poste na nervura", raiz[quais], poste, alto, entre, aco["poste"].fy, cheio),
                               *parede_no_par("Parede do poste nas duas nervuras", raiz[pares], raiz[pares + 1], poste, alto, entre + t, aco["poste"].fy, cheio)])
+        da_chegada_ = raiz[-len(s.degraus[-1].nervuras):]
+        somar(CHEGADA if s.piso else NERVURA, paredes_no_grupo(da_chegada_, s.degraus[-1].nervuras, poste, h_chegada if s.piso else h, t, aco["poste"].fy, cheio))
         if s.piso:
             somar(CHEGADA, [duas_linhas("Solda da nervura na chapa da frente", ponta[cheias:], h_chegada, t, v["perna"], fw)])
         if MONTANTE in pontas:

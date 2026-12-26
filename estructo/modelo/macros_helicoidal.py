@@ -70,7 +70,7 @@ class Piso:
     topo: float
     fundo: float
     chapa: tuple[float, float]           # cotas de baixo e de cima da chapa soldada na alma; no concreto, das duas filas de chumbadores
-    pontas: float                        # do meio da chegada à ponta mais próxima da face
+    pontas: float                        # do meio dos dois lugares da ligação à ponta mais próxima da face
     frente: float                        # a face de fora da chapa da frente
     lugares: tuple[float, float]         # m, de través, do lado da primeira nervura ao da última: as costelas ou o meio de cada quatro chumbadores
 
@@ -208,7 +208,7 @@ def resolver(c, v: dict, edificio=None) -> Helicoidal:
     if edificio is not None and v["topo"] == cj.PRESO:
         _ligar_no_piso(s, c, v, edificio)
     if s.piso:
-        s.livre = livre = min(livre, sob_a_chegada - (v["t_piso"] + altura_da_chegada(v)) / 1000)
+        s.livre = livre = min(livre, sob_a_chegada - (v["t_piso"] + altura_da_chegada(v, e)) / 1000)
     if livre < LIVRE_EM_CIMA - 1e-6:
         s.avisos.append(f"só {_br(livre)} m livres embaixo de um degrau; o costume é {_br(LIVRE_EM_CIMA)} m. Aumente os degraus por volta.")
     return s
@@ -271,6 +271,9 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
     longe, rumo, t = min(de_frente.values(), key=lambda x: (not minimo - 1e-6 <= x[0] <= maximo + 1e-6, round(abs(x[1] - meio), 3), x[0]))
     partes = max(3, math.ceil((math.tan(min(a1 - rumo, GIRO_NA_FRENTE)) - math.tan(max(a0 - rumo, -GIRO_NA_FRENTE))) * longe / PAINEL - 1e-6))
     angulos = [a0 + (a1 - a0) * i / partes for i in range(partes + 1)]
+    if a1 - a0 > 2 * GIRO_NA_FRENTE + 1e-6:
+        s.avisos.append(nada + f"a chegada é larga demais para uma viga só; use até {_br(math.degrees(2 * GIRO_NA_FRENTE - v['sobrepoe'] / s.R), 0)}°.")
+        return
     if rumo < a1 - GIRO_NA_FRENTE - 1e-6 or rumo > a0 + GIRO_NA_FRENTE + 1e-6:
         s.avisos.append(nada + f"gire o começo da escada em {_br(math.degrees(s.sentido * (rumo - meio)), 0)}° para ela olhar para a viga.")
         return
@@ -305,6 +308,9 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
     if t[0] > -canto or t[1] < canto:
         s.avisos.append(nada + "a viga acaba antes da chegada.")
         return
+    if nome := _no_caminho(edificio, s, minhas, rumo, longe, canto):
+        s.avisos.append(nada + f"o pilar {nome} está no lugar dela.")
+        return
     g.nervuras[:] = angulos
     # os chumbadores ficam do lado de dentro das nervuras de fora: do outro está o montante do canto
     recuo = [0.0 if x.aco else 2 * furos_no_concreto(v)[-1][1] / 1000 + NA_PORCA * abs(math.tan(a - rumo)) for a in (a0, a1)]
@@ -312,10 +318,34 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
     if lugares[1] - lugares[0] < (0.20 if x.aco else 4 * furos_no_concreto(v)[-1][1] / 1000):
         s.avisos.append(nada + "a chegada é estreita demais; aumente o ângulo dela.")
         return
-    s.piso = Piso(x.id, x.aco, rumo, longe, longe + x.alma, longe + x.eixo, x.topo - z0, x.fundo - z0, chapa, min(-t[0], t[1]), frente, lugares)
+    s.piso = Piso(x.id, x.aco, rumo, longe, longe + x.alma, longe + x.eixo, x.topo - z0, x.fundo - z0, chapa, min(sum(lugares) / 2 - t[0], t[1] - sum(lugares) / 2), frente, lugares)
     passagem = frente * (math.tan(a1 - rumo) - math.tan(a0 - rumo))
     if passagem < PASSAGEM:
         s.avisos.append(f"a passagem da chegada ficou com {_br(100 * passagem, 0)} cm; aumente o ângulo dela.")
+
+
+def _no_caminho(edificio, s: Helicoidal, minhas: set, rumo: float, longe: float, canto: float) -> str:
+    """O nome do pilar que a chegada atravessaria, do poste à face da viga e até `canto` m de cada lado."""
+    from shapely.geometry import Polygon
+
+    from estructo.geometria.solidos import solidos_do_pilar
+    baixo, alto = float(s.O[2]) + s.H - 0.40, float(s.O[2]) + s.topo
+    chegada = Polygon([(s.O + n * s.rumo(rumo) + t * s.de_lado(rumo))[:2] for n, t in ((0.0, 0.0), (longe, -canto), (longe, canto))])
+    for pilar in edificio.pilares:
+        if math.dist((pilar.x, pilar.y), s.O[:2]) > s.R + 6.0:
+            continue
+        for q in solidos_do_pilar(edificio, pilar):
+            if q.z0 < alto - 1e-6 and q.z1 > baixo + 1e-6 and Polygon(q.contorno).intersection(chegada).area > 1e-6:
+                return pilar.nome
+    for b in edificio.barras_metalicas:
+        if b.id in minhas or b.funcao in bm.DA_ESCADA or math.dist(b.inicio[:2], b.fim[:2]) > 0.05 * b.comprimento:
+            continue
+        p, z = perfil(b.perfil), sorted((b.inicio[2], b.fim[2]))
+        (x, y), (_x, lado, alma) = b.inicio[:2], bm.eixos_locais(b.inicio, b.fim)
+        u, w = np.array(lado[:2]) * p.b / 2000, np.array(alma[:2]) * p.h / 2000
+        if z[0] < alto - 1e-6 and z[1] > baixo + 1e-6 and Polygon([(x, y) + i * u + j * w for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]).intersection(chegada).area > 1e-6:
+            return b.nome
+    return ""
 
 
 def lados_da_frente(s: Helicoidal, n: float, v: dict) -> tuple[float, float]:
@@ -332,7 +362,7 @@ def fim_do_piso(s: Helicoidal) -> float:
 
 def _chegada(s: Helicoidal, v: dict, f, g: Degrau) -> None:
     """A chegada ligada na viga: as nervuras vão até uma chapa reta, paralela à face."""
-    q, t, tn, tf, h = s.piso, v["t_piso"], v["t_nervura"], v["t_topo"], altura_da_chegada(v)
+    q, t, tn, tf, h = s.piso, v["t_piso"], v["t_nervura"], v["t_topo"], altura_da_chegada(v, s.e)
     N, T, dentro = s.rumo(q.rumo), s.de_lado(q.rumo), math.asin(v["t_nervura"] / 2000 / s.r0)
     ate = fim_do_piso(s)
     e, d = lados_da_frente(s, ate, v)
@@ -389,9 +419,9 @@ def filas_no_concreto(v: dict) -> tuple[float, float]:
     return baixo, max(min(1.5 * cat.hef, baixo - cat.smin), baixo / 3)
 
 
-def altura_da_chegada(v: dict) -> float:
-    """mm: das nervuras da chegada ligada no piso de cima."""
-    return min(v["h_chegada"], v["h_topo"])
+def altura_da_chegada(v: dict, espelho: float) -> float:
+    """mm: das nervuras da chegada ligada no piso de cima. Como nos degraus, 2 cm acima do piso do degrau de baixo, que passa por ali."""
+    return min(v["h_chegada"], v["h_topo"], math.floor(1000 * (espelho - 0.02) - v["t_piso"] + 1e-6))
 
 
 def furos_no_concreto(v: dict) -> list[tuple[float, float]]:

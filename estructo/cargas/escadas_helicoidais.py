@@ -35,6 +35,8 @@ def reacoes(c, edificio, peso: float) -> tuple[object, list[tuple[tuple[float, f
     from estructo.modelo import macros_helicoidal as mh
     v = cj.conferir(c.tipo, c.parametros)
     s = mh.resolver(c, v, edificio)
+    if s.piso is None:                                       # sem viga de frente, ninguém segura a chegada: o pé leva tudo
+        v = {**v, "topo": cj.LIVRE}
     chave = repr((sorted(v.items()), s.H, s.piso and (s.piso.aco, s.piso.rumo, s.piso.eixo, s.piso.face, s.piso.chapa, s.piso.frente, s.piso.lugares), round(peso, 6)))
     if chave not in _RESOLVIDAS:
         x = Modelada(s, v)
@@ -108,16 +110,19 @@ def _plantas(edificio, z: float, viga: str) -> list[tuple[str, int]]:
 
 
 def _recebe(edificio, pavimento_id: str, ocorrencia: int, ponto) -> bool:
-    """Se o ponto cai em algo que a grelha e o pórtico carregam: não no elemento de um nível auxiliar nem no pilar que nasce na planta."""
+    """Se o ponto cai em algo que a grelha e o pórtico carregam: não no elemento de um nível auxiliar, no pilar que nasce na planta nem no fundo de piscina."""
     from estructo.analitico.cargas import _quem_recebe
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.elementos import lances_no_nivel
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     tipo, dono = _quem_recebe(edificio, pav, ponto, ocorrencia)
     if tipo is None:
         return False
     if tipo == "Pilar":
         return lances_no_nivel(edificio, next(p for p in edificio.pilares if p.id == dono), pavimento_id, ocorrencia)[0] is not None
+    if dono in lajes_das_piscinas(pav):
+        return False
     x = next(x for x in (pav.vigas if tipo == "Viga" else pav.lajes) if x.id == dono)
     return not getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0)
 

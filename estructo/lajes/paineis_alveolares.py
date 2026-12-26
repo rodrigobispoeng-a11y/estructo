@@ -489,6 +489,7 @@ def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int, natureza: 
     """(nome, ponto ou linha, kN ou kN/m, tem momento) de tudo o que cai na planta e não é carga por área da laje inteira; com `natureza`, só
     a parcela dela."""
     from estructo.analitico import cargas as ac
+    from estructo.cargas import escadas_helicoidais
     from estructo.modelo.elementos import NATUREZAS_CARGA
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     saida = []
@@ -498,7 +499,8 @@ def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int, natureza: 
     diag: list = []
     pontuais = [*(getattr(pav, "cargas_pontuais", None) or ()), *ac._parcelas_da_cobertura(edificio, pav, ocorrencia, diag),
                 *(c for c in ac._parcelas_das_regioes(pav, ocorrencia, diag) if c.id == laje.id),
-                *ac._parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag)]
+                *ac._parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag),
+                *escadas_helicoidais.forcas(edificio).por_planta.get((pavimento_id, ocorrencia), ())]                 # AS.10d
     for c in pontuais:
         parcelas = [c.parcela(x) for x in NATUREZAS_CARGA if natureza in ("", x)]
         forca = sum(max(0.0, p[2]) for p in parcelas)

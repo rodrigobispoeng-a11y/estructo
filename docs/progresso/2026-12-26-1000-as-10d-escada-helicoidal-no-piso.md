@@ -7,5 +7,7 @@
 - O pé e a chegada entram na grelha, no pórtico e no somatório como cargas concentradas (`estructo/cargas/escadas_helicoidais.py`, D-3719). O que não tem quem o receba
   segue em aviso.
 - Parâmetros novos no grupo «Piso de cima» da macro. Capturas: `tools/bench/capturar_as10d.py`.
+- 1ª revisão independente: reprovada, e corrigido o que ela achou. A carga do pé não entrava nos painéis alveolares e π; a parede do poste não se conferia com três ou mais
+  nervuras juntas (a 60° e com a parede padrão, agora reprova); a nervura alta descia no degrau de baixo; a chegada atravessava pilar; a borda dos chumbadores com a chegada torta.
 
 Pendências: a sobrecarga de um lado só e a força no corrimão ainda não viram casos do edifício; a flexão de lado e a torção da viga ficam em aviso.

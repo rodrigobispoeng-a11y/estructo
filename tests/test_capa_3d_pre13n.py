@@ -4,6 +4,7 @@ Oráculo: contas à mão. Peça 30 × 50 com capa de 15 cm e cobrimento de 2,5; 
 4,00 − 0,65 = 3,35."""
 import copy
 import json
+import math
 from collections import Counter
 
 import pytest
@@ -184,8 +185,8 @@ def test_as_barras_da_capa_chegam_a_peca_no_lugar_do_modelo(tres_vaos):
 
 
 def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
-    """Sem saber da capa, a ponta dos ganchos entra nas barras dela em dezenas de estribos. Sabendo, sobra o primeiro estribo de uma ponta,
-    entre as barras da ponta da peça; o resto é o encosto de até 1 mm na dobra (D-3706)."""
+    """Sem saber da capa, a ponta dos ganchos entra nas barras dela em dezenas de estribos. Sabendo, nenhum; o que fica
+    é o encosto de até 1 mm na dobra (D-3706)."""
     sem, com = 0, 0
     for doc in (d for d in tres_vaos if (d.aplicacao or {}).get("tipo") == "viga_peca"):
         com += len({ids for ids, v in _cruzam(doc).items() if v > 0.001})
@@ -197,7 +198,7 @@ def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
         assert all(b.pontos == antes[b.id] for b in barras if b.papel != "estribo")
         assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))                               # nenhum cruzamento novo na peça
         sem += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
-    assert sem > 50 and com <= 3
+    assert sem > 50 and com == 0
 
 
 @pytest.mark.parametrize("caso", (TRES_VAOS, ((0.0, 3.0, 9.0, 16.0), 50.0), ((0.0, 7.0, 14.0), 45.0)))
@@ -231,8 +232,9 @@ def test_a_ponta_do_gancho_desce_rente_a_barra_do_meio():
     assert rl.b3.raio_dobra(e) == pytest.approx(0.0375)
     ini, fim = rl._abraco(e, 2, barras, rente=True)
     assert (ini, fim) == pytest.approx((0.0, 0.0349), abs=1e-4)
-    ganchos = rl.estribo_com_ganchos(e, canto=2, local=True, abraco_ini=ini, abraco_fim=fim)
+    ganchos = rl.estribo_com_ganchos(e, canto=2, local=True, abraco_ini=ini, abraco_fim=fim, rente=True)
     a, b = ganchos.pontos[-2:]
+    assert math.dist(a, b) == pytest.approx(0.0375 * math.tan(math.pi / 8) + 0.0625, abs=1e-5)          # a dobra de 45° e a ponta reta de 5ø
     n = (1 / 2 ** 0.5, -1 / 2 ** 0.5)                                  # normal da ponta no plano y, z
     distancia = [abs((q.pontos[0][1] - a[1]) * n[0] + (q.pontos[0][2] - a[2]) * n[1]) for q in barras]
     assert abs(b[1] - a[1]) == pytest.approx(abs(b[2] - a[2])) and distancia == pytest.approx([0.01975, 0.0297], abs=1e-4)

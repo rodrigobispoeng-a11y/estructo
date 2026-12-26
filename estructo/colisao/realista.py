@@ -70,7 +70,7 @@ def canto_de_cima(pts) -> int:
 
 def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: float | None = None,
                         voltas_extra: int = 0, sentido: float = 1.0, local: bool = False, abraco_ini: float = 0.0,
-                        abraco_fim: float = 0.0) -> b3.Barra3D:
+                        abraco_fim: float = 0.0, rente: bool = False) -> b3.Barra3D:
     """O estribo fechado `b` (polígono convexo de cantos retos, `fechada=True`) aberto no `canto` com dois ganchos de
     135°. `voltas_extra`: lados repetidos depois do canto (estribo fechado de torção com o lado de cima sobreposto,
     exemplo do escritório «C = normal + b»). `sentido` (±1) escolhe o lado da defasagem em relação à normal do plano
@@ -78,8 +78,8 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     1:`INCLINACAO_ENGARRAFAMENTO` (o resto do estribo fica no plano: grampos que deitam no estribo não são cruzados,
     D-551). `abraco_ini`/`abraco_fim` (m): o gancho do início (perna no lado que sai do canto) / do fim (lado que chega)
     passa além do canto essa distância a mais, para abraçar também a barra que encosta na de canto pelo outro lado
-    (engarrafada ou de encosto; D-551 opção A, a ponta entra depois das duas). Devolve uma barra aberta com o mesmo
-    id."""
+    (engarrafada ou de encosto; D-551 opção A, a ponta entra depois das duas). `rente` (D-3882): depois da dobra
+    de 45° do abraço, só a ponta reta da norma. Devolve uma barra aberta com o mesmo id."""
     pts = [tuple(float(c) for c in p) for p in b.pontos]
     n = len(pts)
     if not b.fechada or n < 3:
@@ -98,14 +98,15 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     t1, t2 = _m(v1, bis, perna), _m(v2, bis, perna)
     # abraço (D-551 opção A): a dobra de 135° vira 90° no canto + 45° depois da barra que encosta; o vértice dos 45°
     # fica no outro lado, a √2·r + abraço do canto (a ponta, paralela à bissetriz, passa a r do eixo dessa barra)
+    perna_45 = r * math.tan(math.radians(22.5)) + ponta_135(b.bitola) if rente else perna
     inicio = [t1, v1]
     if abraco_ini > 0.0:
         w1 = _m(pts[0], s_in, -(math.sqrt(2.0) * r + abraco_ini))
-        inicio = [_m(w1, bis, perna), w1, pts[0]]
+        inicio = [_m(w1, bis, perna_45), w1, pts[0]]
     fim = [v2, t2]
     if abraco_fim > 0.0:
         w2 = _m(pts[0], s_out, math.sqrt(2.0) * r + abraco_fim)
-        fim = [pts[0], w2, _m(w2, bis, perna)]
+        fim = [pts[0], w2, _m(w2, bis, perna_45)]
     extra = [pts[(1 + j) % n] for j in range(voltas_extra)]
     if voltas_extra:                                  # o lado sobreposto termina no canto seguinte, onde fecha
         v2 = _m(pts[voltas_extra % n], _u(_v(pts[(voltas_extra - 1) % n], pts[voltas_extra % n])), math.sqrt(2.0) * r)
@@ -203,7 +204,7 @@ def _com_o_gancho_livre(b, k0: int, lado: float, outras, local: bool, livrar: bo
                 if abracar and not any(ab):
                     continue
                 try:
-                    cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local, abraco_ini=ab[0], abraco_fim=ab[1])
+                    cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local, abraco_ini=ab[0], abraco_fim=ab[1], rente=rente)
                     b3.curva(cand)                     # as dobras cabem
                 except (ValueError, ZeroDivisionError):
                     continue                           # trecho curto demais para a dobra

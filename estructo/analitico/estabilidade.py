@@ -645,7 +645,7 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
     else:
         snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
         if snap.erros:
-            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+            raise ValueError(f"o pórtico não monta ({snap.erros[0].mensagem}, {snap.erros[0].codigo})")
         try:
             snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
             avisos += transferencia.avisos_de_fora(edificio, snap, "estabilidade")       # VI.10d3a

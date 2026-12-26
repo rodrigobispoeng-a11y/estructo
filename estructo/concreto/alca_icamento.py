@@ -20,6 +20,8 @@ BETA, GAMA_F = 3.0, 1.3              # NBR 9062, 5.3.2.2 e 5.3.2.1
 ANGULO_MINIMO = 45.0                 # graus, NBR 9062, 5.3.3
 PASSO = 0.05                         # m, das medidas de fábrica
 FORA = 0.10                          # m, o laço acima da peça
+ACIMA_DAS_BARRAS = 0.03              # m, das barras de baixo à perna: o espaçamento da ø25 com folga para as saliências (NBR 6118, 18.3.2.2)
+ATE_A_PONTA = 0.05                   # m, da face do gancho à ponta da peça
 
 
 class SemAlca(ValueError):
@@ -58,6 +60,11 @@ class Alca:
         return self.perna + _fora_da_perna(self.phi)
 
     @property
+    def medidas(self) -> tuple[float, float, float]:
+        """O que a prancha mostra: duas alças iguais nisso são a mesma peça de aço."""
+        return self.phi, round(self.desce, 4), round(self.perna, 4)
+
+    @property
     def comprimento(self) -> float:
         """m de barra, pelas medidas externas."""
         return 2.0 * (self.desce + FORA + self.perna + self.gancho) + self.abertura
@@ -94,6 +101,27 @@ def dimensionar(carga: float, fck: float, angulo: float, desce: float, espaco: f
     pede = f"{_n(fd)} kN de cálculo em cada alça"
     raise SemAlca(f"{pede}: a perna não cabe entre a alça e a ponta da peça" if curta else
                   f"{pede}, mais que os {_n(frd)} kN da maior barra lisa, ø25: usar dispositivo de içamento do fabricante")
+
+
+def carga_da_alca(peso: float, comprimento: float, alca: float, centro: float) -> float:
+    """kN, na mais carregada das duas alças a `alca` das pontas; `centro`: m, da ponta inicial ao centro de gravidade."""
+    return peso * max(centro - alca, comprimento - alca - centro) / (comprimento - 2.0 * alca)
+
+
+def descida(altura: float, topo_das_barras: float) -> float:
+    """m, da face de cima ao trecho deitado, logo acima das barras de baixo; as duas medidas a partir da face de baixo."""
+    return altura - topo_das_barras - ACIMA_DAS_BARRAS - BITOLAS[-1] / 2000.0
+
+
+def metade(a: Alca, lado: float) -> list[tuple[float, float]]:
+    """O eixo da barra, do alto do laço à ponta do gancho, para o `lado` −1 ou +1: (m do eixo do laço, m acima da face de cima)."""
+    def arco(de, ate, n=12):
+        return [de + (ate - de) * i / n for i in range(n + 1)]
+    meia, r, fundo, fim = a.abertura / 2.0, a.raio + a.phi / 2000.0, -a.desce, a.abertura / 2.0 + a.perna
+    pontos = [(meia * math.cos(q), FORA - meia + meia * math.sin(q)) for q in arco(math.pi / 2, 0.0)]
+    pontos += [(meia + r - r * math.cos(q), fundo + r - r * math.sin(q)) for q in arco(0.0, math.pi / 2)]
+    pontos += [(fim + r * math.sin(q), fundo + r - r * math.cos(q)) for q in arco(0.0, math.pi)]
+    return [(lado * x, y) for x, y in (*pontos, (fim - 0.002 * a.phi, fundo + 2 * r))]
 
 
 def _n(v: float) -> str:

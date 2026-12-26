@@ -12,6 +12,7 @@ import itertools
 import math
 from dataclasses import dataclass
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
@@ -141,7 +142,7 @@ def _forma_a_esquerda(d, edificio, pecas, criterios, marca: str) -> None:
 
 
 def _notas(d, p: va.PecaArmada) -> None:
-    c, comprimento = p.armada.dados, p.peca.comprimento
+    c, comprimento, i = p.armada.dados, p.peca.comprimento, p.armada.icamento
 
     def n(v, casas=1):
         return pc._numero(v, casas).removesuffix(",0")
@@ -152,6 +153,9 @@ def _notas(d, p: va.PecaArmada) -> None:
     linhas = [f"Concreto: fck {n(c.fck)} MPa{fases}",
               f"Aço: CA-50 e CA-60 (ø 5); cobrimento {n(c.cobrimento * 100)} cm",
               f"Içamento: alças a {n(c.alca * 100, 0)} cm das pontas",
+              *al.notas(i.dispositivo if i else None, i.sem_dispositivo if i else "", "com o laço ao longo da viga",
+                        "" if i is None or i.dispensa else "Içar com os cabos na vertical, com balancim",
+                        "da montagem, antes da capa" if c.capa else "da montagem"),
               f"Tolerâncias: comprimento ± {n(nb.tolerancia_comprimento(comprimento))} mm; seção {n(menos)} e + {n(mais)} mm"]
     if c.capa:
         linhas.append(f"Capa no local, com {n(c.capa.altura * 100)} cm e fck {n(c.capa.fck)} MPa, com os estribos da peça dentro dela")
@@ -532,6 +536,10 @@ class _Prancha:
         for k, (ponta, nome) in enumerate(zip(self.a.pontas, ("DETALHE INICIAL", "DETALHE FINAL"))):
             largura, baixo = self._detalhe(ponta, nome, x, topo, k == 1)
             x += largura + 1.2
+            fundo = min(fundo, baixo)
+        alca = getattr(getattr(self.a, "icamento", None), "dispositivo", None)      # a nervura do painel π leva as dele
+        if alca is not None:
+            _direita, baixo = al.detalhe(self.d, alca, self.altura, x + 0.6, topo)
             fundo = min(fundo, baixo)
         return fundo
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.concreto.alca_icamento import Alca
 from estructo.geometria.secoes import _poligono
 from estructo.pilares import peca_unica as pu
 
@@ -53,6 +54,8 @@ class Icamento:
     esbelta: str | None             # os limites da NBR 9062 que ela passa; None quando a norma dispensa a conta
     origem: str = ""                # de onde veio a posição das alças
     outra: float | None = None      # m, a posição mais perto da escolhida que atende, quando ela não atende
+    dispositivo: Alca | None = None  # PRE.23g: a barra de cada alça
+    sem_dispositivo: str = ""       # por que nenhuma barra lisa serve
 
     @property
     def atende(self) -> bool:

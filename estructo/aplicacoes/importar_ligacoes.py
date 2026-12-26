@@ -212,25 +212,22 @@ def _base(p: lt.Parametros) -> dict:
 def _trelica(p: lt.Parametros) -> dict:
     """A chapa vai até a borda das barras e se solda no comprimento calculado; cada barra começa onde a conta a pôs (MET.29h)."""
     banzo = lt.banzo_parafusado(p)
-    if banzo and p.pilar.secao.forma != "L" or any(d.pecas != 1 and d.barra.secao.forma != "L" for d in p.diagonais):
-        raise NaoVaiAo3D("os dois perfis U com a chapa entre eles ainda não existem no 3D")
     if abs(p.no_x - 1000 * (p.pilar.secao.h if p.apoio == lt.MESA else p.pilar.secao.tw) / 2) > 1000 * NO_MESMO_PONTO:
         raise NaoVaiAo3D("no 3D as linhas das barras se encontram no eixo do apoio, e o cálculo pôs o nó fora dele")
     if any(d.n > 30 for d in p.diagonais) or banzo and p.n_banzo > 30:
         raise NaoVaiAo3D("o 3D vai até 30 parafusos por fila")
 
-    def furos(d) -> float:
-        s = d.barra.secao
-        if d.gabarito is not None:
-            return d.gabarito
+    def furos(s, gabarito) -> float:
+        if gabarito is not None:
+            return gabarito
         x = lt.filas_da_barra(s, None)
         return 1000 * (s.yg - x[0] if s.forma == "L" else x[-1] - x[0])
     uma = lambda v: "; ".join(f"{round(x, 3):g}".replace(".", ",") for x in v)  # noqa: E731
     return {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "prender": lgm.PARAFUSADA, "eixo": lgm.PELO_CG,
             "recuos": uma(lt.comeco_das_barras(p)), "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
-            "gabaritos": uma(map(furos, p.diagonais)), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
+            "gabaritos": uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
             "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma),
-            **({"n_banzo": p.n_banzo, "gabarito_banzo": p.gabarito_banzo or 1000 * lt.gabarito_da_aba(p.pilar.secao)} if banzo else {})}
+            **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
 
 
 _DO_TIPO = {lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base,
@@ -304,10 +301,10 @@ def _atras_da_alma(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
 
 
 def _nao_cabe_entre_as_duas(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
-    """A chapa de nó tem a espessura do afastamento das duplas cantoneiras lançadas (D-3268)."""
+    """A chapa de nó tem a espessura do afastamento dos perfis duplos lançados (D-3268)."""
     for q in x.lugares:
         if (t := lugares[tuple(q.pecas)].entre_as_duas) and abs(x.entrada["t_chapa"] - t) > 0.05:
-            return f"as cantoneiras estão afastadas {t:g} mm, e a chapa calculada tem {x.entrada['t_chapa']:g}: troque o perfil das barras pelo da outra chapa".replace(".", ",")
+            return f"os perfis duplos estão afastados {t:g} mm, e a chapa calculada tem {x.entrada['t_chapa']:g}: troque o perfil das barras pelo da outra chapa".replace(".", ",")
     return ""
 
 

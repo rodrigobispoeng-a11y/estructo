@@ -42,8 +42,8 @@ TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.
 NO_MESMO_PONTO = 0.005           # m, entre as linhas das barras do nó de treliça e a do apoio
 MESMO_ANGULO = 1.0               # graus, entre as barras de nós de treliça que recebem o mesmo detalhe
 NO_CANTO = 0.35                  # m, da outra peça que chega ao mesmo lado do apoio
-DE_TRELICA = ("L", "U", "2L")    # as formas das barras que a calculadora parafusa na chapa de nó
-SEGUE = 0.05                     # m: o banzo de duas cantoneiras recebe a chapa onde passa inteiro, a mais que isto das pontas
+DE_TRELICA = ("L", "U", *pf.DE_COSTAS)    # as formas das barras que a calculadora parafusa na chapa de nó
+SEGUE = 0.05                     # m: o banzo de dois perfis recebe a chapa onde passa inteiro, a mais que isto das pontas
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ class BarraDoNo:
 
     @property
     def peca(self) -> str:
-        """O perfil de cada peça: a dupla cantoneira entra na conta como duas."""
+        """O perfil de cada peça: os dois pelas costas entram na conta como duas peças."""
         return na_calculadora(self.perfil)[0]
 
     @property
@@ -78,7 +78,7 @@ class BarraDoNo:
 def na_calculadora(perfil: str) -> tuple[str, int, float]:
     """(perfil de cada peça, quantas são, mm entre as costas das duas)."""
     p = pf.perfil(perfil)
-    return (pf.componente(p).nome, 2, p.folga) if p.forma == "2L" else (perfil, 1, 0.0)
+    return (pf.componente(p).nome, 2, p.folga) if p.forma in pf.DE_COSTAS else (perfil, 1, 0.0)
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ class Lugar:
 
     @property
     def entre_as_duas(self) -> float:
-        """mm: a chapa que cabe entre as costas das duplas cantoneiras do nó de treliça; zero sem elas."""
+        """mm: a chapa que cabe entre as costas dos perfis duplos do nó de treliça; zero sem elas."""
         return max((na_calculadora(q)[2] for q in (self.perfis[1], *(b.perfil for b in self.barras))), default=0.0) if self.barras else 0.0
 
     @property
@@ -253,7 +253,7 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
 
 # --- os nós de treliça (MET.29h, D-3267) --------------------------------------------------------------------------------------
 def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
-    """As cantoneiras, simples ou duplas, e os perfis U que se encontram no eixo de um perfil I ou de um banzo de duas cantoneiras, do mesmo lado dele: uma
+    """As cantoneiras e os perfis U, simples ou duplos, que se encontram no eixo de um perfil I ou de um banzo de dois perfis, do mesmo lado dele: uma
     chapa de nó para cada lado."""
     pontas = [(i, q, p, -n) for i in ids if todas[i][0] == ps.BARRA for q in lidas[i][:1] for p, n in gl._pontas(q)]  # noqa: SLF001
     apoios = [(j, q) for j in ids if todas[j][0] != ps.CHAPA for q in lidas[j] if _de_i(q.nome) or _dupla(q.nome)]
@@ -278,14 +278,17 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
                 grupos.append((j, w, p, X, [(i, q, dentro)]))
             elif all(i != b[0] for b in meu[4]):     # no encontro de dois lances do pilar o nó está nos dois
                 meu[4].append((i, q, dentro))
-    return [_no_de_trelica(edificio, todas, lidas, pontas, *g) for g in grupos]
+    # a barra de contraventamento ou a terça, fora do plano da treliça, não é a do outro lado
+    dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < -0.5 for h in grupos)  # noqa: E731
+    return [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
 
 
 def _dupla(nome: str) -> bool:
-    return pf.perfil(nome).forma == "2L"
+    return pf.perfil(nome).forma in pf.DE_COSTAS
 
 
-def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> Lugar:
+def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos_dois_lados: bool = False) -> Lugar:
+    """`dos_dois_lados`: chegam barras também do outro lado do banzo duplo, e a chapa entre os perfis dele seria a mesma."""
     subir = w.R[:, 0] if tuple(np.round(w.R[:, 0][::-1], 6)) > (0.0, 0.0, 0.0) else -w.R[:, 0]
     lados = [_visto_do_no(X, Z, barras) for Z in (subir, -subir)]                 # de cabeça para baixo é o mesmo nó: vale um dos dois, sempre o mesmo
     Z, deles = max(zip((subir, -subir), lados), key=lambda x: [round(b.angulo) for _i, b, *_ in x[1]])
@@ -297,9 +300,11 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> 
                  if math.dist(p, no) < NO_CANTO and -n @ X > 0.3]
     folgas = sorted({t for q in (w.nome, *(b.perfil for b in vistas)) if (t := na_calculadora(q)[2])})
     if _dupla(w.nome) and not na_mesa:
-        motivo = f"{w.nome}: as barras não chegam no plano das costas das duas cantoneiras"
-    elif _dupla(w.nome) and X @ w.R[:, 2] > 0:
+        motivo = f"{w.nome}: as barras não chegam no plano das costas {pf.DO_PAR[pf.perfil(w.nome).forma][1]}"
+    elif pf.perfil(w.nome).forma == "2L" and X @ w.R[:, 2] > 0:
         motivo = f"{w.nome}: as barras chegam pelo lado das mesas do banzo, e a calculadora as espera do outro lado"
+    elif dos_dois_lados:
+        motivo = f"{w.nome}: chegam barras dos dois lados do banzo, e a calculadora só tem a chapa de nó de um lado"
     elif not (na_mesa or na_alma):
         motivo = "as barras chegam inclinadas em relação à alma do apoio"
     elif no_canto:
@@ -307,7 +312,7 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> 
     elif any(erros):
         motivo = next(e for e in erros if e)
     elif len(folgas) > 1:
-        motivo = f"as duplas cantoneiras do nó pedem chapas diferentes: {' e '.join(f'{t:g}' for t in folgas)} mm".replace(".", ",")
+        motivo = f"os perfis duplos do nó pedem chapas diferentes: {' e '.join(f'{t:g}' for t in folgas)} mm".replace(".", ",")
     else:
         motivo, pe = cabe_a_trelica(w.nome, apoio, tuple(vistas))
         for k, i in enumerate(quem):
@@ -344,10 +349,10 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
         encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma != "L" else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
         erro = "" if abs(encosta @ Y) > math.cos(TORTA) else \
-            f"{q.nome}: gire o perfil para {({'U': 'a alma encostar', 'L': 'a aba encostar', '2L': 'as costas das duas cantoneiras ficarem'}[forma])} na chapa de nó"
+            f"{q.nome}: gire o perfil para {({'U': 'a alma encostar', 'L': 'a aba encostar'}.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem')} na chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v
-        vira = forma != "U" and (float(outro @ n) > 0) is (forma == "L")
-        saida.append((i, q.nome, ang, vira, None if forma == "2L" else float(encosta @ Y) > 0, erro, d))
+        vira = forma in ("L", "2L") and (float(outro @ n) > 0) is (forma == "L")
+        saida.append((i, q.nome, ang, vira, None if _dupla(q.nome) else float(encosta @ Y) > 0, erro, d))
     saida.sort(key=lambda x: (-round(x[2], 1), x[1], x[0]))
     primeira = next((x[4] for x in saida if x[4] is not None), None)
     return [(i, BarraDoNo(nome, round(ang, 2) + 0.0, vira, tras not in (None, primeira)), erro, d) for i, nome, ang, vira, tras, erro, d in saida]
@@ -359,7 +364,7 @@ def diagonais(barras, nomes, aco) -> list[lt.Diagonal]:
 
 
 def no_da_calculadora(perfil: str, apoio: str, barras, nomes, aco) -> lt.Parametros:
-    """O nó com as medidas usuais. Com dupla cantoneira, a chapa é a que cabe entre as costas das duas."""
+    """O nó com as medidas usuais. Com perfis duplos, a chapa é a que cabe entre as costas dos dois."""
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", na_calculadora(perfil)[0], aco(perfil)), diagonais=diagonais(barras, nomes, aco), apoio=apoio)
     if folga := max(na_calculadora(q)[2] for q in (perfil, *(b.perfil for b in barras))):
         p.t_chapa = folga

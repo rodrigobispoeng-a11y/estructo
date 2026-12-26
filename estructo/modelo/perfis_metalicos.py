@@ -43,10 +43,14 @@ def _mm(v: float) -> str:
 
 
 DUPLA_CANTONEIRA = {t: f"Dupla cantoneira, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}        # uma série por chapa: trocar o perfil não a muda
+DUPLO_U = {t: f"Dois U laminados, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}
 CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
-FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), CAIXAO_U, CAIXAO_UE)
+FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), CAIXAO_U, CAIXAO_UE)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
+DE_COSTAS = ("2L", "2UC")                       # dois perfis soltos, com a chapa entre as costas
+DO_PAR = {"2L": ("dupla cantoneira", "das duas cantoneiras"), "2UC": ("um par de U pelas costas", "dos dois U")}        # como as mensagens os chamam
+SO_DE_BARRA = {"2L": "a dupla cantoneira só se lança", "2UC": "os dois U pelas costas só se lançam"}
 
 # bitola, massa (kg/m), d, bf, tw, tf (mm), área (cm²)
 _W_HP = """\
@@ -227,8 +231,8 @@ _TUBO_CIRCULAR = """\
 @dataclass(frozen=True)
 class Perfil:
     """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "L" (na cantoneira h = b = aba),
-    "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro); nos compostos, "2L", "2U" e "2Ue", com `b` do conjunto.
-    `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: na dupla cantoneira, entre as costas das duas."""
+    "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro); nos compostos, "2L", "2UC" (dois U pelas costas), "2U" e "2Ue", com `b` do conjunto.
+    `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: nos de `DE_COSTAS`, entre as costas dos dois."""
     nome: str
     familia: str
     forma: str
@@ -318,8 +322,9 @@ def catalogo() -> dict[str, Perfil]:
         pares = pares.split()
         lista += [Perfil(f"TC {_v(d)} × {_v(t)}", TUBO_CIRCULAR, "TC", _n(d), _n(d), _n(t), _n(t), _n(m))
                   for t, m in zip(pares[::2], pares[1::2])]
-    lista += [replace(p, nome=f"2{p.nome} ({_mm(t)} mm)", familia=familia, forma="2L", b=2 * p.b + t, massa=2 * p.massa, area=2 * p.area, folga=t)
-              for t, familia in DUPLA_CANTONEIRA.items() for p in lista if p.familia == CANTONEIRA]
+    lista += [replace(p, nome=f"2{p.nome} ({_mm(t)} mm)", familia=familia, forma=forma, b=2 * p.b + t, massa=2 * p.massa, area=2 * p.area, folga=t)
+              for um, forma, series in ((CANTONEIRA, "2L", DUPLA_CANTONEIRA), (U_LAMINADO, "2UC", DUPLO_U)) for t, familia in series.items()
+              for p in lista if p.familia == um]
     lista += [replace(p, nome=f"2{p.nome}", familia=familia, forma=f"2{p.forma}", b=2 * p.b, massa=2 * p.massa)
               for um, familia in ((U_DOBRADO, CAIXAO_U), (UE_DOBRADO, CAIXAO_UE)) for p in lista if p.familia == um]
     return {p.nome: p for p in lista}
@@ -362,7 +367,7 @@ def retangulos(p: Perfil) -> list[tuple[float, float, float, float]]:
     if p.forma.startswith("2"):
         um = componente(p)
         meio = (p.b - um.b) / 2000                           # do centro do conjunto ao de cada perfil
-        lados = [(x0 + meio, x1 + meio, -y1, -y0) for x0, x1, y0, y1 in retangulos(um)] if p.forma == "2L" else \
+        lados = [(x0 + meio, x1 + meio, -y1, -y0) for x0, x1, y0, y1 in retangulos(um)] if p.forma in DE_COSTAS else \
             [(-x1 + meio, -x0 + meio, y0, y1) for x0, x1, y0, y1 in retangulos(um)]
         return [*((-x1, -x0, y0, y1) for x0, x1, y0, y1 in lados), *lados]
     if p.forma == "L":
@@ -386,8 +391,8 @@ def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
         return [(-a, -y), (a, -y), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf)]
     if p.forma in ("TR", "2U", "2Ue"):
         return [(-x, -y), (x, -y), (x, y), (-x, y)]
-    if p.forma == "I":
-        a = tw / 2
+    if p.forma in ("I", "2UC"):
+        a = tw / 2 if p.forma == "I" else p.folga / 2000 + tw
         return [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf),
                 (-a, y - tf), (-a, -y + tf), (-x, -y + tf)]
     i = -x + tw
@@ -440,7 +445,7 @@ def raios(p: Perfil) -> tuple[float, float]:
 def contorno(p: Perfil) -> list[tuple[float, float]]:
     """Contorno anti-horário da seção real (m), com o centro da caixa na origem, alma vertical, o U aberto para +x e a cantoneira com o
     canto embaixo, à esquerda. Cada arco vai em cordas de até `PASSO_DO_ARCO`. Nos tubos e no caixão é o de fora: o furo está em `vazio`. Na
-    dupla cantoneira é a envolvente: os dois corpos estão em `contornos`."""
+    dupla cantoneira e nos dois U pelas costas é a envolvente: os dois corpos estão em `contornos`."""
     return list(_real(p)[0])
 
 
@@ -459,11 +464,13 @@ class Corpo:
 
 @lru_cache(maxsize=None)
 def contornos(p: Perfil) -> tuple[Corpo, ...]:
-    """Os corpos da seção real, na posição de `contorno`: dois na dupla cantoneira, com as mesas em cima, e um nos outros."""
-    if p.forma != "2L":
+    """Os corpos da seção real, na posição de `contorno`: dois nos de `DE_COSTAS`, na dupla cantoneira com as mesas em cima, e um nos outros."""
+    if p.forma not in DE_COSTAS:
         return (Corpo(*_real(p)),)
     um, _furo, linhas = _real(componente(p))
     n, meio = len(um), (p.b + p.folga) / 4000
+    if p.forma == "2UC":
+        return Corpo(tuple((-x - meio, y) for x, y in reversed(um)), (), frozenset(n - 1 - k for k in linhas)), Corpo(tuple((x + meio, y) for x, y in um), (), linhas)
     # a do lado direito: o canto passa para cima; virada de cabeça para baixo, a ordem dos pontos se inverte
     direita = tuple((x + meio, -y) for x, y in reversed(um))
     viradas = frozenset(n - 1 - k for k in linhas)
@@ -472,9 +479,9 @@ def contornos(p: Perfil) -> tuple[Corpo, ...]:
 
 @lru_cache(maxsize=None)
 def pecas_do_composto(p: Perfil) -> tuple[tuple[tuple[float, float], ...], ...]:
-    """O contorno (m) de cada um dos dois `componente`, no lugar dele na seção: as cantoneiras da dupla e, no caixão, o da esquerda e o da
-    direita. Vazio no perfil que não é composto."""
-    if p.forma == "2L":
+    """O contorno (m) de cada um dos dois `componente`, no lugar dele na seção: o da esquerda e o da direita. Vazio no perfil que
+    não é composto."""
+    if p.forma in DE_COSTAS:
         return tuple(c.contorno for c in contornos(p))
     if not p.forma.startswith("2"):
         return ()
@@ -496,6 +503,8 @@ def linhas_do_lance(nome: str, n: int) -> frozenset[int] | range:
 
 def distancia_k(p: Perfil) -> float:
     """(m) Da face de fora da mesa até onde a alma do I ou do U laminado volta a ser reta; nas outras formas, a espessura da mesa."""
+    if p.forma == "2UC":
+        p = componente(p)
     if p.forma != "I" and p.familia != U_LAMINADO:
         return p.tf / 1000
     face = p.tw / 2000 if p.forma == "I" else (p.tw - p.b / 2) / 1000
@@ -507,7 +516,7 @@ def _real(p: Perfil) -> tuple[tuple, tuple, frozenset]:
     if p.forma in ("2U", "2Ue"):
         return _caixao(p)
     vivo, furo, (r, r2) = contorno_vivo(p), vazio_vivo(p), raios(p)
-    if p.forma == "2L":
+    if p.forma in DE_COSTAS:
         return tuple(vivo), (), frozenset(range(len(vivo)))
     if not r:
         return tuple(vivo), tuple(furo), frozenset(() if p.forma == "TC" else range(len(vivo)))

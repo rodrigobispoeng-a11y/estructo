@@ -28,6 +28,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 
 L2, L3, U6 = 'L 2" × 3/16"', 'L 3" × 1/4"', 'U 6" × 12,20'
 DUPLA, BANZO = f"2{L2} (8 mm)", f"2{L3} (8 mm)"
+ALMA_OU_ABA = {DUPLA: 2 * 4.76, BANZO: 2 * 6.35, L2: 4.76, U6: 5.08}                  # mm, o que cada barra põe em volta da chapa
 
 
 def tesoura(**valores):
@@ -79,8 +80,8 @@ def conferir(g, ligacao, k: int = 0):
             quem = [t[0] for t in q.trechos]
             [barra] = {i for i in quem if i != c.id}
             perfil = por_id[barra].perfil
-            assert len(quem) == (3 if perfil in (DUPLA, BANZO) else 2) and (len(quem) == 2 or quem[1] == c.id)
-            assert 1000 * q.espessura == pytest.approx(8.0 + {DUPLA: 2 * 4.76, BANZO: 2 * 6.35, L2: 4.76, U6: 5.08}[perfil], abs=0.02)
+            assert len(quem) == (3 if perfil.startswith("2") else 2) and (len(quem) == 2 or quem[1] == c.id)
+            assert 1000 * q.espessura == pytest.approx(8.0 + ALMA_OU_ABA[perfil], abs=0.02)
     for i, diagonal, inicio, na_analise in zip(x.pecas[1:], p.diagonais, lt.comeco_das_barras(p), lt._barras_na_chapa(p, x0 / 1000 + p.no_x / 1000)):  # noqa: SLF001
         duas = pa.prismas(g.e, {i})
         assert len(duas) == diagonal.pecas
@@ -182,7 +183,7 @@ def test_chapa_calculada_que_nao_cabe_entre_as_cantoneiras():
     g = tesoura()
     x = aprovada(g, trocar(lj.nova(leitura(g), em_banzo(g)[:1]), t_chapa=9.5))
     s = il.situacao(g.e, x)
-    assert s.nome == il.PRONTA and "afastadas 8 mm, e a chapa calculada tem 9,5" in s.motivo
+    assert s.nome == il.PRONTA and "afastados 8 mm, e a chapa calculada tem 9,5" in s.motivo
     # trocadas as barras pelas da chapa de 9,5, vai
     for b in g.e.barras_metalicas:
         b.perfil = b.perfil.replace("(8 mm)", "(9,5 mm)")
@@ -269,13 +270,6 @@ def test_pecas_misturadas_no_mesmo_no(perfis, sobe):
     conferir(g, g.e.ligacoes_projeto[0])
 
 
-def test_dois_perfis_u_ainda_nao_existem_no_3d():
-    for pilar, perfil in ((W15, U6), (U6, L2)):
-        p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", pilar, "ASTM A36"), diagonais=[lt.Diagonal(gd.barra("D1", perfil, "ASTM A36"), 45.0, pecas=2)])
-        with pytest.raises(il.NaoVaiAo3D, match="dois perfis U"):
-            il.parametros(p)
-
-
 # --- a macro à mão ------------------------------------------------------------------------------------------------------
 def test_macro_a_mao_usa_a_chapa_do_afastamento():
     g = tesoura()
@@ -285,7 +279,7 @@ def test_macro_a_mao_usa_a_chapa_do_afastamento():
     f = gl.gerar(g.e, m)
     assert f.auto["n_banzo"] == 3 and f.auto["gabarito_banzo"] == pytest.approx(76.2 / 2, abs=4.0) and not f.soldas
     m.parametros["espessura"] = 12.5
-    with pytest.raises(lgm.LigacaoInvalida, match="afastadas 8 mm"):
+    with pytest.raises(lgm.LigacaoInvalida, match="afastamento das duas cantoneiras é de 8 mm"):
         gl.gerar(g.e, m)
 
 

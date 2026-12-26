@@ -33,7 +33,7 @@ DICAS = {
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
-                             "chapas para o corte.",
+                             "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
                          "vento da folha. " + CTRL_Z,

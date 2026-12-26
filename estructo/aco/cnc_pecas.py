@@ -18,6 +18,7 @@ from estructo.aco.cnc_dstv import (
     EXTERNO,
     INTERNO,
     Contorno,
+    Dobra,
     FuroNC,
     Gravacao,
     PecaCNC,
@@ -507,7 +508,8 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     if dobrada:
         if parte is None or not _dobra_cheia(parte):
             raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
-        avisos.append("dobrada: sai desenvolvida, sem as linhas de dobra")
+        if not c.linhas_de_dobra:
+            avisos.append("dobrada: sai desenvolvida, sem as linhas de dobra, que não se leram no corpo dela")
     if parte is not None and len(parte.furos) > len(furos):
         avisos.append("furo fora do esquadro, que não vai no arquivo")
     if chanfrada:
@@ -515,6 +517,7 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     x0, y0, x1, y1 = g.bounds
     nome = f"CH{_medida(c.t)}X{_medida(y1 - y0)}"
     p = PecaCNC(marca, marca_do_aco, nome, "B", x1 - x0, (y1 - y0, c.t, c.t, c.t, 0.0), c.t * 7.85, (2 * g.area + g.exterior.length * c.t) / ((x1 - x0) * (y1 - y0)))
+    p.dobras = [Dobra(*x) for x in getattr(c, "linhas_de_dobra", ())]
     _da_face(p, "v", translate(g, -x0, -y0), [(x - x0, y - y0, d) for x, y, d in furos], 0.0, chanfro)
     return p, avisos
 

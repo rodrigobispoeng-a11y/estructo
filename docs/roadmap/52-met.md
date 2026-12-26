@@ -179,6 +179,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
+- [x] MET.20q Barras emendadas em linha: flexão e flecha pela linha inteira (D-3508)
+- [x] MET.20s Flecha da barra que passa por cima dos pilares, vão a vão, com o balanço dos dois lados (D-3731)
+- [x] MET.20t Flecha entre os apoios certos: peças soltas no meio do vão, barra por cima de outras vigas e linha que troca de função (D-3731)
 
 **J. Perfis com a geometria real (pedido do Eng. Rodrigo, 25/12/2026)**
 
@@ -198,7 +201,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   efeitos da curvatura, 3D, vistas, IFC e pranchas com corda, flecha, raio e desenvolvimento (D-3505 a D-3507). Pronto com ok visual
 - [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
       automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
-- [ ] AS.4g Barras retas emendadas em linha: o Lb da flexão pela emenda solta (D-3508)
+- [x] AS.4g Barras retas emendadas em linha: feito no MET.20q e no MET.20t (D-3508, D-3731)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e
   no CNC, em três chapas (D-3690, D-3691). Pronto com ok visual
 - [x] AS.4h [validação] Joelho e cumeeira como macro no 3D, com perfil constante e de altura variável, mísula de chapas, pranchas e CNC do pórtico

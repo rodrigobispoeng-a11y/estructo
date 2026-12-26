@@ -688,6 +688,37 @@ def test_corrimao_em_balanco_na_ponta_da_escada():
     assert next(q.valor for q in casos["Suporte do corrimão"].passos if q.simbolo == "F") == pytest.approx(1.5 * (s / 2 + maior + maior ** 2 / 2 / s), rel=0.01)
 
 
+def test_montante_longe_da_dobra_dos_tubos_ate_com_o_menor_vao_do_painel():
+    for vao in (0.30, 0.38, 0.80):
+        _p, e = _com_viga()
+        c = _escada(e)
+        g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_escada=vao)
+        b = _das(e, g)
+        dobras = [x.fim[1] for k, x in b.items() if k.startswith("CM.")][:-1]
+        onde = sorted(x.inicio[1] for k, x in b.items() if mg.e_montante(k))
+        assert len(dobras) == 2 and min(abs(y - d) for y in onde for d in dobras) >= 0.06 - 1e-6
+        # 7,77 m em planta a cada 30 cm na inclinação: perto de 34, e nunca um em cima do outro
+        assert min(q - a for a, q in zip(onde, onde[1:])) > 0.12 and len(onde) < 45
+
+
+def test_corrimao_preso_num_montante_so():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    for k in [k for k in g.barras if mg.e_montante(k) and k != "M1"]:
+        i = g.barras.pop(k)
+        e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.id != i]
+    avisos = []
+    r = ed.verificar(e, lambda _n: aco("ASTM A572 Gr. 50"), avisos=avisos)
+    assert any("preso num montante só" in x and g.nome in x for x in avisos)
+    # ele leva o tubo mais baixo inteiro, a 1 kN/m com 1,5
+    inteiro = sum(x.comprimento for k, x in _das(e, g).items() if k.startswith("CI"))
+    leva = next(q.valor for x in r for v in x.verificacoes if v.nome == "Flexão no pé do montante" for q in v.passos if q.simbolo == "comprimento que o montante leva")
+    assert leva == pytest.approx(inteiro)
+
+
 def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)

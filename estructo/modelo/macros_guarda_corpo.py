@@ -216,7 +216,13 @@ class _Pano:
         def serve(s):
             return ponta - 1e-6 <= s <= self.L - fim + 1e-6 and all(abs(s - j) >= longe - 1e-6 for j, longe in joelhos)
         # o vão que conta é o do corrimão, que na escada é inclinado; se afastar do joelho alargar um vão além do pedido, entra mais um montante
-        limite = max(v["vao_escada" if self.apoios[0].lado else "vao_poste"], 2 * LONGE_DO_JOELHO * max(math.hypot(1.0, m) for _z, m in self.retas))
+        proibidas = []                                       # as faixas em que não cabe montante, juntas as que se tocam
+        for de, ate in sorted((j - longe, j + longe) for j, longe in joelhos):
+            if proibidas and de < proibidas[-1][1]:
+                proibidas[-1][1] = max(proibidas[-1][1], ate)
+            else:
+                proibidas.append([de, ate])
+        limite = max(v["vao_escada" if self.apoios[0].lado else "vao_poste"], *(self.na_inclinacao(max(0.0, de), min(self.L, ate)) for de, ate in proibidas), 0.0)
         n = cj._partes(vao, limite)  # noqa: SLF001
         while True:
             saida = []

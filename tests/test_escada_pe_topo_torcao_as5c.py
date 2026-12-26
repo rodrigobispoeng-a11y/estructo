@@ -226,6 +226,29 @@ def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():
     assert antes < 0.2 and corte(r) == pytest.approx(math.hypot(lado, _horizontal(v, c) / 4), rel=0.05)
 
 
+@pytest.mark.parametrize("comprimento", [2.0, 6.0])
+def test_o_corrimao_sobre_a_viga_alinhada_nao_vai_ao_pe_nem_ao_topo(comprimento):
+    from estructo.aco import escadas as esc
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo.macros_escada import resolver
+    from estructo.modelo.macros_guarda_corpo import e_montante
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    x, y, z = dela.fim
+    viga = bm.BarraMetalica(nome="VX", inicio=(x, y, z), fim=(x, y + comprimento, z), perfil='U 8" × 17,10')
+    e.barras_metalicas.append(viga)
+    g = _por(e, cj.GUARDA_CORPO, base=[dela.id, viga.id])
+    s = resolver(c, cj.conferir(c.tipo, c.parametros), e)
+    barras = {b.id: b for b in e.barras_metalicas}
+    # o tubo a 92 cm: 30 cm além do pé, a longarina e, no topo, até o meio do vão entre os montantes dos dois lados da ponta dela
+    onde = sorted(barras[i].inicio[1] for k, i in g.barras.items() if e_montante(k))
+    ultimo, seguinte = max(q for q in onde if q <= y), min(q for q in onde if q > y)
+    escada = math.dist(*s.nos)
+    leva = escada / 2 + max(0.0, dela.comprimento + 0.30 + (ultimo + seguinte) / 2 - y - escada)
+    assert esc._corrimao_da_escada(e, c, s, barras, 1.5)[0] == pytest.approx(1.5 * leva / 2, rel=0.01)
+
+
 def _horizontal(v, c):
     return max(float((f[:, 0] ** 2 + f[:, 1] ** 2).max()) ** 0.5 for k in ("LE1", "LD1") for _n, f in [v.no_apoio(c.barras[k], False)])
 

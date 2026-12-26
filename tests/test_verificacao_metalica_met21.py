@@ -575,6 +575,7 @@ def test_coluna_presa_por_escoras_em_planta(escoras, verificada):
     p, e = _galpao()
     x, y = 3.0, 2.5
     coluna = [_barra(e, (x, y, 0.0), (x, y, Z)), _barra(e, (x, y, Z), (x, y, 4.0))]
+    _barra(e, (x, 0.0, 4.0), (x, 5.0, 4.0))
     for k, (dx, dy) in enumerate(escoras):
         _barra(e, (x, y, Z), (x + dx, y + dy, Z), **ROTULADA)
         e.nos_metalicos.append(nm.NoMetalico(f"N{k}", ponto=(x + dx, y + dy, Z), vinculo=nm.ENGASTADO))

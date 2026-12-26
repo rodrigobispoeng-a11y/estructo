@@ -661,7 +661,8 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
     """Um tirante por estação une a borda à face, com a rotação em torno do cordão (duas molas, a ± meia espessura mais meia garganta). A
     força dele divide-se entre os cordões presentes ali, na proporção das gargantas, como no programa de referência. O binário entre as
     duas molas (o momento da chapa em torno do cordão) fica fora da conferência, contra a segurança (D-3053). Devolve, por cordão, (molas, comprimento, parcela) de cada estação, em ordem.
-    No filete de borda, com `de` deitada em `na`, há uma mola só: a peça gira no cordão, e o contato entre as duas é que a apoia (D-3422)."""
+    No filete de borda, com `de` deitada em `na`, há uma mola só: a peça gira no cordão, e o contato entre as duas é que a apoia (D-3422).
+    Sem contato entre elas, a mola fica na raiz do cordão, no canto das duas faces (D-3352)."""
     s0 = lista[0]
     de, na, a = g.peca(s0.de), g.peca(s0.na), np.asarray(s0.a, float)
     t1 = np.asarray(s0.b, float) - a
@@ -672,6 +673,7 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
     fora = np.asarray(s0.lado, float)
     fora = fora / np.linalg.norm(fora)
     deitada = de_borda(g, s0)
+    na_raiz = deitada and not any({s0.de, s0.na} == set(c) for c in g.contatos)
     saida: dict[str, list[tuple[list[int], float, float]]] = {s.nome: [] for s in lista}
     cortes = sorted({round(c, 7) for t in trechos for c in t})
     for c0, c1 in zip(cortes, cortes[1:]):
@@ -686,11 +688,11 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
             n = x - na.projetar(x)
             n = n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-6 else na.normal
             pontos = []
-            for e in (fora * braco, -fora * braco) if not deitada else (fora * max(s.garganta for s in aqui) / 2000,):
+            for e in (fora * braco, -fora * braco) if not deitada else (0.0 * fora,) if na_raiz else (fora * max(s.garganta for s in aqui) / 2000,):
                 pa, pb = lg.ponto(chapas[s0.na], x + e, n * na.t / 2), lg.ponto(chapas[s0.de], x, e - n * de.t / 2 if deitada else e)
                 if pa is not None and pb is not None:
                     pontos.append((pa, pb))
-                elif sai := next((s.nome for s in aqui if np.asarray(s.lado, float) @ e > 0), ""):     # o cordão tem de caber; o outro lado, não
+                elif sai := next((s.nome for s in aqui if np.asarray(s.lado, float) @ e >= 0), ""):     # o cordão tem de caber; o outro lado, não
                     raise LigacaoInvalida(f"a solda «{sai}» sai da peça «{s0.na if pa is None else s0.de}»")
             r = RIGIDEZ_SOLDA * g.e * 1000 * dl * len(aqui) / len(pontos)
             molas = [L.novo(pa, pb, _base(n, t1), lg.Lei(r, r, r)) for pa, pb in pontos]

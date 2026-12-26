@@ -566,7 +566,7 @@ def test_ligacoes_na_verificacao_e_na_central():
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga()
     c = _escada(e)
-    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA, vao_escada=1.2)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
     assert {"Parafuso do degrau", "Solda do degrau", "Pressão no furo do degrau"} <= {v.nome for v in degrau.verificacoes}
@@ -576,9 +576,15 @@ def test_ligacoes_na_verificacao_e_na_central():
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
     assert any("flexão da mesa do apoio" in x for x in textos)
     assert any("placa do pé" in x and c.nome in x for x in textos) and any("torção" in x and g.nome in x for x in textos)
-    # com placa atende
+    # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA
+    cm.aplicar(e, cj.lancar(e, m))
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    pior = next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes[0]
+    assert pior.nome == "Flexão da mesa do apoio" and pior.aproveitamento > 1.2
+    m = copy.deepcopy(m)
+    m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
@@ -607,23 +613,36 @@ def test_corrimao_a_92_cm_na_escada():
 def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
-    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_poste=1.2)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_escada=1.2)
     topos = [x.fim for k, x in sorted(_das(e, g).items(), key=lambda t: t[1].inicio[1]) if mg.e_montante(k)]
     vaos = [math.dist(a, b) for a, b in zip(topos, topos[1:])]
     assert max(vaos) <= 1.2 + 1e-6 and max(vaos) > 0.9
+    # com patamar o montante foge do joelho, e ainda assim nenhum vão passa do pedido
+    for limite in (0.7, 0.85, 1.0, 1.2):
+        _p, e = _com_viga()
+        c = _escada(e)
+        g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_escada=limite)
+        topos = [x.fim for k, x in sorted(_das(e, g).items(), key=lambda t: t[1].inicio[1]) if mg.e_montante(k)]
+        assert max(math.dist(a, b) for a, b in zip(topos, topos[1:])) <= limite + 1e-6
 
 
 def test_mesa_do_u_com_placa_leva_o_momento_inteiro():
     from estructo.aco import ligacoes_escada as le
     from estructo.aco.materiais import aco
     from estructo.aco.secoes import secao
-    # tração no meio da mesa e compressão na ponta, as duas do mesmo lado da alma: por equilíbrio, a raiz leva os 1,85 kN·m
+    # tração no meio da mesa e compressão na ponta, as duas do mesmo lado da alma: por equilíbrio, o momento é de 1,85 kN·m
+    # da linha dos parafusos até a raiz
     itens = {c.titulo: c for c in le.placa_no_aco(1.85, 1.7, [(-50.0, 0.0), (50.0, 0.0)], (75.0, 27.5), 12.5, '1/2"', secao("TQ 50 × 3,00"), aco("ASTM A36"),
                                                   secao('U 8" × 17,10'), aco("ASTM A36"), 0.0, True)}
     c = itens["Flexão da mesa do apoio"]
     assert c.sd == pytest.approx(1.85)
-    # a compressão, de 50 + 2 · 12,5 = 75 mm pela placa, a 48,11 da alma
-    assert c.rd == pytest.approx(9.5 ** 2 * (75 + 3.5 * 48.11) * 400 / (4 * 1.10) / 1e6, rel=2e-3)
+    # governa a linha dos parafusos: a compressão, de 50 + 2 · 12,5 = 75 mm pela placa, só se espalhou nos 25 mm até ela
+    assert c.rd == pytest.approx(9.5 ** 2 * (75 + 3.5 * 25) * 400 / (4 * 1.10) / 1e6, rel=2e-3)
+    assert not c.ok
+    # afastar o montante da alma não melhora a mesa
+    longe = {c.titulo: c for c in le.placa_no_aco(1.85, 1.7, [(-50.0, 0.0), (50.0, 0.0)], (75.0, 27.5), 12.5, '1/2"', secao("TQ 50 × 3,00"), aco("ASTM A36"),
+                                                  secao('U 8" × 17,10'), aco("ASTM A36"), 4.0, True)}["Flexão da mesa do apoio"]
+    assert longe.aproveitamento >= c.aproveitamento - 1e-9
 
 
 def test_montante_afastado_do_eixo_da_viga():
@@ -639,6 +658,8 @@ def test_montante_afastado_do_eixo_da_viga():
     m = mesa_com(0.040, fixacao=cj.EM_CIMA)
     pe = 1.5 * 1.0 * (1.10 - 0.0211) * 11.70 / 10
     assert m.solicitante == pytest.approx(pe, rel=1e-3)
+    # a parede de fora, de 50 mm, espalha-se nos 50 mm até a de dentro
+    assert m.resistente == pytest.approx(9.7 ** 2 * (50 + 3.5 * 50) * 450 / (4 * 1.10) / 1e6, rel=2e-3)
     assert mesa_com(0.0, fixacao=cj.EM_CIMA).solicitante < 0.6 * pe
     assert mesa_com(-0.040, fixacao=cj.EM_CIMA).solicitante == pytest.approx(pe, rel=1e-3)
     # parafuso sobre a alma, e montante fora da mesa: a macro recusa
@@ -693,3 +714,35 @@ def test_o_que_falta_no_modelo_e_avisado():
     soldas = {g.criadas[k] for k in g.criadas if k.startswith("SM")}
     e.soldas_metalicas = [x for x in e.soldas_metalicas if x.id not in soldas]
     assert any("solda do montante" in x for x in avisos())
+    suportes = {g.criadas[k] for k in g.criadas if k.startswith("CS")}
+    e.chapas_metalicas = [x for x in e.chapas_metalicas if x.id not in suportes]
+    assert any("suporte do corrimão" in x for x in avisos())
+    longarinas = {i for k, i in c.barras.items() if k[0] == "L"}
+    e.barras_metalicas = [x for x in e.barras_metalicas if x.id not in longarinas]
+    assert any("a longarina não está" in x for x in avisos())
+
+
+def test_montante_em_cantoneira_avisa_a_solda():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    from estructo.modelo.perfis_metalicos import catalogo, perfil
+    _p, e = _com_viga()
+    cantoneira = next(n for n in catalogo() if perfil(n).forma == "L" and 45 <= perfil(n).h <= 55)
+    _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], montante=cantoneira)
+    saida = []
+    ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"), avisos=saida)
+    assert any("solda do montante em " + cantoneira in x for x in saida)
+
+
+def test_braco_do_suporte_acompanha_a_inclinacao():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    s = _resolvida(e, c)
+    r = next(x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo")
+    v = next(v for v in r.verificacoes if v.nome == "Suporte do corrimão")
+    # o L fica a d/2 · √(1 + (e/p)²) do eixo do tubo, na vertical; 45 mm de altura até o eixo da haste de 25
+    braco = 21.1 * math.hypot(s.p, s.e) / s.p + 45 - 12.5
+    assert v.solicitante == pytest.approx(1.5 * _leva(r) * braco / 1000, rel=2e-3)

@@ -55,6 +55,7 @@ def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao
     """A ligação numa ponta: a força concentrada junto da longarina, na borda da frente do piso, ou a carga distribuída."""
     longarina = next((barras[i] for k, i in c.barras.items() if k[0] == "L" and i in barras), None)
     if longarina is None:
+        faltas.setdefault(("Escada metálica", "ligação do degrau; a longarina não está no modelo"), []).append(c.nome)
         return []
     s, aco, casos = secao(longarina.perfil), buscar_aco(v["aco"]), []
     lateral, grupo = chapas.get(c.criadas.get(chave + "E")), grupos.get(c.criadas.get("PE" + chave[2:]))

@@ -83,7 +83,8 @@ def solda_do_montante(m: float, vq: float, poste, perna: float, fw: float) -> Co
 def mesa(m: float, puxa: tuple[float, float, float], aperta: tuple[float, float], db: float, apoio, centro: float, u_para_fora: bool | None,
          aco: Aco) -> Conferencia:
     """A mesa do apoio, aba em balanço da alma, com o binário do montante: a tração `puxa` = (y, largura em que se aplica, mais larga que isto não) e a
-    compressão `aperta` = (y, largura), y para fora a partir do eixo do montante. As duas do mesmo lado da alma levam à raiz o momento inteiro.
+    compressão `aperta` = (y, largura), y para fora a partir do eixo do montante. Com as duas do mesmo lado da alma, o momento é constante da
+    força de dentro até a raiz e a seção que governa é a da força de dentro, onde a de fora menos se espalhou.
     `centro`: do meio da mesa ao montante, para fora; `u_para_fora`: a ponta das mesas do U está do lado de fora (nada: a pior das duas). A resistência
     é a da 6.3.5.3 em momento, t²·p·fu/(4·γa1), com a força espalhada 1,75·b de cada lado."""
     if apoio.forma != "I" and u_para_fora is None:
@@ -98,13 +99,14 @@ def mesa(m: float, puxa: tuple[float, float, float], aperta: tuple[float, float]
         raizes = ((s, tw - 500 * apoio.b),)
     for s, face in raizes:
         bt, bc = s * y_t - face, s * y_c - face                                  # distâncias à raiz; negativa: do outro lado ou sobre a alma
+        juntas = bt > 0 and bc > 0
         # do mesmo lado, o binário inteiro; de lados opostos, cada aba leva a sua força (no parafuso, b − 0,5·db, como na norma)
-        momento = f * abs(bc - bt) if bt > 0 and bc > 0 else f * max(bt - db / 2, bc, 0.0)
+        momento = f * abs(bc - bt) if juntas else f * max(bt - db / 2, bc, 0.0)
         if momento <= 0.0:
             continue
-        pt, pc = min(puxa[1] + 3.5 * bt, puxa[2] if len(puxa) > 2 else math.inf), aperta[1] + 3.5 * bc
-        # com as duas do mesmo lado, a raiz trabalha na largura da que está mais longe
-        largura = (pt if bt > bc else pc) if bt > 0 and bc > 0 else pt if bt > 0 else pc
+        ate_t, ate_c = (abs(bc - bt),) * 2 if juntas else (bt, bc)               # da força à seção que governa
+        pt, pc = min(puxa[1] + 3.5 * ate_t, puxa[2] if len(puxa) > 2 else math.inf), aperta[1] + 3.5 * ate_c
+        largura = (pt if bt > bc else pc) if juntas else pt if bt > 0 else pc
         c = Conferencia("Flexão da mesa do apoio", "6.3.5.3", momento / 1000, tf * tf * largura * aco.fu / (4 * GAMA_A1) / 1e6, "kN·m", passos=(
             Passo("F", f, "kN"), Passo("da alma à tração", max(bt, 0.0), "mm"), Passo("da alma à compressão", max(bc, 0.0), "mm"), Passo("p", largura, "mm"),
             Passo("tf", tf, "mm"), Passo("fu", aco.fu, "MPa"), Passo("γa1", GAMA_A1)))
@@ -277,8 +279,12 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
     suporte = pecas.get(c.criadas.get(f"{antes}CS{k}"))
     if suporte is not None:
         from estructo.modelo.macros_guarda_corpo import ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE
-        saida += suporte_do_corrimao(gama * v["horizontal"] * leva, 500 * secao(v["corrimao"]).h + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
+        d = apoio.b - apoio.a
+        inclina = float(np.linalg.norm(d) / np.linalg.norm(d[:2]))               # o L fica abaixo do tubo, na vertical
+        saida += suporte_do_corrimao(gama * v["horizontal"] * leva, 500 * secao(v["corrimao"]).h * inclina + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
                                      suporte.espessura, aco, lg.perna_minima(min(suporte.espessura, 1000 * poste.tw)), eletrodo("E70XX"))
+    elif v["corrimao_baixo"] == cj.NA_ESCADA and apoio.lado:
+        falta.append("o suporte do corrimão mais baixo não está no modelo")
     return saida, falta
 
 

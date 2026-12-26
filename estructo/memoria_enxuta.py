@@ -20,7 +20,7 @@ _NUMERO = r"-?\d+(?:,\d+)?"
 _COMPARACAO = re.compile(rf"({_NUMERO})[ ]?(?:[a-zA-Z%°²³/·]+ )?\s*(≤|≥|<|>)\s*"
                          rf"(?:(?!{_NUMERO}(?![\d,]*[·Ø]))[^=≤≥<>;]*?= ?)?({_NUMERO})(?![\d,]*[·Ø])")
 _MEDIDA = re.compile(r"\d ?(?:tf|cm|mm|m|MPa|kN|°)(?![a-zA-Z])|= ?-?\d")
-_COMBINACAO = re.compile(r"^(\D+?)(\d+)((?: \(.*\))?)$")
+_COMBINACAO = re.compile(r"^(\D+?)(\d+)((?: \(.*?\))?(?: com carga concentrada .*)?)$")
 
 
 def _valor(t: str) -> float:

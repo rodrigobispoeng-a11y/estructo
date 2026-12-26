@@ -145,13 +145,17 @@ def verificar(edificio, pilar, nk: float | None, combinacao: str = "", criterios
     return v
 
 
-def reacoes_caracteristicas(snap, resultados, combs, ids) -> dict[str, tuple[float, str]]:
-    """{id da broca: (maior N de compressão na base, kN; combinação)} nas combinações características."""
+def reacoes_caracteristicas(snap, resultados, combs, ids, com_carga=None) -> dict[str, tuple[float, str]]:
+    """{id da broca: (maior N de compressão na base, kN; combinação)} nas combinações características. `com_carga`: recebe as combinações e as ações, e
+    devolve as ações a mais, da carga concentrada do piso (AS.9i3)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     car = [c for c in combs if c.finalidade == cb.CARACTERISTICA]
     saida: dict[str, tuple[float, str]] = {}
-    for nome_comb, por_pilar in cm.acoes_na_fundacao(snap, resultados, car).items():
+    acoes = cm.acoes_na_fundacao(snap, resultados, car)
+    if com_carga is not None:
+        acoes = {**acoes, **com_carga(car, acoes)}
+    for nome_comb, por_pilar in acoes.items():
         for pid, esf in por_pilar.items():
             if pid in ids and (pid not in saida or esf.N > saida[pid][0]):
                 saida[pid] = (float(esf.N), nome_comb)
@@ -159,9 +163,12 @@ def reacoes_caracteristicas(snap, resultados, combs, ids) -> dict[str, tuple[flo
 
 
 def acoes_do_portico(_projeto, edificio, portico) -> dict[str, tuple[float, str]]:
-    """O que as brocas leem do pórtico: as `reacoes_caracteristicas` delas."""
+    """O que as brocas leem do pórtico: as `reacoes_caracteristicas` delas, com a carga concentrada do piso."""
+    from estructo.analitico import carga_concentrada_piso as ccp
+    from estructo.fundacoes.blocos.processamento import tipos_dos_casos
     snap, resultados, combs, _avisos = portico
-    return reacoes_caracteristicas(snap, resultados, combs, {p.id for p in br.brocas(edificio)})
+    return reacoes_caracteristicas(snap, resultados, combs, {p.id for p in br.brocas(edificio)},
+                                   lambda car, acoes: ccp.na_fundacao(edificio, snap, car, acoes, tipos_dos_casos(snap), 0.0, 0.0)[1])
 
 
 def processar(projeto, edificio, portico=None, par: pm.Parametros | None = None, acoes=None) -> ProcessamentoBrocas:

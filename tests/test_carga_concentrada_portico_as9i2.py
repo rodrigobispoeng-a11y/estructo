@@ -208,10 +208,9 @@ def test_ponta_curta_desce_direto_ou_fica_sem_verificar():
 
 
 def test_o_processamento_avisa_quem_nao_recebe():
-    """Pilar de concreto, fundação e terça contínua: o aviso traz os nomes e o valor e vai à Central."""
+    """Pilar de concreto, tubulão e planta de cargas: o aviso traz os nomes e o valor e vai à Central."""
     from estructo.analitico import central
-    from estructo.modelo import barras_metalicas as bm
-    from tests.test_macros_metalicas_met20d import H
+    from estructo.modelo import elementos as el
 
     def avisos(carga, preparar=lambda e: None):
         p, e, a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=carga)
@@ -223,11 +222,11 @@ def test_o_processamento_avisa_quem_nao_recebe():
         for lance in e.pilares[0].lances:
             lance.perfil = ""
 
-    def com_terca(e):
-        e.barras_metalicas.append(bm.BarraMetalica(nome="T1", inicio=(4.5, 0.0, H), fim=(4.5, 5.0, H), perfil="W 200 × 15,0", transpasses=((2.5, 0.3, 0.3),)))
+    def com_tubulao(e):
+        e.pavimentos[0].tubuloes.append(el.Tubulao("TB1", pilares=[e.pilares[0].id]))
     assert avisos(0.0)[2] == []
     _e, a, (d,) = avisos(40.0)
-    assert d.elemento_id == a.id and "40,0 kN não entra na fundação." in d.mensagem and d.codigo in central.DO_GLOBAL
+    assert d.elemento_id == a.id and "40,0 kN não entra na planta de cargas." in d.mensagem and d.codigo in central.DO_GLOBAL
     e, _a, (d,) = avisos(40.0, de_concreto)
-    assert f"nas peças de concreto ({e.pilares[0].nome}) nem na fundação" in d.mensagem
-    assert "na fundação nem nas terças contínuas (T1)" in avisos(40.0, com_terca)[2][0].mensagem
+    assert f"nas peças de concreto ({e.pilares[0].nome}) nem na planta de cargas" in d.mensagem
+    assert "nos tubulões (TB1), na interação solo-estrutura (recalques, estacas e sapatas em malha) nem na planta de cargas" in avisos(40.0, com_tubulao)[2][0].mensagem

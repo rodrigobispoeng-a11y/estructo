@@ -1131,6 +1131,7 @@ class AcoesNasFundacoes(NamedTuple):
 
 def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFundacoes:
     """As `AcoesNasFundacoes` das combinações de `finalidades`, nessa ordem de grupos."""
+    from estructo.analitico import carga_concentrada_piso
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     snap, resultados, combs, avisos = portico
@@ -1143,7 +1144,9 @@ def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFund
     # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
     todas, acoes = acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis, mapa, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
-    return AcoesNasFundacoes(todas, acoes, tipos, tuple(avisos))
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    novas, mais, dos_casos = carga_concentrada_piso.na_fundacao(edificio, snap, todas, acoes, tipos, coef.gama_q, psi[1])      # AS.9i3 (D-4129)
+    return AcoesNasFundacoes([*todas, *novas], {**acoes, **mais}, {**tipos, **dos_casos}, tuple(avisos))
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=None):

@@ -876,7 +876,7 @@ class Verificador:
         self._sob_laje = mistas.por_peca(edificio, peso_especifico(projeto, edificio)) if edificio.conjuntos_metalicos else {}        # AS.9g
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
-        grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
+        grupos = [(b.id, cm.estacoes(snap, b.id, ccp.ESTACOES)) for p in self.pecas for b in p.barras]
         preparo: dict = {}
         blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
         self._nomes = [c.nome for c in self.ultimas]
@@ -924,6 +924,7 @@ class Verificador:
         levam as mesmas."""
         self._resolvidos_moveis: dict = {}
         self._moveis: dict[int, tuple[list[str], np.ndarray]] = {}                # peça → (casos, caso × estação × 6)
+        self._com_sobrecarga, self._f_raras = np.zeros(0, dtype=int), np.zeros(0)
         local, self._nomes_moveis, avisos = ccp.no_portico(edificio, self.snap)
         self.avisos += avisos
         if local is None:
@@ -939,10 +940,7 @@ class Verificador:
         for k in range(len(self.pecas)):
             dela.append(blocos[:, i:i + len(self._estacoes[k][0])])
             i += dela[-1].shape[1]
-        sem = [p.rotulo for p, meu in zip(self.pecas, dela) if p.continua is not None and np.abs(meu).max() > 1e-3]
-        if sem:
-            self.avisos.append(f"A carga concentrada do piso não entra na verificação das terças contínuas: {', '.join(sem[:12])}.")
-        juntas: dict[int, set[int]] = {k: {k} for k, p in enumerate(self.pecas) if p.continua is None}
+        juntas: dict[int, set[int]] = {k: {k} for k in range(len(self.pecas))}
         onde = {p.elemento.id: k for k, p in enumerate(self.pecas)}
         for ks in (*(({k, d}) for k, d in self._x.items()), *({k, d} for k, bordas in self._borda.items() for _q, d, _r in bordas),
                    *({onde[x.id] for x in (*q.banzos, *(y[0] for y in q.alma)) if x.id in onde} for q in pilares_trelicados(edificio)[0])):
@@ -1223,7 +1221,8 @@ class Verificador:
         """MET.9g: {nome: verificação} da linha inteira e as notas dela."""
         t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas(), p.telha != SEM_TELHA, p.telha == TELHA_COM_ANEXO_F)
         ests, x, blocos = self._estacoes[k]
-        pior, notas = (te.bc._Pior(), []) if so_flecha else te.verificar(t, p.continua, self._nomes_da(k), x, self._esforcos(k), _sem_vento(self.ultimas))
+        pior, notas = (te.bc._Pior(), []) if so_flecha else te.verificar(t, p.continua, self._nomes_da(k), x, self._esforcos(k),
+                                                                               self._alternam(k, self.ultimas, self._nomes_locais if k in self._acrescimo else (), self._com_sobrecarga))
         if k not in self._w:
             self._w[k] = [("Flecha", w)] if (w := self._deslocamentos(k, p, ests, (0.0, 0.0, -1.0))) is not None else []
         for _nome, w in self._w[k]:
@@ -1231,11 +1230,19 @@ class Verificador:
             esf = {c: b for c, b in zip(casos, blocos)}
             if k in self._acrescimo:
                 esf.update(zip((c.id for c in self._local[0].casos), self._acrescimo[k]))
+            esf.update(zip(*self._moveis.get(k, ((), ()))))
             desce, forcas = (np.stack([sum(f * d[n] for n, f in c.parcelas) for c in raras]) for d in (w, esf))
-            for v in te.flechas(t, p.continua, [c.nome for c in raras], x, desce, forcas, _sem_vento(self.raras),
+            for v in te.flechas(t, p.continua, [c.nome for c in raras], x, desce, forcas,
+                                self._alternam(k, self.raras, self._raras_locais if k in self._acrescimo else (), np.flatnonzero(self._f_raras > 0.0)),
                                 self._v("metalicas_flecha_cobertura"), fator).itens.values():
                 pior(v)
         return pior.itens, notas
+
+    def _alternam(self, k: int, combs, locais, com_sobrecarga) -> dict[int, float]:
+        """`_sem_vento` das combinações da peça, com as repetidas com a carga concentrada: posição → fator da carga variável."""
+        saida, antes = _sem_vento(combs), len(combs) + len(locais)
+        dela = [saida.get(int(i)) for i in com_sobrecarga] * len(self._moveis.get(k, ((),))[0])
+        return saida | {antes + i: f for i, f in enumerate(dela) if f}
 
     def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
         if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) or not self.raras or secao(p.perfil).forma == "L":

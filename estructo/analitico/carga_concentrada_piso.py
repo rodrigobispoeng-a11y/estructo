@@ -376,6 +376,7 @@ def com_os_casos(edificio, portico) -> tuple:
     if nas is None:
         return portico, None
     com = PorticoResolvido((nas.snap, {**portico[1], **nas.resultados}, *portico[2:]))
+    com.enrijecido, com.vtn, com.transferido, com.com_extras = (getattr(portico, a, None) for a in ("enrijecido", "vtn", "transferido", "com_extras"))
     com.carga_concentrada_nas_vigas = nas
     return com, nas
 
@@ -395,7 +396,8 @@ def na_grelha(projeto, edificio, pavimento_id: str, snap: ct.AnalysisSnapshot, n
 
 def na_interacao(edificio, m: Movel, nas: NasVigas, combs) -> tuple[dict[str, tuple], tuple]:
     """({id do bloco, do tubulão ou da sapata: as combinações de ELU e características a mais dele}, as características a mais da bacia de recalques) na
-    interação solo-estrutura: de cada fundação, as posições dos extremos (D-4129); na bacia, a de maior normal em cada uma (D-4223)."""
+    interação solo-estrutura: de cada fundação, as posições dos extremos (D-4129); na bacia, a de maior normal em cada pilar e a de maior soma em cada
+    fundação (D-4223)."""
     from estructo.analitico import combinacoes as cm
     casos = [c.id for c in nas.casos]
     por_caso = cm.acoes_na_fundacao(nas.snap, nas.resultados, nas.unitarias)
@@ -403,7 +405,13 @@ def na_interacao(edificio, m: Movel, nas: NasVigas, combs) -> tuple[dict[str, tu
     uteis = [c for c in combs if c.finalidade == cb.ELU] + caracteristicas
     por_id = {f.id: tuple(m.repetidas(uteis, _que_pedem(casos, por_caso, set(f.pilares)))) for pav in edificio.pavimentos
               for f in (*pav.blocos, *pav.tubuloes, *pav.sapatas) if f.pilares}
-    normais = [{k: sum(por_caso[k][p].N for p in g if p in por_caso[k]) for k in casos} for g in grupos_da_fundacao(edificio)]
+    na_base = {}                                                   # o pilar que nasce no radier do Modelo VI não tem reação: vale a normal no pé dele
+    for e in cm.esforcos_de_pilares(nas.snap, nas.resultados, nas.unitarias):
+        if (e.combinacao, e.pilar) not in na_base or e.cota < na_base[e.combinacao, e.pilar][0]:
+            na_base[e.combinacao, e.pilar] = e.cota, e.N
+    grupos = grupos_da_fundacao(edificio)
+    grupos += [{p} for g in grupos if len(g) > 1 for p in g]
+    normais = [{k: sum(por_caso[k][p].N if p in por_caso[k] else na_base.get((k, p), (0.0, 0.0))[1] for p in g) for k in casos} for g in grupos]
     maiores = {max(n, key=n.get) for n in normais if max(n.values()) > DESPREZIVEL}
     return por_id, tuple(m.repetidas(caracteristicas, [k for k in casos if k in maiores]))
 
@@ -431,6 +439,11 @@ def quem_nao_recebe(projeto, edificio) -> list[tuple[str, str]]:
         onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
         saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
     return saida
+
+
+def para_a_chave(edificio) -> list:
+    """Os números da carga em todas as peças, para as chaves do que fica guardado entre um processamento e outro."""
+    return sorted([p.peca_id, p.ocorrencia, round(p.x, 6), round(p.forca, 6)] for p in posicoes(edificio))
 
 
 def assinatura(edificio, pavimento_id: str | None = None) -> list:

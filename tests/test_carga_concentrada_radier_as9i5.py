@@ -192,6 +192,67 @@ def test_bacia_com_a_forca(tubuloes):
     assert bacia.dos_pilares(m) is b and bacia.calcular(m).maximo >= max(p.ponto.w for p in b.pilares) * 0.5
 
 
+def test_bacia_do_radier_no_portico():
+    """Modelo VI: os recalques da bacia são os do próprio radier, com a força."""
+    p, e = _com_radier(P)
+    portico = pdm.portico_resolvido(p, e)
+    b, r = bacia.dos_pilares(mc.calcular(p, e, lambda *_: portico)), ra.do_edificio(p, e, portico)[0]
+    assert all(COM in x.combinacao for x in b.pilares)
+    for x, q in zip(b.pilares, e.pilares):
+        perto = min(r.solo.nos, key=lambda n: (n.x - q.x) ** 2 + (n.y - q.y) ** 2)
+        assert x.ponto.w == pytest.approx(max(perto.recalque.values()), rel=2e-3)
+    assert max(d.distorcao.beta for d in b.distorcoes) == pytest.approx(r.solo.distorcao, rel=0.02)
+
+
+@pytest.mark.parametrize("tipo", ["sapata", "bloco"])
+def test_bacia_com_dois_pilares_na_fundacao(tipo, monkeypatch):
+    """O bloco e a sapata giram com a força em cima de um pilar só: os recalques e a distorção são os da bacia com todas as posições."""
+    p, e = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=P)[:2]
+    fund = e.pavimentos[0]
+    fund.sondagens.append(furo("SP-01", 3.0, 25))
+    for k in (0, 1):
+        x = 12.0 * k
+        dois = [q for q in e.pilares if abs(q.x - x) < 0.1]
+        assert len(dois) == 2
+        ids = [q.id for q in dois]
+        if tipo == "sapata":
+            fund.sapatas.append(el.Sapata(f"S{k}", origem=(x, 2.5), contorno=[(-0.75, -3.25), (0.75, -3.25), (0.75, 3.25), (-0.75, 3.25)], altura=0.6,
+                                          altura_borda=0.6, pilares=ids))
+        else:
+            fund.blocos.append(el.BlocoEstacas(f"B{k}", origem=(x, 2.5), pilares=ids, altura=0.6, contorno=[(-0.4, -3.0), (0.4, -3.0), (0.4, 3.0), (-0.4, 3.0)],
+                                               estacas=[Estaca("E1", 0.0, -2.5, 0.4), Estaca("E2", 0.0, 2.5, 0.4)]))
+    m = mc.calcular(p, e, sapatas=True)
+    b = bacia.dos_pilares(m)
+    escolha = ccp.na_interacao
+    monkeypatch.setattr(ccp, "na_interacao", lambda ed, movel, nas, combs: (
+        escolha(ed, movel, nas, combs)[0], tuple(movel.repetidas([c for c in combs if c.finalidade == cb.CARACTERISTICA], list(nas.nomes)))))
+    todas = mc.calcular(p, e, sapatas=True)
+    t = bacia.dos_pilares(todas)
+    assert len(todas.da_bacia) > 5 * len(m.da_bacia) > 0 and COM in b.pilares[0].combinacao
+    assert [x.ponto.w for x in b.pilares] == pytest.approx([x.ponto.w for x in t.pilares], rel=0.005)
+    assert [d.distorcao.beta for d in b.distorcoes] == pytest.approx([d.distorcao.beta for d in t.distorcoes], rel=0.03)
+
+
+def test_mudar_a_carga_troca_o_que_esta_guardado():
+    from estructo import execucao_global as eg
+    from estructo import memoria_global as mg
+    p, e = _com_fundacao(P, "tubulão")
+    vistos = set()
+    for chave, valor in (("carga_concentrada", 40.0), ("carga_concentrada", 200.0), ("carga_concentrada", 0.0), ("sobrecarga", 4.0)):
+        for c in e.conjuntos_metalicos:
+            c.parametros[chave] = valor
+        vistos.add((eg.chave_do_portico(p, e), mg.conteudo_do_modelo(p, e), mc.chave(p, e)))
+    assert len({a for a, _b, _c in vistos}) == len({b for _a, b, _c in vistos}) == len({c for *_ab, c in vistos}) == 4 and None not in next(iter(vistos))
+
+
+def test_com_os_casos_guarda_o_portico_enrijecido():
+    p, e = _com_radier(P, "IV")
+    portico = pdm.portico_resolvido(p, e)
+    portico.enrijecido, portico.com_extras = (portico[0], portico[1]), True
+    com = ccp.com_os_casos(e, portico)[0]
+    assert com.enrijecido is portico.enrijecido and com.com_extras
+
+
 @pytest.mark.parametrize("tipo", ["sapata", "bloco"])
 def test_sapata_em_malha_e_bloco(tipo):
     com, sem = (mc.calcular(*_com_fundacao(c, tipo), sapatas=True) for c in (P, 0.0))

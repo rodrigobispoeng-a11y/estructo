@@ -125,6 +125,9 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             cargas, falhas = csd.do_edificio(edificio)
             if cargas or falhas:
                 campos["cargas_steel_deck"] = _puro((cargas, falhas))
+            from estructo.analitico import carga_concentrada_piso
+            if concentradas := carga_concentrada_piso.para_a_chave(edificio):          # AS.9i5
+                campos["carga_concentrada_piso"] = _puro(concentradas)
             from estructo.modelo import vigas_mistas
             if mistas := vigas_mistas.assinatura(edificio):              # AS.9g
                 campos["vigas_mistas"] = mistas

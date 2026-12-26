@@ -773,6 +773,12 @@ def chave_do_portico(projeto, edificio) -> str | None:
                             [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]
                             if isinstance(v, list) else v for k, v in resto.items()},
                            sort_keys=True, ensure_ascii=False, default=str)
+        if edificio.conjuntos_metalicos:             # AS.9i5: as cargas do steel deck saem das macros, que ficam fora do hash das revisões
+            from estructo.analitico import carga_concentrada_piso
+            from estructo.modelo import cargas_steel_deck
+            cargas, falhas = cargas_steel_deck.do_edificio(edificio)
+            do_deck = sorted([c.apoio.id, c.apoio.ocorrencia, c.x0, c.x1, c.permanente, c.variavel] for c in cargas), falhas, carga_concentrada_piso.para_a_chave(edificio)
+            texto += json.dumps(do_deck) if any(do_deck) else ""
         return (f"{edificio.id}:{revisoes.calcular_hash(projeto, _sem_o_que_a_analise_nao_le(edificio))}:"
                 f"{hashlib.sha256(texto.encode('utf-8')).hexdigest()}")
     except Exception:                    # noqa: BLE001 (conteúdo que não converte: sem guardar, resolve de novo)

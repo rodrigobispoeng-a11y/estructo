@@ -304,7 +304,8 @@ def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, err
     monkeypatch.setattr(m, "processar", lambda *a, **k: feitas.append("lote") if k == {"vigas_grelha": True, "plantas_prontas": True}
                         else "opções erradas")
     exec_tqs = type("X", (), {"__file__": str(tmp_path / "TQSExec.py")})
-    assert m.processar_planta_a_planta(exec_tqs, "EST-X", tmp_path, ["Base", "Topo"], vigas_grelha=True) == erro_das_formas
+    r = m.processar_planta_a_planta("FXEXTME parou", exec_tqs, "EST-X", tmp_path, ["Base", "Topo"], vigas_grelha=True)
+    assert r == (erro_das_formas and f"FXEXTME parou\n{erro_das_formas}")
     assert feitas == chamadas
 
 

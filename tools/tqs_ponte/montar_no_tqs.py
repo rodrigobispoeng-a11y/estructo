@@ -501,6 +501,44 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L fora de
     pilar (as duas terminam, ex.: ponta de balanço): pela regra do X, como hipótese com aviso."""
     saida = []
+    for (x, y), pares in _encontros(vigas, pilares):
+        resolvidos, papel = _apoios_do_no(pares)
+        for va, vb, escolha, ponta_a, ponta_b in pares:
+            na, nb, onde = va["nome"], vb["nome"], f"{va['nome']} × {vb['nome']} em ({x:g}; {y:g})"
+            par = (na, nb) if (na, nb) in resolvidos else (nb, na) if (nb, na) in resolvidos else None
+            if par:
+                saida.append((round(x, 4), round(y, 4)) + par)
+            if escolha or ponta_a != ponta_b:
+                continue
+            if par and _rigidez(va) != _rigidez(vb):
+                # canto em L fora de pilar (ponta de balanço que recebe a viga de borda): o TQS também deixa o nó
+                # indefinido; vai pela regra do X (D-991, estendida ao L como hipótese, com aviso)
+                avisos.append(f"{planta}: canto {onde} fora de pilar; {par[0]} (mais alta) recebe {par[1]} (D-991 estendida ao L, "
+                              "hipótese)" if ponta_a else f"{planta}: cruzamento {onde} sem apoio escolhido no Estructo; {par[0]} "
+                              f"(mais alta) recebe {par[1]} (D-991)")
+            elif not par and na not in papel and nb not in papel:
+                if ponta_a and cantos is not None:
+                    # PB.8 (OBRA-2 V130 × V142, OBRA-3 V204 × V208): as pontas soltas («B» no LDF) derrubam o FXEXTME; o
+                    # original liga o canto como cruzamento («C» nas duas): vai assim (hipótese D-1179)
+                    cantos.append((round(x, 4), round(y, 4), na, nb))
+                    avisos.append(f"{planta}: canto {onde} fora de pilar e vigas iguais; vai ligado como cruzamento, como o TQS "
+                                  "grava (D-1179)")
+                elif ponta_a:
+                    avisos.append(f"{planta}: canto {onde} fora de pilar e vigas iguais; defina no TQS quem recebe quem")
+                else:
+                    avisos.append(f"{planta}: cruzamento {onde} sem apoio escolhido no Estructo e vigas iguais; defina no TQS quem "
+                                  "recebe quem")
+            elif not par and (na not in papel or nb not in papel):
+                avisos.append(f"{planta}: cruzamento {onde} com outras vigas no mesmo nó; defina no TQS em quem se apoia a "
+                              f"{na if na not in papel else nb}")
+        dos_pares = {n for q in pares for n in ((q[0]["nome"], q[1]["nome"]), (q[1]["nome"], q[0]["nome"]))}
+        saida += [(round(x, 4), round(y, 4), *par) for par in sorted(resolvidos - dos_pares)]
+    return saida
+
+
+def _encontros(vigas: list[dict], pilares: list[tuple]) -> list[tuple]:
+    """Os nós fora de pilar em que as vigas se encontram: [((x, y), [(va, vb, escolha, ponta_a, ponta_b)])] (cm), um par por nó."""
+    nos: list[tuple] = []
     for i, va in enumerate(vigas):
         for vb in vigas[i + 1:]:
             escolha = _escolhido(va, vb)                # vale sempre, também nas D-3790 e D-3799
@@ -513,67 +551,50 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                     r = _encontro(pa[k], pa[k + 1], pb[m], pb[m + 1])
                     if r is None:
                         continue
-                    (x, y), t, u = r
-                    if _no_pilar(x, y, pilares) or (not escolha and _alturas_separadas(va, k, t, vb, m, u)):
+                    ponto, t, u = r
+                    if _no_pilar(*ponto, pilares) or (not escolha and _alturas_separadas(va, k, t, vb, m, u)):
                         continue
-                    ponta_a, ponta_b = _ponta(pa, k, t), _ponta(pb, m, u)
-                    aqui = [s for s in saida if abs(x - s[0]) <= TOL_NO and abs(y - s[1]) <= TOL_NO]
-                    if aqui:
-                        # D-3797 (OBRA-4, V802 × V803 × V811): a terceira viga do nó também se apoia em quem já recebe;
-                        # sem isso o TQS para com «Cruzamento da viga V811 indefinido»
-                        # a escolha do Estructo e o encontro em T valem antes disso
-                        no_no = {n for s in aqui for n in s[2:]}
-                        recebem = {s[2] for s in aqui}
-                        novas = {va["nome"], vb["nome"]} - no_no
-                        if escolha:
-                            par = escolha if novas else None
-                        elif ponta_a != ponta_b:
-                            par = ((vb["nome"], va["nome"]) if ponta_a else (va["nome"], vb["nome"])) if novas else None
-                        else:
-                            par = next(((r, o) for r, o in ((va["nome"], vb["nome"]), (vb["nome"], va["nome"]))
-                                        if r in recebem and o in novas), None)
-                        if par:
-                            saida.append((aqui[0][0], aqui[0][1]) + par)
-                        continue
-                    if escolha:
-                        par = escolha
-                    elif ponta_a and ponta_b:
-                        # canto em L fora de pilar (ponta de balanço que recebe a viga de borda): o TQS também deixa o
-                        # nó indefinido; vai pela regra do X (D-991, estendida ao L como hipótese, com aviso)
-                        ka, kb = (va["h"], va["b"] * va["h"] ** 3), (vb["h"], vb["b"] * vb["h"] ** 3)
-                        if ka == kb:
-                            # PB.8 (OBRA-2 V130 × V142, OBRA-3 V204 × V208): as pontas soltas («B» no LDF) derrubam o
-                            # FXEXTME; o original liga o canto como cruzamento («C» nas duas): vai assim (hipótese
-                            # D-1179, a conferir na rodada)
-                            if cantos is not None:
-                                cantos.append((round(x, 4), round(y, 4), va["nome"], vb["nome"]))
-                                saida.append((round(x, 4), round(y, 4), "", ""))
-                                avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de "
-                                              "pilar e vigas iguais; vai ligado como cruzamento, como o TQS grava (D-1179)")
-                            else:
-                                avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de "
-                                              "pilar e vigas iguais; defina no TQS quem recebe quem")
-                            continue
-                        par = (va["nome"], vb["nome"]) if ka > kb else (vb["nome"], va["nome"])
-                        avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de pilar; "
-                                      f"{par[0]} (mais alta) recebe {par[1]} (D-991 estendida ao L, hipótese)")
-                    elif ponta_a:
-                        par = (vb["nome"], va["nome"])              # T: va termina no meio de vb
-                    elif ponta_b:
-                        par = (va["nome"], vb["nome"])
-                    else:
-                        # D-991 (Eng. Rodrigo, cartão de 29/11/2026, ciclo automático): X sem escolha → a viga mais alta
-                        # recebe a mais baixa; mesma altura → a mais rígida (b·h³); empate → fica pendente.
-                        ka, kb = (va["h"], va["b"] * va["h"] ** 3), (vb["h"], vb["b"] * vb["h"] ** 3)
-                        if ka == kb:
-                            avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem "
-                                          "apoio escolhido no Estructo e vigas iguais; defina no TQS quem recebe quem")
-                            continue
-                        par = (va["nome"], vb["nome"]) if ka > kb else (vb["nome"], va["nome"])
-                        avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem apoio "
-                                      f"escolhido no Estructo; {par[0]} (mais alta) recebe {par[1]} (D-991)")
-                    saida.append((round(x, 4), round(y, 4)) + par)
-    return [(x, y, r, a) for x, y, r, a in saida]
+                    no = next((n for n in nos if abs(n[0][0] - ponto[0]) <= TOL_NO and abs(n[0][1] - ponto[1]) <= TOL_NO), None)
+                    if no is None:
+                        nos.append(no := (ponto, []))
+                    if not any(p[0] is va and p[1] is vb for p in no[1]):
+                        no[1].append((va, vb, escolha, _ponta(pa, k, t), _ponta(pb, m, u)))
+    return nos
+
+
+def _rigidez(v: dict) -> tuple[float, float]:
+    """A mais alta recebe; com a mesma altura, a mais rígida (b·h³) (D-991)."""
+    return v["h"], v["b"] * v["h"] ** 3
+
+
+def _apoios_do_no(pares: list[tuple]) -> tuple[set, dict]:
+    """D-3797: os apoios (quem recebe, quem apoia) de um nó e o papel de cada viga nele. No TQS cada viga recebe ou se apoia
+    no nó, nunca as duas coisas, então o nó é decidido inteiro, sem depender da ordem das vigas: a escolha do Estructo, o encontro
+    em T (a que termina se apoia na que passa), a mais alta e, por fim, a que sobrou se apoia em quem já recebe (OBRA-4,
+    V802 × V803 × V811: sem isso o TQS para com «Cruzamento da viga V811 indefinido»)."""
+    no_no = {v["nome"]: v for p in pares for v in p[:2]}
+    # pela viga, não pelo par: a escolha entre duas no mesmo eixo não tem encontro calculado (OBRA-12, V7 que continua a V6)
+    ordem = [(0, 0.0, 0.0, r, a) for a, v in no_no.items() for r in v.get("apoios", ()) if r in no_no]
+    for va, vb, escolha, ponta_a, ponta_b in pares:
+        if escolha:
+            continue
+        a, b = va["nome"], vb["nome"]
+        if ponta_a != ponta_b:
+            ordem.append((1, 0.0, 0.0, *((b, a) if ponta_a else (a, b))))
+        elif _rigidez(va) != _rigidez(vb):
+            maior, menor = (va, vb) if _rigidez(va) > _rigidez(vb) else (vb, va)
+            ordem.append((2, *(-x for x in _rigidez(maior)), maior["nome"], menor["nome"]))
+    papel, saida = {}, set()
+    for *_, recebe, apoia in sorted(ordem):
+        if papel.get(recebe, "R") == "R" and papel.get(apoia, "A") == "A":
+            papel[recebe], papel[apoia] = "R", "A"
+            saida.add((recebe, apoia))
+    for va, vb, *_ in pares:
+        for r, a in ((va["nome"], vb["nome"]), (vb["nome"], va["nome"])):
+            if papel.get(r) == "R" and a not in papel:
+                papel[a] = "A"
+                saida.add((r, a))
+    return saida, papel
 
 
 # D-1522 (OBRA-9, 10/12/2026): o FXEXTME da V26 confere a espessura das lajes em balanço contra o critério do edifício
@@ -730,16 +751,36 @@ def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> t
                 continue
         w, d = anda[2], (fica[1][0] - anda[1][0], fica[1][1] - anda[1][1])
         pontas = [k for k in (0, len(w["pontos"]) - 1) if math.dist(w["pontos"][k], anda[1]) <= TOL_NO]
-        if not pontas:                              # a viga anda inteira: as pontas apoiadas nela vão junto
-            velho = list(zip(w["pontos"], w["pontos"][1:]))
-            for z in vigas:
-                if z is not w and z is not v:
-                    z["pontos"] = [(q[0] + d[0], q[1] + d[1]) if k in (0, len(z["pontos"]) - 1) and any(
-                        _dist_segmento(q, a, b) <= TOL_NO for a, b in velho) else q for k, q in enumerate(z["pontos"])]
-        w["pontos"] = [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])]
+        _levar(w, [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])], vigas, pilares, [v])
         avisos.append(f"{planta}, {w['nome']}: {'ponta' if pontas else 'eixo'} a {math.hypot(*d):.1f} cm do nó vizinho na "
                       f"{v['nome']}, levada até ele: o TQS para com vão tão curto (D-3795)")
+    for v in vigas:
+        for x, y in pairwise(_nos_da_viga(v, vigas)):
+            if 0.1 < y[0] - x[0] < TOL_VAO_CURTO_CM and not _no_pilar(*x[1], pilares) and not _no_pilar(*y[1], pilares):
+                avisos.append(f"{planta}, {v['nome']}: ficou um vão de {y[0] - x[0]:.1f} cm em ({x[1][0]:g}; {x[1][1]:g}); o TQS pode "
+                              "parar com ele (D-3795)")
     return vigas, avisos
+
+
+def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], paradas: list[dict]) -> None:
+    """Troca os pontos da viga e leva junto as pontas, fora de pilar, das vigas que chegam nela, no mesmo lugar do trecho; as vigas
+    que chegam nessas também, para nenhum encontro se perder. As `paradas` não andam."""
+    trechos = list(zip(w["pontos"], w["pontos"][1:], pontos, pontos[1:]))
+    w["pontos"] = pontos
+    paradas = [*paradas, w]
+    for z in vigas:
+        if any(z is x for x in paradas):
+            continue
+        novos = list(z["pontos"])
+        for k in (0, len(novos) - 1):
+            q = novos[k]
+            tr = next((x for x in trechos if _dist_segmento(q, x[0], x[1]) <= TOL_NO), None)
+            if tr and not _no_pilar(*q, pilares):
+                a, b, a2, b2 = tr
+                t = min(math.dist(a, q) / (math.dist(a, b) or 1.0), 1.0)
+                novos[k] = (a2[0] + t * (b2[0] - a2[0]), a2[1] + t * (b2[1] - a2[1]))
+        if max(math.dist(p, q) for p, q in zip(novos, z["pontos"])) > 1e-9:
+            _levar(z, novos, vigas, pilares, paradas)
 
 
 def _comprimento(v: dict) -> float:
@@ -755,14 +796,18 @@ def afastar_linhas_iguais(ops: list[tuple]) -> list[tuple]:
     1 cm em cada ponta, com o valor corrigido para o total ficar igual. A de menos de 1 cm (o resto de um trecho de carga que
     acaba junto do vértice da viga, 0,02 cm na OBRA-6) também para o FXEXTME, sem mensagem: não vai."""
     vistas: dict[tuple, int] = {}
-    saida = []
+    saida, fora = [], False
     for op in ops:
+        if op[0] == "pax" and fora:                     # o nível auxiliar da carga que não foi
+            continue
+        fora = False
         if op[0] == "carga_linear":
             _, planta, a, b, g, q, adic = op
             chave = (planta, *sorted((tuple(round(z, 1) for z in a), tuple(round(z, 1) for z in b))))
             n = vistas[chave] = vistas.get(chave, -1) + 1
             lado = math.dist(a, b)
             if lado < CARGA_LINEAR_MIN_CM:              # D-3796: pedaço de milímetros num vértice da viga (OBRA-6)
+                fora = True
                 continue
             if n and lado > 4.0 * n:
                 t, f = n / lado, lado / (lado - 2.0 * n)
@@ -2639,14 +2684,15 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False, pl
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 
 
-def processar_planta_a_planta(TQSExec, nome: str, pasta_tqs, plantas: list[str], **opcoes):
+def processar_planta_a_planta(erro_do_lote: str, TQSExec, nome: str, pasta_tqs, plantas: list[str], **opcoes):
     """D-3850: o FXEXTME às vezes grava o LDF completo da planta e sai com erro, e o lote para ali sem dizer por quê. As fôrmas
     saem então planta a planta, com o FXFORMAS conferindo cada LDF: sem erro dele, o lote segue com as plantas prontas; com
     erro, volta a mensagem do TQS (o elemento, ou o limite de área da licença) de todas as plantas de uma vez."""
     print("a extração de formas parou no lote; tentando planta a planta (D-3850)...")
     with _vigia(pasta_tqs):
-        erro = _aco().formas(pasta_tqs, plantas[::-1], [], _aco().pasta_dos_programas(sys.executable, TQSExec.__file__))
-    return erro or processar(TQSExec, nome, pasta_tqs, **{**opcoes, "plantas_prontas": True})
+        erro = _aco().formas(pasta_tqs, plantas[::-1], [],
+                             _aco().pasta_dos_programas(sys.executable, getattr(TQSExec, "__file__", sys.executable)))
+    return f"{erro_do_lote}\n{erro}" if erro else processar(TQSExec, nome, pasta_tqs, **{**opcoes, "plantas_prontas": True})
 
 
 SEGUNDO_PLANO = True                        # regra de 05/12: rodadas no TQS em segundo plano (--primeiro-plano desliga)
@@ -2869,7 +2915,7 @@ def main(argv=None) -> int:
         opcoes = {k: True for k, v in (("vigas_grelha", args.vigas_grelha), ("plantas_prontas", perfis)) if v}
         erro = erro or processar(TQSExec, nome, pasta_tqs, **opcoes)
         if erro and "FXEXTME" in erro and not perfis:
-            erro = processar_planta_a_planta(TQSExec, nome, pasta_tqs, [p["nome"] for p in dados["plantas"]], **opcoes)
+            erro = processar_planta_a_planta(erro, TQSExec, nome, pasta_tqs, [p["nome"] for p in dados["plantas"]], **opcoes)
         for aviso in conferir_estacas(pasta_tqs, ests) if ests else ():
             print("AVISO:", aviso)
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)

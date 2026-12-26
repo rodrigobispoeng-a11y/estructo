@@ -35,7 +35,7 @@ def juntar(malhas) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 class CamadaIFC:
-    """Os IFC das disciplinas de uma vista: `definir([(ModeloIFC, malhas), …])` refaz os atores."""
+    """Os IFC das disciplinas de uma vista: `definir([(ModeloIFC, malhas), …])` monta só o que mudou."""
 
     def __init__(self, renderer) -> None:
         self.renderer = renderer
@@ -49,20 +49,31 @@ class CamadaIFC:
         self.exibicao = OPACO                       # estilo de exibição da vista
         self.opacidades: dict[str, float] = {}      # id do modelo → opacidade do estilo
         self._mostrados: dict[str, tuple] = {}      # id do modelo → (à mostra, com arestas)
+        self._montados: dict[str, tuple] = {}       # id do modelo → (malhas, cor) do ator montado
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self._seguir_corte())
 
     def definir(self, itens: list[tuple[ModeloIFC, list]]) -> None:
-        self.limpar()
+        ficam = {m.id for m, _malhas in itens}
+        for mid in [i for i in self.atores if i not in ficam]:
+            self._tirar(mid)
         for modelo, malhas in itens:
+            de_onde = (malhas, modelo.cor)          # as mesmas malhas (o próprio objeto) e a mesma cor: ator aproveitado
+            antes = self._montados.get(modelo.id)
+            if antes is not None and antes[0] is not malhas and self.destaque and self.destaque[0] == modelo.id:
+                self.destaque = None                # o arquivo mudou: a peça de mesmo número pode ser outra, ou não existir
+            if antes is None or antes[0] is not malhas or antes[1] != modelo.cor:
+                self._tirar(modelo.id)
+                self.atores[modelo.id] = self._montar(modelo, malhas)
+                self.malhas[modelo.id] = list(malhas)
+                self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
+                self._montados[modelo.id] = de_onde
             self.opacidades[modelo.id] = float(modelo.opacidade)
-            self.atores[modelo.id] = self._montar(modelo, malhas)
+            self._mostrados[modelo.id] = (bool(modelo.visivel and modelo.opacidade > 0), bool(modelo.arestas))
             self._pintar(modelo.id)
-            self.malhas[modelo.id] = list(malhas)
-            self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
         if self.destaque is not None and self.destaque[0] not in self.atores:
             self.destaque = None
         self.destacar(self.destaque)
-        self._planos_aplicados = []
+        self._planos_aplicados = None               # os atores novos ainda não têm o corte da vista
         self._seguir_corte()
 
     def _montar(self, modelo: ModeloIFC, malhas) -> tuple:
@@ -111,7 +122,6 @@ class CamadaIFC:
         pa.SetColor(*COR_ARESTA_IFC)
         pa.SetLineWidth(LARGURA_ARESTA_IFC)
         pa.LightingOff()
-        self._mostrados[modelo.id] = (bool(modelo.visivel and modelo.opacidade > 0), bool(modelo.arestas))
         self.renderer.ren.AddActor(faces)
         self.renderer.ren.AddActor(arestas)
         return faces, arestas
@@ -242,15 +252,18 @@ class CamadaIFC:
                     mapper.AddClippingPlane(plano)
         self._planos_aplicados = planos
 
+    def _tirar(self, mid: str) -> None:
+        for ator in self.atores.pop(mid, ()):
+            self.renderer.ren.RemoveActor(ator)
+        for guardado in (self.malhas, self.celulas, self.opacidades, self._mostrados, self._montados):
+            guardado.pop(mid, None)
+
     def limpar(self) -> None:
-        for faces, arestas in self.atores.values():
-            self.renderer.ren.RemoveActor(faces)
-            self.renderer.ren.RemoveActor(arestas)
+        for mid in list(self.atores):
+            self._tirar(mid)
         for ator in self._atores_destaque:
             self.renderer.ren.RemoveActor(ator)
         self._atores_destaque = []
-        self.atores, self.malhas, self.celulas, self.opacidades = {}, {}, {}, {}
-        self._mostrados = {}
 
     def remover(self) -> None:
         self.limpar()

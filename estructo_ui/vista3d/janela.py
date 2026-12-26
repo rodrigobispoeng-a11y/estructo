@@ -23,7 +23,7 @@ from __future__ import annotations
 import weakref
 from collections import defaultdict
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QSplitter,
                                QStackedWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -73,6 +73,16 @@ AXON_AZIMUTE = -41.0
 AXON_ELEVACAO = 18.0
 AXON_CAMPO = 35.0
 AXON_DISTANCIA = 1.601
+
+
+ESPERA_SOMBRA_MS = 250       # idem, para a sombra do Detalhe BIM
+ESPERA_PAINEIS_MS = 800      # depois do último comando, para os painéis acompanharem o modelo
+
+
+def _nomes_rasos(edificio) -> dict[str, str]:
+    """ID → nome do que está nas listas do edifício e dos pavimentos: o bastante para quase todos, sem a busca funda de `nomes_dos_elementos`."""
+    return {x.id: getattr(x, "nome", "") for dono in (edificio, *edificio.pavimentos) for lista in vars(dono).values()
+            if isinstance(lista, list) for x in lista if hasattr(x, "id")}
 
 
 def nomes_dos_elementos(edificio) -> dict[str, str]:
@@ -235,7 +245,9 @@ class PainelModelos(_DaJanela, QFrame):
         self.arvore.clear()
         if e is None:
             return
-        nomes = nomes_dos_elementos(e)
+        nomes = _nomes_rasos(e)
+        if not nomes.keys() >= cena.por_elemento.keys():
+            nomes = nomes_dos_elementos(e)
         pavs = sorted(e.pavimentos, key=lambda p: getattr(p, "cota", 0.0), reverse=True)
         por_pav: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         for eid, prismas in cena.por_elemento.items():
@@ -265,6 +277,29 @@ class PainelModelos(_DaJanela, QFrame):
         raiz.setExpanded(True)
         self.atualizar_olhos()
         self.montar_ifc()
+
+    def remontar(self) -> None:
+        """Monta de novo com os mesmos níveis abertos e a rolagem de antes."""
+        def abertos(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if filho.isExpanded():
+                    yield nome
+                yield from abertos(filho, nome)
+
+        def abrir(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if nome in antes:
+                    filho.setExpanded(True)
+                abrir(filho, nome)
+        raiz = self.arvore.invisibleRootItem()
+        antes, rolagem = set(abertos(raiz)), self.arvore.verticalScrollBar().value()
+        self.montar()
+        abrir(raiz)
+        self.arvore.verticalScrollBar().setValue(rolagem)
 
     def atualizar_olhos(self) -> None:
         escondidos = self.janela.vista.cena.escondidos()
@@ -572,7 +607,7 @@ class BarraSelecao(_DaJanela, QFrame):
               marcavel=True)
         botao("anexo", "sel_anexo", "Adicionar anexo: liga arquivos (PDF, imagem, DWG…) a um item da compatibilização "
               "ou a um item novo feito com esta vista", lambda: janela.anexoPedido.emit())
-        botao("enquadrar", "sel_enquadrar", "Zoom na seleção (Espaço)", lambda: vista.enquadrar(vista.cena.selecao))
+        botao("enquadrar", "sel_enquadrar", "Zoom na seleção (Espaço)", janela.enquadrar_selecao)
         botao("caixa_corte", "sel_caixa_corte", "Caixa de corte em volta da seleção", self.caixa_na_selecao)
         cor = botao("cor", "sel_cor", "Configurações de cores e transparência", None)
         self.menu_cor = MenuCorTransparencia(janela, cor)
@@ -628,12 +663,15 @@ class BarraSelecao(_DaJanela, QFrame):
         """Só as camadas (tipos de elemento) da seleção ficam à mostra."""
         vista = self.janela.vista
         cena = vista.cena
-        tipos = {p.tipo for i in cena.selecao for p in cena.prismas_de(i)}
+        # elemento inteiro: a camada dele (o bloco, sem as estacas que ele carrega); peça escolhida: o tipo da peça
+        tipos = {p.tipo for i in cena.selecao
+                 for p in (cena.prismas_de(i)[:1] if i in cena.por_elemento else cena.prismas_de(i))}
         if not tipos:
             return
-        outros = frozenset(i for i, ps in cena.por_elemento.items() if ps and ps[0].tipo not in tipos)
-        self._camadas_isoladas = outros - cena.escondidos()
-        cena.ocultar(self._camadas_isoladas)
+        outros = frozenset(i for i, ps in cena.por_elemento.items() if ps and not any(p.tipo in tipos for p in ps))
+        novas = outros - cena.escondidos()
+        self._camadas_isoladas = (self._camadas_isoladas & cena.ocultos) | novas      # a isolação de antes continua valendo
+        cena.ocultar(novas)
         vista.desenhar()
         vista._avisar_mudancas()
 
@@ -955,6 +993,7 @@ class JanelaVista3D(QWidget):
         self.caixas = PainelCaixas(self)
         self.paineis.addWidget(self.caixas)
         v.caixaLivreCriada.connect(self._caixa_livre_criada)
+        v.caixa_livre.triggered.connect(self._caixa_livre_sem_salvar)
         self.indices_paineis = {chave: k for k, chave in enumerate(self.SO_COM_EDIFICIO)}
         self.divisor.addWidget(self.paineis)
         self.divisor.addWidget(v)
@@ -992,6 +1031,19 @@ class JanelaVista3D(QWidget):
         v.selecaoMudou.connect(self._selecao_mudou)
         v.visibilidadeMudou.connect(self._visibilidade_mudou)
         v.modeloRecarregado.connect(self.aplicar_grupos)
+        # os painéis acompanham o modelo pouco depois do último comando, para não pesar nele
+        self._paineis_velhos, self._assinatura_paineis = False, None
+        self._relogio_paineis = QTimer(self)
+        self._relogio_paineis.setSingleShot(True)
+        self._relogio_paineis.setInterval(ESPERA_PAINEIS_MS)
+        self._relogio_paineis.timeout.connect(self.paineis_em_dia)
+        v.modeloRecarregado.connect(self._modelo_mudou)
+        self._relogio_sombra = QTimer(self)
+        self._relogio_sombra.setSingleShot(True)
+        self._relogio_sombra.setInterval(ESPERA_SOMBRA_MS)
+        self._relogio_sombra.timeout.connect(self._sombra_em_dia)
+        for sinal in (v.modeloRecarregado, v.visibilidadeMudou, v.escopoMudou):
+            sinal.connect(self._sombra_envelheceu)
         if selecao_propria:
             v.elementoClicado.connect(self._clique_proprio)
             v.areaEscolhida.connect(self._area_propria)
@@ -1001,6 +1053,7 @@ class JanelaVista3D(QWidget):
             v.carregar(edificio, pavimento_id, modo="edificio")
             self.modelos.montar()
             self.camadas.montar()
+            self._assinatura_paineis = self._conteudo_dos_paineis()
         else:                                     # sem edifício: os painéis e botões dele saem
             for chave in self.SO_COM_EDIFICIO:
                 self.acoes_trilho[chave].setVisible(False)
@@ -1055,8 +1108,13 @@ class JanelaVista3D(QWidget):
         r = self.vista.renderer
         if hasattr(r, "definir_detalhe_bim"):
             if ligado:
+                if self._escuro_antes_do_bim is None:
+                    self._escuro_antes_do_bim = r.escuro
                 r.definir_fundo_escuro(False)
             r.definir_detalhe_bim(ligado)
+            if not ligado and self._escuro_antes_do_bim is not None:
+                r.definir_fundo_escuro(self._escuro_antes_do_bim)
+                self._escuro_antes_do_bim = None
         self.atualizar_sombra_bim()
         self._editor_bim_estilo(ligado)
 
@@ -1068,6 +1126,16 @@ class JanelaVista3D(QWidget):
             self.vista.desenhar()
 
     sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
+    _escuro_antes_do_bim: bool | None = None       # o fundo a devolver quando o estilo Detalhe BIM sair
+
+    def _sombra_envelheceu(self) -> None:
+        """O modelo ou o que está à mostra mudou: a sombra do Detalhe BIM se refaz pouco depois do último comando."""
+        if self.detalhe_bim() and self.sombra_bim:
+            self._relogio_sombra.start()
+
+    def _sombra_em_dia(self) -> None:
+        if not self.vista.fechada and self.detalhe_bim():
+            self.atualizar_sombra_bim()
 
     def atualizar_sombra_bim(self) -> None:
         from estructo_ui.vista3d import estilo_bim as eb
@@ -1636,6 +1704,10 @@ class JanelaVista3D(QWidget):
         self._salvar_caixa_criada = True
         self.vista.iniciar_caixa_livre()
 
+    def _caixa_livre_sem_salvar(self) -> None:
+        """A do menu não entra na lista, nem depois de uma «Nova caixa livre» cancelada no meio."""
+        self._salvar_caixa_criada = False
+
     def _caixa_livre_criada(self) -> None:
         if self._salvar_caixa_criada:
             self._salvar_caixa_criada = False
@@ -1739,6 +1811,7 @@ class JanelaVista3D(QWidget):
                                        escondidos_dos_grupos(self.grupos_3d, prismas, nomes))
         self.organizador.montar()
         self.vista.desenhar()
+        self._sombra_envelheceu()
 
     def _mudou_grupos(self, escolher: str | None = None) -> None:
         import copy
@@ -1881,7 +1954,11 @@ class JanelaVista3D(QWidget):
         self.modelos_ifc = copy.deepcopy(list(modelos))
         self._refazer_ifc()
 
+    _ifc_lidos: dict = {}      # id do modelo → (assinatura do arquivo, malhas); trocado inteiro, nunca alterado aqui
+
     def _refazer_ifc(self) -> None:
+        import os
+
         from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
         from estructo_ui.vista3d.modelos_ifc import CamadaIFC
         if self.camada_ifc is None:
@@ -1891,25 +1968,41 @@ class JanelaVista3D(QWidget):
             self.vista.escolha_ifc = self.camada_ifc.escolher
             self.vista.face_ifc = self.camada_ifc.face
             self.vista.aplicar_escolha_ifc = self.selecionar_ifc
-        itens, self.erros_ifc = [], {}
+        self.erros_ifc = {}
         geo = getattr(self, "georreferencia", None)
-        pedidos = [(m, self._caminho_ifc(m)) for m in self.modelos_ifc]
+
+        def assinatura(caminho):               # o que obriga a ler de novo: outro arquivo, regravado ou outra origem
+            try:
+                st = os.stat(caminho)
+            except OSError:
+                return None
+            return os.path.abspath(caminho), st.st_mtime_ns, st.st_size, geo
+        antes, self._ifc_lidos, pedidos = self._ifc_lidos, {}, []
+        for m in self.modelos_ifc:
+            caminho = self._caminho_ifc(m)
+            sinal = assinatura(caminho)
+            if sinal is not None and m.id in antes and antes[m.id][0] == sinal:
+                self._ifc_lidos[m.id] = antes[m.id]
+            else:
+                pedidos.append((m, caminho, sinal))
 
         def ler_todos():                       # fluidez (11/12/2026): o IFC grande levava até 35 s na linha da tela
             saida = []
-            for m, caminho in pedidos:
+            for m, caminho, sinal in pedidos:
                 try:
-                    saida.append((m, ler_ifc(caminho, geo), None))
+                    saida.append((m, sinal, ler_ifc(caminho, geo), None))
                 except ErroLeituraIFC as erro:
-                    saida.append((m, None, str(erro)))
+                    saida.append((m, sinal, None, str(erro)))
             return saida
         lidos = _em_segundo_plano(ler_todos, "Lendo os modelos IFC…", self) if pedidos else []
-        for m, malhas, erro in lidos:
+        for m, sinal, malhas, erro in lidos:
             if erro is None:
-                itens.append((m, malhas))
+                self._ifc_lidos[m.id] = (sinal, malhas)
             else:
                 self.erros_ifc[m.id] = erro
-        self.camada_ifc.definir(itens)
+        self.camada_ifc.definir([(m, self._ifc_lidos[m.id][1]) for m in self.modelos_ifc if m.id in self._ifc_lidos])
+        if self.selecao_ifc is not None and self.camada_ifc.destaque is None:
+            self.selecionar_ifc(None)          # a peça escolhida saiu com o arquivo de antes
         self.modelos.montar_ifc()
         self.vista.desenhar()
 
@@ -2088,7 +2181,8 @@ class JanelaVista3D(QWidget):
         if m is None:
             return False
         try:
-            ler_ifc(caminho, getattr(self, "georreferencia", None))
+            geo = getattr(self, "georreferencia", None)
+            _em_segundo_plano(lambda: ler_ifc(caminho, geo), "Lendo o modelo IFC…", self)
         except ErroLeituraIFC as erro:
             self.ultimo_erro_ifc = str(erro)
             return False
@@ -2104,6 +2198,8 @@ class JanelaVista3D(QWidget):
     def enquadrar_modelo(self, modelo_id: str | None) -> None:
         """Enquadra o IFC escolhido (pela caixa dele) ou, sem IFC, a estrutura."""
         from estructo.bim.leitura_ifc import ErroLeituraIFC, limites, ler_ifc
+        if self.editor_bim.travada:
+            return
         m = self._modelo(modelo_id) if modelo_id else None
         if m is None:
             self.vista.enquadrar(None)
@@ -2134,6 +2230,37 @@ class JanelaVista3D(QWidget):
         self.paineis.setVisible(marcado)
         if marcado:
             self.paineis.setCurrentIndex(indice)
+            if self._paineis_velhos:
+                self.paineis_em_dia()
+
+    # --- os painéis acompanham o modelo (26/12/2026) -------------------------------------------------------------
+    def _modelo_mudou(self) -> None:
+        if self.vista.cena.edificio is not None:
+            self._paineis_velhos = True
+            self._relogio_paineis.start()
+
+    def _conteudo_dos_paineis(self) -> tuple:
+        """O que as árvores Modelos e Camadas mostram: elementos, tipos, pavimentos e nomes."""
+        cena = self.vista.cena
+        e = cena.edificio
+        return (id(e), e.nome, tuple((p.id, p.nome, p.cota) for p in e.pavimentos), _nomes_rasos(e),
+                {i: frozenset((p.pavimento_id, p.tipo) for p in ps) for i, ps in cena.por_elemento.items()})
+
+    def paineis_em_dia(self) -> None:
+        """O volume e as cotas de Propriedades e as árvores Modelos e Camadas como o modelo está agora: eram os da abertura da
+        janela ou os de quando o elemento foi escolhido."""
+        if self.vista.fechada or self.vista.cena.edificio is None:
+            return
+        if self.propriedades.isVisible() and self.selecao_ifc is None:
+            self.propriedades.mostrar(self.vista.cena.selecao)
+        if not self.paineis.isVisible():
+            return                                    # refeitas quando o painel abrir
+        self._paineis_velhos = False
+        conteudo = self._conteudo_dos_paineis()
+        if conteudo != self._assinatura_paineis:
+            self._assinatura_paineis = conteudo
+            self.modelos.remontar()
+            self.camadas.montar()
 
     def mostrar_propriedades(self, mostrar: bool) -> None:
         self.propriedades.setVisible(mostrar)
@@ -2174,9 +2301,14 @@ class JanelaVista3D(QWidget):
             novos = frozenset({elemento})
         self.vista.selecionar(novos)
 
+    def enquadrar_selecao(self) -> None:
+        """Zoom na seleção (sem seleção, em tudo); com a vista do Detalhe BIM travada, a câmera fica parada."""
+        if not self.editor_bim.travada:
+            self.vista.enquadrar(self.vista.cena.selecao or None)
+
     def _atalhos(self) -> None:
         v = self.vista
-        for tecla, acao in (("Space", lambda: v.enquadrar(v.cena.selecao or None)),
+        for tecla, acao in (("Space", self.enquadrar_selecao),
                             ("Backspace", v.ocultar_selecao),
                             ("Shift+Backspace", v.isolar_selecao),
                             ("F11", lambda: self.botoes["tela_cheia"].toggle()),

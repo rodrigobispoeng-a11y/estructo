@@ -18,6 +18,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_apoios as ma
 from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -229,6 +230,7 @@ class Vista:
         self.x0, self.y0 = x0, y0
         self.oc = mv.Ocupado()
         self.com_ocultas = not d.escada
+        self.apoios: list = []                               # MET.37: [(lugar na folha, s na peça)] dos eixos dos apoios, fora de escala
 
     def p(self, s: float, w: float) -> tuple[float, float]:
         z = self.tr.lugar(s) - self.tr.lugar(self.tr.a) if self.sentido > 0 else self.tr.lugar(self.tr.b) - self.tr.lugar(s)
@@ -275,14 +277,16 @@ class Vista:
         (xa, ya), (xb, yb) = self.p(s0, w0), self.p(s1, w1)
         k = 1 if self.em_pe else 0
         passos = [[round(float(self.p(s, 0.0)[k]), 6), round(float(s), 2)] for s in (x for t in self.tr.fica for x in t)]
+        passos = sorted([*passos, *([round(float(x), 6), round(float(s), 2)] for x, s in self.apoios)]) if self.apoios else passos
         return {"caixa": [round(float(v), 5) for v in (min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))], "eixo": "y" if self.em_pe else "x", "k": 1.0,
-                "passos": passos if self.tr.cortes else []}
+                "passos": passos if self.tr.cortes or self.apoios else []}
 
     def projecao(self, nome: str, faixas) -> dict:
         """MET.30b: a vista inteira, para levar qualquer ponto do desenho à peça e de volta (`metalica_projecao`)."""
         v = self.do_editor()
         k = 1 if self.em_pe else 0
         passos = sorted([round(float(self.p(s, 0.0)[k]), 6), round(self.sentido * float(s), 2)] for s in (x for t in self.tr.fica for x in t))
+        passos = sorted([*passos, *([round(float(x), 6), round(float(s), 2)] for x, s in self.apoios)])
         return projecao(nome, self.direita, self.cima, (self.x0, self.y0), v["caixa"], faixas, eixo=v["eixo"], passos=passos)
 
     def pecas(self, soldas: dict) -> list[dict]:
@@ -847,8 +851,9 @@ def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
     linha = pe + (FOLGA_MARCAS_MM + (FILA_MM if tem_pontas(d) else 2.0)) * mm
     alto, desde = linha + FILA_MM * mm, len(f.objetos)
     e0, e1 = (xa - APOIO_MM * mm if folga[0] > 0.5 else xa), (xb + APOIO_MM * mm if folga[1] > 0.5 else xb)
-    for e, x, g in ((e0, xa, folga[0]), (e1, xb, folga[1])):
+    for e, x, g, s in ((e0, xa, folga[0], a - folga[0]), (e1, xb, folga[1], b + folga[1])):
         if g > 0.5:
+            v.apoios.append((e, s))
             p, q = sorted((e, x))
             mv.corrente(f, [p, q], linha, medidas={p: 0.0, q: g}, oc=v.oc)
         _tracejar(f, N_EIXO, (e, pe - 6.0 * mm), (e, alto + 1.2 * mm), TRACO_PONTO)
@@ -906,6 +911,15 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                 _marca_do_corte(v, c.plano, c.sentido, c.nome, *sorted((pe0 + s * 1.5 * mm, pe1 - s * 1.5 * mm)))
         vistas.append((v, qual))
         faixas.append([[desde, len(f.objetos)]])
+    montagem = d.vertical and not (d.simples or d.escada or simples)
+    if montagem:                                             # MET.37: a letra de cada face sobre a vista e, à esquerda, as elevações do pé e do topo
+        fora, alto = f.caixa()[0] - 3.0 * mm, max(v.p(d.acabado[1], 0.0)[1] for v, _q in vistas) + 11.0 * mm
+        for v, _q in vistas:
+            meio = v.x0 + sum(v.largura(d.perfis)) / 2000
+            f.texto(N_QUADRO, "FACE", (meio - 3.2 * mm, alto), alinhar="direita")
+            mpl.letra(f, (meio, alto), mpl.face_de(-v.para))
+        for (s, z), nome in zip(mpl.niveis(marca) or (), ("PÉ", "TOPO")):
+            mv.nivel_el(f, (fora, vistas[0][0].p(s, 0.0)[1]), z, nome, -1.0)
     for (v, qual), feitas in zip(vistas, faixas):
         desde = len(f.objetos)
         _marcas(v, qual == "alma")
@@ -934,6 +948,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
+    if montagem and any(hasattr(q, "origem") for m in o.f.pilares for q in m.pecas):
+        mpl.esquema(o, f, marca, (max(c[2] for c in caixas) if caixas else x1) + 6.0 * mm, y1)
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
@@ -953,7 +969,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             f.texto(N_QUADRO, linha, (x0, y0 - (4.0 + 3.6 * k) * mm), alinhar="esquerda")
             k += 1
     x0, y0, x1, y1 = f.caixa()
-    if tr.cortes:                                            # sem trecho interrompido, o desenho já mede a peça
+    if tr.cortes or folga:                                   # sem trecho interrompido, o desenho já mede a peça
         f.vistas += [v.do_editor() for v, _qual in vistas]
         f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
     simbolos = {} if simples else _soldas_do_editor(o, peca)

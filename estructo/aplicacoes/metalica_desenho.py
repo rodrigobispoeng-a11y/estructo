@@ -126,9 +126,10 @@ class Escolha:
 
 
 def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: dict | None = None,
-               modelo: str = "") -> tuple[list[dd.DocumentoDesenho], list[str]]:
+               modelo: str = "", norte: float = 0.0) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     """(os desenhos da estrutura metálica, na ordem das folhas, avisos). `escolha` None: a estrutura inteira, com as vistas marcadas para
-    emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`). `modelo`: a chave do pórtico de agora."""
+    emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`). `modelo`: a chave do pórtico de agora.
+    `norte`: o do projeto (rad, a partir de Y, horário), para o esquema de localização dos pilares."""
     f = fb.fabricacao(edificio, criterios)
     obra = montar(edificio, criterios, f, modelo)
     if obra is None:
@@ -136,6 +137,7 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     if obra.verificadas:
         f.avisos = [x for x in (*(x for x in f.avisos if x != fb.SEM_RESISTENCIA), lv.aviso(obra.verificadas)) if x]
     o = obra.o
+    o.norte = norte
     itens = inventario(obra)
     pedidos = [x for x in itens if escolha is None or x.nome in escolha.desenhos]
     docs = _montagem_pedida(obra, None if escolha is None else {x.nome for x in pedidos if x.grupo in (GRUPO_MONTAGEM, GRUPO_LIGACOES)})

@@ -713,7 +713,8 @@ def _metalicas(projeto, edificio, escolha=None):
         return [], []
     from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
     modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo,
+                         getattr(projeto, "norte", 0.0))
 
 
 def _muros(projeto, edificio, calculados=None):

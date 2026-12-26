@@ -366,6 +366,7 @@ class _Obra:
     eixos: list                   # (nome, ponto, direção)
     criterios: tuple = ()
     cena: object = None           # metalica_cena.Cena
+    norte: float = 0.0            # rad, a partir de Y, horário (Projeto.norte)
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
     def escala(self, nome: str, padrao: int) -> int:

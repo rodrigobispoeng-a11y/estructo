@@ -60,16 +60,16 @@ def flecha_do_balanco(q: float, c: float, vao: float, ei: float) -> float:
     return q * c ** 3 * (4 * vao + 3 * c) / (24 * ei)
 
 
-def peso_da_xadrez(v: dict) -> float:
+def peso_do_piso(v: dict) -> float:
     """kN/m²."""
     t = mp.espessura(v)
-    return ps.ChapaMetalica(espessura=t, xadrez=True).cheio * t / 1000 * PESO_ESPECIFICO
+    return (ps.ChapaMetalica(espessura=t, grade=v["grade"]) if v["piso"] == cj.DE_GRADE else ps.ChapaMetalica(espessura=t, xadrez=True)).cheio * t / 1000 * PESO_ESPECIFICO
 
 
 def pior_com_nervuras(fs, nervuras, v: dict, gamas: dict, balanco: bool = False) -> float:
     """O maior aproveitamento dos vãos entre vigas com estas nervuras ou, com `balanco`, o das bordas além da última viga, em que elas não ajudam."""
     metros2 = sum(f.largura * (f.b - f.a) for f in fs)
-    proprio = peso_da_xadrez(v) + sum((n.s1 - n.s0) * n.secao.area for n in nervuras) * PESO_ESPECIFICO / metros2
+    proprio = peso_do_piso(v) + sum((n.s1 - n.s0) * n.secao.area for n in nervuras) * PESO_ESPECIFICO / metros2
     return max((x.aproveitamento for x in da_peca(fs, v, v["permanente"], proprio, gamas, nervuras)[1] if x.combinacao.startswith("Balanço") == balanco), default=0.0)
 
 

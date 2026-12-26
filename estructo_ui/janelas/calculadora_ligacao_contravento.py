@@ -26,7 +26,8 @@ NOTA_DAS_BARRAS = {
     cv.POR_CHAPA: "Ângulo com a horizontal. A primeira diagonal passa inteira; a segunda é interrompida na chapa.",
     cv.POR_PARAFUSO: "Ângulo com a horizontal. As duas passam inteiras, costas com costas, com um parafuso no meio."}
 NOTA_CANTO = ("Contraventamento (D-3354): cada diagonal tem força só no eixo dela, positiva de tração, e a componente que ela põe na viga e no pilar tem de estar nos esforços deles. "
-              "A flambagem da chapa de nó supõe a diagonal presa para fora do plano; a da diagonal é conferida no dimensionamento dela.")
+              "A rigidez da ligação é medida sem a força das diagonais. A flambagem da chapa de nó supõe a diagonal presa para fora do plano; a da diagonal é conferida no dimensionamento dela.")
+NOTA_SEM_FORCA = "Diagonal sem força: {barras} em todos os casos. Digite a normal dela em «Casos de cálculo»; sem isso a ligação não foi conferida para o contraventamento."
 NOTA_CRUZAMENTO = ("Cruzamento (D-3354): cada diagonal leva a força dela de uma ponta à outra. O travamento que uma dá à outra na flambagem é conferido no dimensionamento das barras.")
 NOTA_REDONDA = ("Barra redonda (D-3355 e D-3356): só trabalha à tração. A resistência usual do esticador é 1,5 vez a carga de trabalho do forjado com garfo ou olhal (ASTM F1145): "
                 "confira a do fabricante. Confira também a rosca e o comprimento de aperto na montagem.")
@@ -160,6 +161,10 @@ class ContraventoDaLigacao:
         self._pontas[i] = (perfil, replace(q, esticador=self.esticador.isChecked(), **{k: v for k, v in campos.items() if v is not None}))
         self.secoes[REDONDA].layout_conteudo.itemAt(0).layout().setRowVisible(self.esticador_rd, self.esticador.isChecked())
 
+    def tirar(self, linha: int) -> None:
+        """A linha saiu da tabela: as pontas das de baixo sobem com elas."""
+        self._pontas = {i - (i > linha): q for i, q in self._pontas.items() if i != linha}
+
     def esquecer_pontas(self) -> None:
         """As usuais de novo."""
         self._pontas = {}
@@ -174,10 +179,7 @@ class ContraventoDaLigacao:
     def escrever(self, p: lt.Parametros) -> None:
         """Os campos de `p.contra` e as pontas das barras redondas, na ordem da tabela."""
         c = p.contra
-        self.com.blockSignals(True)
-        self.com.setChecked(c is not None and p.tipo != lt.CRUZAMENTO)
-        self.com.blockSignals(False)
-        if c is None:
+        if c is None:                                         # a escolha fica para quando o tipo voltar a receber as diagonais
             return
         for w, dado in ((self.apoio, c.apoio), (self.como, c.como), (self.diametro, c.furos.d), (self.aperto, c.furos.atrito)):
             w.blockSignals(True)
@@ -185,12 +187,18 @@ class ContraventoDaLigacao:
             w.blockSignals(False)
         if p.tipo == lt.CRUZAMENTO:
             return
+        self.marcar(True)
         self.classe.setCurrentText(c.furos.classe)
         for w, v in ((self.t, c.t), (self.perna, c.solda * RAIZ2), (self.entre_furos, c.entre_furos), (self.ponta, c.ponta), (self.folga, c.folga), (self.no_pilar, c.no_pilar),
                      (self.na_viga, c.na_viga), (self.canto, c.canto), (self.no_x, c.no_x), (self.no_z, c.no_z)):
             w.setValue(v)
         self._pontas = {i: (d.barra.secao.nome, replace(d.redonda)) for i, d in enumerate(p.diagonais) if d.redonda}
         self.listar_redondas([(i, d.barra.nome, d.barra.secao.nome) for i, d in enumerate(p.diagonais) if d.redonda])
+
+    def marcar(self, sim: bool) -> None:
+        self.com.blockSignals(True)
+        self.com.setChecked(sim)
+        self.com.blockSignals(False)
 
     def ligar(self, mudou, sugerir, ponta) -> None:
         """`mudou`: a entrada; `sugerir`: a escolha que pede outras medidas; `ponta`: a da barra redonda. Os outros números já avisam pela calculadora."""

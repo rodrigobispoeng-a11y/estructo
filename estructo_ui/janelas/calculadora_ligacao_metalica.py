@@ -1424,6 +1424,8 @@ class CalculadoraLigacaoMetalica(QWidget):
     def abrir_dados(self, p: lt.Parametros, limite: float, vao: float, exemplo: bool = False) -> None:
         """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços; com vigas dos dois lados, ficam à vista os da
         primeira. `limite` em % e `vao` em m."""
+        if p.contra is not None and p.outra is not None:
+            raise lm.LigacaoInvalida("o contraventamento ainda não se faz com viga dos dois lados do pilar")
         self._preenchendo = self._enquadrar = True
         self.livres.abrir(p)
         self._la, self._casos_la, self._no_outro = p.outra, [p.outra.casos.get(c, (0.0,) * 6) for c in p.casos] if p.outra is not None else [], False
@@ -1624,6 +1626,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _abrir_barras(self, p: lt.Parametros) -> None:
         """As diagonais de `p` na tabela, com os campos delas."""
+        self.contra.marcar(False)
         self.contra.escrever(p)
         self._trocar_barras()
         if p.diagonais:
@@ -1655,6 +1658,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self.barras.rowCount() > 1:
             i = self.barras.currentRow() if self.barras.currentRow() >= 0 else self.barras.rowCount() - 1
             self.barras.removeRow(i)
+            self.contra.tirar(i)
             self.casos.removeColumn(self.casos.columnCount() - self.barras.rowCount() - 1 + i)
             self._barras_mudaram()
 
@@ -2148,6 +2152,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self._com_contravento():
             notas.append(("", cx.NOTA_CANTO))
         if self._com_diagonais():
+            casos = list(self._casos().values())
+            if vazias := [d.barra.nome for d, *v in zip(self._diagonais(), *(c[-self.barras.rowCount():] for c in casos)) if not any(v)]:
+                notas.insert(0, ("", cx.NOTA_SEM_FORCA.format(barras=" e ".join(vazias))))
             pecas = [self._texto(self.barras, i, 4) for i in range(self.barras.rowCount())]
             if any(x.startswith("1") and x != cx.UMA_REDONDA for x in pecas):
                 notas.append(("", NOTA_UMA_PECA))

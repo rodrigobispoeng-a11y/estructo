@@ -110,6 +110,7 @@ class Tirante:
             r += [("Perfis", self.peca, replace(rosca, titulo="Ruptura na rosca da barra redonda")),
                   ("Perfis", self.peca, lig.Conferencia("Esticador", "", f, self.esticador, passos=(Passo("d", self.d, "mm"),)))]
         solda = lig.filete(f / 4, q.solda_comprimento, q.solda, 0.0, self.fw)
+        r.append(("Soldas", solda_da_redonda(self.barra), lig.conferir_perna(q.solda * math.sqrt(2) + 1e-9, min(q.t, self.d))))
         return [*r, ("Soldas", solda_da_redonda(self.barra), replace(solda, titulo="Solda da barra na chapa de ponta, um dos quatro cordões"))]
 
 
@@ -198,6 +199,8 @@ def nos(p: lt.Parametros) -> list[No]:
         raise LigacaoInvalida("o contraventamento pede o apoio num pilar, não noutra viga")
     if not p.diagonais:
         raise LigacaoInvalida("o contraventamento não tem diagonais")
+    if p.tipo == lt.BASE and p.pilar.cone and apoio(p) == lt.MESA:
+        raise LigacaoInvalida("a mesa do pilar de altura variável é inclinada, e a chapa do contraventamento ainda não a acompanha: ponha a chapa na alma do pilar")
     if len({d.barra.nome for d in p.diagonais} | {b.nome for b in (p.viga, p.pilar) if b}) < len(p.diagonais) + sum(b is not None for b in (p.viga, p.pilar)):
         raise LigacaoInvalida("há duas barras com o mesmo nome na ligação")
     if len({d.angulo > 0 for d in p.diagonais}) < len(p.diagonais):
@@ -263,6 +266,7 @@ def _placa(contorno) -> np.ndarray:
 def por(p: lt.Parametros, g: Ligacao) -> None:
     """As chapas de nó e as diagonais na ligação já montada. Os esforços delas vêm em `p.casos`, depois dos seis da viga ou do pilar."""
     b, q, c = Ligacao(casos=g.casos), _da_chapa(p), p.contra
+    _conferir_casos(p, 6)
     alma = apoio(p) == lt.ALMA
     if alma:
         reta = lt._reta(p.pilar.secao)
@@ -300,7 +304,14 @@ def por(p: lt.Parametros, g: Ligacao) -> None:
 
 
 def _da_diagonal(v, i: int) -> tuple[float, ...]:
-    return (float(v[i]) if i < len(v) else 0.0,)
+    return (float(v[i]),)
+
+
+def _conferir_casos(p: lt.Parametros, antes: int) -> None:
+    """A força que falta não vale zero: a diagonal passaria sem carga."""
+    for nome, v in p.casos.items():
+        if len(v) < antes + len(p.diagonais):
+            raise LigacaoInvalida(f"o caso «{nome}» não tem a força de todas as diagonais")
 
 
 def _barra(p: lt.Parametros, g: Ligacao, b: lt._NaChapa, chapa: str) -> None:
@@ -345,6 +356,7 @@ def montar_cruzamento(p: lt.Parametros, g: Ligacao) -> None:
             raise LigacaoInvalida("as barras redondas se cruzam sem ligação: escolha cantoneira ou perfil U")
         if um and d.pecas != 1:
             raise LigacaoInvalida("no cruzamento com um parafuso, cada diagonal tem uma peça só")
+    _conferir_casos(p, 0)
     a, b = p.diagonais
     entre = abs(a.angulo - b.angulo) % 180
     if min(entre, 180 - entre) < 2 * MENOR_ANGULO:
@@ -400,11 +412,12 @@ def _um_parafuso(p: lt.Parametros, q: lt.Parametros, g: Ligacao) -> None:
 # ------------------------------------------------------------------------------------------------ medidas usuais
 def ponta_usual(d: float) -> PontaDaRedonda:
     """Para a redonda de `d` mm: cordões que resistem à barra e chapa com a área dela."""
-    perna = 4.0 if d < 12 else 5.0 if d < 24 else 6.0
+    t = lt._chapa(max(8.0, d / 2))
+    perna = max(5.0 if d < 24 else 6.0, lig.perna_minima(min(t, d)))
     garganta = perna / math.sqrt(2)
     por_mm = 4 * lig.filete(0.0, 1.0, garganta, 0.0, 485.0).rd
     comp = max(50.0, 10.0 * math.ceil(lig.area_bruta(d) * 250 / GAMA_A1 / 1000 / por_mm / 10))
-    return PontaDaRedonda(largura=max(60.0, 10.0 * math.ceil((d + 45) / 10)), t=lt._chapa(max(8.0, d / 2)), solda_comprimento=comp, solda=garganta)
+    return PontaDaRedonda(largura=max(60.0, 10.0 * math.ceil((d + 45) / 10)), t=t, solda_comprimento=comp, solda=garganta)
 
 
 def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAPA, onde: str = lt.MESA) -> lt.Parametros:
@@ -416,6 +429,7 @@ def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAP
     s = p.pilar.secao if p.pilar else None
     c = Contravento(t=lt._chapa(max(8.0, 1.25 * max(espessuras))), furos=lt.Furacao(d), entre_furos=5.0 * math.ceil(3 * d / 5), ponta=5.0 * math.ceil(1.75 * d / 5),
                     como=como, apoio=onde)
+    c.solda = max(6.0, lig.perna_minima(c.t)) / math.sqrt(2)
     p = replace(p, diagonais=diagonais, contra=c)
     if p.tipo == lt.CRUZAMENTO:
         return p

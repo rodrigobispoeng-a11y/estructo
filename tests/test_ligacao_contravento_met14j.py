@@ -14,6 +14,7 @@ from estructo.aco import ligacao_guardada as lgd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
+from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 
 ACO, A36 = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0), lm.Aco("ASTM A36", 250.0, 400.0)
@@ -216,7 +217,7 @@ def test_resistencia_do_esticador_informada_vale():
     assert next(c.rd for _, _, c in t.verificar("A") if c.titulo == "Esticador") == 50.0
     d.redonda.esticador = False                             # sem esticador não há rosca
     t = lt.montar(_canto(d, casos=(0.0,) * 6 + (30.0,))).tirantes[0]
-    assert [c.titulo for _, _, c in t.verificar("A")][0] == "Escoamento da barra redonda" and len(t.verificar("A")) == 2
+    assert [c.titulo for _, _, c in t.verificar("A")][0] == "Escoamento da barra redonda" and len(t.verificar("A")) == 3
 
 
 # --- no projeto e no ajuste ------------------------------------------------------------------------------------------------
@@ -240,3 +241,52 @@ def test_o_ajuste_cresce_so_o_que_reprova():
     feitas = {m.o_que for m in a.mudancas}
     assert "Parafusos das diagonais" in feitas and "Parafusos" not in feitas and a.parametros.contra.furos.d > 15.0, (a.motivo, a.mudancas)
     assert a.parametros.furos == p.furos and p.contra.furos.d == 12.7
+
+
+# ------------------------------------------------------------------------------------------------ o que a revisão achou
+def _canto_topo(n: float):
+    p = cv.sugerir(lt.sugerir(lt.TOPO, lt.Barra("Viga", se.secao("W 310 × 38,7"), lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)),
+                              lt.Barra("Pilar", se.secao("HP 250 × 62,0"), lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0))),
+                   [lt.Diagonal(cv.barra("D1", 'L 2.1/2" × 1/4"', lm.Aco("ASTM A36", 250.0, 400.0)), 45, 3)])
+    p.casos, p.elemento = {"ELU 1": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0, n)}, 60.0
+    return p
+
+
+def test_rigidez_da_viga_nao_depende_da_forca_da_diagonal():
+    """A secante é ao momento: com ou sem a diagonal carregada, a mesma."""
+    a, b = (lm.calcular(lt.montar(_canto_topo(n))).casos[0].rigidez for n in (0.0, -60.0))
+    assert [q.barra for q in a] == [q.barra for q in b] and b[0].sj == pytest.approx(a[0].sj, rel=0.01)
+
+
+def test_caso_sem_a_forca_da_diagonal_e_recusado():
+    p = _canto_topo(0.0)
+    p.casos = {"ELU 1": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)}
+    with pytest.raises(lm.LigacaoInvalida, match="não tem a força"):
+        lt.montar(p)
+
+
+def test_base_de_altura_variavel_recusa_a_chapa_na_mesa_inclinada():
+    aco = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)
+    p = lt.sugerir(lt.BASE, None, lt.barra_do_perfil("Pilar", "IV 300/800 × 200 × 8 × 12,5", aco, 0, 6.0))
+    d = [lt.Diagonal(cv.barra("D1", 'L 2.1/2" × 1/4"', lm.Aco("ASTM A36", 250.0, 400.0)), 50, 3)]
+    with pytest.raises(lm.LigacaoInvalida, match="inclinada"):
+        cv.sugerir(p, d)
+    q = cv.sugerir(p, d, onde=lt.ALMA)
+    q.casos = {"ELU 1": (-300.0, 0.0, 0.0, 0.0, 0.0, 0.0, 60.0)}
+    assert lt.montar(q).pecas
+
+
+@pytest.mark.parametrize("d", list(cv.CARGA_DO_ESTICADOR))
+def test_perna_usual_no_rasgo_cumpre_a_minima(d):
+    """Tabela 10: até 6,35 mm, 3; até 12,5, 5; até 19, 6; acima, 8. Vale a mais fina das duas, a chapa de ponta ou a barra."""
+    q = cv.ponta_usual(d)
+    fina = min(q.t, d)
+    assert q.solda * 2 ** 0.5 >= (3 if fina <= 6.35 else 5 if fina <= 12.5 else 6 if fina <= 19 else 8) - 1e-9
+
+
+def test_ajuste_nao_confunde_os_parafusos_da_viga_com_os_da_diagonal():
+    p = _canto_topo(60.0)
+    p.diagonais[0].barra.nome = "V"
+    a = aj._Ajustador(p)
+    g = lt.montar(p)
+    assert {b.nome.startswith("V-"): a._dos_furos(b) for b in g.parafusos} == {True: "contra.furos", False: "furos"}

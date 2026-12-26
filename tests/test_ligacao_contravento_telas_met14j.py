@@ -225,3 +225,44 @@ def test_calcular_a_redonda_mostra_a_solda_do_rasgo_e_a_nota(calc):
     barra = next(i for i in range(c.resumo.rowCount()) if c.resumo.item(i, 0).text() == "Barra redonda e esticador")
     assert c.resumo.item(barra, 1).text() == "57,7 %"                                        # o esticador: 2,04 tf, os 20 kN na tela, são 20,006 kN; sobre 1,5 · 5.200 lbf = 34,696 kN
     assert any(t == cx.NOTA_REDONDA for _, t in c._notas) and any(t == cx.NOTA_CANTO for _, t in c._notas)
+
+
+def test_tirar_a_primeira_redonda_nao_troca_a_ponta_da_outra(calc):
+    c = calc
+    _tipo(c, lt.CHAPA_SIMPLES)
+    c.contra.com.setChecked(True)
+    c.acrescentar_barra()
+    for i in (0, 1):
+        c.barras.cellWidget(i, 4).setCurrentText(cx.UMA_REDONDA)
+    c.contra.qual.setCurrentIndex(0)
+    c.contra.esticador_rd.setValue(8.0)
+    c.contra.qual.setCurrentIndex(1)
+    c.contra.largura.setValue(100)
+    c.barras.setCurrentCell(0, 0)
+    c.tirar_barra()
+    q = c.dados().diagonais[0]
+    assert (q.barra.nome, q.redonda.largura, q.redonda.esticador_rd) == ("D2", 100.0, 0.0)
+
+
+def test_diagonal_sem_forca_e_avisada(calc):
+    c = calc
+    _tipo(c, lt.CHAPA_SIMPLES)
+    c.casos.item(0, 3).setText("-5")                                                         # digitado: a coluna nova nasce vazia
+    c.contra.com.setChecked(True)
+    c.elemento.setValue(60)
+    assert c.calcular(), c.erro.text()
+    assert any(t.startswith("Diagonal sem força: D1 em todos os casos") for _, t in c._notas)
+
+
+def test_a_escolha_fica_ao_passar_por_outro_tipo(calc):
+    c = calc
+    _tipo(c, lt.CHAPA_SIMPLES)
+    c.contra.com.setChecked(True)
+    _tipo(c, lt.CRUZAMENTO)
+    assert not c._com_contravento()
+    _tipo(c, lt.CHAPA_SIMPLES)
+    assert c.dados().contra is not None
+    outra = gd.ler({**gd.guardar(c.dados())})
+    outra.contra, outra.diagonais, outra.casos = None, [], {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
+    c.abrir_dados(outra, 5.0, 5.0)
+    assert c.dados().contra is None

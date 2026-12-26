@@ -303,7 +303,7 @@ class _Ajustador:
                                               entre_furos=max(c.entre_furos, 5.0 * math.ceil(3 * d / 5 - 1e-9))))
 
     def _dos_furos(self, b: lm.Parafuso) -> str:
-        return "contra.furos" if self.p.contra is not None and any(n.startswith(lt.CHAPA_DE_NO) or n.startswith(self.p.diagonais[0].barra.nome) for n in b.pecas) else "furos"
+        return "contra.furos" if self.p.tipo == lt.CRUZAMENTO or self.p.contra is not None and any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas) else "furos"
 
     def _redonda(self, v: lm.Verificacao, motivo: str) -> bool:
         """A chapa de ponta da barra redonda engrossa, e os cordões dela no rasgo ficam mais compridos."""
@@ -314,7 +314,9 @@ class _Ajustador:
         if "diagonais" in self.feitos:
             return True
         q, vezes = lista[i].redonda, v.conferencia.aproveitamento
-        if v.grupo == "Soldas":
+        if v.conferencia.titulo.startswith("Perna mínima"):
+            q = replace(q, solda=v.conferencia.rd / math.sqrt(2))
+        elif v.grupo == "Soldas":
             q = replace(q, solda_comprimento=10.0 * math.ceil(q.solda_comprimento * max(vezes, 1.05) / 10))
         else:
             acima = [t for t in lt.CHAPAS_COMERCIAIS if t > q.t + 0.05]
@@ -633,7 +635,7 @@ def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, st
         if campo == "diagonais":
             for x, y in zip(a, b):
                 lista += [Mudanca(f"{nome} da barra «{x.barra.nome}»", _mm(getattr(x.redonda, q)), _mm(getattr(y.redonda, q)), motivo)
-                          for q, nome in (("t", "Chapa de ponta"), ("solda_comprimento", "Solda no rasgo")) if x.redonda and getattr(x.redonda, q) != getattr(y.redonda, q)]
+                          for q, nome in (("t", "Chapa de ponta"), ("solda", "Garganta da solda no rasgo"), ("solda_comprimento", "Solda no rasgo")) if x.redonda and getattr(x.redonda, q) != getattr(y.redonda, q)]
         elif campo in ("furos", "contra.furos"):
             o_que = "Parafusos das diagonais" if campo != "furos" else "Chumbadores" if antes.tipo == lt.BASE else "Parafusos"
             if (a.d, a.classe) != (b.d, b.classe):

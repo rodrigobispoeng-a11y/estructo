@@ -752,8 +752,8 @@ def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
             r, L, mapa = levar(carga, modos=g.flambagem, sondas=SONDAS,
                                flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
                                avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
-            puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga]
-            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento and rigidez else []
+            puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga if x.barra not in g.contraventos]          # o giro que a diagonal causa não é o do momento
+            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante or len(puro) < len(carga) else r.trajeto) if com_momento and rigidez else []
             vm, eps = _nos_elementos(g, r)
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,

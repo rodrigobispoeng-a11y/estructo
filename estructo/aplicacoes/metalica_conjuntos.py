@@ -63,6 +63,7 @@ ENTRE_DEGRAUS = 80.0            # mm: referências mais perto do que isto, na es
 MESMO_GRUPO = 300.0              # mm: chapas e furos do mesmo corte
 ES, EU, EV = np.eye(3)
 FILA_MM = 7.0                    # entre as filas de cotas
+FOLGA_MM = 1.0                   # a linha de chamada da cota para antes do desenho (Eng. Rodrigo, 26/12/2026)
 
 
 # --- a peça -----------------------------------------------------------------------------------------------------------
@@ -574,15 +575,15 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     n = 0
     if hs:
         n += 1
-        mv.corrente(f, [X(u) for u in _unicos([u0, u1, *hs])], alto + n * FILA_MM * mm, pes={X(u): Y(w1) for u in _unicos([u0, u1, *hs])}, oc=oc)
+        mv.corrente(f, [X(u) for u in _unicos([u0, u1, *hs])], alto + n * FILA_MM * mm, pes={X(u): alto + FOLGA_MM * mm for u in _unicos([u0, u1, *hs])}, oc=oc)
     extremos = _unicos([caixa[0], *(perfil[:, 0].min(), perfil[:, 0].max()), caixa[2]])
-    mv.corrente(f, [X(u) for u in extremos], alto + (n + 1) * FILA_MM * mm, pes={X(u): alto + 0.8 * mm for u in extremos}, oc=oc)
+    mv.corrente(f, [X(u) for u in extremos], alto + (n + 1) * FILA_MM * mm, pes={X(u): alto + FOLGA_MM * mm for u in extremos}, oc=oc)
     n = 0
     if vs_:
         n += 1
-        mv.corrente(f, [Y(w) for w in _unicos([w0, w1, *vs_])], esq - n * FILA_MM * mm, em_pe=True, pes={Y(w): X(u0) for w in _unicos([w0, w1, *vs_])}, oc=oc)
+        mv.corrente(f, [Y(w) for w in _unicos([w0, w1, *vs_])], esq - n * FILA_MM * mm, em_pe=True, pes={Y(w): esq - FOLGA_MM * mm for w in _unicos([w0, w1, *vs_])}, oc=oc)
     extremos = _unicos([caixa[1], *(perfil[:, 1].min(), perfil[:, 1].max()), caixa[3]])
-    mv.corrente(f, [Y(w) for w in extremos], esq - (n + 1) * FILA_MM * mm, em_pe=True, pes={Y(w): esq - 0.8 * mm for w in extremos}, oc=oc)
+    mv.corrente(f, [Y(w) for w in extremos], esq - (n + 1) * FILA_MM * mm, em_pe=True, pes={Y(w): esq - FOLGA_MM * mm for w in extremos}, oc=oc)
     # as marcas das chapas do grupo
     ditas: dict[str, list] = {}
     for k, nome in zip(d.corpos, d.nomes):
@@ -707,16 +708,17 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
         k = folga_marcas * mm
+        fora0, fora1 = pe0 + s * FOLGA_MM * mm, pe1 - s * FOLGA_MM * mm
         texto = "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
         if total:
-            _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), pe0, texto)
-            _fila(v, d.do_perfil, pe0 + s * k, pe0)
+            _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), fora0, texto)
+            _fila(v, d.do_perfil, pe0 + s * k, fora0)
         else:
-            _fila(v, d.do_perfil, pe0 + s * k, pe0, texto)
+            _fila(v, d.do_perfil, pe0 + s * k, fora0, texto)
         n, quantas = 0, (len(dos_furos) > 2) + (len(refs) > 2)
         for fila in (dos_furos, refs):
             if len(fila) > 2:
-                _fila(v, fila, pe1 - s * (k + ao_lado + n * FILA_MM * mm), pe1, acumuladas=quantas == 1, sentido=-s)
+                _fila(v, fila, pe1 - s * (k + ao_lado + n * FILA_MM * mm), fora1, acumuladas=quantas == 1, sentido=-s)
                 n += 1
         if n > 1:
             _fila(v, _unicos([*dos_furos, *refs]), pe1 - s * (k + ao_lado + n * FILA_MM * mm), pe1 - s * (k + ao_lado + (n - 0.4) * FILA_MM * mm), acumuladas=True, sentido=-s)
@@ -849,7 +851,8 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     def fila(valores, onde, pe, em_pe, acumular):
         vs_ = _unicos(valores)
         pos = {f.p((v, v))[1 if em_pe else 0]: v for v in vs_}
-        mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: pe for q in pos}, oc=oc, medidas=pos)
+        fora = pe + math.copysign(FOLGA_MM * mm, onde - pe)
+        mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: fora for q in pos}, oc=oc, medidas=pos)
         if not acumular:
             return
         s, desde = -1.0 if em_pe else 1.0, len(f.objetos)
@@ -885,8 +888,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(FILA_MM * 1.6 * mm, y0 - (12.0 + FILA_MM) * mm - ks * q[:, 1].max() / 1000.0, ks)
         f.anel(N_CHAPA, dobra)
         (a, b), (p0, p1) = f.p((0, 0)), f.p(tuple(q.max(0)))
-        mv.corrente(f, [a, p0], p1 + FILA_MM * mm, pes={a: p1, p0: p1}, medidas={a: 0.0, p0: float(q[:, 0].max())})
-        mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: a, p1: a}, medidas={b: 0.0, p1: float(q[:, 1].max())})
+        cima, esq = p1 + FOLGA_MM * mm, a - FOLGA_MM * mm
+        mv.corrente(f, [a, p0], p1 + FILA_MM * mm, pes={a: cima, p0: cima}, medidas={a: 0.0, p0: float(q[:, 0].max())})
+        mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: esq, p1: esq}, medidas={b: 0.0, p1: float(q[:, 1].max())})
         f.em(0.0, 0.0)
     descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra or getattr(c, "dobras", ()) else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)

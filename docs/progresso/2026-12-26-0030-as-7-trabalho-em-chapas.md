@@ -13,6 +13,9 @@
   forma dobrada. Chapas iguais, viradas ou giradas, têm a mesma marca.
 - Nove comandos da IA, de `dividir_chapas` a `ampliar_chapas`.
 
+**Ajuste pedido pelo Eng. Rodrigo (26/12/2026):** a linha de chamada da cota para 1 mm (no papel) antes do desenho, nas folhas das chapas, na seção da dobra, nos
+conjuntos soldados e nos cortes deles (`FOLGA_MM`). As outras folhas da metálica já tinham a folga.
+
 **Testes:** `tests/test_trabalho_em_chapas_as7.py` (contas à mão da linha média, dos cantos e dos furos) e `tests/test_chapas_na_tela_as7.py`.
 
 **Pendências:** ok visual. AS.7b: furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção do desenho com dobras

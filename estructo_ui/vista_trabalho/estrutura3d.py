@@ -390,6 +390,7 @@ class Modo3D:
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
+        self.vai_ao_grupo = ""
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
             return

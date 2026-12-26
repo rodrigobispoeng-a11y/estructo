@@ -137,3 +137,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `medir_layers.py`: ligar e desligar layers no modelador e na Estrutura 3D (MT.2).
 - `medir_3d_apos_comando.py`: do comando de mover um pilar até o 3D do modelador em dia, num galpão metálico; o Render do VTK fica de fora (MT.2a).
 - `medir_pre_moldado.py`: comandos na laje alveolar e na laje π, com muitas lajes por pavimento (MT.2b).
+- `apoio_pilares_trabalho_gre.py`: pilares de compatibilização, tirantes e de tração no TQS, com o apoio e a força de cada um na grelha e o papel no LDF (VI.11j2).
+- `barras_perto_do_ponto_por.py`: barras do pórtico do TQS (com os esforços de um caso) e do Estructo perto de um ponto da planta (VI.11j2).

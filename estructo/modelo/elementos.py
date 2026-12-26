@@ -3512,7 +3512,20 @@ def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:
     if faixa is None or not faixa[0] - pg.TOL <= pavimento.cota <= faixa[1] + pg.TOL:
         return False
     na_base = abs(pavimento.cota - faixa[0]) <= pg.TOL
-    return not (na_base and pilar.nasce_em in ("Viga", "Laje"))
+    return not (na_base and pilar.nasce_em in ("Viga", "Laje")) or pendura_a_viga(pilar)
+
+
+def pendura_a_viga(pilar: Pilar) -> bool:
+    """D-3853: o pilar que trabalha à tração (TRACAO ou TIRANTE do LDF do TQS) e nasce em viga: a viga de baixo se
+    apoia nele, e a de cima, em que ele morre, o recebe (D-1624/D-1847)."""
+    return pilar.nasce_em == "Viga" and pilar.trabalho in (TRABALHO_PILAR[1], TRABALHO_PILAR[3])
+
+
+def so_compatibiliza(pavimento, pilar: Pilar) -> bool:
+    """D-3133/D-3852: o pilar de compatibilização não apoia a planta em que morre, a não ser que uma viga dela o tenha
+    como apoio escolhido (`Viga.apoios`), como no TQS: no LDF da OBRA-3 remontada a V312 e a V315 listam «34P108» e a
+    grelha apoia nele; na OBRA-13 a V207 o recebe («16RP901») e a grelha não apoia. Quem chama confere que ele morre ali."""
+    return pilar.trabalho == TRABALHO_PILAR[2] and not any(pilar.id in (v.apoios or ()) for v in pavimento.vigas)
 
 
 def validar_relacoes(edificio, base: str) -> list:

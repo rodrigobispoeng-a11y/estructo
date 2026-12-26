@@ -19,7 +19,8 @@ ESBELTO = "Ue 300 × 85 × 25 × 2,00"
 
 
 def _wef_a_mao(s, fy: float) -> float:
-    """m³, 9.8.2.1-b: λp = √(W·fy/Ml) e Wef = W·(1 − 0,22/λp)/λp acima de 0,673, com Ml das faixas finitas da seção (9.8.2.1-b)."""
+    """m³, 9.8.2.1-b: λp = √(W·fy/Ml) e Wef = W·(1 − 0,22/λp)/λp acima de 0,673, para U, Ue e caixões (Wc = W).
+    Ml vem das faixas finitas do programa, que têm o oráculo delas em `tests/test_faixas_finitas*`; aqui só a conta do Wef é independente."""
     tensao_critica = min(do.criticos(do._dobrada(s), lado).local.fator for lado in ("x+", "x-"))      # noqa: SLF001
     lam = math.sqrt(fy / tensao_critica)
     return s.wx if lam <= 0.673 else s.wx * (1 - 0.22 / lam) / lam
@@ -46,7 +47,7 @@ def test_m0_da_interacao_e_o_da_secao_efetiva():
     assert [p.simbolo for p in soma.passos] == ["M0,rd", "Msd/M0,rd", "Vsd/Vrd"]
 
 
-def test_o_edificio_e_a_calculadora_usam_o_mesmo_m0():
+def test_m0_bate_com_a_conta_a_mao_no_catalogo():
     for p in [p for p in pf.catalogo().values() if p.familia in pf.DOBRADOS][::25]:
         s = sc.secao(p.nome)
         assert ve._m0_dobrado(s, CF30) == pytest.approx(_wef_a_mao(s, CF30.fy) * CF30.fy / 1.10 * 1e3, rel=1e-6)      # noqa: SLF001

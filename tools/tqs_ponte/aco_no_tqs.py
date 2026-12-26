@@ -125,24 +125,36 @@ def _rodar(programa: Path, pasta: Path, entrada=subprocess.DEVNULL, saida=subpro
     return subprocess.run([str(programa)], cwd=pasta, stdin=entrada, stdout=saida, startupinfo=info, timeout=ESPERA, check=False).returncode
 
 
-def formas(pasta_tqs, plantas: list[str], perfis: list[dict], programas: Path, rodar=_rodar) -> str | None:
-    """As fôrmas de cada planta com as tabelas do aço, no lugar da etapa de plantas do lote. Devolve o erro, ou None."""
-    for planta in plantas:
-        pasta = Path(pasta_tqs) / planta
-        ldf = pasta / f"{planta}.LDF"
-        desde = time.time() - 2.0
+def formas(pasta_tqs, plantas: list[str], completar, programas: Path, rodar=_rodar, depois_da_extracao=None) -> str | None:
+    """As fôrmas de cada planta no lugar da etapa de plantas do lote, com o LDF completado por `completar(planta, texto)` (as tabelas do
+    aço, a escada). `depois_da_extracao()`, se vier, corre com todas as plantas extraídas e nenhuma processada. Devolve o erro, ou None."""
+    passos = (_extrair, _processar_formas)
+    ordem = ([(p, f) for p in plantas for f in passos] if depois_da_extracao is None else
+             [*((p, _extrair) for p in plantas), (None, None), *((p, _processar_formas) for p in plantas)])
+    for planta, passo in ordem:
         try:
-            rodar(programas / "FXEXTME.EXE", pasta)          # sai com código de erro mesmo depois de gravar o LDF
-            if not ldf.is_file() or ldf.stat().st_mtime < desde:
-                return f"{planta}: o TQS não gravou o LDF da planta (FXEXTME)"
-            novo = completar_ldf(ldf.read_bytes().decode("cp1252"), perfis)
-            ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
-            lst = pasta / f"{planta}.LST"
-            with ldf.open("rb") as entrada, lst.open("wb") as saida:
-                rodar(programas / "FXFORMAS.EXE", pasta, entrada, saida)
-        except (OSError, ValueError, subprocess.TimeoutExpired) as falha:
-            return f"{planta}: {falha}"
-        erros = [x.strip() for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
-        if erros:
-            return f"{planta}: o TQS recusou a planta (FXFORMAS): {'; '.join(erros[:5])}"
+            erro = depois_da_extracao() if passo is None else passo(Path(pasta_tqs) / planta, completar, programas, rodar)
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as falha:
+            erro = str(falha)
+        if erro:
+            return f"{planta}: {erro}" if planta else erro
     return None
+
+
+def _extrair(pasta: Path, completar, programas: Path, rodar) -> str | None:
+    ldf = pasta / f"{pasta.name}.LDF"
+    desde = time.time() - 2.0
+    rodar(programas / "FXEXTME.EXE", pasta)          # sai com código de erro mesmo depois de gravar o LDF
+    if not ldf.is_file() or ldf.stat().st_mtime < desde:
+        return "o TQS não gravou o LDF da planta (FXEXTME)"
+    novo = completar(pasta.name, ldf.read_bytes().decode("cp1252").replace("\r\n", "\n"))
+    ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
+    return None
+
+
+def _processar_formas(pasta: Path, _completar, programas: Path, rodar) -> str | None:
+    lst = pasta / f"{pasta.name}.LST"
+    with (pasta / f"{pasta.name}.LDF").open("rb") as entrada, lst.open("wb") as saida:
+        rodar(programas / "FXFORMAS.EXE", pasta, entrada, saida)
+    erros = [x.strip() for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
+    return f"o TQS recusou a planta (FXFORMAS): {'; '.join(erros[:5])}" if erros else None

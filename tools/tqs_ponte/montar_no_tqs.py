@@ -609,6 +609,28 @@ def _aco():
     return aco_no_tqs
 
 
+def _escada():
+    aqui = str(Path(__file__).resolve().parent)
+    if aqui not in sys.path:
+        sys.path.insert(0, aqui)
+    import escadas_no_tqs
+    return escadas_no_tqs
+
+
+def _completar_ldf(dados: dict, perfis: list[dict], com_escada: list[tuple[int, dict]]):
+    """O que entra no texto de cada planta entre a extração e as fôrmas: as tabelas do aço (MET.21d) e a escada inteira (D-3871)."""
+    escadas = {p["nome"]: (indice, p) for indice, p in com_escada}
+
+    def completar(planta: str, texto: str) -> str:
+        if perfis:
+            texto = _aco().completar_ldf(texto, perfis)
+        if planta in escadas:
+            indice, p = escadas[planta]
+            texto = _escada().completar_ldf(texto, p, indice)
+        return texto
+    return completar
+
+
 def _perfis(dados: dict) -> list[dict]:
     tem = any(v.get("perfil") for p in dados["plantas"] for v in p["vigas"]) or any(
         lc.get("perfil") for p in dados.get("pilares", ()) for lc in p["lances"])
@@ -649,7 +671,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     for i, p in enumerate(dados["plantas"]):
         # PB.6 (D-1174): níveis auxiliares do Estructo = pisos auxiliares (PAX) da planta no TQS. Hipótese: o PAX n do
         # elemento (`auxiliaryFloor`, o «PAX n» do LDF) é o índice n − 1 da lista de rebaixos (m) da planta
-        if p.get("niveis_auxiliares"):
+        if p.get("niveis_auxiliares") and not p.get("escadas_ldf"):          # os da escada inteira entram depois (D-3871)
             ops.append(("pisos_auxiliares", i, p["nome"],
                         tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
         if p.get("protendido"):
@@ -2661,11 +2683,13 @@ def main(argv=None) -> int:
     erro = inserir_estacas(TQSBuild, nome, pasta_tqs, ests) if ests else None
     if args.processar and not erro:
         print("processando no TQS (lote)...")
-        if perfis := _perfis(dados):
+        perfis, com_escada = _perfis(dados), _escada().plantas_com_escada(dados)
+        if perfis or com_escada:
             with _vigia(pasta_tqs):
-                erro = _aco().formas(pasta_tqs, [p["nome"] for p in dados["plantas"]], perfis,
-                                     _aco().pasta_dos_programas(sys.executable, TQSExec.__file__))
-        opcoes = {k: True for k, v in (("vigas_grelha", args.vigas_grelha), ("plantas_prontas", perfis)) if v}
+                erro = _aco().formas(pasta_tqs, [p["nome"] for p in dados["plantas"]], _completar_ldf(dados, perfis, com_escada),
+                                     _aco().pasta_dos_programas(sys.executable, TQSExec.__file__),
+                                     **({"depois_da_extracao": lambda: _escada().gravar_pisos(TQSBuild, nome, dados)} if com_escada else {}))
+        opcoes = {k: True for k, v in (("vigas_grelha", args.vigas_grelha), ("plantas_prontas", perfis or com_escada)) if v}
         erro = erro or processar(TQSExec, nome, pasta_tqs, **opcoes)
         for aviso in conferir_estacas(pasta_tqs, ests) if ests else ():
             print("AVISO:", aviso)

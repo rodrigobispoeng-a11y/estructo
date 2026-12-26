@@ -255,6 +255,9 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
     perfis = aq.perfis_do_pacote(pacote(edificio()))
     chamadas = []
 
+    def completar(_planta, texto):
+        return aq.completar_ldf(texto, perfis)
+
     def rodar(programa, pasta, entrada=None, saida=None):
         chamadas.append((programa.name, pasta.name))
         if programa.name == "FXEXTME.EXE":
@@ -265,11 +268,11 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
         return 1
     for n in ("Fundação", "Cobertura", "Ruim"):
         (tmp_path / n).mkdir()
-    assert aq.formas(tmp_path, ["Fundação", "Cobertura"], perfis, tmp_path, rodar) is None
+    assert aq.formas(tmp_path, ["Fundação", "Cobertura"], completar, tmp_path, rodar) is None
     assert chamadas == [(x, n) for n in ("Fundação", "Cobertura") for x in ("FXEXTME.EXE", "FXFORMAS.EXE")]
-    assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], perfis, tmp_path, rodar)
+    assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], completar, tmp_path, rodar)
     os.utime(tmp_path / "Cobertura" / "Cobertura.LDF", (1, 1))                 # o LDF de uma rodada antiga não serve
-    assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)
+    assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], completar, tmp_path, lambda *a: 1)
 
 
 # --- achados da revisão -----------------------------------------------------------------------------------------------

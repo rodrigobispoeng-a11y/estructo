@@ -9,7 +9,7 @@ Sinais: x para quem sobe, y para a direita dele, z para cima. Forças em kN, com
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -269,7 +269,7 @@ def solda_no_montante(titulo: str, q, s: SecaoAco, plana: float, perna: float, f
 
 def parede_do_montante(titulo: str, f: np.ndarray, s: SecaoAco, face: float, t: float, fy: float, n: float) -> Conferencia:
     """A parede do montante sob um tubo soldado nela em esquadro: nó T da EN 1993-1-8:2005, 7.5.2 (Tabelas 7.11 e 7.14; tubo redondo: 7.5.2.1(4), π/4),
-    com γa1. `face`: largura da parede em que o tubo chega; `n`: tensão no montante sobre fy. Linhas de `f` como em `do_tubo`."""
+    com γa1; conferida com o guia da Tata Steel (D-3712). `face`: largura da parede em que o tubo chega; `n`: tensão no montante sobre fy. Linhas de `f` como em `do_tubo`."""
     b0, t0, b1, h1 = 1000 * face, 1000 * t, 1000 * s.b, 1000 * s.h
     beta, eta = b1 / b0, h1 / b0
     b = min(beta, 0.85)                                      # acima disso a face já não governa, e sim as paredes de lado
@@ -286,6 +286,19 @@ def parede_do_montante(titulo: str, f: np.ndarray, s: SecaoAco, face: float, t: 
     return Conferencia(titulo, "EN 1993-1-8, 7.5.2", float(soma[k]), 1.0, "", passos=(
         ba.Passo("N", abs(f[k, 0]), "kN"), ba.Passo("M na vertical", abs(f[k, 4]), "kN·m"), ba.Passo("M de lado", abs(f[k, 5]), "kN·m"), ba.Passo("β", beta, ""),
         ba.Passo("kn", kn, ""), ba.Passo("NRd", nr, "kN"), ba.Passo("MRd na vertical", mi, "kN·m"), ba.Passo("MRd de lado", mo, "kN·m")))
+
+
+def so_reprova(perfis: list, tubo: str, falta) -> list:
+    """As fórmulas da parede dos tubos vêm de um guia publicado, mas sem exemplo resolvido que as confira com momento (D-3712): elas reprovam a escada e
+    nunca dizem que ela atende. A que passa sai do resultado e vira aviso, com o número. `perfis`: `PerfilVerificado` da escada."""
+    def da_parede(v):
+        return v.nome.startswith(("Parede do ", "Punção na parede do ")) and v.aproveitamento <= 1.0
+    fora = [v for p in perfis for v in p.verificacoes if da_parede(v)]
+    if fora:
+        pior = max(fora, key=lambda v: v.aproveitamento)
+        falta(f"parede do {tubo} nas soldas, não verificada: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
+              "mas a fórmula ainda não foi conferida com um exemplo resolvido")
+    return [replace(p, verificacoes=tuple(v for v in p.verificacoes if not da_parede(v))) for p in perfis]
 
 
 # --- fixações ---------------------------------------------------------------------------------------------------------
@@ -404,7 +417,7 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
     if s.arcos:
         x = por_id[c.criadas["AR1"]]
         saida.append(PerfilVerificado(x.id, f"{c.nome}-gaiola", TIPO, x.descricao.partition(", L")[0], chapa.nome, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(por[ARCO])))
-    return saida
+    return so_reprova(saida, "montante", falta)
 
 
 def _como_na_macro(c, feitas, por_id) -> bool:

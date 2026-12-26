@@ -487,6 +487,7 @@ def _ligar(cena: Cena) -> None:
         b.pecas = vistos
 
 
+LONGE_DO_EIXO = 1000.0                    # mm do parafuso ao eixo do pilar
 NO_PILAR, NA_VIGA, NO_POSTE, EMENDA = "pilar", "viga", "poste", "emenda"
 
 
@@ -568,8 +569,8 @@ def _da_ponta(p: Peca, ponto) -> float:
 
 
 def _de_apoio(p: Peca, ponto) -> tuple:
-    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro."""
-    return p.elemento != pd.PILAR, _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
+    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro. O pilar que chega pela viga soldada nele, longe do eixo, não apoia."""
+    return p.elemento != pd.PILAR or float(np.linalg.norm(p.local(ponto)[1:])) > LONGE_DO_EIXO, _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
 
 
 def _por_lugar(itens, apoio: Peca) -> list:

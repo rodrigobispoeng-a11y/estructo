@@ -2296,6 +2296,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         *pontas,
         Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d
                     ajuda="A macro que criou a barra. Os parâmetros dela mudam na vista de trabalho, com um clique na barra"),
+        Propriedade("conjunto", "Conjunto", "Identificação", CALCULADO, calcular=lambda o: o.get("conjunto"),       # MET.25
+                    ajuda="As peças soldadas na fábrica com esta. «Peça individual» sai sozinha"),
         Propriedade("comprimento", "Comprimento", "Pontas", CALCULADO, calcular=lambda o: o.get("comprimento")),
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
@@ -2329,6 +2331,8 @@ class AtributosBarraMetalica:
             return f"{formatar_numero(self.obj.comprimento, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
+        if chave == "conjunto":
+            return _conjunto_da_peca(self.edificio, self.obj.id)
         if chave == "macro":
             from estructo.modelo.conjuntos_metalicos import da_barra
             macro = da_barra(self.edificio, self.obj.id)
@@ -2355,6 +2359,139 @@ class AtributosBarraMetalica:
                 alterados += cm.alterar(edificio, o.obj.id, **campos).alterados
         nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} barras"
         return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
+
+
+class _DetalheMetalico:
+    """MET.25: adaptador da chapa e do grupo de parafusos; aplica pelo comando de domínio, uma ação só no Ctrl+Z."""
+    dominio = True
+    campo, plural = "", ""
+
+    def __init__(self, objeto, edificio) -> None:
+        self.obj, self.edificio = objeto, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in getattr(self.edificio, self.campo)]
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    @classmethod
+    def comando(cls, edificio, objetos, alteracoes: dict):
+        from estructo.modelo import comandos as cm
+        alterados = []
+        for o in objetos:
+            if campos := o.campos_de(alteracoes):
+                alterados += cm.alterar(edificio, o.obj.id, **campos).alterados
+        nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} {cls.plural}"
+        return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
+
+
+def _conjunto_da_peca(edificio, ident: str) -> str:
+    """«Soldada em P1, com 3 peças» ou «Peça individual»."""
+    from estructo.modelo import pecas_soldadas as ps
+    c = ps.conjunto_da(edificio, ident)
+    if c is None:
+        return "Peça individual"
+    principal = ps.pecas(edificio)[c.principal][1].nome
+    return f"{len(c.ids)} peças, principal {principal}"
+
+
+def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
+    from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
+    from estructo.aco.materiais import ACOS
+    from estructo.modelo.pecas_soldadas import POSICOES
+    aviso = "" if all(o.retangular for o in objetos) else "Chapa por contorno: as medidas da caixa"
+    lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
+             Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
+             for c, r in (("largura", "Largura"), ("altura", "Altura"))]
+    return DescricaoObjeto("Chapa metálica", "chapa_metalica", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
+                    ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
+        *lados,
+        Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in ACOS), *(o.obj.aco for o in objetos))))),
+        Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
+        Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
+        Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
+        Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
+        Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto"))))
+
+
+class AtributosChapaMetalica(_DetalheMetalico):
+    tipo_titulo = "Chapa metálica"
+    campo, plural = "chapas_metalicas", "chapas"
+
+    @property
+    def retangular(self) -> bool:
+        xs, ys = (sorted({round(p[k], 5) for p in self.obj.contorno}) for k in (0, 1))
+        return len(self.obj.contorno) == 4 and len(xs) == len(ys) == 2
+
+    def _lado(self, chave: str) -> float:
+        cs = [p[("largura", "altura").index(chave)] for p in self.obj.contorno]
+        return round(1000.0 * (max(cs) - min(cs)), 3)
+
+    def texto_do_lado(self, chave: str) -> str:
+        from estructo.unidades import formatar_numero
+        return f"{formatar_numero(self._lado(chave), 1)} mm"
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.geometria.pecas_de_aco import furos_da_chapa
+        from estructo.modelo import pecas_soldadas as ps
+        from estructo.unidades import formatar_numero
+        if chave in ("largura", "altura"):
+            return self._lado(chave)
+        if chave == "massa":
+            return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
+        if chave == "furos":
+            return str(len(furos_da_chapa(self.edificio, self.obj)) or "—")
+        if chave == "classe":
+            return ps.classe(self.edificio, self.obj.id)
+        if chave == "conjunto":
+            return _conjunto_da_peca(self.edificio, self.obj.id)
+        return getattr(self.obj, chave, padrao)
+
+    def campos_de(self, alteracoes: dict) -> dict:
+        campos = {c: v for c, v in alteracoes.items() if c in ("nome", "espessura", "aco", "posicao")}
+        if self.retangular and {"largura", "altura"} & set(alteracoes):
+            # cresce para os dois lados: a chapa fica com o centro no lugar
+            k = [alteracoes.get(c, self._lado(c)) / self._lado(c) for c in ("largura", "altura")]
+            meio = [(min(p[i] for p in self.obj.contorno) + max(p[i] for p in self.obj.contorno)) / 2 for i in (0, 1)]
+            campos["contorno"] = [tuple(round(meio[i] + (p[i] - meio[i]) * k[i], 6) for i in (0, 1)) for p in self.obj.contorno]
+        return campos
+
+
+def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.modelo.ligacoes_modelo import CLASSES, CLASSES_DE_CHUMBADOR
+    prontas = CLASSES_DE_CHUMBADOR if all(o.obj.chumbador for o in objetos) else CLASSES
+    classes = dict.fromkeys((*prontas, *(o.obj.classe for o in objetos)))
+    return DescricaoObjeto("Parafusos", "parafusos", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("diametro", "Diâmetro", "Parafusos", ESCOLHA, opcoes=_opcoes(PARAFUSOS)),
+        Propriedade("classe", "Classe", "Parafusos", ESCOLHA, opcoes=_opcoes(classes)),
+        Propriedade("quantidade", "Quantidade", "Parafusos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
+        Propriedade("comprimentos", "Comprimento", "Parafusos", CALCULADO, calcular=lambda o: o.get("comprimentos"),
+                    ajuda="O comercial que serve à espessura das peças presas"),
+        Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas"))))
+
+
+class AtributosParafusosMetalicos(_DetalheMetalico):
+    tipo_titulo = "Parafusos"
+    campo, plural = "parafusos_metalicos", "grupos de parafusos"
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave in ("comprimentos", "presas"):
+            from estructo.geometria import pecas_de_aco as pa
+            from estructo.modelo import pecas_soldadas as ps
+            pegas = [g for g in pa.pegas(self.edificio, self.obj) if g.trechos]
+            if chave == "comprimentos":
+                return ", ".join(dict.fromkeys(pa.comprimento(self.obj, g.espessura) for g in pegas)) or "—"
+            todas = ps.pecas(self.edificio)
+            return ", ".join(dict.fromkeys(todas[i][1].nome for g in pegas for i in g.ids if i in todas)) or "nenhuma peça"
+        return getattr(self.obj, chave, padrao)
+
+    def campos_de(self, alteracoes: dict) -> dict:
+        return {c: v for c, v in alteracoes.items() if c in ("nome", "diametro", "classe")}
 
 
 class AtributosViga(_NaOcorrencia):

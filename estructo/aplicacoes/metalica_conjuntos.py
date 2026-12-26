@@ -330,10 +330,8 @@ class Vista:
                 if encoberto and self.d.escada:
                     continue
                 furo(self.f, self.p(s, w), ø, encoberto)
-                if not encoberto:
-                    r = ø / 2000.0
-                    x, y = self.p(s, w)
-                    self.oc.caixa(x - r, y - r, x + r, y + r)
+                r, (x, y) = ø / 2000.0, self.p(s, w)
+                self.oc.caixa(x - r, y - r, x + r, y + r)
                 continue
             t0, t1 = _espessura_no_furo(self.d.corpos[k], p, dire)
             e = np.array([dire @ self.direita, dire @ self.cima])

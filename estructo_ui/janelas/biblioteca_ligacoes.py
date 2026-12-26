@@ -59,7 +59,8 @@ def _da_montada(m: dict) -> list[tuple[str, str, str]]:
     """AS.3b: as peças do modelo, as iguais numa linha só."""
     from estructo.modelo.pecas_soldadas import ChapaMetalica
     try:
-        chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura']).descricao} mm, {c['aco']}" for c in m["chapas"].values()]
+        chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura'], perfil=c.get('perfil', '')).descricao}{'' if c.get('perfil') else ' mm'}, {c['aco']}"
+                  for c in m["chapas"].values()]
         parafusos = [t for g in m["parafusos"].values() for t in [f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"] * len(g["lugares"])]
         soldas = [f"{s['tipo']}{f' de {formatar_numero(s['perna'], 0)} mm' if s['perna'] else ''}, {s['uniao'].lower()}" for s in m["soldas"].values()]
     except (KeyError, IndexError, TypeError, ValueError, OverflowError, AttributeError):
@@ -261,7 +262,8 @@ class JanelaBibliotecaLigacoes(QWidget):
             linhas = ""
             for k, (w, v) in enumerate(((self.desenho, d.vista), (self.desenho_outra, d.vista_outra))):
                 w.setFixedHeight(180 if d.dois_lados else 230)
-                w.definir(Vista(v["contorno"], v.get("furos", []), v.get("perfis", []), f"Viga {d.perfis[2 * k]}" if d.dois_lados else v.get("titulo", "")) if v.get("contorno") else None)
+                titulo = f"Viga {d.perfis[2 * k]}" if d.dois_lados else v.get("titulo", "")
+                w.definir(Vista(v["contorno"], v.get("furos", []), v.get("perfis", []), titulo, v.get("altura")) if v.get("contorno") else None)
             for titulo, q in dos_lados(d):
                 grupo = ""
                 linhas += f'<tr><td colspan="2"><br><b>{escape(titulo)}</b></td></tr>' if titulo else ""

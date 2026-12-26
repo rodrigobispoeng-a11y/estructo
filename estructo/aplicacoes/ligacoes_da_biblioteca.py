@@ -176,12 +176,12 @@ def _vista(edificio, x: lgm.LigacaoMetalica) -> dict:
 
 
 def _em_listas(v):
-    """Só listas e números, como volta do arquivo."""
+    """Só listas, textos e números, como volta do arquivo."""
     if isinstance(v, dict):
         return {k: _em_listas(x) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
         return [_em_listas(x) for x in v]
-    return round(float(v), 2) if not isinstance(v, str) else v
+    return v if v is None or isinstance(v, str) else round(float(v), 2)
 
 
 def nome_sugerido(d: bl.DetalheGuardado) -> str:

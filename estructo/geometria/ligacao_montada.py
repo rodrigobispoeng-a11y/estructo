@@ -242,7 +242,7 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
         "lugar": lugar, "acima": vetor((0.0, 0.0, 1.0)), "ao_longo": acaba, "pecas": pecas,
         "recortes": _recortes(edificio, dados, o, ponto),
         "chapas": {nomes[c.id]: {"o": ponto(c.origem), "u": vetor(c.u), "v": vetor(c.v), "contorno": [_l(p) for p in c.contorno], "furos": [_l(f) for f in c.furos],
-                                 "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao} for c in r.chapas},
+                                 "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao, **({"perfil": c.perfil} if c.perfil else {})} for c in r.chapas},
         "parafusos": {f"PF{k}": {"lugares": [ponto(p) for p in g.lugares], "direcao": vetor(g.direcao),
                                  **{c: getattr(g, c) for c in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")}}
                       for k, g in enumerate(r.parafusos, 1)},
@@ -554,7 +554,7 @@ def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
         posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x["posicao"], x["posicao"]) if espelhado else x["posicao"]
         chapas[nome] = ps.ChapaMetalica(nome + sufixo, origem=gl._t(c.p(x["o"])), u=gl._t(c.v(x["u"])), v=gl._t(c.v(x["v"])),  # noqa: SLF001
                                         contorno=[tuple(p) for p in x["contorno"]], espessura=x["espessura"], aco=_texto(x["aco"]),
-                                        furos=[tuple(q) for q in x["furos"]], posicao=posicao)
+                                        furos=[tuple(q) for q in x["furos"]], posicao=posicao, perfil=str(x.get("perfil", "")))
     for nome, x in m["parafusos"].items():
         grupos[nome] = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
                                              classe=_texto(x["classe"]), **{k: x[k] for k in ("diametro", "tipo")},
@@ -633,6 +633,7 @@ def _igual_a(chapa, outras):
 def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     """Põe em `f` o que falta da ligação neste lugar; False quando ela já está inteira aqui. A chapa que outra ligação já pôs no mesmo lugar, como o
     enrijecedor do pilar comum às vigas dos dois lados, serve às duas (D-3546)."""
+    from estructo.aco.fabricacao import PARAFUSOS
     chapas, grupos = _pecas(m, c, sufixo)
     minhas = set(obra.x.criadas.values())
     la = [q for q in obra.e.chapas_metalicas if q.id not in minhas]
@@ -648,7 +649,7 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
             de_outra.append(q.id)
     for grupo in grupos.values():
         _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
-        grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao)]  # noqa: SLF001
+        grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao, PARAFUSOS[grupo.diametro][1])]  # noqa: SLF001
     soldadas = {(s.principal, i) for s in (*obra.e.soldas_metalicas, *f.soldas.values()) if s.id not in minhas for i in s.secundarias}
     soldadas |= {(b, a) for a, b in soldadas}
 
@@ -692,7 +693,7 @@ def _vista(f, m: dict, c: Lugar):
     """A maior chapa de frente, com os furos e o perfil que chega nela de topo."""
     if not f.chapas:
         return None
-    chapa = max(f.chapas.values(), key=lambda x: x.area)
+    chapa = max(f.chapas.values(), key=lambda x: (not x.perfil, x.area))
     furos = [tuple(q) for q in chapa.furos]
     from estructo.aco.fabricacao import PARAFUSOS
     z0, z1 = chapa.faixa
@@ -708,7 +709,7 @@ def _vista(f, m: dict, c: Lugar):
             o = r.p(r.s(chapa.origem))
             no_plano = [chapa.no_plano(o + u * r.R[:, 1] + w * r.R[:, 2]) for u, w in r.em(r.s(chapa.origem)).secao]
             perfis.append([(1000 * x, 1000 * y) for x, y, _z in no_plano])
-    return gl.Vista([(1000 * x, 1000 * y) for x, y in chapa.contorno], [(1000 * x, 1000 * y, d) for x, y, d in furos], perfis, f"Chapa {chapa.descricao}")
+    return gl.Vista([(1000 * x, 1000 * y) for x, y in chapa.contorno], [(1000 * x, 1000 * y, d) for x, y, d in furos], perfis, f"{'Cantoneira' if chapa.perfil else 'Chapa'} {chapa.descricao}")
 
 
 # --- que ligações a escolha dá ------------------------------------------------------------------------------------------

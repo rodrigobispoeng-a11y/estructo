@@ -691,3 +691,23 @@ def test_sem_modelo_a_ferramenta_diz_o_que_fazer(abrir):  # noqa: F811
     n.vista.usar(lgm.MONTADA)
     n.vista._peca_clicada(n.e.pilares[0].id, False)
     assert "Guardar ligação" in n.painel.resumo.text() and not n.painel.botao_aplicar.isEnabled()
+
+
+# --- a cantoneira de ligação, que é um pedaço de perfil (MET.28d) --------------------------------------------------------
+def test_a_cantoneira_guardada_continua_cantoneira():
+    """O oráculo é a própria macro da MET.28d no outro nó: V1 no P1 e V2 no P4 têm a mesma alma de pilar e a mesma viga."""
+    a, b, c = galpao(), galpao(), galpao()
+    [x] = fazer(a, lgm.CANTONEIRAS, a.v1, a.p1)
+    d = lb.da_montada(a.e, list(x.criadas.values()))
+    [y] = fazer(b, lgm.CANTONEIRAS, b.v2, b.e.pilares[3])
+    [z] = repetir(c, d, c.e.pilares[3], c.v2)
+    esperadas = sorted((q.perfil, q.espessura, *np.round(caixa_da(q), 4)) for q in b.e.chapas_metalicas if q.id in y.criadas.values())
+    assert esperadas and esperadas[0][0].startswith("L ")
+    assert sorted((q.perfil, q.espessura, *np.round(caixa_da(q), 4)) for q in c.e.chapas_metalicas if q.id in z.criadas.values()) == esperadas
+    textos = [t for grupo, _n, t in bi._da_montada(d.parametros["modelo"]) if grupo == "Chapas"]  # noqa: SLF001
+    assert textos == [f"{esperadas[0][0]}, 230 mm, {b.e.chapas_metalicas[0].aco}"]
+
+
+def caixa_da(c):
+    p = np.array([c.ponto(x, y, z) for x, y in c.contorno for z in c.faixa])
+    return [*p.min(0), *p.max(0)]

@@ -87,6 +87,7 @@ def vaos_da_macro(aberturas, tercas, v: dict, g, filas: list[dict]) -> list[VaoD
         for y in saida[:k]:
             if x.d == y.d and min(x.acima["s"], y.acima["s"]) - max(x.abaixo["s"], y.abaixo["s"]) > NA_LINHA and min(x.t1, y.t1) - max(x.t0, y.t0) > -ENTRE_VAOS:
                 raise ConjuntoInvalido(f"{x.nome} e {y.nome} ficam entre as mesmas terças a menos de {100 * ENTRE_VAOS:.0f} cm um do outro: afaste-os ou faça um vão só")
+    _conferir_pontas(saida, g, v)
     return saida
 
 
@@ -141,7 +142,7 @@ def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
         if any(t0 + NO_APOIO < p < t1 - NO_APOIO for p in g.posicoes):
             raise ConjuntoInvalido(f"o pórtico passa pelo meio de {nome}: mude o vão de lugar ou diminua a largura")
         saida.append(VaoDaCobertura(nome, c.id, tercas.id, o, n, d, t0, t1, s0, s1, t0 if a0 is None else a0, t1 if a1 is None else a1, (a0 is not None, a1 is not None),
-                                    {**filas[abaixo], "s": ss[abaixo], "k": abaixo}, {**filas[acima], "s": ss[acima], "k": acima},
+                                    {**filas[abaixo], "s": ss[abaixo], "k": abaixo, "vizinha": ss[entre[1]]}, {**filas[acima], "s": ss[acima], "k": acima, "vizinha": ss[entre[-2]]},
                                     (abs(ss[abaixo] - s0) <= junto, abs(ss[acima] - s1) <= junto),
                                     tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v))
     return saida
@@ -155,8 +156,8 @@ def das_tercas(aberturas, tercas, barras, pilares=()) -> list[VaoDaCobertura]:
     return vaos_da_macro(aberturas, tercas, v, g, cj._filas_das_tercas(v, g)[0])  # noqa: SLF001
 
 
-def do_edificio(edificio) -> list[VaoDaCobertura]:
-    """Os vãos da cobertura no edifício de agora. A macro que não se resolve fica de fora: quem a lança recebe o motivo."""
+def do_edificio(edificio, falhas: dict | None = None) -> list[VaoDaCobertura]:
+    """Os vãos da cobertura no edifício de agora. A macro que não se resolve fica de fora; em `falhas`, o motivo pelo id dela."""
     aberturas = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR]
     if not aberturas:
         return []
@@ -166,9 +167,18 @@ def do_edificio(edificio) -> list[VaoDaCobertura]:
             for c in aberturas:
                 try:
                     saida += das_tercas([c], t, edificio.barras_metalicas, pilares)
-                except ConjuntoInvalido:
-                    continue
+                except ConjuntoInvalido as erro:
+                    if falhas is not None:
+                        falhas[c.id] = str(erro)
     return saida
+
+
+def sem_lugar(edificio) -> list[str]:
+    """As aberturas que já não cabem onde foram lançadas, porque mudou a estrutura em volta."""
+    falhas: dict[str, str] = {}
+    achados = {x.id for x in do_edificio(edificio, falhas)}
+    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. A telha sai inteira ali e o vão não conta no vento. Mude ou apague a abertura."
+            for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR and c.id not in achados]
 
 
 def cortar(vaos, k: int, p: float, q: float) -> list[tuple[float, float, bool, bool]]:
@@ -182,10 +192,29 @@ def cortar(vaos, k: int, p: float, q: float) -> list[tuple[float, float, bool, b
     return pedacos
 
 
-def carga_a_mais(vaos, k: int, da_macro: dict) -> float:
-    """kN/m permanentes, da terça inteira que faz o papel da travessa: metade do que fecha o vão, no que pesa mais que a telha dali."""
-    return max((max(0.0, x.v["peso"] - da_macro["permanente"]) * x.comprimento / 2 for x in vaos
-                if k in (x.abaixo["k"] if x.nas_bordas[0] else None, x.acima["k"] if x.nas_bordas[1] else None)), default=0.0)
+def carga_a_mais(vaos, k: int, de: float, ate: float, da_macro: dict) -> tuple[float, float]:
+    """kN/m (permanente, variável) a mais no pedaço da terça `k`, de `de` a `ate`, que faz o papel da travessa. Ela leva até o meio do vão, e da macro já recebe até o meio do
+    caminho da terça vizinha, que ali está cortada. Vai no pedaço inteiro, a favor da segurança."""
+    permanente = variavel = 0.0
+    for x in vaos:
+        meio = (x.s0 + x.s1) / 2
+        for terca, na_borda, borda in ((x.abaixo, x.nas_bordas[0], x.s0), (x.acima, x.nas_bordas[1], x.s1)):
+            if terca["k"] == k and na_borda and min(ate, x.t1) - max(de, x.t0) > NA_LINHA:
+                ja, telha = abs(terca["vizinha"] - terca["s"]) / 2, max(0.0, abs(meio - terca["s"]) - abs(meio - borda))
+                permanente = max(permanente, x.v["peso"] * x.comprimento / 2 + da_macro["permanente"] * (telha - ja) * x.inclinado)
+                variavel = max(variavel, da_macro["variavel"] * (abs(meio - terca["s"]) - ja))
+    return permanente, variavel
+
+
+def _conferir_pontas(vaos, g, da_macro: dict) -> None:
+    """Cada pedaço da linha cortada precisa de dois apoios, entre pórticos e barrotes: o de um só, junto do balanço, gira solto."""
+    p, q = g.posicoes[0] - da_macro["balanco"], g.posicoes[-1] + da_macro["balanco"]
+    for k in {i for x in vaos for i in x.dentro}:
+        for de, ate, *cortadas in cortar(vaos, k, p, q):
+            pontas = [t for t, cortada in zip((de, ate), cortadas) if cortada and all(abs(t - a) > NA_LINHA for a in g.posicoes)]
+            if len(pontas) + sum(de - NA_LINHA <= a <= ate + NA_LINHA for a in g.posicoes) < 2:
+                nome = next(x.nome for x in vaos if k in x.dentro and min(abs(x.a0 - ate), abs(x.a1 - de)) < NA_LINHA)
+                raise ConjuntoInvalido(f"{nome} deixa a ponta em balanço das terças com um apoio só: afaste o vão mais de {100 * NO_APOIO:.0f} cm do pórtico da ponta, para dentro")
 
 
 def _na_altura_da_telha(terca, perfil: str, outro: str) -> dict:
@@ -225,13 +254,13 @@ def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
     if not achou:
         raise ConjuntoInvalido("marque o vão em planta sobre as terças de uma macro")
     if not saida:
-        raise ConjuntoInvalido("o vão já está fechado pelas terças e pelos pórticos em volta: não há peça a pôr")
+        raise ConjuntoInvalido("o vão já está fechado pelas terças e pelos pórticos em volta, sem peça a pôr: deixe um dos lados a mais de 15 cm deles")
     return saida
 
 
 def avisos(edificio, vaos=None) -> list[str]:
-    """O que cruza o vão e não é cortado por ele: o contraventamento da cobertura."""
-    saida = []
+    """A abertura que não vale mais e o que cruza o vão e não é cortado por ele: o contraventamento da cobertura."""
+    saida = sem_lugar(edificio)
     for x in do_edificio(edificio) if vaos is None else vaos:
         nomes = [b.nome for b in edificio.barras_metalicas if b.funcao not in ("Terça", bm.BARROTE, bm.CORRENTE)
                  and all(abs(x.local(p)[2]) <= 0.30 for p in (b.inicio, b.fim)) and x.passa(b.inicio, b.fim)]

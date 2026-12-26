@@ -122,6 +122,15 @@ def test_recusa_o_vao_que_nao_cabe(pontos, motivo):
         _com_vao(pontos)
 
 
+@pytest.mark.parametrize("y0, y1", [(0.05, 2.0), (13.0, 14.95), (-1.2, -0.4)])
+@pytest.mark.parametrize("apoio", [cj.BIAPOIADAS, cj.CONTINUAS])
+def test_recusa_o_vao_que_solta_o_balanco(y0, y1, apoio):
+    with pytest.raises(cm.ComandoRecusado, match="balanço"):
+        _com_vao(_cantos(2.0, 4.0, y0, y1), tercas={"balanco": 1.5, "apoio": apoio})
+    p, e, *_ = _com_vao(_cantos(2.0, 4.0, 1.0, 3.0), tercas={"balanco": 1.5, "apoio": apoio})
+    pdm.portico_resolvido(p, e)
+
+
 def test_recusa_dois_vaos_encostados_e_o_que_corta_o_transpasse():
     _p, e, *_ = _com_vao()
     with pytest.raises(cm.ComandoRecusado, match="mesmas terças"):
@@ -141,13 +150,50 @@ def test_cargas_da_travessa_a_mao():
     assert b["B1"].carga_permanente == b["B1"].carga_variavel == 0.0
 
 
-def test_terca_no_papel_da_travessa_leva_o_domo():
+def test_terca_no_papel_da_travessa_leva_ate_o_meio_do_vao():
+    """O vão de 3,10 m encosta nas terças de x = 1,50 e 4,50, e a de 3,00 é cortada. Cada uma leva 0,75 m do outro lado e, no tramo do vão, até o meio dele, x = 3,00: 1,50 m."""
     _p, e, t, _c = _com_vao(_cantos(1.45, 4.55, 6.5, 8.5), peso=0.30)
-    # a telha dela já conta 0,10 no meio vão; o que o domo pesa a mais, 0,20, em metade dos 3,10 m
     for b in _das(e, t).values():
-        x = b.inicio[0]
+        x, tramo = b.inicio[0], min(b.inicio[1], b.fim[1])
         if x in (1.5, 4.5):
-            assert b.carga_permanente == pytest.approx(0.10 * 1.5 * R + 0.20 * 1.55 * R, abs=1e-6)
+            no_vao = tramo == 5.0
+            assert b.carga_variavel == pytest.approx(0.25 * (0.75 + (1.50 if no_vao else 0.75)), abs=1e-6)
+            assert b.carga_permanente == pytest.approx(0.10 * 0.75 * R + (0.30 * 1.55 if no_vao else 0.10 * 0.75) * R, abs=1e-6)
+
+
+@pytest.mark.parametrize("pontos, tercas", [
+    (VAO, None), (_cantos(1.45, 4.55, 6.5, 8.5), None), (_cantos(0.05, 5.95, 6.5, 8.5), None), (_cantos(1.45, 4.55, 5.2, 9.8), {"apoio": cj.CONTINUAS}),
+    (_cantos(1.7, 2.8, 6.5, 8.5), None), (_cantos(8.0, 10.0, 6.5, 8.5), None), (_cantos(2.0, 5.95, 1.0, 4.0), {"balanco": 1.0})])
+def test_a_sobrecarga_que_chega_as_pecas_cobre_a_do_telhado(pontos, tercas):
+    """Equilíbrio: 0,25 kN/m² em 12 m × o comprimento das terças, com o vão fechado pelo domo."""
+    _p, e, *_ = _com_vao(pontos, tercas=tercas)
+    chega = sum(b.carga_variavel * b.comprimento for b in e.barras_metalicas if b.funcao == "Terça")
+    cobre = 0.25 * 12.0 * (15.0 + 2 * (tercas or {}).get("balanco", 0.0))
+    assert cobre - 1e-6 <= chega < 1.12 * cobre
+
+
+def test_a_carga_posta_a_mao_fica():
+    p, e, _b, t = _de_aco_cheio()
+    longe = next(b for b in _das(e, t).values() if abs(b.inicio[0] - 6.0) < 0.01 and min(b.inicio[1], b.fim[1]) == 0.0)
+    cortada = next(b for b in _das(e, t).values() if abs(b.inicio[0] - 3.0) < 0.01 and min(b.inicio[1], b.fim[1]) == 5.0)
+    longe.carga_permanente, cortada.carga_permanente = 9.0, cortada.carga_permanente + 2.0
+    c = _por(e, cj.ABRIR, VAO, normal=(0.0, 0.0, 1.0))
+    t1 = _das(e, c)["T1"]
+    t1.carga_variavel += 3.0
+    a_mao = t1.carga_variavel
+    _por(e, cj.ABRIR, _cantos(8.0, 10.0, 6.5, 8.5), normal=(0.0, 0.0, 1.0))
+    agora = {b.id: b for b in e.barras_metalicas}
+    assert agora[longe.id].carga_permanente == 9.0 and agora[t1.id].carga_variavel == pytest.approx(a_mao)
+    meia = [b.carga_permanente for b in e.barras_metalicas if b.funcao == "Terça" and abs(b.inicio[0] - 3.0) < 0.01 and 5.0 <= min(b.inicio[1], b.fim[1]) < 10.0]
+    assert meia == pytest.approx([0.10 * 1.5 * R + 2.0] * 2, abs=1e-5)
+
+
+def test_trocar_o_peso_da_telha_chega_as_travessas():
+    _p, e, t, c = _com_vao(peso=0.30)
+    telha = _por(e, cj.COBRIR, base=list(t.barras.values())[:1], carga=cj.TROCAR)
+    peso = round(fc.paginar(e, telha).peso, 4)
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert _das(e, c)["T1"].carga_permanente == pytest.approx(peso * 0.25 * R + 0.30 * R, abs=1e-6)
 
 
 # --- refazer --------------------------------------------------------------------------------------------------------
@@ -332,6 +378,26 @@ def test_as_pecas_sao_verificadas_e_o_barrote_nao_apoia_a_terca_em_que_se_apoia(
     assert vaos == pytest.approx({"TR1-2.2": 5.0, "TR1-3.2": 1.5, "TR1-3.2b": 1.5, "AC1-T1": 2.0, "AC1-T2": 2.0, "AC1-B1": 3 * R, "AC1-B2": 3 * R})
     r = {q.nome: q for q in ve.verificar(p, e, _com_vento(p, e)).perfis}
     assert all(r[n].verificado and r[n].aproveitamento > 0 for n in vaos)
+
+
+def test_o_barrote_nao_trava_a_terca_em_que_se_apoia():
+    from estructo.criterios.catalogo.metalicas import NAS_PECAS
+    from tests.test_terca_continua_edificio_met9g import _criterio
+    p, e, *_ = _com_vao()
+    _criterio(p, "metalicas_travamento_lateral", NAS_PECAS)
+    trechos = {q.rotulo: [x for par in q.trechos for x in par] for q in ve.Verificador(p, e, _com_vento(p, e)).pecas}
+    assert trechos["TR1-2.2"] == pytest.approx([0.0, 5.0]) and trechos["TR1-4.2"] == pytest.approx([0.0, 5.0])
+
+
+def test_o_vao_que_perdeu_o_lugar_avisa():
+    p, e, t, c = _com_vao()
+    telha = _por(e, cj.COBRIR, base=list(t.barras.values())[:1])
+    assert not ac.sem_lugar(e)
+    for b in e.barras_metalicas:                            # o pórtico de y = 5 vai para y = 7, no meio do vão
+        if b.funcao == "Viga de cobertura" and b.inicio[1] == b.fim[1] == 5.0:
+            b.inicio, b.fim = ((q[0], 7.0, q[2]) for q in (b.inicio, b.fim))
+    (aviso,) = ac.sem_lugar(e)
+    assert aviso.startswith(f"{c.nome} não vale mais: o pórtico passa") and aviso in ac.avisos(e) and aviso in fc.paginar(e, telha).avisos
 
 
 def test_vao_que_pode_ficar_aberto_entra_na_pressao_interna():

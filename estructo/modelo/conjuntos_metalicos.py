@@ -905,17 +905,16 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos, aberturas=()) -> _Barras:
     vaos = [(x[0], x[-1])] if continuas else list(zip(x, x[1:]))
     for k, t in enumerate(tercas, 1):
         permanente, variavel = v["permanente"] * t["inclinada"], v["variavel"] * t["planta"]
-        if abertos:                                          # AS.9d
-            permanente += ac.carga_a_mais(abertos, k - 1, v)
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
             solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
             for m, (de, ate, *cortadas) in enumerate(ac.cortar(abertos, k - 1, p, q) if abertos else [(p, q, False, False)]):
                 dela = _no_pedaco(transpasses, de - p, ate - p, abertos)
                 pontas = [_soma(t["p"], (z, g.n)) for z in ((ate, de) if t["virada"] else (de, ate))]
+                mais = ac.carga_a_mais(abertos, k - 1, de, ate, v) if abertos else (0.0, 0.0)
                 presas = tuple(solta or x for x in (cortadas[::-1] if t["virada"] else cortadas))
                 saida.por((f"{k}.{j}" if len(vaos) > 1 else str(k)) + _letra(m), *pontas, v["perfil"], "Terça", presas, t["normal"],
-                          carga_permanente=round(permanente, 6), carga_variavel=round(variavel, 6),
+                          carga_permanente=round(permanente + mais[0], 6), carga_variavel=round(variavel + mais[1], 6),
                           transpasses=tuple((round(ate - de - s, 6), depois, antes) for s, antes, depois in reversed(dela)) if t["virada"] else dela)
     if baixos and v["escora_calha"]:
         _escoras_da_calha(saida, v, g, baixos)
@@ -1222,6 +1221,15 @@ def _no_lugar(nova, antigas) -> tuple:
     return (em_cima[0][0], em_cima[0][1] if all(p for _b, p in em_cima) else "") if em_cima else (None, "")
 
 
+def _cargas_da_macro(edificio, c: ConjuntoMetalico, antigas: dict) -> dict[str, dict[str, float]]:
+    """{id da barra: as cargas que a macro lhe deu}, no edifício de antes do comando."""
+    try:
+        feitas = gerar(c, antigas.values(), **entorno(edificio))
+    except ConjuntoInvalido:
+        return {}
+    return {i: {k: getattr(feitas[chave], k) for k in ("carga_permanente", "carga_variavel")} for chave, i in c.barras.items() if chave in feitas and i in antigas}
+
+
 def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
     """O que a parede vê de cada abertura, para saber se tem de se refazer."""
     from estructo.modelo import aberturas_metalicas as ma
@@ -1339,12 +1347,16 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas and not da_macro and not _e_escora(c.tipo, antigas[i])}
         comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
+        # AS.9d: a carga posta à mão numa terça ou travessa fica, quando a macro se refaz por causa de um vão
+        da_macro_antes = _cargas_da_macro(edificio, de_antes, antigas) if manter and c.id != conjunto.id and c.tipo in (TERCAS, ABRIR) else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            for campo, antes in da_macro_antes.get(velha.id if velha is not None else "", {}).items():
+                setattr(b, campo, round(getattr(b, campo) + getattr(velha, campo) - antes, 6) + 0.0)
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro or _e_escora(c.tipo, b) else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
@@ -1434,7 +1446,9 @@ def _lancar_chapas(edificio, conjunto: ConjuntoMetalico):
             m.parametros["permanente"] = peso
             cm.aplicar(refeito, lancar(refeito, m, manter_perfis=True))
         cargas = {b.id: b.carga_permanente for b in refeito.barras_metalicas}
-        minhas = {i for m in trocar for i in m.barras.values()}
+        from estructo.modelo import aberturas_cobertura as ac
+        com_vao = {x.id for x in ac.do_edificio(edificio) if any(x.tercas == m.id for m in trocar)}                  # AS.9d: a travessa também leva a telha
+        minhas = {i for m in (*trocar, *(c for c in edificio.conjuntos_metalicos if c.id in com_vao)) for i in m.barras.values()}
         for b in depois.barras_metalicas:
             if b.id in minhas:
                 b.carga_permanente = cargas.get(b.id, b.carga_permanente)

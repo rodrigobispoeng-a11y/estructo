@@ -795,6 +795,8 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
     if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):
         saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
+    if conjunto.tipo == cj.COBRIR:
+        saida += ac.sem_lugar(edificio)
     if p.prfv:
         if p.faixa_de_luz > LUZ_MAXIMA + 5e-4:
             saida.append(f"A telha translúcida ocupa {num(100 * p.faixa_de_luz, 0)} % da cobertura; o fabricante indica de 10 a 20 %.")

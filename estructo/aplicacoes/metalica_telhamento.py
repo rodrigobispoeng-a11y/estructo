@@ -796,9 +796,10 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
         ao_longo("CUMEEIRA", s_alto, 0.40, 1.0, ((-480.0, 480.0), (-330.0, 120.0)), [(ap[-1], s_alto, 0.0, -1.0)] if s_alto - ap[-1] > 0.03 else ())
     elif any(b[0] == ar.ALTO for b in face.bordas):
         ao_longo("TOPO DA ÁGUA", s_alto, 0.40, 1.0, ((-480.0, 200.0), (-330.0, 200.0)), [(ap[-1], s_alto, alto, 1.0)] if s_alto - ap[-1] > 0.03 else ())
-    if face.vaos and d.valores["rufo"]:                      # AS.9d: a gola, embaixo e em cima do vão
-        x0, x1, z0, z1, _no_pe = face.vaos[0]
-        meia = (-340.0, 220.0), (-300.0, 60.0 + 1000 * d.p.produto.altura + 1000 * d.valores["rufo"])
+    com_gola = next(((q, x.v["gola"]) for q, x in zip(face.vaos, face.domos) if x.v["gola"] > 0 and x.v["aba"] > 0), None)
+    if com_gola is not None:                                 # AS.9d: a gola, embaixo e em cima do vão
+        (x0, x1, z0, z1, _no_pe), gola = com_gola
+        meia = (-340.0, 220.0), (-300.0, 60.0 + 1000 * (d.p.produto.altura + gola))
         ao_longo("ABERTURA, LADO DE BAIXO", z0, min(0.30, z0 - s_baixo), 1.0, meia, (), x0 + 0.2 * (x1 - x0))
         ao_longo("ABERTURA, LADO DE CIMA", z1, min(0.30, s_alto - z1), -1.0, meia, (), x0 + 0.8 * (x1 - x0))
     if (e := _emenda(d, k)) is not None:

@@ -223,7 +223,7 @@ class _Pecas:
             correntes = [b for b in self.chegam[n] if self.funcao(b) == bm.CORRENTE]
             if any(abs(float(np.dot(self.direcao(b), eixo))) > SEGURA for b in correntes):
                 return True
-            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]):
+            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO, bm.BARROTE) for b in self.chegam[n]):
                 return True
             fila += [self._na_outra_ponta(b, n) for b in correntes]
         return False
@@ -258,7 +258,7 @@ class _Pecas:
             if n in vistos:
                 continue
             vistos.add(n)
-            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]):
+            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO, bm.BARROTE) for b in self.chegam[n]):
                 presos.append(n)
             for b in self.chegam[n]:
                 if self.funcao(b) != bm.CORRENTE:
@@ -325,8 +325,12 @@ class _Pecas:
 
     def _trava_a_terca(self, b, ident: str) -> bool:
         """Se no início da barra `b` da terça chega o que a segura de lado."""
-        return any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87
-                   for o in self.outras(b.no_i, ident)) if self.nas_pecas else self.corrente_segura(b.no_i, self.direcao(b))
+        return self._chega_peca(b, ident) if self.nas_pecas else self.corrente_segura(b.no_i, self.direcao(b))
+
+    def _chega_peca(self, b, ident: str) -> bool:
+        """Se no início da barra `b` chega, de través, uma peça que trava. O barrote que acaba ali apoia-se nela, não a trava (AS.9d)."""
+        return any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.BARROTE or self._passa_o_barrote(o, b.no_i))
+                   and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87 for o in self.outras(b.no_i, ident))
 
     def _continua(self, e, bs) -> _Peca:
         """D-3320: a terça com transpasse, do primeiro ao último pórtico."""
@@ -434,8 +438,7 @@ class _Pecas:
         cortes = [0.0, p.L]
         if self.nas_pecas:
             for k, b in enumerate(p.barras[1:], 1):
-                if any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87
-                       for o in self.outras(b.no_i, ident)):
+                if self._chega_peca(b, ident):
                     cortes.append(p.x[k])
         elif p.tipo in (*NAS_TELHAS, "Viga de cobertura"):
             for k, b in enumerate(p.barras[1:], 1):

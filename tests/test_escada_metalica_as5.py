@@ -5,6 +5,8 @@ import copy
 import math
 
 import numpy as np
+from types import SimpleNamespace
+
 import pytest
 
 from estructo.aco import fabricacao as fb
@@ -580,6 +582,9 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert not any("sem verificação" in x for x in textos)
     pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
     assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
+    # a chapa não tem comprimento de barra: um traço no quadro e nada na página dela
+    ctx = SimpleNamespace(projeto=p, edificio=e, resultado=SimpleNamespace(metalicas=r))
+    assert f"{c.nome}-topo" in relatorio.pagina(ctx) and "0,00 m" not in relatorio.pagina_do_elemento(ctx, pontas[f"{c.nome}-topo"].elemento_id)
     # nesta escada de 10 m a força do corrimão de lado passa da chapa do topo; o resto do pé e do topo atende
     assert [(n, v.nome) for n, x in pontas.items() for v in x.verificacoes if v.aproveitamento > 1.0] == [(f"{c.nome}-topo", "Flexão da chapa do topo")]
     # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende

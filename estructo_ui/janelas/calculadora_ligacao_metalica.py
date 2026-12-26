@@ -195,6 +195,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._preenchendo = self._enquadrar = True
         self._de_lado = False
         self._ultimo_portico = ""
+        self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
         self._no_outro = False                                # se os campos são os da viga do outro lado
@@ -586,8 +587,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         """O joelho ou a cumeeira dos campos; a mísula só onde o arranjo a aceita."""
         joelho, chapa = self.tipo.currentData() == lt.JOELHO, self.posicao_chapa.currentData()
         perfil = self.misula_perfil.currentText()
+        angulos = [math.degrees(math.atan(w.value() / 100)) for w in (self.inclinacao, self.inclinacao_outra)]
+        if self.do_no is not None:                           # os campos têm uma casa só
+            m = self.do_no(chapa)
+            angulos = [m.angulo, m.angulo_outro]
         return po.Portico(
-            angulo=math.degrees(math.atan(self.inclinacao.value() / 100)), angulo_outro=math.degrees(math.atan(self.inclinacao_outra.value() / 100)), chapa=chapa,
+            angulo=angulos[0], angulo_outro=angulos[1], chapa=chapa,
             parafusada=self.junta.currentData() == "parafusada", misula=po.NENHUMA if joelho and chapa == po.DIAGONAL else self.misula.currentData(),
             misula_lado=po.EMBAIXO if chapa == po.HORIZONTAL else self.misula_lado.currentData(), misula_h=self.misula_h.value(), misula_l=self.misula_l.value(),
             misula_perfil=None if perfil == IGUAL_A_VIGA else secao(perfil), misula_b=self.misula_b.value(), misula_tf=self.misula_tf.value(), misula_tw=self.misula_tw.value(),
@@ -1093,6 +1098,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         aco = lambda c: lm.Aco(c.currentData(), buscar_aco(c.currentData()).fy, buscar_aco(c.currentData()).fu)  # noqa: E731
         if self.tipo.currentData() == lt.TRELICA:
             return None, lt.Barra("Banzo" if self._banzo_parafusado() else "Pilar", secao(self.pilar.currentText()), aco(self.aco_pilar))
+        if self.do_no is not None and self._e_portico():     # as barras do nó do projeto, com a altura e a inclinação que têm nele
+            m = self.do_no(self.posicao_chapa.currentData())
+            return replace(m.viga, nome="Viga", aco=aco(self.aco_viga)), m.pilar and replace(m.pilar, nome="Pilar", aco=aco(self.aco_pilar))
         barra = lambda nome, perfil, a, ponta, comp: lt.barra_do_perfil(nome, perfil.currentText(), aco(a), ponta.currentData() or 0, comp.value())  # noqa: E731
         return (barra("Viga", self.viga, self.aco_viga, self.ponta_viga, self.comprimento_viga),
                 barra("Viga de apoio" if self._apoio() == lt.VIGA else "Pilar", self.pilar, self.aco_pilar, self.ponta_pilar, self.comprimento_pilar))
@@ -1597,6 +1605,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
+            distancia=self.do_no(self.posicao_chapa.currentData()).distancia if self.do_no is not None and self._e_portico() else None,
             **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))
 
     def ligacao(self) -> lm.Ligacao:

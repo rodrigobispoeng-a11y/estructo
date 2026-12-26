@@ -186,5 +186,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   no CNC, em três chapas (D-3690, D-3691). Pronto com ok visual
 - [x] AS.4h [validação] Joelho e cumeeira como macro no 3D, com perfil constante e de altura variável, mísula de chapas, pranchas e CNC do pórtico
   inteiro (D-3691, D-3692). Pronto com ok visual
-- [ ] AS.4i Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); medidas da calculadora na macro do joelho e da cumeeira (D-3692)
+- [x] AS.4i [validação] Joelho e cumeeira nas «Ligações do projeto»: ângulos, alturas e esforços lidos do modelo, e o detalhe calculado na macro do 3D (chapas, mísula,
+  enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
+- [ ] AS.4j Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); joelho com viga dos dois lados do pilar (D-3693)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

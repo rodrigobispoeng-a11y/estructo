@@ -73,13 +73,14 @@ class Barra:
         return (h[1 - self.ponta] - h[self.ponta]) / 1000 / self.comprimento if h and self.comprimento > 0 else 0.0
 
 
-def barra_do_perfil(nome: str, perfil: str, aco: Aco, ponta: int = 0, comprimento: float = 0.0) -> Barra:
-    """A barra de um perfil do catálogo, com a seção da ponta que chega à ligação."""
+def barra_do_perfil(nome: str, perfil: str, aco: Aco, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> Barra:
+    """A barra de um perfil do catálogo, com a seção da ponta que chega à ligação. `altura`: mm, a da variável no lugar da ligação, quando não é a do nome."""
     if not pf.medidas_do_variavel(perfil):
         return Barra(nome, na_altura(perfil, 0.5), aco)
     if comprimento <= 0:
         raise LigacaoInvalida(f"informe o comprimento da barra «{nome}»: dele sai a inclinação da mesa do perfil de altura variável")
-    return Barra(nome, na_altura(perfil, float(ponta)), aco, ponta, comprimento)
+    s = na_altura(perfil, float(ponta))
+    return Barra(nome, replace(s, h=altura / 1000) if altura else s, aco, ponta, comprimento)
 
 
 @dataclass

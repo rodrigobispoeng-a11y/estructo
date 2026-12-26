@@ -7,7 +7,7 @@ As quatro mesas montadas têm de cair em cima das do modelo; senão a macro recu
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -30,6 +30,8 @@ PARALELAS = 0.99995                                         # cosseno, das largu
 ENCAIXE = 0.001                                             # m, entre a mesa montada e a do modelo
 QUEBRA_MINIMA = math.radians(1.0)                           # com menos, as mesas de fora da cumeeira não se cruzam num ponto
 EM_PE = math.radians(45.0)                                  # a peça mais inclinada que isto é o pilar do joelho
+DE_NIVEL = 0.02                                             # seno, da viga que não é de pórtico inclinado
+NA_PONTA = 0.60                                             # m, da ponta da viga ao nó
 SEGUE = 0.50                                                # m, do pilar além da viga, para ele continuar
 
 CHAPAS = {lm.EM_PE: po.VERTICAL, lm.DEITADA: po.HORIZONTAL, lm.NO_CANTO: po.DIAGONAL, lm.NA_BISSETRIZ: po.DIAGONAL, lm.A_PRUMO: po.VERTICAL}
@@ -229,7 +231,7 @@ def _medidas(v: dict, tipo: str, viga: lt.Barra, pilar: lt.Barra | None, angulos
     if tem("diagonal"):
         q.diagonal = lt._chapa(0.8 * 1000 * viga.secao.tf)  # noqa: SLF001
     for x in (("espessura", p, "t_chapa"), ("misula_h", q, "misula_h"), ("misula_l", q, "misula_l"), ("misula_b", q, "misula_b"), ("misula_tf", q, "misula_tf"),
-              ("misula_tw", q, "misula_tw"), ("t_tampa", q, "tampa"), ("t_enrijecedor", p, "enrijecedores"), ("t_diagonal", q, "diagonal")):
+              ("misula_tw", q, "misula_tw"), ("t_tampa", q, "tampa"), ("t_nervura", q, "nervura"), ("t_enrijecer_viga", q, "enrijecedor_viga"), ("t_enrijecedor", p, "enrijecedores"), ("t_diagonal", q, "diagonal")):
         medida(*x)
     for chave, campo in (("perna_mesa", "solda_mesa"), ("perna", "solda_alma")):
         auto[chave] = round(2 ** 0.5 * getattr(p, campo), 1)
@@ -259,10 +261,7 @@ def _furos(p: lt.Parametros, v: dict, auto: dict) -> None:
     auto.update(sobra_cima=p.sobra_sup, sobra_baixo=p.sobra_inf)
     p.sobra_sup = p.sobra_sup if v["sobra_cima"] is None else v["sobra_cima"]
     p.sobra_inf = p.sobra_inf if v["sobra_baixo"] is None else v["sobra_baixo"]
-    barras = [po.barra_na_chapa(p)]
-    if p.tipo == lt.CUMEEIRA or p.portico.chapa == po.DIAGONAL:
-        barras.append(po.outra_na_chapa(p))
-    baixo, cima = (1000 * z for z in po.limites_da_chapa(p, *barras))
+    baixo, cima = (1000 * z for z in _limites(p))
     zs = sorted({z for _y, z in p.furos.posicoes}, reverse=True)
     if v["sobra_cima"] is not None and len(zs) > 1:         # a fila de fora sai com a sobra que já não a comporta
         from estructo.aco.ligacoes import borda_minima
@@ -366,6 +365,219 @@ def _montar(v: dict, tipo: str, a: _Reta, b: _Reta) -> tuple[mef.Ligacao, _Lugar
         raise LigacaoInvalida("as duas vigas não chegam à cumeeira com a mesma altura" if tipo == lm.CUMEEIRA else
                               "a ligação montada não acompanha as mesas das peças: confira a posição e o perfil delas")
     return g, lugar, p, auto
+
+
+# --- o nó, para a calculadora (AS.4i) -------------------------------------------------------------------------------------
+IGUAIS = {"angulo": 0.1, "altura": 2.0, "cone": 0.001, "medida": 0.06, "furo": 2.0}          # graus, mm e m/m: diferença que não é diferença
+
+
+@dataclass(frozen=True)
+class Medidas:
+    """O que a calculadora precisa saber do modelo neste nó."""
+    viga: lt.Barra
+    pilar: lt.Barra | None
+    angulo: float                                           # graus
+    angulo_outro: float
+    distancia: float | None = None                          # mm, da chapa ao lugar de onde vêm os esforços; nada = o mesmo
+    continua: bool = False                                  # o pilar segue acima da viga
+
+    @classmethod
+    def de(cls, p: lt.Parametros) -> "Medidas":
+        """As que o detalhe da calculadora usou."""
+        q = p.portico
+        return cls(p.viga, p.pilar, q.angulo, q.angulo_outro if p.tipo == lt.CUMEEIRA else 0.0, p.distancia,
+                   p.tipo == lt.JOELHO and q.chapa == po.VERTICAL and q.fim == po.CONTINUA)
+
+    def difere(self, outra: "Medidas") -> str:
+        """O que não é igual, com o valor daqui e o de lá; vazio quando nada."""
+        for nome, a, b in (("inclinação da viga", self.angulo, outra.angulo), ("inclinação da outra viga", self.angulo_outro, outra.angulo_outro)):
+            if abs(a - b) > IGUAIS["angulo"]:
+                return f"a {nome} no nó é {_n(a, 1)}°, e o cálculo usou {_n(b, 1)}°"
+        for nome, a, b in (("da viga", self.viga, outra.viga), ("do pilar", self.pilar, outra.pilar)):
+            if a is None or b is None:
+                continue
+            if abs(a.secao.h - b.secao.h) * 1000 > IGUAIS["altura"]:
+                return f"a altura {nome} na ligação é {_n(1000 * a.secao.h, 0)} mm, e o cálculo usou {_n(1000 * b.secao.h, 0)} mm"
+            if abs(a.cone - b.cone) > IGUAIS["cone"]:
+                return f"a mesa de dentro {nome} abre {_n(1000 * a.cone, 0)} mm por metro, e o cálculo usou {_n(1000 * b.cone, 0)}"
+        if abs((self.distancia or 0.0) - (outra.distancia or 0.0)) > 5.0:
+            return f"os esforços entram a {_n(self.distancia or 0.0, 0)} mm da chapa, e o cálculo usou {_n(outra.distancia or 0.0, 0)} mm"
+        if self.continua != outra.continua:
+            return "o pilar continua acima da viga, e o cálculo o fez acabar nela" if self.continua else "o pilar acaba na viga, e o cálculo o fez continuar acima dela"
+        return ""
+
+
+def _n(v: float, casas: int) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+def _canonica(b: lt.Barra | None) -> lt.Barra | None:
+    """A altura variável com a maior altura primeiro no nome, qualquer que seja o sentido em que a peça foi lançada."""
+    m = pf.medidas_do_variavel(b.secao.nome) if b is not None else ()
+    if not m:
+        return b
+    maior = pf.nome_variavel(max(m[:2]), min(m[:2]), *m[2:])
+    ponta = b.ponta if maior == b.secao.nome else 1 - b.ponta
+    return replace(b, secao=replace(b.secao, nome=maior), ponta=ponta, comprimento=round(b.comprimento, 3))
+
+
+def canonico(nome: str) -> str:
+    m = pf.medidas_do_variavel(nome)
+    return pf.nome_variavel(max(m[:2]), min(m[:2]), *m[2:]) if m else nome
+
+
+@dataclass(eq=False)
+class No:
+    """Um joelho ou uma cumeeira do modelo, com ou sem ligação: as duas peças onde se encontram."""
+    tipo: str
+    a: _Reta
+    b: _Reta
+    _feito: dict = field(default_factory=dict)              # o que já se montou, dividido com os nós iguais a este
+
+    @property
+    def forma(self) -> tuple:
+        """Igual nos nós que só diferem pelo lugar e pelo sentido: as distâncias e os ângulos entre tudo o que a montagem lê."""
+        o, v = self.a.perto, []
+        for r in (self.a, self.b):
+            v += [r.perto - o, r.u] + [x for p, d, n in r.mesas for x in (p - o - float((p - o) @ d) * d, d, n)]
+        m = np.array(v)
+        return (self.tipo, self.a.nome, self.b.nome, self.b.continua, *(np.round(m @ m.T, 6) + 0.0)[np.triu_indices(len(m))])
+
+    def virado(self) -> "No":
+        return No(self.tipo, self.b, self.a)
+
+    @property
+    def fora(self) -> tuple:
+        """(ponto, direção para dentro da viga, normal para fora do pórtico) da mesa de fora da viga."""
+        if self.tipo == lm.JOELHO:
+            return self.a.fora(-self.b.u)[0]
+        Y = _uni(np.cross(self.a.mesas[0][2], self.a.u))
+        return self.a.fora(np.array([0.0, 0.0, 1.0]) - Y[2] * Y)[0]
+
+    @property
+    def esforcos_em(self) -> np.ndarray:
+        """No eixo da viga: na face de dentro do pilar ou, na cumeeira, no encontro das duas."""
+        a, b = self.a, self.b
+        p, n = (b.fora(-a.u)[1][0] + b.tf / 2 * b.fora(-a.u)[1][2], b.fora(-a.u)[1][2]) if self.tipo == lm.JOELHO else ((a.perto + b.perto) / 2, _uni(a.u - b.u))
+        return a.perto + float((p - a.perto) @ n) / float(a.u @ n) * a.u
+
+    def _chapa(self, chapa: str) -> str:
+        return next(k for k, c in CHAPAS.items() if c == chapa and (k in (lm.NA_BISSETRIZ, lm.A_PRUMO)) is (self.tipo == lm.CUMEEIRA))
+
+    def medidas(self, chapa: str = "") -> Medidas:
+        """`chapa`: a posição dela na calculadora; a altura do perfil variável na ligação e o lugar dos esforços dependem dela."""
+        chapa = chapa or (po.VERTICAL if self.tipo == lm.JOELHO else po.DIAGONAL)
+        if chapa not in self._feito:
+            # só as barras interessam: sem parafusos, mísula nem enrijecedores, a montagem não recusa por falta de lugar
+            v = {**lm.padroes(self.tipo), "posicao_chapa": self._chapa(chapa), "uniao": lm.SOLDADA, **({"enrijecer": False, "tampa": False} if self.tipo == lm.JOELHO else {})}
+            g, lugar, p, _auto = _montar(v, self.tipo, self.a, self.b)
+            distancia = None
+            if self.tipo == lm.JOELHO and chapa == po.DIAGONAL:
+                onde = next(lugar.ponto(x.aplicacao) for x in g.extremos if x.barra == VIGA)
+                distancia = round(1000 * float((self.esforcos_em - onde) @ self.fora[1]), 1)
+            self._feito[chapa] = Medidas(_canonica(p.viga), _canonica(p.pilar), round(p.portico.angulo, 4), round(p.portico.angulo_outro, 4), distancia,
+                                         self.tipo == lm.JOELHO and self.b.continua)
+        return self._feito[chapa]
+
+    def partida(self) -> lt.Parametros:
+        """O detalhe de partida da calculadora: o que a macro faria sozinha. A viga de altura constante leva mísula no joelho; a variável já cresce até ele."""
+        com_misula = self.tipo == lm.JOELHO and not pf.medidas_do_variavel(self.a.nome)
+        p = _montar({**lm.padroes(self.tipo), "misula": lm.MISULA_EMBAIXO if com_misula else lm.SEM_MISULA}, self.tipo, self.a, self.b)[2]
+        return self.acertar(p)
+
+    def acertar(self, p: lt.Parametros) -> lt.Parametros:
+        """`p` com os ângulos, as alturas e o lugar dos esforços do modelo; ele mesmo, quando já são esses."""
+        m = self.medidas(p.portico.chapa)
+        if (p.viga.secao.nome, p.pilar and p.pilar.secao.nome) == (m.viga.secao.nome, m.pilar and m.pilar.secao.nome) and not m.difere(Medidas.de(p)):
+            return p
+        barra = lambda daqui, dela: replace(daqui, nome=dela.nome, aco=dela.aco) if dela is not None else None  # noqa: E731
+        return replace(p, viga=barra(m.viga, p.viga), pilar=barra(m.pilar, p.pilar), distancia=m.distancia,
+                       portico=replace(p.portico, angulo=m.angulo, angulo_outro=m.angulo_outro))
+
+    def confere(self, p: lt.Parametros, v: dict) -> str:
+        """Monta a macro com os parâmetros `v` neste nó e compara com o detalhe calculado `p`: o que sairia diferente; vazio quando é o mesmo."""
+        chave = repr((replace(p, casos={}), sorted(v.items())))
+        if chave not in self._feito:
+            self._feito[chave] = self._confere(p, v)
+        return self._feito[chave]
+
+    def _confere(self, p: lt.Parametros, v: dict) -> str:
+        if difere := self.medidas(p.portico.chapa).difere(Medidas.de(p)):
+            return difere
+        try:
+            m = _montar({**lm.padroes(self.tipo), **v}, self.tipo, self.a, self.b)[2]
+        except LigacaoInvalida as erro:
+            return str(erro)
+        q, r = p.portico, m.portico
+        if (q.chapa, q.parafusada, q.misula) != (r.chapa, r.parafusada, r.misula) or q.misula != po.NENHUMA and q.misula_lado != r.misula_lado or \
+                self.tipo == lm.JOELHO and q.chapa != po.DIAGONAL and q.fim != r.fim:
+            return "a posição da chapa, a união, a mísula ou a ponta do pilar sairia outra no 3D"
+        campos = [("a espessura da chapa", p.t_chapa, m.t_chapa), ("a sobra lateral da chapa", p.sobra_lat, m.sobra_lat), ("a solda das mesas", p.solda_mesa, m.solda_mesa),
+                  ("a solda da alma", p.solda_alma, m.solda_alma), ("a nervura", q.nervura, r.nervura)]
+        if q.misula != po.NENHUMA:
+            campos += [(f"a mísula ({n})", getattr(q, c), getattr(r, c)) for n, c in (
+                ("altura", "misula_h"), ("comprimento", "misula_l"), ("largura", "misula_b"), ("espessura da mesa", "misula_tf"), ("espessura da alma", "misula_tw"),
+                ("enrijecedores da viga", "enrijecedor_viga"))]
+        if self.tipo == lm.JOELHO and q.chapa != po.DIAGONAL:
+            campos += [("os enrijecedores", p.enrijecedores, m.enrijecedores), ("a diagonal", q.diagonal, r.diagonal)]
+            if q.fim != po.CONTINUA:
+                campos += [("a chapa de fechamento", q.tampa, r.tampa)] + ([("a ponta do pilar", q.sobra_pilar, r.sobra_pilar)] if q.fim == po.RETO else [])
+        if q.parafusada:
+            campos += [("a sobra de cima da chapa", p.sobra_sup, m.sobra_sup), ("a sobra de baixo da chapa", p.sobra_inf, m.sobra_inf), ("o parafuso", p.furos.d, m.furos.d)]
+        for nome, a, b in campos:
+            if abs(a - b) > IGUAIS["medida"]:
+                return f"{nome} sairia com {_n(b, 1)} mm no 3D, e o cálculo tem {_n(a, 1)} mm"
+        if q.parafusada:
+            if p.furos.classe != m.furos.classe or len(p.furos.posicoes) != len(m.furos.posicoes):
+                return "os parafusos sairiam outros no 3D"
+            de_cima = [sorted((round(y, 1), topo - z) for y, z in x.furos.posicoes) for x in (p, m) for topo in (1000 * _limites(x)[1],)]
+            altura = [1000 * (c - b) for b, c in (_limites(p), _limites(m))]
+            if abs(altura[0] - altura[1]) > IGUAIS["furo"] or any(max(abs(a - c), abs(b - d)) > IGUAIS["furo"] for (a, b), (c, d) in zip(*de_cima)):
+                return "os furos sairiam fora do lugar calculado"
+        return ""
+
+
+def chegam(p: lt.Parametros) -> list:
+    """As barras cortadas na chapa, no sistema dela: uma ou, na diagonal e na cumeeira, as duas."""
+    return [po.barra_na_chapa(p), *([po.outra_na_chapa(p)] if p.tipo == lt.CUMEEIRA or p.portico.chapa == po.DIAGONAL else [])]
+
+
+def _limites(p: lt.Parametros) -> tuple[float, float]:
+    return po.limites_da_chapa(p, *chegam(p))
+
+
+def pode_ser_de_quadro(prismas) -> bool:
+    """Se a peça é uma viga inclinada ou tem altura variável: sem nenhuma, o encontro é das outras ligações."""
+    q = prismas[0]
+    return DE_NIVEL < abs(float(q.R[2, 0])) < math.sin(EM_PE) or bool(pf.medidas_do_variavel(q.nome))
+
+
+def nos(edificio, i: str, j: str, todas=None) -> list[No]:
+    """Os joelhos ou as cumeeiras das duas peças, em que a viga é a primeira; vazio quando o encontro é de outra ligação ou de nenhuma."""
+    todas = ps.pecas(edificio) if todas is None else todas
+    if any(pf.perfil(ps.perfis_da_peca(*todas[k])[0]).forma != "I" for k in (i, j)):
+        return []
+    try:
+        obra = _Obra(edificio, lm.LigacaoMetalica(tipo=lm.JOELHO, pecas=[i, j]))
+        eixos = {k: _uni(np.subtract(*_eixo(obra.de[k][0]))) for k in (i, j)}
+        em_pe = {k: abs(float(eixos[k][2])) > math.sin(EM_PE) for k in (i, j)}
+        if all(em_pe.values()):
+            return []
+        i, j = (j, i) if em_pe[i] else (i, j)
+        variavel = any(pf.medidas_do_variavel(obra.de[k][0].nome) for k in (i, j))
+        if not variavel and all(abs(float(eixos[k][2])) < DE_NIVEL for k in (i, j) if not em_pe[k]):
+            return []                                       # a viga de nível, de altura constante, é da chapa de topo e das emendas
+        achados = _achar(obra, i, j)
+    except LigacaoInvalida:
+        return []
+    tipo = lm.JOELHO if em_pe[j] else lm.CUMEEIRA
+    chega = lambda r, no: abs(float((r.perto - no) @ r.u)) < NA_PONTA and not r.continua  # noqa: E731
+    saida = []
+    for a, b in achados:
+        no = _cruzam(a.perto, a.u, b.perto, b.u) if np.linalg.norm(np.cross(a.u, b.u)) > math.sin(QUEBRA_MINIMA) else (a.perto + b.perto) / 2
+        if chega(a, no) and (tipo == lm.JOELHO or chega(b, no) and float(a.u @ b.u) < 0):
+            saida.append(No(tipo, a, b))
+    return saida
 
 
 # --- da montagem ao modelo ----------------------------------------------------------------------------------------------

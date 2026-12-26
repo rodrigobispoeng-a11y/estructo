@@ -218,11 +218,12 @@ def faixas(forma, os_apoios, deitam=(), recortes=()) -> list[Faixa]:
         _pendurar(saida)
     for s0, s1, t0, t1 in recortes:
         s, t = (s0 + s1) / 2, (t0 + t1) / 2
-        if any(a <= s <= b and m0 <= t <= m1 for a, b, m0, m1 in deitam):          # na viga da borda ao longo do vão a peça continua deitada
-            continue
-        for f in saida:
-            if f.a - 1e-6 <= s <= f.b + 1e-6 and min(f.t1, t1) - max(f.t0, t0) > 1e-6:
-                f.recortes.append((s0, s1, max(t0, y0), min(t1, y1)))
+        deitada = lambda x: any(a <= x <= b and m0 <= t <= m1 for a, b, m0, m1 in deitam)
+        for f in saida:                                      # a borda pode passar do eixo da viga, que é o meio do recorte
+            if min(f.b, s1) - max(f.a, s0) > 1e-6 and min(f.t1, t1) - max(f.t0, t0) > 1e-6:
+                # em cima da viga da borda ao longo do vão a peça continua deitada, se a viga segue de cada lado do recorte em que a faixa segue
+                if not all(map(deitada, [x for x in (s0, s1) if f.a + 1e-3 < x < f.b - 1e-3] or [s])):
+                    f.recortes.append((s0, s1, max(t0, y0), min(t1, y1)))
     return saida
 
 

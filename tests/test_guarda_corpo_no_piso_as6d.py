@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import math
 
+import numpy as np
 import pytest
 from shapely.geometry import Polygon, box
 
@@ -268,7 +269,7 @@ def test_o_vao_que_recebe_a_reacao_da_faixa_cortada_pela_estatica(r, x):
     assert calculado <= 1 + r + 1e-9
 
 
-def _xadrez_com_placas(xs, pilar=None, perfil="W 200 × 46,1", **v):
+def _xadrez_com_placas(xs, pilar=None, perfil="W 200 × 46,1", abertura=(), **v):
     """(piso, critérios, [(chave, forma, faixas, nervuras, casos)], q de cálculo): sem viga nas bordas ao longo do vão, para o equilíbrio ser só das vigas."""
     from estructo.aco import pisos
     from estructo.aco.escadas import CRITERIOS
@@ -281,7 +282,7 @@ def _xadrez_com_placas(xs, pilar=None, perfil="W 200 × 46,1", **v):
             pavs = e.pavimentos
             e.pilares.append(el.Pilar(nome=f"P{len(e.pilares) + 1}", x=x.pontos[0][0], y=pilar, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
                                       lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
-    c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((xs[0], 0.0), (xs[-1], 0.0), (xs[-1], 4.0), (xs[0], 4.0))], piso=cj.DE_XADREZ, **v)
+    c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((xs[0], 0.0), (xs[-1], 0.0), (xs[-1], 4.0), (xs[0], 4.0))] + (_abertura(*abertura) if abertura else []), **{"piso": cj.DE_XADREZ, **v})
     _por(e, cj.GUARDA_CORPO, base=[c.id], fixacao=cj.COM_PLACA)
     c = _atual(e, c)
     v = cj.conferir(cj.PISO, c.parametros)
@@ -371,6 +372,36 @@ def test_a_vizinha_da_nervura_cortada_leva_a_parte_dela(xs, meia, v):
                 m = max(q * w * s * (L - s) / 2 + sum(P * (s * (L - x) if s <= x else x * (L - s)) / L for x, P in forcas[k]) for s in (L * i / 200 for i in range(201)))
                 assert m <= 1.001 * M, (chave, a, k)
     assert cortadas
+
+
+@pytest.mark.parametrize("piso", [cj.DE_XADREZ, cj.DE_GRADE])
+@pytest.mark.parametrize("requadro", [cj.AUTOMATICO, cj.SEM_REQUADRO])
+def test_a_borda_da_abertura_alem_do_eixo_da_viga_nao_tira_o_recorte_da_conta(piso, requadro):
+    """A chapa que falta em cima da viga é a mesma com a borda no eixo, 5 mm ou 5 cm depois dele, ainda na mesa: o recorte tem de estar nas faixas que corta,
+    e o aproveitamento quase não muda, porque o vão só muda desses milímetros."""
+    piores = []
+    for d in (0.0, 0.005, 0.03, 0.05):
+        pecas, _q = _xadrez_com_placas((0.0, 2.0, 4.0), abertura=(1.1 + d, 1.0, 2.0 + d, 1.9), largura=1.0, variavel=5.0, concentrada=0.0, piso=piso, requadro=requadro)
+        for chave, forma, fs, _nervuras, _casos in pecas:
+            for f in fs if requadro == cj.SEM_REQUADRO else ():       # onde falta chapa em cima da viga, há um recorte; com requadro ela pode ficar deitada nele
+                falta = box(f.a, f.t0, f.b, f.t1).difference(forma.buffer(1e-6))
+                for g in getattr(falta, "geoms", [falta]):
+                    if g.area > 1e-5 and any(g.bounds[0] - 0.05 < x.s < g.bounds[2] + 0.05 for x in f.apoios):
+                        assert any(min(r[1], g.bounds[2]) > max(r[0], g.bounds[0]) and min(r[3], g.bounds[3]) > max(r[2], g.bounds[1]) for r in f.recortes), (d, chave, g.bounds)
+        piores.append(max(x.aproveitamento for *_p, casos in pecas for x in casos))
+    assert max(piores) <= 1.05 * min(piores), piores
+
+
+def test_a_viga_da_borda_que_para_no_meio_do_piso_nao_segura_o_vao_seguinte():
+    """A barra da borda vai de 0 a 3 m: no montante em cima da viga de x = 3 o vão de 0 a 3 fica deitado nela, e o de 3 a 4,5 perde a chapa em cima da viga."""
+    from estructo.modelo import macros_piso as mp
+    _p, e = _mezanino()
+    e.barras_metalicas.append(bm.BarraMetalica("BB", inicio=(0.0, 0.0, COTA - 0.10), fim=(3.0, 0.0, COTA - 0.10), perfil=PERFIL, funcao="Barra"))
+    os_apoios = mp.apoios(mp.vigas(e), *map(np.array, ((0.0, 0.0, COTA), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))), COTA)
+    deitam = mp.ao_longo(mp.vigas(e), *map(np.array, ((0.0, 0.0, COTA), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))), COTA)
+    no_meio, no_fim = (1.42, 1.58, -0.06, 0.06), (2.92, 3.08, -0.06, 0.06)
+    fs = mp.faixas(box(0.0, 0.0, 6.0, 1.0), os_apoios, deitam, [no_meio, no_fim])
+    assert {r[:2] for f in fs for r in f.recortes} == {no_fim[:2]}
 
 
 @pytest.mark.parametrize("cantoneira", ['L 2" × 1/8"', 'L 3" × 1/4"'])

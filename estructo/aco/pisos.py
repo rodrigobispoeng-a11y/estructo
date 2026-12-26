@@ -66,11 +66,11 @@ def peso_da_xadrez(v: dict) -> float:
     return ps.ChapaMetalica(espessura=t, xadrez=True).cheio * t / 1000 * PESO_ESPECIFICO
 
 
-def pior_com_nervuras(fs, nervuras, v: dict, gamas: dict) -> float:
-    """O maior aproveitamento dos vãos entre vigas com estas nervuras, sem os balanços, em que elas não ajudam."""
+def pior_com_nervuras(fs, nervuras, v: dict, gamas: dict, balanco: bool = False) -> float:
+    """O maior aproveitamento dos vãos entre vigas com estas nervuras ou, com `balanco`, o das bordas além da última viga, em que elas não ajudam."""
     metros2 = sum(f.largura * (f.b - f.a) for f in fs)
     proprio = peso_da_xadrez(v) + sum((n.s1 - n.s0) * n.secao.area for n in nervuras) * PESO_ESPECIFICO / metros2
-    return max((x.aproveitamento for x in da_peca(fs, v, v["permanente"], proprio, gamas, nervuras)[1] if not x.combinacao.startswith("Balanço")), default=0.0)
+    return max((x.aproveitamento for x in da_peca(fs, v, v["permanente"], proprio, gamas, nervuras)[1] if x.combinacao.startswith("Balanço") == balanco), default=0.0)
 
 
 @lru_cache(maxsize=4096)
@@ -98,7 +98,7 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     base = (ba.Passo("I por metro", i * 1e8, "cm⁴/m"), ba.Passo("W por metro", w * 1e6, "cm³/m"), ba.Passo("fy", aco.fy, "MPa"),
             *([ba.Passo("carga a mais pelo recorte", fator, "vez")] if fator > 1.001 else []))
     carga = nv.Carga(round(fixa, 6), round(movel * q, 6), round(servico, 6), movel * p)
-    casos = [y for x, n in com for y in _casos(x, n, t, aco.fy, carga, gamas["flecha_viga"])]
+    casos = [y for x, n in com for y in _casos(x, n, t, aco, carga, gamas["flecha_viga"])]
 
     def flexao(md: float, x: float, comb: str, *passos) -> None:
         casos.append(Verificacao("Flexão do piso", md, rd, "kN·m/m", md / rd, comb, "Escoamento", x, "5.4.2", (*passos, *base)))
@@ -119,8 +119,8 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     return max((*(L for L, _larg in vaos), *(x.vao for x, _n in com)), default=0.0), casos
 
 
-def nervuras_de(c, chave: str, chapa, chapas: dict, barras: dict) -> list:
-    """As nervuras que a peça `chave` tem no modelo de agora, nos eixos dela."""
+def nervuras_de(c, chave: str, chapa, chapas: dict, barras: dict, aco_de) -> list:
+    """As nervuras que a peça `chave` tem no modelo de agora, nos eixos dela; `aco_de(perfil)`, o aço dos critérios."""
     import numpy as np
     O, d, w = np.array(chapa.origem), np.array(chapa.u), np.array(chapa.v)
     local, saida = lambda p: (float((np.array(p) - O) @ d), float((np.array(p) - O) @ w)), []
@@ -135,12 +135,18 @@ def nervuras_de(c, chave: str, chapa, chapas: dict, barras: dict) -> list:
             saida.append(mp.NoPiso(t, min(s0, s1), max(s0, s1), nv.Nervura(max(ys) - min(ys), q.espessura / 1000)))
         elif i in barras and barras[i].perfil in catalogo():
             p, (s0, t), (s1, _t) = catalogo()[barras[i].perfil], local(barras[i].inicio), local(barras[i].fim)
-            n = nv.Nervura(p.h / 1000, p.tw / 1000, p.nome)
+            n = nv.Nervura(p.h / 1000, p.tw / 1000, p.nome, aco_de(p.nome))
             saida.append(mp.NoPiso(t - (n.largura - n.t) / 2, min(s0, s1), max(s0, s1), n))
     return saida
 
 
-def verificar(edificio, criterios: dict) -> list:
+def aco_de_partida(_perfil: str):
+    """O das cantoneiras enquanto o projeto não muda o critério."""
+    from estructo.criterios import POR_CHAVE
+    return buscar_aco(POR_CHAVE["metalicas_perfil_u_l"].padrao)
+
+
+def verificar(edificio, criterios: dict, aco_de=aco_de_partida) -> list:
     """Um `PerfilVerificado` por macro: a peça mais solicitada. A que não tem dois apoios fica com o motivo."""
     from estructo.aco.escadas import _piores
     from estructo.aco.verificacao_edificio import PerfilVerificado
@@ -162,7 +168,7 @@ def verificar(edificio, criterios: dict) -> list:
                 continue
             if borda > mp.RECORTE:
                 bordas.append((borda, chave))
-            vao, casos = da_peca(fs, v, v["permanente"], fixa - v["permanente"], criterios, nervuras_de(c, chave, chapa, chapas, barras))
+            vao, casos = da_peca(fs, v, v["permanente"], fixa - v["permanente"], criterios, nervuras_de(c, chave, chapa, chapas, barras, aco_de))
             pior = max(x.aproveitamento for x in casos)
             if melhor is None or pior > melhor[0] + 1e-9:
                 melhor = (pior, chave, chapa, vao, casos)

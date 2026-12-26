@@ -542,8 +542,8 @@ def celulas(fs: list[Faixa]) -> list[tuple[Apoio, Apoio, float, float, float, fl
             c = next((c for c in saida if abs(c[5] - f.t0) < 1e-5 and abs(c[2] - a) < 1e-4 and abs(c[3] - b) < 1e-4), None)
             if c is None:
                 saida.append([x, y, a, b, f.t0, f.t1])
-            else:
-                c[5] = f.t1
+            else:                                                  # a viga pode mudar no meio da largura: manda a de mesa mais larga
+                c[0], c[1], c[5] = max(c[0], x, key=lambda q: q.s + q.viga.meia), min(c[1], y, key=lambda q: q.s - q.viga.meia), f.t1
     return [tuple(c) for c in saida]
 
 
@@ -588,7 +588,7 @@ class _EmbaixoDoPiso:
 
         from estructo.geometria.solidos import solidos_do_pilar
         dentro, apoiam = box(0.0, 0.0, s.S, s.T), {(x.viga.id, x.viga.ocorrencia, x.viga.a) for x in s.apoios}
-        self.ao_longo, self.livre = [], math.inf
+        self.ao_longo, self.cruzam = [], []
         for v in vigas(edificio):
             if z - 0.15 < v.topo <= z + NIVEL and (v.id, v.ocorrencia, v.a) not in apoiam:
                 (s0, t0), (s1, t1) = s.local(v.a), s.local(v.b)
@@ -598,7 +598,7 @@ class _EmbaixoDoPiso:
                 if abs(t1 - t0) <= PARALELA * eixo.length:
                     self.ao_longo.append((min(s0, s1), max(s0, s1), (t0 + t1) / 2 - v.meia - DA_MESA, (t0 + t1) / 2 + v.meia + DA_MESA, z - v.topo))
                 else:
-                    self.livre = min(self.livre, z - v.topo)
+                    self.cruzam.append((eixo.buffer(v.meia + DA_MESA, cap_style=2), z - v.topo))
         self.pilares = [Polygon([s.local(p) for p in q.contorno]).buffer(DA_MESA, join_style=2) for p in edificio.pilares for q in solidos_do_pilar(edificio, p)
                         if q.z0 < z - 0.001 and q.z1 > z - 0.15 and len(q.contorno) > 2]
 
@@ -613,6 +613,8 @@ class _EmbaixoDoPiso:
             for t in _posicoes(t0, t1, passo, zonas, n.largura):
                 de, ate = s0, s1
                 corpo = box(s0, t - n.t / 2, s1, t - n.t / 2 + n.largura)
+                if any(folga < n.h + 0.005 and q.intersects(corpo) for q, folga in self.cruzam):
+                    continue                                        # sem lugar: o vão fica sem esta nervura e a conta diz se passa
                 for q in self.pilares:                              # a que esbarra num pilar começa depois dele
                     if q.intersects(corpo):
                         q0, _t0, q1, _t1 = q.intersection(corpo).bounds
@@ -636,23 +638,23 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
     from estructo.unidades import formatar_numero
     fy, z = buscar_aco(v["aco"]).fy, float(s.O[2])
     pecas = [p for p in s.pecas if any(q.firme for q in p.faixas)]
+    ponta = max((ap.pior_com_nervuras(p.faixas, (), v, CRITERIOS, balanco=True) for p in pecas), default=0.0)
+    if ponta > 1.0 + 1e-6:
+        s.avisos.append(f"a chapa em balanço, na borda ou na abertura, fica a {100 * ponta:.0f} % do que resiste ou do limite de flecha, e a nervura não ajuda ali. "
+                        "Ponha uma viga ou uma barra na borda ou diminua o balanço.")
     if v["nervura"] == cj.AUTOMATICO:
         casos = [x for p in pecas for x in ap.da_peca(p.faixas, v, v["permanente"], ap.peso_da_xadrez(v), CRITERIOS)[1] if not x.combinacao.startswith("Balanço")]
         if all(x.ok for x in casos):
             return ""
     if v["nervura"] == cj.CANTONEIRA:
         nomes = cj.CANTONEIRAS if v["cantoneira"] == cj.AUTOMATICO else (v["cantoneira"],)
-        secoes = [nv.Nervura(perfil(n).h / 1000, perfil(n).tw / 1000, n) for n in nomes]
+        secoes = [nv.Nervura(perfil(n).h / 1000, perfil(n).tw / 1000, n, ap.aco_de_partida(n)) for n in nomes]
     else:
         nomes = cj.CHATAS if v["chata"] == cj.AUTOMATICO else (v["chata"],)
         secoes = [nv.Nervura(h / 1000, t / 1000) for h, t in map(cj.medidas_da_chata, nomes)]
     embaixo = _EmbaixoDoPiso(s, edificio, z)
-    cabem = [(nome, n) for nome, n in zip(nomes, secoes) if n.h < embaixo.livre - 0.005]
-    if not cabem:
-        s.avisos.append("a nervura esbarra numa viga logo abaixo do piso: use uma mais baixa ou ponha a viga no nível do piso.")
-        return ""
     melhor = None
-    for nome, n in cabem:
+    for nome, n in zip(nomes, secoes):
         for passo in (v["passo_nervura"],) if v["passo_nervura"] else PASSOS:
             postas = {p.chave: embaixo.nervuras(p.faixas, n, passo) for p in pecas}
             if not any(postas.values()):
@@ -665,10 +667,13 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
             if nota[0] == 0:
                 break
     if melhor is None:
+        if embaixo.cruzam:
+            s.avisos.append("a nervura esbarra numa peça logo abaixo do piso: use uma mais baixa ou desça essa peça.")
         return ""
     nota, nome, n, postas = melhor
     if nota[0]:
-        s.avisos.append(f"com {nome} o piso fica a {100 * nota[1]:.0f} % do que resiste ou do limite de flecha. Engrosse a chapa ou a nervura, ou aproxime as vigas.")
+        s.avisos.append(f"com {nome} o piso fica a {100 * nota[1]:.0f} % do que resiste ou do limite de flecha. Engrosse a chapa ou a nervura, "
+                        + ("diminua o espaçamento das nervuras ou aproxime as vigas." if v["passo_nervura"] else "ou aproxime as vigas."))
     perna, trecho = nv.solda(n, s.t)
     for chave, xs in postas.items():
         for k, x in enumerate(xs, 1):

@@ -759,6 +759,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                 x, y = x0, fundo - 12.0 * mm
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
+    if d.na_chapa and (outros := {x.aco for _p, x in peca.geometria.perfis} - {aco}):
+        aco = f"{aco} na chapa e {', '.join(sorted(outros))} nos perfis"
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]

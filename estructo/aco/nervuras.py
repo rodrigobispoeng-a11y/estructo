@@ -11,7 +11,7 @@ from functools import lru_cache
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
 from estructo.aco.barra_carregada import Verificacao
-from estructo.aco.materiais import E, GAMA_A1
+from estructo.aco.materiais import E, GAMA_A1, GAMA_A2, Aco
 
 QUADRADO = 0.20                          # m, o lado da área da força concentrada
 PASSO_DA_SOLDA = 150.0                   # mm, de meio a meio dos trechos
@@ -25,6 +25,7 @@ class Nervura:
     h: float
     t: float
     perfil: str = ""
+    aco: Aco | None = None                 # o da cantoneira, pelos critérios; a barra chata é do aço da chapa
 
     @property
     def area(self) -> float:
@@ -109,9 +110,18 @@ def solda(n: Nervura, t: float) -> tuple[float, float]:
     return perna, max(TRECHO_MINIMO, CADA * math.ceil(4 * perna / CADA - 1e-9))
 
 
-def casos(x: Trecho, n: Nervura, t: float, fy: float, q: Carga, limite: float) -> list[Verificacao]:
-    """As verificações de um trecho com nervuras; `limite`, o divisor da flecha."""
-    saida, L, total = [], x.vao, q.fixa_d + q.movel_d
+def metal_base(n: Nervura, t: float, trecho: float, chapa: Aco) -> tuple[float, float]:
+    """(kN, fy) que um trecho de solda (mm) passa por cisalhamento: a parede da nervura entre os dois filetes ou a chapa dos dois lados dela, no
+    escoamento, 0,6·fy·Ag/γa1, ou na ruptura, 0,6·fu·Anv/γa2 (NBR 8800:2024, 6.5.5)."""
+    def rd(aco: Aco, area: float) -> float:
+        return 0.6 * min(aco.fy / GAMA_A1, aco.fu / GAMA_A2) * area / 1e3
+    da_nervura = n.aco or chapa
+    return min((rd(da_nervura, trecho * 1000 * n.t), da_nervura.fy), (rd(chapa, 2 * trecho * 1000 * t), chapa.fy))
+
+
+def casos(x: Trecho, n: Nervura, t: float, aco: Aco, q: Carga, limite: float) -> list[Verificacao]:
+    """As verificações de um trecho com nervuras; `aco`, o da chapa; `limite`, o divisor da flecha."""
+    saida, L, total, fy = [], x.vao, q.fixa_d + q.movel_d, aco.fy
     wp, eip = t ** 2 / 6, E * 1000 * t ** 3 / 12
     rd = wp * fy * 1000 / GAMA_A1
 
@@ -141,9 +151,9 @@ def casos(x: Trecho, n: Nervura, t: float, fy: float, q: Carga, limite: float) -
         if q.concentrada_d:
             chapa("Flexão da chapa junto da viga", q.fixa_d * r * (L - r) / 2 + q.concentrada_d * r * (L - r) / L / min(QUADRADO, x.t1 - x.t0), "Concentrada", passo)
     b = x.quinhao
-    s = conjunta(n, t, b, L, fy)
-    rn, passos = s.w * fy * 1000 / GAMA_A1, (ba.Passo("vão", L, "m"), ba.Passo("piso na nervura", b, "m"), ba.Passo("chapa que trabalha com ela", s.b, "m"),
-                                             ba.Passo("I", s.i * 1e8, "cm⁴"), ba.Passo("W", s.w * 1e6, "cm³"), ba.Passo("fy", fy, "MPa"))
+    s, fyn = conjunta(n, t, b, L, fy), min(fy, (n.aco or aco).fy)         # o começo do escoamento, no aço mais fraco dos dois
+    rn, passos = s.w * fyn * 1000 / GAMA_A1, (ba.Passo("vão", L, "m"), ba.Passo("piso na nervura", b, "m"), ba.Passo("chapa que trabalha com ela", s.b, "m"),
+                                             ba.Passo("I", s.i * 1e8, "cm⁴"), ba.Passo("W", s.w * 1e6, "cm³"), ba.Passo("fy", fyn, "MPa"))
     momentos = {"Distribuída": total * b * L ** 2 / 8, "Concentrada": q.fixa_d * b * L ** 2 / 8 + q.concentrada_d * L / 4}
     for comb, md in momentos.items():
         saida.append(Verificacao("Flexão da nervura", 100 * md, 100 * rn, "kN·cm", md / rn, comb, "Escoamento", L / 2, "5.4.2", passos))
@@ -152,6 +162,9 @@ def casos(x: Trecho, n: Nervura, t: float, fy: float, q: Carga, limite: float) -
     v = max(total * b * L / 2, q.fixa_d * b * L / 2 + q.concentrada_d)
     f = v * s.s / s.i * PASSO_DA_SOLDA / 1000                             # kN em cada passo
     r = lg.filete(f, 2 * trecho, perna / math.sqrt(2), 0.0, lg.ELETRODOS["E70"])
-    saida.append(Verificacao("Solda da nervura", f, r.rd, "kN", f / r.rd, "", "Metal da solda", None, r.item,
-                             (ba.Passo("V", v, "kN"), ba.Passo("perna", perna, "mm"), ba.Passo("trecho", trecho, "mm"), ba.Passo("a cada", PASSO_DA_SOLDA, "mm"))))
+    base, fyb = metal_base(n, t, trecho, aco)
+    rd, modo, item = min((r.rd, "Metal da solda", r.item), (base, "Metal-base", "6.5.5"))
+    saida.append(Verificacao("Solda da nervura", f, rd, "kN", f / rd, "", modo, None, item,
+                             (ba.Passo("V", v, "kN"), ba.Passo("perna", perna, "mm"), ba.Passo("trecho", trecho, "mm"), ba.Passo("a cada", PASSO_DA_SOLDA, "mm"),
+                              *([ba.Passo("fy", fyb, "MPa")] if modo == "Metal-base" else []))))
     return saida

@@ -626,13 +626,14 @@ def test_conta_da_nervura_a_mao():
     I = 25 · 0,63³/12 + 15,75 · 0,469167² + 0,63 · 5³/12 + 3,15 · 2,345833² = 0,520931 + 3,466833 + 6,5625 + 17,334349 = 27,884614 cm⁴
     W = 27,884614/(5,63 − 0,784167) = 5,754370 cm³"""
     from estructo.aco import nervuras as nv
+    from estructo.aco.materiais import aco as buscar_aco
     n = nv.Nervura(0.050, 0.0063)
     s = nv.conjunta(n, 0.0063, 0.40, 1.0, 250.0)
     assert s.b == pytest.approx(0.25) and s.y == pytest.approx(0.00784167, rel=1e-5)
     assert s.i == pytest.approx(27.884614e-8, rel=1e-5) and s.w == pytest.approx(5.754370e-6, rel=1e-5)
     # nervuras a 0,10, 0,50 e 0,90 numa peça de 1,00 m; a do meio leva 0,40 m; 1,5 · 3 = 4,5 e 1,25 · 0,6 = 0,75 kN/m² de cálculo, 3,6 em serviço
     x = nv.Trecho(1.0, 0.0, 1.0, (0.1, 0.5, 0.9), 0.06)
-    casos = {(c.nome, c.combinacao): c for c in nv.casos(x, n, 0.0063, 250.0, nv.Carga(0.75, 4.5, 3.6, 1.5), 350.0)}
+    casos = {(c.nome, c.combinacao): c for c in nv.casos(x, n, 0.0063, buscar_aco("ASTM A36"), nv.Carga(0.75, 4.5, 3.6, 1.5), 350.0)}
     v = lambda nome, comb="Distribuída": casos[nome, comb]
     # chapa: W = 6,615 cm³/m → 6,615 · 25/1,1/100 = 1,503409 kN·m/m
     assert v("Flexão da chapa entre as nervuras").resistente == pytest.approx(1.503409, rel=1e-5)
@@ -650,9 +651,9 @@ def test_conta_da_nervura_a_mao():
     # 5 · 3,6 · 0,4/(384 · 2·10⁸ · 27,884614·10⁻⁸) = 0,336 mm
     assert v("Flecha da nervura").solicitante == pytest.approx(5 * 3.6 * 0.4 / 384 / 55.769228 * 1000, rel=1e-5)
     # solda: V = 0,75 · 0,4/2 + 1,5 = 1,65 kN; S = 15,75 · 0,469167 = 7,389375 cm³; em 15 cm, 1,65 · 7,389375/27,884614 · 15 = 6,558692 kN
-    # dois filetes de 3 mm com 40 mm: 0,6 · 48,5 · 2 · 4 · 0,3/√2/1,35 = 36,581 kN
+    # dois filetes de 3 mm com 40 mm: 0,6 · 48,5 · 2 · 4 · 0,3/√2/1,35 = 36,581 kN; a barra entre eles escoa antes: 0,6 · 25 · 4 · 0,63/1,1 = 34,364 kN
     solda = casos["Solda da nervura", ""]
-    assert solda.solicitante == pytest.approx(6.558692, rel=1e-5) and solda.resistente == pytest.approx(36.581, rel=1e-4)
+    assert solda.solicitante == pytest.approx(6.558692, rel=1e-5) and solda.resistente == pytest.approx(34.364, rel=1e-4) and solda.modo == "Metal-base"
 
 
 def test_cantoneira_pela_secao_do_catalogo():
@@ -787,3 +788,57 @@ def test_prancha_da_chapa_com_nervuras(tipo):
     assert len(pecas) >= 2 and all(q["marcada"] for q in pecas) and any(q["solda"] for q in pecas)
     if tipo == cj.CANTONEIRA:
         assert any(q["marca"].startswith("L ") and " C=" in q["marca"] for q in pecas)
+
+
+def test_cantoneira_vale_o_aco_dos_criterios():
+    """Piso de A572 Gr. 50 com cantoneira de A36: a nervura resiste com 250 MPa e a prancha diz os dois aços."""
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e, _c = _xadrez(nervura=cj.CANTONEIRA, aco="ASTM A572 Gr. 50")
+    (r,) = pisos.verificar(e, GAMAS)
+    fy = lambda r: {x.simbolo: x.valor for v in r.verificacoes if v.nome == "Flexão da nervura" for x in v.passos}["fy"]
+    assert fy(r) == 250.0 and r.aproveitamento <= 1.0
+    from estructo.aco.materiais import aco as buscar_aco
+    assert fy(pisos.verificar(e, GAMAS, lambda _n: buscar_aco("ASTM A572 Gr. 50"))[0]) == 345.0
+    doc = next(d for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("CJ"))
+    assert "ASTM A572 Gr. 50 na chapa e ASTM A36 nos perfis" in " ".join(str(getattr(o, "texto", "") or "") + str(getattr(o.anotacao, "texto", "") or "") for o in doc.objetos)
+
+
+def test_metal_base_da_solda_a_mao():
+    """Trecho de 40 mm. Cantoneira de 3,18 mm em A36: 0,6 · 25/1,1 · 4 · 0,318 = 17,345 kN (a ruptura, 0,6 · 40/1,35, é maior). Chapa de 3 mm, dos dois
+    lados, com nervura de 8 mm: 0,6 · 25/1,1 · 2 · 4 · 0,3 = 32,727 kN."""
+    from estructo.aco import nervuras as nv
+    from estructo.aco.materiais import aco as buscar_aco
+    a36, gr50 = buscar_aco("ASTM A36"), buscar_aco("ASTM A572 Gr. 50")
+    assert nv.metal_base(nv.Nervura(0.0381, 0.00318, "L", a36), 0.0063, 40.0, gr50) == (pytest.approx(17.345, rel=1e-4), 250.0)
+    assert nv.metal_base(nv.Nervura(0.075, 0.008), 0.003, 40.0, a36) == (pytest.approx(32.727, rel=1e-4), 250.0)
+
+
+def test_balanco_que_nao_passa_avisa():
+    _p, e = _mezanino(UM_METRO)
+    cantos = [(-0.4, 0.0, COTA), (6.0, 0.0, COTA), (6.0, 4.0, COTA), (-0.4, 4.0, COTA)]
+    c = cj.ConjuntoMetalico("PM1", cj.PISO, cantos, (1, 0, 0), (0, 0, 1), [], cj.conferir(cj.PISO, {**cj.padroes(cj.PISO), "piso": cj.DE_XADREZ}))
+    assert any("a chapa em balanço" in x and "%" in x for x in cj.gerar(c, (), **cj.entorno(e)).avisos)
+    c.pontos = list(CANTOS)
+    assert not cj.gerar(c, (), **cj.entorno(e)).avisos
+
+
+@pytest.mark.parametrize("perfis", [(PERFIL, "HP 250 × 62,0"), ("HP 250 × 62,0", PERFIL)])
+def test_nervura_para_antes_da_mesa_mais_larga(perfis):
+    """A viga do eixo x = 3 m muda de perfil no meio de uma peça: a nervura para antes da mesa de cada uma."""
+    from estructo.modelo.perfis_metalicos import perfil
+    _p, e = _mezanino(UM_METRO)
+    v = next(v for v in e.pavimentos[1].vigas if v.pontos[0][0] == 3.0)
+    v.pontos, v.perfil = [(3.0, -0.5), (3.0, 1.5)], perfis[0]
+    e.pavimentos[1].vigas.append(el.Viga(nome="VW", pontos=[(3.0, 1.5), (3.0, 4.5)], perfil=perfis[1]))
+    c = _por(e, cj.PISO, CANTOS, piso=cj.DE_XADREZ, nervura=cj.BARRA_CHATA)
+    for n in _das_nervuras(e, c).values():
+        xs, y = [n.ponto(*q)[0] for q in n.contorno], n.origem[1]
+        meia = perfil(perfis[0] if y < 1.5 else perfis[1]).b / 2000
+        assert max(xs) <= 3.0 - meia or min(xs) >= 3.0 + meia
+
+
+def test_peca_baixa_num_canto_tira_so_a_nervura_dali():
+    _p, e = _mezanino(UM_METRO)
+    e.barras_metalicas.append(bm.BarraMetalica("BX", inicio=(0.0, 2.0, COTA - 0.03), fim=(1.0, 2.5, COTA - 0.03), perfil='L 2" × 1/8"', funcao="Contraventamento"))
+    c = _por(e, cj.PISO, CANTOS, piso=cj.DE_XADREZ, nervura=cj.BARRA_CHATA)
+    assert len(_das_nervuras(e, c)) > 60

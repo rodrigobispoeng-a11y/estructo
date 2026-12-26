@@ -137,7 +137,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None) -> list:
     from estructo.modelo.ligacoes_modelo import dos_perfis
     from estructo.aco import pisos
     v_ = {**CRITERIOS, **(criterios or {})}
-    saida = pisos.verificar(edificio, v_)                                                   # AS.6
+    saida = pisos.verificar(edificio, v_, aco_do_perfil)                                                   # AS.6
     macros = [c for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO)]
     if not macros:
         return saida

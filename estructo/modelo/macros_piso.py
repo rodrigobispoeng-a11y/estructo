@@ -162,11 +162,15 @@ class Faixa:
     @property
     def em_balanco(self) -> list[bool]:
         """Em cada ponta: se o que passa do último apoio fica mesmo em balanço, sem se pendurar nem se deitar em cima de uma viga ao longo do vão."""
+        return [livre and not pende for livre, pende in zip(self.no_ar, self.pende)]
+
+    @property
+    def no_ar(self) -> list[bool]:
+        """Em cada ponta: se o que passa do último apoio não se deita em cima de uma viga ao longo do vão."""
         v = [] if self.na_mesa else self.vaos
         if not v:
             return [False, False]
-        na_viga = [_dentro(a, b, self.pisa) for a, b in ((self.a, v[0][0]), (v[-1][1], self.b))]
-        return [not pende and not deita for pende, deita in zip(self.pende, na_viga)]
+        return [not _dentro(a, b, self.pisa) for a, b in ((self.a, v[0][0]), (v[-1][1], self.b))]
 
 
 def _dentro(a: float, b: float, trechos) -> bool:
@@ -670,7 +674,6 @@ def _sem_miolo(forma, folga: float) -> list:
 
 def _sem_fio(g) -> list:
     """AS.6e: a peça que o círculo ou o vértice da abertura, encostado na borda, deixa presa por um fio se divide nele."""
-    from shapely.geometry import Polygon
     if _so_retas(g):
         return [g]
     miolo = g.buffer(-FIO / 2, join_style=2)
@@ -1223,17 +1226,22 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
                 da_borda = min(DA_BORDA, (b - a) / 2)
                 n = max(2, math.ceil((b - a - 2 * da_borda) / v["passo_fixacao"] - 1e-6) + 1) if b - a > 3 * DA_BORDA else 1
                 ts = [a + da_borda + (b - a - 2 * da_borda) * k / (n - 1) for k in range(n)] if n > 1 else [(a + b) / 2]
+                postos = lugares.setdefault(aco, [])
+                antes, mudam = len(postos), []
                 for t in ts:
-                    t = _entre_barras(v["grade"], y0, y1, t) if grade else t
-                    q = (linha, t)
-                    if grade and s.aberturas:                    # a chapinha pode chegar até 1 cm para o lado, sem o parafuso sair da mesa
-                        ao_lado = [x.s + lado * d for d in (meia / 2, meia / 2 - 0.005, meia / 2 + 0.005, meia / 2 - 0.010, meia / 2 + 0.010) if 0.018 <= d <= meia - 0.018]
-                        q = _longe_da_abertura(s.aberturas, ao_lado or [linha], t, a, b, v["grade"])
-                        if q is None:
-                            sem_grampo.add(p.chave)
-                            continue
-                    if q not in lugares.setdefault(aco, []):
-                        lugares[aco].append(q)
+                    q = (linha, _entre_barras(v["grade"], y0, y1, t) if grade else t)
+                    if grade and s.aberturas and not _grampo_cabe(q, s.aberturas, ()):
+                        mudam.append(q[1])
+                    elif q not in postos:
+                        postos.append(q)
+                if mudam:                                        # a chapinha pode chegar até 1 cm para o lado, sem o parafuso sair da mesa
+                    ao_lado = [x.s + lado * d for d in (meia / 2, meia / 2 - 0.005, meia / 2 + 0.005, meia / 2 - 0.010, meia / 2 + 0.010) if 0.018 <= d <= meia - 0.018]
+                    for t in mudam:
+                        q = _longe_da_abertura(s.aberturas, ao_lado or [linha], t, a, b, v["grade"], postos)
+                        if q:
+                            postos.append(q)
+                    if len(postos) == antes:
+                        sem_grampo.add(p.chave)
         n = 0
         alto = s.t
         for (sx, t) in [q for qs in lugares.values() for q in qs] if grade else ():
@@ -1265,15 +1273,23 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
     return texto[:1].upper() + texto[1:] + "." if texto else ""
 
 
-def _longe_da_abertura(aberturas, linhas, t: float, a: float, b: float, grade: str) -> tuple[float, float] | None:
-    """(s, t) do vão entre as barras mais perto de `t` em que a chapinha do grampo não avança em abertura nenhuma, na primeira das `linhas` que serve."""
+def _grampo_cabe(q, aberturas, postos) -> bool:
+    """Se a chapinha do grampo em `q` = (s, t) não avança em abertura nenhuma nem na dos que já estão postos."""
     from shapely.geometry import box
     larg, alt, _e = CLIPE
+    if any(abs(q[0] - s) < alt - 1e-6 and abs(q[1] - t) < larg - 1e-6 for s, t in postos):
+        return False
+    chapinha = box(q[0] - alt / 2, q[1] - larg / 2, q[0] + alt / 2, q[1] + larg / 2)
+    return not any(chapinha.intersection(y).area > 1e-6 for y in aberturas)
+
+
+def _longe_da_abertura(aberturas, linhas, t: float, a: float, b: float, grade: str, postos) -> tuple[float, float] | None:
+    """(s, t) do vão entre as barras mais perto de `t` em que o grampo cabe, na primeira das `linhas` que serve."""
     passo = ps.medidas_da_grade(grade)[2] / 1000.0
     for x in linhas:
         for k in range(math.ceil((b - a) / passo) + 1):
             for q in (t + k * passo, t - k * passo):
-                if a <= q <= b and not any(box(x - alt / 2, q - larg / 2, x + alt / 2, q + larg / 2).intersection(y).area > 1e-6 for y in aberturas):
+                if a <= q <= b and _grampo_cabe((x, q), aberturas, postos):
                     return x, q
     return None
 

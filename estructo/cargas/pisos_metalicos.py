@@ -116,15 +116,20 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
                 meio = (f.t0 + f.t1) / 2
                 quem = f.apoios or sorted(todos.values(), key=lambda x: (abs(x.s - (f.a + f.b) / 2) + max(0.0, x.t0 - meio, meio - x.t1), x.viga.id))[:1]
                 s = [x.s for x in quem]
+                beira = [min(x.s for x in todos.values()), max(x.s for x in todos.values())]
                 limites = [f.a, *(min(max((m + n) / 2, f.a), f.b) for m, n in zip(s, s[1:])), f.b]
-                braco = _dos_balancos(s, f.a, f.b, f.em_balanco)
+                # além da última viga da peça tudo é balanço, mesmo a tira que um recorte ali pendurou nas vizinhas
+                livres = [x and (not p or abs(e - y) < 1e-6) for x, p, e, y in zip(f.no_ar, f.pende, beira, (s[0], s[-1]))]
+                braco = _dos_balancos(s, f.a, f.b, livres)
+                if not f.apoios:
+                    quem, limites, braco = _alem_da_beira(f, quem[0], beira, todos.values(), limites)
                 for x, m, n, mais in zip(quem, limites, limites[1:], braco):
                     # a viga que acaba antes da faixa recebe a carga na ponta dela
                     t0, t1 = min(max(f.t0, x.t0), x.t1), min(max(f.t1, x.t0), x.t1)
                     if t1 - t0 < 0.02:
                         t0, t1 = (max(x.t0, t1 - 0.02), t1) if t1 >= x.t1 - 1e-9 else (t0, min(x.t1, t0 + 0.02))
                     area = (n - m + mais) * f.largura * forma.area / medida
-                    if area > 1e-9:
+                    if abs(area) > 1e-9:
                         a, b = (O + x.s * d + t * w for t in (t0, t1))
                         linhas.setdefault(x.viga, []).append((a, b, area / (t1 - t0)))
         for viga, trechos in linhas.items():
@@ -141,14 +146,28 @@ def _dos_balancos(s: list[float], a: float, b: float, livres) -> list[float]:
     """m de peça que o balanço da ponta passa do apoio de dentro para o da beira: c²/(2L), pelo equilíbrio do último vão (AS.6e, D-3746).
     `livres`: em cada ponta, se é balanço mesmo; a que um recorte tirou do apoio se pendura nas vizinhas e não faz braço."""
     mais = [0.0] * len(s)
+    meios = [a, *(min(max((m + n) / 2, a), b) for m, n in zip(s, s[1:])), b]
+    tem = [n - m for m, n in zip(meios, meios[1:])]                          # cada apoio só cede do que é dele
     if len(s) > 1:
         for c, beira, dentro, livre in ((s[0] - a, 0, 1, livres[0]), (b - s[-1], -1, -2, livres[1])):
             if livre and c > BALANCO:
                 L = abs(s[dentro] - s[beira])
-                passa = min(c * c / (2 * L), L / 2)
+                passa = min(c * c / (2 * L), L / 2, tem[dentro] + mais[dentro])
                 mais[beira] += passa
                 mais[dentro] -= passa
     return mais
+
+
+def _alem_da_beira(f, viga, beira, apoios, limites) -> tuple[list, list[float], list[float]]:
+    """A tira sem apoio próprio que ficou do lado de fora de um recorte, além da última viga da peça: pesa nela pelo braço, aliviando a de dentro."""
+    meio, t = (f.a + f.b) / 2, (f.t0 + f.t1) / 2
+    fora = f.a >= beira[1] - 1e-6 or f.b <= beira[0] + 1e-6
+    dentro = min((x for x in apoios if abs(x.s - viga.s) > 0.02 and x.cobre(t)), key=lambda x: abs(x.s - viga.s), default=None)
+    if not fora or dentro is None or abs(meio - viga.s) <= BALANCO:
+        return [viga], limites, [0.0]
+    L = abs(dentro.s - viga.s)
+    passa = min((f.b - f.a) * abs(meio - viga.s) / L, L / 2)
+    return [viga, dentro], [*limites, limites[-1]], [passa, -passa]
 
 
 def _juntas(trechos) -> list[tuple]:

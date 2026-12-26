@@ -365,3 +365,34 @@ def test_vertice_que_encosta_na_borda_ou_na_junta(pontos):
         if A < math.pi / 2 - 1e-9:
             total -= t / math.sin(A) + 2 * t / math.tan(A)
     assert sum(q.medidas[0] for q in _rodapes(e, c).values()) == pytest.approx(total, abs=0.02)
+
+
+@pytest.mark.parametrize("pontos", [[(2.75, 0.05), (3.17, 0.05), (2.956, 1.175)], [(4.17, 0.83), (4.82, 0.83), (4.494, 3.005)], [(4.1, 2.2), (4.9, 2.2), (4.5, 3.9)]])
+def test_grampos_nao_se_sobrepoem(pontos):
+    """O grampo que sai de cima da abertura não cai no lugar de outro."""
+    _p, e, c = _piso(pontos, requadro=cj.AUTOMATICO)
+    grampos = [_de_cima(q) for k, q in _chapas(e, c).items() if "G" in k and k.startswith("PL")]
+    assert len(grampos) > 10
+    assert all(a.intersection(b).area < 1e-7 for a, b in itertools.combinations(grampos, 2))
+    assert not any(a.intersection(_furo(c)).area > 1e-6 for a in grampos)
+
+
+def test_recorte_alem_da_ultima_viga():
+    """Piso de 5,00 × 1,00 m, vigas em x = 0, 2 e 4 m, abertura de 4,30 a 4,60 m em 0,60 m da largura, 3 kN/m². Momentos em relação à viga do meio, com o
+    vão de 2,00 m: meio vão (2,00/2 = 1,00 m²) mais o balanço inteiro 1,00 × 2,50/2 = 1,25 m² menos o recorte 0,18 × 2,45/2 = 0,2205 m²."""
+    _p, e = _mezanino((0.0, 2.0, 4.0))
+    c = _por(e, cj.PISO, [*_abertura(0.0, 0.0, 5.0, 1.0), *_abertura(4.30, 0.20, 4.60, 0.80)], requadro=cj.SEM_REQUADRO)
+    nomes = {v.id: v.nome for v in e.pavimentos[1].vigas}
+    tem = dict.fromkeys(nomes.values(), 0.0)
+    for x in pc.cargas(e):
+        tem[nomes[x.id]] += x.total("Variável")
+    area = sum(_de_cima(q).area for q in _pecas(e, c).values())
+    assert sum(tem.values()) == pytest.approx(3 * area, abs=1e-3)
+    assert tem["V3"] == pytest.approx(3 * (1.00 + 1.25 - 0.2205), abs=0.04)
+
+
+def test_o_apoio_de_dentro_so_cede_o_que_tem():
+    mais = pc._dos_balancos([0.0, 0.84], -0.01, 0.80, [True, True])
+    assert mais == [0.0, 0.0]
+    mais = pc._dos_balancos([-0.01, 0.84], -2.0, 0.60, [True, False])         # o de dentro só tem de 0,415 a 0,60
+    assert mais == pytest.approx([0.185, -0.185])

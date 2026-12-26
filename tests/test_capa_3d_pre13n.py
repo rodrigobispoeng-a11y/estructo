@@ -4,9 +4,11 @@ Oráculo: contas à mão. Peça 30 × 50 com capa de 15 cm e cobrimento de 2,5; 
 4,00 − 0,65 = 3,35."""
 import copy
 import json
+import math
 from collections import Counter
 
 import pytest
+from test_capa_vaos_curtos_pre11f import RIGIDEZ_DA_CONTA, _modelo
 from test_ligacoes_do_pilar_pre13b import com_bainhas  # noqa: F401
 from test_viga_capa_negativa_pre11b import _capas, _engastada
 
@@ -159,10 +161,13 @@ def _cruzam(doc, da_capa=None) -> dict:
             if sum(i in {b.id for b in capa} for i in o.ids) == 1}
 
 
+TRES_VAOS = (0.0, 9.0, 11.0, 18.0), 35.0
+
+
 @pytest.fixture(scope="module")
 def tres_vaos():
-    p, e = _engastada(xs=(0.0, 9.0, 11.0, 18.0), q=35.0)
-    return detalhar.gerar(p, e, ("vigas",))[0]
+    """Com a rigidez da época da conta (antes da D-3610): a contagem dos cruzamentos depende das barras que saem no P2 e no P3."""
+    return detalhar.gerar(*_modelo(*TRES_VAOS, RIGIDEZ_DA_CONTA), ("vigas",))[0]
 
 
 def test_as_barras_da_capa_chegam_a_peca_no_lugar_do_modelo(tres_vaos):
@@ -180,8 +185,8 @@ def test_as_barras_da_capa_chegam_a_peca_no_lugar_do_modelo(tres_vaos):
 
 
 def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
-    """Sem saber da capa, a ponta dos ganchos entra nas barras dela em dezenas de estribos. Sabendo, sobra o primeiro estribo de uma ponta,
-    entre as barras da ponta da peça; o resto é o encosto de até 1 mm na dobra (D-3706)."""
+    """Sem saber da capa, a ponta dos ganchos entra nas barras dela em dezenas de estribos. Sabendo, nenhum; o que fica
+    é o encosto de até 1 mm na dobra (D-3706)."""
     sem, com = 0, 0
     for doc in (d for d in tres_vaos if (d.aplicacao or {}).get("tipo") == "viga_peca"):
         com += len({ids for ids, v in _cruzam(doc).items() if v > 0.001})
@@ -193,7 +198,53 @@ def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
         assert all(b.pontos == antes[b.id] for b in barras if b.papel != "estribo")
         assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))                               # nenhum cruzamento novo na peça
         sem += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
-    assert sem > 50 and com <= 3
+    assert sem > 50 and com == 0
+
+
+@pytest.mark.parametrize("caso", (TRES_VAOS, ((0.0, 3.0, 9.0, 16.0), 50.0), ((0.0, 7.0, 14.0), 45.0)))
+def test_com_a_rigidez_do_pre_moldado_nenhum_gancho_entra_na_capa(caso):
+    """PRE.13r: com a D-3610 a capa leva 2 ø25 no meio sobre os pilares internos, e os ganchos dos estribos ø12,5 das pontas entravam até 14 mm nelas.
+    A ponta passa entre as duas, e nenhum estribo cruza outra barra da peça por isso."""
+    desviados = 0
+    for doc in (d for d in detalhar.gerar(*_modelo(*caso, {}), ("vigas",))[0] if (d.aplicacao or {}).get("tipo") == "viga_peca"):
+        assert not {ids for ids, v in _cruzam(doc).items() if v > 0.001}
+        cego = copy.deepcopy(doc)
+        capa = cego.aplicacao["modelo_3d"].pop("da_capa")
+        assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))
+        assert not any(b.fechada for b in co.do_documento(doc).barras if b.papel == "estribo")
+        desviados += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
+    assert desviados
+
+
+def _estribo_e_barras(phi_e, *barras):
+    from estructo.colisao.barra3d import Barra3D
+    canto = ((0.0, 0.0, 0.0), (0.0, 0.24, 0.0), (0.0, 0.24, 0.60), (0.0, 0.0, 0.60))
+    return Barra3D("e", canto, bitola=phi_e, papel="estribo", uso="estribo", fechada=True), [
+        Barra3D(f"c{k}", ((-1.0, y, z), (1.0, y, z)), bitola=phi) for k, (phi, y, z) in enumerate(barras)]
+
+
+def test_a_ponta_do_gancho_desce_rente_a_barra_do_meio():
+    """Estribo ø12,5 (pino 5ø: r = (62,5 + 12,5)/2 = 37,5 mm) e ø25 a 84 mm da lateral e 24 mm de cima do canto: u = 60 mm e lim = 18,75 + 1 = 19,75.
+    A ponta justa corre em u = √2·37,5 = 53,03, a (60 − 53,03)/√2 = 4,9 mm do eixo. Rente, vai para u = 60 + √2·19,75 = 87,93: abraço de 34,90 mm. A
+    outra ø25, 70 mm adiante (u = 130), fica a (130 − 87,93)/√2 = 29,7 mm. Assentada na dobra, como na D-551, iria a 60 + 53,03, a 12 mm dela."""
+    from estructo.colisao import realista as rl
+    e, barras = _estribo_e_barras(12.5, (25.0, 0.156, 0.576), (25.0, 0.086, 0.576))
+    assert rl.b3.raio_dobra(e) == pytest.approx(0.0375)
+    ini, fim = rl._abraco(e, 2, barras, rente=True)
+    assert (ini, fim) == pytest.approx((0.0, 0.0349), abs=1e-4)
+    ganchos = rl.estribo_com_ganchos(e, canto=2, local=True, abraco_ini=ini, abraco_fim=fim, rente=True)
+    a, b = ganchos.pontos[-2:]
+    assert math.dist(a, b) == pytest.approx(0.0375 * math.tan(math.pi / 8) + 0.0625, abs=1e-5)          # a dobra de 45° e a ponta reta de 5ø
+    n = (1 / 2 ** 0.5, -1 / 2 ** 0.5)                                  # normal da ponta no plano y, z
+    distancia = [abs((q.pontos[0][1] - a[1]) * n[0] + (q.pontos[0][2] - a[2]) * n[1]) for q in barras]
+    assert abs(b[1] - a[1]) == pytest.approx(abs(b[2] - a[2])) and distancia == pytest.approx([0.01975, 0.0297], abs=1e-4)
+
+
+def test_a_barra_grossa_no_canto_do_estribo_fino():
+    """ø6,3 (pino 3ø: r = 12,6 mm) com ø25 no canto, na bissetriz (u = 0): lim = 15,65 + 1 = 16,65 > r, e as duas pontas abrem √2·(16,65 − 12,6) = 5,73 mm."""
+    from estructo.colisao import realista as rl
+    e, barras = _estribo_e_barras(6.3, (25.0, 0.2125, 0.5725))
+    assert rl._abraco(e, 2, barras, rente=True) == pytest.approx((0.00573, 0.00573), abs=3e-5)
 
 
 def test_desenho_sem_as_barras_da_capa_abre_como_antes(engastada):

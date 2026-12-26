@@ -33,6 +33,7 @@ from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
 from estructo.vigas import peca_flecha as pf
 from estructo.vigas import peca_icamento as pi
+from estructo.vigas.esforcos import ELU
 
 NORMA = "NBR 6118:2023"
 CATEGORIA = "Vigas"
@@ -251,7 +252,7 @@ def _flecha_da_peca(nome: str, f) -> me.Secao:
                 ("Demais permanentes", f"{cm(f.permanentes)} cm, αf = {_br(f.alfas[1])}"),
                 ("Variável, quase permanente", f"{cm(f.variaveis)} cm, αf = {_br(f.alfas[2])}")]
     fases = [me.Verificacao(f"Flecha: {x.nome}", x.flecha * 100.0, x.limite * 100.0, "cm", "NBR 9062:2017 5.4.2, tabela 8", _situacao(x.ok),
-                            combinacao="quase permanente", expressao=f"a ≤ L/{x.den}",
+                            combinacao="característica da etapa" if x.nome.startswith(pf.NA_ETAPA) else "quase permanente", expressao=f"a ≤ L/{x.den}",
                             calculo=f"a = {cm(x.flecha)} cm {'≤' if x.ok else '>'} L/{x.den} = {cm(x.limite)} cm") for x in f.fases]
     blocos = [me.ChaveValor(parcelas), *fases]
     if f.contraflecha > 0.0:
@@ -363,6 +364,21 @@ def _ancoragem(ancoragens) -> me.Secao:
     return me.Secao("Ancoragem nos apoios extremos (9.4.2.5 e 18.3.2.4)", blocos)
 
 
+def _etapas(vp) -> list:
+    """PRE.10: de onde veio cada extremo da envoltória: a estrutura acabada ou a etapa de montagem. Só na viga com etapas."""
+    diagramas = vp.esforco.do_tipo(ELU) if vp.esforco is not None else []
+    if not any(d.etapa for d in diagramas):
+        return []
+    linhas = []
+    for nome, serie, sinal, unidade in (("Momento positivo", "m", 1, "tf·m"), ("Momento negativo", "m", -1, "tf·m"), ("Cortante", "v", 0, "tf")):
+        def extremo(d, serie=serie, sinal=sinal):
+            return max((abs(v) if sinal == 0 else max(sinal * v, 0.0) for v in getattr(d, serie)), default=0.0)
+        d = max(diagramas, key=lambda d: (round(extremo(d), 6), not d.etapa))            # no empate, a estrutura acabada
+        if extremo(d) > 1e-3:
+            linhas.append((nome, f"{_tf(extremo(d))} {unidade}", d.etapa or "estrutura acabada", me.limpar(d.nome)))
+    return [me.Tabela(("Maior esforço", "Valor", "Quem governa", "Combinação"), linhas)] if linhas else []
+
+
 def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = "II") -> me.Memoria:
     nome = f"Viga {vp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(vp.viga_id, nome, CATEGORIA, pavimento_id)
@@ -374,7 +390,7 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
         m.pendencias.append(f"viga não dimensionada: {motivo}")
         return m
     m.secoes.append(_dados(vp, d))
-    m.secoes[0].blocos += _diagramas(vp)
+    m.secoes[0].blocos += _diagramas(vp) + _etapas(vp)
     m.secoes += [_flexao(s) for s in d.flexao]
     balanco = {v.indice: v.balanco for v in vp.entrada.vaos}
     for k, t in enumerate(d.cortante):

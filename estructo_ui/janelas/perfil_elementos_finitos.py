@@ -535,7 +535,7 @@ class JanelaPerfilMEF(QWidget):
         g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios or {})
         return vl.corpos(g, malha.nos, malha.quads[uma], dona[uma], u, escala), dona
 
-    def _raios(self) -> dict[str, tuple[float, bool]]:
+    def _raios(self) -> dict[str, cc.Curva]:
         """O raio entre a alma e a mesa do laminado; a linha média do dobrado e do tubo já traz a curva."""
         s = bc.secao_da_barra(self.dados.perfil, self.dados.afastamento, self.dados.solda_continua)
         return {"": cc.da_secao(s)} if s.forma in ("I", "U", "L", "2L") and not do.e_dobrada(s) else {}

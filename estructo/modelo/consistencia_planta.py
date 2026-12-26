@@ -289,11 +289,11 @@ def _secoes_dos_trelicados(edificio, pav) -> tuple:
     «Pilar» (D-3430)."""
     if not getattr(edificio, "barras_metalicas", None):
         return ()
-    from estructo.modelo.conjuntos_metalicos import (PERTO_DA_BASE, contorno_do_prumo, contornos_dos_banzos, pilares_trelicados,
+    from estructo.modelo.conjuntos_metalicos import (PERTO_DA_BASE, contornos_do_prumo, contornos_dos_banzos, pilares_trelicados,
                                                      prumos_da_fundacao)
     cotas = [i.cota for i in edificio.instancias() if i.pavimento_id == pav.id]
-    prumos = tuple(tuple(contorno_do_prumo(q, z)) for q in prumos_da_fundacao(edificio) if q.pilar
-                   for z in cotas if q.pe[2] - PERTO_DA_BASE <= z <= q.topo + PERTO_DA_BASE)
+    prumos = tuple(tuple(c) for q in prumos_da_fundacao(edificio) if q.pilar
+                   for z in cotas if q.pe[2] - PERTO_DA_BASE <= z <= q.topo + PERTO_DA_BASE for c in contornos_do_prumo(q, z))
     return prumos + tuple(tuple(c) for q in pilares_trelicados(edificio)[0]
                  if any(q.pe[2] - PERTO_DA_BASE <= z <= q.pe[2] + q.comprimento * q.t[2] + PERTO_DA_BASE for z in cotas)
                  for c in contornos_dos_banzos(q))

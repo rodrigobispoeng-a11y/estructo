@@ -12,6 +12,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
 from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
+from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia
 VIZINHA = 4.0                # m: terças ou longarinas mais afastadas que isto não formam painel de corrente
@@ -305,8 +306,14 @@ def _passa(p, q, a: _Aberto) -> bool:
 
 
 # --- mão-francesa ---------------------------------------------------------------------------------------------------
+def _mesa_de_baixo(b, linha, s: float, normal) -> tuple:
+    """O vetor da linha da viga de alma cheia à mesa de baixo dela, na abscissa `s` de `linha`, com a posição (MET.32) e a altura do perfil ali."""
+    x = s if math.dist(linha[0], b.inicio) <= math.dist(linha[0], b.fim) else b.comprimento - s
+    t = bm.fracao(b, x)
+    return _soma(bm.deslocamento(b, t), (-na_altura(perfil(b.perfil), t).h / 2000, normal))
+
+
 def maos(c, v: dict, barras, pilares) -> _Barras:
-    from estructo.modelo.perfis_metalicos import perfil
     g = cj.porticos(barras, c.base, pilares)
     por_id = {b.id: b for b in barras}
     o = g.linhas[0][0]
@@ -347,7 +354,7 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
                 if sob:
                     embaixo = (topo[0], topo[1], max(sob))
                 else:                                        # alma cheia: a mesa de baixo, a meia altura do eixo
-                    embaixo = _soma(topo, (-perfil(por_id[g.ids[k]].perfil).h / 2000, cj._normal_da_agua(linha, g.n)))  # noqa: SLF001
+                    embaixo = _soma(topo, (1.0, _mesa_de_baixo(por_id[g.ids[k]], linha, nela[i], cj._normal_da_agua(linha, g.n))))  # noqa: SLF001
                 altura = math.dist(topo, embaixo)
                 if sob and altura < ALTURA_DA_MAO:
                     continue

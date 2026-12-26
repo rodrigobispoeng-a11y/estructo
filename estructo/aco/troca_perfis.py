@@ -113,8 +113,9 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
 
 
 def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
-    familia = pf.perfil(perfil).familia
-    return sorted((p for p in pf.catalogo().values()
+    atual = pf.perfil(perfil)
+    familia = atual.familia
+    return sorted((p for p in (pf.mesmas_alturas(atual) if atual.alturas else pf.catalogo().values())
                    if p.familia == familia and (altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9)), key=lambda p: (p.massa, p.h))
 
 

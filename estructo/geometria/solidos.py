@@ -742,21 +742,37 @@ def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
     topo na cota da planta − desnível até o fundo (h1 abaixo), em cada ocorrência da planta."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.muros import volume_da_malha
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(sapata, pavimento_id, inst.indice)
+        calices = _calices(edificio, pavimento_id, r)
         try:
             topo = sp.cota_do_topo(r, inst.cota)
-            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo)
+            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo, calices)
             contorno = _anti_horario(sp.contorno_na_planta(r))
-            volume = sp.volume_da_sapata(edificio, pavimento_id, r)
+            volume = volume_da_malha(vert, tris) if calices else sp.volume_da_sapata(edificio, pavimento_id, r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         zs = [v[2] for v in vert]
-        saida.append(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
-                                 inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
-                                 tuple(ares), (0.72, 0.72, 0.72), 1.0, volume))
+        saida += _com_calices(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
+                                          inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                          tuple(ares), (0.72, 0.72, 0.72), 1.0, volume), calices)
     return saida
+
+
+def _calices(edificio, pavimento_id: str, fundacao) -> tuple:
+    """PRE.14b: os cálices do bloco ou da sapata, com os critérios do projeto aberto."""
+    from estructo.geometria import solidos_pecas
+    from estructo.modelo import calices
+    return calices.da_fundacao(edificio, pavimento_id, fundacao, solidos_pecas.criterios_do_projeto)
+
+
+def _com_calices(base: Prisma, calices) -> list[Prisma]:
+    if not calices:
+        return [base]
+    from estructo.geometria.solidos_calice import com_calices
+    return com_calices(base, calices)
 
 
 def solidos_do_tubulao(edificio, tubulao, pavimento_id: str) -> list[Prisma]:
@@ -857,12 +873,14 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
-        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        calices = _calices(edificio, pavimento_id, r)
+        saida += _com_calices(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo), calices)
         for estaca, (x, y) in bl.estacas_na_planta(r):
             try:
                 if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
                     continue
-                cabeca = fundo + float(r.embutimento)
+                # `encontros` apara a estaca na face do bloco, mas não a da fundação em malha
+                cabeca = fundo + (0.0 if calices else float(r.embutimento))
                 comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
             except (TypeError, ValueError):
                 continue

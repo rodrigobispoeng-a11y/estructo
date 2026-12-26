@@ -51,7 +51,7 @@ VISTAS_PADRAO = (("axon", "Vista axonométrica", None),
 PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapatas", "Bloco": "Blocos",
            "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Cubeta": "Cubetas", "Enchimento": "Enchimentos",
            "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local", "Painel": "Painéis de laje",
-           "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
+           "Enchimento do cálice": "Enchimentos dos cálices", "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
            "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
            "Fechamento": "Telhas e painéis"}
 

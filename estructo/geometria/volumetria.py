@@ -97,6 +97,13 @@ def _anel_da_varredura(obj) -> list[Ponto]:
     return anel_da_varredura(obj.caminho, obj.secao)
 
 
+def malha_da_varredura(obj) -> Malha:
+    """A malha no sistema local. Em pé (MET.33b), a varredura da planta gira 90° em volta do x: (x, y, z) vai para (x, −z, y), o que
+    guarda o volume e o lado de fora das faces."""
+    vert, faces = _varredura(obj.caminho, obj.secao)
+    return ([(x, -z, y) for x, y, z in vert] if obj.em_pe else vert), faces
+
+
 def _varredura(caminho: Sequence[Ponto], secao: Sequence[Ponto]) -> Malha:
     secao = [(float(u), float(v)) for u, v in secao]
     if pg.area_assinada(secao) < 0:
@@ -151,7 +158,7 @@ def cotas(obj, cota_piso: float = 0.0) -> tuple[float, float]:
         zs = [z for _, z in obj.perfil]
         return z0 + min(zs), z0 + max(zs)
     if obj.tipo == "Varredura":
-        vs = [v for _, v in obj.secao]
+        vs = [z for _, z in _anel_da_varredura(obj)] if obj.em_pe else [v for _, v in obj.secao]
         return z0 + min(vs), z0 + max(vs)
     if obj.tipo == "Composto":
         from estructo.geometria import booleanas
@@ -177,7 +184,7 @@ def caixa_envolvente(obj, cota_piso: float = 0.0) -> tuple[float, float, float, 
     if obj.tipo in ("Caixa", "Extrusão"):
         pts = [_para_planta(obj, p) for p in contorno_local(obj)]
     elif obj.tipo == "Varredura":                 # a silhueta é um polígono: os extremos estão nos vértices
-        pts = [_para_planta(obj, p) for p in _anel_da_varredura(obj)]
+        pts = [_para_planta(obj, p) for p in (((x, y) for x, y, _ in malha_da_varredura(obj)[0]) if obj.em_pe else _anel_da_varredura(obj))]
     elif obj.tipo == "Composto":
         pts = [q for anel in projecao_planta(obj) for q in anel]
     elif obj.tipo in ("Cilindro", "Cone"):
@@ -202,9 +209,9 @@ def projecao_planta(obj, n: int = SEGMENTOS_PADRAO) -> list[list[Ponto]]:
     """Polilinhas fechadas (último ponto ≠ primeiro) da silhueta em planta, em coordenadas da planta."""
     if obj.tipo in ("Caixa", "Extrusão"):
         return [[_para_planta(obj, p) for p in contorno_local(obj)]]
-    if obj.tipo == "Varredura":
+    if obj.tipo == "Varredura" and not obj.em_pe:
         return [[_para_planta(obj, p) for p in _anel_da_varredura(obj)]]
-    if obj.tipo == "Composto":
+    if obj.tipo in ("Varredura", "Composto"):
         from estructo.geometria import booleanas
         return [[_para_planta(obj, p) for p in anel] for anel in booleanas.contornos_locais(obj, n)]
     if obj.tipo in ("Cilindro", "Cone"):
@@ -306,7 +313,7 @@ def malha(obj, cota_piso: float = 0.0, n: int = SEGMENTOS_PADRAO) -> Malha:
         zmin = min(z for _, z in obj.perfil)
         vert, faces = _revolucao([(r, z - zmin) for r, z in obj.perfil], obj.angulo_revolucao, n)
     elif obj.tipo == "Varredura":                 # o v da seção já é medido da base: z0 sem o menor v
-        vert, faces = _varredura(obj.caminho, obj.secao)
+        vert, faces = malha_da_varredura(obj)
         z0 = cota_piso + obj.cota_base
     elif obj.tipo == "Composto":                  # idem: a malha já está no sistema local, com o z medido da base
         from estructo.geometria import booleanas

@@ -228,32 +228,39 @@ def quadro_da_posicao(inicio, fim, angulo: float = 0.0) -> tuple[Ponto3, Ponto3,
     return tuple(sinal * c + 0.0 for c in largura), altura, quartos
 
 
-def meias_medidas(perfil: str, quartos: int) -> tuple[float, float]:
-    """m: meia largura e meia altura da caixa do perfil no quadro da posição."""
-    from estructo.modelo.perfis_metalicos import catalogo
+def meias_medidas(perfil: str, quartos: int, t: float = 0.5) -> tuple[float, float]:
+    """m: meia largura e meia altura da caixa do perfil no quadro da posição, na fração `t` da barra."""
+    from estructo.modelo.perfis_metalicos import catalogo, na_altura
     p = catalogo().get(perfil)
     if p is None:
         return 0.0, 0.0
+    p = na_altura(p, t)
     b, h = p.b / 2000.0, p.h / 2000.0
     return (h, b) if quartos % 2 else (b, h)
 
 
-def deslocamento_na_secao(b: BarraMetalica) -> tuple[float, float]:
-    """(para a direita, para cima), em m, da linha lançada ao eixo do perfil."""
+def deslocamento_na_secao(b: BarraMetalica, t: float = 0.5) -> tuple[float, float]:
+    """(para a direita, para cima), em m, da linha lançada ao eixo do perfil. Com a altura variável o eixo se afasta da linha ao longo da barra
+    (`t`, de 0 a 1): a mesa encostada nela fica reta (AS.4b)."""
     if b.pos_plano == b.pos_altura == MEIO:
         return b.desloc_lateral, b.desloc_altura
-    u, v = meias_medidas(b.perfil, quadro_da_posicao(b.inicio, b.fim, b.angulo)[2])
+    u, v = meias_medidas(b.perfil, quadro_da_posicao(b.inicio, b.fim, b.angulo)[2], t)
     return (b.desloc_lateral + {MEIO: 0.0, DIREITA: u, ESQUERDA: -u}[b.pos_plano],
             b.desloc_altura + {MEIO: 0.0, ACIMA: v, ABAIXO: -v}[b.pos_altura])
 
 
-def deslocamento(b: BarraMetalica) -> Ponto3:
-    """O vetor da linha lançada ao eixo do perfil, nos eixos do edifício."""
-    d, c = deslocamento_na_secao(b)
+def deslocamento(b: BarraMetalica, t: float = 0.5) -> Ponto3:
+    """O vetor da linha lançada ao eixo do perfil na fração `t` da barra, nos eixos do edifício."""
+    d, c = deslocamento_na_secao(b, t)
     if not d and not c:
         return (0.0, 0.0, 0.0)
     direita, cima, _q = quadro_da_posicao(b.inicio, b.fim, b.angulo)
     return tuple(d * p + c * q for p, q in zip(direita, cima))
+
+
+def fracao(b: BarraMetalica, s: float) -> float:
+    """A fração do perfil, de 0 a 1, na abscissa `s` (m) da linha lançada."""
+    return min(1.0, max(0.0, (s + b.ponta_inicio) / max(comprimento_montado(b), 1e-9)))
 
 
 def comprimento_montado(b: BarraMetalica) -> float:
@@ -272,13 +279,13 @@ def linha_de(b: BarraMetalica, inicio, fim) -> tuple[Ponto3, Ponto3]:
 
 
 def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]:
-    d = deslocamento(b)
-    if not any(d) and not b.ponta_inicio and not b.ponta_fim:
+    d, e1 = deslocamento(b, 0.0), deslocamento(b, 1.0)
+    if not any(d) and not any(e1) and not b.ponta_inicio and not b.ponta_fim:
         return tuple(inicio), tuple(fim)
     n = math.dist(inicio, fim)
     x = [(q - p) / n for p, q in zip(inicio, fim)] if n > 0.0 else [0.0] * 3
     return (tuple(p + sinal * (e - b.ponta_inicio * c) for p, e, c in zip(inicio, d, x)),
-            tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, d, x)))
+            tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, e1, x)))
 
 
 def posicao_de(b: BarraMetalica) -> tuple:

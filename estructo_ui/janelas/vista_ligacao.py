@@ -11,6 +11,7 @@ import numpy as np
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
+from vtkmodules.vtkCommonCore import reference
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
@@ -27,6 +28,7 @@ TRANSPARENTES = {CONCRETO: 0.28}          # deixam ver os chumbadores
 # faixas do aproveitamento: com folga, em uso, no limite e reprovado
 FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36), "60 a 95 %"), (1.0, (0.96, 0.58, 0.16), "95 a 100 %"),
               (np.inf, (0.83, 0.12, 0.12), "acima de 100 %"))
+RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`): a aresta sai inteira sem a linha avançar
 COR_LETRA = (0.10, 0.13, 0.17)
 COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
 
@@ -67,20 +69,51 @@ def _juntar(partes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.concatenate(p), np.concatenate(f), np.concatenate(ln)
 
 
+def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=frozenset()) -> list[np.ndarray]:
+    """Quanto cada nó de cada peça anda, só no desenho, para ela parar na face da outra. Na malha as chapas de um perfil encontram-se nos planos
+    médios; com a espessura, a alma entraria meia mesa adentro. A que termina no meio de outra recua até a face dela; na quina, em que as duas
+    terminam, uma recua e a outra avança e fecha o canto. `menos`: os pares de peças que ficam como estão."""
+    r = [np.zeros((len(no), 3)) for no in pecas]
+
+    def lados(i: int, j: int, x0: np.ndarray) -> float:
+        """Para que lado de `j` a peça `i` está: 1, -1 ou 0, quando passa para os dois."""
+        z = (nos[pecas[i]] - x0) @ g.pecas[j].normal
+        return 1.0 if z.min() > -1e-6 else -1.0 if z.max() < 1e-6 else 0.0
+    for i, a in enumerate(g.pecas):
+        for j in range(i + 1, len(g.pecas)):
+            b, comuns = g.pecas[j], np.intersect1d(pecas[i], pecas[j], assume_unique=True)
+            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > 0.95:
+                continue
+            la, lb = lados(i, j, nos[comuns[0]]), lados(j, i, nos[comuns[0]])
+            for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
+                if lado:
+                    v = o.normal - (o.normal @ p.normal) * p.normal
+                    if avanca:
+                        anda = -o.t / 2 * np.isin(pecas[k], comuns)
+                    else:                                   # os nós a menos de uma espessura acompanham, para nenhum elemento virar do avesso
+                        anda = np.clip((o.t - lado * ((nos[pecas[k]] - nos[comuns[0]]) @ o.normal)) / 2, 0.0, o.t / 2)
+                    r[k] += lado * anda[:, None] * v / (v @ v)
+    return r
+
+
 def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, u: np.ndarray | None = None, escala: float = 0.0,
            pontas: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[Corpo]:
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
+    biseis = lm.biseis(g)
     encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
+    das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
+    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
         inv = inv.reshape(q.shape)
         n = len(no)
-        h = np.tile(p.normal * p.t / 2, (n, 1))
+        h = p.normal * p.t / 2 + lm.no_bisel(nos[no], biseis.get(p.nome, []))      # a ponta inclinada acaba rente à face em que se solda
         h = h + np.cross(d[no, 3:], h)
-        x = nos[no] + d[no, :3] + c3.recuar(encontros, i, no, espessuras)
+        r = recuos[i] + c3.recuar(encontros, i, no, espessuras)
+        x = nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
         ar = np.concatenate([inv[:, [k, (k + 1) % 4]] for k in range(4)])
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)
@@ -88,7 +121,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
                            np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
-        c3.arredondar(saida[-1], i, encontros, g, nos, d)
+        c3.afinar(saida[-1], i, encontros, g, nos, d, n, r)
+        c3.arredondar(saida[-1], i, encontros, g, nos, d, n)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
         cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)
@@ -108,16 +142,15 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
     if g.base is not None:
         saida += _corpos_da_base(g.base)
-    centros = {p.nome: np.mean([pol.mean(axis=0) for pol in p.poligonos], axis=0) for p in g.pecas}
     for s in g.soldas:
         de, na = g.peca(s.de), g.peca(s.na)
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
         perto = [int(np.argmin(((nos - c) ** 2).sum(axis=1))) for c in (a, b)]
-        perna, lado = s.garganta * 2 ** 0.5 / 1000, np.asarray(s.lado, float) / np.linalg.norm(s.lado)
-        fora = na.normal * (1.0 if na.normal @ (centros[s.de] - a) > 0 else -1.0)
-        base = a - fora * (fora @ (a - na.poligonos[0][0]) - na.t / 2) - a                          # do pé na peça até a face da outra
-        o = lado * de.t / 2 + base
-        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
+        perna, c = s.perna / 1000, lm.canto(g, s)
+        # do meio da borda, no plano da peça, até a face da outra; e pela face até onde a da peça a encontra: a raiz do cordão
+        base = c.sai * (na.t / 2 - float(c.fora @ (a - na.poligonos[0][0]))) / float(c.sai @ c.fora)
+        o = base + c.ao_lado * de.t / 2 / np.sin(np.radians(c.diedro))
+        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + c.ao_lado * perna, o + c.sai * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida
 
@@ -249,6 +282,7 @@ class VistaLigacao(VistaMEF):
         pd = cena.poli(p, faces=f)
         a = self._ator(grupo, pd, CORES_GRUPO[grupo], opacidade=TRANSPARENTES.get(grupo, 1.0), luz=True)
         m = a.GetMapper()
+        m.SetRelativeCoincidentTopologyPolygonOffsetParameters(*RECUO_DAS_FACES)
         m.ScalarVisibilityOff()
         if uso is not None:
             cor = np.concatenate([np.tile(np.array(cor_do_uso(uso.get((c.grupo, c.nome), 0.0))) * 255, (len(c.faces), 1)) for c in lista])
@@ -268,6 +302,7 @@ class VistaLigacao(VistaMEF):
         a = self._ator("campo", pd, (1, 1, 1), luz=True)
         hi = maximo or max(float(v.max()), 1e-6)
         m = a.GetMapper()
+        m.SetRelativeCoincidentTopologyPolygonOffsetParameters(*RECUO_DAS_FACES)
         m.SetScalarModeToUsePointData()
         m.SetColorModeToMapScalars()
         m.InterpolateScalarsBeforeMappingOn()
@@ -323,7 +358,16 @@ class VistaLigacao(VistaMEF):
             self.ocultar(nome)
             return
         p, ln, _ = _juntar([(c.p, getattr(c, qual), c.linhas) for c in lista])
-        self._ator(nome, cena.poli(p, ln), COR_MALHA, largura, 0.8 if qual == "linhas" else 0.45, frente=True)
+        a = self._ator(nome, cena.poli(p, ln), COR_MALHA, largura, 0.8 if qual == "linhas" else 0.45, frente=True)
+        self._so_as_da_frente(a)
+
+    @staticmethod
+    def _so_as_da_frente(ator) -> None:
+        """Tira da linha o avanço, que cresce com a inclinação dela: com ele, a aresta de trás de uma chapa fina aparecia através da chapa."""
+        m = ator.GetMapper()
+        fator, unidades = reference(0.0), reference(0.0)
+        m.GetResolveCoincidentTopologyLineOffsetParameters(fator, unidades)
+        m.SetRelativeCoincidentTopologyLineOffsetParameters(-float(fator), -float(unidades))
 
     def _realce(self) -> None:
         c = next((c for c in self.lista if (c.grupo, c.nome) == self.escolhida), None)

@@ -42,7 +42,7 @@ class _CampoPerfil(QWidget):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], familia),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS if f not in ba.COM_MEDIDAS], familia),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)

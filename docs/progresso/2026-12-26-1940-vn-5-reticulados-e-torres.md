@@ -10,3 +10,5 @@
 
 Revisão independente (26/12/2026): reprovou a primeira versão, corrigida com teste. O momento da torre punha a força no meio do trecho, contra a segurança quando a área cresce para o
 topo; e faltava o aviso de vórtices nas barras de faces planas, nos cabos e nas torres.
+
+Telas aprovadas pelo Eng. Rodrigo em 26/12/2026.

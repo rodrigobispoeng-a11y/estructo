@@ -44,6 +44,7 @@ PASSO = 0.25                         # m, entre os cortes
 FECHA = 0.02                         # da força do piso: o erro do equilíbrio que se aceita
 PEQUENA = 0.02                       # da força do piso: o cortante que pode sobrar onde não há laje
 ENCOSTA = 0.60                       # m, do eixo do pilar à laje: o pilar de canto com a laje na face da viga
+FRESTA = 0.0025                      # m, a metade da folga de desenho entre a laje e a viga que se fecha
 TOL = 1e-6
 RIGIDO = "portico_diafragma_mestre_escravo"
 SEM_CAPA = "laje sem capa: a força teria de passar pelo graute e pelos conectores, e essa conta não é feita"
@@ -127,12 +128,12 @@ class Fachada:
         return self.media * x + self.inclinacao * (x ** 2 - w * x) / 2.0, self.media * x ** 2 / 2.0 + self.inclinacao * (x ** 3 / 6.0 - w * x ** 2 / 4.0)
 
 
-def cortes(nos: list[NoPiso], extensao: tuple[float, float]) -> list[Corte]:
-    """V e M ao longo do piso, de ponta a ponta; no último, o que sobra. O momento é tomado no meio dos pilares, na direção do vento."""
+def cortes(nos: list[NoPiso], extensao: tuple[float, float], outros=()) -> list[Corte]:
+    """V e M ao longo do piso, de ponta a ponta, também nos s de `outros`; no último, o que sobra. O momento é tomado no meio dos pilares, na direção do vento."""
     vento = Fachada(nos, extensao)
     r0 = (min(n.r for n in nos) + max(n.r for n in nos)) / 2.0
     n = max(math.ceil(vento.largura / PASSO), 1)
-    lugares = sorted({round(float(x), 6) for x in (*np.linspace(vento.s0, vento.s0 + vento.largura, n + 1), *(x.s for x in nos))})
+    lugares = sorted({round(float(x), 6) for x in (*np.linspace(vento.s0, vento.s0 + vento.largura, n + 1), *(x.s for x in nos), *(x for x in outros if vento.s0 < x < vento.s0 + vento.largura))})
     saida = []
     for s in lugares:
         v, m = vento.ate(s)
@@ -206,13 +207,16 @@ class Piso:
         from estructo.modelo import pavimento_tipo as pt
         lidas = [pt.ler(x, pavimento.id, ocorrencia) for x in pavimento.lajes if x.contorno]
         vazios = unary_union([Polygon(a.contorno).buffer(0) for a in getattr(pavimento, "aberturas", ()) if len(getattr(a, "contorno", ()) or ()) > 2])
-        vigas = [Polygon(faixa_viga(a, b, float(v.b), v.alinhamento, float(v.excentricidade))).buffer(0)
+        vigas = [Polygon(faixa_viga(*_ate_a_face(a, b, float(v.b)), float(v.b), v.alinhamento, float(v.excentricidade))).buffer(0)
                  for v in (pt.ler(x, pavimento.id, ocorrencia) for x in pavimento.vigas) for a, b in itertools.pairwise(v.pontos)]
         lajes = unary_union([Polygon(x.contorno, x.furos).buffer(0) for x in lidas])
         # a viga une as lajes dos dois lados dela, mas sozinha, sem laje, não é diafragma: a faixa da largura dela sai
         tira = max((float(v.b) for v in pavimento.vigas), default=0.0) / 2.0 + 0.01
-        self.tudo = unary_union([lajes, *vigas]).buffer(TOL).difference(vazios).buffer(-tira, join_style=2).buffer(tira, join_style=2)
+        inteira = unary_union([lajes, *vigas]).buffer(FRESTA, join_style=2).buffer(-FRESTA, join_style=2).difference(vazios)
+        inteira = inteira.buffer(-tira, join_style=2).buffer(tira, join_style=2)
         self.capas = [(Polygon(x.contorno).buffer(0), float(x.nervura.capa)) for x in lidas if al.e_de_paineis(x)]
+        # a laje solta, sem painel, não participa
+        self.tudo = unary_union([q for q in getattr(inteira, "geoms", [inteira]) if any(q.intersects(p) for p, _c in self.capas)])
         self.fck = float(edificio.fck_do_pavimento(pavimento))
 
     def girado(self, angulo: float):
@@ -223,8 +227,24 @@ class Piso:
         return girar(self.tudo), [(girar(p), capa) for p, capa in self.capas]
 
 
+def _ate_a_face(a, b, largura: float) -> tuple:
+    """O trecho com meia largura a mais em cada ponta: no canto do piso as duas vigas fecham a quina, onde está o pilar."""
+    n = math.dist(a, b)
+    if n <= TOL:
+        return a, b
+    x, y = ((q - p) / n * largura / 2.0 for p, q in zip(a, b))
+    return (a[0] - x, a[1] - y), (b[0] + x, b[1] + y)
+
+
 def _linha(planta, s: float) -> LineString:
     return LineString([(s, planta.bounds[1] - 1.0), (s, planta.bounds[3] + 1.0)])
+
+
+def quinas(*plantas) -> list[float]:
+    """Os s dos vértices da laje e os do meio entre dois seguidos: nenhum rasgo, por estreito que seja, fica entre dois cortes."""
+    partes = [q for p in plantas for q in getattr(p, "geoms", [p])]
+    s = sorted({round(p[0], 4) for q in partes for anel in (q.exterior, *q.interiors) for p in anel.coords})
+    return [*s, *((a + b) / 2.0 for a, b in itertools.pairwise(s))]
 
 
 def alturas(planta, lugares) -> dict[float, float]:
@@ -306,7 +326,7 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
         passa = max(abs(forca), sum(abs(n.fd) for n in nos) / 2.0)
         if not nos or passa <= TOL:
             continue
-        esforcos = cortes(nos, extensao)
+        esforcos = cortes(nos, extensao, quinas(planta, *(p for p, _capa in paineis)))
         v, m = esforcos[-1].sobra
         if abs(v) > FECHA * passa or abs(m) > FECHA * passa * (extensao[1] - extensao[0]):
             return replace(base, motivo="as forças dos pilares não equilibram o vento do piso (pilar em cascas ou carga fora dos pilares)")

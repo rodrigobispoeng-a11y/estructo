@@ -128,6 +128,28 @@ def test_laje_partida(de, ate):
     assert "pedaços" in _a_90(projeto, e).motivo
 
 
+def test_rasgo_estreito_que_deixa_um_metro_de_laje():
+    """O corte passa pelo rasgo de 14 cm: sobra laje de y = −0,20 a 1,00, z = 0,8 · 1,20 = 0,96 m, e o aço da borda é o do momento dali."""
+    projeto, e, pav = galpao()
+    inteira = _a_90(projeto, e)
+    pav.aberturas.append(el.Abertura("S1", laje_id=pav.lajes[1].id, contorno=[(12.31, 1), (12.45, 1), (12.45, 9), (12.31, 9)]))
+    d = _a_90(projeto, e)
+    assert d.md < inteira.md and d.borda == pytest.approx(d.md / 0.96 / 434.78 * 10.0, rel=1e-2)
+
+
+def test_folga_de_desenho_e_laje_solta():
+    """1 mm entre a laje e a face da viga não parte o piso; nem a laje maciça de 2 × 2 m ao lado do prédio. A primeira junta passa a ser a da face da
+    viga, a 0,401 m da ponta: V = F · (0,25 − 0,401/30,4) = 0,2368·F, com os mesmos 6,72 m de braço."""
+    projeto, e, pav = galpao()
+    inteira = _a_90(projeto, e)
+    for x, (a, b) in zip(pav.lajes, zip(TRINTA, TRINTA[1:])):
+        x.contorno = [(a + 0.201, 0.201), (b - 0.201, 0.201), (b - 0.201, 7.799), (a + 0.201, 7.799)]
+    pav.lajes.append(el.Laje("L9", contorno=[(12, 12), (14, 12), (14, 14), (12, 14)], espessura=0.12))
+    d = _a_90(projeto, e)
+    assert not d.motivo and d.borda == pytest.approx(inteira.borda, rel=1e-3)
+    assert d.junta == pytest.approx(1.4 * 0.2368 * d.forca / 6.72, rel=2e-3)
+
+
 def test_pilar_longe_da_laje():
     """O último vão sem laje: o P4 e o P8 ficam a 30 − 20,20 = 9,80 m dela."""
     projeto, e, pav = galpao()

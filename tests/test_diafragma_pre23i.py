@@ -116,8 +116,23 @@ def test_o_que_nao_se_verifica():
     assert [d.motivo for d in dg.verificar(*galpao(vento=False)[:2])] == [dg.SEM_VENTO]
     projeto, e, pav = galpao()
     del pav.lajes[1]                                     # o vão do meio sem laje: só as vigas ligam os dois lados
-    assert "não é contínuo" in _a_90(projeto, e).motivo
+    assert "pedaços" in _a_90(projeto, e).motivo
     assert dg.verificar(*portico()) == []
+
+
+@pytest.mark.parametrize("de, ate", [(14.5, 15.5), (12.31, 12.45)])
+def test_laje_partida(de, ate):
+    """Vazio de fora a fora: no meio, onde o cortante é nulo e o momento, máximo; e estreito, entre dois cortes."""
+    projeto, e, pav = galpao()
+    pav.aberturas.append(el.Abertura("S1", laje_id=pav.lajes[1].id, contorno=[(de, -1), (ate, -1), (ate, 9), (de, 9)]))
+    assert "pedaços" in _a_90(projeto, e).motivo
+
+
+def test_pilar_longe_da_laje():
+    """O último vão sem laje: o P4 e o P8 ficam a 30 − 20,20 = 9,80 m dela."""
+    projeto, e, pav = galpao()
+    del pav.lajes[2]
+    assert _a_90(projeto, e).motivo.endswith("está a 9,80 m da laje")
 
 
 def test_forcas_que_nao_fecham():

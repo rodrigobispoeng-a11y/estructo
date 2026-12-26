@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from shapely import affinity
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from estructo.analitico import desaprumo as dp
@@ -43,6 +43,7 @@ MU = 1.0
 PASSO = 0.25                         # m, entre os cortes
 FECHA = 0.02                         # da força do piso: o erro do equilíbrio que se aceita
 PEQUENA = 0.02                       # da força do piso: o cortante que pode sobrar onde não há laje
+ENCOSTA = 0.60                       # m, do eixo do pilar à laje: o pilar de canto com a laje na face da viga
 TOL = 1e-6
 RIGIDO = "portico_diafragma_mestre_escravo"
 SEM_CAPA = "laje sem capa: a força teria de passar pelo graute e pelos conectores, e essa conta não é feita"
@@ -309,13 +310,16 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
         v, m = esforcos[-1].sobra
         if abs(v) > FECHA * passa or abs(m) > FECHA * passa * (extensao[1] - extensao[0]):
             return replace(base, motivo="as forças dos pilares não equilibram o vento do piso (pilar em cascas ou carga fora dos pilares)")
+        solto = _fora_da_laje(piso, lances, nos, c.angulo, passa)
+        if solto:
+            return replace(base, motivo=solto)
         alt = alturas(planta, [e.s for e in esforcos if extensao[0] < e.s < extensao[1]])
         x = replace(x, forca=max(x.forca, abs(forca)))
         for e in esforcos:
             h = alt.get(e.s, 0.0)
             z = braco(extensao[1] - extensao[0], h)
             if z <= 0.1:
-                if abs(e.v) > PEQUENA * passa and extensao[0] < e.s < extensao[1]:
+                if max(abs(e.v), abs(e.m) / (extensao[1] - extensao[0])) > PEQUENA * passa and extensao[0] < e.s < extensao[1]:
                     return replace(base, motivo=f"o piso não é contínuo: o corte a {_n(e.s - extensao[0])} m da ponta não tem laje")
                 continue
             if gama * abs(e.m) / (z * FYD) * 10.0 > x.borda:
@@ -334,7 +338,19 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
         for pilar, (a, b) in por_pilar.items():
             if gama * math.hypot(a, b) > x.rd:
                 x = replace(x, rd=gama * math.hypot(a, b), pilar=lances.nomes.get(pilar, ""))
-    return x
+    return x if x.rd > 0.0 else replace(base, motivo="nenhum pilar leva o vento deste piso")
+
+
+def _fora_da_laje(piso: Piso, lances: Lances, nos: list[NoPiso], angulo: float, passa: float) -> str:
+    """Por que a laje não liga todos os pilares que recebem força; vazio quando liga."""
+    if len(getattr(piso.tudo, "geoms", [0])) != 1:
+        return "o piso não é contínuo: a laje está em pedaços separados"
+    (dx, dy), (tx, ty) = (math.cos(angulo), math.sin(angulo)), vt._transversal(angulo)  # noqa: SLF001
+    for n in nos:
+        longe = piso.tudo.distance(Point(n.s * tx + n.r * dx, n.s * ty + n.r * dy))
+        if longe > ENCOSTA and max(abs(n.fd), abs(n.fs), abs(n.vento)) > PEQUENA * passa:
+            return f"o piso não é contínuo: o {lances.nomes.get(n.pilar, 'pilar')} recebe força e está a {_n(longe)} m da laje"
+    return ""
 
 
 # --- textos --------------------------------------------------------------------------------------------------------------

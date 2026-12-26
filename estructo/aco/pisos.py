@@ -66,11 +66,11 @@ def peso_do_piso(v: dict) -> float:
     return (ps.ChapaMetalica(espessura=t, grade=v["grade"]) if v["piso"] == cj.DE_GRADE else ps.ChapaMetalica(espessura=t, xadrez=True)).cheio * t / 1000 * PESO_ESPECIFICO
 
 
-def pior_com_nervuras(fs, nervuras, v: dict, gamas: dict, balanco: bool = False) -> float:
+def pior_com_nervuras(fs, nervuras, v: dict, gamas: dict, balanco: bool = False, guardados: dict | None = None) -> float:
     """O maior aproveitamento dos vãos entre vigas com estas nervuras ou, com `balanco`, o das bordas além da última viga, em que elas não ajudam."""
     metros2 = sum(f.largura * (f.b - f.a) for f in fs)
     proprio = peso_do_piso(v) + sum((n.s1 - n.s0) * n.secao.area for n in nervuras) * PESO_ESPECIFICO / metros2
-    return max((x.aproveitamento for x in da_peca(fs, v, v["permanente"], proprio, gamas, nervuras)[1] if x.combinacao.startswith("Balanço") == balanco), default=0.0)
+    return max((x.aproveitamento for x in da_peca(fs, v, v["permanente"], proprio, gamas, nervuras, guardados)[1] if x.combinacao.startswith("Balanço") == balanco), default=0.0)
 
 
 @lru_cache(maxsize=4096)
@@ -78,7 +78,7 @@ def _casos(*a) -> tuple[Verificacao, ...]:
     return tuple(nv.casos(*a))
 
 
-def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> tuple[float, list[Verificacao]]:
+def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=(), guardados: dict | None = None) -> tuple[float, list[Verificacao]]:
     """(maior vão, verificações) de uma peça; `g`, a permanente além do peso próprio, em kN/m²; `nervuras`, as `NoPiso` embaixo dela."""
     aco, t = buscar_aco(v["aco"]), mp.espessura(v) / 1000.0
     i, w = secao_da_grade(v["grade"]) if v["piso"] == cj.DE_GRADE else secao_da_chapa(t)
@@ -89,7 +89,7 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     q, p = fator * v["variavel"], v["concentrada"]
     servico = fator * (proprio + g + v["variavel"])
     ajuda = lambda f, s: round(largura_que_ajuda(v, largura_livre(fs, f, s)), 6)
-    com = mp.trechos(fs, list(nervuras)) if nervuras else []
+    com = mp.trechos(fs, list(nervuras), guardados) if nervuras else []
     # o vão da faixa conta com a chapa sozinha só onde não há nervura de viga a viga
     vencidos = [(x.t0 - 1e-5, x.t1 + 1e-5, x.vao) for x, _n in com]
     vaos = {(round(b - a, 4), ajuda(f, (a + b) / 2)) for f in fs for a, b in f.vaos_livres
@@ -97,8 +97,7 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     balancos = {(round(c, 4), round(L, 4), min(ajuda(f, f.a), ajuda(f, f.b))) for f in fs for c, L in f.balancos if c > 0.001}
     base = (ba.Passo("I por metro", i * 1e8, "cm⁴/m"), ba.Passo("W por metro", w * 1e6, "cm³/m"), ba.Passo("fy", aco.fy, "MPa"),
             *([ba.Passo("carga a mais pelo recorte", fator, "vez")] if fator > 1.001 else []))
-    na_ponta = mp.fator_do_recorte(fs, na_ponta=True)[0] / fator if com and math.isfinite(_borda) and fator > 1.0 else 1.0
-    carga = nv.Carga(round(fixa, 6), round(movel * q, 6), round(servico, 6), movel * p, round(max(na_ponta, 1.0), 6))
+    carga = nv.Carga(round(fixa / fator, 6), round(movel * v["variavel"], 6), round(servico / fator, 6), movel * p)          # o fator é de cada trecho
     casos = [y for x, n in com for y in _casos(x, n, t, aco, carga, gamas["flecha_viga"])]
 
     def flexao(md: float, x: float, comb: str, *passos) -> None:

@@ -9,7 +9,7 @@ vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -341,10 +341,11 @@ def _pela_ponta(r: float, x: float) -> float:
     return min(max(r, 0.0), max(2.4 * k, 2 * k + 2 * k * k if (1 - k) / 2 >= x else 4 * (1 - x) * (x + k) - 1))
 
 
-def fator_do_recorte(fs: list[Faixa], na_ponta: bool = False) -> tuple[float, float]:
+def fator_do_recorte(fs: list[Faixa], so_o_vao: tuple[float, float] | None = None, na_ponta: bool = False) -> tuple[float, float]:
     """(quanto a carga cresce na faixa vizinha do recorte, a maior borda seguida sem apoio em m). A carga da faixa pendurada vai para até 30 cm de
     cada lado dela que assentem; infinito quando não há nenhum. O recorte do montante tira a peça de uma viga só: à vizinha passa a
-    reação daquela ponta (D-3744). `na_ponta`: quanto crescem o cortante e o momento junto do apoio, em que a reação conta inteira."""
+    reação daquela ponta (D-3744). `so_o_vao`: o fator só desse vão, com a carga dele. `na_ponta`: quanto crescem o cortante
+    e o momento junto do apoio, em que a reação conta inteira."""
     fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme])), default=0.0)
     if not any(len(f.apoios) > 1 for f in fs):                             # solta, a não ser que esteja inteira em cima de uma viga
         ao_longo_da_viga = any(f.na_mesa for f in fs) and all(_dentro(f.a, f.b, f.quase) for f in fs)
@@ -372,7 +373,8 @@ def fator_do_recorte(fs: list[Faixa], na_ponta: bool = False) -> tuple[float, fl
             dos_montantes.append((k, m, n, r if na_ponta else _pela_ponta(r, x), a, b))
     maior = max((b - a for f in fs for a, b in f.vaos_livres), default=0.0)
     for lado in (0, 1):
-        a_mais = [x for x in dos_montantes if not fs[x[0]].pende[lado]]    # (faixa que ajuda, de, até, quanto a mais, de onde até onde no vão)
+        # (faixa que ajuda, de, até, quanto a mais, de onde até onde no vão)
+        a_mais = [x for x in dos_montantes if not fs[x[0]].pende[lado] and (so_o_vao is None or min(x[5], so_o_vao[1]) - max(x[4], so_o_vao[0]) > 1e-4)]
         for g in _seguidas([f for f in fs if f.pende[lado]]):
             t0, t1, a, b = g[0].t0, g[-1].t1, min(f.a for f in g), max(f.b for f in g)
             ajudam = [(k, max(f.t0, de), min(f.t1, para)) for de, para in ((t0 - RECORTE, t0), (t1, t1 + RECORTE)) for k, f in enumerate(fs)
@@ -384,7 +386,7 @@ def fator_do_recorte(fs: list[Faixa], na_ponta: bool = False) -> tuple[float, fl
         for k, m, s in {(x[0], x[1], y[4]) for x in a_mais for y in a_mais if x[0] == y[0]}:
             ali = [x for x in a_mais if x[0] == k and x[1] <= m + 1e-9 and x[2] > m + 1e-6 and x[4] <= s + 1e-6 and x[5] > s + 1e-6]
             # o fator vale para a peça toda: num vão curto ele conta na proporção do maior dela, a do cortante (o momento vai com o quadrado)
-            vao = max((x[5] - x[4] for x in ali if x[5] < math.inf), default=math.inf)
+            vao = math.inf if so_o_vao else max((x[5] - x[4] for x in ali if x[5] < math.inf), default=math.inf)
             fator = max(fator, (1.0 + sum(x[3] for x in ali)) * (vao / maior if vao < maior else 1.0))
     return fator, borda
 
@@ -760,6 +762,7 @@ def _rodapes(s: Piso, v: dict, f, p: Peca, do_guarda_corpo=()) -> None:
 
 
 # --- as nervuras da chapa xadrez (AS.6b, D-3665) ----------------------------------------------------------------------------------------
+ENTRE_NERVURAS = 0.03            # m livres entre duas, para o filete dos dois lados
 DA_MESA = 0.010                  # m, da mesa da viga ou do pilar à ponta da nervura
 NA_BORDA = 0.10                  # m, da borda livre da peça à primeira nervura
 ESTREITA = 0.25                  # m: a tira até aqui leva uma nervura só, no meio
@@ -789,16 +792,53 @@ def celulas(fs: list[Faixa]) -> list[tuple[Apoio, Apoio, float, float, float, fl
     return [tuple(c) for c in saida]
 
 
-def trechos(fs: list[Faixa], nervuras: list[NoPiso]) -> list[tuple[object, object]]:
-    """[(`aco.nervuras.Trecho`, `Nervura`)] dos vãos que têm nervura de viga a viga."""
+def trechos(fs: list[Faixa], nervuras: list[NoPiso], guardados: dict | None = None) -> list[tuple[object, object]]:
+    """[(`aco.nervuras.Trecho`, `Nervura`)] dos vãos que têm nervura de viga a viga. `guardados`: os fatores dos vãos destas faixas, que não mudam com as
+    nervuras."""
     from estructo.aco.nervuras import Trecho
-    saida = []
+    saida, recortes, guardados = [], sorted({r for f in fs for r in f.recortes}), {} if guardados is None else guardados
+
+    def vezes(a: float, b: float, na_ponta: bool = False, recortes: bool = True) -> float:
+        chave = (a, b, na_ponta, recortes)
+        if chave not in guardados:
+            f = fator_do_recorte(fs if recortes else [replace(f, recortes=[]) for f in fs], (a, b), na_ponta)[0]
+            guardados[chave] = f if math.isfinite(f) else 1.0
+        return guardados[chave]
     for _x, _y, a, b, t0, t1 in celulas(fs):
         minhas = sorted((n for n in nervuras if t0 < n.t < t1 and max(n.s0 - a, b - n.s1) <= 0.25 * (b - a) and n.s0 < b and n.s1 > a), key=lambda n: n.t)
         if minhas:
-            saida.append((Trecho(round(b - a, 4), round(t0, 5), round(t1, 5), tuple(round(n.t, 5) for n in minhas), round(max(max(n.s0 - a, b - n.s1) for n in minhas), 5)),
-                          min((n.secao for n in minhas), key=lambda n: n.inercia)))
+            recuo = max(max(n.s0 - a, b - n.s1) for n in minhas)
+            f = vezes(a, b)
+            x = Trecho(round(b - a, 4), round(t0, 5), round(t1, 5), tuple(round(n.t, 5) for n in minhas), round(recuo, 5), *[round(f, 6)] * 4)
+            if recortes:
+                ate = (max(n.s0 for n in minhas), min(n.s1 for n in minhas))
+                sem = [{k for k, n in enumerate(minhas) for la, _s, ta, tb in _sem_chapa(recortes, a, b, *ate) if la == lado and _cortada(n.t, n.secao, ta, tb)} for lado in (0, 1)]
+                meio, ponta = _com_as_cortadas(x, sem)
+                inteira, da_abertura = vezes(a, b, na_ponta=True), vezes(a, b, recortes=False) - 1.0
+                x = replace(x, meio=round(max(meio + da_abertura, f), 6), ponta=round(max(ponta + da_abertura, inteira), 6), junto=round(inteira, 6))
+            saida.append((x, min((n.secao for n in minhas), key=lambda n: n.inercia)))
     return saida
+
+
+def _com_as_cortadas(x, sem) -> tuple[float, float]:
+    """(quanto crescem o momento e a flecha, quanto cresce o cortante) da nervura mais carregada do trecho, sobre o quinhão da maior, com a reação das que
+    acabam num recorte, `sem[ponta]`, passada às vizinhas que chegam à viga: na proporção da distância às dos dois lados ou, na borda, toda à mais próxima."""
+    quinhoes, chegam_a = x.quinhoes, []
+    for cortadas in sem:
+        a_mais = [0.0] * len(x.ts)
+        chegam = [k for k in range(len(x.ts)) if k not in cortadas]
+        for k in cortadas if chegam else ():
+            antes, depois = max((j for j in chegam if j < k), default=None), min((j for j in chegam if j > k), default=None)
+            if antes is None or depois is None:
+                a_mais[depois if antes is None else antes] += quinhoes[k]
+            else:
+                parte = (x.ts[k] - x.ts[antes]) / (x.ts[depois] - x.ts[antes])
+                a_mais[antes] += (1 - parte) * quinhoes[k]
+                a_mais[depois] += parte * quinhoes[k]
+        chegam_a.append(a_mais)
+    ponta = max(q + max(a[k] for a in chegam_a) for k, q in enumerate(quinhoes))
+    meio = max(q * (1 + sum(_pela_ponta(a[k] / q, x.recuo / x.vao) for a in chegam_a)) for k, q in enumerate(quinhoes))
+    return meio / x.quinhao, ponta / x.quinhao
 
 
 def _posicoes(t0: float, t1: float, passo: float, vigas_ao_longo, largura: float) -> list[float]:
@@ -822,15 +862,28 @@ def _posicoes(t0: float, t1: float, passo: float, vigas_ao_longo, largura: float
     return saida
 
 
-def _ao_lado(posicoes: list[float], cortes, t0: float, t1: float, zonas, n) -> list[float]:
-    """As posições das nervuras e mais uma de cada lado do recorte em que uma delas acaba, onde houver chapa e não houver outra a menos de 5 cm: é por
-    elas que a ponta da que ficou no recorte chega à viga."""
-    livre = lambda t: t0 + n.t / 2 + DA_MESA <= t <= t1 - n.largura - DA_MESA + n.t / 2 \
-        and not any(t + n.largura > ta and t - n.t / 2 < tb for ta, tb in (*cortes, *zonas))
-    saida = list(posicoes)
-    for ta, tb in cortes:
-        if any(ta - n.t / 2 < t < tb + n.t / 2 for t in posicoes):
-            saida += [t for t in (ta - n.largura - DA_MESA, tb + n.t / 2 + DA_MESA) if livre(t) and not any(abs(t - x) < 0.05 for x in saida)]
+def _sem_chapa(recortes, a: float, b: float, s0: float, s1: float) -> list[tuple[int, float, float, float]]:
+    """[(ponta, até onde, t0, t1)] dos recortes que, entre a viga em `a` ou em `b` e a nervura de `s0` a `s1`, tiram a chapa que levaria a ponta dela à mesa."""
+    return [(0, m1, ta, tb) for m0, m1, ta, tb in recortes if m0 < s0 - 1e-4 and m1 > s0 - DA_MESA + 0.001 and m0 < a + 0.25 * (b - a)] + [
+        (1, m0, ta, tb) for m0, m1, ta, tb in recortes if m1 > s1 + 1e-4 and m0 < s1 + DA_MESA - 0.001 and m1 > b - 0.25 * (b - a)]
+
+
+def _cortada(t: float, n, ta: float, tb: float) -> bool:
+    return ta - n.t / 2 < t < tb + n.t / 2
+
+
+def _ao_lado(posicoes: list[float], sem_chapa, t0: float, t1: float, zonas, n) -> list[float]:
+    """As posições das nervuras e mais uma de cada lado do recorte em que uma delas acaba, onde houver chapa: é por elas que a ponta da que ficou no
+    recorte chega à viga. A que ficaria perto demais da nova vai para o lugar dela."""
+    juntas, saida = n.largura + ENTRE_NERVURAS, list(posicoes)
+    for lado, _s, ta, tb in (*sem_chapa, *sem_chapa):                      # a nova pode acabar no recorte da outra ponta do vão
+        livre = lambda t: t0 + n.t / 2 + DA_MESA <= t <= t1 - n.largura - DA_MESA + n.t / 2 and not any(t + n.largura > x and t - n.t / 2 < y for x, y in zonas) \
+            and not any(la == lado and t + n.largura > x and t - n.t / 2 < y for la, _z, x, y in sem_chapa)
+        for nova in filter(livre, (ta - n.largura - DA_MESA, tb + n.t / 2 + DA_MESA)):
+            cortadas = [t for t in saida if _cortada(t, n, ta, tb)]
+            perto = [t for t in saida if abs(t - nova) < juntas]
+            if cortadas and all(t in cortadas for t in perto):
+                saida = [t for t in saida if t not in perto] + [nova]
     return sorted(saida)
 
 
@@ -866,10 +919,8 @@ class _EmbaixoDoPiso:
                 continue
             zonas = [(ta, tb) for m0, m1, ta, tb, baixo in self.ao_longo if m0 < s1 and m1 > s0 and baixo < n.h]
             # no recorte que passa da mesa não há chapa que leve a ponta da nervura à viga: ela começa depois dele e ganha companhia dos lados
-            pontas = [(0, m1, ta, tb) for m0, m1, ta, tb in recortes if m0 < s0 < m1 + DA_MESA - 0.001] + [
-                (1, m0, ta, tb) for m0, m1, ta, tb in recortes if m0 - DA_MESA + 0.001 < s1 < m1]
-            cortes = sorted({(ta, tb) for _lado, _s, ta, tb in pontas})
-            for t in _ao_lado(_posicoes(t0, t1, passo, zonas, n.largura), cortes, t0, t1, zonas, n):
+            pontas = _sem_chapa(recortes, a, b, s0, s1)
+            for t in _ao_lado(_posicoes(t0, t1, passo, zonas, n.largura), pontas, t0, t1, zonas, n):
                 de, ate = s0, s1
                 corpo = box(s0, t - n.t / 2, s1, t - n.t / 2 + n.largura)
                 if any(folga < n.h + 0.005 and q.intersects(corpo) for q, folga in self.cruzam):
@@ -882,7 +933,7 @@ class _EmbaixoDoPiso:
                         else:
                             ate = min(ate, q0)
                 for lado, ate_onde, ta, tb in pontas:
-                    if ta - n.t / 2 < t < tb + n.t / 2:
+                    if _cortada(t, n, ta, tb):
                         de, ate = (max(de, ate_onde), ate) if lado == 0 else (de, min(ate, ate_onde))
                 if ate - de >= CURTA:
                     saida.append(NoPiso(t, de, ate, n))
@@ -915,16 +966,16 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
         nomes = cj.CHATAS if v["chata"] == cj.AUTOMATICO else (v["chata"],)
         secoes = [nv.Nervura(h / 1000, t / 1000) for h, t in map(cj.medidas_da_chata, nomes)]
     embaixo = _EmbaixoDoPiso(s, edificio, z)
-    melhor = None
+    melhor, fatores = None, {}
     for nome, n in zip(nomes, secoes):
         postas, piores = {}, []
         for p in pecas:                                            # cada peça com o espaçamento dela: a da abertura não adensa as outras
-            da_peca = None
+            da_peca, guardados = None, fatores.setdefault(p.chave, {})
             for passo in (v["passo_nervura"],) if v["passo_nervura"] else PASSOS:
                 xs = embaixo.nervuras(p.faixas, n, passo)
                 if not xs:
                     break
-                pior = ap.pior_com_nervuras(p.faixas, xs, v, CRITERIOS)
+                pior = ap.pior_com_nervuras(p.faixas, xs, v, CRITERIOS, guardados=guardados)
                 if da_peca is None or pior < da_peca[0]:
                     da_peca = (pior, xs)
                 if pior <= 1.0 + 1e-6:

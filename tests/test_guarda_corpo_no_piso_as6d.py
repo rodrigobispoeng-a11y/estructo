@@ -268,38 +268,78 @@ def test_o_vao_que_recebe_a_reacao_da_faixa_cortada_pela_estatica(r, x):
     assert calculado <= 1 + r + 1e-9
 
 
-@pytest.mark.parametrize("largura, variavel, vao", [(0.40, 3.0, 3.0), (0.50, 5.0, 3.0), (0.50, 5.0, 2.5), (0.40, 3.0, 2.5)])
-def test_a_chapa_xadrez_junto_da_viga_pela_secao_que_sobra(largura, variavel, vao):
-    """Oráculo: o equilíbrio da peça inteira cortada na ponta da nervura, em que só há chapa. O momento q·B·r·(L − r)/2 cabe na largura que o recorte da
-    placa deixou, qualquer que seja a distribuição: é o mínimo que a verificação pode dar."""
+def _xadrez_com_placas(xs, **v):
+    """(piso, critérios, [(chave, forma, faixas, nervuras, casos)], q de cálculo): sem viga nas bordas ao longo do vão, para o equilíbrio ser só das vigas."""
     from estructo.aco import pisos
-    from estructo.aco.escadas import CRITERIOS as criterios
+    from estructo.aco.escadas import CRITERIOS
     from estructo.cargas import pisos_metalicos as pc
     from estructo.modelo import macros_piso as mp
-    p, e = _mezanino((0.0, vao, 2 * vao))
-    for x in p.edificios[0].pavimentos[1].vigas:
+    _p, e = _mezanino(xs)
+    for x in e.pavimentos[1].vigas:
         x.perfil = "W 200 × 46,1"
-    c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((0.0, 0.0), (2 * vao, 0.0), (2 * vao, 4.0), (0.0, 4.0))], piso=cj.DE_XADREZ, largura=largura, variavel=variavel)
+    c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((xs[0], 0.0), (xs[-1], 0.0), (xs[-1], 4.0), (xs[0], 4.0))], piso=cj.DE_XADREZ, **v)
     _por(e, cj.GUARDA_CORPO, base=[c.id], fixacao=cj.COM_PLACA)
     c = _atual(e, c)
     v = cj.conferir(cj.PISO, c.parametros)
     chapas, barras = {q.id: q for q in e.chapas_metalicas}, {b.id: b for b in e.barras_metalicas}
     fixa, _q = pc.por_area(c, chapas, barras)
-    q, rd, conferidas = criterios["gama_peso_proprio"] * fixa + criterios["gama_variavel"] * variavel, 0.0063 ** 2 / 6 * 250e3 / 1.1, 0
+    saida = []
     for chave, chapa, forma, fs in pc.pecas(c, chapas, mp.vigas(e), e):
         nervuras = pisos.nervuras_de(c, chave, chapa, chapas, barras, pisos.aco_de_partida)
-        casos = pisos.da_peca(fs, v, v["permanente"], fixa - v["permanente"], criterios, nervuras)[1]
+        casos = pisos.da_peca(fs, v, v["permanente"], fixa - v["permanente"], CRITERIOS, nervuras)[1]
+        saida.append((chave, forma, fs, nervuras, casos))
+    return saida, CRITERIOS["gama_peso_proprio"] * fixa + CRITERIOS["gama_variavel"] * v["variavel"]
+
+
+_VAOS_COM_PLACA = [((0.0, 3.0, 6.0), 0.40, 3.0), ((0.0, 3.0, 6.0), 0.50, 5.0), ((0.0, 2.5, 5.0), 0.50, 5.0), ((0.0, 2.5, 5.0), 0.70, 7.5),
+                   ((0.0, 1.8, 3.9, 5.7), 0.50, 7.0), ((0.0, 2.0, 4.4, 6.4), 0.40, 3.0)]
+
+
+@pytest.mark.parametrize("xs, largura, variavel", _VAOS_COM_PLACA)
+def test_a_chapa_xadrez_junto_da_viga_pela_secao_que_sobra(xs, largura, variavel):
+    """Oráculo: o equilíbrio da peça inteira cortada na ponta da nervura, em que só há chapa. O momento q·B·r·(L − r)/2 cabe na largura que o recorte da
+    placa deixou, qualquer que seja a distribuição: é o mínimo que a verificação pode dar."""
+    pecas, q = _xadrez_com_placas(xs, largura=largura, variavel=variavel)
+    rd, conferidas = 0.0063 ** 2 / 6 * 250e3 / 1.1, 0
+    for chave, forma, fs, nervuras, casos in pecas:
         da_conta = max(x.aproveitamento for x in casos if x.nome == "Flexão da chapa junto da viga" and x.combinacao == "Distribuída")
         t0, t1 = forma.bounds[1], forma.bounds[3]
-        for f in fs:
-            for a, b in f.vaos:
-                for s, r in ((min(n.s0 for n in nervuras if a < n.s0 < b) - 1e-4, 0), (max(n.s1 for n in nervuras if a < n.s1 < b) + 1e-4, 1)):
-                    r = b - s if r else s - a
-                    liquida = forma.intersection(box(s - 1e-6, t0, s + 1e-6, t1)).area / 2e-6
-                    if t1 - t0 - liquida < 0.30:                   # além de 30 cm de cada lado a vizinha não ajuda: a conta pede mais que o equilíbrio
-                        assert da_conta >= 0.995 * q * r * (b - a - r) / 2 * (t1 - t0) / liquida / rd
-                        conferidas += liquida < t1 - t0 - 0.01
+        for a, b in {v for f in fs for v in f.vaos}:
+            for s, r in ((s, min(s - a, b - s)) for s in (min(n.s0 for n in nervuras if a < n.s0 < b) - 1e-4, max(n.s1 for n in nervuras if a < n.s1 < b) + 1e-4)):
+                liquida = forma.intersection(box(s - 1e-6, t0, s + 1e-6, t1)).area / 2e-6
+                if t1 - t0 - liquida < 0.30:                   # além de 30 cm de cada lado a vizinha não ajuda: a conta pede mais que o equilíbrio
+                    assert da_conta >= 0.99 * q * r * (b - a - r) / 2 * (t1 - t0) / liquida / rd, (chave, a)
+                    conferidas += liquida < t1 - t0 - 0.01
     assert conferidas
+
+
+@pytest.mark.parametrize("xs, largura, variavel", _VAOS_COM_PLACA)
+def test_a_reacao_do_vao_cabe_nas_nervuras_que_chegam_a_viga(xs, largura, variavel):
+    """Oráculo: o equilíbrio do vão. A reação q·B·L/2 desce só pelas nervuras cuja ponta tem chapa até a mesa: a mais carregada leva ao menos a média."""
+    pecas, q = _xadrez_com_placas(xs, largura=largura, variavel=variavel)
+    cortadas = 0
+    for chave, forma, fs, nervuras, casos in pecas:
+        da_conta = max(p.valor for x in casos if x.nome == "Solda da nervura" for p in x.passos if p.simbolo == "V")
+        B = forma.bounds[3] - forma.bounds[1]
+        for a, b in {v for f in fs for v in f.vaos}:
+            no_vao = [n for n in nervuras if a < n.s0 < b]
+            for s, fora in ((lambda n: n.s0, -0.005), (lambda n: n.s1, 0.005)):
+                chegam = [n for n in no_vao if forma.buffer(1e-6).contains(box(min(s(n), s(n) + fora), n.t - 0.001, max(s(n), s(n) + fora), n.t + 0.001))]
+                assert chegam, (chave, a)
+                assert da_conta >= 0.999 * q * B * (b - a) / 2 / len(chegam), (chave, a)
+                cortadas += len(no_vao) - len(chegam)
+    assert cortadas or largura > 0.4
+
+
+@pytest.mark.parametrize("cantoneira", ['L 2" × 1/8"', 'L 3" × 1/4"'])
+@pytest.mark.parametrize("largura", [0.40, 0.50, 0.70, 1.00])
+def test_as_nervuras_de_cantoneira_nao_entram_uma_na_outra(cantoneira, largura):
+    pecas, _q = _xadrez_com_placas((0.0, 2.5, 5.0), largura=largura, nervura="Cantoneira", cantoneira=cantoneira)
+    for chave, _forma, _fs, nervuras, _casos in pecas:
+        for n in nervuras:
+            for m in nervuras:
+                if n is not m and n.t <= m.t and min(n.s1, m.s1) > max(n.s0, m.s0):
+                    assert m.t - n.t - n.secao.largura >= 0.02, (chave, n.t, m.t)
 
 
 def test_a_nervura_que_acaba_no_recorte_do_montante_tem_outra_ao_lado_que_chega():

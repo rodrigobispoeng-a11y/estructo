@@ -78,6 +78,10 @@ class Trecho:
     t1: float
     ts: tuple[float, ...]
     recuo: float
+    entre: float = 1.0           # quanto a distribuída cresce pelos recortes (D-3662 e D-3744): na chapa entre as nervuras e na borda,
+    meio: float = 1.0            # no momento e na flecha da nervura,
+    ponta: float = 1.0           # no cortante dela
+    junto: float = 1.0           # e na chapa junto da viga
 
     @property
     def espaco(self) -> float:
@@ -89,20 +93,23 @@ class Trecho:
         return max(self.ts[0] - self.t0, self.t1 - self.ts[-1])
 
     @property
-    def quinhao(self) -> float:
-        """A largura de piso que vai à nervura mais carregada."""
+    def quinhoes(self) -> list[float]:
+        """A largura de piso que vai a cada nervura."""
         cortes = [self.t0, *((a + b) / 2 for a, b in zip(self.ts, self.ts[1:])), self.t1]
-        return max(b - a for a, b in zip(cortes, cortes[1:]))
+        return [b - a for a, b in zip(cortes, cortes[1:])]
+
+    @property
+    def quinhao(self) -> float:
+        return max(self.quinhoes)
 
 
 @dataclass(frozen=True)
 class Carga:
-    """kN/m² e kN, já com a carga a mais pelo recorte: de cálculo e de serviço."""
+    """kN/m² e kN, sem a carga a mais pelos recortes, que está no `Trecho`: de cálculo e de serviço."""
     fixa_d: float
     movel_d: float
     servico: float
     concentrada_d: float
-    na_ponta: float = 1.0        # quanto a distribuída ainda cresce junto do apoio, pela reação que o recorte de um montante passa ao lado (D-3744)
 
 
 def solda(n: Nervura, t: float) -> tuple[float, float]:
@@ -123,6 +130,7 @@ def metal_base(n: Nervura, t: float, trecho: float, chapa: Aco) -> tuple[float, 
 def casos(x: Trecho, n: Nervura, t: float, aco: Aco, q: Carga, limite: float) -> list[Verificacao]:
     """As verificações de um trecho com nervuras; `aco`, o da chapa; `limite`, o divisor da flecha."""
     saida, L, total, fy = [], x.vao, q.fixa_d + q.movel_d, aco.fy
+    a_mais = lambda vezes: (ba.Passo("carga a mais pelo recorte", vezes, "vez"),) if vezes > 1.001 else ()
     wp, eip = t ** 2 / 6, E * 1000 * t ** 3 / 12
     rd = wp * fy * 1000 / GAMA_A1
 
@@ -133,39 +141,40 @@ def casos(x: Trecho, n: Nervura, t: float, aco: Aco, q: Carga, limite: float) ->
         saida.append(Verificacao(nome, 1000 * d, 1000 * maxima, "mm", d / maxima, comb, "", None, "Tabela B.1", passos))
     if (e := x.espaco) > 1e-6:
         passo = ba.Passo("entre nervuras", e, "m")
-        chapa("Flexão da chapa entre as nervuras", total * e ** 2 / 8, "Distribuída", passo)
+        chapa("Flexão da chapa entre as nervuras", x.entre * total * e ** 2 / 8, "Distribuída", passo, *a_mais(x.entre))
         if q.concentrada_d:
             # a força no quadrado de 20 cm, espalhada também no sentido deste vão
             braco = e / 4 - QUADRADO / 8 if e > QUADRADO else e ** 2 / 8 / QUADRADO
-            chapa("Flexão da chapa entre as nervuras", q.fixa_d * e ** 2 / 8 + q.concentrada_d * braco / QUADRADO, "Concentrada", passo)
-        flecha("Flecha da chapa entre as nervuras", 5 * q.servico * e ** 4 / 384 / eip, e / limite, "Distribuída", passo)
+            chapa("Flexão da chapa entre as nervuras", x.entre * q.fixa_d * e ** 2 / 8 + q.concentrada_d * braco / QUADRADO, "Concentrada", passo, *a_mais(x.entre))
+        flecha("Flecha da chapa entre as nervuras", 5 * x.entre * q.servico * e ** 4 / 384 / eip, e / limite, "Distribuída", passo, *a_mais(x.entre))
     if (c := x.sobra) > 1e-6:
         passo = ba.Passo("da nervura à borda", c, "m")
-        chapa("Flexão da borda da chapa", total * c ** 2 / 2, "Distribuída", passo)
+        chapa("Flexão da borda da chapa", x.entre * total * c ** 2 / 2, "Distribuída", passo, *a_mais(x.entre))
         if q.concentrada_d:
             braco = c - QUADRADO / 2 if c > QUADRADO else c ** 2 / 2 / QUADRADO
-            chapa("Flexão da borda da chapa", q.fixa_d * c ** 2 / 2 + q.concentrada_d * braco / QUADRADO, "Concentrada", passo)
-        flecha("Flecha da borda da chapa", q.servico * c ** 3 * (4 * x.espaco + 3 * c) / 24 / eip, 2 * c / limite, "Distribuída", passo)
+            chapa("Flexão da borda da chapa", x.entre * q.fixa_d * c ** 2 / 2 + q.concentrada_d * braco / QUADRADO, "Concentrada", passo, *a_mais(x.entre))
+        flecha("Flecha da borda da chapa", x.entre * q.servico * c ** 3 * (4 * x.espaco + 3 * c) / 24 / eip, 2 * c / limite, "Distribuída", passo, *a_mais(x.entre))
     if (r := x.recuo) > 1e-6:                                             # entre o eixo da viga e a ponta da nervura a chapa vai sozinha
         passo = ba.Passo("da viga à ponta da nervura", r, "m")
-        chapa("Flexão da chapa junto da viga", q.na_ponta * total * r * (L - r) / 2, "Distribuída", passo)
+        chapa("Flexão da chapa junto da viga", x.junto * total * r * (L - r) / 2, "Distribuída", passo, *a_mais(x.junto))
         if q.concentrada_d:
-            chapa("Flexão da chapa junto da viga", q.na_ponta * q.fixa_d * r * (L - r) / 2 + q.concentrada_d * r * (L - r) / L / min(QUADRADO, x.t1 - x.t0), "Concentrada", passo)
+            chapa("Flexão da chapa junto da viga", x.junto * q.fixa_d * r * (L - r) / 2 + q.concentrada_d * r * (L - r) / L / min(QUADRADO, x.t1 - x.t0),
+                  "Concentrada", passo, *a_mais(x.junto))
     b = x.quinhao
     s, fyn = conjunta(n, t, b, L, fy), min(fy, (n.aco or aco).fy)         # o começo do escoamento, no aço mais fraco dos dois
     rn, passos = s.w * fyn * 1000 / GAMA_A1, (ba.Passo("vão", L, "m"), ba.Passo("piso na nervura", b, "m"), ba.Passo("chapa que trabalha com ela", s.b, "m"),
-                                             ba.Passo("I", s.i * 1e8, "cm⁴"), ba.Passo("W", s.w * 1e6, "cm³"), ba.Passo("fy", fyn, "MPa"))
-    momentos = {"Distribuída": total * b * L ** 2 / 8, "Concentrada": q.fixa_d * b * L ** 2 / 8 + q.concentrada_d * L / 4}
+                                             ba.Passo("I", s.i * 1e8, "cm⁴"), ba.Passo("W", s.w * 1e6, "cm³"), ba.Passo("fy", fyn, "MPa"), *a_mais(x.meio))
+    momentos = {"Distribuída": x.meio * total * b * L ** 2 / 8, "Concentrada": x.meio * q.fixa_d * b * L ** 2 / 8 + q.concentrada_d * L / 4}
     for comb, md in momentos.items():
         saida.append(Verificacao("Flexão da nervura", 100 * md, 100 * rn, "kN·cm", md / rn, comb, "Escoamento", L / 2, "5.4.2", passos))
-    flecha("Flecha da nervura", 5 * q.servico * b * L ** 4 / 384 / (E * 1000 * s.i), L / limite, "Distribuída", *passos[:4])
+    flecha("Flecha da nervura", 5 * x.meio * q.servico * b * L ** 4 / 384 / (E * 1000 * s.i), L / limite, "Distribuída", *passos[:4], *a_mais(x.meio))
     perna, trecho = solda(n, t)
-    v = max(q.na_ponta * total * b * L / 2, q.na_ponta * q.fixa_d * b * L / 2 + q.concentrada_d)
+    v = max(x.ponta * total * b * L / 2, x.ponta * q.fixa_d * b * L / 2 + q.concentrada_d)
     f = v * s.s / s.i * PASSO_DA_SOLDA / 1000                             # kN em cada passo
     r = lg.filete(f, 2 * trecho, perna / math.sqrt(2), 0.0, lg.ELETRODOS["E70"])
     base, fyb = metal_base(n, t, trecho, aco)
     rd, modo, item = min((r.rd, "Metal da solda", r.item), (base, "Metal-base", "6.5.5"))
     saida.append(Verificacao("Solda da nervura", f, rd, "kN", f / rd, "", modo, None, item,
                              (ba.Passo("V", v, "kN"), ba.Passo("perna", perna, "mm"), ba.Passo("trecho", trecho, "mm"), ba.Passo("a cada", PASSO_DA_SOLDA, "mm"),
-                              *([ba.Passo("fy", fyb, "MPa")] if modo == "Metal-base" else []))))
+                              *a_mais(x.ponta), *([ba.Passo("fy", fyb, "MPa")] if modo == "Metal-base" else []))))
     return saida

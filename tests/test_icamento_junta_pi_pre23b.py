@@ -254,29 +254,66 @@ def test_alca_e_conector_na_prancha():
     assert "CORTE DA LIGAÇÃO (1:5)" in textos and "cantoneira A36 L40 × 5" in textos
 
 
+def _peca_com(planta, **conector):
+    from shapely.geometry import Polygon
+    _projeto, e, _pav = com_paineis()
+    peca = {p.nome: p for p in lpi.pecas(e)}["LP2"]
+    armado = replace(peca.armado, conector=replace(peca.armado.conector, **conector))
+    return replace(peca, armado=armado, posicao=replace(peca.posicao, planta=Polygon(*planta) if planta else peca.posicao.planta))
+
+
+RET = [(0, 0), (8, 0), (8, 2.5), (0, 2.5)]
+
+
+def _de(peca, y):
+    return [x for x, borda, _d in peca.conectores.lugares if borda == y]
+
+
 def test_conector_da_ponta_foge_do_recorte_do_pilar():
     """LP2 com um canto de 30 × 40 cm tirado: cantoneira e perna ocupam 4,5 + 34,9 × cos 45° = 29,2 cm para cada lado do meio dela, então ele cabe a
     partir de 59,2 cm da ponta: 60, em passos de 5. Fica a 30 cm do começo da junta, menos que os 40 contados."""
-    from shapely.geometry import Polygon
-
     from estructo.aplicacoes import painel_pi_desenho as pid
-    _projeto, e, _pav = com_paineis()
-    peca = {p.nome: p for p in lpi.pecas(e)}["LP2"]
-    n = len(peca.armado.conector.posicoes(8.0))
-
-    def com(planta):
-        return replace(peca, posicao=replace(peca.posicao, planta=planta))
-    assert len(pid._conectores_postos(peca)) == 2 * n and "recorte" not in " ".join(pid._notas_do_conector(peca))
-    cortada = com(Polygon([(0.3, 0.0), (8.0, 0.0), (8.0, 2.5), (0.0, 2.5), (0.0, 0.4), (0.3, 0.4)]))
-    xs = [x for x, y, _d in pid._conectores_postos(cortada) if y == 0.0]
-    assert len(xs) == n and (xs[0], xs[-1]) == pytest.approx((0.60, 7.60)) and xs[0] - 0.30 <= jp.DA_PONTA
-    assert [x for x, y, _d in pid._conectores_postos(cortada) if y == 2.5][0] == pytest.approx(0.40)
-    assert "o conector da ponta fica a 60 cm dela" in " ".join(pid._notas_do_conector(cortada))
+    inteira = _peca_com(None)
+    n = len(inteira.armado.conector.posicoes(8.0))
+    assert len(inteira.conectores.lugares) == 2 * n and not inteira.conectores.mudou and "recorte" not in " ".join(pid._notas_do_conector(inteira))
+    assert inteira.conectores.leva == pytest.approx(inteira.armado.conector.vd)
+    cortada = _peca_com([[(0.3, 0.0), (8.0, 0.0), (8.0, 2.5), (0.0, 2.5), (0.0, 0.4), (0.3, 0.4)]])
+    xs = _de(cortada, 0.0)
+    assert len(xs) == n and (xs[0], xs[-1]) == pytest.approx((0.60, 7.60)) and _de(cortada, 2.5)[0] == pytest.approx(0.40) and cortada.conectores.ok
+    notas = " ".join(pid._notas_do_conector(cortada))
+    assert f"{2 * n} conectores no painel" in notas and "ficam a 60 cm da ponta" in notas and "NÃO ATENDE" not in notas
+    assert any("fora do recorte" in x for x in lpi.linhas_da_memoria(cortada)) and not any("fora do recorte" in x for x in lpi.linhas_da_memoria(inteira))
     f = pid._forma(cortada, 25, 10, {})
     chapas = [o for o in f.objetos if o.nivel == pid.N_CONECTOR and o.primitiva is not None and o.primitiva.tipo == "Polilinha"]
     assert len(chapas) == 2 * n + 3 + 5
-    furada = com(Polygon([(0, 0), (8, 0), (8, 2.5), (0, 2.5)], [[(3.4, 0.1), (3.8, 0.1), (3.8, 0.3), (3.4, 0.3)]]))      # um do meio não anda
-    assert len(pid._conectores_postos(furada)) == 2 * n - 1 and f"são {2 * n - 1} no painel" in " ".join(pid._notas_do_conector(furada))
+
+
+def test_furo_junto_da_ponta_sobrecarrega_e_avisa():
+    """Furo de 0,45 a 0,80 m da ponta, a 5 cm da borda: o primeiro só cabe a 80 + 29,2 → 110 cm, ou antes do furo a menos de 45 − 29,2 = 15,8, que não
+    cabe na ponta. Com v = 4,875 kN/m e o seguinte a 1,43, levaria 4,875 × (1,10 + 0,16) = 6,16 kN, mais que os 5,33: como a borda não dá outro
+    lugar antes, o programa diz que não atende. Conferência pela junta: 8 m repartidos pelo conector mais perto."""
+    peca = _peca_com([RET, [[(0.45, 0.05), (0.80, 0.05), (0.80, 0.30), (0.45, 0.30)]]], v=4.875, rd_vertical=5.33)
+    xs, p = _de(peca, 0.0), peca.conectores
+    assert min(xs) >= 0.80 + 0.292
+    meios = [0.0, *((a + b) / 2 for a, b in zip(xs, xs[1:])), 8.0]
+    assert p.leva == pytest.approx(4.875 * max(b - a for a, b in zip(meios, meios[1:])))
+    assert p.leva > 5.33 and not p.ok and "> 5,33 kN NÃO ATENDE" in " ".join(lpi.linhas_da_memoria(peca))
+
+
+def test_recorte_grande_a_carga_do_que_some_e_conferida():
+    """Canto de 60 cm: o da ponta vai para 60 + 29,2 → 90 cm. O seguinte, a 1,43, ficaria a 53 cm, com as pernas cruzadas (58,4 cm + a barra); ele não
+    cabe ali e a junta de 0,60 a 8 m é repartida pelos outros. O primeiro levaria 6,75 × (1,43 − 0,60 + 0,51) = 9,1 > 5,33, e entra mais um."""
+    peca = _peca_com([[(0.6, 0.0), (8.0, 0.0), (8.0, 2.5), (0.0, 2.5), (0.0, 0.3), (0.6, 0.3)]], v=4.0, rd_vertical=5.33)
+    xs, p = _de(peca, 0.0), peca.conectores
+    assert p.ok and xs[0] >= 0.60 + 0.292
+    meios = [0.60, *((a + b) / 2 for a, b in zip(xs, xs[1:])), 8.0]
+    assert max(4.0 * (b - a) for a, b in zip(meios, meios[1:])) <= 5.33 + 1e-9
+
+
+def test_painel_curto_nao_poe_dois_no_mesmo_lugar():
+    """1,80 m com cantos de 60 cm nas duas pontas: só sobra o meio, 0,90 m."""
+    planta = [(0.6, 0.0), (1.2, 0.0), (1.2, 0.3), (1.8, 0.3), (1.8, 2.5), (0.0, 2.5), (0.0, 0.3), (0.6, 0.3)]
+    assert _de(_peca_com([planta], espacamento=1.5), 0.0) == pytest.approx([0.90])
 
 
 def test_montagem_com_o_canto_no_pilar():

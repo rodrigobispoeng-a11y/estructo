@@ -119,7 +119,7 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
         return [((x - xa) * u[0] + (y - ya) * u[1], (y - ya) * u[0] - (x - xa) * u[1]) for x, y in anel]
     meia, bordas = jp.CANTONEIRA[0] / 2, ((-m.largura / 2.0, 1.0), (m.largura / 2.0, -1.0))
     da_peca = Polygon(no_painel(q.contorno), [no_painel(x) for x in q.furos])
-    for s, t, sentido in jp.nas_bordas(da_peca, conector.posicoes(c), bordas, conector.ancoragem) if conector is not None else ():
+    for s, t, sentido in jp.nas_bordas(da_peca, conector, c, bordas).lugares if conector is not None else ():
         a, b, dentro = ponto(s - meia, t), ponto(s + meia, t), t + sentido * CONECTOR_MM * mm
         if any(x.contains(LineString([a, b])) for x in vizinhos):
             f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + meia, dentro), ponto(s - meia, dentro)], fechada=True)

@@ -27,6 +27,7 @@ SOBE = 0.004                            # m, o mais que a tela sai do nível do 
 FIO_MINIMO = 0.10                       # m: pedaço menor, num recorte, não se põe
 MESA, CAPA = "TELA-MESA", "TELA-CAPA"
 ALCA, CONECTOR = "ALÇA", "CONECTOR"
+FOLGA_DA_ALCA = 0.002                   # m, às barras que correm ao lado dela
 NA_VISTA = 0.0005                       # m
 ALCA_ANDA, FOLGA_DO_GANCHO = 0.04, 0.008      # m: o mais que a alça anda e o que o gancho do estribo toma ao lado dele
 
@@ -43,8 +44,8 @@ def dados(prancha, nervuras: int, peca, secao, fora: float) -> dict:
         telas.append({"nome": CAPA, "tela": a.mesa.tela_capa, "z": round(secao.altura + a.dados.capa - a.dados.cobrimento_capa - phi, 6)})
     x, c = a.alca, a.conector
     alca = {"lugar": a.dados.distancia_da_alca, "phi": x.phi, "desce": x.desce, "perna": x.perna} if x is not None else None
-    lugares = c.posicoes(peca.posicao.comprimento) if c is not None else []
-    return {"alca": alca, "conector": {"lugares": lugares, "largura": peca.posicao.largura, "perna": c.ancoragem} if lugares else None,
+    postos = peca.conectores
+    return {"alca": alca, "conector": {"lugares": [list(q) for q in postos.lugares], "perna": c.ancoragem} if postos is not None and postos.lugares else None,
             "nome": peca.nome, "nervura": da_nervura, "eixos": list(secao.nervuras), "comprimento": round(peca.posicao.comprimento, 6),
             "altura": secao.altura, "mesa": secao.mesa, "capa": a.dados.capa, "b_baixo": secao.b_baixo, "b_cima": secao.b_cima,
             "cobrimento": a.dados.cobrimento, "cobrimento_capa": a.dados.cobrimento_capa, "fora": fora, "telas": telas,
@@ -138,11 +139,21 @@ def _alcas(d: dict, barras) -> list[b3.Barra3D]:
     for y in d["eixos"]:
         for ponta_do_painel, sentido in ((0.0, 1.0), (d["comprimento"], -1.0)):
             para_fora = max(a["lugar"] - (ponta + r + phi / 2 + ALCA_ATE_A_PONTA), 0.0)
+            v = y + _ao_lado_das_barras(phi, ponta_do_painel + sentido * a["lugar"], y, fundo, barras)
             x = ponta_do_painel + sentido * _entre_os_estribos(a["lugar"], r, phi, para_fora, _estribos(barras, y, ponta_do_painel))
-            pontos = [(x - u, y, z) for u, z in reversed(lado)] + [(x + u, y, z) for u, z in lado]
+            pontos = [(x - u, v, z) for u, z in reversed(lado)] + [(x + u, v, z) for u, z in lado]
             saida.append(b3.Barra3D(f"{ALCA}#{len(saida) + 1}", tuple(pontos), bitola=a["phi"], aco=b3.ACO_LISO, pino=ai.pino(a["phi"]),
                                     envolvente=a["phi"], elemento=d["nome"], sai_por_cima=True))
     return saida
+
+
+def _ao_lado_das_barras(phi: float, x: float, y: float, fundo: float, barras) -> float:
+    """m que a alça sai do eixo da nervura para não atravessar uma barra que corra nele: o menor, dentro dos estribos."""
+    ocupado = [(q, b.diametro() / 2000.0) for b in barras for q in
+               ((min(p[1] for p in b.pontos), max(p[1] for p in b.pontos)) if b.papel == "estribo" else {p[1] for p in b.pontos})
+               if b.papel == "estribo" or (max(p[2] for p in b.pontos[1:-1] or b.pontos) + b.bitola / 1000.0 > fundo and min(p[0] for p in b.pontos) < x < max(p[0] for p in b.pontos))]
+    tentativas = sorted((k * 0.001 for k in range(-round(ALCA_ANDA * 1000), round(ALCA_ANDA * 1000) + 1)), key=lambda v: (abs(v), -v))
+    return next((v for v in tentativas if all(abs(y + v - q) >= phi / 2 + r + FOLGA_DA_ALCA for q, r in ocupado)), 0.0)
 
 
 def _estribos(barras, y: float, ponta: float) -> set[tuple[float, float]]:
@@ -161,9 +172,9 @@ def _entre_os_estribos(x: float, r: float, phi: float, para_fora: float, estribo
     return x + next((dx for dx in tentativas if falta(x + dx) <= 0.0), min(tentativas, key=lambda dx: falta(x + dx)))
 
 
-def _nas_bordas(d: dict) -> list[tuple[float, float, float]]:
-    c = d.get("conector")
-    return jp.nas_bordas(planta(d), c["lugares"], ((0.0, 1.0), (c["largura"], -1.0)), c["perna"]) if c else []
+def _lugares(d: dict) -> list:
+    """(x, y da borda, sentido para dentro) dos conectores, os da prancha."""
+    return (d.get("conector") or {}).get("lugares", [])
 
 
 def _conectores(d: dict, barras) -> list[b3.Barra3D]:
@@ -171,7 +182,7 @@ def _conectores(d: dict, barras) -> list[b3.Barra3D]:
     r, (_c, aba, espessura) = jp.PHI / 2000.0, jp.CANTONEIRA
     topo_da_tela = max((b.pontos[0][2] + b.diametro() / 2000.0 for b in barras if b.id.startswith(MESA)), default=0.0)
     z = min(max(topo_da_tela + b3.diametro_envolvente(jp.PHI) / 2000.0, d["altura"] - (aba + espessura) / 2), d["altura"] - espessura - r)
-    pernas = [tuple((*q, z) for q in perna) for borda in _nas_bordas(d) for perna in jp.pernas(*borda, d["conector"]["perna"])]
+    pernas = [tuple((*q, z) for q in perna) for borda in _lugares(d) for perna in jp.pernas(*borda, d["conector"]["perna"])]
     return [b3.Barra3D(f"{CONECTOR}#{k}", pontos, bitola=jp.PHI, elemento=d["nome"], cobrimento_aceito=0.0, sem_c2=True) for k, pontos in enumerate(pernas, 1)]
 
 
@@ -179,7 +190,7 @@ def cantoneiras(d: dict) -> list[hp.Prisma]:
     """As duas abas de cada uma, para a vista: `NA_VISTA` para fora das faces do concreto, que na tela se misturariam com elas."""
     comprimento, aba, e = jp.CANTONEIRA
     alto, saida = d["altura"] + NA_VISTA, []
-    for k, (x, y, s) in enumerate(_nas_bordas(d), 1):
+    for k, (x, y, s) in enumerate(_lugares(d), 1):
         for nome, larga, z in (("deitada", aba, alto - e), ("em-pe", e, alto - aba)):
             y0, y1 = sorted((y - s * NA_VISTA, y + s * larga))
             z1 = alto if nome == "deitada" else alto - e
@@ -229,6 +240,7 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     x0, y0, x1, y1 = dentro.bounds
     z, da_capa = t["z"], t["nome"] == CAPA
     transversais, ao_longo = (_Obstaculos(barras, k, z - 0.03, z + 0.03) for k in (0, 1))
+    sem_estribos = _Obstaculos([b for b in barras if b.papel != "estribo"], 1, z - 0.03, z + 0.03)
     postos = [_igualmente(x0, x1, s, phi), _igualmente(y0, y1, s, phi)]
     # os transversais, que vencem o vão entre as nervuras, em cima na capa; na mesa, a ordem e o nível com menos encontros
     ordens = (1.0,) if da_capa else (1.0, -1.0)
@@ -246,6 +258,9 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
             if melhor is None or nota < melhor[0]:
                 melhor = nota, zs, [x[0] for x in lugares]
     nota, (zt, zl), (xs, ys) = melhor
+    # o fio longitudinal que só cabe encostado no ramo de cima dos estribos ainda desvia das outras barras
+    ocupado, firmes = (o.ocupado(zl, phi / 2 + nervuras) for o in (ao_longo, sem_estribos))
+    ys = [_desviados([v], firmes, phi / 2, (y0, y1))[0][0] if any(a + 1e-9 < v < b - 1e-9 for a, b in ocupado) else v for v in ys]
     # no meio da mesa o cobrimento é o que ela dá dos dois lados
     aceito = None if da_capa else min(d["cobrimento"], d["fora"], d["mesa"] / 2 - phi - nota[1]) - 1e-6
     fios: list[b3.Barra3D] = []

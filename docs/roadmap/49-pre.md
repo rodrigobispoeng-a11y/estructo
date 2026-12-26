@@ -42,6 +42,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2832
   - [x] PRE.5c Viga sobre a aba de um L ou T invertido e sobre o topo de outra viga: a peça deixa de ser cortada na face; o apoio errado no pilar vira erro
     Feito em 24/12/2026: D-2834
+  - [x] PRE.5d Títulos dos consolos na planta de fôrmas fora dos títulos de vigas e pilares e sem um sobre o outro
+    Feito em 26/12/2026: `estructo/titulos_consolos.py`
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)
@@ -92,16 +94,24 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2929; a final por fases toma o lugar da flecha da grelha na Central, nos relatórios e na memória
   - [x] PRE.11d Posição das alças: a que iguala os momentos ou a digitada, e a conferência do tombamento lateral
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
-- [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
+  - [x] PRE.11e Junta com a capa: conferir as condições do 6.3.5 antes de dispensar armadura (contra a segurança)
+    Feito em 25/12/2026: D-3347; junta estreita ou com engaste leva 0,2 %, e a larga leva o cortante todo no estribo
+- [x] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
+  Feito em 26/12/2026: o cálculo saiu com a PRE.16c e a PRE.16e; a calculadora «Dente Gerber», com prancha e ferros em 3D, na D-3622
 - [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
   etapas, momento do consolo e estribos junto de consolo e embutimento
   Feito em 24/12/2026: D-2971. As etapas por quadro, com vento e laje na montagem, vêm com a PRE.10
 - [x] PRE.13b Pilar: bainha da armadura da capa na fôrma, cintamento do topo e armadura da face × tirante do consolo
   Feito em 25/12/2026: D-2977 a D-2979; bainha corrugada grauteada
 - [x] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
+- [x] PRE.13d Pilar: armadura única e bainhas da capa em «Ferros em 3D», no IFC, no Viewer e no Tekla
+  Feito em 26/12/2026: D-3621; falta o mesmo para a viga pré-moldada
+- [x] PRE.13g Pilar: tensão na almofada da viga que assenta no topo
+  Feito em 26/12/2026: D-3626
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
-- [ ] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
+- [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
+  Feito em 26/12/2026: D-3620; o enchimento em volta do pilar é peça à parte
 
 **E. Produzir e montar**
 
@@ -133,8 +143,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.22 Laje alveolar por cálculo próprio: flexão, cortante sem estribo, fendilhamento, tensões e flecha
 - [ ] PRE.23 Complementos, um de cada vez, a pedido: painel de fachada, laje π, escada pré-moldada, alça e inserto com cálculo, água
   pluvial no pilar, tirantes contra colapso progressivo (a NBR 9062 não os exige)
-- [ ] PRE.23a Laje π (duplo T) em concreto armado, sem protensão
+- [x] PRE.23a Laje π (duplo T) em concreto armado, sem protensão
   - [x] PRE.23a1 Cálculo do painel: saque, içamento, montagem sem escora, uso final com a capa, mesa, pontas e flecha (D-3340 a D-3343)
-  - [ ] PRE.23a2 Lançamento no contorno, corte nas bordas, grelha, 3D, relatório de peças e memória
-  - [ ] PRE.23a3 Desenho da peça (fôrma, armadura e tabela de ferros) e planta de montagem
+  - [x] PRE.23a2 Lançamento no contorno, corte nas bordas, grelha, 3D, relatório de peças e memória (D-3344 e D-3345)
+  - [x] PRE.23a3 Desenho da peça (fôrma, armadura e tabela de ferros) e planta de montagem (D-3346)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

@@ -11,9 +11,11 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = tuple(pf.DUPLA_CANTONEIRA.values())                      # AS.4a: não vão em viga nem em pilar
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
+VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
@@ -32,12 +34,26 @@ def parecido(nome: str, familia: str) -> str:
     if familia == CONCRETO:
         return ""
     atual = pf.catalogo().get(nome)
+    if familia == pf.VARIAVEL:
+        return nome if atual is not None and atual.alturas else VARIAVEL_PADRAO
     if atual is None:
         return PADRAO["modelagem.viga"] if familia == pf.W_HP else da_familia(familia)[0]
     if atual.familia == familia:
         return nome
     return min(pf.oferecidos((familia,)),
                key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa))).nome
+
+
+def opcoes_da_familia(familia: str, perfil: str) -> list[str]:
+    """Os nomes para a lista da tela: na série sem tabela, só o perfil atual, que se muda pelas medidas (AS.4b)."""
+    return [perfil] if familia in COM_MEDIDAS else da_familia(familia)
+
+
+def so_de_barra(nome: str) -> str:
+    """Por que o perfil não vai em viga nem em pilar do pavimento; vazio nos que vão."""
+    familia = familia_de(nome)
+    return "" if familia not in SO_DE_BARRA else \
+        f"{'o perfil de altura variável' if familia == pf.VARIAVEL else 'a dupla cantoneira'} só se lança como barra, não como viga nem pilar"
 
 
 def de_aco(elemento) -> bool:
@@ -69,7 +85,7 @@ def trocar_perfis(edificio, trocas):
         if tipo not in ("Pilar", "Viga", "BarraMetalica") or not de_aco(obj):
             raise cm.ComandoRecusado(f"{obj.nome} não é de perfil de aço")
         if tipo != "BarraMetalica" and familia_de(perfil) in SO_DE_BARRA:
-            raise cm.ComandoRecusado(f"{obj.nome}: a dupla cantoneira só se lança como barra, não como viga nem pilar")
+            raise cm.ComandoRecusado(f"{obj.nome}: {so_de_barra(perfil)}")
         if tipo != "Pilar":
             novos[obj.id] = {"perfil": perfil}
             continue

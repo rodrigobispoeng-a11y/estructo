@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
+from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
@@ -66,6 +67,7 @@ class _Folha(sd._Folha):
         self.x0 = self.y0 = 0.0
         self.k = 1.0
         self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self.com_meio = False                     # MET.30b: as correntes escrevem o meio milímetro (12,5)
         self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
     def texto(self, nivel, texto, centro, altura_mm=sd.TEXTO_MM, angulo=0.0, alinhar="centro") -> None:
@@ -282,6 +284,9 @@ def _arestas(c: fb.Conjunto):
         saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
         saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
+    if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
+        inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+        saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
 
 

@@ -47,7 +47,7 @@ def test_tipos_na_ordem_do_rodrigo():
     assert eg.tipos_a_detalhar(("pilares",)) == ("pilares",)
     # todo tipo do Detalhar elementos tem um grupo, menos os cabos das lajes: GD.2 (Eng. Rodrigo, 11/12/2026), saem no
     # «Gerar detalhamento», etapa Protensão, como as peças pré-moldadas (PRE.4), que só dependem da geometria
-    assert set(eg.tipos_a_detalhar(PLANO)) == set(dt.TIPOS) - {"cabos_lajes", "pecas"}
+    assert set(eg.tipos_a_detalhar(PLANO)) == set(dt.TIPOS) - {"cabos_lajes", "pecas", "metalicas"}        # MET.22: a metálica também só depende da geometria
 
 
 @pytest.fixture(scope="module")

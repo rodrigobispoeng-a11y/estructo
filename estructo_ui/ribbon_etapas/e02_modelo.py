@@ -53,6 +53,12 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
                             _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
+                            _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
+                            _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
+                               palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
+                            _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
+                               palavras=("caracol", "espiral", "poste central", "degrau", "macro")),
+                            _p("metalica.guarda_corpo", "Guarda-corpo", "macro_guarda_corpo", palavras=("corrimão", "montante", "rodapé", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
                                          "parafuso", "graute", "macro", "Advance Steel")),

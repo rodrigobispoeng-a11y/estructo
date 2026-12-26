@@ -34,7 +34,8 @@ def _valor(v: float, unidade: str) -> str:
     if not math.isfinite(v):
         return "—"
     if unidade in GRANDEZA:
-        return f"{rr._g(v, GRANDEZA[unidade])} {rr._u(GRANDEZA[unidade])}"
+        casas = 4 if 0 < abs(rr.un.em_apresentacao(v, GRANDEZA[unidade])) < 0.1 else 2          # momento de ligação pequena sairia «0,00»
+        return f"{rr._g(v, GRANDEZA[unidade], casas)} {rr._u(GRANDEZA[unidade])}"
     return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
 
 
@@ -198,7 +199,7 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
 
 def nome_do_elemento(ctx, elemento_id: str) -> str:
     e = ctx.edificio
-    return next((x.nome for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas), *e.barras_metalicas) if x.id == elemento_id),
+    return next((x.nome for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas), *e.barras_metalicas, *e.chapas_metalicas) if x.id == elemento_id),
                 elemento_id)
 
 
@@ -234,7 +235,7 @@ def pagina(ctx) -> str:
         linhas, com_local = [], any(p.local for p in lista)
         for p in sorted(lista, key=_ordem):
             v = p.verificacoes[0] if p.verificacoes else None
-            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
+            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento or math.nan),
                            escape(v.nome + (f" ({v.modo.lower()})" if v.modo and not v.nome.startswith("Flecha") else "")) if v else escape(p.motivo or "Sem esforço"),
                            _aproveitamento(v), _situacao(p)])
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
@@ -274,8 +275,8 @@ def pagina(ctx) -> str:
         "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         *(["Soldas do modelo pelo método elástico, sem o ganho da força transversal ao filete."] if r.soldas else []),
         *([NOTA_DA_ALMA] if r.paineis or any(p.tipo == "Pilar" for p in r.perfis) else []),
-        "As chapas de nó típicas dos contraventamentos são verificadas; as outras ligações, chapas de base, parafusos, furos e força concentrada na alma, não, salvo os "
-        "parafusos da terça com transpasse" + (
+        "As chapas de nó típicas dos contraventamentos são verificadas; as outras ligações, chapas de base, parafusos, furos e força concentrada na alma, não, salvo as "
+        "das escadas e do guarda-corpo, os parafusos da terça com transpasse" + (
             f" e a chapa dos {_dos_suportes(r)}." if r.suportes else ". A chapa do suporte das terças e longarinas só entra com os critérios dela e do parafuso ligados.")))
     return rr._pagina("".join(corpo))
 
@@ -284,7 +285,10 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
           "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
-          "Ombreira": "Ombreiras"}
+          "Ombreira": "Ombreiras",
+          "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
+          "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos", "Escada marinheiro": "Escadas marinheiro",
+          "Escada helicoidal": "Escadas helicoidais"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
@@ -292,6 +296,13 @@ def _comprimentos(p: PerfilVerificado) -> str:
     if p.banzos:
         return f"KL na largura = {kl[0]}; na outra direção = {kl[1]}"
     return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+
+
+def _medidas(p: PerfilVerificado) -> str:
+    """O degrau, o pé e o topo da escada entram sem comprimento, e o guarda-corpo, sem flambagem."""
+    if not p.comprimento:
+        return ""
+    return f"L = {_n(p.comprimento)} m{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}. "
 
 
 def pagina_do_elemento(ctx, elemento_id: str) -> str:
@@ -305,7 +316,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
         return rr._pagina(f"<h1>{nome}</h1><p>Sem verificação de perfil de aço no último processamento.</p>")
     corpo = [f"<h1>{nome}</h1>"]
     for p in (*sorted(lista, key=lambda p: p.nome), *sorted(chapas, key=lambda p: p.nome), *(s for s in r.suportes if s.e_de(elemento_id))):
-        medidas = "" if p in chapas else f"{p.quantos} iguais. " if isinstance(p, SuporteVerificado) else f"L = {_n(p.comprimento)} m; {_comprimentos(p)}. "
+        medidas = "" if p in chapas else f"{p.quantos} iguais. " if isinstance(p, SuporteVerificado) else _medidas(p)
         corpo += [f"<h2>{'Chapa de nó de ' if p in chapas else ''}{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
                   f"<p class='sub'>{medidas}{_situacao(p)}</p>"]
         if p.motivo:

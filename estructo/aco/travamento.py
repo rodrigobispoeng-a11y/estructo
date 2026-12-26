@@ -125,6 +125,8 @@ class Travamento:
         k, v = self._onde[b.id], self.v
         if k not in self._esf:
             esf, n = v._esforcos(k), len(v._nomes)  # noqa: SLF001
+            if k in v._da_escada:  # noqa: SLF001             # as combinações vêm três vezes; aqui, com a escada comprimindo a peça (D-3810)
+                esf = esf[len(esf) // 3:]
             if k in v._acrescimo:  # noqa: SLF001
                 esf = esf[:len(self._nomes)]
             else:                                            # no pilar treliçado, a metade de cima é a mais comprimida

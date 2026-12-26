@@ -943,6 +943,9 @@ class DetalhesTipicosMixin:
         self._selecionar_por_dados(self.nos["Edifícios"], [dado])
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
+        if not self._licenca_permite_edicao():         # G15.2 (D-920): esta edição não passa por `_executar_dominio`
+            self._ao_selecionar()                      # o painel volta ao valor do modelo
+            return
         partes = self.inspector.partes
         if len(partes) > 1:                            # IU.TM1: peças de tipos diferentes
             self._aplicar_em_varios(partes, alteracoes)

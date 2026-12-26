@@ -486,7 +486,7 @@ class NoPerfil:
 def dos_perfis(edificio) -> dict[str, NoPerfil]:
     """id → os cortes, recortes e desvios de todas as ligações."""
     saida: dict[str, NoPerfil] = {}
-    for x in getattr(edificio, "ligacoes_metalicas", ()):
+    for x in (*getattr(edificio, "ligacoes_metalicas", ()), *getattr(edificio, "conjuntos_metalicos", ())):          # AS.5: a escada também corta
         for i, a, b, n in x.cortes:
             saida.setdefault(i, NoPerfil()).cortes.append((a, b, n))
         for i, a, b, v0, v1, *raio in x.recortes:             # sem raio no projeto gravado antes da MET.29g
@@ -600,33 +600,58 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
         na_parede_ = any(x.tipo == SUPORTE_DA_LONGARINA for x in ligacoes)      # os prismas são os da parede no lugar novo
         with muitas(edificio, 0 if na_parede_ else len(ligacoes)):
             fora: list[Pulada] = []
+            soltas: dict[str, str] = {}                 # as escravas que ficam sem chapas, com o motivo
             while True:
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
-                aqui = _encostado(_acumulador(edificio, [*vivas, *escravas]))
-                with muitas(aqui, len(ligacoes), de_novo=na_parede_):
-                    for x in ligacoes:
-                        if x.id in sem:
-                            continue
+                aqui = _encostado(_acumulador(edificio, [*vivas, *escravas], soltas))
+                with muitas(aqui, len(vivas) + len(escravas), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
+                    for x in vivas:
                         try:
                             pares.append((x, gerar(aqui, x)))
                         except LigacaoInvalida as erro:
-                            if puladas is None:
-                                raise
                             novas_fora.append(Pulada(str(erro), x.id))
+                            if puladas is None:
+                                break
                             continue
                         _acumular(aqui, *pares[-1])
-                fora += novas_fora
-                if not any(q.id in existentes for q in novas_fora):
-                    break                            # senão, a que já existia fica como está, e as outras têm de contar com as peças dela
+                    joelhos = {x.id for x in vivas if x.tipo == JOELHO}
+                    de_novo = any(q.id in existentes or q.id in joelhos for q in novas_fora) or bool(novas_fora) and puladas is None
+                    if not de_novo:
+                        for x in escravas:
+                            pares.append((replace(x, problema=soltas[x.id]), None) if x.id in soltas else _refeita(aqui, x))
+                # a escrava do outro lado do pilar que não cabe não impede a mudança da mestre
+                falhas = {q.id: str(q) for q in novas_fora} | {x.id: x.problema for x, feito in pares if feito is None}
+                saem = _escravas_que_saem(edificio, [*vivas, *escravas], falhas, {x.id for x in escravas}, soltas)
+                if saem:
+                    soltas |= saem
+                    continue
+                if not novas_fora:
+                    derruba = _que_derrubam(edificio, aqui, [x for x, feito in pares if feito is not None])
+                    if not derruba:
+                        break
+                    das_escravas = {i: motivo for i, motivo in derruba.items() if i in {x.id for x in escravas}}
+                    if das_escravas:
+                        soltas |= das_escravas
+                        continue
+                    if puladas is None:
+                        x = next(x for x in vivas if x.id in derruba)
+                        raise LigacaoInvalida(derruba[x.id])
+                    fora += [Pulada(motivo, i) for i, motivo in derruba.items()]
+                    soltas = {}
+                    continue
+                saem = _nao_cabem(edificio, [*vivas, *escravas], {q.id: str(q) for q in novas_fora}, {*sem, *soltas})
+                if puladas is None:
+                    x = next(x for x in vivas if x.id == novas_fora[0].id)
+                    raise LigacaoInvalida(saem[x.id])
+                fora += [Pulada(saem[q.id], q.id) for q in novas_fora if q.id in saem]
+                # a que já existia fica como está, e as outras têm de contar com as peças dela; o joelho do outro lado, sem as da que saiu
+                soltas = {}
             if puladas is not None:
                 puladas += fora
         if not pares:
             raise LigacaoInvalida(puladas[0])
-        with muitas(aqui, len(escravas), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in escravas)):
-            for x in escravas:
-                pares.append(_refeita(aqui, x))
     except LigacaoInvalida as erro:
         nome = f"{x.nome}: " if len(ligacoes) > 1 and puladas is None else ""
         raise cm.ComandoRecusado(nome + str(erro)) from None
@@ -640,14 +665,93 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
 
 
-def _acumulador(edificio, refeitas=()):
+def _do_outro_lado(edificios, alvo) -> set[str]:
+    """Os ids dos joelhos que dividem o painel do pilar com um de `alvo`, num dos `edificios` (o de antes e o de depois: o que deixou de estar em frente
+    também muda), e os que o dividem com esses (AS.4k)."""
+    achados: set[str] = set()
+    dados = {x.id for x in alvo if x.tipo == JOELHO}
+    for edificio in edificios if dados else ():
+        joelhos = [y for y in edificio.ligacoes_metalicas if y.tipo == JOELHO]
+        ver, vistos = [y for y in joelhos if y.id in dados], set(dados)
+        while ver:
+            x = ver.pop()
+            perto = [y for y in joelhos if y.id not in vistos and set(x.pecas[:2]).intersection(y.pecas[:2])]
+            if not perto:
+                continue
+            from estructo.geometria.ligacoes_portico import opostos
+            novos = opostos(edificio, x, perto)
+            ver += novos
+            vistos |= {y.id for y in novos}
+        achados |= vistos - dados
+    return achados
+
+
+def _porque(edificio, alvo, x: LigacaoMetalica, falha: str, sem=()) -> tuple[bool, str]:
+    """(se é por causa do joelho do outro lado do pilar, o motivo) da ligação que falhou na conta de `alvo`. `sem`: as que já saíram dela."""
+    from estructo.geometria.ligacoes_metalicas import gerar
+    from estructo.geometria.ligacoes_portico import opostos
+    vizinhos = []
+    if x.tipo == JOELHO:
+        vizinhos = opostos(edificio, x, [y for y in _acumulador(edificio, alvo).ligacoes_metalicas if y.id not in sem and not y.problema])
+    if not vizinhos:
+        return False, falha
+    try:
+        gerar(_acumulador(edificio, alvo, {y.id: "fora desta conta" for y in vizinhos}), copy.deepcopy(x))
+    except LigacaoInvalida as erro:
+        return False, str(erro)
+    return True, f"{falha} (junto de {_nomes([y.nome for y in vizinhos])}, do outro lado do pilar)"
+
+
+def _nao_cabem(edificio, alvo, falhas: dict[str, str], sem=()) -> dict[str, str]:
+    """Das que falharam, as que saem, com o motivo. O joelho que cabe sozinho não sai por um defeito do que está do outro lado do pilar; quando o conflito é
+    entre os dois, sai o que já estava de fora, senão o último."""
+    motivos = {x.id: _porque(edificio, alvo, x, falhas[x.id], sem) for x in alvo if x.id in falhas}
+    saem = {i: motivo for i, (juntas, motivo) in motivos.items() if not juntas}
+    ja = [x.id for x in edificio.ligacoes_metalicas if x.problema and x.id in motivos]
+    return saem or {i: motivos[i][1] for i in (ja or list(motivos))[-1:]}
+
+
+def _escravas_que_saem(edificio, alvo, falhas: dict[str, str], escravas: set[str], sem) -> dict[str, str]:
+    """A escrava em joelho que não cabe, ou que impede o da mestre do outro lado do pilar, com o motivo: a conta se repete sem ela."""
+    from estructo.geometria.ligacoes_portico import opostos
+    dela = [x for x in alvo if x.tipo == JOELHO and x.id in escravas and x.id not in sem]
+    saem = {}
+    for x in alvo if dela else ():
+        if x.id not in falhas or x.id in sem or x.tipo != JOELHO:
+            continue
+        for y in [x] if x.id in escravas else opostos(edificio, x, dela):
+            if y is not x or opostos(edificio, x, alvo):
+                saem[y.id] = _porque(edificio, alvo, y, falhas[x.id], sem)[1]
+    return saem
+
+
+def _que_derrubam(edificio, aqui, novas) -> dict[str, str]:
+    """Dos joelhos do comando, já em `aqui`, os que fariam o do outro lado do pilar, que está bom, deixar de caber: a peça de um pode bater nos parafusos do outro."""
+    dados = {x.id for x in novas}
+    bons = [y for y in edificio.ligacoes_metalicas if y.tipo == JOELHO and not y.problema and y.id not in dados]
+    if not bons:
+        return {}
+    from estructo.geometria.ligacoes_portico import opostos
+    motivos = {}
+    for x in novas:
+        for y in opostos(aqui, x, bons) if x.tipo == JOELHO else ():
+            sem_ela = {**{z.id: z.problema for z in aqui.ligacoes_metalicas if z.problema}, x.id: "fora desta conta"}
+            y1, feito = _refeita(_acumulador(aqui, [y]), copy.deepcopy(y))
+            if feito is None and _refeita(_acumulador(aqui, [y], sem_ela), copy.deepcopy(y))[1] is not None:
+                motivos[x.id] = f"{y.nome}, do outro lado do pilar, deixaria de caber: {y1.problema}"
+    return motivos
+
+
+def _acumulador(edificio, refeitas=(), fora=None):
     """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha.
-    As refeitas já contam para a altura a que cada terça sobe (MET.9m)."""
+    As refeitas já contam para a altura a que cada terça sobe (MET.9m). `fora`: as que não entram, com o motivo."""
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
-    novas = {x.id: x for x in refeitas}
-    novo.ligacoes_metalicas = [novas.pop(x.id, x) for x in edificio.ligacoes_metalicas] + list(novas.values())
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
+    # os joelhos dos dois lados do pilar montam-se juntos: cada um lê os parâmetros do outro (AS.4k)
+    agora, fora = {x.id: replace(x, problema="") for x in refeitas}, fora or {}
+    novo.ligacoes_metalicas = [replace(x, problema=fora[x.id]) if x.id in fora else x
+                               for x in [agora.pop(x.id, x) for x in edificio.ligacoes_metalicas] + list(agora.values())]
     return novo
 
 
@@ -671,43 +775,67 @@ def _nomes(nomes) -> str:
     return ", ".join(nomes) if len(nomes) <= 3 else f"{len(nomes)} ligações"
 
 
+def pecas_do_edificio(edificio) -> dict[str, list]:
+    return {t: getattr(edificio, c) for t, c in _LISTA_DO_TIPO.items()}
+
+
+def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, str] | None = None, antigas: dict | None = None) -> tuple[list, list, list]:
+    """(criados, alterados, apagados) das chapas, dos parafusos e das soldas para `x` ficar com o que se gerou (None: sem peça nenhuma), com os
+    mesmos ids de antes. `barras`: chave → id das barras que a própria macro cria (AS.5); o que se refere a uma que não foi criada cai."""
+    from estructo.modelo import comandos as cm
+    antigas = {o.id: (t, k, o) for t, lista in listas.items() for k, o in enumerate(lista)} if antigas is None else antigas
+    criados, alterados, apagados = [], [], []
+    novas: dict[str, str] = {}
+    objetos = list(feito.objetos().items()) if feito is not None else []
+    for chave, o in objetos:
+        velha = antigas.get(x.criadas.get(chave, ""))
+        if velha is not None and velha[0] == type(o).__name__:
+            o.id, o.revisao = velha[2].id, velha[2].revisao
+        novas[chave] = o.id
+    onde, faltam = {**(barras or {}), **novas}, set()
+    for chave, o in objetos:
+        t = type(o).__name__
+        o.nome = f"{x.nome}.{chave}"
+        if isinstance(o, ps.SoldaMetalica):
+            if barras is not None:
+                conhecidas = {*onde, *x.base, *getattr(feito, "de_fora", ())}
+                o.secundarias = [i for i in o.secundarias if i in conhecidas]
+                if o.principal not in conhecidas or not o.secundarias:
+                    faltam.add(chave)
+                    continue
+            o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        velha = antigas.get(o.id)
+        if velha is not None and isinstance(o, ps.SoldaMetalica):
+            o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
+        if velha is None:
+            criados.append(cm.Entrada(o.id, t, "", contas[t], o))
+            contas[t] += 1
+        elif velha[2] != o:
+            alterados.append(cm.Entrada(o.id, t, "", antes=copy.deepcopy(velha[2]), depois=o))
+    novas = {k: i for k, i in novas.items() if k not in faltam}
+    for i in x.criadas.values():
+        if i not in novas.values() and i in antigas:
+            t, k, o = antigas[i]
+            apagados.append(cm.Entrada(i, t, "", k, o))
+    x.criadas = novas
+    for campo in ("cortes", "recortes", "desvios", "rasgos", "bocas"):
+        lista = getattr(feito, campo) if feito is not None else []
+        setattr(x, campo, list(lista) if barras is None else [(barras[i], *resto) for i, *resto in lista if i in barras])
+    return criados, alterados, apagados
+
+
 def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
     """(criados, alterados, apagados) para as ligações ficarem com o que se gerou (None: ela fica sem peça nenhuma)."""
     from estructo.modelo import comandos as cm
-    listas = {t: getattr(edificio, c) for t, c in _LISTA_DO_TIPO.items()}
+    listas = pecas_do_edificio(edificio)
     antigas = {o.id: (t, k, o) for t, lista in listas.items() for k, o in enumerate(lista)}
     existentes = {x.id: (k, x) for k, x in enumerate(edificio.ligacoes_metalicas)}
     contas = {t: len(lista) for t, lista in listas.items()}
     n = len(existentes)
     criados, alterados, apagados = [], [], []
     for x, feito in pares:
-        novas: dict[str, str] = {}
-        objetos = list(feito.objetos().items()) if feito is not None else []
-        for chave, o in objetos:
-            velha = antigas.get(x.criadas.get(chave, ""))
-            if velha is not None and velha[0] == type(o).__name__:
-                o.id, o.revisao = velha[2].id, velha[2].revisao
-            novas[chave] = o.id
-        for chave, o in objetos:
-            t = type(o).__name__
-            o.nome = f"{x.nome}.{chave}"
-            if isinstance(o, ps.SoldaMetalica):
-                o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
-            velha = antigas.get(o.id)
-            if velha is not None and isinstance(o, ps.SoldaMetalica):
-                o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
-            if velha is None:
-                criados.append(cm.Entrada(o.id, t, "", contas[t], o))
-                contas[t] += 1
-            elif velha[2] != o:
-                alterados.append(cm.Entrada(o.id, t, "", antes=copy.deepcopy(velha[2]), depois=o))
-        for i in x.criadas.values():
-            if i not in novas.values() and i in antigas:
-                t, k, o = antigas[i]
-                apagados.append(cm.Entrada(i, t, "", k, o))
-        x.criadas = novas
-        x.cortes, x.recortes, x.desvios, x.rasgos = map(list, (feito.cortes, feito.recortes, feito.desvios, feito.rasgos) if feito is not None else ([],) * 4)
-        x.bocas = list(feito.bocas) if feito is not None else []
+        for lista, mais in zip((criados, alterados, apagados), diferenca_das_pecas(listas, contas, x, feito, antigas=antigas)):
+            lista += mais
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -743,18 +871,23 @@ def ajustar_ligacoes(edificio, dif):
                and pecas.intersection(x.pecas)}
     from estructo.modelo import encosto_longarinas as el
     na_parede_ = [x for x in edificio.ligacoes_metalicas if x.tipo == SUPORTE_DA_LONGARINA] if el.mexe(edificio, dif) else []
-    if not alvo and not levados and not na_parede_:
+    # o joelho criado, mudado ou refeito muda os enrijecedores e a ponta do pilar do que está do outro lado, e só dele
+    dados = [q for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (q := e.objeto or e.depois).tipo == JOELHO]
+    if not alvo and not levados and not na_parede_ and not dados:
         return dif
     antes = _depois(edificio, dif)
     depois = _encostado(copy.copy(antes))
     # a parede anda inteira: refazem-se também os suportes das longarinas que o comando não tocou
     andaram = {b.id for b, c in zip(depois.barras_metalicas, antes.barras_metalicas) if b is not c}
     alvo += [x for x in na_parede_ if x.id not in do_comando and not apagadas.intersection(x.pecas) and andaram.intersection(x.pecas)]
-    if not alvo and not levados:
+    ids = {x.id for x in alvo} | levados | (_do_outro_lado((edificio, depois), [*alvo, *dados]) & {x.id for x in podem})
+    if not ids:
         return dif
-    ids = {x.id for x in alvo} | levados
-    alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
-    extra = _refeitas(depois, alvo)
+    extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids])
+    if dados and any(e.tipo == "LigacaoMetalica" and e.depois.tipo == JOELHO and e.depois.problema and not e.antes.problema for e in extra[1]):
+        # o do outro lado não coube com o do comando: os dois entram na mesma escolha, e o que já estava bom tem a vez
+        bons = {x.id for x in edificio.ligacoes_metalicas if not x.problema}
+        extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids | {x.id for x in dados}], {x.id for x in dados} - bons)
     if not any(extra):
         return dif
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
@@ -777,18 +910,62 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
     """A diferença que refaz as ligações destas peças com o edifício como está; None quando nada muda. É para quem altera a peça sem passar por
     `ajustar_ligacoes`."""
     from estructo.modelo import comandos as cm
-    alvo = [copy.deepcopy(x) for x in das_pecas(edificio, ids)]
+    alvo = das_pecas(edificio, ids)
+    ids = {x.id for x in alvo} | _do_outro_lado((edificio,), alvo)
+    alvo = [copy.deepcopy(x) for x in edificio.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(edificio, alvo) if alvo else ((), (), ())
     return cm.Diferenca(descricao, edificio.id, *extra) if any(extra) else None
 
 
-def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
+def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
-    pares, edificio_ = [], _acumulador(edificio, alvo)
     with muitas(edificio, len(alvo)):
-        for x in alvo:
-            pares.append(_refeita(edificio_, copy.deepcopy(x)))
+        pares = _contas_das_ligacoes(edificio, alvo, alvo, {})
+        fora: dict[str, str] = {}
+        vistas: set[str] = set()
+        for x, feito in pares:
+            if feito is None and x.tipo == JOELHO and x.id not in vistas:
+                ids = {x.id} | _do_outro_lado((edificio,), [x])
+                vistas |= ids
+                if len(grupo := [y for y in alvo if y.id in ids]) > 1:
+                    fora |= _quem_sai(edificio, alvo, grupo, por_ultimo)
+        if fora:
+            pares = _contas_das_ligacoes(edificio, alvo, alvo, fora)
+        for x, feito in pares:
+            if feito is None and x.tipo == JOELHO and x.id not in fora:
+                x.problema = _porque(edificio, alvo, x, x.problema)[1]           # o do outro lado pode não estar em `alvo`
     return _diferenca(edificio, pares)
+
+
+def _contas_das_ligacoes(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
+    """[(ligação, o que ela gera)] de `quais`, que são de `alvo`, sem as que estão em `fora`: estas ficam com o motivo e sem peças."""
+    pares, edificio_ = [], _acumulador(edificio, alvo, fora)
+    for x in quais:
+        pares.append((replace(copy.deepcopy(x), problema=fora[x.id]), None) if x.id in fora else _refeita(edificio_, copy.deepcopy(x)))
+    return pares
+
+
+def _quem_sai(edificio, alvo, grupo, por_ultimo=()) -> dict[str, str]:
+    """Dos joelhos que disputam o mesmo trecho do pilar, os que saem, com o motivo. Os que estavam bons têm a vez; os que estavam sem peças, e depois os de
+    `por_ultimo`, só voltam se não tirarem nenhum deles (D-3697)."""
+    def falhas(fora) -> dict[str, str]:
+        return {x.id: x.problema for x, feito in _contas_das_ligacoes(edificio, alvo, grupo, fora) if feito is None and x.id not in fora}
+
+    def motivo(x, sem, ruins) -> str:
+        return _porque(edificio, alvo, x, ruins.get(x.id) or next(iter(ruins.values()), x.problema or fora[x.id]), sem)[1]
+    esperam = sorted((x for x in grupo if x.problema or x.id in por_ultimo), key=lambda x: x.id in por_ultimo)
+    fora = {x.id: "fora desta conta" for x in esperam}
+    while ruins := falhas(fora):
+        fora |= _nao_cabem(edificio, alvo, ruins, fora)
+    for x in [*(x for x in grupo if x.id in fora and x not in esperam), *esperam]:               # o que saiu por causa de outro que também saiu volta
+        sem = {i: m for i, m in fora.items() if i != x.id}
+        if not falhas(sem):
+            fora = sem
+    for x in grupo:                                      # o motivo diz com quem ela disputa no fim, e não quem saiu no caminho
+        if x.id in fora:
+            sem = {i: m for i, m in fora.items() if i != x.id}
+            fora[x.id] = motivo(x, sem, falhas(sem))
+    return fora
 
 
 def _refeita(edificio_, x: LigacaoMetalica) -> tuple:

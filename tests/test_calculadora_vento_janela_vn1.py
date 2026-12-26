@@ -56,7 +56,7 @@ def test_todo_tipo_mostra_casos_e_desenha(calc, tipo):
     for k in range(calc.caso.count()):
         calc.caso.setCurrentIndex(k)
         assert calc.croqui.incidencia is calc.resultado.incidencias[k] and not calc.croqui.grab().isNull()
-    assert calc.forcas.rowCount() and calc.todos.rowCount()
+    assert calc.forcas.rowCount() and (calc.todos.rowCount() or tipo in cv.ABERTAS)              # as abertas só têm forças
     assert calc.secoes["Aberturas"].isHidden() == (tipo not in (*cv.FECHADAS, *cv.REDONDAS))
 
 
@@ -181,3 +181,35 @@ def test_platibanda_nao_muda_a_inclinacao_desenhada():
         d = cv.DadosVento(tipo=tipo, platibanda=5.0)
         assert max(z for _y, z in perfil(d)) == pytest.approx(topo, abs=1e-3)
         assert perfil(d) == perfil(cv.DadosVento(tipo=tipo))
+
+
+def test_barra_reticulado_e_torre_trocam_os_campos(calc):
+    escolher(calc.tipo, cv.BARRA)
+    assert calc.altura.isHidden() and calc.largura.isHidden() and calc.indice.isHidden() and not calc.barra.isHidden() and calc.secoes["Aberturas"].isHidden()
+    escolher(calc.perfil, "cabo_fino")
+    assert calc.extremos.isHidden() and not calc.angulo_corda.isHidden()
+    escolher(calc.tipo, cv.RETICULADO)
+    assert calc.barra.isHidden() and calc.entre_planos.isHidden() and not calc.comprimento.isHidden() and calc.trechos.isHidden()
+    calc.planos.setValue(2)
+    escolher(calc.tipo, cv.TORRE)
+    assert calc.comprimento.isHidden() and calc.planos.isHidden() and not calc.trechos.isHidden() and not calc.largura_topo.isHidden()
+    assert calc.calcular() and calc.abas.currentWidget() is calc.forcas and not calc.abas.isTabVisible(calc.abas.indexOf(calc.tabela))
+    escolher(calc.tipo, cv.DUAS_AGUAS)
+    assert calc.calcular() and calc.abas.isTabVisible(calc.abas.indexOf(calc.tabela)) and calc.largura_topo.isHidden()
+
+
+@pytest.mark.parametrize("dados", [cv.DadosVento(tipo=cv.BARRA, perfil="t", barra=0.0603, comprimento=2.0), cv.DadosVento(tipo=cv.BARRA, barra=0.3, extremos=cv.UM_LIVRE),
+                                   cv.DadosVento(tipo=cv.BARRA, perfil="fio_liso", barra=0.01, eixo_horizontal=True, afastamento=8.0),
+                                   cv.DadosVento(tipo=cv.RETICULADO, comprimento=2.0, altura=12.0, planos=2), cv.DadosVento(tipo=cv.RETICULADO, afastamento=5.0),
+                                   cv.DadosVento(tipo=cv.TORRE, largura=2.0, altura=60.0, trechos=30, afastamento=20.0),
+                                   cv.DadosVento(tipo=cv.TORRE, secao_torre="triangular", barras="mistas", parte_circular=0.35, barra=0.05)])
+def test_figura_e_arquivo_de_barras_e_torres(calc, tmp_path, dados):
+    calc.definir_dados(dados)
+    assert calc.calcular(), calc.erro.text()
+    voltou = calc.dados()
+    assert (voltou.barra, voltou.parte_circular, voltou.indice) == pytest.approx((dados.barra, dados.parte_circular, dados.indice))
+    for k in range(calc.caso.count()):
+        calc.caso.setCurrentIndex(k)
+        assert not calc.croqui.grab().isNull()
+    with open(calc.exportador.exportar_pdf(str(tmp_path / "vento")), "rb") as pdf:
+        assert pdf.read(5) == b"%PDF-"

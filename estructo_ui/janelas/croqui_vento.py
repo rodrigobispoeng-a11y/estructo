@@ -76,6 +76,10 @@ class CroquiVento(Croqui):
             from estructo_ui.janelas.croqui_vento_redondo import desenhar
             desenhar(self, p)
             return
+        if d.tipo in cv.ABERTAS:
+            from estructo_ui.janelas.croqui_vento_aberto import desenhar
+            desenhar(self, p)
+            return
         alto = self.height() - 40.0
         if d.tipo == cv.MURO:
             self._muro(p, QRectF(70, 60, self.width() - 140, alto - 100))
@@ -95,6 +99,9 @@ class CroquiVento(Croqui):
             return [(f"{self.incidencia.nome}. F: resultante do vento na face do muro.", "texto_secundario")]
         if self.dados.tipo == cv.CORPO:
             return [("Coeficiente de arrasto da Tabela 14 para a seção escolhida.", "texto_secundario")]
+        if self.dados.tipo in cv.ABERTAS:
+            como = "Barras de contraventamento só indicadas; vale o índice de área exposta. " if self.dados.tipo != cv.BARRA else ""
+            return [(f"{self.incidencia.nome}. {como}Vermelho: forças do vento.", "texto_secundario")]
         if self.dados.tipo in cv.REDONDAS:
             return [(f"Coeficientes (cpe − cpi), cpi {_c(self.cpi)}. Vermelho: pressão. Azul: sucção.", "texto_secundario")]
         o_que = ("Coeficientes das duas faces somadas. Vermelho: para baixo. Azul: para cima." if self.dados.tipo in cv.ISOLADAS else

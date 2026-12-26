@@ -126,7 +126,7 @@ def test_grava_e_le_o_calculo():
     d = cv.DadosVento(nome="Galpão São João", tipo=cv.MARQUISE, largura=2.5, obstrucao=True, areas={**cv.DadosVento().areas, cv.FRENTE: 3.5})
     assert cv.de_texto(cv.para_texto(d)) == d
     assert cv.de_texto('{"formato": "estructo-vento", "dados": {"v0": 45}}') == cv.DadosVento(v0=45.0)
-    for ruim in ("", "[]", '{"formato": "outro", "dados": {}}', '{"formato": "estructo-vento", "dados": {"tipo": "torre"}}',
+    for ruim in ("", "[]", '{"formato": "outro", "dados": {}}', '{"formato": "estructo-vento", "dados": {"tipo": "iglu"}}',
                  '{"formato": "estructo-vento", "dados": {"altura": "alta"}}', '{"formato": "estructo-vento", "dados": {"obstrucao": "false"}}',
                  *('{"formato": "estructo-vento", "dados": {%s}}' % x for x in ('"tramos": 1e999', '"altura": NaN', f'"altura": 1{"0" * 400}')),
                  "[" * 100000):

@@ -13,7 +13,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -25,9 +25,11 @@ from estructo.aco.barra_carregada import Verificacao, _Pior
 from estructo.aco.barras import KN, NaoPrevisto, Passo
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E
 from estructo.aco.secoes import SecaoAco
+from estructo.modelo import perfis_metalicos as pf
 
 K_BALANCO = 2.1                             # a chapa solta em cima, a favor da segurança
 GARGANTA = math.sqrt(0.5)
+LARGURA_MINIMA = 0.10                       # m, da chapa
 CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafusos"
 SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura do suporte"
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
@@ -74,6 +76,25 @@ class Ponta:
         if self.parafusos == 1:
             return 0.0
         return self.entre or pt.distancia_automatica(self.diametro, self.parafusos, min(map(do.alma_plana, self.perfis)))
+
+
+def largura_automatica(pontas: Sequence[Ponta], mesa: float = 0.0) -> float:
+    """Da chapa (m), de 10 em 10 mm: duas vezes o diâmetro do furo à borda lateral, no mínimo a borda da NBR 8800. `mesa`: a largura da viga que a
+    recebe; a chapa que passaria dela encosta os furos na borda mínima, de 5 em 5 mm (D-3326)."""
+    minima = max(lg.borda_minima(q.diametro * 1000) / 1000 + abs(q.x) for q in pontas)
+    largura = max(LARGURA_MINIMA, math.ceil(200 * max(minima, max(2 * q.diametro + abs(q.x) for q in pontas)) - 1e-6) / 100)
+    if mesa and largura > mesa:
+        largura = max(min(largura, math.floor(200 * mesa + 1e-6) / 200), math.ceil(400 * minima - 1e-6) / 200)
+    return largura
+
+
+def mesa_do_apoio(perfil: str, angulo: float) -> float:
+    """Largura (m) da face de cima de quem recebe a chapa, girado de `angulo` em torno do eixo; zero quando ela não é plana ou não se conhece."""
+    p = pf.perfil(perfil)
+    if p.forma not in ("I", "U", "Ue", "TR"):
+        return 0.0
+    seno = abs(math.sin(angulo))
+    return p.b / 1000 if seno < 0.1 else p.h / 1000 if seno > 0.99 and p.forma != "I" else 0.0
 
 
 def altura_automatica(ponta: Ponta, folga: float) -> float:
@@ -169,12 +190,15 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
 
 
 def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde: float | None = None,
-              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False) -> dict[str, Verificacao]:
+              viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
-    `na_ponta`: a chapa está perto da extremidade da viga."""
+    `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326)."""
     conferir(s, pontas)
     p, t, a = (np.asarray(v, float).reshape(len(nomes), len(pontas)) for v in (p, t, a))
-    pior, fy = _Pior(), s.aco.fy
+    pior, fy, inteira = _Pior(), s.aco.fy, s
+    mesa = viga.b if viga is not None else mesa
+    if mesa and mesa < s.largura:                                                          # só a largura sobre a mesa está soldada (D-3326)
+        s = replace(s, largura=mesa)
 
     def anotar(nome: str, sd, rd: float, unidade: str, item: str, modo: str = "", passos=lambda k: ()) -> None:
         sd = np.asarray(sd)
@@ -236,9 +260,9 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
     anotar(SOLDA, _na_solda(s, normal, mx, my, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
         Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
         Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
-    _tracao_liquida(s, pontas, normal, anotar)
+    _tracao_liquida(inteira, pontas, normal, anotar)
     for j, q in enumerate(pontas):
-        _parafusos(s, q, p[:, j], t[:, j], a[:, j], anotar)
+        _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], anotar)
     if viga is not None and viga.forma == "I" and aco_da_viga is not None:
         _na_viga(viga, aco_da_viga, normal, s, na_ponta, anotar)
     return pior.itens

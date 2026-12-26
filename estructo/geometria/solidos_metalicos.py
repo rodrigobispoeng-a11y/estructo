@@ -119,7 +119,7 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
 def _entre_ligacoes(barra, x) -> list[Trecho]:
     a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
     if x is not None and x.desvios:
-        a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
+        a, b = (p + np.array(x.desvio(k)) for k, p in enumerate((a, b)))
     L = float(np.linalg.norm(b - a))
     if L <= pg.TOL:
         return []

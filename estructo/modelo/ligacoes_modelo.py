@@ -20,17 +20,20 @@ from estructo.modelo.elementos import _novo_id
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
+SUPORTE = "Suporte de terça"                                # MET.9m
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, SUPORTE)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", SUPORTE: "ST"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
+INTEIRA = 2                                                 # nos desvios, no lugar da ponta: a barra toda (a terça que sobe para cima da viga)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
 MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
+NO_EIXO = 0.005                                             # m: a ponta está no eixo da terça
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -60,7 +63,7 @@ class LigacaoMetalica:
     criadas: dict[str, str] = field(default_factory=dict)    # chave na macro → id da chapa, do grupo de parafusos ou da solda
     cortes: list = field(default_factory=list)               # [(peça, A, B, n)]: o perfil não existe de A a B; n, a normal do corte em A
     recortes: list = field(default_factory=list)             # [(peça, A, B, v0, v1)]: de A a B, sem a seção entre v0 e v1 (m, do centro)
-    desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]: a barra encostada na face da chapa
+    desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1 ou INTEIRA, vetor)]: para onde ela sai do eixo
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
@@ -192,6 +195,14 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+    SUPORTE: (                                                              # MET.9m: as medidas vazias são as do cálculo do suporte (MET.9j)
+        _chapa(6.3), _mm("largura", "Largura", None, 30.0, ajuda="Ao longo da terça."), _mm("altura", "Altura", None, 50.0),
+        _mm("folga", "Folga entre a viga e a terça", 10.0, 0.0, 300.0), _ACO,
+        _conta("quantidade", "Por terça, na alma", 2, 6), _mm("passo", "Entre furos", None, 20.0, grupo=FURACAO),
+        _mm("borda", "Do furo à ponta da terça", 40.0, 10.0, 300.0, grupo=FURACAO),
+        _conta("no_transpasse", "Em cada ponta do transpasse", 2, 6, ajuda="Na terça contínua, os que prendem um perfil ao outro."),
+        Parametro("diametro", "Diâmetro", '1/2"', opcoes=DIAMETROS, grupo=PARAFUSOS_),
+        Parametro("classe", "Tipo", "ASTM A307", opcoes=CLASSES, grupo=PARAFUSOS_), *_solda(ps.DOIS_LADOS)),
 }
 
 
@@ -250,7 +261,12 @@ def conferir(tipo: str, parametros: dict) -> dict:
 class NoPerfil:
     cortes: list = field(default_factory=list)               # [(A, B, n)]
     recortes: list = field(default_factory=list)             # [(A, B, v0, v1)]
-    desvios: dict = field(default_factory=dict)              # ponta → vetor
+    desvios: dict = field(default_factory=dict)              # ponta ou INTEIRA → vetor
+
+    def desvio(self, ponta: int) -> tuple[float, float, float]:
+        """Quanto a ponta da barra sai do eixo: o que sobe a barra toda mais o que é só dela."""
+        nada = (0.0, 0.0, 0.0)
+        return tuple(a + b for a, b in zip(self.desvios.get(INTEIRA, nada), self.desvios.get(ponta, nada)))
 
 
 def dos_perfis(edificio) -> dict[str, NoPerfil]:
@@ -263,7 +279,34 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
             saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d
+    _levar_as_presas(edificio, saida)
     return saida
+
+
+def _levar_as_presas(edificio, saida: dict[str, NoPerfil]) -> None:
+    """MET.9m: a ponta da corrente ou da mão-francesa presa numa terça que subiu sobe com ela."""
+    subiram = {i: x.desvios[INTEIRA] for i, x in saida.items() if INTEIRA in x.desvios}
+    if not subiram:
+        return
+    import numpy as np
+
+    from estructo.modelo import barras_metalicas as bm
+    tercas = [b for b in edificio.barras_metalicas if b.id in subiram]
+    if not tercas:
+        return
+    a, b = (np.array([getattr(t, c) for t in tercas], float) for c in ("inicio", "fim"))
+    d = b - a
+    quadrado = np.maximum((d ** 2).sum(1), 1e-12)
+    for x in edificio.barras_metalicas:
+        if x.funcao not in (bm.CORRENTE, bm.MAO):
+            continue
+        for ponta, p in enumerate((x.inicio, x.fim)):
+            t = np.clip(((np.array(p, float) - a) * d).sum(1) / quadrado, 0.0, 1.0)
+            longe = np.linalg.norm(a + t[:, None] * d - p, axis=1)
+            k = int(longe.argmin())
+            if longe[k] < NO_EIXO:
+                x_ = saida.setdefault(x.id, NoPerfil())
+                x_.desvios[ponta] = tuple(u + v for u, v in zip(x_.desvios.get(ponta, (0.0, 0.0, 0.0)), subiram[tercas[k].id]))
 
 
 # --- consultas ----------------------------------------------------------------------------------------------------------
@@ -323,7 +366,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
         raise cm.ComandoRecusado("nenhuma ligação a criar")
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
-        pares, aqui = [], _acumulador(edificio)
+        pares, aqui = [], _acumulador(edificio, ligacoes)
         with muitas(edificio, len(ligacoes)):
             for x in ligacoes:
                 x.parametros = conferir(x.tipo, x.parametros)
@@ -347,8 +390,12 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
 
 
-def _acumulador(edificio):
+def _acumulador(edificio, ligacoes=()):
+    """`ligacoes`: as da mesma ação, que já contam para a altura a que cada terça sobe (MET.9m)."""
     novo = copy.copy(edificio)
+    if ligacoes:
+        ids = {x.id for x in ligacoes}
+        novo.ligacoes_metalicas = [x for x in edificio.ligacoes_metalicas if x.id not in ids] + list(ligacoes)
     for campo in ps.CAMPOS:
         setattr(novo, campo, list(getattr(edificio, campo)))
     return novo
@@ -418,8 +465,13 @@ def ajustar_ligacoes(edificio, dif):
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
-    alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and mudaram.intersection(x.pecas)
-            and not any(e.id in x.pecas for e in dif.apagados)]
+    apagadas = {e.id for e in dif.apagados}
+    # a terça sobe inteira pelo suporte que mais pede: quando um deles nasce, sai ou muda, os outros dela se refazem (MET.9m)
+    dela = [e.objeto or e.depois for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
+    dela += [x for x in edificio.ligacoes_metalicas if mudaram.intersection(x.pecas)]
+    tercas = {i for x in dela if x.tipo == SUPORTE for i in x.pecas[1:]}
+    alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not apagadas.intersection(x.pecas)
+            and (mudaram.intersection(x.pecas) or x.tipo == SUPORTE and tercas.intersection(x.pecas[1:]))]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)

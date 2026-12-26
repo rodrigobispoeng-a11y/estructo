@@ -18,6 +18,11 @@ TITULO = "Ligações do projeto"
 SO_MACRO = "Use a macro da barra «Ligações», sem cálculo"
 
 
+def _de_fora(partes: list[str], r) -> None:
+    if r.fora:
+        partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
+
+
 class ControleLigacoes(QObject):
     mudou = Signal()                                 # o modelo mudou: as telas releem
     avisou = Signal(str)
@@ -161,25 +166,52 @@ class ControleLigacoes(QObject):
         return aberta
 
     def importar(self, ids=None) -> bool:
-        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura."""
+        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças quando se pedem todas."""
         from estructo.aplicacoes import importar_ligacoes as il
         e = self.edificio
         if e is None:
             self.avisar(SEM_PROJETO)
             return False
-        if not e.ligacoes_projeto:
-            self.avisar("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
-            return False
-        r = il.importar(e, ids, self.chave(), self.j.projeto, self.leitura(com_esforcos=False).por_pecas())
-        feito = r.diferenca is not None and self.executar(r.diferenca)
-        partes = []
-        if feito:
-            partes.append(f"{', '.join(r.ligacoes)} no 3D, em {_conta(r.lugares, 'nó', 'nós')}." if r.lugares else f"{', '.join(r.ligacoes)} no 3D.")
-        elif r.em_dia and not r.fora:
-            partes.append("O 3D já está igual às ligações dimensionadas.")
-        if r.fora:
-            partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
+        partes, feito = [], False
+        suportes = ids is None and self._importar_suportes(partes)
+        if e.ligacoes_projeto:
+            r = il.importar(e, ids, self.chave(), self.j.projeto, self.leitura(com_esforcos=False).por_pecas())
+            feito = r.diferenca is not None and self.executar(r.diferenca)
+            if feito:
+                partes.append(f"{', '.join(r.ligacoes)} no 3D, em {_conta(r.lugares, 'nó', 'nós')}." if r.lugares else f"{', '.join(r.ligacoes)} no 3D.")
+            elif r.em_dia and not r.fora:
+                partes.append("O 3D já está igual às ligações dimensionadas.")
+            _de_fora(partes, r)
+        elif not partes:
+            partes.append("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
         self.avisar(" ".join(partes) or "Nada foi importado.")
+        return feito or suportes
+
+    def _importar_suportes(self, partes: list[str]) -> bool:
+        """MET.9m: os suportes das terças, com os esforços do pórtico de agora."""
+        from estructo.aplicacoes import importar_suportes as sp
+        from estructo_ui.janelas import em_segundo_plano
+        e = self.edificio
+        if not sp.tem_o_que_verificar(e):
+            return False
+
+        def verificar():
+            from estructo.aco import verificacao_edificio as ve
+            from estructo.execucao_global import portico_para_consulta
+            return ve.verificar(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "suportes das terças"))
+        try:
+            resultado = em_segundo_plano.executar(verificar, "Verificando os suportes das terças…", self.j, titulo=TITULO)
+        except Exception as erro:  # noqa: BLE001 (sem pórtico não há suporte, e as ligações do projeto ainda entram)
+            partes.append(f"Sem os suportes das terças: {erro}.")
+            return False
+        r = sp.importar(e, resultado)
+        feito = r.diferenca is not None and self.executar(r.diferenca)
+        if feito:
+            partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')} de terça no 3D.")
+        elif r.em_dia and not r.fora:
+            partes.append("Os suportes das terças já estão no 3D.")
+        partes += r.avisos
+        _de_fora(partes, r)
         return feito
 
     def calcular(self, ids=None, pai=None) -> int:

@@ -27,7 +27,6 @@ NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 FOLGA_DO_RAIO = 0.05      # mm: no gancho os dois arcos tomam o trecho todo; sem folga, o arredondamento do contorno deixa a peça sem sólido no Tekla
-
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 

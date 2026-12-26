@@ -9,6 +9,7 @@ O pórtico da etapa não fica na memória: dele só saem os esforços, já com o
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
 from estructo.fundacoes.blocos import cargas as cb
@@ -191,8 +192,10 @@ def _vigas(x, edificio, portico, avisos: list) -> dict:
                 avisos.append(f"{v.nome} ligada na montagem: na etapa, a peça sem a capa é verificada como biapoiada; confira o momento negativo "
                               "na ligação")
             onde = x.etapa.nome if primeira == 1 else f"{x.etapa.nome}, da {primeira}ª repetição"
-            saida.setdefault((origem, ident), []).extend(replace(d, nome=marcada(d.nome, onde), etapa=x.etapa.nome,
-                                                                        sem_a_capa=sem_a_capa) for d in esforco.diagramas)
+            for d in esforco.diagramas:
+                novo = replace(d, nome=marcada(d.nome, onde), etapa=x.etapa.nome, sem_a_capa=sem_a_capa)
+                novo.compactar()                                           # PRE.10b3: ficam com o pórtico até o fim do processamento
+                saida.setdefault((origem, ident), []).append(novo)
     return saida
 
 
@@ -338,11 +341,10 @@ def com_etapas(projeto, edificio, portico):
     if not tem_etapas(edificio) or getattr(portico, "etapas", ()):
         return portico
     etapas, avisos, da_acabada = [], portico[3], set(portico[3])
-    for e in edificio.pre_moldado.etapas:
-        try:
-            r = calcular(projeto, edificio, e, portico[0])
-        except Exception as erro:                                          # noqa: BLE001 (uma etapa que não monta não para as outras)
-            avisos.append(f"pilares, vigas e fundações {SEM_A_ETAPA} «{e.nome}»: {str(erro)[:160]}")
+    prontas = _prontas() if _PRONTAS_EM[0] else (uma_etapa(projeto, edificio, e, portico[0]) for e in edificio.pre_moldado.etapas)
+    for e, r in zip(edificio.pre_moldado.etapas, prontas, strict=True):
+        if isinstance(r, str):
+            avisos.append(f"pilares, vigas e fundações {SEM_A_ETAPA} «{e.nome}»: {r}")
             continue
         etapas.append(r)
         avisos += [f"{e.nome}: {a}" for a in r.avisos if a not in da_acabada and not a.startswith("DESAPRUMO")
@@ -350,6 +352,59 @@ def com_etapas(projeto, edificio, portico):
         avisos += avisos_da_estabilidade(r)
     portico.etapas = tuple(etapas)
     return portico
+
+
+def uma_etapa(projeto, edificio, etapa, snap_modelo=None):
+    """O `CalculoDaEtapa`, ou o texto do erro da etapa que não monta, que não para as outras. `snap_modelo` None: a geometria do pórtico da
+    estrutura acabada, que é tudo o que a etapa lê dele. A 2ª ordem guardada não fica com o pórtico da etapa."""
+    from estructo.analitico import portico
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    antes = pm._SEGUNDA_ORDEM[0]
+    try:
+        return calcular(projeto, edificio, etapa, snap_modelo or portico.gerar(projeto, edificio))
+    except Exception as erro:                                              # noqa: BLE001
+        return str(erro)[:160] or type(erro).__name__
+    finally:
+        pm._SEGUNDA_ORDEM[0] = antes
+
+
+# --- nos processos do global (PRE.10b3) ------------------------------------------------------------------------------------------------
+_PRONTAS_EM: list = [None]                       # o arquivo por onde as etapas calculadas noutros processos chegam ao do pórtico
+
+
+def nos_processos(edificio) -> bool:
+    return tem_etapas(edificio)
+
+
+@contextmanager
+def recebendo(caminho: str | None):
+    """Dentro dele, `com_etapas` espera as etapas por esse arquivo em vez de as calcular."""
+    antes, _PRONTAS_EM[0] = _PRONTAS_EM[0], caminho
+    try:
+        yield
+    finally:
+        _PRONTAS_EM[0] = antes
+
+
+def arquivo_das_etapas() -> str | None:
+    return _PRONTAS_EM[0]
+
+
+def _prontas() -> list:
+    from estructo.execucao_global import _esperar_grelhas
+    return _esperar_grelhas(_PRONTAS_EM[0])
+
+
+def entregar(caminho: str, futuros) -> None:
+    """Espera as etapas dos outros processos e as grava para o do pórtico; o processo que caiu ou foi cancelado vira o erro da etapa."""
+    from estructo.execucao_global import _entregar_grelhas
+    saida = []
+    for f in futuros:
+        try:
+            saida.append(f.result())
+        except BaseException as erro:                                      # noqa: BLE001 (o do pórtico não pode ficar à espera)
+            saida.append(str(erro)[:160] or type(erro).__name__)
+    _entregar_grelhas(caminho, saida)
 
 
 def avisos_da_estabilidade(r: CalculoDaEtapa) -> list[str]:

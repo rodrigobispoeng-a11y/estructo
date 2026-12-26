@@ -18,6 +18,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
 from estructo import processos_trabalho as pt
+from estructo.aplicacoes import etapas_no_calculo as ec
 from estructo.aplicacoes import pilares_do_modelo as pm
 
 PRINCIPAL, ENRIJECIDO, VTN = "principal", "enrijecido", "vtn"
@@ -61,14 +62,13 @@ def resolvido(projeto, edificio, quem, extras, antes_das_grelhas, arquivo: str, 
                     os.remove(caminho)
                 volta, partes = em("volta2"), {}
         fazer.partes(volta, partes, (PRINCIPAL, ENRIJECIDO, VTN) if extras else (PRINCIPAL,), em("parte-"))
-        fazer(_juntar, volta, partes, extras, arquivo, no_fim)
+        fazer(_juntar, volta, partes, extras, arquivo, no_fim, ec.arquivo_das_etapas())
     return True
 
 
 def _fechar(projeto, edificio, portico, arquivo, no_fim) -> None:
     pt.soltar_memorias_de_conta()
     if portico.com_extras:
-        from estructo.aplicacoes import etapas_no_calculo as ec
         ec.com_etapas(projeto, edificio, portico)                # PRE.10
     if no_fim is not None:
         no_fim(projeto, edificio, portico)
@@ -265,7 +265,8 @@ def _montar_segunda(edificio_id, volta: str, partes: dict, contexto: str, quem: 
     return True
 
 
-def _juntar(edificio_id, volta: str, partes: dict, extras: bool, arquivo: str, no_fim) -> None:
+def _juntar(edificio_id, volta: str, partes: dict, extras: bool, arquivo: str, no_fim, etapas_em: str | None = None) -> None:
     projeto, edificio = _do_processo(edificio_id)
     portico = pm.resolver_volta(projeto, edificio, _ler(volta)[0], extras, _prontos(partes))
-    _fechar(projeto, edificio, portico, arquivo, no_fim)
+    with ec.recebendo(etapas_em):                                    # PRE.10b3: este processo é outro
+        _fechar(projeto, edificio, portico, arquivo, no_fim)

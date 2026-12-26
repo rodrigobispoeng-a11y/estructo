@@ -33,6 +33,8 @@ APOIAM = ("Viga de cobertura", "Banzo", "Barra")          # funções das barras
 MAXIMO_DE_BARRAS = 5000
 PERTO = 0.02                                  # m: o mesmo ponto
 PERTO_DA_BASE = 0.05       # m: o pé do pilar treliçado a até isto do nível mais baixo é base
+VAO_DA_CUMEEIRA = 1.0        # m: duas terças de cumeeira a menos disto fecham-se pela cumeeira, sem chapa entre elas
+PERTO_DA_CUMEEIRA, MINIMA_ENTRE_TERCAS = 0.05, 0.20                                 # m
 MINIMA = 0.05                                 # m: altura em que os dois banzos já se encontraram
 
 DUAS_AGUAS, UMA_AGUA, PARALELOS, ARCO = "Duas águas", "Uma água", "Banzos paralelos", "Arco"
@@ -42,6 +44,8 @@ ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
 RETO, PARALELO = "Reto", "Paralelo ao superior"
 BIAPOIADAS, CONTINUAS, COM_TRANSPASSE = "Biapoiadas", "Contínuas", "Contínuas com transpasse"
 NOS, ESPACAMENTO = "Nos nós da treliça", "Por espaçamento"
+DUAS, UMA = "Uma de cada lado", "Uma só, na linha dela"
+PARA_A_CUMEEIRA, MESMO_LADO = "Para a cumeeira, simétricas", "Todas para o mesmo lado"             # AS.9n: as terças na cumeeira
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
 TODOS, EXTREMOS, LISTA = "Todos", "Primeiro e último", "Escolher"
 ZIGUE, MONTANTES, TRAVESSAS = "Zigue-zague", "Travessas e diagonais", "Só travessas"
@@ -160,6 +164,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     TERCAS: (
         Parametro("posicao", "Posição", NOS, opcoes=(NOS, ESPACAMENTO)),
         _medida("espacamento", "Espaçamento de até", 1.50, 0.2, 10.0, se=(("posicao", (ESPACAMENTO,)),), ajuda="Medido na inclinação."),
+        Parametro("cumeeira", "Na cumeeira", DUAS, opcoes=(DUAS, UMA), ajuda="Com uma só, a telha das duas águas acaba no eixo dela e o parafuso fica sem borda."),
+        _medida("da_cumeeira", "Afastadas da cumeeira", 0.15, 0.10, 0.45, se=(("cumeeira", (DUAS,)),), ajuda="De cada lado, na inclinação."),
+        Parametro("aberta", "Lado aberto do perfil", PARA_A_CUMEEIRA, opcoes=(PARA_A_CUMEEIRA, MESMO_LADO),
+                  ajuda="Nas duas águas retas. Em arco ou numa água só, todas ficam para o mesmo lado."),
         Parametro("apoio", "Apoio", BIAPOIADAS, opcoes=(BIAPOIADAS, CONTINUAS, COM_TRANSPASSE),
                   ajuda="Com transpasse: um perfil dobrado por vão, que passa do pórtico e se encaixa no do vão vizinho."),
         _medida("transpasse", "Transpasse de cada lado", 0.60, 0.10, 5.0, se=(("apoio", (COM_TRANSPASSE,)),),
@@ -755,20 +763,44 @@ def _normal_da_agua(linha, n) -> Ponto3:
     return v if v[2] >= 0 else tuple(-c for c in v)
 
 
+def _cumeeiras(linhas) -> list[Ponto3]:
+    """Os pontos em que duas águas retas se encontram no alto. No arco, em que os trechos continuam uns nos outros, não há."""
+    altos, emendas = [], []
+    for k, (a, b) in enumerate(linhas):
+        for c, d in linhas[k + 1:]:
+            for p, x in ((a, b), (b, a)):
+                for q, y in ((c, d), (d, c)):
+                    if math.dist(p, q) <= PERTO_DA_CUMEEIRA:
+                        (altos if min(p[2] - x[2], q[2] - y[2]) > PERTO else emendas if (p[2] - x[2]) * (q[2] - y[2]) <= 0 else []).append(p)
+    return [] if emendas else altos
+
+
 def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
     if len(g.posicoes) < 2:
         raise ConjuntoInvalido("as terças precisam de dois pórticos paralelos com as mesmas barras")
     tercas: list[dict] = []
+    cumeeiras = _cumeeiras(g.linhas)
     for k, (a, b) in enumerate(g.linhas):
         L = math.dist(a, b)
         s = g.nos[k] if v["posicao"] == NOS else [L * i / _partes(L, v["espacamento"]) for i in range(_partes(L, v["espacamento"]) + 1)]
         rampa = math.hypot(b[0] - a[0], b[1] - a[1]) / L
+        alto = next((q for q in cumeeiras if min(math.dist(a, q), math.dist(b, q)) <= PERTO_DA_CUMEEIRA), None)
+        # o perfil lançado ao longo de `g.n` abre para a esquerda dela; na água em que a cumeeira está à direita, ele é lançado ao contrário
+        virada = v["aberta"] == PARA_A_CUMEEIRA and alto is not None and \
+            _escalar(bm._vetorial(g.n, (0.0, 0.0, 1.0)), [2 * q - x - y for q, x, y in zip(alto, a, b)]) > 0  # noqa: SLF001
+        recuo = {0: 0.0, len(s) - 1: 0.0}
+        for i, topo in ((0, a), (len(s) - 1, b)) if v["cumeeira"] == DUAS else ():
+            if any(math.dist(topo, q) <= PERTO_DA_CUMEEIRA for q in cumeeiras):
+                recuo[i] = v["da_cumeeira"]
+                s[i] += recuo[i] if i == 0 else -recuo[i]
+        if any(y - x < MINIMA_ENTRE_TERCAS for x, y in zip(s, s[1:])):
+            raise ConjuntoInvalido("as duas terças da cumeeira não cabem antes da vizinha: diminua o afastamento ou ponha uma só")
         for i, x in enumerate(s):
-            faixa = ((x - s[i - 1]) / 2 if i else 0.0) + ((s[i + 1] - x) / 2 if i + 1 < len(s) else 0.0)
+            faixa = ((x - s[i - 1]) / 2 if i else recuo[0]) + ((s[i + 1] - x) / 2 if i + 1 < len(s) else recuo[len(s) - 1])
             p, normal = g.no(k, x, 0.0), _normal_da_agua((a, b), g.n)
             mesma = next((t for t in tercas if math.dist(t["p"], p) <= 0.05), None)          # a da cumeeira serve às duas águas
             if mesma is None:
-                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa})
+                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa, "virada": virada})
             else:
                 mesma["normal"] = _unitario(_soma(mesma["normal"], (1.0, normal)))
                 mesma["inclinada"] += faixa
@@ -781,9 +813,11 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
             solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
-            saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), _soma(t["p"], (p, g.n)), _soma(t["p"], (q, g.n)), v["perfil"], "Terça",
+            pontas = [_soma(t["p"], (z, g.n)) for z in ((q, p) if t["virada"] else (p, q))]
+            saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), *pontas, v["perfil"], "Terça",
                       (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
-                      carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses)
+                      carga_variavel=round(v["variavel"] * t["planta"], 6),
+                      transpasses=tuple((round(q - p - s, 6), depois, antes) for s, antes, depois in reversed(transpasses)) if t["virada"] else transpasses)
     return saida
 
 
@@ -819,19 +853,61 @@ def _vaos_escolhidos(v: dict, total: int) -> list[int]:
     return lista
 
 
-def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
+def _tercas_na_linha(g: Porticos, k: int, barras) -> list[float]:
+    """As abscissas em que as terças cruzam a linha `k` do pórtico."""
+    from estructo.modelo.macros_secundarias import _horizontal
+    a, b = g.linhas[k]
+    L, eixo, saida = math.dist(a, b), _unitario([y - x for x, y in zip(a, b)]), []
+    for t in barras:
+        if t.funcao == "Terça" and _horizontal(t):
+            w = [x - y for x, y in zip(t.inicio, a)]
+            w = [x - _escalar(w, g.n) * n for x, n in zip(w, g.n)]                          # no plano do pórtico
+            s = _escalar(w, eixo)
+            if -PERTO < s < L + PERTO and math.dist(w, [s * x for x in eixo]) <= PERTO_DA_CUMEEIRA and all(abs(s - x) > PERTO for x in saida):
+                saida.append(s)
+    return sorted(saida)
+
+
+def _na_terca_de_cima(g: Porticos, barras) -> dict[tuple[int, float], float]:
+    """AS.9n: (linha, ponta na cumeeira) → a terça desta água junto dela, quando não há nenhuma na ponta. É ela que faz de escora do X."""
+    altos, saida = _cumeeiras(g.linhas), {}
+    for k, (a, b) in enumerate(g.linhas):
+        for ponta, p in ((0.0, a), (math.dist(a, b), b)):
+            if any(math.dist(p, q) <= PERTO_DA_CUMEEIRA for q in altos):
+                s = min(_tercas_na_linha(g, k, barras), key=lambda s, ponta=ponta: abs(s - ponta), default=None)
+                if s is not None and PERTO_DA_CUMEEIRA < abs(s - ponta) < VAO_DA_CUMEEIRA / 2:
+                    saida[k, ponta] = s
+    return saida
+
+
+def _apoios_do_x(g: Porticos, barras) -> tuple:
+    """O que o X da cobertura lê das terças: nada quando há uma só na cumeeira."""
+    de_cima = _na_terca_de_cima(g, barras)
+    return de_cima, [[round(s, 4) for s in _tercas_na_linha(g, k, barras)] for k in range(len(g.linhas))] if de_cima else []
+
+
+def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos, barras) -> _Barras:
     if len(g.posicoes) < 2:
         raise ConjuntoInvalido("o contraventamento precisa de dois pórticos paralelos com as mesmas barras")
-    saida = _Barras()
+    saida, de_cima = _Barras(), _na_terca_de_cima(g, barras)
     for vao in _vaos_escolhidos(v, len(g.posicoes) - 1):
         p, q = g.posicoes[vao], g.posicoes[vao + 1]
         for k in range(len(g.linhas)):
-            s0, s1 = g.apoios[k]
+            # o pilar a poucos centímetros do eixo da cumeeira também é o da ponta
+            s0, s1 = (next((x for (q, ponta), x in de_cima.items() if q == k and abs(ponta - s) < VAO_DA_CUMEEIRA / 2), s) for s in g.apoios[k])
             nos = sorted({s0, s1, *(s for s in g.nos[k] if s0 + 0.3 < s < s1 - 0.3)})
+            recuado = (s0, s1) != tuple(g.apoios[k])
+            if recuado and len(nos) == 2:       # sem nós, o X continua nas terças do meio quando a de cima sai da cumeeira
+                nos = sorted({s0, s1, *(s for s in _tercas_na_linha(g, k, barras) if s0 + 0.3 < s < s1 - 0.3)})
             n = v["paineis"] or max(1, round((s1 - s0) / (q - p)))
             cortes = [s0 + (s1 - s0) * i / n for i in range(n + 1)]
             if len(nos) > n:                              # nos nós da treliça, para a força não entrar no meio do banzo
                 cortes = sorted({min(nos, key=lambda s, x=x: abs(s - x)) for x in cortes})
+            elif recuado:                                 # mais painéis do que espaços: cada corte a mais divide o espaço em que os painéis estão maiores
+                partes = [1] * (len(nos) - 1)
+                for _ in range(n - len(partes)):
+                    partes[max(range(len(partes)), key=lambda i: round((nos[i + 1] - nos[i]) / partes[i], 6))] += 1
+                cortes = [*(a + (b - a) * j / m for a, b, m in zip(nos, nos[1:], partes) for j in range(m)), nos[-1]]
             for i, (s, t) in enumerate(zip(cortes, cortes[1:]), 1):
                 nome = f"{vao + 1}{chr(65 + k)}{i}"
                 _painel(saida, f"D{nome}", (g.no(k, s, p), g.no(k, s, q), g.no(k, t, q), g.no(k, t, p)), v["arranjo"], v["perfil"], i % 2 == 1)
@@ -875,8 +951,9 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         el.aplicar(conjunto, saida, paredes, barras, secoes)
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
-        g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares)
-        saida = {TERCAS: _tercas, COBERTURA: _cobertura}[conjunto.tipo](conjunto, v, g)
+        outras = [b for b in barras if b.id not in minhas]
+        g = porticos(outras, conjunto.base, pilares)
+        saida = _tercas(conjunto, v, g) if conjunto.tipo == TERCAS else _cobertura(conjunto, v, g, outras)
     else:
         if len(conjunto.pontos) != (4 if conjunto.tipo == VERTICAL else 2):
             raise ConjuntoInvalido("faltam pontos")
@@ -1098,7 +1175,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             for parede in _paredes_com(edificio, conjunto, *(c for c in edificio.conjuntos_metalicos if c.id == conjunto.id)):
                 refazer(copy.deepcopy(parede), True)
         refazer(conjunto, manter_perfis)
-        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: (c.tipo in ENCOSTAM, c.tipo == ABERTURA)):
+        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: (c.tipo in ENCOSTAM, c.tipo == ABERTURA, c.tipo == COBERTURA)):
             if outro.id in trocados or outro.tipo in SEM_BARRAS:
                 continue
             if outro.tipo == ABERTURA:
@@ -1109,6 +1186,10 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
                 mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
             else:
                 mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
+                if not mudou and outro.tipo == COBERTURA and any(c.tipo == TERCAS for c in trocados.values()):
+                    # o X acompanha a terça de cima quando ela sai da cumeeira ou volta para ela
+                    antes, depois = (_apoios_do_x(porticos(x.values(), outro.base, do_edificio["pilares"]), x.values()) for x in (antigas, agora))
+                    mudou = antes != depois
             if mudou:
                 refazer(copy.deepcopy(outro), outro.tipo in (FECHAMENTO, ABERTURA))
         if do_edificio["aberturas"]:
@@ -1189,6 +1270,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
         dados["pontos"] = [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]
     if dados.get("tipo") == FECHAMENTO and isinstance(dados.get("parametros"), dict):       # AS.9e: a parede de antes fica como estava
         dados["parametros"] = {"encosto": NO_EIXO, **dados["parametros"]}
+    if dados.get("tipo") == TERCAS and isinstance(dados.get("parametros"), dict):          # AS.9n: antes havia uma só na cumeeira
+        dados["parametros"] = {"cumeeira": UMA, "aberta": MESMO_LADO, **dados["parametros"]}
     if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
         dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
     return construir(ConjuntoMetalico, dados, "macro")

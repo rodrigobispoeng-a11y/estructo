@@ -77,14 +77,15 @@ def parafuso(f: _Folha, p, n, compr: float, d: float = 5.5) -> None:
         f.reta(N_FURO, q(-d / 2, -4.0 * k - 1), q(d / 2, -4.0 * k + 1))
 
 
-def quebra(f: _Folha, a, b) -> None:
-    """A linha de interrupção de a até b (mm da peça), que passa 2 mm de papel de cada lado."""
+def quebra(f: _Folha, a, b) -> tuple:
+    """A linha de interrupção de a até b (mm da peça), que passa 2 mm de papel de cada lado. Devolve as pontas dela, em m da folha."""
     a, b = np.array(f.p(a)), np.array(f.p(b))
     d = (b - a) / max(float(np.linalg.norm(b - a)), 1e-9)
     n, m = np.array([-d[1], d[0]]), (a + b) / 2
     z = min(1.2 * f.mm, 0.25 * float(np.linalg.norm(b - a)) + 0.4 * f.mm)
     pontos = [a - 2.0 * f.mm * d, m - z * d, m - 0.4 * z * d + z * n, m + 0.4 * z * d - z * n, m + z * d, b + 2.0 * f.mm * d]
     f.prim(N_QUADRO, "Polilinha", [tuple(map(float, q)) for q in pontos])
+    return tuple(map(float, pontos[0])), tuple(map(float, pontos[-1]))
 
 
 def quebras(f: _Folha, ls, meia, mapa) -> list:
@@ -105,8 +106,7 @@ def quebras(f: _Folha, ls, meia, mapa) -> list:
         for a, b in trechos:
             if b - a > 5.0:                                  # numa chapa fina a linha da interrupção vira um borrão
                 pontas = [mapa((valor, v) if eixo == 0 else (v, valor)) for v in (a, b)]
-                quebra(f, *pontas)
-                feitas.append([f.p(q) for q in pontas])
+                feitas.append(quebra(f, *pontas))
     return feitas
 
 
@@ -467,7 +467,7 @@ def desenhar_disposicao(f: _Folha, d, x: Disposicao, tudo, x0: float, y: float, 
         apoios = [s for s in face.apoios if s0 < s < s1]
         for s in apoios:
             f.prim(N_FURO, "Linha", [tuple(np.array(f.p(em(s, 0.0))) + v * f.mm * n) for v in (-2.0, 3.0)])
-        _corrente(f, [em(s) for s in [s0, *apoios, s1]], n, COTA_1)
+        _corrente(f, [em(s) for s in [s0, *apoios, s1]], n, COTA_1, _na_cumeeira(face))
         dela = sorted((c for c in d.p.chapas if d.p.faces[c.face] is face and c.t0 <= t < c.t0 + d.p.produto.util), key=lambda c: c.fiada)
         pontas = [(max(s0, min(v[1] for v in c.contorno)), min(s1, max(v[1] for v in c.contorno)), c) for c in dela]
         for i, (u, v, c) in enumerate(pontas):
@@ -490,8 +490,9 @@ def _reta(face) -> bool:
     return all(d @ ds[0] > 1 - 1e-6 for d in ds)
 
 
-def _corrente(f: _Folha, pontos, n, afastamento: float) -> None:
-    """As cotas em fila ao longo da água. O número que não cabe sai para além da ponta ou, no meio, para fora da linha."""
+def _corrente(f: _Folha, pontos, n, afastamento: float, encontra: bool = False) -> None:
+    """As cotas em fila ao longo da água. O número que não cabe sai para além da ponta ou, no meio, para fora da linha. Onde a água `encontra` a outra,
+    ele recua para dentro dela."""
     for i, (a, b) in enumerate(pairwise(pontos)):
         v = math.dist(a, b)
         if v < 0.05:
@@ -502,9 +503,10 @@ def _corrente(f: _Folha, pontos, n, afastamento: float) -> None:
         f.medida(tuple(a), tuple(b), tuple(n), afastamento, texto if cabe else " ")
         if not cabe:
             u = (np.array(b) - a) / v
-            ponta = i in (0, len(pontos) - 2)
+            no_encontro = encontra and i == len(pontos) - 2
+            ponta = i in (0, len(pontos) - 2) and not no_encontro
             m = np.array(f.p(a if i == 0 else b)) + (-1 if i == 0 else 1) * (largo / 2 + 2.0 * f.mm) * u if ponta else (np.array(f.p(a)) + f.p(b)) / 2
-            m = m + n * (afastamento + (0.0 if ponta else 1.7)) * f.t
+            m = m - (largo / 2 if no_encontro else 0.0) * u + n * (afastamento + (0.0 if ponta else 1.7)) * f.t
             _numero(f, m, texto, u)
 
 

@@ -349,7 +349,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     no = lgp.VIGA if True not in em_pe else lgp.MESA if na_mesa == {True} else lgp.ALMA
     niveis = [_topo_do_apoio(x) - (x.h or 1000 * secao(viga).h) / 2 for x in es] if no == lgp.VIGA and tem_viga else [0.0]
     medidas, tortas = (), [abs(x.tan) for x in es]
-    if _de_i(viga) and _de_i(apoio) and (e.mesas or e.apoio is not None):
+    if tem_viga and _de_i(apoio) and (e.mesas or e.apoio is not None):
         lidas = [_da_viga(x) for x in es]
         medidas, tortas = (lidas[0][0], _do_apoio(e)), [t for _m, t in lidas]
         viga, apoio = (m.perfil for m in medidas)

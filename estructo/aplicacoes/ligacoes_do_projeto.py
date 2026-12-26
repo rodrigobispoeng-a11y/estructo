@@ -420,7 +420,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     elif len({q.perfis for q in lugares}) != 1:
         raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
     elif len({q.forma for q in lugares}) != 1:
-        raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais {'a mesma mesa ligada' if y.no == lgp.MESA else 'os mesmos ângulos e alturas'}. Separe os que mudaram")
+        raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais {'a mesma mesa ligada' if len({q.mesa_de_baixo for q in lugares}) > 1 else 'os mesmos ângulos e alturas'}. Separe os que mudaram")
     else:
         medidas, niveis = (lugares[0].medida(0), lugares[0].medida(1)), [q.desnivel for q in lugares]
         if y.no == lgp.VIGA and max(niveis) - min(niveis) > 1000 * lp.MESMO_NIVEL:

@@ -270,7 +270,7 @@ def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo:
             r.append(Solda(f"{prefixo}{nome}, por dentro, {txt}", peca, na, c + lado * (s.tw / 2 + raio) * Y, c + lado * larg / 2 * Y, -k * alma,
                            p.solda_mesa, p.fw))
     for lado, txt in ((-1, "esquerda"), (1, "direita")):
-        r.append(Solda(f"{prefixo}alma, {txt}", f"{b.nome} alma", na, ponta + _reta(s)[0] * alma, ponta + (s.h / 2 - ts - raio) * alma, lado * Y,
+        r.append(Solda(f"{prefixo}alma, {txt}", f"{b.nome} alma", na, ponta - (s.h / 2 - (ti + raio if ti else 0.0)) * alma, ponta + (s.h / 2 - ts - raio) * alma, lado * Y,
                        p.solda_alma, p.fw))
     return r
 
@@ -532,7 +532,8 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     p.t_chapa, p.solda_mesa, p.solda_alma = 16.0, max(5.0, round(0.7 * tf)) / 2 ** 0.5, max(5.0, round(0.7 * tw)) / 2 ** 0.5
     p.largura_chapa = 10.0 + 2 * borda + 5 + (1000 * _aba(p) if tipo == CHAPA_SIMPLES and apoio == ALMA and not dentro else 0.0) + (30.0 if tipo == CANTONEIRAS else 0.0)
     baixo, cima = (1000 * z for z in _altura_livre(p)) if pilar is not None else _alma_na_emenda(p, h, tf)
-    reta, topo = cima - baixo if apoio == VIGA else 2 * min(-baixo, cima), viga.cunha
+    fora_do_meio = apoio == VIGA or s.forma == "T"                                         # a parte reta da alma não é simétrica
+    reta, topo = cima - baixo if fora_do_meio else 2 * min(-baixo, cima), viga.cunha
     if tipo in (TOPO, EMENDA_TOPO):
         p.t_chapa = _chapa(0.8 * d)
         p.sobra_sup, p.sobra_inf, p.sobra_lat = 2 * borda + 10.0, 20.0, max(0.0, min(10.0, 5.0 * ((entre_as_mesas - b) // 10) if apoio == ALMA else 10.0))
@@ -545,8 +546,6 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         p.furos = Furacao(d, posicoes=[(y, z) for z in zs for y in (-gabarito / 2, gabarito / 2)])
     elif tipo in (CHAPA_SIMPLES, EMENDA_TALAS, CANTONEIRAS):
         n = max(1, min(6, int((reta - 2 * borda - 5) // entre) + 1))
-        if n == 1 and entre + 2 * borda <= reta:                                            # um parafuso só deixa a viga girar: a folga de 5 mm cede
-            n = 2
         zs = [entre * (k - (n - 1) / 2) for k in range(n)]
         p.altura_chapa = (n - 1) * entre + 2 * borda
         p.t_chapa = _chapa(max(tw, 6.3) if tipo == CHAPA_SIMPLES else max(0.6 * tw, 6.3))
@@ -555,7 +554,7 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         if tipo == CHAPA_SIMPLES and apoio == ALMA and not dentro:                                          # a chapa passa das mesas do pilar
             x = 5.0 * math.ceil((1000 * _aba(p) + x) / 5 - 1e-9)
             p.largura_chapa = x + borda + 5
-        if apoio == VIGA:                                                                   # no meio da viga ou o mais perto dele que o recorte deixa
+        if fora_do_meio:                                                                    # no meio da viga ou o mais perto dele que o recorte ou a mesa deixa
             de, ate = baixo + p.altura_chapa / 2, cima - p.altura_chapa / 2
             p.chapa_z = 5.0 * math.ceil(de / 5 - 1e-9) if de > 0 else min(0.0, 5.0 * math.floor(ate / 5 + 1e-9))
             zs = [z + p.chapa_z for z in zs]

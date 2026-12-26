@@ -1277,8 +1277,8 @@ def posicionar_perfis(edificio, ids: list[str], campos: dict):
     return pp.posicionar(edificio, ids, **campos)
 
 
-@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, À direita ou "
-           "À esquerda do apoio; `folga` em m.")
+@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras e vigas de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, "
+           "À direita ou À esquerda do apoio; `folga` em m.")
 def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cima", folga: float = 0.0):
     from estructo.modelo import posicao_perfis as pp
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))

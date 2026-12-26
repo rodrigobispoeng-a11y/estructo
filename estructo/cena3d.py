@@ -780,6 +780,8 @@ class Cena3D:
         """O que o clique escolhe: a peça, se o elemento tem mais de uma; senão o próprio elemento (a maioria)."""
         if not peca:
             return peca
+        if peca in self.soldas_do_mapa:                  # MET.25e: o cordão escolhe a peça que ele solda
+            return self.soldas_do_mapa[peca][1][1]
         elemento = elemento_da_chave(peca)
         return peca if len(self.pecas_de(elemento)) > 1 else elemento
 
@@ -856,7 +858,10 @@ class Cena3D:
         elif self.solido == SOLIDO_TRANSPARENTE:
             transparentes = frozenset(self.por_elemento) - escondidos_render
             opacidades = {i: self.opacidade_solido for i in transparentes}
-        self.renderer.definir_visibilidade(escondidos_render, transparentes, opacidades)
+        # a solda some com uma das peças dela, também quando a peça foi apagada depois do processamento
+        fora = {k for k, (_s, pecas) in self.soldas_do_mapa.items()
+                if self.solido == SOLIDO_DESLIGADO or any(not self.existe(i) or self._escondido(i, escondidos_render) for i in pecas)}
+        self.renderer.definir_visibilidade(escondidos_render | fora, transparentes, opacidades)
         escondidos = self.escondidos()
         saem = {i for i in self.selecao if self._escondido(i, escondidos)}
         if saem:                                         # o que sai do desenho sai da seleção
@@ -910,11 +915,21 @@ class Cena3D:
 
     mapa_cores: dict[str, Cor] | None = None        # R.12: cor por resultado (elemento ou peça); None = desligado
 
-    def definir_mapa(self, cores: dict[str, Cor] | None) -> None:
+    soldas_do_mapa: dict = {}                       # MET.25e: chave → (sólido, (principal, secundária)); só com o mapa ligado
+
+    def definir_mapa(self, cores: dict[str, Cor] | None, soldas: dict | None = None) -> None:
         """R.12: com o mapa ligado só valem as cores dele, e quem não está nele vira um vulto fora do clique. As cores,
-        o ocultar e a transparência do usuário ficam guardados e voltam ao desligar."""
-        if cores == self.mapa_cores:
+        o ocultar e a transparência do usuário ficam guardados e voltam ao desligar. `soldas`: as que entram no desenho enquanto ele dura."""
+        soldas = {} if cores is None else {k: v for k, v in (soldas or {}).items() if k in cores}
+        if cores == self.mapa_cores and soldas == self.soldas_do_mapa:
             return
+        for k, (solido, _pecas) in self.soldas_do_mapa.items():
+            if soldas.get(k) != self.soldas_do_mapa[k]:
+                self.renderer.remover(solido.id)
+        for k, v in soldas.items():
+            if self.soldas_do_mapa.get(k) != v:
+                self.renderer.adicionar(v[0])
+        self.soldas_do_mapa = soldas
         self.mapa_cores = cores
         if hasattr(self.renderer, "definir_no_mapa"):
             self.renderer.definir_no_mapa(cores is not None)

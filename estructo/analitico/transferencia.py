@@ -408,7 +408,7 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool, normais
             saida.append(g)
             continue
         pav, k = _parametro(g, "planta")
-        if not pn.nascendo_na_planta(edificio, pav, k, tipos):
+        if not pn.nascendo_na_planta(edificio, pav, k, tipos) and not ("Viga" in tipos and pn.tirantes_na_planta(edificio, pav, k)):
             saida.append(g)
             continue
         try:

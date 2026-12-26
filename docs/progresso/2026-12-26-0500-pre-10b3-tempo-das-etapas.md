@@ -30,3 +30,4 @@ Linux, também no código de antes; `tools/bench/cancelar_global.py` reproduz em
 rigidez anterior à D-3610. Com a da D-3610 (pilar 0,40, viga 0,50), o negativo do P3 cresce e o do P1 e o do P4 caem. Os esperados não mudaram: o
 teste passou a declarar a rigidez que a conta supõe, e ganhou os mesmos casos com a rigidez atual. No de vãos 3, 3, 7 e 5 m com 50 kN/m, as barras
 do P3 deixam de caber em 3 camadas na capa, e o programa recusa a viga com o aviso.
+O mesmo com o teste dos ganchos na capa (PRE.13p, D-3882), que entrou depois: a conta fica com a rigidez dela, e um teste novo mostra o que sobra com a atual.

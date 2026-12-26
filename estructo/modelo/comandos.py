@@ -1951,7 +1951,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, nm.NoMetalico):                # MET.20g
         nm.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ConjuntoMetalico):             # MET.20d
-        cjm.transformar_em_planta(obj, ponto)
+        cjm.transformar_em_planta(obj, ponto, espelho=True)
     elif isinstance(obj, lgm.LigacaoMetalica):          # MET.28
         lgm.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ps.NOVOS):                     # MET.25
@@ -2181,6 +2181,9 @@ def _ligacoes_espelhadas(objetos: list, antes: dict, refletor) -> None:
         if isinstance(x, lgm.LigacaoMetalica) or hasattr(x, "recortes"):          # a escada também corta (AS.5)
             x.recortes = [(i, p, q, -v1, -v0) if i in viradas else (i, p, q, v0, v1) for i, p, q, v0, v1 in x.recortes]
             x.desvios = [(i, 1 - k if i in trocadas else k, d) for i, k, d in x.desvios]
+        if isinstance(x, ConjuntoMetalico) and x.tipo == cjm.GUARDA_CORPO:
+            # D-4243; a viga do pavimento se espelha com os pontos na ordem inversa, e o lado fica
+            cjm.trocar_lado_do_guarda_corpo(x, [antes[i] for i in x.base if isinstance(antes.get(i), bm.BarraMetalica) and i not in trocadas])
 
 
 def _furos_espelhados(edificio, alterados: list) -> list:

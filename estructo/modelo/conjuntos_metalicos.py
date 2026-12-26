@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -1183,8 +1184,10 @@ def transladar(c: ConjuntoMetalico, dx: float, dy: float) -> None:
     c.pontos = [(p[0] + dx, p[1] + dy, p[2]) for p in c.pontos]
 
 
-def transformar_em_planta(c: ConjuntoMetalico, ponto) -> None:
+def transformar_em_planta(c: ConjuntoMetalico, ponto, espelho: bool = False) -> None:
     from estructo.modelo import ligacoes_modelo as lm
+    if espelho:
+        _espelhar_parametros(c)
     lm.transformar_em_planta(c, ponto)
     o = ponto((0.0, 0.0))
     c.pontos = [(*ponto(p[:2]), p[2]) for p in c.pontos]
@@ -1192,6 +1195,37 @@ def transformar_em_planta(c: ConjuntoMetalico, ponto) -> None:
         w = getattr(c, nome)
         q = ponto(w[:2])
         setattr(c, nome, (q[0] - o[0], q[1] - o[1], w[2]))
+
+
+# as chaves das peças com o lado de quem sobe, como «LE1» e «DG2D» na escada e «ME» e «PLD2» na de marinheiro
+_DE_UM_LADO = {ESCADA: re.compile(r"(CB|CC|CT|DG\d+|L|P[BT]?|S[BCDET]|SL\d+)([ED])(\d*)"),
+               MARINHEIRO: re.compile(r"(B|CP|M|P[FLP]|S[BDGMP])([ED])(\d*)")}
+
+
+def _espelhar_parametros(c: ConjuntoMetalico) -> None:
+    """D-4243: o que a macro conta pela esquerda, pela direita ou pelo giro troca de lado com o reflexo. Na escada, as peças trocam também de
+    chave: a longarina «LE» é sempre a da esquerda de quem sobe, e o guarda-corpo tira dela o lado de dentro."""
+    v = c.parametros
+    if (de_um_lado := _DE_UM_LADO.get(c.tipo)) is not None:
+        def do_outro_lado(chave: str) -> str:
+            m = de_um_lado.fullmatch(chave)
+            return f"{m[1]}{'D' if m[2] == 'E' else 'E'}{m[3]}" if m else chave
+        c.barras, c.criadas = ({do_outro_lado(k): i for k, i in x.items()} for x in (c.barras, c.criadas))
+    if c.tipo == ESCADA:
+        v["linha"] = {NA_ESQUERDA: NA_DIREITA, NA_DIREITA: NA_ESQUERDA}.get(v.get("linha"), NO_CENTRO)
+    elif c.tipo == HELICOIDAL:
+        v["sentido"] = ANTI_HORARIO if v.get("sentido") == HORARIO else HORARIO
+        v["inicio"] = -v.get("inicio", 0.0) + 0.0
+
+
+def trocar_lado_do_guarda_corpo(c: ConjuntoMetalico, invertidos: list) -> None:
+    """D-4243: o lado de quem usa e o desvio se contam pelo sentido da peça de apoio. `invertidos`: os apoios que o reflexo da planta deixou no
+    sentido contrário, por não trocarem as pontas. A longarina da escada não conta para o lado, que o guarda-corpo tira da escada."""
+    v = c.parametros
+    if invertidos:
+        v["desvio"] = -v.get("desvio", 0.0) + 0.0
+    if any(b.funcao != bm.LONGARINA_DE_ESCADA for b in invertidos):
+        v["lado"] = "À esquerda" if v.get("lado") == "À direita" else "À direita"
 
 
 def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:

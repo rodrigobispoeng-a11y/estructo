@@ -24,6 +24,7 @@ from estructo.tekla.vinculo import chave_da_peca
 PARALELA = 0.9999
 PERTO_DO_RECORTE = 0.5         # m: do recorte das mesas daqui ao do Tekla
 JUNTO = 1.0                      # mm: duas linhas de furos na mesma altura
+EXATO = 0.05                     # mm: o canto da caixa que o Tekla dá ao da viga cortada a prumo
 
 
 class NaoReproduz(ValueError):
@@ -490,6 +491,8 @@ def _simples(r, obra, f: Feito) -> dict:
     x1 = max(0.0, gl._extensao(e.w, e, e.X)[1])  # noqa: SLF001
     fora = x1 if x1 > 1.0 and e.em_pe else 0.0
     folga = _folga(r, e, obra.x.pecas[0])
+    if folga is not None and folga < 0.0 and abs(e.tan) > 1e-4:
+        folga = None
     entre_mesas = folga is not None and bool(folga < fora - 0.5)
     fora = 0.0 if entre_mesas else fora
     if folga is None:
@@ -539,14 +542,17 @@ def _comeco(d: dict, q, o, X, Y, Z) -> float | None:
 
 def _comeco_inclinada(d: dict, e) -> float | None:
     """mm: onde começa a viga inclinada cortada a prumo. O canto da caixa que fica na ponta tem de estar na altura que esse corte dá; se não estiver, a
-    ponta foi cortada de outro jeito, ou tem recorte, e não se mede."""
+    ponta foi cortada de outro jeito, ou tem recorte, e não se mede. Na viga quase horizontal o canto do corte em esquadro fica quase no mesmo lugar, e
+    também não se mede."""
     if not d.get("minimo") or not d.get("maximo") or abs(e.X[2]) > 1e-4 or abs(e.Y[2]) > 1e-4:
         return None
     p = pf.perfil(e.q.nome)
+    if p.h * (1 / e.cos - e.cos) < 4 * EXATO:                   # a diferença entre os dois cortes, no canto
+        return None
     xs = [((d["minimo"] if e.X[k] > 0 else d["maximo"])[k] - 1000.0 * e.o[k] + float(np.sign(e.X[k])) * p.b / 2 * abs(e.Y[k])) / e.X[k] for k in (0, 1) if abs(e.X[k]) > 0.05]
     x, sobe = float(np.mean(xs)), e.tan > 0
     canto = 1000.0 * e.o[2] + x * e.tan + (-p.h if sobe else p.h) / 2 / e.cos
-    ok = np.ptp(xs) < JUNTO + 0.5 and abs((d["minimo"] if sobe else d["maximo"])[2] - canto) < JUNTO + 0.5
+    ok = np.ptp(xs) < JUNTO + 0.5 and abs((d["minimo"] if sobe else d["maximo"])[2] - canto) < EXATO
     return x if ok else None
 
 

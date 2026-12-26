@@ -102,6 +102,7 @@ class DaBase:
     perna: float = 0.0                        # mm; 0: a mínima
     de_obra: bool = False
     contorno: bool = True
+    solda: str = ps.FILETE                    # o tipo
 
 
 @dataclass(eq=False)
@@ -358,7 +359,7 @@ def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
                 c = chapas[i]
                 for x in edificio.soldas_metalicas:
                     if i in x.ids:
-                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO)
+                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO, x.tipo)
                                                      for k in x.ids if k in pilares})
                 if g.graute > 0 and c.id not in com_grout and w[2] > 0.95:
                     com_grout.add(c.id)

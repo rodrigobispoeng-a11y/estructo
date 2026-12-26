@@ -291,6 +291,23 @@ def test_folga_da_viga_inclinada_cortada_de_outro_jeito(g):
     assert y.parametros["folga"] == 10.0 and any("a folga da viga não se mediu" in a for a in avisos)
 
 
+@pytest.mark.parametrize("sobe, corte, folga", ((0.03, "esquadro", None), (0.05, "esquadro", None), (0.05, "prumo", 15.0), (0.01, "prumo", None)))
+def test_folga_da_viga_pouco_inclinada(g, sobe, corte, folga):
+    """W 310: o eixo da viga acaba a 15 mm da alma do pilar. No corte em esquadro o canto de baixo avança h/2·sen; no corte a prumo, não."""
+    from estructo.modelo import barras_metalicas as bm
+    b = bm.BarraMetalica("I1", inicio=(6.0, 0.0, 2.0), fim=(9.0, 0.0, 2.0 + 3 * sobe), perfil="W 310 × 38,7", funcao="Viga")
+    g.e.barras_metalicas.append(b)
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80", folga=15.0)
+    lido, a = do_tekla(g.e, x), math.atan(sobe)
+    viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == b.id)
+    recua, desce = (155.0 * math.sin(a), 155.0 * math.cos(a)) if corte == "esquadro" else (0.0, 155.0 / math.cos(a))
+    viga["minimo"][0], viga["minimo"][2] = 6020.25 - recua, 2000.0 + 20.25 * sobe - desce
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    assert y.parametros["folga"] == pytest.approx(folga or 10.0, abs=0.05)
+    assert any("a folga da viga não se mediu" in q for q in avisos) == (folga is None)
+
+
 @pytest.mark.parametrize("sentido", (1, -1))
 @pytest.mark.parametrize("inclinada", (True, False))
 def test_chapa_simples_inclinada_vai_e_volta(g, sentido, inclinada):

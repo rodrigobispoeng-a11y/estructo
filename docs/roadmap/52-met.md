@@ -141,6 +141,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   esforços parecidos, com um detalhe só; «Importar ligações» para o 3D (pedido do Eng. Rodrigo, 25/12/2026; D-3260 a D-3263)
 - [x] MET.29b Vigas dos dois lados do pilar na mesma conta nas ligações do projeto, com um detalhe só e os esforços da mesma combinação (D-3262)
 - [x] MET.29d Viga na alma do pilar e viga em viga nas ligações do projeto e no 3D; vigas opostas de perfis ou níveis diferentes na mesma conta (D-3266)
+- [x] MET.29e Copiar ligação com base em outra e várias vezes, com mestre e escravas: a mudança da mestre refaz as escravas (pedido do Eng. Rodrigo, 25/12/2026;
+  D-3470 e D-3471)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [ ] MET.28d Cantoneiras na alma pelas macros; ligação típica dos critérios na viga inclinada e no pilar U

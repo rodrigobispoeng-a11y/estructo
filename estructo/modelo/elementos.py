@@ -2180,6 +2180,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
         pecas[antigo] = x.id
+    for x in getattr(edificio, "ligacoes_metalicas", ()):                # a mestre pode vir depois da escrava
         trocar_ids(x, pecas)
     from estructo.modelo.ligacoes_projeto import trocar_ids as trocar_lugares           # MET.29
     for x in getattr(edificio, "ligacoes_projeto", ()):

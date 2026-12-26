@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMenu, QMessageBox
 
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 
 SEM_PROJETO = "Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)"
@@ -175,6 +176,11 @@ class ControleLigacoes(QObject):
         partes = []
         if feito:
             partes.append(f"{', '.join(r.ligacoes)} no 3D, em {_conta(r.lugares, 'nó', 'nós')}." if r.lugares else f"{', '.join(r.ligacoes)} no 3D.")
+            juntas = lgi.sem_dona(e, r.diferenca)
+            for titulo, xs in (("Com o mesmo detalhe e sem cálculo próprio", [x.nome for x in juntas if not x.problema]),
+                               ("Sem chapas, porque o detalhe novo não cabe", [x.nome for x in juntas if x.problema])):
+                if xs:
+                    partes.append(f"{titulo}: {', '.join(xs[:4])}" + (f" e mais {len(xs) - 4}" if len(xs) > 4 else "") + ".")
         elif r.em_dia and not r.fora:
             partes.append("O 3D já está igual às ligações dimensionadas.")
         if r.fora:

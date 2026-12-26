@@ -109,6 +109,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_pecas(grupo))
+        self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_ligacoes(grupo))
         self.addToolBarBreak()

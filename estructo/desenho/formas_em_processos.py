@@ -348,10 +348,11 @@ def _aplicar(edificio, dif):
 
 def _estado_da_janela() -> tuple:
     """O que a janela liga em variáveis de módulo e muda a planta, o corte ou a medida deles: a biblioteca de detalhes
-    típicos do escritório e a unidade e as casas da apresentação."""
+    típicos do escritório, a unidade e as casas da apresentação e os critérios que os sólidos leem."""
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
-    return dt._ESCRITORIO["caminho"], dict(un._ATIVA), dict(un._CASAS_ATIVAS)
+    from estructo.geometria import solidos_pecas
+    return dt._ESCRITORIO["caminho"], dict(un._ATIVA), dict(un._CASAS_ATIVAS), solidos_pecas.criterios_do_projeto
 
 
 # --- no processo de trabalho -------------------------------------------------------------------------------------------
@@ -370,7 +371,8 @@ def _por_estado(estado) -> None:
     """O `_estado_da_janela` do principal neste processo (nele ninguém mais liga essas variáveis)."""
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
-    biblioteca, unidades, casas = estado
+    from estructo.geometria import solidos_pecas
+    biblioteca, unidades, casas, solidos_pecas.criterios_do_projeto = estado
     if dt._ESCRITORIO["caminho"] != biblioteca:         # a mesma fica: já pode estar lida
         dt.definir_biblioteca_do_escritorio(biblioteca)
     un.definir_apresentacao(unidades, casas)

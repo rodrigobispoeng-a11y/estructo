@@ -824,6 +824,20 @@ def _encosta(minhas, outras) -> bool:
     return bool((np.linalg.norm(p - a - t[..., None] * u, axis=2) <= folga).any())
 
 
+def _a_mesma(tipo: str, chave: str) -> str:
+    """A chave da mesma barra quando a macro passa de uma para várias repetições, ou a terça de um para vários vãos, e na volta: ela continua a
+    mesma, com o que se apoia nela."""
+    if tipo == TERCAS:
+        return chave[:-2] if chave.endswith(".1") else f"{chave}.1"
+    return chave[2:] if chave.startswith("1|") else f"1|{chave}"
+
+
+def _porticos_de(c: ConjuntoMetalico, barras: dict) -> set:
+    """O lugar das barras da macro que recebem terça e das terças: muda com o número e o afastamento das repetições, mesmo que a primeira, em que as
+    outras macros se apoiam, fique como estava."""
+    return {_lugar(barras[i]) for i in c.barras.values() if i in barras and barras[i].funcao in (*APOIAM, "Terça")}
+
+
 def lancar(edificio, conjunto: ConjuntoMetalico):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto."""
@@ -848,7 +862,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
-            velha = antigas.get(c.barras.get(chave, ""))
+            velha = antigas.get(c.barras.get(chave) or c.barras.get(_a_mesma(c.tipo, chave), ""))
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
             for campo, valor in (dadas[velha.id] if velha is not None else comum).items():
                 setattr(b, campo, valor)
@@ -876,8 +890,13 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
                 mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
             else:
                 mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
-            if mudou:
-                refazer(copy.deepcopy(outro))
+            if mudou or outro.tipo in (TERCAS, COBERTURA, CORRENTES, MAOS) and any(
+                    _porticos_de(x, antigas) != _porticos_de(trocados[x.id], agora) for x in edificio.conjuntos_metalicos
+                    if x.id in trocados and x.id != outro.id and set(outro.base).intersection(x.barras.values())):
+                try:
+                    refazer(copy.deepcopy(outro))
+                except ConjuntoInvalido as erro:
+                    raise ConjuntoInvalido(f"{outro.nome}: {erro}") from None
     except ConjuntoInvalido as erro:
         raise cm.ComandoRecusado(str(erro)) from None
     existentes = {c.id: c for c in edificio.conjuntos_metalicos}

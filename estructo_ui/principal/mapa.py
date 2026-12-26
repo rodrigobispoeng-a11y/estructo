@@ -21,11 +21,49 @@ class MapaAproveitamentoMixin:
     _mapa_do_3d = None                             # (chave, notas, cores, soldas) das vistas 3D, iguais em todas
     _soldas_montadas = None                        # MET.25e: (`Mapa`, {chave: (sólido, peças)})
 
+    janela_etapas = None
+    _mapa_antes_das_etapas = False
+
+    def abrir_etapas_montagem(self):
+        """PRE.9b: as regiões e as etapas de montagem do edifício pré-moldado."""
+        from estructo.modelo.pre_moldado import e_pre_moldado
+        from estructo_ui.janelas.etapas_montagem import JanelaEtapasMontagem
+        e = self._edificio_de_trabalho()
+        if e is None or not e_pre_moldado(e):
+            self.statusBar().showMessage("As etapas de montagem são do edifício pré-moldado", 6000)
+            return None
+        if self._etapas_a_vista():
+            self.janela_etapas.close()
+        self.janela_etapas = janela = JanelaEtapasMontagem(self, e)
+        self._mapa_antes_das_etapas = self.mapa_ligado
+        janela.finished.connect(lambda *_: self._etapas_fechadas())
+        janela.show()
+        self.atualizar_mapa()
+        return janela
+
+    def _etapas_fechadas(self) -> None:
+        self.mapa_ligado, self._mapa_antes_das_etapas = self._mapa_antes_das_etapas, False
+        self.atualizar_mapa()
+
+    def _etapas_a_vista(self) -> bool:
+        from estructo.modelo.pre_moldado import e_pre_moldado
+        janela = self.janela_etapas
+        if janela is None or not shiboken6.isValid(janela) or not janela.isVisible():
+            return False
+        if self.projeto is None or not any(x is janela.edificio and e_pre_moldado(x) for x in self.projeto.edificios):
+            self.janela_etapas = None                    # outro projeto, edifício apagado ou que deixou de ser pré-moldado
+            janela.close()
+            return False
+        return True
+
     def classes_desligadas(self) -> frozenset:
         return (self._mapa_desligadas or ma.DESLIGADAS)[self.mapa_criterio]
 
     def alternar_mapa(self, ligar: bool) -> bool:
         """O botão da barra da vista. Devolve se ficou ligado (sem processamento nesta sessão, não liga)."""
+        if ligar and self._etapas_a_vista():
+            self.statusBar().showMessage("Feche a janela «Etapas de montagem» para ver o aproveitamento", 8000)
+            ligar = False
         if ligar and self._mapa_do_resultado() is None:
             self.statusBar().showMessage(SEM_RESULTADO, 8000)
             ligar = False
@@ -69,6 +107,8 @@ class MapaAproveitamentoMixin:
     def atualizar_mapa(self) -> None:
         """Leva o mapa de agora às vistas abertas (ligar, trocar o critério, processar de novo, abrir outra vista)."""
         vistas = [(p, True) for p in self._plantas()] + [(v, False) for v in self._vistas_3d_do_mapa()]
+        if self._etapas_a_vista():                       # PRE.9b: as cores são as da janela até ela fechar
+            self.mapa_ligado = False
         for vista, _planta in vistas:
             self._ligar_botao_do_mapa(vista)
         mapa = self._mapa_do_resultado() if self.mapa_ligado else None
@@ -76,12 +116,19 @@ class MapaAproveitamentoMixin:
             self.mapa_criterio = ma.APROVEITAMENTO
         if mapa is None:
             self.mapa_ligado = False
+        if self._etapas_a_vista():
+            for vista, _planta in vistas:
+                self._esconder_legenda(vista)
+                vista.botao_mapa.setChecked(False)
+            self.janela_etapas.pintar()
+            return
         for vista, planta in vistas:
             if planta:
                 self._mapa_na_planta(vista, mapa)
             else:
                 self._mapa_no_3d(vista, mapa)
             vista.botao_mapa.setChecked(self.mapa_ligado)
+        self.pecas_exatas.atualizar()                  # MET.22f
 
     def vista_3d_do_inicio_no_mapa(self) -> None:
         """A vista 3D do Início nasce na primeira vez que o edifício é mostrado nela."""
@@ -91,6 +138,9 @@ class MapaAproveitamentoMixin:
 
     def avisar_mapa_do_modelo_mudado(self) -> None:
         """Depois de um comando: só o aviso das legendas (as cores continuam as do último processamento)."""
+        if self._etapas_a_vista():
+            self.janela_etapas.atualizar_em_seguida()
+            return
         if not self.mapa_ligado:
             return
         mudou = self.modelo_mudou_depois_do_resultado()

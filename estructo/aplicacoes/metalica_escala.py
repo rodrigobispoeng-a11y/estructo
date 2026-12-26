@@ -14,7 +14,7 @@ from dataclasses import replace
 
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_ligacoes as ml
-from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, TIPO
+from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, GABARITO, ITEM, QUADRO, TIPO
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
@@ -74,7 +74,7 @@ def tem_escala(doc) -> bool:
     """O desenho da estrutura metálica que é refeito na escala pedida; o quadro de nós, as listas e a simbologia não têm escala."""
     from estructo.aplicacoes import trelicada_desenho as td
     dados = doc.aplicacao or {}
-    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO:
+    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO or dados.get(GABARITO):         # o gabarito é em tamanho real
         return False
     if dados.get(td.FOLHA_LAJES) == CHAPAS:                    # nela também vão as listas e a simbologia
         return "marca" in dados

@@ -67,10 +67,11 @@ class FacesDaPeca(QWidget):
         self.setObjectName("facesDaPeca")
         self.setMinimumSize(320, 200)
         self.peca: nc.PecaCNC | None = None
+        self.gabaritos: list = []
         self.recado = "Clique numa peça para ver as faces dela."
 
-    def mostrar(self, peca, recado: str = "") -> None:
-        self.peca, self.recado = peca, recado
+    def mostrar(self, peca, recado: str = "", gabaritos=()) -> None:
+        self.peca, self.recado, self.gabaritos = peca, recado, list(gabaritos)
         self.update()
 
     def _faces(self) -> list[tuple[str, float]]:
@@ -83,6 +84,9 @@ class FacesDaPeca(QWidget):
         g = QPainter(self)
         g.setRenderHint(QPainter.RenderHint.Antialiasing)
         g.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        if self.peca is None and self.gabaritos:
+            self._gabaritos(g)
+            return
         if self.peca is None:
             g.setPen(QColor(CORES.texto_secundario))
             g.drawText(self.rect().adjusted(16, 16, -16, -16), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.recado)
@@ -101,6 +105,35 @@ class FacesDaPeca(QWidget):
             y += self.TITULO
             self._face(g, face, altura, escala, y)
             y += altura * escala + self.ENTRE
+
+    def _gabaritos(self, g: QPainter) -> None:
+        """MET.34c: as pontas do tubo abertas no papel, lado a lado e na mesma escala."""
+        n, entre = len(self.gabaritos), 40.0
+        w, h = self.width() - 2 * self.MARGEM - (n - 1) * entre, self.height() - 2 * self.MARGEM - self.TITULO
+        escala = min(w / sum(x.largura for x in self.gabaritos), h / max(x.altura for x in self.gabaritos))
+        x0 = self.MARGEM
+        for x in self.gabaritos:
+            g.setPen(QColor(CORES.texto_secundario))
+            g.drawText(QRectF(x0, self.MARGEM, max(x.largura * escala, 240.0), self.TITULO), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       f"Gabarito, {x.nome}: {x.largura:.0f} × {x.altura:.0f} mm")
+            g.save()
+            g.translate(x0, self.MARGEM + self.TITULO + x.altura * escala)
+            g.scale(escala, -escala)
+            for largura, cor, linhas in ((1.3, CORES.texto, False), (0.8, CORES.texto_secundario, True)):
+                caneta = QPen(QColor(cor), largura)
+                caneta.setCosmetic(True)
+                g.setPen(caneta)
+                cheio = QColor(CORES.petroleo)
+                cheio.setAlpha(46)
+                g.setBrush(cheio)
+                for f in x.faixas:
+                    if linhas:
+                        for a, b, _nome in f.geratrizes:
+                            g.drawLine(QPointF(a, 0.0), QPointF(a, b))
+                    else:
+                        g.drawPolygon([QPointF(f.x0, 0.0), *(QPointF(*q) for q in f.curva), QPointF(f.x1, 0.0)])
+            g.restore()
+            x0 += x.largura * escala + entre
 
     def _face(self, g: QPainter, face: str, altura: float, escala: float, y: float) -> None:
         g.save()
@@ -182,17 +215,17 @@ class JanelaExportarCNC(QDialog):
         for r, x in enumerate(self.linhas):
             obs = "; ".join(x.avisos)
             textos = (x.marca, "Chapa" if x.chapa else "Perfil", x.descricao, x.aco, str(x.quantidade), ", ".join(x.conjuntos),
-                      ("Não sai: " if x.peca is None else "") + (obs if x.peca is None else obs[:1].upper() + obs[1:]))
+                      ("Não sai: " if not x.sai else "Só o gabarito das pontas: " if x.peca is None else "") + (obs if x.peca is None else obs[:1].upper() + obs[1:]))
             for c, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 item.setToolTip(texto)
                 if c == 4:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                if x.peca is None:
+                if not x.sai:
                     item.setForeground(QColor(CORES.texto_secundario))
                 t.setItem(r, c, item)
             caixa = t.item(r, 0)
-            if x.peca is None:
+            if not x.sai:
                 caixa.setFlags(caixa.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
             else:
                 dentro = not marcas or x.marca in marcas or bool(marcas & set(x.conjuntos))
@@ -221,7 +254,8 @@ class JanelaExportarCNC(QDialog):
         coluna.addLayout(lote)
         opcoes = QHBoxLayout()
         self.nc = QCheckBox("NC dos perfis e das chapas (DSTV, .nc1)", checked=True, objectName="cncNC")
-        self.dxf = QCheckBox("DXF das chapas para o corte", checked=True, objectName="cncDXF")
+        self.dxf = QCheckBox("DXF das chapas e dos gabaritos de tubo", checked=True, objectName="cncDXF",
+                             toolTip="O gabarito é a ponta do tubo aberta no papel, em tamanho real, para enrolar no tubo e riscar o corte")
         self.gravar = QCheckBox("Gravar a marca na peça", objectName="cncMarca",
                                 toolTip="Pede à máquina para escrever a marca na alma ou na chapa, longe dos furos")
         for c in (self.nc, self.dxf, self.gravar):
@@ -256,35 +290,35 @@ class JanelaExportarCNC(QDialog):
             c.toggled.connect(lambda *_: self._atualizar())
         # o que ainda não foi verificado não vai para a fábrica em silêncio
         por_conferir = [a[:1].upper() + a[1:] for a in fabrica.avisos if any(x in a for x in ("sem verificação", "sem o furo", "cortando a borda"))]
-        self.aviso.setText("\n".join(por_conferir) if any(x.peca for x in self.linhas) else "O edifício não tem peças metálicas para exportar.")
+        self.aviso.setText("\n".join(por_conferir) if any(x.sai for x in self.linhas) else "O edifício não tem peças metálicas para exportar.")
         self._atualizar()
         if self.linhas:
-            t.setCurrentCell(next((r for r, x in enumerate(self.linhas) if x.peca is not None), 0), 0)
+            t.setCurrentCell(next((r for r, x in enumerate(self.linhas) if x.sai), 0), 0)
 
     def _ver(self, r: int) -> None:
         if 0 <= r < len(self.linhas):
             x = self.linhas[r]
-            self.faces.mostrar(x.peca, f"{x.marca}: {'; '.join(x.avisos)}.")
+            self.faces.mostrar(x.peca, f"{x.marca}: {'; '.join(x.avisos)}.", x.gabaritos)
 
     def marcar(self, criterio) -> None:
         self.tabela.blockSignals(True)
         for r, x in enumerate(self.linhas):
-            if x.peca is not None:
+            if x.sai:
                 self.tabela.item(r, 0).setCheckState(Qt.CheckState.Checked if criterio(x) else Qt.CheckState.Unchecked)
         self.tabela.blockSignals(False)
         self.tabela.viewport().update()
         self._atualizar()
 
     def escolhidas(self) -> list[ec.Linha]:
-        return [x for r, x in enumerate(self.linhas) if x.peca is not None and self.tabela.item(r, 0).checkState() == Qt.CheckState.Checked]
+        return [x for r, x in enumerate(self.linhas) if x.sai and self.tabela.item(r, 0).checkState() == Qt.CheckState.Checked]
 
     def formatos(self) -> tuple[str, ...]:
         return tuple(f for f, c in ((ec.NC, self.nc), (ec.DXF, self.dxf)) if c.isChecked())
 
     def _atualizar(self) -> None:
         xs, formatos = self.escolhidas(), self.formatos()
-        arquivos = sum((f, x.chapa) in ec.PASTAS for x in xs for f in formatos)
-        fora = sum(x.peca is None for x in self.linhas)
+        arquivos = sum(x.arquivos(formatos) for x in xs)
+        fora = sum(not x.sai for x in self.linhas)
         self.contagem.setText(f"{len(xs)} peças, {arquivos} arquivos" + (f"; {fora} não {'saem' if fora > 1 else 'sai'}" if fora else ""))
         self.botao.setEnabled(bool(arquivos and self.pasta.text().strip()))
 

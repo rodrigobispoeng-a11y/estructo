@@ -28,7 +28,9 @@ def _textos_das_marcas(doc) -> list[str]:
 
 def _citada(marca: str, textos) -> bool:
     """A marca aparece como palavra num dos textos: «2x CH1 (L.A.)» cita CH1, não CH11."""
-    return any(marca in t.replace("(", " ").replace(")", " ").replace(",", " ").split() for t in textos)
+    def palavras(t: str) -> str:
+        return f" {' '.join(t.replace('(', ' ').replace(')', ' ').replace(',', ' ').split())} "
+    return any(palavras(marca) in palavras(t) for t in textos)          # a do perfil soldado na chapa tem várias: «L 1.1/2" × 1/8" C=880»
 
 
 def pecas(doc) -> list[dict]:

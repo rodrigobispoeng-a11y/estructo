@@ -10,6 +10,7 @@ from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalic
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
+PEQUENOS = {"kN·cm": (1000 / 9.80665 / 100, "kgf·m"), "kN·m/m": (1000 / 9.80665, "kgf·m/m")}          # AS.6: com a tela em tf·m, dois zeros não dizem nada
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -26,6 +27,9 @@ def _valor(v: float, unidade: str) -> str:
         return "—"
     if unidade in GRANDEZA:
         return f"{rr._g(v, GRANDEZA[unidade])} {rr._u(GRANDEZA[unidade])}"
+    if unidade in PEQUENOS and rr._u("momento").startswith("tf"):
+        fator, nome = PEQUENOS[unidade]
+        return f"{_n(v * fator, 1)} {nome}"
     return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
 
 

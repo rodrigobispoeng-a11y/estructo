@@ -173,6 +173,8 @@ class SoldaNoDetalhe:
     tipo: str = ps.FILETE
     lados: str = ps.CONTORNO
     eletrodo: str = ps.ELETRODOS[0]
+    trecho: float = 0.0                              # mm, do filete intermitente (AS.6b)
+    passo: float = 0.0
 
 
 # --- a montagem ---------------------------------------------------------------------------------------------------------
@@ -216,7 +218,7 @@ class Soldado:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
-        soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
+        soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo, *((s.trecho, s.passo) if s.passo else ())) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
 
     def lugar(self) -> pd.LugarDaPeca:
@@ -389,7 +391,7 @@ class Montagem:
             for i in s.secundarias if s.uniao != ps.OBRA and s.principal in aqui else ():
                 if i in aqui:
                     perna = (s.perna or perna_minima(self.e, s.principal, [i])) if s.tipo == ps.FILETE else 0.0
-                    saida.append(SoldaNoDetalhe(partes[i].chapa if i in partes else aqui[i].perfil, perna, s.tipo, s.lados, s.eletrodo))
+                    saida.append(SoldaNoDetalhe(partes[i].chapa if i in partes else aqui[i].perfil, perna, s.tipo, s.lados, s.eletrodo, s.trecho, s.passo))
         return tuple(saida)
 
     def _partes(self, ident: str, x, partes) -> list[_Parte]:

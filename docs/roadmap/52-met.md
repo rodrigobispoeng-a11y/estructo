@@ -157,4 +157,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.6 Piso metálico de grade ou de chapa xadrez sobre as vigas, como macro: peças, aberturas com rodapé, fixação, peso, cargas nas vigas e vão
   verificado (D-3660 a D-3664).
 - [ ] AS.5b Escada metálica: corrimão de 80 a 92 cm, chegada numa viga de viés, verificação das ligações do degrau e da placa do montante
-- [ ] AS.6b Piso metálico: guarda-corpo por cima do piso, abertura poligonal, barra de borda na grade recortada e nervura embaixo da chapa xadrez.
+- [x] AS.6b Piso metálico: nervuras de barra chata ou de cantoneira soldadas embaixo da chapa xadrez, com a seção e o espaçamento sugeridos até o vão
+  atender, no 3D, na lista, no peso e na prancha da peça com a solda (D-3665 a D-3667)
+- [ ] AS.6c Piso metálico: guarda-corpo por cima do piso, abertura poligonal e barra de borda na grade recortada.

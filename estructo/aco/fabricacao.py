@@ -30,7 +30,7 @@ PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples n
 LIGACOES = (PELA_VINCULACAO, SIMPLES, TOPO)
 BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"       # prefixos das chapas
 PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI",
-                     bm.LONGARINA_DE_ESCADA: "LE", bm.TRAVESSA_DE_ESCADA: "TE", bm.GUARDA_CORPO: "GC"}
+                     bm.LONGARINA_DE_ESCADA: "LE", bm.TRAVESSA_DE_ESCADA: "TE", bm.GUARDA_CORPO: "GC", bm.NERVURA: "NV"}
 PREFIXO_DO_CONJUNTO = {cj.TESOURA: "TS", cj.PILAR: "PT"}
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),

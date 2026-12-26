@@ -50,14 +50,17 @@ def pecas(c, chapas: dict, vigas) -> list[tuple[str, object, object, list]]:
     return saida
 
 
-def por_area(c, chapas: dict) -> tuple[float, float]:
-    """kN/m² no piso: o peso de todas as chapas da macro, com grampos e rodapés, mais a carga permanente; e a sobrecarga."""
+def por_area(c, chapas: dict, barras: dict) -> tuple[float, float]:
+    """kN/m² no piso: o peso de todas as chapas da macro, com grampos, rodapés e nervuras, mais a carga permanente; e a sobrecarga."""
+    from estructo.aco.materiais import PESO_ESPECIFICO
     from estructo.modelo import conjuntos_metalicos as cj
     from estructo.modelo.macros_escada import peso
+    from estructo.modelo.perfis_metalicos import catalogo
     v = cj.conferir(cj.PISO, c.parametros)
     minhas = {k: chapas[i] for k, i in c.criadas.items() if i in chapas}
     area = sum(q.area for k, q in minhas.items() if E_PECA.fullmatch(k))
-    return (peso(minhas.values()) / area if area else 0.0) + v["permanente"], v["variavel"]
+    das_barras = sum(b.comprimento * catalogo()[b.perfil].area for i in c.barras.values() if (b := barras.get(i)) and b.perfil in catalogo()) / 1e4 * PESO_ESPECIFICO
+    return ((peso(minhas.values()) + das_barras) / area if area else 0.0) + v["permanente"], v["variavel"]
 
 
 def cargas(edificio) -> list[CargaDePiso]:
@@ -75,9 +78,10 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
         return [], []
     from estructo.modelo import macros_piso as mp
     chapas, vigas = {c.id: c for c in edificio.chapas_metalicas}, mp.vigas(edificio)
+    barras = {b.id: b for b in edificio.barras_metalicas}
     saida, soltas = [], []
     for c in macros:
-        g, q = por_area(c, chapas)
+        g, q = por_area(c, chapas, barras)
         linhas: dict[tuple, list] = {}
         perdido = 0.0
         for _k, chapa, forma, fs in pecas(c, chapas, vigas):

@@ -359,11 +359,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ESCADA,
-                                                                                       cj.GUARDA_CORPO)
+                                                                                       cj.GUARDA_CORPO, cj.PISO)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.TRAVESSA_DE_ESCADA,
-                                                                               bm.GUARDA_CORPO)}
+                                                                               bm.GUARDA_CORPO, bm.NERVURA)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._reler_ligacao()
         if self.em_3d:
@@ -510,7 +510,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     @staticmethod
     def _tracos(feitas) -> list:
         """As pontas das barras ou, no piso, que não tem nenhuma, o contorno das peças dele."""
-        if feitas:
+        if feitas and getattr(feitas, "feito", None) is None or feitas and not any(c.grade or c.xadrez for c in feitas.feito.chapas.values()):
             return [(b.inicio, b.fim) for b in feitas.values()]
         return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
 
@@ -563,7 +563,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
-        self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if self.macro.barras else self.painel.resumo.text()))
+        self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if self.macro.barras and self.macro.tipo != cj.PISO else self.painel.resumo.text()))
         return True
 
     def aplicar_macro(self) -> bool:
@@ -582,7 +582,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             self.painel.abrir(conjunto.tipo, conjunto)
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}
-                self.definir_selecao(conjunto.barras.values() or chapas.intersection(conjunto.criadas.values()))
+                self.definir_selecao({*conjunto.barras.values(), *(chapas.intersection(conjunto.criadas.values()) if conjunto.tipo == cj.PISO else ())})
         self._atualizar_previa()
 
     # --- aberturas do piso (AS.6) -----------------------------------------------------------------------------------------
@@ -630,7 +630,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def apagar_macro(self) -> None:
         if self.macro is not None:
             existem = {b.id for b in (*self.edificio.barras_metalicas, *self.edificio.chapas_metalicas, *self.edificio.parafusos_metalicos)}
-            minhas = self.macro.barras or self.macro.criadas                       # o piso não tem barra
+            minhas = {**self.macro.barras, **(self.macro.criadas if self.macro.tipo == cj.PISO else {})}
             if self.executor(cm.apagar(self.edificio, [*(i for i in minhas.values() if i in existem), self.macro.id], propagar=True)):
                 self._mostrar_macro(None)
                 self.recarregar()
@@ -647,7 +647,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return ids & tercas
         if self.tipo_da_macro == cj.GUARDA_CORPO:
             vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
-            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao != bm.GUARDA_CORPO and
+            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
                       math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
             return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
         for b in self.edificio.barras_metalicas:

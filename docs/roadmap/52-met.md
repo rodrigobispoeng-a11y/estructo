@@ -158,3 +158,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   com ok visual
 - [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
+- [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)

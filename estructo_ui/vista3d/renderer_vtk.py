@@ -57,6 +57,8 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
+PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
 DIFUSA_TRIMBLE = 0.484
 LUZ_TRIMBLE = (-0.056, 0.067, 0.996)
@@ -156,7 +158,7 @@ def material_concreto_trimble(propriedade, cor=COR_CONCRETO_TRIMBLE) -> None:
 
 @dataclass
 class Lote:
-    chave: tuple[str, str]                   # (pavimento_id, tipo)
+    chave: tuple                             # (pavimento_id, tipo) e, nas peças de aço, o número do lote
     prismas: dict[str, object] = field(default_factory=dict)
     solido: object = None                    # vtkActor
     linhas: object = None                    # vtkActor
@@ -244,6 +246,8 @@ class RendererVTK:
         self.lotes: dict[tuple[str, str], Lote] = {}
         self._malhas_pendentes: dict = {}         # MS.4: chave do lote -> (lote, prismas, futuro da malha)
         self.local: dict[str, tuple[str, str]] = {}      # prisma_id → chave do lote
+        self._lotes_das_pecas: dict[str, tuple] = {}     # MT.2: o lote de cada peça de aço, também depois que ela sai
+        self._lote_aberto: dict[tuple, int] = {}         # e, por pavimento e tipo, o que ainda recebe peças
         self.estados: dict[str, str] = {}
         self.selecao: frozenset[str] = frozenset()
         self.lote_selecao = Lote(("", "selecao"))
@@ -481,6 +485,8 @@ class RendererVTK:
     # --- protocolo Renderer -----------------------------------------------------------------
     def adicionar(self, prisma) -> None:
         chave = (prisma.pavimento_id, prisma.tipo)
+        if prisma.tipo in AOS_POUCOS:
+            chave = self._lote_da_peca(prisma, chave)
         lote = self.lotes.get(chave)
         if lote is None:
             lote = self.lotes[chave] = Lote(chave)
@@ -490,6 +496,18 @@ class RendererVTK:
         lote.sujo = True
         self.local[prisma.id] = chave
         self._marcar_especiais(prisma, getattr(prisma, "opacidade", 1.0) < 1.0)
+
+    def _lote_da_peca(self, prisma, chave: tuple) -> tuple:
+        """(pavimento, tipo, número): o lote em que a peça já esteve, para a que muda não sujar dois, ou o primeiro com lugar."""
+        antes = self._lotes_das_pecas.get(prisma.id)
+        if antes is not None and antes[:2] == chave:
+            return antes
+        n = self._lote_aberto.get(chave, 0)
+        while (lote := self.lotes.get((*chave, n))) is not None and len(lote.prismas) >= PECAS_POR_LOTE:
+            n += 1
+        self._lote_aberto[chave] = n
+        self._lotes_das_pecas[prisma.id] = (*chave, n)
+        return *chave, n
 
     def _marcar_especiais(self, p, translucido: bool = False) -> None:
         if na_chave(p, self.selecao):

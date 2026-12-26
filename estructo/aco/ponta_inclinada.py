@@ -1,7 +1,7 @@
 """MET.25k: os cordões da chapa cortada no esquadro que chega inclinada à outra peça e só a toca numa quina, como a mesa da mísula (D-3928). Sem Qt.
 
 Com φ entre a borda da chapa e a face da outra peça, o diedro é de 90° − φ do lado da quina, 90° + φ do lado oposto, onde sobra a fresta t·tan φ, e φ na
-frente da borda. O filete só vale entre 60° e 120° (AWS D1.1; D-3350): perto do esquadro ele cabe dos dois lados da chapa; com a chapa quase deitada na
+frente da borda. Com a borda em bisel (MET.25m, D-4001), ela encosta inteira na face e a fresta some; os ângulos são os mesmos. O filete só vale entre 60° e 120° (AWS D1.1; D-3350): perto do esquadro ele cabe dos dois lados da chapa; com a chapa quase deitada na
 outra peça, só na frente da borda."""
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ FOLGA = 0.5                      # graus, do arredondamento das medidas
 FILETE_DE = 60.0                 # graus, do diedro mais fechado em que o filete vale
 AO_LADO = 0.004                  # m: do canto ao ponto em que se vê se outra peça ocupa o lugar do cordão
 SO_PENETRACAO = "as peças se encontram a {:.0f}°, e fora de 60° a 120° o filete não vale: use penetração total"
-DE_QUE_LADO = "solda de um lado só na ponta inclinada: do lado de fora a fresta na raiz não deixa o filete valer"
-SEM_O_DE_FORA = "só o cordão do lado da quina conta: do outro, a ponta no esquadro deixa uma fresta de {:.1f} mm; se faltar solda, aumente a perna ou use penetração total"
+DE_QUE_LADO = "solda de um lado só na ponta inclinada: do lado de fora a fresta na raiz não deixa o filete valer; corte a ponta em bisel ou solde os dois lados"
+SEM_O_DE_FORA = "só o cordão do lado da quina conta: do outro, a ponta no esquadro deixa uma fresta de {:.1f} mm; se faltar solda, corte a ponta em bisel, aumente a perna ou use penetração total"
 NA_FRENTE = "só o cordão da frente da chapa conta: do lado de dentro o ângulo é fechado demais para o filete"
 MAIOR_QUE_A_BORDA = "a perna conta só até {:.1f} mm, o que cabe na borda da chapa"
 
@@ -38,10 +38,17 @@ class Quina:
     phi: float                                       # graus entre a borda e a face
     entra: float                                     # mm, quanto a quina passa da face, na peça lançada pelo meio da espessura
     primeira: bool                                   # a chapa é a primeira das duas peças da solda
+    em_bisel: bool = False                           # a borda é paralela à face e encosta inteira nela
 
     @property
     def t(self) -> float:
         return 1000 * (self.chapa.s1 - self.chapa.s0)
+
+    @property
+    def outra(self) -> np.ndarray:
+        """m, na face, da quina que toca à outra."""
+        na_face = self.x - self.m * (self.x @ self.m)
+        return self.t / 1000 * na_face / (na_face @ na_face if self.em_bisel else 1.0)
 
 
 def _trechos(meio: np.ndarray, e: np.ndarray, borda: np.ndarray, m: np.ndarray, faces: list) -> list:
@@ -56,7 +63,7 @@ def _trechos(meio: np.ndarray, e: np.ndarray, borda: np.ndarray, m: np.ndarray, 
 
 
 def regioes(a, b) -> list[cd.Regiao]:
-    """Onde a quina da borda de uma chapa toca uma face da outra peça, sem encostar a borda inteira."""
+    """Onde a quina da borda de uma chapa toca uma face da outra peça, sem encostar a borda inteira, ou onde a borda em bisel encosta."""
     from shapely.geometry import box
     if np.any(a.caixa[0] > b.caixa[1] + pa.CONTATO) or np.any(b.caixa[0] > a.caixa[1] + pa.CONTATO):
         return []
@@ -68,6 +75,8 @@ def regioes(a, b) -> list[cd.Regiao]:
         for f in chapa.faces[2:]:
             n, meio = cd._normal(f), f.mean(0)  # noqa: SLF001
             e = np.cross(x, n)
+            e = e / np.linalg.norm(e)
+            em_bisel = abs(float(x @ n)) > math.sin(math.radians(NO_ESQUADRO))
             planos: list[list] = []                  # [normal para o lado da chapa, ponto, faces]
             for g in alvo.faces[2:] if alvo.nome else alvo.faces[:2]:
                 m = cd._normal(g)  # noqa: SLF001
@@ -80,10 +89,14 @@ def regioes(a, b) -> list[cd.Regiao]:
             for m, ponto, faces in planos:
                 para_fora = n if (meio - centro) @ n > 0 else -n
                 phi = math.degrees(math.acos(min(max(float(-para_fora @ m), -1.0), 1.0)))
-                if not NO_ESQUADRO < phi < 90.0 - NO_ESQUADRO:
+                if em_bisel:
+                    if phi > NO_ESQUADRO:            # o bisel é de outro ângulo que o da face
+                        continue
+                    phi = math.degrees(math.asin(min(abs(float(x @ m)), 1.0)))
+                elif not NO_ESQUADRO < phi < 90.0 - NO_ESQUADRO:
                     continue
                 toca = x if x @ m < 0 else -x        # da outra quina para a que toca
-                quina = meio + t / 2 * toca
+                quina = meio + t / 2 * ((d := toca - m * (toca @ m)) / (d @ d) if em_bisel else toca)
                 alto = float((quina - ponto) @ m)
                 if not -t / 2 * math.sin(math.radians(phi)) - pa.CONTATO <= alto <= pa.CONTATO:
                     continue
@@ -91,9 +104,9 @@ def regioes(a, b) -> list[cd.Regiao]:
                 if not (trechos := _trechos(na_face, e, f, m, faces)):
                     continue
                 y = np.cross(m, e)
+                k = Quina(tuple((na_face + s0 * e, na_face + s1 * e) for s0, s1 in trechos), chapa, alvo, para_fora, m, -toca, phi, max(-1000 * alto, 0.0), not vira, em_bisel)
                 lado = 1.0 if y @ -toca > 0 else -1.0
-                fundo = max(t * math.cos(math.radians(phi)), cd.MENOR)
-                k = Quina(tuple((na_face + s0 * e, na_face + s1 * e) for s0, s1 in trechos), chapa, alvo, para_fora, m, -toca, phi, max(-1000 * alto, 0.0), not vira)
+                fundo = max(float(np.linalg.norm(k.outra)), cd.MENOR)
                 for s0, s1 in trechos:
                     p = box(s0, min(0.0, lado * fundo), s1, max(0.0, lado * fundo))
                     saida.append(cd.Regiao(na_face, e, y, p, (p, p), (False, False), quina=k))
@@ -112,6 +125,8 @@ def no_lugar_de(rs: list[cd.Regiao], quinas: list[cd.Regiao]) -> bool:
     if not quinas:
         return False
     k = quinas[0].quina
+    if k.em_bisel:
+        return True
     if not k.alvo.nome:
         return not rs
     y = k.alvo.local(np.concatenate(k.chapa.faces[:2]))[:, 1]
@@ -134,7 +149,7 @@ def _livres(p: np.ndarray, q: np.ndarray, desvio: np.ndarray, vizinhos) -> list:
 def _cordoes(k: Quina, tipo: str, lados: str, perna: float, vizinhos) -> tuple[list[list[cd.Cordao]], list[str]]:
     """As leituras possíveis da solda, e vale a pior, com os avisos."""
     t, phi = k.t, k.phi
-    outra = t / 1000 * (k.x - k.m * (k.x @ k.m))      # na face, da quina que toca à outra: debaixo da borda
+    outra = k.outra                                   # debaixo da borda
     por_dentro = outra / np.linalg.norm(outra)
 
     def cordao(p, q, parede: float, abertura=0.0, fresta=0.0, limite=0.0) -> cd.Cordao:
@@ -142,16 +157,16 @@ def _cordoes(k: Quina, tipo: str, lados: str, perna: float, vizinhos) -> tuple[l
         fundo = cd._fundo(k.alvo, onde, k.m)  # noqa: SLF001
         return cd.Cordao(p, q, k.n, parede, (0.0, fundo) if k.primeira else (fundo, 0.0), False, abertura, fresta, limite)
     if tipo == ps.TOTAL:
-        if phi > 45.0:
+        if phi > 45.0 and not k.em_bisel:
             return [[cordao(p, q, t) for p, q in k.trechos]], []
         return [[c for p, q in k.trechos for c in (cordao(p, q, t / 2), cordao(p + outra, q + outra, t / 2))]], []
-    if phi >= FILETE_DE - FOLGA:
+    if phi >= FILETE_DE - FOLGA and not k.em_bisel:
         cabe = lig.perna_maxima_na_borda(t - k.entra / math.sin(math.radians(phi)))
         return [[cordao(p, q, t, limite=cabe) for p, q in k.trechos]], [NA_FRENTE, *([MAIOR_QUE_A_BORDA.format(cabe).replace(".", ",")] if perna > cabe + 1e-6 else [])]
     if 90.0 - phi < FILETE_DE - FOLGA:
         raise cd.SemConta(SO_PENETRACAO.format(90.0 - phi))
     da_quina = [x for p, q in k.trechos for x in _livres(p, q, AO_LADO * (k.m - por_dentro), vizinhos)]
-    fresta = t * math.tan(math.radians(phi))
+    fresta = 0.0 if k.em_bisel else t * math.tan(math.radians(phi))
     dentro = [cordao(p, q, t / 2) for p, q in da_quina]
     fora = [cordao(p + outra, q + outra, t / 2, phi, fresta) for u, w in k.trechos for p, q in _livres(u, w, outra + AO_LADO * (k.m + por_dentro), vizinhos)]
     a, b = perna * math.cos(math.radians(45.0)), fora[0].garganta(perna) if fora and fresta <= cd.FRESTA_MAXIMA else 0.0

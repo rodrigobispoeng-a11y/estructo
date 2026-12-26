@@ -33,7 +33,8 @@ def assinatura(forma) -> str:
 
 def da_chapa(c) -> tuple:
     """A forma da `fabricacao.Chapa` ou da `pecas_exatas.ChapaExata` em campos escolhidos: campo novo na classe não muda as assinaturas."""
-    return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()))
+    return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
+            *((("biseis", b),) if (b := getattr(c, "biseis", ())) else ()))               # a chapa sem bisel fica com a assinatura de antes
 
 
 @dataclass
@@ -81,7 +82,8 @@ class Numerador:
         for forma, funcao, onde, objeto in itens:
             grupos.setdefault(forma, Linha("", classe, funcao, forma, [], objeto)).pecas.append(onde)
         self.linhas += grupos.values()
-        por_forma = {m.forma: m for m in reversed(self.guardadas) if m.classe == classe}
+        # a marca trocada à mão deixa a antiga aposentada com a mesma forma: vale a que tem peças
+        por_forma = {m.forma: m for m in sorted(reversed(self.guardadas), key=lambda m: bool(m.pecas)) if m.classe == classe}
         livres = {m.marca: m for m in self.guardadas if m.classe == classe}
         for x in grupos.values():
             m = por_forma.get(x.forma)
@@ -133,7 +135,7 @@ class Numerador:
     def fora_do_modelo(self) -> list[mf.MarcaFixa]:
         """As guardadas que nenhuma peça tem agora."""
         aqui = {(x.classe, x.marca) for x in self.linhas}
-        return [m for m in self.guardadas if (m.classe, m.marca) not in aqui]
+        return [m for m in self.guardadas if m.classe in (PECA, CHAPA) and (m.classe, m.marca) not in aqui]
 
     def conferir(self) -> list[str]:
         """Os avisos da obra numerada."""

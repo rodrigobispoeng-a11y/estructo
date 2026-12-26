@@ -69,6 +69,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
           "NumeracaoMetalica": "numeracao_metalica",   # AS.2: as marcas guardadas das peças de aço
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
+          "CasoIgnorado": "casos_ignorados",      # AS.1: casos da conferência do modelo de aço aceitos pelo projetista
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
           "VistaDesenho": "vistas_desenho",       # MET.22g: vistas criadas para a prancha
@@ -95,7 +96,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "NumeracaoMetalica", "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
+               "NumeracaoMetalica", "DetalhamentoMetalico", "CasoIgnorado", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -389,7 +390,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre"},
     "LigacaoDeProjeto": {"lugares"},
@@ -903,6 +904,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
                             "NumeracaoMetalica",                # AS.2
+                            "CasoIgnorado",                     # AS.1: aceite da conferência, não é estrutura
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações

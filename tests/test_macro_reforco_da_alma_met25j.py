@@ -357,3 +357,13 @@ def test_ligacao_noutra_altura_nao_desfaz_a_chapa_mudada_a_mao():
     v = _viga(g, "V9", (0.0, 0.0, 1.5), (2.0, 0.0, 1.5), 10.0)
     _fazer(g, lgm.TOPO, v, p)
     assert next(c for c in g.e.chapas_metalicas if c.nome == "JO1.EN1").espessura == 25.0
+
+
+def test_clicando_so_no_pilar_a_chapa_vem_depois_da_base():
+    """Uma peça só: serve a placa de base e, quando uma viga chega à mesa do pilar, a chapa de reforço. Sem viga, só a base."""
+    from estructo.aplicacoes import ligar_pecas as lp
+    g = _limpo()
+    p, so = _pilar(g, "A", 0.0, 0.0, 4.0), _pilar(g, "B", 9.0, 0.0, 4.0)
+    _viga(g, "V", (0.0, 0.0, 3.0), (5.0, 0.0, 3.0), 20.0, VS)
+    assert lp.servem(g.e, [p.id]) == [lgm.BASE, lgm.REFORCO] and lp.servem(g.e, [so.id]) == [lgm.BASE]
+    assert lp.passo(lgm.REFORCO, 0) == "Clique no pilar" and lp.passo(lgm.REFORCO, 1) == ""

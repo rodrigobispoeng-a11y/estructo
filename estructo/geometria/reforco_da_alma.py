@@ -56,11 +56,12 @@ def _nas_mesas(obra, viga: str, pilar: str) -> list[tuple[float, float, object]]
     saida, reais = [], obra.de[pilar]
     obra = copy.copy(obra)
     obra.de = _esticado(obra, pilar)
-    for e in gl._encontros(obra, viga, pilar):  # noqa: SLF001
+    for e in gl._encontros(obra, viga, pilar, ler=True):  # noqa: SLF001
         if abs(float(e.X @ e.w.R[:, 2])) < NA_MESA:
             continue
         ponta = e.q.s0 if np.linalg.norm(e.q.origem + e.q.s0 * e.q.R[:, 0] - e.o) < np.linalg.norm(e.q.origem + e.q.s1 * e.q.R[:, 0] - e.o) else e.q.s1
-        ss = [float((e.p(0.0, 0.0, 1000 * v / e.cos) - e.w.origem) @ e.w.R[:, 0]) for v in _alturas(e.q, ponta)]
+        zs = e.faces(0.0) if e.mesas else [1000 * v / e.cos for v in _alturas(e.q, ponta)]             # na viga de altura variável, onde as mesas furam a face
+        ss = [float((e.p(0.0, 0.0, z) - e.w.origem) @ e.w.R[:, 0]) for z in zs]
         # a viga apoiada em cima do pilar não chega à mesa dele
         pontas = [float(e.w.local(r.origem + s * r.R[:, 0])[0]) for r in reais for s in (r.s0, r.s1)]
         if min(ss) < max(pontas) - POR_CIMA and max(ss) > min(pontas) + POR_CIMA:

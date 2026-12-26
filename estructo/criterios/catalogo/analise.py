@@ -1173,6 +1173,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "elásticas com 10 vezes o E do concreto e seção 1 × 1 m (1, como o TQS; 0 corpo rígido)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2419)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3784 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): na maciça os 5 cm contam do início da ponta de 1 cm
+    DefinicaoCriterio("grelha_cruzamento_ponta_macica",
+                      "Grelha: na laje maciça, o cruzamento junto do pilar fica sem nó até a distância mínima contada do início da "
+                      "ponta plastificada (1, como o TQS; 0 contada da face do pilar)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3784)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3785 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): cruzamentos entre a face e o eixo da viga a 45° (V9)
+    DefinicaoCriterio("grelha_cruzamento_faixa_viga_obliqua",
+                      "Grelha: na laje maciça, as linhas da malha se cruzam com nó também entre a face e o eixo da viga oblíqua, e vão "
+                      "de eixo a eixo no canto de duas vigas (1, como o TQS; 0 só fora das faixas das vigas)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3785)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2420 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): no capitel, junto do pilar sem viga,
     # só o cruzamento na ponta de 1 cm fica sem nó (P6, 0,5 cm da face); além dela o nó fica (P7 girado, 4,5 cm da face)
     DefinicaoCriterio("grelha_cruzamento_ponta_capitel",
@@ -1350,13 +1362,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-1976)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2101 (OBRA-9, L206 junto do P14, .GRE do TQS V22): a nervura de travamento da treliçada que chega ao pilar do
-    # canto reentrante acaba solta na face, sem o apoio G11 da laje no pilar
+    # canto reentrante acaba solta na face, sem o apoio G11 da laje no pilar. D-3855: no TQS V25 (a mesma obra remontada) ela
+    # vai por barra rígida ao apoio do centro do pilar
     DefinicaoCriterio("grelha_travamento_solto_no_pilar",
                       "Grelha: nervura de travamento da treliçada que chega à face do pilar do canto reentrante (do "
                       "outro lado, dentro da viga paralela, aquém do eixo; nenhuma viga cortando dentro do pilar) "
-                      "acaba solta, como o TQS (1 sim; 0 apoia na face pelo G11)",
-                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-2101)",
+                      "vai por barra rígida ao centro do pilar, como o TQS V25 (2); acaba solta, como o V22 (1); apoia na "
+                      "face pelo G11 (0)",
+                      "Modelo de grelha", 2.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (medido nos .GRE do TQS V22 e V25 da OBRA-9, D-2101 e D-3855)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_na_viga_do_contorno",
                       "Grelha: com duas vigas quase no mesmo eixo, em níveis diferentes, a laje apoia na viga que está no "

@@ -13,6 +13,7 @@ import copy
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.aco.materiais import NomesDosAcos
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
 from estructo.modelo.elementos import _novo_id
@@ -81,7 +82,7 @@ CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE = "Chapa", "Furos: quantidade e posi�
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
-ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400")          # de `aco.materiais`, para chapas
+ACOS = NomesDosAcos(("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400"))          # para chapas
 
 
 def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, **k) -> Parametro:
@@ -122,7 +123,9 @@ _NO_PILAR = (Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrij
              Parametro("atras", "Também atrás da alma", False, grupo="Enrijecedores", se=(("enrijecer", (True,)),),
                        ajuda="Na viga que chega à alma do pilar: uma chapa na altura de cada mesa dela, do outro lado da alma."),
              _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),)),
-             _mm("chanfro_enrijecedor", "Chanfro", 20.0, 0.0, 200.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),), ajuda="Dos cantos junto da alma do pilar; livra o raio do perfil."))
+             _mm("chanfro_enrijecedor", "Chanfro", 20.0, 0.0, 200.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),), ajuda="Dos cantos junto da alma do pilar; livra o raio do perfil."),
+             _mm("perna_enrijecedor", "Perna do filete", None, 3.0, 50.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),),
+                 ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças."))
 _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", opcoes=("2", "4"), grupo=FURACAO),
             _mm("borda", "Da borda de cima ao furo", None, 5.0, grupo=FURACAO), _passos("passos", "Entre as linhas"),
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
@@ -145,6 +148,8 @@ def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tup
             ("misula_h", "Altura na chapa", 50.0, 3000.0, {"ajuda": "Da mesa da viga à face de fora da mísula."}),
             ("misula_l", "Comprimento", 100.0, 10000.0, {"ajuda": "Da chapa à ponta da mísula, na perpendicular à chapa."}),
             ("misula_b", "Largura da mesa", 40.0, 1000.0, {}), ("misula_tf", "Espessura da mesa", 3.0, 100.0, {}), ("misula_tw", "Espessura da alma", 3.0, 100.0, {}))),
+        Parametro("misula_bisel", "Ponta da mesa em bisel", False, grupo="Mísula de chapas soldadas", se=com_misula,
+                  ajuda="A mesa encosta inteira na chapa ou no pilar, e o filete vale dos dois lados. Desligado, ela sai cortada no esquadro."),
         Parametro("enrijecer_viga", "Enrijecedores na ponta da mísula", False, grupo="Mísula de chapas soldadas", se=com_misula),
         _mm("t_enrijecer_viga", "Espessura deles", None, 3.0, 100.0, grupo="Mísula de chapas soldadas", se=(*com_misula, ("enrijecer_viga", (True,)))),
         *do_pilar,

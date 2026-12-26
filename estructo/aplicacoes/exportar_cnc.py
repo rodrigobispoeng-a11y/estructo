@@ -153,7 +153,9 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
 
 
 def _das_avulsas(edificio, c) -> list:
-    """O corpo da chapa que não está em conjunto nenhum, no detalhe lido."""
+    """O corpo da chapa que não está em conjunto nenhum, no detalhe lido ou, com a borda em bisel, no modelo."""
+    if getattr(c, "biseis", ()):
+        return [cs.detalhada(cs._da_chapa(edificio, x), "") for x in edificio.chapas_metalicas if x.biseis and cs.chapa_exata(edificio, x) == c]  # noqa: SLF001
     marca = getattr(c, "marca", "")
     return [x for d in edificio.detalhamentos_metalicos if marca for p in d.pecas for x in p.partes
             if x.marca == marca and x.tipo == pd.CHAPA and x.faces and px._mesma_chapa(px.chapa(x), c)]

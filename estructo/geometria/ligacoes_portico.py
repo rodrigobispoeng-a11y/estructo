@@ -32,6 +32,7 @@ QUEBRA_MINIMA = math.radians(1.0)                           # com menos, as mesa
 EM_PE = math.radians(45.0)                                  # a peça mais inclinada que isto é o pilar do joelho
 DE_NIVEL = 0.02                                             # seno, da viga que não é de pórtico inclinado
 NA_PONTA = 0.60                                             # m, da ponta da viga ao nó
+BISEL_MINIMO = 1.0                                          # graus: abaixo disto a ponta no esquadro já encosta
 SEGUE = 0.50                                                # m, do pilar além da viga, para ele continuar
 
 CHAPAS = {lm.EM_PE: po.VERTICAL, lm.DEITADA: po.HORIZONTAL, lm.NO_CANTO: po.DIAGONAL, lm.NA_BISSETRIZ: po.DIAGONAL, lm.A_PRUMO: po.VERTICAL}
@@ -591,27 +592,33 @@ def _sigla(nome: str, usadas: set[str]) -> str:
     return chave
 
 
-def _aparar(x: mef.Peca, g: mef.Ligacao, regiao, origem, u, v):
-    """A mesa da mísula chega inclinada à chapa e à mesa da viga: acaba onde a primeira quina dela encosta, e não com o meio da espessura."""
+def _aparar(x: mef.Peca, g: mef.Ligacao, regiao, origem, u, v, em_bisel: bool):
+    """(a região, os biséis). A mesa da mísula chega inclinada à chapa e à mesa da viga: acaba onde a primeira quina dela encosta, e não com o meio da espessura.
+    `em_bisel`: junto do apoio, segue até ele e acaba rente à face. Cada bisel: (eixo, mm no eixo, graus) do lado que o leva."""
     from shapely.geometry import box
     if "Mísula, mesa" not in x.nome:
-        return regiao
+        return regiao, []
     longo = u if abs(float(u[1])) < 0.5 else v
     n = np.cross(u, v)
     lo, hi = regiao.bounds[0 if longo is u else 1], regiao.bounds[2 if longo is u else 3]
-    tira = [0.0, 0.0]
+    tira, biseis = [0.0, 0.0], {}
     for s in (s for s in g.soldas if s.de == x.nome and abs(float(_uni(s.b - s.a)[1])) > 0.99):
         contra = g.peca(s.na).normal
         c = 1000 * float((s.a - origem) @ longo)
         k = 0 if abs(c - lo) < abs(c - hi) else 1
+        if em_bisel and ", na chapa" in s.nome:
+            tangente = -float(contra @ n) / float(contra @ longo) * (1 if k else -1)
+            if math.tan(math.radians(BISEL_MINIMO)) < abs(tangente) <= 1.0:
+                biseis[k] = (0 if longo is u else 1, (lo, hi)[k], math.degrees(math.atan(tangente)))
+                continue
         tira[k] = max(tira[k], x.t * 500 * abs(float(contra @ n)) / max(abs(float(contra @ longo)), 0.05))
     a, b = lo + tira[0], hi - tira[1]
     if b - a < 20.0:
         raise LigacaoInvalida("a mísula é curta demais")
-    return regiao.intersection(box(a, -1e5, b, 1e5) if longo is u else box(-1e5, a, 1e5, b))
+    return regiao.intersection(box(a, -1e5, b, 1e5) if longo is u else box(-1e5, a, 1e5, b)), list(biseis.values())
 
 
-def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco: str) -> tuple:
+def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco: str, em_bisel: bool = False) -> tuple:
     """(origem, u, v, contorno em mm) no sistema da montagem."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -623,13 +630,17 @@ def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco
     origem = np.mean(np.vstack(x.poligonos), axis=0)
     plano = lambda p: [tuple(1000 * float((q - origem) @ e) for e in (u, v)) for q in p]  # noqa: E731
     regiao = unary_union([Polygon(plano(p)).buffer(0) for p in x.poligonos]).buffer(0.001, join_style=2).buffer(-0.001, join_style=2)
-    regiao = _aparar(x, g, regiao, origem, u, v)
+    regiao, biseis = _aparar(x, g, regiao, origem, u, v, em_bisel)
+    if em_bisel and "Mísula, mesa" in x.nome and not biseis:
+        f.avisar(f"A ponta da mesa da mísula ficou no esquadro: o bisel vai de {BISEL_MINIMO:.0f}° a 45°.")
     if regiao.geom_type != "Polygon" or regiao.interiors:
         raise LigacaoInvalida(f"a peça «{x.nome}» não sai de uma chapa só")
     contorno = [(round(a, 3), round(b, 3)) for a, b in regiao.simplify(0.01).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:
         contorno.reverse()
-    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco)
+    lados = list(zip(contorno, (*contorno[1:], contorno[0])))
+    dos_lados = [(next(k for k, (a, b) in enumerate(lados) if max(abs(a[eixo] - onde), abs(b[eixo] - onde)) < 0.05), round(graus, 6)) for eixo, onde, graus in biseis]
+    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=dos_lados)
     return origem, u, v, contorno
 
 
@@ -695,7 +706,7 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
         for x in g.pecas:
             if x.grupo == mef.CHAPA:
                 chaves[x.nome] = _sigla(x.nome, usadas) + s
-                vistas[x.nome] = _chapa(f, chaves[x.nome], x, g, lugar, v["aco"])
+                vistas[x.nome] = _chapa(f, chaves[x.nome], x, g, lugar, v["aco"], v["misula_bisel"])
         _parafusos(f, g, lugar, v, s)
         ids = {VIGA: ia, PILAR if tipo == lm.JOELHO else VIGA + lt.OUTRO: ib}
         _soldas(f, g, chaves, ids, v, not p.portico.parafusada, s)

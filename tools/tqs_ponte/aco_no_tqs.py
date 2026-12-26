@@ -18,6 +18,7 @@ from pathlib import Path
 TIPO_I = 1                             # tipo da seção I no TSECOES (dedução pela tabela do exemplo do TQS)
 E_ACO, G_ACO, POISSON, DILATACAO, PESO_ACO = 2.0e7, 7.7e6, 0.3, 1.2e-5, 7.85         # tf/m² e tf/m³, os do catálogo de materiais do TQS
 MATERIAIS = {"ASTM A36": "ASTM A36 250MPa", "ASTM A572 Gr. 50": "ASTM A572 50 345MPa"}          # os nomes do catálogo do TQS
+CASCATA = re.compile("Comando nao reconhecido|Projeto não gravado|Cálculo de cargas não efetuado|Excedido limite de erros|INDTRE|NNOVIG")
 ESPERA = 600                           # s por programa do TQS
 SEM_CADASTRO = ("edifício em aço: a ponte põe os perfis e os aços nos dados de cada planta ao processar. Se você reprocessar pelo "
                 "gerenciador do TQS, a extração de formas para, porque o edifício não tem o cadastro dos perfis (D-3079)")
@@ -126,7 +127,9 @@ def _rodar(programa: Path, pasta: Path, entrada=subprocess.DEVNULL, saida=subpro
 
 
 def formas(pasta_tqs, plantas: list[str], perfis: list[dict], programas: Path, rodar=_rodar) -> str | None:
-    """As fôrmas de cada planta com as tabelas do aço, no lugar da etapa de plantas do lote. Devolve o erro, ou None."""
+    """As fôrmas planta a planta, no lugar da etapa de plantas do lote, com as tabelas do aço se há perfis. Vai até a última
+    planta e devolve os erros de todas, com o que o TQS diz de cada uma, ou None."""
+    falhas = []
     for planta in plantas:
         pasta = Path(pasta_tqs) / planta
         ldf = pasta / f"{planta}.LDF"
@@ -134,15 +137,21 @@ def formas(pasta_tqs, plantas: list[str], perfis: list[dict], programas: Path, r
         try:
             rodar(programas / "FXEXTME.EXE", pasta)          # sai com código de erro mesmo depois de gravar o LDF
             if not ldf.is_file() or ldf.stat().st_mtime < desde:
-                return f"{planta}: o TQS não gravou o LDF da planta (FXEXTME)"
-            novo = completar_ldf(ldf.read_bytes().decode("cp1252"), perfis)
-            ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
+                falhas.append(f"{planta}: o TQS não gravou o LDF da planta (FXEXTME)")
+                continue
+            if perfis:
+                novo = completar_ldf(ldf.read_bytes().decode("cp1252"), perfis)
+                ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
             lst = pasta / f"{planta}.LST"
             with ldf.open("rb") as entrada, lst.open("wb") as saida:
                 rodar(programas / "FXFORMAS.EXE", pasta, entrada, saida)
         except (OSError, ValueError, subprocess.TimeoutExpired) as falha:
-            return f"{planta}: {falha}"
-        erros = [x.strip() for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
+            falhas.append(f"{planta}: {falha}")
+            continue
+        erros = [" ".join(x.split("ERRO:", 1)[1].split()) for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines()
+                 if "ERRO:" in x]
         if erros:
-            return f"{planta}: o TQS recusou a planta (FXFORMAS): {'; '.join(erros[:5])}"
-    return None
+            # os erros em cascata não dizem a causa: só entram quando não há outro
+            uteis = [x for x in dict.fromkeys(erros) if not CASCATA.match(x)] or erros[:1]
+            falhas.append(f"{planta}: o TQS recusou a planta (FXFORMAS): {'; '.join(uteis[:5])}")
+    return "\n".join(falhas) or None

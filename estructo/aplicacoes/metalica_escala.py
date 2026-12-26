@@ -22,6 +22,7 @@ from estructo.desenho import folha as fl
 from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
+from estructo.modelo import documentos_sob_demanda as sob_demanda
 
 ESCOLHIDA, LUGAR = "escala_escolhida", "lugar"
 MESMO_LUGAR = 300.0              # mm
@@ -38,16 +39,14 @@ def _tipicos(ligacoes, bases) -> dict[str, list]:
     return saida
 
 
-def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
-    """{nome do desenho de agora: escala escolhida}."""
+def escolhidas(edificio, ligacoes, bases, fixos: bool = False) -> dict[str, int]:
+    """{nome do desenho de agora: escala escolhida}. `fixos` (AS.2b): os nomes estão guardados, e a escala segue o nome e não o lugar."""
     tipicos, saida = _tipicos(ligacoes, bases), {}
-    for d in edificio.documentos:
-        dados = d.aplicacao or {}
-        if d.tipo != TIPO or not (n := dados.get(ESCOLHIDA)):
+    for tipo, nome, dados in sob_demanda.campos(edificio.documentos, "tipo", "nome", "aplicacao"):
+        if tipo != TIPO or not (n := (dados or {}).get(ESCOLHIDA)):
             continue
-        nome = d.nome
-        if lugar := dados.get(LUGAR):
-            if not _TIPICO.fullmatch(nome):                    # a cópia de «Salvar como», com outro nome
+        if (lugar := dados.get(LUGAR)) and not (fixos and nome in tipicos):
+            if not _TIPICO.fullmatch(nome or ""):              # a cópia de «Salvar como», com outro nome
                 continue
             perto = min(((math.dist(lugar, p), x) for x, pontos in tipicos.items() for p in pontos), default=(math.inf, ""))
             if perto[0] > MESMO_LUGAR:                         # o nó saiu do modelo

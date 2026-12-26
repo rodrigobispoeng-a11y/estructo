@@ -122,8 +122,10 @@ def faces_da_parte(q) -> list[np.ndarray]:
 
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
-    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
-    pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
+    """A chapa como sai do corte, com o contorno de fora das duas faces. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
+    avanco = {k: c.espessura / 2 * math.tan(math.radians(abs(g))) for k, g in c.biseis}
+    pontos = ps.deslocado([(1000 * x, 1000 * y) for x, y in c.contorno], avanco)
+    em_bisel = [(*pontos[k], *pontos[(k + 1) % len(pontos)], g) for k, g in c.biseis]
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
@@ -145,11 +147,15 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             contorno = [_dec(x - x0, y - y0) for x, y in ks]
             k = contorno.index(min(contorno))
             os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in fs for gx, gy in [girar(x, y)]))
-            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
+            os_biseis = []
+            for x1, y1, x2, y2, g in em_bisel:              # pela outra face, o bisel é o contrário
+                pontas = [_dec(gx - x0, gy - y0) for gx, gy in (girar(espelho * x1, y1), girar(espelho * x2, y2))]
+                os_biseis.append((*(v for q in sorted(pontas) for v in q), round(espelho * g, 1) + 0.0))
+            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos, tuple(sorted(os_biseis)))
             if melhor is None or chave < melhor[0]:
                 melhor = (chave, a, b)
-    (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    (_area, _deitada, contorno, os_furos, os_biseis), a, b = melhor
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA, biseis=os_biseis)
 
 
 def _dec(*v) -> tuple:
@@ -176,6 +182,12 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
     return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.espessura, c.id)
+
+
+def detalhada(p: _Parte, marca: str) -> pd.ParteDetalhada:
+    """A chapa do modelo como a de um detalhe lido."""
+    return pd.ParteDetalhada(pd.CHAPA, p.nome, marca, p.aco, [[tuple(v) for v in f.tolist()] for f in p.faces],
+                             [(*a.tolist(), *d.tolist(), n) for a, d, n in p.furos], [], p.espessura)
 
 
 def _do_conjunto(c) -> list[_Parte]:
@@ -256,7 +268,7 @@ class Soldado:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
-        soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
+        soldas = tuple(sorted((repr(s.peca) + (repr(b) if (b := getattr(s.peca, "biseis", ())) else ""), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
 
     def lugar(self) -> pd.LugarDaPeca:
@@ -480,8 +492,7 @@ class Montagem:
         """O mesmo, como peças já detalhadas, para a cena das vistas e o 3D das pranchas."""
         soltas: dict = {}
         for p in self.lugares_soltos:
-            q = pd.ParteDetalhada(pd.CHAPA, p.nome, marcas[p.chapa], p.aco, [[tuple(v) for v in f.tolist()] for f in p.faces],
-                                  [(*a.tolist(), *d.tolist(), n) for a, d, n in p.furos], [], p.espessura)
+            q = detalhada(p, marcas[p.chapa])
             soltas[p.dono] = pd.PecaDetalhada(q.marca, ps.CHAPA, [q], [pd.LugarDaPeca(elemento_id=p.dono)])
         return pd.DetalhamentoMetalico("Peças do modelo", "", [*(g.peca for _m, g, _s, _p in conjuntos), *soltas.values()], self.parafusos)
 

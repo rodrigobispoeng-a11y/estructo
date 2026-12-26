@@ -152,7 +152,7 @@ def _na_mesa_inclinada(a, b) -> list[Regiao]:
     from shapely.ops import unary_union
     saida = []
     for chapa, perfil, vira in ((a, b, False), (b, a, True)):
-        if chapa.nome or not perfil.secao1:
+        if chapa.nome or not perfil.nome or not perfil.secao1:
             continue
         for j, f in enumerate(chapa.faces):
             n, meio, juntas = _normal(f), f.mean(0), {}

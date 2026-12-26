@@ -14,6 +14,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -29,7 +30,7 @@ DE_FRENTE = 0.995                # cosseno: o furo é perpendicular à chapa
 def _normal(p: np.ndarray) -> np.ndarray:
     """O vetor área do contorno plano."""
     q = p - p[0]
-    return np.cross(q, np.roll(q, -1, 0)).sum(0) / 2
+    return vs.cruz(q, np.concatenate([q[1:], q[:1]])).sum(0) / 2
 
 
 def eixo_do_perfil(faces) -> np.ndarray:
@@ -65,6 +66,8 @@ class ChapaExata:
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
+    # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda. Fora do `repr`, que entra na chave dos conjuntos já numerados
+    biseis: tuple = field(default=(), repr=False)
 
     @property
     def area(self) -> float:
@@ -73,7 +76,8 @@ class ChapaExata:
 
     @property
     def peso(self) -> float:
-        return self.area * self.t * DENSIDADE
+        tirado = sum(math.dist(b[:2], b[2:4]) * self.t * math.tan(math.radians(abs(b[4]))) / 2 for b in self.biseis)       # mm², na média da espessura
+        return (self.area - tirado) * self.t * DENSIDADE
 
     @property
     def pintura(self) -> float:

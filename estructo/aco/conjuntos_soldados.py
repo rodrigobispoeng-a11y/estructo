@@ -56,7 +56,7 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
     faces, vazios = [], []
     for a, b in zip(ss, ss[1:]):
         baixo, alto = -p.h / 2, p.h / 2
-        for r0, r1, v0, v1 in c.recortes:
+        for r0, r1, v0, v1, _raio in c.recortes:
             if r0 <= a + 0.1 and r1 >= b - 0.1:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         novas, aneis = [], []
@@ -69,7 +69,24 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
                 novas += lados
         vazios += [(len(faces) + k, no_lugar(c, inteira, r)) for k, r in aneis]
         faces += [no_lugar(c, inteira, f) for f in novas]
+    for canto, us in () if vazio else cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
+        contorno = [(canto[-1][0], canto[0][1]), *canto]
+        faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f])) for f in vs.prisma(contorno, *us).faces]
     return faces, vazios
+
+
+def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
+    """[([(s, v)] do arco, (u, u) da alma)] de cada recorte com raio."""
+    from estructo.geometria.canto_do_recorte import arco
+    saida, h = [], max(v for _u, v in secao)
+    for a, b, v0, v1, raio in c.recortes:
+        if raio:
+            em_cima = v1 >= h - 0.1
+            nivel = v0 if em_cima else v1
+            us = [u for contorno, _furos in _entre(secao, (), *((-h, nivel) if em_cima else (nivel, h))) for u, v in contorno if abs(v - nivel) < 0.01]
+            dentro, para = (b, 1) if a <= c.s0 + 0.1 else (a, -1)
+            saida.append((arco(dentro, nivel, para, 1 if em_cima else -1, raio), (min(us), max(us))))
+    return saida
 
 
 def no_lugar(c, secao, pontos):
@@ -170,6 +187,8 @@ class _Parte:
     dono: str = ""                                   # id da peça do modelo
     vazios: list = field(default_factory=list)       # [(índice da face, contorno)], da peça lida
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
+    marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
+    solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -181,6 +200,7 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
 
 def _do_conjunto(c) -> list[_Parte]:
     """O perfil e as chapas de uma peça pelos critérios."""
+    from estructo.aco.fabricacao import CANTONEIRA
     o, es, eu, ev = c.origem
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
 
@@ -188,7 +208,8 @@ def _do_conjunto(c) -> list[_Parte]:
         return R @ np.array([f.s, f.u, f.v]) + T, R @ np.array(c.direcao_do_furo(f)), f.d
     faces, vazios = corpo_do_perfil(c)
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
-                    vazios=[(k, a @ R.T + T) for k, a in vazios], curva=None if c.curva is None else (c.curva, T, R))]
+                    vazios=[(k, a @ R.T + T) for k, a in vazios], curva=None if c.curva is None else (c.curva, T, R),
+                    solta=c if c.funcao == CANTONEIRA else None)]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))
@@ -275,7 +296,7 @@ class Soldado:
         """Nos eixos da peça. As chapas são as que a fabricação já conta, sem as medir de novo pelas faces."""
         partes, chapas = [], []
         for x in self.partes:
-            q = pd.ParteDetalhada(x.tipo, x.nome, "", x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
+            q = pd.ParteDetalhada(x.tipo, x.nome, x.marca, x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
                                   [(*((p - self.origem) @ self.R).tolist(), *(d @ self.R).tolist(), *n) for p, d, *n in x.furos], [], x.espessura,
                                   vazios=[(k, [tuple(p) for p in ((v - self.origem) @ self.R).tolist()]) for k, v in x.vazios])
             partes.append(q)
@@ -344,10 +365,11 @@ class Montagem:
         na_trelica = [da_trelica[i] for i in self.furos if i in da_trelica]
         if na_trelica:
             f.avisos.append("parafusos em barras de treliça, contados e sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
-        na_borda = [c.nome for c in self.e.chapas_metalicas if pa.furos_na_borda(self.e, c)]
+        chapas = [c for c in self.e.chapas_metalicas if not c.perfil]
+        na_borda = [c.nome for c in chapas if pa.furos_na_borda(self.e, c)]
         if na_borda:
             f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
-        inclinados += [c.nome for c in self.e.chapas_metalicas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
+        inclinados += [c.nome for c in chapas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
         if soltos:
             f.avisos.append("parafusos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:
@@ -360,7 +382,7 @@ class Montagem:
 
     # -- os conjuntos
     def montar(self) -> None:
-        chapas = {c.id: c for c in self.e.chapas_metalicas}
+        chapas = {c.id: c for c in self.e.chapas_metalicas if not c.perfil}              # o pedaço de perfil já está entre as peças prontas
         partes = {i: _da_chapa(self.e, c) for i, c in chapas.items()}
         self.formas = {i: p.chapa for i, p in partes.items()}
         da_trelica = {b.id: t for t in self.m.trelicas for _k, b in t.barras}
@@ -426,15 +448,17 @@ class Montagem:
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
-        """Os pares de peças de fabricação que as soldas unem. A chapa vai só na peça mais perto dela; o perfil, em cada trecho que chega ali."""
+        """Os pares de peças de fabricação que as soldas unem. A chapa e a cantoneira de ligação vão só na peça mais perto delas; o perfil, em
+        cada trecho que chega ali."""
         saida = []
+        de_uma = {*chapas, *(c.id for c in self.e.chapas_metalicas if c.perfil)}
         for s in self.e.soldas_metalicas:
             for i in s.secundarias if s.uniao != ps.OBRA else ():
                 a, b = ([k for k, (j, _x) in enumerate(nos) if j == quem] for quem in (s.principal, i))
                 pares = sorted((_entre_eixos(_eixo(nos[p][1]), _eixo(nos[q][1])), p, q) for p in a for q in b)
                 if not pares:
                     continue
-                perto = pares[:1] if s.principal in chapas or i in chapas else [x for x in pares if x[0] <= pares[0][0] + MESMO_ENCONTRO]
+                perto = pares[:1] if s.principal in de_uma or i in de_uma else [x for x in pares if x[0] <= pares[0][0] + MESMO_ENCONTRO]
                 saida += [(p, q) for _d, p, q in perto]
         return saida
 
@@ -479,6 +503,10 @@ class Montagem:
             self.m.f.avisos.append("soldas dos conjuntos sem verificação da resistência: confira na calculadora «Ligação metálica» antes de fabricar.")
 
     # -- as marcas
+    def cantoneiras(self) -> list[_Parte]:
+        """As de ligação soldadas nos conjuntos, que têm a marca da solta igual (MET.28d)."""
+        return [p for x in self.soldados for p in x.partes if p.solta is not None]
+
     def marcar(self, marca) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
         """[(marca, geometria, conjuntos iguais, peças)]. `marca`: a de um conjunto (AS.2)."""
         grupos: dict[tuple, list[Soldado]] = {}
@@ -564,7 +592,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
 def espessuras(tipo: str, obj) -> list[float]:
     """mm, das paredes em que se pode soldar."""
     if tipo == ps.CHAPA:
-        return [obj.espessura]
+        return [obj.espessura] if obj.perfil not in pf.catalogo() else [pf.perfil(obj.perfil).tw]
     return [t for n in ps.perfis_da_peca(tipo, obj) if n in pf.catalogo() for t in (pf.perfil(n).tw, pf.perfil(n).tf)]
 
 

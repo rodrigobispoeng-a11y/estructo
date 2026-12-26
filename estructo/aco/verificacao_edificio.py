@@ -61,7 +61,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
-                   **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
+                   **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values())},
                    **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
@@ -1043,7 +1043,7 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
     def comprimida():
         if s.forma == "L" and not dobrado:
             return ba.compressao_por_uma_aba(s, aco, max(lx, ly))
-        if s.forma == "2L":
+        if s.forma in pf.DE_COSTAS:
             quantas = mono.ligacoes_minimas(s, L, lx, ly, True)
             return mono.compressao_composta(s, aco, lx, ly, L / (quantas + 1), quantidade=quantas)
         return m.compressao(s, aco, lx, ly)
@@ -1072,9 +1072,9 @@ def _cb(x, m, a, b) -> float:
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
     """O que a conta do perfil composto supõe entre os dois perfis (D-3501)."""
-    if s.forma == "2L" and (comprimida or tracionada):
+    if s.forma in pf.DE_COSTAS and (comprimida or tracionada):
         n = mono.ligacoes_minimas(s, p.L, p.lx, p.ly, comprimida)
-        return [f"Conta com {n} chapa{'s' if n > 1 else ''} entre as cantoneiras ao longo da barra, soldada{'s' if n > 1 else ''} ou com parafusos "
+        return [f"Conta com {n} chapa{'s' if n > 1 else ''} entre {'as cantoneiras' if s.forma == '2L' else 'os dois U'} ao longo da barra, soldada{'s' if n > 1 else ''} ou com parafusos "
                 "protendidos."] if n else []
     if s.forma in do.CAIXAS:
         maior = do.espacamento_da_solda(s, p.L, p.lx, p.ly, comprimida, tracionada)
@@ -1158,6 +1158,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         c = int(nc.argmax())
         pior.por("Axial com flexão", nc[c], min(nex, ney), "kN", nomes[c], "Flambagem elástica da barra", None, "C.2.2", razao=math.inf)
         return pior, avisos
+    if s.forma == "2UC":
+        avisos.append("Na flexão, os dois U contam soltos, cada um com metade do momento (D-3269).")
     b1x, b1y = (1.0 / (1.0 - nc / ne) for ne in (nex, ney))
     mxa, mya = np.abs(mx) * b1x[:, None], np.abs(my) * b1y[:, None]
     razao_y = mya / r_my.rd if tem_my else np.zeros_like(n)
@@ -1535,7 +1537,7 @@ class Verificador:
             for k in ks:
                 p, aco, _f = self._com(k, "")
                 s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
-                curto = mono.compressao_sem_flambagem(s, aco) if s.forma == "2L" else _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
+                curto = mono.compressao_sem_flambagem(s, aco) if s.forma in pf.DE_COSTAS else _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
                 area, rd0 = area + s.area * aco.fy * 1e3, rd0 + curto.rd
                 r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4))["C"])
                 rd1 = min(rd1, r1.rd)

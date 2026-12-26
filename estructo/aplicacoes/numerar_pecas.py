@@ -107,7 +107,7 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
     from estructo.modelo import comandos as cm
     f = fb.fabricacao(edificio, criterios, do_zero)
     n = f.numeracao
-    obra = md.montar(edificio, criterios, f, do_zero)
+    obra = md.montar(edificio, criterios, f, do_zero=do_zero)
     nomes = obra.nomes if obra is not None else nm.Nomes()
     if not n.linhas and not nomes.grupos:
         raise cm.ComandoRecusado("não há peças de aço para numerar" + ("; as do arquivo IFC já têm a marca delas" if f.marcas else ""))
@@ -202,7 +202,7 @@ def _em_ordem(marcas) -> list[mf.MarcaFixa]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    """As peças a rever, na Central: só da obra já numerada. ACO-04: mudou depois de numerada; ACO-05: sem marca guardada."""
+    """As peças a rever, na Central: só da obra já numerada. ACO-05: mudou depois de numerada; ACO-06: sem marca guardada."""
     from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
     n = mf.da(edificio)
     if n is None or not n.marcas:
@@ -215,14 +215,14 @@ def avisos_da_central(projeto, edificio) -> list:
             continue
         ident = next(iter(_ids(edificio, x.pecas[:1])), None)
         if x.situacao == nu.MUDOU:
-            saida.append(Aviso("ACO-04", AVISO, f"{x.marca} ({x.funcao.lower()}) mudou depois de numerada: reveja a prancha já emitida. O que mudou está em "
+            saida.append(Aviso("ACO-05", AVISO, f"{x.marca} ({x.funcao.lower()}) mudou depois de numerada: reveja a prancha já emitida. O que mudou está em "
                                "«Numerar peças».", ident, ESTRUTURA_METALICA))
         else:
             antes = f"era {', '.join(x.era)}" if x.era else "peça nova"
-            saida.append(Aviso("ACO-05", AVISO, f"{x.marca} ({x.funcao.lower()}) está sem marca guardada ({antes}): use «Numerar peças».", ident,
+            saida.append(Aviso("ACO-06", AVISO, f"{x.marca} ({x.funcao.lower()}) está sem marca guardada ({antes}): use «Numerar peças».", ident,
                                ESTRUTURA_METALICA))
     if chapas:
-        saida.append(Aviso("ACO-06", AVISO, f"chapas a rever em «Numerar peças»: {nu._lista(chapas)}.", None, ESTRUTURA_METALICA))
+        saida.append(Aviso("ACO-07", AVISO, f"chapas a rever em «Numerar peças»: {nu._lista(chapas)}.", None, ESTRUTURA_METALICA))
     return saida
 
 

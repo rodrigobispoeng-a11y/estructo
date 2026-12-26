@@ -1579,7 +1579,9 @@ def _fator_da_altura(res: ResultadoViga):
         return None
     caixa, h = secao_minima(ent)
     bw, largura = ent.alma(caixa / CM) * CM, ent.largura_das_barras(caixa / CM, True) * CM
-    fyd, fcd = pv.fyk / pv.crit.gama_s, pv.fck / pv.crit.gama_c
+    # VI.11g7: o mesmo concreto da `capacidade` (αc, λ e x/d do grupo II em 17.2.2 e 14.6.4.3; ηc em 8.2.10.1)
+    fyd, conc = pv.fyk / pv.crit.gama_s, fx.concreto(pv.fck, pv.crit)
+    sigma = conc.sigma_cd * 10.0                                   # MPa, como o fyd
 
     def fator(barras: list[BarraViga], b: BarraViga, x: float) -> float:
         if b.face != INFERIOR:
@@ -1596,9 +1598,9 @@ def _fator_da_altura(res: ResultadoViga):
         cabem = max(2, int((largura - 2 * pv.cobrimento * CM - 2 * pv.phi_estribo / 10.0 + 2.0) // (phi + 2.0)))
         sobe = sum(k // cabem for k in range(n)) / n * (phi + 2.0) if n else 0.0
         d = h - pv.cobrimento * CM - pv.phi_estribo / 10.0 - b.phi / 20.0 - sobe
-        # a área além do limite x/d = 0,45 (14.6.4.3) não entra na `capacidade`: também não conta aqui
-        limite = 0.8 * 0.45 * d * 0.85 * fcd * bw / fyd
-        braco = d - min(area, limite) * fyd / (0.85 * fcd * bw)
+        # a área além do limite x/d (14.6.4.3) não entra na `capacidade`: também não conta aqui
+        limite = conc.lam * conc.xd_lim * d * sigma * bw / fyd
+        braco = d - min(area, limite) * fyd / (sigma * bw)
         return max(0.0, 1.0 - delta / braco) * min(1.0, limite / area) if braco > 0.0 else 0.0
     return fator
 

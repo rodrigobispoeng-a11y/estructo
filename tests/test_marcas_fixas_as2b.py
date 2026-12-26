@@ -196,7 +196,7 @@ def test_peca_unica_que_muda_e_guarda_a_marca_nao_passa_em_silencio(numerado):
     h.executar(np_.numerar(e, p.criterios))
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     h.executar(cm.alterar(e, v.id, perfil="W 410 × 46,1"))
-    mudou = [a.mensagem.split()[0] for a in np_.avisos_da_central(p, e) if a.codigo == "ACO-04"]
+    mudou = [a.mensagem.split()[0] for a in np_.avisos_da_central(p, e) if a.codigo == "ACO-05"]
     assert "VG3" in mudou
     h.executar(np_.numerar(e, p.criterios))
     velhos = {d.nome for d in e.documentos if d.desatualizado}
@@ -257,14 +257,14 @@ def test_central_so_fala_da_obra_numerada():
     h = cm.Historico(p)
 
     def daqui():
-        return [a for a in av.montar_central(p, e).avisos(origem=av.ESTRUTURA_METALICA) if a.codigo in ("ACO-04", "ACO-05", "ACO-06")]
+        return [a for a in av.montar_central(p, e).avisos(origem=av.ESTRUTURA_METALICA) if a.codigo in ("ACO-05", "ACO-06", "ACO-07")]
     assert not daqui()
     h.executar(np_.numerar(e, p.criterios))
     assert not daqui()
     viga = e.pavimentos[-1].vigas[0]
     h.executar(_mudar_uma(e))
     codigos = {a.codigo for a in daqui()}
-    assert "ACO-05" in codigos and any(a.elemento_id == viga.id and "era VG1" in a.mensagem for a in daqui())
+    assert "ACO-06" in codigos and any(a.elemento_id == viga.id and "era VG1" in a.mensagem for a in daqui())
     assert len({a.chave for a in daqui()}) == len(daqui())
 
 

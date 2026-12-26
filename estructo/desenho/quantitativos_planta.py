@@ -26,6 +26,7 @@ Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747
   da OBRA-3 R02, 08/12/2026: S1 80 × 80 × 40, h0 30 → 3,2 × 0,30 = 0,96 m²); a parte inclinada não leva fôrma;
   com vigas de rigidez, também as laterais delas acima da base (SE.3f2b);
 - bloco e viga alavanca: laterais (perímetro × altura);
+- cálice do pré-moldado: as duas faces do colarinho e as paredes do furo, além da fôrma da fundação (PRE.14b, D-3620);
 - muro e cortina: só o concreto (fôrma pela memória do muro).
 Volume do prisma: V = A·h (área pela fórmula do agrimensor, O'Rourke, Computational Geometry in C, 2ª ed., 1.3).
 """
@@ -206,6 +207,11 @@ def _laterais_da_viga(viga, comprimento: float, lajes, espessuras: dict | None =
 
 def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
     """Fôrma (m²) de uma peça recortada, pelas regras do cabeçalho do módulo."""
+    from estructo.geometria.solidos import Prisma
+    from estructo.geometria.solidos_calice import FundacaoComCalice
+    if isinstance(p, FundacaoComCalice):                  # PRE.14b: a da fundação maciça mais a do cálice
+        macica = Prisma(p.id, p.elemento_id, p.tipo, p.pavimento_id, p.ocorrencia, p.contorno, (), p.z0, p.topo)
+        return p.forma + _forma_da_peca(edificio, macica, lajes, lajes_do_modelo)
     if p.tipo == "Sapata":
         s_ = _sapata(edificio, p.elemento_id)
         if s_ is not None and s_.contorno:

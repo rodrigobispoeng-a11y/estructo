@@ -88,9 +88,11 @@ def test_o_que_nao_cabe_diz_o_motivo(g):  # noqa: F811
 @pytest.mark.parametrize("tipo, pecas, peca, chaves", [
     (lgm.BASE, ("p1",), "CH", {"largura", "comprimento"}), (lgm.SIMPLES, ("v1", "p1"), "CH", {"largura", "altura"}),
     (lgm.TALAS, ("v2",), "TA", {"altura", "colunas", "posicao"}), (lgm.EMENDA_TOPO, ("v2",), "CH", {"largura", "sobra_cima", "sobra_baixo", "posicao"}),
-    (lgm.ENRIJECEDORES, ("v2",), "EN1A", {"largura", "altura", "posicao"})])
+    (lgm.ENRIJECEDORES, ("v2",), "EN1A", {"largura", "altura", "posicao"}),
+    (lgm.REFORCO, ("p3",), "RAA", {"alem_cima", "alem_baixo"})])
 def test_todos_os_tipos_se_puxam(g, tipo, pecas, peca, chaves):  # noqa: F811
-    [x] = fazer(g, tipo, *(getattr(g, n) for n in pecas))
+    acima_do_minimo = {"alem_cima": 200.0, "alem_baixo": 200.0} if tipo == lgm.REFORCO else {}         # o de sempre, 150, já é o mínimo da norma
+    [x] = fazer(g, tipo, *(getattr(g, n) for n in pecas), **acima_do_minimo)
     ed = abrir(g, x, peca)
     assert {a.chave for a in ed.alcas} == chaves
     for a in ed.alcas:                                                                # e a alça anda para onde a chapa vai

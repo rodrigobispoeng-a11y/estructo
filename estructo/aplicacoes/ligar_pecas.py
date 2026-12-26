@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo.barras_metalicas import PILAR
 from estructo.modelo.perfis_metalicos import perfil
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
@@ -16,7 +17,8 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 PRUMO = 0.98                      # seno com a horizontal a partir do qual a peça é pilar para a escolha do tipo
 DEITADA = 0.02
 DE_TRELICA = ("Contraventamento", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")      # pedem chapa de nó
-_NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
+_NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
+             lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
@@ -68,7 +70,8 @@ def _preferidos(pecas) -> tuple[str, ...]:
     postura = [_postura(*p) for p in pecas]
     barras = sum(t == ps.BARRA for t, _o in pecas)
     if len(pecas) == 1:
-        return (lm.BASE,) if pecas[0][0] == ps.PILAR else ()
+        t, o = pecas[0]
+        return (lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ()
     if len(pecas) > 2:
         return (lm.NO, lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA)
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):

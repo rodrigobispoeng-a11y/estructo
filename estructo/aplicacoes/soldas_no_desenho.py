@@ -87,8 +87,11 @@ def _linhas(a, b, s: ps.SoldaMetalica) -> list[tuple]:
     if achado is None:
         return []
     regioes, a, b = achado
+    if any(r.quina is not None for r in regioes):     # a borda inclinada: a linha em que ela toca e, em bisel, a do outro lado da espessura
+        return [(_t(p + d), _t(q + d)) for r in regioes if (k := r.quina) is not None
+                for d in ((0.0 * k.outra, k.outra) if k.em_bisel and s.lados != ps.UM_LADO else (0.0 * k.outra,)) for p, q in k.trechos]
     try:
-        return [(_t(c.a), _t(c.b)) for c in Verificador._cordoes(a, b, s)[0].cordoes]  # noqa: SLF001
+        return [(_t(c.a), _t(c.b)) for c in Verificador.do_contato(a, b, s)[0].cordoes]
     except cd.SemConta:                               # sem conta na verificação, mas a solda existe: o contorno do contato
         return [(_t(r.ponto(p)), _t(r.ponto(q))) for r in regioes for p, q in cd._retas(r.poligono)]  # noqa: SLF001
 

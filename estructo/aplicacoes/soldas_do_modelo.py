@@ -395,6 +395,13 @@ class Verificador:
         if rs[0].quina is not None:
             vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
             return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos)
+        return self.do_contato(a, b, s)
+
+    @staticmethod
+    def do_contato(a, b, s: ps.SoldaMetalica) -> list[cd.Grupo]:
+        """Os cordões das faces que se encostam."""
+        if s.tipo == ps.PARCIAL:
+            raise cd.SemConta("penetração parcial sem a garganta efetiva")
         feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados)
         if s.tipo == ps.TOTAL and any(c.sobreposta for g in feito for c in g.cordoes):
             raise cd.SemConta("penetração total em peças sobrepostas")

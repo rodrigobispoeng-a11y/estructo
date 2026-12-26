@@ -29,6 +29,8 @@ SOBRA_MINIMA = 0.15              # m: a sobra mais estreita que isto se reparte 
 RETALHO = 0.05                   # m: pedaço mais estreito que isto não vira peça
 RECORTE = 0.30                   # m de largura do recorte que a peça vence pendurando-se em igual largura de cada lado (D-3662)
 CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
+ENCOSTADA = 1e-9                 # m
+DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
 DA_BORDA = 0.060                 # m, do lado da peça à primeira fixação
 
 
@@ -353,7 +355,7 @@ def _emendas(os_apoios, S: float, faixa: tuple[float, float], maior: float) -> l
 
 
 def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, object]]:
-    """[(nome, contorno em planta)] dos pilares, das vigas mais altas, das barras e das chapas que atravessam a espessura do piso."""
+    """[(id, contorno em planta)] dos pilares, das vigas mais altas, das barras e das chapas que atravessam a espessura do piso."""
     from shapely.geometry import MultiPoint, Polygon
 
     from estructo.geometria.pecas_de_aco import prismas
@@ -365,10 +367,10 @@ def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, 
         for q in solidos_do_pilar(edificio, p):
             if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2:
                 forma = Polygon(q.contorno)
-                saida.append((p.nome, forma.minimum_rotated_rectangle if isinstance(q, PilarDeAco) else forma))
+                saida.append((p.id, forma.minimum_rotated_rectangle if isinstance(q, PilarDeAco) else forma))
     for pav in edificio.pavimentos:
         for v in pav.vigas:
-            saida += [(v.nome, Polygon(q.contorno)) for q in solidos_da_viga(edificio, v, pav.id) if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2]
+            saida += [(v.id, Polygon(q.contorno)) for q in solidos_da_viga(edificio, v, pav.id) if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2]
     cat = catalogo()
     meia = lambda b: cat[b.perfil].h / 2000 if b.perfil in cat else 0.0
     ids = {b.id: b for b in edificio.barras_metalicas if max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
@@ -378,7 +380,7 @@ def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, 
         if len(dentro) > 2:
             forma = MultiPoint([p[:2] for p in dentro]).minimum_rotated_rectangle
             if forma.geom_type == "Polygon":
-                saida.append(((ids.get(q.id) or chapas[q.id]).nome, forma))
+                saida.append((q.id, forma))
     return saida
 
 
@@ -395,6 +397,8 @@ def _na_espessura(a, b, z0: float, z1: float) -> list:
 def resolver(c, v: dict, edificio) -> Piso:
     from shapely.geometry import Polygon, box
     from shapely.ops import unary_union
+
+    from estructo.modelo import guarda_corpo_no_piso as gcp
     if edificio is None:
         raise ConjuntoInvalido("o piso precisa das vigas do edifício")
     canto, u, A, B = _retangulo(c)
@@ -420,10 +424,14 @@ def resolver(c, v: dict, edificio) -> Piso:
         q = Polygon([s.local(p) for p in c.pontos[k:k + 4]])
         if q.area > 1e-6:
             s.aberturas.append(q)
-    furos = list(s.aberturas)
+    # a abertura encostada na borda do piso ou na junta: sem a folga, o arredondamento deixaria um fio de largura zero entre as duas
+    furos = [q.buffer(ENCOSTADA, join_style=2) for q in s.aberturas]
     minhas = set(c.criadas.values())
-    for _nome, forma in _obstaculos(edificio, minhas, z, z + s.t):
+    dos_guarda_corpos = gcp.pecas_do_edificio(edificio)
+    for ident, forma in _obstaculos(edificio, minhas, z, z + s.t):
         q = Polygon([s.local(p) for p in forma.exterior.coords]).buffer(v["folga_pilar"] / 1000.0, join_style=2)
+        if ident in dos_guarda_corpos:                       # AS.6d
+            q = gcp.abrir_ate_a_abertura(q, s.aberturas, RETALHO)
         if q.intersects(box(0.0, 0.0, S, T)):
             furos.append(q)
     fora = unary_union(furos) if furos else None
@@ -500,8 +508,10 @@ def _avisar(s: Piso, edificio, z: float, retalhos: int) -> None:
 def piso(c, v: dict, edificio) -> _Barras:
     from estructo.geometria.ligacoes_metalicas import Feito
     from estructo.modelo import requadro_piso
+    from estructo.modelo.guarda_corpo_no_piso import rodapes
     from estructo.modelo.ligacoes_modelo import LigacaoInvalida
     s, saida = resolver(c, v, edificio), _Barras()
+    do_guarda_corpo = rodapes(s, edificio) if v["rodape"] else []
     saida.feito = f = Feito()
     f.de_fora = set()
     grade = v["piso"] == cj.DE_GRADE
@@ -512,7 +522,7 @@ def piso(c, v: dict, edificio) -> _Barras:
             f.chapas[p.chave].grade = v["grade"] if grade else ""
             f.chapas[p.chave].xadrez = not grade
             if v["rodape"]:
-                _rodapes(s, v, f, p)
+                _rodapes(s, v, f, p, do_guarda_corpo)
         requadro = requadro_piso.criar(s, v, f, saida, edificio, c)
         fixacoes = _fixar(s, v, f, saida)
         nervuras = "" if grade or v["nervura"] == cj.SEM_NERVURA else _nervurar(s, v, f, saida, edificio)
@@ -532,15 +542,16 @@ def _aberto(forma) -> list:
     return pts if forma.exterior.is_ccw else pts[::-1]
 
 
-def _rodapes(s: Piso, v: dict, f, p: Peca) -> None:
-    """Uma chapa em pé em cada lado da peça que dá para uma abertura, da face de baixo do piso até a altura pedida acima dele."""
+def _rodapes(s: Piso, v: dict, f, p: Peca, do_guarda_corpo=()) -> None:
+    """Uma chapa em pé em cada lado da peça que dá para uma abertura, da face de baixo do piso até a altura pedida acima dele. Onde corre o rodapé de um
+    guarda-corpo (AS.6d) não entra outro."""
     from shapely.geometry import Point
     t, pts = v["t_rodape"] / 1000.0, _aberto(p.forma)
     lados = list(zip(pts, (*pts[1:], pts[0])))
 
     def na_abertura(a, b) -> bool:
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        return any(all(q.exterior.distance(Point(x)) < 1e-4 for x in (a, b, meio)) for q in s.aberturas)
+        return any(all(q.exterior.distance(Point(x)) < 1e-4 for x in (a, b, meio)) for q in s.aberturas) and not any(x.distance(Point(meio)) < DO_OUTRO for x in do_guarda_corpo)
     marcas, feitas = [na_abertura(a, b) for a, b in lados], []
     for k, ((a, b), sim) in enumerate(zip(lados, marcas)):
         L = math.dist(a, b)

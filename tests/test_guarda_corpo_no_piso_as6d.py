@@ -1,0 +1,378 @@
+"""AS.6d: o guarda-corpo por cima do piso metálico, pelas bordas livres e pelas aberturas. As contas de referência estão feitas à mão em cada teste.
+
+O mezanino dos testes tem vigas W 200 × 15,0 na direção y, com a face de cima a 3,000 m; a grade tem 30 mm, e nela se pisa a 3,030 m.
+"""
+from __future__ import annotations
+
+import copy
+
+import pytest
+from shapely.geometry import Polygon, box
+
+from estructo.aco.conjuntos_soldados import sem_contato
+from estructo.cargas import guarda_corpos as gcs
+from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import ERRO, validar
+from estructo.modelo import arquivo_provisorio as arq
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import elementos as el
+from tests.test_macros_metalicas_met20d import _das, _por
+from tests.test_piso_metalico_as6 import CANTOS, COTA, PERFIL, _abertura, _janela, _mezanino, _pecas
+
+ABERTURA = _abertura(1.8, 1.1, 2.7, 1.9)
+PISA = 3.030
+TUBO = 0.0422                                            # do corrimão
+
+
+def _com_piso(*pontos, contorno=False, **v):
+    p, e = _mezanino()
+    if contorno:                                         # as duas bordas sem viga ganham uma
+        for k, y in enumerate((0.0, 4.0)):
+            e.barras_metalicas.append(bm.BarraMetalica(f"BB{k}", inicio=(0.0, y, COTA - 0.10), fim=(6.0, y, COTA - 0.10), perfil=PERFIL, funcao="Barra"))
+    return p, e, _por(e, cj.PISO, [*CANTOS, *pontos], **{"requadro": cj.SEMPRE, **v})
+
+
+def _gc(e, piso, **v):
+    return _por(e, cj.GUARDA_CORPO, base=[piso.id], **v)
+
+
+def _atual(e, c):
+    return next(x for x in e.conjuntos_metalicos if x.id == c.id)
+
+
+def _postes(e, g) -> dict:
+    from estructo.modelo.macros_guarda_corpo import e_montante
+    return {k: b for k, b in _das(e, g).items() if e_montante(k)}
+
+
+def _avisos(e, g) -> str:
+    return " ".join(cj.gerar(g, e.barras_metalicas, **cj.entorno(e)).avisos)
+
+
+def _batem(e, g, piso) -> list:
+    """As peças do piso em que uma peça do guarda-corpo entra, em planta, onde as alturas se cruzam."""
+    chapas, saida = [(x, Polygon([x.ponto(*q)[:2] for q in x.contorno])) for x in _pecas(e, piso).values()], []
+    for q in pa.prismas(e, {*g.barras.values(), *g.criadas.values()}):
+        (x0, y0, z0), (x1, y1, z1) = q.caixa
+        for c, forma in chapas:
+            meia = c.espessura / 2000
+            if z0 < c.origem[2] + meia - 1e-4 and z1 > c.origem[2] - meia + 1e-4 and forma.intersection(box(x0, y0, x1, y1)).area > 1e-6:
+                saida.append((q.id, c.nome))
+    return saida
+
+
+# --- onde ele nasce -------------------------------------------------------------------------------------------------------------------
+def test_altura_do_piso_e_pe_na_viga():
+    _p, e, c = _com_piso()
+    g = _gc(e, c)
+    b = _das(e, g)
+    # 1,10 m do piso ao topo do tubo: 3,030 + 1,100 − 0,0211; o montante nasce no eixo da viga, na face de cima dela (3,000), não na grade
+    assert {round(x.inicio[2], 4) for k, x in b.items() if k.endswith("CM")} == {round(PISA + 1.10 - TUBO / 2, 4)}
+    pe = min(q.caixa[0][2] for q in pa.prismas(e, {x.id for x in _postes(e, g).values()}))
+    assert pe == pytest.approx(COTA, abs=1e-3)
+    assert {round(x.inicio[0], 3) for x in b.values()} == {0.0, 6.0}
+    assert sem_contato(e) == []
+
+
+def test_borda_sem_viga_avisa_e_nao_cria():
+    _p, e, c = _com_piso()
+    g = _gc(e, c)
+    # as bordas de y = 0 e y = 4 têm 6 m cada e nenhuma viga embaixo
+    assert "a borda tem 12,00 m sem viga embaixo" in _avisos(e, g)
+    assert set(g.base) == {c.id, e.pavimentos[1].vigas[0].id, e.pavimentos[1].vigas[-1].id}
+
+
+def test_volta_inteira_em_esquadria_e_soldada_nos_quatro_cantos():
+    _p, e, c = _com_piso(contorno=True)
+    g = _gc(e, c)
+    assert _avisos(e, g) == ""
+    b = _das(e, g)
+    corrimao = [x for k, x in b.items() if k.endswith("CM")]
+    # 2 × (6 + 4) = 20 m, sem ponta solta
+    assert len(corrimao) == 4 and sum(x.comprimento for x in corrimao) == pytest.approx(20.0)
+    cantos = [s for s in e.soldas_metalicas if s.id in g.criadas.values() and s.nome.endswith("SXCM")]
+    assert len(cantos) == 4
+    assert sem_contato(e) == []
+
+
+def test_montantes_a_no_maximo_o_pedido_e_nos_dois_lados_do_canto():
+    _p, e, c = _com_piso(contorno=True)
+    g = _gc(e, c)
+    xs = sorted(x.inicio[0] for x in _postes(e, g).values() if abs(x.inicio[1]) < 1e-6)
+    ys = sorted(x.inicio[1] for x in _postes(e, g).values() if abs(x.inicio[0]) < 1e-6)
+    for lista, L in ((xs, 6.0), (ys, 4.0)):
+        # o primeiro a 15 cm do canto ou além da placa que o aço permite; os vãos iguais ou menores que 1,20 m
+        assert lista[0] <= 0.25 and L - lista[-1] <= 0.25
+        assert max(b - a for a, b in zip(lista, lista[1:])) <= 1.20 + 1e-6
+
+
+def test_abertura_volta_fechada_no_requadro_com_rodape_do_lado_de_quem_anda():
+    _p, e, c = _com_piso(*ABERTURA)
+    g = _gc(e, c, onde=cj.SO_ABERTURAS)
+    # o requadro tem o eixo a meia mesa (50 mm) da borda: 1,75 a 2,75 e 1,05 a 1,95
+    corrimao = [x for k, x in _das(e, g).items() if k.endswith("CM")]
+    assert sorted({round(x.inicio[0], 3) for x in corrimao}) == [1.75, 2.75] and sorted({round(x.inicio[1], 3) for x in corrimao}) == [1.05, 1.95]
+    assert sum(x.comprimento for x in corrimao) == pytest.approx(2 * (1.00 + 0.90))
+    # o rodapé do guarda-corpo substitui o da abertura
+    c = _atual(e, c)
+    assert not [k for k in c.criadas if k[:2] == "PL" and "R" in k]
+    assert len([k for k in g.criadas if "RD" in k]) == 4
+    assert sem_contato(e) == [] and _batem(e, g, c) == []
+
+
+def test_so_bordas_deixa_o_rodape_da_abertura():
+    _p, e, c = _com_piso(*ABERTURA)
+    _gc(e, c, onde=cj.SO_BORDAS)
+    assert [k for k in _atual(e, c).criadas if k[:2] == "PL" and "R" in k]
+
+
+def test_abertura_sem_viga_em_parte_da_borda_nao_ganha_montante_solto():
+    """Abertura de 1,00 a 3,20: as vigas de x = 1,50 e 3,00 passam por ela, e nas bordas longas não há aço de 1,50 a 3,00."""
+    _p, e, c = _com_piso(*_abertura(1.0, 1.1, 3.2, 1.9))
+    g = _gc(e, c, onde=cj.SO_ABERTURAS)
+    assert "a abertura 1 tem 3,50 m sem viga embaixo" in _avisos(e, g)            # 2 × (1,50 + 0,25), do fim do aço ao canto em 3,25
+    assert not [x for x in _postes(e, g).values() if 1.5 < x.inicio[0] < 3.0]
+
+
+def test_abertura_no_piso_em_balanco_nenhum_montante_fora_do_aco():
+    _p, e, c = _com_piso(*ABERTURA, contorno=True)
+    g = _gc(e, c)
+    mesas = [q for q in pa.prismas(e, {x for x in g.base if x != c.id and any(b.id == x for b in e.barras_metalicas)})]
+    faixas = [box(*q.caixa[0][:2], *q.caixa[1][:2]) for q in mesas] + [box(x - 0.05, -0.5, x + 0.05, 4.5) for x in (0.0, 6.0)]
+    for x in _postes(e, g).values():
+        a, b = x.inicio[:2]
+        assert any(f.buffer(1e-4).contains(box(a - 0.025, b - 0.025, a + 0.025, b + 0.025)) for f in faixas), x.nome
+
+
+# --- o piso em volta dele ---------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("piso", [cj.DE_GRADE, cj.DE_XADREZ])
+@pytest.mark.parametrize("fixacao", [cj.EM_CIMA, cj.COM_PLACA])
+def test_o_piso_se_recorta_em_volta_e_nada_se_cruza(piso, fixacao):
+    p, e, c = _com_piso(*ABERTURA, contorno=True, piso=piso)
+    antes = [x.mensagem for x in validar(p) if x.severidade == ERRO]
+    g = _gc(e, c, fixacao=fixacao)
+    c = _atual(e, c)
+    assert _batem(e, g, c) == []
+    assert [x.mensagem for x in validar(p) if x.severidade == ERRO] == antes
+    assert sem_contato(e) == []
+
+
+def test_o_rodape_nao_toma_mais_a_borda_do_piso():
+    """Era o defeito: com o guarda-corpo nas vigas, o rodapé atravessava a espessura do piso e a borda inteira recuava."""
+    _p, e, c = _com_piso()
+    _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    area = sum(Polygon(x.contorno).area for x in _pecas(e, _atual(e, c)).values())
+    # 6 × 4 menos três juntas de 5 mm; na viga cabem cinco montantes (0,15 a 4,85 a cada 1,175; no piso, os de 1,325, 2,50 e 3,675 − 0,50, e os das
+    # pontas), e cada recorte tira até a meia largura de 25 mm mais 15 de folga, por 80
+    cheia = 6 * (4 - 0.015)
+    assert cheia - 6 * 0.040 * 0.080 - 1e-6 <= area < cheia
+
+
+def test_pelas_vigas_sobe_ao_piso():
+    _p, e, c = _com_piso()
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    assert {round(x.inicio[2], 4) for k, x in _das(e, g).items() if k.endswith("CM")} == {round(PISA + 1.10 - TUBO / 2, 4)}
+    # e sem piso fica como era: da face da viga
+    _p, e = _mezanino()
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    assert {round(x.inicio[2], 4) for k, x in _das(e, g).items() if k.endswith("CM")} == {round(COTA + 1.10 - TUBO / 2, 4)}
+
+
+# --- um segue o outro -------------------------------------------------------------------------------------------------------------------
+def test_o_guarda_corpo_segue_o_piso_que_muda_e_desfaz():
+    _p, e, c = _com_piso(*ABERTURA)
+    g = _gc(e, c)
+    antes = copy.deepcopy(e)
+    novo = copy.deepcopy(_atual(e, c))
+    novo.pontos[4:] = _abertura(1.8, 1.1, 2.6, 1.9)                                 # 10 cm mais estreita
+    novo.parametros["piso"] = cj.DE_XADREZ
+    dif = cj.lancar(e, novo)
+    cm.aplicar(e, dif)
+    xs = {round(x.inicio[0], 3) for k, x in _das(e, _atual(e, g)).items() if k.startswith("C") and k.endswith("CM")}
+    assert xs == {1.75, 2.65}
+    t = next(iter(_pecas(e, _atual(e, c)).values())).espessura / 1000
+    assert _das(e, _atual(e, g))["ACM"].inicio[2] == pytest.approx(COTA + t + 1.10 - TUBO / 2)
+    assert _batem(e, _atual(e, g), _atual(e, c)) == []
+    cm.reverter(e, dif)
+    for campo in ("conjuntos_metalicos", "barras_metalicas", "chapas_metalicas", "soldas_metalicas"):
+        assert sorted(getattr(e, campo), key=lambda x: x.id) == sorted(getattr(antes, campo), key=lambda x: x.id)
+
+
+def test_apagar_o_guarda_corpo_fecha_o_piso_e_devolve_o_rodape():
+    _p, e, c = _com_piso(*ABERTURA)
+    antes = {k: x.contorno for k, x in _pecas(e, c).items()}
+    r = {k for k in c.criadas if k[:2] == "PL" and "R" in k}
+    g = _gc(e, c)
+    assert {k: x.contorno for k, x in _pecas(e, _atual(e, c)).items()} != antes
+    cm.aplicar(e, cm.apagar(e, [*g.barras.values(), g.id], propagar=True))
+    c = _atual(e, c)
+    assert {k: x.contorno for k, x in _pecas(e, c).items()} == antes and r <= set(c.criadas)
+    assert not [b for b in e.barras_metalicas if b.funcao == bm.GUARDA_CORPO]
+
+
+def test_apagar_o_piso_leva_o_guarda_corpo_dele():
+    _p, e, c = _com_piso(*ABERTURA)
+    _gc(e, c)
+    pecas = [x.id for x in _pecas(e, _atual(e, c)).values()]
+    todas = [i for i in _atual(e, c).criadas.values() if any(i == q.id for q in e.chapas_metalicas)]
+    cm.aplicar(e, cm.apagar(e, [*todas, *_atual(e, c).barras.values(), c.id], propagar=True))
+    assert pecas and not (e.conjuntos_metalicos or e.barras_metalicas or e.chapas_metalicas or e.parafusos_metalicos or e.soldas_metalicas)
+
+
+def test_copiar_leva_os_dois_ligados():
+    _p, e, c = _com_piso(*ABERTURA)
+    g = _gc(e, c)
+    ids = [*(v.id for v in e.pavimentos[1].vigas), *(p.id for p in e.pilares), *(x.id for x in e.chapas_metalicas), *(b.id for b in e.barras_metalicas)]
+    cm.aplicar(e, cm.copiar(e, [*ids, *cj.inteiros(e, ids)], 0.0, 10.0))
+    piso = next(x for x in e.conjuntos_metalicos if x.tipo == cj.PISO and x.id != c.id)
+    gc = next(x for x in e.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO and x.id != g.id)
+    assert piso.id in gc.base and c.id not in gc.base
+    assert len(gc.barras) == len(g.barras)
+
+
+def test_vai_e_volta_do_arquivo(tmp_path):
+    p, e, c = _com_piso(*ABERTURA)
+    _gc(e, c)
+    arq.salvar(p, tmp_path / "x.json")
+    lido = arq.abrir(tmp_path / "x.json").edificios[0]
+    assert lido.conjuntos_metalicos == e.conjuntos_metalicos and lido.barras_metalicas == e.barras_metalicas
+
+
+def test_refazer_sem_mudar_nada_nao_troca_ids():
+    _p, e, c = _com_piso(*ABERTURA)
+    g = _gc(e, c)
+    b, q = dict(g.barras), dict(_atual(e, c).criadas)
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(_atual(e, g))))
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(_atual(e, c))))
+    assert _atual(e, g).barras == b and _atual(e, c).criadas == q
+
+
+# --- onde ele se interrompe -------------------------------------------------------------------------------------------------------------
+def test_piso_vizinho_no_mesmo_nivel_nao_ganha_guarda_corpo_na_divisa():
+    _p, e = _mezanino()
+    a = _por(e, cj.PISO, [(0.0, 0.0, COTA), (3.0, 0.0, COTA), (3.0, 4.0, COTA), (0.0, 4.0, COTA)])
+    _por(e, cj.PISO, [(3.0, 0.0, COTA), (6.0, 0.0, COTA), (6.0, 4.0, COTA), (3.0, 4.0, COTA)])
+    g = _gc(e, a)
+    assert {round(x.inicio[0], 3) for x in _postes(e, g).values()} == {0.0}
+
+
+def test_a_chegada_da_escada_fica_aberta():
+    _p, e, c = _com_piso(contorno=True)
+    _por(e, cj.ESCADA, [(3.0, -4.0, 0.0), (3.0, 0.0, COTA)])
+    g = _gc(e, c)
+    # a escada de 1,00 m chega em x = 3,00: nada entre as longarinas, de 2,50 a 3,50
+    for k, x in _das(e, g).items():
+        if abs(x.inicio[1]) < 1e-6 and abs(x.fim[1]) < 1e-6:
+            assert max(x.inicio[0], x.fim[0]) <= 2.50 + 1e-6 or min(x.inicio[0], x.fim[0]) >= 3.50 - 1e-6, k
+    assert [x for x in _postes(e, g).values() if abs(x.inicio[1]) < 1e-6]
+
+
+def test_a_escada_lancada_depois_abre_e_apagada_fecha():
+    _p, e, c = _com_piso(contorno=True)
+    g = _gc(e, c)
+    fechado = sorted((b.inicio, b.fim) for b in _das(e, g).values())
+
+    def corrimao() -> float:
+        return sum(x.comprimento for k, x in _das(e, _atual(e, g)).items() if k.endswith("CM"))
+    s = _por(e, cj.ESCADA, [(3.0, -4.0, 0.0), (3.0, 0.0, COTA)])
+    assert corrimao() < 20.0 - 1.0 + 1e-6
+    ids = [*s.barras.values(), *(i for i in s.criadas.values() if any(i == q.id for q in e.chapas_metalicas))]
+    cm.aplicar(e, cm.apagar(e, [*ids, *cj.inteiros(e, ids)], propagar=True))
+    assert s.id not in {x.id for x in e.conjuntos_metalicos}
+    assert sorted((b.inicio, b.fim) for b in _das(e, _atual(e, g)).values()) == fechado
+
+
+def test_braco_do_montante_conta_da_viga():
+    """1,10 m do piso, menos meio corrimão, mais os 30 mm da grade: 1,109 m, com 1,00 kN/m e os montantes do meio a 1,175 m ou menos."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e, c = _com_piso()
+    g = _gc(e, c)
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    linha = next(x for x in r.perfis if x.tipo == bm.GUARDA_CORPO and x.elemento_id in {b.id for b in _postes(e, g).values()})
+    assert linha.comprimento == pytest.approx(1.109, abs=1e-3)
+
+
+def test_o_pilar_que_segue_para_cima_interrompe():
+    _p, e, c = _com_piso(contorno=True)
+    e.barras_metalicas.append(bm.BarraMetalica("PX", inicio=(0.0, 2.0, 0.0), fim=(0.0, 2.0, 6.0), perfil="HP 250 × 62,0", funcao="Barra"))
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(c)))
+    g = _gc(e, _atual(e, c))
+    for k, x in _das(e, g).items():
+        if abs(x.inicio[0]) < 1e-6 and abs(x.fim[0]) < 1e-6:
+            assert not min(x.inicio[1], x.fim[1]) < 2.0 < max(x.inicio[1], x.fim[1]), k
+
+
+def test_dois_no_mesmo_lugar_recusa_e_um_para_cada_coisa_passa():
+    _p, e, c = _com_piso(*ABERTURA)
+    _gc(e, c, onde=cj.SO_BORDAS)
+    with pytest.raises(cm.ComandoRecusado, match="já guarda este piso"):
+        _gc(e, _atual(e, c))
+    _gc(e, _atual(e, c), onde=cj.SO_ABERTURAS, altura=1.30)
+    assert len([x for x in e.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO]) == 2
+    with pytest.raises(cm.ComandoRecusado, match="não tem borda livre nem abertura"):
+        _p, e, c = _com_piso()
+        _gc(e, c, onde=cj.SO_ABERTURAS)
+
+
+# --- cargas -----------------------------------------------------------------------------------------------------------------------------
+def test_o_peso_vai_pelos_montantes_e_a_soma_e_a_das_pecas():
+    from estructo.aco.materiais import PESO_ESPECIFICO
+    from estructo.aco.secoes import secao
+    _p, e, c = _com_piso(*ABERTURA)
+    g = _gc(e, c)
+    pesos = gcs.pesos(e)
+    chapas = {x.id: x for x in e.chapas_metalicas}
+    total = sum(secao(b.perfil).area * b.comprimento for b in _das(e, g).values()) * PESO_ESPECIFICO
+    total += sum(chapas[i].area * chapas[i].espessura / 1000 for i in g.criadas.values() if i in chapas) * PESO_ESPECIFICO
+    assert sum(pesos.values()) == pytest.approx(total, rel=0.01)
+    # cinco montantes em cada viga da borda e dois em cada uma das quatro barras do requadro: 18
+    v = e.pavimentos[1].vigas
+    assert len(_postes(e, g)) == 18
+    assert pesos[v[0].id] == pytest.approx(sum(pesos.values()) * 5 / 18) and pesos[v[-1].id] == pytest.approx(pesos[v[0].id])
+    assert all(pesos[i] == pytest.approx(sum(pesos.values()) * 2 / 18) for i in c.barras.values() if i in pesos) and len(pesos) == 6
+
+
+# --- a abertura encostada na divisa ---------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("y", [1.55, 1.70, 1.80])
+@pytest.mark.parametrize("requadro", [cj.SEMPRE, cj.SEM_REQUADRO])
+def test_abertura_encostada_na_borda_do_piso(y, requadro):
+    """O arredondamento deixava um fio de largura zero entre a abertura e a borda, e o contorno da peça se cruzava."""
+    _p, e = _mezanino()
+    c = _por(e, cj.PISO, [(0.0, 0.0, COTA), (6.0, 0.0, COTA), (6.0, y, COTA), (0.0, y, COTA), *_abertura(1.8, y - 0.4, 2.7, y)], requadro=requadro)
+    formas = [Polygon([x.ponto(*q)[:2] for q in x.contorno]) for x in _pecas(e, c).values()]
+    assert all(f.is_valid for f in formas)
+    # y × 6 menos a abertura de 0,90 × 0,40 e as juntas de 5 mm, que juntas não passam de 40 cm²·m
+    assert 0.0 <= 6 * y - 0.9 * 0.4 - sum(f.area for f in formas) <= 0.005 * (6 + 2 * y) + 1e-6
+
+
+# --- na tela --------------------------------------------------------------------------------------------------------------------------
+def test_na_janela_um_clique_no_piso(qtbot):
+    p, e, c = _com_piso(*ABERTURA)
+    w = _janela(qtbot, p, e)
+    w.usar(cj.GUARDA_CORPO)
+    assert "piso metálico" in w.rotulo_instrucao.text()
+    pecas = {x.id for x in _pecas(e, c).values()}
+    viga = e.pavimentos[1].vigas[0].id
+    w._peca_clicada(viga, False)
+    assert set(w.selecao) == {viga}
+    w._peca_clicada(next(iter(pecas)), False)                            # o piso toma o lugar da viga
+    assert pecas <= set(w.selecao) and viga not in w.selecao
+    assert "18 montantes" in w.painel.resumo.text() and w.quadro.previa
+    w._peca_clicada(viga, False)                                         # e a viga, o do piso
+    assert set(w.selecao) == {viga}
+    w._peca_clicada(next(iter(pecas)), False)
+    assert w.aplicar_macro()
+    g = next(x for x in e.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO)
+    assert g.base[0] == c.id and w.macro is g
+    w.apagar_macro()
+    assert [x.tipo for x in e.conjuntos_metalicos] == [cj.PISO]
+
+
+def test_laje_vizinha_no_mesmo_nivel_interrompe():
+    _p, e, c = _com_piso()
+    e.pavimentos[1].lajes.append(el.Laje(nome="L1", contorno=[(6.0, -0.5), (9.0, -0.5), (9.0, 4.5), (6.0, 4.5)], espessura=0.12))
+    g = _gc(e, c)
+    assert {round(x.inicio[0], 3) for x in _postes(e, g).values()} == {0.0}

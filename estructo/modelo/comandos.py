@@ -2645,7 +2645,14 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
     alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
     n = len(apagados) + len(cubetas) + len(internas)
-    return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    dif = Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    if any(e.tipo == "ConjuntoMetalico" for e in apagados):                       # AS.6d: o piso fecha os recortes do guarda-corpo que saiu
+        from estructo.modelo.guarda_corpo_no_piso import acompanhar
+        try:
+            return acompanhar(edificio, dif)
+        except ComandoRecusado:                    # o piso não se refaz mais (viga apagada): fica como está, e apagar não trava
+            return dif
+    return dif
 
 
 # --- histórico transacional --------------------------------------------------------------------

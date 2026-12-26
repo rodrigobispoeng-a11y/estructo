@@ -126,6 +126,7 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
     from shapely.geometry import LineString, Point, Polygon
 
     from estructo.geometria.solidos import solidos_da_viga, solidos_do_pilar
+    from estructo.modelo.guarda_corpo_no_piso import montantes_do_edificio
     from estructo.modelo.perfis_metalicos import catalogo
     z1 = float(s.O[2])
     z0, cat, saida = z1 - altura, catalogo(), []
@@ -134,6 +135,7 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
     for nome, partes in solidos:
         saida += [(nome, Polygon([s.local(p) for p in q.contorno]).convex_hull, ()) for q in partes
                   if len(q.contorno) > 2 and q.z0 < z1 - 0.001 and q.z1 > z0 + 0.001]
+    minhas = minhas | montantes_do_edificio(edificio)                # AS.6d: em cima das vigas, e refeitos quando o requadro muda
     for b in edificio.barras_metalicas:
         if b.id in minhas or b.perfil not in cat:
             continue

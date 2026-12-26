@@ -486,8 +486,14 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
                 valores["subida"] = cj.PELA_ALTURA
-        return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal,
-                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], valores)
+        base = sorted(self.selecao) if tipo in cj.POR_BARRAS else []
+        if tipo == cj.GUARDA_CORPO and (piso := self._piso_de(base)) is not None:
+            base = [piso.id]
+        return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal, base, valores)
+
+    def _piso_de(self, ids):
+        """AS.6d: o piso metálico de que uma das peças escolhidas faz parte, ou None. A barra do requadro conta como viga."""
+        return next((c for c in self.edificio.conjuntos_metalicos if c.tipo == cj.PISO and set(ids).intersection(c.criadas.values())), None)
 
     def _sugerir_repeticao(self) -> None:
         """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
@@ -646,6 +652,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                     ids |= set(c.barras.values())
             return ids & tercas
         if self.tipo_da_macro == cj.GUARDA_CORPO:
+            if (piso := self._piso_de(ids)) is not None:                                                 # o piso inteiro fica marcado
+                chapas = {q.id for q in self.edificio.chapas_metalicas}
+                return {i for i in piso.criadas.values() if i in chapas}
             vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
             barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
                       math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
@@ -924,7 +933,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             do_clique = self._barras_de_apoio({ident})
             if ident and not do_clique:
                 self.avisar(mc.ESCOLHA.get(self.tipo_da_macro, "Escolha banzos superiores ou vigas de cobertura."))
-            self.definir_selecao(self.selecao - do_clique if do_clique <= self.selecao else self.selecao | do_clique)
+            antes = self.selecao
+            if do_clique and self.tipo_da_macro == cj.GUARDA_CORPO and self._piso_de(do_clique) is not self._piso_de(antes):
+                antes = frozenset()                        # o piso ou as vigas, nunca os dois
+            self.definir_selecao(antes - do_clique if do_clique <= antes else antes | do_clique)
             self._atualizar_previa()
             return
         if ident and self.layers is not None and self.layers.bloqueado(ident):

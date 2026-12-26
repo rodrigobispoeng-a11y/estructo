@@ -30,6 +30,7 @@ def pesos(edificio) -> dict[str, float]:
 def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
     """{id: comprimento, m} das vigas e barras que ainda existem embaixo do guarda-corpo."""
     from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
+    from estructo.modelo.conjuntos_metalicos import no_piso
     from estructo.modelo.macros_guarda_corpo import ids_dos_apoios
     apoios = {}
     for i in sorted(ids_dos_apoios(c, edificio.conjuntos_metalicos)):
@@ -37,7 +38,24 @@ def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
             apoios[i] = barras[i].comprimento
         elif i in vigas:
             apoios[i] = sum(math.dist(p, q) for p, q in zip(vigas[i].pontos, vigas[i].pontos[1:]))
-    return apoios
+    return _pelos_montantes(c, barras, vigas, apoios) if apoios and no_piso(c, edificio.conjuntos_metalicos) else apoios
+
+
+def _pelos_montantes(c, barras: dict, vigas: dict, apoios: dict) -> dict[str, float]:
+    """AS.6d: no piso o guarda-corpo ocupa só um pedaço de cada viga: o peso vai pela conta de montantes, cada um na viga em que nasce."""
+    from estructo.modelo.macros_guarda_corpo import e_montante
+    retas = {i: [(barras[i].inicio, barras[i].fim)] if i in barras else list(zip(vigas[i].pontos, vigas[i].pontos[1:])) for i in apoios}
+
+    def longe(p, a, b) -> float:
+        d = (b[0] - a[0], b[1] - a[1])
+        k = min(1.0, max(0.0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)))
+        return math.dist(p[:2], (a[0] + k * d[0], a[1] + k * d[1]))
+    saida: dict[str, float] = {}
+    for k, i in c.barras.items():
+        if e_montante(k) and i in barras:
+            perto = min(retas, key=lambda v: (round(min(longe(barras[i].inicio, a, b) for a, b in retas[v]), 3), v))
+            saida[perto] = saida.get(perto, 0.0) + 1.0
+    return saida or apoios
 
 
 def soltos(edificio) -> list:

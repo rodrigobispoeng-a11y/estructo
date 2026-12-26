@@ -28,7 +28,7 @@ from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
 
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
-CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.VIGA_SOLDADA: "Soldada", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas",
+CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas",
           lgm.EMENDA_TOPO: "Emenda de topo"}
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.ASSENTO: "ligacao_assento", lgm.SOBRE: "ligacao_sobre",

@@ -41,6 +41,7 @@ LADO_MINIMO = 1.0                    # m: o lado mais curto do contorno é dente
 DENTE = 0.30                         # m, até onde os dentes do contorno se alinham
 TELA_ALEM = 0.30                     # m, da tela além da faixa que a pede
 COSSENO_MINIMO = 0.5
+MESMA_LAJE = 0.01                    # m²: até aqui, a laje de duas repetições é a mesma
 GRUPO = "ligação do piso com o pilar"
 
 
@@ -129,12 +130,16 @@ def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -
 
 def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     piso = dg.Piso(edificio, pav, 1)
+    outros = [dg.Piso(edificio, pav, k) for k in sorted({d.ocorrencia for d in lista} - {1})]
+    if any(x.tudo.symmetric_difference(piso.tudo).area > MESMA_LAJE or [c for _p, c in x.capas] != [c for _p, c in piso.capas] for x in outros):
+        return ArmaduraDoPiso(pav.id, 0.0, piso.fck, avisos=("a laje muda entre as repetições do pavimento, e a armadura do diafragma não foi desenhada: "
+                                                              "separe-as em pavimentos diferentes",))
     capa, valem = min(c for _p, c in piso.capas), [d for d in lista if not d.motivo]
     avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}{f', pedaço {d.pedaco}' if d.pedaco else ''}: {d.motivo}; o aço dessa direção não está no desenho"
               for d in lista if d.motivo]
     if any(not d.ok for d in valem):
         avisos.append("a capa não leva a compressão das juntas: aumente a espessura dela")
-    pilares = _pilares_no_piso(edificio, pav)
+    pilares = dg.secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id)])
     bordas, faltas, ligacoes = (), [], []
     partes = [(k, piso.so(k), [d for d in valem if d.pedaco == k]) for k in sorted({d.pedaco for d in valem})]
     for k, este, deles in partes:
@@ -355,17 +360,6 @@ def _onde(a, b, planta) -> str:
 
 
 # --- ligação com o pilar -------------------------------------------------------------------------------------------------
-def _pilares_no_piso(edificio, pav) -> dict:
-    """{id: contorno em planta} dos pilares que chegam ao piso ou passam por ele, em todas as repetições."""
-    from estructo.geometria.solidos import solidos_do_pilar
-    cotas, saida = [i.cota for i in edificio.instancias_de(pav.id)], {}
-    for q in edificio.pilares:
-        aqui = [p for p in solidos_do_pilar(edificio, q) if any(p.z0 - 0.05 <= z <= p.z1 + 0.05 for z in cotas)]
-        if aqui:
-            saida[q.id] = unary_union([Polygon(p.contorno) for p in aqui])
-    return saida
-
-
 def as_da_ligacao(n: float, v: float, faces: int) -> float:
     """cm², para a força `n` ao longo das barras e `v` de través, com laje em 1 ou 2 faces do pilar."""
     return (abs(n) + abs(v) / (faces * MU_PILAR)) / FYD * 10.0

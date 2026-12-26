@@ -12,6 +12,7 @@ from estructo.lajes import junta_pi as jp
 from estructo.modelo import alveolares as al
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
+from estructo.modelo import pavimento_tipo as pt
 
 LARGURA = 30.40                      # m, da fachada, com meio pilar em cada ponta
 
@@ -75,6 +76,17 @@ def test_laje_pi_sem_capa_e_sem_conector():
     projeto, e, pav = galpao()
     _sem_capa(pav)
     _distancia(projeto, 0.0)
+    assert {d.motivo for d in dg.verificar(projeto, e)} == {dg.SEM_CONECTOR}
+
+
+def test_painel_sem_vizinho_e_junta_com_a_faixa():
+    """Um painel só em cada vão não tem conector: a junta dele com a viga não passa a força. Nem a do painel com a faixa concretada no local."""
+    projeto, e, pav = galpao(xs=(0.0, 2.4, 4.8, 7.2))
+    _sem_capa(pav)
+    assert {d.motivo for d in dg.verificar(projeto, e)} == {dg.SEM_CONECTOR}
+    projeto, e, pav = galpao()
+    _sem_capa(pav)
+    pav.lajes[0].nervura.faixas_moldadas = [[(9.6, 0.2), (9.8, 0.2), (9.8, 7.8), (9.6, 7.8)]]
     assert {d.motivo for d in dg.verificar(projeto, e)} == {dg.SEM_CONECTOR}
 
 
@@ -161,3 +173,25 @@ def test_prancha_dos_pedacos():
         assert max(b.a[0], b.b[0]) < 10.3 or min(b.a[0], b.b[0]) > 19.7
     assert {min(b.a[0], b.b[0]) > 15.0 for b in arm.bordas} == {False, True}
     assert sum("as vigas que ligam a laje ao resto do piso levam até" in a for a in arm.avisos) == 1
+
+
+def test_pilar_parede_que_toca_a_laje():
+    """P1 de 0,40 × 3,00 com o eixo a 0,80 m da laje e a seção dentro dela: segue preso ao piso, e puxa a força."""
+    projeto, e, _pav = galpao()
+    q = next(q for q in e.pilares if q.nome == "P1")
+    q.y = -1.0
+    for lance in q.lances:
+        lance.h = 3.0
+    d = _direcoes(projeto, e, 90)[0]
+    assert not d.motivo and d.pilar == "P1" and d.rd > 60.0 and len(d.por_pilar) == 8 and not d.viga
+
+
+def test_repeticoes_com_laje_diferente():
+    """Duas repetições, a segunda com o vão do meio recortado: a planta é uma só para as duas, e não sai."""
+    projeto, e, pav = galpao()
+    pav.repeticoes = 2
+    lista = dg.verificar(projeto, e)
+    assert dgd.documentos(projeto, e, lista)[0]
+    pav.lajes[1].excecoes[pt.chave(pav.id, 2)] = {"contorno": [(10, 0), (18, 0), (18, 8), (10, 8)]}
+    docs, avisos = dgd.documentos(projeto, e, dg.verificar(projeto, e))
+    assert docs == [] and "muda entre as repetições" in avisos[0]

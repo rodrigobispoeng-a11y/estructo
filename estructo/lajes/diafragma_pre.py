@@ -53,7 +53,7 @@ NA_LAJE = 0.05                       # m, do nó da viga à laje com as vigas de
 FRESTA = 0.0025                      # m, a metade da folga de desenho entre a laje e a viga que se fecha
 TOL = 1e-6
 RIGIDO = "portico_diafragma_mestre_escravo"
-SEM_CONECTOR = "painel π sem capa e sem conector entre as mesas que sirva: a junta não passa a força"
+SEM_CONECTOR = "painel π sem capa com uma junta sem conector que sirva, ou ao lado de faixa concretada ou de viga: ela não passa a força"
 TAU_GRAUTE = 0.10                    # MPa, face muito lisa, a da fôrma metálica (EN 1992-1-1:2004, 10.9.3(12))
 FUNDO_DA_JUNTA = 0.035               # m, da altura do painel que não conta: o graute não chega ao fundo
 GRAUTE, CONECTORES = "graute", "conectores"
@@ -206,11 +206,11 @@ class Lances:
     def __init__(self, edificio, snap):
         self.snap = snap
         self.nomes = {p.id: p.nome for p in edificio.pilares}
-        de_pilar = {*self.nomes, *fazem_de_pilar(edificio)}
+        self.de_pilar = {*self.nomes, *fazem_de_pilar(edificio)}
         offs = {o.id: o.vetor for o in snap.offsets}
         self.barras = []
         for b in snap.barras:
-            if b.tipo == "portico" and b.origem and b.origem[0].elemento_id in de_pilar:
+            if b.tipo == "portico" and b.origem and b.origem[0].elemento_id in self.de_pilar:
                 (p, _i, _oi), (q, _j, _oj) = dp._pontas(snap, b, offs)  # noqa: SLF001
                 if abs(p[2] - q[2]) > TOL:
                     self.barras.append((b, p, q))
@@ -259,7 +259,7 @@ def nos_do_piso(lances: Lances, resultado, caso: str, angulo: float, baixo: floa
         dentro = {no for no in pedaco.nos | {k for k, dono in lances.dono.items() if dono in pedaco.pilares}
                   if (baixo is None or posicao[no].z > baixo) and (cima is None or posicao[no].z <= cima)}
         for viga, x, y, fx, fy, mz in lances.das_vigas(resultado, dentro):
-            if lances.nomes.get(viga):
+            if viga in lances.de_pilar:
                 continue                                  # o lance do pilar já entrou, no corte
             saida.append(NoPiso("", x * t[0] + y * t[1], x * d[0] + y * d[1], 0.0, fx * d[0] + fy * d[1], fx * t[0] + fy * t[1], mz, viga or "viga"))
     for c in snap.cargas_nodais:
@@ -278,6 +278,7 @@ class Pedaco:
     numero: int                      # 1, 2, …; 0: a laje é uma só, com pilar longe dela
     pilares: frozenset
     nos: frozenset                   # escravos dele e os presos a eles por elo rígido
+    motivo: str = ""                 # por que não se verifica
 
 
 def em_pedacos(edificio, snap) -> tuple:
@@ -293,17 +294,21 @@ def em_pedacos(edificio, snap) -> tuple:
             diafragmas.append(d)
             continue
         plantas = Piso(edificio, pav, d.ocorrencia).pedacos
+        secoes = secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id) if i.indice == d.ocorrencia])
         grupos: dict[str, list] = {}
         for no in d.escravos:
             grupos.setdefault(presos.get(no, no), []).append(no)
         onde: dict[int, list] = {k: [] for k in range(len(plantas))}
-        longe = False
+        longe, em_dois = False, {}
         for nos in grupos.values():
             do_pilar = [n for n in nos if n in lances.dono]
             n = posicao[min(do_pilar or nos)]
             distancia, k = min((p.distance(Point(n.x, n.y)), k) for k, p in enumerate(plantas))
-            if distancia <= (ENCOSTA if do_pilar else NA_LAJE):
-                onde[k] += nos
+            pilar = lances.dono.get(n.id, "")
+            tocam = [i for i, p in enumerate(plantas) if pilar in secoes and p.distance(secoes[pilar]) <= NA_LAJE]        # a seção, no pilar-parede
+            if tocam or distancia <= (ENCOSTA if do_pilar else NA_LAJE):
+                onde[k if k in tocam or not tocam else tocam[0]] += nos
+                em_dois.update({i: pilar for i in tocam if len(tocam) > 1})
             else:
                 longe = longe or bool(do_pilar)
         if len(plantas) == 1 and not longe:
@@ -318,7 +323,8 @@ def em_pedacos(edificio, snap) -> tuple:
                 diafragmas.append(replace(d, id=d.id if k == 0 else f"{d.id}.{k + 1}", mestre=mestre, escravos=tuple(sorted(nos))))
             juntos = {presos.get(n, n) for n in nos}
             lista.append(Pedaco(k + 1 if len(plantas) > 1 else 0, frozenset(lances.dono[n] for n in nos if n in lances.dono),
-                                frozenset(nos) | {n for n, r in presos.items() if r in juntos}))
+                                frozenset(nos) | {n for n, r in presos.items() if r in juntos},
+                                f"o {lances.nomes.get(em_dois[k], 'pilar')} encosta em dois pedaços da laje" if k in em_dois else ""))
         pedacos[d.planta_id, d.ocorrencia] = lista
     usados = {d.mestre for d in diafragmas}
     soltos = {d.mestre for d in snap.diafragmas} - usados
@@ -326,6 +332,17 @@ def em_pedacos(edificio, snap) -> tuple:
         return snap, {}
     nos = (*(n for n in snap.nos if n.id not in soltos), *(m for m in mestres if m.id in usados))
     return replace(snap, nos=nos, diafragmas=tuple(diafragmas)), pedacos
+
+
+def secoes_dos_pilares(edificio, cotas) -> dict:
+    """{id: contorno em planta} dos pilares que chegam a uma das cotas ou passam por ela."""
+    from estructo.geometria.solidos import solidos_do_pilar
+    saida = {}
+    for q in edificio.pilares:
+        aqui = [p for p in solidos_do_pilar(edificio, q) if any(p.z0 - 0.05 <= z <= p.z1 + 0.05 for z in cotas)]
+        if aqui:
+            saida[q.id] = unary_union([Polygon(p.contorno) for p in aqui])
+    return saida
 
 
 def _presos(snap) -> dict[str, str]:
@@ -380,14 +397,14 @@ class Piso:
         return x
 
     def trechos(self, conectores: dict) -> list[Trecho | None]:
-        """Das `lajes`, na ordem. `conectores`: {id da laje π sem capa: [(Conector, m)]}, dos painéis com vizinho. None: conector que não serve."""
+        """Das `lajes`, na ordem. `conectores`: {id da laje π sem capa: [(Conector, m)]}, um por painel. None: junta sem conector que sirva."""
         saida = []
         for x, (_p, capa) in zip(self.lajes, self.capas):
             if capa > 0.0:
                 saida.append(Trecho(*resistencias(self.fck, capa)))
             elif al.e_laje_pi(x):
-                deles = conectores.get(x.id, [])
-                saida.append(nos_conectores(deles) if deles else Trecho(math.inf, math.inf, CONECTORES))      # um painel só: não há junta
+                deles = conectores.get(x.id)
+                saida.append(nos_conectores(deles) if deles and not x.nervura.faixas_moldadas else None)
             else:
                 leva = no_graute(self.fck, x.nervura.painel.altura)
                 saida.append(Trecho(leva, leva, GRAUTE))
@@ -508,7 +525,8 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
 
 
 def _conectores_sem_capa(projeto, edificio) -> dict:
-    """{(pavimento, repetição, laje π sem capa): [(Conector ou None, m de junta no mais carregado)]}, dos painéis com vizinho."""
+    """{(pavimento, repetição, laje π sem capa): [(Conector ou None, m de junta no mais carregado)]}, um por painel. O painel sem vizinho não tem conector:
+    a junta dele é com a faixa concretada ou com a viga, e nada a segura."""
     if not any(al.e_laje_pi(x) for p in edificio.pavimentos for x in p.lajes):
         return {}
     from estructo.lajes import paineis_pi as lpi
@@ -519,14 +537,15 @@ def _conectores_sem_capa(projeto, edificio) -> dict:
         x, postos = peca.armado.conector if peca.armado else None, peca.conectores
         trecho = postos.leva / x.v if x and x.v > 0.0 and postos and postos.mudou else None
         for (pav, vez, laje, _i), (_nome, painel) in zip(peca.posicao.ocorrencias, peca.paineis):
-            if painel.vizinho:
-                saida.setdefault((pav, vez, laje), []).append((x, trecho))
+            saida.setdefault((pav, vez, laje), []).append((x if painel.vizinho else None, trecho))
     return saida
 
 
 def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: float, baixo, cima, base: Diafragma, pedaco: Pedaco | None) -> Diafragma:
     if None in trechos:
         return replace(base, motivo=SEM_CONECTOR)
+    if pedaco is not None and pedaco.motivo:
+        return replace(base, motivo=pedaco.motivo)
     if baixo is None:
         return replace(base, motivo="o piso não tem lance de pilar embaixo: a força vai direto à fundação")
     x, forcas, passam = base, {}, []
@@ -584,7 +603,7 @@ def _na_junta(x: Diafragma, t: Trecho, vd: float, v: float) -> Diafragma:
 
     def ordem(junta, dispensa, limite):
         return junta > limite * (1.0 + TOL), junta / dispensa if dispensa > 0.0 else math.inf
-    if math.isinf(t.dispensa) or (x.dispensa > 0.0 or x.junta > 0.0) and ordem(v, t.dispensa, t.limite) <= ordem(x.junta, x.dispensa, x.biela):
+    if (x.dispensa > 0.0 or x.junta > 0.0) and ordem(v, t.dispensa, t.limite) <= ordem(x.junta, x.dispensa, x.biela):
         return x
     falta = t.sem_capa == CONECTORES and v > t.limite * (1.0 + TOL)
     return replace(x, vd=vd, junta=v, dispensa=t.dispensa, biela=t.limite, sem_capa=t.sem_capa, passo=t.passo(v) if falta else 0.0)

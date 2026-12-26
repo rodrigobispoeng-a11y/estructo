@@ -452,6 +452,40 @@ def test_lance_vira_escada():
         "E1: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
 
 
+def test_lance_em_trapezio_tem_a_largura_media():
+    """D-3872: pé de 1,00 m e topo de 0,92 m: a área do contorno, a que o TQS pesa (GREFOR.LST), é (1,00 + 0,92) / 2 × 1,75. Os meios são (0; 0,50) e
+    (1,75; 0,54), e a linha vai na perpendicular aos dois lados, em y = 0,52."""
+    trapezio = ESCADA.replace(" 2 175.0, 0.0", " 2 175.0, 8.0")
+    e, _ = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(trapezio, FATOR))], 25.0)
+    (esc,) = e.pavimentos[0].escadas
+    assert esc.largura == pytest.approx(0.96)
+    assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.52, 1.75, 0.52])
+    aberto = ESCADA.replace(" 2 175.0, 0.0", " 2 175.0, 20.0")                         # 10 cm em 1,00 m: o lance é mesmo torto
+    e, _ = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(aberto, FATOR))], 25.0)
+    assert [c for q in e.pavimentos[0].escadas[0].pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.6])
+
+
+@pytest.mark.parametrize("segunda, ficam", (
+    ("0.18", [0.10]),           # 25 × 0,0875 × cos α (0,8192) = 1,792 kN/m² = 0,1827 tf/m²: os degraus na inclinação
+    ("0.22", [0.10]),           # 25 × 0,0875 = 2,188 kN/m² = 0,2231 tf/m²: os degraus na projeção
+    ("0.15", [0.10, 0.15]),     # outra carga: fica
+    ("0.27", [0.10, 0.27]),
+))
+def test_parcela_dos_degraus_nao_entra_em_dobro(segunda, ficam):
+    """D-3872: o TQS não pesa os degraus do lance; o usuário os lança numa parcela à parte, e o Estructo já os conta no volume."""
+    texto = ESCADA.replace("   LE ADI 0.10\n", f"   LE ADI 0.10\n   LE ADI {segunda}\n")
+    e, avisos = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(texto, FATOR))], 25.0)
+    (esc,) = e.pavimentos[0].escadas
+    assert [c.valor / FATOR for c in esc.cargas] == pytest.approx(ficam, abs=1e-6)
+    assert any("peso dos degraus" in a for a in avisos) == (len(ficam) == 1)
+
+
+def test_parcela_unica_do_tamanho_dos_degraus_fica():
+    """Sem outra parcela não dá para saber se é o revestimento: fica, a favor da segurança."""
+    e, _ = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(ESCADA.replace("ADI 0.10", "ADI 0.20"), FATOR))], 25.0)
+    assert [c.valor / FATOR for c in e.pavimentos[0].escadas[0].cargas] == pytest.approx([0.20], abs=1e-6)
+
+
 def test_espelho_real_pelo_desnivel():
     """T.1b (D-523): LANCE com 7 espelhos nominais de 17,5 cm e desnível 140 cm (DFS): o TQS recalcula o espelho real,
     140 / 7 = 20,0 cm (caso da E1 da OBRA-5: 19 espelhos em 340 cm = 17,89 cm), com aviso."""

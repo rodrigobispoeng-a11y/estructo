@@ -1198,7 +1198,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             cobre = v["cobre"] or _acima(max(60.0, 1.5 * b.largura))
         if 1000 * (b.q.s1 - b.q.s0) < b.t + cobre + 20.0:
             raise LigacaoInvalida(f"{obra.nome(b.ident)} é curta demais para esta chapa")
-        lo, hi = b.ws if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
+        rente = lg.borda_do_tubo(v["perna"] or 0.0) if pf.perfil(b.q.nome).forma in pf.FECHADAS else 0.0
+        lo, hi = (b.ws[0] - rente, b.ws[1] + rente) if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
         cantos = [b.E + x * b.D + y * b.W for x in (b.t, b.t + cobre) for y in (lo, hi)]
         pontos += cantos
         retas.append([b.E + x * b.D + y * b.W for x, y in ((b.t, b.ws[0]), (b.t + cobre + 80, b.ws[0]), (b.t + cobre + 80, b.ws[1]), (b.t, b.ws[1]))])

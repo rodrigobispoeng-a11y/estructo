@@ -223,10 +223,12 @@ def _trelica(p: lt.Parametros) -> dict:
         x = lt.filas_da_barra(s, None)
         return 1000 * (s.yg - x[0] if s.forma == "L" else x[-1] - x[0])
     uma = lambda v: "; ".join(f"{round(x, 3):g}".replace(".", ",") for x in v)  # noqa: E731
-    return {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "prender": lgm.PARAFUSADA, "eixo": lgm.PELO_CG,
-            "recuos": uma(lt.comeco_das_barras(p)), "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
+    comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
+             "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
+    if lt.com_tubos(p):
+        return {**comum, "prender": lgm.SOLDADA, "cobre": p.cobre}
+    return {**comum, "prender": lgm.PARAFUSADA, "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
             "gabaritos": uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
-            "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma),
             **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
 
 

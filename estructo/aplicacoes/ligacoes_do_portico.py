@@ -42,7 +42,7 @@ TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.
 NO_MESMO_PONTO = 0.005           # m, entre as linhas das barras do nó de treliça e a do apoio
 MESMO_ANGULO = 1.0               # graus, entre as barras de nós de treliça que recebem o mesmo detalhe
 NO_CANTO = 0.35                  # m, da outra peça que chega ao mesmo lado do apoio
-DE_TRELICA = ("L", "U", *pf.DE_COSTAS)    # as formas das barras que a calculadora parafusa na chapa de nó
+DE_TRELICA = ("L", "U", *lt.TUBOS, *pf.DE_COSTAS)    # as formas das barras que a calculadora prende na chapa de nó
 SEGUE = 0.05                     # m: o banzo de dois perfis recebe a chapa onde passa inteiro, a mais que isto das pontas
 
 
@@ -62,7 +62,7 @@ class BarraDoNo:
     """Uma barra do nó de treliça como a calculadora a conta (`lt.Diagonal`)."""
     perfil: str
     angulo: float                                    # graus com a perpendicular ao apoio
-    vira: bool = False                               # a quina da cantoneira para baixo
+    vira: bool = False                               # a quina da cantoneira para baixo; o tubo retangular deitado (`lt.Diagonal`)
     atras: bool = False                              # na outra face da chapa, em relação à primeira barra de uma peça só
 
     @property
@@ -253,7 +253,7 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
 
 # --- os nós de treliça (MET.29h, D-3267) --------------------------------------------------------------------------------------
 def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
-    """As cantoneiras e os perfis U, simples ou duplos, que se encontram no eixo de um perfil I ou de um banzo de dois perfis, do mesmo lado dele: uma
+    """As cantoneiras e os perfis U, simples ou duplos, e os tubos que se encontram no eixo de um perfil I ou de um banzo de dois perfis, do mesmo lado dele: uma
     chapa de nó para cada lado."""
     pontas = [(i, q, p, -n) for i in ids if todas[i][0] == ps.BARRA for q in lidas[i][:1] for p, n in gl._pontas(q)]  # noqa: SLF001
     apoios = [(j, q) for j in ids if todas[j][0] != ps.CHAPA for q in lidas[j] if _de_i(q.nome) or _dupla(q.nome)]
@@ -329,7 +329,7 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
 def _virado(x: Lugar) -> Lugar:
     """O mesmo nó visto de cabeça para baixo, como o `lt.Parametros` equivalente."""
     ultima = next((b.atras for b in reversed(x.barras) if b.pecas == 1), False)
-    barras = [BarraDoNo(b.perfil, -b.angulo + 0.0, pf.perfil(b.perfil).forma in ("L", "2L") and not b.vira, b.pecas == 1 and b.atras != ultima) for b in reversed(x.barras)]
+    barras = [BarraDoNo(b.perfil, -b.angulo + 0.0, b.vira if (f := pf.perfil(b.perfil).forma) in lt.TUBOS else f in ("L", "2L") and not b.vira, b.pecas == 1 and b.atras != ultima) for b in reversed(x.barras)]
     pontas = tuple(Ponta(p.peca, p.o, p.X, tuple(-c for c in p.Y), tuple(-c for c in p.Z)) for p in reversed(x.pontas))
     return replace(x, pecas=(x.pecas[0], *reversed(x.pecas[1:])), perfis=(" e ".join(dict.fromkeys(b.perfil for b in barras)), x.perfis[1]), pontas=pontas, barras=tuple(barras))
 
@@ -347,12 +347,15 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         ang = math.degrees(math.atan2(float(d @ Z), float(d @ X)))
         n = math.cos(math.radians(ang)) * Z - math.sin(math.radians(ang)) * X
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
-        encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma != "L" else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
-        erro = "" if abs(encosta @ Y) > math.cos(TORTA) else \
-            f"{q.nome}: gire o perfil para {({'U': 'a alma encostar', 'L': 'a aba encostar'}.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem')} na chapa de nó"
+        encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma not in ("L", "TR") else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
+        tubo, como = forma in lt.TUBOS, {"U": "a alma encostar", "L": "a aba encostar", "TR": "duas faces do tubo ficarem paralelas"}
+        erro = "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
+            f"{q.nome}: gire o perfil para {como.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem'} {'à' if tubo else 'na'} chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v
         vira = forma in ("L", "2L") and (float(outro @ n) > 0) is (forma == "L")
-        saida.append((i, q.nome, ang, vira, None if _dupla(q.nome) else float(encosta @ Y) > 0, erro, d))
+        if forma == "TR":                                    # deitado: a altura fica perpendicular à chapa
+            vira = encosta is v and abs(pf.perfil(q.nome).h - pf.perfil(q.nome).b) > 0.05
+        saida.append((i, q.nome, ang, vira, None if tubo or _dupla(q.nome) else float(encosta @ Y) > 0, erro, d))
     saida.sort(key=lambda x: (-round(x[2], 1), x[1], x[0]))
     primeira = next((x[4] for x in saida if x[4] is not None), None)
     return [(i, BarraDoNo(nome, round(ang, 2) + 0.0, vira, tras not in (None, primeira)), erro, d) for i, nome, ang, vira, tras, erro, d in saida]

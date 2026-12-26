@@ -2,7 +2,9 @@
 import copy
 import math
 import sys
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from shapely.geometry import LineString, Polygon, box
@@ -13,6 +15,7 @@ from estructo.aplicacoes import detalhar, ligacoes_do_pilar
 from estructo.aplicacoes import diafragma_desenho as dgd
 from estructo.aplicacoes import trelicada_desenho as td
 from estructo.desenho import documento as dd
+from estructo.geometria import solidos
 from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import diafragma_pre as dg
 from estructo.modelo.bainhas_da_capa import BainhaDaCapa
@@ -127,6 +130,118 @@ def test_pilar_no_meio_do_piso_passa_a_barra_dos_dois_lados(dois_pisos):
     p2.x, p2.y = (XS[0] + XS[1]) / 2, 4.5
     x = next(x for x in da.do_edificio(projeto, e, lista)[0].ligacoes if x.nome == "P2")
     assert x.passa and x.comprimento == pytest.approx(1.20)
+
+
+def _pilar(e, nome):
+    return next(p for p in e.pilares if p.nome == nome)
+
+
+def test_cada_barra_da_ligacao_ancora_na_laje(dois_pisos):
+    """P1: parede de 1,60 m centrada em y = 9,00; a capa acaba em 9,30. A barra mais alta, com 3 cm e meia bitola, vai a 9,30 − 0,035 = 9,265, em passos de
+    1 cm 9,26; em volta do meio, de 8,74 a 9,26: 54, 67, 80, 93 e 106 cm do canto. Espalhadas nos 1,60, duas das cinco ficariam fora da laje."""
+    _p, e, _l, (piso, _c) = dois_pisos
+    por_nome = {x.nome: x for x in piso.ligacoes}
+    for nome in ("P1", "P5"):
+        assert por_nome[nome].posicoes == pytest.approx([0.54, 0.67, 0.80, 0.93, 1.06])
+    tudo = dg.Piso(e, next(p for p in e.pavimentos if p.id == piso.pavimento_id), 1).tudo
+    for x in piso.ligacoes:
+        q = _pilar(e, x.nome)
+        meio = (x.posicoes[0] + x.posicoes[-1]) / 2
+        for pos in x.posicoes:
+            fora = (0.0, pos - meio) if x.eixo == "u" else (pos - meio, 0.0)
+            barra = LineString([(p[0] + fora[0], p[1] + fora[1]) for p in (x.a, x.b)])
+            secao = Polygon(solidos.solidos_do_pilar(e, q)[0].contorno)
+            assert tudo.contains(barra.difference(secao).buffer(da.COBRIMENTO - 0.001, cap_style=2))
+
+
+def test_secao_que_nao_e_retangular_nao_se_detalha(monkeypatch, dois_pisos):
+    """L de 1,00 × 1,00 com abas de 0,25: a caixa tem 1,00 m² e o pilar 0,4375."""
+    projeto, e, lista, _a = dois_pisos
+    original, p2 = solidos.solidos_do_pilar, _pilar(e, "P2")
+
+    def em_l(edificio, pilar):
+        prismas = original(edificio, pilar)
+        if pilar.id != p2.id:
+            return prismas
+        x, y = p2.x - 0.5, p2.y - 0.5
+        contorno = [(x, y), (x + 1, y), (x + 1, y + 0.25), (x + 0.25, y + 0.25), (x + 0.25, y + 1), (x, y + 1)]
+        return [replace(q, contorno=contorno) for q in prismas]
+    monkeypatch.setattr(solidos, "solidos_do_pilar", em_l)
+    piso = da.do_edificio(projeto, e, lista)[0]
+    assert next(x for x in piso.ligacoes if x.nome == "P2").motivo == "a seção do pilar não é retangular"
+    assert any("P2" in a and "retangular" in a for a in piso.avisos)
+
+
+def test_secao_que_muda_na_repeticao_nao_se_detalha(monkeypatch, dois_pisos):
+    """Um piso em duas cotas, o P2 com 50 × 50 na de baixo e 30 × 30 na de cima: as bainhas de uma sairiam do concreto da outra."""
+    projeto, e, lista, _a = dois_pisos
+    e = copy.deepcopy(e)
+    p2, original = _pilar(e, "P2"), solidos.solidos_do_pilar
+    piso = e.pavimentos[1]
+    instancias = type(e).instancias_de
+    monkeypatch.setattr(type(e), "instancias_de", lambda self, k: [*instancias(self, k), SimpleNamespace(cota=6.0)] if k == piso.id else instancias(self, k))
+
+    def quadrado(lado):
+        return [(p2.x + a * lado / 2, p2.y + b * lado / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+    def dois(edificio, pilar):
+        prismas = original(edificio, pilar)
+        if pilar.id != p2.id:
+            return prismas
+        return [replace(prismas[0], z0=0.0, z1=5.0, contorno=quadrado(0.5)), replace(prismas[0], z0=5.0, z1=9.0, contorno=quadrado(0.3))]
+    monkeypatch.setattr(solidos, "solidos_do_pilar", dois)
+    x = next(x for x in da.do_edificio(projeto, e, lista)[0].ligacoes if x.nome == "P2")
+    assert "muda entre as repetições" in x.motivo and x.bainhas == ()
+
+
+def test_bainha_de_viga_nas_duas_direcoes_sai_com_aviso(dois_pisos):
+    projeto, e, lista, _a = dois_pisos
+    p2 = _pilar(e, "P2").id
+    vigas = {p2: [BainhaDaCapa(p2, 4.475, eixo, 0.25, 0.038, 16.0, "V", 0.25, 1.0, 4.5) for eixo in ("u", "v")]}
+    piso = da.do_edificio(projeto, e, lista, vigas)[0]
+    assert next(x for x in piso.ligacoes if x.nome == "P2").cruza
+    assert any(a.startswith("P2: a bainha da ligação cruza") for a in piso.avisos)
+    so_uma = da.do_edificio(projeto, e, lista, {p2: vigas[p2][1:]})[0]      # a viga em v: a ligação vai em v, ao lado dela
+    assert not next(x for x in so_uma.ligacoes if x.nome == "P2").cruza and not any("cruza" in a for a in so_uma.avisos)
+
+
+def test_braco_com_recuos_diferentes():
+    """Pilar-parede só no P1: em cima o centro das barras fica bem mais longe da borda que embaixo. O braço dos dois lados é h − c1 − c2."""
+    projeto, e = montar()
+    for lance in _pilar(e, "P5").lances:
+        lance.h = 0.50
+    lista = dg.do_modelo(projeto, e)
+    piso = da.do_edificio(projeto, e, lista)[0]
+    d = next(x for x in lista if x.graus == 90 and x.pavimento_id == piso.pavimento_id)
+    cima, baixo = sorted((b for b in piso.bordas if abs(b.a[0] - b.b[0]) > 20.0), key=lambda b: -b.a[1])
+    c1, c2 = (b.recuo + (b.n - 1) * 0.05 / 2 for b in (cima, baixo))
+    assert c1 > c2 + 0.4
+    z = d.md / (d.borda * FYD / 10.0)
+    assert [cima.necessaria, baixo.necessaria] == pytest.approx([d.borda * z / min(z, z / 0.8 - c1 - c2)] * 2, rel=1e-6)
+
+
+def test_canto_reentrante_passa_a_forca_de_uma_fila_para_a_outra():
+    """Recorte de 0,70 m na borda de cima, de x = 8 a 14. A fila do fundo do recorte passa dos dois cantos o traspasse, 0,55, mais o afastamento, 0,70, e a
+    de cima acaba a 3 cm do canto: sobrepõem-se 1,25 m."""
+    planta = Polygon([(0, 0), (22, 0), (22, 9), (14, 9), (14, 8.3), (8, 8.3), (8, 9), (0, 9)])
+    piso = SimpleNamespace(tudo=planta, fck=30.0)
+    lista = [dg.Diafragma("Piso", 1, "90°", graus=90, md=300.0, borda=300.0 / 6.4 / (FYD / 10.0))]
+    bordas, avisos = da._bordas(piso, {}, lista)
+    assert avisos == []
+    fundo = next(b for b in bordas if 8.2 < b.a[1] + b.recuo < 8.4)
+    cima = next(b for b in bordas if b.a[1] > 8.5 and max(b.a[0], b.b[0]) < 9.0)
+    assert max(cima.a[0], cima.b[0]) == pytest.approx(7.97)
+    assert max(cima.a[0], cima.b[0]) - min(fundo.a[0], fundo.b[0]) == pytest.approx(1.25)
+
+
+def test_falha_do_diafragma_aparece_em_todo_tipo(monkeypatch, dois_pisos):
+    projeto, e, _l, _a = dois_pisos
+
+    def falha(*_a, **_k):
+        raise RuntimeError("sem solução")
+    monkeypatch.setattr(dg, "do_modelo", falha)
+    docs, avisos = detalhar.gerar(projeto, e, ("pecas", "diafragma"))
+    assert sum("não calculado (sem solução)" in a for a in avisos) == 2 and not any(d.aplicacao["tipo"] == dgd.APLICACAO for d in docs)
 
 
 def test_tela_so_onde_a_junta_passa(dois_pisos):

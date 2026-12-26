@@ -63,6 +63,7 @@ class Contexto:
     escolha: object = None                # MET.22e: `metalica_desenho.Escolha`; None = a estrutura metálica inteira
     interacao: dict | None = None         # SE.6c: a interação solo-estrutura já calculada para os blocos, que os tubulões reaproveitam
     diafragmas: list | None = None        # PRE.23j: `lajes.diafragma_pre.Diafragma` do global; None = calcular aqui
+    falha_do_diafragma: str = ""
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -707,17 +708,26 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
-def _do_diafragma(ctx, avisos=None) -> list:
-    """PRE.23j: o vento no diafragma da laje de painéis, do global ou calculado agora."""
+def _do_diafragma(ctx, avisos: list) -> list:
+    """PRE.23j: o vento no diafragma da laje de painéis, do global ou calculado agora; a falha sai em `avisos` de cada tipo que o usa."""
     from estructo.lajes import diafragma_pre as dgp
     if ctx.diafragmas is None:
         try:
             ctx.diafragmas = dgp.do_modelo(ctx.projeto, ctx.edificio)
         except Exception as erro:                    # noqa: BLE001 (a prancha do pilar sai sem as bainhas da ligação, com o aviso)
             ctx.diafragmas = []
-            if avisos is not None:
-                avisos.append(f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas nos pilares")
+            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas nos pilares"
+    if ctx.falha_do_diafragma:
+        avisos.append(ctx.falha_do_diafragma)
     return ctx.diafragmas
+
+
+def _pilares_com_diafragma(ctx):
+    avisos: list = []
+    diafragmas = _do_diafragma(ctx, avisos) if ctx.pilares is not None else None
+    docs, mais = _pilares(ctx.projeto, ctx.edificio, ctx.pilares, ctx.detalhe, ctx.pavimentos,
+                          _guardar(ctx, "grelhas") if e_pre_moldado(ctx.edificio) else ctx.grelhas, diafragmas)
+    return docs, [*avisos, *mais]
 
 
 def _pecas_com_diafragma(ctx):
@@ -730,10 +740,14 @@ def _diafragma(ctx):
     """PRE.23j: a planta com a armadura do diafragma de cada pavimento com laje de painéis."""
     from estructo.aplicacoes import diafragma_desenho as dgd
     from estructo.aplicacoes import ligacoes_do_pilar as lp
+    from estructo.modelo import pecas_pre_moldadas as pc
     avisos: list = []
     lista = _do_diafragma(ctx, avisos)
     if not lista:
         return [], avisos
+    com_capa = {p.pavimento_id for p in pc.pecas(ctx.edificio, getattr(ctx.projeto, "criterios", ()) or ()) if p.com_capa}
+    if any(not getattr((ctx.grelhas or {}).get(k), "vigas", None) for k in com_capa):
+        avisos.append("as bainhas da ligação com os pilares podem encontrar as da armadura da capa das vigas: rode o processamento global, que calcula essas barras")
     ocupadas = lp.bainhas_dos_pilares(ctx.projeto, ctx.edificio, ctx.grelhas or {})
     docs, mais = dgd.documentos(ctx.projeto, ctx.edificio, lista, ocupadas, ctx.pavimentos)
     return docs, avisos + mais
@@ -879,8 +893,7 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
                                 ("armadura_pilar", "reserva_tqs_pilar")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos,
-                            _guardar(c, "grelhas") if e_pre_moldado(c.edificio) else c.grelhas, _do_diafragma(c) if c.pilares is not None else None), _chaves_pilares,
+         _pilares_com_diafragma, _chaves_pilares,
          ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},

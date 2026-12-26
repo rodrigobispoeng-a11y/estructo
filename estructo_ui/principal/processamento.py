@@ -2235,6 +2235,14 @@ class ProcessamentoMixin:
             CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
         return self._calculadora_furo_viga
 
+    def abrir_calculadora_vento(self):
+        """VN.1: calculadora de vento em edificações (NBR 6123:2023), com o V0, o terreno e o S3 do edifício aberto. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_vento import CalculadoraVento
+        e = self._edificio_de_trabalho() if self.projeto else None
+        self._calculadora_vento = _mostrar_e_calcular(vigiar_verificacao(
+            CalculadoraVento(calcular_ao_abrir=False, vento=e.vento if e is not None else None)))
+        return self._calculadora_vento
+
     def abrir_calculadora_perfil_metalico(self):
         """MET.5: calculadora de barra de aço laminada, soldada ou tubular (NBR 8800:2024). Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_perfil_metalico import CalculadoraPerfilMetalico

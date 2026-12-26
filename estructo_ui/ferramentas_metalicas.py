@@ -33,7 +33,7 @@ SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", 
                             "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
                             "metalica.posicao", "metalica.curvar",
-                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, AS.1 e AS.4c
+                            "metalica.agrupar", "metalica.desagrupar", "calculadora.vento"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, AS.1, AS.4c e VN.1
 
 
 def fora(ids) -> frozenset[str]:

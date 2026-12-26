@@ -67,3 +67,4 @@ Pendências: a licença de cada candidata é conferida de novo na versão escolh
 | Clipper (C++, cópia do pyclipper 1.3.0.post6 em `nucleo/clipper/`) | 6.4.2 | Boost Software License 1.0 | Sim | Dentro do `estructo_nucleo` (IU.F163); o mesmo código que o pyclipper já traz | Diferença e interseção de polígonos do recorte da edição do 3D no núcleo, iguais às do pyclipper |
 | Rust (compilador e biblioteca padrão) | estável (1.97 no teste) | MIT OR Apache-2.0 | Sim | Só no build | Linguagem do `estructo_nucleo` (ADR-0017) |
 | Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |
+| Sedes dos municípios (`estructo/normas/dados/municipios.csv`, de github.com/kelvins/municipios-brasileiros, dados do IBGE) | dezembro/2026 | MIT, © 2016 Kelvin S. do Prado | Sim | Dado no pacote (`estructo/normas/municipios.py`, VN.7) | V0 pelo município no mapa de isopletas |

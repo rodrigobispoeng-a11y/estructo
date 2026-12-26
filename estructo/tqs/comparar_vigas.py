@@ -425,7 +425,7 @@ def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
             cc = min(max(c, d.x[0]), d.x[-1])
             # VI.10b7 (C1b): com duas ou mais estações dentro do apoio, a soma dos saltos dentro dele (o salto da
             # viga transversal alinhada pela face do pilar fica fora do eixo; a leitura no eixo dava zero)
-            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1, cargas=d.cargas)
+            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1, cargas=d.cargas, no_eixo=getattr(a, "tipo", "") == "viga")
             if r is not None:
                 vals.append(r / gama_f)
                 continue

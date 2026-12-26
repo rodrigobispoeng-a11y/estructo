@@ -41,7 +41,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, so_compatibiliza, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "pilar_nascendo"
@@ -66,6 +66,14 @@ def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=N
         if trechos and (trechos[0].base.pavimento_id, trechos[0].base.indice) == (pavimento_id, ocorrencia):
             saida.append(pilar)
     return saida
+
+
+def apoia_a_planta(edificio, pavimento, pilar, nasce: bool, morre: bool) -> bool:
+    """D-3917: o pilar segura as vigas da planta, como a grelha escolhe os apoios dela. O que nasce em viga ou laje é carga (menos o que
+    pendura a viga); o de compatibilização e o pendurado que morrem ali não apoiam (D-3133, D-3853)."""
+    if nasce:
+        return pilar.nasce_em not in ("Viga", "Laje") or pendura_a_viga(pilar)
+    return not morre or not (so_compatibiliza(pavimento, pilar) or pendurado_na_viga(edificio, pavimento, pilar))
 
 
 def pendurado_na_viga(edificio, pavimento, pilar) -> bool:

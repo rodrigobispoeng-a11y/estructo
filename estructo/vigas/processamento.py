@@ -571,13 +571,25 @@ def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: 
     return esforco, False
 
 
+def regra_das_vigas_soltas(projeto, edificio) -> tuple[float, bool] | None:
+    """D-3917: (distância livre que ainda liga duas vigas, lançamento do Estructo e não lido do TQS), como o pórtico e a grelha as usam;
+    None com o critério desligado."""
+    from estructo import criterios as cr
+
+    def valor(k):
+        return float(cr.valor_efetivo(k, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor)
+    if valor("portico_vigas_sem_contato_soltas") < 0.5:
+        return None
+    return valor("portico_vigas_sem_contato_folga"), valor("vigas_canto_desenhado_liga") >= 0.5
+
+
 def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
                  figuras: list | None = None) -> None:
     """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
     do pavimento (`entrada.figuras_ativas`), calculadas uma vez para a planta (PG.23)."""
     pavimento_id = pav.id
     try:
-        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras, soltas=regra_das_vigas_soltas(projeto, edificio))
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
@@ -923,10 +935,10 @@ def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: float | None = None,
-                      s1: float | None = None) -> tuple[float, str]:
+                      s1: float | None = None, no_eixo: bool = False) -> tuple[float, str]:
     """(Rd em kN, combinação) no apoio em s: a maior reação para cima entre as combinações ELU, pelo equilíbrio do
     trecho sobre o apoio, como `vigas.diagramas.DiagramasViga.reacoes`: com o apoio [s0, s1], a soma dos saltos do
-    cortante dentro dele (`esforcos.reacao_dentro_do_apoio`); senão R = V(s⁺) − V(s⁻), com V = 0 FORA da viga.
+    cortante dentro dele (`esforcos.reacao_dentro_do_apoio`, com o `no_eixo` dela); senão R = V(s⁺) − V(s⁻), com V = 0 FORA da viga.
 
     CAL.11 (11/12/2026): sem o V = 0 fora da viga, na ponta do diagrama a leitura repetia o valor da ponta dos dois
     lados e a reação da viga que TERMINA na outra dava zero: a suspensão (18.3.6) sumia em 50 das 53 vigas apoiadas da
@@ -936,7 +948,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas, no_eixo=no_eixo) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
@@ -971,7 +983,7 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
             recebe = por_nome.get(ap.nome) if ap.tipo == en.VIGA else None
             if recebe is None or recebe is vp:
                 continue
-            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro, s0=ap.s0, s1=ap.s1)
+            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro, s0=ap.s0, s1=ap.s1, no_eixo=True)
             s, _ang = en.posicao_no_eixo(recebe.entrada.eixo, ponto_do_eixo(vp.entrada.eixo, ap.centro))
             saida.setdefault(recebe.viga_id, []).append(am.CargaIndireta(vp.nome, s, rd, vp.entrada.b, vp.entrada.h))
     return saida

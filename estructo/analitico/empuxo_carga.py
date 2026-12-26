@@ -3,7 +3,9 @@
 Regra de repartição medida em duas rodadas-sonda no programa de referência (13/12/2026, EST-EMPUXO-SONDA e SONDA2;
 números no repositório privado), que fecha todos os casos medidos com 3 casas:
 
-1. recebem a carga os pilares cuja seção (a face) fica a até `DISTANCIA_MAXIMA` da linha, de qualquer lado dela;
+1. recebem a carga os pilares cuja seção (a face) fica a até `DISTANCIA_MAXIMA` da linha, de qualquer lado dela, e cuja
+   projeção na linha encosta no trecho carregado (D-4081, OBRA-9: o pilar 0,87 m além da ponta fica de fora, e o que
+   acaba 15 mm antes dela também; o que só encosta na ponta entra). Se nenhum encosta, valem todos os que estão perto;
 2. os elegíveis são ordenados pela projeção do centro na linha;
 3. a largura do pilar interno é a metade da distância (centro a centro) a cada vizinho;
 4. a do pilar de ponta é a metade da distância ao vizinho mais a metade da dimensão do pilar ao longo da linha;
@@ -17,7 +19,8 @@ carga distribuída uniforme e vertical (`_com_cargas` soma só a componente z), 
 concentradas: a barra é dividida em partes de até `PASSO` e cada parte leva a resultante do trapézio dela no centroide
 (resultante e momento exatos em cada parte; Beer e Johnston, *Mechanics of Materials*, cargas distribuídas, 5.3).
 
-Diferença conhecida: na 1ª sonda um pilar com o centro na ponta da linha (e a linha passando por dentro dele) ficou de
+Diferenças conhecidas: numa parede da OBRA-9, a parte do pilar da ponta (circular, com o centro 5 cm além do fim da
+linha) foi somada ao vizinho dele. Na 1ª sonda um pilar com o centro na ponta da linha (e a linha passando por dentro dele) ficou de
 fora na referência; esta regra o inclui (não há caso medido que explique a exclusão)."""
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ from estructo.modelo.ids import ordem_estavel
 DISTANCIA_MAXIMA = 1.00      # m: da face do pilar à linha de empuxo (sonda 2: face a 1,00 entra, a 1,05 não)
 PASSO = 0.50                 # m: tamanho máximo das partes da barra (forças concentradas)
 TOL_DIST = 1e-6
+TOL_PONTA = 0.005            # m: folga para a projeção do pilar encostar na ponta da linha (D-4081)
 
 
 def nome_do_caso(caso: int) -> str:
@@ -92,6 +96,7 @@ def cargas_de_empuxo(edificio, snap: ct.AnalysisSnapshot, diag: list | None = No
             barras[b.origem[0].elemento_id].append((b, (z_no[b.no_i] + z_no[b.no_j]) / 2))
     prismas = {p.id: sol.solidos_do_pilar(edificio, p) for p in sorted(edificio.pilares, key=ordem_estavel)}
     nomes = {p.id: p.nome for p in edificio.pilares}
+    so_no_trecho = next((float(p.valor) for p in snap.parametros if p.chave == "empuxo_pilar_no_trecho"), 0.0) >= 0.5
     saida = []
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         for c in sorted(getattr(pav, "cargas_empuxo", ()) or (), key=ordem_estavel):
@@ -119,7 +124,10 @@ def cargas_de_empuxo(edificio, snap: ct.AnalysisSnapshot, diag: list | None = No
                         continue
                     proj = [(x - xa) * u[0] + (y - ya) * u[1] for x, y in pr.contorno]
                     cx, cy = pg.centroide(pr.contorno)
-                    lista.append(((cx - xa) * u[0] + (cy - ya) * u[1], max(proj) - min(proj), nomes[pid], pid))
+                    encosta = max(proj) >= -TOL_PONTA and min(proj) <= comp + TOL_PONTA
+                    lista.append(((cx - xa) * u[0] + (cy - ya) * u[1], max(proj) - min(proj), nomes[pid], pid, encosta))
+                if so_no_trecho:                                                      # D-4081
+                    lista = [e for e in lista if e[4]] or lista
                 lista.sort(key=lambda e: (round(e[0], 9), e[2]))
                 return {e[3]: w for e, w in zip(lista, larguras([(e[0], e[1]) for e in lista], comp))}
 

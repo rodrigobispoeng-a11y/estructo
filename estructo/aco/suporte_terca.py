@@ -231,10 +231,10 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
     return np.sqrt(normal ** 2 + (vt / total) ** 2 + (va / total) ** 2)
 
 
-def torque(s: Suporte, pontas: Sequence[Ponta], p, a, centro: float) -> np.ndarray:
+def torque(s: Suporte, pontas: Sequence[Ponta], p, a, centro: float, ate_o_eixo: float = 0.0) -> np.ndarray:
     """kN·m que o suporte leva à viga em torno do eixo dela, por combinação, positivo no sentido que leva `a` a tombar a chapa. `centro`: m, do meio da
-    chapa ao centro de cisalhamento da viga, ao longo da terça (D-3777)."""
-    x, z = np.array([q.x for q in pontas]), np.array([s.folga + q.h / 2 for q in pontas])
+    chapa ao centro de cisalhamento da viga, ao longo da terça; `ate_o_eixo`: m, da face que recebe a chapa ao eixo da viga (D-3777)."""
+    x, z = np.array([q.x for q in pontas]), np.array([s.folga + q.h / 2 + ate_o_eixo for q in pontas])
     return (np.asarray(p, float) * (x - centro)).sum(axis=1) + (np.asarray(a, float) * z).sum(axis=1)
 
 
@@ -296,6 +296,11 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
     my = np.abs((p * x).sum(axis=1)) + np.abs((a * braco_a).sum(axis=1))
 
     mx = np.abs((t * braco_t).sum(axis=1)) + excentrico                                    # o que dobra a chapa, na solda
+    # a mesa segura por uma alma só, a do U, recebe a força na alma, fora do meio da chapa (D-3777)
+    fora = [abs(f.almas[0]) if len(f.almas) == 1 else 0.0 for f in faces]
+    da_alma = np.abs(normal) * max(fora, default=0.0)
+    # com a chapa segura pela terça, esse momento passa por ela: junto dos parafusos soma-se ao outro; na solda, fica um ou o outro
+    na_chapa, no_pe = (my, my) if na_mesa else (my + da_alma, np.maximum(my, da_alma))
     livre = max(s.folga + q.h / 2 - (q.parafusos - 1) * q.passo / 2 for q in pontas)       # da solda ao primeiro parafuso
 
     def chapa_sozinha() -> None:
@@ -312,12 +317,12 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
         b1 = 1.0 / (1.0 - comprimida / ne)
         mrd, mrd_forte = w * fy / GAMA_A1 * KN, w_forte * fy / GAMA_A1 * KN
         m, n = b1 * mx, np.maximum(comprimida / nc, tracionada / nt)
-        momentos = m / mrd + my / mrd_forte
+        momentos = m / mrd + na_chapa / mrd_forte
         total = np.where(n >= 0.2, n + 8 / 9 * momentos, n / 2 + momentos)
         anotar(CHAPA, total, 1.0, "", "8800, 5.5.1.2", "Flexão da chapa com a força da terça", lambda k: (
             Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Força ao longo da viga", float(vt[k]), "kN"),
             Passo("Força ao longo da terça", float(va[k]), "kN"), Passo("M fora do plano", float(m[k]), "kN·m"), Passo("Mrd fora do plano", mrd, "kN·m"),
-            Passo("M no plano", float(my[k]), "kN·m"), Passo("Mrd no plano", mrd_forte, "kN·m"), Passo("Nc,rd", nc, "kN"), Passo("Nt,rd", nt, "kN")))
+            Passo("M no plano", float(na_chapa[k]), "kN·m"), Passo("Mrd no plano", mrd_forte, "kN·m"), Passo("Nc,rd", nc, "kN"), Passo("Nt,rd", nt, "kN")))
 
     perna, fw = s.perna, lg.ELETRODOS[s.eletrodo]
     solda_rd = 0.6 * fw * GARGANTA * perna / lg.GAMA_W2 * KN                                 # kN/m, θ = 0
@@ -326,15 +331,15 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
     else:
         n, g = s.nervura, _base(s)
         m = mx + np.abs(normal) * g.yg
-        tensao = (np.abs(normal) / g.area + m * max(abs(v - g.yg) for v in g.y) / g.ix + my * s.largura / 2 / g.iy) / KN
+        tensao = (np.abs(normal) / g.area + m * max(abs(v - g.yg) for v in g.y) / g.ix + na_chapa * s.largura / 2 / g.iy) / KN
         anotar(CHAPA, tensao, fy / GAMA_A1, "MPa", "8800, 5.5.2.3", "Tensão normal na chapa com nervura", lambda k: (
             Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(m[k]), "kN·m"),
-            Passo("M no plano", float(my[k]), "kN·m"), Passo("Área", g.area * 1e4, "cm²"), Passo("Ix", g.ix * 1e8, "cm⁴")))
+            Passo("M no plano", float(na_chapa[k]), "kN·m"), Passo("Área", g.area * 1e4, "cm²"), Passo("Ix", g.ix * 1e8, "cm⁴")))
         # a nervura equilibra o momento com uma força a dois terços do comprimento, que chega a ela pela solda na chapa
         na_nervura = mx / (2 * n.comprimento / 3) / (n.altura - n.canto) / n.quantas                     # kN/m, em cada uma
         anotar(SOLDA_NERVURA, na_nervura / 2, solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda")
         anotar(NERVURA, na_nervura, 0.6 * n.espessura * fy / GAMA_A1 * KN, "kN/m", "8800, 5.4.3", "Cisalhamento junto da solda")
-        _no_chanfro(s, pontas, t, normal, excentrico, my, anotar)
+        _no_chanfro(s, pontas, t, normal, excentrico, na_chapa, anotar)
         for j, q in enumerate(pontas):
             _ate_o_parafuso(s, q, t[:, j], anotar)
     anotar("Cortante na chapa do suporte", np.hypot(vt, va), 0.6 * s.largura * s.espessura * fy / GAMA_A1 * KN, "kN", "8800, 5.4.3")
@@ -349,15 +354,13 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
             Passo("Cordão em cada mesa", entre.solda * 1000, "mm"), Passo("Perna", perna * 1000, "mm"), Passo("M fora do plano", float(mx[k]), "kN·m"),
             Passo("M no plano", float(my[k]), "kN·m")))
     else:
-        anotar(SOLDA, _na_solda(s, normal, mx, my, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
+        anotar(SOLDA, _na_solda(s, normal, mx, no_pe, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
             Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
-            Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
-    # a mesa segura por uma alma só, a do U, recebe a força fora do meio da chapa: mais um momento no plano dela (D-3777)
-    fora = [abs(f.almas[0]) if len(f.almas) == 1 else 0.0 for f in faces]
+            Passo("M no plano", float(no_pe[k]), "kN·m"), Passo("fw", fw, "MPa")))
     na_terca = np.zeros((len(nomes), len(pontas)))
     if not na_mesa:
         rigidez = np.array([1 / q.reserva[2] for q in pontas])                              # duas terças o dividem pela rigidez, 3EI/L
-        na_terca = np.outer(my + np.abs(normal) * max(fora, default=0.0), rigidez / rigidez.sum())
+        na_terca = np.outer(my + da_alma, rigidez / rigidez.sum())
     for f, e in zip(faces, fora, strict=True):
         mrd, mrd_no_plano, nrd = _da_face(f, s, atras, adiante)
         no_plano = my + np.abs(normal) * e if na_mesa else np.zeros(len(nomes))

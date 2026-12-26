@@ -52,6 +52,38 @@ def test_ponta_livre_leva_tudo_ao_outro_lado():
     assert ta.esforcos(500.0, [250.0], [[1.0]], 4.0, 1.0).bimomento[0] == pytest.approx(0.25)         # comprida: T/(2k), sem estourar
 
 
+def _por_elementos(L, onde, m, gj, ei, presos, n=400):
+    """(maior bimomento, maior torção pura) com elementos cúbicos no giro φ e em φ′. `presos`: os graus de liberdade fixos."""
+    h, K, F = L / n, np.zeros((2 * n + 2, 2 * n + 2)), np.zeros(2 * n + 2)
+    kb = ei / h ** 3 * np.array([[12, 6 * h, -12, 6 * h], [6 * h, 4 * h * h, -6 * h, 2 * h * h], [-12, -6 * h, 12, -6 * h], [6 * h, 2 * h * h, -6 * h, 4 * h * h]])
+    kg = gj / (30 * h) * np.array([[36, 3 * h, -36, 3 * h], [3 * h, 4 * h * h, -3 * h, -h * h], [-36, -3 * h, 36, -3 * h], [3 * h, -h * h, -3 * h, 4 * h * h]])
+    for i in range(n):
+        K[2 * i:2 * i + 4, 2 * i:2 * i + 4] += kb + kg
+    for a, t in zip(onde, m, strict=True):
+        F[2 * round(a / h)] += t
+    soltos = [i for i in range(2 * n + 2) if i not in presos]
+    u = np.zeros(2 * n + 2)
+    u[soltos] = np.linalg.solve(K[np.ix_(soltos, soltos)], F[soltos])
+    return max(np.abs((kb @ u[2 * i:2 * i + 4])[[1, 3]]).max() for i in range(n)), gj * np.abs(u[1::2]).max()
+
+
+@pytest.mark.parametrize("m", [(1.0, 1.0), (1.0, -1.0), (0.3, 1.0)])
+def test_por_elementos_finitos(m):
+    """Entre garfos, também com momentos opostos, em que a torção pura é maior no meio; e no balanço, o pior entre empenar livre e não empenar no fixo."""
+    L, gj, ei, onde = 4.0, 3.0, 2.0, (1.0, 3.0)
+    q = ta.esforcos(L, onde, [m], gj, ei)
+    assert (q.bimomento[0], q.puro[0]) == pytest.approx(_por_elementos(L, onde, m, gj, ei, (0, 800)), rel=1e-3)
+    pior = np.max([_por_elementos(L, onde, m, gj, ei, presos) for presos in ((0,), (0, 1))], axis=0)
+    for lugares, solta in ((onde, "j"), ([L - x for x in onde], "i")):
+        q = ta.esforcos(L, lugares, [m], gj, ei, solta)
+        assert (q.bimomento[0], q.puro[0]) == pytest.approx(tuple(pior), rel=1e-3)
+
+
+def test_na_ponta_do_balanco():
+    """Com o suporte na ponta: B = T·tgh(kL)/k no ponto fixo."""
+    assert ta.esforcos(1.0, [1.0], [[1.0]], 4.0, 1.0, "j").bimomento[0] == pytest.approx(math.tanh(2.0) / 2)
+
+
 def test_area_setorial():
     """W 200 × 15,0 (200 × 100 × 5,2): h0 = 194,8, ω = 194,8·100/4 = 4870 mm², S/t = 194,8·100²/16 = 121.750 mm³.
     U laminado de linha média b × h0 com e = 3b²tf/(6b·tf + h0·tw): na ponta da mesa, (b − e)·h0/2; S/t na mesa, h0·(b − e)²/4; na
@@ -111,6 +143,21 @@ def test_flexao_da_terca_no_u_de_pe():
         assert v[st.FACE].passos[2].valor == 0.0
 
 
+def test_a_chapa_e_a_solda_levam_o_momento_que_a_terca_segura():
+    """3 kN na alma do U, a 36 mm do meio da chapa de 75 × 6,3: 0,108 kN·m no plano dela; com 1 kN ao longo da terça, a 110 mm, 0,218 na chapa e 0,110 na
+    solda. O módulo no plano é 6,3·75²/6 = 5906 mm³, e Mrd = 1,3423 kN·m."""
+    def conta(a, **k):
+        ponta = st.Ponta((secao(UE),), 0.0127, "ASTM A307", 2, 0.08, reserva=(0.5, 6.0, 5.0))
+        v = st.verificar(st.Suporte(aco("ASTM A36"), 0.0063, 0.075, 0.18), (ponta,), [[3.0]], [[0.0]], [[a]], ["C1"], mesa=0.075, **k)
+        return [{x.simbolo: x.valor for x in v[nome].passos} for nome in (st.CHAPA, st.SOLDA)], v
+    (chapa, solda), v = conta(0.0, faces=(U75,))
+    assert chapa["M no plano"] == solda["M no plano"] == pytest.approx(0.108) and chapa["Mrd no plano"] == pytest.approx(5906.25 * 250 / 1.1e6)
+    _passos, antes = conta(0.0, gira=True)
+    assert v[st.CHAPA].aproveitamento - antes[st.CHAPA].aproveitamento == pytest.approx(0.108 / 1.34233, rel=1e-4)
+    (chapa, solda), _v = conta(1.0, faces=(U75,))
+    assert (chapa["M no plano"], solda["M no plano"]) == pytest.approx((0.218, 0.110))
+
+
 def test_sem_a_terca_a_mesa_do_u_leva_a_forca_fora_da_alma():
     for v in (_um(1.0), _um(1.0, (0.5, 6.0, 5.0), 1), _um(1.0, (1.0, 6.0, 5.0))):
         assert st.NA_TERCA not in v and v[st.FACE].passos[2].valor == pytest.approx(0.036)
@@ -118,11 +165,13 @@ def test_sem_a_terca_a_mesa_do_u_leva_a_forca_fora_da_alma():
 
 
 def test_momento_que_vai_a_viga():
-    """p = 2 e 1 kN a ∓45 mm e a = 0,5 kN em cada, a 110 mm: −0,09 + 0,045 + 0,11 = 0,065; com o centro de cisalhamento a −60 mm do meio, mais 3·0,06."""
+    """p = 2 e 1 kN a ∓45 mm e a = 0,5 kN em cada, a 110 mm: −0,09 + 0,045 + 0,11 = 0,065; com o centro de cisalhamento a −60 mm do meio, mais 3·0,06;
+    até o eixo da viga, 100 mm abaixo da face, mais 1·0,1."""
     pontas = tuple(st.Ponta((secao(UE),), 0.0127, "ASTM A307", 2, 0.08, x=x) for x in (-0.045, 0.045))
     s = st.Suporte(aco("ASTM A36"), 0.0063, 0.150, 0.18)
     assert st.torque(s, pontas, [[2.0, 1.0]], [[0.5, 0.5]], 0.0) == pytest.approx([0.065])
     assert st.torque(s, pontas, [[2.0, 1.0]], [[0.5, 0.5]], -0.060) == pytest.approx([0.245])
+    assert st.torque(s, pontas, [[2.0, 1.0]], [[0.5, 0.5]], -0.060, 0.100) == pytest.approx([0.345])
 
 
 @pytest.mark.parametrize(("nome", "h", "larg", "ponta", "sinal"), [
@@ -169,7 +218,7 @@ def test_torcao_do_u_entre_os_pilares():
     s = secao(U)
     for n in nos:
         assert (n.trecho.comprimento, n.trecho.onde, n.trecho.solta) == (pytest.approx(6.0), pytest.approx(3.0), "")
-        assert abs(n.trecho.centro) == pytest.approx(s.b / 2 - s.xg - s.x0)
+        assert abs(n.trecho.centro) == pytest.approx(s.b / 2 - s.xg - s.x0) and n.trecho.ate_o_eixo == pytest.approx(0.1)
     q = max(_acha(feitos, sd.TORCAO), key=lambda q: q.aproveitamento)
     valor = {x.simbolo: x.valor for x in q.passos}
     i = nos[0].nomes.index(q.combinacao)

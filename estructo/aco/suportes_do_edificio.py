@@ -56,6 +56,7 @@ class _Trecho:
     solta: str                                   # "i", "j", "ij" ou "": as pontas livres para girar
     sentido: float                               # ±1: do giro que a força `a` positiva dá, em torno do sentido das barras
     centro: float                                # m, do meio da chapa ao centro de cisalhamento da viga, ao longo da terça
+    ate_o_eixo: float                            # m, da face que recebe a chapa ao eixo da viga
 
 
 @dataclass
@@ -331,7 +332,8 @@ class _Leitor:
         if barras and barras[0] > barras[-1]:                       # os suportes do mesmo trecho têm de contar da mesma ponta
             barras, falta, sobra, solta_i, solta_j, inverte = barras[::-1], sobra, falta, solta_j, solta_i, -1.0
         return _Trecho(barras, falta + sobra, falta, ("i" if solta_i else "") + ("j" if solta_j else ""),
-                       inverte * math.copysign(1.0, float(np.cross(altura, x) @ eixo)), centro)
+                       inverte * math.copysign(1.0, float(np.cross(altura, x) @ eixo)), centro,
+                       (s.b * abs(float(u @ altura)) + s.h * abs(float(v @ altura))) / 2)
 
     def _ate_nao_girar(self, viga, no: str, lado) -> tuple[list[str], float, bool]:
         """As barras da viga do nó para esse lado, o comprimento delas e se acabam numa ponta livre."""
@@ -352,7 +354,7 @@ class _Leitor:
         return b.origem[0].elemento_id == viga.origem[0].elemento_id or self.j.funcao(b) == funcao and b.origem[0].motivo == viga.origem[0].motivo
 
     def _nao_gira(self, viga, no: str) -> bool:
-        """Se no nó há vínculo, pilar, mão-francesa que segura a viga ou, no pilar, uma viga: o que impede o giro em torno do eixo. As barras da alma
+        """Se no nó há vínculo, pilar que desce à fundação, mão-francesa que segura a viga ou, no pilar, uma viga: o que impede o giro em torno do eixo. As barras da alma
         da treliça, flexíveis para fora do plano dela, não contam."""
         if no in self.j.apoiados:
             return True
@@ -364,7 +366,7 @@ class _Leitor:
             if abs(eixo[2]) > 0.7:
                 if b.origem[0].motivo == "trecho_viga" or self.j.funcao(b) in QUEM_APOIA:
                     return True
-            elif de_pilar or self.j.funcao(b) == bm.MAO and self.j.mao_segura(b, no):
+            elif de_pilar and self.j._firme(no) or self.j.funcao(b) == bm.MAO and self.j.mao_segura(b, no):
                 return True
         return False
 
@@ -567,7 +569,8 @@ def _torcoes(contas: list[_Conta], leitor: _Leitor, devolve: bool = False) -> di
         for n, r in zip(c.nos, c.contas, strict=True):
             if n.trecho is not None and (n.trecho.barras or n.trecho.solta) and st.NA_TERCA not in r:
                 chapa = _chapa(n, c.opcao[0], leitor.folga, c.opcao[1])
-                m = n.trecho.sentido * st.torque(chapa, n.pontas, n.forcas[:combinacoes, :, 0], n.forcas[:combinacoes, :, 2], n.trecho.centro)
+                m = n.trecho.sentido * st.torque(chapa, n.pontas, n.forcas[:combinacoes, :, 0], n.forcas[:combinacoes, :, 2], n.trecho.centro,
+                                                  n.trecho.ate_o_eixo)
                 if np.abs(m).max() > 1e-3:
                     trechos[(n.trecho.barras, n.trecho.solta)].append((n, r, m))
     for (barras, solta), quais in trechos.items():

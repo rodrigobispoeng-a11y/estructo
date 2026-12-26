@@ -75,8 +75,9 @@ class Feito:
                                                           classe=v["classe"], **k)
 
     def soldar(self, chave: str, principal: str, secundarias, v: dict, uniao: str = ps.FABRICA, lados: str = "") -> None:
-        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, tipo=v["solda"],
-                                              perna=float(v["perna"] or 0.0) if v["solda"] == ps.FILETE else 0.0, lados=lados or v["lados"])
+        tipo = v.get("solda", ps.FILETE)                     # as macros sem a escolha, como as da escada e do guarda-corpo, soldam com filete
+        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, tipo=tipo,
+                                              perna=float(v["perna"] or 0.0) if tipo == ps.FILETE else 0.0, lados=lados or v["lados"])
 
     def cortar(self, ident: str, a, b, n) -> None:
         self.cortes.append((ident, _t(a), _t(b), _t(n)))

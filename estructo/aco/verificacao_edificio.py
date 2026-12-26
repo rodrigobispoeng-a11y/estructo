@@ -647,7 +647,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         t = esf[com_torcao][..., 3]
         por_t, passos = (q := tb.razoes(s, aco, p.L, _exigir(r["MY"]).rd))[:2], q[2]
         corte = sum(np.abs(v[com_torcao]) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
-        momentos = (razao_x + razao_y)[com_torcao]
+        momentos = tb.flexoes(s, aco, razao_x, mxa, razao_y, mya)[com_torcao]
         soma = tb.com_flexao(s, t, por_t, axial[com_torcao], momentos, corte)
         c, k = np.unravel_index(soma.argmax(), soma.shape)
         if soma[c, k] > 0.0:

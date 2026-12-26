@@ -83,6 +83,21 @@ def test_soma_no_tubo_e_na_aberta():
     assert float(tb.com_flexao(i, 1.0, (0.0, 0.9), 0.1, 0.4, 0.3)) == pytest.approx(1.2)
 
 
+def test_flexao_do_i_no_regime_elastico():
+    """Com a torção, o módulo plástico não conta: num HP 250 × 62 com My = 0,9·Wy·fy/γa1 a flexão entra com 0,90, e o bimomento amplia por 1/(1 − 0,90). Na linha da
+    flexão, MRd/(W·fy/γa1) = 1,53 − (1,53 − 0,70)·(11,96 − 9,15)/(23,9 − 9,15) = 1,372, pela mesa semicompacta, e 0,90/1,372 = 0,656. No tubo vale MRd."""
+    from types import SimpleNamespace
+    s, fyd = secao("HP 250 × 62,0"), 345e3 / 1.10
+    x, esf = np.linspace(0.0, 6.0, 9), np.zeros((1, 9, 6))
+    esf[..., 5], esf[..., 3] = 0.9 * s.wy * fyd, 0.05
+    peca = ve._Peca(SimpleNamespace(), "Viga", "HP 250 × 62,0", [], [0.0, 6.0], lx=6.0, ly=6.0, trechos=[(0.0, 6.0)])
+    pior = ve._verificar_peca(peca, A572, ["ELU" + ap.SOMA], x, esf)[0]
+    assert pior[ve.MY].aproveitamento == pytest.approx(0.656, rel=0.01)
+    assert pior[ve.TORCAO].aproveitamento == pytest.approx(0.90 + 10 * 0.05 * tb.na_aberta(s).normal / (fyd / 1e3), rel=1e-3)
+    tubo = secao("TQ 100 × 3,00")
+    assert tb.flexoes(tubo, A572, 0.3, 1e3, 0.2, 1e3) == pytest.approx(0.5)
+
+
 def _aproveitamento(v, nome):
     (k,) = [k for k, p in enumerate(v.pecas) if p.rotulo == nome]
     return next((q for q in v.peca(k).verificacoes if q.nome == ve.TORCAO), None)
@@ -94,7 +109,7 @@ def test_longarina_fina_nao_passa_e_viga_de_alma_de_frente_passa():
     c = _nas_longarinas(e)
     v = _verificador(p, e)
     fina, viga = _aproveitamento(v, "FE1-L2.1"), _aproveitamento(v, "V1")
-    assert fina.aproveitamento > 2.0 and fina.item == "5.5.2.3" and viga.aproveitamento < 0.5
+    assert fina.aproveitamento > 2.0 and fina.item == "5.5.2.3" and viga.aproveitamento < 1.0
     # os dois braços inteiros numa ponta: a soma das forças verticais por 0,100 e das horizontais por 0,0708
     x = v.marinheiros.resolvidas[c.id]
     n = len(x.nomes) // 2
@@ -156,9 +171,22 @@ def test_parede_do_u_a_mao():
     """U 200 × 75 × 4,75. Mesa: balanço 32,75 mm, faixa 50 + 57,31 = 107,31; (1 + 1)·0,03275 + 0,02/2 = 0,0755 kN·m contra 107,31·4,75²/4·345/1,10 = 0,1898.
     Alma: vão 200, faixa 50 + 100 = 150; 2·0,200/4 + 0,02/4 = 0,105 contra 0,2654."""
     s = secao("U 200 × 75 × 4,75")
-    mesa, alma = (ap.parede_do_u((2.0, 0, 0), (0, 0.1, 0.02), s, A572, q, 100.0, 3000.0) for q in (True, False))
+    mesa, alma = (ap.parede_do_u((2.0, 0, 0), (0, 0.1, 0.02), s, A572, q, 100.0, 3000.0, 0.0) for q in (True, False))
     assert mesa.sd == pytest.approx(0.0755) and mesa.rd == pytest.approx(0.1898, rel=1e-3)
     assert alma.sd == pytest.approx(0.105) and alma.rd == pytest.approx(0.2654, rel=1e-3)
+
+
+def test_tensao_do_pilar_na_parede_do_u():
+    """Faixa em fibras, com a tensão n·fy ao longo do pilar na espessura toda: a de través, em cada face, é a raiz de σ² − nσ + n² = 1, e a linha neutra é a que zera a força."""
+    s = secao("U 200 × 75 × 4,75")
+    rd = lambda n: ap.parede_do_u((2.0, 0, 0), (0, 0.1, 0.02), s, A572, True, 100.0, 3000.0, n).rd  # noqa: E731
+    for n in (0.3, 0.5, 0.8, 0.95):
+        puxada, apertada = max(np.roots([1, -n, n * n - 1])), min(np.roots([1, -n, n * n - 1]))
+        z = np.linspace(-1, 1, 200001)
+        neutra = (puxada + apertada) / (puxada - apertada)
+        momento = np.mean(np.where(z > neutra, puxada, apertada) * z) * 2          # sobre o de n = 0
+        assert abs(np.mean(np.where(z > neutra, puxada, apertada))) < 1e-4 and rd(n) / rd(0.0) == pytest.approx(momento, rel=1e-3)
+    assert rd(1.2) == 0.0
 
 
 def test_filetes_no_u():
@@ -179,5 +207,7 @@ def test_no_edificio(perfil, lado, tem):
     _no_pilar(e, lado)
     r = _verificador(p, e).resultado()
     apoio = [x for x in r.perfis if x.nome == "EM1-apoio P1"]
+    if perfil[0] == "T":
+        assert len(apoio[0].verificacoes) >= 5 and "Punção na parede do pilar" in {q.nome for q in apoio[0].verificacoes}
     assert bool(apoio) == tem and any("parede do pilar" in a for a in r.avisos) != tem
     assert any("solda da travessa no pilar" in a for a in r.avisos) != tem

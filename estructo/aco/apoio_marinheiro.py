@@ -43,6 +43,7 @@ class NoPortico:
         self.elementos: set[str] = set()                     # os que a seguram
         self.somados: set[str] = set()                       # os elementos com a força da escada na verificação deles
         self.sem_torcao: dict[str, float] = {}               # nome → kN·m só da escada, nas peças em que a torção fica sem conta
+        self.nas_pontas: dict[str, float] = {}               # nome da viga ou barra → kN·m que chega às ligações das pontas
         self.snap = snap
         macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.MARINHEIRO and c.base]
         if not macros:
@@ -154,6 +155,8 @@ class NoPortico:
                 if p.elemento.id in self.elementos or maior[:3].max() > SEM_FORCA or maior[3:].max() > SEM_MOMENTO:
                     saida[k] = a, b
                     self.somados.add(p.elemento.id)
+                    if torcao > SEM_MOMENTO and p.tipo != "Pilar":
+                        self.nas_pontas[p.elemento.nome] = max(self.nas_pontas.get(p.elemento.nome, 0.0), torcao)
                     # na emenda de dois perfis o empenamento de um passa ao outro, e o limite de cada um deixa de valer
                     if torcao > SEM_MOMENTO and (len({pecas[q].perfil for q in ks}) > 1 or p.elemento.nome in emendadas or not tb.tem_conta(secao(p.perfil))):
                         self.sem_torcao[p.elemento.nome] = max(self.sem_torcao.get(p.elemento.nome, 0.0), torcao)
@@ -269,9 +272,10 @@ def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, linha: float, t1:
             Conferencia("Enrugamento das paredes de lado do pilar", "5.7.4", por_linha, enruga, passos=passos)]
 
 
-def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: float) -> Conferencia:
+def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: float, n: float) -> Conferencia:
     """A travessa soldada na mesa do pilar em U, em balanço da alma até o meio dela, ou nas costas da alma, que vence de mesa a mesa. Cada filete leva metade da força e o
-    binário do momento; o momento de lado flete a parede direto. Faixas como em `mesa_do_u` e `alma_de_frente`."""
+    binário do momento; o momento de lado flete a parede direto. Faixas como em `mesa_do_u` e `alma_de_frente`. A tensão do pilar sobre fy, `n`, atravessa a faixa e tira
+    resistência dela: von Mises em estado plano, (1 − n²)/√(1 − 3n²/4) do momento plástico."""
     f, m = [float(q) for q in f], [float(q) for q in m]
     cada = abs(f[0]) / 2 + 1000 * abs(m[1]) / alto
     if de_mesa:
@@ -281,8 +285,10 @@ def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: 
         vao, t = 1000 * s.h, 1000 * s.tw
         espalha, na_parede = vao / 2, cada * vao / 4e3 + abs(m[2]) / 4
     faixa = min(espalha, alto / 2) + min(espalha, max(ponta - alto / 2, 0.0))
-    return Conferencia("Flexão da parede do pilar", "5.4.2", na_parede, faixa * t * t / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
-        ba.Passo("em cada filete", cada, "kN"), ba.Passo("vão da parede", vao, "mm"), ba.Passo("faixa", faixa, "mm"), ba.Passo("t", t, "mm"), ba.Passo("fy", aco.fy, "MPa")))
+    kn = (1 - n * n) / math.sqrt(1 - 0.75 * n * n) if n < 1.0 else 0.0
+    return Conferencia("Flexão da parede do pilar", "5.4.2", na_parede, kn * faixa * t * t / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
+        ba.Passo("em cada filete", cada, "kN"), ba.Passo("vão da parede", vao, "mm"), ba.Passo("faixa", faixa, "mm"), ba.Passo("t", t, "mm"), ba.Passo("tensão do pilar/fy", n, ""),
+        ba.Passo("kn", kn, ""), ba.Passo("fy", aco.fy, "MPa")))
 
 
 # --- solda da travessa ------------------------------------------------------------------------------------------------
@@ -402,7 +408,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
             if comprida and p.forma == "TR":
                 perfil += parede_do_tubo(F, M, p, aco, de_mesa, comprida, 1000 * trav.tw, alto, min(pontas), tensao)
             elif comprida:
-                perfil.append(parede_do_u(F, M, p, aco, de_mesa, alto, min(pontas)))
+                perfil.append(parede_do_u(F, M, p, aco, de_mesa, alto, min(pontas), tensao))
             return perfil, da_solda
         if f.parafusos:
             from estructo.aco.fabricacao import PARAFUSOS

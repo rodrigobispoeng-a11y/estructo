@@ -294,7 +294,7 @@ def so_reprova(perfis: list, tubo: str, falta) -> list:
     """As fórmulas da parede dos tubos vêm de um guia publicado, mas sem exemplo resolvido que as confira com momento (D-3712): elas reprovam a escada e
     nunca dizem que ela atende. A que passa sai do resultado e vira aviso, com o número. `perfis`: `PerfilVerificado` da escada."""
     def da_parede(v):
-        return v.nome.startswith(("Parede do ", "Punção na parede do "))
+        return v.nome.startswith(("Parede do ", "Punção na parede do ")) and not v.nome.endswith("do pilar")          # a do pilar tem exemplo (D-3814)
 
     def passa(v):
         return da_parede(v) and v.aproveitamento <= 1.0
@@ -523,6 +523,9 @@ def _nos_apoios(edificio, c, x: Resolvida, aco_do_perfil, falta, portico) -> dic
         falta("flecha dos perfis com quem sobe na escada")
         if do_portico.sem_torcao:
             falta(f"torção que ela causa em {', '.join(sorted(do_portico.sem_torcao))}, de até " + f"{max(do_portico.sem_torcao.values()):.2f} kN·m".replace(".", ","))
+        if do_portico.nas_pontas:
+            nome, maior = max(do_portico.nas_pontas.items(), key=lambda q: q[1])
+            falta("ligação rotulada ou sem conta das pontas dos perfis com a torção que ela leva até lá, de até " + f"{maior:.2f} kN·m".replace(".", ",") + f" ({nome})")
         if do_portico.somados & portico.nos_trelicados:
             falta("flambagem do pilar treliçado inteiro com quem sobe na escada")
     soldas = {q.id: q for q in edificio.soldas_metalicas}

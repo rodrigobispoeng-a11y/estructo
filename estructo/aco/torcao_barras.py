@@ -84,6 +84,14 @@ def razoes(s: SecaoAco, aco: Aco, comprimento: float, my_rd: float) -> tuple[flo
     return q.normal / sigma, q.corte / tau, (ba.Passo("a", q.a, "m"), ba.Passo("σ resistente", sigma, "MPa", "5.5.2.3"), ba.Passo("τ resistente", tau, "MPa", "5.5.2.3"))
 
 
+def flexoes(s: SecaoAco, aco: Aco, razao_x, mx, razao_y, my) -> np.ndarray:
+    """Σ MSd/MRd dos dois planos. Na aberta, a tensão é a do regime elástico (5.5.2.3), e o módulo plástico que há em MRd não conta: vale a maior entre a razão e
+    M/(W·fy/γa1)."""
+    if s.forma in TUBOS:
+        return razao_x + razao_y
+    return sum(np.maximum(r, np.abs(m) * GAMA_A1 / (1e3 * w * aco.fy)) for r, m, w in ((razao_x, mx, s.wx), (razao_y, my, s.wy)))
+
+
 def com_flexao(s: SecaoAco, t, por_t: tuple[float, float], axial, momentos, corte) -> np.ndarray:
     """Tubo: axial + momentos + (cortante + torção)², de 5.5.2.2; com até 20 % de TRd, zero: vale a linha sem torção. Aberta: a maior entre as tensões normais somadas,
     que trazem a flambagem nas resistências, e as de cisalhamento somadas, de 5.5.2.3. O empenamento cresce com o giro de 2ª ordem, 1/(1 − soma das outras normais)."""

@@ -69,7 +69,8 @@ def test_longarina_com_quem_sobe_pela_estatica():
     # a torção conta do centro de torção (AS.10f): 100 mm da face até ele na horizontal e, na vertical, 37,5 do meio da mesa à alma mais os 33,3 dele atrás dela
     salto = abs(q[em(a, "dir"), 3] - q[em(a, "esq"), 3])
     fx = {round(float(x.s.ponto(*x.m.nos[n])[1]), 3): x.reacoes[n][caso, 0] for n, (i, _l) in x.m.presos.items() if i == 1}[a]
-    assert salto == pytest.approx(abs(0.100 * f1 + 0.0708 * fx), rel=2e-3) or salto == pytest.approx(abs(0.100 * f1 - 0.0708 * fx), rel=2e-3)
+    # My = z·Fx − x·Fz com o ponto a (−0,100; +0,0708) do centro de torção, abaixo dele: Fx = +fx e Fz = −f1 sobre o perfil giram em sentidos opostos
+    assert salto == pytest.approx(abs(0.0708 * fx - 0.100 * f1), rel=2e-3)
 
 
 def test_pilar_recebe_a_forca_toda():
@@ -196,7 +197,7 @@ def test_x_so_a_tracao():
 
 
 def test_ponta_rotulada_continua_rotulada():
-    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso."""
+    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso na escada (D-3813)."""
     from estructo.aplicacoes import ligacoes_do_portico as lp
     from estructo.modelo import ligacoes_projeto as lgp
     p, e = _galpao(2)
@@ -384,7 +385,8 @@ def test_linhas_do_apoio_e_avisos():
     apoios = {x.nome: x for x in r.perfis if "-apoio " in x.nome}
     assert len(apoios) == 4 and "EM1-apoio V1" in apoios and all(x.verificacoes for x in apoios.values())
     avisos = [a for a in r.avisos if "EM1" in a]
-    assert not any("torção que ela causa" in a for a in avisos) and any("flecha dos perfis com quem sobe" in a for a in avisos)
+    assert not any("torção que ela causa" in a for a in avisos) and any("pontas dos perfis com a torção" in a for a in avisos)
+    assert any("flecha dos perfis com quem sobe" in a for a in avisos)
     assert not any("flexão de" in a or "solda da travessa" in a for a in avisos)
 
 

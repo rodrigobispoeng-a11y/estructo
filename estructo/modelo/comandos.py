@@ -67,6 +67,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "SoldaMetalica": "soldas_metalicas",
           "LigacaoMetalica": "ligacoes_metalicas",     # MET.28: macros de ligação
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
+          "NumeracaoMetalica": "numeracao_metalica",   # AS.2: as marcas guardadas das peças de aço
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
@@ -94,7 +95,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
+               "NumeracaoMetalica", "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -322,6 +323,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
+    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo in el.LAJES_DE_PAINEIS and depois.tipo != obj.tipo:
+        depois.nervura = None                           # PRE.8: a seção do painel só vale no tipo dela
     if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
         from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
         erro = erro_das_vigas_de_rigidez(depois)
@@ -373,7 +376,7 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 FORA_DA_COPIA = {
     "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao",
           "deslocamento_texto", "deslocamento_titulo_nascimento",
-          "angulo_texto"},
+          "angulo_texto", "grupo_perfil"},              # MET.21h: o pincel não põe nem tira ninguém do grupo
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -388,7 +391,7 @@ FORA_DA_COPIA = {
     "BarraMetalica": {"inicio", "fim"},
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -423,10 +426,10 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
             depois.cargas = [c for c in depois.cargas if not getattr(c, "regiao", None)] + \
                 [copy.deepcopy(c) for c in obj.cargas if getattr(c, "regiao", None)]
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil) for lc in origem.lances}
             for lc in depois.lances:
                 if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42); as abas do L/U também
-                    lc.b, lc.h, pol, abas = secoes[lc.pavimento_id]
+                    lc.b, lc.h, pol, abas, lc.perfil = secoes[lc.pavimento_id]
                     lc.poligono = list(pol) if pol else None
                     lc.abas = list(abas) if abas else None
         if depois != obj:
@@ -748,6 +751,9 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.nervura.justapostas = [dataclasses_replace(j, inicio=(j.inicio[0] + dx, j.inicio[1] + dy),
                                                            fim=(j.fim[0] + dx, j.fim[1] + dy))
                                        for j in obj.nervura.justapostas]
+            if obj.nervura.painel is not None:        # PRE.8
+                from estructo.modelo.alveolares import transformar
+                transformar(obj.nervura, lambda q: (q[0] + dx, q[1] + dy))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -896,6 +902,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
+                            "NumeracaoMetalica",                # AS.2
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
@@ -1300,9 +1307,11 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.apoios = apoios_da_copia(novo.apoios, mapa)         # K.10c
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
         elif isinstance(novo, ps.SoldaMetalica):                     # MET.25
             novo.principal = mapa.get(novo.principal, novo.principal)
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
+            novo.manda = mapa.get(novo.manda, "")
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29
@@ -2016,6 +2025,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, math.degrees(2 * th) - obj.nervura.angulo, espelhada=True)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
@@ -2073,8 +2085,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.tipo == "Extrusão":
             obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
         if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
-            obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
-            obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
+            if obj.em_pe:                                # MET.33b: em pé, o y local é o −v da seção; o caminho fica
+                obj.secao = [(u, -v + 0.0) for u, v in obj.secao]
+            else:
+                obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
+                obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
         for op in obj.operandos:                         # N.5: o diag(1, −1) nos operandos é o espelho pelo x local
             _espelhar_objeto(op, (0.0, 0.0), (1.0, 0.0))
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
@@ -2212,6 +2227,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, obj.nervura.angulo + math.degrees(angulo))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -2509,9 +2527,15 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
     z0 = min((z for _, z in obj.perfil), default=0.0)
     obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
-    obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
-    v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
-    obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
+    if obj.em_pe:                                                             # MET.33b: em pé, quem sobe é o caminho
+        from estructo.geometria.volumetria import cotas
+        sobe = (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)
+        obj.caminho = [(x * fator, z * fator + sobe) for x, z in obj.caminho]
+        obj.secao = [(u * fator, v * fator) for u, v in obj.secao]
+    else:
+        obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]        # N.2c: a varredura, como a revolução,
+        v0 = min((v for _, v in obj.secao), default=0.0)                      # escala o v em volta do mais baixo
+        obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
     if obj.operandos:                     # N.5: dentro do composto a homotetia é em volta da origem local, também no z,
         from estructo.geometria.volumetria import cotas        # e o conjunto desce ou sobe para o fundo dele não sair
         obj.cota_base += (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)       # do lugar (D-101)
@@ -3005,6 +3029,13 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         completa = dif
         dif = self._redistribuir_enchimentos(edificio, dif)
+        from estructo.modelo.alveolares import redistribuir_na_diferenca          # PRE.8: painéis das alveolares
+        try:
+            dif = redistribuir_na_diferenca(edificio, dif)
+        except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
+            _restaurar(edificio, instantaneo)
+            self._validacao = guardado
+            raise ComandoRecusado(f"não foi possível redistribuir os painéis alveolares ({type(erro).__name__}: {erro})") from erro
         dif = self._tags_vivas(edificio, dif)
         if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
             retrato = None
@@ -3442,6 +3473,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
             novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
             if novo.rampa:                             # VI.10e7: fica o nível da própria planta que o destino também tem
                 numeros = {None, *(a.numero for a in destino.niveis_auxiliares)}
                 for campo in ("nivel_inicio", "nivel_fim"):

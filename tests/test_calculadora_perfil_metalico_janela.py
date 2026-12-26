@@ -135,7 +135,8 @@ def test_dobrado_sob_medida_com_terca(calc):
     assert "sem sentido" in calc.erro.text() and not calc.calcular()
 
 
-@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65"])
+@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65",
+                                    "Ld 75 × 50 × 3,00", "2Ue 200 × 75 × 20 × 2,00", "2U 150 × 50 × 3,00"])
 def test_figuras_dos_dobrados(calc, perfil):
     from estructo_ui.janelas import cenas_calculadoras as cenas
     calc.escolher_perfil(perfil)
@@ -199,3 +200,75 @@ def test_corrente_inclinada_e_escora_na_janela(calc):
     d = calc.dados()
     assert calc.escora.isEnabled() and (d.espacamento_tercas, d.escora) == (1.5, "TC 42,20 × 2,00")
     assert calc.calcular() and {"Corrente inclinada", "Escora da cumeeira"} <= {v.nome for v in calc.resultado.verificacoes}
+
+
+def test_caixao_e_cantoneira_dobrada_na_janela(calc):
+    form = calc.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
+    assert not form.isRowVisible(calc.solda) and not form.isRowVisible(calc.por_uma_aba)
+    calc.familia.setCurrentText(bc.CAIXAO_UE)
+    assert form.isRowVisible(calc.solda) and calc.perfil.currentText().startswith("2Ue") and calc.dados().aco == "NBR 6650 CF-30"
+    calc.espacamento_solda.setValue(300)
+    assert calc.dados().espacamento_solda == pytest.approx(0.3) and not calc.dados().solda_continua
+    calc.solda.definir_valor(True)
+    calc.solda.escolhaAlterada.emit(True)                                    # como no clique
+    assert calc.dados().solda_continua and calc.dados().espacamento_solda == 0 and not calc.espacamento_solda.isEnabled()
+    assert calc.calcular() and calc.resultado.secao.solda_continua
+    calc.escolher_perfil("2U 180 × 60 × 4,00")
+    assert calc.familia.currentText() == bc.SOB_MEDIDA and calc.medidas[1].value() == 60 and not calc.medidas[2].isEnabled()
+    calc.escolher_perfil("Ld 75 × 50 × 3,00")
+    assert form.isRowVisible(calc.por_uma_aba) and not form.isRowVisible(calc.solda)
+    calc.por_uma_aba.setChecked(True)
+    assert calc.nome_do_perfil() == "Ld 75 × 50 × 3,00" and calc.dados().por_uma_aba
+    calc.vao.setValue(1.5)
+    for i in range(2):
+        _acao(calc, i, 0, "0")
+        _acao(calc, i, 3, "0,3")
+    assert calc.calcular() and calc.resultado.secao.forma == "L"
+
+
+@pytest.mark.parametrize("travamentos", [0, 1])
+def test_diagrama_de_flecha_da_cantoneira_igual_a_verificacao(calc, travamentos):
+    from estructo_ui.janelas import croqui_perfil_metalico as cr
+    calc.escolher_perfil("Ld 75 × 50 × 3,00")
+    calc.vao.setValue(2.0)
+    calc.travamentos.setValue(travamentos)
+    calc.inclinacao.setValue(15.0)
+    _acao(calc, 0, 0, "0,03")
+    assert calc.calcular()
+    vistas = {v.nome: v.solicitante for v in calc.resultado.verificacoes}
+    barra = calc.findChild(cr.CroquiBarra)
+    for plano, nome in ((cr.PLANO_ALMA, "Flecha"), ("mesas", "Flecha lateral")):
+        barra.ver(plano=plano, combinacao=cr.ENVOLTORIA)
+        assert max(abs(c).max() for c in barra.curvas()[2][3]) == pytest.approx(vistas[nome], rel=0.01)
+
+
+def test_parafusos_do_transpasse_e_cumeeira_na_janela(calc):
+    """MET.9f: a seção dos parafusos só aparece na contínua; os campos chegam ao cálculo, com a força axial e a terça da cumeeira."""
+    calc.show()
+    assert not calc.secoes["Parafusos"].isVisible() and not calc.carga_cumeeira.isEnabled()
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    calc.esquema.setCurrentText(bc.CONTINUA)
+    assert calc.secoes["Parafusos"].isVisible()
+    for i in range(2):
+        _acao(calc, i, 0, "0,03")
+    _acao(calc, 2, 0, "0")
+    _acao(calc, 2, 3, "0,5")
+    calc.inclinacao.setValue(6.0)
+    calc.corrente_tercas.setValue(6)
+    calc.espacamento_tercas.setValue(1.5)
+    assert calc.carga_cumeeira.isEnabled()
+    calc.carga_cumeeira.setValue(50)
+    calc.parafusos_suporte.setValue(3)
+    d = calc.dados()
+    assert (d.parafuso_diametro, d.parafuso_classe, d.parafusos_ponta, d.parafusos_suporte) == (0.0127, "ASTM A307", 2, 3)
+    assert (d.parafuso_entre, d.parafuso_borda, d.carga_cumeeira) == (0.0, 0.04, 0.5)
+    assert calc.calcular() and not calc.barra.grab().isNull()
+    nomes = {v.nome for v in calc.resultado.verificacoes}
+    assert {"Parafusos do transpasse", "Furos do transpasse", "Parafusos do suporte", "Furos do suporte", "Compressão", bc.AXIAL,
+            "Terça da cumeeira"} <= nomes
+    calc.parafuso_diametro.setCurrentIndex(0)
+    assert not calc.parafuso_classe.isEnabled() and calc.calcular()
+    assert not {n for n in (v.nome for v in calc.resultado.verificacoes) if "arafusos" in n}
+    calc.parafuso_diametro.setCurrentIndex(1)
+    calc.parafuso_classe.setCurrentText("ASTM A325")
+    assert not calc.calcular() and "não existe" in calc.erro.text()

@@ -54,6 +54,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
+                               palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -64,7 +66,13 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.vistas_desenho", "Vistas da prancha", "vista_desenho",                  # MET.22g
                                palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
                             _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
-                               palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")))),
+                               palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
+                            _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
+                               palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
+                                         "Tekla", "position")),
+                            _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
+                               palavras=("grupo", "mesmas propriedades", "CYPE")),
+                            _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
@@ -105,7 +113,7 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                                   "layiso", "layfrz", "laythw", "laylck", "layer")),
                                      _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
                                         palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
-                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                     _p("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
@@ -196,6 +204,19 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                        palavras=("treliçada", "alvenaria", "parede", "vigota dupla", "EPS")),
                                     _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                        palavras=("cubetas", "limpar")))),
+        GrupoRibbon("Pré-moldados", (_g("lajes.alveolar", "Laje alveolar", "laje_alveolar", funcionalidade="pre_moldados",     # PRE.8
+                                        palavras=("painel", "alvéolo", "laje protendida", "LP", "pré-moldado", "capa")),
+                                     # PRE.8d: os encontros dos painéis
+                                     _g("lajes.painel_no_elemento", "Recortar no elemento", "painel_no_elemento", funcionalidade="pre_moldados",
+                                        palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
+                                     _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
+                                        palavras=("recorte", "contorno", "painel alveolar", "furo")),
+                                     _p("lajes.pi", "Laje π", "laje_pi", funcionalidade="pre_moldados",                          # PRE.23
+                                        palavras=("duplo T", "painel pi", "nervura", "TT", "pré-moldado", "capa")),
+                                     _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
+                                        palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
+                                     _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",
+                                        palavras=("painel alveolar", "distribuição automática", "desfazer recortes")))),
         GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
                                             _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
                                                palavras=("capitel em L", "capitel em cruz", "região maciça")),

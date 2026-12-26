@@ -19,7 +19,9 @@ Unidades: m.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
+from itertools import pairwise
 
 TIPOS = ("bidirecional", "unidirecional")
 DIRECOES = ("x", "y")
@@ -169,6 +171,30 @@ def larguras_cortadas(inferior: float, superior: float, medida: float) -> tuple[
         return inferior, superior
     d = medida - media / 2
     return inferior / 2 + d, superior / 2 + d
+
+
+def passo_dos_vazios(centros, eixo: int, intereixo: float) -> float:
+    """D-2661: o passo (m) entre vazios vizinhos da mesma fileira ao longo do `eixo` da planta (0 = x, 1 = y), quando os
+    vazios foram lançados com um passo um pouco diferente do intereixo da fôrma; senão, o `intereixo`.
+
+    OBRA-7 (LDF e FOR0004M.GRE do TQS V26): a fôrma dá 0,61 m (vazio de 48,5 cm embaixo e 43,5 em cima) e os VNERV de 47 cm estão a cada
+    0,62 m; as linhas da grelha do TQS correm a 0,62 m. Com 0,61 a malha se afastava 1 cm por nervura do vazio que a
+    alinha e, a uns 30 intereixos dele, corria sobre os vazios, que viravam faixas maciças.
+    Vale o passo mais comum, com pelo menos metade dos vizinhos (a menos de 1,5 intereixo) nele e até 10 % do
+    intereixo de diferença: fora disso a fileira não é a modulação da fôrma."""
+    fileiras: dict[int, list[float]] = {}
+    for c in centros:
+        fileiras.setdefault(round(c[1 - eixo] * 100), []).append(c[eixo])
+    passos: Counter = Counter()
+    for f in fileiras.values():
+        f.sort()
+        passos.update(round(b - a, 4) for a, b in pairwise(f) if 1e-3 < b - a < 1.5 * intereixo)
+    if not passos:
+        return intereixo
+    passo, vezes = max(passos.items(), key=lambda x: (x[1], -x[0]))
+    if 2 * vezes < passos.total() or not 1e-3 < abs(passo - intereixo) <= 0.1 * intereixo:
+        return intereixo
+    return passo
 
 
 def extensoes_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> tuple[tuple[float, float],

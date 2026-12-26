@@ -106,7 +106,7 @@ def da_peca(o, peca) -> Desenho:
                        g.acabado if varios else g.do_perfil, peca.elemento == pd.PILAR, escada=avulsa and varios)
     eixo = {"s": ES, "u": EU, "v": EV}
     p = pf.perfil(peca.perfil)
-    furos = [(np.array([x.s, x.u, _na_mesa(p, x)]), eixo[x.eixo], x.d, 0) for x in peca.furos] + \
+    furos = [(np.array([x.s, x.u, x.v if peca.variacao else _na_mesa(p, x)]), np.array(peca.direcao_do_furo(x)), x.d, 0) for x in peca.furos] + \
             [(np.array([x.s, x.u, x.v]), eixo[x.eixo], x.d, k) for k, q in enumerate(peca.partes, 1) for x in q.furos]
     return Desenho([mc.corpo_do_perfil(peca), *(mc.corpo_da_parte(q) for q in peca.partes)], ["", *(o.f.marca_da_chapa(q) for q in peca.partes)],
                    furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo)
@@ -491,6 +491,13 @@ def _dos_perfis(v: Vista) -> None:
         v.f.cota(tuple(q0), tuple(q1), tuple(n), 5.0 * v.f.mm, 0.0, texto=_mm(float(np.ptp(ss))))
 
 
+def _das_alturas(v: Vista, peca) -> None:
+    """AS.4b: no perfil de altura variável, a altura de cada ponta."""
+    for s, lado in ((peca.s0, -1.0), (peca.s1, 1.0)):
+        h, c = peca.em(s)
+        v.f.cota(v.p(s, c - h / 2), v.p(s, c + h / 2), (0.0, lado) if v.em_pe else (lado, 0.0), 6.0 * v.f.mm, 0.0, texto=_mm(h))
+
+
 def _marca_do_corte(v: Vista, s: float, sentido: float, nome: str, w0: float, w1: float) -> None:
     """O traço, a seta para onde se olha e a letra, dos dois lados da peça (m da folha)."""
     f, k = v.f, 1 if v.em_pe else 0
@@ -589,13 +596,14 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     cortados = []                                            # o que o plano corta dos perfis
     for k in d.perfis if c.eixos is None else meus:
         _resto, segs = vs._fatia(k, planos[0][0], -para, False)
-        faces = [[(float(q @ direita), float(q @ cima)) for q in face] for face in (vs._tampas(segs, -para) if len(segs) else ())]
+        cortes_do_corpo = () if not len(segs) else vs.secoes_cortadas(segs, -para) if c.eixos is None else ((q, ()) for q in vs._tampas(segs, -para))
+        secoes = [[[(float(q @ direita), float(q @ cima)) for q in anel] for anel in (face, *vazios)] for face, vazios in cortes_do_corpo]
         if c.eixos is not None:
-            faces = sem_furos(d, k, faces, planos[0][0], direita, cima)
-        for face in faces:
-            hachurar(f, k, face)
+            secoes = [[face] for face in sem_furos(d, k, [face for face, in secoes], planos[0][0], direita, cima)]
+        for face, *vazios in secoes:
+            hachurar(f, k, face, vazios)
         if k.tipo == pd.PERFIL:
-            cortados += faces
+            cortados += [face for face, *_v in secoes]
     hs, vs_ = [], []
     feitos = set()
     for p, dire, ø, j in d.furos:
@@ -686,10 +694,10 @@ def sem_furos(d: Desenho, c: vs.Corpo, faces, ponto, direita, cima) -> list:
     return saida
 
 
-def hachurar(f: _Folha, c: vs.Corpo, face) -> None:
+def hachurar(f: _Folha, c: vs.Corpo, face, vazios=()) -> None:
     """O material cortado: a chapa com a hachura mais fechada e no outro sentido, para se separar do perfil em que encosta."""
     perfil = c.tipo == pd.PERFIL
-    mv.hachura(f, face, "Diagonal" if perfil else "Diagonal invertida", 0.35 if perfil else 0.25, nivel=N_PERFIL if perfil else N_CHAPA)
+    mv.hachura(f, face, "Diagonal" if perfil else "Diagonal invertida", 0.35 if perfil else 0.25, vazios, nivel=N_PERFIL if perfil else N_CHAPA)
 
 
 def _pontos(w) -> list:
@@ -828,6 +836,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         v.desenhar()
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
+        if qual == "alma" and getattr(peca, "variacao", ()):
+            _das_alturas(v, peca)
         cotar(v, refs, dos_furos, pe0, pe1, ao_lado)
         s = -1.0 if d.vertical else 1.0
         if qual == "alma":

@@ -110,12 +110,20 @@ def aco(fyk: float, crit: pm.Criterios = pm.PADRAO) -> Aco:
 
 @dataclass(frozen=True)
 class Secao:
-    """Seção retangular (bf = bw, hf = 0) ou T com a mesa em cima. Medidas em cm."""
+    """Seção retangular (bf = bw, hf = 0) ou T com a mesa em cima; D-3153: `bi` e `hi`, a mesa de baixo da viga invertida
+    (0 = não há). Medidas em cm."""
 
     bw: float
     h: float
     bf: float
     hf: float
+    bi: float = field(default=0.0, kw_only=True)
+    hi: float = field(default=0.0, kw_only=True)
+
+    @property
+    def abas_inf(self) -> float:
+        """Largura das abas de baixo além da alma (cm)."""
+        return self.bi - self.bw if self.hi > 0 and self.bi > self.bw else 0.0
 
     @property
     def tipo(self) -> str:
@@ -123,13 +131,13 @@ class Secao:
 
     @property
     def area(self) -> float:
-        return self.bw * self.h + (self.bf - self.bw) * self.hf
+        return self.bw * self.h + (self.bf - self.bw) * self.hf + self.abas_inf * self.hi
 
     @property
     def y_cg(self) -> float:
         """Distância do centroide à face superior (cm)."""
         abas = (self.bf - self.bw) * self.hf
-        return (self.bw * self.h ** 2 / 2.0 + abas * self.hf / 2.0) / self.area
+        return (self.bw * self.h ** 2 / 2.0 + abas * self.hf / 2.0 + self.abas_inf * self.hi * (self.h - self.hi / 2.0)) / self.area
 
     @property
     def inercia(self) -> float:
@@ -137,7 +145,8 @@ class Secao:
         y = self.y_cg
         abas = self.bf - self.bw
         return (self.bw * self.h ** 3 / 12.0 + self.bw * self.h * (self.h / 2.0 - y) ** 2
-                + abas * self.hf ** 3 / 12.0 + abas * self.hf * (self.hf / 2.0 - y) ** 2)
+                + abas * self.hf ** 3 / 12.0 + abas * self.hf * (self.hf / 2.0 - y) ** 2
+                + self.abas_inf * self.hi ** 3 / 12.0 + self.abas_inf * self.hi * (self.h - self.hi / 2.0 - y) ** 2)
 
     def w0(self, positivo: bool) -> float:
         """Módulo de resistência relativo à fibra tracionada (cm³)."""
@@ -145,7 +154,14 @@ class Secao:
         return self.inercia / y_t
 
 
-def secao(bw: float, h: float, bf: float | None = None, hf: float | None = None) -> Secao:
+def secao(bw: float, h: float, bf: float | None = None, hf: float | None = None,
+          inf: tuple[float, float] | None = None) -> Secao:
+    """`inf` (D-3153): (largura total, espessura) da mesa de baixo."""
+    if inf is not None:
+        s = secao(bw, h, bf, hf)
+        if inf[0] < bw or not (inf[1] > 0 and inf[1] + s.hf < h):
+            raise ErroEntrada("A mesa de baixo deve ter a largura maior ou igual à da alma e caber na altura com a de cima.")
+        return replace(s, bi=inf[0], hi=inf[1])
     if not (bw > 0 and h > 0):
         raise ErroEntrada("A largura bw e a altura h devem ser positivas.")
     if bf is None and hf is None:
@@ -175,10 +191,11 @@ class Bloco:
 
 
 def _area_minima(sec: Secao, crit: pm.Criterios) -> float:
-    """Área de referência da taxa mínima absoluta (17.3.5.2.1): bw·h como o TQS (D-2251) ou a área total da T."""
+    """Área de referência da taxa mínima absoluta (17.3.5.2.1): bw·h como o TQS (D-2251) ou a área total da T. A mesa de baixo
+    entra sempre (D-3153, RELGER do TQS)."""
     if crit.peca is not None:
         return crit.peca.area
-    return sec.bw * sec.h if crit.as_min_t_pela_alma else sec.area
+    return sec.bw * sec.h + sec.abas_inf * sec.hi if crit.as_min_t_pela_alma else sec.area
 
 
 def _w0_e_fctk(sec: Secao, positivo: bool, conc: Concreto, crit: pm.Criterios) -> tuple[float, float]:
@@ -192,6 +209,8 @@ def _larguras(sec: Secao, positivo: bool) -> tuple[float, float, float]:
     """(largura junto à fibra comprimida, espessura dessa faixa, largura abaixo dela)."""
     if positivo and sec.tipo == pm.SECAO_T:
         return sec.bf, sec.hf, sec.bw
+    if not positivo and sec.abas_inf > 0:                                # D-3153
+        return sec.bi, sec.hi, sec.bw
     return sec.bw, 0.0, sec.bw
 
 
@@ -335,10 +354,10 @@ def dimensionar(bw: float, h: float, d_linha: float, fck: float, mk: float,
                 fyk: float = 500.0, bf: float | None = None, hf: float | None = None,
                 d_linha_comp: float | None = None,
                 crit: pm.Criterios = pm.PADRAO,
-                xd_lim: float | None = None) -> ResultadoFlexao:
+                xd_lim: float | None = None, inf: tuple[float, float] | None = None) -> ResultadoFlexao:
     """Armadura longitudinal de uma viga à flexão simples; mk em kN·cm, com sinal. xd_lim
-    reduz o limite de ductilidade (seção com momento redistribuído, 14.6.4.3)."""
-    sec = secao(bw, h, bf, hf)
+    reduz o limite de ductilidade (seção com momento redistribuído, 14.6.4.3). `inf`: a mesa de baixo de `secao`."""
+    sec = secao(bw, h, bf, hf, inf)
     conc = concreto(fck, crit)
     if xd_lim is not None:
         conc = replace(conc, xd_lim=min(conc.xd_lim, xd_lim))
@@ -401,7 +420,7 @@ def dimensionar(bw: float, h: float, d_linha: float, fck: float, mk: float,
     if max(as_calc, as_min) + as_comp > as_max:
         avisos.append(f"As + As′ = {_n(max(as_calc, as_min) + as_comp)} cm² passa de "
                       f"As,max = 4 % Ac = {_n(as_max)} cm²: aumente a seção.")
-    if sec.tipo == pm.SECAO_T and not positivo:
+    if sec.tipo == pm.SECAO_T and not positivo and not sec.abas_inf:
         avisos.append("Momento negativo: a mesa fica tracionada e a seção trabalha como "
                       "retangular bw × h.")
 
@@ -603,14 +622,16 @@ def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
 
 def dimensionar_md(bw: float, h: float, d_linha: float, fck: float, md: float, fyk: float = 500.0,
                    bf: float | None = None, hf: float | None = None, d_linha_comp: float | None = None,
-                   crit: pm.Criterios = pm.PADRAO, xd_lim: float | None = None) -> ResultadoFlexao:
+                   crit: pm.Criterios = pm.PADRAO, xd_lim: float | None = None,
+                   inf: tuple[float, float] | None = None) -> ResultadoFlexao:
     """`dimensionar` com medidas em m e o momento de CÁLCULO Md em kN·m (com sinal), como vem da envoltória de ELU
     do `EsforcoViga`. O motor do app recebe Mk e majora por γf; aqui Mk = Md/γf, e o Md do resultado é o dado
     (`md_knm` em kN·m; os campos internos do motor ficam em kN·cm). Áreas em cm² (unidade da armadura no desenho)."""
     cm = 100.0
     return dimensionar(bw * cm, h * cm, d_linha * cm, fck, md * cm / crit.gama_f, fyk,
                        None if bf is None else bf * cm, None if hf is None else hf * cm,
-                       None if d_linha_comp is None else d_linha_comp * cm, crit, xd_lim)
+                       None if d_linha_comp is None else d_linha_comp * cm, crit, xd_lim,
+                       None if inf is None else (inf[0] * cm, inf[1] * cm))
 
 
 def verificar_m(bw: float, h: float, camadas_m: list[tuple[float, float]], fck: float, fyk: float = 500.0,

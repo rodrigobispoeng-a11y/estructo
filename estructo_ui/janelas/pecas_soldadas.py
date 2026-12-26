@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from estructo import execucao_global as eg
 from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import pecas_e_conjuntos as pc
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.modelo import comandos as cm
@@ -36,6 +37,7 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.unidades import formatar_grandeza, formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.janelas import em_segundo_plano
+from estructo_ui.janelas.marcas_metalicas import AbaDasMarcas
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
@@ -176,12 +178,15 @@ def _medida(valor: float, unidade: str) -> str:
 class JanelaPecasEConjuntos(QDialog):
     pecasEscolhidas = Signal(object)                 # ids do modelo da linha clicada
 
-    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None, selecao=(), marcas: bool = False) -> None:
+        """`selecao`: as peças escolhidas no modelo. `marcas`: abre na aba das marcas."""
         super().__init__(pai)
         self.setObjectName("janelaPecasEConjuntos")
         self.setWindowTitle(f"Peças e conjuntos: {edificio.nome}")
         self.resize(1040, 640)
         self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self.versao: Callable = lambda: None         # quem abre a janela troca pela marca do modelo, que muda a cada alteração
+        self._lida = None
         coluna = QVBoxLayout(self)
         coluna.setSpacing(8)
         self.abas = QTabWidget()
@@ -217,6 +222,8 @@ class JanelaPecasEConjuntos(QDialog):
         das_soldas.addLayout(linha)
         self.abas.addTab(self.arvore, "Peças")
         self.abas.addTab(soldas, "Soldas")
+        self.marcas = AbaDasMarcas(self)
+        self.abas.addTab(self.marcas, "Marcas")
         coluna.addWidget(self.abas, 1)
         self.total, self.avisos = QLabel(), QLabel(wordWrap=True)
         self.total.setStyleSheet("font-weight:600;")
@@ -234,10 +241,27 @@ class JanelaPecasEConjuntos(QDialog):
         coluna.addLayout(rodape)
         self.verificadas: list[sm.SoldaVerificada] | None = None
         self.recarregar()
+        self.marcas.escolher(selecao)
         self.abas.currentChanged.connect(self._mudou_aba)
+        if marcas:
+            self.abas.setCurrentWidget(self.marcas)
+
+    def changeEvent(self, evento) -> None:
+        """De volta a esta janela, a lista é a do modelo de agora."""
+        super().changeEvent(evento)
+        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.versao() != self._lida:
+            self.verificadas = None                               # a conta era do modelo de antes
+            self.recarregar()
+
+    def acompanhar(self, versao: Callable) -> None:
+        self.versao, self._lida = versao, versao()
 
     def recarregar(self) -> None:
-        q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios)
+        self._lida = self.versao()
+        f = fb.fabricacao(self.edificio, self.projeto.criterios)
+        q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios, f)
+        self.marcas.preencher(f)
+        self.abas.setTabText(2, "Marcas" + (f" ({self.marcas.pendentes} a rever)" if self.marcas.pendentes else ""))
         abertos = {self.arvore.topLevelItem(k).text(0).split(" (")[0]: self.arvore.topLevelItem(k).isExpanded() for k in range(self.arvore.topLevelItemCount())}
         self.arvore.clear()
         for grupo, itens in q.grupos.items():

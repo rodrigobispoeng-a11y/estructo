@@ -1404,7 +1404,13 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 
     def mesa_em(face: str, x: float | None) -> tuple[float, float] | None:
         """VT.1 (D-1631): (abas, hf) em cm da mesa comprimida no positivo em x (a da seção de flexão do vão, ou a
-        do apoio que contém x); None em cima, sem x ou sem mesa."""
+        do apoio que contém x); None sem x ou sem mesa, e em cima, fora a viga invertida (D-3153: abas, hf, bw, h)."""
+        if face == SUPERIOR and x is not None and ent.mesas_inf:
+            # D-3153: em cima, a seção do vão de x (b e h dele) com a mesa de baixo comprimida
+            v = ent.vao_em(x)
+            (b_, h_), m = ent.secao_vao(v), ent.mesa_inf_vao(v)
+            m = m if m is not None and m[1] < h_ else (0.0, 0.0)
+            return round(m[0] * CM, 6), round(m[1] * CM, 6), round(ent.alma(b_) * CM, 6), round(h_ * CM, 6)
         if face != INFERIOR or x is None or not ent.mesas:
             return None
         ap = next((a for a in apoios if a.s0 - 1e-9 <= x <= a.s1 + 1e-9), None)
@@ -1419,8 +1425,11 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             try:
                 arr, princ = arranjo_misto(n, phi, outros, ent.largura_das_barras(caixa / CM, face == INFERIOR) * CM,
                                            pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
-                sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
-                ver = fx.verificar(sec_, _camadas_de(princ, phi, h), conc if mesa is None else conc_mesa, aco,
+                if face == SUPERIOR and mesa is not None:
+                    sec_ = fx.secao(mesa[2], mesa[3], inf=(mesa[2] + mesa[0], mesa[1]) if mesa[0] > 0.0 else None)
+                else:
+                    sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
+                ver = fx.verificar(sec_, _camadas_de(princ, phi, sec_.h), conc if mesa is None or face == SUPERIOR else conc_mesa, aco,
                                    positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
@@ -1570,7 +1579,9 @@ def _fator_da_altura(res: ResultadoViga):
         return None
     caixa, h = secao_minima(ent)
     bw, largura = ent.alma(caixa / CM) * CM, ent.largura_das_barras(caixa / CM, True) * CM
-    fyd, fcd = pv.fyk / pv.crit.gama_s, pv.fck / pv.crit.gama_c
+    # VI.11g7: o mesmo concreto da `capacidade` (αc, λ e x/d do grupo II em 17.2.2 e 14.6.4.3; ηc em 8.2.10.1)
+    fyd, conc = pv.fyk / pv.crit.gama_s, fx.concreto(pv.fck, pv.crit)
+    sigma = conc.sigma_cd * 10.0                                   # MPa, como o fyd
 
     def fator(barras: list[BarraViga], b: BarraViga, x: float) -> float:
         if b.face != INFERIOR:
@@ -1587,9 +1598,9 @@ def _fator_da_altura(res: ResultadoViga):
         cabem = max(2, int((largura - 2 * pv.cobrimento * CM - 2 * pv.phi_estribo / 10.0 + 2.0) // (phi + 2.0)))
         sobe = sum(k // cabem for k in range(n)) / n * (phi + 2.0) if n else 0.0
         d = h - pv.cobrimento * CM - pv.phi_estribo / 10.0 - b.phi / 20.0 - sobe
-        # a área além do limite x/d = 0,45 (14.6.4.3) não entra na `capacidade`: também não conta aqui
-        limite = 0.8 * 0.45 * d * 0.85 * fcd * bw / fyd
-        braco = d - min(area, limite) * fyd / (0.85 * fcd * bw)
+        # a área além do limite x/d (14.6.4.3) não entra na `capacidade`: também não conta aqui
+        limite = conc.lam * conc.xd_lim * d * sigma * bw / fyd
+        braco = d - min(area, limite) * fyd / (sigma * bw)
         return max(0.0, 1.0 - delta / braco) * min(1.0, limite / area) if braco > 0.0 else 0.0
     return fator
 
@@ -2470,6 +2481,8 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         sec_, conc_ = fx.secao(ent.alma(b_ / CM) * CM, h_), conc
         if positivo and mesa is not None and mesa.tipo == pm.SECAO_T and mesa.hf < h_:
             sec_, conc_ = fx.secao(sec_.bw, h_, sec_.bw + mesa.bf - mesa.bw, mesa.hf), concreto_da_mesa(ent, pv)
+        elif not positivo and mesa is not None and mesa.abas_inf > 0 and mesa.hi < h_:              # D-3153
+            sec_ = fx.secao(sec_.bw, h_, inf=(sec_.bw + mesa.abas_inf, mesa.hi))
         return fx.verificar(sec_, _camadas(arr, h_), conc_, aco, positivo=positivo, crit=crit).mrd / CM
 
     def torcao_vao(v) -> float:

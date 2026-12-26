@@ -108,15 +108,26 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
     vizinho = min(vizinhos, key=lambda a: abs(a.centro - s_apoio), default=None)
     s_vizinho = min(max(vizinho.centro, 0.0), diagramas.comprimento) if vizinho is not None else 0.0
     la = next((x for x in bracos if vizinho is not None and x[2] != ponta and abs(x[0] - s_vizinho) <= NO_APOIO), None)
-    vao = 0.0 if vizinho is None else abs((la[1] if la is not None else vizinho.centro) - aqui[1])
+    # a viga que vai até o pilar depois da solidarização (PRE.6j) tem o vão de eixo a eixo
+    vao = 0.0 if vizinho is None else abs((la[0 if la[4].trecho else 1] if la is not None else vizinho.centro) - aqui[0 if aqui[4].trecho else 1])
     eixos = next(iter(proc.resultados.values())).eixos
 
     def no_ponto_de_apoio(braco, combinacao) -> tuple[float, float]:
-        """(V, M) da viga no ponto de apoio: positivo o M que traciona embaixo (`vigas.leitura`)."""
-        b = braco[3]
+        """(V, M) da viga no ponto de apoio: positivo o M que traciona embaixo (`vigas.leitura`). Na que vai até o pilar (PRE.6j), o do
+        peso próprio no consolo mais o dos outros casos no eixo do pilar, todo ele levado ao consolo."""
+        rigida, sai = braco[3], braco[2] == "inicio"
+        v, m = _na_ponta(rigida, "dir" if sai else "esq", sai, combinacao)
+        if braco[4].trecho:
+            no_pilar = rigida.no_i if sai else rigida.no_j
+            for x in snap.barras:
+                if x.id in braco[4].trecho and no_pilar in (x.no_i, x.no_j):         # sem a carga lançada no próprio pilar
+                    v, m = (a + b for a, b in zip((v, m), _na_ponta(x, "dir" if sai else "esq", not sai, combinacao)))
+        return v, m
+
+    def _na_ponta(b, lado_da_carga: str, no_fim: bool, combinacao) -> tuple[float, float]:
         i, j = snap.no(b.no_i), snap.no(b.no_j)
         comprimento = math.dist((i.x, i.y, i.z), (j.x, j.y, j.z))
-        est = can.Estacao(b.id, comprimento, "dir") if braco[2] == "inicio" else can.Estacao(b.id, 0.0, "esq")
+        est = can.Estacao(b.id, comprimento if no_fim else 0.0, lado_da_carga)
         n, vy, vz, t, my, mz = can.esforcos_combinados(snap, proc.resultados, combinacao, est)
         e1 = eixos[b.id][0]
         return -lt._global((n, vy, vz), eixos[b.id])[2], _escalar(lt._global((t, my, mz), eixos[b.id]), (e1[1], -e1[0]))

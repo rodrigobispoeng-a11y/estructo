@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
 from estructo.aco import dobrados as do
+from estructo.aco import perfis_dobrados as pd
 from estructo.aco import terca_continua as tc
 from estructo.aco.materiais import E
 from estructo.aco.secoes import SecaoAco
@@ -29,31 +31,17 @@ def cor_do_aproveitamento(v: float) -> str:
     return "verde_ok" if v <= LIMITE_ALERTA else "ambar" if v <= 1.0 + 1e-6 else "vermelho"
 
 
-def _arredondar(pts: list[tuple[float, float]], raios: list[float], passos: int = 6) -> list[tuple[float, float]]:
-    """Troca cada vértice pelo arco de raio dado (cantos a 90°)."""
-    saida = []
-    for i, (x, y) in enumerate(pts):
-        r = raios[i]
-        if r <= 0:
-            saida.append((x, y))
-            continue
-        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
-        ua, ub = ((p[0] - x, p[1] - y) for p in (a, b))
-        ua, ub = (tuple(c / math.hypot(*u) for c in u) for u in (ua, ub))
-        cx, cy = x + r * (ua[0] + ub[0]), y + r * (ua[1] + ub[1])
-        for k in range(passos + 1):
-            t = math.pi / 2 * k / passos
-            saida.append((cx - r * (ub[0] * math.cos(t) + ua[0] * math.sin(t)), cy - r * (ub[1] * math.cos(t) + ua[1] * math.sin(t))))
-    return saida
-
-
 def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, float]], list[tuple[float, float]]]]:
-    """(contorno, vazio) de cada peça, com o centro da caixa na origem: uma, ou as duas cantoneiras com a mesa em cima."""
+    """(contorno, vazio) de cada peça, com o centro da caixa na origem: uma, os dois perfis do caixão ou as duas cantoneiras com a mesa em
+    cima."""
     p = bc.catalogo().get(nome)
+    s = bc.secao_da_barra(nome)
+    if do.e_dobrada(s):
+        return [(c, []) for c in do.contornos(s)]
     if p is None or p.forma != "2L":
         return [contornos(nome)]
-    m, b, h, t = afastamento / 2, p.b / 2000, p.h / 2000, p.tf / 1000
-    direita = [(m, -h), (m + t, -h), (m + t, h - t), (m + b, h - t), (m + b, h), (m, h)]
+    m, uma = afastamento / 2, pf.contorno(replace(p, forma="L", familia=pf.CANTONEIRA, b=p.b / 2))
+    direita = [(x + p.b / 4000 + m, -y) for x, y in reversed(uma)]
     return [([(-x, y) for x, y in reversed(direita)], []), (direita, [])]
 
 
@@ -63,13 +51,7 @@ def contornos(nome: str) -> tuple[list[tuple[float, float]], list[tuple[float, f
     if do.e_dobrada(s):
         return do.contorno(s), []
     p = pf.perfil(nome)
-    fora, dentro = pf.contorno(p), pf.vazio(p)
-    if p.forma == "I" and s.raio:
-        fora = _arredondar(fora, [s.raio if k in (3, 4, 9, 10) else 0.0 for k in range(len(fora))])
-    elif p.forma == "TR" and s.raio:
-        fora = _arredondar(fora, [s.raio] * 4)
-        dentro = _arredondar(dentro, [max(s.raio - s.tw, 0.0)] * 4)
-    return fora, dentro
+    return pf.contorno(p), pf.vazio(p)
 
 
 class CroquiPerfil(Croqui):
@@ -153,9 +135,11 @@ class CroquiPerfil(Croqui):
             self.cota(p, (b - borda, -h), (b, -h), mm(s.enrijecedor), -30)
         else:
             self.cota(p, (b - largura, -h), (b, -h), mm(s.b), -30)
-            if borda:
+            if borda and s.forma in do.CAIXAS:                                      # o enrijecedor fica no meio
+                self.cota(p, (b, h), (b, h - borda), f"D {mm(s.enrijecedor)}", 26)
+            elif borda:
                 self.cota(p, (b, -h), (b, -h + borda), mm(s.enrijecedor), -26)
-        alma = {"Z": 0.0, "Ze": 0.0, "Cartola": largura / 2 - s.tw * 50}.get(s.forma, -b + s.tw * 50)
+        alma = {"Z": 0.0, "Ze": 0.0, "Cartola": largura / 2 - s.tw * 50, **dict.fromkeys(do.CAIXAS, b - s.tw * 50)}.get(s.forma, -b + s.tw * 50)
         y = h * 0.1
         self.chamada(p, self.tela(alma, y), QPointF(self.tela(b, 0).x() + 14, self.tela(0, y).y() - 16), f"t {_f(s.tw * 1000, 2)}")
 
@@ -165,7 +149,7 @@ class CroquiPerfil(Croqui):
         c = self.tela(xg + s.x0 * 100, yg + s.y0 * 100)
         p.setPen(QPen(self.cor("ambar"), 1.6))
         p.drawEllipse(c, 4, 4)
-        self.rotulo(p, c + QPointF(0, 14), "CC", "ambar", Qt.AlignmentFlag.AlignHCenter)
+        self.rotulo(p, c + (QPointF(-17, 4) if s.forma == "L" else QPointF(0, 14)), "CC", "ambar", Qt.AlignmentFlag.AlignHCenter)
 
 
 PLANO_ALMA, PLANO_MESAS = "alma", "mesas"
@@ -209,10 +193,21 @@ class CroquiBarra(QWidget):
                 return []
             return curvas if len(curvas) == 1 else [np.max(curvas, axis=0), np.min(curvas, axis=0)]
         x = r.ultimas[0][1].x
+
+        def flechas() -> list[np.ndarray]:
+            if r.secao.forma != pd.L or not do.e_dobrada(r.secao):
+                return grupo(r.servico, "wy" if alma else "wx", 1.0 / (E * inercia))
+            curvas = []                                         # seção livre: a carga de um plano também desloca o outro
+            for c, e in r.servico:
+                if self.combinacao in (ENVOLTORIA, c):
+                    ix, iy, cruzadas = bc.flecha_livre_da_cantoneira(r.dados, r.secao, e)
+                    w = (e.wy / ix if alma else e.wx / iy) / E
+                    curvas.append(w + np.where(w < 0, -1e3, 1e3) * cruzadas["Flecha" if alma else "Flecha lateral"])
+            return curvas if len(curvas) < 2 else [np.max(curvas, axis=0), np.min(curvas, axis=0)]
         eixo = "x" if alma else "y"
         return [(f"M{eixo},sd", u_m, x, grupo(r.ultimas, "mx" if alma else "my", un.de_interna(1.0, "momento", u_m)), True),
                 (f"V{'y' if alma else 'x'},sd", u_f, x, grupo(r.ultimas, "vy" if alma else "vx", un.de_interna(1.0, "forca", u_f)), False),
-                ("Flecha", "mm", x, grupo(r.servico, "wy" if alma else "wx", 1.0 / (E * inercia)), True)]
+                ("Flecha", "mm", x, flechas(), True)]
 
     # --- desenho ---------------------------------------------------------------------------------------------------
     def paintEvent(self, _ev) -> None:
@@ -307,6 +302,12 @@ class CroquiBarra(QWidget):
             for k in range(1, d.numero_vaos):
                 de, ate = linha.transpasse(k)
                 p.drawLine(QPointF(self._px(de), y + 4), QPointF(self._px(ate), y + 4))
+            if d.parafuso_diametro and self.plano == PLANO_ALMA:                # nas pontas do transpasse e nos suportes
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(QColor(t["ambar"])))
+                for x, dy in tc.linhas_de_parafusos(d, linha):
+                    p.drawEllipse(QPointF(self._px(x), y + dy), 2.6, 2.6)
+                p.setBrush(Qt.BrushStyle.NoBrush)
         travas = tc.travamentos_da_linha(d, linha) if linha is not None else [d.lb * i for i in range(1, d.travamentos + 1)]
         for x in map(self._px, travas):
             p.setPen(QPen(QColor(t["petroleo"]), 2))

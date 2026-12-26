@@ -76,6 +76,9 @@ class OpcoesPilar:
     # D-2433: um Nd por combinação no lance inteiro, o da base (como o TQS Pilar); padrão da classe False (calculadora
     # direta e testes antigos); o dos critérios, sim
     n_da_base: bool = False
+    # D-3019: a envoltória mínima com a 2ª ordem do próprio M1d,mín, mesmo na combinação que a dispensa (como o TQS Pilar);
+    # padrão da classe False (calculadora direta e testes antigos); o dos critérios, sim
+    envoltoria_com_2a_ordem: bool = False
     # D-3131: multiplicador do As nas combinações de tração, como o TQS Pilar (2); padrão da classe 1, só o equilíbrio
     fator_as_tracao: float = 1.0
     # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
@@ -84,6 +87,9 @@ class OpcoesPilar:
     # diagrama da 2ª ordem em 1,10·fcd (Figura 15.1). Padrão da classe False (testes do U.7/D-1842); o dos critérios, sim
     le_direcao_esbelta: bool = False
     segunda_ordem_1_10_fcd: bool = False
+    # D-3510: 90 < λ ≤ 140 pelo pilar-padrão N-M-1/r com a rigidez secante, como o TQS Pilar, em vez do método geral.
+    # Padrão da classe False (testes do D-1842/D-2021); o dos critérios, sim
+    esbelto_nm1r: bool = False
     # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
     # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
     folga_bitola_maior: float = 0.0
@@ -106,6 +112,11 @@ class OpcoesPilar:
         """MPa: o fck do dimensionamento do lance (D-2431)."""
         from estructo.normas import materiais_6118 as pm6118
         return pm6118.fck_kgf_tqs(fck) if self.materiais_kgf_tqs else fck
+
+    def fck_classe(self, fck_calculo: float) -> float:
+        """MPa: a classe de que saiu o fck do cálculo, para εc2, εcu, n e ηc do diagrama (D-2431); 0 = o próprio fck."""
+        from estructo.normas import materiais_6118 as pm6118
+        return pm6118.classe_do_fck_kgf_tqs(fck_calculo) if self.materiais_kgf_tqs else 0.0
 
     def aco_calculo(self):
         """O `Aco` das barras longitudinais do cálculo (D-2431, D-2626); None = o padrão (CA-50 da classe)."""
@@ -130,9 +141,13 @@ class OpcoesPilar:
               "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
         if self.n_da_base:                    # D-2433 (sem ele, os argumentos ficam como antes)
             kw["n_da_base"] = True
+        if self.envoltoria_com_2a_ordem:      # D-3019
+            kw["envoltoria_com_2a_ordem"] = True
         kw.update(self.kw_tracao())
         if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
             kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
+        if self.esbelto_nm1r:                 # D-3510
+            kw["esbelto_nm1r"] = True
         if self.envoltoria_octogono:          # 8 pontos sobre a elipse (D-2448) ou do octógono circunscrito (D-982)
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=self.envoltoria_circunscrita)
         return kw
@@ -211,10 +226,12 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         le_viga_antes_da_laje=bool(v("pilares_le_viga_antes_da_laje")),                # D-2432
         le_entre_eixos=bool(v("pilares_le_entre_eixos")),                              # D-2449
         n_da_base=bool(v("pilares_n_da_base_no_lance")),                               # D-2433
+        envoltoria_com_2a_ordem=bool(v("pilares_envoltoria_minima_2a_ordem")),         # D-3019
         fator_as_tracao=float(v("pilares_fator_as_tracao")),                           # D-3131
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
+        esbelto_nm1r=bool(v("pilares_esbeltos_nm1r")),                                 # D-3510
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
         materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")),                       # D-2431

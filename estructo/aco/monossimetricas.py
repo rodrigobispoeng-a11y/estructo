@@ -8,7 +8,7 @@ import math
 from estructo.aco import barras as ba
 from estructo.aco.barras import KN, NaoPrevisto, Passo, Resistencia
 from estructo.aco.materiais import GAMA_A1, Aco, E
-from estructo.aco.secoes import SecaoAco
+from estructo.aco.secoes import SecaoAco, secao_l
 
 FLT, FLM = "Flambagem lateral com torção (FLT)", "Flambagem local da mesa (FLM)"
 FLA_T = "Flambagem local da alma comprimida (FLA)"
@@ -42,12 +42,7 @@ def _t(s: SecaoAco, aco: Aco, lb: float, mesa_comprimida: bool) -> Resistencia:
             passos += [Passo("λ FLT", lam, "", item), Passo("λp FLT", lp), Passo("λr FLT", lr), Passo("Mcr", mcr * KN, "kN·m", item)]
         else:
             mcr = torcao * (-b + math.sqrt(1 + b * b))
-            if not dupla:
-                m = min(mcr, my)
-            elif my <= mcr:
-                m = min((1.92 - 1.17 * math.sqrt(my / mcr)) * my, 1.5 * my)
-            else:
-                m = (0.92 - 0.17 * mcr / my) * mcr
+            m = _lateral_da_cantoneira(my, mcr) if dupla else min(mcr, my)
             passos.append(Passo("Mcr", mcr * KN, "kN·m", item))
         modos.append((FLT, m))
     if mesa_comprimida:
@@ -70,6 +65,11 @@ def _t(s: SecaoAco, aco: Aco, lb: float, mesa_comprimida: bool) -> Resistencia:
         modos.append((FLA_T, m))
         passos += [Passo("λ FLA", lam, "", item), Passo("λy FLA", ly), Passo("λr FLA", lr)]
     return ba._momentos([*modos, teto], passos)
+
+
+def _lateral_da_cantoneira(my: float, mcr: float) -> float:
+    """D.2.4: momento da flambagem lateral com a aba comprimida."""
+    return min((1.92 - 1.17 * math.sqrt(my / mcr)) * my, 1.5 * my) if my <= mcr else (0.92 - 0.17 * mcr / my) * mcr
 
 
 def _aba(lam: float, w: float, fy: float, raiz: float) -> tuple[float, float, float]:
@@ -141,6 +141,31 @@ def _i_monossimetrico(s: SecaoAco, aco: Aco, lb: float, cb: float, comprime_em_c
 
 # --- barra composta de dois perfis -----------------------------------------------------------------------------------
 KI_2L = 0.50                                # duas cantoneiras em T (5.3.6.3-b)
+ESBELTEZ_COMPONENTE = 300.0                 # 5.2.8.2: um dos perfis entre duas ligações, na tração
+LIGACOES_MAXIMAS = 60
+
+
+def ligacoes_minimas(s: SecaoAco, comprimento: float, klx: float, kly: float, comprimida: bool) -> int:
+    """O menor número de ligações intermediárias que atende: na compressão, duas e ℓ/rmín até 3/4 da esbeltez da barra (5.3.6.1); na tração,
+    ℓ/rmín até 300 (5.2.8.2)."""
+    limite = min(0.75 * max(klx / s.rx, kly / s.ry), ESBELTEZ_COMPONENTE) if comprimida else ESBELTEZ_COMPONENTE
+    return min(max(math.ceil(comprimento / (limite * s.rmin_componente) - 1 - 1e-9), 2 if comprimida else 0), LIGACOES_MAXIMAS)
+
+
+def flexao_y_2l(s: SecaoAco, aco: Aco, lb: float) -> Resistencia:
+    """Dupla cantoneira no plano das mesas, que a norma não traz (D-3502). A favor da segurança: as duas trabalham soltas, sem contar com as
+    chapas intermediárias, só até o início do escoamento, com a flambagem local da aba e a lateral de D.2.4 para cantoneira."""
+    fy = aco.fy
+    w = 2 * secao_l(s.h, (s.b - s.folga) / 2, s.tf).wy
+    my, lam = w * fy, max(s.h, (s.b - s.folga) / 2) / s.tf
+    local, ly, lr = _aba(lam, w, fy, math.sqrt(E / fy))
+    modos = [("Início de escoamento", my), (FLM, local)]
+    passos = [Passo("Wy das duas soltas", w * 1e6, "cm³"), Passo("λ FLM", lam, "", "D.2.4"), Passo("λy FLM", ly), Passo("λr FLM", lr)]
+    if lb > 0:
+        mcr = math.pi / lb * math.sqrt(E * s.ix * ba.G * s.j)
+        modos.append((FLT, _lateral_da_cantoneira(my, mcr)))
+        passos.append(Passo("Mcr", mcr * KN, "kN·m"))
+    return ba._momentos(modos, passos)
 
 
 def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: float, lz: float | None = None,
@@ -165,6 +190,11 @@ def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: f
     modos = [("Flexão em x", math.pi ** 2 * E * s.ix / lx ** 2), ("Flexo-torção", ba._flexo_torcao(ney * fator, nez, s.y0, s.r0))]
     return ba._compressao(s, aco, modos, [Passo("L/r", maxima, "", "5.3.7"), Passo("ℓ/rmín", entre, "", "5.3.6.1"),
                                           Passo("Ne,m/Ne,0", fator, "", "5.3.6.3")])
+
+
+def compressao_sem_flambagem(s: SecaoAco, aco: Aco) -> Resistencia:
+    """A seção com a flambagem local das abas e sem a da barra: o banzo do pilar treliçado."""
+    return ba._compressao(s, aco, [("Escoamento com flambagem local", math.inf)], [])
 
 
 # --- torção dos tubos -------------------------------------------------------------------------------------------------

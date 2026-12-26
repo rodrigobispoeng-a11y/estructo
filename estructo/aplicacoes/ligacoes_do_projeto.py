@@ -16,6 +16,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.secoes import secao
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.modelo import ligacoes_projeto as lgp
@@ -111,7 +112,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
         return {}, {}
     if lugares[0].no == lgp.TRELICA:
         rd = lp.normais([(b.perfil, lp.aco_do_perfil(leitura.projeto, leitura.edificio, b.perfil)) for b in lugares[0].barras])
-        return lp.casos_da_trelica(dict(zip(nomes, demandas)), rd, [b.angulo for b in lugares[0].barras]), {}
+        return lp.casos_da_trelica(dict(zip(nomes, demandas)), rd, [b.angulo for b in lugares[0].barras], na_parede=secao(lugares[0].perfis[1]).forma in lt.TUBOS), {}
     rd = lp.resistencias(barra["perfil"], buscar_aco(barra["aco"]).fy)
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
@@ -168,11 +169,31 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     return entrada, origem
 
 
+def _uso_do_apoio(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
+    """%, a maior compressão do apoio em tubo nos nós de treliça do grupo, arredondada para cima e até 100; zero nos outros apoios."""
+    if secao(lp.na_calculadora(lugares[0].perfis[1])[0]).forma not in lt.TUBOS:
+        return 0.0
+    usos = [leitura.esforcos.compressao(x) for x in lugares]
+    if any(u is None for u in usos):
+        raise lm.LigacaoInvalida(f"não li no pórtico a compressão do tubo {lugares[0].perfis[1]}, que recebe a chapa de nó")
+    return float(min(100, math.ceil(100 * max(usos) - 1e-6)))
+
+
+def _por_a_compressao(entrada: dict, uso: float) -> None:
+    """A ligação guardada antes de haver apoio em tubo não tem o campo: sem compressão ele não entra, para o resultado dela continuar valendo."""
+    if uso or "uso_do_apoio" in entrada:
+        entrada["uso_do_apoio"] = uso
+
+
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
     p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [f"D{k}" for k in range(1, len(x.barras) + 1)], aco)
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
+    try:
+        p.uso_do_apoio = _uso_do_apoio(leitura, lugares) if p.casos else 0.0
+    except lm.LigacaoInvalida:                                # sem a compressão do tubo, os esforços do nó não bastam: fica com os de exemplo, que a lista acusa
+        p.casos = {}
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     p.casos = p.casos or {"ELU 1": tuple(60.0 * (-1) ** k for k in range(len(x.barras)))}
     return gd.guardar(p), origem
@@ -259,6 +280,8 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
         raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
     if x.origem == lgp.DIGITADOS:
         _somar_casos(z.entrada, casos, outro, z.dois_detalhes)
+        if z.no == lgp.TRELICA:                      # os nós que entram trazem também a compressão do tubo deles
+            z.entrada["uso_do_apoio"] = max(z.entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, [todos[q] for q in quais]))
     return z
 
 
@@ -345,6 +368,8 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
                 if y.dois_detalhes and lado[tuple(x.lugares[0].pecas)] != x.lugares[0].lado:           # a primeira viga de lá é a segunda daqui
                     meus, dela = {k: dela.get(k, y.entrada["casos"].get(k, SEM_CARGA)) for k in meus}, meus
                 _somar_casos(y.entrada, meus, dela, y.dois_detalhes)
+                if y.no == lgp.TRELICA:
+                    y.entrada["uso_do_apoio"] = max(q.entrada.get("uso_do_apoio", 0.0) for q in (y, x))
                 y.origem, y.modelo = lgp.DIGITADOS, ""
     return y
 
@@ -424,9 +449,14 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             if not _mesmos(casos, outro, entrada):
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
                 gd.por_a_outra(entrada, outro, dois)
+            if y.no == lgp.TRELICA:
+                _por_a_compressao(entrada, _uso_do_apoio(leitura, lugares))
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
         elif y.origem == lgp.DO_PORTICO:
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
+    elif y.no == lgp.TRELICA and leitura.esforcos is not None and entrada["pilar"] != y.entrada["pilar"]:
+        # a compressão digitada era a do tubo antigo: no que entrou vale a maior das duas, a favor da segurança
+        _por_a_compressao(entrada, max(entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, lugares)))
     y.entrada = entrada
     return y
 

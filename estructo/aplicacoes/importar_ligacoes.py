@@ -18,6 +18,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, aco_do_perfil, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
+from estructo.geometria import medidas_redondas
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -53,7 +54,10 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
     if p.fw > FW_DO_3D:
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
-    return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
+    v = {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
+    if p.tipo == lt.TRELICA and p.passo_chapa:
+        v["cantos"] = medidas_redondas.escrever_cantos(lt.cantos_da_chapa(p), v)
+    return v
 
 
 def _da_outra(p: lt.Parametros) -> lt.Parametros:
@@ -212,7 +216,7 @@ def _base(p: lt.Parametros) -> dict:
 def _trelica(p: lt.Parametros) -> dict:
     """A chapa vai até a borda das barras e se solda no comprimento calculado; cada barra começa onde a conta a pôs (MET.29h)."""
     banzo = lt.banzo_parafusado(p)
-    if abs(p.no_x - 1000 * (p.pilar.secao.h if p.apoio == lt.MESA else p.pilar.secao.tw) / 2) > 1000 * NO_MESMO_PONTO:
+    if abs(p.no_x - (500 * p.pilar.secao.h if banzo else 1000 * lt._face(p))) > 1000 * NO_MESMO_PONTO:
         raise NaoVaiAo3D("no 3D as linhas das barras se encontram no eixo do apoio, e o cálculo pôs o nó fora dele")
     if any(d.n > 30 for d in p.diagonais) or banzo and p.n_banzo > 30:
         raise NaoVaiAo3D("o 3D vai até 30 parafusos por fila")
@@ -224,7 +228,7 @@ def _trelica(p: lt.Parametros) -> dict:
         return 1000 * (s.yg - x[0] if s.forma == "L" else x[-1] - x[0])
     uma = lambda v: "; ".join(f"{round(x, 3):g}".replace(".", ",") for x in v)  # noqa: E731
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
-             "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
+             "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
         return {**comum, "prender": lgm.SOLDADA, "cobre": p.cobre}
     return {**comum, "prender": lgm.PARAFUSADA, "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),

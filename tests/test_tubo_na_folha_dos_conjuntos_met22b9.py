@@ -39,43 +39,47 @@ def test_o_perfil_aberto_continua_cheio_e_o_oco_do_arquivo_tambem_fica_oco():
 
 
 def test_rasgos_das_pontas(obra):
-    """A chapa tem 9,5 mm e o rasgo 3 mm a mais; o cobre-solda do tubo de 88,9 é 1,5·88,9 → 135 mm."""
+    """A chapa tem 9,5 mm e o rasgo 3 mm a mais; o cobre-solda do tubo de 88,9 é 88,9 → 90 mm. No cruzamento a chapa acaba ali.
+    No pé, os cantos redondos dela, em (85; 253,8) e (185; 188,8) mm, ficam a até 85·sen + 253,8·cos = 261,2 mm do ponto de trabalho (sen 0,5161 e cos 0,8565), e o tubo começa
+    a 165: ela entra 96,2, e o rasgo é de 100."""
     _e, o = obra
     m = _marca(o, "CV1")
     rs = mc.rasgos_da_peca(m.peca)
-    assert [(r.largura, r.s1 - r.s0, r.passante) for r in rs] == [(12.5, pytest.approx(135, abs=0.1), False)] * 2
+    assert [(r.largura, r.s1 - r.s0, r.passante) for r in rs] == [(12.5, pytest.approx(x, abs=0.1), False) for x in (100, 90)]
     assert rs[0].s0 == pytest.approx(0, abs=0.1) and rs[1].s1 == pytest.approx(m.peca.comprimento, abs=0.1)
-    assert mj._rasgos(rs, 1000.0) == ["RASGO NAS DUAS PONTAS, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 135 mm"]
-    assert mj._rasgos(rs[1:], 1000.0) == ["RASGO NA PONTA DIREITA, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 135 mm"]
+    assert mj._rasgos(rs, 1000.0) == ["RASGO NA PONTA ESQUERDA, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 100 mm",
+                                      "RASGO NA PONTA DIREITA, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 90 mm"]
+    assert mj._rasgos(rs[1:], 1000.0) == ["RASGO NA PONTA DIREITA, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 90 mm"]
 
 
 def test_rasgo_passante(obra):
-    """CV5 vai de (0; 0) a (6; 3,845) m e cruza a outra a 90° menos o dobro do ângulo: sen θ = 2·6·3,845/(6² + 3,845²). A chapa de 118,9 mm pede 118,9/sen θ = 130,9 mm na
-    face; para ela entrar, mais o que anda na parede de 3 mm, 3·cot θ = 1,4 mm, e a folga de 3 mm (D-3750). O meio fica no cruzamento, a metade do comprimento entre os nós."""
+    """CV4 vai de (0; 0,075) a (6; 3,69) m, sobe 3,615 e cruza a outra: sen θ = 2·6·3,615/(6² + 3,615²). A chapa de 120 mm pede 120/sen θ = 135,7 mm na
+    face; para ela entrar, mais o que anda na parede de 3 mm, 3·cot θ = 1,6 mm, e a folga de 3 mm (D-3750). O meio fica no cruzamento, a metade do comprimento entre os nós."""
     _e, o = obra
-    m = _marca(o, "CV5")
+    m = _marca(o, "CV4")
     r, = (r for r in mc.rasgos_da_peca(m.peca) if r.passante)
-    cot = (36 - 3.845 ** 2) / (2 * 6 * 3.845)
-    assert r.s1 - r.s0 == pytest.approx(118.9 * (36 + 3.845 ** 2) / (2 * 6 * 3.845) + 3 * cot + 3, abs=0.2)
+    cot = (36 - 3.615 ** 2) / (2 * 6 * 3.615)
+    assert r.s1 - r.s0 == pytest.approx(120 * (36 + 3.615 ** 2) / (2 * 6 * 3.615) + 3 * cot + 3, abs=0.2)
     q = m.pecas[0]
-    # a chapa entra inclinada: em cada parede, com o meio a 42,95 mm do eixo, o rasgo anda 42,95·cot θ para um lado, 19,76 mm
-    assert r.outro - r.s0 == pytest.approx(2 * 42.95 * cot, abs=0.3) and cot * 42.95 == pytest.approx(19.76, abs=0.05)
-    assert math.dist(q.ponto((r.outro + r.s1) / 2, 0, 0), (3000, q.ponto(0, 0, 0)[1], 1922.5)) < 0.2
+    # a chapa entra inclinada: em cada parede, com o meio a 42,95 mm do eixo, o rasgo anda 42,95·cot θ para um lado, 22,70 mm
+    assert r.outro - r.s0 == pytest.approx(2 * 42.95 * cot, abs=0.3) and cot * 42.95 == pytest.approx(22.70, abs=0.05)
+    assert math.dist(q.ponto((r.outro + r.s1) / 2, 0, 0), (3000, q.ponto(0, 0, 0)[1], 75 + 3615 / 2)) < 0.2
 
 
 def test_so_os_contraventamentos_em_tubo_tem_rasgo(obra):
     """As chapas de nó encostam nos pilares e nas vigas, sem rasgo neles."""
     _e, o = obra
-    assert {m.marca for m in o.f.marcas if hasattr(m.peca, "elemento_id") and mc.rasgos_da_peca(m.peca)} == {f"CV{k}" for k in range(1, 7)}
+    assert {m.marca for m in o.f.marcas if hasattr(m.peca, "elemento_id") and mc.rasgos_da_peca(m.peca)} == {f"CV{k}" for k in range(1, 6)}
 
 
 def test_a_folha_traz_as_notas(obra):
-    """No conjunto e na peça simples, que é a que vai para o corte do tubo."""
+    """No conjunto e na peça simples, que é a que vai para o corte do tubo. CV4: 7004,9 mm entre os pontos de trabalho, com a ponta de cima, a da esquerda na folha, a 95; o meio
+    fica a 7004,9/2 − 95 = 3407,4 mm dela, e cada rasgo de 140,3 mm a 22,7 mm dele, um para cada lado: de 3315 a 3455 e de 3360 a 3500."""
     p, e = galpao()
     docs = {d.nome: d for d in md.documentos(e, p.criterios)[0]}
-    for d in (next(d for n, d in docs.items() if "CV5" in n), md.peca_simples(e, p.criterios, "CV5")):
+    for d in (next(d for n, d in docs.items() if "CV4" in n), md.peca_simples(e, p.criterios, "CV4")):
         textos = " ".join(x.anotacao.texto for x in d.objetos if x.anotacao is not None and x.anotacao.texto)
         textos = " ".join(textos.split())
-        assert "RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO: 12,5 × 135 mm" in textos
-        assert "POSIÇÃO DELE: DE 3091 A 3226 mm NUM LADO DO TUBO E DE 3130 A 3266 mm NO OUTRO" in textos
-        assert "RASGO NAS DUAS PONTAS" in textos
+        assert "RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO: 12,5 × 140 mm" in textos
+        assert "POSIÇÃO DELE: DE 3315 A 3455 mm NUM LADO DO TUBO E DE 3360 A 3500 mm NO OUTRO" in textos
+        assert "RASGO NA PONTA ESQUERDA" in textos and "RASGO NA PONTA DIREITA" in textos

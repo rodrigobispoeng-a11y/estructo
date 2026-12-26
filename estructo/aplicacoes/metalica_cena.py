@@ -529,6 +529,8 @@ def _soldar_tubos(cena: Cena, edificio) -> None:
                 if abs(float(n @ para)) > 0.02 or not min(fundo) - 1.0 < float(ponta @ n) < max(fundo) + 1.0:
                     continue
                 cobre = _dentro_da_chapa(f, n, ponta, para)
+                if getattr(c.dados, "marca", "") in cena.chapas_de_no:               # a típica tem os cantos arredondados para fora: a solda é a da conta
+                    cobre = 5.0 * math.floor(cobre / 5.0 + 0.02)
                 if cobre > 20.0:
                     t = max(fundo) - min(fundo)
                     # a da ponta de cá: a chapa mais perto dela do que da outra ponta

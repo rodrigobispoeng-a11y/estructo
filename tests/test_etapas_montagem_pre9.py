@@ -276,6 +276,8 @@ def test_apoio_na_planta_do_tipo_dividido():
     tipo.vigas[0].apoios = [e.pilares[0].id, "AP", e.pilares[1].id]
     x = em.do_edificio(p, e, _etapa(3, 1))
     assert [y.vigas[0].apoios[1] for y in x.edificio.pavimentos[1:3]] == ["AP", "AP@2"]
+    tipo.vigas[0].apoios = []                                 # a validação não aceita o apoio na planta na lista, nem no modelo inteiro
+    x = em.do_edificio(p, e, _etapa(3, 1))
     apoios = [(r.id, r.nasce_pavimento_id, r.morre_pavimento_id) for r in x.edificio.pilares if r.apoio_na_planta]
     a, b = (y.id for y in x.edificio.pavimentos[1:3])
     assert apoios == [("AP", a, a), ("AP@2", b, b)] and x.no_modelo("AP@2") == "AP"

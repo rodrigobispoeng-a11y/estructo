@@ -1071,7 +1071,7 @@ def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos:
         saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
     if acima:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} acima de {dp.GAMA_Z_LIMITE:g} em {len(acima)} combinação(ões) "
-                      f"({acima[0]}…): horizontais × 0,95·γz mesmo assim; a 15.7.2 pede outro processo (D-2623)")
+                      f"({acima[0]}…): horizontais × {dp.nome_do_multiplicador(math.inf, dp.gama_z_inteiro_acima(snap))} mesmo assim; a 15.7.2 pede outro processo (D-2623)")
     if sem:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} não aplicável em {len(sem)} combinação(ões) ({sem[0]}…): fica o "
                       "do pórtico principal (D-2623)")

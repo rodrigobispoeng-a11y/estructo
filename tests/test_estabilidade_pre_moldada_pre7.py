@@ -16,7 +16,9 @@ from estructo.analitico import estabilidade as es
 from estructo.analitico import estabilidade_limites as li
 from estructo.analitico import estabilidade_pre_moldada as e7
 from estructo.analitico import mola_laje as ml
+from estructo.analitico import grelha
 from estructo.analitico import portico as pt
+from estructo.aplicacoes import pilares_do_modelo as pm_portico
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import Criterio, Pavimento, comandos
 from estructo.modelo import alveolares as al
@@ -99,7 +101,13 @@ def test_portico_leva_os_redutores_da_peca_e_nao_majora_o_axial():
     snap = pt.gerar(p, e)
     assert _fatores(snap, e, "pilar") == {0.40} and _fatores(snap, e, "viga") == {0.50}
     assert next(x.valor for x in snap.parametros if x.chave == "portico_mulaxi") == 1.0
+    # a área dos pilares nos casos verticais: sem a multiplicação das transições, 1 no lugar do 3 do moldado no local (D-3610)
+    _crit(p, e, "portico_transicao_multiplicador", 1.0)
+    def areas():
+        return {dict(b.modificadores)["ELU_vertical"][0] for b in pt.gerar(p, e).barras if b.origem and b.origem[0].elemento_id == e.pilares[0].id}
+    assert areas() == {1.0}
     _crit(p, e, "pre_moldados_mulaxi", True)
+    assert areas() == {3.0}
     assert next(x.valor for x in pt.gerar(p, e).parametros if x.chave == "portico_mulaxi") == 3.0
 
 
@@ -123,9 +131,36 @@ def test_criterios_do_pre_moldado_nao_mexem_no_moldado_no_local():
 
 def test_laje_de_painel_leva_o_redutor_dela():
     projeto, e, pav = edificio_com_laje()
-    assert ml.redutores_proprios(projeto, e, pav.id, 1) == {}                              # maciça: 0,3 da NBR 6118
+    das_vigas = {v.id: 0.50 for v in pav.vigas[1:]}
+    pav.vigas[0].moldada_no_local = True                                                      # esta fica com o 0,40 da NBR 6118
+    assert ml.redutores_proprios(projeto, e, pav.id, 1) == das_vigas                       # laje maciça: 0,30 da NBR 6118
     comandos.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
-    assert ml.redutores_proprios(projeto, e, pav.id, 1) == {pav.lajes[0].id: 0.25}
+    assert ml.redutores_proprios(projeto, e, pav.id, 1) == {**das_vigas, pav.lajes[0].id: 0.25}
+
+
+def test_grelha_reduzida_da_mola_da_laje_leva_os_redutores_da_peca():
+    projeto, e, pav = edificio_com_laje()
+    pav.vigas[0].moldada_no_local = True
+    comandos.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
+    g = grelha.gerar(projeto, e, pav.id, 1)
+    r = ml.reduzida(g, *ml.reducoes(projeto, e), ml.redutores_proprios(projeto, e, pav.id, 1))
+    razoes = {}
+    for antes, depois in zip(g.barras, r.barras, strict=True):
+        if antes.origem and antes.tipo in ("grelha_viga", "grelha_laje"):
+            a, d = (dict(x.modificadores)["grelha"][1] for x in (antes, depois))
+            razoes.setdefault(antes.origem[0].elemento_id, set()).add(round(d / a, 9))
+    assert razoes == {pav.vigas[0].id: {0.40}, **{v.id: {0.50} for v in pav.vigas[1:]}, pav.lajes[0].id: {0.25}}
+
+
+def test_modelo_vi_leva_os_redutores_da_peca():
+    projeto, e, pav = edificio_com_laje()
+    e.modelo_estrutural = "VI"
+    comandos.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
+    snap = pm_portico.portico_resolvido(projeto, e, "pre7")[0]
+    def razoes(ident):
+        return {round(dict(b.modificadores)["ELU_horizontal"][1] / dict(b.modificadores)["ELS"][1], 9) for b in snap.barras
+                if b.origem and b.origem[0].elemento_id == ident and b.tipo in ("portico", "grelha_laje")}
+    assert razoes(pav.lajes[0].id) == {0.25} and razoes(pav.vigas[0].id) == {0.50} and razoes(e.pilares[0].id) == {0.40}
 
 
 # --- o γz -------------------------------------------------------------------------------------------------------------------------
@@ -187,10 +222,19 @@ def test_criterio_do_gama_z_inteiro_chega_ao_portico():
 def test_avisos_do_gama_z(valor, inteiro, codigo):
     p, e = portico()
     _crit(p, e, "pre_moldados_gama_z_inteiro", inteiro)
-    gamas = [SimpleNamespace(valor=v, combinacao=c) for v, c in ((1.02, "A"), (valor, "B"), (None, "C"))]
+    gamas = [SimpleNamespace(valor=v, combinacao=c, avisos=()) for v, c in ((1.02, "A"), (valor, "B"), (None, "C"))]
     saida = e7.avisos_do_gama_z(p, e, gamas)
     assert ([codigo] if codigo else []) == [a.split(":")[0] for a in saida] and all("(B)" in a for a in saida)
     assert e7.avisos_do_gama_z(*portico(pm.MOLDADA_NO_LOCAL), gamas) == []
+
+
+def test_avisos_do_gama_z_com_p_delta_e_estrutura_instavel():
+    p, e = portico()
+    g = SimpleNamespace(valor=1.25, combinacao="B", avisos=())
+    _crit(p, e, "p_delta_aplicar", "sempre")
+    assert e7.avisos_do_gama_z(p, e, [g]) == []
+    ruim = SimpleNamespace(valor=None, combinacao="C", avisos=("S6-GAMA-Z-INSTAVEL: ΔM ≥ M1",))
+    assert [a.split(":")[0] for a in e7.avisos_do_gama_z(p, e, [g, ruim])] == ["PRE7-GAMA-Z-ACENTUADO"]
 
 
 # --- quem segura o edifício e o relatório ---------------------------------------------------------------------------------------------
@@ -202,6 +246,32 @@ def test_aviso_sem_viga_engastada():
     [(codigo, texto)] = e7.avisos(e, p.criterios)
     assert codigo == "PRE-23" and texto.startswith("na direção Y")
     assert e7.avisos(portico(pm.MOLDADA_NO_LOCAL)[1]) == []
+    # articulada nos dois lados de cada pilar, não segura; solta em um deles, segura
+    v.articulacoes = [{"s": s, "lado": lado, "flexao": 0.0} for s, lado in ((0.0, "inicio"), (8.0, "fim"), (8.0, "inicio"), (16.0, "fim"))]
+    assert "nas duas direções" in e7.avisos(e, p.criterios)[0][1]
+    del v.articulacoes[1]
+    assert e7.avisos(e, p.criterios)[0][1].startswith("na direção Y")
+
+
+def test_baldrame_nao_segura_o_edificio_e_sem_vigas_tambem_avisa():
+    p, e = portico()
+    baldrame = el.Viga("VB1", b=0.2, h=0.4, pontos=[(0.0, 0.0), (16.0, 0.0)], moldada_no_local=True)
+    e.pavimentos[0].vigas.append(baldrame)
+    assert "nas duas direções" in e7.avisos(e, p.criterios)[0][1]
+    for pav in e.pavimentos:
+        pav.vigas.clear()
+    assert [c for c, _t in e7.avisos(e, p.criterios)] == ["PRE-23"]
+
+
+def test_laje_pequena_no_alto_avisa_o_tipo():
+    """Laje de 40 m² no pavimento e de 4 m² na caixa d'água: 0,40 passaria a 0,55."""
+    p, e = portico()
+    e.pavimentos[1].lajes.append(_laje())
+    e.pavimentos.append(Pavimento("Caixa d'água", 7.0, 3.0, "Cobertura", lajes=[el.Laje("L2", contorno=[(0, 0), (2, 0), (2, 2), (0, 2)])]))
+    [texto] = [t for c, t in e7.avisos(e, p.criterios) if c == "PRE-24"]
+    assert "Caixa d'água" in texto and "0,40 para 0,55" in texto
+    _crit(p, e, "pre_moldados_tipo_edificacao", e7.TERREO)
+    assert "PRE-24" not in [c for c, _t in e7.avisos(e, p.criterios)]
 
 
 def test_relatorio_usa_os_limites_do_pre_moldado():

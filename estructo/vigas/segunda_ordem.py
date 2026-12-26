@@ -166,7 +166,7 @@ def avisos(mapa: dict[str, FatorViga]) -> tuple[str, ...]:
                      f"fator {maior.fator:.3f} ({maior.combinacao})")
     acima = [x.combinacao for x in mapa.values() if x.aviso]
     if acima:
-        saida.append(f"2ª ordem global das vigas fora do 0,95·γz em {len(acima)} combinação(ões) "
+        saida.append(f"2ª ordem global das vigas com γz acima do limite em {len(acima)} combinação(ões) "
                      f"({', '.join(acima[:4])}{'…' if len(acima) > 4 else ''}): {mapa[acima[0]].aviso}")
     return tuple(saida)
 

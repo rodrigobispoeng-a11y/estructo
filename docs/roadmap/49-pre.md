@@ -63,6 +63,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2927
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
   - [x] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974). Feito em 25/12/2026: D-2975
+  - [ ] PRE.6k Mola da ligação da calculadora com a rigidez da viga no ELU: a mola aplicada tem de ser o Rsec (D-3613)
 - [x] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
   Feito em 26/12/2026: D-3610 a D-3612; tipo da edificação deduzido das lajes, limites da tabela 7 e critério para o γz inteiro

@@ -24,6 +24,7 @@ from estructo.modelo.macros_escada import peso
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
 DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para trás, que ajuda a frente com a força concentrada (D-3632)
+NO_MEIO_DO_VAO = 0.171                   # momento da viga contínua de vãos iguais com uma carga no meio de um deles, sobre P·L
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
 
 
@@ -398,6 +399,15 @@ def _fora_do_eixo(c, barras, pontos) -> float:
     return max((abs(1000 * float((np.asarray(p, float) - a) @ normal)) for p in pontos), default=0.0)
 
 
+def _entre_travessas(c, barras) -> float:
+    """m: o maior vão da longarina entre duas travessas seguidas do mesmo patamar, onde não há degrau que a segure."""
+    por_patamar: dict[str, list] = {}
+    for k, i in c.barras.items():
+        if k[0] == "T" and i in barras:
+            por_patamar.setdefault(k.partition(".")[0], []).append((int(k.partition(".")[2]), barras[i].inicio))
+    return max((math.dist(a[1], b[1]) for x in por_patamar.values() for a, b in zip(sorted(x), sorted(x)[1:])), default=0.0)
+
+
 def _longarina(c, q, braco, m, passo, barras, s, aco, portico, gama: float):
     """A longarina com o binário vertical que o tombamento põe nela, a torção entre dois degraus e a flexão do conjunto de lado."""
     v = cj.conferir(cj.ESCADA, c.parametros)
@@ -406,7 +416,8 @@ def _longarina(c, q, braco, m, passo, barras, s, aco, portico, gama: float):
     entre = _entre_longarinas(c, barras)
     mx = max((float(abs(portico._esforcos(n)[..., 4]).max()) for k, i in c.barras.items() if k[0] == "L" for n in portico.da_peca(i)), default=0.0)  # noqa: SLF001
     inclina = max((b.comprimento / max(math.dist(b.inicio[:2], b.fim[:2]), 1e-6) for b in minhas), default=1.0)
-    return pt.longarina_com_corrimao(mx, gama * v["variavel"] * v["largura"] / 2 * plano ** 2 / 8, q * braco / entre * comp * plano / 8, m * passo * inclina / 8,
+    return pt.longarina_com_corrimao(mx, gama * v["variavel"] * v["largura"] / 2 * plano ** 2 / 8, q * braco / entre * comp * plano / 8,
+                                     m * max(passo * inclina / 8, NO_MEIO_DO_VAO * _entre_travessas(c, barras)),
                                      q * comp ** 2 / 8 / entre, s, aco)
 
 

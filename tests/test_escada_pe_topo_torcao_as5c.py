@@ -272,3 +272,30 @@ def test_a_solda_no_degrau_fora_do_eixo():
     pontos = [[x + y for x, y in zip(chapas[c.criadas[k]].origem, (0.0, 0.0, 0.025))] for k in ("DG2F", "DG2T")]
     meia = (s.p + s.bocel - 0.00475) / 2
     assert _fora_do_eixo(c, barras, pontos) == pytest.approx(1000 * meia * s.e / math.hypot(s.e, s.p), rel=0.03)
+
+
+def test_torcao_da_longarina_no_patamar_usa_o_vao_das_travessas():
+    import numpy as np
+
+    from estructo.aco.escadas import NO_MEIO_DO_VAO, _entre_travessas
+    # viga contínua de 9 vãos de 1 m com 1 kN no meio do quinto, pelos três momentos: M₋ + 4·M + M₊ = −P·a·(L² − a²)/L
+    A, b = 4 * np.eye(8) + np.eye(8, k=1) + np.eye(8, k=-1), np.zeros(8)
+    b[3] = b[4] = -0.5 * (1 - 0.25)
+    apoio = np.linalg.solve(A, b)
+    assert 0.25 + (apoio[3] + apoio[4]) / 2 == pytest.approx(NO_MEIO_DO_VAO, abs=1e-3)
+    p, e = _com_viga()
+    c = _escada(e, longarina='U 12" × 30,80', patamar=1.6, vao_piso=2.0)
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    barras = {x.id: x for x in e.barras_metalicas}
+    travessas = [barras[i] for k, i in c.barras.items() if k[0] == "T"]
+    # a travessa da quina fica 76 mm mais baixa que a do patamar: a distância é a do espaço
+    vao = float(np.hypot(travessas[1].inicio[1] - travessas[0].inicio[1], travessas[1].inicio[2] - travessas[0].inicio[2]))
+    assert len(travessas) == 2 and vao > 1.2 and _entre_travessas(c, barras) == pytest.approx(vao)
+    _v, r = _resolver(p, e)
+    x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
+    v = next(v for v in x.verificacoes if v.nome == "Longarina com a força no corrimão")
+    s = secao('U 12" × 30,80')
+    # o momento é o da base do montante mais carregado; W de uma mesa = tf·b²/6
+    m = next(q.solicitante for q in x.verificacoes if q.nome == "Flexão da alma do apoio")
+    assert next(q.valor for q in v.passos if q.simbolo == "σ do empenamento") == pytest.approx(
+        NO_MEIO_DO_VAO * m * vao / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000, rel=1e-3)

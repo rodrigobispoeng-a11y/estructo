@@ -84,11 +84,12 @@ def test_o_ponto_da_reacao():
 # --- o equilíbrio -----------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("qual,e", [("cantoneira soldada", 68.5), ("console", 80.0), ("chapa grossa", 45.0)])
 def test_o_pilar_recebe_a_reacao_no_ponto_de_apoio(qual, e):
-    """60 kN para baixo a `e` da face da mesa (253/2 = 126,5 mm do eixo): o pilar devolve 60 kN e, na face, 60·e. O sinal: r × F = e·X × 60·Z = −60e·Y, e a reação, o contrário."""
-    p = _p(qual)
+    """40 kN para baixo, abaixo do que cada assento leva sozinho, a `e` da face da mesa (253/2 = 126,5 mm do eixo): o pilar devolve 40 kN e, na face, 40·e. O sinal:
+    r × F = e·X × 40·Z = −40e·Y, e a reação, o contrário."""
+    p = _p(qual, 0, 0, -40, 0, 0, 0)
     f, m = _presos(_calcular(p), np.array([p.pilar.secao.h / 2, 0.0, 0.0]))
-    assert f == pytest.approx([0, 0, 60], abs=0.05)
-    assert abs(m[1]) == pytest.approx(60 * e / 1000, abs=0.02)
+    assert f == pytest.approx([0, 0, 40], abs=0.05)
+    assert abs(m[1]) == pytest.approx(40 * e / 1000, abs=0.02)
     assert abs(m[0]) < 0.02 and abs(m[2]) < 0.02
 
 
@@ -123,7 +124,7 @@ def test_a_aba_do_assento_dobra_na_charneira():
     r = _calcular(_p("cantoneira soldada", 0, 0, -110, 0, 0, 0, trava=ass.SEM))
     limite = 110 * r.casos[0].fator
     assert mp / 0.0605 == pytest.approx(53.1, abs=0.1) and mp / 0.0415 == pytest.approx(77.4, abs=0.2)
-    assert mp / 0.0605 < limite < 0.85 * mp / 0.0415
+    assert mp / 0.0605 < limite < 1.12 * mp / 0.0605
     assert not r.ok
 
 
@@ -190,3 +191,31 @@ def test_o_cordao_de_cima_afasta_a_viga():
     q = ass.com_folga(p, p.folga + 5)
     assert q.assento.projecao - q.folga == p.assento.projecao - p.folga and q.furos.posicoes[0][0] == p.furos.posicoes[0][0] + 5
     assert math.isclose(ass.apoio_x(q), ass.apoio_x(p) + 5)
+
+
+@pytest.mark.parametrize("trava", [ass.PARAFUSADA, ass.SOLDADA])
+def test_a_trava_nao_conta_na_resistencia(trava):
+    """De partida o assento resiste sozinho: o limite com a trava é o mesmo de quem não a tem, e ela não leva força (AISC Manual, parte 10). Marcada, passa a ajudar."""
+    limite = lambda **k: _calcular(_p("cantoneira soldada", 0, 0, -110, 0, 0, 0, **k))  # noqa: E731
+    so, com, conta = limite(trava=ass.SEM), limite(trava=trava), limite(trava=trava, trava_conta=True)
+    assert com.casos[0].fator == pytest.approx(so.casos[0].fator, rel=0.03)
+    assert conta.casos[0].fator > 1.3 * so.casos[0].fator
+    parafusos, soldas = ({n: f for n, f in getattr(r.casos[0], q).items() if n in de} for r, q, de in (
+        (com, "parafusos", [b.nome for b in com.ligacao.parafusos if set(b.pecas) & set(com.ligacao.sem_carga)]),
+        (com, "soldas", [s.nome for s in com.ligacao.soldas if s.de in com.ligacao.sem_carga])))
+    assert parafusos or soldas
+    assert max([max(f.tracao, f.corte) for f in parafusos.values()] + [f.forca for f in soldas.values()]) < 0.5
+
+
+def test_a_trava_que_acompanha_a_folga_tem_aba_comercial():
+    for trava in (ass.PARAFUSADA, ass.SOLDADA):
+        q = ass.com_folga(_p("chapa grossa", trava=trava), 25)
+        assert q.assento.trava_aba in lt.ABAS_COMERCIAIS
+        lm.malhar(lt.montar(q))
+
+
+@pytest.mark.parametrize("viga,pilar", [("W 610 × 101,0", "W 310 × 97,0"), ("HP 250 × 62,0", "W 310 × 97,0")])
+def test_a_trava_soldada_aceita_a_perna_sugerida(viga, pilar):
+    """Na borda da cantoneira a perna vai até t − 1,5 mm (6.2.6.2.2)."""
+    p = _p("console", viga=viga, pilar=pilar, trava=ass.SOLDADA)
+    assert math.sqrt(2) * p.solda_alma <= p.assento.trava_t - 1.5 + 0.05

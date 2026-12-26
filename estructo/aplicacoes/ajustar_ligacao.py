@@ -44,7 +44,7 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "largura_chapa": "Largura da chapa", "ponta": "Do furo à ponta", "folga": "Folga", "mesas.solda": "Perna da solda da chapa na viga",
          "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco": "Reforço da alma do pilar",
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
-         "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava",
+         "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
          "assento.enrijecedor": "Enrijecedores da viga"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
@@ -239,6 +239,8 @@ class _Ajustador:
         if campo == "solda_mesa" and self.p.assento is not None and self.p.assento.como == ass.CHAPA and self.p.folga < (minima := RAIZ2 * valor + 2):
             self.p = ass.com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
             self._por("folga", self.p.folga, "o cordão de cima do assento tem de caber nela")
+            for c in ("projecao", "trava_aba") if self.p.assento.trava != ass.SEM else ("projecao",):
+                self.motivos.setdefault(f"assento.{c}", "acompanha a folga")
         if campo == "solda_mesa" and self.p.tipo == lt.CHAPAS_DE_MESA and self.p.folga < (minima := lt.ligacao_mesas().folga_minima(self.p)):
             self.p = lt.ligacao_mesas().com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
             self._por("folga", self.p.folga, "o cordão da chapa de mesa tem de caber nela")

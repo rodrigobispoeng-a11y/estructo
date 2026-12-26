@@ -46,6 +46,7 @@ class Assento:
     mesa_baixo: float = 0.0                                 # espessura da chapa que fecha o console por baixo e faz dele um perfil I; 0 = sem
     nas_mesas: bool = False                                 # na alma do pilar: a chapa vai de mesa a mesa e se solda nelas também
     trava: str = PARAFUSADA                                 # a cantoneira na mesa de cima, que segura a viga contra o tombamento
+    trava_conta: bool = False                               # se ela leva carga na análise; senão o assento resiste sozinho (D-3358)
     trava_aba: float = 76.2
     trava_t: float = 6.3
     trava_largura: float = 150.0
@@ -84,10 +85,13 @@ def altura_do_enrijecedor(p: lt.Parametros) -> list[tuple[str, float]]:
 
 
 def com_folga(p: lt.Parametros, folga: float) -> lt.Parametros:
-    """A viga afastada do pilar até `folga`, com os furos, o assento e o enrijecedor dela juntos."""
+    """A viga afastada do pilar até `folga`, com os furos, o assento e o enrijecedor dela juntos; a trava passa à aba comercial em que os furos cabem."""
     d, q = folga - p.folga, p.assento
+    furo = q.trava_furo + d
+    precisa = q.trava_aba + d if q.trava == SOLDADA else max(q.trava_aba, furo + lig.borda_minima(p.furos.d))
+    aba = next((a for a in lt.ABAS_COMERCIAIS if a >= precisa - 0.05), precisa)
     return replace(p, folga=folga, furos=replace(p.furos, posicoes=[(x + d, y) for x, y in p.furos.posicoes]),
-                   assento=replace(q, projecao=q.projecao + d, enrijecedor_x=q.enrijecedor_x + d, trava_furo=q.trava_furo + d, trava_aba=q.trava_aba + d))
+                   assento=replace(q, projecao=q.projecao + d, enrijecedor_x=q.enrijecedor_x + d, trava_furo=furo, trava_aba=aba))
 
 
 # ------------------------------------------------------------------------------------------------ o assento no pilar
@@ -122,6 +126,8 @@ def montar_assento(p: lt.Parametros, g: Ligacao) -> None:
     lt._parafusos(p.furos, g, face * X, X, Y, -Z, (mesa, peca))
     if q.trava != SEM:
         _por_a_trava(p, g, face)
+        if not q.trava_conta:                               # presa só na viga: nada passa por ela ao pilar
+            g.sem_carga = (f"{NO_PILAR}, trava",)
     if q.enrijecedor > 0:
         _enrijecer_a_viga(p, g, face + q.enrijecedor_x / 1000)
 
@@ -392,6 +398,8 @@ def _sugerir_assento(p: lt.Parametros, d_max: float) -> lt.Parametros:
     p.solda_alma = max(p.solda_alma, 5.0 / math.sqrt(2))
     q.trava_aba = 76.2 if d <= 19.05 else 88.9
     q.trava_t = 6.3 if v.h < 0.45 else 8.0
+    if q.trava == SOLDADA:                                  # o cordão corre pela borda dela
+        q.trava_t = next(t for t in lt.CHAPAS_COMERCIAIS if t >= q.trava_t and lig.perna_maxima_na_borda(t) >= math.sqrt(2) * p.solda_alma - 0.05)
     q.trava_furo = _acima(q.trava_aba - lig.borda_minima(d) - 5)
     if q.trava_furo + lig.borda_minima(d) > q.trava_aba:
         q.trava_furo -= 5.0

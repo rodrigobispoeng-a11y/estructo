@@ -162,3 +162,17 @@ def test_o_resultado_avisa_do_ponto_de_apoio_e_da_falta_de_trava(janela):
 def test_por_cima_do_apoio_nao_ha_aba_de_rigidez(janela):
     _por(janela, janela.tipo, lt.SOBRE)
     assert not janela.abas.isTabVisible(janela.abas.indexOf(janela.pagina_rigidez))
+
+
+def test_os_esforcos_do_outro_lado_voltam_com_a_viga_que_segue(janela):
+    _por(janela, janela.tipo, lt.SOBRE)
+    janela.assento.segue.setChecked(True)
+    janela.casos.item(0, 8).setText("-10")
+    antes = janela.dados().casos
+    janela.assento.segue.setChecked(False)
+    assert janela.casos.columnCount() == 7
+    janela.assento.segue.setChecked(True)
+    assert janela.dados().casos == antes
+    _por(janela, janela.tipo, lt.TOPO)
+    _por(janela, janela.tipo, lt.SOBRE)
+    assert janela.dados().casos == antes

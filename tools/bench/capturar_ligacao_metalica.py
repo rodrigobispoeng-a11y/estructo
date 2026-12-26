@@ -192,6 +192,7 @@ def main(saida: Path, qual: str) -> None:
         c.atualizar_previa()
         if not c.calcular():
             raise SystemExit(c.erro.text())
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.REAL))
         c._preparar_animacao()
         for k in range(21):                                 # a carga sobe de zero à do caso
             c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))

@@ -211,6 +211,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
+        self._com_o_outro, self._do_outro_lado = False, {}  # MET.14k: na viga por cima do apoio, os textos do outro lado enquanto ela não segue
         self._no_outro = False                                # se os campos são os da viga do outro lado
         self.casos_da_oposta = None                           # na ligação do projeto, quem sabe os esforços da outra viga: casos → (casos, os dela)
         self.mesmo_detalhe = False                            # MET.29b: na ligação do projeto só os esforços mudam de um lado para o outro
@@ -1611,7 +1612,18 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _colunas_dos_casos(self) -> None:
         nomes = self._nomes_dos_esforcos()
         self.casos.blockSignals(True)
+        do_outro, de = ass.DO_OUTRO_LADO[0] in nomes, 1 + len(ESFORCOS)
+        colunas = range(de, de + len(ass.DO_OUTRO_LADO))
+        if self._com_o_outro and not do_outro:              # os esforços do outro lado esperam a volta
+            self._do_outro_lado = {self._texto(self.casos, i, 0): [self._texto(self.casos, i, j) for j in colunas] for i in range(self.casos.rowCount())}
         self.casos.setColumnCount(1 + len(nomes))
+        if do_outro and not self._com_o_outro:
+            for i in range(self.casos.rowCount()):
+                for j, texto in zip(colunas, self._do_outro_lado.get(self._texto(self.casos, i, 0), ())):
+                    item = QTableWidgetItem(texto)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.casos.setItem(i, j, item)
+        self._com_o_outro = do_outro
         self.casos.setHorizontalHeaderLabels(["Caso", *(f"{e}\n({self.u_f if e[0] in 'NV' else self.u_m})" for e in nomes)])
         self.casos.blockSignals(False)
 

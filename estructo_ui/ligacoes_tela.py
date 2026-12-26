@@ -13,6 +13,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo_ui.biblioteca_ligacoes_tela import ControleBiblioteca
 
 SEM_PROJETO = "Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)"
 TITULO = "Ligações do projeto"
@@ -35,6 +36,7 @@ class ControleLigacoes(QObject):
         self._espera = QTimer(self)
         self._espera.setSingleShot(True)
         self._espera.timeout.connect(self.mudou)
+        self.biblioteca = ControleBiblioteca(self)   # AS.3
 
     # --- o modelo ---------------------------------------------------------------------------------------------------------
     @property
@@ -129,22 +131,28 @@ class ControleLigacoes(QObject):
             self.avisar("Todos os nós que a calculadora trata já têm ligação." if any(x.calculavel for x in lida.lugares) else
                         "Não achei nós que a calculadora trate: pé de pilar, viga na mesa do pilar ou emenda, com perfis I ou H.")
             return False
+        novas, da_biblioteca = self.biblioteca.nas_novas(novas)
         if not self.guardar(novas, f"Sugerir {len(novas)} ligações" if len(novas) > 1 else f"Sugerir {novas[0].nome}", saem):
             return False
         nos = sum(len(x.lugares) for x in novas)
         self.avisar(f"{_conta(nos, 'nó', 'nós')} em {_conta(len(novas), 'ligação', 'ligações')}."
-                    + (" Faltam os esforços: os do pórtico não foram lidos." if any(x.origem == lgp.DE_EXEMPLO for x in novas) else ""))
+                    + (" Faltam os esforços: os do pórtico não foram lidos." if any(x.origem == lgp.DE_EXEMPLO for x in novas) else "")
+                    + da_biblioteca)
         return True
 
     def criar(self, lugares, pai=None):
         """A ligação destes nós, já aberta na calculadora."""
         from estructo.aplicacoes import ligacoes_do_projeto as lj
         try:
-            x = lj.nova(self.leitura(pai=pai), lugares)
+            [x], da_biblioteca = self.biblioteca.nas_novas([lj.nova(self.leitura(pai=pai), lugares)])
         except LigacaoInvalida as erro:
             self.avisar(f"Não criada: {erro}.")
             return None
-        return self.abrir(x.id) if self.guardar(x) else None
+        if not self.guardar(x):
+            return None
+        if da_biblioteca:
+            self.avisar(da_biblioteca.strip())
+        return self.abrir(x.id)
 
     def abrir(self, ident: str):
         """A ligação na calculadora, ligada ao projeto."""

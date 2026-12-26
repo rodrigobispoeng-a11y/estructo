@@ -1,5 +1,5 @@
 """MET.22b: as folhas do galpão exemplo com as chapas de nó dos contraventamentos e as tesouras cortadas; `chapas`: com chapa de nó em todos os
-nós das tesouras; MET.22b2: `k` e `x`, tesouras de banzos paralelos com esses treliçados, e `tubo`, o galpão da MET.21b com contraventamentos em tubo.
+nós das tesouras, com os banzos de pé; MET.22b2: `k` e `x`, tesouras de banzos paralelos com esses treliçados, e `tubo`, o galpão da MET.21b com contraventamentos em tubo.
 
 QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met22b.py <pasta de saída> [chapas] [k|x|tubo]"""
 import os
@@ -24,7 +24,7 @@ from estructo.modelo import conjuntos_metalicos as cj  # noqa: E402
 from tests.test_macros_metalicas_met20d import _completo, _galpao, _tesoura  # noqa: E402
 
 
-def obra(qual: str):
+def obra(qual: str, chapas: bool = False):
     if qual in ("k", "x"):
         p, e = _galpao()
         _tesoura(e, contorno=cj.PARALELOS, trelicado=qual.upper(), altura=1.2)
@@ -32,14 +32,14 @@ def obra(qual: str):
     if qual == "tubo":
         from capturar_met21b import galpao
         return galpao()
-    p, e, *_ = _completo()
+    p, e, *_ = _completo(alma="De pé" if chapas else cj.AUTOMATICA)
     return p, e
 
 
 def main(pasta: Path, chapas: bool, qual: str = "") -> None:
     app = QApplication.instance() or QApplication([])      # noqa: F841 — as fontes
     pasta.mkdir(parents=True, exist_ok=True)
-    p, e = obra(qual)
+    p, e = obra(qual, chapas)
     if chapas:
         p.criterios[:] = [c for c in p.criterios if c.chave != "metalicas_detalhe_no_trelica"] + [Criterio("metalicas_detalhe_no_trelica", nt.EM_TODOS, "edifício", e.id)]
     cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)

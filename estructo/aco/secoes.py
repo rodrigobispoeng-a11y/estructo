@@ -42,7 +42,7 @@ _U_LAMINADO = {
 
 @dataclass(frozen=True)
 class SecaoAco:
-    forma: str                  # "I", "U", "Ue", "L", "2L", "2UC" (dois U pelas costas), "T", "TR" ou "TC"
+    forma: str                  # "I", "U", "Ue", "L", "2L", "2UC" (dois U pelas costas), "2LU" (duas cantoneiras em U), "T", "TR" ou "TC"
     h: float
     b: float
     tw: float
@@ -71,7 +71,7 @@ class SecaoAco:
     mesas: tuple[tuple[float, float], ...] = ()         # I monossimétrico: (largura, espessura) de cima e de baixo
     rmin_componente: float = 0.0                        # 2L e 2UC: menor raio de giração de um dos dois
     folga: float = 0.0                                  # 2L e 2UC: distância entre as costas
-    componente: SecaoAco | None = None                  # 2UC: um dos dois U
+    componente: SecaoAco | None = None                  # 2UC e 2LU: um dos dois
 
     @property
     def rx(self) -> float:
@@ -208,6 +208,12 @@ def secao_2u(um: SecaoAco, folga: float) -> SecaoAco:
                     b / 2, um.h / 2, 0.0, 0.0, 2 * um.avx, 2 * um.avy, min(2 * um.ix, iy), rmin_componente=um.rmin, folga=folga, componente=um)
 
 
+def secao_par_em_u(um: SecaoAco, b: float, folga: float) -> SecaoAco:
+    """MET.37: duas cantoneiras espelhadas, com `b` de fora a fora, sem ligação entre elas ao longo da barra: tudo é a soma das duas soltas (D-3830)."""
+    dobro = {k: 2 * getattr(um, k) for k in ("area", "ix", "iy", "wx", "wy", "zx", "zy", "j", "cw", "avx", "avy", "i2")}
+    return replace(um, forma="2LU", b=b, ixy=0.0, xg=b / 2, x0=0.0, rmin_componente=um.rmin, folga=folga, componente=um, **dobro)
+
+
 def _cheio(b: float, h: float, r: float) -> tuple[float, float, float, float, float]:
     """Área, ix, iy, zx, zy do retângulo cheio de cantos arredondados."""
     a, c, i = A_FILETE * r ** 2, C_FILETE * r, I_FILETE * r ** 4
@@ -284,6 +290,8 @@ def de_perfil(p: Perfil) -> SecaoAco:
         return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
     if p.forma == "2UC":
         return replace(secao_2u(de_perfil(pf.componente(p)), p.folga / 1000), nome=p.nome)
+    if p.forma == "2LU":
+        return replace(secao_par_em_u(de_perfil(pf.componente(p)), b, p.folga / 1000), nome=p.nome)
     if p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":

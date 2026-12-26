@@ -267,13 +267,16 @@ def _arestas(c: fb.Conjunto):
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
         geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
+    if p.forma == "2LU":                          # as de cada cantoneira
+        um = [(u * 1000 - (p.b - p.h) / 2, v * 1000) for u, v in pf.contorno_vivo(pf.componente(p))]
+        geratrizes = [*um, *((-u, v) for u, v in um)]
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]
         for a, b, v0, v1, _raio in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
-        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
+        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L", "2LU") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
         saida += [((a, u, v), (b, u, v), False, de_cima) for a, b in livres]
     pontas = [(c.s0, [r for r in c.recortes if r[0] <= c.s0 + 0.1]), (c.s1, [r for r in c.recortes if r[1] >= c.s1 - 0.1])]
     for s, rec in pontas:

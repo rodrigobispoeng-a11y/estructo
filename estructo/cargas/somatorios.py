@@ -37,7 +37,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.cargas import guarda_corpos
+from estructo.cargas import escadas_helicoidais, guarda_corpos
 from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
@@ -164,11 +164,18 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     for pilar_id, v in sorted(volumes["Aco"].items()):                                  # MET.20b2: os lances em perfil
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    if edificio.conjuntos_metalicos:                                                     # AS.10: a escada marinheiro presa no pilar
+        memo = {} if memo is None else memo
+        if (do_aco := memo.get("guarda_corpos")) is None:
+            do_aco = memo["guarda_corpos"] = guarda_corpos.pesos(edificio)               # uma vez por leitura
+        for pilar in edificio.pilares if do_aco else ():
+            if q := guarda_corpos.nos_lances(edificio, pilar, do_aco.get(pilar.id, 0.0)).get((pavimento_id, ocorrencia)):
+                s.parcelas.append(Parcela("Permanente", pilar.id, pilar.nome, "peso da escada marinheiro", q, 1.0, q))
     if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
-        from estructo.modelo.barras_metalicas import GUARDA_CORPO
-        dos_guarda_corpos = guarda_corpos.pesos(edificio)                                # AS.5
+        from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
+        dos_guarda_corpos = memo["guarda_corpos"] if edificio.conjuntos_metalicos else {}                             # AS.5
         for barra in edificio.barras_metalicas:
-            if barra.funcao != GUARDA_CORPO and pavimento_da_barra(edificio, barra) == pavimento_id:
+            if barra.funcao not in FORA_DO_PORTICO and pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
                 _guarda_corpo(barra, dos_guarda_corpos, s)
         for viga in pav.vigas:
@@ -296,13 +303,14 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _coberturas(edificio, pav, s)
     _reservatorios(edificio, pav, s)
     _piscinas(projeto, edificio, pav, s)
+    _helicoidais(edificio, pavimento_id, ocorrencia, s)
     _marcar_casos(edificio, s)
     return s
 
 
 def _guarda_corpo(apoio, pesos: dict[str, float], s: Somatorio) -> None:
     if q := pesos.get(apoio.id):
-        s.parcelas.append(Parcela("Permanente", apoio.id, apoio.nome, "peso do guarda-corpo", q, 1.0, q))
+        s.parcelas.append(Parcela("Permanente", apoio.id, apoio.nome, "peso do guarda-corpo ou da escada marinheiro", q, 1.0, q))
 
 
 def _barra_metalica(barra, s: Somatorio) -> None:
@@ -328,6 +336,18 @@ def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
                 s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[k]), pis.id, pis.nome,
                                           f"piscina elevada: reações das cascas ({texto})", total, 1.0, total,
                                           "piscina"))
+
+
+def _helicoidais(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:
+    """AS.10d (D-3719): o que o pé e a chegada da escada helicoidal de aço põem nesta planta."""
+    if not escadas_helicoidais.macros(edificio):
+        return
+    f = escadas_helicoidais.forcas(edificio)
+    lista = list(f.por_planta.get((pavimento_id, ocorrencia), ()))
+    if ocorrencia == 1:
+        lista += [c for b in edificio.barras_metalicas if b.id in f.nas_barras and pavimento_da_barra(edificio, b) == pavimento_id for c in f.nas_barras[b.id]]
+    for c, natureza, q in escadas_helicoidais.totais(lista):
+        s.parcelas.append(Parcela(nome_do_caso(edificio, "", natureza), c.id, c.nome, f"escada helicoidal: {c.descricao}", q, 1.0, q, "escada helicoidal"))
 
 
 def _caso(edificio, carga) -> str:

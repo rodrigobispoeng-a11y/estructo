@@ -32,6 +32,8 @@ ACOES = (
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.escada", lambda j: j.abrir_macro_metalica("Escada")),
+    ("metalica.escada_marinheiro", lambda j: j.abrir_macro_metalica("Escada marinheiro")),
+    ("metalica.escada_helicoidal", lambda j: j.abrir_macro_metalica("Escada helicoidal")),
     ("metalica.guarda_corpo", lambda j: j.abrir_macro_metalica("Guarda-corpo")),
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),

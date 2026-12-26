@@ -14,9 +14,11 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Longarina de escada", "Travessa de escada", "Guarda-corpo")
-CORRENTE, LONGARINA, MONTANTE, MAO, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO = FUNCOES[-7:]
-DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO)          # AS.5; o guarda-corpo fica fora do pórtico (D-3633)
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
+           "Escada marinheiro", "Escada helicoidal")
+CORRENTE, LONGARINA, MONTANTE, MAO, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL = FUNCOES[-9:]
+DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
+FORA_DO_PORTICO = (GUARDA_CORPO, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE)
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração

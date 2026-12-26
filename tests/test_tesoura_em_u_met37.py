@@ -71,14 +71,14 @@ def _dentro(corpo_a, corpo_b) -> bool:
 
     from estructo.aco.conjuntos_soldados import no_corte
     pontos = []
-    inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(pf.perfil(corpo_a.perfil))]
+    cortes = corpo_a.eixos_dos_cortes([(u * 1000, v * 1000) for u, v in pf.contorno(pf.perfil(corpo_a.perfil))])
     for q in pf.contornos(pf.perfil(corpo_a.perfil)):
         g = Polygon([(u * 1000, v * 1000) for u, v in q.contorno]).buffer(-0.2)
         x0, y0, x1, y1 = g.bounds
         uv = np.array([(u, v) for u in np.arange(x0, x1, 2.0) for v in np.arange(y0, y1, 2.0)])
         uv = uv[contains_xy(g, uv[:, 0], uv[:, 1])]
         for u, v in uv:
-            a, b = (no_corte(corpo_a, inteira, s, u, v) for s in (corpo_a.s0, corpo_a.s1))
+            a, b = (no_corte(corpo_a, cortes, s, u, v) for s in (corpo_a.s0, corpo_a.s1))
             pontos += [(s, u, v) for s in (*np.arange(a + 0.2, a + 80, 1.0), *np.arange(b - 80, b - 0.2, 1.0))]
     mundo = np.array([corpo_a.ponto(*q) for q in pontos])
     o, *eixos = (np.array(q, float) for q in corpo_b.origem)

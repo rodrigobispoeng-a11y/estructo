@@ -36,8 +36,8 @@ class _CampoPerfil(QWidget):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], familia),
-                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia)], valor)}
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS if f not in ba.COM_MEDIDAS], familia),
+                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia, valor)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)
         self.campos["familia"].setToolTip("Série")
@@ -52,7 +52,7 @@ class _CampoPerfil(QWidget):
     def definir(self, valor: str) -> None:
         familia = ba.familia_de(valor)
         self.campos["familia"].definir_valor(familia)
-        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], valor)
+        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia, valor)], valor)
 
 
 class PainelMacro(QFrame):

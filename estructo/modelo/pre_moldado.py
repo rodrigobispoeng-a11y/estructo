@@ -76,8 +76,11 @@ def sem_dados_inativos(dados: dict) -> dict:
         dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
     if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
-    else:                                            # MET.21h: o nome do grupo só organiza a edição
-        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil"} for b in dados["barras_metalicas"]]}
+    else:                                            # MET.21h: o nome do grupo só organiza a edição; MET.32: idem à posição de fábrica e à barra reta (AS.4c)
+        from estructo.modelo.barras_metalicas import CURVA, POSICAO
+        fabrica = POSICAO | CURVA
+        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (k not in fabrica or v != fabrica[k])}
+                                               for b in dados["barras_metalicas"]]}
     if not dados.get("nos_metalicos"):               # MET.20g
         dados = {k: v for k, v in dados.items() if k != "nos_metalicos"}
     if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes

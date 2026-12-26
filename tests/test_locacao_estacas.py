@@ -351,7 +351,7 @@ def test_cota_de_arrasamento_do_bloco_d1603():
                         estacas=[ct.Estaca("E1", -0.5, 0.0, 0.40, comprimento=20.0),
                                  ct.Estaca("E2", 0.5, 0.0, 0.40, comprimento=20.0)])
     assert pl.cota_de_arrasamento(b, fund) == "CA=-4.32m/-24.32m"
-    figura = next(iter(pl._figuras_blocos(Pavimento("Fundação", -3.62, 3.0, "Fundação", blocos=[b]), "ativo")))
+    figura = next(iter(pl._figuras_blocos(Edificio("E", "Residencial"), Pavimento("Fundação", -3.62, 3.0, "Fundação", blocos=[b]), "ativo")))
     assert figura.dimensao_superior.splitlines()[-1] == "CA=-4.32m/-24.32m"
     b.estacas = [b.estacas[0], ct.Estaca("E2", 0.5, 0.0, 0.40, comprimento=25.0)]
     assert pl.cota_de_arrasamento(b, fund) == "CA=-4.32m"

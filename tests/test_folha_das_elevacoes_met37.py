@@ -58,4 +58,5 @@ def test_contraventamento_so_com_o_eixo(obra):
     assert max(math.dist(a, b) for a, b in tracos) * 1000 / doc.escala <= 3.61
     xs = [q[0] for t in tracos for q in t]
     assert max(xs) - min(xs) == pytest.approx(5.0, abs=0.05)
-    assert len({round(abs(a[1] - b[1]) / abs(a[0] - b[0]), 2) for a, b in tracos}) == 1
+    inclinacoes = [abs(a[1] - b[1]) / abs(a[0] - b[0]) for a, b in tracos]
+    assert max(inclinacoes) - min(inclinacoes) < 0.002

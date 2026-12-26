@@ -187,6 +187,45 @@ class ProcessamentoMixin:
             self._processar_com_os_perfis_novos(e)
         return janela
 
+    def posicionar_perfis(self):
+        """MET.32: a janela «Posição do perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.posicao_perfis import JanelaPosicao
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = self._janela_da_posicao()
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_posicao = JanelaPosicao(e, self._selecao_3d, self._executar_dominio, self._selecionar_do_3d, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_posicao", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def curvar_perfis(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = getattr(self, "janela_curva", None)
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_curva = JanelaCurvar(e, self._selecao_3d, self._executar_dominio, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def _janela_da_posicao(self):
+        return getattr(self, "janela_posicao", None)
+
     def agrupar_perfis(self) -> bool:
         """MET.21h: as peças de aço selecionadas num grupo só, como no CYPE 3D."""
         from estructo.modelo import grupos_de_perfis as gp
@@ -641,7 +680,7 @@ class ProcessamentoMixin:
             mensagem = ra.mensagem(r.metalicas)
             self.lista_processamento.addItem(mensagem)
             mensagens.append(mensagem)
-            if (r.metalicas.reprovados or r.metalicas.sem_verificacao or any(not c.ok for c in getattr(r.metalicas, "chapas", ()))) and estado == "ok":
+            if r.metalicas.pendente and estado == "ok":
                 estado = "aviso"
         elif av.PERFIS_DE_ACO in self.central.por_origem:
             self.central.registrar(av.PERFIS_DE_ACO, [])
@@ -1000,6 +1039,8 @@ class ProcessamentoMixin:
             self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo.aco import biblioteca as perfis_proprios
+        perfis_proprios.assumir(projeto)   # BP.1: valem as medidas que vieram no arquivo
         from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
         leitura_ifc.esquecer()
         from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto
@@ -2163,6 +2204,12 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
+
+    def abrir_calculadora_dente(self):
+        """PRE.12: calculadora do dente Gerber e do apoio da viga pré-moldada (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_dente import CalculadoraDente
+        self._calculadora_dente = _mostrar_e_calcular(vigiar_verificacao(CalculadoraDente(calcular_ao_abrir=False)))
+        return self._calculadora_dente
 
     def abrir_calculadora_calice(self):
         """PRE.14: calculadora do cálice de fundação do pilar pré-moldado (NBR 9062:2017). Nada entra no projeto."""

@@ -12,27 +12,32 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, aco_do_perfil, na_calculadora
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
+from estructo.geometria import ligacoes_portico as gp
 from estructo.geometria import medidas_redondas
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
-MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.SIMPLES, lt.EMENDA_TOPO: lgm.EMENDA_TOPO, lt.EMENDA_TALAS: lgm.TALAS,
-         lt.BASE: lgm.BASE, lt.TRELICA: lgm.NO}
+MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.SIMPLES, lt.CANTONEIRAS: lgm.CANTONEIRAS, lt.EMENDA_TOPO: lgm.EMENDA_TOPO,
+         lt.EMENDA_TALAS: lgm.TALAS, lt.BASE: lgm.BASE, lt.TRELICA: lgm.NO, lt.JOELHO: lgm.JOELHO, lt.CUMEEIRA: lgm.CUMEEIRA}
 CHUMBADOR = {anc.NBR8800: ps.COM_PLACA, anc.GANCHO: ps.GANCHO, anc.PARABOLT: ps.PARABOLT, anc.QUIMICO: ps.QUIMICO}
 ACO_DO_CHUMBADOR = {"CA-50 nervurado": "CA-50"}
 NOME_DO_NO = {lgp.MESA: "viga na mesa do pilar", lgp.ALMA: "viga na alma do pilar", lgp.VIGA: "viga em viga", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda",
-              lgp.TRELICA: "nó de treliça"}
+              lgp.TRELICA: "nó de treliça", lgp.JOELHO: "joelho de pórtico", lgp.CUMEEIRA: "cumeeira"}
 RAIZ2 = 2 ** 0.5
 FW_DO_3D = lig.ELETRODOS["E70"]
 MM = 0.05                        # mm: diferença que não é diferença
+MOSTRA = 6                       # nomes por extenso em cada situação do aviso da Central
 MESMA_BITOLA = 0.06              # mm: 16 mm não é 5/8"
+MESMA_CANTONEIRA = 0.25          # mm: a de 1/4" se calcula com 6,3 mm e a de 5/16", com 8 mm
 
 A_DIMENSIONAR, NAO_ATENDE, DESATUALIZADA, PRONTA, NO_3D = "A dimensionar", "Não atende", "Desatualizada", "Pronta para importar", "No 3D"
 
@@ -50,9 +55,9 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
-    if p.tipo not in (lt.SOLDADA, lt.BASE) and p.furos.atrito > 0:
+    if _por_atrito(p):
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
-    if p.fw > FW_DO_3D:
+    if p.fw > FW_DO_3D and (p.tipo != lt.CANTONEIRAS or p.solda_na_viga or p.solda_no_apoio):         # as parafusadas não têm solda nenhuma
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
     v = {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
     if p.tipo == lt.TRELICA and p.passo_chapa:
@@ -60,8 +65,14 @@ def parametros(p: lt.Parametros) -> dict:
     return v
 
 
+def _por_atrito(p: lt.Parametros) -> bool:
+    cant = p.tipo == lt.CANTONEIRAS
+    return p.tipo not in (lt.SOLDADA, lt.BASE) and (p.furos.atrito > 0 and not (cant and p.solda_na_viga) or
+                                                    bool(p.furos_mesa.posicoes) and p.furos_mesa.atrito > 0 and not (cant and p.solda_no_apoio))
+
+
 def _da_outra(p: lt.Parametros) -> lt.Parametros:
-    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None)
+    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None, solda_na_viga=p.solda_na_viga, solda_no_apoio=p.solda_no_apoio)
 
 
 def dos_lados(x: lgp.LigacaoDeProjeto) -> tuple[dict, dict]:
@@ -131,14 +142,19 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
     ys, zs = _em_grade(p.furos.posicoes, "os parafusos")
     if len(ys) != 2 or abs(ys[0] + ys[1]) > MM:
         raise NaoVaiAo3D("a chapa de topo do 3D pede duas colunas de parafusos, uma de cada lado da alma")
+    # na altura variável, o topo da viga é o da seção em que ela encosta na chapa; na emenda, o da mais alta das duas
+    topo = 1000 * max(q.faces(p.t_chapa / 1000)[1] for q in ((p.viga.cunha, lt.cunha_de_la(p)) if p.tipo == lt.EMENDA_TOPO else (p.viga.cunha,)))
     return {"espessura": p.t_chapa, "largura": round(_mesas(s) + 2 * p.sobra_lat, 3), "sobra_cima": p.sobra_sup, "sobra_baixo": p.sobra_inf,
-            "aco": p.aco_chapa.nome, "linhas": len(zs), "colunas": "2", "borda": round(500 * s.h + p.sobra_sup - zs[-1], 3), "passos": _vaos(zs),
+            "aco": p.aco_chapa.nome, "linhas": len(zs), "colunas": "2", "borda": round(topo + p.sobra_sup - zs[-1], 3), "passos": _vaos(zs),
             "gabarito": round(ys[1] - ys[0], 3), "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.CONTORNO,
             "perna": _perna(p.solda_mesa, p.solda_alma)}
 
 
 def _topo(p: lt.Parametros) -> dict:
-    return {**_na_chapa_de_topo(p), **_enrijecer(p)}
+    if p.apoio != lt.VIGA:
+        return {**_na_chapa_de_topo(p), **_enrijecer(p)}
+    v = {**_na_chapa_de_topo(p), **_recortes(p)}
+    return {**v, "perna": _perna(p.solda_alma)} if p.recorte_cima and p.recorte_baixo else v              # sem mesas, só a alma se solda
 
 
 def _soldada(p: lt.Parametros) -> dict:
@@ -146,17 +162,51 @@ def _soldada(p: lt.Parametros) -> dict:
             **_enrijecer(p)}
 
 
+def _recortes(p: lt.Parametros) -> dict:
+    return {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento,
+            "recorte_raio": p.recorte_raio} if p.apoio == lt.VIGA else {}
+
+
 def _simples(p: lt.Parametros) -> dict:
     xs, zs = _em_grade(p.furos.posicoes, "os parafusos")
     passo = _passo(xs, "as colunas de parafusos")
     na_alma = p.apoio == lt.ALMA
     ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if na_alma and not p.dentro else 0.0)          # a viga para antes das mesas do pilar
-    recortes = {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento,
-                "recorte_raio": p.recorte_raio} if p.apoio == lt.VIGA else {}
-    return {**recortes, "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
+    return {**_recortes(p), "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
             "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
             "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - ate_a_viga, 3),
             "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
+
+
+def _cantoneiras(p: lt.Parametros) -> dict:
+    """MET.28d: as abas parafusadas, com os furos na mesma altura e do mesmo parafuso. MET.28e: a soldada na viga leva o cordão em volta; a do apoio, só na ponta."""
+    perfil = next((n for n in lgm.CANTONEIRAS_DO_CATALOGO if max(abs((q := pf.perfil(n)).b - p.largura_chapa), abs(q.tw - p.t_chapa)) < MESMA_CANTONEIRA), "")
+    if not perfil:
+        raise NaoVaiAo3D(f"a cantoneira de {p.largura_chapa:g} × {p.t_chapa:g} mm não está no catálogo".replace(".", ","))
+    alto = p.chapa_z + p.altura_chapa / 2
+    v = {**_recortes(p), "perfil": perfil, "altura": p.altura_chapa, "lado": lgm.DOIS_LADOS, "do_topo": round(500 * p.viga.secao.h - alto, 3), "folga": p.folga,
+         "aco": p.aco_chapa.nome, "na_viga": lgm.SOLDADA if p.solda_na_viga else lgm.PARAFUSADA, "no_apoio": lgm.SOLDADA if p.solda_no_apoio else lgm.PARAFUSADA}
+    if p.solda_na_viga or p.solda_no_apoio:
+        v.update(perna=_perna(p.solda_alma), lados=ps.CONTORNO, lados_no_apoio=ps.UM_LADO)
+    alturas = []
+    if not p.solda_na_viga:
+        xs, zs = _em_grade(p.furos.posicoes, "os parafusos da viga")
+        alturas.append(zs)
+        v["furo_na_viga"] = xs[0]
+    if not p.solda_no_apoio:
+        ys, zs = _em_grade(p.furos_mesa.posicoes, "os parafusos do apoio")
+        alturas.append(zs)
+        v["entre_colunas"] = round(ys[-1] - ys[0], 3)
+    if not p.solda_na_viga and len(xs) != 1 or not p.solda_no_apoio and (len(ys) != 2 or abs(ys[0] + ys[1]) > MM):
+        raise NaoVaiAo3D("as cantoneiras do 3D pedem uma coluna de parafusos na viga e uma de cada lado dela no apoio")
+    if len(alturas) == 2 and (len(alturas[0]) != len(alturas[1]) or any(abs(a - b) > MM for a, b in zip(*alturas))):
+        raise NaoVaiAo3D("os parafusos das duas abas estão em alturas diferentes, e a macro tem uma só")
+    if len(alturas) == 2 and (p.furos.d, p.furos.classe) != (p.furos_mesa.d, p.furos_mesa.classe):
+        raise NaoVaiAo3D("os parafusos da viga e do apoio são diferentes, e a macro só tem um")
+    if alturas:
+        f = p.furos if not p.solda_na_viga else p.furos_mesa
+        v.update(linhas=len(zs), passos=_vaos(zs), borda=round(alto - zs[-1], 3), diametro=_diametro(f.d), classe=_classe(f))
+    return v
 
 
 def _talas(p: lt.Parametros) -> dict:
@@ -236,8 +286,34 @@ def _trelica(p: lt.Parametros) -> dict:
             **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
 
 
-_DO_TIPO = {lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base,
-            lt.TRELICA: _trelica}
+def _portico(p: lt.Parametros) -> dict:
+    """O joelho e a cumeeira (AS.4i). Os ângulos, as alturas e os cones são os do modelo: quem os compara é `No.confere`."""
+    q, joelho = p.portico, p.tipo == lt.JOELHO
+    if q.misula == po.CORTADA:
+        raise NaoVaiAo3D("a mísula do 3D é de chapas soldadas, e a calculada é cortada de um perfil")
+    chapas = {po.VERTICAL: lgm.EM_PE, po.HORIZONTAL: lgm.DEITADA, po.DIAGONAL: lgm.NO_CANTO} if joelho else {po.VERTICAL: lgm.A_PRUMO, po.DIAGONAL: lgm.NA_BISSETRIZ}
+    v = {"posicao_chapa": chapas[q.chapa], "uniao": lgm.PARAFUSADA if q.parafusada else lgm.SOLDADA, "espessura": p.t_chapa, "sobra_lado": p.sobra_lat,
+         "aco": p.aco_chapa.nome, "misula": lgm.SEM_MISULA, "perna_mesa": _perna(p.solda_mesa), "perna": _perna(p.solda_alma)}
+    if q.misula == po.SOLDADA:
+        v.update(misula={x: k for k, x in gp.LADOS.items()}[q.misula_lado], misula_h=q.misula_h, misula_l=q.misula_l, misula_b=q.misula_b, misula_tf=q.misula_tf,
+                 misula_tw=q.misula_tw, enrijecer_viga=q.enrijecedor_viga > 0, t_enrijecer_viga=q.enrijecedor_viga or None)
+    if q.parafusada:
+        ys, zs = _em_grade(p.furos.posicoes, "os parafusos")
+        if len(ys) != 2 or abs(ys[0] + ys[1]) > MM:
+            raise NaoVaiAo3D("a chapa do 3D pede duas colunas de parafusos, uma de cada lado da alma")
+        cima = 1000 * po.limites_da_chapa(p, *gp.chegam(p))[1]
+        v.update(sobra_cima=p.sobra_sup, sobra_baixo=p.sobra_inf, nervura=q.nervura > 0, t_nervura=q.nervura or None, linhas=len(zs), borda=round(cima - zs[-1], 3),
+                 passos=_vaos(zs), gabarito=round(ys[1] - ys[0], 3), diametro=_diametro(p.furos.d), classe=_classe(p.furos))
+    if joelho and q.chapa != po.DIAGONAL:
+        if q.diagonal > 0 and not p.enrijecedores:
+            raise NaoVaiAo3D("a diagonal do 3D apoia-se nos enrijecedores, e o cálculo está sem eles")
+        v.update(fim={x: k for k, x in gp.FINS.items()}[q.fim], sobra_pilar=q.sobra_pilar if q.fim == po.RETO else None, tampa=q.tampa > 0, t_tampa=q.tampa or None,
+                 enrijecer=p.enrijecedores > 0, t_enrijecedor=p.enrijecedores or None, diagonal=q.diagonal > 0, t_diagonal=q.diagonal or None)
+    return v
+
+
+_DO_TIPO = {lt.JOELHO: _portico, lt.CUMEEIRA: _portico, lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.CANTONEIRAS: _cantoneiras,
+            lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base, lt.TRELICA: _trelica}
 
 
 # --- a situação ---------------------------------------------------------------------------------------------------------
@@ -246,6 +322,7 @@ class Situacao:
     nome: str
     motivo: str = ""                                 # o que falta, quando não está pronta nem no 3D
     no_3d: int = 0                                   # quantos lugares já estão no 3D como calculados
+    diferentes: int = 0                              # em quantos o 3D tem a ligação com outro detalhe (MET.36)
 
 
 def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
@@ -264,6 +341,11 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
+    if agora.medidas and (difere := agora.difere(_como_no_calculo(e, agora))):
+        return difere
+    if agora.quadro is not None:
+        p = gd.ler(x.entrada)
+        return agora.quadro.medidas(p.portico.chapa).difere(gp.Medidas.de(p))
     return ""
 
 
@@ -280,6 +362,11 @@ def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
         if (d["vira"], d["atras"]) != (b.vira, b.atras):
             return f"{b.perfil} foi girada no nó"
     return ""
+
+
+def _como_no_calculo(e: dict, agora: Lugar) -> Lugar:
+    """O lugar com as barras da entrada."""
+    return replace(agora, medidas=tuple(Medida.guardada(e[c]) if e.get(c) else agora.medida(k) for k, c in enumerate(("viga", "pilar"))), cone_outro=e.get("cone_outro"))
 
 
 def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
@@ -325,6 +412,14 @@ def _outra_chapa_de_no(edificio, x: lgp.LigacaoDeProjeto) -> str:
     return ""
 
 
+def _sairia_outro(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar], v: tuple[dict, dict]) -> str:
+    """No joelho e na cumeeira, o que a macro montaria diferente do calculado em algum dos nós (AS.4i)."""
+    if x.no not in lgp.DE_PORTICO:
+        return ""
+    p = gd.ler(x.entrada)
+    return next((d for q in x.lugares if (d := lugares[tuple(q.pecas)].quadro.confere(p, v[q.lado]))), "")
+
+
 def lugares_por_pecas(edificio) -> dict[tuple, Lugar]:
     return {x.pecas: x for x in ler_lugares(edificio)}
 
@@ -337,7 +432,7 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple
         return False
     try:
         # a macro gravada antes de um parâmetro novo vale com o padrão dele
-        return m.tipo == MACRO[x.entrada["tipo"]] and {**lgm.padroes(m.tipo), **m.parametros} == (dos_lados(x) if v is None else v)[lugar.lado]
+        return m.tipo == MACRO[x.entrada["tipo"]] and lgm.completos(m) == (dos_lados(x) if v is None else v)[lugar.lado]
     except (NaoVaiAo3D, EntradaInvalida):
         return False
 
@@ -368,11 +463,11 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
         v = dos_lados(x)
     except (NaoVaiAo3D, EntradaInvalida) as erro:
         return Situacao(PRONTA, str(erro))
-    if batem := _atras_da_alma(x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _outra_chapa_de_no(edificio, x):
+    if batem := _atras_da_alma(x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _sairia_outro(x, lugares, v) or _outra_chapa_de_no(edificio, x):
         return Situacao(PRONTA, batem)
     mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares}) if mexidas is None else mexidas
-    feitas = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares)
-    return Situacao(NO_3D if feitas == len(x.lugares) else PRONTA, no_3d=feitas)
+    feitas, macros = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares), {m.id for m in edificio.ligacoes_metalicas}
+    return Situacao(NO_3D if feitas == len(x.lugares) else PRONTA, no_3d=feitas, diferentes=sum(q.macro in macros for q in x.lugares) - feitas)
 
 
 # --- o comando ----------------------------------------------------------------------------------------------------------
@@ -406,7 +501,7 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
         for k, q in enumerate(x.lugares):
             v = dos_dois[q.lado]
             m = existentes.get(q.macro) or _nas_pecas(edificio, x.no, q.pecas)
-            if m is not None and m.tipo == tipo and m.parametros == v and not m.problema and q.macro == m.id and m.id not in mexidas:
+            if m is not None and m.tipo == tipo and lgm.completos(m) == v and not m.problema and q.macro == m.id and m.id not in mexidas:
                 continue
             if m is None or m.tipo != tipo:
                 nomes.append(lgm.proximo_nome(edificio, tipo, nomes))
@@ -441,8 +536,8 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
 
 def _nas_pecas(edificio, no: str, pecas) -> lgm.LigacaoMetalica | None:
     """A macro que já faz a ligação destas peças: a importação a refaz em vez de pôr outra em cima."""
-    tipos = {lgp.BASE: (lgm.BASE,), lgp.EMENDA: lgm.DE_EMENDA, lgp.TRELICA: (lgm.NO,)}.get(no, lgm.DE_PONTA)
-    return next((m for m in edificio.ligacoes_metalicas if m.tipo in tipos and (set(m.pecas) == set(pecas) if no in (lgp.EMENDA, lgp.TRELICA) else
+    tipos = {lgp.BASE: (lgm.BASE,), lgp.EMENDA: lgm.DE_EMENDA, lgp.TRELICA: (lgm.NO,), lgp.JOELHO: (lgm.JOELHO,), lgp.CUMEEIRA: (lgm.CUMEEIRA,)}.get(no, lgm.DE_PONTA)
+    return next((m for m in edificio.ligacoes_metalicas if m.tipo in tipos and (set(m.pecas) == set(pecas) if no in (lgp.EMENDA, lgp.TRELICA, *lgp.DE_PORTICO) else
                                                                                m.pecas[:len(pecas)] == list(pecas))), None)
 
 
@@ -452,3 +547,33 @@ def _nomes(edificio, pecas) -> str:
 
 
 BITOLAS = tuple(d for d in lig.DIAMETROS if any(abs(x - d) < MESMA_BITOLA for x, _f, _r in PARAFUSOS.values()))          # mm, as que o 3D conhece
+
+
+# --- na Central (AS.4i) ---------------------------------------------------------------------------------------------------
+SEM_CALCULO = {A_DIMENSIONAR: "a calcular", NAO_ATENDE: "não atende", DESATUALIZADA: "desatualizada", PRONTA: "diferente do calculado"}
+
+
+def avisos_da_central(projeto, edificio) -> list:
+    """Os joelhos e as cumeeiras do 3D que não são um detalhe calculado, em dia e que atende: as medidas de partida da macro são só as usuais."""
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    macros = [m for m in edificio.ligacoes_metalicas if m.tipo in lgm.DE_PORTICO]
+    if not macros:
+        return []
+    from estructo.execucao_global import chave_do_portico
+    dela = {q.macro: x for x in edificio.ligacoes_projeto for q in x.lugares if q.macro and x.no in lgp.DE_PORTICO}
+    lugares = lugares_por_pecas(edificio) if dela else {}
+    mexidas = lgm.mexidas(edificio, {m.id for m in macros})
+    modelo = chave_do_portico(projeto, edificio) or "" if dela else ""
+    situacoes = {x.id: situacao(edificio, x, modelo, projeto, lugares, mexidas) for x in dela.values()}
+    faltam: dict[str, list[str]] = {}
+    for m in macros:
+        x = dela.get(m.id)
+        s = situacoes[x.id].nome if x is not None else ""
+        if s in (NO_3D, PRONTA) and not situacoes[x.id].motivo and no_3d(edificio, x, next(q for q in x.lugares if q.macro == m.id), mexidas=mexidas):
+            continue
+        faltam.setdefault(SEM_CALCULO.get(s, "sem cálculo"), []).append(m.nome)
+    if not faltam:
+        return []
+    mostra = lambda nomes: ", ".join(nomes[:MOSTRA]) + (f" e mais {len(nomes) - MOSTRA}" if len(nomes) > MOSTRA else "")  # noqa: E731
+    return [Aviso("ACO-04", AVISO, "joelhos e cumeeiras no 3D sem cálculo aceito: " + "; ".join(f"{mostra(q)} ({s})" for s, q in faltam.items()) +
+                  ". Dimensione em «Ligações do projeto» e importe para o 3D.", None, ESTRUTURA_METALICA)]

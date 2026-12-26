@@ -10,6 +10,7 @@ import math
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _entre, _escalar, _partes, _soma, _unitario
+from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia
 VIZINHA = 4.0                # m: terças ou longarinas mais afastadas que isto não formam painel de corrente
@@ -84,7 +85,7 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         if abs(sa - sb) <= NA_LINHA:
             linhas.append((min(ta, tb), max(ta, tb), (sa + sb) / 2, (za + zb) / 2))
     planos: list[list] = []                                  # [t, [(s0, z0, s1, z1)]] das peças que apoiam as terças
-    for b in barras:
+    for b in cj.em_retas(barras):
         if b.funcao not in cj.APOIAM:
             continue
         (ta, sa, za), (tb, sb, zb) = local(b.inicio), local(b.fim)
@@ -153,7 +154,7 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         p, q = local(b.inicio), local(b.fim)
         return (p[:2], q[:2]) if max(abs(p[2]), abs(q[2])) <= NA_LINHA else None
     de_pe, cobertura, travessas = [], [], []                 # (x, z0, z1); (x0, z0, x1, z1); idem
-    for b in barras:
+    for b in cj.em_retas(barras, 2 * NA_LINHA):
         if b.funcao in bm.NAO_CRUZAM or (m := no_plano(b)) is None:
             continue
         (x0, z0), (x1, z1) = sorted(m)
@@ -239,8 +240,14 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
 
 
 # --- mão-francesa ---------------------------------------------------------------------------------------------------
+def _mesa_de_baixo(b, linha, s: float, normal) -> tuple:
+    """O vetor da linha da viga de alma cheia à mesa de baixo dela, na abscissa `s` de `linha`, com a posição (MET.32) e a altura do perfil ali."""
+    x = s if math.dist(linha[0], b.inicio) <= math.dist(linha[0], b.fim) else bm.desenvolvimento(b) - s
+    t = bm.fracao(b, x)
+    return _soma(bm.deslocamento(b, t), (-na_altura(perfil(b.perfil), t).h / 2000, normal))
+
+
 def maos(c, v: dict, barras, pilares) -> _Barras:
-    from estructo.modelo.perfis_metalicos import perfil
     g = cj.porticos(barras, c.base, pilares)
     por_id = {b.id: b for b in barras}
     o = g.linhas[0][0]
@@ -264,8 +271,12 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
     for k, linha in enumerate(g.linhas):
         (s0, z0, _), (s1, z1, _) = (local(p) for p in linha)
         L = math.dist(*linha)
-        nela = _sem_repetir((s - s0) / (s1 - s0) * L for s, z, _a, _b in tercas if min(s0, s1) - NA_LINHA <= s <= max(s0, s1) + NA_LINHA
-                            and abs(z0 + (z1 - z0) * (s - s0) / (s1 - s0) - z) <= NA_LINHA)
+        if (arco := g.arcos[k]) is None:
+            nela = _sem_repetir((s - s0) / (s1 - s0) * L for s, z, _a, _b in tercas if min(s0, s1) - NA_LINHA <= s <= max(s0, s1) + NA_LINHA
+                                and abs(z0 + (z1 - z0) * (s - s0) / (s1 - s0) - z) <= NA_LINHA)
+        else:
+            pontos = [(*(x + s * y for x, y in zip(o[:2], d)), z) for s, z, _a, _b in tercas]
+            nela = _sem_repetir(x for p in pontos for x in (arco.abscissa(p),) if math.dist(p, arco.em(x)) <= NA_LINHA)
         escolhidas = sorted({*range(0, len(nela), v["cada"]), *(() if not nela else (len(nela) - 1,))})
         for i in escolhidas:
             de_cima = g.no(k, nela[i], 0.0)
@@ -281,7 +292,7 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
                 if sob:
                     embaixo = (topo[0], topo[1], max(sob))
                 else:                                        # alma cheia: a mesa de baixo, a meia altura do eixo
-                    embaixo = _soma(topo, (-perfil(por_id[g.ids[k]].perfil).h / 2000, cj._normal_da_agua(linha, g.n)))  # noqa: SLF001
+                    embaixo = _soma(topo, (1.0, _mesa_de_baixo(por_id[g.ids[k]], linha, nela[i], g.normal(k, nela[i]))))
                 altura = math.dist(topo, embaixo)
                 if sob and altura < ALTURA_DA_MAO:
                     continue

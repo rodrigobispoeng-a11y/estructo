@@ -16,8 +16,8 @@ DICAS = {
     "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
     "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
-    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: placa de base, chapa de topo, chapa simples, emendas, nó e "
-                         "enrijecedores. " + CTRL_Z,
+    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: clique na primeira peça, na segunda e aperte Enter. Depois a chapa se puxa e "
+                         "as cotas se digitam no próprio desenho. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
@@ -31,13 +31,20 @@ DICAS = {
     "metalica.vistas_desenho": "Cria vistas 3D, elevações, cortes e detalhes de ligação para a folha, de um grupo, eixo, região ou seleção.",
     "metalica.detalhar_selecao": "Abre o «Gerar detalhamento» com os desenhos das peças escolhidas já marcados.",
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
+    "metalica.numerar": "Guarda as marcas das peças de aço, mostra as que mudaram depois de numeradas e compara duas peças.",
+    "metalica.listas": "Busca peças de aço por propriedade, mostra o peso e o centro de gravidade delas, define lote e fase e grava a lista de "
+                       "material em planilha.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
+    "metalica.conferir_modelo": "Procura choques entre perfis, chapas e parafusos, peças repetidas ou sem ligação e parafusos que não se montam, e "
+                                "mostra cada caso no 3D.",
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
-                             "chapas para o corte.",
+                             "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
+    "metalica.posicao": "Põe o perfil ao lado, acima ou abaixo da linha lançada, gira, desloca, avança as pontas e encosta noutra peça. " + CTRL_Z,
+    "metalica.curvar": "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta. " + CTRL_Z,
     "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
                         "peça de perfil mais pesado. " + CTRL_Z,
     "metalica.desagrupar": "As peças selecionadas saem do grupo e ficam com as propriedades que têm. " + CTRL_Z,
@@ -124,11 +131,13 @@ DICAS = {
     "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
     "lajes.alveolar": "Escolha o painel do fabricante, a capa e a direção; depois clique as lajes e Enter. Os painéis apoiam na "
                       "viga até o eixo dela ou passam direto, e saem recortados nos pilares e nas aberturas.",
-    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+    "lajes.pi": "Escolha a seção π (duplo T), a capa e a direção; depois clique as lajes e Enter. Os painéis saem em concreto armado, "
+                "com as barras, os estribos e as telas calculados.",
+    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis em volta "
                                 "passam a contorná-lo. O recorte acompanha o elemento quando ele anda. " + CTRL_Z,
-    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis alveolares e Enter; dois cantos opostos fazem um "
+    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis e Enter; dois cantos opostos fazem um "
                              "retângulo. " + CTRL_Z,
-    "lajes.ajustar_ponta": "Clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
+    "lajes.ajustar_ponta": "Clique no painel, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
                            "sobre a viga. " + CTRL_Z,
     "lajes.retirar_ajustes": "Tira os recortes e as pontas ajustadas das lajes escolhidas: os painéis voltam à distribuição "
                              "automática. " + CTRL_Z,

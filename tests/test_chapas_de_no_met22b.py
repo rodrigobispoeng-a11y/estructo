@@ -71,7 +71,7 @@ def test_diagonal_do_k_cortada_na_face_do_montante():
     o = math.atan(0.6 / 1.5)
     a_mao = math.hypot(1500, 600) - 75 / math.sin(o) - 76 / math.cos(o) + 25.4 / math.tan(o) + 25.4 * math.tan(o)
     corte = {k: c.comprimento for k, c in x.perfis}
-    assert corte["D1"] == corte["D2"] == pytest.approx(a_mao, abs=0.5) and a_mao == pytest.approx(1405.4, abs=0.1)
+    assert corte["D1"] == pytest.approx(corte["D2"]) and corte["D1"] == pytest.approx(a_mao, abs=0.5) and a_mao == pytest.approx(1405.4, abs=0.1)
     assert not any("sem a chapa" in a for a in f.avisos)
 
 
@@ -537,11 +537,11 @@ def test_chapas_de_no_nao_se_atravessam(caso, onde):
 
 
 def test_contraventamento_de_perfil_duplo_sai_no_aviso_num_motivo_so():
-    """A chapa da dupla cantoneira (MET.29j) e dos dois U (MET.29k) vai entre as costas dos dois perfis: a típica não a faz."""
+    """A chapa da dupla cantoneira e dos dois U vai entre as costas dos dois perfis: a típica não a faz."""
     from tools.bench.capturar_met21b import galpao
     p, e = galpao()
     tubos = [b for b in e.barras_metalicas if pf.perfil(b.perfil).forma == "TC"]
-    for b, nome in zip(tubos, ('2L 2" × 1/8" (8 mm)', '2U 6" × 12,20 (8 mm)', "2U 80 × 50 × 3,00", "2Ue 125 × 50 × 17 × 2,65") * 2):
+    for b, nome in zip(tubos, ('2L 2" × 1/8" (8 mm)', "2U 80 × 50 × 3,00", "2Ue 125 × 50 × 17 × 2,65") * 3):
         b.perfil = nome
     f = fb.fabricacao(e, p.criterios)
     assert len(tubos) == 8 and not f.chapas_de_no

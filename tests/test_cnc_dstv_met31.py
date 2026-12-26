@@ -389,6 +389,7 @@ def test_janela_escolhe_e_grava(obra, tmp_path):
     assert "sem verificação da resistência" in j.aviso.text()
     j.pasta.setText(str(tmp_path))
     j.dxf.setChecked(False)
+    j.lista.setChecked(False)
     assert j.botao.isEnabled()
     r = j.exportar()
     assert {a.name for a in r.arquivos} == {"VG2.nc1", "TP1.nc1"} and "2 arquivos" in j.aviso.text()
@@ -480,7 +481,7 @@ def test_chapa_dobrada_com_recorte_nao_sai():
         return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", faces, espessura=8.0)
     inteira = parte((s, _reto(0), _reto(400)))
     c = px.chapa(inteira)
-    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and "linhas de dobra" in p[1][0]
+    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and len(p[0].dobras) == 1 and not p[1]
     recortada = parte((s, _reto(0), _reto(200)), (curta, _reto(200), _reto(230)), (s, _reto(230), _reto(400)))
     with pytest.raises(cp.SemNC, match="recorte"):
         cp.da_chapa("CH1", c, recortada)

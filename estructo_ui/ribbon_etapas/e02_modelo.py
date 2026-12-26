@@ -2,6 +2,7 @@
 botões novos de uma frente não colidirem com os das outras em `ribbon.py`). Sem Qt."""
 from __future__ import annotations
 
+from estructo_ui.ribbon_aco import organizar
 from estructo_ui.ribbon_dados import (
     AbaRibbon,
     Etapa,
@@ -11,8 +12,9 @@ from estructo_ui.ribbon_dados import (
     _l,
     _p,
 )
+from estructo_ui.ribbon_etapas import e01_projeto
 
-ETAPA = Etapa(2, "Modelo", "pilar", (
+DECLARADA = Etapa(2, "Modelo", "pilar", (
     # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
     AbaRibbon("Modelo", (
         # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
@@ -54,6 +56,13 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.conferir_modelo", "Conferir modelo", "conferir_modelo_aco",            # AS.1
+                               palavras=("choque", "interferência", "colisão", "clash", "repetida", "duplicada", "solta", "parafuso", "borda", "chave", "erro",
+                                         "Advance Steel")),
+                            _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
+                               palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
+                            _p("metalica.listas", "Listas e lotes", "listas_aco",                                # AS.8
+                               palavras=("lista de material", "planilha", "Excel", "lote", "fase", "busca", "filtro", "peso", "centro de gravidade", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -65,6 +74,11 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
                             _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
                                palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
+                            _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
+                               palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
+                                         "Tekla", "position")),
+                            _p("metalica.curvar", "Curvar perfil", "curvar_perfil",                    # AS.4c
+                               palavras=("calandrar", "calandrado", "arco", "raio", "flecha", "curvo", "endireitar")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
@@ -108,7 +122,7 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                                   "layiso", "layfrz", "laythw", "laylck", "layer")),
                                      _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
                                         palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
-                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                     _p("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
@@ -206,6 +220,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                         palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
                                      _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
                                         palavras=("recorte", "contorno", "painel alveolar", "furo")),
+                                     _p("lajes.pi", "Laje π", "laje_pi", funcionalidade="pre_moldados",                          # PRE.23
+                                        palavras=("duplo T", "painel pi", "nervura", "TT", "pré-moldado", "capa")),
                                      _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
                                         palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
                                      _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",
@@ -347,3 +363,5 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  palavras=("EI", "eixo de locação", "inclinado")))),
     )),
 ))
+
+ETAPA = organizar(DECLARADA, e01_projeto.ETAPA)      # IU.RM1: o grupo «Aço» acima vira as abas da estrutura metálica (`ribbon_aco.ARRANJO`)

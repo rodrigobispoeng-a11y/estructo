@@ -26,6 +26,6 @@ def test_um_simbolo_por_chapa_do_conjunto():
 
 def test_ponto_onde_a_chapa_encosta():
     alma = [[(-5.0, -100.0), (5.0, -100.0), (5.0, 100.0), (-5.0, 100.0)]]
-    u, w = mj._encosto(np.array([[5.0, -6.0], [150.0, 6.0]]), alma)               # 12 mm de chapa na face da alma, no meio
+    u, w = mj._ponto_do_encosto(np.array([[5.0, -6.0], [150.0, 6.0]]), alma)               # 12 mm de chapa na face da alma, no meio
     assert (u, w) == pytest.approx((5.0, 0.0), abs=0.01)
-    assert mj._encosto(np.array([[30.0, -6.0], [150.0, 6.0]]), alma) is None       # longe da alma
+    assert mj._ponto_do_encosto(np.array([[30.0, -6.0], [150.0, 6.0]]), alma) is None       # longe da alma

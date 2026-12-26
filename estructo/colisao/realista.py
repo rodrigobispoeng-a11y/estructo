@@ -131,13 +131,17 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     return replace(b, pontos=tuple(cadeia), fechada=False)
 
 
-def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=()) -> list:
+def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=(),
+              so_livres: bool = False, serve=None, vizinhas=()) -> list:
     """Os estribos fechados (papel «estribo», uso «estribo», 4 cantos) com ganchos de 135° e defasagem; o resto igual.
     A defasagem vai para o lado do meio da distribuição (o centro dos estribos paralelos do mesmo elemento): o primeiro
     e o último estribo não avançam para as dobras das barras na ponta da peça (D-550). `sentido` (±1 na normal do
     plano, de componente dominante positiva) fixa o lado. `local`: defasagem só no fim do lado que fecha (D-551).
     `livrar`: o gancho vai para o primeiro canto (a partir do de cima, no sentido do polígono) cujas pontas não cruzam
-    as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551)."""
+    as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551).
+    `so_livres`: sem nenhum canto livre, o estribo fica fechado, sem os ganchos (D-3624). `serve(barra)`: o que mais
+    o canto livre pede, como o cobrimento na mísula do consolo (D-3700). `vizinhas`: barras de outro desenho, que o gancho
+    evita quando há canto para isso (as da capa, na viga pré-moldada; D-3882)."""
     alvo = [b for b in barras if b.fechada and b.papel == "estribo" and b.uso == "estribo" and len(b.pontos) == 4]
     grupos: dict = {}
     for b in alvo:
@@ -153,35 +157,68 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
             meio = 0.5 * (min(pos) + max(pos))
             lado = sentido if sentido is not None else (-1.0 if meio < proprio - 1e-9 else 1.0)
             k0 = canto_de_cima(b.pontos)
-            novo = None
             outras = saida + list(barras[i_b + 1:])   # como estão: as já abertas nos ganchos e as que ainda vêm
-            achou = False
-            # ordem de preferência: o lado da defasagem do D-550, o gancho justo no canto, o canto de cima; só então
-            # o abraço (D-551 opção A) e, por fim, a defasagem para o outro lado
-            for sinal in ((lado, -lado) if livrar else (lado,)):
-                for abracar in ((False, True) if livrar else (False,)):
-                    for j in range(4 if livrar else 1):
-                        ab = _abraco(b, k0 + j, outras) if abracar else (0.0, 0.0)
-                        if abracar and not any(ab):
-                            continue
-                        try:
-                            cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local,
-                                                       abraco_ini=ab[0], abraco_fim=ab[1])
-                            b3.curva(cand)             # as dobras cabem
-                        except (ValueError, ZeroDivisionError):
-                            continue                   # trecho curto demais para a dobra
-                        if novo is None:
-                            novo = cand
-                        if not livrar or _ganchos_livres(cand, outras, contatos):
-                            novo, achou = cand, True
-                            break
-                    if achou:
-                        break
-                if achou:
-                    break
-            b = novo if novo is not None else b
+            novo, achou = None, False
+            if perto := _que_passam_perto(b, vizinhas):
+                antes = _folgas(b, perto)
+
+                def livra(cand, perto=perto, antes=antes) -> bool:
+                    return (serve is None or serve(cand)) and all(v >= antes.get(i, math.inf) - 1e-4 for i, v in _folgas(cand, perto).items())
+                novo, achou = _com_o_gancho_livre(b, k0, lado, outras, local, livrar, contatos, livra, perto)
+            if not achou:
+                novo, achou = _com_o_gancho_livre(b, k0, lado, outras, local, livrar, contatos, serve)
+            b = novo if novo is not None and (achou or not so_livres) else b
         saida.append(b)
     return saida
+
+
+def _que_passam_perto(e: b3.Barra3D, vizinhas, folga: float = 0.03) -> list:
+    lo, hi = ([f(p[k] for p in e.pontos) for k in range(3)] for f in (min, max))
+    return [v for v in vizinhas if all(max(p[k] for p in v.pontos) > lo[k] - folga and min(p[k] for p in v.pontos) < hi[k] + folga for k in range(3))]
+
+
+def _folgas(e: b3.Barra3D, vizinhas) -> dict[str, float]:
+    """{id da vizinha que `e` interpenetra: m entre os eixos}."""
+    from estructo.colisao import ocorrencias as oc
+    ids = {v.id for v in vizinhas}
+    return {i: o.distancia for o in oc.interpenetracoes([e, *vizinhas], ()) if e.id in o.ids for i in o.ids if i in ids}
+
+
+def _com_o_gancho_livre(b, k0: int, lado: float, outras, local: bool, livrar: bool, contatos, serve,
+                        vizinhas=()) -> tuple:
+    """(o estribo aberto ou None, se o gancho ficou livre). A ordem de preferência: o lado da defasagem do D-550, o gancho justo no canto,
+    o canto de cima; só então o abraço (D-551 opção A) e, por fim, a defasagem para o outro lado."""
+    novo = None
+    for sinal in ((lado, -lado) if livrar else (lado,)):
+        for abracar in ((False, True) if livrar else (False,)):
+            for j in range(4 if livrar else 1):
+                ab = _abraco(b, k0 + j, [*outras, *vizinhas]) if abracar else (0.0, 0.0)
+                if abracar and not any(ab):
+                    continue
+                try:
+                    cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local, abraco_ini=ab[0], abraco_fim=ab[1])
+                    b3.curva(cand)                     # as dobras cabem
+                except (ValueError, ZeroDivisionError):
+                    continue                           # trecho curto demais para a dobra
+                if novo is None:
+                    novo = cand
+                if not livrar or (_ganchos_livres(cand, outras, contatos) and (serve is None or serve(cand))):
+                    return cand, True
+    return novo, False
+
+
+def da_peca(barras, hospedeiros, contatos=()) -> list:
+    """Os estribos de uma peça calculada (dente, consolo e cálice das calculadoras) com ganchos e defasagem, só onde não cruzam outra
+    barra nem deixam o estribo com menos que o cobrimento nominal ou, se ele já não o tinha, com menos do que tinha; sem lugar em
+    nenhum canto, o estribo fica fechado."""
+    from estructo.colisao import ocorrencias as oc
+    externas = oc.externas_do_concreto(hospedeiros)
+
+    def cobrimento(b) -> float:
+        """m: o menor abaixo do nominal; infinito se não falta."""
+        return min((o.distancia for o in oc.cobrimentos([b], hospedeiros, externas=externas) if o.severidade != "leve"), default=math.inf)
+    antes = {b.id: cobrimento(b) for b in barras if b.fechada}
+    return realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True, serve=lambda b: cobrimento(b) >= antes[b.id] - oc.TOL)
 
 
 def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
@@ -312,7 +349,7 @@ def engarrafar(barras, lateral, inclinacao: float = INCLINACAO_ENGARRAFAMENTO) -
         zero = (0.0, 0.0, 0.0)
         pts = []
         cursor, estado = t0, zero
-        for lo, hi, d in sorted(lista, key=lambda x: x[0]):
+        for lo, hi, d in _emendas_juntas(lista, inclinacao, b.bitola / 1000.0):
             rampa = math.sqrt(sum(c * c for c in d)) * inclinacao
             if lo <= t0 + 1e-9:
                 pts.append(ponto(t0, d))
@@ -332,6 +369,20 @@ def engarrafar(barras, lateral, inclinacao: float = INCLINACAO_ENGARRAFAMENTO) -
             pts.append(ponto(t1, zero))
         barras[k] = replace(b, pontos=tuple(_sem_colineares(pts)), pino=b.pino or _pino_folgado(b))
     return barras, contatos
+
+
+def _emendas_juntas(lista, inclinacao: float, reto: float) -> list[tuple]:
+    """Os trechos desviados em ordem. Dois tão próximos que a barra não chega a correr `reto` (m) no eixo entre eles viram um só, com o maior dos dois
+    desvios (PRE.13n: antes o eixo voltava para trás)."""
+    modulo = lambda d: math.sqrt(sum(c * c for c in d))   # noqa: E731
+    saida: list[tuple] = []
+    for lo, hi, d in sorted(lista, key=lambda x: x[0]):
+        if saida and sum(p * q for p, q in zip(saida[-1][2], d)) > 0 and lo - modulo(d) * inclinacao < reto + saida[-1][1] + modulo(saida[-1][2]) * inclinacao:
+            a, b, antes = saida[-1]
+            saida[-1] = (a, max(b, hi), max(antes, d, key=modulo))
+        else:
+            saida.append((lo, hi, d))
+    return saida
 
 
 def _pino_folgado(b: b3.Barra3D) -> float:

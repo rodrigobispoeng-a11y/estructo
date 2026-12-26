@@ -36,7 +36,7 @@ NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # a
 NO_SUPORTE = ("Terça", *bm.SECUNDARIAS)      # correm por cima ou por fora do perfil que as recebe
 TUBOS = ("TR", "TC")
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
-DE_DOIS = "perfil duplo: crie o nó pela macro «Chapa de nó»"          # a chapa vai entre os dois (D-3268), ou no caixão, que não é tubo
+DE_DOIS = "a chapa de nó do perfil duplo ainda não existe"          # vai entre os dois, ou no caixão, que não é tubo (D-3500)
 DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
@@ -48,6 +48,7 @@ ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interfe
 PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
+DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
 
@@ -56,6 +57,7 @@ class Tipicos:
     """O que se acrescentou ao edifício."""
     edificio: object
     ids: set = field(default_factory=set)                    # das chapas, parafusos e soldas que não estão no modelo
+    onde: dict[str, str] = field(default_factory=dict)       # id da chapa → o lugar dela, o mesmo em toda montagem, para a marca fixa (AS.2)
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
@@ -380,7 +382,7 @@ class _Montagem:
         for lado, folga in itertools.product((lm.AUTOMATICO, lm.FRENTE, lm.ATRAS), folgas):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado, "folga": float(folga)})
-                feito = gl.gerar(self.e, x, {}, base)
+                feito = gl.gerar(self.e, x, base=base)
             except lm.LigacaoInvalida as erro:
                 return str(erro)
             if (tubo or all(float(np.array(d) @ self.lado[i]) > 0 for i, _k, d in feito.desvios if i in self.lado)) and \
@@ -554,8 +556,8 @@ class _Montagem:
             if na_chapa:
                 meia = [_contato(q, lado * n)[0] / 2000.0 for q, lado in ((a, 1), (b, -1))]
                 f = self._calco(a, b, n, max(0.02, meia[1]), max(0.02, meia[0]))
-                f.soldar("S1", a.id, ["CH1"], {"perna": None, "lados": ps.CONTORNO})
-                f.soldar("S2", "CH1", [b.id], {"perna": None, "lados": ps.CONTORNO})
+                f.soldar("S1", a.id, ["CH1"], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
+                f.soldar("S2", "CH1", [b.id], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
                 self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
 
     def da_trelica(self, barras) -> None:
@@ -687,16 +689,23 @@ class _Montagem:
         return menores[-1] if menores else self.r.parafuso
 
     def juntar(self) -> None:
-        for x, _f in self.pares:
-            x.nome = f"NT{len(self.e.ligacoes_metalicas) + 1}"
+        from estructo.aco.ligacoes_tipicas import ids_fixos
+        quantas: Counter = Counter()
+        for k, (x, _f) in enumerate(self.pares, len(self.e.ligacoes_metalicas) + 1):
+            x.nome = f"NT{k}"
+            quantas[lugar := f"{x.pecas[0]}/{'/'.join(sorted(x.pecas[1:]))}"] += 1
+            x.id = f"{DO_NO}{lugar}" + (f"/{quantas[lugar]}" if quantas[lugar] > 1 else "")
         self.saida.chapas = sum(len(f.chapas) for _x, f in self.pares)
         criados, _alterados, _apagados = lm._diferenca(self.e, self.pares)
+        ids_fixos([e.objeto for e in criados])
         for e in criados:
             if e.tipo == "LigacaoMetalica":
                 self.e.ligacoes_metalicas.append(e.objeto)
             else:
                 getattr(self.e, lm._LISTA_DO_TIPO[e.tipo]).append(e.objeto)
-                self.saida.ids.add(e.id)
+                self.saida.ids.add(e.objeto.id)
+        for x, _f in self.pares:
+            self.saida.onde.update({i: f"{x.pecas[0]}/{chave}/{'/'.join(sorted(x.pecas[1:]))}" for chave, i in x.criadas.items()})
 
 
 @dataclass

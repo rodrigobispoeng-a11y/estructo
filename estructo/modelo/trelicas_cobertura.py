@@ -316,11 +316,14 @@ def pecas(tipo: str, medidas: dict[str, float]) -> list[tuple[str, float, list[P
 # --- perfis reais (N.8) -------------------------------------------------------------------------------------------
 @dataclass
 class PecaReal:
-    """`chapas`: (contorno no plano x–z, y inicial, y final) de cada chapa; `massa` em kg."""
+    """A seção real corrida pelo `eixo` (plano x–z) e aparada pelo `limite`, polígono do mesmo plano (MET.33b). `secoes`: contornos (t, y),
+    t para cima do eixo e y na largura da treliça; são dois no par. `massa` em kg."""
     papel: str
     perfil: str
     massa: float
-    chapas: list[tuple[list[Ponto], float, float]]
+    eixo: list[Ponto]
+    secoes: list[list[Ponto]]
+    limite: list[Ponto]
 
 
 def _perfis(medidas) -> tuple[pf.Perfil, dict[str, pf.Perfil], float]:
@@ -331,7 +334,7 @@ def _perfis(medidas) -> tuple[pf.Perfil, dict[str, pf.Perfil], float]:
     banzo = pf.perfil(medidas["perfil_banzo"])
     if banzo.forma == "L":
         raise ValueError("o banzo é um perfil U, Ue, W ou HP")
-    livre = banzo.h - 2 * (banzo.enrijecedor or banzo.tf)
+    livre = banzo.h - 2 * (banzo.enrijecedor or _mesa_no_raio(banzo))
     alma = {k: pf.perfil(medidas[f"perfil_{k}"]) for k in ("diagonal", "montante", "extremo")}
     for posicao, p in alma.items():
         if p.forma == "I":
@@ -342,37 +345,54 @@ def _perfis(medidas) -> tuple[pf.Perfil, dict[str, pf.Perfil], float]:
     return banzo, alma, livre / 1000
 
 
-def _par(p: pf.Perfil, livre: float) -> list[tuple[float, float, float, float]]:
-    """Chapas do par (t0, t1, y0, y1), t no plano da treliça: a alma do U, ou uma aba da cantoneira, encosta em cada mesa
-    do banzo, e a abertura fica para o meio."""
-    saida = []
-    for lado in (-1, 1):
-        for x0, x1, t0, t1 in pf.retangulos(p):
-            ys = sorted(lado * (livre / 2 - (x + p.b / 2000)) for x in (x0, x1))
-            saida.append((t0, t1, ys[0], ys[1]))
-    return saida
+def _raio(p: pf.Perfil) -> float:
+    """Raio entre a alma e a mesa (m)."""
+    return pf.raios(p)[0]
 
 
-def _chapas_do_banzo(p: pf.Perfil, dentro: int) -> list[tuple[float, float, float, float]]:
+def _mesa_no_raio(p: pf.Perfil) -> float:
+    """Espessura da mesa (mm) onde acaba o raio da alma: é ali que a peça de dentro encosta. No U laminado a mesa engrossa para a alma."""
+    if p.familia != pf.U_LAMINADO:
+        return p.tf
+    return 1000 * pf.espessura_da_mesa(p, p.tw / 1000 + _raio(p))
+
+
+def _fundo(p: pf.Perfil) -> float:
+    """Do eixo do banzo até onde a peça de dentro pode chegar (m, para dentro da treliça): o fim do raio da alma, para a quina dela não
+    entrar na curva (MET.33b)."""
+    return (p.tw / 2000 if p.forma == "I" else -p.b / 2000 + p.tw / 1000) + _raio(p)
+
+
+def _par(p: pf.Perfil, livre: float, vira: bool = False) -> list[list[Ponto]]:
+    """Os dois contornos do par (t, y), t no plano da treliça: a alma do U, ou uma aba da cantoneira, encosta em cada mesa
+    do banzo, e a abertura fica para o meio. `vira` troca o lado do t."""
+    s = -1 if vira else 1
+    return [[(s * t, lado * (livre / 2 - (x + p.b / 2000))) for x, t in pf.contorno(p)] for lado in (-1, 1)]
+
+
+def _secao_do_banzo(p: pf.Perfil, dentro: int) -> list[Ponto]:
     """O mesmo para o banzo; `dentro` = 1 se o interior da treliça fica acima dele e −1 se fica abaixo."""
-    return [(*sorted((dentro * x0, dentro * x1)), y0, y1) for x0, x1, y0, y1 in pf.retangulos(p)]
+    return [(dentro * x, y) for x, y in pf.contorno(p)]
 
 
 def secoes_do_no(medidas) -> list[tuple[str, list, list]]:
-    """Cortes para o desenho da janela: (título, chapas do banzo, chapas do par), cada chapa (x0, x1, y0, y1) em m, com o x
+    """Cortes para o desenho da janela: (título, contornos do banzo, contornos do par), cada contorno em pontos (x, y) em m, com o x
     na largura da treliça. O primeiro é o corte do banzo inferior, com as abas do montante que encostam nas mesas dele; os outros são o
     corte de cada par, entre as mesas do banzo (no Ue, entre os enrijecedores)."""
     banzo, alma, livre = _perfis(medidas)
-    b, h = banzo.b / 1000, banzo.h / 1000
-    fundo = banzo.tw / 2000 if banzo.forma == "I" else -b / 2 + banzo.tw / 1000
+    b, h, fundo = banzo.b / 1000, banzo.h / 1000, _fundo(banzo)
     t = alma["montante"].tw / 1000
-    saida = [("Banzo", [(y0, y1, t0, t1) for t0, t1, y0, y1 in _chapas_do_banzo(banzo, 1)],
-              [(-livre / 2, -livre / 2 + t, fundo, b), (livre / 2 - t, livre / 2, fundo, b)])]
+
+    def chapa(x0: float, x1: float, y0: float, y1: float) -> list[Ponto]:
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+    saida = [("Banzo", [[(y, x) for x, y in _secao_do_banzo(banzo, 1)]],
+              [chapa(-livre / 2, -livre / 2 + t, fundo, b), chapa(livre / 2 - t, livre / 2, fundo, b)])]
     for titulo, posicao in (("Diagonal", "diagonal"), ("Montante", "montante"), ("Montante do apoio", "extremo")):
         p = alma[posicao]
         meia = p.h / 2000 + 0.01
-        saida.append((titulo, [(-h / 2, -livre / 2, -meia, meia), (livre / 2, h / 2, -meia, meia)],
-                      [(y0, y1, t0, t1) for t0, t1, y0, y1 in _par(p, livre)]))
+        saida.append((titulo, [chapa(-h / 2, -livre / 2, -meia, meia), chapa(livre / 2, h / 2, -meia, meia)],
+                      [[(y, t_) for t_, y in s] for s in _par(p, livre)]))
     return saida
 
 
@@ -406,24 +426,29 @@ def _barras_da_alma(t: Trelica) -> list[tuple[str, int, int]]:
 
 def pecas_reais(tipo: str, medidas: dict) -> list[PecaReal]:
     """As peças com os perfis do catálogo. O eixo do banzo fica no meio da mesa; o montante e a diagonal entram no banzo até
-    a alma dele. No nó a diagonal para na face do montante, e duas diagonais param na bissetriz delas."""
+    o raio da alma dele. No nó a diagonal para na face do montante, e duas diagonais param na bissetriz delas."""
+    from estructo.geometria import poligonos as pg
     banzo, alma, livre = _perfis(medidas)
     t = gerar(tipo, medidas)
     vao, b = float(medidas["vao"]), banzo.b / 1000
     _conferir_folgas(t, vao, b)
-    face = banzo.tw / 2000 if banzo.forma == "I" else -b / 2 + banzo.tw / 1000   # da alma, no lado em que a peça encosta
+    face = _fundo(banzo)
     barras = []                                                        # (papel, a, b, perfil)
     for papel, i, j in _barras_da_alma(t):
         no_apoio = all(min(abs(t.nos[k][0]), abs(t.nos[k][0] - vao)) <= TOL for k in (i, j))
         barras.append((papel, i, j, alma["diagonal" if papel == "Diagonal" else "extremo" if no_apoio else "montante"]))
     sobras = tuple(max((p.h / 2000 for papel, i, j, p in barras if papel == "Montante"
                         and all(abs(t.nos[k][0] - x) <= TOL for k in (i, j))), default=0.0) for x in (0.0, vao))
-    saida = []
+    saida, zs = [], []
+    alto = max(abs(z) for _, z in t.nos) + 2 * b + 1.0
     for papel, nos, dentro in (("Banzo inferior", t.inferior, 1), ("Banzo superior", t.superior, -1)):
         eixo = [t.nos[k] for k in nos]
-        chapas = [(_faixa(eixo, t0, t1, sobras), y0, y1) for t0, t1, y0, y1 in _chapas_do_banzo(banzo, dentro)]
+        zs += [z for _, z in _faixa(eixo, -b / 2, b / 2, sobras)]
         L = sum(math.dist(p, q) for p, q in zip(eixo, eixo[1:])) + sum(sobras)
-        saida.append(PecaReal(papel, banzo.nome, L * banzo.massa, chapas))
+        x0, x1 = eixo[0][0] - sobras[0], eixo[-1][0] + sobras[1]
+        meio = _faixa(eixo, 0.0, 0.0, (sobras[0] + 2 * b, sobras[1] + 2 * b))
+        saida.append(PecaReal(papel, banzo.nome, L * banzo.massa, meio[:len(meio) // 2], [_secao_do_banzo(banzo, dentro)],
+                              [(x0, -alto), (x1, -alto), (x1, alto), (x0, alto)]))
 
     def cortes(k: int, viz: int, este: int) -> list[tuple[Ponto, Ponto]]:
         """Retas que limitam a barra `este` no nó k (ela vai para o nó viz)."""
@@ -470,24 +495,24 @@ def pecas_reais(tipo: str, medidas: dict) -> list[PecaReal]:
         n = (-u[1], u[0])
         vira = n[1] < 0 if papel == "Diagonal" else n[0] * (vao / 2 - A[0]) < 0     # a aba solta embaixo, ou do lado do apoio
         retas = cortes(i, j, este) + cortes(j, i, este)
-        chapas, comprimento = [], 0.0
-        for t0, t1, y0, y1 in _par(p, livre):
-            if vira:
-                t0, t1 = -t1, -t0
-            pts = [(A[0] - u[0] * folga + n[0] * s, A[1] - u[1] * folga + n[1] * s) for s in (t0, t1)]
-            fim = [(B[0] + u[0] * folga + n[0] * s, B[1] + u[1] * folga + n[1] * s) for s in (t0, t1)]
-            pol = [pts[0], fim[0], fim[1], pts[1]]
+
+        def aparada(meia: float) -> list[Ponto]:
+            """A faixa de meia altura `meia` em volta do eixo, até as retas."""
+            pol = [(q[0] + s * u[0] * folga + m * n[0], q[1] + s * u[1] * folga + m * n[1])
+                   for q, s, m in ((A, -1, -meia), (B, 1, -meia), (B, 1, meia), (A, -1, meia))]
             for ponto, normal in retas:
                 pol = _cortar(pol, ponto, normal) if pol else []
-            if not pol:
-                raise ValueError(f"{papel.lower()} curta demais para estes perfis: diminua a quantidade ou o perfil")
-            from estructo.geometria import poligonos as pg
-            comprimento = max(comprimento, abs(pg.area_assinada(pol)) / (t1 - t0) if t1 - t0 > p.h / 1000 - TOL else 0.0)
-            chapas.append((pol, y0, y1))
-        saida.append(PecaReal(papel, f"2 {p.nome}", 2 * p.massa * comprimento, chapas))
-    z0 = min(z for peca in saida for pol, _, _ in peca.chapas for _, z in pol)
+            return pol
+        chapa = aparada(p.h / 2000)                     # a chapa encostada no banzo tem a altura toda do perfil: dá o comprimento
+        if not chapa:
+            raise ValueError(f"{papel.lower()} curta demais para estes perfis: diminua a quantidade ou o perfil")
+        zs += [z for _, z in chapa]
+        saida.append(PecaReal(papel, f"2 {p.nome}", 2 * p.massa * abs(pg.area_assinada(chapa)) / (p.h / 1000),
+                              [(q[0] + s * u[0] * 2 * folga, q[1] + s * u[1] * 2 * folga) for q, s in ((A, -1), (B, 1))],
+                              _par(p, livre, vira), aparada(p.h / 2000 + 0.01)))
+    z0 = min(zs)
     for peca in saida:
-        peca.chapas = [([(x + 0.0, z - z0) for x, z in pol], y0, y1) for pol, y0, y1 in peca.chapas]
+        peca.eixo, peca.limite = ([(x + 0.0, z - z0) for x, z in pts] for pts in (peca.eixo, peca.limite))
     return saida
 
 

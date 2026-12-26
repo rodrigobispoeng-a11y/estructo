@@ -53,8 +53,11 @@ from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
+from estructo.modelo import formas_nervura
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.perfis_metalicos import perfil
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 MOTIVO_MOMENTO_ESCADA = "momento_escada"      # K.9d4: o momento concentrado que a escada leva à barra; a transferência o sobe
@@ -104,7 +107,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id,
                                          _larguras_da_malha(projeto, edificio, snap, r, barras),
-                                         direcoes=1 if r.tipo == "Alveolar" else 2)
+                                         direcoes=1 if r.tipo in LAJES_DE_PAINEIS else 2)
         diag += avisos
         uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção
@@ -135,6 +138,9 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                             s.vazios.get(laje.id) or [], s)
         if pp_nervurada is not None:                   # D-2355: o PP da nervurada fixo por seção, como o TQS
             cargas += pp_nervurada
+            if r.nervura.forma.volume_vazio > 0.0 and not formas_nervura.volume_da_tabela(r.nervura.forma):
+                diag.append(ct.Diagnostico("aviso", "K4-VOLUME-FORMA", f"{laje.nome}: o volume do vazio da tabela não é o da fôrma "
+                                           "desenhada; peso próprio pelo volume calculado (D-3858)", laje.id))
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
         por_area_nervurada = _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia,
                                                       tot_laje, s)
@@ -810,7 +816,14 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             soltas[b.origem[0].elemento_id].append(b)
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
-        cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
+        partes = _partes_por_intervalo(soltas[barra.id])
+        if perfil(barra.perfil).alturas:                                                         # AS.4b: o peso acompanha a altura
+            area = {s.id: s.area for s in snap.secoes}
+            pesos = {b.id: area[b.secao_id] for b in soltas[barra.id]}
+            soma = sum(f * pesos[b] for b, f in partes)
+            peso = {(barra.id, "PP"): totais.pop((barra.id, "PP"))}
+            cargas += _distribuir(geo, barra, 1, [(b, f * pesos[b] / soma) for b, f in partes], peso, barra.nome, diag)
+        cargas += _distribuir(geo, barra, 1, partes, totais, barra.nome, diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
@@ -925,16 +938,50 @@ def _geometria_da_planta(edificio, pav, ocorrencia) -> dict:
             lajes.append((laje.id, [tuple(map(float, q)) for q in r.contorno]))
     # VI.10b10 (D-1750): as duas seções do pilar no nível (a que sobe primeiro, como antes)
     pilares = [(k, v) for k, polis in sorted(_secoes_dos_pilares(edificio, pav.id).items()) for v in polis]
-    return {"pilares": pilares, "vigas": vigas, "lajes": lajes}
+    return {"pilares": pilares, "vigas": vigas, "lajes": lajes, "nascem": _nascem_em_viga(edificio, pav, ocorrencia, pilares, vigas)}
+
+
+def _nascem_em_viga(edificio, pav, ocorrencia, secoes, vigas) -> dict[str, str | None]:
+    """D-3851: {pilar: viga} dos pilares nascidos em viga, sem lance chegando a esta ocorrência da planta e com um lance
+    saindo dela, com a viga que cruza a seção (a de eixo mais perto do centro); None sem viga na seção."""
+    from estructo.modelo.elementos import lances_no_nivel
+    saida = {}
+    contorno = dict(reversed(secoes))
+    for p in edificio.pilares:
+        if p.id in contorno and p.nasce_em == "Viga" and p.nasce_pavimento_id == pav.id and not getattr(p, "apoio_na_planta", False):
+            chega, sobe = lances_no_nivel(edificio, p, pav.id, ocorrencia)
+            if chega is None and sobe is not None:
+                poli = list(contorno[p.id])
+                c = pg.centroide(poli)
+                sob = [(pg.distancia_ponto_segmento(c, a, q), vid) for vid, pts, b in vigas for a, q in zip(pts, pts[1:])
+                       if _distancia_da_secao(poli, a, q) <= b / 2 + pg.TOL]
+                saida[p.id] = min(sob)[1] if sob else None
+    return saida
+
+
+def _distancia_da_secao(poli, a, q) -> float:
+    """Da seção (polígono) ao segmento a-q, em planta; 0 quando se tocam."""
+    lados = list(zip(poli, (*poli[1:], poli[0])))
+    if any(pg.segmentos_se_tocam(a, q, u, v) for u, v in lados) or pg.ponto_no_poligono(a, poli) != pg.FORA:
+        return 0.0
+    return min(*(pg.distancia_ponto_segmento(u, a, q) for u in poli),
+               *(pg.distancia_ponto_segmento(e, u, v) for e in (a, q) for u, v in lados))
 
 
 def _quem_recebe(edificio, pav, ponto, ocorrencia, geometria=None):
     """D-461: ("Pilar", id) se o ponto cai na seção de um pilar; ("Viga", id) se a menos de meia largura do eixo de uma
-    viga; ("Laje", id) se dentro de uma laje; (None, "") fora de tudo."""
+    viga; ("Laje", id) se dentro de uma laje; (None, "") fora de tudo.
+
+    D-3851 (OBRA-9, tirante que nasce em viga com 37,9 kN em cima; FOR0001.POR do TQS V25): no pé do pilar que nasce em
+    viga nenhum lance chega para levar a carga, e quem a recebe é a viga: a que passa sob o ponto ou, com o ponto fora dela,
+    a que cruza a seção do pilar. Sem viga na seção, segue a D-1454."""
     g = geometria or _geometria_da_planta(edificio, pav, ocorrencia)
+    no_pe = None
     for pid, poli in g["pilares"]:
         if pg.ponto_no_poligono(ponto, poli) != pg.FORA:
-            return "Pilar", pid
+            if pid not in g["nascem"]:
+                return "Pilar", pid
+            no_pe = no_pe or pid
     melhor = None
     for vid, pts, b in g["vigas"]:
         for a, c in zip(pts, pts[1:]):
@@ -943,6 +990,9 @@ def _quem_recebe(edificio, pav, ponto, ocorrencia, geometria=None):
                 melhor = (d, vid)
     if melhor is not None:
         return "Viga", melhor[1]
+    if no_pe is not None:
+        viga = g["nascem"][no_pe]
+        return ("Viga", viga) if viga else ("Pilar", no_pe)
     for lid, contorno in g["lajes"]:
         if pg.ponto_no_poligono(ponto, contorno) != pg.FORA:
             return "Laje", lid
@@ -1119,6 +1169,9 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 continue
         elif tipo == "Viga":
             perto = _vigas_sob_o_ponto(geo, vigas_da_grelha, q, no_nucleo)
+            if not perto and dono and dono in geometria["nascem"].values():        # D-3851: na seção do pilar, ao lado da viga dele
+                perto = [(d, b.id, t, p3) for b in barras if b.tipo == "grelha_viga" and b.origem
+                         and b.origem[0].elemento_id == dono for t, p3, d in (_projecao(geo, b.id, q),)]
             if perto:
                 _d, bid, t, p3 = min(perto, key=lambda x: (x[0], geo.ordem(x[1])))
                 alvos = [(bid, t, p3, 1.0)]
@@ -2440,7 +2493,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · e/2, a laje média da célula na metade do
       intereixo da seção (cada direção leva a metade; D-2358: o intereixo também na nervura de mesa mais larga junto
       da faixa de borda), com V o volume de um vazio da tabela do fabricante
-      (`FormaNervura.volume_vazio`; sem ele, o calculado, `volume_do_vazio`);
+      (`FormaNervura.volume_vazio`; sem ele, ou com o de outra fôrma (D-3858), o calculado, `volume_do_vazio`);
     - as demais barras (faixas maciças de borda): o resto, uniforme, de T = f · (somatório da laje com os vazios pelo
       volume da tabela), f = `grelha_pp_nervurada_fator_total_tqs` (1,01: a «carga lançada» do GREFOR.LST do TQS é
       1,010 × γ · o volume da listagem em 4 sondas de 4 a 13 módulos; origem não achada); com a D-2357 ligada, o
@@ -2468,7 +2521,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     v_calc = fn.volume_do_vazio(forma)
     if not v_calc or not forma.intereixo_x > 0.0 or not forma.intereixo_y > 0.0:
         return None
-    v_tab = forma.volume_vazio if forma.volume_vazio > 0.0 else v_calc
+    v_tab = fn.volume_da_tabela(forma) or v_calc
     gama = som.peso_especifico(projeto, edificio)
     gama_vazio = gama - float(getattr(n, "peso_enchimento", 0.0) or 0.0)
     celula = forma.intereixo_x * forma.intereixo_y

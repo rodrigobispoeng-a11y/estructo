@@ -42,6 +42,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
@@ -69,6 +70,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
 FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje",
                  "linhas_cotagem_cabos")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
+FCK_MAXIMO_VIGAS_LAJES_TQS = 50.0   # MPa: maior fck de vigas e lajes com que o TQS V26.8 grava o edifício (D-3685)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
 ELEMENTOS_COBRIMENTO = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
@@ -778,6 +780,15 @@ def _pela_caixa(edificio, ids, angulo: float) -> bool:
     return not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9)
 
 
+def _circular_sem_ficticio(edificio, s) -> bool:
+    """D-3686 (rodada EST-OP-CAR-F1): sapata sob um só pilar circular, sem o fictício lido de um LDF. Sem o pilar fictício o
+    FXEXTME para na fundação; com ele, no quadrado D × D, o edifício processa inteiro. O pilar segue circular nas plantas."""
+    if len(s.pilares) != 1 or (getattr(s, "dados_tqs", None) or {}).get("ficticio"):
+        return False
+    pil = next((p for p in edificio.pilares if p.id == s.pilares[0]), None)
+    return pil is not None and pil.forma == "Circular"
+
+
 def _face(estacas, contorno) -> float:
     """Menor distância do eixo de uma estaca às faces do contorno do bloco (sistema local). PB.8b (rodada
     EST-PB8B-OBRA-1N, B18 triangular): pela caixa envolvente saía 38,92 cm, e o original tem DisF 35 (a distância às
@@ -919,7 +930,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo)
+                                      or _circular_sem_ficticio(edificio, s),
                                      _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
@@ -1567,8 +1579,11 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
                 lc["poligono"] = [[round(x + ddx, 4), round(y + ddy, 4)] for x, y in lc["poligono"]]
         avisos.append(f"{pilar.nome}: nasce no {apoio} fora do eixo dele; vai como pilar com o centro no eixo do "
                       f"{apoio} ({math.hypot(ddx, ddy):.1f} cm; no Estructo fica onde está) (D-1253)")
+    # D-3791 (OBRA-13): o pilar ao lado do pilar de baixo, em cima da viga (D-3150), é «NAS» sem «AP» e «RP» na viga no TQS:
+    # nasce na viga. Enviado como «nasce em pilar», o TQS o perdia na planta em que morre e o FXEXTME parava
+    nasce_em = "Viga" if edificio is not None and ao_lado_do_de_baixo(edificio, pilar) else pilar.nasce_em
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
-            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
+            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
             **({"titulo": pilar.titulo_tqs} if getattr(pilar, "titulo_tqs", "") else {}),
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
@@ -1642,6 +1657,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # com vigas e lajes abaixo de C35, mesmo com a verificação de fck desligada
         avisos.append(f"CAA {edificio.caa_projeto} com vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício "
                       f"abaixo de C{FCK_MINIMO_CAA_TQS:g} nessa classe; suba o fck ou revise a CAA antes de enviar")
+    if fck_vl > FCK_MAXIMO_VIGAS_LAJES_TQS:
+        avisos.append(f"Vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício acima de "
+                      f"C{FCK_MAXIMO_VIGAS_LAJES_TQS:g} nelas (os pilares podem passar); reduza o fck antes de enviar")
     _escadas(edificio, projeto, plantas, avisos)
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
@@ -1702,13 +1720,21 @@ def _apoio_planta(p) -> dict | None:
 def _classes_em_ordem(plantas: list[dict]) -> None:
     """D-2941: o TQS só grava o edifício com as classes dos pisos em ordem (subsolo, térreo, … ático), de baixo para
     cima. O pavimento sem classe própria («Outro» vai como 7, Tipo) abaixo de um de classe menor recebe a do vizinho de
-    baixo (na base, a do de cima)."""
+    baixo (na base, a do de cima). D-3793 (sondas de 26/12/2026): também não grava com a classe Fundação (1) em dois
+    pisos, nem com Subsolo (2, onde cai a Garagem) acima do térreo; a segunda fundação vai como Subsolo e a garagem
+    elevada como Primeiro (6), a mesma do Sobressolo."""
     for i, p in enumerate(plantas):
         if p["tipo"] in CLASSES and p["tipo"] != "Outro":
             continue
         acima = [q["classe"] for q in plantas[i + 1:] if q["tipo"] in CLASSES and q["tipo"] != "Outro"]
         if acima and p["classe"] > min(acima):
             p["classe"] = plantas[i - 1]["classe"] if i else min(acima)
+    for i, p in enumerate(plantas[1:], 1):
+        maior = max(q["classe"] for q in plantas[:i])
+        if p["classe"] <= 2 < maior:
+            p["classe"] = min([6, *(q["classe"] for q in plantas[i + 1:] if q["classe"] >= maior)])
+        elif p["classe"] == 1:
+            p["classe"] = 2
 
 
 TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado

@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
 from estructo_ui.tema import CORES
@@ -30,9 +31,18 @@ VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pór
 CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
 
 
+def texto_da_situacao(s, n: int) -> str:
+    """O que a lista diz da situação da ligação de `n` nós."""
+    if s.diferentes:
+        return f"No 3D, diferente do calculado em {s.diferentes} de {n}"
+    return s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "") + (f": {s.motivo}" if s.motivo else "")
+
+
 def _detalhe(x) -> str:
-    """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
+    """O tipo de ligação com o apoio do nó, que os nomes da calculadora não dizem ou dão como a mesa do pilar."""
     nome = lt.TIPOS[x.entrada["tipo"]]
+    if x.entrada["tipo"] == lt.TOPO:
+        return "Chapa de topo " + {lgp.ALMA: "na alma do pilar", lgp.VIGA: "na alma de outra viga"}.get(x.no, "na mesa do pilar")
     return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
 
 
@@ -77,6 +87,8 @@ class JanelaLigacoesDoProjeto(QWidget):
                 ("ajustar", "Ajustar até passar", "Engrossa solda, chapa e parafuso das ligações que não atendem, só no que reprova, até passarem. Sem escolha, "
                  "vale para todas as que não atendem ou ainda não têm resultado", lambda: controle.ajustar(self.escolhidas_ids() or None, self)),
                 ("juntar", "Juntar", "As ligações escolhidas passam a usar o detalhe da primeira", self.juntar),
+                ("por", "Pôr na ligação", "Os nós sem ligação escolhidos entram na ligação escolhida junto ou, sem ela, na que o detalhe deles já segue no 3D. "
+                 "Os esforços deles entram na conta", self.por),
                 ("separar", "Separar", "Os nós escolhidos saem para uma ligação nova", self.separar),
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
                 ("apagar", "Apagar", "Tira do projeto as ligações escolhidas. O que já está no 3D fica", self.apagar)):
@@ -132,21 +144,20 @@ class JanelaLigacoesDoProjeto(QWidget):
             if x.dois_detalhes:
                 perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
-            nome = s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "")
             item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
-                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", nome + (f": {s.motivo}" if s.motivo else "")])
+                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", texto_da_situacao(s, n)])
             item.setData(0, PAPEL, x.id)
             fonte = item.font(0)
             fonte.setBold(True)
             item.setFont(0, fonte)
-            item.setForeground(5, QBrush(QColor(getattr(CORES, CORES_DA_SITUACAO[s.nome]))))
+            item.setForeground(5, QBrush(QColor(getattr(CORES, "ambar" if s.diferentes else CORES_DA_SITUACAO[s.nome]))))
             t.addTopLevelItem(item)
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)
                 ocupados.add(chave_do_lugar)
                 item.addChild(self._no(texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x))
             item.setExpanded(abertos.get(x.id, len(e.ligacoes_projeto) <= 4))
-        soltos = [x for x in lida.lugares if x.pecas not in ocupados]
+        soltos, sem_calculo = [x for x in lida.lugares if x.pecas not in ocupados], lgi.sem_calculo(e)
         for titulo, deles in (("Nós sem ligação", [x for x in soltos if x.calculavel]),
                               ("Nós que a calculadora ainda não trata", [x for x in soltos if not x.calculavel])):
             if not deles:
@@ -156,7 +167,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
             t.addTopLevelItem(pai)
             for x, texto in zip(deles, lj.nomes_dos_lugares(e, [x.pecas for x in deles])):
-                pai.addChild(self._no(texto, x.pecas, lida, x, None))
+                pai.addChild(self._no(texto, x.pecas, lida, x, None, sem_calculo.get(x.pecas, "")))
             pai.setExpanded(abertos.get(titulo, not e.ligacoes_projeto))
         for item in self._todos():
             item.setSelected(item.data(0, PAPEL) in marcados)
@@ -186,14 +197,15 @@ class JanelaLigacoesDoProjeto(QWidget):
             yield pai
             yield from (pai.child(j) for j in range(pai.childCount()))
 
-    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao) -> QTreeWidgetItem:
+    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao, no_3d: str = "") -> QTreeWidgetItem:
+        """`no_3d`: a macro lançada neste nó sem passar pelo cálculo (MET.29e)."""
         d = lida._demandas.get(pecas)  # noqa: SLF001 (só o que já foi lido: a lista não espera o pórtico)
         motivo = lugar.motivo if lugar is not None else "o nó não existe mais"
         if ligacao is not None:
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", motivo])
+                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
         return item
 
@@ -232,6 +244,9 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.botoes["dimensionar"].setEnabled(len(ids) == 1 or not ids and bool(livres))
         self.botoes["dimensionar"].setText("Criar ligação" if livres and not ids else "Dimensionar")
         self.botoes["juntar"].setEnabled(len(ids) > 1)
+        recebe = self._recebe()
+        self.botoes["por"].setEnabled(recebe is not None)
+        self.botoes["por"].setText(f"Pôr em {recebe.nome}" if recebe is not None else "Pôr na ligação")
         self.botoes["separar"].setEnabled(len(ids) == 1 and bool(nos) and len(nos) < len(self.controle.ligacao(ids[0]).lugares))
         self.botoes["esforcos"].setEnabled(bool(self.controle.edificio.ligacoes_projeto))
         self.botoes["apagar"].setEnabled(bool(ids))
@@ -240,6 +255,17 @@ class JanelaLigacoesDoProjeto(QWidget):
         todos = self.controle.leitura(com_esforcos=False).por_pecas()
         return [x for pai, pecas in self._nos_escolhidos() if self.controle.ligacao(str(pai.data(0, PAPEL))) is None
                 and (x := todos.get(pecas)) is not None and x.calculavel]
+
+    def _recebe(self):
+        """MET.29f: a ligação em que entram os nós livres escolhidos: a escolhida com eles ou a que as macros deles seguem."""
+        livres, ids = self._lugares_livres(), self.escolhidas_ids()
+        if not livres or len(ids) > 1:
+            return None
+        if ids:
+            return self.controle.ligacao(ids[0])
+        seguem = lgi.seguem_o_projeto(self.controle.edificio)
+        donas = {seguem[x.pecas][0].id if x.pecas in seguem else "" for x in livres}
+        return self.controle.ligacao(donas.pop()) if len(donas) == 1 else None
 
     def _abrir_item(self, item) -> None:
         if item.childCount() == 0 or self.controle.ligacao(str(item.data(0, PAPEL))) is not None:
@@ -264,6 +290,19 @@ class JanelaLigacoesDoProjeto(QWidget):
     def juntar(self) -> bool:
         xs = [self.controle.ligacao(i) for i in self.escolhidas_ids()]
         return self._com(lambda lida: lj.juntar(lida, xs), "Juntar " + ", ".join(x.nome for x in xs))
+
+    def por(self) -> bool:
+        x, nos = self._recebe(), [q.pecas for q in self._lugares_livres()]
+        if x is None:
+            return False
+        quantos = f"{len(nos)} {'nó' if len(nos) == 1 else 'nós'}"
+        if not self._com(lambda lida: lj.por_nos(lida, x, nos), f"Pôr {quantos} em {x.nome}"):
+            return False
+        y = self.controle.ligacao(x.id)
+        vale = bool(y.resultado) and y.resultado.get("assinatura") == lgp.assinatura(y.entrada)
+        self.controle.avisar(f"{quantos} a mais em {y.nome}. " + ("Os esforços que governam não mudaram: o resultado continua valendo." if vale else
+                                                                "Os esforços mudaram: calcule de novo antes de importar."))
+        return True
 
     def separar(self) -> bool:
         x, nos = self.controle.ligacao(self.escolhidas_ids()[0]), [pecas for _p, pecas in self._nos_escolhidos()]

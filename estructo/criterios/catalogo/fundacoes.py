@@ -177,6 +177,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_mbt_pilar_excentrico", "Blocos: MBT também com o pilar fora do centro das estacas (1 sim, 0 não)",
                       "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
                       "BLOCO.LST do TQS: FEq com a excentricidade como momento; D-3122", _B_ESC, _BLOCOS),
+    # D-3786 (26/12/2026, BLOCO.LST da EST-OP-FUNDACOES, B6 sob dois pilares): a conta do TQS com um pilar só, o retângulo que contém
+    # todos; a treliça com cada pilar no lugar fica como mínimo (substitui a D-709 pela regra «padrão = TQS»)
+    DefinicaoCriterio("blocos_mbt_varios_pilares", "Blocos: MBT também com vários pilares, pelo retângulo que os contém (1 sim, 0 não)",
+                      "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: pilar fictício envolvente; D-3786", _B_ESC, _BLOCOS),
+    # D-3787 (26/12/2026, BLOCO.LST do TQS, 5 blocos de três estacas): Rs = Rd·c/(z·√3) nos três lados
+    DefinicaoCriterio("blocos_mbt_triangular", "Blocos: MBT do TQS no bloco de três estacas em triângulo (1 sim, 0 não)",
+                      "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: Rs = Rd·c/(z·√3); D-3787", _B_ESC, _BLOCOS),
     # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
     DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
                       "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",
@@ -207,9 +216,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     # D-2366 (obra-padrão VI.11 × DIMSAP.LST do TQS, as 11 sapatas): a S1 do CEB-70 do TQS fica 0,15·ap + o colar (folga
     # da trapezoidal) para dentro da face do pilar, e o momento usa a pressão bruta (N + PP), sem descontar o peso
-    # próprio. Padrão = o TQS; «não» volta ao SapataCalc (S1 a 0,15·ap, pressão líquida q − g, mais econômico)
+    # próprio. «Não» = o SapataCalc (S1 a 0,15·ap, pressão líquida q − g)
+    # Revisto em 26/12/2026 (VI.11g7): 59 sapatas de cinco obras (balanço de 60 e 100 cm) mostram que o TQS usa a pressão
+    # líquida, sem o colar, vezes GamaN = 1,20 (`sapatas_gama_n`); com um só balanço as duas leituras davam o mesmo momento
+    DefinicaoCriterio("sapatas_gama_n", "Sapatas: coeficiente adicional γn do momento de dimensionamento da isolada rígida",
+                      "Sapatas", 1.2, 1.0, 1.5, "adimensional",
+                      "critério de projeto do TQS (GamaN do DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("sapatas_s1_recua_colar", "Sapatas: a seção S1 da flexão recua o colar (folga) para dentro do "
-                      "pilar", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "pilar", "Sapatas", False, 0.0, 0.0, "adimensional",
                       "critério de projeto do TQS (DIMSAP.LST); CEB-70 (S1 a 0,15·ap); D-2366", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
     # VI.11c2v (21/12/2026, D-2430): fck e fyk de classe lidos em kgf/cm² como o TQS (C30 = 300 kgf/cm² = 29,42 MPa,
@@ -221,7 +235,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "BLOCO.LST e DIMSAP.LST do TQS (D-2430)", _B_ESC,
                       ("dimensionamento de sapatas", "dimensionamento de blocos"), tipo="sim/não"),
     DefinicaoCriterio("sapatas_flexao_pressao_bruta", "Sapatas: flexão com a pressão bruta no solo (sem descontar o "
-                      "peso próprio)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "peso próprio)", "Sapatas", False, 0.0, 0.0, "adimensional",
                       "critério de projeto do TQS (DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",),
                       tipo="sim/não"),
     # D-2439 (22/12/2026): a concentração do CEB-70 da sapata alongada só na As de flexão, não na mínima
@@ -233,6 +247,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("sapatas_momento_10kn_tf_tqs", "Sapatas: armadura de flexão com o momento a 10 kN por tf (sim, "
                       "como o TQS: 2 % a mais; não, a 9,80665)", "Sapatas", True, 0.0, 0.0, "adimensional",
                       "DIMSAP.LST do TQS: Mdmin e As,calc de 23 sapatas (D-2499)", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
+    # D-3688 (26/12/2026): a mínima da sapata pelo Md,mín da seção real; com C40 a Tabela 17.3 dá 0,179 % e o TQS lista 0,150 %
+    DefinicaoCriterio("sapatas_minima_md_min", "Sapatas: armadura mínima de flexão pelo momento mínimo da seção S1, com piso "
+                      "de 0,15 % (sim, como o TQS; não, a taxa da Tabela 17.3 sobre a área)", "Sapatas", True, 0.0, 0.0,
+                      "adimensional", "NBR 6118:2023, 17.3.5.2.1; DIMSAP.LST do TQS (D-3688)", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
+    # D-3689 (26/12/2026): o TQS usa Ypil + 2·colar como largura da plataforma nas duas seções S1
+    DefinicaoCriterio("sapatas_plataforma_y_nas_duas_tqs", "Sapatas: seção S1 das barras em y com a largura da plataforma em y "
+                      "(sim, como o TQS; não, a largura em x, a da seção)", "Sapatas", True, 0.0, 0.0,
+                      "adimensional", "DIMSAP.LST do TQS: Mdmin de 12 sapatas (D-3689)", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
@@ -278,7 +302,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
-                                   "blocos_mbt_pilar_excentrico",
+                                   "blocos_mbt_pilar_excentrico", "blocos_mbt_varios_pilares", "blocos_mbt_triangular",
                                    "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min", "estacas_armadura_por",
@@ -290,10 +314,13 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "fundacoes_recalque_limite": ("Fundações",),                       # D-2861
     "fundacoes_recalque_diferencial_limite": ("Fundações",),           # D-2861
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
+    "sapatas_gama_n": ("Fundações",),                                  # D-2366
     "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
     "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
     "sapatas_ceb70_so_calculo": ("Fundações",),                        # D-2439
     "sapatas_momento_10kn_tf_tqs": ("Fundações",),                     # D-2499
+    "sapatas_minima_md_min": ("Fundações",),                           # D-3688
+    "sapatas_plataforma_y_nas_duas_tqs": ("Fundações",),               # D-3689
     "fundacoes_materiais_kgf_tqs": ("Fundações",),                     # D-2430
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

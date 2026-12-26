@@ -8,6 +8,7 @@ da ferramenta de comparação (tools/ifc_referencia.py).
 
 Hierarquia IFC4 (buildingSMART, IFC4 ADD2 TC1, 5.4 IfcProductExtension): IfcProject > IfcSite > IfcBuilding >
 IfcBuildingStorey (um por pavimento, Elevation = cota) > elementos, por IfcRelContainedInSpatialStructure.
+MET.25b: as peças de aço soldadas na fábrica vão dentro de um IfcElementAssembly.
 Classes: pilar IfcColumn (.COLUMN.), viga IfcBeam (.BEAM.), laje IfcSlab (.FLOOR.), sapata IfcFooting (.PAD_FOOTING.),
 bloco IfcFooting (.PILE_CAP.), estaca IfcPile (.BORED.), escada IfcStair, muro/parede IfcWall; o resto,
 IfcBuildingElementProxy. Material «Concreto armado» (IfcMaterial, categoria «concrete»), Pset_*Common com
@@ -32,6 +33,7 @@ from typing import Callable, Iterable
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
+from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -141,7 +143,7 @@ def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), ang
         if getattr(b, "fechada", False) and pts and pts[0] != pts[-1]:
             pts = pts + pts[:1]
         marca = getattr(b, "marca", None)
-        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
+        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id.partition("#")[0] if b.uso == BAINHA else b.id,
                               float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A",
                               bool(getattr(b, "fechada", False)), getattr(b, "uso", "longitudinal") or "longitudinal",
                               getattr(b, "pino", None)))
@@ -159,16 +161,24 @@ def _anel(pontos) -> list[tuple[float, float]]:
     return pts
 
 
+@dataclass(frozen=True)
+class ConjuntoIFC:
+    """As peças de aço soldadas na fábrica: a marca e os ids do modelo, a principal primeiro."""
+    marca: str
+    ids: tuple[str, ...]
+
+
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
                  barras: Iterable[BarraIFC] = (), cabos=None, volumetria: dict | None = None,
-                 perfil: Callable | None = None) -> int:
+                 perfil: Callable | None = None, conjuntos: Iterable[ConjuntoIFC] = ()) -> int:
     """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
     `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     `volumetria`: id → ObjetoVolumetria (N.6), para o sólido sair com a primitiva exata, a classe e os atributos dele.
     `perfil(prisma)` → nome do perfil de aço, "" no concreto (MET.20b: material com a seção do catálogo).
+    `conjuntos`: as peças de aço que saem soldadas da fábrica (MET.25b), em IfcElementAssembly.
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -283,12 +293,14 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc(p.tipo)
+        classe, predef, pset_comum = classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
+        elif p.tipo == "Enchimento do cálice":    # PRE.14b
+            nome = f"{nome} enchimento do cálice"
         elif p.tipo == "Painel":
             nome = f"{nome} painel {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
@@ -370,6 +382,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         pts = [tuple(map(float, q)) for q in b.pontos]
         if b.uso == "cordoalha" or len(pts) < 2 or b.bitola <= 0:
             continue
+        if b.uso == BAINHA:                              # PRE.13d
+            _bainha_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
+            continue
         nome_aco = "Aço CA-" + b.aco.rstrip("AB") if b.aco[:2].isdigit() else "Aço " + b.aco
         if nome_aco not in acos:
             acos[nome_aco] = f.createIfcMaterial(nome_aco, None, "steel")
@@ -438,6 +453,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                             ancoragens=[*cabos.ancoragens, *das_vigas.ancoragens])
     if cabos is not None:
         _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
+    _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif)
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
@@ -445,20 +461,75 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelContainedInSpatialStructure(guid("cont:edif:" + edificio_id), dono, None, None, sem_andar, edif)
     for mat, els in por_material.items():
         if els:
-            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
+            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{_nome_do_material(mat)}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
 
 
+def _nome_do_material(mat) -> str:
+    return mat.ForProfileSet.Name if mat.is_a("IfcMaterialProfileSetUsage") else mat.Name
+
+
+def _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif) -> None:
+    """MET.25b: um IfcElementAssembly (IFC4 6.1.3.13) por conjunto de fábrica, com as peças dele por IfcRelAggregates. A peça agregada sai da
+    lista do andar, que passa a ter o conjunto, e o lugar dela fica relativo ao do conjunto."""
+    lista = list(conjuntos)
+    if not lista:
+        return
+    por_id: dict[str, list] = {}
+    for el in elementos:
+        if el.is_a("IfcBuildingElement") or el.is_a("IfcElementComponent"):
+            por_id.setdefault(el.Tag, []).append(el)
+    lugar_de = {el.id(): (st, cota) for st, cota, _nome in andares.values() for el in filhos[st]}
+    for c in lista:
+        pecas = [(i, el) for i in c.ids for el in por_id.get(i, ())]
+        if len({i for i, _el in pecas}) < 2:                 # o filtro da exportação deixou só uma: vai como peça
+            continue
+        st, cota = min((lugar_de.get(el.id(), (None, 0.0)) for i, el in pecas if i == pecas[0][0]), key=lambda x: x[1])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, f.createIfcAxis2Placement3D(ponto(0, 0, 0), None, None))
+        conjunto = f.create_entity("IfcElementAssembly", GlobalId=guid("conjunto:" + c.ids[0]), OwnerHistory=dono, Name=c.marca, ObjectType="Conjunto soldado",
+                                   ObjectPlacement=lp, Tag=c.marca, AssemblyPlace="FACTORY", PredefinedType="USERDEFINED")
+        for _i, el in pecas:
+            dele, z = lugar_de.get(el.id(), (None, 0.0))
+            el.ObjectPlacement = f.createIfcLocalPlacement(lp, f.createIfcAxis2Placement3D(ponto(0, 0, z - cota), None, None))
+            (filhos[dele] if dele else sem_andar).remove(el)
+        f.createIfcRelAggregates(guid("agrc:" + c.ids[0]), dono, None, None, conjunto, [el for _i, el in pecas])
+        (filhos[st] if st else sem_andar).append(conjunto)
+
+
+def conjuntos_do_edificio(edificio, criterios=()) -> list[ConjuntoIFC]:
+    """Os conjuntos soldados do modelo, com a marca da fabricação (a mesma das pranchas); sem ela, o nome da peça principal."""
+    from estructo.modelo import pecas_soldadas as ps
+    achados = ps.conjuntos(edificio)
+    if not achados:
+        return []
+    from estructo.aco import fabricacao as fb
+    try:
+        marcas = {i: marca for marca, js in fb.fabricacao(edificio, criterios).conjuntos.items() for ids in js for i in ids}
+    except ValueError:                                       # modelo que a fabricação recusa: a marca não impede o arquivo de sair
+        marcas = {}
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    return [ConjuntoIFC(marcas.get(c.ids[0]) or nomes[c.ids[0]], c.ids) for c in achados]
+
+
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o U como
-    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
+    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra. O de altura variável
+    (AS.4b) leva a seção do início e a do fim (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, raios
+        from estructo.modelo.perfis_metalicos import U_LAMINADO, catalogo, contornos, inclinacao_da_mesa, na_altura, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
+        if p is not None and p.alturas:
+            pontas = [f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(
+                nome, None, materiais["aço"], f.create_entity(
+                    "IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=q.b / 1000.0, OverallDepth=q.h / 1000.0,
+                    WebThickness=q.tw / 1000.0, FlangeThickness=q.tf / 1000.0), None, None)], None) for q in (na_altura(p, 0.0), na_altura(p, 1.0))]
+            materiais[chave] = f.createIfcMaterialProfileSetUsageTapering(pontas[0], None, None, pontas[1], None)
+            por_material[materiais[chave]] = []
+            return materiais[chave]
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
         r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
         if p is not None and p.forma == "I":
@@ -467,7 +538,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
         elif p is not None and p.familia == U_LAMINADO:
             secao = f.create_entity("IfcUShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0],
                                     FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r,
-                                    EdgeRadius=r2, FlangeSlope=math.atan(INCLINACAO_DA_MESA_U))
+                                    EdgeRadius=r2, FlangeSlope=math.atan(inclinacao_da_mesa(p)))
         elif p is not None:
             def anel(xy):
                 pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
@@ -481,6 +552,21 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
             nome, None, materiais["aço"], secao, None, None)], None)
         por_material[materiais[chave]] = []
     return materiais[chave]
+
+
+def _bainha_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
+    """PRE.13d: a bainha corrugada por onde passa a armadura da capa, um tubo de face a face do pilar (IfcDiscreteAccessory), fora das barras."""
+    st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
+    raio = b.bitola / 2000.0
+    solido = f.createIfcSweptDiskSolid(f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts]), raio + PAREDE_BAINHA, raio, None, None)
+    f.createIfcStyledItem(solido, [f.createIfcSurfaceStyle("Bainha corrugada", "BOTH", [f.createIfcSurfaceStyleShading(
+        f.createIfcColourRgb(None, *COR_BAINHA), 0.0)])], None)
+    forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(corpo, "Body", "AdvancedSweptSolid", [solido])])
+    peca = f.createIfcDiscreteAccessory(guid(f"bainha:{b.elemento_id}:{b.chave}"), dono, f"{nomes.get(b.elemento_id) or b.elemento_id} {b.posicao}",
+                                        None, "Bainha corrugada", f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0), forma,
+                                        b.elemento_id, "USERDEFINED")
+    elementos.append(peca)
+    (filhos[st] if st else sem_andar).append(peca)
 
 
 def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
@@ -592,11 +678,11 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     plantas = {pav.id: pav for pav in edificio.pavimentos}
 
     objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas),
-                                *edificio.barras_metalicas)}
+                                *edificio.barras_metalicas, *(c for c in edificio.chapas_metalicas if c.perfil))}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
-        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca"):
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca", "Enchimento do cálice"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
         da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
         if da_peca is not None:
@@ -609,7 +695,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
-        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
+        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
         return getattr(lance, "perfil", "")
 
     solidos = [p for p in cena.exibidos.values()
@@ -636,7 +722,8 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, perfil=perfil, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio))
+                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio),
+                        conjuntos=conjuntos_do_edificio(edificio, getattr(projeto, "criterios", ()) or ()))
 
 
 def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):
@@ -728,10 +815,10 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     return None
 
 
-def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[BarraIFC], list[str]]:
+def barras_do_edificio(edificio, prismas, nomes: dict[str, str], donos: list | None = None) -> tuple[list[BarraIFC], list[str]]:
     """As barras dos documentos de detalhamento do edifício (`Edificio.documentos`), cada documento ligado ao elemento
     de mesmo nome (P1, V3, S2…) e posicionado pela caixa dos hospedeiros contra a dos sólidos do elemento na vista 3D.
-    Devolve (barras, avisos)."""
+    Devolve (barras, avisos). `donos` (TK.4c): recebe, por documento, (id dele, índice da primeira barra)."""
     import numpy as np
 
     from estructo.colisao import colocacao as co
@@ -746,11 +833,16 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         solidos.setdefault(p.elemento_id, []).append(p)
     barras, avisos, feitos = [], [], set()
     for doc in getattr(edificio, "documentos", ()) or ():
+        if donos is not None:
+            donos.append((doc.id, len(barras)))
         nome = str(getattr(doc, "nome", "") or "")
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
             b_est, av_est = _barras_das_estacas(doc, prismas)
             barras += b_est
             avisos += av_est
+            continue
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "consolo":           # vão com a armadura do pilar (PRE.13f)
+            avisos += _consolos_de_pilar_moldado(doc, edificio)
             continue
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje":
             b_laj, av_laj = _barras_das_lajes(doc, solidos)
@@ -796,11 +888,11 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
         grupos: dict = {}
         for p in solidos[eid]:
-            if p.tipo not in ("Estaca", "Capa"):
+            if p.tipo not in ("Estaca", "Capa", "Enchimento do cálice"):
                 grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
         colocadas = 0
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
-            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, getattr(p, "topo", p.z1))], float)      # sem o colarinho
             caixa = (pts.min(axis=0), pts.max(axis=0))
             if tipo_doc == "escada" and local is not None:
                 pe = _pe_da_escada(edificio, pav, _oc, eid, float(local[1][2] - local[0][2]))
@@ -898,6 +990,21 @@ def cabos_das_vigas(barras, nomes: dict[str, str]):
     return saida
 
 
+POR_PECA = ("painel_pi", "viga_capa")            # PRE.13m e PRE.13n: as posições levam o nome do desenho, que divide o elemento com outro
+
+
+def _consolos_de_pilar_moldado(doc, edificio) -> list[str]:
+    """PRE.13q (D-3707): o detalhe do pilar moldado no local não leva os ferros do consolo, que ficam fora do modelo."""
+    from estructo.modelo.pre_moldado import fck_final_da_peca
+    moldados = {p.id: p.nome for p in edificio.pilares if fck_final_da_peca(edificio, p, "Pilar") is None}
+    pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
+    fora = [c for c in (pav.consolos if pav is not None else ()) if c.nome in (doc.aplicacao.get("consolos") or ()) and c.hospedeiro_id in moldados]
+    if not fora:
+        return []
+    pilares = ", ".join(dict.fromkeys(moldados[c.hospedeiro_id] for c in fora))
+    return [f"{pav.nome} {'='.join(c.nome for c in fora)}: armadura do consolo fora do modelo ({pilares}: moldado no local; ela está só no detalhe)"]
+
+
 def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:
     """BIM.8: as barras do documento pela posição dele no modelo (`posicao_detalhe`), em cada ocorrência de cada
     elemento do detalhe. A gravada no documento vale; se o elemento saiu do lugar depois do detalhe, aviso (as barras
@@ -906,9 +1013,13 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     from estructo.colisao import colocacao as co
     atual = pd.posicao_analitica(edificio, doc)
     gravada = getattr(doc, "posicao_modelo", None) or atual
-    if not gravada.get("elementos"):
-        return False
     nome = str(getattr(doc, "nome", "") or "")
+    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+    if not gravada.get("elementos"):
+        if tipo in POR_PECA and str(doc.tipo).startswith("armadura"):         # a caixa da laje ou da viga não diz onde a peça fica
+            avisos.append(f"{nome}: sem lugar no modelo para a armadura (refaça o detalhe; a viga inclinada ou que dobra em planta fica de fora)")
+            return True
+        return False
     if atual and pd.mudou(gravada, atual):
         avisos.append(f"{nome}: o elemento mudou de lugar depois do detalhe (refaça o detalhe)")
     try:
@@ -918,7 +1029,6 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         return True
     if not c.barras:
         return True
-    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
     altura = None
     if tipo == "escada":
         local = _caixa_hospedeiros(c.hospedeiros)
@@ -928,7 +1038,14 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
             c = replace(c, barras=[replace(b, pontos=tuple((x, y + lado, z) for x, y, z in b.pontos)) for b in c.barras])
     for p in gravada["elementos"]:
         eid = p["id"]
-        if eid in feitos or eid not in solidos:
+        if p.get("chave", eid) in feitos or eid not in solidos:
+            continue
+        if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada ou painel π, em cada repetição
+            for b in barras_da_colocacao(c.barras, p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
+                # a N1 da LP1 não é a da LP2, na mesma laje, nem a da capa a da peça; os fios de uma tela são uma posição só
+                posicao = f"{b.elemento_id} {b.posicao.partition('#')[0]}" if tipo in POR_PECA else b.posicao
+                barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}", posicao=posicao))
+            feitos |= {p["chave"], eid}
             continue
         if p.get("cota") == "edificio":
             # BIM.8b (pilar): o detalhe já está na cota do edifício e cobre todos os lances; vai uma vez, e cada
@@ -937,11 +1054,17 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
                               "de baixo (o detalhe centra os lances, D-388)")
             lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
-            for b in barras_da_colocacao(c.barras, "", (p["x"], p["y"], p["z"]), p["angulo"]):
+            dele, consolos = c, set()
+            por_pilar = ((getattr(doc, "aplicacao", None) or {}).get("modelo_3d") or {}).get("consolos")
+            if por_pilar:                      # PRE.13f: os consolos mudam de um pilar para outro do mesmo desenho
+                dele, consolos = co.do_documento(doc, pilar=eid), {x["nome"] for x in por_pilar.get(eid, ())}
+            for b in barras_da_colocacao([*dele.barras, *dele.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
                 pe = min(q[2] for q in b.pontos)
                 dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
                     min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
-                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}"))
+                do_consolo = b.elemento_id.partition(" (")[0]                       # «C1 (2)», na segunda planta igual
+                posicao = f"{do_consolo} {b.posicao}" if do_consolo in consolos else b.posicao      # a N1 do consolo não é a do pilar
+                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}", posicao=posicao))
             feitos.add(eid)
             continue
         ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},

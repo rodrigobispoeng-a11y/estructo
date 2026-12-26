@@ -19,19 +19,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from estructo.tekla.pedido_ia import nome_do_modelo
 from estructo_ui.janelas.em_segundo_plano import executar
 
+VERMELHO = "#C62828"                       # o do pedido da IA na janela Emitir
 EXPLICA = {
     "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
                 "O modelo do Tekla não muda.",
-    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos e peças novas. As cargas, os "
-                 "critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. O modelo do Tekla não muda.",
+    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos, peças novas e as armaduras enviadas "
+                 "daqui. As cargas, os critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. "
+                 "O modelo do Tekla não muda.",
     "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
 }
-
-
-def nome_do_modelo(estado: dict) -> str:
-    return str(estado.get("modelo") or "").removesuffix(".db1")
 
 
 class DialogoTekla(QDialog):
@@ -61,7 +60,7 @@ class DialogoTekla(QDialog):
         formulario.addRow("Modelo aberto:", self.modelo)
         formulario.addRow("Peças no modelo:", self.pecas)
         self.nome, self.apagar = QLineEdit(), QCheckBox("Apagar no Tekla as peças do Estructo que não estão neste edifício")
-        self.substituir = QCheckBox("Refazer também as peças que foram mudadas ou apagadas no Tekla")
+        self.substituir = QCheckBox("Refazer também as peças e as armaduras que foram mudadas ou apagadas no Tekla")
         self.armaduras = QCheckBox("Enviar também as armaduras detalhadas")
         if modo == "importar":
             self.nome.setPlaceholderText("Nome da obra nova")
@@ -77,7 +76,8 @@ class DialogoTekla(QDialog):
             tem = bool(edificio.documentos)
             self.armaduras.setEnabled(tem)
             self.armaduras.setToolTip("As barras dos detalhamentos entram nas peças como barras nativas do Tekla. As de um envio anterior são trocadas; as "
-                                      "feitas no Tekla ficam." if tem else "Este edifício ainda não tem armaduras detalhadas: use «Gerar detalhamento».")
+                                      "mudadas ou feitas no Tekla ficam." if tem else
+                                      "Este edifício ainda não tem armaduras detalhadas: use «Gerar detalhamento».")
             coluna.addWidget(self.armaduras)
         self.aviso = self._texto("")
         self.aviso.setObjectName("avisoTekla")
@@ -91,6 +91,22 @@ class DialogoTekla(QDialog):
         self.botoes.rejected.connect(self.reject)
         coluna.addWidget(self.botoes)
         self._liberar()
+
+    def pedido_da_ia(self, ia) -> None:
+        """TK.6: o que a IA pediu já vem marcado, com um aviso no topo. O Enter cancela: a janela pode aparecer no meio de uma digitação."""
+        self.nome.setText(ia.nome)
+        self.substituir.setChecked(ia.substituir)
+        self.apagar.setChecked(ia.apagar)
+        self.armaduras.setChecked(ia.armaduras and self.armaduras.isEnabled())
+        aviso = self._texto(f"Pedido da IA ({ia.cliente}): confira o modelo e as opções. Nada acontece sem o seu «{self.concluir.text()}».")
+        aviso.setObjectName("pedidoIA")
+        aviso.setStyleSheet(f"color: {VERMELHO}; font-weight: bold;")
+        self.layout().insertWidget(0, aviso)
+        cancelar = self.botoes.button(QDialogButtonBox.StandardButton.Cancel)
+        self.concluir.setAutoDefault(False)
+        self.concluir.setDefault(False)
+        cancelar.setDefault(True)
+        cancelar.setFocus()
 
     @staticmethod
     def _texto(texto: str) -> QLabel:

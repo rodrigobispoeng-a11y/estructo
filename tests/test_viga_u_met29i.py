@@ -265,3 +265,7 @@ def test_detalhe_em_dxf(livre):
     doc = de.documento(livre, "LG1", de.perfis_dos(_p()))
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert any("17,10" in t for t in textos), textos
+
+
+def test_o_motivo_da_viga_u_que_nao_cabe_e_o_da_chapa_simples():
+    assert "parte reta da alma" in lp.cabem(lgp.ALMA, lp.Medida("U 50 × 20 × 2,00"), lp.Medida("W 150 × 13,0"), 0.0)[1]

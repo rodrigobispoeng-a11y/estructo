@@ -8,7 +8,12 @@ from html import escape
 
 from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
 
-NAO_ATENDE, NAO_VERIFICADO, GERAL, CHAPA = "MET-01", "MET-02", "MET-03", "MET-04"
+NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
+SOLDA_NAO_ATENDE, SOLDA_SEM_CONTA = "MET-04", "MET-05"
+ALMA_NAO_ATENDE, ALMA_SEM_CONTA = "MET-06", "MET-07"          # MET.25f: a alma do pilar no nó
+NOTA_DA_ALMA = ("Alma dos pilares nos nós: cisalhamento entre as mesas das vigas engastadas (NBR 8800:2024, 5.7.7). Fora da conta: viga na alma do pilar ou por cima dele, "
+                "diagonal, barra que atravessa o pilar sem parar nele e nó já dimensionado em «Ligações do projeto».")
+CHAPA = "MET-08"                                                # MET.22b4: a de nó dos contraventamentos
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
 
 
@@ -18,6 +23,10 @@ def _n(v: float, casas: int = 2) -> str:
 
 def _pct(v: float) -> str:
     return "não resiste" if not math.isfinite(v) else f"{100 * v:.0f} %"
+
+
+def _com(v: float) -> str:
+    return "sem resistência" if not math.isfinite(v) else f"com {_pct(v)}"
 
 
 def _valor(v: float, unidade: str) -> str:
@@ -38,8 +47,116 @@ def mensagem(r: ResultadoMetalicas) -> str:
     n = len(r.perfis)
     texto = f"Perfis de aço: {sum(p.ok for p in r.perfis)} de {n} trechos atendem"
     texto += f"; {len(r.sem_verificacao)} não verificado(s)" if r.sem_verificacao else ""
+    if r.soldas:
+        from estructo.aplicacoes import soldas_do_modelo as sm
+        texto += f". Soldas: {sm.resumo(r.soldas)}"
+    if r.paineis:
+        from estructo.aplicacoes import alma_do_pilar as ap
+        texto += f". Alma dos pilares: {ap.resumo(r.paineis)}"
     ruins = sum(not c.ok for c in getattr(r, "chapas", ()))
-    return texto + (f"; {ruins} chapa(s) de nó não atende(m)" if ruins else "")
+    return texto + (f". {ruins} chapa(s) de nó não atende(m)" if ruins else "")
+
+
+def avisos_das_soldas(edificio, soldas) -> list:
+    """Um item por solda do modelo que não atende (erro) ou ficou sem conta (aviso), pela pior das peças dela."""
+    from estructo import avisos as av
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    from estructo.modelo import pecas_soldadas as ps
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    das = {s.id: s.nome for s in edificio.soldas_metalicas}
+    por: dict[str, list] = defaultdict(list)
+    for s in soldas:
+        if s.pendente:
+            por[s.solda_id].append(s)
+    saida = []
+    for ident, lista in por.items():
+        s = sm.pior(lista)
+        onde = f"Solda {das.get(ident, '')}, {nomes.get(s.pecas[1], '')} em {nomes.get(s.pecas[0], '')}"
+        mais = f"; e mais {len(lista) - 1} peça(s)" if len(lista) > 1 else ""
+        if s.situacao == sm.NAO_ATENDE:
+            v = next(c for c in s.conferencias if not c.ok)
+            valor = f"{_n(v.sd, 0)} mm, menor que {_n(v.rd, 0)} mm" if v.disposicao else _com(v.aproveitamento)
+            saida.append(av.Aviso(SOLDA_NAO_ATENDE, av.ERRO, f"{onde}: {v.titulo.lower()} {valor}{mais}.", s.pecas[0], av.PERFIS_DE_ACO))
+        else:
+            saida.append(av.Aviso(SOLDA_SEM_CONTA, av.AVISO, f"{onde}, sem verificação: {s.motivo}{mais}.", s.pecas[0], av.PERFIS_DE_ACO))
+    return saida
+
+
+def _nivel(x) -> str:
+    return f"{_n(x.nivel)} m"
+
+
+def _fora_da_conta(x) -> str:
+    """«A chapa de reforço não entra na conta: só há de um lado da alma.»"""
+    return " ".join(f"{'O' if q.nome.startswith('enrijecedor') else 'A'} {q.nome} não entra na conta: {q.motivo}." for q in x.reforcos if q.motivo)
+
+
+def _reforcos(x) -> str:
+    """A coluna «Reforço»: o que cada um leva do cortante, ou por que não conta."""
+    texto = "; ".join(f"{q.nome}, {_valor(q.vrd, 'kN')}" if not q.motivo else f"{q.nome} fora da conta: {q.motivo}" for q in x.reforcos)
+    return texto[:1].upper() + texto[1:] or "—"
+
+
+def avisos_da_alma(edificio, paineis) -> list:
+    """Um item por pilar com nó que não atende (erro) ou ficou sem conta (aviso), pelo pior deles."""
+    from estructo import avisos as av
+    from estructo.aplicacoes import alma_do_pilar as ap
+    por: dict[tuple, list] = defaultdict(list)
+    for x in paineis:
+        if x.pendente:
+            por[x.pilar, bool(x.conferencias)].append(x)
+    saida = []
+    for (ident, com_conta), lista in por.items():
+        x = max(lista, key=lambda x: x.aproveitamento or 0.0)
+        pilar, vigas = ap.nomes(edificio, x)
+        onde = f"Alma de {pilar} no nó com {vigas}, nível {_nivel(x)}"
+        mais = f"; e mais {len(lista) - 1} nó(s)" if len(lista) > 1 else ""
+        if com_conta:
+            saida.append(av.Aviso(ALMA_NAO_ATENDE, av.ERRO, f"{onde}: cisalhamento {_com(x.aproveitamento)}{mais}. "
+                                  + (_fora_da_conta(x) or "Reforce a alma, ponha enrijecedor diagonal ou use viga ou pilar mais alto."), ident, av.PERFIS_DE_ACO))
+        else:
+            saida.append(av.Aviso(ALMA_SEM_CONTA, av.AVISO, f"{onde}, sem verificação: {x.motivo}{mais}.", ident, av.PERFIS_DE_ACO))
+    return saida
+
+
+def _quadro_da_alma(edificio, paineis) -> str:
+    """O cisalhamento da alma dos pilares entre as mesas das vigas, do pior nó ao melhor."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aplicacoes import alma_do_pilar as ap
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    cores, linhas = {sm.ATENDE: "ok", sm.NAO_ATENDE: "erro", sm.SEM_CONTA: "aviso"}, []
+    for x in sorted(paineis, key=lambda x: (sm.SITUACOES.index(x.situacao), -round(x.aproveitamento or 0.0, 3), *ap.nomes(edificio, x), x.nivel)):
+        pilar, vigas = ap.nomes(edificio, x)
+        c = x.conferencias[0] if x.conferencias else None
+        linhas.append([f'<a href="estructo:perfil/{x.pilar}">{escape(pilar)}</a>', escape(vigas), _n(x.nivel), *((rr._g(c.sd, "forca"), rr._g(c.rd, "forca")) if c else ("—", "—")),
+                       escape(_reforcos(x)), _aproveitamento(c) if c else escape(x.motivo[:1].upper() + x.motivo[1:]),
+                       f'<span style="color:{rr.COR[cores[x.situacao]]}; font-weight:600">{escape(x.situacao)}</span>'])
+    return "<h2>Alma dos pilares nos nós</h2>" + rr._tabela(["Pilar", "Vigas", "Nível (m)", f"Cortante no painel ({rr._u('forca')})", f"Resistência ({rr._u('forca')})", "Reforço na conta",
+                                                             "Aproveitamento", "Situação"], linhas, ["left", "left", "center", "center", "center", "left", "left", "left"])
+
+
+def _quadro_das_soldas(edificio, soldas) -> str:
+    """As soldas lançadas no modelo, da pior à melhor."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    from estructo.modelo import pecas_soldadas as ps
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    das = {s.id: s.nome for s in edificio.soldas_metalicas}
+    cores = {sm.ATENDE: "ok", sm.NAO_ATENDE: "erro", sm.SEM_CONTA: "aviso"}
+    iguais: dict[tuple, list] = defaultdict(list)            # as chapas da mesma solda com a mesma conta saem numa linha
+    for s in sorted(soldas, key=lambda s: (sm.SITUACOES.index(s.situacao), -round(s.aproveitamento or 0.0, 3), das.get(s.solda_id, ""))):
+        u = s.aproveitamento
+        iguais[s.solda_id, s.pecas[0], s.situacao, s.motivo, s.perna, round(s.comprimento), None if u is None else round(u, 2)].append(s)
+    linhas = []
+    for (ident, principal, *_), lista in iguais.items():
+        s = lista[0]
+        v = s.conferencias[0] if s.aproveitamento is not None else None
+        cor = rr.COR[cores.get(s.situacao, "secundario")]
+        linhas.append([escape(das.get(ident, "")), escape(nomes.get(principal, "")), escape(", ".join(nomes.get(x.pecas[1], "") for x in lista)),
+                       f"{_n(s.perna, 0)} mm × {_n(s.comprimento, 0)} mm" if s.perna else "—", escape(v.titulo if v else s.motivo[:1].upper() + s.motivo[1:]),
+                       _aproveitamento(v), f'<span style="color:{cor}; font-weight:600">{escape(s.situacao)}</span>'])
+    return "<h2>Soldas</h2>" + rr._tabela(["Solda", "Peça principal", "Soldada nela", "Filete", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
+                                          ["left", "left", "left", "center", "left", "left", "left"])
 
 
 def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
@@ -56,7 +173,7 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
             if codigo == NAO_ATENDE:
                 pior = max(ps, key=lambda p: p.aproveitamento)
                 v = pior.verificacoes[0]
-                texto = f"{pior.nome}{_local(pior)} ({pior.perfil}): {v.nome.lower()} com {_pct(v.aproveitamento)}" + (f", {v.modo.lower()}" if v.modo else "")
+                texto = f"{pior.nome}{_local(pior)} ({pior.perfil}): {v.nome.lower()} {_com(v.aproveitamento)}" + (f", {v.modo.lower()}" if v.modo else "")
             else:
                 texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
             mais = f"; e mais {len(ps) - 1} trecho(s)" if len(ps) > 1 else ""
@@ -66,7 +183,7 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
             v = c.verificacoes[0]
             saida.append(av.Aviso(CHAPA, av.ERRO, f"Chapa de nó de {c.nome} ({c.perfil}): {v.nome[0].lower()}{v.nome[1:]} com {_pct(v.aproveitamento)}.", c.elemento_id,
                                   av.PERFIS_DE_ACO))
-    return saida
+    return saida + avisos_das_soldas(edificio, r.soldas) + avisos_da_alma(edificio, r.paineis)
 
 
 def nome_do_elemento(ctx, elemento_id: str) -> str:
@@ -122,6 +239,10 @@ def pagina(ctx) -> str:
         corpo += ["<h2>Chapas de nó dos contraventamentos</h2>",
                   rr._tabela(["Chapa", "Medidas (mm)", "Aço", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
                              ["left", "left", "left", "left", "left", "left"])]
+    if r.soldas:
+        corpo.append(_quadro_das_soldas(ctx.edificio, r.soldas))
+    if r.paineis:
+        corpo.append(_quadro_da_alma(ctx.edificio, r.paineis))
     from estructo.analitico import vento, vento_cobertura as vcb, vento_paredes as vpa
     projeto = getattr(ctx, "projeto", None)
     for titulo, ventos in vcb.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
@@ -133,6 +254,8 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
+        *(["Soldas do modelo pelo método elástico, sem o ganho da força transversal ao filete."] if r.soldas else []),
+        *([NOTA_DA_ALMA] if r.paineis or any(p.tipo == "Pilar" for p in r.perfis) else []),
         "As chapas de nó típicas dos contraventamentos são verificadas; as outras ligações, chapas de base, furos e força concentrada na alma, não."))
     return rr._pagina("".join(corpo))
 

@@ -811,6 +811,60 @@ def test_falhas_roda_so_arquivos_que_existem(tmp_path):
         == ["tests/test_a.py"]
 
 
+def _arvore_de_testes(raiz, tamanhos):
+    for nome, tamanho in tamanhos.items():
+        arq = raiz / nome
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text("#" * tamanho, encoding="utf-8")
+
+
+def test_parte_por_arquivo_cobre_tudo_uma_vez(tmp_path):
+    """Pré-teste (26/12/2026): com CI_PARTE, cada parte recebe só os seus arquivos, em vez de todo processo do pytest
+    coletar os 2.000 arquivos e descartar 5/6 (8 a 14 min de coleta por rodada no #2383). Oráculo: as partes juntas
+    dão a lista inteira, sem repetir arquivo, e a conta é a mesma em toda máquina."""
+    falhas = _carregar("falhas")
+    tamanhos = {f"tests/test_{i:02d}.py": (i * 37) % 500 + 10 for i in range(40)}
+    tamanhos["tests/sub/test_dentro.py"] = 900
+    _arvore_de_testes(tmp_path, tamanhos)
+    (tmp_path / "tests" / "conftest.py").write_text("", encoding="utf-8")
+    (tmp_path / "tests" / "apoio.py").write_text("", encoding="utf-8")
+    todos = sorted(tamanhos)
+    for pedido in (todos, ["tests"]):
+        partes = [falhas.arquivos_da_parte(pedido, i, 6, tmp_path) for i in range(1, 7)]
+        juntos = [a for p in partes for a in p]
+        assert sorted(juntos) == todos                      # nem falta nem sobra (conftest e apoio não são testes)
+        assert len(juntos) == len(set(juntos))
+        assert partes == [falhas.arquivos_da_parte(pedido, i, 6, tmp_path) for i in range(1, 7)]
+        # equilíbrio pelo tamanho: nenhuma parte passa do ideal mais o maior arquivo
+        carga = [sum(tamanhos[a] for a in p) for p in partes]
+        assert max(carga) <= sum(tamanhos.values()) / 6 + max(tamanhos.values())
+    assert falhas.arquivos_da_parte(todos, 1, 1, tmp_path) == todos
+
+
+def test_parte_por_arquivo_tira_ci_parte_dos_processos(tmp_path, monkeypatch):
+    """Os processos do pytest recebem só os arquivos da parte e sem CI_PARTE: o conftest não divide de novo por teste."""
+    falhas = _carregar("falhas")
+    _arvore_de_testes(tmp_path, {f"tests/test_{i}.py": 50 + i for i in range(9)})
+    (tmp_path / "lista.txt").write_text("tests\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CI_PARTE", "2/3")
+    chamadas = []
+
+    class Feito:
+        returncode, stdout, stderr = 5, "", ""
+
+    def rodar(args, **kw):
+        chamadas.append((args, (kw.get("env") or {}).get("CI_PARTE", "ausente")))
+        return Feito()
+    monkeypatch.setattr(falhas.subprocess, "run", rodar)
+    assert falhas.main(["--lista", "lista.txt", "-q"]) == 0
+    esperados = falhas.arquivos_da_parte(["tests"], 2, 3, tmp_path)
+    assert esperados and chamadas
+    for args, parte in chamadas:
+        assert parte == "ausente"
+        assert [a for a in args if a.startswith("tests")] == esperados
+
+
 def test_workflow_falhas_nunca_mescla():
     texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
     assert "options: [completa, pr, lentos, falhas]" in texto
@@ -997,6 +1051,31 @@ def test_lote_verde_com_pilha_inteira_mescla_pelo_topo(lote):
     _avancar(api, lote_verde=[(1, "a"), (2, "b"), (3, "c"), (4, "d")])
     assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
         ("mudar_base", 3), ("mesclar", 3), ("fechar", 2), ("fechar", 1), ("mesclar", 4)]
+
+
+def test_lote_verde_topo_em_conflito_com_a_main_deixa_entrar_o_de_baixo(lote):
+    """Oráculo: o lote das 11h07 de 26/12/2026 (#2440 com o #2421 empilhado, que o contém). A main andou durante o lote,
+    o topo #2421 deu 405 (conflito) e o #2440, limpo com a main, não entrava. Agora o de baixo entra sozinho com o
+    commit do lote, e o topo fica aberto para juntar a main."""
+    class Api(ApiFalsa):
+        def mesclar(self, n, sha, titulo):
+            if n == 2:
+                raise fila.ErroApi(405, "Pull Request has merge conflicts")
+            super().mesclar(n, sha, titulo)
+    api = Api([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    api.contidos = {("b", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mudar_base", 2), ("mesclar", 1)]
+    assert 2 in api.prs and 1 not in api.prs
+
+
+def test_lote_verde_topo_que_mescla_nao_tenta_o_de_baixo_de_novo(lote):
+    """Sem falha no topo nada muda: entra o topo, o de baixo fecha (o mesmo do teste da pilha pelo topo)."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    api.contidos = {("b", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "fechar")] == [("mesclar", 2), ("fechar", 1)]
 
 
 def test_empilhado_fora_do_lote_sobre_pr_fechado_pelo_topo_vai_para_a_main(lote):
@@ -1210,6 +1289,25 @@ def test_leitura_desiste_depois_das_tentativas_e_nao_repete_4xx(monkeypatch):
     with pytest.raises(fila.ErroApi):
         api.prs_abertos()
     assert chamadas == ["GET"]
+
+
+def test_prs_abertos_le_todas_as_paginas(monkeypatch):
+    """Oráculo: o caso de 26/12/2026 (109 PRs abertos; o #2401 estava na 2ª página e o lote verde não o mesclou).
+    Página 1 com 100 PRs e página 2 com 9: a fila vê os 109, e para de pedir na página incompleta."""
+    import json as _json
+    p1 = _json.dumps([{"number": n} for n in range(2600, 2500, -1)])
+    p2 = _json.dumps([{"number": n} for n in range(2409, 2400, -1)])
+    api, chamadas = _api_com_respostas(monkeypatch, [p1, p2])
+    numeros = [p["number"] for p in api.prs_abertos()]
+    assert len(numeros) == 109 and 2401 in numeros and numeros[0] == 2600
+    assert chamadas == ["GET", "GET"]
+
+
+def test_prs_abertos_pagina_cheia_pede_a_seguinte(monkeypatch):
+    """Exatamente 100 abertos: a página 2 vem vazia e a leitura para nela (2 pedidos, 100 PRs)."""
+    import json as _json
+    api, chamadas = _api_com_respostas(monkeypatch, [_json.dumps([{"number": n} for n in range(100)]), "[]"])
+    assert len(api.prs_abertos()) == 100 and chamadas == ["GET", "GET"]
 
 
 def test_escrita_nunca_tenta_de_novo(monkeypatch):

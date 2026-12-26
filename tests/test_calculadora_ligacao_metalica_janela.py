@@ -44,7 +44,7 @@ def test_botao_abre_na_modelagem_sem_calcular(qtbot):
 def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     _tipo(calc, tipo)
     assert calc.atualizar_previa(), calc.erro.text()
-    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
+    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.CUMEEIRA))
     assert (cj.PARAFUSOS in calc._itens) == (tipo not in (lt.SOLDADA, lt.BASE))
     assert (cj.CHUMBADORES in calc._itens) == (cj.BLOCO in calc._itens) == (tipo == lt.BASE)
     assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS))
@@ -467,7 +467,7 @@ def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
     assert calc.atualizar_previa(), calc.erro.text()
     calc.desnivel.setValue(60)
     assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
-    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    _tipo(calc, lt.SOLDADA)                                                                 # este não se faz na alma de outra viga: volta ao pilar
     assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
     p = calc.dados()
     assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)
@@ -629,9 +629,10 @@ def _entra(g, corpos) -> dict[tuple[str, str], float]:
         p, n = g.peca(c.nome), len(np.unique(c.no))               # os nós da malha; os pontos das curvas vêm depois
         q = c.faces[(c.faces < n).all(axis=1)]
         plano = np.linalg.svd(p.normal[None])[2][1:]
-        regiao = shapely.union_all(shapely.polygons(c.p[q] @ plano.T)).buffer(-3e-4)
+        # o que as duas faces cobrem: a alma do U acaba inclinada, junto da mesa que engrossa
+        regiao = shapely.intersection(*(shapely.union_all(shapely.polygons(c.p[f] @ plano.T)) for f in (q, q + n))).buffer(-3e-4)
         dentro = np.concatenate([np.einsum("wk,qkd->qwd", peso, (1 - s) * c.p[q] + s * c.p[q + n]).reshape(-1, 3) for s in (0.03, 0.5, 0.97)])
-        d.append((p, regiao, plano, c.p[q[0, 0]] - p.normal * p.t / 2, dentro))
+        d.append((p, regiao, plano, p.poligonos[0][0], dentro))
     for p, *_, pontos in d:
         for o, regiao, plano, x0, _ in d:
             fundo = o.t / 2 - np.abs((pontos - x0) @ o.normal)

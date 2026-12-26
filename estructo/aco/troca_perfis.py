@@ -113,10 +113,14 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
 
 
 def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
-    familia = pf.perfil(perfil).familia
-    # as duas cantoneiras em U continuam com a largura de dentro do banzo
-    todos = pf.pares_da_largura(pf.perfil(perfil).b) if familia == pf.PAR_EM_U else pf.catalogo().values()
-    return sorted((p for p in todos if p.familia == familia and (altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9)), key=lambda p: (p.massa, p.h))
+    atual = pf.perfil(perfil)
+    if atual.alturas:
+        todos = pf.mesmas_alturas(atual)
+    elif atual.familia == pf.PAR_EM_U:                        # as duas cantoneiras em U continuam com a largura de dentro do banzo
+        todos = [p for p in pf.pares_da_largura(atual.b) if p.nome == perfil or not pf.fora_de_uso(p)]
+    else:
+        todos = pf.oferecidos((atual.familia,), perfil)
+    return sorted((p for p in todos if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
 
 
 def _pior(verificados) -> float | None:

@@ -14,6 +14,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_folha as mf
 from estructo.geometria import canto_do_recorte as cr
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
@@ -157,3 +158,20 @@ def test_no_cnc_o_ue_recortado_sai_com_os_arcos(g, macro):
     [x] = [x for x in ec.linhas(g.e) if x.descricao.startswith("Ue 200")]
     [alma] = [c for c in x.peca.contornos if c.face == "h"]
     assert sorted(q.raio for q in alma.pontos if q.raio) == pytest.approx([-20.0, -20.0, -15.0] if macro else [-15.0, -15.0], abs=0.05)
+
+
+@pytest.mark.parametrize("macro, valores", [
+    (lgm.CANTONEIRAS, {"recorte_cima": 30.0}), (lgm.CANTONEIRAS, {"recorte_cima": 30.0, "na_viga": lgm.SOLDADA, "no_apoio": lgm.SOLDADA}),
+    (lgm.TOPO, {"recorte_cima": 30.0, "recorte_comprimento": 110.0, "espessura": 9.5, "linhas": 2, "borda": 35.0, "passos": "75"})])
+def test_nas_cantoneiras_e_na_chapa_de_topo(g, macro, valores):
+    """MET.28h: 30 − 5,2 = 24,8 da alma cortada à mesa: cabem os 20. Num canto só sobram (400 − 100π) · 4,3 = 369 mm³, e a prancha leva o raio."""
+    fazer(g, macro, g.v3, g.v1, recorte_raio=0.0, **valores)
+    vivo = _volume(g)
+    g.h.desfazer()
+    [x] = fazer(g, macro, g.v3, g.v1, **valores)
+    assert gl.gerar(g.e, x).auto["recorte_raio"] == 20.0
+    assert 1e9 * (_volume(g) - vivo) == pytest.approx((400 - 100 * math.pi) * 4.3, rel=0.03)
+    assert all(_fechada(s) for s in das_vigas(g.e, {g.v3.id})[g.v3.id])
+    peca = _peca(g)
+    if isinstance(peca, fb.Conjunto):                       # com chapa soldada a peça sai do sólido, conferido acima
+        assert 20.0 in [r[4] for r in peca.recortes]

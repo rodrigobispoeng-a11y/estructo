@@ -142,6 +142,59 @@ def test_chapa_simples_na_viga_recorta_o_perfil(g):
     assert zs[1] - zs[0] == pytest.approx(0.075)
 
 
+def test_chapa_de_topo_na_viga_recorta_o_perfil(g):
+    """TK.5f. V3 (W 200 × 15,0) chega à alma da V1 (W 310 × 38,7) com os topos no mesmo nível."""
+    [x] = fazer(g, lgm.TOPO, g.v3, g.v1, espessura=9.5, linhas=2, borda=35.0, passos="75")
+    # começa na alma da V1 mais a chapa, 5,8/2 + 9,5 = 12,4; o recorte passa a mesa de 165 com 10 de folga, 82,5 + 10 = 92,5
+    assert caixa(g, g.v3)[1] == pytest.approx(0.0124)
+    [(ident, a, b, v0, v1, raio)] = x.recortes
+    assert ident == g.v3.id and (a[1], b[1]) == pytest.approx((0.0124, 0.0925))
+    assert raio == 0.010                                    # 20 − 5,2 da mesa = 14,8, de 5 em 5 para baixo
+    # 9,7 da mesa mais 10 de folga, de 5 em 5: 20 mm a tirar, dos 100 mm do meio ao topo
+    assert (v0, v1) == pytest.approx((0.080, 0.100))
+    # a chapa fica na parte reta da alma da V1: começa abaixo da mesa e do raio dela
+    c = chapa(g, x, "CH")
+    topo = max(c.ponto(*q)[2] for q in c.contorno)
+    assert 4.0 - 0.040 < topo <= 4.0 - 0.0197
+    # os dois furos de cada lado da alma, abaixo do topo da chapa
+    assert sorted({round(topo - q[2], 4) for q in furos(g, x, "PF")}) == [0.035, 0.110] and len(furos(g, x, "PF")) == 4
+
+
+@pytest.mark.parametrize("valores, motivo", [({"recorte_cima": 0.0}, "aumente o recorte"), ({"sobra_cima": 0.0}, "não cabe entre as mesas da viga"),
+                                             ({"recorte_cima": 150.0}, "quase toda a alma"), ({"recorte_comprimento": 20.0}, "aumente o comprimento")])
+def test_chapa_de_topo_na_viga_recusada(g, valores, motivo):
+    with pytest.raises(gl.LigacaoInvalida, match=motivo):
+        gl.gerar(g.e, gl.candidatas(g.e, lgm.TOPO, [g.v3.id, g.v1.id], valores)[0])
+
+
+def test_chapa_de_topo_na_viga_com_as_duas_mesas_recortadas(g):
+    g.v3 = g.mez.vigas[2] = el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="W 310 × 38,7")
+    [x] = fazer(g, lgm.TOPO, g.v3, g.v1)
+    assert sorted((round(v0, 3), round(v1, 3)) for *_x, v0, v1, _raio in x.recortes) == [(-0.155, -0.135), (0.135, 0.155)]
+    assert lados(chapa(g, x, "CH"))[1] <= 270.0 and not x.problema
+
+
+@pytest.mark.parametrize("tipo", (lgm.TOPO, lgm.SIMPLES))
+def test_recorte_da_viga_inclinada_passa_a_mesa_inteira(g, tipo):
+    """O topo da viga que sobe 20 % ganha 0,20 × 79,6 = 15,9 mm até a ponta da mesa da V1 (165/2 − 5,8/2 = 79,6 da alma)."""
+    zc = 4.0 - 0.155 + 0.030
+    g.e.barras_metalicas.append(b := bm.BarraMetalica("B9", inicio=(3.0, 0.0, zc), fim=(3.0, 5.0, zc + 1.0), perfil="W 200 × 15,0", funcao="Viga"))
+    feito = gl.gerar(g.e, gl.candidatas(g.e, tipo, [b.id, g.v1.id], {})[0])
+    # na alma da V1 o eixo está em −125 + 0,2 × 2,9; a metade da altura, na vertical, é 100 / cos = 102,0; a mesa da V1 acaba em −9,7
+    topo_na_ponta = -125.0 + 0.58 + 102.0 + 15.9
+    assert topo_na_ponta - feito.auto["recorte_cima"] / math.cos(math.atan(0.2)) <= -9.7 - 9.9
+
+
+@pytest.mark.parametrize("perfil", ("Ue 200 × 75 × 20 × 2,00", "Ue 250 × 100 × 25 × 2,65"))
+def test_ue_recortado(g, perfil):
+    """O enrijecedor da mesa sai inteiro com ela. A furação da chapa de topo não cabe no Ue: a recusa diz por quê, sem derrubar a tela."""
+    g.v3 = g.mez.vigas[2] = el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil=perfil)
+    feito = gl.gerar(g.e, gl.candidatas(g.e, lgm.SIMPLES, [g.v3.id, g.v1.id], {})[0])
+    assert feito.auto["recorte_cima"] >= float(perfil.split(" × ")[2])
+    with pytest.raises(gl.LigacaoInvalida, match="parafuso em cima do perfil"):
+        gl.gerar(g.e, gl.candidatas(g.e, lgm.TOPO, [g.v3.id, g.v1.id], {})[0])
+
+
 def test_chapa_simples_dos_dois_lados_da_alma(g):
     [um] = fazer(g, lgm.SIMPLES, g.v1, g.p1)
     g.h.desfazer()
@@ -205,10 +258,10 @@ def test_todas_de_uma_vez_e_a_que_ja_existe_fica(g):
 
 def test_a_que_nao_cabe_fica_de_fora_e_diz_o_motivo(g):
     boa = gl.candidatas(g.e, lgm.TOPO, [g.v1.id, g.p1.id])
-    ruim = gl.candidatas(g.e, lgm.TOPO, [g.v3.id, g.v1.id])                          # a mesa da viga de apoio impede
+    ruim = gl.candidatas(g.e, lgm.TOPO, [g.v3.id, g.v1.id], {"recorte_cima": 0.0})     # a mesa da viga de apoio impede
     fora: list[str] = []
     dif = lgm.lancar(g.e, [*ruim, *boa], puladas=fora)
-    assert [e.objeto.nome for e in dif.criados if e.tipo == "LigacaoMetalica"] == [boa[0].nome] and "chapa simples" in fora[0]
+    assert [e.objeto.nome for e in dif.criados if e.tipo == "LigacaoMetalica"] == [boa[0].nome] and "recorte" in fora[0]
     with pytest.raises(cm.ComandoRecusado):
         lgm.lancar(g.e, [*ruim, *boa])
 

@@ -42,6 +42,7 @@ from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.elementos import TRABALHO_PILAR
 from estructo.modelo.pre_moldado import fck_final_da_peca
 from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
@@ -670,7 +671,7 @@ def normais_da_volta(projeto, edificio, saida, pronto: tuple | None = None) -> t
     from estructo.analitico import pilares_nascendo as pn
     primeiro = PorticoResolvido(tuple(saida))
     primeiro.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1], pronto)
-    em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    em_viga = {c for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga" for c in (p.id, pn.chave_do_topo(p.id))}
     return ({p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}, primeiro.enrijecido)
 
 
@@ -694,7 +695,9 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
     from estructo import criterios as cr
     if getattr(edificio, "modelo_estrutural", "IV") == "VI":
         return False
-    if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
+    # D-3853: o pilar de tração não põe carga em grelha nenhuma (o tirante põe, na viga de cima)
+    if not any(getattr(p, "nasce_em", "") == "Viga" and p.trabalho != TRABALHO_PILAR[1]
+               for p in edificio.pilares):
         return False
 
     def ligado(chave):
@@ -869,7 +872,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
+    from estructo.pilares.dimensionamento import com_o_quase_permanente, unir_lances_sem_travamento
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, dos_casos, combs, avisos = portico
     avisos = list(avisos)
@@ -891,6 +894,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     avisos += av_mapas + av_extras
     # D-996: `extras` são esforços de outro modelo (transição enrijecida, VTN) que entram na envoltória junto com os deste
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa) + extras
+    esforcos = com_o_quase_permanente(snap, resultados, combs, esforcos)    # D-3511
     # MET.20b2: o lance em perfil de aço não passa pelo dimensionamento de concreto
     de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
     if de_aco:

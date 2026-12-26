@@ -635,7 +635,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
 def _escada(laje, planta: PlantaLDF):
     """K.9b2 (D-115): o lance pelo contorno de quatro vértices com DFS (desnível de cada canto, cm no LDF): o pé é o lado
     dos dois cantos mais baixos (maior DFS) e o topo o dos dois mais altos; a linha de subida vai do meio de um ao meio
-    do outro, a largura é o lado do pé. Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
+    do outro, a largura é a média dos dois lados: a área que o TQS pesa é a do contorno (D-3872). Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
     O `INC` não é lido. Devolve a `Escada` ou o motivo de não importar."""
     from estructo.modelo.elementos import Escada
     vs = laje.vertices
@@ -673,8 +673,19 @@ def _escada(laje, planta: PlantaLDF):
         # (docs.tqs.com.br id 3801: a calculadora deduz o outro valor a partir do fixo); 19 espelhos em 3,40 m = 17,9 cm
         espelho = desnivel / n
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
-    return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
+    return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=(math.dist(*pe) + math.dist(*topo)) / 2, espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+def _parcela_dos_degraus(escada, parcelas):
+    """D-3872: o TQS só pesa a laje do lance, e o usuário lança os degraus numa parcela à parte (γ · e / 2 na projeção, ou com o cos α, na
+    inclinação, com γ de 24 a 25 kN/m³ e arredondada a 0,01 tf/m²). Com uma parcela só não se sabe se é revestimento: ela fica."""
+    if len(parcelas) < 2:
+        return None
+    from estructo.modelo import escadas as esc
+    inclinada, projecao = esc.degraus_na_area_inclinada(escada), escada.espelho / 2
+    folga = 0.05                                       # kN/m²: metade de 0,01 tf/m²
+    return next((c for c in reversed(parcelas) if 24.0 * inclinada - folga <= c.valor <= 25.0 * projecao + folga), None)
 
 
 def _pontas_das_sequencias(vs):
@@ -788,7 +799,14 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome} {escada.nome}: espelho {escada.espelho * 100:.2f} cm pelo desnível "
                               f"(nominal do lance {laje.degraus[1] * 100:.2f} cm), como o TQS")
             for caso, natureza, ident in _naturezas(pt):
-                for c in _cargas(planta, laje.nome, caso, "ADI"):
+                parcelas = _cargas(planta, laje.nome, caso, "ADI")
+                degraus = _parcela_dos_degraus(escada, parcelas) if natureza == "Permanente" else None
+                if degraus is not None:
+                    avisos.append(f"{pt.nome} {escada.nome}: a carga permanente de {format(degraus.valor, '.2f').replace('.', ',')} kN/m² é o peso dos degraus, que o TQS não "
+                                  "soma; não importada, porque o Estructo já o conta pela geometria (D-3872)")
+                for c in parcelas:
+                    if c is degraus:
+                        continue
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}", caso=ident))
             pav.escadas.append(escada)
             continue

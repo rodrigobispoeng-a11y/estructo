@@ -187,6 +187,8 @@ def completar_ldf(texto: str, planta: dict, indice: int) -> str:
     for caso, nomes in ((1, ("G", "Q")), (3, ("G",)), (4, ("Q",))):         # total, permanentes e acidentais, como o Modelador escreve
         das_vigas = [f"   {v['nome']:<7s} DIS {x:7.4f}" for v in dados["vigas"] if (x := _soma(v, nomes))]
         das_lajes = [f"   {lj['nome']:<7s} ADI {x:7.4f}" for lj in (*dados["lances"], *dados["patamares"]) if (x := _soma(lj, nomes))]
+        if "G" in nomes:                                   # à parte, como o usuário do TQS lança: ele não pesa os degraus (D-3872)
+            das_lajes += [f"   {d['nome']:<7s} ADI {d['degraus']:7.4f}" for d in dados["lances"] if d.get("degraus")]
         if das_vigas:
             pl.incluir(f"CARGAS CASO {caso}", "Cargas em vigas", das_vigas, "$\n$\tCargas em vigas\n$")
         if das_lajes:

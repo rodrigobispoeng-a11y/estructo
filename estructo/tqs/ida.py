@@ -1687,8 +1687,9 @@ def pacote(edificio, projeto=None, escada_inteira: bool = False) -> dict[str, An
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
     if escada_inteira:
+        from estructo.cargas import somatorios as som
         from estructo.tqs import ida_escadas
-        ida_escadas.completar(edificio, plantas, pilares, avisos)
+        ida_escadas.completar(edificio, plantas, pilares, avisos, som.peso_especifico(projeto, edificio))
     _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}

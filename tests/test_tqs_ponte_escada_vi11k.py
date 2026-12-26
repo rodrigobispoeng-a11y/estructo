@@ -116,9 +116,16 @@ def test_o_leitor_do_estructo_acha_a_escada_e_as_cargas(dados):
     a, d = ler_ldf(antes, KN), ler_ldf(depois, KN)
     nomes = {lj.nome for lj in d.lajes} - {lj.nome for lj in a.lajes}
     assert nomes == {"L901", "L902", "L8001", "L8002", "L8003", "L8004"}
-    for k, valor in ((1, 0.4), (3, 0.1), (4, 0.3)):
+    # degraus (D-3872), à parte, nos casos com permanentes. São 9 pisos em 2,60 m: 8 de 28 cm e o último de 36. Degraus 0,17/2 × 2,60 = 0,2210 m²;
+    # laje na inclinação de cada piso 0,15 × (8 × 0,32757 + 0,39812) = 0,4528; o TQS pesa 0,15 × 2,60 × 1,16989 = 0,4562. Falta 0,2176 m² (as dobras
+    # da laje dão mais 0,0003) em 2,60 × 1,16989 = 3,0417 m: 0,0716 × 25 ÷ 9,80665 = 0,1826 tf/m²
+    for k, valor, degraus in ((1, 0.4, 0.1826), (3, 0.1, 0.1826), (4, 0.3, None)):
         bloco = depois[depois.index(f"CARGAS CASO {k}\n"):].split("\nFIM")[0]
-        assert {x.split()[0]: float(x.split()[2]) for x in bloco.splitlines() if " ADI " in x} == {"L1": 0.3, **dict.fromkeys(nomes, valor)}
+        achadas: dict[str, list[float]] = {}
+        for x in bloco.splitlines():
+            if " ADI " in x:
+                achadas.setdefault(x.split()[0], []).append(float(x.split()[2]))
+        assert achadas == {"L1": [0.3], **{n: [valor, degraus] if degraus and n.startswith("L8") else [valor] for n in nomes}}
 
 
 def test_texto_sem_o_que_a_escada_precisa_para(dados):

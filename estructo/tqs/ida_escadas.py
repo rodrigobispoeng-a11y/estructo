@@ -29,8 +29,8 @@ def plantas_com_escada(edificio) -> set[str]:
     return {p.id for p in edificio.pavimentos if getattr(p, "escadas", None)}
 
 
-def completar(edificio, plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
-    """Põe «escadas_ldf» nas plantas com escada e tira de «vigas» e «lajes» os elementos dos pisos auxiliares."""
+def completar(edificio, plantas: list[dict], pilares: list[dict], avisos: list[str], gama: float) -> None:
+    """Põe «escadas_ldf» nas plantas com escada e tira de «vigas» e «lajes» os elementos dos pisos auxiliares. `gama` em kN/m³."""
     proximo = NUMERO_DO_LANCE
     por_id = {p["id"]: p for p in plantas}
     for pav in edificio.pavimentos:
@@ -39,7 +39,7 @@ def completar(edificio, plantas: list[dict], pilares: list[dict], avisos: list[s
         planta = por_id[pav.id]
         if planta["repeticoes"] < 2:
             raise ValueError(f"{pav.nome}: escada inteira só vai na planta repetida (o pé apoia na viga da própria planta)")
-        dados = _da_planta(edificio, pav, planta, pilares, proximo)
+        dados = _da_planta(edificio, pav, planta, pilares, proximo, gama)
         proximo += len(dados["lances"])
         planta["vigas"] = [v for v in planta["vigas"] if not v["nivel_auxiliar"]]
         planta["lajes"] = [lj for lj in planta["lajes"] if not lj["nivel_auxiliar"]]
@@ -49,7 +49,7 @@ def completar(edificio, plantas: list[dict], pilares: list[dict], avisos: list[s
                       "TQS as apaga (D-3871)")
 
 
-def _da_planta(edificio, pav, planta: dict, pilares: list[dict], proximo: int) -> dict[str, Any]:
+def _da_planta(edificio, pav, planta: dict, pilares: list[dict], proximo: int, gama: float) -> dict[str, Any]:
     from estructo.tqs.ida import _secoes_na_planta
     secoes = list(zip([pil["nome"] for pil in pilares for lc in pil["lances"] if lc["planta"] == planta["nome"]],
                       _secoes_na_planta(pilares, planta["nome"])))
@@ -65,7 +65,7 @@ def _da_planta(edificio, pav, planta: dict, pilares: list[dict], proximo: int) -
     conjuntos = _conjuntos(pav)
     nos_em_viga: list[dict] = []
     lances = [_lance(edificio, e, planta, altas, centros, dict(secoes), nos_em_viga, proximo + ordem[id(e)], ordem[id(e)],
-                     conjuntos.get(e.id, 1)) for e in pav.escadas]
+                     conjuntos.get(e.id, 1), gama) for e in pav.escadas]
     patamares = [_patamar(lj, baixas, secoes, centros, conjuntos.get(lj["id"], 1)) for lj in planta["lajes"] if lj["nivel_auxiliar"]]
     vigas = [{"nome": v["nome"], "nivel": v["nivel_auxiliar"], "b": v["b"], "h": v["h"], "cargas": _uniformes(planta, v),
               "nos": [_ponta_no_pilar(q, secoes, v["nome"]) for q in v["pontos"]]} for v in baixas]
@@ -145,7 +145,7 @@ def _intersecao(a, b, c, d):
     return None
 
 
-def _lance(edificio, e, planta: dict, altas, centros, secoes, nos_em_viga, numero: int, ordem: int, conjunto: int) -> dict:
+def _lance(edificio, e, planta: dict, altas, centros, secoes, nos_em_viga, numero: int, ordem: int, conjunto: int, gama: float) -> dict:
     from estructo.tqs.ida import _cm, _tf, _xy, nome_do_caso
     onde = f"{planta['nome']}, escada {e.nome}"
     if e.tipo != "Lisa" or len(e.pontos) != 2 or esc.muda_de_direcao(e):
@@ -188,7 +188,8 @@ def _lance(edificio, e, planta: dict, altas, centros, secoes, nos_em_viga, numer
     return {"nome": f"L{numero}", "titulo": e.nome, "piso": _cm(e.piso), "espelho": _cm(e.espelho), "espelhos": esc.numero_de_espelhos(e),
             "area": round(livre * larg, 2), "comprimento": round(livre, 2), "largura": larg, "alto": alto, "baixo": baixo, "ordem": ordem,
             "angulo": round(math.degrees(math.atan2(u[1], u[0])) % 360.0, 3), "espessura": _cm(e.espessura), "conjunto": conjunto,
-            "vertices": vertices, "cargas": _so_g_e_q(cargas, onde)}
+            "vertices": vertices, "cargas": _so_g_e_q(cargas, onde),
+            "degraus": round(_tf(gama * esc.degraus_na_area_inclinada(e)), 4)}               # tf/m² na inclinação: o TQS só pesa a laje (D-3872)
 
 
 def _duas(q) -> list[float]:

@@ -132,8 +132,10 @@ class EditorDeCargas(QObject):
         """`x`, `y`: o clique, em pixels do VTK."""
         c, dpr = self.calc, self.campo.parentWidget().devicePixelRatioF() if self.calc.vista.interator else 1.0
         nomes = [c._texto(c.casos, i, 0) or f"ELU {i + 1}" for i in range(c.casos.rowCount())]  # noqa: SLF001
+        if not c.previa_em_dia() or not any((k.barra, k.esforco) == (carga.barra, carga.esforco) for k in c.vista.cargas):
+            return                                          # a seta clicada era de uma barra que já saiu da entrada
         caso = c.caso_a_vista()
-        if caso not in nomes:                               # a tabela mudou e a prévia ainda não
+        if caso not in nomes:
             return
         c.animar_bt.setChecked(False)
         self._linha, self._onde = nomes.index(caso), (x / dpr, (c.vista.janela.GetSize()[1] - y) / dpr)

@@ -7,4 +7,5 @@
   reações» ao lado do das cargas. Reação menor que 1 % da maior carga ou reação não se desenha. Cada ponta presa é um engaste na análise: a repartição entre as duas pontas do pilar é a desse modelo, e a dica diz isso.
 - Cálculo: `nl.Etapa` e `lm.EtapaDaCarga` guardam as reações de cada etapa, e `lm.reacao` as reduz ao centro do corte. Nenhum outro resultado muda.
 - Testes em `test_cargas_ligacao.py`: força e momento das reações, em volta da origem, contra os das cargas dadas, à mão, com uma e com duas pontas presas e com parte da carga; gestos no 3D; Esc não fecha a calculadora.
+- Revisão independente: a seta de uma barra que já saiu da entrada não abre o campo, o destaque fica na carga do campo e calcular não desfaz a aproximação da vista. Capturas `met-13f-*`.
 - Pendência: na modelagem, antes de calcular, a reação não aparece, porque com duas pontas presas ela depende da análise. Na placa de base, a pressão no concreto já faz esse papel.

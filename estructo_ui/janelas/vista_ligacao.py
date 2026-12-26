@@ -254,7 +254,8 @@ class VistaLigacao(VistaMEF):
         self.escolhida: tuple[str, str] | None = None
         self._tri = (np.zeros((0, 3, 3)), np.zeros(0, int))
         self.cargas: list[cg.Carga] = []
-        self.sob: cg.Carga | None = None                    # a carga debaixo do cursor
+        self.sob: cg.Carga | None = None                    # a carga debaixo do cursor ou a que se está mudando
+        self.mudando = False                                # com o campo aberto, o destaque não segue o cursor
         self.ren_cargas = vtkRenderer()                     # camada de cima, com a mesma câmera: as setas não somem dentro das chapas
         self.ren_cargas.SetLayer(1)
         self.ren_cargas.InteractiveOff()
@@ -428,6 +429,7 @@ class VistaLigacao(VistaMEF):
 
     def destacar(self, barra: str = "", esforco: str = "") -> None:
         """A carga que se está mudando; nenhuma, se ela está em zero ou sem argumentos."""
+        self.mudando = bool(barra)
         self._por_sob(next((c for c in self.cargas if (c.barra, c.esforco) == (barra, esforco) and c.tipo != cg.REACAO), None))
         self.pedir_desenho()
 
@@ -507,7 +509,7 @@ class VistaLigacao(VistaMEF):
             self.pecaClicada.emit(*(self.peca_em(x, y) or ("", "")))
 
     def _passar(self, x: float, y: float, reto: bool) -> None:
-        c = self.carga_em(x, y)
+        c = self.sob if self.mudando else self.carga_em(x, y)
         if c is not self.sob:
             self._por_sob(c)
             alvo = self.interator or self
@@ -526,12 +528,16 @@ class VistaLigacao(VistaMEF):
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
 
-    def caber(self) -> None:
-        """Afasta a vista só se alguma carga ou reação ficou de fora."""
-        if self.fechada or not self.cargas:
-            return
+    def cabem(self) -> bool:
+        """As cargas e as reações estão inteiras na vista."""
+        if not self.cargas:
+            return True
         q = self.na_janela(np.concatenate([c.p for c in self.cargas]))
-        if (q < 0).any() or (q > self.janela.GetSize()).any():
+        return bool((q >= 0).all() and (q <= self.janela.GetSize()).all())
+
+    def caber(self) -> None:
+        """Afasta a vista só se alguma ficou de fora."""
+        if not self.fechada and not self.cabem():
             self.enquadrar()
 
     def girar(self, graus: float) -> None:

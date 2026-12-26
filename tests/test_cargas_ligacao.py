@@ -306,6 +306,7 @@ def test_depois_de_calcular_aparecem_as_reacoes_e_mudar_a_carga_pede_novo_calcul
     reacoes = [c for c in calc.vista.cargas if c.tipo == cg.REACAO]
     assert reacoes and not calc.ver_reacoes.isHidden() and "Reação nas barras presas" in calc.vista._titulo_cargas.GetInput()
     calc.vista.ren.GetActiveCamera().Zoom(3)
+    assert not calc.vista.cabem()
     calc.vista.caber()                                       # nenhuma fica fora da vista
     q = calc.vista.na_janela(np.concatenate([c.p for c in calc.vista.cargas]))
     assert (q >= 0).all() and (q <= calc.vista.janela.GetSize()).all()
@@ -346,3 +347,39 @@ def test_esc_no_campo_nao_fecha_a_calculadora(calc, qtbot, monkeypatch):
     finally:
         QApplication.instance().removeEventFilter(filtro)
     assert calc.isVisible() and calc.editor_de_cargas.campo.isHidden()
+
+
+def test_seta_de_barra_que_ja_saiu_da_entrada_nao_muda_outra(calc, qtbot):
+    calc.dois_lados.setChecked(True)
+    calc.atualizar_previa()
+    calc.vista.enquadrar()
+    calc.vista.imagem()
+    antiga = next(c for c in calc.vista.cargas if c.barra.endswith(lt.OUTRO))
+    campo = calc.editor_de_cargas.campo
+    calc.dois_lados.setChecked(False)                        # a prévia ainda espera
+    calc.vista.cargaClicada.emit(antiga, 300.0, 300.0)
+    assert campo.isHidden() and len({c.barra for c in calc.vista.cargas}) == 1
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.TRELICA))
+    calc.atualizar_previa()
+    d1 = next(c for c in calc.vista.cargas if c.barra == "D1")
+    calc.barras.item(0, 0).setText("M1")
+    calc.barras.item(1, 2).setText("abc")                    # e agora ela não se refaz
+    for _ in range(2):
+        calc.vista.cargaClicada.emit(d1, 300.0, 300.0)
+        assert campo.isHidden() and "ângulo" in calc.erro.text()
+    calc.barras.item(1, 2).setText("-45")
+    calc.vista.cargaClicada.emit(d1, 300.0, 300.0)
+    assert campo.isHidden() and {c.barra for c in calc.vista.cargas} == {"M1", "D2"}
+
+
+def test_destaque_fica_na_carga_do_campo_e_o_valor_sem_arrumar_nao_se_clica(calc, qtbot):
+    calc.vista.imagem()
+    _clicar(calc, *_no_meio(calc, "Vz"))
+    calc.vista.mover(5, 5)
+    assert calc.vista.sob.esforco == "Vz"
+    _digitar(qtbot, calc, "", Qt.Key.Key_Escape)
+    calc.vista.mover(5, 5)
+    assert calc.vista.sob is None
+    calc.vista.mostrar_cargas(calc.vista.cargas[:1])         # antes do desenho seguinte, os lugares dos textos são os de antes
+    assert all(not calc.vista._ficaram[f"cargas {c.tipo} t"] for c in calc.vista.cargas)
+    calc.vista.carga_em(5, 5)

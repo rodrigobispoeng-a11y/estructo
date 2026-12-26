@@ -283,6 +283,7 @@ class VistaMEF(QWidget):
         a.GetMapper().SetInputData(pd)
         a.SetVisibility(pd.GetNumberOfPoints() > 0)
         self._escritos[nome] = (np.asarray(p, float).reshape(-1, 3), list(t))
+        self._ficaram[nome] = []                              # até a próxima arrumação
         self._arrumado = None
         return a
 

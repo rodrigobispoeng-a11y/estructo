@@ -195,6 +195,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.pode_fechar = lambda: True                       # MET.29: a ligação do projeto pergunta pelo que não foi guardado
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
         self._preenchendo = self._enquadrar = True
+        self._previa_atrasada = False                         # a entrada não se lê, e o 3D é o de antes dela
         self._de_lado = False
         self._ultimo_portico = ""
         self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
@@ -1499,6 +1500,10 @@ class CalculadoraLigacaoMetalica(QWidget):
                 item.setData(Qt.ItemDataRole.UserRole, (item.text(), float(exatos[j])))
             self.casos.setItem(i, j + 1, item)
 
+    def previa_em_dia(self) -> bool:
+        """O 3D é o da entrada de agora; refaz o que estiver esperando. False quando ela não se lê, e o motivo está avisado."""
+        return not (self._espera.isActive() or self._previa_atrasada) or self.atualizar_previa()
+
     def escrever_esforco(self, linha: int, coluna: int, texto: str) -> None:
         """Como quem digita na tabela."""
         if self.casos.item(linha, coluna) is None:
@@ -1709,6 +1714,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             _, _, malha, peca = lm.malhar(g)
         except lm.LigacaoInvalida as erro:
             self._avisar(f"⚠ {_frase(erro)}")
+            self._previa_atrasada = True
             self._limpar()
             self.redesenhar()
             self.redesenhada.emit()
@@ -1716,7 +1722,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._avisar("")
         if self.resultado is not None:
             self._limpar()
-        self._malha = (g, malha.nos, malha.quads, peca)
+        self._malha, self._previa_atrasada = (g, malha.nos, malha.quads, peca), False
         self.redesenhar()
         if self._enquadrar:
             self._enquadrar = False
@@ -1843,6 +1849,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         return f"{un.formatar_numero(v, 1 if unidade in ('mm', 'MPa', '°') else 2)} {unidade}".strip()
 
     def _mostrar(self, r: lm.Resultado) -> None:
+        cabiam = self.vista.cabem()
         self._avisar("")
         self.resultado = r
         self.abas.setTabVisible(self.abas.indexOf(self.mudancas), False)
@@ -1880,7 +1887,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.modos.setCurrentIndex(VERIFICACAO)
         self.escolher(pior[1].grupo, pior[1].elemento)
         self.redesenhar()
-        QTimer.singleShot(0, self.vista, self.vista.caber)                                  # depois que as barras de cima se arrumam
+        if cabiam:                                            # quem tinha aproximado a vista fica onde estava
+            QTimer.singleShot(0, self.vista, self.vista.caber)                              # depois que as barras de cima se arrumam
         a = pior[1].conferencia.aproveitamento
         reprovado = max((v for v in r.verificacoes if not v.conferencia.ok), key=lambda v: _peso(v.conferencia), default=None)
         if r.ok:

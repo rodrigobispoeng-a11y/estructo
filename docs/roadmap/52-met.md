@@ -183,4 +183,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   e caixões vazado nas pranchas. Pronto com ok visual
 - [ ] AS.4b Perfil I soldado de altura variável, em pilar e viga de pórtico
 - [ ] AS.4c Perfil curvo (calandrado)
-- [x] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla; dois U laminados
+- [ ] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla; dois U laminados

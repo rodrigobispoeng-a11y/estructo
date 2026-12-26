@@ -14,6 +14,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
+from typing import ClassVar
 
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
@@ -28,7 +29,8 @@ PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
 PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo"
 LIGACOES = (PELA_VINCULACAO, SIMPLES, TOPO)
 BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"       # prefixos das chapas
-PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI"}
+PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI",
+                     bm.LONGARINA_DE_ESCADA: "LE", bm.TRAVESSA_DE_ESCADA: "TE", bm.GUARDA_CORPO: "GC"}
 PREFIXO_DO_CONJUNTO = {cj.TESOURA: "TS", cj.PILAR: "PT"}
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
@@ -63,6 +65,8 @@ class Chapa:
     aco: str
     furos: tuple = ()
     chanfros: tuple = ()         # cantos chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda
+    grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
+    rotulo: ClassVar[str] = ""
 
     @property
     def contorno(self) -> list[tuple[float, float]]:

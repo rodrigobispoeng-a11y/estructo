@@ -38,6 +38,25 @@ ESPESSURA_MAXIMA = 300.0         # mm
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
+# AS.5: a grade de piso eletrofundida: barra portante (altura × espessura) / passo das portantes × passo das de ligação, em mm (D-3632)
+GRADES = tuple(f"{h} × {t} / 30 × 100" for h, t in ((20, 3), (25, 3), (25, 5), (30, 3), (30, 5), (40, 5)))
+LIGACAO_DA_GRADE = 6.0           # mm: o lado da barra de ligação, faceada em cima
+
+
+def medidas_da_grade(grade: str) -> tuple[float, float, float, float]:
+    """mm: altura e espessura da barra portante, passo delas e passo das barras de ligação."""
+    barra, malha = grade.split(" / ")
+    return (*map(float, barra.split(" × ")), *map(float, malha.split(" × ")))
+
+
+def altura_da_grade(grade: str) -> float:
+    return medidas_da_grade(grade)[0]
+
+
+def cheio_da_grade(grade: str) -> float:
+    """O volume de aço sobre o da caixa. O trecho da barra de ligação dentro da portante conta uma vez só."""
+    h, t, passo, ligacao = medidas_da_grade(grade)
+    return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
 
 
 @dataclass
@@ -54,6 +73,7 @@ class ChapaMetalica:
     furos: list = field(default_factory=list)        # [(x m, y m, ø mm)], além dos que os parafusos abrem
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
     revisao: int = 0
+    grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
 
     @property
     def normal(self) -> Ponto3:
@@ -78,6 +98,11 @@ class ChapaMetalica:
         return abs(_area(self.contorno))
 
     @property
+    def cheio(self) -> float:
+        """Quanto do volume da caixa é aço: 1 na chapa."""
+        return cheio_da_grade(self.grade) if self.grade else 1.0
+
+    @property
     def medidas(self) -> tuple[float, float]:
         """m, da caixa do contorno: o lado maior e o menor."""
         xs, ys = zip(*self.contorno)
@@ -87,6 +112,8 @@ class ChapaMetalica:
     def descricao(self) -> str:
         from estructo.unidades import formatar_numero
         a, b = self.medidas
+        if self.grade:
+            return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
         return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
@@ -166,6 +193,8 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "origem", "plano inválido."
     if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= ESPESSURA_MAXIMA:
         yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
+    if c.grade and (c.grade not in GRADES or abs(c.espessura - altura_da_grade(c.grade)) > 0.01):
+        yield "grade", f"grade desconhecida ou com altura trocada ({c.grade})."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
@@ -280,7 +309,7 @@ def massa(edificio, tipo: str, obj) -> float:
     """kg, pelo eixo da peça: escolhe a principal e serve à tela. O peso de fabricação é o de `aco.fabricacao`."""
     from estructo.modelo.perfis_metalicos import catalogo
     if tipo == CHAPA:
-        return obj.area * obj.espessura / 1000.0 * DENSIDADE
+        return obj.area * obj.espessura / 1000.0 * obj.cheio * DENSIDADE
     if tipo == PILAR:
         from estructo.geometria.solidos import solidos_do_pilar
         por_pavimento = {lc.pavimento_id: lc.perfil for lc in obj.lances}

@@ -265,8 +265,16 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("sentido", "Sentido das chapas", ATRAVESSA, opcoes=(ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA),
                   ajuda="De apoio a apoio: atravessa as vigas e barras que mais correm na área."),
         _medida("afastar", "Afastar do plano", 0.0, -5.0, 5.0, ajuda="Para cima no piso; para quem olha, na vista de pé."),
-        _medida("laje", "Altura total da laje", 0.15, 0.05, 1.0, se=(("linha", (pr.DECK,)),), ajuda="Só para o volume de concreto. A laje mista não é "
-                                                                                                    "dimensionada aqui."), *_REPETIR),
+        _medida("laje", "Altura total da laje", 0.15, 0.05, 1.0, se=(("linha", (pr.DECK,)),), ajuda="Do fundo da onda à face de cima do concreto."),
+        Parametro("fck", "Concreto da laje (fck)", 25.0, "resistencia", minimo=20.0, maximo=90.0, casas=0, se=(("linha", (pr.DECK,)),)),
+        Parametro("escoras", "Linhas de escora por vão", 0, minimo=0, maximo=3, se=(("linha", (pr.DECK,)),),
+                  ajuda="Na concretagem, igualmente espaçadas em cada vão. Zero concreta sem escora."),
+        Parametro("leva_carga", "Levar a carga às vigas", True, grupo="Carga no piso",
+                  ajuda="Só na área horizontal. O peso da laje e das chapas entra sozinho nas vigas e barras em que elas se apoiam."),
+        Parametro("revestimento", "Revestimento e forro", 1.0, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
+                  ajuda="Além do peso da laje."),
+        Parametro("sobrecarga", "Sobrecarga", 2.5, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
+                  ajuda="De utilização, pela NBR 6120:2019."), *_REPETIR),
 }
 
 

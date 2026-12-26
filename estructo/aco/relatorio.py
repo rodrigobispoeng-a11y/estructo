@@ -114,12 +114,33 @@ def pagina(ctx) -> str:
     for titulo, ventos in vpa.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
+    corpo += _lajes(ctx)
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo pelos critérios «Metálicas: travamento lateral das barras» e «Metálicas: telha como travamento das terças».",
         "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo os parafusos da terça com transpasse."))
     return rr._pagina("".join(corpo))
+
+
+def _lajes(ctx) -> list[str]:
+    """AS.9f: as lajes de steel deck, do modelo de agora."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import laje_mista as lm
+    corpo = []
+    for r in lm.resultados(getattr(ctx, "projeto", None), ctx.edificio):
+        if not corpo:
+            corpo = ["<h2>Lajes de steel deck</h2>", "<p>NBR 8800:2024, Anexo N; a fôrma na concretagem pela NBR 14762:2010.</p>"]
+        cor = {"Atende": "ok", "Não atende": "erro"}.get(r.situacao, "aviso")
+        corpo.append(f"<h3>{escape(r.nome)}: {escape(r.produto)}, {escape(r.espessura)}, laje de {_n(100 * r.altura, 1)} cm, vão de até {_n(r.maior_vao)} m. "
+                     f"<span style='color:{rr.COR[cor]}'>{r.situacao}</span></h3>")
+        corpo.append(rr._tabela(["Fase", "Verificação", "Solicitante", "Limite", "Aproveitamento", "Item"],
+                                [[x.fase, escape(x.nome), escape(f"{_n(x.solicitante)} {x.unidade}"), escape(f"{_n(x.limite)} {x.unidade}"),
+                                  rr.barra(min(x.aproveitamento, 9.99), x.quanto, cor=rr.cor_do_perfil(x.aproveitamento)),
+                                  escape(x.norma)] for x in r.itens], ["left", "left", "center", "center", "left", "center"]))
+        corpo += [f"<p><span style='color:{rr.COR['aviso']}'>Não verificado: {escape(t)}.</span></p>" for t in r.sem_verificar]
+        corpo += [f"<p>{escape(t)}</p>" for t in r.notas]
+    return corpo
 
 
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",

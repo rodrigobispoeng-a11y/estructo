@@ -295,7 +295,9 @@ def test_puncao_e_par_de_nervuras_a_mao():
     assert par.sd == pytest.approx(6.0 / 4.336, rel=1e-3) and (sai.sd, sai.rd) == (pytest.approx(2500.0), pytest.approx(1446.0, abs=0.5))
     # a escada de 1,80 m com parede de 4,75 não passa na punção
     _p, e = _galpao(2)
-    r = _verificar(e, _escada(e, diametro_total=1.80, poste="TC 141,30 × 4,75"))["EH1-degrau"]
+    faltas: dict = {}
+    r = _verificar(e, _escada(e, diametro_total=1.80, poste="TC 141,30 × 4,75"), faltas)["EH1-degrau"]
+    assert any("fora a conta que já reprova" in k[1] for k in faltas)
     assert next(x for x in r.verificacoes if x.nome == "Punção na parede do poste na nervura").aproveitamento > 1.0
 
 
@@ -329,6 +331,9 @@ def test_placa_do_pe_a_mao():
     longe = math.sqrt(2) * a + aperta
     diagonal = 10000 * longe / (longe ** 2 + 2 * aperta ** 2)                     # os três que ficam do lado que puxa
     assert por["Chumbadores do pé: arrancamento"].sd == pytest.approx(max(de_frente, diagonal), rel=1e-6)
+    # 40 kN para baixo tiram 40 · 63,6 mm do momento que puxa os chumbadores
+    com_peso = max(q.sd for q in ah.placa_do_pe(v, secao("TC 141,30 × 4,75"), aco("ASTM A36"), 40.0, 10.0, 0.0, 485.0) if q.titulo == "Chumbadores do pé: arrancamento")
+    assert com_peso == pytest.approx(max(de_frente, diagonal) * (10000 - 40 * aperta) / 10000, rel=1e-6)
     # solda em volta: M/(π·r²)
     assert por["Solda do poste na placa"].sd == pytest.approx(10e6 / (math.pi * 70.65 ** 2), rel=1e-6)
 

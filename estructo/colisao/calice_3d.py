@@ -2,7 +2,7 @@
 
 Eixos (m) do detalhe (`aplicacoes.calice_desenho`): origem no eixo do pilar, z para cima desde o fundo da fundação. As posições N1, N2... são as
 dos `itens`. No mesmo nível, os laços das paredes em y passam por baixo dos das paredes em x; os grampos ficam por dentro dos laços e a
-suspensão, na face do furo, entre os grampos."""
+suspensão, na face do furo, entre os grampos. Os laços do topo descem uma bitola, o lugar da defasagem do lado que fecha (`realista.da_peca`)."""
 from __future__ import annotations
 
 import math
@@ -11,6 +11,7 @@ from estructo.aplicacoes import calice_desenho as cd
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
+from estructo.colisao import realista as rl
 from estructo.concreto import calice as ca
 
 COR_PILAR = (0.55, 0.60, 0.66)
@@ -68,7 +69,8 @@ def barras_calice(r) -> tuple[list, list, set]:
 
     for peca, phi, niveis in (("principal", r.phi_h, r.niveis[0]), ("secundaria", r.phi_h2, r.niveis[1])):
         f = phi / 1000.0
-        for prof in niveis:
+        for k, prof in enumerate(niveis):
+            prof += f * FOLGA + rl.FOLGA_DEFASAGEM if peca == "principal" and k == 0 else 0.0
             for direcao in (ca.X, ca.Y):
                 outra = ca.Y if direcao == ca.X else ca.X
                 z = topo - prof - (0.0 if direcao == ca.X else f * FOLGA + 0.001)

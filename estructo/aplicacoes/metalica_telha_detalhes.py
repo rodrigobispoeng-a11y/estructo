@@ -467,7 +467,7 @@ def desenhar_disposicao(f: _Folha, d, x: Disposicao, tudo, x0: float, y: float, 
         apoios = [s for s in face.apoios if s0 < s < s1]
         for s in apoios:
             f.prim(N_FURO, "Linha", [tuple(np.array(f.p(em(s, 0.0))) + v * f.mm * n) for v in (-2.0, 3.0)])
-        _corrente(f, [em(s) for s in [s0, *apoios, s1]], n, COTA_1, _na_cumeeira(face))
+        _corrente(f, [em(s) for s in [s0, *apoios, s1]], n, COTA_1, _na_cumeeira(face), any(g is not face and math.dist(na_folha(g.no_espaco(v, a, 0.0)), o) < 700.0 for g, v, a, _b in x.faces))
         dela = sorted((c for c in d.p.chapas if d.p.faces[c.face] is face and c.t0 <= t < c.t0 + d.p.produto.util), key=lambda c: c.fiada)
         pontas = [(max(s0, min(v[1] for v in c.contorno)), min(s1, max(v[1] for v in c.contorno)), c) for c in dela]
         for i, (u, v, c) in enumerate(pontas):
@@ -490,9 +490,9 @@ def _reta(face) -> bool:
     return all(d @ ds[0] > 1 - 1e-6 for d in ds)
 
 
-def _corrente(f: _Folha, pontos, n, afastamento: float, encontra: bool = False) -> None:
+def _corrente(f: _Folha, pontos, n, afastamento: float, encontra: bool = False, na_calha: bool = False) -> None:
     """As cotas em fila ao longo da água. O número que não cabe sai para além da ponta ou, no meio, para fora da linha. Onde a água `encontra` a outra,
-    ele recua para dentro dela."""
+    ou quando a de baixo cai na mesma calha que ela (AS.9o), ele recua para dentro dela."""
     for i, (a, b) in enumerate(pairwise(pontos)):
         v = math.dist(a, b)
         if v < 0.05:
@@ -503,10 +503,10 @@ def _corrente(f: _Folha, pontos, n, afastamento: float, encontra: bool = False) 
         f.medida(tuple(a), tuple(b), tuple(n), afastamento, texto if cabe else " ")
         if not cabe:
             u = (np.array(b) - a) / v
-            no_encontro = encontra and i == len(pontos) - 2
-            ponta = i in (0, len(pontos) - 2) and not no_encontro
+            recuo = -1.0 if encontra and i == len(pontos) - 2 else 1.0 if na_calha and i == 0 else 0.0
+            ponta = i in (0, len(pontos) - 2) and not recuo
             m = np.array(f.p(a if i == 0 else b)) + (-1 if i == 0 else 1) * (largo / 2 + 2.0 * f.mm) * u if ponta else (np.array(f.p(a)) + f.p(b)) / 2
-            m = m - (largo / 2 if no_encontro else 0.0) * u + n * (afastamento + (0.0 if ponta else 1.7)) * f.t
+            m = m + recuo * largo / 2 * u + n * (afastamento + (0.0 if ponta else 1.7)) * f.t
             _numero(f, m, texto, u)
 
 

@@ -66,7 +66,7 @@ def montar(edificio, conjunto, v: dict, produto, variante, faces) -> list[Arrema
     """As peças de uma macro. Acerta também os metros de canto das paredes: o canto de duas paredes revestidas conta só na primeira."""
     alto = produto.alto(variante) + FOLGA
     if conjunto.tipo == cj.COBRIR:
-        return _do_telhado(v, alto, faces) + [x for k, f in enumerate(faces) if f.calha for x in f.calha.pecas(k, f.pavimento_id)]
+        return _do_telhado(v, alto, faces) + [x for k, f in enumerate(faces) for c in (f.calha, f.rincao) if c for x in c.pecas(k, f.pavimento_id)]
     if conjunto.tipo == cj.REVESTIR:
         return _da_parede(edificio, conjunto, v, alto, faces)
     return []

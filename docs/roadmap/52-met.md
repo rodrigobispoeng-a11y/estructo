@@ -118,7 +118,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
 - [x] AS.9m Calha do beiral, suportes, pingadeira e condutores no modelo e na prancha de telhamento (D-3589). Pronto com ok visual
 - [x] AS.9n Uma terça de cada lado da cumeeira, com o contraventamento preso nelas (D-3588). Pronto com ok visual
-- [ ] AS.9o Calha entre duas águas, com as terças afastadas para ela
+- [x] AS.9o Calha entre duas águas, com as terças afastadas para ela e uma escora embaixo (D-3902). Pronto com ok visual
 - [x] AS.9p Peso da calha cheia e torção na conta da terça do beiral (D-3900)
 - [x] AS.9q Suporte da calha escorado também na longarina do alto da parede (D-3901). Pronto com ok visual
 - [ ] AS.9r Telha como trava ao giro da terça do beiral

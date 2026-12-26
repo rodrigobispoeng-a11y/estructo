@@ -46,7 +46,7 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     aguas, atual, sobe = [], [0], 0                          # corta em cada cumeeira e em cada calha
     for i in range(1, len(filas)):
         dz = filas[i][1] - filas[i - 1][1]
-        sentido = 0 if abs(dz) < 0.01 or ate_a_cumeeira(filas, i - 1) is not None else 1 if dz > 0 else -1
+        sentido = 0 if abs(dz) < 0.01 or ate_o_encontro(filas, i - 1) is not None else 1 if dz > 0 else -1
         if sentido != sobe and i > 1:
             aguas.append(atual)
             atual = [i - 1]
@@ -77,17 +77,36 @@ def ate_a_cumeeira(filas, i: int) -> float | None:
     d, sobe, desce = filas[i + 1][0] - filas[i][0], rampa(i - 1, i), rampa(i + 2, i + 1)
     if sobe < 0.01 or -desce < 0.01:
         return None
-    if i > 1 and abs(rampa(i - 2, i - 1) - sobe) > 0.02 * sobe or i + 3 < len(filas) and abs(rampa(i + 3, i + 2) - desce) > -0.02 * desce:
-        return None                                          # arco
+
+    def arco(sinal: int, a: int, inclina: float) -> bool:
+        """O trecho de trás, na mesma água, com outra inclinação. Na água de duas terças ele já passou para a vizinha."""
+        b, c = a - sinal, a - 2 * sinal
+        if not 0 <= b < len(filas):
+            return False
+        r = rampa(b, a)
+        na_vizinha = r * inclina <= 0 or abs(r) < 0.01 or abs(filas[a][0] - filas[b][0]) < cj.VAO_DA_CUMEEIRA and 0 <= c < len(filas) and rampa(c, b) * inclina <= 0
+        return not na_vizinha and abs(r - inclina) > 0.02 * abs(inclina)
+    if arco(1, i - 1, sobe) or arco(-1, i + 2, desce):
+        return None
     x = (filas[i + 1][1] - filas[i][1] - desce * d) / (sobe - desce)
     return x if 0.1 * d < x < 0.9 * d else None
 
 
+def ate_a_calha(filas, i: int) -> float | None:
+    """AS.9o: o mesmo, no par dos dois lados do ponto baixo entre duas águas."""
+    return ate_a_cumeeira([(s, -z) for s, z in filas], i)
+
+
+def ate_o_encontro(filas, i: int) -> float | None:
+    x = ate_a_cumeeira(filas, i)
+    return ate_a_calha(filas, i) if x is None else x
+
+
 def na_cumeeira(filas, agua) -> bool:
-    """O par de terças dos dois lados da cumeeira, ou duas vizinhas na mesma cota. Entre elas não há água: vai só a corrente reta."""
+    """O par de terças dos dois lados da cumeeira ou da calha, ou duas vizinhas na mesma cota. Entre elas não há água: na cumeeira vai só a corrente reta."""
     i, j = min(agua[0], agua[-1]), max(agua[0], agua[-1])
     return len(agua) == 2 and abs(filas[i][0] - filas[j][0]) < cj.VAO_DA_CUMEEIRA and (
-        abs(filas[i][1] - filas[j][1]) < 0.01 or j == i + 1 and ate_a_cumeeira(filas, i) is not None)
+        abs(filas[i][1] - filas[j][1]) < 0.01 or j == i + 1 and ate_o_encontro(filas, i) is not None)
 
 
 def correntes(c, v: dict, barras, grupos) -> _Barras:
@@ -142,6 +161,8 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         for q, agua in enumerate(_aguas(filas)):
             pontos = [(lambda t, s=filas[i][0], z=filas[i][1]: _soma((0.0, 0.0, z), (t, u), (s, w))) for i in agua]
             par = na_cumeeira(filas, agua)
+            if par and ate_a_calha(filas, min(agua)) is not None:            # AS.9o: a corrente passaria por dentro da calha
+                continue
             _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA and not par,
                     v["inclinadas"] == cj.NAS_DUAS and not par)
     if not saida:

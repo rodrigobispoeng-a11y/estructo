@@ -170,8 +170,14 @@ class Calha:
         self._contas()
 
     # --- contas ---------------------------------------------------------------------------------------------------------
+    def _ate_a_calha(self) -> tuple[float, float]:
+        """(m em planta, subida) da água que chega nela."""
+        b = self.beiral
+        return b.projecao + b.fim_da_telha, b.subida + b.tangente * b.fim_da_telha
+
     def _contas(self) -> None:
-        por_metro = ap.area_de_contribuicao(self.beiral.projecao + self.beiral.fim_da_telha, self.beiral.subida + self.beiral.tangente * self.beiral.fim_da_telha, 1.0)
+        em_planta, sobe = self._ate_a_calha()
+        por_metro = ap.area_de_contribuicao(em_planta, sobe, 1.0)
         trecho = no_condutor = 0.0                           # m de calha até um condutor, e os que um condutor recebe
         for (t0, t1), ts in zip(self.beiral.faixas, self.condutores):
             divisas = [t0, *((a + b) / 2 for a, b in zip(ts, ts[1:])), t1]              # entre dois condutores a água se divide no meio
@@ -182,7 +188,7 @@ class Calha:
         self.lamina = self.secao.lamina(self.vazao, self.v["calha_i"])
         self.util = self.v["calha_a"] - ap.BORDA_LIVRE
         self.bocal, self.tubo = ap.capacidade_do_bocal(d, self.util), ap.capacidade_do_condutor(d)
-        self.area = sum(b - a for a, b in self.beiral.faixas) * (self.beiral.projecao + self.beiral.fim_da_telha)
+        self.area = sum(b - a for a, b in self.beiral.faixas) * em_planta
 
     @property
     def desenvolvimento(self) -> float:
@@ -276,7 +282,8 @@ class Calha:
 
     def _fundo(self, t0: float, t1: float, ts) -> list:
         """O fundo da calha com um furo quadrado em cada condutor."""
-        (x0, z), (x1, _z) = self.perfil[1:3]
+        z = min(q[1] for q in self.perfil)
+        x0, x1 = (x for x, q in self.perfil if q == z)
         r, x, saida = self.v["condutor_d"] / 2, self.eixo_do_condutor, []
         cortes = [t0, *(t + s * r for t in ts for s in (-1, 1)), t1]
         for k, (a, b) in enumerate(zip(cortes, cortes[1:])):
@@ -315,17 +322,21 @@ class Calha:
         alto = self.perfil[1][1] - ESPESSURA / 2 - self.barra[2]
         return [] if self.z_da_longarina is None or self.z_da_longarina - ABAIXO_DA_LONGARINA > alto - 0.01 else [(x, alto), (x, self.z_da_longarina - ABAIXO_DA_LONGARINA)]
 
+    def _pingadeiras(self, face: int, pavimento_id: str, t0: float, t1: float) -> list:
+        b, x, sob = self.beiral, self.perfil[0][0] + PINGO[0], 0.001
+        caminho = [(0.0, b.telha(0.0) - sob), (x, b.telha(x) - sob), (x, b.telha(x) - sob - PINGO[1])]
+        return [ar.Arremate(ar.PINGADEIRA, pavimento_id, t1 - t0, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self._ao_longo(caminho, t0, t1), face)]
+
     def pecas(self, face: int, pavimento_id: str) -> list:
         saida, b, v = [], self.beiral, self.v
-        (x0, _z0), (_x, fundo), (x1, _z), (x2, z2), _borda = self.perfil
+        k_fundo = min(range(len(self.perfil) - 1), key=lambda k: max(self.perfil[k][1], self.perfil[k + 1][1]))
+        (x0, fundo), (x1, _z), (x2, z2) = self.perfil[k_fundo:k_fundo + 3]
         for (t0, t1), ts in zip(b.faixas, self.condutores):
             tampas = [tuple(self._p(t, *q) for q in ((x0, z2), (x0, fundo), (x1, fundo), (x2, z2))) for t in (t0, t1)]
-            lados = [a for k, a in enumerate(self._ao_longo(self.perfil, t0, t1)) if k != 1]
+            lados = [a for k, a in enumerate(self._ao_longo(self.perfil, t0, t1)) if k != k_fundo]
             saida.append(ar.Arremate(ar.CALHA, pavimento_id, t1 - t0, self.desenvolvimento, [*lados, *self._fundo(t0, t1, ts), *tampas], face, espessura=ESPESSURA))
             if v["pingadeira"]:
-                x, sob = x0 + PINGO[0], 0.001
-                caminho = [(0.0, b.telha(0.0) - sob), (x, b.telha(x) - sob), (x, b.telha(x) - sob - PINGO[1])]
-                saida.append(ar.Arremate(ar.PINGADEIRA, pavimento_id, t1 - t0, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self._ao_longo(caminho, t0, t1), face))
+                saida += self._pingadeiras(face, pavimento_id, t0, t1)
             for t, tipo, caminho in ((t, *c) for c in ((ar.SUPORTE, self.caminho_do_suporte()), (ar.ESCORA, self.caminho_da_escora())) if c[1] for t in self.posicoes_dos_suportes(t0, t1)):
                 saida.append(ar.Arremate(tipo, pavimento_id, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self.barra[1],
                                          self._ao_longo(caminho, t - self.barra[1] / 2, t + self.barra[1] / 2), face, espessura=self.barra[2],

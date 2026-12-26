@@ -7547,7 +7547,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             except (ValueError, KeyError, TypeError):
                 self.central = av.Central()
             self.central_edificio_id = e.id
-        av.montar_central(self.projeto, e, None, self.central)     # P.13c: as frentes do modelo
+        guardado = getattr(self, "resultado_global", None)
+        metalicas = getattr(guardado[1], "metalicas", None) if guardado and guardado[0] == e.id else None
+        # P.13c: as frentes do modelo; AS.9t: e os fixadores da telha, que são os de agora com o vento do processamento
+        av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: metalicas} if getattr(metalicas, "vento_nas_telhas", None) else None, self.central)
         self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
         self._atualizar_marcadores()
         if mostrar:

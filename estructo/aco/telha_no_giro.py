@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.aco import barras as ba
+from estructo.aco import fixadores_telha as ft
 from estructo.aco.materiais import Aco
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import fechamentos as fc
@@ -19,9 +20,7 @@ NOME = "Parafusos da telha"
 C100 = {1: 2.6, 2: 1.7}                     # kN·m/m por rad na mesa de 100 mm, pela distância entre parafusos em ondas: na sucção, os menores da Tabela 10.3
 VALE_LIVRE = 0.040                          # m: onda baixa mais larga que isto cede mais (bT,max)
 ONDA = 0.185                                # m: bR
-ARRUELA = 0.016 - 1e-9                      # m: a menor da tabela, que é a da folha de telhamento
-D_PARAFUSO, CABECA, ARRUELA_MINIMA = 0.0055, 0.00794, 0.00127     # m: 12-14; o sextavado de 5/16" entre faces; a espessura mínima de 10.5
-FU_DA_TELHA, GAMA = 310.0, 2.0              # MPa: ZAR 230, o aço mais fraco das telhas; 10.5
+D_PARAFUSO = 0.0055                         # m: 12-14, com a arruela de 16 mm da folha de telhamento, a menor da tabela
 BRACO_MINIMO = 0.025                        # m: do parafuso à borda da mesa, 10.1.5.2(7)
 MESA_MAXIMA = 0.200                         # m: até onde vai a fórmula de kba
 
@@ -64,7 +63,7 @@ def da_macro(v: dict) -> tuple[Telha | None, str]:
     if fc.tem_luz(v):
         return None, "há telha translúcida entre as de aço, e ela não tem a rigidez na norma"
     ondas = max(1, round(produto.util / produto.passo))
-    com = pr.nas_ondas(ondas)
+    com = pr.nas_ondas(ondas, v.get("parafusos", pr.POR_TELHA))
     salto = max(b - a for a, b in zip(com, [*com[1:], com[0] + ondas]))           # a vizinha continua a contagem
     if salto not in C100:
         return None, "os parafusos ficam a mais de duas ondas um do outro"
@@ -78,11 +77,9 @@ def na_terca(telha: Telha, s: SecaoAco, aco: Aco) -> NaTerca | None:
     if braco < BRACO_MINIMO - 1e-9 or s.b >= MESA_MAXIMA:
         return None
     kba = (s.b / 0.100) ** 2 if s.b < 0.125 else 1.25 * s.b / 0.100
-    arranca = 0.85 * s.tf * D_PARAFUSO * aco.fu * 1e3 / GAMA                       # 10.5.3.1
-    dwe = min(CABECA + 2 * ARRUELA_MINIMA + telha.e, ARRUELA)
-    rasga = 1.5 * telha.e * dwe * FU_DA_TELHA * 1e3 / GAMA                         # 10.5.3.2
+    arranca, rasga = ft.arrancamento(s.tf, D_PARAFUSO, aco.fu), ft.rasgamento(telha.e)
     return NaTerca(telha.rigidez_100 * kba, braco, telha.por_parafuso, min(arranca, rasga),
-                   "Arrancamento do parafuso da terça" if arranca < rasga else "Rasgamento da telha em volta do parafuso")
+                   "Arrancamento do parafuso da terça" if arranca < rasga else ft.RASGA)
 
 
 def nos_parafusos(t: NaTerca, momento: np.ndarray, succao: np.ndarray):

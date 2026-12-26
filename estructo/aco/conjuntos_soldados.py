@@ -266,6 +266,10 @@ class Soldado:
         if self.partes[0].curva is not None:
             curva, T, R = self.partes[0].curva
             g.curva = curva.noutros_eixos(T, R, self.origem, self.R)
+        for q, x in zip(partes, self.partes):
+            if x.curva is not None:
+                curva, T, R = x.curva
+                g.curvas[id(q)] = (curva, R.T @ self.R, R.T @ (self.origem - T))
         return g
 
 

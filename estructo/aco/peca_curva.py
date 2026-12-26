@@ -90,6 +90,19 @@ class CurvaDaPeca:
             return faces, []
         return faces + lados(vazio), [(0, self.seccao(vazio, 0.0)), (1, self.seccao(vazio, 1.0))]
 
+    def na_reta(self, pontos, direcoes=None):
+        """Os pontos (s, u, v) da peça na barra reta de antes da calandra, com a origem no meio do eixo; com `direcoes`, também elas. O que está no
+        ângulo `a` e a `w` do eixo, para fora, vai para (raio · a, w): a seção gira e não muda de forma."""
+        p, n = np.asarray(pontos, float).reshape(-1, 3) - self.centro, np.array(self.n)
+        sobe = p[:, 1:] @ n
+        a, w = np.arctan2(p[:, 0], sobe), np.hypot(p[:, 0], sobe) - self.raio
+        reta = np.column_stack([self.raio * a, p[:, 1:] + (w - sobe)[:, None] * n])
+        if direcoes is None:
+            return reta
+        d = np.asarray(direcoes, float).reshape(-1, 3)
+        dn, sen, cos = d[:, 1:] @ n, np.sin(a), np.cos(a)
+        return reta, np.column_stack([d[:, 0] * cos - dn * sen, d[:, 1:] + (d[:, 0] * sen + dn * cos - dn)[:, None] * n])
+
     def noutros_eixos(self, origem, R, nova_origem, novo_R) -> CurvaDaPeca:
         """A mesma curva nos eixos (colunas de `novo_R`) com a origem em `nova_origem`, os dois em mm no edifício."""
         T = np.asarray(R).T @ np.asarray(novo_R)

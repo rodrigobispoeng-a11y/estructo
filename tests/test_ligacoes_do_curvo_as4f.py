@@ -141,3 +141,61 @@ def test_curvar_a_barra_ligada_refaz_a_ligacao(g):
     assert antes[2] == pytest.approx(5.0) and depois[2] > 5.0 + 0.9 * (_no_circulo(FACE)[0] - 5.0)
     g.h.desfazer()
     assert chapa(g, x, "CH").origem == pytest.approx(antes)
+
+
+# --- a barra reta de antes da calandra (CNC) --------------------------------------------------------------------------------------
+def _nc(g):
+    from estructo.aplicacoes import exportar_cnc as xc
+    f = fb.fabricacao(g.e)
+    marcas = {m.marca for m in f.marcas if g.arco.id in m.elementos}
+    todas = [x for x in xc.linhas(g.e, (), f) if not x.chapa and x.descricao.startswith(W)]
+    x, = [x for x in todas if any("calandrar" in a for a in x.avisos)] or [x for x in todas if marcas.intersection(x.conjuntos)]
+    return x
+
+
+@pytest.mark.parametrize("onde", [ps.OBRA, ps.FABRICA])
+def test_nc_da_barra_curva_e_o_da_reta(g, onde):
+    """Uma ponta com a chapa simples, parafusada na alma; a outra soldada no pilar. Na barra reta cada ponto fica em R vezes o ângulo dele no arco."""
+    x, = fazer(g, lgm.SIMPLES, g.arco, g.p1, folga=10.0)
+    fazer(g, lgm.VIGA_SOLDADA, g.arco, g.e.pilares[3], onde=onde)
+    linha = _nc(g)
+    p = linha.peca
+    assert p is not None and "6.500 mm" in " ".join(linha.avisos)
+    recuo = FACE + 0.010
+    a0, a1 = (math.asin((2.5 - s) / (R - 0.155)) for s in (recuo, FACE))
+    assert p.comprimento == pytest.approx(1000 * R * (a0 + a1), abs=0.05)
+    alma = next(c for c in p.contornos if c.face == "v")
+    xs, ys = zip(*((q.x, q.y) for q in alma.pontos))
+    # os quatro cantos da alma, na mesa de cima e na de baixo, cada um no ângulo em que a fibra dele chega ao corte; a máquina pode ler a peça virada
+    fora = [1000 * R * (a0 - math.asin((2.5 - recuo) / (R + 0.155))), 1000 * R * (a1 - math.asin((2.5 - FACE) / (R + 0.155)))]
+    em_cima = [[x for x, y in zip(xs, ys) if abs(y - v) < 0.2] for v in (0.0, 310.0)]
+    curta = min(em_cima, key=lambda v: max(v) - min(v))
+    assert sorted((min(curta), p.comprimento - max(curta))) == pytest.approx(sorted(fora), abs=0.1)
+    # os furos
+    lugares = furos(g, x, "PF")
+    assert len(p.furos) == len(lugares)
+    esperados = []
+    for _x, y, z in lugares:
+        a, w = math.atan2(2.5 - y, z - ALTO), math.hypot(y - 2.5, z - ALTO) - R
+        esperados.append((1000 * R * (a0 - a), 1000 * w + 155.0))
+    lidos = [(f.x, f.y) for f in p.furos]
+    formas = [sorted((s, t) for s, t in ((q if not vx else p.comprimento - q, r if not vy else 310.0 - r) for q, r in lidos)) for vx in (0, 1) for vy in (0, 1)]
+    assert any(np.allclose(q, sorted(esperados), atol=0.1) for q in formas)
+
+
+def test_nc_so_sai_com_as_duas_pontas_ligadas(g):
+    fazer(g, lgm.VIGA_SOLDADA, g.arco, g.p1)
+    x = _nc(g)
+    assert x.peca is None and "eixo a eixo" in x.avisos[0]
+
+
+def test_a_barra_reta_volta_ao_arco(g):
+    """Ida e volta: o ponto a `s` do meio e `w` do eixo na reta, posto no arco pela fórmula do círculo."""
+    from estructo.aco.peca_curva import da_barra
+    c, _o = da_barra(g.arco)
+    n = np.array([0.0, *c.n])
+    for s, w, lado in ((0.0, 0.0, 0.0), (1800.0, 155.0, 82.5), (-2300.0, -120.0, -40.0)):
+        a, l_ = s / c.raio, np.cross([1.0, 0.0, 0.0], n)
+        p = c.centro + (c.raio + w) * (math.sin(a) * np.array([1.0, 0.0, 0.0]) + math.cos(a) * n) + lado * l_
+        q, d = c.na_reta(p, math.cos(a) * n + math.sin(a) * np.array([1.0, 0.0, 0.0]))
+        assert q[0] == pytest.approx(s * np.array([1.0, 0.0, 0.0]) + w * n + lado * l_, abs=1e-6) and d[0] == pytest.approx(n)

@@ -17,7 +17,6 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
-from estructo.aplicacoes import nos_na_base as nb
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
 from estructo_ui.tema import CORES
@@ -35,9 +34,6 @@ def _detalhe(x) -> str:
     """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
     nome = lt.TIPOS[x.entrada["tipo"]]
     return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
-
-
-_OUTRA_DIRECAO = "{}: o contraventamento chega em outra direção, e a força e a reação digitadas continuam as de antes. Confira os esforços."
 
 
 class JanelaLigacoesDoProjeto(QWidget):
@@ -276,11 +272,11 @@ class JanelaLigacoesDoProjeto(QWidget):
             return feitas
         feito = self._com(comando, f"Separar nós de {x.nome}")
         sem = [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]
-        outras = [y.nome for y in feitas if y.nome not in sem and _mudou_de_direcao(x, y)]
+        outras = [y.nome for y in feitas if y.nome not in sem and lj.mudou_de_direcao(x, y)]
         if feito and sem:
             self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
         elif feito and outras:
-            self.controle.avisar(_OUTRA_DIRECAO.format(" e ".join(outras)))
+            self.controle.avisar(lj.OUTRA_DIRECAO.format(" e ".join(outras)))
         return feito
 
     def atualizar_esforcos(self) -> bool:
@@ -300,19 +296,15 @@ class JanelaLigacoesDoProjeto(QWidget):
             if y != x:
                 novas.append(y)
                 mudaram += lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
-                viradas += [y.nome] if _mudou_de_direcao(x, y) else []
+                viradas += [y.nome] if lj.mudou_de_direcao(x, y) else []
         feito = bool(novas) and self.controle.guardar(novas, "Atualizar esforços das ligações")
         texto = (f"Esforços atualizados: {mudaram} {'ligação mudou' if mudaram == 1 else 'ligações mudaram'} e pede{'' if mudaram == 1 else 'm'} cálculo novo."
                  if mudaram else "" if falhas else "Os esforços não mudaram: os resultados continuam valendo.")
-        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([_OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
+        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
         return feito
 
     def apagar(self) -> bool:
         return self.controle.guardar([], apagar=self.escolhidas_ids())
-
-
-def _mudou_de_direcao(x: lgp.LigacaoDeProjeto, y: lgp.LigacaoDeProjeto) -> bool:
-    return x.origem == y.origem == lgp.DIGITADOS and nb.mudaram_de_direcao(x.entrada, y.entrada)
 
 
 def _maiores(v: np.ndarray) -> str:

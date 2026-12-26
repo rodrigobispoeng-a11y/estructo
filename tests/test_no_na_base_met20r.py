@@ -662,6 +662,19 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
         velho, minha.nome = minha.nome, "B99"
         v.modelo_mudou()
         assert c.casos.horizontalHeaderItem(7).text().startswith("N B99") and not v.mudada and forcas()["Vento"] == (77.0,)
+        assert "N B99" in c.nota_esforcos.text() and velho not in c.nota_esforcos.text()
+        # renomear enquanto a conta corre não descarta o resultado
+        v._vai_calcular()  # noqa: SLF001
+        minha.nome = "B98"
+        v.modelo_mudou()
+        guardou = []
+        v._gravar, gravar = lambda *q: guardou.append(q), v._gravar  # noqa: SLF001
+        resumo, lj.resumo = lj.resumo, lambda *_a: {}
+        try:
+            v._calculada(None)  # noqa: SLF001
+        finally:
+            lj.resumo, v._gravar = resumo, gravar  # noqa: SLF001
+        assert guardou and not v.mensagem
         minha.nome = velho
         v.modelo_mudou()
         # na lista, atualizar todas não apaga a força quando a diagonal de um dos nós saiu, e separar avisa a que ficou sem ela
@@ -681,5 +694,39 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
         next(i for q in pais for i in map(q.child, range(q.childCount())) if tuple(i.data(0, PAPEL)) == p4.pecas).setSelected(True)
         assert w.separar() and "a força digitada nele saiu" in avisos[-1]
         w.close()
+    finally:
+        j.ligacoes.fechar()
+
+
+@pytest.mark.parametrize("origem", [lgp.DIGITADOS, lgp.DO_PORTICO])
+def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhada, monkeypatch, origem):
+    """Renomeada com a janela fechada, abre com o nome novo e fecha sem perguntar. Inclinada, «Ajustar» leva a força digitada e pede a conferência."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e, x = redesenhada
+    x.origem = origem
+    j = JanelaPrincipal()
+    j.definir_projeto(p)
+    j.ligacoes.guardar(x)
+    baixa = next(b for b in j.ligacoes.edificio.barras_metalicas if b.nome == "B12")
+    baixa.nome = "DX1"
+    v = j.ligacoes.abrir(x.id)
+    try:
+        titulos = {v.calc.casos.horizontalHeaderItem(k).text().split("\n")[0] for k in (7, 8)}
+        assert titulos == {"N DX1", "N B13"} and not v.mudada and v.pode_fechar()
+        baixa.nome, baixa.fim = "B12", (*baixa.fim[:2], 2.9)
+        monkeypatch.setattr(lj.aj, "ajustar", lambda q, *_a, **_k: aj.Ajuste(q, None, True))
+        monkeypatch.setattr(lj, "resumo", lambda entrada, _r: {"ok": True, "aproveitamento": 0.5, "governa": "", "caso": "", "assinatura": lgp.assinatura(entrada)})
+        from estructo_ui.janelas import em_segundo_plano
+        monkeypatch.setattr(em_segundo_plano, "executar", lambda conta, *_a, **_k: conta(type("Aviso", (), {"__call__": lambda *_a: None, "cancelar": lambda _s: False})()))
+        avisos = []
+        j.ligacoes.avisou.connect(avisos.append)
+        if origem == lgp.DIGITADOS:
+            assert j.ligacoes.ajustar([x.id]) == 1
+            assert "chega em outra direção" in avisos[-1]
+            depois = {b.nome: b.forcas["ELU 1"] for n in gd.ler(j.ligacoes.ligacao(x.id).entrada).nos for b in n.barras}
+            assert depois == {"B12": 66.0, "B13": -11.0}
     finally:
         j.ligacoes.fechar()

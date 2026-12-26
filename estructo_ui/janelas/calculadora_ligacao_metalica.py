@@ -839,13 +839,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.gabarito_banzo.setToolTip("Distância entre as duas filas na alma do U; zero deixa uma só, no meio" if u else "Da quina da cantoneira do banzo à linha dos furos")
         self._mostrar_chave()
         self._colunas_dos_casos()
-        self.nota_esforcos.setText(
-            "Força de cálculo no eixo de cada barra, as duas peças juntas quando são duas: positiva é tração, negativa é compressão." if trelica else
-            "Valores de cálculo no pé do pilar. N positivo é tração, negativo é compressão; Vz corre na direção da alma e My positivo traciona os chumbadores "
-            "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas."
-            + (f" N {' e N '.join(b.nome for b in self._barras_do_no())}: a força do contraventamento preso na placa no mesmo caso, tração positiva; já está somada nos outros esforços."
-               if self._barras_do_no() else "") if base else
-            "Valores de cálculo, na face em que a ligação encosta ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; My positivo traciona a mesa de cima.")
+        self._explicar_esforcos()
         self.botoes_vista[PRESSAO].setVisible(base)
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
         self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not trelica)
@@ -1245,6 +1239,17 @@ class CalculadoraLigacaoMetalica(QWidget):
             return ()
         forcas = {k: v[-n:] for k, v in linhas.items()}
         return nb.com_forcas(self.nos, forcas if any(map(any, forcas.values())) else {})
+
+    def _explicar_esforcos(self) -> None:
+        """A nota de sinais sob a tabela de casos."""
+        trelica, base = (self.tipo.currentData() == t for t in (lt.TRELICA, lt.BASE))
+        self.nota_esforcos.setText(
+            "Força de cálculo no eixo de cada barra, as duas peças juntas quando são duas: positiva é tração, negativa é compressão." if trelica else
+            "Valores de cálculo no pé do pilar. N positivo é tração, negativo é compressão; Vz corre na direção da alma e My positivo traciona os chumbadores "
+            "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas."
+            + (f" N {' e N '.join(b.nome for b in self._barras_do_no())}: a força do contraventamento preso na placa no mesmo caso, tração positiva; já está somada nos outros esforços."
+               if self._barras_do_no() else "") if base else
+            "Valores de cálculo, na face em que a ligação encosta ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; My positivo traciona a mesa de cima.")
 
     def _colunas_dos_casos(self) -> None:
         """Seis esforços na ponta da viga, e na base a força de cada contraventamento preso nela; na treliça, a força normal de cada barra."""

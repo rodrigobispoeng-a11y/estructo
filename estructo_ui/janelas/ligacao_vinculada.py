@@ -54,6 +54,7 @@ class LigacaoVinculada(QObject):
         self.controle, self.x = controle, copy.deepcopy(x)
         self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
         self._em_calculo: dict | None = None
+        self._partida: dict | None = None
         for i in reversed(range(c.tipo.count())):
             if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no]:
                 c.tipo.blockSignals(True)
@@ -122,6 +123,7 @@ class LigacaoVinculada(QObject):
         if nos != c.nos:
             c.nos = nos
             c._colunas_dos_casos()  # noqa: SLF001
+            c._explicar_esforcos()  # noqa: SLF001
             if self._partida is not None:
                 nb.guardar(self._partida, nb.com_os_nomes(gd.ler(self._partida).nos, self.controle.edificio, pe))
 
@@ -203,7 +205,7 @@ class LigacaoVinculada(QObject):
             return
         self._sincronizar()
         e = self.entrada()
-        if e != self._em_calculo:                           # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
+        if e is None or self._em_calculo is None or lgp.assinatura(e) != lgp.assinatura(self._em_calculo):                           # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
             self.mensagem = "O projeto mudou enquanto a ligação era calculada: calcule de novo."
             self.mostrar()
             return

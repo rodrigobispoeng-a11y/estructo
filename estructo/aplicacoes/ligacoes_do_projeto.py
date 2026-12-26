@@ -435,6 +435,14 @@ def perdeu_a_forca(antes: lgp.LigacaoDeProjeto, depois: lgp.LigacaoDeProjeto) ->
     return antes.origem == depois.origem == lgp.DIGITADOS and len(nb.com_forca(depois.entrada)) < len(nb.com_forca(antes.entrada))
 
 
+def mudou_de_direcao(antes: lgp.LigacaoDeProjeto, depois: lgp.LigacaoDeProjeto) -> bool:
+    """Alguma diagonal com força digitada chega à base por outro caminho em `depois`."""
+    return antes.origem == depois.origem == lgp.DIGITADOS and nb.mudaram_de_direcao(antes.entrada, depois.entrada)
+
+
+OUTRA_DIRECAO = "{}: o contraventamento chega em outra direção, e a força e a reação digitadas continuam as de antes. Confira os esforços."
+
+
 def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, mudam_os_nos: bool = False) -> lgp.LigacaoDeProjeto:
     """`x` com os esforços e os perfis do modelo de agora. Os esforços digitados ficam, a não ser com `do_portico`; a força digitada na diagonal que não teria mais
     onde ficar recusa a leitura, a não ser que os nós da ligação estejam mudando (`mudam_os_nos`). O resultado continua valendo se nada mudou na entrada."""

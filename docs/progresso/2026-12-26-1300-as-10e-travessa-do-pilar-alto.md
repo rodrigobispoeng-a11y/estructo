@@ -8,3 +8,4 @@
 - 1ª revisão independente: reprovada, e corrigido o que ela achou. Com a escada na ponta de uma mesa a macro parafusava entre as mesas; o toco entre a mesa e o braço dava torção
   falsa na travessa; parafusos deixados no lugar antigo passavam sem aviso.
 - 2ª revisão independente: reprovada, e corrigido o que ela achou. Com braço largo, os dois apoios da travessa caíam no mesmo ponto e a conta parava.
+- 3ª revisão independente: aprovada. Fica a tensão falsa na travessa, a favor da segurança, com braço de 200 mm quase em cima do apoio.

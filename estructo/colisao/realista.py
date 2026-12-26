@@ -175,7 +175,7 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
                             continue                   # trecho curto demais para a dobra
                         if novo is None:
                             novo = cand
-                        if not livrar or ((serve is None or serve(cand)) and _ganchos_livres(cand, outras, contatos)):
+                        if not livrar or (_ganchos_livres(cand, outras, contatos) and (serve is None or serve(cand))):
                             novo, achou = cand, True
                             break
                     if achou:
@@ -188,14 +188,17 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
 
 
 def da_peca(barras, hospedeiros, contatos=()) -> list:
-    """Os estribos de uma peça calculada (dente, consolo e cálice das calculadoras) com ganchos e defasagem, só onde não cruzam outra barra nem
-    saem do cobrimento que o estribo fechado respeitava; sem lugar em nenhum canto, o estribo fica fechado."""
+    """Os estribos de uma peça calculada (dente, consolo e cálice das calculadoras) com ganchos e defasagem, só onde não cruzam outra
+    barra nem deixam o estribo com menos que o cobrimento nominal ou, se ele já não o tinha, com menos do que tinha; sem lugar em
+    nenhum canto, o estribo fica fechado."""
     from estructo.colisao import ocorrencias as oc
+    externas = oc.externas_do_concreto(hospedeiros)
 
-    def fora(b) -> bool:
-        return any(o.severidade != "leve" for o in oc.cobrimentos([b], hospedeiros))
-    ja_fora = {b.id for b in barras if b.fechada and fora(b)}
-    return realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True, serve=lambda b: b.id in ja_fora or not fora(b))
+    def cobrimento(b) -> float:
+        """m: o menor abaixo do nominal; infinito se não falta."""
+        return min((o.distancia for o in oc.cobrimentos([b], hospedeiros, externas=externas) if o.severidade != "leve"), default=math.inf)
+    antes = {b.id: cobrimento(b) for b in barras if b.fechada}
+    return realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True, serve=lambda b: cobrimento(b) >= antes[b.id] - oc.TOL)
 
 
 def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:

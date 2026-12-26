@@ -161,10 +161,11 @@ def test_macro_gravada_antes_fica_com_uma():
     p, _e, _t, tr = _telhado()
 
     def lida():
-        return next(c for c in de_dicionario(para_dicionario(p)).edificios[0].conjuntos_metalicos if c.tipo == cj.TERCAS).parametros["cumeeira"]
-    assert lida() == cj.DUAS
-    del tr.parametros["cumeeira"]                            # como a macro gravada antes da AS.9n
-    assert lida() == cj.UMA
+        macro = next(c for c in de_dicionario(para_dicionario(p)).edificios[0].conjuntos_metalicos if c.tipo == cj.TERCAS)
+        return macro.parametros["cumeeira"], macro.parametros["aberta"]
+    assert lida() == (cj.DUAS, cj.PARA_A_CUMEEIRA)
+    del tr.parametros["cumeeira"], tr.parametros["aberta"]   # como a macro gravada antes da AS.9n
+    assert lida() == (cj.UMA, cj.MESMO_LADO)
 
 
 def _vigas(*pontos, porticos: int = 4):
@@ -267,3 +268,43 @@ def test_trecho_comum_e_verificado_nas_duas_aguas():
     # os momentos das duas águas nos quartos do trecho dão Cb 1,20 (o da ponta repetido daria 1,05 e 107,7 kN·m); na FLT o resistente cresce com ele
     flexao = next(v for v in um["B4"].verificacoes if "Mx" in v.nome)
     assert flexao.solicitante == pytest.approx(138.7, abs=0.2) and flexao.resistente == pytest.approx(107.7 * 1.20 / 1.05, abs=0.2)
+
+
+def _aberto_para(e, b) -> float:
+    """+1 se as pontas dos enrijecedores, as únicas quinas do Ue 200 × 75 × 25 a menos de 80 mm do meio da altura, estão do lado de x maior."""
+    from estructo.geometria import solidos_metalicos as sm
+    (x0, _y, z0), subida = b.inicio, math.copysign(0.1, -1 if b.inicio[0] > L else 1) / math.sqrt(1.01)
+    cima = (-subida, abs(subida) * 10)
+    das_pontas = {round((x - x0) * cima[1] - (z - z0) * cima[0], 4) for q in sm.da_barra(e, b) for x, _y, z in q.vertices
+                  if abs((x - x0) * cima[0] + (z - z0) * cima[1]) < 0.08}
+    assert das_pontas and len({v > 0 for v in das_pontas}) == 1
+    return math.copysign(1.0, das_pontas.pop())
+
+
+@pytest.mark.parametrize("ao_contrario", [False, True])
+def test_tercas_simetricas_abertas_para_a_cumeeira(ao_contrario):
+    """Pedido do Rodrigo em 26/12/2026: as duas águas são o espelho uma da outra. Vale também com os pórticos numerados do fundo para a frente."""
+    _p, e = _galpao()
+    base = _superiores(_tesoura(e))
+    if ao_contrario:
+        for b in e.barras_metalicas:
+            b.inicio, b.fim = ((x, 15.0 - y, z) for x, y, z in (b.inicio, b.fim))
+    tr = _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS)
+    for b in _das(e, tr).values():
+        assert _aberto_para(e, b) == (1.0 if b.inicio[0] < L else -1.0)
+
+
+def test_todas_para_o_mesmo_lado():
+    _p, e = _galpao()
+    tr = _por(e, cj.TERCAS, base=_superiores(_tesoura(e)), cumeeira=cj.DUAS, aberta=cj.MESMO_LADO)
+    assert len({_aberto_para(e, b) for b in _das(e, tr).values()}) == 1
+
+
+def test_transpasse_da_terca_virada_fica_no_mesmo_portico():
+    """Transpasses de 0,60 m, 0,80 m no segundo pórtico e no penúltimo, e balanço de 0,50 m: a abscissa se conta da ponta em que o perfil começa."""
+    _p, e = _galpao()
+    tr = _por(e, cj.TERCAS, base=_superiores(_tesoura(e)), cumeeira=cj.DUAS, apoio=cj.COM_TRANSPASSE, transpasse=0.6, transpasse_extremo=0.8, balanco=0.5)
+    for b in _das(e, tr).values():
+        sentido = 1 if b.fim[1] > b.inicio[1] else -1
+        assert sorted(round(b.inicio[1] + sentido * s, 6) for s, _a, _d in b.transpasses) == [5.0, 10.0]
+    assert {b.fim[1] > b.inicio[1] for b in _das(e, tr).values()} == {True, False}

@@ -44,7 +44,8 @@ ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
 RETO, PARALELO = "Reto", "Paralelo ao superior"
 BIAPOIADAS, CONTINUAS, COM_TRANSPASSE = "Biapoiadas", "Contínuas", "Contínuas com transpasse"
 NOS, ESPACAMENTO = "Nos nós da treliça", "Por espaçamento"
-DUAS, UMA = "Uma de cada lado", "Uma só, na linha dela"             # AS.9n: as terças na cumeeira
+DUAS, UMA = "Uma de cada lado", "Uma só, na linha dela"
+PARA_A_CUMEEIRA, MESMO_LADO = "Para a cumeeira, simétricas", "Todas para o mesmo lado"             # AS.9n: as terças na cumeeira
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
 TODOS, EXTREMOS, LISTA = "Todos", "Primeiro e último", "Escolher"
 ZIGUE, MONTANTES, TRAVESSAS = "Zigue-zague", "Travessas e diagonais", "Só travessas"
@@ -165,6 +166,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("espacamento", "Espaçamento de até", 1.50, 0.2, 10.0, se=(("posicao", (ESPACAMENTO,)),), ajuda="Medido na inclinação."),
         Parametro("cumeeira", "Na cumeeira", DUAS, opcoes=(DUAS, UMA), ajuda="Com uma só, a telha das duas águas acaba no eixo dela e o parafuso fica sem borda."),
         _medida("da_cumeeira", "Afastadas da cumeeira", 0.15, 0.10, 0.45, se=(("cumeeira", (DUAS,)),), ajuda="De cada lado, na inclinação."),
+        Parametro("aberta", "Lado aberto do perfil", PARA_A_CUMEEIRA, opcoes=(PARA_A_CUMEEIRA, MESMO_LADO),
+                  ajuda="Nas duas águas retas. Em arco ou numa água só, todas ficam para o mesmo lado."),
         Parametro("apoio", "Apoio", BIAPOIADAS, opcoes=(BIAPOIADAS, CONTINUAS, COM_TRANSPASSE),
                   ajuda="Com transpasse: um perfil dobrado por vão, que passa do pórtico e se encaixa no do vão vizinho."),
         _medida("transpasse", "Transpasse de cada lado", 0.60, 0.10, 5.0, se=(("apoio", (COM_TRANSPASSE,)),),
@@ -781,6 +784,10 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
         L = math.dist(a, b)
         s = g.nos[k] if v["posicao"] == NOS else [L * i / _partes(L, v["espacamento"]) for i in range(_partes(L, v["espacamento"]) + 1)]
         rampa = math.hypot(b[0] - a[0], b[1] - a[1]) / L
+        alto = next((q for q in cumeeiras if min(math.dist(a, q), math.dist(b, q)) <= PERTO_DA_CUMEEIRA), None)
+        # o perfil lançado ao longo de `g.n` abre para a esquerda dela; na água em que a cumeeira está à direita, ele é lançado ao contrário
+        virada = v["aberta"] == PARA_A_CUMEEIRA and alto is not None and \
+            _escalar(bm._vetorial(g.n, (0.0, 0.0, 1.0)), [2 * q - x - y for q, x, y in zip(alto, a, b)]) > 0  # noqa: SLF001
         recuo = {0: 0.0, len(s) - 1: 0.0}
         for i, topo in ((0, a), (len(s) - 1, b)) if v["cumeeira"] == DUAS else ():
             if any(math.dist(topo, q) <= PERTO_DA_CUMEEIRA for q in cumeeiras):
@@ -793,7 +800,7 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
             p, normal = g.no(k, x, 0.0), _normal_da_agua((a, b), g.n)
             mesma = next((t for t in tercas if math.dist(t["p"], p) <= 0.05), None)          # a da cumeeira serve às duas águas
             if mesma is None:
-                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa})
+                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa, "virada": virada})
             else:
                 mesma["normal"] = _unitario(_soma(mesma["normal"], (1.0, normal)))
                 mesma["inclinada"] += faixa
@@ -806,9 +813,11 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
             solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
-            saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), _soma(t["p"], (p, g.n)), _soma(t["p"], (q, g.n)), v["perfil"], "Terça",
+            pontas = [_soma(t["p"], (z, g.n)) for z in ((q, p) if t["virada"] else (p, q))]
+            saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), *pontas, v["perfil"], "Terça",
                       (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
-                      carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses)
+                      carga_variavel=round(v["variavel"] * t["planta"], 6),
+                      transpasses=tuple((round(q - p - s, 6), depois, antes) for s, antes, depois in reversed(transpasses)) if t["virada"] else transpasses)
     return saida
 
 
@@ -1262,7 +1271,7 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     if dados.get("tipo") == FECHAMENTO and isinstance(dados.get("parametros"), dict):       # AS.9e: a parede de antes fica como estava
         dados["parametros"] = {"encosto": NO_EIXO, **dados["parametros"]}
     if dados.get("tipo") == TERCAS and isinstance(dados.get("parametros"), dict):          # AS.9n: antes havia uma só na cumeeira
-        dados["parametros"] = {"cumeeira": UMA, **dados["parametros"]}
+        dados["parametros"] = {"cumeeira": UMA, "aberta": MESMO_LADO, **dados["parametros"]}
     if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
         dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
     return construir(ConjuntoMetalico, dados, "macro")

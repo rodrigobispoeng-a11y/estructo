@@ -101,6 +101,8 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
     u = _unitario((u[0], u[1], 0.0))
     w = (-u[1], u[0], 0.0)
     w = w if (w[0], w[1]) > (0.0, 0.0) else (u[1], -u[0], 0.0)      # a água A é a mesma, qualquer que seja o sentido das terças
+    if any(_escalar(u, [q - p for p, q in zip(b.inicio, b.fim)]) < 0 for b in tercas):
+        u = (-w[1], w[0], 0.0)                               # AS.9n: as de uma água vão ao contrário das da outra; os vãos se contam no sentido da macro delas
 
     def local(p):
         return _escalar(p, u), _escalar(p, w), p[2]

@@ -2071,8 +2071,7 @@ class _Gerador:
         """Largura e espessura da aba de cada lado (esquerda, direita do sentido do eixo), NBR 6118, item 14.6.2.2:
         b1 ≤ 0,1·a e ≤ 0,5·b2 (b2 = distância livre até a viga vizinha), b3 ≤ 0,1·a e ≤ b4 (balanço até o bordo
         livre); a = distância entre pontos de momento nulo, pelo vão ℓ entre os apoios da viga: ℓ (sem continuidade),
-        0,75·ℓ (um apoio contínuo), 0,60·ℓ (dois), 2·ℓ (balanço). "Máxima": a largura da laje (0,5·b2 ou b4), sem o
-        limite de 0,1·a; com `portico_mesa_meia_distancia` = 0, 0,1·a (D-3950). "Fixa":
+        0,75·ℓ (um apoio contínuo), 0,60·ℓ (dois), 2·ℓ (balanço). "Máxima": sem o limite de 0,1·a. "Fixa":
         `mesa_largura` total, repartida entre os lados com laje. Hipóteses em DUVIDAS D-53."""
         from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
         # vão entre os apoios da própria viga (pilares e vigas em que ela se apoia); vértices e encontros em que outra

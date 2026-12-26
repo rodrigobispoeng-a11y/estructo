@@ -30,6 +30,7 @@ PRIMEIRA = 0.50                          # m do piso à fixação de baixo
 ABAIXO_DO_PISO = 0.25                    # m, da fixação mais alta ao piso de cima
 NO_MONTANTE = 0.005                      # m: o arco começa a isto da face de trás do montante
 MEIAS = 25                               # segmentos da meia volta da gaiola; ímpar, para a barra do fundo cair no meio de um
+NA_FACE = 0.05                           # m do eixo do pilar a cada ponto em que a travessa soldada na face dele conta presa
 JUNTAS = 0.30                            # m: fixações mais próximas que isto viram uma só
 
 
@@ -372,7 +373,7 @@ def _fixar(s: Marinheiro, v: dict, saida: _Barras, poste) -> None:
 def pontas_da_travessa(s: Marinheiro, q: Fixacao, braco) -> tuple[float, float]:
     """y das duas, o menor primeiro: passam dos montantes, dos parafusos e, no I com a alma de frente, das mesas do pilar com o filete de fora (D-3812)."""
     sobra = _acima(braco.b / 2 + 15.0) / 1000
-    no_pilar = q.mesas[1] + 0.015 if q.mesas else (q.parafusos + 25.0) / 1000 if q.parafusos else 0.0
+    no_pilar = q.mesas[1] + 0.015 if q.mesas else (q.parafusos + 25.0) / 1000 if q.parafusos else NA_FACE
     return min(-s.y - sobra, -_acima(1000 * (no_pilar - q.eixo)) / 1000), max(s.y + sobra, _acima(1000 * (q.eixo + no_pilar)) / 1000)
 
 

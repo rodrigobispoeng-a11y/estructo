@@ -379,9 +379,10 @@ class Resolvida:
 
 def _na_travessa(s: mm.Marinheiro, f: mm.Fixacao, braco: SecaoAco, lado: int) -> float:
     """y em que a travessa se prende: no parafuso, no meio da mesa que fica de topo para ela ou, na face soldada, a 50 mm do eixo do pilar. A menos de meia largura do
-    braço, os dois contam no mesmo ponto: o toco entre eles não trabalha como barra."""
-    y = f.eixo + lado * (f.parafusos / 1000 or (sum(f.mesas) / 2 if f.mesas else 0.05))
-    return next((q for q in (s.y, -s.y) if abs(y - q) <= braco.b / 2), y)
+    braço, os dois contam no mesmo ponto: o toco entre eles não trabalha como barra. Se os dois lados caírem no mesmo braço, ficam onde estão."""
+    c = f.parafusos / 1000 or (sum(f.mesas) / 2 if f.mesas else mm.NA_FACE)
+    deste, outro = (next((q for q in (s.y, -s.y) if abs(y - q) <= braco.b / 2), y) for y in (f.eixo + lado * c, f.eixo - lado * c))
+    return deste if deste != outro else f.eixo + lado * c
 
 
 def resolvida(edificio, c, gamas: dict) -> Resolvida:

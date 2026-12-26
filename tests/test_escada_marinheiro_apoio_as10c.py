@@ -308,6 +308,22 @@ def test_mesa_junto_do_braco(perfil, y):
     assert next(q for q in r["EM1-fixação"].verificacoes if q.nome == "Tensão na travessa").aproveitamento < 0.35
 
 
+def test_braco_largo_e_travessa_na_borda_da_mesa():
+    """Braço de 120 mm com o pilar a 230 do eixo da escada: os dois apoios, a ± 50 do eixo dele, cairiam no mesmo braço e a escada viraria um mecanismo. A 280, a travessa
+    vai até o apoio mais longe, a 330."""
+    for y, v, pontos in ((0.23, {"braco": "TQ 120 × 3,75", "travessa": "U 200 × 50 × 3,00", "largura": 0.40}, [-0.28, -0.18]), (0.28, {}, [-0.33, -0.255])):
+        _p, e = _galpao(2)
+        for q in e.pilares:
+            q.lances[0].perfil = "CS 600 × 250"
+        c = _por(e, cj.MARINHEIRO, [(y, 0.0, 0.0), (y, 0.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL, prender=cj.SOLDADO, **v)
+        x = am.resolvida(e, c, GAMAS)
+        achados = sorted({round(x.m.nos[n][1] * -math.copysign(1.0, x.s.fixacoes[0].eixo), 4) for n in x.m.presos})
+        assert achados == pytest.approx(pontos, abs=1e-4)
+        tv = next(b for b in e.barras_metalicas if b.id == c.barras["TV1"])
+        assert max(abs(tv.inicio[0] - y), abs(tv.fim[0] - y)) >= -pontos[0] - 1e-6
+        assert am.verificar(e, c, lambda _n: A572, GAMAS, {})
+
+
 def test_parafusos_fora_do_lugar_da_macro():
     """Os parafusos que uma versão antiga pôs no meio da escada, e não do pilar, tiram a conta e pedem a macro de novo."""
     _p, e = _galpao(2)

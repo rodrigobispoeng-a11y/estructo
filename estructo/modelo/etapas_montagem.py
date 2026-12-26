@@ -105,6 +105,86 @@ def sugerir(edificio) -> tuple[list[RegiaoMontagem], list[EtapaMontagem]]:
     return regioes, etapas
 
 
+def mudar_piso(etapas, indice: int, regiao: str, piso: int, *, solidarizada: bool = False) -> None:
+    """A tabela com o piso novo da região na etapa `indice`. As outras células da região acompanham: a solidarizada não passa da montada, e
+    nenhuma etapa volta atrás do que a anterior já tinha."""
+    e = etapas[indice]
+    m, s = e.montada_ate(regiao), e.solidarizada_ate(regiao)
+    m, s = (max(m, piso), piso) if solidarizada else (piso, min(s, piso))
+    e.montada[regiao], e.solidarizada[regiao] = m, s
+    for k, x in enumerate(etapas):
+        a, b = x.montada_ate(regiao), x.solidarizada_ate(regiao)
+        if k < indice:
+            x.montada[regiao], x.solidarizada[regiao] = min(a, m), min(b, s)
+        elif k > indice:
+            x.montada[regiao], x.solidarizada[regiao] = max(a, m), max(b, s)
+
+
+def nova_etapa(edificio, etapas) -> EtapaMontagem:
+    """A etapa seguinte à última da tabela: o que estava montado fica solidarizado e cada região sobe até dois pavimentos."""
+    regioes, ultimo = [r.id for r in edificio.pre_moldado.regioes], len(pisos(edificio)) - 1
+    antes = etapas[-1] if etapas else EtapaMontagem()
+    usados = {e.nome for e in etapas}
+    nome = next(f"Etapa {k}" for k in range(len(etapas) + 1, 2 * len(etapas) + 2) if f"Etapa {k}" not in usados)
+    base = {r: max(antes.montada_ate(r), 0) for r in regioes}
+    return replace(antes, nome=nome, id=str(uuid.uuid4()), montada={r: min(k + SEM_SOLIDARIZAR, ultimo) for r, k in base.items()}, solidarizada=base)
+
+
+def atribuir_regiao(edificio, ids, regiao: str):
+    """Comando: os pilares, vigas e lajes de `ids` passam à região de montagem `regiao` (vazia tira a região)."""
+    from estructo.modelo import comandos as cm
+    if regiao and all(r.id != regiao for r in edificio.pre_moldado.regioes):
+        raise cm.ComandoRecusado("região de montagem que não existe neste edifício")
+    ids = set(ids)
+    escolha = [x for x, _t, _p in elementos(edificio) if x.id in ids]
+    if not escolha:
+        raise cm.ComandoRecusado("escolha pilares, vigas ou lajes")
+    alterados = [y for x in escolha if x.regiao != regiao for y in cm.alterar(edificio, x.id, regiao=regiao).alterados]
+    if not alterados:
+        raise cm.ComandoRecusado("os elementos escolhidos já estão nessa região")
+    nome = next((r.nome for r in edificio.pre_moldado.regioes if r.id == regiao), "")
+    return cm.Diferenca(f"{len(alterados)} {'elemento' if len(alterados) == 1 else 'elementos'} em {nome}" if regiao
+                        else f"Tirar a região de {len(alterados)} {'elemento' if len(alterados) == 1 else 'elementos'}",
+                        edificio.id, alterados=tuple(alterados))
+
+
+# --- a situação de cada peça ------------------------------------------------------------------------------------------------------------
+SOLIDARIZADO, MONTADO = "solidarizado", "montado"
+
+
+def situacoes(projeto, edificio, etapa: EtapaMontagem | None) -> dict[str, str]:
+    """Peça da vista 3D («elemento@planta#repetição») → SOLIDARIZADO ou MONTADO na etapa; o que não está montado não aparece. None = a
+    estrutura acabada."""
+    if etapa is None:
+        etapa, tudo = EtapaMontagem(), {r.id: len(pisos(edificio)) - 1 for r in edificio.pre_moldado.regioes}
+        etapa.montada, etapa.solidarizada = dict(tudo), dict(tudo)
+    parcial = do_edificio(projeto, edificio, etapa)
+    numero = {(p.pavimento_id, p.indice): p.numero for p in pisos(edificio)}
+    dono = {x.id: x for x, _t, _p in elementos(edificio)}
+    saida: dict[str, str] = {}
+
+    def marcar(ident: str, onde: tuple[str, int], de) -> None:
+        r = regiao_de(edificio, de) if de is not None else ""
+        saida[f"{ident}@{onde[0]}#{onde[1]}"] = SOLIDARIZADO if not r or numero[onde] <= max(etapa.solidarizada_ate(r), 0) else MONTADO
+    from estructo.modelo.elementos import trechos_do_pilar
+    for q in parcial.edificio.pilares:
+        ident = parcial.no_modelo(q.id)
+        for t in trechos_do_pilar(parcial.edificio, q):
+            marcar(ident, parcial.ocorrencia(t.topo.pavimento_id, t.topo.indice), dono[ident])
+    for pav in parcial.edificio.pavimentos:
+        for f in fields(pav):
+            for x in (lista if isinstance(lista := getattr(pav, f.name), list) else ()):
+                if not is_dataclass(x) or not getattr(x, "id", ""):
+                    continue
+                ident = parcial.no_modelo(x.id)
+                de = dono.get(ident) or dono.get(parcial.no_modelo(getattr(x, "hospedeiro_id", "")))
+                for k in range(1, repeticoes(pav) + 1):
+                    marcar(ident, parcial.ocorrencia(pav.id, k), de)
+    for x in parcial.edificio.barras_metalicas:
+        saida[x.id] = SOLIDARIZADO
+    return saida
+
+
 # --- validação e avisos ---------------------------------------------------------------------------------------------------------------
 def validar(edificio) -> list[tuple[str, str]]:
     """Erros (campo, mensagem) das regiões e etapas."""

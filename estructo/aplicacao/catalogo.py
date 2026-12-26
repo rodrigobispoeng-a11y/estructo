@@ -1258,6 +1258,13 @@ def desagrupar_perfis(edificio, ids: list[str]):
     return gp.desagrupar(edificio, ids)
 
 
+@registrar("atribuir_regiao_de_montagem", MODELAGEM, "Põe os pilares, vigas e lajes `ids` do edifício pré-moldado na região de montagem `regiao` "
+           "(o id da região); vazia, tira a região e o elemento entra em todas as etapas.")
+def atribuir_regiao_de_montagem(edificio, ids: list[str], regiao: str = ""):
+    from estructo.modelo import etapas_montagem as em
+    return em.atribuir_regiao(edificio, ids, regiao)
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd

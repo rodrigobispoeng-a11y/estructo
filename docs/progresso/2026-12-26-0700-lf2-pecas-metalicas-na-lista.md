@@ -9,4 +9,4 @@
 - Captura: `docs/capturas/LF.2-lista.png`. Testes: `tests/test_elementos_da_folha_lf2.py` (um deles confere o grupo de cada
   desenho gerado contra o inventário do «Gerar detalhamento»).
 
-Pendências: ok visual do Eng. Rodrigo. Sem dúvidas novas (D-3770 a D-3774 livres).
+Ok visual do Eng. Rodrigo em 26/12/2026. Sem dúvidas novas (D-3770 a D-3774 livres).

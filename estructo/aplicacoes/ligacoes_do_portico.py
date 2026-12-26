@@ -95,10 +95,10 @@ class Lugar:
     pontas: tuple[Ponta, ...] = ()
     motivo: str = ""                                 # por que a calculadora não trata
     desnivel: float = 0.0                            # mm, do topo da viga ao da que a apoia, para cima
-    barras: tuple[BarraDoNo, ...] = ()               # do nó de treliça, na ordem de `pecas[1:]` e de `pontas`
-    apoio: str = ""                                  # e onde a chapa dele se solda: na mesa ou na alma
     quadro: gp.No | None = field(default=None, compare=False)          # no joelho e na cumeeira, o nó como a calculadora o lê (AS.4i)
     forma: int = 0                                   # neles, igual nos nós de mesmos ângulos e alturas
+    barras: tuple[BarraDoNo, ...] = ()               # do nó de treliça, na ordem de `pecas[1:]` e de `pontas`
+    apoio: str = ""                                  # e onde a chapa dele se solda: na mesa ou na alma
 
     @property
     def iguais(self) -> tuple:

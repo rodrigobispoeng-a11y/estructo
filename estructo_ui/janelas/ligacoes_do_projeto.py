@@ -195,7 +195,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "; ".join(q for q in (no_3d, motivo) if q)])
+                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
         return item
 

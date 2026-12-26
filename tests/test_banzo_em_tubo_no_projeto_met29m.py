@@ -12,7 +12,6 @@ from test_ligacoes_do_projeto_met29 import importar, leitura
 from test_no_de_trelica_no_3d_met29h import L2, NO_PLANO, PERPENDICULAR, aprovada, com_pilar, conferir_no_3d, nos, trocar
 
 from estructo.aco import ligacao_guardada as gd
-from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import parede_do_tubo as pt
 from estructo.aplicacoes import ajustar_ligacao as aj

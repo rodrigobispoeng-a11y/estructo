@@ -67,7 +67,7 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
                 novas += lados
         vazios += [(len(faces) + k, no_lugar(c, inteira, r)) for k, r in aneis]
         faces += [no_lugar(c, inteira, f) for f in novas]
-    for canto, us in cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
+    for canto, us in () if vazio else cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
         contorno = [(canto[-1][0], canto[0][1]), *canto]
         faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f])) for f in vs.prisma(contorno, *us).faces]
     return faces, vazios

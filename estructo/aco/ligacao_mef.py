@@ -316,8 +316,11 @@ def canto(g: Ligacao, s: Solda) -> Canto:
 
 def acertar_gargantas(g: Ligacao) -> None:
     """A garganta do filete vai da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado obtuso, até 120°, ela é menor que a de 90°; no agudo fica a de 90°,
-    a favor da segurança. Fora de 60° a 120° a garganta pedida é a efetiva da penetração parcial (D-3350)."""
+    a favor da segurança. Fora de 60° a 120° a garganta pedida é a efetiva da penetração parcial (D-3350). A parede do tubo redondo encontra a chapa no esquadro:
+    a inclinação é só das faces planas da malha."""
     for s in g.soldas:
+        if g.peca(s.de).barra in g.redondos:
+            continue
         psi = canto(g, s).diedro
         if 90.5 < psi <= FILETE_ATE + 0.5:
             s.garganta = s.perna * math.cos(math.radians(psi / 2))
@@ -332,7 +335,7 @@ def biseis(g: Ligacao) -> dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarra
         c, de = canto(g, s), g.peca(s.de)
         a, t = np.asarray(s.a, float), np.asarray(s.b, float) - np.asarray(s.a, float)
         anda = -de.t / 2 * float(de.normal @ c.fora) / float(c.sai @ c.fora)
-        if (s.de, s.na) in feitas or abs(anda) < 1e-6:
+        if (s.de, s.na) in feitas or de.barra in g.redondos or abs(anda) < 1e-6:
             continue
         feitas.add((s.de, s.na))
         r.setdefault(s.de, []).append((a, t / np.linalg.norm(t), anda * c.sai))

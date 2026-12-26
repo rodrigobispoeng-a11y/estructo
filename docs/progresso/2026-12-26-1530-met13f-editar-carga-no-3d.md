@@ -8,4 +8,5 @@
 - Cálculo: `nl.Etapa` e `lm.EtapaDaCarga` guardam as reações de cada etapa, e `lm.reacao` as reduz ao centro do corte. Nenhum outro resultado muda.
 - Testes em `test_cargas_ligacao.py`: força e momento das reações, em volta da origem, contra os das cargas dadas, à mão, com uma e com duas pontas presas e com parte da carga; gestos no 3D; Esc não fecha a calculadora.
 - Revisão independente: a seta de uma barra que já saiu da entrada não abre o campo, o destaque fica na carga do campo e calcular não desfaz a aproximação da vista. Capturas `met-13f-*`.
+- Pedido do Eng. Rodrigo (26/12, 15h36 UTC): cargas e reações menores (dois terços) e transparentes, com os valores em letra menor e sem negrito; a que está sob o cursor fica inteira.
 - Pendência: na modelagem, antes de calcular, a reação não aparece, porque com duas pontas presas ela depende da análise. Na placa de base, a pressão no concreto já faz esse papel.

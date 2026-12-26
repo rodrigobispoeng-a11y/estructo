@@ -17,7 +17,7 @@ from estructo.aco import ligacao_mef as lm
 ESFORCOS = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 NORMAL, CORTANTES, MOMENTOS, REACAO = TIPOS = ("Normal", "Cortantes", "Fletores e torsor", "Reação nas barras presas")
 CORES = {NORMAL: (0.02, 0.27, 0.62), CORTANTES: (0.76, 0.05, 0.42), MOMENTOS: (0.40, 0.17, 0.72), REACAO: (0.42, 0.25, 0.08)}      # fora das cores do aproveitamento
-TAMANHO = 0.30                              # da maior seta, fração da maior medida da ligação
+TAMANHO = 0.20                              # da maior seta, fração da maior medida da ligação
 MENOR = 0.45                                # a menor seta, fração da maior: carga pequena continua legível
 NULA = 1e-6                                 # kN, kN·m
 DESPREZIVEL = 0.01                          # reação menor que isto da maior carga ou reação não se desenha: é a folga da análise

@@ -34,6 +34,7 @@ RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`):
 COR_LETRA = (0.10, 0.13, 0.17)
 COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
 COR_SOB = (0.04, 0.78, 0.69)               # a da seleção nas vistas: o azul do realce é o da normal
+OPACIDADE_CARGA = 0.45                     # as cargas não escondem a ligação (Eng. Rodrigo, 26/12/2026); a que está sob o cursor fica inteira
 CARGA_PX = 7                               # até onde o clique pega a seta da carga
 
 
@@ -386,12 +387,12 @@ class VistaLigacao(VistaMEF):
                 continue
             p, f, _ = _juntar([(c.p, c.faces, c.faces[:, :2]) for c in deste])
             self._saem_de[nomes[1]] = np.array([c.corte for c in deste])
-            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], luz=True)
-            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 15)
+            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], opacidade=OPACIDADE_CARGA, luz=True)
+            seta.GetProperty().BackfaceCullingOn()          # transparente, o lado de trás do tubo escureceria a seta
+            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 13)
             tp = textos.GetMapper().GetLabelTextProperty()
-            tp.BoldOn()
             tp.SetBackgroundColor(1.0, 1.0, 1.0)
-            tp.SetBackgroundOpacity(0.85)
+            tp.SetBackgroundOpacity(0.6)
             self._por_cima(seta, textos)
         self.pedir_desenho()
 

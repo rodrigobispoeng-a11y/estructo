@@ -154,20 +154,15 @@ def test_o_banzo_que_muda_de_flecha_leva_a_chapa():
 
 
 # --- o que não se faz ---------------------------------------------------------------------------------------------------
-def test_fora_do_plano_da_curva_se_recusa():
+def test_entre_o_plano_da_curva_e_o_da_tangente_se_recusa():
+    """Uma barra que sai a 45°, nem no plano da curva nem deitada na tangente (a deitada é da AS.4r)."""
     g = tesoura()
     banzo = g.b["BS1"]
     alto = max(q[2] for k, o in g.b.items() if k[0] == "M" for q in (o.inicio, o.fim))
-    d = bm.BarraMetalica("CT1", inicio=(6.0, 0.0, alto), fim=(8.0, 5.0, alto), perfil=L2, funcao="Contraventamento")
+    d = bm.BarraMetalica("CT1", inicio=(6.0, 0.0, alto), fim=(6.0, 3.0, alto + 3.0), perfil=L2, funcao="Contraventamento")
     g.e.barras_metalicas.append(d)
-    with pytest.raises(gl.LigacaoInvalida, match="plano da curva"):
+    with pytest.raises(gl.LigacaoInvalida, match="nem no plano da curva"):
         gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[banzo.id, d.id]))
-
-
-def test_a_ponta_do_perfil_curvo_nao_entra_como_barra():
-    g = tesoura()
-    with pytest.raises(gl.LigacaoInvalida, match="ele a recebe"):
-        gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[g.b["M1"].id, g.b["BS1"].id]))
 
 
 def test_a_chapa_que_passa_da_ponta_do_arco():

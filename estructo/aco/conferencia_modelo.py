@@ -327,7 +327,7 @@ class _Conferencia:
                 if a.id == b.id or frozenset((a.id, b.id)) in repetidas:
                     continue
                 t, x = _em_comum(a.solido, b.solido)
-                if t < _limite(a, b):
+                if t < _limite(a, b) or self._rasgado(a.id, b.id):
                     continue
                 if x.volume() >= IGUAL * max(a.volume, b.volume):
                     self._repetida(a.id, b.id, np.mean(_caixa(x), axis=0), _arestas(x))
@@ -335,6 +335,27 @@ class _Conferencia:
                     self.nas_pontas.append((a.id, b.id, t, x))           # choque ou encontro: depende de haver ligação (`sem_ligacao`)
                 else:
                     self._choque(a.id, b.id, t, x)
+
+    def _rasgado(self, a: str, b: str) -> bool:
+        """O tubo que entra na chapa soldada nele, com o eixo nela e a ponta dentro do contorno: o que há em comum é o rasgo das paredes (D-3520). O
+        tubo que recebe a chapa na parede tem as pontas fora dela, e o choque com ele continua a valer."""
+        from shapely.geometry import Point, Polygon
+
+        from estructo.geometria.ligacoes_metalicas import FORA_DO_PLANO
+        chapa, barra = (a, b) if self.todas[a][0] == ps.CHAPA else (b, a)
+        if self.todas[chapa][0] != ps.CHAPA or self.todas[barra][0] != ps.BARRA:
+            return False
+        if not any({s.principal, i} == {chapa, barra} for s in self.e.soldas_metalicas for i in s.secundarias):
+            return False
+        c = self.todas[chapa][1]
+        n, o, u, v = (np.array(w, float) for w in (c.normal, c.origem, c.u, c.v))
+        placa = Polygon(c.contorno)
+        for x in self.prismas.get(barra, ()):
+            for s in (x.s0, x.s1) if x.vazio and abs(float(x.R[:, 0] @ n)) < FORA_DO_PLANO else ():
+                p = x.origem + s * x.R[:, 0] - o
+                if abs(float(p @ n)) < 0.002 and placa.contains(Point(float(p @ u), float(p @ v))):
+                    return True
+        return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
         lo, hi = _caixa(x)

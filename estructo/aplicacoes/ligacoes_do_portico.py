@@ -22,6 +22,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import ligacoes_portico as gp
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import perfis_metalicos as pf
@@ -340,9 +341,10 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
 def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
     """As cantoneiras e os perfis U, simples ou duplos, e os tubos que se encontram no eixo de um perfil I, de um tubo ou de um banzo de dois perfis, do mesmo
     lado dele: uma chapa de nó para cada lado."""
-    pontas = [(i, q, p, -n) for i in ids if todas[i][0] == ps.BARRA for q in lidas[i][:1] for p, n in gl._pontas(q)]  # noqa: SLF001
+    pontas = [x for i in ids if todas[i][0] == ps.BARRA for x in _pontas_da_barra(i, todas[i][1], lidas[i])]
     apoios = [(j, q) for j in ids if todas[j][0] != ps.CHAPA for q in lidas[j] if _de_i(q.nome) or _de_tubo(q.nome) or _dupla(q.nome)]
-    das_barras = [x for x in pontas if pf.perfil(x[1].nome).forma in DE_TRELICA and len(lidas[x[0]]) == na_calculadora(x[1].nome)[1]]
+    das_barras = [x for x in pontas if pf.perfil(x[1].nome).forma in DE_TRELICA and
+                  (len(lidas[x[0]]) == na_calculadora(x[1].nome)[1] or getattr(todas[x[0]][1], "flecha", 0.0))]
     if not das_barras or not apoios:
         return []
     o, a, s0, s1 = (np.array(v) for v in zip(*((q.origem, q.R[:, 0], q.s0, q.s1) for _j, q in apoios)))
@@ -371,6 +373,15 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
     # a barra de contraventamento ou a terça, fora do plano da treliça, não é a do outro lado
     dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < -0.5 for h in grupos)  # noqa: E731
     return [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
+
+
+def _pontas_da_barra(i: str, b, prismas) -> list[tuple]:
+    """[(barra, o prisma dela, a ponta, a direção para dentro)]. No perfil curvo, a direção é a da tangente onde ele cobre a chapa (AS.4r)."""
+    if not getattr(b, "flecha", 0.0):
+        return [(i, q, p, -n) for q in prismas[:1] for p, n in gl._pontas(q)]  # noqa: SLF001
+    pontas = bm.eixo_montado(b)
+    qs = [gl.na_ponta(b, prismas[0], k) for k in (0, 1)]
+    return [(i, q, np.array(p), s * q.R[:, 0]) for q, p, s in zip(qs, pontas, (1.0, -1.0))]
 
 
 def _e_barra_de_outro(g, grupos) -> bool:
@@ -404,6 +415,8 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
     no_canto = [i for i, _q, p, dentro in pontas if i not in meus and i != j and math.dist(p, no) < NO_CANTO and dentro @ X > 0.3]
     no_canto += [i for i, qs in lidas.items() if i in todas and todas[i][0] == ps.VIGA and i != j for q in qs for p, n in gl._pontas(q)  # noqa: SLF001
                  if math.dist(p, no) < NO_CANTO and -n @ X > 0.3]
+    if getattr(todas[j][1], "flecha", 0.0) and any(math.dist(p, no) < NO_CANTO for p in bm.eixo_montado(todas[j][1])):   # o banzo curvo que acaba no pilar (D-4060)
+        no_canto += [i for i, qs in lidas.items() if i in todas and todas[i][0] == ps.PILAR for q in qs if gl._da_reta(q, no) < NO_CANTO]  # noqa: SLF001
     folgas = sorted({t for q in (w.nome, *(b.perfil for b in vistas)) if (t := na_calculadora(q)[2])})
     if _dupla(w.nome) and not na_mesa:
         motivo = f"{w.nome}: as barras não chegam no plano das costas {pf.DO_PAR[pf.perfil(w.nome).forma][1]}"
@@ -426,6 +439,8 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
         z = [1000 * float((p - no) @ Z) for q in lidas[j] if abs(float(q.R[:, 0] @ Z)) > 0.9999 for p, _n in gl._pontas(q)]  # noqa: SLF001
         if getattr(todas[j][1], "flecha", 0.0):              # as pontas do arco, medidas nele
             z = [1000 * s * (1 if Z @ w.R[:, 0] > 0 else -1) for s in (w.s0, w.s1)]
+        if any(getattr(todas[i][1], "flecha", 0.0) for i in quem) and abs(float(w.R[2, 0])) > gl.EM_PE and not gl.segue_no_topo(todas, j, w):
+            z += [math.copysign(1000 * gl.ALEM, Z[2]) + (max if Z[2] > 0 else min)(z)]                 # para cima, o montante ou o pilar cresce até cobrir a chapa (AS.4r)
         if not motivo and (pe[0] < min(z) - 1.0 or pe[1] > max(z) + 1.0):
             motivo = f"a chapa de nó passaria da ponta de {todas[j][1].nome}"
     perfis = " e ".join(dict.fromkeys(b.perfil for b in vistas)), w.nome

@@ -1,0 +1,147 @@
+"""MET.28d: a ligação típica dos critérios na viga inclinada e no pilar de perfil U, montada pelas macros só para a fabricação e as pranchas.
+
+Medidas à mão, em mm, com o catálogo Gerdau: W 310 × 38,7 (d 310, bf 165, tw 5,8), HP 250 × 62,0 (bf 256, tw 10,5) e U 10" × 29,76 (bf 69,6,
+tw 9,63). Padrões dos critérios: chapa de topo de 16, chapa simples de 9,5, folga de 10 e parafusos de 3/4".
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+import pytest
+from test_macros_de_ligacao_met28 import fazer, galpao
+from test_macros_de_ligacao_met28c import ALMA, inclinar, pilar_u
+
+from estructo.aco import fabricacao as fb
+from estructo.aco import ligacoes_tipicas as lt
+from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import pecas_e_conjuntos as pc
+from estructo.modelo import ligacoes_modelo as lgm
+
+
+@pytest.fixture
+def g():
+    return galpao()
+
+
+def tipicas(f) -> dict[str, lgm.LigacaoMetalica]:
+    return {x.nome: x for x in f.edificio.ligacoes_metalicas if x.id.startswith("tipica:")}
+
+
+def comprimentos(f, ident: str) -> list[float]:
+    """mm, em planta, de cada trecho do perfil."""
+    saida = []
+    for m in f.marcas:
+        for p in m.pecas:
+            if p.elemento_id != ident:
+                continue
+            a, b = p.geometria.do_perfil if hasattr(p, "geometria") else (p.s0, p.s1)
+            saida.append(b - a)
+    return sorted(saida)
+
+
+def test_viga_inclinada_ganha_a_chapa_de_topo_em_cada_pilar(g):
+    """tan θ = 0,1. Entre as almas 6000 − 10,5 e entre as chapas mais 2 · 16 a menos: 5957,5 em planta; no eixo, vezes √1,01, mais 2 · 15,5 das
+    pontas a prumo."""
+    inclinar(g, g.v2, 1.2)
+    antes = copy.deepcopy(g.e)
+    f = fb.fabricacao(g.e)
+    assert g.e == antes                                                              # o modelo não ganha ligação
+    assert {n: x.tipo for n, x in tipicas(f).items()} == {f"V2 com P{k}": lgm.TOPO for k in (4, 5, 6)}
+    assert comprimentos(f, g.v2.id) == pytest.approx([5957.5 * math.sqrt(1.01) + 31.0] * 2, abs=0.3)
+    chapas = [c for c in f.edificio.chapas_metalicas if c.id.startswith("tipica:")]
+    assert len(chapas) == 4 and {c.espessura for c in chapas} == {16.0}
+    assert not any("sem lugar para a ligação típica" in a for a in f.avisos)
+    assert fb.SEM_RESISTENCIA in f.avisos
+
+
+def test_viga_articulada_sai_com_a_chapa_simples(g):
+    inclinar(g, g.v2, 1.2)
+    g.v2.articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.0}]
+    f = fb.fabricacao(g.e)
+    x = tipicas(f)["V2 com P4"]
+    assert x.tipo == lgm.SIMPLES and x.parametros["espessura"] == 9.5
+    assert tipicas(f)["V2 com P6"].tipo == lgm.TOPO
+
+
+@pytest.mark.parametrize("angulo, face", [(math.pi, ALMA), (0.0, -34.8)])
+def test_no_pilar_u_a_chapa_de_topo_fica_na_alma(g, angulo, face):
+    """Aberto para a viga, a chapa encosta na face de dentro da alma; de costas, na de fora."""
+    pilar_u(g, angulo)
+    f = fb.fabricacao(g.e)
+    x = tipicas(f)["V1 com P3"]
+    assert x.tipo == lgm.TOPO
+    c = next(c for c in f.edificio.chapas_metalicas if c.id == x.criadas["CH"])
+    assert 1000 * (c.origem[0] - 12.0) == pytest.approx(face - 8.0, abs=0.2)
+    assert not any("fora do esquadro" in a for a in f.avisos)
+
+
+def test_na_mesa_estreita_do_u_vai_a_chapa_simples(g):
+    pilar_u(g, math.pi / 2)
+    f = fb.fabricacao(g.e)
+    assert tipicas(f)["V1 com P3"].tipo == lgm.SIMPLES
+    assert any("saíram com chapa simples" in a and "V1" in a for a in f.avisos)
+
+
+def test_a_ligacao_do_modelo_vale_no_lugar_da_tipica(g):
+    inclinar(g, g.v2, 1.2)
+    fazer(g, lgm.SIMPLES, g.v2, g.e.pilares[3])
+    f = fb.fabricacao(g.e)
+    assert set(tipicas(f)) == {"V2 com P5", "V2 com P6"}
+
+
+def test_a_vizinha_horizontal_do_mesmo_no_divide_os_parafusos(g):
+    """A V2 horizontal até o P5 e outra viga que desce dele: as duas se prendem na mesma alma pelos mesmos parafusos."""
+    from estructo.modelo import elementos as el
+    g.v2.pontos = [(0.0, 5.0), (6.0, 5.0)]
+    v = el.Viga(nome="V9", pontos=[(6.0, 5.0), (12.0, 5.0)], perfil=g.v2.perfil)
+    inclinar(g, v, 0.006)                                    # 1 mm por metro: o desencontro nas chapas fica dentro do acerto
+    g.mez.vigas.append(v)
+    f = fb.fabricacao(g.e)
+    t = tipicas(f)
+    assert {"V2 com P5", "V9 com P5", "V9 com P6"} <= set(t) and "V2 com P4" not in t
+    assert sum("PF" in t[n].criadas for n in ("V2 com P5", "V9 com P5")) == 1
+
+
+def test_viga_que_chega_a_viga_inclinada(g):
+    """A V3 chega à alma da V1, que desce pouco: chapa simples, com o recorte das mesas."""
+    inclinar(g, g.v1, 0.12)
+    f = fb.fabricacao(g.e)
+    x = tipicas(f)["V3 com V1"]
+    assert x.tipo == lgm.SIMPLES and x.recortes
+    assert not any("sem lugar" in a for a in f.avisos)
+
+
+def test_a_viga_da_ponta_do_pilar_nao_se_apoia_na_que_segue(g):
+    from estructo.modelo import elementos as el
+    g.v2.pontos = [(0.0, 5.0), (6.0, 5.0)]
+    v = el.Viga(nome="V9", pontos=[(6.0, 5.0), (12.0, 5.0)], perfil=g.v2.perfil)
+    inclinar(g, v, 1.2)
+    g.mez.vigas.append(v)
+    assert not any("V2 com V9" in n or "V9 com V2" in n for n in tipicas(fb.fabricacao(g.e)))
+
+
+def test_sem_viga_inclinada_nem_pilar_u_nada_muda(g):
+    f = fb.fabricacao(g.e)
+    assert f.edificio is g.e
+    assert lt.montar(g.e, fb.regras(g.e)).edificio is g.e
+
+
+def test_as_tipicas_saem_iguais_a_cada_vez(g):
+    inclinar(g, g.v2, 1.2)
+    a, b = (md.montar(g.e) for _ in range(2))
+    assert a.ligacoes and [x.nome for x in a.ligacoes] == [x.nome for x in b.ligacoes]
+    assert a.o.f.edificio.ligacoes_metalicas == b.o.f.edificio.ligacoes_metalicas
+
+
+def test_inclinar_a_viga_nao_muda_a_conta_dos_parafusos(g):
+    """Seis por chapa de topo, com os do P5 comuns às duas pontas, na horizontal e na inclinada."""
+    g.mez.vigas.remove(g.v3)
+
+    def parafusos():
+        return sum(i.quantidade for i in pc.quadro(g.e).grupos[pc.PARAFUSOS] if i.peca == "Parafuso")
+    antes = parafusos()
+    inclinar(g, g.v2, 1.2)
+    assert parafusos() == antes
+    docs, _avisos = md.documentos(g.e)
+    assert docs

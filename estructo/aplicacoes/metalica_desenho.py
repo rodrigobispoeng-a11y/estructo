@@ -101,8 +101,9 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
     f = f or fb.fabricacao(edificio, criterios)
     if not f.marcas:
         return None
-    o = _obra(edificio, criterios, f)
-    cena = o.cena = mc.montar(edificio, f, o.r)
+    com_as_tipicas = f.edificio or edificio                                  # MET.28d: as que só a fabricação e as pranchas veem
+    o = _obra(com_as_tipicas, criterios, f)
+    cena = o.cena = mc.montar(com_as_tipicas, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
     ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
@@ -228,9 +229,9 @@ def _elementos_das_chapas(obra: Obra) -> dict[str, frozenset]:
             for c, marca in f.chapas.items():
                 if c.prefixo == fb.ARRUELA:
                     saida.setdefault(marca, set()).update(m.elementos)
-    for c in e.chapas_metalicas:
+    for c in e.chapas_metalicas:                               # a da ligação típica não está no modelo
         marca = f.chapas.get(chapa_exata(e, c))
-        if marca:
+        if marca and not c.id.startswith("tipica:"):
             saida.setdefault(marca, set()).add(c.id)
     return {k: frozenset(v) for k, v in saida.items()}
 
@@ -302,7 +303,8 @@ def _simples(o: _Obra, escalas: dict, marcas, livre=None) -> list:
 
 def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
     """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
-    o = _obra(edificio, criterios, fb.fabricacao(edificio, criterios))
+    f = fb.fabricacao(edificio, criterios)
+    o = _obra(f.edificio, criterios, f)
     return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
 
 

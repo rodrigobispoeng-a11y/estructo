@@ -315,6 +315,7 @@ class Fabricacao:
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
+    edificio: object = None                           # MET.28d: o edifício com as ligações típicas que as macros montam (`ligacoes_tipicas`)
 
     @property
     def marcas(self) -> list[Marca]:
@@ -543,18 +544,21 @@ def _articulada(viga, ponto, lado: str) -> bool:
 # --- montagem ---------------------------------------------------------------------------------------------------------
 class _Montador:
     def __init__(self, edificio, criterios=()) -> None:
-        self.e, self.criterios, self.r = edificio, criterios, regras(edificio, criterios)
-        self.f = Fabricacao()
+        from estructo.aco import ligacoes_tipicas as lt
+        self.criterios, self.r = criterios, regras(edificio, criterios)
+        self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
+        self.tipicas = lt.montar(edificio, self.r, self.cobertos)                         # MET.28d: as da viga inclinada e do pilar U
+        self.e = self.tipicas.edificio
+        self.f = Fabricacao(edificio=self.e)
         self.pilares: dict[str, _Quadro] = {}
         self.lances: dict[str, list[tuple[float, float, str]]] = {}          # pilar → (z0, z1, perfil) em mm
         self.vigas: dict[str, list[tuple[_Quadro, float, object]]] = {}       # viga → [(quadro, comprimento entre faces, prisma)]
         self.inclinadas: list = []                                            # MET.28c: (viga, trecho do eixo) das inclinadas e retas
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
-        self.sem_topo: list[str] = []
-        self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
+        self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
-        self.ligadas = dos_perfis(edificio)                                               # MET.28: o que as macros de ligação cortam
+        self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -667,13 +671,13 @@ class _Montador:
                     sem_macro += [viga.nome] if viga.id not in self.cobertos else []
             self.prontos.append(x)
         if sem_macro:
-            self.f.avisos.append("vigas inclinadas que chegam ao apoio sem a ligação: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
+            self.f.avisos.append("vigas inclinadas sem lugar para a ligação típica: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
                                  "crie a ligação pelas macros: " + ", ".join(dict.fromkeys(sem_macro)) + ".")
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
-            self.f.avisos.append("vigas engastadas no modelo que saíram com chapa simples, que não transmite momento, porque a chapa de topo não cabe na "
-                                 "alma do pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
+            self.f.avisos.append("vigas engastadas no modelo que saíram com chapa simples, que não transmite momento, porque a chapa de topo não cabe no "
+                                 "pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
                                  + ", ".join(dict.fromkeys(self.sem_topo)) + ".")
         if self.sem_ligacao:
             self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + ", ".join(dict.fromkeys(self.sem_ligacao)) + ".")
@@ -700,6 +704,9 @@ class _Montador:
             apoio = self.pilares[pilar[0]]
             na_mesa, na_alma = _reto(_esc(d, apoio.ev)), _reto(_esc(d, apoio.eu))
             p = _p(pilar[1])
+            if (viga.id, pilar[0]) in self.tipicas.sem_lugar:
+                self.sem_ligacao.append(viga.nome)
+                return self.r.folga
             if not (na_mesa or na_alma) or p.forma not in ("I", "TR"):
                 self.oblicuas.append(viga.nome)
                 return self.r.folga
@@ -1027,7 +1034,7 @@ class _Montador:
         if f.trelicas or any(m.peca.eixo_a_eixo for m in f.barras):
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
                             "suportes das terças.")
-        if f.ligacoes or f.bases:
+        if f.ligacoes or f.bases or any(x.id.startswith("tipica:") for x in self.e.ligacoes_metalicas):
             f.avisos.append(SEM_RESISTENCIA)
         return f
 

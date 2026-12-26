@@ -133,7 +133,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22b4 Chapa de nó do contraventamento mais curta, com o nó no eixo da viga, e verificada: Whitmore, flambagem e soldas, com aviso na Central (D-3403 e D-3404)
 - [x] MET.22b5 Chapa de nó do contraventamento em tubo no pé do pilar, soldada também na chapa de base e livre dos chumbadores (D-3405)
 - [x] MET.22b6 Pé maior na chapa de nó soldada numa borda só, e força mínima de 45 kN nas chapas de nó (D-3406)
-- [ ] MET.22b3 Suporte de terça nas pranchas (D-3162); dois tubos que se cruzam no mesmo plano (D-3402)
+- [x] MET.22b7 Dois tubos que se cruzam no mesmo plano: um inteiro e rasgado, o outro emendado pela chapa, com verificação (D-3407)
+- [ ] MET.22b3 Suporte de terça nas pranchas (D-3162)
 - [x] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)

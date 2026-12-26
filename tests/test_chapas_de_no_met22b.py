@@ -341,7 +341,7 @@ def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso(monkeypatch):
     f = fb.fabricacao(e, p.criterios)
     assert any(a.startswith("sem a chapa de nó típica") and "B12, B13, B16, B17" in a for a in f.avisos)
     de_cima = [m.peca for m in f.barras if m.peca.funcao == "Contraventamento" and not m.peca.eixo_a_eixo]
-    assert sum(m.quantidade for m in f.barras if m.peca in de_cima) == 4 and not any(c.furos for c in de_cima)
+    assert sum(m.quantidade for m in f.barras if m.peca in de_cima) == 2 + 2 * 2 and not any(getattr(c, "furos", ()) for c in de_cima)            # num X, um tubo inteiro e as metades do outro (MET.22b7)
 
 
 def test_contraventamento_em_tubo_tem_nome_e_solda_de_obra():
@@ -359,14 +359,14 @@ def test_contraventamento_em_tubo_tem_nome_e_solda_de_obra():
     assert "TUBO RASGADO" in textos and "3 mm, 4 CORDÕES DE 135" in textos
 
 
-def test_tubos_que_se_cruzam_no_mesmo_plano_saem_no_aviso():
+def test_tubos_que_se_cruzam_no_mesmo_plano_levam_a_chapa_passante():
     p, e, *_ = _completo()
     for b in e.barras_metalicas:
         if b.funcao == "Contraventamento":
             b.perfil = "TC 88,90 × 3,00"
     f = fb.fabricacao(e, p.criterios)
-    assert not any(c.furos for c in (m.peca for m in f.barras if m.peca.funcao == "Contraventamento"))
-    assert any(a.startswith("barras que se cruzam, com o cruzamento a detalhar à parte") for a in f.avisos)
+    assert not any(getattr(c, "furos", ()) for c in (m.peca for m in f.barras if m.peca.funcao == "Contraventamento"))
+    assert not any(a.startswith("barras que se cruzam, com o cruzamento a detalhar à parte") for a in f.avisos)
 
 
 def _do_x_dos_pilares(e):

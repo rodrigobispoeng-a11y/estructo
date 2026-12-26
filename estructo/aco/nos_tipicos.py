@@ -34,12 +34,14 @@ NO_ESQUADRO = 0.3                # seno: daí para baixo `trechos_da_barra` cort
 RASANTE = 0.99                   # o mesmo na treliça baixa: até 8° a diagonal ainda se corta na face do banzo
 NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # as barras que recebem um contraventamento
 NO_SUPORTE = ("Terça", *bm.SECUNDARIAS)      # correm por cima ou por fora do perfil que as recebe
+TUBOS = ("TR", "TC")
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
 DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
 FOLGA = 0.005                    # m, de cada chapa ao plano que separa duas vizinhas, e do pé dela à ponta do perfil
 ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interferência
+SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
@@ -53,6 +55,7 @@ class Tipicos:
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
+    cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
@@ -190,7 +193,8 @@ class _Montagem:
         return replace(b, inicio=tuple(map(float, pontas[0])), fim=tuple(map(float, pontas[1])))
 
     def calcar(self, barras) -> None:
-        """No cruzamento do X, um calço da espessura das chapas de nó entre as duas barras e um parafuso que atravessa os três."""
+        """No cruzamento do X, um calço da espessura das chapas de nó entre as duas barras e um parafuso que atravessa os três; nos tubos, que
+        estão no mesmo plano, uma chapa que atravessa um deles e emenda o outro."""
         prontas = {(i, k) for _x, f in self.pares for i, k, _d in f.desvios}
         atuais = {b.id: b for b in self.e.barras_metalicas}
         for a, b in self.pares_em_x:
@@ -200,6 +204,10 @@ class _Montagem:
                 self.saida.sem_cruzamento += [a.nome, b.nome]                # presa pelo projetista, a barra fica onde ele a pôs
                 continue
             a, b, n = atuais[a.id], atuais[b.id], self.lado[a.id]
+            if all(pf.perfil(x.perfil).forma in TUBOS for x in (a, b)):
+                if not self._cruzar_tubos(a, b, n):
+                    self.saida.sem_cruzamento += [a.nome, b.nome]
+                continue
             if any(pf.perfil(x.perfil).forma not in DE_ABA for x in (a, b)) or abs(float((np.array(a.inicio) - np.array(b.inicio)) @ n)) > ALEM:
                 self.saida.sem_cruzamento += [a.nome, b.nome]
                 continue
@@ -210,6 +218,42 @@ class _Montagem:
             c.furos = []
             f.parafusar("PF1", [np.array(c.origem) + c.espessura / 2000.0 * n], -n, {"diametro": parafuso, "classe": self.r.classe})
             self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
+
+    def _cruzar_tubos(self, a, b, n) -> bool:
+        """MET.22b7: o tubo de maior área passa inteiro, rasgado, com a chapa soldada nele de fábrica; o outro para dos dois lados e entra rasgado nas pontas
+        dela, com solda de obra, como nos nós das colunas (D-3407). Falso se não couber."""
+        a, b = sorted((a, b), key=lambda q: (-pf.perfil(q.perfil).massa, _pe(q), q.id))
+        (pa_, da), (pb, db) = ((np.array(q.inicio, float), _uni(np.array(q.fim) - np.array(q.inicio))) for q in (a, b))
+        r = pb - pa_
+        eixo = np.cross(da, db)
+        sen, cos = float(np.linalg.norm(eixo)), abs(float(da @ db))
+        if sen < NO_ESQUADRO or abs(float(r @ eixo)) / sen > ENCOSTA:
+            return False
+        centro = pa_ + float(np.cross(r, db) @ eixo) / sen ** 2 * da
+        g = np.cross(n, da)
+        g = g if g @ db > 0 else -g                          # da face do contínuo para fora
+        ha, hb = 1000 * self._meia(a.id, g), 1000 * self._meia(b.id, np.cross(n, db))
+        v = lm.conferir(lm.NO, {"prender": lm.SOLDADA, "onde": ps.OBRA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
+        para = gl._acima((ha + v["folga"] + hb * cos) / sen)                         # do cruzamento à ponta do tubo que para
+        cobre = gl._acima(max(60.0, 1.5 * 2 * hb))
+        livre = [float((np.array(c) - centro) @ (z * db)) * 1000 for z in (-1, 1) for _x, f in self.pares for i, c, _z, d in f.cortes
+                 if i == b.id and float(np.array(d) @ db) * z > 0]
+        if min(livre, default=0.0) < para + cobre + SOBRA_DO_TUBO:
+            return False
+        largo, longo = hb + v["margem"], para + cobre
+        f, lado = gl.Feito(), np.cross(n, db)
+        f.chapa("CH1", centro, db, lado, [(-longo, -largo), (longo, -largo), (longo, largo), (-longo, largo)], v["espessura"], v["aco"])
+        f.cortar(b.id, centro - para / 1000 * db, centro + para / 1000 * db, db)
+        f.soldar("S1", a.id, ["CH1"], v, lados=ps.DOIS_LADOS)
+        f.soldar("SB1", "CH1", [b.id], v, v["onde"], ps.DOIS_LADOS)
+        fora = (float(g @ db), float(g @ lado))
+        f.nos.append(gl.ChapaDeNo("CH1", ((a.id, fora, ha), (a.id, (-fora[0], -fora[1]), ha)), tuple(
+            gl.PontaNaChapa(b.id, k, (0.0, 0.0), (z, 0.0), (z * para, 0.0), cobre, 2 * hb) for k, z in ((0, -1.0), (1, 1.0)))))
+        if self._vizinhas(f):
+            return False
+        self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
+        self.saida.cruzamentos.append(f)
+        return True
 
     def _calco(self, a, b, n, x: float, y: float) -> gl.Feito:
         """A chapa entre as duas barras, no esquadro com a primeira, com 2x por 2y (m) em volta de onde se cruzam os meios das faces de contato."""
@@ -259,7 +303,7 @@ class _Montagem:
         return motivo
 
     def _uma_chapa(self, apoio: str, barras, vigas, p, dividido: bool, base) -> str:
-        tubo = any(pf.perfil(b.perfil).forma in ("TR", "TC") for b in barras)
+        tubo = any(pf.perfil(b.perfil).forma in TUBOS for b in barras)
         # o tubo rasgado não tem onde parafusar: solda de obra
         v = {"prender": lm.SOLDADA, "onde": ps.OBRA} if tubo else {"quantidade": self.r.parafusos_contraventamento, "diametro": self._parafuso(barras),
                                                                   "classe": self.r.classe}
@@ -358,7 +402,7 @@ class _Montagem:
         """Os perfis da fabricação, com as barras cortadas pelas ligações típicas. Fora os que o modelo põe no eixo do apoio e a obra põe por cima ou
         por fora dele, num suporte (D-3162): atravessariam a chapa só no desenho."""
         mudam = defaultdict(list)
-        for _x, f in self.pares:
+        for f in (f for _x, f in self.pares if not any(f is q for q in self.saida.cruzamentos)):               # a emenda no meio não muda as pontas
             for i, a, _z, n in f.cortes:
                 mudam[i].append((np.array(a, float), np.array(n, float)))
         desvios = {i: np.array(d, float) for _x, f in self.pares for i, _k, d in f.desvios}

@@ -136,7 +136,8 @@ def test_cada_chapa_com_a_forca_da_barra(obra):
     p, e, port = obra
     v = ve.Verificador(p, e, port)
     r = v.resultado()
-    assert {c.perfil for c in r.chapas} == {"Ch 594,1 × 160,1 × 9,5", "Ch 472,1 × 164 × 9,5", "Ch 267,6 × 142,4 × 9,5", "Ch 352,4 × 154,9 × 9,5"}          # as da prancha
+    assert {c.perfil for c in r.chapas} == {"Ch 594,1 × 160,1 × 9,5", "Ch 472,1 × 164 × 9,5", "Ch 267,6 × 142,4 × 9,5", "Ch 352,4 × 154,9 × 9,5",
+                                           "Ch 450 × 118,9 × 9,5", "Ch 500 × 118,9 × 9,5"}          # as da prancha
     assert r.chapas and all(c.ok and c.tipo == vc.TIPO for c in r.chapas)
     for c in r.chapas:
         k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == c.elemento_id)
@@ -208,7 +209,7 @@ def test_tirante_tambem_se_verifica():
     for b in e.barras_metalicas:
         if b.funcao == "Contraventamento":
             b.funcao = "Tirante"
-    assert len(ve.verificar(p, e, portico_resolvido(p, e, "teste")).chapas) == 16
+    assert len(ve.verificar(p, e, portico_resolvido(p, e, "teste")).chapas) == 16 + 4                 # as das pontas e as dos cruzamentos (MET.22b7)
 
 
 def test_chapa_que_nao_atende_vai_para_a_central(obra, monkeypatch):

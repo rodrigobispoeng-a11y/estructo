@@ -159,10 +159,11 @@ def _entre(tabela: dict, x: float) -> tuple[float, ...]:
     return tuple(p + k * (q - p) for p, q in zip(tabela[antes], tabela[depois]))
 
 
-def arco_transversal(f_l2: float, h_l2: float) -> tuple[float, ...]:
+def arco_transversal(f_l2: float, h_l2: float, h_b: float | None = None) -> tuple[float, ...]:
     """cpe das seis partes iguais do arco, de barlavento a sotavento, com o vento perpendicular à geratriz. Linear em f/ℓ2 e em h/ℓ2.
 
-    Arco mais abatido que 1/10, sem linha na tabela: em cada parte, a maior sucção entre a linha de 1/10 e o telhado plano da Tabela 7."""
+    Arco mais abatido que 1/10, sem linha na tabela: em cada parte, a maior sucção entre a linha de 1/10 e o telhado plano da Tabela 7,
+    lido com `h_b`, a altura ÷ o menor lado da planta, quando não é h/ℓ2."""
     menor, maior = min(TABELA_15), max(TABELA_15)
     if f_l2 > maior + FOLGA:
         raise ForaDaTabela("flecha do arco acima de 1/5 do vão")
@@ -172,6 +173,6 @@ def arco_transversal(f_l2: float, h_l2: float) -> tuple[float, ...]:
     ce = _entre(TABELA_15[maior], h_l2) if k == 1.0 else tuple(
         p + k * (q - p) for p, q in zip(_entre(TABELA_15[menor], h_l2), _entre(TABELA_15[maior], h_l2)))
     if f_l2 < menor - FOLGA:
-        plano = _da_forma(DUAS_AGUAS, 0.0, h_l2)
+        plano = _da_forma(DUAS_AGUAS, 0.0, h_l2 if h_b is None else h_b)
         ce = tuple(min(c, plano[0 if n < 3 else 1]) for n, c in enumerate(ce))
     return ce

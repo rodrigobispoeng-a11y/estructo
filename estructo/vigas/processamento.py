@@ -260,7 +260,7 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
     `normais` (`pilares_nascendo.normais_do_portico`) dá a carga pela normal do pórtico enrijecido, como o TQS."""
     from estructo.analitico import pilares_nascendo as pn
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
-    if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
+    if snap.erros or not tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         return snap
 
     def de_cima(pav_id, k):
@@ -274,9 +274,10 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
 
 
 def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool:
-    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055)."""
+    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055) ou segura um tirante
+    (D-3853)."""
     from estructo.analitico import pilares_nascendo as pn
-    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
+    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia) or pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia))
 
 
 def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple | None:

@@ -41,7 +41,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "pilar_nascendo"
@@ -55,14 +55,42 @@ ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou meno
 
 def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=NASCE_EM) -> list:
     """Pilares que nascem em viga ou, IP.2 (D-1371), em laje nesta ocorrência da planta (a base do primeiro lance é
-    ela, D-590). Com «Viga» nos tipos, também os que nascem ao lado do pilar de baixo (`ao_lado_do_de_baixo`, D-3150)."""
+    ela, D-590), menos os que penduram a viga, que a apoiam (D-3853). Com «Viga» nos tipos, também os que nascem ao lado do pilar de baixo (`ao_lado_do_de_baixo`, D-3150)."""
     saida = []
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         if getattr(pilar, "nasce_em", "") not in tipos and not ("Viga" in tipos and ao_lado_do_de_baixo(edificio, pilar)):
             continue
+        if pendura_a_viga(pilar):
+            continue
         trechos = trechos_do_pilar(edificio, pilar)
         if trechos and (trechos[0].base.pavimento_id, trechos[0].base.indice) == (pavimento_id, ocorrencia):
             saida.append(pilar)
+    return saida
+
+
+def pendurado_na_viga(edificio, pavimento, pilar) -> bool:
+    """D-3853: `pilar` trabalha à tração, nasce em viga e morre nesta planta sobre uma viga dela: carrega a viga, não a
+    apoia, a não ser que uma viga da planta o declare como apoio (`Viga.apoios`). No TQS, o LDF e a grelha:
+    - OBRA-9, tirante P201: «P201» na V201 do Superior, em que nasce, com apoio na grelha; «3RP201» na V301 da Cobertura,
+      sem apoio e com a força do tirante no nó;
+    - OBRA-13, P902 «TRACAO»: «P902» na V10, com apoio; «RP902» na V206, sem apoio e sem força."""
+    if not pendura_a_viga(pilar) or pilar.morre_pavimento_id != pavimento.id or \
+            any(pilar.id in (v.apoios or ()) for v in pavimento.vigas):
+        return False
+    c = centro_da_base(edificio, pilar)
+    return c is not None and any(len(v.pontos) >= 2 and _distancia_ao_eixo([tuple(map(float, q)) for q in v.pontos], c)
+                                 <= float(v.b) / 2 + 1e-3 for v in pavimento.vigas)
+
+
+def tirantes_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list:
+    """D-3853: os tirantes que morrem nesta ocorrência da planta pendurados numa viga dela; a viga recebe a força deles."""
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    saida = []
+    for pilar in sorted(edificio.pilares, key=ordem_estavel):
+        if pilar.trabalho == TRABALHO_PILAR[3] and pav is not None and pendurado_na_viga(edificio, pav, pilar):
+            topo = trechos_do_pilar(edificio, pilar)[-1].topo
+            if (topo.pavimento_id, topo.indice) == (pavimento_id, ocorrencia):
+                saida.append(pilar)
     return saida
 
 
@@ -104,10 +132,13 @@ def carga_de_cima(projeto, edificio, pilar, resolver) -> dict[str, float]:
         snap, resultados = resolver(t.topo.pavimento_id, t.topo.indice)
         for caso, f in reacao_na_grelha(snap, resultados, pilar.id).items():
             total[caso] = total.get(caso, 0.0) + f
-    gama = som.peso_especifico(projeto, edificio)
-    pp = sum(math.prod(aco.peso_do_lance(p, gama)) for p in sol.solidos_do_pilar(edificio, pilar))
-    total["PP"] = total.get("PP", 0.0) + pp
+    total["PP"] = total.get("PP", 0.0) + _peso(projeto, edificio, pilar)
     return total
+
+
+def _peso(projeto, edificio, pilar) -> float:
+    gama = som.peso_especifico(projeto, edificio)
+    return sum(math.prod(aco.peso_do_lance(p, gama)) for p in sol.solidos_do_pilar(edificio, pilar))
 
 
 def centro_da_base(edificio, pilar) -> tuple[float, float] | None:
@@ -173,7 +204,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     if next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0):
         return snap                                   # K.9a2: o pilar nasce no nível da planta
     pilares = nascendo_na_planta(edificio, pavimento_id, ocorrencia, tipos)
-    if not pilares:
+    tirantes = tirantes_na_planta(edificio, pavimento_id, ocorrencia) if "Viga" in tipos else []            # D-3853
+    if not pilares and not tirantes:
         return snap
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) / 2 for v in pav.vigas}
@@ -183,7 +215,11 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     casos = {c.id for c in snap.casos}
     novas, diag = [], []
     pelo_portico = pela_normal_do_portico(projeto, edificio) and not pela_descida
-    for pilar in pilares:
+    for pilar in (*pilares, *tirantes):
+        if pilar in tirantes and not (pelo_portico and normais and pilar.id in normais):
+            diag.append(ct.Diagnostico("aviso", "K4-TIRANTE-SEM-PORTICO", f"{pilar.nome}: sem o pórtico resolvido, a força do "
+                                       "tirante não entra na viga que o segura; só o pórtico tem os esforços dela (D-3853)", pilar.id))
+            continue
         c = centro_da_base(edificio, pilar)
         if c is None:
             continue
@@ -207,7 +243,10 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         _d, bid, pos, p3 = min(perto)
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1, MOTIVO),)
         partes = []
-        if pelo_portico and normais and pilar.id in normais:
+        if pilar in tirantes:                      # a tração do topo: a da base mais o peso do tirante (D-3853)
+            cargas, regra = {caso: -n for caso, n in normais[pilar.id].items()}, "tração do tirante no pórtico (D-3853)"
+            cargas["PP"] = cargas.get("PP", 0.0) + _peso(projeto, edificio, pilar)
+        elif pelo_portico and normais and pilar.id in normais:
             cargas, regra = normais[pilar.id], ("normal do pórtico (D-1371)" if em_laje else
                                                 "normal do pórtico com a transição enrijecida (S.13c, D-1055)")
             for caso in sorted(casos - set(cargas)):

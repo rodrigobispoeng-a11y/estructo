@@ -35,7 +35,7 @@ from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.analitico import rampas
 from estructo.analitico import secao_peca as peca
-from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
+from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo, pendurado_na_viga
 from estructo.fundacoes import kv_nspt
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
@@ -45,8 +45,8 @@ from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
-                                       plantas_do_pilar, trecho_em, trechos_ao_longo, trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
+                                       pendura_a_viga, plantas_do_pilar, so_compatibiliza, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_do_pilar, fck_final_da_peca
 
@@ -2073,7 +2073,8 @@ class _Gerador:
         # viga se apoia nesta não partem o vão (revisão do K.2b)
         # o pilar que nasce na viga (transição) é carga para ela, não apoio
         # D-3151 (OBRA-13, V207): nem o pilar de compatibilização que morre nela, como na grelha (D-3133)
-        sup = [e for e in fundidas if (e.tipo == "pilar" and not self.transicao(e) and not self.compatibiliza_e_morre(e))
+        sup = [e for e in fundidas if (e.tipo == "pilar" and not self.compatibiliza_e_morre(e)
+                                         and (not self.transicao(e) or pendura_a_viga(self.pilares_por_id[e.pilar_id])))
                or e.apoio_viga]
         apoios = [((e.s0 + e.s1) / 2) for e in sup]
         inicio, fim_viga = fundidas[0].s0, fundidas[-1].s1
@@ -2349,12 +2350,13 @@ class _Gerador:
         return saida
 
     def compatibiliza_e_morre(self, est) -> bool:
-        """D-3133: a estação é de um pilar de compatibilização que morre nesta ocorrência da planta. No nível auxiliar ele só passa, e
-        a grelha do nível apoia nele."""
+        """D-3133: a estação é de um pilar de compatibilização (D-3853: ou de tração) que morre nesta ocorrência da planta
+        sem apoiá-la, como na grelha. No nível auxiliar ele só passa, e a grelha do nível apoia nele."""
         if self._nivel:
             return False
         pilar = self.pilares_por_id.get(est.pilar_id)
-        if pilar is None or pilar.trabalho != TRABALHO_PILAR[2]:
+        pav = next((p for p in self.ed.pavimentos if p.id == self._pav_id), None)
+        if pilar is None or pav is None or not (so_compatibiliza(pav, pilar) or pendurado_na_viga(self.ed, pav, pilar)):
             return False
         trechos = trechos_do_pilar(self.ed, pilar)
         return bool(trechos) and (trechos[-1].topo.pavimento_id, trechos[-1].topo.indice) == (self._pav_id, self._ocorrencia)

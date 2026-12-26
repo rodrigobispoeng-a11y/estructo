@@ -926,16 +926,34 @@ def _geometria_da_planta(edificio, pav, ocorrencia) -> dict:
             lajes.append((laje.id, [tuple(map(float, q)) for q in r.contorno]))
     # VI.10b10 (D-1750): as duas seções do pilar no nível (a que sobe primeiro, como antes)
     pilares = [(k, v) for k, polis in sorted(_secoes_dos_pilares(edificio, pav.id).items()) for v in polis]
-    return {"pilares": pilares, "vigas": vigas, "lajes": lajes}
+    return {"pilares": pilares, "vigas": vigas, "lajes": lajes, "nascem": _nascem_em_viga(edificio, pav, ocorrencia)}
+
+
+def _nascem_em_viga(edificio, pav, ocorrencia) -> set[str]:
+    """D-3851: os pilares sem lance chegando a esta ocorrência da planta e com um lance saindo dela, nascidos em viga."""
+    from estructo.modelo.elementos import lances_no_nivel
+    saida = set()
+    for p in edificio.pilares:
+        if p.nasce_em == "Viga" and p.nasce_pavimento_id == pav.id and not getattr(p, "apoio_na_planta", False):
+            chega, sobe = lances_no_nivel(edificio, p, pav.id, ocorrencia)
+            if chega is None and sobe is not None:
+                saida.add(p.id)
+    return saida
 
 
 def _quem_recebe(edificio, pav, ponto, ocorrencia, geometria=None):
     """D-461: ("Pilar", id) se o ponto cai na seção de um pilar; ("Viga", id) se a menos de meia largura do eixo de uma
-    viga; ("Laje", id) se dentro de uma laje; (None, "") fora de tudo."""
+    viga; ("Laje", id) se dentro de uma laje; (None, "") fora de tudo.
+
+    D-3851 (OBRA-9, tirante que nasce em viga com 37,9 kN em cima; FOR0001.POR do TQS V25): no pé do pilar que nasce em
+    viga nenhum lance chega para levar a carga, e quem a recebe é a viga. Sem viga sob o ponto, segue a D-1454."""
     g = geometria or _geometria_da_planta(edificio, pav, ocorrencia)
+    no_pe = None
     for pid, poli in g["pilares"]:
         if pg.ponto_no_poligono(ponto, poli) != pg.FORA:
-            return "Pilar", pid
+            if pid not in g["nascem"]:
+                return "Pilar", pid
+            no_pe = no_pe or pid
     melhor = None
     for vid, pts, b in g["vigas"]:
         for a, c in zip(pts, pts[1:]):
@@ -944,6 +962,8 @@ def _quem_recebe(edificio, pav, ponto, ocorrencia, geometria=None):
                 melhor = (d, vid)
     if melhor is not None:
         return "Viga", melhor[1]
+    if no_pe is not None:
+        return "Pilar", no_pe
     for lid, contorno in g["lajes"]:
         if pg.ponto_no_poligono(ponto, contorno) != pg.FORA:
             return "Laje", lid

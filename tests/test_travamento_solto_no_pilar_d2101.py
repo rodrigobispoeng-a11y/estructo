@@ -8,7 +8,7 @@ a linha). Na R02 o P11 tem a mesma geometria e o mesmo fim solto. Onde um eixo d
 (OBRA-10 P15, OBRA-3 P12, OBRA-13 P9 e P902) ou não há viga paralela do outro lado (OBRA-3 P23), o TQS apoia a nervura;
 do lado maior da viga paralela ele atravessa o pilar (OBRA-3 P19, D-1976).
 
-Regra (critério `grelha_travamento_solto_no_pilar`, 1 por padrão): a nervura de travamento que chega à face do pilar
+Regra (critério `grelha_travamento_solto_no_pilar` em 1; o padrão é 2, D-3855): a nervura de travamento que chega à face do pilar
 sem viga que a corte dentro dele e que, do outro lado, correria na faixa de uma viga paralela do lado de coordenada
 menor do eixo acaba ali solta (sem vínculo, sem barra ao centroide).
 
@@ -71,13 +71,23 @@ def _vinculado(s, no):
 
 
 def test_travamento_acaba_solto_na_face_do_pilar():
-    s = _caso()
+    s = _caso(regra=1.0)
     assert s.erros == []
     t = _trechos(s, 1.30)
     assert t[0][0] == 0.0 and t[-1][1] == 1.05                       # do eixo da V1 à face do P5, nada além dele
     no = _no(s, 1.30, 1.05)
     assert no is not None and not _vinculado(s, no)
     assert len([b for b in s.barras if no.id in (b.no_i, b.no_j)]) == 1  # ponta solta, sem barra ao centroide
+
+
+def test_por_padrao_vai_por_barra_rigida_ao_centro_do_pilar():
+    # D-3855 (OBRA-9 remontada, FOR0005M.GRE do TQS V25, barras 2654 e 2657 e nó 1655): Z preso no centro do P5
+    s = _caso()
+    assert s.erros == []
+    no, centro = _no(s, 1.30, 1.05), _no(s, XA, 1.20)
+    assert no is not None and not _vinculado(s, no) and centro is not None
+    assert any({no.id, centro.id} == {b.no_i, b.no_j} for b in s.barras)
+    assert any(v.no == centro.id and v.restricoes[2] for v in s.vinculos)
 
 
 def test_sem_a_regra_o_pilar_apoia_o_travamento():

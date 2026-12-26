@@ -158,3 +158,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   com ok visual
 - [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, e a torção do guarda-corpo no apoio (D-3639)
 - [ ] AS.5d Escada metálica: chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
+- [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

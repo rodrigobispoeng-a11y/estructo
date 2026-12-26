@@ -26,6 +26,7 @@ from scipy.sparse.linalg import LinearOperator, eigsh, splu
 from estructo.aco import barra_carregada as bc
 from estructo.aco import caixao_dobrado as cx
 from estructo.aco import dobrados as do
+from estructo.aco import cantoneira_dupla as cd
 from estructo.aco import ligacoes as lg
 from estructo.aco import perfil_malha as pm
 from estructo.aco import terca_continua as tc
@@ -53,7 +54,7 @@ MAIOR_FATOR = 3.0                                           # a subida da carga 
 ESCOOU, NAO_EQUILIBROU, FOLGA = "Deformação plástica no limite de 5 %", "Perda de estabilidade", "Folga maior que três vezes"
 DESLOCOU = "Deslocamento de 1/25 do vão"
 MAXIMO_DA_CONTINUA = range(6000, 15001, 1000)               # elementos: o menor que não alonga demais a malha
-CHAPA_DE_LIGACAO = 0.06                                     # comprimento da chapa entre as duas cantoneiras (m)
+CHAPA_DE_LIGACAO = cd.CHAPA / 1000                                     # comprimento da chapa entre as duas cantoneiras (m)
 
 
 class Cancelado(Exception):
@@ -71,6 +72,8 @@ class Opcoes:
     perna: float = 0.0                                      # mm, do filete entre a alma e as mesas (dos dois lados); 0: não verifica
     eletrodo: str = "E70"
     cordao: float = 0.05                                    # m, de cada cordão intermitente do caixão
+    parafuso: float = 0.0                                   # mm, o de cada ligação da dupla cantoneira; 0: soldada, se houver `perna`
+    classe: str = "ASTM A325"
 
 
 @dataclass(frozen=True)
@@ -90,15 +93,38 @@ class Colapso:
     plastica: np.ndarray = field(repr=False)                # (m,), deformação plástica
     historico: tuple[tuple[float, float], ...] = ()         # (fator já com γ, maior deslocamento em m)
     imperfeicao: tuple[str, ...] = ()
-    juntas: tuple[np.ndarray, ...] = field(default=(), repr=False)     # `forcas_na_junta` por vez a carga, no caixão torto para cada lado
+    juntas: tuple[np.ndarray, ...] = field(default=(), repr=False)     # `forcas_na_junta` ou `forcas_nas_ligacoes` por vez a carga, com a barra torta para cada lado
 
     @property
     def aproveitamento(self) -> float:
         return 1 / self.fator if self.fator > 0 else math.inf
 
 
+class _Conferida:
+    conferencias: tuple[lg.Conferencia, ...]
+
+    @property
+    def pela_forca(self) -> float:
+        """Sem as medidas construtivas, que não dependem da carga."""
+        return max((c.aproveitamento for c in self.conferencias if c.unidade != "mm"), default=0.0)
+
+    @property
+    def aproveitamento(self) -> float:
+        return max((c.aproveitamento for c in self.conferencias), default=0.0)
+
+
 @dataclass(frozen=True)
-class Solda:
+class Ligacao(_Conferida):
+    """A ligação mais carregada das que unem as duas cantoneiras no vão."""
+    combinacao: str
+    x: float
+    forcas: cd.Forcas
+    minima: bool = False                                    # a força ao longo é a da barra comprimida torta de lado, maior que a da malha
+    conferencias: tuple[lg.Conferencia, ...] = ()
+
+
+@dataclass(frozen=True)
+class Solda(_Conferida):
     """O ponto mais carregado do cordão entre a alma e uma mesa, com as forças por metro de barra dos dois filetes juntos (kN/m), ou o de uma
     junta do caixão, por metro de cordão."""
     mesa: str
@@ -109,15 +135,6 @@ class Solda:
     lateral: float                                          # fora do plano da alma
     momento: float                                          # kN·m/m, que dobra a alma
     conferencias: tuple[lg.Conferencia, ...] = ()
-
-    @property
-    def pela_forca(self) -> float:
-        """Sem a perna mínima, que não depende da carga."""
-        return max((c.aproveitamento for c in self.conferencias if c.unidade != "mm"), default=0.0)
-
-    @property
-    def aproveitamento(self) -> float:
-        return max((c.aproveitamento for c in self.conferencias), default=0.0)
 
 
 @dataclass
@@ -144,6 +161,7 @@ class ResultadoMEF:
     combinacoes: list[Combinacao]
     soldas: list[Solda]
     avisos: list[str]
+    ligacao: Ligacao | None = None                          # da dupla cantoneira
 
     @property
     def fy(self) -> float:
@@ -158,7 +176,7 @@ class ResultadoMEF:
     @property
     def ok(self) -> bool:
         com = [c for c in self.combinacoes if c.colapso]
-        return bool(com) and all(c.colapso.fator >= 1 for c in com) and all(s.aproveitamento <= 1 + 1e-9 for s in self.soldas)
+        return bool(com) and all(c.colapso.fator >= 1 for c in com) and all(s.aproveitamento <= 1 + 1e-9 for s in (*self.soldas, *((self.ligacao,) if self.ligacao else ())))
 
 
 # ------------------------------------------------------------------------------------------------ modelo
@@ -620,7 +638,7 @@ class Modelo:
 
     # -------------------------------------------------------------------------------------------- colapso
     def gama(self, fatores: dict[str, float]) -> float:
-        n = self.d.permanente.n * fatores.get(bc.G, 0) + self.d.variavel.n * fatores.get(bc.Q, 0) + self.d.vento.n * fatores.get(bc.V, 0)
+        n = self.axial(fatores)
         return do.GAMA_COMPRESSAO if do.e_dobrada(self.secao) and n > 1e-6 else GAMA_A1
 
     def tensao_residual(self) -> np.ndarray | None:
@@ -635,6 +653,10 @@ class Modelo:
             mesa = meia > 0
             saida[:, g] = np.where(mesa, fr * (1 - 2 * y / np.where(mesa, meia, 1.0)), 0.0)[m.tira]
         return saida                                                              # em cada mesa a soma já é zero: a alma fica sem tensão
+
+    def axial(self, fatores: dict[str, float]) -> float:
+        """kN, compressão positiva."""
+        return self.d.permanente.n * fatores.get(bc.G, 0) + self.d.variavel.n * fatores.get(bc.Q, 0) + self.d.vento.n * fatores.get(bc.V, 0)
 
     def lado_importa(self, forma: np.ndarray, fatores: dict[str, float]) -> bool:
         """Se a barra torta para um lado resiste diferente da torta para o outro. Não, quando a seção, a carga e o modo são simétricos."""
@@ -746,7 +768,10 @@ class Modelo:
         est, _, s = bom
         t = np.sqrt(np.maximum(s[..., 0] ** 2 - s[..., 0] * s[..., 1] + s[..., 1] ** 2 + 3 * s[..., 2] ** 2, 0.0))
         tensao = np.where(self.solta, 0.0, t[:, :, -2:].max(axis=(1, 2)) / 1000)
-        juntas = (self.forcas_na_junta(u, casca.avaliar(u, False)[0]) / P,) if self.e_caixao and P > 0 else ()
+        juntas = ()
+        if self.guarda_juntas and P > 0:
+            q = casca.avaliar(u, False)[0]
+            juntas = ((self.forcas_na_junta(u, q) if self.e_caixao else self.forcas_nas_ligacoes(u, q)) / P,)
         return Colapso(P / gama, gama, parada, u.reshape(-1, 6), tensao, est.alfa[:, :, -2:].max(axis=(1, 2)), tuple((a / gama, b) for a, b in hist), notas, juntas)
 
     def _rolagens(self, f: np.ndarray) -> list[Rolagem]:
@@ -771,7 +796,7 @@ class Modelo:
             return self.colapso(f, modos, primeiro, gama, avanco=avanco, glob=glob)
         outro = {"lado": -1} if lado else {"onda": -1}
         comum = {"f": f, "modos": modos, "primeiro": primeiro, "gama": gama, "glob": glob}
-        if ajudante is not None and not self.e_caixao:                            # no caixão, a força nas juntas sai na carga em que o outro lado para
+        if ajudante is not None and not self.guarda_juntas:                       # a força nas juntas sai na carga em que o outro lado para
             pior = ajudante.os_dois(self.colapso, comum, comum | outro, avanco)
             if pior is not None:
                 return pior
@@ -795,6 +820,57 @@ class Modelo:
     @property
     def e_caixao(self) -> bool:
         return self.secao.forma in do.CAIXAS
+
+    @property
+    def confere_ligacoes(self) -> bool:
+        return self.secao.forma == "2L" and (self.op.parafuso > 0 or self.op.perna > 0 and self.secao.folga > 0) and len(self.malha.ligados) > 2
+
+    @property
+    def guarda_juntas(self) -> bool:
+        return self.e_caixao or self.confere_ligacoes
+
+    def forcas_nas_ligacoes(self, u: np.ndarray, f: np.ndarray | None = None) -> np.ndarray:
+        """(ligações do vão, 6): forças e momentos que passam pela chapa de cada ligação da dupla cantoneira, no meio dela e no plano da aba. As das
+        pontas ficam fora: são as da chapa do nó. `f` como em `forcas_na_junta`; `u` são os deslocamentos em que essas forças estão."""
+        m = self.malha
+        x = m.nos + u.reshape(-1, 6)[:, :3] * (f is not None)
+        chapa = np.flatnonzero(m.de_ligacao[m.tira])
+        centro, saida = m.nos[m.quads[chapa], 0].mean(axis=1), []
+        for a, b in m.ligados[1:-1]:
+            e = chapa[(centro > a) & (centro < b)]
+            fe = (np.einsum("mij,mj->mi", self.ke[e], u[self.gl[e]]) if f is None else f[e]).reshape(-1, 4, 6)[:, :2]        # do lado de y negativo
+            onde = x[m.quads[e, :2]]
+            q = fe[..., :3]
+            momento = (fe[..., 3:] + np.cross(onde - onde.mean(axis=(0, 1)), q)).sum(axis=(0, 1))
+            saida.append(np.concatenate([q.sum(axis=(0, 1)) * (1, -1, 1), momento]))
+        return np.array(saida).reshape(-1, 6)
+
+    def forca_minima_na_ligacao(self, fatores: dict[str, float]) -> float:
+        """kN ao longo da barra. A malha só entorta a barra no modo que governa; se ela flamba no plano das abas verticais, as chapas quase não
+        trabalham. A barra comprimida torta de lado de L/500 (EN 1993-1-1, 6.4.1) dá o cortante V = π·M/L, e cada chapa junta V·Q/I no espaçamento."""
+        s, m = self.secao, self.malha
+        n = self.axial(fatores)
+        if n <= 0:
+            return 0.0
+        L = self.d.comprimentos_de_flambagem[1]
+        critica = math.pi ** 2 * 1000 * E * s.iy / L ** 2
+        cortante = math.pi / L * n * L / 500 / max(1 - n / critica, 0.1)
+        a, y = m.larguras * m.t * ~m.de_ligacao, m.sec[m.tiras, 0].mean(axis=1)
+        return cortante * float((a * y)[y > 0].sum()) / s.iy * self.comprimento / (len(m.ligados) - 1)
+
+    def ligacao(self, nome: str, q: np.ndarray, fatores: dict[str, float]) -> Ligacao:
+        """A mais carregada das ligações do vão."""
+        s, op, menor = self.secao, self.op, self.forca_minima_na_ligacao(fatores)
+        aba, t, folga = 1000 * s.h, 1000 * s.tw, 1000 * s.folga
+        casos = []
+        for (a, b), v in zip(self.malha.ligados[1:-1], q):
+            f = cd.Forcas(*v.tolist())
+            if minima := abs(f.longitudinal) < menor:                             # a chapa passa a força de uma aba para a outra: gira com ela
+                f = replace(f, longitudinal=menor, mz=max(abs(f.mz), menor * (s.folga + s.tw) / 2))
+            c = (cd.conferir_parafuso(f, op.parafuso, op.classe, aba, t, folga, self.aco, not self.d.aperto_normal) if op.parafuso else
+                 cd.conferir_solda(f, op.perna, op.eletrodo, aba, t, folga, self.aco))
+            casos.append(Ligacao(nome, (a + b) / 2, f, minima, c))
+        return max(casos, key=lambda k: k.pela_forca)
 
     def forcas_na_junta(self, u: np.ndarray, f: np.ndarray | None = None) -> np.ndarray:
         """(2 juntas, seções, 4): o que um perfil do caixão passa ao outro em cada seção, ao longo da barra, na lateral e na vertical (kN), e o momento
@@ -995,7 +1071,13 @@ def _verificar(d, op, colapsos: int, avanco, cancelar, ajudante: Ajudante) -> Re
             avanco(texto, feito)
     passo("Montando a malha", 0.02)
     mod = Modelo(d, op)
-    combos, soldas = [], {}
+    combos, soldas, ligacao = [], {}, None
+
+    def ligar(nome: str, q: np.ndarray, c: dict[str, float]) -> None:
+        nonlocal ligacao
+        nova = mod.ligacao(nome, q, c)
+        if ligacao is None or nova.pela_forca > ligacao.pela_forca:
+            ligacao = nova
 
     def guardar(novas: list[Solda]) -> None:
         for s in novas:
@@ -1011,6 +1093,8 @@ def _verificar(d, op, colapsos: int, avanco, cancelar, ajudante: Ajudante) -> Re
         e = mod.esforcos(u)
         combos.append(Combinacao(nome, c, u.reshape(-1, 6), mod.von_mises(e), mod.flambagem(e)))
         guardar(mod.soldas(nome, u))
+        if mod.confere_ligacoes:
+            ligar(nome, mod.forcas_nas_ligacoes(u), c)
     fy = mod.aco.fy
     ordem = sorted(combos, key=lambda c: _estimativa(c, fy) / mod.gama(c.fatores))
     razao = None
@@ -1024,10 +1108,13 @@ def _verificar(d, op, colapsos: int, avanco, cancelar, ajudante: Ajudante) -> Re
         c.colapso = mod.pior_colapso(c.fatores, mod.esforcos(c.u.ravel()), c.modos, estimado, avanco=lambda p, c=c, k=k, base=base, alvo=alvo: passo(
             f"Colapso: {c.nome}", base + 0.5 ** (k + 1) * 0.5 * min(p / alvo, 0.98)), ajudante=ajudante)
         for q in c.colapso.juntas:                                                # a barra torta também carrega a junta
-            guardar(mod.soldas_do_caixao(c.nome, q))
+            if mod.e_caixao:
+                guardar(mod.soldas_do_caixao(c.nome, q))
+            else:
+                ligar(c.nome, q, c.fatores)
         r = c.colapso.fator * c.colapso.gama / estimado
         razao = r if razao is None else min(razao, r)
-    return ResultadoMEF(d, mod.op, mod.secao, mod.aco, mod.malha, combos, list(soldas.values()), _avisos(mod))
+    return ResultadoMEF(d, mod.op, mod.secao, mod.aco, mod.malha, combos, list(soldas.values()), _avisos(mod), ligacao)
 
 
 def _estimativa(c: Combinacao, fy: float) -> float:
@@ -1044,7 +1131,11 @@ def _avisos(m: Modelo) -> list[str]:
     virgula = lambda v, casas=2: f"{v:.{casas}f}".replace(".", ",")          # noqa: E731
     if s.forma == "2L":
         n = len(m.malha.ligados) - 2
-        a.append(f"Cantoneiras ligadas nas pontas e em {n} {'ponto' if n == 1 else 'pontos'} do vão, sem folga nos furos. As ligações não são verificadas.")
+        a.append(f"Cantoneiras ligadas nas pontas e em {n} {'ponto' if n == 1 else 'pontos'} do vão. As das pontas são as da chapa do nó: verifique-as na ligação.")
+        if m.confere_ligacoes and m.op.parafuso and d.aperto_normal:
+            a.append("Parafusos sem protensão: a folga dos furos não está no colapso, que fica um pouco alto. A conta da norma considera a folga.")
+        if n and not m.confere_ligacoes:
+            a.append("As ligações do vão não são verificadas" + (": sem chapa entre as cantoneiras não há onde soldar." if m.op.perna and not s.folga else "."))
     if m.e_caixao:
         if len(m.malha.ligados) > 1:
             a.append(f"Cordões de {1000 * m.op.cordao:.0f} mm a cada {1000 * m.entre_cordoes:.0f} mm no máximo, de eixo a eixo, e solda contínua em "
@@ -1052,7 +1143,7 @@ def _avisos(m: Modelo) -> list[str]:
         if s.tw > cx.T_MAXIMA_DA_SOLDA:
             a.append("A solda do caixão não é verificada com chapa acima de 4,75 mm (NBR 14762, 10.2.1).")
     if m.terca:
-        a.append(f"Linha inteira de {d.numero_vaos} vãos. No transpasse os dois perfis trabalham juntos, sem verificar os parafusos.")
+        a.append(f"Linha inteira de {d.numero_vaos} vãos. No transpasse os dois perfis trabalham juntos; os parafusos são verificados na calculadora.")
     if m.tem_p and d.apoio_p:
         a.append(f"A carga concentrada assenta em {virgula(1000 * d.apoio_p, 0)} mm da mesa: o enrugamento da alma está no colapso.")
     if d.apoio and m.apoios:

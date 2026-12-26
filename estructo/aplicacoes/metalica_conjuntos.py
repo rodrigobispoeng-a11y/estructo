@@ -844,6 +844,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for x, y, d in c.furos:
         furo(f, f.p((x, y)), d)
         oc.caixa(*f.p((x - d / 2, y - d / 2)), *f.p((x + d / 2, y + d / 2)))
+    if da_dobra := getattr(c, "linha_de_dobra", ()):
+        _tracejar(f, N_OCULTA, *map(f.p, da_dobra), mv.TRACO_CURTO)
+        oc.reta(*map(f.p, da_dobra))
     L, H = c.largura, c.altura
     alto, larg = f.p((0, H))[1], f.p((L, 0))[0]
 

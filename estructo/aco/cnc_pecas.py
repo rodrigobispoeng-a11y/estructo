@@ -490,9 +490,9 @@ def _tubo_redondo(marca: str, q: pf.Perfil, aco: str, corpo, furos) -> tuple[Pec
 
 
 # --- chapas -------------------------------------------------------------------------------------------------------------
-def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
+def da_chapa(marca: str, c, parte=None, cheia: bool = False) -> tuple[PecaCNC, list[str]]:
     """(a peça, o que não coube no arquivo). `c`: `pecas_exatas.ChapaExata` ou `fabricacao.Chapa`; `parte`: o corpo dela, quando há, de onde saem
-    os chanfros de solda. A dobrada sai desenvolvida."""
+    os chanfros de solda. A dobrada sai desenvolvida. `cheia`: já se sabe que a dobrada não tem rasgo nem recorte."""
     from shapely.affinity import translate
     from shapely.geometry import Polygon
     marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()))
@@ -505,7 +505,7 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     avisos, chanfro = [], None
     furos = [(x, y, d) for x, y, d in c.furos]
     if dobrada:
-        if parte is None or not _dobra_cheia(parte):
+        if not cheia and (parte is None or not _dobra_cheia(parte)):
             raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
         avisos.append("dobrada: sai desenvolvida, sem as linhas de dobra")
     if parte is not None and len(parte.furos) > len(furos):

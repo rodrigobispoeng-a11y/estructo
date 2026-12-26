@@ -28,6 +28,12 @@ def parametros(c, parafuso) -> dict:
     return {**lgm.padroes(lgm.CANTONEIRA), **{k: round(1000 * x, 3) for k, x in medidas.items()}, "aco": c.aco.nome, "diametro": _diametro(1000 * d), "classe": classe}
 
 
+def _fica_fora(r: Importacao, x, motivo: str, ja: dict) -> None:
+    if (x.nome, motivo) not in r.fora:
+        r.fora.append((x.nome, motivo))
+    r.antigas += [m.nome for q, a, _c in x.lugares if (m := ja.get((q, a))) is not None and m.tipo == lgm.CANTONEIRA]
+
+
 def importar(edificio, resultado) -> Importacao:
     """`resultado`: o `ResultadoMetalicas` do modelo de agora."""
     from estructo.modelo import comandos as cm
@@ -36,12 +42,12 @@ def importar(edificio, resultado) -> Importacao:
     ja = {tuple(m.pecas[:2]): m for m in edificio.ligacoes_metalicas if m.tipo in lgm.DE_PONTA}
     for x in resultado.ligacoes:
         if not x.lugares or not x.ok:
-            r.fora.append((x.nome, x.motivo or NAO_ATENDE))
+            _fica_fora(r, x, x.motivo or NAO_ATENDE, ja)
             continue
         try:
             contas = [parametros(c, x.parafuso) for _p, _a, c in x.lugares]
         except NaoVaiAo3D as erro:
-            r.fora.append((x.nome, str(erro)))
+            _fica_fora(r, x, str(erro), ja)
             continue
         for (peca, apoio, _c), v in zip(x.lugares, contas, strict=True):
             m = ja.get((peca, apoio))

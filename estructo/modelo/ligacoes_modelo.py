@@ -446,6 +446,21 @@ def ajustar_ligacoes(edificio, dif):
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
 
 
+def refazer_no_espelho(edificio, dif):
+    """AS.9u4: o perfil U espelhado continua aberto para o mesmo lado da linha dele, e a cantoneira nas almas se refaz por ele.
+    A aba na peça volta a ser a automática, porque o apoio passa a mostrar o outro lado."""
+    alvo = {e.id for e in (*dif.criados, *dif.alterados) if getattr(e.objeto or e.depois, "tipo", "") == CANTONEIRA}
+    if not alvo:
+        return dif
+    from estructo.modelo import comandos as cm
+    depois = _depois(edificio, dif)
+    quais = [copy.deepcopy(x) for x in depois.ligacoes_metalicas if x.id in alvo]
+    for x in quais:
+        x.parametros["aba_peca"] = None
+    extra = _refeitas(depois, quais)
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra)) if any(extra) else dif
+
+
 def refazer(edificio, ids, descricao: str = "Refazer ligações"):
     """A diferença que refaz as ligações destas peças com o edifício como está; None quando nada muda. É para quem altera a peça sem passar por
     `ajustar_ligacoes`."""

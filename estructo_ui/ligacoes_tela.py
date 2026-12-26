@@ -21,6 +21,8 @@ SO_MACRO = "Use a macro da barra «Ligações», sem cálculo"
 def _de_fora(partes: list[str], r) -> None:
     if r.fora:
         partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
+    if r.antigas:
+        partes.append(f"No 3D continuam, de um cálculo anterior: {', '.join(r.antigas[:6])}" + (f" e mais {len(r.antigas) - 6}" if len(r.antigas) > 6 else "") + ". Apague ou corrija.")
 
 
 class ControleLigacoes(QObject):

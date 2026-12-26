@@ -62,6 +62,7 @@ class ChapaExata:
     prefixo: str = "CH"
     chanfros: tuple = ()
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
+    linha_de_dobra: tuple = ()               # as duas pontas dela no desenvolvimento, quando se sabe (a das chapas do modelo)
 
     @property
     def area(self) -> float:

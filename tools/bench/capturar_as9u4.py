@@ -99,6 +99,6 @@ if __name__ == "__main__":
     quadros[-1].save(os.path.join(saida, "AS.9u4-3d-vao.png"))
     for d in md.documentos(e, p.criterios)[0]:
         if d.nome in FOLHAS:
-            saida_folha.exportar_pdf_documento(d, os.path.join(saida, f"AS.9u4-{d.nome}.pdf"))
+            saida_folha.exportar_pdf_documento(d, os.path.join(saida, f"AS.9u4-{d.nome}.pdf"), margem=25.0)
     sys.stdout.flush()
     os._exit(0)

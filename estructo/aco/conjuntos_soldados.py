@@ -85,6 +85,8 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     furos = [(1000 * k * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
     if c.aba:                                                # o comprimento aberto é o do meio da espessura, com a dobra em canto vivo
         furos += [(k * (c.espessura - 1000 * x), 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c.outra_aba)]
+    ys, meio = [y for _x, y in pontos], k * c.espessura / 2                       # a dobra fica no meio do canto
+    linha = [(meio, min(ys)), (meio, max(ys))] if c.aba else []
     melhor = None
     for espelho in (1.0,) if c.aba else (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
@@ -103,11 +105,17 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             contorno = [_dec(x - x0, y - y0) for x, y in ks]
             k = contorno.index(min(contorno))
             os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in fs for gx, gy in [girar(x, y)]))
-            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
+            a_dobra = tuple(sorted(_dec(gx - x0, gy - y0) for x, y in linha for gx, gy in [girar(x, y)]))
+            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos, a_dobra)
             if melhor is None or chave < melhor[0]:
                 melhor = (chave, a, b)
-    (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, dobra=_secao_da_dobra(c), prefixo=PREFIXO_DA_CHAPA)
+    (_area, _deitada, contorno, os_furos, a_dobra), a, b = melhor
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, dobra=_secao_da_dobra(c), prefixo=PREFIXO_DA_CHAPA,
+                          linha_de_dobra=a_dobra)
+
+
+def _abas(c: ps.ChapaMetalica) -> tuple:
+    return (c, c.outra_aba) if c.aba else (c,)
 
 
 def _secao_da_dobra(c: ps.ChapaMetalica) -> tuple:
@@ -292,10 +300,10 @@ class Montagem:
         na_trelica = [da_trelica[i] for i in self.furos if i in da_trelica]
         if na_trelica:
             f.avisos.append("parafusos em barras de treliça, contados e sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
-        na_borda = [c.nome for c in self.e.chapas_metalicas if pa.furos_na_borda(self.e, c)]
+        na_borda = [c.nome for c in self.e.chapas_metalicas if any(pa.furos_na_borda(self.e, x) for x in _abas(c))]
         if na_borda:
             f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
-        inclinados += [c.nome for c in self.e.chapas_metalicas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
+        inclinados += [c.nome for c in self.e.chapas_metalicas if len(self.furos.get(c.id, ())) > sum(len(pa.furos_dos_parafusos(self.e, x)) for x in _abas(c))]
         if soltos:
             f.avisos.append("parafusos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:

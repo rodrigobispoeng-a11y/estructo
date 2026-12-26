@@ -134,7 +134,34 @@ def test_a_que_nao_atende_fica_de_fora_com_o_motivo(obra):
     _q, limpo, _t, _v = _com_vao(VAO)
     ruim = SimpleNamespace(ligacoes=[SimpleNamespace(nome=x.nome, ok=False, motivo="", lugares=x.lugares, parafuso=x.parafuso) for x in resultado.ligacoes])
     r = ic.importar(limpo, ruim)
-    assert r.diferenca is None and r.fora == [(x.nome, ic.NAO_ATENDE) for x in resultado.ligacoes]
+    assert r.diferenca is None and r.fora == [(nome, ic.NAO_ATENDE) for nome in dict.fromkeys(x.nome for x in resultado.ligacoes)]
+
+
+def test_a_que_deixou_de_atender_e_dita_pelo_nome(obra):
+    _p, e, _c, resultado, _i = obra
+    ruim = SimpleNamespace(ligacoes=[SimpleNamespace(nome=x.nome, ok=False, motivo="", lugares=x.lugares, parafuso=x.parafuso) for x in resultado.ligacoes])
+    r = ic.importar(e, ruim)
+    assert r.diferenca is None and sorted(r.antigas) == sorted(m.nome for m in e.ligacoes_metalicas) and len(r.fora) == len(set(r.fora))
+
+
+@pytest.mark.parametrize("copia", [False, True])
+def test_no_edificio_espelhado_cada_parafuso_continua_prendendo_a_cantoneira_e_a_alma(obra, copia):
+    from estructo.aplicacao import catalogo as ct
+    _p, e, _c, _r, _i = obra
+    e = copy.deepcopy(e)
+    ids = [b.id for b in e.barras_metalicas] + [x.id for x in e.pilares] + [v.id for q in e.pavimentos for v in q.vigas]
+    cm.aplicar(e, ct.espelhar(e, ids, [20.0, 0.0], [20.0, 10.0], apagar_originais=not copia))
+    assert len(e.ligacoes_metalicas) == (20 if copia else 10) and not any(m.problema for m in e.ligacoes_metalicas)
+    prismas = pa.prismas(e)
+    from shapely.geometry import Point
+    for m in e.ligacoes_metalicas:
+        chapa = _chapa(e, m)
+        for k, aba, peca in (("PF", chapa, m.pecas[0]), ("PA", chapa.outra_aba, m.pecas[1])):
+            g = next(g for g in e.parafusos_metalicos if g.id == next(v for c, v in m.criadas.items() if c.startswith(k)))
+            assert len(pa.furos_dos_parafusos(e, aba)) == 2
+            for q in g.lugares:                                             # 7,4 mm de aperto: a chapa de 4,75 e a alma de 2,65
+                passo = [np.array(q) + s * 0.0005 * np.array(g.direcao) for s in range(-20, 21)]
+                assert any(w.s0 < x[0] < w.s1 and w.poligono.contains(Point(x[1], x[2])) for w in prismas if w.id == peca for x in map(w.local, passo))
 
 
 def test_salvar_e_abrir_guarda_a_dobra(obra, tmp_path):
@@ -160,7 +187,29 @@ def test_a_chapa_sai_desenvolvida_com_os_furos_das_duas_abas(obra):
         us, vs_ = sorted({round(q[0], 1) for q in x.furos}), sorted({round(q[1], 1) for q in x.furos})
         assert len(x.furos) == 4 and us[1] - us[0] == pytest.approx(largura - 60.0, abs=0.11) and vs_[1] - vs_[0] == pytest.approx(80.0)
         assert x.peso == pytest.approx((x.largura * 140.0) * 4.75 * ACO * 1e-9, rel=0.05)
+        assert sorted(round(q[0], 1) for q in x.linha_de_dobra) == pytest.approx([x.linha_de_dobra[0][0]] * 2)
+        assert min(abs(x.linha_de_dobra[0][0] - k) for k in (67.6, largura - 67.6)) < 0.11                     # 70 − 4,75/2 da ponta da aba do apoio
     assert sum(n for c, n in f.avulsas.items()) == 10
+    assert not any("CD" in a for a in f.avisos)
+
+
+def test_a_chapa_dobrada_sai_no_arquivo_de_corte(obra):
+    from estructo.aplicacoes import exportar_cnc
+    p, e, _c, _r, _i = obra
+    linhas = {x.descricao: x for x in exportar_cnc.linhas(e, p.criterios)}
+    for descricao in ("217,6 × 140 × 4,75", "145,2 × 140 × 4,75"):
+        assert linhas[descricao].quantidade == 5 and linhas[descricao].peca is not None
+        assert linhas[descricao].avisos == ["dobrada: sai desenvolvida, sem as linhas de dobra"]
+
+
+def test_a_dobra_em_outro_lugar_e_outra_chapa():
+    """O mesmo retângulo de 170,25 × 140: abas de 100 e 75 mm, com os furos a 60 e 45 ou a 70 e 35 mm da dobra."""
+    e = SimpleNamespace(parafusos_metalicos=[])
+
+    def chapa(a, b, x):
+        return cs.chapa_exata(e, _dobrada(contorno=[(0.0, 0.0), (a, 0.0), (a, 0.14), (0.0, 0.14)], aba=b, furos=[(x, 0.07, 14.0)]))
+    # o furo a 60 mm da ponta do papel, na aba de 100 ou, virada, na de 75
+    assert chapa(0.100, 0.075, 0.040) != chapa(0.075, 0.100, 0.015) and chapa(0.100, 0.075, 0.040).furos == chapa(0.075, 0.100, 0.015).furos
 
 
 def test_a_prancha_tem_quatro_detalhes_e_as_chapas(obra):

@@ -390,6 +390,8 @@ class Edificio:
     # 13/12/2026: opções da planta de cargas (casos escolhidos, majorador, sistema...), só o que difere do padrão
     # (estructo.fundacoes.planta_cargas.OpcoesPlantaCargas, o PORLID2.DAT do TQS)
     planta_cargas: dict = field(default_factory=dict)
+    # AS.9f: o que o usuário completou do catálogo de steel deck (estructo.modelo.catalogo_steel_deck), só o que difere do de fábrica
+    catalogo_steel_deck: dict = field(default_factory=dict)
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)

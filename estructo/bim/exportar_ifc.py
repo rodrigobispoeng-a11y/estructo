@@ -34,6 +34,7 @@ from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
+PINOS = ("IfcMechanicalFastener", "STUDSHEARCONNECTOR", None)           # AS.9g: os da viga mista
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
     "Pilar": ("IfcColumn", "COLUMN", "Pset_ColumnCommon"),
@@ -285,7 +286,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc(p.tipo)
+        classe, predef, pset_comum = classe_ifc(p.tipo) if not getattr(p, "pinos", 0) else PINOS
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
@@ -294,7 +295,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
             nome = f"{nome} enchimento do cálice"
         elif p.tipo in ("Painel", "Fechamento"):
-            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'pinos' if p.pinos else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)

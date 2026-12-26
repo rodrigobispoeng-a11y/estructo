@@ -66,7 +66,7 @@ def _resumo(dados) -> str:
 
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
-FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
+FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "catalogo_steel_deck", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
                       "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
                       "estilos_plotagem", "hachuras", "ponte_tekla"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
@@ -137,6 +137,10 @@ def assinatura_formas(edificio, pavimento, fora=()) -> str:
     if isinstance(planta.get("furos_viga"), list):      # J.3b: a contagem de revisões do furo não é conteúdo
         planta["furos_viga"] = [{k: v for k, v in x.items() if k != "revisao"} if isinstance(x, dict) else x
                                 for x in planta["furos_viga"]]
+    if edificio.conjuntos_metalicos:       # AS.9f: só quando há, para as gravadas valerem
+        from estructo.modelo.cargas_steel_deck import assinatura
+        if do_deck := assinatura(edificio, pavimento.id):
+            planta["cargas_steel_deck"] = do_deck
     return _resumo([planta, vigas, pilares])
 
 
@@ -157,6 +161,16 @@ def assinatura_edificio(edificio, criterios=()) -> str:
     sem lance em nenhuma planta também conta) e os critérios do projeto (D-16)."""
     from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
     dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "familias_consolo", "id"))
+    if edificio.conjuntos_metalicos:                       # AS.9f: a laje de steel deck nas barras metálicas
+        from estructo.modelo.cargas_steel_deck import assinatura
+        if do_deck := assinatura(edificio):
+            dados["cargas_steel_deck"] = do_deck
+        from estructo.modelo.cargas_da_calha import assinatura as das_calhas
+        if calhas := das_calhas(edificio):                 # AS.9p
+            dados["cargas_da_calha"] = calhas
+        from estructo.modelo.vigas_mistas import assinatura as das_mistas
+        if mistas := das_mistas(edificio):                 # AS.9g
+            dados["vigas_mistas"] = mistas
     crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 

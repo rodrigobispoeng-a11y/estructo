@@ -146,9 +146,24 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9a Fechamentos: telha de aço e termoacústica na cobertura, telha, painel Wall, placa cimentícia, Glasroc X e painel isotérmico na parede,
       steel deck e painéis numa área, com chapas cortadas, peso, avisos, 3D, IFC e lista (pedido do Eng. Rodrigo, 26/12/2026; D-3580 a D-3583).
       Pronto com ok visual
-- [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
+- [x] AS.9b Prancha de telhamento e paginação das paredes, chapas recortadas, cortes e a lista de chapas na emissão (D-3586, D-3587). Pronto com ok visual
 - [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
+- [x] AS.9m Calha do beiral, suportes, pingadeira e condutores no modelo e na prancha de telhamento (D-3589). Pronto com ok visual
+- [x] AS.9n Uma terça de cada lado da cumeeira, com o contraventamento preso nelas (D-3588). Pronto com ok visual
+- [ ] AS.9o Calha entre duas águas, com as terças afastadas para ela
+- [x] AS.9p Peso da calha cheia e torção na conta da terça do beiral (D-3900)
+- [ ] AS.9q Calha apoiada também na parede, e telha como trava ao giro da terça do beiral
 - [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
+- [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
+  fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual
+- [x] AS.9g Viga mista com pinos (NBR 8800:2024, Anexo L): concretagem sem escora, interação parcial, flecha, pinos no 3D, no IFC, na lista e na
+  prancha (D-3679 a D-3682). Pronto com ok visual
+- [ ] AS.9h Viga mista: contraflecha, viga escorada, viga principal com nervura paralela, viga contínua, vibração (Anexo I)
+- [ ] AS.9i Carga concentrada e punção na laje de steel deck
+- [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes e quadros (D-3683).
+  Pronto com ok visual
+- [x] AS.9k Armadura negativa do balanço da laje de steel deck e barras sobre a viga paralela às nervuras, na verificação e na prancha (D-3684).
+  Pronto com ok visual
 - [x] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
 
 **G. Pranchas**

@@ -6415,6 +6415,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
+        janela.abrir_laje_mista = self.abrir_laje_mista                        # AS.9f
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
@@ -6523,6 +6524,26 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         ListaChapas(e, self).exec()
+
+    def abrir_laje_mista(self, pai=None):
+        """AS.9f: verificação das lajes de steel deck e o catálogo do fabricante, que entra no desfazer."""
+        from estructo_ui.desfazer import AlterarValor
+        from estructo_ui.janelas.laje_mista import JanelaLajeMista
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+
+        def escrever(valor, e=e):
+            e.catalogo_steel_deck = dict(valor)
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+
+        def gravar(novo: dict) -> None:
+            self.pilha_desfazer.push(AlterarValor("Catálogo de steel deck", f"catalogo_steel_deck:{e.id}", lambda: dict(e.catalogo_steel_deck), escrever, novo))
+        guardado = getattr(self, "resultado_global", None)
+        metalicas = getattr(guardado[1], "metalicas", None) if guardado and guardado[0] == e.id else None               # AS.9g
+        JanelaLajeMista(self.projeto, e, gravar, pai or self, metalicas=metalicas).exec()
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
                                     finalidade: str | None = None):

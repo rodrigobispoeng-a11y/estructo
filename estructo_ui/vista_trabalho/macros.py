@@ -68,6 +68,7 @@ class PainelMacro(QFrame):
     apagar = Signal()
     fechar = Signal()
     listar = Signal()
+    verificar_laje = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
     AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
@@ -109,6 +110,9 @@ class PainelMacro(QFrame):
         self.botao_lista.clicked.connect(self.listar)
         coluna.addLayout(botoes)
         coluna.addWidget(self.botao_lista)
+        self.botao_laje = QPushButton("Verificar a laje…", toolTip="Fôrma na concretagem, laje mista em serviço e catálogo do fabricante")
+        self.botao_laje.clicked.connect(self.verificar_laje)
+        coluna.addWidget(self.botao_laje)
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def abrir(self, tipo: str, conjunto=None) -> None:
@@ -123,6 +127,7 @@ class PainelMacro(QFrame):
         self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
                           else self.AO_MUDAR)
         self.botao_lista.setVisible(chapas)
+        self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)

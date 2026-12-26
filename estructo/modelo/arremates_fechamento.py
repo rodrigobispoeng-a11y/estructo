@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 
 ESPESSURA = 0.0005           # m
@@ -15,8 +16,11 @@ FOLGA = 0.002                # m: a aba fica sobre a onda, sem tocar nela
 MENOR_PECA = 0.30           # m: resto de canto menor que isto fica com a peça vizinha
 MESMO_CANTO = 0.5            # m entre os eixos de duas paredes que se encontram
 CUMEEIRA, LATERAIS, ALTO, CANTOS, CONTORNO = "Cumeeira", "Laterais", "Fechamento no alto", "Cantos", "Contorno das aberturas"
+CALHA, SUPORTE, PINGADEIRA, CONDUTOR = "Calha do beiral", "Suportes da calha", "Pingadeira", "Condutores"          # AS.9m
+DA_CALHA = (CALHA, SUPORTE, PINGADEIRA, CONDUTOR)
 
-NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura"}
+NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura",
+         CALHA: "Calha", SUPORTE: "Suporte da calha", PINGADEIRA: "Pingadeira", CONDUTOR: "Condutor"}
 
 
 @dataclass
@@ -26,22 +30,41 @@ class Arremate:
     comprimento: float                        # m
     desenvolvimento: float                    # m, a largura da chapa antes da dobra
     abas: list                                # [(quatro pontos no espaço)]
+    face: int = 0                             # AS.9b: a água ou a parede dele; na cumeeira, a primeira das duas
+    vao: tuple = ()                           # AS.9b: (largura, altura) do vão, no contorno da abertura
+    espessura: float = ESPESSURA              # m
+    medida: str = ""                          # AS.9m: vem depois do nome, como o diâmetro do condutor
+
+    @property
+    def peca(self) -> str:
+        return NOMES[self.tipo] + (f" {1000 * self.vao[0]:.0f} × {1000 * self.vao[1]:.0f}" if self.vao else "") + self.medida
 
     @property
     def nome(self) -> str:
-        return f"{NOMES[self.tipo]}, {NOME}"
+        return f"{self.peca}, {self.chapa}"
+
+    @property
+    def chapa(self) -> str:
+        if self.tipo == SUPORTE:
+            return "barra chata"
+        return f"chapa de aço {1000 * self.espessura:.2f} mm".replace(".", ",")
 
     @property
     def massa(self) -> float:
         """kg, pela área das abas."""
-        return PESO * sum(math.dist(a, b) * math.dist(b, c) for a, b, c, _d in self.abas)
+        return 7850 * self.espessura * self.area
+
+    @property
+    def area(self) -> float:
+        """m² das abas, planas e de quatro lados."""
+        return sum(math.hypot(*bm._vetorial([p - q for p, q in zip(c, a)], [p - q for p, q in zip(d, b)])) for a, b, c, d in self.abas) / 2  # noqa: SLF001
 
 
 def montar(edificio, conjunto, v: dict, produto, variante, faces) -> list[Arremate]:
     """As peças de uma macro. Acerta também os metros de canto das paredes: o canto de duas paredes revestidas conta só na primeira."""
     alto = produto.alto(variante) + FOLGA
     if conjunto.tipo == cj.COBRIR:
-        return _do_telhado(v, alto, faces)
+        return _do_telhado(v, alto, faces) + [x for k, f in enumerate(faces) if f.calha for x in f.calha.pecas(k, f.pavimento_id)]
     if conjunto.tipo == cj.REVESTIR:
         return _da_parede(edificio, conjunto, v, alto, faces)
     return []
@@ -53,7 +76,7 @@ def _quadro(face, ts, ss, hs) -> tuple:
 
 def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
     saida: list[Arremate] = []
-    for f in faces:
+    for k, f in enumerate(faces):
         for tipo, *dados in f.bordas:
             aba = v["aba"] if tipo == CUMEEIRA else v["rufo"]
             if not aba:
@@ -65,12 +88,12 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
                 for a, b in zip(cotas, cotas[1:]):
                     abas += [_quadro(f, [t, t, t - sinal * aba, t - sinal * aba], [a, b, b, a], [alto] * 4),
                              _quadro(f, [t + sinal * FOLGA] * 4, [a, b, b, a], [alto, alto, alto - aba, alto - aba])]
-                saida.append(Arremate(tipo, f.pavimento_id, s1 - s0, 2 * aba, abas))
+                saida.append(Arremate(tipo, f.pavimento_id, s1 - s0, 2 * aba, abas, k))
                 continue
             t0, t1, s, tangente = dados
             if tipo == ALTO:
                 saida.append(Arremate(tipo, f.pavimento_id, t1 - t0, 2 * aba, [_quadro(f, [t0, t1, t1, t0], [s, s, s - aba, s - aba], [alto] * 4),
-                                                                              _quadro(f, [t0, t1, t1, t0], [s + FOLGA] * 4, [alto, alto, alto - aba, alto - aba])]))
+                                                                              _quadro(f, [t0, t1, t1, t0], [s + FOLGA] * 4, [alto, alto, alto - aba, alto - aba])], k))
                 continue
             # cumeeira: as abas das duas águas se encontram no plano de pé que passa pela linha dela
             s += (f.afastamento + alto) * tangente
@@ -81,14 +104,14 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
                 par.abas.append(quadro)
                 par.desenvolvimento += aba
             else:
-                saida.append(Arremate(CUMEEIRA, f.pavimento_id, t1 - t0, aba, [quadro]))
+                saida.append(Arremate(CUMEEIRA, f.pavimento_id, t1 - t0, aba, [quadro], k))
     return saida
 
 
 def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate]:
     aba, saida = v["rufo"], []
     vizinhas = _paredes_do_lado(edificio, conjunto, v, alto, faces)
-    for f in faces:
+    for k, f in enumerate(faces):
         minha = next(x for x in vizinhas if x[1] is f)[0]
         metros = 0.0
         x_min, z_min, x_max, z_max = f.regiao.bounds
@@ -110,7 +133,7 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                     para_fora = sum((meio[k] - (*eixo, 0.0)[k]) * f.normais[0][k] for k in range(2)) > 0
                 dentro, fundo = onde - sinal * aba, alto + (aba if para_fora else -aba)
                 saida.append(Arremate(CANTOS, f.pavimento_id, b - a, 2 * aba, [_quadro(f, [onde, onde, dentro, dentro], [a, b, b, a], [alto] * 4),
-                                                                              _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])]))
+                                                                              _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])], k))
         f.arremates[CANTOS] = metros
         for x0, x1, z0, z1, no_pe in f.vaos if aba else ():
             # a aba de fora não passa da ponta da telha
@@ -121,7 +144,7 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                 if abs(z - w) > 1e-6:
                     abas.append(_quadro(f, [x0, x1, x1, x0], [z, z, w, w], [alto] * 4))
                 abas.append(_quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto - aba, alto - aba]))
-            saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas))
+            saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas, k, (round(x1 - x0, 2), round(z1 - z0, 2))))
     return saida
 
 

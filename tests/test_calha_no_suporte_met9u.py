@@ -212,9 +212,10 @@ def test_o_empuxo_do_apoio_na_parede():
             return 0.04
     c = cc.do_edificio(_galpao()[1])[0][0]
     outra = Escorada(c.macro, c.barra, c.ponto, c.permanente, c.variavel, c.fora)
-    alma = (UE.b - UE.tw) / 2 / math.hypot(1.0, 0.1)
-    assert cns.momento(outra, UE) == pytest.approx([q * (0.08 - alma) for q in (c.permanente, c.variavel)] if 0.08 - alma > alma else
-                                                   [q * max((0.08 - alma, 0.08 - 0.0709 / math.hypot(1.0, 0.1)), key=abs) for q in (c.permanente, c.variavel)], rel=2e-3)
+    # telha de 10 %: a alma fica 36,175 mm para o lado da calha e o centro de torção 70,9 mm, medidos na telha, que desce para lá
+    cos, sen = 1 / math.hypot(1.0, 0.1), 0.1 / math.hypot(1.0, 0.1)
+    bracos = [0.04 - d * cos + 0.8 * (0.05 + d * sen) for d in (0.036175, 0.0709)]
+    assert cns.momento(outra, UE) == pytest.approx([q * max(bracos, key=abs) for q in (c.permanente, c.variavel)], rel=2e-3)
 
 
 def test_o_beiral_ganha_chapa_propria_e_as_outras_nao_mudam():

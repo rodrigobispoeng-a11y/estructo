@@ -285,7 +285,7 @@ class JanelaPosicao(QDialog):
 
     def _avisar(self, texto: str, erro: bool = True) -> None:
         self.aviso.setText(texto)
-        self.aviso.setStyleSheet(f"color:{CORES.vermelho if erro else CORES.texto_secundario};")
+        pintar(self.aviso, lambda: f"color:{CORES.vermelho if erro else CORES.texto_secundario};")
 
     # --- os comandos ---------------------------------------------------------------------------------------------------
     def _executar(self, fazer: Callable) -> bool:

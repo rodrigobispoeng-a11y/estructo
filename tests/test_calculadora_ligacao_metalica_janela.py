@@ -10,7 +10,6 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj
-from estructo_ui.janelas import concordancia_3d as c3
 from estructo_ui.janelas import vista_ligacao as vl
 
 ACO = lm.Aco("aço", 345.0, 450.0)
@@ -627,7 +626,7 @@ def _entra(g, corpos) -> dict[tuple[str, str], float]:
     peso = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1)
     d, r = [], {}
     for c in (c for c in corpos if c.grupo in (vl.PERFIS, vl.CHAPAS)):
-        p, n = g.peca(c.nome), len(np.unique(c.no))                       # depois dos nós dela vêm os das curvas do perfil (MET.33)
+        p, n = g.peca(c.nome), len(np.unique(c.no))               # os nós da malha; os pontos das curvas vêm depois
         q = c.faces[(c.faces < n).all(axis=1)]
         plano = np.linalg.svd(p.normal[None])[2][1:]
         regiao = shapely.union_all(shapely.polygons(c.p[q] @ plano.T)).buffer(-3e-4)
@@ -661,15 +660,13 @@ def test_nenhuma_peca_do_3d_entra_na_outra(tipo, apoio, dois):
     g = lt.montar(p)
     _, _, malha, peca = lm.malhar(g)
     corpos = vl.corpos(g, malha.nos, malha.quads, peca)
-    # no canto de um perfil só, aba com aba e alma com mesa vão até o plano médio uma da outra, por dentro do maciço que a curva fecha (MET.33)
-    quinas = {frozenset(g.pecas[k].nome for k in e.chapas) for e, _ in c3.achar(g, malha.nos, malha.quads, peca) if e.quina}
-    assert {k: v for k, v in _entra(g, corpos).items() if frozenset(k) not in quinas} == {}
+    assert _entra(g, corpos) == {}
     if tipo == lt.TOPO:                                     # a alma para na face da mesa, sem fresta
         alma, mesa = (next(c.p for c in corpos if c.nome == f"Viga {n}") for n in ("alma", "mesa superior"))
         assert alma[:, 2].max() == pytest.approx(VIGA.secao.h / 2 - VIGA.secao.tf) == pytest.approx(mesa[:, 2].min())
     if tipo == lt.CANTONEIRAS:                              # as duas abas juntas têm a largura inteira da cantoneira, com o canto fechado
         aba = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga, esq."])
-        assert aba[:, 0].min() == pytest.approx(se.secao("W 410 × 60,0").tw / 2)             # o canto é dela, até a face da alma do apoio
+        assert aba[:, 0].min() == pytest.approx(se.secao("W 410 × 60,0").tw / 2 + p.t_chapa / 1000)
         do_apoio = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga de apoio, esq."])
         assert np.ptp(do_apoio[:, 1]) == pytest.approx(p.largura_chapa / 1000)
 

@@ -71,6 +71,7 @@ class LigacaoMetalica:
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
+    mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
@@ -367,9 +368,11 @@ _LISTA_DO_TIPO = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "pa
 
 def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None):
     """A diferença que cria as ligações ou, das que já estão no edifício, que as refaz com os parâmetros dados. Com `puladas`, a que não cabe fica
-    de fora e o motivo entra na lista; sem ela, a primeira que não cabe recusa tudo."""
+    de fora e o motivo entra na lista; sem ela, a primeira que não cabe recusa tudo. As escravas da mestre que muda se refazem junto (MET.29e); a que não
+    cabe com o detalhe novo fica sem chapas e com o motivo em `problema`."""
     from estructo.geometria.ligacoes_metalicas import gerar, muitas
     from estructo.modelo import comandos as cm
+    from estructo.modelo.ligacoes_iguais import a_refazer
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
@@ -381,7 +384,9 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
             fora: list[Pulada] = []
             while True:
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
-                aqui = _acumulador(edificio, [x for x in ligacoes if x.id not in sem])
+                vivas = [x for x in ligacoes if x.id not in sem]
+                escravas = a_refazer(edificio, vivas)
+                aqui = _acumulador(edificio, [*vivas, *escravas])
                 for x in ligacoes:
                     if x.id in sem:
                         continue
@@ -400,13 +405,19 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 puladas += fora
         if not pares:
             raise LigacaoInvalida(puladas[0])
+        with muitas(edificio, len(escravas)):
+            for x in escravas:
+                pares.append(_refeita(aqui, x))
     except LigacaoInvalida as erro:
         nome = f"{x.nome}: " if len(ligacoes) > 1 and puladas is None else ""
         raise cm.ComandoRecusado(nome + str(erro)) from None
     dif = _diferenca(edificio, pares)
     ligacoes = [x for x, _f in pares]
     novas = [x.nome for x in ligacoes if x.id not in existentes]
-    texto = descricao or (f"Criar {_nomes(novas)}" if novas else f"Alterar {_nomes([x.nome for x in ligacoes])}")
+    dadas = [x.nome for x in ligacoes[:len(ligacoes) - len(escravas)]]
+    texto = descricao or (f"Criar {_nomes(novas)}" if novas else f"Alterar {_nomes(dadas)}")
+    if escravas and not descricao:
+        texto += f" e {len(escravas)} {'escrava' if len(escravas) == 1 else 'escravas'}"
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
 
 
@@ -452,6 +463,8 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
             if isinstance(o, ps.SoldaMetalica):
                 o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
             velha = antigas.get(o.id)
+            if velha is not None and isinstance(o, ps.SoldaMetalica):
+                o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
             if velha is None:
                 criados.append(cm.Entrada(o.id, t, "", contas[t], o))
                 contas[t] += 1
@@ -507,18 +520,23 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 
 
 def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
-    from estructo.geometria.ligacoes_metalicas import gerar, muitas
+    from estructo.geometria.ligacoes_metalicas import muitas
     pares, edificio_ = [], _acumulador(edificio, alvo)
     with muitas(edificio, len(alvo)):
         for x in alvo:
-            x = copy.deepcopy(x)
-            try:
-                feito = gerar(edificio_, x)
-                _acumular(edificio_, x, feito)
-            except LigacaoInvalida as erro:
-                feito, x.problema = None, str(erro)
-            pares.append((x, feito))
+            pares.append(_refeita(edificio_, copy.deepcopy(x)))
     return _diferenca(edificio, pares)
+
+
+def _refeita(edificio_, x: LigacaoMetalica) -> tuple:
+    """(x, o que ela gera); None e o motivo em `problema` quando não cabe."""
+    from estructo.geometria.ligacoes_metalicas import gerar
+    try:
+        feito = gerar(edificio_, x)
+        _acumular(edificio_, x, feito)
+    except LigacaoInvalida as erro:
+        feito, x.problema = None, str(erro)
+    return x, feito
 
 
 def mexidas(edificio, ids) -> set[str]:
@@ -603,6 +621,7 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
+    x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la
     for campo in ("cortes", "recortes", "desvios"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])
 

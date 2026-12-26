@@ -32,17 +32,17 @@ def test_alca_do_painel(armado):
     """Painel de 2 × 2,7875 × 8,10 = 45,16 kN; metade em cada alça = 22,58; 1,3 × 3,0 × 22,58 / sen 60° = 101,7 kN. Duas pernas ø16: 2 × 2,011 ×
     21,74 = 87,4, não basta; ø20: 2 × 3,142 × 21,74 = 136,6. Aderência da barra lisa no C20: fctd = 0,7 × 0,3 × 20^(2/3) / 1,4 = 1,105 MPa;
     20/4 × 217,4/1,105 = 983 mm; × 101,7/136,6 = 732 mm. As barras de baixo, ø20 a 3,5 cm do fundo, acabam em 4,5: a perna desce até 40 −
-    4,5 − 1 − 1,25 = 33,25 cm e anda os 40 cm que faltam."""
+    4,5 − 3 − 1,25 = 31,25 cm e anda os 41,9 que faltam, em passos de 5: 45 cm."""
     a = armado.alca
     assert (a.phi, a.angulo) == (20.0, 60.0) and a.carga == pytest.approx(22.58, abs=0.01)
     assert a.fd == pytest.approx(101.7, abs=0.1) and a.frd == pytest.approx(136.6, abs=0.1)
-    assert a.ancoragem == pytest.approx(0.732, abs=0.001) and a.desce == pytest.approx(0.3325) and a.perna == pytest.approx(0.40)
-    assert armado.sem_alca == "" and a.alcance == pytest.approx(0.40 + 0.10 + 0.03)
+    assert a.ancoragem == pytest.approx(0.732, abs=0.001) and a.desce == pytest.approx(0.3125) and a.perna == pytest.approx(0.45)
+    assert armado.sem_alca == "" and a.alcance == pytest.approx(0.45 + 0.10 + 0.03)
 
 
 def test_comprimento_da_alca(armado):
-    """Pino de 5 × 20 = 10 cm. Gancho: meia volta no eixo, π × 6 = 18,85, e 2 × 2 = 4 cm retos. 2 × (33,25 + 10 + 40 + 22,85) + 12 = 224,2 cm."""
-    assert armado.alca.comprimento == pytest.approx(2.242, abs=0.001)
+    """Pino de 5 × 20 = 10 cm. Gancho: meia volta no eixo, π × 6 = 18,85, e 2 × 2 = 4 cm retos. 2 × (31,25 + 10 + 45 + 22,85) + 12 = 230,2 cm."""
+    assert armado.alca.comprimento == pytest.approx(2.302, abs=0.001)
 
 
 @pytest.mark.parametrize("angulo, fd", [(45.0, 124.53), (90.0, 88.06)])
@@ -252,6 +252,51 @@ def test_alca_e_conector_na_prancha():
     # a cota da perna sai arredondada para cima, em centímetro inteiro
     assert str(math.ceil(a.conector.ancoragem * 100)) in textos.split(" | ")
     assert "CORTE DA LIGAÇÃO (1:5)" in textos and "cantoneira A36 L40 × 5" in textos
+
+
+def test_conector_da_ponta_foge_do_recorte_do_pilar():
+    """LP2 com um canto de 30 × 40 cm tirado: cantoneira e perna ocupam 4,5 + 34,9 × cos 45° = 29,2 cm para cada lado do meio dela, então ele cabe a
+    partir de 59,2 cm da ponta: 60, em passos de 5. Fica a 30 cm do começo da junta, menos que os 40 contados."""
+    from shapely.geometry import Polygon
+
+    from estructo.aplicacoes import painel_pi_desenho as pid
+    _projeto, e, _pav = com_paineis()
+    peca = {p.nome: p for p in lpi.pecas(e)}["LP2"]
+    n = len(peca.armado.conector.posicoes(8.0))
+
+    def com(planta):
+        return replace(peca, posicao=replace(peca.posicao, planta=planta))
+    assert len(pid._conectores_postos(peca)) == 2 * n and "recorte" not in " ".join(pid._notas_do_conector(peca))
+    cortada = com(Polygon([(0.3, 0.0), (8.0, 0.0), (8.0, 2.5), (0.0, 2.5), (0.0, 0.4), (0.3, 0.4)]))
+    xs = [x for x, y, _d in pid._conectores_postos(cortada) if y == 0.0]
+    assert len(xs) == n and (xs[0], xs[-1]) == pytest.approx((0.60, 7.60)) and xs[0] - 0.30 <= jp.DA_PONTA
+    assert [x for x, y, _d in pid._conectores_postos(cortada) if y == 2.5][0] == pytest.approx(0.40)
+    assert "o conector da ponta fica a 60 cm dela" in " ".join(pid._notas_do_conector(cortada))
+    f = pid._forma(cortada, 25, 10, {})
+    chapas = [o for o in f.objetos if o.nivel == pid.N_CONECTOR and o.primitiva is not None and o.primitiva.tipo == "Polilinha"]
+    assert len(chapas) == 2 * n + 3 + 5
+    furada = com(Polygon([(0, 0), (8, 0), (8, 2.5), (0, 2.5)], [[(3.4, 0.1), (3.8, 0.1), (3.8, 0.3), (3.4, 0.3)]]))      # um do meio não anda
+    assert len(pid._conectores_postos(furada)) == 2 * n - 1 and f"são {2 * n - 1} no painel" in " ".join(pid._notas_do_conector(furada))
+
+
+def test_montagem_com_o_canto_no_pilar():
+    """Canto de 40 × 30 cm tirado do primeiro painel, do lado da junta, 30 ao longo dele: a chapa dele sai de 40 para 60 cm da ponta."""
+    from estructo.aplicacoes import painel_pi_montagem_desenho as pm
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.aplicacoes import sapata_desenho as sd
+    _projeto, e, pav = com_paineis()
+    laje = pav.lajes[0]
+    q = laje.nervura.paineis[0]                                                              # x de 7,30 a 9,80
+    peca = next(p for p in lpi.pecas(e) if p.nome == "LP1")
+
+    def lugares():
+        f = sd._Folha(50)
+        pm._painel(f, laje, q, peca)
+        return sorted(round((o.primitiva.pontos[0][1] + o.primitiva.pontos[1][1]) / 2, 3) for o in f.objetos if o.nivel == pd.N_PINO)
+    antes = lugares()
+    assert antes[0] == pytest.approx(0.40)
+    q.contorno = [(7.7, 0.0), (9.8, 0.0), (9.8, 8.0), (7.3, 8.0), (7.3, 0.3), (7.7, 0.3)]
+    assert lugares()[0] == pytest.approx(0.60) and lugares()[1:] == antes[1:]
 
 
 def test_conectores_so_onde_ha_vizinho_na_montagem():

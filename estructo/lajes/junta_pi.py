@@ -21,6 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from shapely.geometry import LineString, Polygon, box
+
 from estructo.concreto import ancoragem as anc
 
 LIMITE_DA_JUNTA = 0.15               # × fctd
@@ -37,6 +39,7 @@ FYD_PERNA = 500.0 / anc.GAMA_S
 FORCA_DA_PERNA = math.pi * (PHI / 2000.0) ** 2 * FYD_PERNA * 1000.0      # kN, a que a solda dela na cantoneira tem de levar
 DA_PONTA = 0.40                      # m, da ponta do painel ao primeiro conector, no mínimo
 PASSO_MINIMO = 0.30                  # m
+PASSO_DA_PONTA = 0.05                # m, com que o conector da ponta foge do recorte
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,30 @@ class Conector:
             return []
         n = max(math.ceil(util / self.espacamento - 1e-9), 1)
         return [DA_PONTA + k * util / n for k in range(n + 1)]
+
+
+def pernas(x: float, y: float, para_dentro: float, ancoragem: float) -> list[tuple]:
+    """As duas barras em planta: a 45°, da aba em pé para dentro do painel, a 3 cm das pontas da cantoneira. (`x`, `y`): o meio dela, na borda."""
+    y0, anda, dx = y + para_dentro * CANTONEIRA[2], ancoragem * math.sqrt(0.5), CANTONEIRA[0] / 2 - 0.03
+    return [((x + lado * dx, y0), (x + lado * (dx + anda), y0 + para_dentro * anda)) for lado in (-1.0, 1.0)]
+
+
+def nas_bordas(planta: Polygon, lugares, bordas, ancoragem: float) -> list[tuple[float, float, float]]:
+    """(x, y, sentido para dentro) dos conectores, inteiros dentro da `planta`. `bordas`: (y, sentido para dentro) das duas compridas. Junto do
+    canto recortado no pilar, o da ponta anda para o meio até caber: a junta também começa depois do recorte, e ele não leva mais que `vd`. O que
+    não acha lugar antes do seguinte fica de fora."""
+    p, (comprimento, aba, _e) = planta.buffer(1e-6), CANTONEIRA
+
+    def cabe(x: float, y: float, dentro: float) -> bool:
+        return (p.covers(box(x - comprimento / 2, min(y, y + dentro * aba), x + comprimento / 2, max(y, y + dentro * aba)))
+                and all(p.covers(LineString(q)) for q in pernas(x, y, dentro, ancoragem)))
+    saida, ultimo = [], len(lugares) - 1
+    for y, dentro in bordas:
+        for k, x in enumerate(lugares):
+            anda = {0: 1.0, ultimo: -1.0}.get(k, 0.0)
+            ate = int((lugares[1] - lugares[0] - PASSO_MINIMO) / PASSO_DA_PONTA + 1e-9) if anda else 0
+            saida += [(q, y, dentro) for n in range(max(ate, 0) + 1) if cabe(q := x + anda * n * PASSO_DA_PONTA, y, dentro)][:1]
+    return saida
 
 
 def na_junta(por_area: float, concentradas: float, largura: float, vao: float) -> float:

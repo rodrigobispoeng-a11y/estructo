@@ -162,20 +162,8 @@ def _entre_os_estribos(x: float, r: float, phi: float, para_fora: float, estribo
 
 
 def _nas_bordas(d: dict) -> list[tuple[float, float, float]]:
-    """(x, y da borda, sentido para dentro) dos conectores; os que têm a cantoneira ou uma das pernas num recorte ficam de fora."""
-    c, p = d.get("conector"), planta(d).buffer(1e-6)
-    if not c:
-        return []
-    meia, aba = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1]
-    return [(x, y, dentro) for y, dentro in ((0.0, 1.0), (c["largura"], -1.0)) for x in c["lugares"]
-            if p.covers(box(x - meia, min(y, y + dentro * aba), x + meia, max(y, y + dentro * aba)))
-            and all(p.covers(LineString(q)) for q in _pernas(d, x, y, dentro))]
-
-
-def _pernas(d: dict, x: float, y: float, dentro: float) -> list[tuple]:
-    """As duas, em planta, a 45° e a 3 cm das pontas da cantoneira."""
-    y0, anda = y + dentro * jp.CANTONEIRA[2], d["conector"]["perna"] * math.sqrt(0.5)
-    return [((x0, y0), (x0 + lado * anda, y0 + dentro * anda)) for lado in (-1.0, 1.0) for x0 in (x + lado * (jp.CANTONEIRA[0] / 2 - 0.03),)]
+    c = d.get("conector")
+    return jp.nas_bordas(planta(d), c["lugares"], ((0.0, 1.0), (c["largura"], -1.0)), c["perna"]) if c else []
 
 
 def _conectores(d: dict, barras) -> list[b3.Barra3D]:
@@ -183,7 +171,7 @@ def _conectores(d: dict, barras) -> list[b3.Barra3D]:
     r, (_c, aba, espessura) = jp.PHI / 2000.0, jp.CANTONEIRA
     topo_da_tela = max((b.pontos[0][2] + b.diametro() / 2000.0 for b in barras if b.id.startswith(MESA)), default=0.0)
     z = min(max(topo_da_tela + b3.diametro_envolvente(jp.PHI) / 2000.0, d["altura"] - (aba + espessura) / 2), d["altura"] - espessura - r)
-    pernas = [tuple((*q, z) for q in perna) for borda in _nas_bordas(d) for perna in _pernas(d, *borda)]
+    pernas = [tuple((*q, z) for q in perna) for borda in _nas_bordas(d) for perna in jp.pernas(*borda, d["conector"]["perna"])]
     return [b3.Barra3D(f"{CONECTOR}#{k}", pontos, bitola=jp.PHI, elemento=d["nome"], cobrimento_aceito=0.0, sem_c2=True) for k, pontos in enumerate(pernas, 1)]
 
 

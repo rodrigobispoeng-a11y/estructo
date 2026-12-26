@@ -240,21 +240,23 @@ def test_as_pernas_nao_cruzam_a_tela_na_mesa_fina(pronto, mesa, capa, sigla):
 
 
 def test_conector_com_uma_perna_no_recorte_sai_inteiro(pronto):
-    """Furo de 20 × 20 cm no caminho de uma perna só: saem as duas e a cantoneira."""
+    """Furo de 20 × 20 cm no caminho de uma perna só de um conector do meio: saem as duas e a cantoneira."""
     d = copy.deepcopy(next(x for x in pronto[0].documentos if x.nome == "LP2").aplicacao["modelo_3d"])
     antes = len(p3.cantoneiras(d))
-    x = d["conector"]["lugares"][0] + 0.045 + 0.15
+    x = d["conector"]["lugares"][2] + 0.045 + 0.15
     d["furos"] = [[[x - 0.1, 0.1], [x + 0.1, 0.1], [x + 0.1, 0.3], [x - 0.1, 0.3]]]
     assert (len(_tela(p3.colocar(d)[0], "CONECTOR")), len(p3.cantoneiras(d))) == (antes - 2, antes - 2)
 
 
-def test_conector_no_recorte_fica_de_fora(pronto):
-    """Canto de 60 × 40 cm tirado: o conector a 40 cm da ponta cairia no vazio."""
+def test_conector_da_ponta_foge_do_recorte(pronto):
+    """Canto de 60 × 40 cm tirado: a cantoneira e a perna ocupam 29,2 cm de cada lado, e o conector a 40 cm da ponta anda para 90."""
     e, _pav = pronto
     d = copy.deepcopy(next(x for x in e.documentos if x.nome == "LP2").aplicacao["modelo_3d"])
     antes = len(_tela(p3.colocar(d)[0], "CONECTOR"))
     d["planta"] = [[0.6, 0.0], [8.0, 0.0], [8.0, 2.5], [0.0, 2.5], [0.0, 0.4], [0.6, 0.4]]
-    assert (len(_tela(p3.colocar(d)[0], "CONECTOR")), len(p3.cantoneiras(d))) == (antes - 2, antes - 2)
+    pernas = _tela(p3.colocar(d)[0], "CONECTOR")
+    assert (len(pernas), len(p3.cantoneiras(d))) == (antes, antes)
+    assert min(b.pontos[0][0] for b in pernas if b.pontos[0][1] < 1.0) == pytest.approx(0.90 - 0.045)
 
 
 def test_a_alca_nao_tem_nervuras(pronto):

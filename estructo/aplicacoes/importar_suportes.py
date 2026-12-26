@@ -70,16 +70,18 @@ def importar(edificio, resultado) -> Importacao:
         macros = [e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
         fora = {}
 
-        def diz(x, texto):
-            return lgm.na_parede(texto) if x.tipo == lgm.SUPORTE_DA_LONGARINA else texto
+        def diz(x, terca, longarina):
+            return longarina if x.tipo == lgm.SUPORTE_DA_LONGARINA else terca
         for x in macros:
             if x.id not in alturas:
                 continue
             c = chapas.get(x.criadas.get("CH", ""))
             if c is not None and _altura(c) > alturas[x.id][1] + DIFERENCA:
-                fora[x.id] = diz(x, "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada")
+                fora[x.id] = diz(x, "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada",
+                                 "o pilar fica mais longe da longarina do que no cálculo, e a chapa sairia mais comprida")
             elif any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos):
-                fora[x.id] = diz(x, "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
+                fora[x.id] = diz(x, "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado",
+                                 "a chapa cairia além da ponta do pilar: prolongue-o ou vire a alma da longarina para o outro lado")
         if fora:
             novas = [x for x in novas if x.id not in fora]
             dif = _lancar(edificio, novas, puladas := []) if novas else cm.Diferenca("", edificio.id)

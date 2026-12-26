@@ -1148,7 +1148,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             novas[chave] = b.id
         if not novas:
             raise ConjuntoInvalido("todas as barras desta macro já existem no lugar")
-        el.aplicar(c, {k: feitas[k] for k in novas}, do_edificio["paredes"], agora.values(), do_edificio["secoes"])     # com os perfis trocados à mão
+        el.aplicar(c, {k: feitas[k] for k in novas}, do_edificio["paredes"], agora.values(), do_edificio["secoes"], do_edificio["folgas"])     # com os perfis trocados à mão
         for i in meus - set(novas.values()):
             agora.pop(i, None)
         agora.update((feitas[k].id, feitas[k]) for k in novas)

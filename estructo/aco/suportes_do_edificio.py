@@ -216,7 +216,7 @@ class _Leitor:
         ident, eixo = b.origem[0].elemento_id, np.array(longarina.inicio) + np.array(bm.deslocamento(longarina))
         lados = [max(float(np.dot(c, altura[:2])) for c in x.cantos) for x in self._em_planta(ident) if x.z0 - 1e-6 <= eixo[2] <= x.z1 + 1e-6]
         if not lados:
-            return 0.0
+            raise NaoPrevisto("o pilar não está a prumo ou não chega à altura da longarina, e a distância entre os dois não é lida")
         vao = float(eixo[:2] @ altura[:2]) - bm.meias_medidas(longarina.perfil, 0)[1] - max(lados)
         if longarina.id not in self.folga_da_parede:                    # fora das macros, só a longarina que tem suporte se afasta
             return max(0.0, vao - self.folga)

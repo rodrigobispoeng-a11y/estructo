@@ -62,7 +62,7 @@ def manda(c, paredes=()) -> bool:
 
 def em_planta(edificio, ident: str) -> list[Apoio]:
     """As seções em planta de um pilar ou de uma barra de pé."""
-    return pilares_do(edificio, [p for p in edificio.pilares if p.id == ident]) or _das_barras(b for b in edificio.barras_metalicas if b.id == ident)
+    return pilares_do(edificio, [p for p in edificio.pilares if p.id == ident]) or _das_barras((b for b in edificio.barras_metalicas if b.id == ident), (*DE_PE, bm.MONTANTE))
 
 
 def pilares_do(edificio, quais=None) -> list[Apoio]:
@@ -76,10 +76,10 @@ def pilares_do(edificio, quais=None) -> list[Apoio]:
     return saida
 
 
-def _das_barras(barras) -> list[Apoio]:
+def _das_barras(barras, funcoes=DE_PE) -> list[Apoio]:
     saida = []
     for b in barras:
-        if b.funcao not in DE_PE or math.dist(b.inicio[:2], b.fim[:2]) > NA_LINHA:
+        if b.funcao not in funcoes or math.dist(b.inicio[:2], b.fim[:2]) > NA_LINHA:
             continue
         direita, cima, quartos = bm.quadro_da_posicao(b.inicio, b.fim, b.angulo)
         (u, v), d = bm.meias_medidas(b.perfil, quartos), bm.deslocamento(b)

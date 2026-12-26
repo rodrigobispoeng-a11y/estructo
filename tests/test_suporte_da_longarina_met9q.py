@@ -280,7 +280,9 @@ def test_paredes_opostas_da_mesma_macro_tem_cada_uma_a_sua_folga():
     assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.228))
     _lancar(p, e, [b for b in _longarinas(e) if b.inicio[0] > 0.0])
     assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.238))
-    h.executar(cj.lancar(e, c))                                   # a macro refeita não desfaz a posição
+    dif = cj.lancar(e, c)                                         # a macro refeita não desfaz a posição, nem na diferença antes de executar
+    assert not [x for x in dif.alterados if x.tipo == "BarraMetalica"]
+    h.executar(dif)
     assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.238))
 
 
@@ -376,6 +378,18 @@ def test_no_pilar_mais_estreito_o_braco_do_peso_cresce():
     assert not i.fora
     h.executar(i.diferenca)
     assert sp.importar(e, _resultado(p, e)).diferenca is None
+
+
+def test_montante_desenhado_a_mao_fica_mais_longe():
+    """W 200 × 35,9 (h = 201) no eixo da parede em vez de alinhado com a face dos pilares: 123 − 100,5 = 22,5 mm a mais que a folga."""
+    p, e = galpao()
+    m = next(b for b in e.barras_metalicas if b.funcao == bm.MONTANTE)
+    for c in e.conjuntos_metalicos:
+        c.barras = {k: i for k, i in c.barras.items() if i != m.id}
+    for campo, valor in bm.POSICAO.items():
+        setattr(m, campo, valor)
+    _v, nos = _nos(p, e)
+    assert {round(n.afastada, 6) for n in nos if n.apoio == m.id} == {0.0225}
 
 
 def test_do_calculo_ao_3d_e_de_novo():

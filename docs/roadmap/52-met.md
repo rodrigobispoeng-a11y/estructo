@@ -55,6 +55,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9r Momento no plano da chapa do suporte: na mesa de quem a recebe ou, quando ela não aguenta, de volta na terça pelos parafusos (D-3776)
 - [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
+- [x] MET.9u Momento da calha do beiral na chapa do suporte da terça, nos parafusos, na mesa da viga e na alma da terça (D-3778)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

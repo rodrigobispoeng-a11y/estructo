@@ -60,7 +60,6 @@ SEGURA = 0.3                                 # cosseno: a barra da alma a menos 
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
 MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da média e da grande deslocabilidade
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
-CB_MAXIMO = 3.0
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
@@ -992,6 +991,12 @@ def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima:
 
 
 @lru_cache(maxsize=4096)
+def _m0_dobrado(s: SecaoAco, aco: Aco) -> float:
+    """kN·m: o momento de início de escoamento da seção efetiva (NBR 14762, 9.8.2.1), que a 9.8.4 junta com o cortante; o menor dos dois lados."""
+    return min(dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)[do.ESCOAMENTO] for k in (1.0, -1.0))
+
+
+@lru_cache(maxsize=4096)
 def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
     """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
     divide pelas ligações intermediárias."""
@@ -1029,7 +1034,7 @@ def _cb(x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
+    return math.floor(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -1140,9 +1145,11 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                     pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
-        soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2
+        m0 = _m0_dobrado(s, aco)
+        soma = (mxa / m0) ** 2 + (np.abs(vy) / rd.rd) ** 2
         c, k = np.unravel_index(soma.argmax(), soma.shape)
-        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4")
+        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4",
+                 (ba.Passo("M0,rd", m0, "kN·m", "9.8.2.1"), ba.Passo("Msd/M0,rd", float(mxa[c, k]) / m0), ba.Passo("Vsd/Vrd", float(abs(vy[c, k])) / rd.rd)))
     momentos = razao_x + razao_y
     # 14762 (9.9.1) é a soma direta; 8800, 5.5.1.2
     total = axial + momentos if dobrado else np.where(axial >= 0.2, axial + 8 / 9 * momentos, axial / 2 + momentos)

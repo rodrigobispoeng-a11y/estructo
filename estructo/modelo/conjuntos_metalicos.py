@@ -281,7 +281,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("sobrecarga", "Sobrecarga", 2.5, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="De utilização, pela NBR 6120:2019."),
         Parametro("carga_concentrada", "Carga em qualquer ponto", 0.0, "forca", grupo="Carga concentrada", minimo=0.0, maximo=1000.0, casas=1, se=_NO_DECK,
-                  ajuda="Só para verificar a laje, na pior posição de cada vão. Não vai às vigas. Zero não verifica."),
+                  ajuda="Uma por vez, na pior posição: verifica a laje e se soma às vigas de apoio e aos pilares de aço. Zero não verifica."),
         Parametro("contato_vao", "Contato, ao longo das nervuras", 0.10, "comprimento", grupo="Carga concentrada", minimo=0.02, maximo=2.0, casas=2, se=_NO_DECK),
         Parametro("contato_traves", "Contato, atravessando as nervuras", 0.10, "comprimento", grupo="Carga concentrada", minimo=0.02, maximo=2.0, casas=2, se=_NO_DECK),
         Parametro("contato_piso", "Espessura do piso sob a carga", 0.0, "comprimento", grupo="Carga concentrada", minimo=0.0, maximo=0.30, casas=2, se=_NO_DECK,

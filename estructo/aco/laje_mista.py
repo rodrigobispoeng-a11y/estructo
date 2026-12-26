@@ -256,8 +256,10 @@ def em_servico(produto: Produto, d: DadosDeck, vao: float, ht: float, fck: float
 
 
 def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: float, fck: float, g_chapa: float, g_concreto: float, revestimento: float,
-              sobrecarga: float, escoras: int = 0, gama: float = 25.0, balanco=None, carga=None) -> Laje:
-    """Uma chapa de `comprimento` metros sobre `apoios` (m, da ponta dela). `carga`: a `carga_concentrada_deck.Carga` em qualquer ponto dos vãos."""
+              sobrecarga: float, escoras: int = 0, gama: float = 25.0, balanco=None, carga=None,
+              meias_mesas=(0.0, 0.0)) -> Laje:
+    """Uma chapa de `comprimento` metros sobre `apoios` (m, da ponta dela). `carga`: a `carga_concentrada_deck.Carga` em qualquer ponto dos vãos e
+    dos balanços; `meias_mesas`: m do eixo à ponta da mesa da primeira e da última viga."""
     apoios = sorted(apoios)
     laje = Laje(vaos=tuple(b - a for a, b in zip(apoios, apoios[1:])))
     tc = ht - produto.altura
@@ -275,7 +277,7 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
                 piores[x.nome] = x
         if carga is not None:
             _com_a_carga(laje, piores, produto, d, carga, vao, ht, fck, g_chapa, g_concreto, revestimento, sobrecarga)
-    for ponta, vao in ((apoios[0], laje.vaos[0]), (comprimento - apoios[-1], laje.vaos[-1])):
+    for ponta, vao, mesa in ((apoios[0], laje.vaos[0], meias_mesas[0]), (comprimento - apoios[-1], laje.vaos[-1], meias_mesas[1])):
         if ponta > BALANCO_CURTO + 1e-6:
             onde = f"o balanço de {ponta:.2f} m em serviço".replace(".", ",")
             try:
@@ -285,8 +287,6 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
             if r is None:
                 laje.sem_verificar.append(f"{onde}: sem a armadura negativa")
                 continue
-            if carga is not None:
-                laje.sem_verificar.append(f"{onde}: a carga concentrada na ponta")
             itens = [Item(SERVICO, "Momento negativo no balanço", r.md, r.mrd, "kN·m/m", "NBR 6118, 17.2.2"),
                      Item(SERVICO, "Força cortante no balanço", r.vd, r.vrd, "kN/m", "N.3.1.3"),
                      Item(SERVICO, "Flecha do balanço", r.flecha * 1000, r.limite * 1000, "mm", "N.3.2.2")]
@@ -294,12 +294,20 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
                 if x.nome not in piores or x.aproveitamento > piores[x.nome].aproveitamento:
                     piores[x.nome] = x
             laje.sem_verificar += [f"{onde}: {t}" for t in r.avisos]
-            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta só a carga por área; "
-                              + ("parede ou guarda-corpo na ponta não entra." if carga is None else "parede, guarda-corpo na ponta e carga concentrada não entram."))
+            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta "
+                              f"{'só a carga por área' if carga is None else 'a carga por área e a concentrada'}; parede ou guarda-corpo na ponta não entra.")
+        elif carga is not None and ponta - min(carga.ao_longo, ponta) / 2 - mesa > ht - d.cg / 1000:              # mais perto, ela desce direto na viga
+            laje.sem_verificar.append(f"a carga concentrada na ponta de {100 * ponta:.0f} cm além da viga, sem armadura negativa".replace(".", ","))
     laje.itens += piores.values()
     if tc > 0:                                                # N.3.2.1.2
         laje.notas.append(f"Tela de retração com pelo menos {1000 * tc:.0f} mm²/m em cada direção (N.3.2.1.2); a adotada está na prancha.")
     return laje
+
+
+def _meia_mesa(edificio, a) -> float:
+    from estructo.modelo.vigas_mistas import meia_mesa
+    peca = a.peca(edificio)[0]
+    return meia_mesa(edificio, a) if peca.perfil else peca.b / 2 if hasattr(peca, "b") else 0.0
 
 
 def _com_a_carga(laje: Laje, piores: dict, produto: Produto, d: DadosDeck, carga, vao: float, *dados) -> None:
@@ -379,7 +387,7 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
         if produto.linha != pr.DECK:
             continue
         q, lajes, faltou = csd.por_area(v, gama), [], []
-        carga = cc.Carga(v["carga_concentrada"], v["contato_vao"], v["contato_traves"], v["contato_piso"], v["carga_com_sobrecarga"]) if v["carga_concentrada"] else None
+        carga = cc.dos_valores(v)
         try:
             d = ct.dados(edificio, produto.nome, variante.nome)
         except ValueError as erro:
@@ -399,13 +407,16 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
                         faltou.append("a chapa com menos de dois apoios")
                     else:
                         lajes.append(verificar(produto, d, s1 - s0, dela, v["laje"], v["fck"], q.chapa, q.concreto, q.revestimento, q.sobrecarga,
-                                               v["escoras"], gama, partial(al.do_balanco, edificio, v, gama=gama), carga))
+                                               v["escoras"], gama, partial(al.do_balanco, edificio, v, gama=gama), carga,
+                                               tuple(_meia_mesa(edificio, a) if carga is not None else 0.0 for a in (faixa.apoios[0], faixa.apoios[-1]))))
         piores: dict[tuple, Item] = {}
         for x in (x for laje in lajes for x in laje.itens):
             if (x.fase, x.nome) not in piores or x.aproveitamento > piores[x.fase, x.nome].aproveitamento:
                 piores[x.fase, x.nome] = x
         barras = max((laje.distribuicao for laje in lajes if laje.distribuicao is not None), key=lambda b: b.area, default=None)
         da_carga = [cc.nota(carga, barras, [x for x in piores.values() if x.fase == cc.FASE])] if carga is not None and lajes else []
+        concreto = sorted({a.nome for face in faces for a in (*face.donos, *face.paralelas) if not a.peca(edificio)[0].perfil}) if carga is not None else []
+        faltou += [f"a carga concentrada em {', '.join(concreto)}: a viga de concreto não a recebe"] if concreto else []
         saida.append(DoEdificio(
             c.id, c.nome, produto.nome, variante.nome, v["laje"], v["escoras"], tuple(sorted(piores.values(), key=lambda x: ((CONCRETAGEM, SERVICO, cc.FASE).index(x.fase), -x.aproveitamento))),
             _sem_repetir([*faltou, *(t for laje in lajes for t in laje.sem_verificar)]), _sem_repetir([*da_carga, *(t for laje in lajes for t in laje.notas)]),

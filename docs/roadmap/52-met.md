@@ -127,6 +127,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.9l2 Vibração do piso com vigas mistas (NBR 8800:2024, Anexo I)
 - [ ] AS.9l3 Viga mista contínua: momento negativo com a armadura da laje, flambagem lateral com distorção (NBR 8800:2024, L.2.4 e L.2.5)
 - [ ] AS.9i Carga concentrada e punção na laje de steel deck, com a armadura de distribuição (D-4122)
+- [x] AS.9i2 Carga concentrada do steel deck nas vigas de apoio, no pórtico e no balanço da laje (D-4123)
+- [ ] AS.9i3 Carga concentrada do steel deck nas peças de concreto, na fundação e nas terças contínuas (hoje o processamento só avisa, D-4123)
+- [ ] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual
 - [x] AS.9k Armadura negativa do balanço da laje de steel deck e barras sobre a viga paralela às nervuras, na verificação e na prancha (D-3684).

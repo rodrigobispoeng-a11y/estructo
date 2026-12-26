@@ -45,10 +45,16 @@ class Distribuicao:
         return math.pi / 4 * (self.phi / 10) ** 2 / self.passo if self.phi else 0.0
 
 
+def dos_valores(v: dict) -> Carga | None:
+    """A carga da área com os valores `v`; None sem ela."""
+    return Carga(v["carga_concentrada"], v["contato_vao"], v["contato_traves"], v["contato_piso"], v["carga_com_sobrecarga"]) if v["carga_concentrada"] else None
+
+
 def nota(c: Carga, barras: Distribuicao | None, itens) -> str:
     """O que a laje diz da carga. `itens`: as verificações dela, da área toda."""
     texto = f"Carga de {num(c.forca, 1)} kN em {num(100 * c.ao_longo, 0)} × {num(100 * c.atraves, 0)} cm, na pior posição de cada vão, " \
-            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga. Não entram a carga no balanço nem a punção junto de borda livre ou de vão."
+            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga. A punção junto de borda livre ou de vão não entra. Ela também vai às vigas de apoio e aos pilares de aço, no relatório Perfis de aço; "\
+            "a fundação e as peças de concreto não a recebem."
     if not itens:
         return texto
     if barras is not None:

@@ -47,7 +47,7 @@ from dataclasses import replace
 from estructo.aco.materiais import PESO_ESPECIFICO
 from estructo.analitico import aco
 from estructo.analitico import apoio_da_peca as adp
-from estructo.analitico import barras_soltas
+from estructo.analitico import barras_soltas, carga_concentrada_piso
 from estructo.analitico import contrato as ct, rampas, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
@@ -832,6 +832,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                     _trecho_no_pilar_na_viga(projeto, edificio))                 # D-467, D-2426
     do_deck, falhas = csd.do_edificio(edificio, gama)                                            # AS.9f (D-3675)
     diag += [ct.Diagnostico("aviso", "K4-STEEL-DECK-SEM-APOIO", texto, macro) for macro, texto in falhas]
+    diag += [ct.Diagnostico("aviso", "K4-CARGA-CONCENTRADA-FORA", texto, macro) for macro, texto in carga_concentrada_piso.quem_nao_recebe(edificio)]      # D-4123
     momentos += _steel_deck(edificio, geo, do_deck, {**vigas, **{(i, 1): bs for i, bs in soltas.items()}}, diag)
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453

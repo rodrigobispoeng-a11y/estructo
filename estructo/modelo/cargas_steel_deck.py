@@ -181,5 +181,6 @@ def nas_barras(edificio, gama: float = GAMA) -> list[CargaDeApoio]:
 
 def assinatura(edificio, pavimento_id: str | None = None) -> list:
     """Os números das cargas, para as assinaturas do processamento: as das vigas do pavimento ou, sem ele, as das barras."""
-    return sorted([c.apoio.id, c.apoio.ocorrencia, *(round(x, 6) for x in (c.x0, c.x1, c.permanente, c.variavel))]
+    from estructo.analitico.carga_concentrada_piso import assinatura as das_concentradas
+    return das_concentradas(edificio, pavimento_id) + sorted([c.apoio.id, c.apoio.ocorrencia, *(round(x, 6) for x in (c.x0, c.x1, c.permanente, c.variavel))]
                   for c in do_edificio(edificio)[0] if c.apoio.pavimento_id == (pavimento_id or ""))

@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
 from estructo.aplicacoes.puxar_ligacao import feito_com
@@ -19,6 +21,7 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 
 PERNAS = ("perna_enrijecedor", "perna_mesa", "perna")
+PERTO = 0.03                                          # m, da borda da chapa à outra peça
 MENOR, MAIOR = 3.0, 50.0                              # mm, os limites do parâmetro nas macros
 
 
@@ -69,7 +72,10 @@ def _vistas(edificio, soldas) -> list[SoldaVista]:
         prismas.setdefault(q.id, []).append(q)
     saida = []
     for s in soldas:
-        linhas = [r for i in s.secundarias for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in _linhas(a, b, s)]
+        linhas = []
+        for i in s.secundarias:
+            linhas += ([r for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in _linhas(a, b, s)]
+                       or _na_borda(edificio, prismas, s.principal, i))
         if linhas:
             minima = cs.perna_minima(edificio, s.principal, s.secundarias)
             saida.append(SoldaVista(s.id, s.nome, tuple(linhas), s.tipo, (s.perna or minima) if s.tipo == ps.FILETE else 0.0, minima, (s.principal, s.secundarias[0])))
@@ -85,6 +91,24 @@ def _linhas(a, b, s: ps.SoldaMetalica) -> list[tuple]:
         return [(_t(c.a), _t(c.b)) for c in Verificador._cordoes(a, b, s)[0].cordoes]  # noqa: SLF001
     except cd.SemConta:                               # sem conta na verificação, mas a solda existe: o contorno do contato
         return [(_t(r.ponto(p)), _t(r.ponto(q))) for r in regioes for p, q in cd._retas(r.poligono)]  # noqa: SLF001
+
+
+def _na_borda(edificio, prismas, principal: str, outra: str) -> list[tuple]:
+    """Sem face contra face, como na mesa inclinada da mísula, que toca só pela quina: a borda da chapa que está mais perto da outra peça."""
+    chapas, achados = {c.id: c for c in edificio.chapas_metalicas if c.id in (principal, outra)}, []
+    for i, c in chapas.items():
+        pontos = [c.ponto(*q) for q in c.contorno]
+        for q in prismas.get(outra if i == principal else principal, ()):
+            achados += [(max(_ate(q, a), _ate(q, b)), (_t(a), _t(b))) for a, b in zip(pontos, [*pontos[1:], pontos[0]])]
+    d, borda = min(achados, default=(math.inf, None))
+    return [borda] if d <= PERTO else []
+
+
+def _ate(q, ponto) -> float:
+    """m, do ponto à caixa do prisma nos eixos dele."""
+    s, *uv = (np.asarray(ponto) - q.origem) @ q.R
+    faixas = [(q.s0, q.s1), *((min(xs), max(xs)) for xs in zip(*q.secao))]
+    return math.hypot(*(max(lo - c, c - hi, 0.0) for c, (lo, hi) in zip((s, *uv), faixas)))
 
 
 def _t(p) -> tuple:

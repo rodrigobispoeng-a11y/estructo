@@ -69,6 +69,21 @@ def test_no_joelho_a_mesa_e_a_alma_tem_pernas_diferentes():
     assert n == quem[da_mesa.par][1] + 1
 
 
+def test_todas_as_soldas_do_joelho_aparecem():
+    """A mesa inclinada da mísula toca a chapa e a viga só pela quina: o cordão vai na borda dela, com a largura da mesa, 165 mm."""
+    p = portico()
+    [x] = fazer_p(p, lgm.JOELHO, p.V1, p.C1, misula=lgm.MISULA_EMBAIXO)
+    soldas = sd.da_ligacao(p.e, x)
+    assert {s.id for s in soldas} == {s.id for s in p.e.soldas_metalicas} and len(soldas) == 8
+    mesa = x.criadas["MM1"]
+    da_quina = [s.linhas for s in soldas if mesa in s.par and len(s.linhas) == 1]
+    assert len(da_quina) == 2
+    for [(a, b)] in da_quina:
+        assert sum((m - n) ** 2 for m, n in zip(a, b)) ** 0.5 == pytest.approx(0.165, abs=1e-6)
+    (a, _), (b, _) = da_quina[0][0], da_quina[1][0]
+    assert abs(a[0] - b[0]) > 0.5                                                     # uma em cada ponta da mísula
+
+
 def test_enrijecedor_do_pilar_tem_perna_propria(g):  # noqa: F811
     [x] = fazer(g, lgm.TOPO, g.vc, g.p3)
     soldas = sd.da_ligacao(g.e, x)
@@ -88,7 +103,6 @@ def test_choque_do_enrijecedor_com_a_viga_que_chega(g):  # noqa: F811
     x = en.enrijecedor(g.e, g.v1.id, 1000 * centro)
     [c] = ch.da_ligacao(g.e, x, px.feito_com(g.e, x, x.parametros))
     assert c.com == "V3" and len(c.chaves) == 1 and c.linhas and ch.nomes([c]) == "V3"
-    assert g.v1.id not in {q.com for q in [c]}
 
 
 def test_choques_iguais_aos_da_conferencia_do_modelo(g):  # noqa: F811
@@ -261,3 +275,50 @@ def test_enrijecedor_aqui_pelo_botao_direito(tela, vista):  # noqa: F811
     next(a for a in menu.actions() if a.text() == "Enrijecedor aqui").trigger()
     [x] = e.ligacoes_metalicas
     assert x.parametros["posicao"] == 2000.0 and v.ligacao.id == x.id
+
+
+def test_em_planta_o_clique_no_pilar_continua_do_pilar(vista):  # noqa: F811
+    """As soldas da placa de base, na cota 0, caem na planta sobre o pilar: o clique é dele."""
+    from estructo.modelo import vistas_trabalho as vt
+    e, v = vista
+    p1 = next(q for q in ps.pecas(e).values() if q[1].nome == "P1")[1]
+    assert v.executor(lgm.lancar(e, _candidata(e, lgm.BASE, p1)))
+    v.recarregar()
+    v.abrir_vista(next(q for q in v.vistas if q.grupo == vt.PLANTA))
+    v.usar("selecionar")
+    v.quadro.grab()
+    s = sd.da_peca(e, p1.id)[0]
+    from PySide6.QtCore import QPointF
+    for a, _b in s.linhas:
+        v.quadro.ultimo_clique = QPointF(v.quadro.editor.na_tela(a))
+        v._peca_clicada(p1.id, False)
+        assert v.ligacao is None and v.selecao == {p1.id} and v.quadro.editor.solda is None
+
+
+def test_escolher_outra_coisa_larga_a_solda(vista):  # noqa: F811
+    from estructo.modelo import comandos as cm
+    e, v = vista
+    v1, p1 = (next(q for q in ps.pecas(e).values() if q[1].nome == n)[1] for n in ("V1", "P1"))
+    assert v.executor(cm.criar(e, ps.SoldaMetalica(principal=p1.id, secundarias=[v1.id], perna=6.0)))
+    v.recarregar()
+    v.usar("selecionar")
+    for largar in (lambda: v._janela_escolheu({v1.id}, [], False), lambda: v._nos_escolhidos([(0.0, 0.0, 0.0)], False)):
+        v._escolher_solda(sd.da_peca(e, v1.id)[0])
+        assert v.quadro.editor.solda is not None
+        largar()
+        assert v.quadro.editor.solda is None and v.solda_escolhida is None
+
+
+def test_ctrl_nao_leva_a_posicao_para_as_outras(vista):  # noqa: F811
+    from PySide6.QtCore import QPointF
+    e, v = vista
+    v1, v2 = (next(q for q in ps.pecas(e).values() if q[1].nome == n)[1] for n in ("V1", "V2"))
+    v.usar(lgm.ENRIJECEDORES)
+    esperar()
+    [r] = en.retas(e, v1.id)
+    v.quadro.ultimo_clique = QPointF(v.quadro._t(tuple(a + 1.5 * c for a, c in zip(r.inicio, r.eixo))))
+    v._peca_clicada(v1.id, False)
+    assert v.painel_ligacao.valores()["posicao"] is not None
+    v._peca_clicada(v2.id, True)
+    assert v.selecao == {v1.id, v2.id} and v.painel_ligacao.valores()["posicao"] is None
+    assert v.aplicar_ligacao() and [x.parametros["posicao"] for x in e.ligacoes_metalicas] == [None, None]

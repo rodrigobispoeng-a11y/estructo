@@ -381,6 +381,7 @@ class ModoLigacoes:
         self.ligacao, self.tipo_da_ligacao, self.copia = None, "", None
         self.ligando, self.ordem, self.chave_editada, self.solda_escolhida = False, [], "", None
         self.lugar, self._retas = None, {}
+        self._pedir_choques(None, None)
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.ordem = []
             quadro.editor.definir(None)
@@ -397,6 +398,9 @@ class ModoLigacoes:
         if ids and not novas:
             self.avisar("Escolha perfis: pilares, vigas ou barras.")
             return
+        if ids and self.lugar is not None:                  # MET.36b: a posição clicada era só da primeira
+            self.painel_ligacao.levar(self._valores_a_guardar())
+            self.lugar = None
         if ids:
             self.definir_selecao(self.selecao - novas if novas <= self.selecao else self.selecao | novas)
         self._por_na_ordem()

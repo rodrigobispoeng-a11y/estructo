@@ -383,6 +383,7 @@ class Modo3D:
             ja = next((q for q in atuais if math.dist(p, q) <= nm.MESMO_NO), None)
             atuais.remove(ja) if ja is not None else atuais.append(p)
         self.quadro_3d.nos_escolhidos = atuais
+        self._largar_solda()                                # MET.36b
         self.definir_selecao(())
         self.elementoClicado.emit("", False)
 
@@ -395,6 +396,7 @@ class Modo3D:
             self._nos_escolhidos(pontos, somando)
             return
         self.quadro_3d.nos_escolhidos = []
+        self._largar_solda()
         self.definir_selecao(self.selecao | set(ids) if somando else ids)
         self.elementoClicado.emit("", False)
 

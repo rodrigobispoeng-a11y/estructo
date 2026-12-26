@@ -16,6 +16,7 @@ from estructo.aplicacoes import choques_da_ligacao as ch
 from estructo.aplicacoes import puxar_ligacao as px
 from estructo.aplicacoes import soldas_no_desenho as sd
 from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo.ligacoes_modelo import DE_PORTICO, LigacaoInvalida
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
@@ -28,6 +29,7 @@ AFASTA_PX = 24.0                  # da borda à linha de cota
 SOLDA_PX, TRACO_PX = 5.0, 10.0    # até onde o clique pega a solda; entre os tracinhos dela
 PERNA = "perna da solda"          # no lugar do parâmetro: qual deles manda, a janela descobre
 DA_SOLDA = "Mude a perna da solda com − e +, ou clique no valor e digite. Vazio volta à automática. Esc larga a solda."
+SEM_PERNA = "Solda de penetração: não tem perna para mudar. Esc larga a solda."
 INSTRUCAO = "Puxe a chapa pelas alças ou clique numa cota para digitar. Clique num parafuso para mudar as distâncias, ou na solda para mudar a perna. Enter repete a ligação."
 
 
@@ -114,9 +116,10 @@ class Editor(QObject):
 
     def _cabe_solda(self) -> bool:
         """De longe a ligação é um borrão, e o clique ali é do perfil."""
-        if not self.soldas or self.peca is not None:
-            return False
-        return max(self._na_tela([q for s in self.soldas for r in s.linhas for q in r]).boundingRect().size().toTuple()) >= MINIMO_PX
+        return bool(self.soldas) and self.peca is None and self.aparece(self.soldas)
+
+    def aparece(self, soldas) -> bool:
+        return max(self._na_tela([q for s in soldas for r in s.linhas for q in r]).boundingRect().size().toTuple()) >= MINIMO_PX
 
     def apertar(self, ev) -> bool:
         """O clique que é da edição não escolhe peça."""
@@ -452,16 +455,20 @@ class ModoAlcas:
                 self._soldas_da_ligacao = sd.da_ligacao(self.edificio, x)
             soldas = self._soldas_da_ligacao
             solda = next((s for s in soldas if s.par == self.solda_escolhida), None)
+            if solda is None:                                 # a que o Ctrl+Z levou
+                self.solda_escolhida = None
             if solda is not None:
                 texto = self._sobre_a_solda(solda)
             elif self.chave_editada:
                 edicao = px.abrir(self.edificio, x, self.painel_ligacao.valores(), self.chave_editada)
         elif x is None and self.solda_escolhida is not None:
             solda = next((s for s in sd.da_peca(self.edificio, self.solda_escolhida[0]) if s.id == self.solda_escolhida[1]), None)
+            if solda is None:
+                self.solda_escolhida = None
             soldas, texto = [solda] if solda is not None else [], self._sobre_a_solda(solda) if solda is not None else ""
         self.quadro.editor.definir(edicao, soldas, solda, texto)
         if self.quadro.ferramenta == qd.SELECIONAR and (x is not None or solda is not None):
-            self.rotulo_instrucao.setText(DA_SOLDA if solda is not None else INSTRUCAO if edicao is not None else self._instrucao_de_escolher())
+            self.rotulo_instrucao.setText((DA_SOLDA if solda.filete else SEM_PERNA) if solda is not None else INSTRUCAO if edicao is not None else self._instrucao_de_escolher())
 
     # --- a solda ------------------------------------------------------------------------------------------------------
     def _escolher_solda(self, solda) -> None:
@@ -476,12 +483,13 @@ class ModoAlcas:
         return True
 
     def _solda_do_clique(self, ident: str):
-        """A solda da peça clicada em que o clique caiu, com a ligação dela (None na feita à mão)."""
+        """A solda da peça clicada no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
+        sobre o pilar, e o clique é dele."""
         q, self.quadro.ultimo_clique = self.quadro.ultimo_clique, None
-        if q is None or not ident or self.em_3d and not self.quadro._com_corpo:  # noqa: SLF001
+        if q is None or not ident or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
             return None, None
         onde = (lambda c: self.quadro.editor.na_tela(c).toTuple()), q.toTuple(), SOLDA_PX
-        s = sd.perto(sd.da_peca(self.edificio, ident, onde), *onde)
+        s = sd.perto([s for s in sd.da_peca(self.edificio, ident, onde) if self.quadro.editor.aparece([s])], *onde)
         return s, next((x for x in self.edificio.ligacoes_metalicas if s is not None and s.id in x.criadas.values()), None)
 
     def _sobre_a_solda(self, s: sd.SoldaVista) -> str:
@@ -494,6 +502,9 @@ class ModoAlcas:
                 return f"{s.nome}: a macro escolhe a perna"
             partes.append("automática" if x.parametros.get(chave) is None else "")
             partes.append(f"vale para mais {outras} {'solda' if outras == 1 else 'soldas'} da ligação" if outras else "")
+            grupo = lgi.grupo_de(self.edificio, x.id)
+            if grupo is not None and grupo.mestre.id == x.id:
+                partes.append(f"muda também em {', '.join(q.nome for q in grupo.escravas)}" if len(grupo.escravas) <= 3 else f"muda também em {len(grupo.escravas)} escravas")
         if s.curta:
             partes.append(f"abaixo da mínima de {_mm(s.minima)} mm (NBR 8800, 6.2.6.2.1)")
         return f"{s.nome}: " + (", ".join(q for q in partes if q) or f"mínima de {_mm(s.minima)} mm")

@@ -131,7 +131,7 @@ class Ligacao:
     media_solda: float = 0.050                              # m, comprimento de média da força na solda
     e: float = 200000.0                                     # MPa
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
-    raios: dict[str, tuple[float, bool]] = field(default_factory=dict)      # barra → (raio entre alma e mesa, m; se é dobra), só para o desenho
+    raios: dict = field(default_factory=dict)               # barra → `concordancia.Curva` da seção, só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
 
     def peca(self, nome: str) -> Peca:

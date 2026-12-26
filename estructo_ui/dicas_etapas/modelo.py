@@ -31,6 +31,7 @@ DICAS = {
     "metalica.vistas_desenho": "Cria vistas 3D, elevações, cortes e detalhes de ligação para a folha, de um grupo, eixo, região ou seleção.",
     "metalica.detalhar_selecao": "Abre o «Gerar detalhamento» com os desenhos das peças escolhidas já marcados.",
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
+    "metalica.numerar": "Guarda as marcas das peças de aço, mostra as que mudaram depois de numeradas e compara duas peças.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
                              "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",

@@ -472,10 +472,14 @@ def ajustar_ligacoes(edificio, dif):
     tercas = {i for x in dela if x.tipo == SUPORTE for i in x.pecas[1:]}
     alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not apagadas.intersection(x.pecas)
             and (mudaram.intersection(x.pecas) or x.tipo == SUPORTE and tercas.intersection(x.pecas[1:]))]
-    if not alvo:
+    # copiado ou espelhado com a terça: no espelho a alma dela não troca de lado, e a chapa vai para as costas de novo
+    pecas = {e.id for e in (*dif.criados, *dif.alterados) if e.tipo != "LigacaoMetalica"}
+    levados = {x.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo == SUPORTE
+               and pecas.intersection(x.pecas)}
+    if not alvo and not levados:
         return dif
     depois = _depois(edificio, dif)
-    ids = {x.id for x in alvo}
+    ids = {x.id for x in alvo} | levados
     alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(depois, alvo)
     if not any(extra):

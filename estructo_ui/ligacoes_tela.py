@@ -210,7 +210,6 @@ class ControleLigacoes(QObject):
             partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')} de terça no 3D.")
         elif r.em_dia and not r.fora:
             partes.append("Os suportes das terças já estão no 3D.")
-        partes += r.avisos
         _de_fora(partes, r)
         return feito
 

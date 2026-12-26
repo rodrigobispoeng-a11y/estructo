@@ -63,21 +63,26 @@ def importar(edificio, resultado) -> Importacao:
         dif = _lancar(edificio, novas, puladas)
         chapas = {e.id: e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.tipo == "ChapaMetalica"}
         macros = [e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
-        no_ar = sum(1 for x in macros if x.id in alturas and any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos))
-        maiores = {x.id for x in macros if (c := chapas.get(x.criadas.get("CH", ""))) is not None and _altura(c) > alturas[x.id][1] + DIFERENCA}
-        if maiores:                                      # a viga mais baixa que as outras da mesma terça
-            novas = [x for x in novas if x.id not in maiores]
+        fora = {}
+        for x in macros:
+            if x.id not in alturas:
+                continue
+            c = chapas.get(x.criadas.get("CH", ""))
+            if c is not None and _altura(c) > alturas[x.id][1] + DIFERENCA:
+                fora[x.id] = "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada"
+            elif any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos):
+                fora[x.id] = "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado"
+        if fora:
+            novas = [x for x in novas if x.id not in fora]
             dif = _lancar(edificio, novas, puladas := []) if novas else cm.Diferenca("", edificio.id)
-    if maiores:
-        r.fora.append((_contar(len(maiores)), "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada"))
+    for motivo in dict.fromkeys(fora.values()):
+        r.fora.append((_contar(sum(1 for m in fora.values() if m == motivo)), motivo))
     for motivo in dict.fromkeys(str(q) for q in puladas):
         r.fora.append((_contar(sum(1 for q in puladas if str(q) == motivo)), motivo))
     feitas = {x.id for x in novas} - {q.id for q in puladas}
     r.lugares = len(feitas)
     r.ligacoes = list(dict.fromkeys(alturas[x.id][0] for x in novas if x.id in feitas))
     r.em_dia = [n for n in r.em_dia if n not in {nome for nome, _h in alturas.values()}]
-    if no_ar:
-        r.avisos.append(f"Em {_contar(no_ar)} a chapa cai além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado.")
     if not dif.vazia:
         r.diferenca = cm.Diferenca(f"Importar {_contar(r.lugares)} de terça", edificio.id, dif.criados, dif.alterados, dif.apagados)
     return r

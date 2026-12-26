@@ -305,7 +305,14 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
             feitos, espessura = {k: [_verificar(n, t, leitor.folga) for n in nos] for k, nos in por_tamanho.items()}, t
         except NaoPrevisto:                                         # a mais grossa não cabe: fica a última que coube
             break
-    saida = [_juntar(g.nome, nos, feitos[k], espessura, leitor) for k, nos in sorted(por_tamanho.items())]
+    # na cumeeira a altura também depende da espessura: os grupos saem com a que ficou
+    finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
+    for k, nos in por_tamanho.items():
+        for n, r in zip(nos, feitos[k], strict=True):
+            s = _chapa(n, espessura, leitor.folga)
+            for lista_, x in zip(finais[(s.largura, s.altura)], (n, r), strict=True):
+                lista_.append(x)
+    saida = [_juntar(g.nome, nos, contas, espessura, leitor) for _k, (nos, contas) in sorted(finais.items())]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)

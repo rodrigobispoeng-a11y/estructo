@@ -248,7 +248,6 @@ class Importacao:
     lugares: int = 0
     fora: list[tuple[str, str]] = field(default_factory=list)    # (ligação ou lugar, por que não entrou)
     em_dia: list[str] = field(default_factory=list)
-    avisos: list[str] = field(default_factory=list)
 
 
 def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None) -> Importacao:

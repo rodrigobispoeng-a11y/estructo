@@ -315,7 +315,7 @@ def test_na_cumeeira_a_chapa_desce_pela_agua():
     s, = (resultado := _resultado(p, e)).suportes
     assert s.detalhe.chapa.folga == pytest.approx(0.010 + 0.01365, abs=1e-5) and s.detalhe.chapa.altura == pytest.approx(0.190)
     r = sp.importar(e, resultado)
-    assert r.lugares == 2 and not r.fora and not r.avisos
+    assert r.lugares == 2 and not r.fora
     cm.Historico(p).executar(r.diferenca)
     t, = _tercas(e)
     for x in e.ligacoes_metalicas:
@@ -347,7 +347,6 @@ def test_importar_deixa_de_fora_o_que_nao_e_o_calculado():
     _viga(e, 2).perfil = "W 310 × 38,7"
     r = sp.importar(e, _resultado(p, e))
     assert r.lugares == 1 and [n for n, _m in r.fora] == ["2 suportes"] and "mais baixa" in r.fora[0][1]
-    _criterio(p, "metalicas_suporte_chapa", "4,75 mm")
     p, e = _nas_vigas()
     _criterio(p, "metalicas_terca_parafuso", "M12")
     r = sp.importar(e, _resultado(p, e))
@@ -356,8 +355,6 @@ def test_importar_deixa_de_fora_o_que_nao_e_o_calculado():
 
 def test_so_a_largura_sobre_a_mesa_resiste():
     """D-3326. A chapa de 130 sobre uma mesa de 100: a flexão na solda é a de uma chapa de 100, e o resto da conta não muda."""
-    from dataclasses import replace
-
     from estructo.aco import suporte_terca as st
     from estructo.aco.materiais import aco
     from estructo.aco.secoes import secao
@@ -373,7 +370,42 @@ def test_so_a_largura_sobre_a_mesa_resiste():
     assert na_viga[st.CHAPA].aproveitamento == pytest.approx(solta[st.CHAPA].aproveitamento * 1.3, rel=1e-6)
     assert na_viga[st.SOLDA].aproveitamento == pytest.approx(solta[st.SOLDA].aproveitamento * 1.3, rel=1e-6)
     assert na_viga[st.PARAFUSOS].aproveitamento == pytest.approx(solta[st.PARAFUSOS].aproveitamento)
-    assert replace(larga, largura=0.1) != larga
+
+
+def test_importar_no_galpao_de_tesouras():
+    """A cumeeira de 10 % com chapa grossa entra com a altura dela; só fica de fora a terça do beiral com as costas para fora da ponta do banzo."""
+    from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.aplicacoes import importar_suportes as sp
+    from tests.test_macros_metalicas_met20d import _galpao, _por as _macro, _superiores, _tesoura
+    p, e = _galpao()
+    _criterio(p, "metalicas_suporte_chapa", "19,00 mm")
+    _macro(e, cj.TERCAS, base=_superiores(_tesoura(e)), apoio=cj.BIAPOIADAS, perfil=UE, permanente=0.05, variavel=0.10)
+    resultado = _resultado(p, e)
+    assert all(s.ok for s in resultado.suportes)
+    r = sp.importar(e, resultado)
+    assert r.lugares > 0 and all("além da ponta" in m for _n, m in r.fora)
+    cm.Historico(p).executar(r.diferenca)
+    from estructo.aco.conjuntos_soldados import sem_contato
+    assert sem_contato(e) == []
+    alturas = {frozenset(t): s.detalhe.chapa.altura for s in resultado.suportes for _a, t in s.detalhe.lugares}
+    for x in e.ligacoes_metalicas:
+        ys = [y for _x, y in _de(e, x, "CH").contorno]
+        assert max(ys) - min(ys) <= alturas[frozenset(x.pecas[1:])] + 1e-6
+
+
+# --- copiar e espelhar ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("copiar", [True, False])
+def test_espelhar_leva_a_chapa_para_as_costas(janela, copiar):
+    j, e = janela
+    antes = len(_tercas(e))
+    assert j.ligacoes.importar()
+    ids = [b.id for b in e.barras_metalicas]
+    j._executar_dominio(cm.espelhar(e, ids, (30.0, 0.0), (30.0, 1.0), apagar_originais=not copiar))
+    assert len(_tercas(e)) == (2 * antes if copiar else antes)
+    assert len(e.ligacoes_metalicas) == (6 if copiar else 3) and not any(x.problema for x in e.ligacoes_metalicas)
+    for x in e.ligacoes_metalicas:
+        for g in (o for o in e.parafusos_metalicos if o.id in x.criadas.values()):
+            assert all(len(q.trechos) == 2 for q in pa.pegas(e, g))
 
 
 # --- a tela -----------------------------------------------------------------------------------------------------------

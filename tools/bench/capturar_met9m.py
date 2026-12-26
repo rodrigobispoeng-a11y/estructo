@@ -17,7 +17,7 @@ def montar(continua: bool, importar: bool = True):
     p, e = _nas_vigas(continua=continua)
     if importar:
         r = sp.importar(e, _resultado(p, e))
-        print(r.lugares, r.fora, r.avisos)
+        print(r.lugares, r.fora)
         cm.Historico(p).executar(r.diferenca)
     return p, e
 

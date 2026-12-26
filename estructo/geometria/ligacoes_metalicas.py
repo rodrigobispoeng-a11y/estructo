@@ -1385,7 +1385,7 @@ def _perto(a, b) -> bool:
 
 def _suportes_a_criar(edificio, todas, ids) -> list[list[str]]:
     """[apoio, terça ou as duas que acabam ali] de cada cruzamento sem suporte, das terças escolhidas com os apoios escolhidos ou, sem nenhum, com
-    todas as vigas de cobertura e banzos."""
+    todas as vigas e banzos."""
     def e_terca(b) -> bool:
         return b.perfil in pf.catalogo() and pf.perfil(b.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO) and b.funcao == "Terça"
     barras = {b.id: b for b in edificio.barras_metalicas if b.perfil in pf.catalogo() and b.comprimento > NA_PONTA}
@@ -1393,6 +1393,7 @@ def _suportes_a_criar(edificio, todas, ids) -> list[list[str]]:
     apoios = [i for i in ids if i not in {b.id for b in escolhidas} and todas[i][0] != ps.PILAR]
     if not apoios:
         apoios = [i for i, b in barras.items() if b.funcao in ("Viga de cobertura", "Banzo")]
+        apoios += [i for i, (tipo, v) in todas.items() if tipo == ps.VIGA and v.perfil in pf.catalogo()]
     if not escolhidas or not apoios:
         return []
     feitos = [m for m in edificio.ligacoes_metalicas if m.tipo == lm.SUPORTE]

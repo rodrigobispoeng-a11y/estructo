@@ -111,6 +111,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21i Força e rigidez mínimas do travamento nas diagonais, terças, correntes e mãos-francesas (NBR 8800:2024, 4.12; D-3360)
 - [x] MET.21j Perfil U como aço na ida e na volta do TQS (D-3361)
 
+- [x] AS.9a Fechamentos: telha de aço e termoacústica na cobertura, telha, painel Wall, placa cimentícia, Glasroc X e painel isotérmico na parede,
+      steel deck e painéis numa área, com chapas cortadas, peso, avisos, 3D, IFC e lista (pedido do Eng. Rodrigo, 26/12/2026; D-3580 a D-3583).
+      Pronto com ok visual
+- [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
+- [ ] AS.9c Aberturas na cobertura e no piso, telhas translúcidas, cumeeira e rufos no 3D, fixadores
+
 **G. Pranchas**
 
 - [ ] MET.22 Planta da estrutura metálica, elevação da treliça, detalhes das ligações e lista de material em kg, na emissão. Pronto com ok visual

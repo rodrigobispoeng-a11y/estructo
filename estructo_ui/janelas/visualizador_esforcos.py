@@ -1727,6 +1727,7 @@ class VisualizadorEsforcos(QWidget):
         self._titulo_do_erro = ""                  # PRE.10e: o motivo na tela, até um cálculo dar certo
         self._conteudos: dict[str, str] = {}       # PRE.10e: chave → conteúdo do modelo (`_conteudo`) no cálculo
         self._atores: dict[str, list] = {}
+        self._caso_desenhado = None            # o caso das setas de carga que estão na vista
         self._na_placa = DadosNaPlaca()         # VE.28: as camadas dos diagramas guardadas entre combinações
         self._descartados: list = []               # VE.23: atores que saíram, soltos depois do quadro
         self._indeformada = None                   # VE.30: (bases das barras, ator), enquanto as barras forem as mesmas
@@ -2414,10 +2415,22 @@ class VisualizadorEsforcos(QWidget):
     def _snap_da_vista(self):
         return ef.so_a_fundacao(self.dados[0]) if self._molas and self.acao_so_fundacao.isChecked() else self.dados[0]
 
+    def _mostrar_analitico(self) -> None:
+        self._caso_desenhado = self._caso_das_cargas()
+        self.vista.mostrar(va.montar([self._snap_da_vista()], caso=self._caso_desenhado, eixos=False))
+
+    def _cargas_em_dia(self) -> bool:
+        """Revisão de 26/12/2026: as setas das cargas ficavam as do caso da abertura quando a lista ia para outro caso. O modelo só é
+        remontado com a camada «Cargas» ligada e outro caso (False: estava em dia), para a troca de combinação continuar rápida."""
+        if self.dados is None or "cargas" not in self.vista.opcoes.camadas or self._caso_desenhado == self._caso_das_cargas():
+            return False
+        self._mostrar_analitico()
+        return True
+
     def _so_fundacao_mudou(self) -> None:
         if self.dados is None or not self._molas:
             return
-        self.vista.mostrar(va.montar([self._snap_da_vista()], caso=self._caso_das_cargas(), eixos=False))
+        self._mostrar_analitico()
         self.redesenhar()
         self._enquadrar_barras()
 
@@ -2646,6 +2659,8 @@ class VisualizadorEsforcos(QWidget):
         if not pav and self.acao_flechas.isChecked():
             self.acao_flechas.setChecked(False)
         self.flechas = None
+        if not de_novo:                                         # a reta é do pavimento em que foi marcada
+            self.linha_flechas, self._reta_pontos = None, []
         tem_sapatas = any(getattr(p, "sapatas", None) for p in self.edificio.pavimentos)
         sem = bool(pav) or da_fundacao or da_etapa            # os dois mapas são do pórtico do edifício, resolvido com a base dos critérios
         self.acao_tensoes_solo.setEnabled(not sem and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
@@ -2663,7 +2678,7 @@ class VisualizadorEsforcos(QWidget):
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
         self._solido_mudou()                      # o modo refaz a cena: o sólido volta ao que o menu diz
         self.vista.opcoes.ocultos = set()
-        self.vista.mostrar(va.montar([self._snap_da_vista()], caso=self._caso_das_cargas(), eixos=False))
+        self._mostrar_analitico()
         self._arvore()
         self._atualizar_contexto()
         self.redesenhar()
@@ -2875,6 +2890,7 @@ class VisualizadorEsforcos(QWidget):
         else:
             self.cena = fazer()
         self._aquecidas.add(familia)
+        self._cargas_em_dia()
         for a in self.acoes_resultado.actions():
             a.setChecked(a.data() == grandeza)
         self._desenhar_diagramas()
@@ -3196,14 +3212,15 @@ class VisualizadorEsforcos(QWidget):
         self._redesenhar_analitico()
 
     def _esconder_barras(self) -> None:
-        """Com os recalques, as barras do pórtico passariam por cima do mapa e dos valores."""
+        """Com os recalques ou as flechas, as barras passariam por cima do mapa e dos valores."""
         for k in ("laje", "viga", "pilar"):
             for a in self.vista._atores_analiticos.get(k, []):
                 a.SetVisibility(False)
 
     def _redesenhar_analitico(self) -> None:
-        self.vista.redesenhar_analitico()
-        if self.acao_recalques.isChecked() and "bacia" in self._atores:      # as barras voltaram à vista
+        if not self._cargas_em_dia():
+            self.vista.redesenhar_analitico()
+        if (self.acao_recalques.isChecked() and "bacia" in self._atores) or (self.flechas is not None and self.acao_flechas.isChecked()):      # voltaram à vista
             self._esconder_barras()
             self.vista.desenhar()
 
@@ -3314,6 +3331,13 @@ class VisualizadorEsforcos(QWidget):
         from estructo_ui.janelas.em_segundo_plano import executar
         return executar(funcao, "Calculando as flechas da grelha (combinação quase permanente)", self)
 
+    def _sair_do_mapa(self) -> None:
+        """Os diagramas voltam, e o painel volta ao elemento escolhido (ou fica vazio): sem isto a tabela do mapa ficava sobre eles."""
+        self.titulo_dados.setToolTip("")           # os avisos do mapa
+        self.redesenhar()
+        if not self.selecionado and not self.acao_somatorio.isChecked():      # senão o `redesenhar` já refez o painel
+            self.escolher("")
+
     def _flechas_mudou(self, ligado: bool) -> None:
         for a in (self.acao_isolinhas, self.acao_reta, self.acao_carga_flecha, *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
@@ -3326,8 +3350,7 @@ class VisualizadorEsforcos(QWidget):
             self.flechas = None
             self.trechos_alvenaria = []
             self.vista.redesenhar_analitico()      # a malha das lajes e as vigas voltam
-            self.redesenhar()
-            self.escolher(self.selecionado)
+            self._sair_do_mapa()
             return
         chave = self._chave_da_grelha()
         pav = va.chave_da_grelha(chave)[0] if chave else None
@@ -3342,14 +3365,15 @@ class VisualizadorEsforcos(QWidget):
             try:
                 self._flechas_cache[chave] = self._calcular_flechas(pav)
             except (ValueError, KeyError, RuntimeError) as erro:
+                self.acao_flechas.setChecked(False)          # antes do motivo: desligar refaz o painel
                 self.titulo_dados.setText(f"Flechas não calculadas: {erro}")
-                self.acao_flechas.setChecked(False)
                 return
         self.flechas = self._flechas_cache[chave]
         if self.flechas is None:                # cancelado
             self.acao_flechas.setChecked(False)
             return
         self.flechas.atual = self.acoes_verificacao.checkedAction().data()
+        self._refazer_linha()
         self._verificar_alvenarias()
         self._vista_flechas()
         self._tabela_flechas()
@@ -3400,7 +3424,7 @@ class VisualizadorEsforcos(QWidget):
             a.setEnabled(bool(ligado) or self.acao_flechas.isChecked())
         if not ligado:
             self.tensoes_solo = None
-            self.redesenhar()
+            self._sair_do_mapa()
             return
         if self.acao_flechas.isChecked():
             self.acao_flechas.setChecked(False)
@@ -3420,8 +3444,8 @@ class VisualizadorEsforcos(QWidget):
             else:
                 self.tensoes_solo = funcao()
         except (ValueError, KeyError, RuntimeError) as erro:
-            self.titulo_dados.setText(f"Tensões no solo não calculadas: {erro}")
             self.acao_tensoes_solo.setChecked(False)
+            self.titulo_dados.setText(f"Tensões no solo não calculadas: {erro}")
             return
         if self.tensoes_solo is None:            # cancelado
             self.acao_tensoes_solo.setChecked(False)
@@ -3444,7 +3468,7 @@ class VisualizadorEsforcos(QWidget):
             a.setEnabled(bool(ligado) or self.acao_flechas.isChecked() or self.acao_tensoes_solo.isChecked())
         if not ligado:
             self.recalques, self._tabela_da_bacia = None, []
-            self.redesenhar()
+            self._sair_do_mapa()
             return
         for a in (self.acao_flechas, self.acao_tensoes_solo):
             if a.isChecked():

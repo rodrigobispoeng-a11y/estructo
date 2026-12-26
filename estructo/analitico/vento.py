@@ -37,7 +37,7 @@ from estructo.analitico import desaprumo as dp
 from estructo.cargas import arrasto
 from estructo.cargas import forcas_vento as fv
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.modelo.conjuntos_metalicos import banzos_de_pilar
+from estructo.modelo.conjuntos_metalicos import fazem_de_pilar
 
 CONJUNTO = dp.CONJUNTO
 TOL_COTA = 0.05          # m: nó de topo de lance a esta distância da cota do piso pertence ao piso
@@ -143,8 +143,8 @@ def _pela_posicao(item) -> tuple:
 
 
 def recebem_vento(edificio) -> set[str]:
-    """Os ids dos pilares que recebem vento (nenhum marcado: todos) e dos banzos dos pilares treliçados metálicos (D-3145)."""
-    marcados = {p.id for p in edificio.pilares if getattr(p, "recebe_vento", True)} | banzos_de_pilar(edificio)
+    """Os ids dos pilares que recebem vento (nenhum marcado: todos) e das barras que fazem de pilar (D-3145, D-3180)."""
+    marcados = {p.id for p in edificio.pilares if getattr(p, "recebe_vento", True)} | fazem_de_pilar(edificio)
     return marcados or {p.id for p in edificio.pilares}
 
 
@@ -247,7 +247,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
         return snap, []
     inst = edificio.instancias()
     cotas = [i.cota for i in inst]
-    recebe, banzos = recebem_vento(edificio), banzos_de_pilar(edificio)
+    recebe, barras = recebem_vento(edificio), fazem_de_pilar(edificio)
     pisos = _nos_dos_pisos(snap, cotas, recebe)
     pes = _nos_dos_pes(snap, cotas, recebe) if faixa_de_cima_no_pe else {}
     existentes = {k.id for k in snap.casos}
@@ -308,7 +308,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
             for no, pilar, f, m in no_piso.values():
                 origem = (ct.OrigemAnalitica(pilar, 0, "carga", None, inst[k].indice, 1, "vento"),)
                 # momento de Z de uma força F·d em s·t: (t × d)z·s·F = −s·F; o que sobra vai como momento nodal
-                sobe = piso.cota - no.z if pilar in banzos else 0.0            # o nó do banzo fica no eixo da viga, abaixo do piso
+                sobe = piso.cota - no.z if pilar in barras else 0.0            # o nó da barra fica no eixo da viga, abaixo do piso
                 nodais.append(ct.CargaNodal(ct.id_curto("CV", caso.nome, no.id), caso.nome, no.id, (ct.arred(f * dx), ct.arred(f * dy), 0.0),
                                             (ct.arred(-f * dy * sobe) + 0.0, ct.arred(f * dx * sobe) + 0.0, ct.arred(m)), origem))
     novo = replace(snap, casos=tuple(novos_casos), cargas_nodais=tuple(nodais), hash="")

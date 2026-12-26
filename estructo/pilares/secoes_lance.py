@@ -203,9 +203,10 @@ def secoes_envoltoria_minima(combinacao: str, n: float, md_min_xx: float, md_min
     D-697, e a folga entre vértices fica limitada a esse desvio). Padrão de 29/11 a 22/12/2026; desde a D-2448 o padrão
     são 8 pontos sobre a elipse (`n_pontos` = 8 sem `circunscrita`), como o TQS Pilar."""
     k = 1.0 / math.cos(math.pi / n_pontos) if circunscrita else 1.0
-    return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my,
-                            f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m"
-                            + (f"; polígono circunscrito de {n_pontos} lados (D-982)" if circunscrita else ""))
+    # PRE.10b3: um texto só para os pontos todos (eram uma cópia por ponto, a maior parte dos textos do resultado dos pilares)
+    porque = (f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m"
+              + (f"; polígono circunscrito de {n_pontos} lados (D-982)" if circunscrita else ""))
+    return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my, porque)
                  for mx, my in envoltoria_minima(md_min_xx * k, md_min_yy * k, n_pontos))
 
 

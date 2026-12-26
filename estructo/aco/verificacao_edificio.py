@@ -6,17 +6,20 @@ A flecha é a do vão em relação à reta entre os apoios, na combinação rara
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import numpy as np
 
 from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
+from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
+from estructo.aco import monossimetricas as mono
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
@@ -30,14 +33,17 @@ from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, pilares_trelicados
+from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
 COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", *bm.FECHAMENTO)
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
+RETA = 0.9995                                # cosseno: até cerca de 2° as barras seguem na mesma reta (D-3181)
+EMENDADA = "a barra está emendada em linha sem pilar na emenda: lance uma barra só"      # D-3730
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
+LOCAL = " com sucção local"                    # no nome da combinação, só nas peças das telhas
 PILAR_TRELICADO = "Pilar treliçado"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
 SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
@@ -50,7 +56,9 @@ AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
-                   **{f: "metalicas_perfil_soldado" for f in pf.SOLDADO.values()}}
+                   pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
+                   **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
+                   **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -130,6 +138,7 @@ class _Peca:
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
     lances: tuple[tuple[str, int], ...] = ()
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
+    motivo: str = ""                        # por que não dá para verificar
 
     @property
     def L(self) -> float:
@@ -160,7 +169,9 @@ class _Pecas:
                 for n in (b.no_i, b.no_j):
                     self.chegam[self.raiz(n)].append(b)
         self.apoiados = {self.raiz(v.no) for v in snap.vinculos}
-        self.banzos_de_pilar = banzos_de_pilar(edificio)
+        self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
+        self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
+        self.emendadas: list[str] = []
 
     def raiz(self, n: str) -> str:
         while self.grupo[n] != n:
@@ -168,8 +179,8 @@ class _Pecas:
             n = self.grupo[n]
         return n
 
-    def outras(self, no: str, elemento_id: str) -> list:
-        return [b for b in self.chegam[self.raiz(no)] if b.origem[0].elemento_id != elemento_id]
+    def outras(self, no: str, *ids: str) -> list:
+        return [b for b in self.chegam[self.raiz(no)] if b.origem[0].elemento_id not in ids]
 
     def direcao(self, b):
         return self.eixos[b.id][0]
@@ -177,10 +188,10 @@ class _Pecas:
     def funcao(self, b) -> str:
         return getattr(self.elementos.get(b.origem[0].elemento_id), "funcao", "") if b.origem[0].motivo == "barra_metalica" else ""
 
-    def trava(self, no: str, elemento_id: str, eixo) -> bool:
+    def trava(self, no: str, ids, eixo) -> bool:
         """Se chega ao nó uma peça que segura o deslocamento na direção `eixo`."""
         return any(abs(float(np.dot(self.direcao(b), eixo))) > 0.5 and (self.funcao(b) not in bm.SECUNDARIAS or self.nas_pecas)
-                   for b in self.outras(no, elemento_id))
+                   for b in self.outras(no, *ids))
 
     def _na_outra_ponta(self, b, no: str) -> str:
         """A raiz do nó da outra ponta da barra `b`, que chega a `no`."""
@@ -221,7 +232,7 @@ class _Pecas:
                 continue
             eixo = self.direcao(bs[0])
             bs.sort(key=lambda b: float(np.dot(self.xyz[b.no_i], eixo)) + float(np.dot(self.xyz[b.no_j], eixo)))
-            if motivo == "lance_pilar":
+            if motivo == "lance_pilar" or ident in self.linhas:
                 continue
             corta = self._apoio_da_viga if motivo == "trecho_viga" else self._apoio_da_terca if e.funcao in NAS_TELHAS else lambda *_: False
             partes = self._partir(bs, lambda no: corta(no, ident))
@@ -234,22 +245,28 @@ class _Pecas:
         for (ident, _oc), bs in por_elemento.items():
             if bs[0].origem[0].motivo == "lance_pilar" and ident in self.elementos:
                 pilares[ident] += bs
-        for ident, bs in pilares.items():
-            saida += self._do_pilar(self.elementos[ident], bs)
+            elif ident in self.linhas:
+                pilares[self.linhas[ident]] += bs
+        for bs in pilares.values():
+            saida += self._do_pilar(bs)
         return saida
 
     def _apoio_da_viga(self, no: str, ident: str) -> bool:
         return self.raiz(no) in self.apoiados or any(
-            b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.banzos_de_pilar for b in self.outras(no, ident))
+            b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.de_pilar for b in self.outras(no, ident))
 
-    def _apoio_da_terca(self, no: str, ident: str) -> bool:
-        return any(b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE)
-                   for b in self.outras(no, ident))
+    def _apoio_da_terca(self, no: str, ident: str, atravessada=None) -> bool:
+        """`atravessada`: a direção da terça, para só contar a peça que passa atravessada a ela."""
+        return bool(self._sob_a_terca(no, ident, atravessada))
+
+    def _sob_a_terca(self, no: str, ident: str, atravessada=None) -> list:
+        return [b for b in self.outras(no, ident) if (b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR))
+                   and (atravessada is None or abs(float(np.dot(self.direcao(b), atravessada))) < 0.87)]
 
     def _partir(self, bs, corta) -> list[list]:
         partes = [[bs[0]]]
         for a, b in zip(bs, bs[1:]):
-            if corta(b.no_i) or corta(a.no_j) or a.secao_id != b.secao_id:
+            if corta(b.no_i) or corta(a.no_j) or self.perfil[a.secao_id] != self.perfil[b.secao_id]:
                 partes.append([])
             partes[-1].append(b)
         return partes
@@ -314,6 +331,7 @@ class _Pecas:
         p.lb = {q: trechos[q][1] - trechos[q][0] for q in balanco}
 
     def _comprimentos(self, p: _Peca, ident: str) -> None:
+        self._marcar_emenda(p)
         if p.tipo in BANZOS:
             self._do_banzo(p, ident)
             return
@@ -338,18 +356,205 @@ class _Pecas:
                 p.lb[0 if ponta == "i" else len(p.trechos) - 1] = b - a           # 5.4.2.3-b
         k = K_FLAMBAGEM[BALANCO] if p.livre else 1.0
         p.lx, p.ly = k * p.L, k * max(b - a for a, b in p.trechos)
+        self._emendada(p)
 
-    def _do_pilar(self, e, bs) -> list[_Peca]:
-        bs = sorted(bs, key=lambda b: self.xyz[b.no_i][2] + self.xyz[b.no_j][2])
-        nos = [min((b.no_i, b.no_j), key=lambda n: self.xyz[n][2]) for b in bs]
-        nos.append(max((bs[-1].no_i, bs[-1].no_j), key=lambda n: self.xyz[n][2]))
+    @cached_property
+    def firmes(self) -> set[str]:
+        """Os nós presos nas três translações e os dos pilares que descem a um vínculo; o pilar que nasce numa viga fica de fora."""
+        def presos(v):
+            return {k for k, r in enumerate(v.restricoes[:3]) if r} | {("UX", "UY", "UZ").index(g) for g, _ in v.molas if g in ("UX", "UY", "UZ")}
+        firmes = {self.raiz(v.no) for v in self.snap.vinculos if len(presos(v)) == 3}
+        fila, vistos = [self.raiz(v.no) for v in self.snap.vinculos if 2 in presos(v)], set()
+        while fila:
+            no = fila.pop()
+            if no in vistos:
+                continue
+            vistos.add(no)
+            pilares = [b for b in self.chegam[no] if b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.de_pilar]
+            firmes |= {no} if pilares else set()
+            fila += [self._na_outra_ponta(b, no) for b in pilares]
+        return firmes
+
+    def _firme(self, no: str) -> bool:
+        return self.raiz(no) in self.firmes
+
+    def _seguinte(self, no: str, b, fora):
+        """A barra que continua `b` na mesma reta por `no`, entre as que não estão em `fora`; a do mesmo elemento vem antes. A corrente,
+        a mão-francesa, o tirante e o contraventamento não continuam uma peça rígida."""
+        fracas = (*SEM_TRAVAR, bm.CORRENTE, bm.MAO)
+        def saindo(x):
+            return np.asarray(self.direcao(x)) * (1.0 if self.raiz(x.no_i) == self.raiz(no) else -1.0)
+        seguem = [o for o in self.chegam[self.raiz(no)] if o.id != b.id and o.id not in fora and float(np.dot(saindo(o), saindo(b))) <= -RETA
+                  and (self.funcao(o) not in fracas or self.funcao(b) in fracas)]
+        return min(seguem, key=lambda o: o.origem[0].elemento_id != b.origem[0].elemento_id, default=None)
+
+    def _fim_da_reta(self, b, no: str) -> tuple[str, set[str]]:
+        """Para longe de `no`, o primeiro nó firme da reta de `b` ou a ponta dela, e as barras percorridas."""
+        vistas = {b.id}
+        while not self._firme(no := self._na_outra_ponta(b, no)):
+            if (b := self._seguinte(no, b, vistas)) is None:
+                break
+            vistas.add(b.id)
+        return no, vistas
+
+    def _leva_a_firme(self, b, no: str) -> bool:
+        return self._firme(self._fim_da_reta(b, no)[0])
+
+    def _ligada(self, b, no: str) -> bool:
+        """Se a reta de `b`, para longe de `no`, chega a um nó firme ou a outra peça; a que termina solta não apoia nada."""
+        fim, vistas = self._fim_da_reta(b, no)
+        return self._firme(fim) or any(o.id not in vistas and self.funcao(o) not in (bm.CORRENTE, bm.MAO) for o in self.chegam[fim])
+
+    def _desce_a_firme(self, b, no: str) -> bool:
+        """Se de `b`, para longe de `no`, se chega a um nó firme sem passar por terças, longarinas, correntes ou contraventamentos: a barra que só
+        liga umas terças às outras, reta ou em quina, não apoia nenhuma."""
+        vistos, fila = {self.raiz(no)}, [self._na_outra_ponta(b, no)]
+        while fila:
+            n = fila.pop()
+            if self._firme(n):
+                return True
+            if n not in vistos:
+                vistos.add(n)
+                fila += [self._na_outra_ponta(o, n) for o in self.chegam[n] if self.funcao(o) not in (*NAS_TELHAS, *SEM_TRAVAR, bm.CORRENTE, bm.MAO)]
+        return False
+
+    def _gira(self, b, no: str) -> bool:
+        """Se a ponta de `b` no nó é articulada, pela rótula da barra ou pela articulação do trecho da viga."""
+        solta, fator = (b.liberacoes_i, b.articulacao_i) if self.raiz(b.no_i) == self.raiz(no) else (b.liberacoes_j, b.articulacao_j)
+        return any(solta[4:]) or bool(fator) and fator[0] <= 0.0
+
+    def _da_trelica(self, o, no: str, b) -> bool:
+        """Se `o` é da treliça da peça emendada `b`, no plano de prumo dela: a que chega de través é carga. O montante de prumo cabe em qualquer
+        plano, e quem diz de qual treliça ele é são as barras da outra ponta. Na peça de prumo, valem todas."""
+        de_lado = np.cross(self.direcao(b), (0.0, 0.0, 1.0))
+
+        def no_plano(x):
+            return self.funcao(x) in (*ALMA, *BANZOS) and abs(float(np.dot(self.direcao(x), de_lado))) < 0.1
+        if not no_plano(o) or not self._ligada(o, no):
+            return False
+        if abs(self.direcao(o)[2]) < 0.99 or float(np.linalg.norm(de_lado)) < 0.1:
+            return True
+        fim, vistas = self._fim_da_reta(o, no)
+        la = [x for x in self.chegam[fim] if x.id not in vistas and no_plano(x)]
+        banzos = [self.direcao(x) for x in la if self.funcao(x) in BANZOS]
+        return any(self.funcao(x) in ALMA and abs(self.direcao(x)[2]) < 0.99 for x in la) or any(
+            abs(float(np.dot(u, v))) < RETA for k, u in enumerate(banzos) for v in banzos[:k])       # a diagonal ou a quina dos banzos
+
+    def _seguram(self, no: str, b, fora) -> np.ndarray:
+        """D-3730: as peças que chegam ao nó, fora as de `fora`, e o seguram ao longo delas, por irem em linha até um nó firme ou a um
+        contraventamento: uma linha por peça, com a direção dela nos eixos da largura e da altura da seção de `b`."""
+        eixos, saida = self.eixos[b.id][1:], []
+        for o in self.chegam[self.raiz(no)]:
+            funcao, v = self.funcao(o), np.array([float(np.dot(self.direcao(o), eixo)) for eixo in eixos])
+            if o.id in fora or funcao == bm.CORRENTE:
+                continue
+            if funcao == bm.MAO:                                 # só segura de lado (D-3149)
+                v = np.where([abs(eixo[2]) < 0.5 for eixo in eixos], v, 0.0)
+                segura = self.mao_segura(o, no)
+            elif funcao in ALMA:
+                segura = self._ligada(o, no)
+            else:
+                segura = self._leva_a_firme(o, no) or self._contraventada(no, self.direcao(o)) or self.nas_pecas and funcao not in SEM_TRAVAR and self._ligada(o, no)
+            if segura:
+                saida.append(v)
+        return np.array(saida).reshape(-1, 2)
+
+    def _presa_de_lado(self, no: str, b, fora) -> bool:
+        """Se algo segura o banzo `b` fora do plano da treliça, como nos nós do banzo inteiro (D-3141)."""
+        return bool((np.abs(self._seguram(no, b, fora)[:, 0]) > SEGURA).any())
+
+    def _presa_nas_duas(self, no: str, b, fora) -> bool:
+        """Se o nó está preso em todo o plano da seção: uma peça só, mesmo inclinada nos dois eixos, deixa livre a direção perpendicular a ela."""
+        v = self._seguram(no, b, fora)
+        return len(v) > 1 and float(np.linalg.eigvalsh(v.T @ v)[0]) > 0.25                  # cosseno 0,5, ao quadrado, na direção mais fraca
+
+    def _emenda_apoiada(self, p: _Peca, no: str, b, segue) -> bool:
+        """D-3730: se há apoio certo na emenda: pilar; treliça, se algo a segura também de lado; a peça sob a terça; um poste ou escora até um nó
+        firme, se o nó está preso nas duas direções; ou a viga que passa ali, quando as duas barras são articuladas nela ou quando ela vai de um nó
+        firme a outro e a linha emendada não chega a nenhum. A coluna precisa estar presa nas duas direções."""
+        if self._firme(no):
+            return True
+        if p.tipo in NAS_TELHAS and any(self._desce_a_firme(o, no) for o in self._sob_a_terca(no, "", atravessada=self.direcao(b))):
+            return True
+        passam = [o for o in self.chegam[self.raiz(no)] if o.id not in (b.id, segue.id) and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")]
+        if p.tipo in (*ALMA, *BANZOS) and any(self._da_trelica(o, no, b) for o in passam):
+            return p.tipo in ALMA or self._presa_de_lado(no, b, (b.id, segue.id))
+        preso = self._presa_nas_duas(no, b, (b.id, segue.id))
+        if abs(self.direcao(b)[2]) > 0.87:
+            return preso
+        if preso and any(abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
+            return True
+        if self._gira(b, no):                                    # sem momento no nó, a peça descarrega na que não gira ali
+            recebem = [o for o in passam if not self._gira(o, no) and self._ligada(o, no)]
+            return any(self._gira(segue, no) or self.funcao(o) in (*BANZOS, *ALMA, "Viga de cobertura") or self._leva_a_firme(o, no) for o in recebem)
+        if self._leva_a_firme(b, no) or self._leva_a_firme(segue, no):
+            return False
+        for o in passam:
+            q = self._seguinte(no, o, (b.id, segue.id))
+            if q is not None and not self._gira(o, no) and not self._gira(q, no) and self._leva_a_firme(o, no) and self._leva_a_firme(q, no):
+                return True
+        return False
+
+    def _marcar_emenda(self, p: _Peca) -> None:
+        """D-3730: a peça que continua noutra barra na mesma reta, sem apoio certo no nó, fica sem verificação."""
+        ids = {x.id for x in p.barras}
+        for no, b in ((p.barras[0].no_i, p.barras[0]), (p.barras[-1].no_j, p.barras[-1])):
+            segue = self._seguinte(no, b, ids)
+            if p.tipo not in (*SEM_TRAVAR, bm.CORRENTE, bm.MAO) and segue is not None and segue.origem[0].elemento_id != p.elemento.id \
+                    and not self._emenda_apoiada(p, no, b, segue):
+                p.motivo = EMENDADA
+
+    def _emendada(self, p: _Peca) -> None:
+        """D-3181: a barra que segue na mesma reta por um nó em que nada mais chega não é segura ali: flamba com as que a continuam. A linha de
+        corrente e a mão-francesa que chegam à emenda só seguram de lado, e só quando levam a um ponto fixo (D-3147, D-3149)."""
+        linha = {"x": p.L, "y": p.L}
+        livre, outras = bool(p.livre), {x.id for x in p.barras}
+        for no, b in ((p.barras[0].no_i, p.barras[0]), (p.barras[-1].no_j, p.barras[-1])):
+            solta_de_lado = True
+            while self.raiz(no) not in self.apoiados:
+                chegam = [o for o in self.chegam[self.raiz(no)] if o.id not in outras]
+                de_lado = [o for o in chegam if self.funcao(o) in (bm.CORRENTE, bm.MAO)]
+                seguem = [o for o in chegam if o not in de_lado]
+                if not seguem:
+                    livre = True
+                    break
+                if len(seguem) > 1 or abs(float(np.dot(self.direcao(seguem[0]), self.direcao(b)))) < 0.9995:
+                    break
+                if self.corrente_segura(no, self.direcao(b)) if p.tipo in NAS_TELHAS else any(
+                        self.funcao(o) == bm.MAO and self.mao_segura(o, no) for o in de_lado):
+                    solta_de_lado = False
+                b = seguem[0]
+                outras.add(b.id)
+                trecho = cm._comprimento(self.snap, b)  # noqa: SLF001
+                linha["x"] += trecho
+                linha["y"] += trecho if solta_de_lado else 0.0
+                no = b.no_j if self.raiz(b.no_i) == self.raiz(no) else b.no_i
+        if len(outras) > len(p.barras):
+            k = K_FLAMBAGEM[BALANCO] if livre else 1.0
+            p.lx = max(p.lx, k * linha["x"])
+            if linha["y"] > p.L:
+                p.ly = max(p.ly, k * linha["y"])
+            self.emendadas.append(p.elemento.nome)
+
+    def _do_pilar(self, bs) -> list[_Peca]:
+        """O pilar do pavimento ou as barras com a função Pilar que seguem na mesma reta (D-3180)."""
+        def dono(b):
+            return b.origem[0].elemento_id
+        ids, sobe = {dono(b) for b in bs}, self.direcao(bs[0])
+        sobe = np.array((0.0, 0.0, 1.0)) if bs[0].origem[0].motivo == "lance_pilar" else sobe if sobe[2] >= 0 else -np.asarray(sobe)
+
+        def altura_do(n):
+            return float(np.dot(self.xyz[n], sobe))
+        bs = sorted(bs, key=lambda b: altura_do(b.no_i) + altura_do(b.no_j))
+        nos = [min((b.no_i, b.no_j), key=altura_do) for b in bs]
+        nos.append(max((bs[-1].no_i, bs[-1].no_j), key=altura_do))
         comp = [cm._comprimento(self.snap, b) for b in bs]  # noqa: SLF001
         x = [0.0, *np.cumsum(comp).tolist()]
         _e, largura, altura = self.eixos[bs[0].id]
         # flambagem em x (no plano da alma): segura quem chega na direção da altura; em y, na da largura
         lances, destravados = {}, []
         for nome, eixo in (("x", altura), ("y", largura)):
-            presos = [0, *(k for k in range(1, len(nos)) if self.trava(nos[k], e.id, eixo))]
+            presos = [0, *(k for k in range(1, len(nos)) if self.trava(nos[k], ids, eixo))]
             lances[nome] = []
             for k in range(len(bs)):
                 a = max(p for p in presos if p <= k)
@@ -359,23 +564,27 @@ class _Pecas:
                     destravados.append((x[-1 if b is None else b] - x[a], b is None))
         partes, atual = [], [0]
         for k in range(1, len(bs)):
-            if bs[k].secao_id != bs[k - 1].secao_id or any(self.funcao(o) not in bm.NAO_CRUZAM for o in self.outras(nos[k], e.id)):
+            if self.perfil[bs[k].secao_id] != self.perfil[bs[k - 1].secao_id] or dono(bs[k]) != dono(bs[k - 1]) or any(
+                    self.funcao(o) not in bm.NAO_CRUZAM for o in self.outras(nos[k], *ids)):
                 partes.append(atual)
                 atual = []
             atual.append(k)
         partes.append(atual)
-        trechos = trechos_do_pilar(self.ed, e)
-        saida = []
+        saida, trechos = [], {}
         for ks in partes:
-            p = self._peca(e, "Pilar", [bs[k] for k in ks])
+            e = self.elementos[dono(bs[ks[0]])]
+            desce = bs[ks[0]].no_i != nos[ks[0]] and bs[ks[0]].origem[0].motivo != "lance_pilar"       # lançada de cima para baixo
+            p = self._peca(e, "Pilar", [bs[k] for k in (reversed(ks) if desce else ks)])
             z0, z1 = self.xyz[nos[ks[0]]][2], self.xyz[nos[ks[-1] + 1]][2]
-            p.rotulo = e.nome + (f" de {z0:.2f} a {z1:.2f}".replace(".", ",") if len(partes) > 1 else "")
+            p.rotulo = e.nome + (f" de {z0:.2f} a {z1:.2f}".replace(".", ",") if sum(dono(bs[q[0]]) == e.id for q in partes) > 1 else "")
             p.lx, p.ly = (max(lances[n][k] for k in ks) for n in ("x", "y"))
             p.trechos = [(0.0, p.L)]
             lb = max(destravados[k][0] for k in ks)
             if lb > p.L + 1e-6 or any(destravados[k][1] for k in ks):
                 p.lb = {0: max(lb, p.L)}
-            p.lances = tuple((t.topo.pavimento_id, t.topo.indice) for t in trechos if t.topo.cota > z0 + 1e-6 and t.base.cota < z1 - 1e-6)
+            if hasattr(e, "lances"):
+                trechos = trechos or trechos_do_pilar(self.ed, e)
+                p.lances = tuple((t.topo.pavimento_id, t.topo.indice) for t in trechos if t.topo.cota > z0 + 1e-6 and t.base.cota < z1 - 1e-6)
             saida.append(p)
         return saida
 
@@ -463,13 +672,15 @@ class _Pior(dict):
 
 
 @lru_cache(maxsize=20000)
-def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float) -> ba.Resistencia:
-    return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_)
+def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima: bool = True) -> ba.Resistencia:
+    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira."""
+    return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_, comprime_em_cima=em_cima)
 
 
 @lru_cache(maxsize=4096)
-def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float) -> dict:
-    """As resistências que não dependem da combinação, cada uma ou o motivo de não haver."""
+def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
+    """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
+    divide pelas ligações intermediárias."""
     m = do if dobrado else ba
 
     def tentar(f):
@@ -480,10 +691,18 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
     def comprimida():
         if s.forma == "L" and abs(s.h - s.b) < 1e-6:
             return ba.compressao_por_uma_aba(s, aco, max(lx, ly))
+        if s.forma == "2L":
+            quantas = mono.ligacoes_minimas(s, L, lx, ly, True)
+            return mono.compressao_composta(s, aco, lx, ly, L / (quantas + 1), quantidade=quantas)
         return m.compressao(s, aco, lx, ly)
+
+    def fraca():
+        if s.forma == "2L":
+            return mono.flexao_y_2l(s, aco, lb)
+        return do.flexao_y(s, aco, lb) if dobrado else ba.flexao_y(s, aco)
     return {"C": tentar(comprimida), "T": tentar(lambda: m.tracao(s, aco)),
-            "MY": tentar(lambda: do.flexao_y(s, aco, lb) if dobrado else ba.flexao_y(s, aco)),
-            "VY": tentar(lambda: m.cortante_y(s, aco)), "VX": tentar(lambda: m.cortante_x(s, aco))}
+            "MY": tentar(fraca), "VY": tentar(lambda: m.cortante_y(s, aco)),
+            "VX": tentar(lambda: m.cortante_x(s, aco))}
 
 
 def _exigir(r):
@@ -499,13 +718,30 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
+def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
+    """O que a conta do perfil composto supõe entre os dois perfis (D-3501)."""
+    if s.forma == "2L" and (comprimida or tracionada):
+        n = mono.ligacoes_minimas(s, p.L, p.lx, p.ly, comprimida)
+        return [f"Conta com {n} chapa{'s' if n > 1 else ''} entre as cantoneiras ao longo da barra, soldada{'s' if n > 1 else ''} ou com parafusos "
+                "protendidos."] if n else []
+    if s.forma in do.CAIXAS:
+        maior = do.espacamento_da_solda(s, p.L, p.lx, p.ly, comprimida, tracionada)
+        return [f"Conta com solda intermitente entre os dois perfis, com até {math.floor(maior * 100 + 1e-6)} cm entre os cordões."]
+    return []
+
+
 def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
-    s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
+    if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
+        pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
+        av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
+                     ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA, destravados=p.lb)
+        return pior, []
+    s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
     lb = p.destravado
-    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4))
+    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4), round(p.L, 4))
     tol = 1e-3                                                                    # kN e kN·m
     if s.forma == "L":
         b = p.elemento
@@ -528,6 +764,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             rd = _exigir(r[chave])
             c, k = np.unravel_index(np.abs(v).argmax(), v.shape)
             pior.por(nome, abs(v[c, k]), rd.rd, "kN", nomes[c], rd.modo, float(x[k]), "9.8.3" if dobrado else item, rd.passos)
+    avisos += _ligacoes_do_composto(s, p, r_c is not None, r_t is not None)
     axial = np.zeros_like(n)
     for parte, rd, nome, item in ((n, r_c, "Compressão", "9.7" if dobrado else "5.3"), (-n, r_t, "Tração", "9.6" if dobrado else "5.2")):
         if rd is not None:
@@ -558,14 +795,15 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if tem_mx:
         for q, (a, b) in enumerate(p.trechos):
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-            for c in range(len(nomes)):
-                pico = float(mxa[c, dentro].max())
+            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
+                aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
+                pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(x, mx[c], a, b))
-                razao_x[c, dentro] = np.maximum(razao_x[c, dentro], mxa[c, dentro] / rd.rd)
+                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(x, mx[c], a, b), em_cima)
+                razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
-                    k = int(np.where(dentro, mxa[c], -1.0).argmax())
+                    k = int(np.where(aqui, mxa[c], -1.0).argmax())
                     pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
@@ -636,6 +874,10 @@ class Verificador:
                         vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
+        if self._juncoes.emendadas:
+            nomes = sorted(set(self._juncoes.emendadas))
+            self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
+                               "A flambagem conta a linha inteira (D-3181), mas a flexão e a flecha não: ficam sem verificação. Lance uma barra só (D-3730).")
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
@@ -670,11 +912,11 @@ class Verificador:
             return next(((n, f) for n, f in c.parcelas if n in de_qual and f > 0.0), None)
         com = [(k, c, *do_vento(c)) for k, c in enumerate(self.ultimas) if do_vento(c)]
         self._repetidas = np.array([k for k, *_ in com], dtype=int)
-        self._nomes_locais = [f"{c.nome} com sucção local" for _k, c, _n, _f in com]
+        self._nomes_locais = [f"{c.nome}{LOCAL}" for _k, c, _n, _f in com]
         self._fatores_locais = np.zeros((len(com), len(ordem)))
         for i, (_k, _c, n, f) in enumerate(com):
             self._fatores_locais[i, ordem[de_qual[n]]] = f
-        self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
+        self._raras_locais = [replace(c, nome=f"{c.nome}{LOCAL}", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
 
     def _nomes_da(self, k: int) -> list[str]:
@@ -751,6 +993,9 @@ class Verificador:
             ks = [onde.get(b.id) for b in q.banzos]
             if None in ks:
                 self.conjuntos.append((None, q, "falta banzo no pórtico", [], []))
+                continue
+            if any(pf.perfil(b.perfil).alturas for b in q.banzos):
+                self.conjuntos.append((None, q, "banzo de altura variável: fora do cálculo do pilar treliçado", ks, []))
                 continue
             presos, livre = self._travamentos(q, ks)
             try:
@@ -840,10 +1085,10 @@ class Verificador:
         try:
             for k in ks:
                 p, aco, _f = self._com(k, "")
-                s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-                curto = _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
+                s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
+                curto = mono.compressao_sem_flambagem(s, aco) if s.forma == "2L" else _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
                 area, rd0 = area + s.area * aco.fy * 1e3, rd0 + curto.rd
-                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4))["C"])
+                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4))["C"])
                 rd1 = min(rd1, r1.rd)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
@@ -944,7 +1189,7 @@ class Verificador:
         self._por_flecha(k, p, fator, pior)
         if any(q.aproveitamento > limite + 1e-6 for q in pior.values()):
             return True
-        if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(perfil).familia not in pf.DOBRADOS:
             return False
         s, esf = secao(perfil), np.abs(self._esforcos(k)).max(axis=(0, 1))
         teto = aco.fy / do.GAMA * 1e3
@@ -957,6 +1202,8 @@ class Verificador:
         dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=self._locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil,
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=p.destravado,
                      barras=tuple(b.id for b in p.barras), lances=p.lances)
+        if p.motivo:
+            return PerfilVerificado(**dados, motivo=p.motivo)
         try:
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)

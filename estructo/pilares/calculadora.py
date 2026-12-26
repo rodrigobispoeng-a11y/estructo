@@ -144,16 +144,17 @@ def lance_e_esforcos(d: DadosPilar):
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.contrato import EsforcoPilar, LancePilar
 
+    concreto = Concreto(d.fck, fck_classe=d.opcoes.fck_classe(d.fck))                       # D-2431
     if d.forma == "retangular":
-        secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h,
+        secao = SecaoConcreto.retangular(concreto, d.b, d.h,
                                          divisoes_malha=d.opcoes.divisoes_malha)            # D-2626
     elif d.forma == "circular":
-        secao = SecaoConcreto(Concreto(d.fck), [contorno_circular(d.b)], [])
+        secao = SecaoConcreto(concreto, [contorno_circular(d.b)], [])
     else:
         from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
         cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y,
                                                               esp_x2=d.esp_x2, h2=d.h2))
-        secao = SecaoConcreto(Concreto(d.fck), cont, furos)
+        secao = SecaoConcreto(concreto, cont, furos)
     lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
     esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
                         My=d.my_topo, T=d.t),

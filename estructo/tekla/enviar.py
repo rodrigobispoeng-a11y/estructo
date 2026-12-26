@@ -20,7 +20,8 @@ COR = {"Pilar": "4", "Viga": "3", "Laje": "2", "Barra": "7"}             # class
 COR_FUNDACAO, COR_ACO = "6", "7"
 NOME = {"Bloco": "BLOCO", "Sapata": "SAPATA", "Estaca": "ESTACA", "Muro": "MURO", "Parede": "PAREDE", "Cortina": "CORTINA",
         "VigaAlavanca": "VIGA ALAVANCA", "Tubulao": "TUBULAO", "Tubulão": "TUBULÃO", "Escada": "ESCADA", "Consolo": "CONSOLO"}
-FUNDACOES = ("Bloco", "Sapata", "Estaca", "VigaAlavanca", "Tubulao", "Tubulão")
+FUNDACOES = ("Bloco", "Sapata", "Estaca", "VigaAlavanca", "Tubulao", "Tubulão", "Enchimento do cálice")
+SEM_O_NOME_DO_DONO = {"Estaca": "ESTACA", "Enchimento do cálice": "ENCHIMENTO"}
 FORA = ("Cubeta", "Enchimento", "EPS", "Vigota")                         # vazios e enchimentos: a peça já sai com o furo
 FURO = "FURO ESTRUCTO"                                                    # o nome que a ponte reconhece ao atualizar
 FOLGA = 0.02                                                             # m: o corte passa das faces da peça
@@ -104,6 +105,7 @@ class _Envio:
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
+        self.compostos: dict[str, str] = {}                              # id → nome das peças de perfil composto, que o Tekla não tem
         self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
         self.niveis = {(i.pavimento_id, i.indice): f"{i.nome}|{round(i.cota, 4):g}" for i in edificio.instancias()}
@@ -123,7 +125,7 @@ class _Envio:
     def por(self, p, ident: str, tipo: str, dados: dict) -> None:
         obj = self.elementos.get(p.elemento_id)
         nome = getattr(obj, "nome", "") or getattr(p, "nome", "") or NOME.get(p.tipo, p.tipo.upper())
-        self.pecas.append({"id": _identificacao(ident), "tipo": tipo, "nome": "ESTACA" if p.tipo == "Estaca" else nome,
+        self.pecas.append({"id": _identificacao(ident), "tipo": tipo, "nome": SEM_O_NOME_DO_DONO.get(p.tipo, nome),
                            "pavimento": self.niveis.get((p.pavimento_id, p.ocorrencia), ""),
                            "cor": COR_FUNDACAO if p.tipo in FUNDACOES else COR.get(p.tipo, "1"), **dados})
 
@@ -145,8 +147,18 @@ class _Envio:
             return self.prisma(p, "Pilar")
         self.por(p, p.id, "Pilar", dados)
 
+    def composto(self, x, perfil: str) -> bool:
+        """AS.4a: a dupla cantoneira, os caixões e o I de altura variável (AS.4b) não têm aqui o perfil do Tekla. Ficam fora, com aviso."""
+        p = tp.pm.perfil(perfil)
+        if p.alturas or p.forma.startswith("2"):
+            self.compostos[x.id] = x.nome
+            return True
+        return False
+
     def pilar_de_aco(self, p) -> None:
         pilar = self.elementos[p.elemento_id]
+        if self.composto(pilar, p.perfil):
+            return
         u = (math.cos(pilar.angulo), math.sin(pilar.angulo))
         s0, s1, n0, n1 = _caixa_girada(p.contorno, u)
         x, y = _de_volta(u, (s0 + s1) / 2, (n0 + n1) / 2)
@@ -197,6 +209,13 @@ class _Envio:
                 dados["meia_altura"] = _pelo_topo(p.z1 - p.z0)
         self.por(p, p.id, tipo or p.tipo, dados)
 
+    def em_faixas(self, p) -> None:
+        """PRE.14b: a fundação com cálice e o enchimento dele, em placas com o furo. Na sapata chanfrada o maciço vai como reta."""
+        if getattr(p, "chanfrada", False):
+            self.avisos.append(f"{self.elementos[p.elemento_id].nome}: sapata chanfrada com cálice, enviada como sapata reta.")
+        for q in p.faixas:
+            self.prisma(q)
+
     def malha(self, p, inteira) -> None:
         """TK.3: sapata chanfrada, lance de escada, muro, tubulão e consolo, como placas cortadas por planos. O que tem outra forma fica fora."""
         if p.tipo == "Pilar" and self.pilar_inclinado(inteira):
@@ -238,6 +257,8 @@ class _Envio:
         from estructo.modelo import pavimento_tipo as pt
         pilar = pt.ler(self.elementos[p.elemento_id], p.pavimento_id, p.ocorrencia)
         lance = pilar.lance(p.pavimento_id)
+        if lance.perfil and self.composto(pilar, lance.perfil):
+            return True
         if not lance.perfil and pilar.forma not in ("Retangular", "Circular"):
             return False
         n = len(p.vertices) // 2                                         # os cortes de baixo e de cima, com os mesmos vértices
@@ -338,6 +359,8 @@ class _Envio:
         from estructo.geometria.solidos_metalicos import das_vigas
         for ident, barras in das_vigas(self.e).items():
             viga = self.elementos[ident]
+            if self.composto(viga, viga.perfil):
+                continue
             pts = [tuple(map(float, q)) for q in viga.pontos]
             retos = [(a, b) for a, b in zip(pts, pts[1:]) if math.dist(a, b) > pg.TOL]
             for p in barras:
@@ -371,11 +394,14 @@ class _Envio:
     def barras(self) -> None:
         from estructo.modelo import barras_metalicas as bm
         for b in self.e.barras_metalicas:
+            if self.composto(b, b.perfil):
+                continue
             pav = bm.pavimento_da_barra(self.e, b)
-            _x, largura, altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)
+            a, z = bm.eixo_montado(b)                    # MET.32: onde o perfil fica, não a linha
+            _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
             self.pecas.append({"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
                                "pavimento": self.niveis.get((pav, 1), ""),
-                               **_aco(b.perfil, b.inicio, b.fim, altura, largura, self.catalogo, self.criterios)})
+                               **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios)})
 
 
 def _distancia(q, a, b) -> float:
@@ -399,16 +425,19 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     """`catalogo`: o do Tekla do usuário (`PonteTekla catalogo`), para os nomes de perfis e materiais."""
     from estructo.geometria.encontros import recortar_encontros
     from estructo.geometria.solidos import PilarDeAco, RampaNaVista, solidos_do_edificio
+    from estructo.geometria.solidos_calice import ENCHIMENTO, EmFaixas
     envio = _Envio(edificio, catalogo, criterios)
     de_aco = {v.id for pav in edificio.pavimentos for v in pav.vigas if v.perfil}
     barras = {b.id for b in edificio.barras_metalicas}
     todos = [p for i, lista in solidos_do_edificio(edificio).items() if i not in de_aco and i not in barras for p in lista
-             if not p.tipo.startswith(FORA)]
+             if not p.tipo.startswith(FORA) or p.tipo == ENCHIMENTO]
     inteiras = {p.id: p for p in todos}
     for pedacos in recortar_encontros(todos).values():
         for p in pedacos:
             if isinstance(p, RampaNaVista):
                 envio.rampa(p)
+            elif isinstance(p, EmFaixas):
+                envio.em_faixas(p)
             elif isinstance(p, SolidoMalha):
                 envio.malha(p, inteiras.get(p.id.split("~")[0], p))
             elif isinstance(p, PilarDeAco):
@@ -427,6 +456,10 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     if envio.fora:
         envio.avisos.append("Não foram ao Tekla (a forma não se faz com placas): "
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.fora.items())) + ".")
+    if envio.compostos:
+        nomes = sorted(set(envio.compostos.values()))
+        envio.avisos.append("Não foram ao Tekla (perfil composto ou de altura variável, sem equivalente no envio): " + ", ".join(nomes[:12])
+                            + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.inteiras.items())) + ".")

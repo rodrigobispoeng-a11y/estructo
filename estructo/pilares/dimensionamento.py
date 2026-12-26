@@ -17,8 +17,8 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   D-2449, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
 - pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
-- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
-  planta do pilar para a rigidez); cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
+- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; D-3687: o mesmo do pórtico);
+  cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
 - lance com duas estações intermediárias na mesma combinação (rebaixo mais nível auxiliar, nó de escada) sai recusado
   pelos motores do lance (do lado seguro; pendência do U.10b2).
 

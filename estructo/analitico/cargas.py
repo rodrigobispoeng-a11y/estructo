@@ -56,6 +56,7 @@ from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.perfis_metalicos import perfil
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 MOTIVO_MOMENTO_ESCADA = "momento_escada"      # K.9d4: o momento concentrado que a escada leva à barra; a transferência o sobe
@@ -811,7 +812,14 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             soltas[b.origem[0].elemento_id].append(b)
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
-        cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
+        partes = _partes_por_intervalo(soltas[barra.id])
+        if perfil(barra.perfil).alturas:                                                         # AS.4b: o peso acompanha a altura
+            area = {s.id: s.area for s in snap.secoes}
+            pesos = {b.id: area[b.secao_id] for b in soltas[barra.id]}
+            soma = sum(f * pesos[b] for b, f in partes)
+            peso = {(barra.id, "PP"): totais.pop((barra.id, "PP"))}
+            cargas += _distribuir(geo, barra, 1, [(b, f * pesos[b] / soma) for b, f in partes], peso, barra.nome, diag)
+        cargas += _distribuir(geo, barra, 1, partes, totais, barra.nome, diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
@@ -841,6 +849,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     from estructo.analitico.cortina_portico import cargas_das_cortinas
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
     nodais += _empuxo_das_escadas(projeto, edificio, snap, diag)                                 # K.9d4, D-2801
+    nodais += barras_soltas.cargas_dos_nos(edificio, snap)                                       # MET.20g
     carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                             usuario=_casos_do_usuario(projeto, edificio),
                             excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,

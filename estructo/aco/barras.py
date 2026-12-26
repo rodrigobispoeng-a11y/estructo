@@ -448,6 +448,9 @@ def cortante_x(s: SecaoAco, aco: Aco, lv: float | None = None) -> Resistencia:
     if s.forma == "TR":
         plana = s.b - 2 * s.raio
         return _cortante(2 * plana * s.tf, plana / s.tf, 5.0, aco.fy, "5.4.3.2")
+    if s.forma == "2L":                     # as duas abas da mesa, como as costas em `cortante_y`
+        aba = (s.b - s.folga) / 2
+        return _cortante(2 * aba * s.tf, aba / s.tf, 1.2, aco.fy, "5.4.3.4")
     if s.forma not in ("I", "U"):
         raise NaoPrevisto(f"cortante da seção {s.forma} no plano das mesas")
     if s.mesas:                             # a esbeltez da pior mesa, a favor da segurança

@@ -87,6 +87,8 @@ def posicao_analitica(edificio, doc) -> dict:
     definido ou os elementos não estão no modelo."""
     ap = getattr(doc, "aplicacao", None) or {}
     tipo = ap.get("tipo")
+    if tipo == "pilar_lance" and ap.get("modelo_3d"):
+        return _posicao_das_pecas(edificio, ap)
     if tipo not in TIPOS:
         return {}
     if tipo == "pilar":
@@ -139,6 +141,22 @@ def _posicao_dos_pilares(edificio, doc) -> dict:
         if any(c is None or math.dist(c, (pos["x"], pos["y"])) > 0.005 for c in centros):
             pos["excentrico"] = True
         elementos.append(pos)
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_das_pecas(edificio, ap: dict) -> dict:
+    """PRE.13d: a armadura única do pilar pré-moldado, da ponta de baixo da peça, no pé do cálice; uma vez por pilar."""
+    from estructo.geometria.solidos import solidos_do_pilar
+    por_id, elementos = {p.id: p for p in edificio.pilares}, []
+    for ident in ap.get("elementos") or ():
+        pilar = por_id.get(ident)
+        prismas = solidos_do_pilar(edificio, pilar) if pilar is not None else ()
+        pos = posicao_do_elemento("pilar", pilar) if prismas else None
+        if pos is None:
+            continue
+        z0, z1 = min(p.z0 for p in prismas), max(p.z1 for p in prismas)
+        lance = pilar.lances[0]
+        elementos.append({**pos, "z": z0, "lances": [[round(z0, 4), round(z1, 4), round(float(lance.b), 4), round(float(lance.h), 4)]]})
     return {"elementos": elementos} if elementos else {}
 
 

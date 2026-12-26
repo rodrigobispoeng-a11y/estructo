@@ -48,12 +48,12 @@ def _da_borda(p, lado: int, borda: float, y0: float, y1: float) -> list:
     return [f for f in p.faixas if f.t1 > y0 + 1e-6 and f.t0 < y1 - 1e-6 and abs((f.a if lado else f.b) - borda) < 1e-4]
 
 
-def _pede(pecas, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool:
+def _pede(s, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool:
     """Se alguma peça fica solta nesta borda, ou em balanço além do que resiste."""
     from estructo.aco import pisos
     from estructo.aco.escadas import CRITERIOS
     proprio, ponta = pisos.peso_do_piso(v), 1 - lado                  # a peça de antes da abertura acaba nela; a de depois começa
-    for p in pecas:
+    for p in s.pecas:
         for f in _da_borda(p, lado, borda, y0, y1):
             if f.pende[ponta]:
                 continue
@@ -66,9 +66,9 @@ def _pede(pecas, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool
     return False
 
 
-def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
-    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `pecas`: as que dizem onde ele falta;
-    `obstaculos(altura)`: o que `no_caminho` acha."""
+def por(s, v: dict, todas: list, obstaculos) -> None:
+    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `obstaculos(altura)`: o que
+    `no_caminho` acha."""
     from estructo.modelo.perfis_metalicos import perfil
     if v["requadro"] == cj.SEM_REQUADRO or not s.aberturas:
         return
@@ -86,7 +86,7 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
                 continue
             if any(x.s - x.viga.meia - 1e-6 <= borda <= x.s + x.viga.meia + 1e-6 and x.cobre(y0) and x.cobre(y1) for x in s.apoios):
                 continue                                             # a borda já está em cima de uma viga
-            if v["requadro"] == cj.SEMPRE or _pede(pecas, v, lado, borda, y0, y1):
+            if v["requadro"] == cj.SEMPRE or _pede(s, v, lado, borda, y0, y1):
                 bordas.append((k, lado, borda, y0, y1))
     if not bordas:
         return
@@ -117,7 +117,7 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
     s.apoios = sorted([*s.apoios, *mp.apoios(minhas, s.O, s.d, s.w, float(s.O[2]), outras=[*todas, *minhas])], key=lambda x: (x.s, x.t0, x.viga.id))
     deitam = mp.ao_longo([*todas, *minhas], s.O, s.d, s.w, float(s.O[2]))
     for p in s.pecas:
-        p.faixas = mp.faixas(p.forma, _embaixo(p.forma, s.apoios), deitam)
+        p.faixas = mp.faixas(p.lisa, _embaixo(p.lisa, s.apoios), deitam, p.recortes)
 
 
 def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, object, tuple]]:

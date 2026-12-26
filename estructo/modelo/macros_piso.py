@@ -28,7 +28,7 @@ FAIXA = 0.10                     # m: a largura das faixas em que se partem as b
 SOBRA_MINIMA = 0.15              # m: a sobra mais estreita que isto se reparte com a peça vizinha
 RETALHO = 0.05                   # m: pedaço mais estreito que isto não vira peça
 RECORTE = 0.30                   # m de largura do recorte que a peça vence pendurando-se em igual largura de cada lado (D-3662)
-BALANCO_CURTO = 0.10             # m além da mesa: junto de um recorte, a ponta até aqui vai em balanço em vez de se pendurar na vizinha
+NO_CANTO = 0.12                  # m: o pedaço até aqui que os recortes de dois montantes isolaram no canto não vira peça
 CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
 ENCOSTADA = 1e-9                 # m
 DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
@@ -123,6 +123,7 @@ class Faixa:
     apoios: list[Apoio] = field(default_factory=list)
     pende: list[bool] = field(default_factory=lambda: [False, False])         # em cada ponta: um recorte estreito a tirou do apoio
     deitada: list[tuple[float, float]] = field(default_factory=list)          # de onde até onde ela está inteira sobre a mesa de uma viga ao longo do vão
+    recortes: list[tuple[float, float, float, float]] = field(default_factory=list)      # (s0, s1, t0, t1) dos montantes que a cortam em cima de uma viga
 
     @property
     def largura(self) -> float:
@@ -130,17 +131,12 @@ class Faixa:
 
     @property
     def firme(self) -> bool:
-        """Assenta em dois apoios ou mais."""
-        return len(self.apoios) > 1
-
-    def sobre_a_mesa(self, a: float, b: float) -> bool:
-        """Se de `a` a `b` ela está deitada na mesa de uma viga ao longo do vão."""
-        return any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)
+        """Assenta em dois apoios ou mais, ou inteira na mesa de uma viga ao longo do vão."""
+        return len(self.apoios) > 1 or self.na_mesa
 
     @property
     def na_mesa(self) -> bool:
-        """Deitada de ponta a ponta: não pede apoio nem se pendura."""
-        return self.sobre_a_mesa(self.a, self.b)
+        return any(s0 - 1e-4 <= self.a and self.b <= s1 + 1e-4 for s0, s1 in self.deitada)
 
     @property
     def vaos(self) -> list[tuple[float, float]]:
@@ -150,15 +146,14 @@ class Faixa:
     @property
     def vaos_livres(self) -> list[tuple[float, float]]:
         """Sem os que a faixa vence deitada na mesa de uma viga."""
-        return [(a, b) for a, b in self.vaos if not self.sobre_a_mesa(a, b)]
+        return [(a, b) for a, b in self.vaos if not any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)]
 
     @property
     def balancos(self) -> list[tuple[float, float]]:
-        """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura nem a que está deitada numa mesa."""
-        v = self.vaos
+        """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura."""
+        v = [] if self.na_mesa else self.vaos
         pontas = [(v[0][0] - self.a, v[0][1] - v[0][0]), (self.b - v[-1][1], v[-1][1] - v[-1][0])] if v else []
-        deitadas = [self.sobre_a_mesa(self.a, v[0][0]), self.sobre_a_mesa(v[-1][1], self.b)] if v else []
-        return [x for x, pende, mesa in zip(pontas, self.pende, deitadas) if not pende and not mesa]
+        return [x for x, pende in zip(pontas, self.pende) if not pende]
 
 
 def ao_longo(todas, O, d, w, z: float) -> list[tuple[float, float, float, float]]:
@@ -171,8 +166,8 @@ def ao_longo(todas, O, d, w, z: float) -> list[tuple[float, float, float, float]
     return saida
 
 
-def faixas(forma, os_apoios, deitam=()) -> list[Faixa]:
-    """`deitam`: as mesas de `ao_longo`."""
+def faixas(forma, os_apoios, deitam=(), recortes=()) -> list[Faixa]:
+    """`deitam`: as mesas de `ao_longo`. `recortes`: os dos montantes, que `lisa` tirou de `forma`; entram só como carga na vizinha."""
     from shapely.geometry import LineString
     x0, y0, x1, y1 = forma.bounds
     pontos = [p for anel in (forma.exterior, *forma.interiors) for p in anel.coords]
@@ -202,27 +197,68 @@ def faixas(forma, os_apoios, deitam=()) -> list[Faixa]:
             saida.append(Faixa(t0, t1, a, b, juntos, deitada=[(s0, s1) for s0, s1, m0, m1 in deitam if m0 <= t0 + 1e-4 and t1 <= m1 + 1e-4]))
     if saida:
         _pendurar(saida)
+    for s0, s1, t0, t1 in recortes:
+        s, t = (s0 + s1) / 2, (t0 + t1) / 2
+        if any(a <= s <= b and m0 <= t <= m1 for a, b, m0, m1 in deitam):          # na viga da borda ao longo do vão a peça continua deitada
+            continue
+        for f in saida:
+            if f.a - 1e-6 <= s <= f.b + 1e-6 and min(f.t1, t1) - max(f.t0, t0) > 1e-6:
+                f.recortes.append((s0, s1, max(t0, y0), min(t1, y1)))
     return saida
+
+
+def lisa(forma, recortes, aberturas=()):
+    """A peça sem os recortes dos montantes do guarda-corpo, nem o canto que dois deles isolaram."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    caixa, fora = box(*forma.bounds), unary_union(list(aberturas))
+    falta = unary_union(list(recortes)).intersection(caixa).difference(fora)
+    if falta.is_empty:
+        return forma
+    inteira = unary_union([forma, falta])
+    resto, perto = caixa.difference(inteira).difference(fora), falta.buffer(1e-6)
+    cantos = [g for g in getattr(resto, "geoms", [resto]) if not g.is_empty and _no_canto(g) and g.intersects(perto)]
+    inteira = unary_union([inteira, *cantos]).buffer(1e-6, join_style=2).buffer(-1e-6, join_style=2)
+    return inteira.simplify(1e-5) if inteira.geom_type == "Polygon" else forma
+
+
+def _no_canto(g) -> bool:
+    x0, y0, x1, y1 = g.bounds
+    return max(x1 - x0, y1 - y0) <= NO_CANTO
+
+
+def deitada_em(forma, todas, O, d, w, z: float):
+    """A viga ao longo do vão em cuja mesa a peça está inteira, ou None."""
+    a, t0, b, t1 = forma.bounds
+    return next((v for v in todas if any(s0 - 1e-4 <= a and b <= s1 + 1e-4 and m0 - 1e-4 <= t0 and t1 <= m1 + 1e-4 for s0, s1, m0, m1 in ao_longo([v], O, d, w, z))), None)
+
+
+def dos_montantes(edificio, z0: float, z1: float) -> list:
+    """Em planta, o que as peças dos guarda-corpos ocupam no piso que vai de `z0` a `z1`."""
+    from estructo.modelo.guarda_corpo_no_piso import pecas_do_edificio
+    meus = pecas_do_edificio(edificio)
+    return [q for i, q in _obstaculos(edificio, set(), z0, z1) if i in meus] if meus else []
+
+
+def em_volta(forma, local, folga: float, aberturas):
+    """O recorte, nos eixos do piso, que a peça de guarda-corpo `forma` pede."""
+    from shapely.geometry import Polygon
+
+    from estructo.modelo.guarda_corpo_no_piso import abrir_ate_a_abertura
+    return abrir_ate_a_abertura(Polygon([local(p) for p in forma.exterior.coords]).buffer(folga, join_style=2), aberturas, RETALHO)
 
 
 def _pendurar(fs: list[Faixa]) -> None:
     """Marca as pontas em que um recorte de até `RECORTE` de largura tirou a faixa do apoio: ali ela se pendura nas vizinhas da mesma peça, pelas
-    barras de ligação ou pela própria chapa (D-3662). No recorte mais largo a faixa vai em balanço, se tiver com quê. A largura se mede na ponta da faixa:
-    a vizinha que só começa mais adiante, atrás de uma abertura, não alarga o recorte de um montante."""
+    barras de ligação ou pela própria chapa (D-3662). No recorte mais largo a faixa vai em balanço, se tiver com quê."""
     inicio, fim = min(f.a for f in fs), max(f.b for f in fs)
     for lado in (0, 1):
-        def sobra(f) -> float:                               # m além do apoio e da mesa dele; pouco, a faixa vence em balanço
-            x = f.apoios[-lado]
-            return (x.s - f.a if lado == 0 else f.b - x.s) - x.viga.meia
-        moles = [f for f in fs if not f.na_mesa and (not f.firme or (f.a > inicio + 1e-6 if lado == 0 else f.b < fim - 1e-6) and sobra(f) > BALANCO_CURTO)]
-        for f in moles:
-            grupo = next(g for g in _seguidas([x for x in moles if _alcanca(x, f, lado)]) if any(x is f for x in g))
-            f.pende[lado] = grupo[-1].t1 - grupo[0].t0 <= RECORTE + 1e-6
-
-
-def _alcanca(x: Faixa, f: Faixa, lado: int) -> bool:
-    """Se a faixa `x` existe na posição da ponta de `f`."""
-    return x.a <= f.a + ASSENTO and x.b > f.a if lado == 0 else x.b >= f.b - ASSENTO and x.a < f.b
+        moles = [f for f in fs if not f.na_mesa and (not f.firme or (f.a > inicio + 1e-6 and f.apoios[0].s > f.a + 0.001 if lado == 0 else
+                                                                     f.b < fim - 1e-6 and f.apoios[-1].s < f.b - 0.001))]
+        for grupo in _seguidas(moles):
+            if grupo[-1].t1 - grupo[0].t0 <= RECORTE + 1e-6:
+                for f in grupo:
+                    f.pende[lado] = True
 
 
 def _seguidas(fs: list[Faixa]) -> list[list[Faixa]]:
@@ -239,21 +275,46 @@ def _seguidas(fs: list[Faixa]) -> list[list[Faixa]]:
 
 def fator_do_recorte(fs: list[Faixa]) -> tuple[float, float]:
     """(quanto a carga cresce na faixa vizinha do recorte, a maior borda seguida sem apoio em m). A carga da faixa pendurada vai para até 30 cm de
-    cada lado dela que assentem, no comprimento dela: os recortes que se seguem ao longo do vão não se somam. Infinito quando não há nenhum."""
-    fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme and not f.na_mesa])), default=0.0)
-    if not any(f.firme for f in fs):
-        return math.inf, borda
+    cada lado dela que assentem; infinito quando não há nenhum. O recorte do montante tira a peça de uma viga só: à vizinha passa a
+    reação daquela ponta (D-3744)."""
+    fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme])), default=0.0)
+    if not any(len(f.apoios) > 1 for f in fs):                             # solta, a não ser que esteja inteira em cima de uma viga
+        return 1.0 if all(f.na_mesa for f in fs) else math.inf, borda
+    dos_montantes = sorted({r for f in fs for r in f.recortes})
     for lado in (0, 1):
-        a_mais: list[tuple[int, float, float, float, float, float]] = []  # (faixa que ajuda, de, até, quanto a mais, em que trecho do vão)
+        a_mais: list[tuple] = []                                           # (faixa que ajuda, de, até, quanto a mais, de onde até onde no vão)
         for g in _seguidas([f for f in fs if f.pende[lado]]):
             t0, t1, a, b = g[0].t0, g[-1].t1, min(f.a for f in g), max(f.b for f in g)
             ajudam = [(k, max(f.t0, de), min(f.t1, para)) for de, para in ((t0 - RECORTE, t0), (t1, t1 + RECORTE)) for k, f in enumerate(fs)
-                      if f.firme and not f.pende[lado] and _alcanca(f, g[0], lado) and min(f.b, b) > max(f.a, a) and min(f.t1, para) - max(f.t0, de) > 1e-6]
+                      if f.firme and not f.pende[lado] and min(f.b, b) > max(f.a, a) and min(f.t1, para) - max(f.t0, de) > 1e-6]
             if not ajudam:
                 return math.inf, borda
-            a_mais += [(k, m, n, (t1 - t0) / sum(y - x for _k, x, y in ajudam), a, b) for k, m, n in ajudam]
-        for k, m, _n, _q, s, _b in {(x[0], x[1], 0, 0, y[4], 0) for x in a_mais for y in a_mais if x[0] == y[0]}:     # o máximo está logo depois do começo de algum trecho
-            fator = max(fator, 1.0 + sum(q for j, x, y, q, a, b in a_mais if j == k and x <= m + 1e-9 and y > m + 1e-6 and a <= s + 1e-9 and b > s + 1e-6))
+            a_mais += [(k, m, n, (t1 - t0) / sum(y - x for _k, x, y in ajudam), -math.inf, math.inf) for k, m, n in ajudam]
+        for s0, s1, t0, t1 in dos_montantes:                               # a faixa cortada continua no resto da largura
+            s, ajudam = (s0 + s1) / 2, []
+            for de, para in ((t0 - RECORTE, t0), (t1, t1 + RECORTE)):
+                for k, f in enumerate(fs):
+                    m, n = max(f.t0, de), min(f.t1, para)
+                    if f.firme and not f.pende[lado] and f.a <= s1 and f.b >= s0 and n - m > 1e-6:
+                        ajudam.append((k, m, n))
+            if not ajudam:
+                return math.inf, borda
+            em = sorted({x.s for k, _m, _n in ajudam for x in fs[k].apoios})
+            aqui = max((x for x in em if x <= s + 0.10), default=None) if lado == 0 else min((x for x in em if x >= s - 0.10), default=None)
+            depois = [x for x in em if aqui is not None and (x > aqui + 1e-6 if lado == 0 else x < aqui - 1e-6)]
+            if not depois:
+                continue
+            outro = min(depois) if lado == 0 else max(depois)
+            # só a reação da ponta passa à vizinha, a `ate_o_fim` do apoio dela: M = (qL/2)·a contra qL²/8, isto é, 4a/L vezes a carga inteira
+            vao, ate_o_fim = abs(outro - aqui), s1 - aqui if lado == 0 else aqui - s0
+            parte = (t1 - t0) / sum(y - x for _k, x, y in ajudam) * min(1.0, 4 * ate_o_fim / vao)
+            a_mais += [(k, m, n, parte, min(aqui, outro), max(aqui, outro)) for k, m, n in ajudam]
+        # o máximo está logo depois do começo de algum trecho, na largura e no vão
+        for k, m, s in {(x[0], x[1], y[4]) for x in a_mais for y in a_mais if x[0] == y[0]}:
+            ali = [x for x in a_mais if x[0] == k and x[1] <= m + 1e-9 and x[2] > m + 1e-6 and x[4] <= s + 1e-6 and x[5] > s + 1e-6]
+            # o fator vale para a peça toda: num vão curto ele conta na proporção do maior da faixa, a do cortante (o momento vai com o quadrado)
+            maior, vao = max((b - a for a, b in fs[k].vaos_livres), default=0.0), max((x[5] - x[4] for x in ali if x[5] < math.inf), default=math.inf)
+            fator = max(fator, (1.0 + sum(x[3] for x in ali)) * (vao / maior if vao < maior else 1.0))
     return fator, borda
 
 
@@ -263,6 +324,8 @@ class Peca:
     chave: str
     forma: object                # shapely, em (s, t)
     faixas: list[Faixa]
+    lisa: object = None          # a mesma sem os recortes dos montantes (AS.6d): é dela que saem as faixas
+    recortes: list = field(default_factory=list)
 
 
 @dataclass
@@ -443,41 +506,45 @@ def resolver(c, v: dict, edificio) -> Piso:
         if q.area > 1e-6:
             s.aberturas.append(q)
     # a abertura encostada na borda do piso ou na junta: sem a folga, o arredondamento deixaria um fio de largura zero entre as duas
-    furos, dos_montantes = [q.buffer(ENCOSTADA, join_style=2) for q in s.aberturas], []
+    furos, montantes = [q.buffer(ENCOSTADA, join_style=2) for q in s.aberturas], []
     minhas = set(c.criadas.values())
     dos_guarda_corpos = gcp.pecas_do_edificio(edificio)
     for ident, forma in _obstaculos(edificio, minhas, z, z + s.t):
-        q = Polygon([s.local(p) for p in forma.exterior.coords]).buffer(v["folga_pilar"] / 1000.0, join_style=2)
-        if ident in dos_guarda_corpos:                       # AS.6d
-            q = gcp.abrir_ate_a_abertura(q, s.aberturas, RETALHO)
+        q = em_volta(forma, s.local, v["folga_pilar"] / 1000.0, s.aberturas if ident in dos_guarda_corpos else ())
         if q.intersects(box(0.0, 0.0, S, T)):
-            (dos_montantes if ident in dos_guarda_corpos else furos).append(q)
-    deitam = ao_longo(todas, O, d, w, z)
-
-    def dividir(furos) -> tuple[list[Peca], int]:
-        fora, pecas, retalhos = unary_union(furos) if furos else None, [], 0
-        for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
-            cortes = _emendas(ap, S, tira, v["comprimento"])
-            limites, n = [0.0, *cortes, S], 0
-            for a, b in zip(limites, limites[1:]):
-                forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
-                for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga):
-                    x0, y0, x1, y1 = g.bounds
-                    if min(x1 - x0, y1 - y0) < RETALHO or g.buffer(-RETALHO / 2).is_empty:
-                        retalhos += 1
-                        continue
-                    n += 1
-                    pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap, deitam)))
-        return pecas, retalhos
-    s.pecas, retalhos = dividir([*furos, *dos_montantes])
-    # o requadro se decide sem os recortes dos montantes: ele não aparece nem some porque o guarda-corpo entrou
-    sem_montantes = dividir(furos)[0] if dos_montantes and s.aberturas and v["requadro"] == cj.AUTOMATICO else s.pecas
+            (montantes if ident in dos_guarda_corpos else furos).append(q)
+    fora = unary_union([*furos, *montantes]) if furos or montantes else None
+    retalhos, deitam = 0, ao_longo(todas, O, d, w, z)
+    for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
+        cortes = _emendas(ap, S, tira, v["comprimento"])
+        limites, n = [0.0, *cortes, S], 0
+        for a, b in zip(limites, limites[1:]):
+            forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
+            for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga):
+                x0, y0, x1, y1 = g.bounds
+                if _no_canto(g) and any(q.distance(g) < 1e-6 for q in montantes):
+                    continue
+                if min(x1 - x0, y1 - y0) < RETALHO or g.buffer(-RETALHO / 2).is_empty:
+                    retalhos += 1
+                    continue
+                n += 1
+                s.pecas.append(peca(f"PL{i}.{n}", g, montantes, furos, ap, deitam))
     if not s.pecas:
         raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
     from estructo.modelo import requadro_piso
-    requadro_piso.por(s, v, todas, sem_montantes, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
+    requadro_piso.por(s, v, todas, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
     _avisar(s, edificio, z, retalhos)
     return s
+
+
+def peca(chave: str, forma, montantes, aberturas, os_apoios, deitam) -> Peca:
+    from shapely.geometry import box
+    caixa = box(*forma.bounds)
+    cortes = sorted((q for q in (x.intersection(caixa) for x in montantes) if q.area > 1e-6), key=lambda q: -q.area)
+    recortes = [q for k, q in enumerate(cortes) if not any(m.buffer(1e-6).contains(q) for m in cortes[:k])]          # o do montante dentro do da placa dele
+    p = Peca(chave, forma, [], lisa(forma, recortes, aberturas), [(q.bounds[0], q.bounds[2], q.bounds[1], q.bounds[3]) for q in recortes])
+    p.faixas = faixas(p.lisa, os_apoios, deitam, p.recortes)
+    return p
 
 
 def _sem_miolo(forma, folga: float) -> list:
@@ -713,7 +780,7 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
     from estructo.modelo.perfis_metalicos import perfil
     from estructo.unidades import formatar_numero
     fy, z = buscar_aco(v["aco"]).fy, float(s.O[2])
-    pecas = [p for p in s.pecas if any(q.firme for q in p.faixas)]
+    pecas = [p for p in s.pecas if any(len(q.apoios) > 1 for q in p.faixas)]
     ponta = max((ap.pior_com_nervuras(p.faixas, (), v, CRITERIOS, balanco=True) for p in pecas), default=0.0)
     if ponta > 1.0 + 1e-6:
         s.avisos.append(f"a chapa em balanço, na borda ou na abertura, fica a {100 * ponta:.0f} % do que resiste ou do limite de flecha, e a nervura não ajuda ali. "

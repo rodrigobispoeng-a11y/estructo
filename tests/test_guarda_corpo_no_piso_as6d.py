@@ -5,6 +5,7 @@ O mezanino dos testes tem vigas W 200 × 15,0 na direção y, com a face de cima
 from __future__ import annotations
 
 import copy
+import math
 
 import pytest
 from shapely.geometry import Polygon, box
@@ -227,15 +228,51 @@ def test_refazer_um_nao_muda_o_outro(ordem):
 
 # --- a conta do piso com os recortes -----------------------------------------------------------------------------------------------------
 def test_a_faixa_da_borda_deitada_na_viga_nao_pesa_na_vizinha():
-    """O montante tira 4 cm da borda, que está inteira na mesa de 5 cm da viga: nada se pendura ali. Nas pontas da peça, em x = 0 e 6, o recorte de 8 cm tira a
-    faixa do apoio, e a carga dela vai para 30 cm de cada lado: 1 + 8/60 = 1,13; a menos de 30 cm da borda da peça a ajuda é menor."""
+    """À mão. Os recortes ao longo de x ficam na mesa da viga da borda: nada se pendura ali. Nas pontas, em x = 0 e 6, o de 8 cm tira a faixa do apoio e
+    ela passa a reação da ponta, q·0,08·L/2, às vizinhas em a = 4 cm: M = q·0,08·L/2·a na largura B que ajuda, contra q·B·L²/8, isto é, 4a/L·0,08/B a mais."""
     from estructo.modelo import macros_piso as mp
     p, e, c = _com_piso(contorno=True)
     _gc(e, c)
     s = mp.resolver(_atual(e, c), cj.conferir(cj.PISO, c.parametros), e)
     fatores = {q.chave: mp.fator_do_recorte(q.faixas)[0] for q in s.pecas}
-    # na peça de 0 a 0,996 o montante de y = 0,15 vai de 0,11 a 0,19: ajudam 30 cm de um lado e, do outro, os 11 cm até a borda, menos os 4 da mesa
-    assert 1.13 <= max(fatores.values()) <= 1 + 0.08 / 0.30 + 1e-6, fatores
+    a_mais = 4 * 0.04 / 1.5 * 0.08
+    # montante em y = 0,15, de 0,11 a 0,19: ajudam os 11 cm até a borda e 30 cm do outro lado; em y = 1,075, os 3,4 cm da peça que começa em 1,001 e os 30
+    assert fatores["PL1.1"] == pytest.approx(1 + a_mais / (0.11 + 0.30), abs=1e-6)
+    assert fatores["PL2.1"] == pytest.approx(1 + a_mais / (1.035 - 1.001 + 0.30), abs=2e-4)
+
+
+def _aproveitamentos(e) -> list:
+    from estructo.aco import pisos
+    from estructo.aco.escadas import CRITERIOS
+    return [(x.aproveitamento, x.motivo) for x in pisos.verificar(e, CRITERIOS)]
+
+
+@pytest.mark.parametrize("fixacao", [cj.EM_CIMA, cj.COM_PLACA])
+@pytest.mark.parametrize("piso", [dict(piso=cj.DE_GRADE, requadro=cj.SEMPRE), dict(piso=cj.DE_GRADE), dict(piso=cj.DE_XADREZ), dict(piso=cj.DE_XADREZ, largura=0.8)])
+@pytest.mark.parametrize("abertura", [None, (1.8, 1.1, 2.7, 1.9), (1.8, 3.0, 2.7, 4.0), (3.2, 0.5, 4.2, 2.5)])
+def test_peca_boa_continua_boa_com_o_guarda_corpo(abertura, piso, fixacao):
+    """Os casos da 3ª revisão: a tira entre o montante e a borda sem nervura, o retalho do canto entre duas placas e a peça que fica em cima do requadro."""
+    _p, e, c = _com_piso(*(_abertura(*abertura) if abertura else ()), contorno=True, **piso)
+    ((antes, motivo),) = _aproveitamentos(e)
+    assert motivo == ""
+    _gc(e, c, fixacao=fixacao)
+    depois = _aproveitamentos(e)
+    assert [m for _x, m in depois] == [""]
+    # o recorte da placa tira 18 cm do apoio; quem já passava continua passando
+    assert depois[0][0] <= max(1.0, 1.5 * antes)
+    assert "sem dois apoios" not in _avisos(e, _atual(e, c))
+
+
+def test_a_peca_que_fica_em_cima_do_requadro_pesa_nele():
+    from estructo.cargas import pisos_metalicos as pc
+    _p, e, c = _com_piso(*_abertura(1.8, 1.1, 2.7, 1.9), contorno=True, piso=cj.DE_XADREZ)
+    _gc(e, c, fixacao=cj.COM_PLACA)
+    c = _atual(e, c)
+    chapas = {x.id: x for x in e.chapas_metalicas}
+    g, _q = pc.por_area(c, chapas, {b.id: b for b in e.barras_metalicas})
+    area = sum(Polygon(x.contorno).area for x in _pecas(e, c).values())
+    total = sum(x.permanente * math.dist(x.a, x.b) for x in pc.cargas(e))
+    assert pc.sem_apoio(e) == [] and total == pytest.approx(g * area, rel=1e-6)
 
 
 @pytest.mark.parametrize("piso", [cj.DE_GRADE, cj.DE_XADREZ])

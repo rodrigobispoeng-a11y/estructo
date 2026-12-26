@@ -161,7 +161,7 @@ def verificar(edificio, criterios: dict, aco_de=aco_de_partida) -> list:
         v = cj.conferir(cj.PISO, c.parametros)
         fixa, _q = pc.por_area(c, chapas, barras)
         melhor, soltas, bordas = None, [], []
-        for chave, chapa, _forma, fs in pc.pecas(c, chapas, vigas):
+        for chave, chapa, _forma, fs in pc.pecas(c, chapas, vigas, edificio):
             fator, borda = mp.fator_do_recorte(fs)
             if not math.isfinite(fator):
                 soltas.append((chave, chapa))
@@ -169,7 +169,7 @@ def verificar(edificio, criterios: dict, aco_de=aco_de_partida) -> list:
             if borda > mp.RECORTE:
                 bordas.append((borda, chave))
             vao, casos = da_peca(fs, v, v["permanente"], fixa - v["permanente"], criterios, nervuras_de(c, chave, chapa, chapas, barras, aco_de))
-            pior = max(x.aproveitamento for x in casos)
+            pior = max((x.aproveitamento for x in casos), default=0.0)
             if melhor is None or pior > melhor[0] + 1e-9:
                 melhor = (pior, chave, chapa, vao, casos)
         aco = v["aco"]

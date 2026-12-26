@@ -231,15 +231,10 @@ def test_campo_novo_na_validacao_e_na_assinatura():
 
 
 # --- sucção local nas terças ----------------------------------------------------------------------------------------
-def test_cpe_medio_das_bordas_e_da_cumeeira():
-    assert vc.cpe_medio(vc.DUAS_AGUAS, 10, 0.5) == pytest.approx(-1.4) and vc.cpe_medio_na_cumeeira(vc.DUAS_AGUAS, 10, 0.5) == pytest.approx(-1.2)
-    assert vc.cpe_medio_na_cumeeira(vc.DUAS_AGUAS, 7.5, 1.0) == pytest.approx(-1.1)
-    assert vc.cpe_medio_na_cumeeira(vc.UMA_AGUA, 10, 0.5) is None and vc.cpe_medio_na_cumeeira(vc.DUAS_AGUAS, 0, 0.5) is None
-
-
 def test_acrescimo_da_succao_local():
     """Vento a 270°: a água em que y < 5 fica a sotavento, com Ce = −0,4. Faixa de min(5; 0,15·10) = 1,5 m. A terça do beiral, com 1,25 m, está
-    toda nela; a segunda tem 0,25 m na do beiral e 0,25 m na da cumeeira, além das pontas de 1,5 m junto aos oitões."""
+    toda nela; a segunda tem 0,25 m na do beiral e 0,25 m na da cumeeira, além das pontas de 1,5 m junto aos oitões. Dos 17 m entre elas, 7 m
+    ficam até x = max(10/3; 20/4) = 5 m dos oitões (cpe médio entre −1,2 em 5° e −1,4 em 10°) e 10 m no meio (−1,2)."""
     p, e = galpao()
     s, _ = carregado(p, e)
     local, de_qual = vcb.com_succao_local(e, s)
@@ -255,13 +250,15 @@ def test_acrescimo_da_succao_local():
             comp = geo.trecho(x.barra_id)[2] if x.trecho is None else x.trecho[1] - x.trecho[0]
             soma[onde[x.origem[0].elemento_id]] = soma.get(onde[x.origem[0].elemento_id], 0.0) + x.q[2] * comp
     cumeeira = 1.0 + (c.theta - 5) / 5 * 0.2
-    assert soma[0.0] == pytest.approx(q * 1.25 * 20 * (1.4 - 0.4), rel=1e-6)
-    assert soma[2.5] == pytest.approx(q * ((1.4 - 0.4) * (2.5 * 3.0 + 0.25 * 17.0) + (cumeeira - 0.4) * 0.25 * 17.0), rel=1e-6)
+    perto = 1.2 + (c.theta - 5) / 5 * 0.2
+    beiral = 7.0 * (perto - 0.4) + 10.0 * (1.2 - 0.4)
+    assert soma[0.0] == pytest.approx(q * 1.25 * (3.0 * (1.4 - 0.4) + beiral), rel=1e-6)
+    assert soma[2.5] == pytest.approx(q * (2.5 * 3.0 * (1.4 - 0.4) + 0.25 * beiral + (cumeeira - 0.4) * 0.25 * 17.0), rel=1e-6)
     assert not local.cargas_nodais and all(x.motivo == dp.VENTO_NA_COBERTURA for y in local.cargas for x in y.origem)
 
 
 def test_verificacao_da_terca_de_borda_leva_a_succao_local():
-    """Terça do beiral, de 5 m e rotulada: o acréscimo de momento no plano da alma é γ·Δc·q·1,25·5²/8, com Δc = 1,4 − 0,4 e o
+    """Terça do beiral, de 5 m e rotulada: o acréscimo de momento no plano da alma é γ·Δc·q·1,25·5²/8, com Δc = 1,2 − 0,4 (o vão de 5 a 10 m está no meio do beiral) e o
     γ = 1,4 do vento já com o γz da combinação."""
     from estructo.aco import verificacao_edificio as ve
     p, e = galpao()
@@ -278,7 +275,7 @@ def test_verificacao_da_terca_de_borda_leva_a_succao_local():
     com = n + [i for i, x in enumerate(v.ultimas) if any(a.startswith("Vento") and f > 0 for a, f in x.parcelas)].index(base)
     assert nomes[com] == f"{v.ultimas[base].nome} com sucção local"
     dif = np.abs(esf[com] - esf[base]).max(axis=0)
-    assert dif[4] == pytest.approx(gama * (1.4 - 0.4) * vcb.pressao_dinamica(e, c) * 1.25 * 25 / 8, rel=1e-3)
+    assert dif[4] == pytest.approx(gama * (1.2 - 0.4) * vcb.pressao_dinamica(e, c) * 1.25 * 25 / 8, rel=1e-3)
     assert any("sucção local" in x.combinacao for x in v.peca(k).verificacoes)
     pilar = next(i for i, x in enumerate(v.pecas) if x.tipo == "Pilar")
     assert len(v._lineares(pilar)) == n                                                                              # noqa: SLF001

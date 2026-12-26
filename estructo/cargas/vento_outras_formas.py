@@ -30,7 +30,7 @@ TABELA_9 = {1.0: {0.05: (-0.6, -0.2, -0.7, -0.1), 0.1: (-0.7, -0.4, -0.7, -0.3)}
             2.0: {0.05: (-0.8, -0.3, -0.4, 0.2), 0.1: (-0.8, -0.5, -0.5, 0.2)}}
 CPE_MEDIO_BORDA, CPE_MEDIO_INTERNO = -2.0, -1.5             # hachuras das Tabelas 10 a 12
 CP_VEDACAO_ISOLADA = 2.0                                    # 7.2.6, com os dois sinais
-ATRITO_ISOLADA = 0.5                                        # 7.2.2, como está no texto da edição de 2023 (D-4011)
+ATRITO_ISOLADA = 0.05                                       # 7.2.2; a edição de 2023 traz 0,5 (D-4011, decisão do Eng. Rodrigo)
 ABA_PERPENDICULAR, ATRITO_ABA = (1.3, 0.8), 0.05            # 7.2.5: abas a barlavento e a sotavento; as paralelas ao vento
 SUPERFICIES = {"lisa, sem nervuras transversais": 0.01, "ondulada": 0.02, "trapezoidal": 0.04}        # 6.1.5: Ct pela nervura transversal ao vento
 

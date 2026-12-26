@@ -44,6 +44,10 @@ def _conferir(p: Parametros) -> None:
         raise LigacaoInvalida("falta a inclinação do banzo")
     if q.chapa != po.VERTICAL or not q.parafusada or q.misula != po.NENHUMA or q.fim != po.RETO:
         raise LigacaoInvalida("no canto da treliça, o banzo chega à mesa do apoio com a chapa de topo parafusada, sem mísula, e o apoio termina reto acima dela")
+    if q.nervura > 0:
+        raise LigacaoInvalida("no canto da treliça, a chapa de nó ocupa o lugar da nervura da chapa de topo")
+    if iguais := {d.barra.nome for d in p.diagonais} & {p.viga.nome, p.pilar.nome}:
+        raise LigacaoInvalida(f"dê outro nome à barra «{iguais.pop()}»: é o do banzo ou o do apoio")
     if not p.diagonais:
         raise LigacaoInvalida("o canto não tem barras na chapa de nó: sem elas, use o joelho de pórtico")
     for d in p.diagonais:

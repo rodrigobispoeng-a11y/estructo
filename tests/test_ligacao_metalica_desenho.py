@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_canto
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
@@ -27,6 +28,9 @@ def parametros(tipo: str) -> lt.Parametros:
     if tipo == lt.TRELICA:
         p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(n, L25, ACO), a, 2) for n, a in (("D1", 45), ("D2", -45))])
         p.casos = {"ELU 1": (60.0, -60.0)}
+    elif tipo == lt.CANTO:                                  # AS.4s
+        p = ligacao_canto.sugerir(VIGA, PILAR, [lt.Diagonal(lt.Barra(n, L25, ACO), a, 2) for n, a in (("D1", -10), ("D2", -60))], 20.0)
+        p.casos = {"ELU 1": (-60.0, 0.0, -5.0, 0.0, 3.0, 0.0, 60.0, -60.0)}
     else:
         p = lt.sugerir(tipo, VIGA, PILAR)
         p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}

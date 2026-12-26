@@ -543,6 +543,9 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         return ligacao_portico.sugerir(tipo, viga, pilar)
     if tipo == BASE:
         return _sugerir_base(pilar)
+    if tipo == CANTO:
+        from estructo.aco import ligacao_canto
+        return ligacao_canto.sugerir(viga, pilar, diagonais or [])
     if tipo == TRELICA:
         return _sugerir_trelica(pilar, diagonais or [], apoio)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):

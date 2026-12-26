@@ -1673,7 +1673,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             elif acima(i):
                 self.barras.item(i, 2).setText("-45")
         for i in range(self.barras.rowCount()):              # D1, D2…, sem o buraco das que saíram
-            if self._texto(self.barras, i, 0) in ("D1", "D2"):
+            if not self._abertas and self._texto(self.barras, i, 0) in ("D1", "D2"):                 # na ligação aberta, o nome acha o que a tabela não mostra
                 self.barras.item(i, 0).setText(f"D{i + 1}")
         self.barras.blockSignals(False)
 

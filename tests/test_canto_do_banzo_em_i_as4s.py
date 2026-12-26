@@ -125,6 +125,8 @@ def test_guardar_e_ler(barra):
     ("não cabe entre", lambda p: replace(p, diagonais=[replace(p.diagonais[0], angulo=26.0)])),
     ("não tem barras", lambda p: replace(p, diagonais=[], casos={"A": (N, 0.0, V, 0.0, M, 0.0)})),
     ("a força de cada barra", lambda p: replace(p, casos={"A": (N, 0.0, V, 0.0, M, 0.0)})),
+    ("lugar da nervura", lambda p: replace(p, portico=replace(p.portico, nervura=8.0))),
+    ("dê outro nome à barra «Viga»", lambda p: replace(p, diagonais=[replace(p.diagonais[0], barra=replace(p.diagonais[0].barra, nome="Viga"))])),
     ("chapa de topo parafusada", lambda p: replace(p, portico=replace(p.portico, parafusada=False))),
     ("chapa de topo parafusada", lambda p: replace(p, portico=replace(p.portico, misula=po.CORTADA)))])
 def test_recusas(trecho, muda):
@@ -236,6 +238,16 @@ def test_a_tela_acrescenta_e_tira_barra_com_a_coluna_dela(tela):
     w.barras.setCurrentCell(1, 0)
     w.tirar_barra()
     assert w.casos.columnCount() == 8 and w.casos.item(0, 7).text() == "4"
+
+
+def test_a_barra_que_fica_guarda_o_que_a_tabela_nao_mostra(tela):
+    """Da treliça aberta com D1 em cima e D2 embaixo, só a D2 cabe no canto, com o lado e os furos dela, não os da D1."""
+    w = tela
+    um = lambda n, a, **k: lt.Diagonal(gd.barra(n, L2, "ASTM A36"), a, pecas=1, **k)  # noqa: E731
+    w.abrir_dados(lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", W, "ASTM A572 Gr. 50"), diagonais=[um("D1", 45.0, vira=True, atras=True, gabarito=25.0), um("D2", -45.0)]), 5.0, 5.0)
+    w.tipo.setCurrentIndex(w.tipo.findData(lt.CANTO))
+    d, = w.dados().diagonais
+    assert (d.barra.nome, d.angulo, d.vira, d.atras, d.gabarito) == ("D2", -45.0, False, False, None)
 
 
 def test_a_tela_abre_o_que_guardou(tela):

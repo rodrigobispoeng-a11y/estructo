@@ -32,6 +32,7 @@ NOME_MAXIMO = 40
 _AMBIENTE = "ESTRUCTO_ACO_PROPRIO"                      # o arquivo que os processos de trabalho leem
 
 I_LAMINADO, I_SOLDADO, U_LAMINADO, L_LAMINADO = "I ou H laminado", "I ou H soldado", "U laminado", "Cantoneira laminada"
+I_MESAS, T_LAMINADO, T_SOLDADO = "I soldado de mesas diferentes", "T laminado", "T soldado"
 U_DOBRADO, UE_DOBRADO = "U dobrado", "U enrijecido dobrado (Ue)"
 TUBO_RETANGULAR, TUBO_CIRCULAR = "Tubo quadrado ou retangular", "Tubo circular"
 
@@ -47,15 +48,18 @@ class Tipo:
 TIPOS = {
     I_LAMINADO: Tipo("I", pf.W_HP, ("h", "b", "tw", "tf", "raio"), ("area", "massa")),
     I_SOLDADO: Tipo("I", "", ("h", "b", "tw", "tf")),
+    I_MESAS: Tipo("I", pf.I_MONO, ("h", "b", "tf", "b_inf", "tf_inf", "tw")),
     U_LAMINADO: Tipo("U", pf.U_LAMINADO, ("h", "b", "tw", "tf"), ("raio", "area", "massa")),
     L_LAMINADO: Tipo("L", pf.CANTONEIRA, ("b", "tw"), ("h", "raio", "area", "massa")),
+    T_LAMINADO: Tipo("T", pf.T_LAMINADO, ("h", "b", "tw", "tf", "raio"), ("area", "massa")),
+    T_SOLDADO: Tipo("T", pf.T_SOLDADO, ("h", "b", "tw", "tf")),
     U_DOBRADO: Tipo("U", pf.U_DOBRADO, ("h", "b", "tw")),
     UE_DOBRADO: Tipo("Ue", pf.UE_DOBRADO, ("h", "b", "enrijecedor", "tw")),
     TUBO_RETANGULAR: Tipo("TR", pf.TUBO_RETANGULAR, ("h", "b", "tw")),
     TUBO_CIRCULAR: Tipo("TC", pf.TUBO_CIRCULAR, ("h", "tw")),
 }
 _ROTULO = {"h": "altura", "b": "largura", "tw": "espessura", "tf": "espessura da mesa", "raio": "raio", "enrijecedor": "enrijecedor",
-           "area": "área", "massa": "massa"}
+           "area": "área", "massa": "massa", "b_inf": "largura da mesa de baixo", "tf_inf": "espessura da mesa de baixo"}
 
 MESAS = {pf.MESA_AMERICANA: "Inclinada, padrão americano", pf.MESA_UPN: "Inclinada, UPN", pf.MESA_PARALELA: "Paralela, UPE"}
 
@@ -78,7 +82,8 @@ class ArquivoInvalido(ValueError):
 @dataclass
 class PerfilProprio:
     """Medidas externas em mm, área em cm² e massa em kg/m; zero nas opcionais = calculada. Na cantoneira, `h`
-    zero = abas iguais. `mesa`: só no U laminado."""
+    zero = abas iguais. `mesa`: só no U laminado. `b_inf` e `tf_inf`: a mesa de baixo do I de mesas
+    diferentes, em que `b` e `tf` são os da de cima."""
     nome: str
     tipo: str = I_SOLDADO
     categoria: str = CATEGORIA_PADRAO
@@ -91,6 +96,8 @@ class PerfilProprio:
     area: float = 0.0
     massa: float = 0.0
     mesa: str = pf.MESA_AMERICANA
+    b_inf: float = 0.0
+    tf_inf: float = 0.0
 
 
 @dataclass
@@ -108,7 +115,7 @@ def _serie_soldada(h: float, b: float) -> str:
 
 
 def _conferir_numeros(d: PerfilProprio, t: Tipo) -> None:
-    for campo in ("h", "b", "tw", "tf", "raio", "enrijecedor", "area", "massa"):
+    for campo in ("h", "b", "tw", "tf", "raio", "enrijecedor", "area", "massa", "b_inf", "tf_inf"):
         v = getattr(d, campo)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
             raise ValueError(f"{_ROTULO[campo]}: valor inválido")
@@ -119,9 +126,14 @@ def _conferir_numeros(d: PerfilProprio, t: Tipo) -> None:
     if d.mesa == pf.MESA_PARALELA and not d.raio:
         raise ValueError("informe o raio entre a alma e a mesa")
     h, b, tw = d.h, d.b, d.tw
-    if t.forma in ("I", "U") and "tf" in t.medidas and (2 * d.tf >= h or tw >= b):
+    if d.tipo == I_MESAS:
+        if (d.b, d.tf) == (d.b_inf, d.tf_inf):
+            raise ValueError("com as mesas iguais, use o tipo I ou H soldado")
+        if d.tf + d.tf_inf >= h or tw >= min(b, d.b_inf):
+            raise ValueError("as mesas e a alma não cabem nas medidas externas")
+    elif t.forma in ("I", "U", "T") and "tf" in t.medidas and ((1 if t.forma == "T" else 2) * d.tf >= h or tw >= b):
         raise ValueError("as mesas e a alma não cabem nas medidas externas")
-    if t.forma == "I" and d.raio > min((h - 2 * d.tf) / 2, (b - tw) / 2):
+    if t.forma == "T" and d.raio > min(h - d.tf, (b - tw) / 2) or t.forma == "I" and d.raio > min((h - 2 * d.tf) / 2, (b - tw) / 2):
         raise ValueError("o raio não cabe entre a alma e a mesa")
     if t.forma == "L" and tw >= min(h or b, b) / 2:
         raise ValueError("a espessura não cabe na aba")
@@ -157,9 +169,12 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
         h = h or b
     elif t.forma == "TC":
         b = h
+    mesas = ((d.b, d.tf), (d.b_inf, d.tf_inf)) if d.tipo == I_MESAS else ()
+    if mesas:
+        b, tf = (max(v) for v in zip(*mesas))
     p = pf.Perfil(d.nome, t.familia or _serie_soldada(h, b), t.forma, h, b, tw, tf, 0.0, d.enrijecedor if t.forma == "Ue" else 0.0,
-                  categoria=d.categoria, raio=d.raio if t.forma in ("U", "L") and "raio" in t.opcionais else 0.0,
-                  mesa=d.mesa)
+                  categoria=d.categoria, raio=d.raio if t.forma in ("U", "L") and "raio" in t.opcionais or d.tipo == T_LAMINADO else 0.0,
+                  mesa=d.mesa, mesas=mesas)
     area = d.area if "area" in t.opcionais else 0.0
     if d.tipo == I_LAMINADO:                                 # daqui para a frente o raio é o que a área dá (D-3043)
         chapas = (2 * b * tf + (h - 2 * tf) * tw) / 100
@@ -177,7 +192,7 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
         raise ValueError("as medidas não fecham uma seção: confira os raios e as espessuras")
     from estructo.aco.secoes import de_perfil
     desenhada = corpo.area * 1e4
-    if t.forma in ("U", "L") and "area" in t.opcionais:
+    if t.forma in ("U", "L", "T") and "area" in t.opcionais:
         if area and abs(area / desenhada - 1) > 0.05:
             raise ValueError(f"a área publicada não fecha com as medidas, que dão {pf._mm(round(desenhada, 2))} cm²")
         area = area or desenhada
@@ -194,10 +209,12 @@ def de_catalogo(p: pf.Perfil, nome: str, categoria: str = CATEGORIA_PADRAO) -> P
     if not tipo:
         raise ValueError("a dupla cantoneira e o caixão saem dos perfis de que são feitos: copie um deles")
     t = TIPOS[tipo]
-    d = PerfilProprio(nome, tipo, categoria, **{c: float(getattr(p, c)) for c in t.medidas if c != "raio"})
+    d = PerfilProprio(nome, tipo, categoria, **{c: float(getattr(p, c)) for c in t.medidas if c not in ("raio", "b_inf", "tf_inf")})
+    if tipo == I_MESAS:
+        (d.b, d.tf), (d.b_inf, d.tf_inf) = p.mesas
     if tipo == I_LAMINADO:
         d.raio, d.area = round(1000 * pf.raio_de_concordancia(p), 2), p.area
-    elif tipo in (U_LAMINADO, L_LAMINADO):
+    elif tipo in (U_LAMINADO, L_LAMINADO, T_LAMINADO):
         d.raio, d.area = round(1000 * pf.raios(p)[0], 2), p.area
         d.mesa = p.mesa
         if tipo == L_LAMINADO and p.h != p.b:

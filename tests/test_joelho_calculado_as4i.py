@@ -105,12 +105,11 @@ def test_a_entrada_guardada_leva_a_altura_do_no(variavel):
     assert partida(portico()).portico.misula == po.SOLDADA
 
 
-def test_pilar_com_viga_dos_dois_lados_fica_com_o_motivo(g):
-    # um terceiro vão: a viga nova sobe para o outro lado do pilar C2
+def test_pilar_com_joelho_dos_dois_lados_se_calcula(g):
+    # um terceiro vão: a viga nova sobe para o outro lado do pilar C2 e entra na conta com a outra (AS.4k)
     g.e.barras_metalicas.append(bm.BarraMetalica("V3", inicio=(2 * V, 50.0, H), fim=(3 * V, 50.0, H + S), perfil=W, funcao="Viga de cobertura"))
     achados = {x.pecas: x for x in quadros(g)}
-    assert achados[g.V1.id, g.C1.id].calculavel
-    assert "junto com outra viga" in achados[g.V2.id, g.C2.id].motivo and "junto com outra viga" in achados[g.e.barras_metalicas[-1].id, g.C2.id].motivo
+    assert all(achados[p].calculavel for p in ((g.V1.id, g.C1.id), (g.V2.id, g.C2.id), (g.e.barras_metalicas[-1].id, g.C2.id)))
 
 
 def test_a_viga_de_beiral_no_outro_plano_nao_impede_o_joelho(g):

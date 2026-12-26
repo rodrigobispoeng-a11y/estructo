@@ -35,7 +35,7 @@ K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 
 DUPLA_CANTONEIRA = "Dupla cantoneira em T"
 CAIXAO_U, CAIXAO_UE = pf.CAIXAO_U, pf.CAIXAO_UE
 FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR, pf.U_DOBRADO,
-            pf.UE_DOBRADO, CAIXAO_U, CAIXAO_UE)
+            pf.UE_DOBRADO, CAIXAO_U, CAIXAO_UE, *pf.SO_PROPRIAS)
 SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze, cartola, cantoneira ou caixão, pela designação
 ACO_DA_CORRENTE = "ASTM A36"
 ACO_DO_TUBO = "NBR 8261 C circular"
@@ -446,13 +446,13 @@ def _no_trecho(e: Esforcos, a: float, b: float) -> np.ndarray:
     return np.repeat((meio > a) & (meio < b), 2)
 
 
-def _cb(d: DadosBarra, e: Esforcos, a: float, b: float) -> float:
+def _cb(d: DadosBarra, s: SecaoAco, e: Esforcos, a: float, b: float) -> float:
     if d.esquema == BALANCO:                                                      # 5.4.2.3-b
         return 1.0
     dentro = _no_trecho(e, a, b)
     x, m = e.x[dentro], e.mx[dentro]
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
-    return ba.fator_cb(float(np.abs(m).max()), ma, mb, mc)
+    return ba.fator_cb(float(np.abs(m).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m)))
 
 
 class _Pior:
@@ -659,7 +659,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem, axiais: dict[
         return do.flexao_x(s, aco, lb, cb, sinal) if dobrada else ba.flexao_x(s, aco, lb, cb, comprime_em_cima=sinal > 0)
     sob_telha, sem_anexo_f = _sob_telha(d, s, aco) if dobrada else (None, "")
     contida = flexao(0.0) if d.mesa_contida else None
-    um_eixo = s.forma == "2L"                                                     # a resistência muda com o sinal do momento
+    um_eixo = s.forma in ("2L", "T") or bool(s.mesas)                       # a resistência muda com o sinal do momento
     for (combo, e), coeficientes in zip(ultimas, m.ultimas, strict=True):
         py, px = _concentrada(d, coeficientes)
         n = e.n
@@ -688,7 +688,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem, axiais: dict[
             mx = np.where(dentro, b1x * e.mx, 0.0)
             if np.abs(mx).max() <= 1e-6 and not tem_my:
                 continue
-            cb = _cb(d, e, a, b)
+            cb = _cb(d, s, e, a, b)
             if contida is None and not um_eixo and not dobrada:
                 lados = ((mx, flexao(b - a, cb)),)
             else:                                                                 # o lado comprimido muda a resistência
@@ -841,7 +841,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
                  "foi considerada no centroide do conjunto.")
     if s.forma in ("U", "Ue"):
         a.append(f"Perfil {s.forma}: a carga foi considerada no centro de cisalhamento. Se ela passa pela alma ou pela mesa, a torção não está incluída.")
-    if not d.mesa_contida and s.forma in ("I", "U", "Ue", "Z", "Ze", "Cartola"):
+    if not d.mesa_contida and s.forma in ("I", "T", "U", "Ue", "Z", "Ze", "Cartola"):
         a.append("Flambagem lateral com a carga na meia altura da seção. Carga solta sobre a mesa de cima, sem travar a barra, é mais "
                  "desfavorável (5.4.2.3).")
     if d.travamentos and tem_my:
@@ -871,6 +871,11 @@ def _verificador(d: DadosBarra) -> Callable[[DadosBarra, SecaoAco, Aco], Resulta
 
 def calcular(d: DadosBarra) -> ResultadoBarra:
     return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento, d.solda_continua), buscar_aco(d.aco))
+
+
+def familias() -> tuple[str, ...]:
+    """As séries que a calculadora mostra: as que só o escritório tem somem enquanto não há perfil nelas."""
+    return pf.com_perfis(FAMILIAS)
 
 
 def perfis_da_familia(familia: str, atual: str = "") -> list[pf.Perfil]:

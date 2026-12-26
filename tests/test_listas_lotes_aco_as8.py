@@ -4,6 +4,7 @@ Contas à mão com o galpão da MET.20c: 6 pilares HP 250 × 62,0 de 7 m e 4 vig
 """
 from __future__ import annotations
 
+import copy
 import math
 import random
 import xml.etree.ElementTree as ET
@@ -188,6 +189,62 @@ def test_trecho_novo_continua_no_lote_da_viga(galpao):
     assert len(dela) >= 2 and {x.lote for x in dela} == {"1"}
 
 
+def _com_dois_lotes(galpao):
+    _p, e, h = galpao
+    v = e.pavimentos[1].vigas[0]
+    dela = sorted((x for x in li.pecas(e) if x.ids == (v.id,)), key=lambda x: x.centro[0])
+    _definir(h, e, dela[:1], lote="L1")
+    _definir(h, e, dela[1:], lote="L2")
+    return e, h, v
+
+
+def _lotes_por_x(e, v):
+    return {round(x.centro[0], 1): x.lote for x in li.pecas(e) if x.ids == (v.id,)}
+
+
+def test_o_lote_segue_o_lugar_do_trecho_e_nao_o_numero(galpao):
+    e, h, v = _com_dois_lotes(galpao)
+    assert _lotes_por_x(e, v) == {3.0: "L1", 9.0: "L2"}
+    v.pontos = v.pontos[::-1]
+    assert _lotes_por_x(e, v) == {3.0: "L1", 9.0: "L2"}
+    _definir(h, e, _por(li.pecas(e), funcao="Pilar")[:1], lote="P")         # regravar com a viga invertida não troca
+    assert _lotes_por_x(e, v) == {3.0: "L1", 9.0: "L2"}
+
+
+def test_pilar_novo_no_primeiro_vao_nao_mexe_no_lote_do_segundo(galpao):
+    e, h, v = _com_dois_lotes(galpao)
+    q = copy.deepcopy(e.pilares[0])
+    q.id, q.nome, q.x = "novo", "P9", 3.0
+    e.pilares.append(q)
+    v.pontos = [(0.0, 0.0), (3.0, 0.0), (6.0, 0.0), (12.0, 0.0)]
+    assert _lotes_por_x(e, v) == {1.5: "", 4.5: "", 9.0: "L2"}
+
+
+def test_viga_que_anda_leva_os_lotes(galpao):
+    e, _h, v = _com_dois_lotes(galpao)
+    for q in e.pilares:
+        q.x += 0.5
+    for pav in e.pavimentos:
+        for w in pav.vigas:
+            w.pontos = [(x + 0.5, y) for x, y in w.pontos]
+    assert _lotes_por_x(e, v) == {3.5: "L1", 9.5: "L2"}
+
+
+def test_elemento_sem_peca_guarda_o_lote_e_e_avisado(galpao, tmp_path):
+    p, e, h = galpao
+    v = e.pavimentos[1].vigas[0]
+    _definir(h, e, [x for x in li.pecas(e) if x.ids == (v.id,)], lote="LC")
+    inteiros = v.pontos
+    v.pontos = [(0.0, 0.0), (6.0, 0.4), (12.0, 0.0)]                        # eixo quebrado: sem detalhe de fabricação
+    todas = li.pecas(e)
+    assert not [x for x in todas if x.ids == (v.id,)] and li.sem_peca(e, todas) == ["V1"]
+    folhas = _ler(pl.gravar(e, fb.fabricacao(e, p.criterios), todas, tmp_path / "a.xlsx"))
+    assert any(x and "Fora da lista" in str(x[0]) and "V1" in x[0] for x in folhas["Resumo"])
+    _definir(h, e, _por(todas, funcao="Pilar")[:1], lote="1")
+    v.pontos = inteiros
+    assert {x.lote for x in li.pecas(e) if x.ids == (v.id,)} == {"LC"}
+
+
 def test_lote_nao_muda_marca_nem_peso_e_o_que_saiu_do_modelo_sai_da_lista(galpao):
     p, e, h = galpao
     antes = [(x.marca, x.peso) for x in li.pecas(e)]
@@ -340,6 +397,22 @@ def test_pecas_do_ifc(tmp_path):
             assert math.hypot(x.centro[0] - q.x, x.centro[1] - q.y) < 0.2
 
 
+def test_peca_do_ifc_com_chapa_soldada_ainda_se_numera(tmp_path):
+    import ifc_metalico_sintetico as si
+
+    from estructo.aplicacoes import numerar_pecas
+    from estructo.bim import leitura_aco_ifc
+    from estructo.modelo import marcas_fixas as mf
+    from estructo.modelo import pecas_soldadas as ps
+    si.gravar(str(tmp_path / "a.ifc"))
+    e, _avisos = leitura_aco_ifc.edificio(str(tmp_path / "a.ifc"), "P", nivel=100.0)
+    q = e.pilares[0]
+    e.chapas_metalicas.append(ps.ChapaMetalica(nome="C", origem=(q.x + 0.1, q.y, 101.0)))
+    e.soldas_metalicas.append(ps.SoldaMetalica(nome="S", principal=q.id, secundarias=[e.chapas_metalicas[0].id]))
+    cm.aplicar(e, numerar_pecas.numerar(e))
+    assert any(q.id in m.pecas for m in e.numeracao_metalica[0].marcas if m.classe == mf.PECA)
+
+
 # --- a janela -----------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def janela(galpao, qtbot):
@@ -409,6 +482,29 @@ def test_janela_relê_o_modelo_mudado(janela, galpao):
     marca[0] += 1
     janela.recarregar()
     assert sum(x.perfil == "W 310 × 52,0" for x in janela.modelo.pecas) == 2
+
+
+def test_janela_em_foco_nao_apaga_o_que_mudou_por_fora(janela, galpao, tmp_path):
+    p, e, h = galpao
+    marca = [0]
+    janela.acompanhar(lambda: marca[0])
+    novo = copy.deepcopy(e.pilares[0])
+    novo.id, novo.nome, novo.y = "novo", "P9", 9.0
+    e.pilares.append(novo)
+    _definir(h, e, _por(li.pecas(e), nome="P9"), lote="IA")
+    marca[0] += 1
+    janela.campos["lote"][0].setEditText("J")
+    assert janela.definir("lote")
+    assert {x.nome: x.lote for x in li.pecas(e) if x.lote} == {"P9": "IA", "P1": "J"} and janela.modelo.rowCount() == 15
+    marca[0] += 1
+    e.pilares.pop()
+    janela.pedir_caminho = lambda _n: str(tmp_path / "a.xlsx")
+    folhas = _ler(janela.gravar("Obra inteira"))
+    assert folhas["Resumo"][-1][3] == pytest.approx(fb.fabricacao(e, p.criterios).peso)
+
+
+def test_nome_com_expoente_nao_quebra_a_ordem():
+    assert sorted(["Lote 10", "Lote 2²", "Lote 2"], key=li.ordem)[-1] == "Lote 10"
 
 
 def test_centro_de_gravidade_no_3d(galpao, qtbot):

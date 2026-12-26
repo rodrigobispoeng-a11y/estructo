@@ -248,6 +248,11 @@ class JanelaListasDoAco(QDialog):
     def acompanhar(self, versao: Callable) -> None:
         self.versao, self._lida = versao, versao()
 
+    def _em_dia(self) -> None:
+        """O modelo pode mudar com esta janela na frente (a IA, por exemplo): relê antes de usar a lista."""
+        if self.versao() != self._lida:
+            self.recarregar()
+
     def recarregar(self) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -256,6 +261,7 @@ class JanelaListasDoAco(QDialog):
             self.todas = li.pecas(self.edificio, self.projeto.criterios, self.f)
         finally:
             QApplication.restoreOverrideCursor()
+        self.fora = li.sem_peca(self.edificio, self.todas)
         self._lotes_de_agora()
         self._listar_salvas()
         self._filtrar()
@@ -275,7 +281,7 @@ class JanelaListasDoAco(QDialog):
             self.aviso.setText(str(recusa)[:1].upper() + str(recusa)[1:] + ".")
             return False
         if feito:
-            self.aviso.clear()
+            self.aviso.setText(self._aviso_de_fora())
             self._lida = self.versao()                       # o lote e a busca não mudam a fabricação
         return bool(feito)
 
@@ -346,10 +352,15 @@ class JanelaListasDoAco(QDialog):
         self.modelo.por(pecas)
         self.contagem.setText(f"{len(pecas)} de {len(self.todas)} peças" if len(pecas) != len(self.todas) else f"{len(pecas)} peças")
         self.aviso.setText(f"{problema[:1].upper()}{problema[1:]}: a lista mostra todas as peças." if problema else
-                           "" if self.todas else "O edifício não tem peças de aço para listar.")
+                           self._aviso_de_fora() if self.todas else "O edifício não tem peças de aço para listar.")
         self.junta.setVisible(len(self.condicoes) > 1)
         self.botao_salvar.setEnabled(bool(busca.condicoes) and not problema)
         self._marcar(lambda p: p.chave and p.chave in guardadas)
+
+    def _aviso_de_fora(self) -> str:
+        n = len(self.fora)
+        nomes = ", ".join(self.fora[:8]) + (f" e mais {n - 8}" if n > 8 else "")
+        return f"Fora da lista e do peso, sem detalhe de fabricação: {nomes}." if n else ""
 
     def pedir_nome(self, nome: str) -> str | None:
         """Gancho dos testes."""
@@ -358,6 +369,7 @@ class JanelaListasDoAco(QDialog):
 
     def salvar(self) -> bool:
         busca = self.busca()
+        self._em_dia()
         nome = self.pedir_nome(self.salvas.currentData() or "")
         if not nome:
             return False
@@ -368,6 +380,7 @@ class JanelaListasDoAco(QDialog):
         return True
 
     def apagar(self) -> bool:
+        self._em_dia()
         nome = self.salvas.currentData()
         if not nome or not self._executar(lambda: la.apagar_busca(self.edificio, nome)):
             return False
@@ -426,11 +439,13 @@ class JanelaListasDoAco(QDialog):
             self.pecasEscolhidas.emit(tuple(dict.fromkeys(i for p in xs for i in p.ids)))
 
     def mostrar_no_3d(self) -> None:
+        self._em_dia()
         if self.centro is not None:
             self.centroPedido.emit(self.centro, tuple(dict.fromkeys(i for p in self.escolhidas() for i in p.ids)))
 
     # -- lote, fase e planilha
     def definir(self, campo: str) -> bool:
+        self._em_dia()
         xs, texto = self.escolhidas(), self.campos[campo][0].currentText()
         if not xs or not self._executar(lambda: li.definir(self.edificio, xs, self.todas, **{campo: texto})):
             return False
@@ -460,6 +475,7 @@ class JanelaListasDoAco(QDialog):
         return QFileDialog.getSaveFileName(self, "Gravar lista de material", str(pasta / nome), "Planilha do Excel (*.xlsx)")[0]
 
     def gravar(self, escopo: str = OBRA) -> Path | None:
+        self._em_dia()
         pecas = {OBRA: self.todas, LISTA: self.modelo.pecas}.get(escopo) if escopo != ESCOLHIDAS else self.escolhidas()
         if not pecas:
             return None

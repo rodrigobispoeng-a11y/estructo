@@ -66,7 +66,6 @@ class Peca:
 class _Leitor:
     def __init__(self, edificio, criterios, f: fb.Fabricacao) -> None:
         self.e, self.criterios, self.f = edificio, criterios, f
-        self.org = la.da(edificio) or la.OrganizacaoMetalica()
         self.niveis = sorted((1000.0 * p.cota, p.nome) for p in edificio.pavimentos)
         self.vezes: Counter = Counter()
         self._centros: dict = {}
@@ -99,8 +98,7 @@ class _Leitor:
 
     def nova(self, onde: str, alto: float | None, **campos) -> Peca:
         chave = self.chave(onde)
-        return Peca(chave, pavimento=self.pavimento(alto) if alto is not None else "", lote=la.valor(self.org.lotes, chave) if chave else "",
-                    fase=la.valor(self.org.fases, chave) if chave else "", **campos)
+        return Peca(chave, pavimento=self.pavimento(alto) if alto is not None else "", **campos)
 
     # -- o centro, nos eixos da peça
     def _guardado(self, chave, partes: Callable) -> tuple[np.ndarray, np.ndarray]:
@@ -196,7 +194,7 @@ class _Leitor:
     def pecas(self) -> list[Peca]:
         saida = [p for m in self.f.marcas for p in self.da_marca(m)]
         self.em_conjunto = {i for p in saida for i in p.ids}
-        return saida + self.soltas()
+        return com_lotes(self.e, saida + self.soltas())
 
 
 def _m(c) -> tuple[float, float, float]:
@@ -215,8 +213,20 @@ def pecas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Peca]:
 
 def com_lotes(edificio, todas: Iterable[Peca]) -> list[Peca]:
     """As mesmas peças com o lote e a fase de agora, sem ler o modelo de novo."""
-    org = la.da(edificio) or la.OrganizacaoMetalica()
-    return [replace(p, lote=la.valor(org.lotes, p.chave), fase=la.valor(org.fases, p.chave)) if p.chave else p for p in todas]
+    todas = list(todas)
+    valores = la.valores(la.da(edificio), _lugares(todas))
+    return [replace(p, lote=valores[p.chave][0], fase=valores[p.chave][1]) if p.chave else p for p in todas]
+
+
+def _lugares(todas: Iterable[Peca]) -> dict[str, tuple]:
+    return {p.chave: p.centro for p in todas if p.chave}
+
+
+def sem_peca(edificio, todas: Iterable[Peca]) -> list[str]:
+    """Os nomes dos pilares, vigas e barras de aço que não estão em peça nenhuma, como a viga inclinada, sem detalhe de fabricação."""
+    dentro = {i for p in todas for i in p.ids}
+    xs = [p for p in edificio.pilares if any(x.perfil for x in p.lances)] + [v for pav in edificio.pavimentos for v in pav.vigas if v.perfil]
+    return list(dict.fromkeys(x.nome or "sem nome" for x in (*xs, *edificio.barras_metalicas) if x.id not in dentro))
 
 
 def do_modelo(todas: Iterable[Peca], ids: Iterable[str]) -> list[Peca]:
@@ -285,7 +295,7 @@ def valores(todas: Iterable[Peca], campo: str) -> list[str]:
 
 def ordem(texto: str) -> tuple:
     """«Lote 2» antes de «Lote 10»."""
-    return tuple((0, int(t), "") if t.isdigit() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", texto) if t)
+    return tuple((0, int(t), "") if t.isdecimal() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", texto) if t)
 
 
 # --- lote e fase --------------------------------------------------------------------------------------------------------
@@ -295,7 +305,7 @@ def definir(edificio, escolhidas: Iterable[Peca], todas: Iterable[Peca], lote: s
     escolhidas = list(escolhidas)
     if escolhidas and not any(p.chave for p in escolhidas):
         raise cm.ComandoRecusado("as chapas soltas do arquivo IFC não têm lugar guardado e não entram em lote")
-    return la.definir(edificio, (p.chave for p in escolhidas), [p.chave for p in todas if p.chave], lote, fase)
+    return la.definir(edificio, (p.chave for p in escolhidas), _lugares(todas), lote, fase)
 
 
 def ordenadas(xs: Iterable[Peca]) -> list[Peca]:

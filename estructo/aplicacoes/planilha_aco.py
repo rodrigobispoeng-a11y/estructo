@@ -126,8 +126,11 @@ def gravar(edificio, f: fb.Fabricacao, pecas: Iterable[li.Peca], caminho, obra: 
     total = {k: livro.add_format({**base, "num_format": n, "bold": True, "top": 1, "bg_color": "#EEF2F4", **({"indent": 1} if k == TEXTO else {})}) for k, n in numeros.items()}
     titulo = livro.add_format({**base, "bold": True, "font_size": 14})
     fraco = livro.add_format({**base, "font_color": "#5B6673"})
+    alerta = livro.add_format({**base, "bold": True, "font_color": "#B3261E"})
     cabecalho = livro.add_format({**base, "bold": True, "font_color": "#FFFFFF", "bg_color": "#17605B", "text_wrap": True, "indent": 1})
     cabecalho_numero = livro.add_format({**base, "bold": True, "font_color": "#FFFFFF", "bg_color": "#17605B", "text_wrap": True, "align": "right"})
+    pecas = list(pecas)
+    fora = li.sem_peca(edificio, pecas) if not escopo else []
     for x in folhas(f, pecas, not escopo):
         w = livro.add_worksheet(x.nome)
         w.hide_gridlines(2)
@@ -135,6 +138,8 @@ def gravar(edificio, f: fb.Fabricacao, pecas: Iterable[li.Peca], caminho, obra: 
         w.write_string(1, 0, " · ".join(t for t in (obra, edificio.nome, escopo) if t), fraco)
         if x.nota:
             w.write_string(2, 0, x.nota, fraco)
+        if fora and x.nome == "Resumo":
+            w.write_string(3, 0, "Fora da lista, sem detalhe de fabricação: " + ", ".join(fora) + ".", alerta)
         topo = 4
         w.set_row(topo, 20)
         n = len(x.linhas)

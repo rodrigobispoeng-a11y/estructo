@@ -133,7 +133,7 @@ ABA_DO_GRUPO = {vl.PERFIS: vl.CHAPAS, vl.CHAVE: vl.CONCRETO}
 NENHUMA, REAL, AMPLIADA = "nenhuma", "real", "ampliada"
 ESFORCOS = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 RAIZ2 = math.sqrt(2)
-BANZOS = {"I": ("Perfil I, chapa soldada na mesa", "W 250 × 73,0"), "L": ("Duas cantoneiras, chapa parafusada", 'L 3" × 5/16"'),
+BANZOS = {"I": ("Perfil I, chapa soldada nele", "W 250 × 73,0"), "L": ("Duas cantoneiras, chapa parafusada", 'L 3" × 5/16"'),
           "U": ("Dois perfis U, chapa parafusada", 'U 6" × 12,20')}               # forma: (rótulo, perfil de partida)
 PERFIL_DE_APOIO = "W 410 × 60,0"                            # viga em viga, de partida
 PECAS = {"2 L": "Duas cantoneiras, uma de cada lado da chapa", "1 L": "Uma cantoneira só, na frente da chapa",
@@ -179,6 +179,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._itens = {}
         self._notas: list[tuple[str, str]] = []
         self._casos_por_barra = False
+        self._abertas: dict[str, lt.Diagonal] = {}            # MET.29h: as barras da treliça como vieram do projeto, com o que a tabela não mostra
         self._perfil_da_forma = {f: perfil for f, (_, perfil) in BANZOS.items()} | {lt.VIGA: PERFIL_DE_APOIO}
         self._forma_do_apoio = "I"
         self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
@@ -421,7 +422,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, na frente dela.")
         nota_barras.setWordWrap(True)
         nota_barras.setObjectName("textoSecundario")
-        self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125, 0)
+        self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)
         self.ponta.setToolTip("Do último furo à ponta da cantoneira e à borda da chapa")
         self.no_x.setToolTip("Da face do pilar ou banzo ao ponto em que os eixos das barras se encontram, para dentro dele; «Sugerir medidas» põe esse ponto no eixo")
         self.n_banzo = QSpinBox()
@@ -603,6 +604,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.resumo.setFixedHeight(5 * 32 + 44)
         self.chapas = _tabela("tabelaChapasLigacao", ("Chapa", "t (mm)", "fyd (MPa)", "Tensão", "Deformação", "Rasgamento", "Caso", "Situação"))
         self.parafusos = _tabela("tabelaParafusosLigacao", ("Parafuso", "Tração", "Corte", "Ut", "Uv", "Ut+v", "Uc", "Caso", "Situação"))
+        self.parafusos.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.parafusos.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)                       # caso de nome longo não encolhe o parafuso
         self.soldas = _tabela("tabelaSoldasLigacao", ("Cordão", "a (mm)", "Força", "Ângulo", "Uso", "Caso", "Situação"))
         self.chumbadores = _tabela("tabelaChumbadoresLigacao", ("Chumbador", "Tração", "Corte", "Ut", "Uv", "Caso", "Situação"))
         self.concreto = _tabela("tabelaConcretoLigacao", ("Peça", "Verificação", "Solicitante", "Resistente", "Uso", "Caso", "Situação"), larga=1)
@@ -1120,9 +1123,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)
         _escolher(self.tipo, p.tipo)
+        if p.tipo == lt.TRELICA:
+            _escolher(self.banzo, p.pilar.secao.forma)
         self._listar_apoios()
         _escolher(self.apoio, p.apoio)
         self._listar_perfis()
+        if p.tipo == lt.TRELICA:
+            self._abrir_barras(p)
         pares = []
         for perfil, aco, b in ((self.viga, self.aco_viga, p.viga), (self.pilar, self.aco_pilar, p.pilar)):
             if b is not None:
@@ -1157,8 +1164,9 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.setValue(v)
         self.limite.setValue(limite)
         self.vao.setValue(vao)
+        self._casos_por_barra, self.casos_de_exemplo = p.tipo == lt.TRELICA, exemplo
+        self._colunas_dos_casos()
         self.escrever_casos(p.casos)
-        self._casos_por_barra, self.casos_de_exemplo = False, exemplo
         self._preenchendo = False
         self._entrada_mudou()
 
@@ -1166,9 +1174,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Os casos, em kN e kN·m."""
         antes, self._preenchendo = self._preenchendo, True
         self.casos.setRowCount(0)
+        colunas = "N" * (self.casos.columnCount() - 1) if self._casos_por_barra else ESFORCOS
         for nome, v in casos.items():
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
-                                       for e, x in zip(ESFORCOS, v)], v)
+                                       for e, x in zip(colunas, v)], v)
         self._preenchendo = antes
 
     def casos_dos_lados(self) -> tuple[dict, dict]:
@@ -1225,6 +1234,35 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.casos.blockSignals(False)
 
     # --- barras da treliça -------------------------------------------------------------------------------------------
+    def _abrir_barras(self, p: lt.Parametros) -> None:
+        self.barras.setRowCount(0)
+        self._abertas = {d.barra.nome: d for d in p.diagonais}
+        for d in p.diagonais:
+            self._escrever_barra(d.barra.nome, d.barra.secao.nome, f"{d.angulo:g}".replace(".", ","), str(d.n), f"{d.pecas} {d.barra.secao.forma}")
+        if p.diagonais:
+            self.aco_barras.blockSignals(True)
+            self.aco_barras.setCurrentIndex(max(self.aco_barras.findData(p.diagonais[0].barra.aco.nome), 0))
+            self.aco_barras.blockSignals(False)
+
+    def travar_barras(self, dica: str) -> None:
+        """MET.29h: na ligação do projeto, da tabela só se muda a quantidade de parafusos."""
+        antes = self.barras.blockSignals(True)                # travar a célula conta como mudança, e a mudança sugere outras medidas
+        for i in range(self.barras.rowCount()):
+            for j in range(self.barras.columnCount()):
+                if j != 3:
+                    item = self.barras.item(i, j)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    item.setToolTip(dica)
+                    if w := self.barras.cellWidget(i, j):
+                        w.setEnabled(False)
+                        w.setToolTip(dica)
+        self.barras.blockSignals(antes)
+        for w in (self.mais_barra, self.menos_barra):
+            w.hide()
+        for w in (self.aco_barras, self.banzo, self.no_x):
+            w.setEnabled(False)
+            w.setToolTip(dica)
+
     @staticmethod
     def _texto(t: QTableWidget, i: int, j: int) -> str:
         return t.item(i, j).text().strip() if t.item(i, j) else ""
@@ -1299,7 +1337,13 @@ class CalculadoraLigacaoMetalica(QWidget):
                     raise ValueError
             except ValueError:
                 raise lm.LigacaoInvalida(f"barra {nome or i + 1}: o ângulo tem de ser um número, e os parafusos, um número inteiro") from None
-            r.append(lt.Diagonal(lt.Barra(nome or f"D{i + 1}", secao(perfil), lm.Aco(a.nome, a.fy, a.fu)), graus, int(quantos), pecas=int(pecas[0])))
+            d = lt.Diagonal(lt.Barra(nome or f"D{i + 1}", secao(perfil), lm.Aco(a.nome, a.fy, a.fu)), graus, int(quantos), pecas=int(pecas[0]))
+            if antes := self._abertas.get(d.barra.nome):
+                mesma = antes.barra.secao.nome == perfil and antes.pecas == d.pecas
+                d.vira, d.atras, d.gabarito = antes.vira, antes.atras and d.pecas == 1, antes.gabarito if mesma else None
+                if mesma and a.nome == next(iter(self._abertas.values())).barra.aco.nome:
+                    d.barra.aco = antes.barra.aco             # a tela tem um aço só para todas
+            r.append(d)
         return r
 
     def tirar_caso(self) -> None:
@@ -1704,6 +1748,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             nome = t.item(i, 0).text()
             t.item(i, 0).setText(nome[:1].upper() + nome[1:])
             t.item(i, 0).setToolTip(t.item(i, 0).text())
+            item = t.item(i, t.columnCount() - 2)
+            item.setToolTip(item.text())
             item = t.item(i, t.columnCount() - 1)
             item.setForeground(bom if item.text().startswith("✓") else ruim)
         t.blockSignals(False)

@@ -918,6 +918,8 @@ class _Barra:
     lado: int                    # 1 na frente da chapa, -1 atrás, 0 no eixo dela
     desvio: float                # mm, na normal
     largura: float
+    desce: float = 0.0           # mm, na direção W: leva o centro de gravidade à linha lançada
+    quina: int = 0               # da cantoneira, no sentido de W ou contra ele
     t: float = 0.0
 
 
@@ -995,6 +997,41 @@ def _da_reta(q, p) -> float:
     return math.hypot(u, v, max(0.0, q.s0 - s, s - q.s1))
 
 
+def _do_cg(q, w) -> float:
+    """mm, do eixo lançado ao centro de gravidade do perfil, na direção `w`."""
+    from estructo.aco.secoes import secao
+    p, s = pf.perfil(q.nome), secao(q.nome)
+    return float((1000 * s.xg - p.b / 2) * (q.R[:, 1] @ w) + (1000 * s.yg - p.h / 2) * (q.R[:, 2] @ w))
+
+
+def _quina(q, w) -> int:
+    """Para que lado de `w` fica a quina da cantoneira vista de frente para a chapa."""
+    na_largura, na_altura = float(q.R[:, 1] @ w), float(q.R[:, 2] @ w)
+    return -1 if (na_largura if abs(na_largura) > abs(na_altura) else na_altura) > 0 else 1
+
+
+def _filas_de_furos(b: _Barra, gabarito: float | None) -> list[float]:
+    """mm, na direção W: onde passa cada fila."""
+    meio = sum(b.contato) / 2
+    if gabarito is None:
+        return [meio]
+    if b.quina:
+        w = (max(b.ws) if b.quina > 0 else min(b.ws)) - b.quina * gabarito
+        filas = [w]
+    else:
+        filas = [meio - gabarito / 2, meio + gabarito / 2] if gabarito else [meio]
+    if not b.contato[0] < filas[0] <= filas[-1] < b.contato[1]:
+        raise LigacaoInvalida("a linha dos furos cai fora da barra")
+    return filas
+
+
+def _das_minhas(obra, v, chave: str, rotulo: str, minimo: float, barras) -> list:
+    """O valor de cada uma das `barras` desta chapa, dado na ordem das peças da ligação."""
+    todas = [i for i in obra.x.pecas[1:] if obra.tipo(i) == ps.BARRA]
+    dados = lm.por_barra(v[chave], len(todas), rotulo, minimo)
+    return [None if dados is None else dados[todas.index(b.ident)] for b in barras]
+
+
 def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
@@ -1036,8 +1073,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             raise LigacaoInvalida(f"{obra.nome(i)} não tem face plana para encostar na chapa " +
                                   ("deste lado: mude a posição das barras" if v["lado"] != lm.AUTOMATICO else "nesta posição: gire o perfil"))
         no_extremo = min(ns) if lado > 0 else max(ns)
-        barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws), max(ws)), tuple(contato), lado, desvio + lado * t / 2 - centro - no_extremo,
-                             contato[1] - contato[0]))
+        desce = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0
+        barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), lado,
+                             desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0))
     # até onde cada barra recua: a folga até os perfis e até as outras barras
     meios = [(ap, dirs(ap.G)) for ap in apoios]
     for b in barras:
@@ -1061,33 +1099,57 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                 b.t, c.t = max(b.t, (hc + v["folga"] + hb * cos) / sen), max(c.t, (hb + v["folga"] + hc * cos) / sen)
     borda = v["borda"] if v["borda"] is not None else _borda(d)
     f.auto["borda"] = borda
-    pontos, furos, retas = [], [], []
-    for b in barras:
-        b.t = _acima(b.t)
-        cobre = 2 * borda + (v["quantidade"] - 1) * v["passo"]
+    recuos, quantos, gabaritos = (_das_minhas(obra, v, c, rotulo, minimo, barras) for c, rotulo, minimo in (
+        ("recuos", "Do nó a cada barra", 0.0), ("quantidades", "Parafusos por fila", 1.0), ("gabaritos", "Linha dos furos", 0.0)))
+    pontos, furos, retas, comecos = [], [], [], []
+    for b, recuo, n, gabarito in zip(barras, recuos, quantos, gabaritos):
+        if n is not None and (n != int(n) or n > 30):
+            raise LigacaoInvalida("parafusos por fila: use números inteiros até 30")
+        n = v["quantidade"] if n is None else int(n)
+        b.t = _acima(b.t) if recuo is None else recuo
+        cobre = 2 * borda + (n - 1) * v["passo"]
         if soldada:
             f.auto["cobre"] = max(f.auto.get("cobre", 0.0), _acima(max(60.0, 1.5 * b.largura)))
             cobre = v["cobre"] or _acima(max(60.0, 1.5 * b.largura))
         if 1000 * (b.q.s1 - b.q.s0) < b.t + cobre + 20.0:
             raise LigacaoInvalida(f"{obra.nome(b.ident)} é curta demais para esta chapa")
-        lo, hi = b.contato[0] - v["margem"], b.contato[1] + v["margem"]
+        lo, hi = b.ws if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
         cantos = [b.E + x * b.D + y * b.W for x in (b.t, b.t + cobre) for y in (lo, hi)]
         pontos += cantos
         retas.append([b.E + x * b.D + y * b.W for x, y in ((b.t, b.ws[0]), (b.t + cobre + 80, b.ws[0]), (b.t + cobre + 80, b.ws[1]), (b.t, b.ws[1]))])
-        for ap, g in meios:                                  # o pé da chapa na face de cada perfil
-            pontos += [c + (ap.face - float(c @ g)) * g for c in cantos[:2]]
+        if recuo is not None:                                # dado na mão: a folga é de quem deu, mas nada bate
+            minha = Polygon(retas[-1])
+            for ap, g in meios:
+                if min(float(c @ g) for c in retas[-1]) < ap.face - 0.05:
+                    raise LigacaoInvalida(f"{obra.nome(b.ident)} entra em {obra.nome(ap.ident)}: aumente o recuo dela")
+            for c, dela in zip(barras, retas[:-1]):
+                if c.lado * b.lado != -1 and minha.intersection(Polygon(dela)).area > 0.5:
+                    raise LigacaoInvalida(f"{obra.nome(b.ident)} bate em {obra.nome(c.ident)}: aumente o recuo delas")
+        comecos.append(b.E + b.t * b.D)
+        if v["forma"] != lm.ENVOLVE:
+            for ap, g in meios:                              # o pé da chapa na face de cada perfil
+                pontos += [c + (ap.face - float(c @ g)) * g for c in cantos[:2]]
         if not soldada:
-            w = sum(b.contato) / 2
-            meus = [b.E + (b.t + borda + j * v["passo"]) * b.D + w * b.W for j in range(v["quantidade"])]
+            filas = _filas_de_furos(b, gabarito)
+            meus = [b.E + (b.t + borda + j * v["passo"]) * b.D + w * b.W for j in range(n) for w in filas]
             furos += [(float(x), float(y), d_furo[1]) for x, y in meus]
-            if b.largura / 2 < lg.borda_minima(d) - 0.5:
-                f.avisar(f"{obra.nome(b.ident)}: furo a {b.largura / 2:.0f} mm da borda da barra; a mínima da NBR 8800 é {lg.borda_minima(d):.0f} mm.")
+            na_barra = min(filas[0] - b.contato[0], b.contato[1] - filas[-1])
+            if na_barra < lg.borda_minima(d) - 0.5:
+                f.avisar(f"{obra.nome(b.ident)}: furo a {na_barra:.0f} mm da borda da barra; a mínima da NBR 8800 é {lg.borda_minima(d):.0f} mm.")
             cabeca = desvio + b.lado * t / 2
             f.parafusar(f"PF{barras.index(b) + 1}{s}", [O + (x * X + y * Y + cabeca * N) / 1000.0 for x, y in meus], -b.lado * N, v)
         dentro3 = b.D[0] * X + b.D[1] * Y
         ponta3 = b.q.origem + (b.q.s1 if b.ponta else b.q.s0) * b.q.R[:, 0]
         f.cortar(b.ident, ponta3 + b.t / 1000 * dentro3, ponta3 - PARA_FORA * dentro3, -dentro3)
-        f.desvios.append((b.ident, b.ponta, _t(b.desvio / 1000.0 * N)))
+        f.desvios.append((b.ident, b.ponta, _t((b.desvio * N + b.desce * (b.W[0] * X + b.W[1] * Y)) / 1000.0)))
+    if v["forma"] == lm.ENVOLVE:
+        for ap, g in meios:                                  # o trecho soldado, no meio dos começos das barras
+            ao_longo = np.array([-g[1], g[0]])
+            s0 = float(np.mean([c @ ao_longo for c in comecos]))
+            vistos = [float(c @ ao_longo) for c in pontos[:4 * len(barras)]]
+            f.auto["pe"] = max(100.0, 10.0 * round(0.08 * (max(vistos) - min(vistos))))
+            pe = v["pe"] or f.auto["pe"]
+            pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]
         pontos.append(np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face])))

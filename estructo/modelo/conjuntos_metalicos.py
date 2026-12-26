@@ -158,6 +158,10 @@ _FIXACAO = (                                                               # AS.
     Parametro("telha_ensaio", "Telha no parafuso (ensaio)", 0.0, "forca", minimo=0.0, maximo=200.0, casas=3, grupo="Parafusos",
               se=((("linha", "translucida"), (pr.TERMICA, COM_TRANSLUCIDA)), ("linha", (pr.TELHA, pr.TERMICA))),
               ajuda="A de ruptura, nominal, do fabricante da telha termoacústica ou translúcida; a norma só dá a da chapa de aço. Zero: não informada."))
+_FLEXAO = Parametro("telha_carga", "Carga do catálogo", 0.0, "pressao", minimo=0.0, maximo=50.0, casas=2, grupo="Telha entre os apoios",    # AS.9v
+                    se=((("linha", "translucida"), (pr.TERMICA, COM_TRANSLUCIDA)), ("linha", (pr.TELHA, pr.TERMICA))),
+                    ajuda="A sobrecarga admissível que o fabricante da telha termoacústica ou translúcida dá para o maior vão entre os apoios. O balanço é conferido por ela, como um vão de três vezes ele. Zero: não informada.")
+PONTAS_LIVRES, NO_PE, PE_E_ALTO = "Livres", "Presa no pé", "Presas no pé e no alto"
 _COM_CALHA = (("calha", (RETANGULAR, INCLINADA)),)
 _NO_RINCAO = (("rincao", (RETANGULAR,)),)
 _COM_AGUA = ((("calha", "rincao"), (RETANGULAR, INCLINADA)),)           # AS.9o: vale para a do beiral e para a de entre as águas
@@ -311,7 +315,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("translucida_cada", "Uma a cada quantas telhas", 7, minimo=2, maximo=100, grupo="Telha translúcida", se=_COM_FAIXAS,
                   ajuda="Sete dá perto de 14 % da área; o usual é de 10 a 20 %. As telhas das duas pontas são sempre de aço."),
         Parametro("translucida_e", "Espessura da translúcida", "1,2 mm", opcoes=pr.DE_PRFV, grupo="Telha translúcida", se=_COM_FAIXAS),
-        *_FIXACAO,
+        *_FIXACAO, _FLEXAO,
         _medida("aba", "Aba da cumeeira", 0.30, maximo=1.0, grupo="Arremates", ajuda="De cada lado. Zero não põe."),
         _medida("rufo", "Aba dos rufos", 0.20, maximo=1.0, grupo="Arremates", ajuda="Nas laterais e no alto livre: sobre a telha e para baixo. Zero não põe."),
         Parametro("calha", "Calha no beiral", SEM_CALHA, opcoes=(SEM_CALHA, RETANGULAR, INCLINADA), grupo="Calha",
@@ -340,7 +344,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("inferior", "Passar do pé (negativo sobe)", 0.0, -20.0, 5.0, ajuda="Use um valor negativo quando houver mureta."),
         _medida("superior", "Passar do alto", 0.10, -5.0, 5.0), _medida("lateral", "Passar dos cantos", 0.10, -5.0, 5.0),
         Parametro("beiral", "Subir até a terça do beiral", True, ajuda="Na parede lateral, fecha o vão entre o alto da parede e a telha da cobertura."),
-        *_FIXACAO,
+        *_FIXACAO, _FLEXAO,
+        Parametro("pontas", "Pontas da telha", PONTAS_LIVRES, opcoes=(PONTAS_LIVRES, NO_PE, PE_E_ALTO), grupo="Telha entre os apoios", se=_NA_TELHA,
+                  ajuda="Fora das longarinas. Presa: parafusada numa cantoneira na mureta ou na viga, que não está no modelo. Livre: a telha passa em balanço."),
         _medida("rufo", "Aba dos arremates", 0.15, maximo=1.0, grupo="Arremates", ajuda="Nos cantos e em volta das portas e janelas, por fora e para dentro. "
                                                                                        "Zero não põe."), _CARGA),
     AREA: (

@@ -114,7 +114,7 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         nomes_aco = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas),
                                             *edificio.barras_metalicas)}
         for a in ra.avisos_dos_perfis(None, edificio, r.metalicas):
-            add({ra.NAO_ATENDE: ERRO, ra.FIXADOR: ERRO, ra.NAO_VERIFICADO: SEM_DIMENSIONAMENTO}.get(a.codigo, AVISO), "Perfis de aço", "",
+            add({ra.NAO_ATENDE: ERRO, ra.FIXADOR: ERRO, ra.TELHA: ERRO, ra.NAO_VERIFICADO: SEM_DIMENSIONAMENTO}.get(a.codigo, AVISO), "Perfis de aço", "",
                 nomes_aco.get(a.elemento_id, ""), a.mensagem)
     muros = {m.id: (m.nome, p.nome) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
     for muro_id, res in r.muros.items():

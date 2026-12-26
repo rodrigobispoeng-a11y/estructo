@@ -53,11 +53,11 @@ def _da(e, vento, c):
 
 # --- um parafuso ----------------------------------------------------------------------------------------------------
 def test_resistencias_a_mao():
-    """Telha de 0,50 mm em terça de 2,65 mm e 400 MPa, parafuso de 5,5 mm: 0,85 · 2,65 · 5,5 · 400 / 2 = 2478 N; a arruela efetiva é de 7,94 + 2 · 1,27 + 0,50 = 10,98 mm e
-    1,5 · 0,50 · 10,98 · 310 / 2 = 1276 N. O 12-14 de catálogo, com 12,36 kN, dá 6,18 kN."""
+    """Telha de 0,50 mm em terça de 2,65 mm e 400 MPa, parafuso de 5,5 mm: 0,85 · 2,65 · 5,5 · 400 / 2 = 2478 N; a telha sem o zinco tem 0,46 mm, a arruela efetiva
+    é de 7,94 + 2 · 1,27 + 0,46 = 10,94 mm e 1,5 · 0,46 · 10,94 · 310 / 2 = 1170 N. O 12-14 de catálogo, com 12,36 kN, dá 6,18 kN."""
     r = ft.resistencias(0.0005, 0.00265, 400, 0.0055, 12.36)
     assert [x.nome for x in r] == [ft.RASGA, ft.ARRANCA, ft.ROMPE]
-    assert [x.rd for x in r] == pytest.approx([1.2764, 2.4778, 6.18], rel=1e-3)
+    assert [x.rd for x in r] == pytest.approx([1.1700, 2.4778, 6.18], rel=1e-3)
     assert len(ft.resistencias(0.0005, 0.00265, 400, 0.0055)) == 2                               # sem o catálogo, a linha não sai
     assert ft.resistencias(0.0005, 0.00265, 400, 0.0055, ensaio=2.0)[0].rd == pytest.approx(1.0)
     assert [x.nome for x in ft.resistencias(0.0005, 0.00265, 400, 0.0055, ensaio=0.0)] == [ft.ARRANCA]
@@ -195,9 +195,9 @@ def test_verga_acima_da_ultima_longarina():
 
 
 def test_passa_ou_nao_e_quantos_bastam(galpao):
-    """Com o vento 3,2 vezes maior, o parafuso passa do limite com 4 por telha: 0,569 · 3,2 = 1,82 contra 1,28 kN. Cinco levam 1 onda cada um, 1,21 kN."""
+    """Com o vento 3 vezes maior, o parafuso passa do limite com 4 por telha: 0,569 · 3 = 1,71 contra 1,17 kN. Cinco levam 1 onda cada um, 1,14 kN."""
     _p, e, telha, vento = galpao
-    forte = {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()}
+    forte = {i: ft.NaBarra(n.aco, tuple((c, tuple(3.0 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()}
     r = _da(e, forte, telha)
     assert r.situacao == ft.NAO_ATENDE and r.pedem == 5 and r.conselho() == "passe para 5 parafusos por telha"
     com5 = _da(_mudar(e, telha, parafusos=5, parafuso_tracao=12.36), forte, telha)
@@ -250,7 +250,7 @@ def test_relatorio_e_central(galpao):
     assert "Fixação das telhas à sucção do vento" in html and "Incompleta" in html and "TQS" not in html
     avisos = ra.avisos_dos_perfis(p, e, r)
     assert {a.codigo for a in avisos} == {ra.FIXADOR_SEM_DADO} and len(avisos) == 3
-    forte = ResultadoMetalicas([], [], {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()})
+    forte = ResultadoMetalicas([], [], {i: ft.NaBarra(n.aco, tuple((c, tuple(3.0 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()})
     a = next(a for a in ra.avisos_dos_perfis(p, e, forte) if a.codigo == ra.FIXADOR)
     assert "Para atender, passe para 5 parafusos por telha." in a.mensagem and a.elemento_id in vento
     # sem vento, nada; e o resultado gravado antes não tem o campo

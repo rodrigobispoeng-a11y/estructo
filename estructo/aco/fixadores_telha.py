@@ -24,6 +24,7 @@ from estructo.modelo import produtos_fechamento as pr
 
 CABECA, ARRUELA_MINIMA = 0.00794, 0.00127   # m: o sextavado de 5/16" entre faces; a espessura mínima de 10.5
 DWE_MAXIMO = 0.016 - 1e-9                   # m: 10.5.3.2 c, e a arruela da folha de telhamento
+ZINCO = 0.00004                             # m: as duas faces do revestimento, que a espessura da norma não conta (Seção 4)
 FU_DA_TELHA, GAMA = 310.0, 2.0              # MPa: ZAR 230, o aço mais fraco das telhas; 10.5
 ARRANCA, RASGA, ROMPE, NA_LUZ = "Arrancamento do parafuso do apoio", "Rasgamento da telha em volta do parafuso", "Tração do próprio parafuso", "Rasgamento da telha translúcida em volta do parafuso"
 NA_LINHA, CURTO = 0.06, 0.50                # m: da barra à linha de apoio da telha; o vão que não engasta a telha
@@ -45,8 +46,9 @@ def arrancamento(tf: float, d: float, fu: float) -> float:
 
 
 def rasgamento(e: float, fu: float = FU_DA_TELHA) -> float:
-    """kN, 10.5.3.2: a chapa da telha, com a arruela metálica mínima sob a cabeça."""
-    return 1.5 * e * min(CABECA + 2 * ARRUELA_MINIMA + e, DWE_MAXIMO) * fu * 1e3 / GAMA
+    """kN, 10.5.3.2: a chapa da telha de espessura nominal `e`, sem o zinco, com a arruela metálica mínima sob a cabeça."""
+    t = e - ZINCO
+    return 1.5 * t * min(CABECA + 2 * ARRUELA_MINIMA + t, DWE_MAXIMO) * fu * 1e3 / GAMA
 
 
 def resistencias(e: float, tf: float, fu: float, d: float, tracao: float = 0.0, ensaio: float | None = None) -> list[Resistencia]:
@@ -111,6 +113,7 @@ class NaBarra:
     """O vento de cálculo numa terça ou longarina: (caso, kN/m no edifício, o meio dele) de cada trecho em que ele muda."""
     aco: str
     trechos: tuple[tuple[str, tuple[float, float, float], tuple[float, float, float]], ...]
+    gama: float = 1.4                       # o fator do vento que já está nos trechos
 
 
 def do_portico(snap, local, de_qual: dict[str, str], gamas: dict[str, float], aco_da) -> dict[str, NaBarra]:
@@ -133,7 +136,7 @@ def do_portico(snap, local, de_qual: dict[str, str], gamas: dict[str, float], ac
             if b - a > 1e-3 and np.abs(q).max() > 1e-6:
                 onde = np.array(pi) + (np.array(pj) - np.array(pi)) * (a + b) / 2 / comp
                 saida.setdefault(ident, {}).setdefault((tuple(round(float(v), 4) for v in q), tuple(round(float(v), 3) for v in onde)), caso)
-    return {i: NaBarra(aco_da(i), tuple((c, *q) for q, c in sorted(x.items()))) for i, x in saida.items()}
+    return {i: NaBarra(aco_da(i), tuple((c, *q) for q, c in sorted(x.items())), max(gamas.values())) for i, x in saida.items()}
 
 
 # --- as telhas do edifício ------------------------------------------------------------------------------------------
@@ -214,38 +217,22 @@ def _da_macro(edificio, c, vento) -> DaTelha:
     ensaio = v["telha_ensaio"] if termica else None
     larguras = {n: largura_por_parafuso(produto.util, ondas, n) for n in range(r.parafusos, ondas + 1)}
     maximo = min(v["comprimento"] or produto.comprimento, produto.comprimento)
-    tipo, funcao = ONDE[c.tipo]
-    barras = [*fc._das_mesmas_macros(edificio, c.base, tipo, funcao)[0], *_dos_vaos(edificio, funcao)]                                                # noqa: SLF001
-    linhas = [_linhas(edificio, c, f, barras, maximo, v["recobrimento"]) for f in p.faces]
-    piores, sem_vento, sem_faixa, avulsas = {}, set(), set(), []
-    for f, dela in zip(p.faces, linhas):
-        if any(not x.barras for x in dela):
-            avulsas.append(f.nome)
-    for b in barras:
-        nas_faces = [(k, j, x, x.barras[b.id]) for k, dela in enumerate(linhas) for j, x in enumerate(dela) if b.id in x.barras]
-        meu = vento.get(b.id)
-        if nas_faces and meu is None:
-            sem_vento.add(b.nome)
+    barras = barras_da_telha(edificio, c)
+    linhas = [linhas_da_face(edificio, c, f, barras, maximo, v["recobrimento"]) for f in p.faces]
+    piores, avulsas = {}, [f.nome for f, dela in zip(p.faces, linhas) if any(not x.barras for x in dela)]
+    achadas, sem_vento, sem_faixa = pressoes(p.faces, linhas, barras, vento)
+    for y in achadas:
+        k, j, b, (caso, q) = y.face, y.linha, y.barra, y.fora
+        x, meu = linhas[k][j], vento[b.id]
+        if q <= 0.0:
             continue
-        for k, j, x, n in nas_faces:
-            caso, q = "", 0.0
-            for nome, w, onde in meu.trechos:
-                # a carga do trecho é a pressão vezes a faixa que o vento lhe deu; na barra que serve a duas águas, as duas com a mesma pressão
-                divide = sum(outra.do_vento(float(np.dot(np.array(onde) - p.faces[m].pontos[0], p.faces[m].t))) * float(n @ normal) for m, _j, outra, normal in nas_faces)
-                sai = float(np.dot(w, n))
-                if sai > 1e-4 and divide < 0.01:
-                    sem_faixa.add(b.nome)
-                elif sai > 1e-4 and sai / divide > q:
-                    caso, q = nome, sai / divide
-            if q <= 0.0:
-                continue
-            res = resistencias(variante.e, secao(b.perfil).tf, buscar_aco(meu.aco).fu, pr.diametro_do_parafuso(produto), v["parafuso_tracao"], ensaio)
-            if p.prfv and v["telha_ensaio"]:                                      # a pior das duas telhas
-                res = sorted([*res, Resistencia(NA_LUZ, v["telha_ensaio"] / GAMA, "ensaio")], key=lambda y: y.rd)
-            bastam = next((m for m, largura in larguras.items() if no_parafuso(q, x.reacao, largura) <= res[0].rd * (1 + 1e-9)), None)
-            novo = NoApoio(p.faces[k].nome, b.id, b.nome, x.ordem, caso, q, x.reacao, larguras[r.parafusos], no_parafuso(q, x.reacao, larguras[r.parafusos]), tuple(res), bastam)
-            if (k, j) not in piores or novo.aproveitamento > piores[k, j].aproveitamento:
-                piores[k, j] = novo
+        res = resistencias(variante.e, secao(b.perfil).tf, buscar_aco(meu.aco).fu, pr.diametro_do_parafuso(produto), v["parafuso_tracao"], ensaio)
+        if p.prfv and v["telha_ensaio"]:                                      # a pior das duas telhas
+            res = sorted([*res, Resistencia(NA_LUZ, v["telha_ensaio"] / GAMA, "ensaio")], key=lambda y: y.rd)
+        bastam = next((m for m, largura in larguras.items() if no_parafuso(q, x.reacao, largura) <= res[0].rd * (1 + 1e-9)), None)
+        novo = NoApoio(p.faces[k].nome, b.id, b.nome, x.ordem, caso, q, x.reacao, larguras[r.parafusos], no_parafuso(q, x.reacao, larguras[r.parafusos]), tuple(res), bastam)
+        if (k, j) not in piores or novo.aproveitamento > piores[k, j].aproveitamento:
+            piores[k, j] = novo
     r.apoios = sorted(piores.values(), key=lambda x: (-round(x.aproveitamento, 6), x.face, x.ordem))
     if sem_vento:
         nomes = sorted(sem_vento)
@@ -257,15 +244,57 @@ def _da_macro(edificio, c, vento) -> DaTelha:
     return r
 
 
+# --- a pressão do vento em cada linha de apoio ----------------------------------------------------------------------
+@dataclass(frozen=True)
+class Pressao:
+    """Numa barra e numa linha de apoio: (caso, kN/m² de cálculo) da maior sucção e da maior pressão contra o apoio."""
+    face: int
+    linha: int
+    barra: object
+    fora: tuple[str, float]
+    dentro: tuple[str, float]
+
+
+def barras_da_telha(edificio, c) -> list:
+    tipo, funcao = ONDE[c.tipo]
+    return [*fc._das_mesmas_macros(edificio, c.base, tipo, funcao)[0], *_dos_vaos(edificio, funcao)]                 # noqa: SLF001
+
+
+def pressoes(faces, linhas, barras, vento: dict[str, NaBarra]) -> tuple[list[Pressao], set[str], set[str]]:
+    """(as pressões, as barras sem vento, as barras com sucção de que não se sabe a faixa)."""
+    saida, sem_vento, sem_faixa = [], set(), set()
+    for b in barras:
+        nas_faces = [(k, j, x.barras[b.id]) for k, dela in enumerate(linhas) for j, x in enumerate(dela) if b.id in x.barras]
+        meu = vento.get(b.id)
+        if nas_faces and meu is None:
+            sem_vento.add(b.nome)
+            continue
+        for k, j, n in nas_faces:
+            fora, dentro = ("", 0.0), ("", 0.0)
+            for nome, w, onde in meu.trechos:
+                # a carga do trecho é a pressão vezes a faixa que o vento lhe deu; na barra que serve a duas águas, as duas com a mesma pressão
+                divide = sum(linhas[m][i].do_vento(float(np.dot(np.array(onde) - faces[m].pontos[0], faces[m].t))) * float(n @ normal) for m, i, normal in nas_faces)
+                sai = float(np.dot(w, n))
+                if sai > 1e-4 and divide < 0.01:
+                    sem_faixa.add(b.nome)
+                elif sai > 1e-4 and sai / divide > fora[1]:
+                    fora = nome, sai / divide
+                elif sai < -1e-4 and divide >= 0.01 and -sai / divide > dentro[1]:
+                    dentro = nome, -sai / divide
+            saida.append(Pressao(k, j, b, fora, dentro))
+    return saida, sem_vento, sem_faixa
+
+
 # --- as linhas de apoio de uma face ---------------------------------------------------------------------------------
 @dataclass
-class _Linha:
+class Linha:
     s: float
     ordem: int
     reacao: float                           # m de telha
     do_vento: Callable[[float], float]      # m: a faixa que a conta do vento deu à barra nesta face, na posição t
     t: tuple[float, float]
     barras: dict[str, np.ndarray] = field(default_factory=dict)      # id → direção em que a telha sai do apoio
+    perfis: list[tuple[float, float, str]] = field(default_factory=list)       # (de, até, perfil) de cada barra ao longo de t
 
 
 def _dos_vaos(edificio, funcao: str) -> list:
@@ -274,7 +303,7 @@ def _dos_vaos(edificio, funcao: str) -> list:
     return [b for b in edificio.barras_metalicas if b.id in ids and b.funcao == funcao]
 
 
-def _linhas(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[_Linha]:
+def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[Linha]:
     """Os apoios da face e, em cada vão, as bordas em que há uma barra."""
     t0, s0, t1, s1 = f.regiao.bounds
     na_parede = c.tipo == cj.REVESTIR
@@ -301,7 +330,7 @@ def _linhas(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[
     for a, b, v0, v1, *_x in f.vaos:
         lados = []
         for s, fim in ((v0, s0), (v1, s1)):
-            nova = _Linha(s, 0, abs(fim - s), lambda _t, w=na_ponta(s, fim) + meia_folha(v0, v1): w, (a, b))
+            nova = Linha(s, 0, abs(fim - s), lambda _t, w=na_ponta(s, fim) + meia_folha(v0, v1): w, (a, b))
             _casar(nova, f, barras)
             lados.append(nova)
         vaos.append((a, b, *lados))
@@ -323,7 +352,7 @@ def _linhas(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[
     linhas = []
     for n, (s, reacao) in enumerate(zip(f.apoios, reacao_da_telha(s0, s1, f.apoios, maximo, recobrimento))):
         antes, depois = f.apoios[n - 1] if n else None, f.apoios[n + 1] if n + 1 < len(f.apoios) else None
-        linhas.append(_Linha(s, n + 1, reacao, lambda t, s=s, antes=antes, depois=depois: faixa(s, antes, -1.0, t) + faixa(s, depois, 1.0, t), (t0, t1)))
+        linhas.append(Linha(s, n + 1, reacao, lambda t, s=s, antes=antes, depois=depois: faixa(s, antes, -1.0, t) + faixa(s, depois, 1.0, t), (t0, t1)))
     for _a, _b, *lados in vaos:
         v0, v1 = (x.s for x in lados)
         for nova, fim, outros in zip(lados, (s0, s1), ([x for x in linhas if x.s < v0 - NA_LINHA], [x for x in linhas if x.s > v1 + NA_LINHA])):
@@ -345,7 +374,7 @@ def _linhas(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[
     return linhas + bordas
 
 
-def _casar(x: _Linha, f, barras) -> None:
+def _casar(x: Linha, f, barras) -> None:
     n = f.no_espaco(0.0, x.s, 1.0) - f.no_espaco(0.0, x.s, 0.0)
     n = n / np.linalg.norm(n)
     for b in barras:
@@ -353,3 +382,5 @@ def _casar(x: _Linha, f, barras) -> None:
         t = float((meio - np.array(f.pontos[0])) @ np.array(f.t))
         if x.t[0] - NA_LINHA <= t <= x.t[1] + NA_LINHA and np.linalg.norm(meio - f.no_espaco(t, x.s, -f.afastamento)) <= NA_LINHA:
             x.barras[b.id] = n
+            de, ate = sorted(float((np.array(q) - np.array(f.pontos[0])) @ np.array(f.t)) for q in (b.inicio, b.fim))
+            x.perfis.append((de, ate, b.perfil))

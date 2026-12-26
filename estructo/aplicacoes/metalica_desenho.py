@@ -27,6 +27,7 @@ from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
+from estructo.aplicacoes import metalica_trelica as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -412,7 +413,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for chave, barra in sorted(x.barras, key=lambda i: _ordem_da_barra(i[0])):
         grupos.setdefault((barra.funcao, barra.perfil, _corte_da_barra(x, barra)), []).append((chave, barra))
     numero = {id(q[1]): i for i, (_c, lista) in enumerate(grupos.items(), 1) for q in lista}
-    ja, oc, das_tags = set(), mv.Ocupado(), []
+    ja, oc, das_tags, barras, contornos = set(), mv.Ocupado(), [], [], []
     diagonais = [(plano(b.inicio), plano(b.fim)) for _k, b in x.barras if b.funcao == "Diagonal"]
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
@@ -430,6 +431,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
                           mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * x.comprimento_da(barra))))
         for cj in x.cortadas.get(barra.id, ()):
             q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano)
+            contornos.append(q)
             for p1, p2 in zip(q, (*q[1:], q[0])):
                 oc.reta(p1, p2)
         _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
@@ -439,6 +441,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         fora = (meia + 1.9 * t) * (1 if ny >= 0 else -1) * (-1 if barra.funcao == "Banzo inferior" else 1)
         if barra.funcao == "Montante" and _chegam_no_meio(m, (nx * fora, ny * fora), diagonais):        # no K, do lado sem diagonais
             fora = -fora
+        barras.append(((x0, y0), (x1, y1), meia, barra, -1.0 if (fora > 0) != barra.funcao.startswith("Banzo") else 1.0))
         centro = (m[0] + nx * fora, m[1] + ny * fora)
         f.prim(N_MARCA, "Círculo", [centro], raio=1.3 * t)
         f.texto(N_MARCA, str(numero[id(barra)]), centro)
@@ -450,12 +453,26 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for (cx, cy), nome in sorted(chapas.items()):
         mv.chamada_livre(f, oc, [nome], (cx, cy), preferir=(0.4, 1.4 if cy > 0.15 * H else -1.4), distancias=(5.0, 7.0, 9.5, 12.0, 15.0, 19.0))
     baixo, alto = min(q[1] for q in qs), H
+    deitada = L > 1.0 and any(b.funcao == "Banzo" for _k, b in x.barras)
+    solida = mt.Solida(x, d, ref, z0) if deitada else None
+    planos = mt.planos_dos_cortes(solida) if deitada else []
+    if deitada:
+        mt.marcas_dos_cortes(f, oc, planos, contornos)
+    ditas = set()
+    for q in (baixo, alto):                                  # as linhas de chamada da altura
+        oc.reta((-6.0 * t, q), (-3.0 * t, q))
+    oc.reta((-6.0 * t, baixo), (-6.0 * t, alto))
+    for a_, b_, meia, barra, lado in barras:                 # MET.36: o perfil em cada barra e, uma vez por posição, a inclinação
+        mt.perfil_na_barra(f, oc, a_, b_, meia, barra.perfil, lado)
+    for a_, b_, meia, barra, _lado in barras:
+        if barra.funcao != "Montante" and numero[id(barra)] not in ditas and mt.inclinacao(f, oc, a_, b_, meia, barra.funcao.startswith("Banzo")):
+            ditas.add(numero[id(barra)])
     nos = _unicos((plano(p)[0] for _k, b in x.barras if b.funcao in ("Montante", "Diagonal") for p in (b.inicio, b.fim)), 0.02) or [0.0, L]
-    y = baixo - 5.0 * t
+    y = min(p[1] for q in contornos for p in q) - 4.3 * t if deitada else baixo - 5.0 * t        # abaixo das letras dos cortes
     if L > 1.0:
-        for p, q in pairwise(nos):
-            f.cota((p, y), (q, y), (0.0, -1.0), 2.0 * t, 0.0, texto=_mm(1000 * (q - p)))
-        f.cota((0.0, y), (L, y), (0.0, -1.0), 5.2 * t, 0.0, texto=_mm(1000 * L))
+        mv.corrente(f, nos, y - 2.0 * t, pes=dict.fromkeys(nos, y))
+        mv.corrente(f, [0.0, L], y - 5.2 * t, pes=dict.fromkeys((0.0, L), y - 2.0 * t))
+        f.acumuladas([1000 * v for v in nos], 1000 * y, 7.4)
     else:
         f.cota((0.0, y), (L, y), (0.0, -1.0), 2.0 * t, 0.0, texto=_mm(1000 * L))
         alturas = _unicos((plano(p)[1] for _k, b in x.barras if b.funcao == "Montante" for p in (b.inicio, b.fim)), 0.02)
@@ -463,15 +480,19 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
             if q - p > 0.02:
                 f.cota((L + 4 * t, p), (L + 4 * t, q), (1.0, 0.0), 2.0 * t, 0.0, texto=_mm(1000 * (q - p)))
     f.cota((-3.0 * t, baixo), (-3.0 * t, alto), (-1.0, 0.0), 3.0 * t, 0.0, texto=_mm(1000 * (alto - baixo)))
+    if deitada:
+        eixos = mt.tercas(o.edificio, marca.pecas, x, d, L)
+        mt.de_cima(f, solida, f.caixa()[1] - 4.0 * t, eixos or [], 1000 * L)
+        mt.cortes(f, o, solida, planos, f.caixa()[2] + 5.0 * t, alto + 4.0 * t)
     _x, yc, *_ = f.caixa()
     linhas = []
     no_eixo = False
     for i, ((funcao, perfil, (comprimento, angulos, solta)), lista) in enumerate(grupos.items(), 1):
         peso = pf.perfil(perfil).massa * comprimento / 1000
         no_eixo = no_eixo or solta
-        linhas.append([str(i), str(len(lista)), funcao, perfil, _mm(comprimento) + ("*" if solta else ""), angulos, _dec(peso), _dec(peso * len(lista))])
+        linhas.append([str(i), str(len(lista)), funcao, perfil, " / ".join(dict.fromkeys(f"{1000 * b.comprimento:.0f}" for _k, b in lista)), _mm(comprimento) + ("*" if solta else ""), angulos, _dec(peso), _dec(peso * len(lista))])
     x0 = f.caixa()[0]
-    direita, y0 = _tabela(f, x0, yc - 5.0 * t, f"POSIÇÕES DE UMA {marca.marca}", (("POS.", 12), ("QUANT.", 16), ("BARRA", 34), ("PERFIL", 52), ("CORTE (mm)", 24),
+    direita, y0 = _tabela(f, x0, yc - 5.0 * t, f"POSIÇÕES DE UMA {marca.marca}", (("POS.", 12), ("QUANT.", 16), ("BARRA", 34), ("PERFIL", 52), ("PT A PT (mm)", 24), ("CORTE (mm)", 24),
                                                               ("PONTAS", 24), ("kg/un.", 20), ("kg", 20)), linhas)
     if x.chapas:
         n = Counter(c.chapa for c in x.chapas)
@@ -481,6 +502,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
                              [[o.f.chapas[c], str(q), f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", _mm(_perna_da_chapa(x, c)), _dec(c.peso * q)]
                               for c, q in lista])[1])
     notas = ["Comprimento de corte pela ponta mais comprida; pontas: ângulo entre o corte e o eixo da barra. Solda de filete em todo o contorno dos encontros.",
+             "PT: ponto de trabalho, o encontro dos eixos das barras no nó. Os triângulos dão a inclinação das barras, com a distância de PT a PT em mm.",
+             *(["Os eixos das terças mudam de uma tesoura para outra desta marca: ver a planta da cobertura."] if deitada and eixos is None else []),
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else [])]

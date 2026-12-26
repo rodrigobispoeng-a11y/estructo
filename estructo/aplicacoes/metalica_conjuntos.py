@@ -818,7 +818,7 @@ def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.
         _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), pe0, texto)
         _fila(v, d.do_perfil, pe0 + s * k, pe0)
     else:
-        _fila(v, d.do_perfil, pe0 + s * k, pe0, texto)
+        _fila(v, d.do_perfil, pe0 + s * (k + (2.0 * mm if texto else 0.0)), pe0, texto)       # o texto fica acima da letra do corte
     n, quantas = 0, (len(dos_furos) > 2) + (len(refs) > 2)
     for fila in (dos_furos, refs):
         if len(fila) > 2:

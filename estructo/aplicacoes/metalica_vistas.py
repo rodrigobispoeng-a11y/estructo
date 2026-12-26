@@ -500,8 +500,6 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         texto = _mm(mm) if f.com_meio and mm < 1000.0 else f"{mm:.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
         m = (x + y) / 2
-        if len(vs_) == 2 and y - x > 6 * w:                  # o total fora do meio, onde passa o eixo do centro
-            m = x + 0.42 * (y - x)
         if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
             subiu += 1
             d = 3.6 * f.mm

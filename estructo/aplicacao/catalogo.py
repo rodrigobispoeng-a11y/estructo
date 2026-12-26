@@ -26,6 +26,9 @@ PROCESSAMENTO = "Processamento"
 # M.4b (D-872): grava arquivos e dá revisão às folhas; não se desfaz. Sem tela, só no nível Execução e numa pasta nova
 # ou vazia; com tela, a janela Emitir abre com o pedido da IA e só o engenheiro emite
 EMISSAO = "Emissão"
+# BP.3: muda a biblioteca de perfis e materiais do escritório, que é um arquivo de todos os projetos e não se desfaz. A função devolve uma
+# `biblioteca_dados.Mudanca`; em qualquer nível que não o Leitura vira proposta, e só o aceite do engenheiro grava
+BIBLIOTECA = "Biblioteca"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -1779,6 +1782,79 @@ def redefinir_detalhes(edificio, detalhe_id: str, inseridos: list[str] | None = 
     if detalhe is None:
         raise cmd.ComandoRecusado(f"detalhe típico {detalhe_id} não existe na biblioteca do escritório")
     return cmd.redefinir_detalhes(edificio, detalhe, inseridos)
+
+
+# --- BP.3: a biblioteca de perfis e materiais do escritório -------------------------------------------------------------
+_GRUPO = "perfis, aços, meios de ligação ou telhas e painéis"
+
+
+@contextlib.contextmanager
+def _recusa_da_biblioteca():
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        yield
+    except (ValueError, TypeError) as erro:
+        raise ComandoRecusado(str(erro)) from erro
+
+
+@registrar("listar_biblioteca", LEITURA,
+           "Biblioteca de perfis e materiais, a de fábrica e a do escritório, com a origem de cada item e se o projeto o usa. Sem `grupo`, a contagem; "
+           f"`grupo`: {_GRUPO}. Os perfis pedem `categoria` (a lista vem sem ela) ou `busca`, um trecho do nome.")
+def listar_biblioteca(projeto, grupo: str = "", categoria: str = "", busca: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.listar(grupo, categoria, busca)
+
+
+@registrar("ler_item_da_biblioteca", LEITURA,
+           "Dados de um item da biblioteca, com as unidades, no formato que `criar_na_biblioteca` e `editar_na_biblioteca` recebem; no perfil, também as "
+           "propriedades da seção. `tipo` só nos meios de ligação de fábrica com nome repetido (o 5.8 é parafuso e chumbador).")
+def ler_item_da_biblioteca(projeto, grupo: str, nome: str, tipo: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.ler(grupo, nome, tipo)
+
+
+_SO_COM_ACEITE = " Vale para todos os projetos e não se desfaz: fica como proposta até o engenheiro aceitar."
+_DADOS = "as unidades de `ler_item_da_biblioteca` (perfis, parafusos e produtos em mm; tensões em MPa)"
+
+
+@registrar("criar_na_biblioteca", BIBLIOTECA,
+           f"Cria um item na biblioteca do escritório. `grupo`: {_GRUPO}. `dados`: os campos de `ler_item_da_biblioteca` de um item parecido, com nome novo."
+           + _SO_COM_ACEITE, unidades={"dados": _DADOS}, desfaz=False)
+def criar_na_biblioteca(projeto, grupo: str, dados: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.criar(grupo, dados)
+
+
+@registrar("copiar_na_biblioteca", BIBLIOTECA,
+           "Copia um item, de fábrica ou próprio, para a biblioteca do escritório. `novo_nome` vazio: o nome com um número. `mudancas`: os campos a trocar na "
+           "cópia; no perfil, mudar uma medida recalcula a área e a massa. `tipo` como em `ler_item_da_biblioteca`." + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def copiar_na_biblioteca(projeto, grupo: str, nome: str, novo_nome: str = "", mudancas: dict | None = None, tipo: str = ""):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.copiar(grupo, nome, novo_nome, mudancas, tipo)
+
+
+@registrar("editar_na_biblioteca", BIBLIOTECA,
+           "Muda campos de um item do escritório. Os de fábrica não mudam, e os que o projeto aberto usa também não: copie com outro nome."
+           + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def editar_na_biblioteca(projeto, grupo: str, nome: str, mudancas: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.editar(grupo, nome, mudancas)
+
+
+@registrar("apagar_da_biblioteca", BIBLIOTECA,
+           "Apaga itens do escritório. O projeto que os usa guarda os valores." + _SO_COM_ACEITE, desfaz=False)
+def apagar_da_biblioteca(projeto, grupo: str, nomes: list[str]):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.apagar(grupo, nomes)
+
+
+@registrar("usar_perfis_da_biblioteca", BIBLIOTECA,
+           "Tira perfis de fábrica das listas de escolha (`em_uso` falso) ou os traz de volta. As peças lançadas não mudam." + _SO_COM_ACEITE, desfaz=False)
+def usar_perfis_da_biblioteca(projeto, nomes: list[str], em_uso: bool = False):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.usar_perfis(nomes, em_uso)
 
 
 def como_json(valor: Any) -> Any:

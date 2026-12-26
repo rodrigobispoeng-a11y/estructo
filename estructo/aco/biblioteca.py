@@ -447,6 +447,15 @@ def guardar_produto(b: Biblioteca, p: pp.ProdutoProprio, no_lugar_de: str = "") 
     b.produtos[k:k + 1] = [p]
 
 
+def pode_tirar_de_uso(p: pf.Perfil) -> bool:
+    return not p.categoria and p.nome == pf.nome_do_componente(p)
+
+
+def com_uso(fora: list[str], nomes, em_uso: bool) -> list[str]:
+    """Os perfis fora de uso depois de pôr `nomes` em uso ou de os tirar."""
+    return sorted(set(fora) - set(nomes) if em_uso else {*fora, *nomes})
+
+
 def renomear_categoria(b: Biblioteca, antiga: str, nova: str) -> None:
     """Com o nome de outra categoria, junta as duas."""
     if not nova.strip():
@@ -501,6 +510,15 @@ def usar(b: Biblioteca) -> None:
     global _ESCRITORIO
     _ESCRITORIO = b
     _publicar()
+
+
+def mudar(caminho: str | Path, fazer) -> None:
+    """`fazer(biblioteca)` sobre a versão atual do arquivo, que é gravada e passa a valer. ValueError ou OSError: nada muda."""
+    b = abrir(caminho)
+    fazer(b)
+    gravar(b, caminho)
+    fixar()
+    usar(b)
 
 
 def _da_biblioteca(b: Biblioteca) -> Definicoes:

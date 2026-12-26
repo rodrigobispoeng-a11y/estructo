@@ -171,7 +171,8 @@ class SessaoIA(QObject):
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
                                  executor=self._executor, desfazer_da_ia=False,
                                  processador=self._processar_com_tela, ao_chamar=self._ao_chamar,
-                                 emissor=self._emitir_com_tela, atualizador=self._atualizar_folhas_com_tela)
+                                 emissor=self._emitir_com_tela, atualizador=self._atualizar_folhas_com_tela,
+                                 biblioteca=self._mudar_biblioteca)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -187,6 +188,10 @@ class SessaoIA(QObject):
             finally:
                 self.mudou.emit()
         return self.despachar(rodar)
+
+    def _mudar_biblioteca(self, fazer) -> None:
+        from estructo_ui.principal import perfis_e_materiais as pm
+        pm.mudar(self.janela, fazer)
 
     def _emitir_com_tela(self, projeto, edificio, folha_ids, formatos, pasta):
         """M.4b (D-872): a janela Emitir abre com o pedido da IA marcado; a emissão (e a revisão das folhas, pelo
@@ -344,7 +349,7 @@ class PainelPropostasIA(QWidget):
             b = QRadioButton(nivel)
             b.setToolTip({"Leitura": "A IA só consulta o modelo.",
                           "Proposta": "A IA propõe; o engenheiro aceita ou recusa cada proposta.",
-                          "Execução": "A IA executa comandos que se desfazem; Ctrl+Z desfaz."}[nivel])
+                          "Execução": "A IA executa comandos que se desfazem; Ctrl+Z desfaz. A biblioteca do escritório continua pedindo o aceite."}[nivel])
             self.grupo_nivel.addButton(b)
             self.botoes_nivel[nivel] = b
             linha_nivel.addWidget(b)
@@ -354,6 +359,12 @@ class PainelPropostasIA(QWidget):
         self.lista = QListWidget()
         self.lista.setObjectName("listaPropostasIA")
         coluna.addWidget(self.lista, 1)
+        self.detalhe = QLabel()                    # BP.3: o que entra na biblioteca do escritório, que não se desfaz
+        self.detalhe.setObjectName("detalhePropostaIA")
+        self.detalhe.setTextFormat(Qt.TextFormat.PlainText)
+        self.detalhe.setWordWrap(True)
+        self.detalhe.hide()
+        coluna.addWidget(self.detalhe)
         botoes = QHBoxLayout()
         self.aceitar = QPushButton("Aceitar")
         self.recusar = QPushButton("Recusar")
@@ -388,6 +399,10 @@ class PainelPropostasIA(QWidget):
             self.sessao_ia.janela.mostrar_previa_ia(None)
 
     def _ao_trocar(self) -> None:
+        item = self.lista.currentItem()
+        detalhe = item.data(Qt.ItemDataRole.UserRole + 1) if item is not None else ""
+        self.detalhe.setText(detalhe or "")
+        self.detalhe.setVisible(bool(detalhe))
         self._botoes()
         self._mostrar_previa()
 
@@ -428,8 +443,9 @@ class PainelPropostasIA(QWidget):
         for p in s.propostas():
             n = sum(len(v) for v in p["ids"].values())
             item = QListWidgetItem(f"{p['proposta']} · {p['descricao'].removeprefix('IA: ')}")
-            item.setToolTip(f"{p['descricao']}\nferramenta {p['ferramenta']}; {n} elemento{'s' if n != 1 else ''}; "
-                            f"planejada na revisão {p['revisao']}")
+            item.setToolTip(f"{p['descricao']}\nferramenta {p['ferramenta']}; " + ("vale para todos os projetos" if "biblioteca" in p else
+                            f"{n} elemento{'s' if n != 1 else ''}; planejada na revisão {p['revisao']}"))
+            item.setData(Qt.ItemDataRole.UserRole + 1, p.get("detalhe") if "biblioteca" in p else None)
             item.setData(Qt.ItemDataRole.UserRole, p["proposta"])
             self.lista.addItem(item)
             if p["proposta"] == atual:
@@ -451,8 +467,10 @@ class PainelPropostasIA(QWidget):
     def _aceitar(self) -> None:
         ident = self._atual()
         if ident:
+            na_biblioteca = self.lista.currentItem().data(Qt.ItemDataRole.UserRole + 1)
             motivo = self.sessao_ia.aceitar(ident)
-            self.mensagem.setText(f"Não aceita: {motivo}" if motivo else f"{ident} aceita (Ctrl+Z desfaz).")
+            self.mensagem.setText(f"Não aceita: {motivo}" if motivo else
+                                  f"{ident} aceita e gravada na biblioteca do escritório." if na_biblioteca is not None else f"{ident} aceita (Ctrl+Z desfaz).")
 
     def _recusar(self) -> None:
         ident = self._atual()

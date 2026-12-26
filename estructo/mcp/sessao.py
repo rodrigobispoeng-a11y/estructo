@@ -24,12 +24,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import BIBLIOTECA, CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
 NIVEIS = (NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO)
 PREFIXO_IA = "IA: "
+SO_DE_FABRICA_SEM_TELA = ("listar_biblioteca", "ler_item_da_biblioteca")
 
 # resultados gravados no registro da IA (seção 6)
 PROPOSTA, ACEITA, RECUSADA_USUARIO, RECUSADA_VALIDACAO, EXECUTADA, OBSOLETA, NEGADA_NIVEL, SEM_MUDANCA = (
@@ -53,6 +54,20 @@ class Proposta:
     def resumo(self) -> dict:
         return {"proposta": self.id, "ferramenta": self.ferramenta, "descricao": self.diferenca.descricao,
                 "ids": self.diferenca.ids(), "revisao": self.revisao}
+
+
+@dataclass
+class PropostaDaBiblioteca:
+    """BP.3: mudança na biblioteca do escritório. Não envelhece com a revisão do projeto: o aceite confere tudo na versão atual do arquivo."""
+    id: str
+    ferramenta: str
+    parametros: dict
+    mudanca: Any
+    revisao: int
+
+    def resumo(self) -> dict:
+        return {"proposta": self.id, "ferramenta": self.ferramenta, "descricao": self.mudanca.descricao, "ids": {}, "revisao": self.revisao,
+                "biblioteca": list(self.mudanca.nomes), "detalhe": self.mudanca.detalhe}
 
 
 def chave_da_acao(edificio, entrada, params: dict):
@@ -108,7 +123,8 @@ class Sessao:
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
                  processador: Callable | None = None, ao_chamar: Callable | None = None,
-                 emissor: Callable | None = None, atualizador: Callable | None = None) -> None:
+                 emissor: Callable | None = None, atualizador: Callable | None = None,
+                 biblioteca: Callable | None = None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -127,7 +143,8 @@ class Sessao:
         # Qt abre a janela Emitir com o pedido, e o engenheiro emite
         self.emissor = emissor
         self.atualizador = atualizador        # SF.4: `atualizador(projeto, edificio, folha_ids)`; None = sem tela
-        self.propostas: dict[str, Proposta] = {}
+        self.biblioteca = biblioteca          # BP.3: `biblioteca(fazer)` grava a do escritório; None = sem tela, sem arquivo
+        self.propostas: dict[str, Proposta | PropostaDaBiblioteca] = {}
         self._contador = itertools.count(1)
 
     @property
@@ -159,7 +176,10 @@ class Sessao:
             self.ao_chamar(nome, params)
         if entrada.nivel == LEITURA:
             with no_projeto(self.projeto):
-                return como_json(entrada.funcao(self.projeto, **params))
+                dados = como_json(entrada.funcao(self.projeto, **params))
+            if nome in SO_DE_FABRICA_SEM_TELA and self.biblioteca is None:
+                dados["aviso"] = "sem o Estructo aberto, a biblioteca do escritório não foi lida: só os itens de fábrica e os que o projeto traz"
+            return dados
         if entrada.nivel == PROCESSAMENTO:          # D-870: não mexe no modelo; vale em qualquer nível, com registro
             try:
                 with no_projeto(self.projeto), com_processador(self.processador):
@@ -182,6 +202,8 @@ class Sessao:
                 raise
             self._registrar(nome, params, EXECUTADA)
             return como_json(resultado)
+        if entrada.nivel == BIBLIOTECA:
+            return self._propor_na_biblioteca(entrada, params)
         assert entrada.nivel == MODELAGEM
         if self.nivel == NIVEL_LEITURA:
             self._registrar(nome, params, NEGADA_NIVEL)
@@ -222,6 +244,35 @@ class Sessao:
         return {"resultado": EXECUTADA, "descricao": dif.descricao, "ids": dif.ids(),
                 "revisao": self.projeto.revisao}
 
+    def _propor_na_biblioteca(self, entrada, params: dict) -> dict:
+        from estructo.aco import biblioteca as bb
+        nome = entrada.nome
+        if self.nivel == NIVEL_LEITURA:
+            self._registrar(nome, params, NEGADA_NIVEL)
+            raise PermissaoNegada(f"{nome}: a sessão está no nível Leitura; o engenheiro escolhe o nível")
+        if self.biblioteca is None:
+            self._registrar(nome, params, NEGADA_NIVEL)
+            raise PermissaoNegada(f"{nome}: a biblioteca do escritório só muda com o Estructo aberto, pelo aceite do engenheiro")
+        try:
+            mudanca = entrada.funcao(self.projeto, **params)
+            mudanca.fazer(bb.copia(bb.do_escritorio()))
+        except (ValueError, TypeError, ArithmeticError) as erro:
+            self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(erro))
+            return {"resultado": RECUSADA_VALIDACAO, "motivo": str(erro)}
+        prop = PropostaDaBiblioteca(f"P{next(self._contador)}", nome, params, mudanca, self.projeto.revisao)
+        self.propostas[prop.id] = prop
+        self._registrar(nome, params, PROPOSTA, proposta=prop.id)
+        return {"resultado": PROPOSTA, **prop.resumo(), "aviso": "aguarda o aceite do engenheiro no Estructo"}
+
+    def _aceitar_na_biblioteca(self, prop: PropostaDaBiblioteca):
+        try:
+            self.biblioteca(prop.mudanca.fazer)
+        except (ValueError, OSError) as erro:
+            self._registrar(prop.ferramenta, prop.parametros, RECUSADA_VALIDACAO, motivo=str(erro), proposta=prop.id)
+            raise ComandoRecusado(str(erro)) from erro
+        self._registrar(prop.ferramenta, prop.parametros, ACEITA, proposta=prop.id)
+        return prop.mudanca
+
     # --- propostas (ações do engenheiro, nunca ferramentas da IA) -------------------------------------------------
     def listar_propostas(self) -> list[dict]:
         return [p.resumo() for p in self.propostas.values()]
@@ -232,11 +283,13 @@ class Sessao:
             raise ComandoRecusado(f"proposta {ident} não existe")
         return prop
 
-    def aceitar(self, ident: str) -> Diferenca:
+    def aceitar(self, ident: str):
         """O engenheiro aceita: executa a diferença com o rótulo e a origem da IA. Obsoleta (o projeto mudou desde o
         pedido) ou recusada pela validação: sai da lista, o modelo fica como estava e sobe `ComandoRecusado`."""
         prop = self._proposta(ident)
         del self.propostas[ident]
+        if isinstance(prop, PropostaDaBiblioteca):
+            return self._aceitar_na_biblioteca(prop)
         if prop.revisao != self.projeto.revisao:
             motivo = (f"proposta {ident} obsoleta: o projeto mudou (revisão {prop.revisao} → "
                       f"{self.projeto.revisao}); a IA precisa planejar de novo")
@@ -255,6 +308,8 @@ class Sessao:
         """M.2b2: prévia fantasma da proposta (planta e 3D), calculada numa cópia; o modelo não muda."""
         from estructo.mcp.previa import previa_da_diferenca
         prop = self._proposta(ident)
+        if isinstance(prop, PropostaDaBiblioteca):
+            return None                              # nada muda na planta nem no 3D
         if prop.revisao != self.projeto.revisao:     # D-162: a diferença foi planejada sobre outro estado do modelo
             raise ComandoRecusado(f"proposta {ident} obsoleta: o projeto mudou; sem prévia")
         return previa_da_diferenca(self.projeto, prop.diferenca)
@@ -262,7 +317,8 @@ class Sessao:
     def recusar(self, ident: str) -> None:
         prop = self._proposta(ident)
         del self.propostas[ident]
-        self._registrar(prop.ferramenta, prop.parametros, RECUSADA_USUARIO, prop.diferenca.ids(), proposta=ident)
+        self._registrar(prop.ferramenta, prop.parametros, RECUSADA_USUARIO, {} if isinstance(prop, PropostaDaBiblioteca) else prop.diferenca.ids(),
+                        proposta=ident)
 
     # --- desfazer da IA (sem tela) -------------------------------------------------------------------------------
     def desfazer(self) -> dict:

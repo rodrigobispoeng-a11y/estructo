@@ -152,6 +152,13 @@ def nomes_de_fabrica() -> tuple[str, ...]:
                                 *lgm.CLASSES_DE_CHUMBADOR.de_fabrica, *ps.ELETRODOS.de_fabrica, *pt.CLASSES)))
 
 
+def que_valem() -> list[tuple[str, str]]:
+    """(tipo, nome) de cada um, de fábrica ou próprio. O chumbador da NBR 8800 sai sem tipo, porque não se copia."""
+    tipos = {v: k for k, v in CHUMBADORES.items()}
+    return [(PARAFUSO, c.nome) for c in lig.classes()] + [(ELETRODO, n) for n in lig.eletrodos()] + [
+        (tipos.get(t, ""), a.nome) for t in anc.TIPOS for a in (anc.acos_do(t) if t in anc.ACOS else (anc.A36,))]
+
+
 def de_fabrica(tipo: str, nome: str, livre: str) -> Meio:
     """Cópia, com o nome `livre`, de um item de fábrica para o usuário editar."""
     if tipo == ELETRODO:

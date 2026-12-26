@@ -27,7 +27,6 @@ NOTAS = {
     CONCRETO: "O que «Incluir biblioteca padrão» põe no projeto. Os concretos e as armaduras se editam em cada projeto.",
 }
 TIPOS_DO_GRUPO = {PARAFUSOS: (mp.PARAFUSO,), ELETRODOS: (mp.ELETRODO,), CHUMBADORES: tuple(mp.CHUMBADORES)}
-_TIPO_DO_CHUMBADOR = {v: k for k, v in mp.CHUMBADORES.items()}
 PARABOLT_DE_PARTIDA = ancoragem.ACOS[ancoragem.PARABOLT][0].nome
 _NOVO = {ACOS: "Novo aço…", PARAFUSOS: "Novo parafuso…", ELETRODOS: "Novo eletrodo…", CHUMBADORES: "Novo chumbador…"}
 
@@ -56,13 +55,8 @@ def itens(grupo: str) -> list[tuple[str, str]]:
     """(tipo, nome) de cada linha de `linhas`; o tipo só importa nos meios de ligação."""
     if grupo == ACOS:
         return [("", a.nome) for a in mt.acos()]
-    if grupo == PARAFUSOS:
-        return [(mp.PARAFUSO, c.nome) for c in ligacoes.classes()]
-    if grupo == ELETRODOS:
-        return [(mp.ELETRODO, n) for n in ligacoes.eletrodos()]
-    if grupo == CHUMBADORES:
-        return [(_TIPO_DO_CHUMBADOR.get(t, ""), a.nome) for t in ancoragem.TIPOS
-                for a in (ancoragem.acos_do(t) if t in ancoragem.ACOS else (ancoragem.A36,))]
+    if grupo in TIPOS_DO_GRUPO:
+        return [x for x in mp.que_valem() if x[0] in TIPOS_DO_GRUPO[grupo] or not x[0] and grupo == CHUMBADORES]
     return [("", m.nome) for m in BIBLIOTECA_PADRAO]
 
 

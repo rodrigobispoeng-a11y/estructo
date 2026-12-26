@@ -71,12 +71,19 @@ def test_forca_e_momento_juntos():
 def test_aco_acima_de_355():
     """A EN tira 10 % acima de 355 MPa."""
     assert pt.forca_resistente(_parede(fy=420.0)) == pytest.approx(0.9 * 420 / 250 * pt.forca_resistente(_parede()))
+    assert pt.verificar(_parede(fy=420.0, fu=600.0), 1.0, 0.0, 0.0)[1].rd == pytest.approx(0.9 * 420 / 250 * pt.verificar(_parede(), 1.0, 0.0, 0.0)[1].rd)
 
 
 @pytest.mark.parametrize("campos, falha", (({}, set()), ({"t": 2.8}, {pt.ESBELTEZ}), ({"altura": 210.0, "t": 6.1}, {pt.PROPORCAO}), ({"chapa": 22.4}, {pt.CHAPA_GROSSA}),
-                                           ({"redondo": True, "t": 2.1}, set()), ({"redondo": True, "t": 1.9}, {pt.ESBELTEZ})))
+                                           ({"redondo": True, "t": 2.1}, set()), ({"redondo": True, "t": 1.9}, {pt.ESBELTEZ}), ({"redondo": True, "t": 10.1}, {pt.MAIS_GROSSO})))
 def test_limites_das_formulas(campos, falha):
     assert {c.titulo for c in pt.disposicoes(_parede(**campos)) if not c.ok} == falha
+
+
+def test_o_tubo_comprimido_tem_de_ser_de_classe_2():
+    """fy = 350: 70·235/350 = 47,0 no redondo e 38·√(235/350) + 3 = 34,1 no retangular. Com 100 mm, 2,05 mm dá 48,8 e 2,9 mm dá 34,5: só passam sem compressão."""
+    for campos in ({"redondo": True, "t": 2.05}, {"t": 2.9}):
+        assert [all(c.ok for c in pt.disposicoes(_parede(fy=350.0, uso=uso, **campos))) for uso in (0.0, 0.1)] == [True, False]
 
 
 # --- o que o nó leva à parede ------------------------------------------------------------------------------------------------

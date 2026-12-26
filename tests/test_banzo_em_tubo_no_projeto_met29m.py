@@ -105,6 +105,63 @@ def test_a_compressao_entra_na_ligacao_do_projeto(monkeypatch):
     assert lj.reler(lida, x).entrada["uso_do_apoio"] == 36.0 and lj.reler(lida, x, do_portico=True).entrada["uso_do_apoio"] == 50.0
 
 
+def _na_parede(v, angulos, h0: float, h1: float, z: float) -> np.ndarray:
+    """O que a flexão e a punção pedem, a menos da resistência: N + 2M/h1 e √((N + 6M/h1)² + V²), com o momento de V na meia altura do tubo e o de N a `z` do centro da solda."""
+    a = np.radians(angulos)
+    n, w = v @ np.cos(a), v @ np.sin(a)
+    m = np.abs(w * h0 / 2 + n * z)
+    return np.stack([np.abs(n) + 2 * m / h1, np.hypot(np.abs(n) + 6 * m / h1, w)])
+
+
+def test_a_combinacao_que_mais_carrega_a_parede_nao_se_perde():
+    """Achado da revisão. TQ 100 com 260 mm soldados e barras a ±45°: N = −5,68 e V = 94,5 kN em A; −20,5 e 78,6 em B; −22,3 e −26,5 em C. A tem a maior soma, mas na parede,
+    5,68 + 94,5·0,385 = 42,0 contra 20,5 + 78,6·0,385 = 50,8 kN: é B que governa."""
+    v = np.array([(-70.84, 62.81), (-70.07, 41.03), (2.97, -34.54)])
+    assert int(_na_parede(v, (45.0, -45.0), 100, 260, 0.0)[0].argmax()) == 1
+    assert "B" in lp.casos_da_trelica({"nó": lp.Demanda(list("ABC"), v)}, np.array([90.0, 90.0]), (45.0, -45.0), na_parede=True)
+
+
+@pytest.mark.parametrize("angulos", ((45.0, -45.0), (60.0, -35.0), (50.0, 0.0, -50.0)))
+def test_os_casos_escolhidos_cobrem_a_parede(angulos):
+    """Combinações sorteadas, com chapas e excentricidades variadas: a pior das escolhidas chega a 97 % da pior de todas."""
+    sorteio, rd = np.random.default_rng(29), np.full(len(angulos), 90.0)
+    for _ in range(300):
+        v = sorteio.normal(size=(12, len(angulos))) * 40
+        casos = np.array(list(lp.casos_da_trelica({"nó": lp.Demanda([f"C{k}" for k in range(12)], v)}, rd, angulos, na_parede=True).values()))
+        for h0, h1, z in ((100, 330, 0), (100, 260, 20), (150, 300, -30), (100, 150, 0), (60, 300, 25)):
+            assert np.all(_na_parede(casos, angulos, h0, h1, z).max(axis=1) >= 0.97 * _na_parede(v, angulos, h0, h1, z).max(axis=1))
+
+
+def test_tubo_que_nao_se_le_no_portico(monkeypatch):
+    """A sugestão das outras ligações segue; esta fica com esforços de exemplo, que a lista acusa."""
+    lida = leitura(g := com_pilar(NO_PLANO, banzo=TQ, diagonal=D48))
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda x: lp.Demanda(["ELU"], np.full((1, len(x.barras)), 20.0)) if x.barras else None)
+    monkeypatch.setattr(lida.esforcos, "compressao", lambda _x: None)
+    novas, _saem = lj.sugerir_grupos(lida)
+    assert g.e and novas and {x.origem for x in novas if x.entrada["pilar"]["perfil"] == TQ} == {lgp.DE_EXEMPLO}
+
+
+def test_ligacao_antiga_em_perfil_i_nao_muda(monkeypatch):
+    """Guardada antes deste campo existir: atualizar os esforços não o cria, e o resultado continua valendo."""
+    lida = leitura(g := com_pilar())
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x: lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
+    x = lj.nova(lida, _meio(g)[:1])
+    del x.entrada["uso_do_apoio"]
+    assert "uso_do_apoio" not in lj.reler(lida, x).entrada
+
+
+def test_trocar_o_tubo_com_esforcos_digitados(monkeypatch):
+    """A compressão digitada era a do tubo antigo: no novo vale a maior entre ela e a do pórtico."""
+    lida = leitura(g := com_pilar(NO_PLANO, banzo=TQ, diagonal=D48))
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x: lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
+    monkeypatch.setattr(lida.esforcos, "compressao", lambda _x: 0.56)
+    x = lj.nova(lida, _meio(g)[:1])
+    x.origem, x.entrada["uso_do_apoio"] = lgp.DIGITADOS, 36.0
+    assert lj.reler(lida, x).entrada["uso_do_apoio"] == 36.0
+    x.entrada["pilar"]["perfil"] = "TQ 100 × 6,30"                   # o que estava guardado; no modelo é o TQ 100 × 4,75
+    assert lj.reler(lida, x).entrada["uso_do_apoio"] == 56.0
+
+
 # --- o ajuste -------------------------------------------------------------------------------------------------------------
 def _no(pilar: str = TQ, forcas=(30.0, -30.0), **campos) -> lt.Parametros:
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", pilar, A36), diagonais=[lt.Diagonal(gd.barra(f"D{k + 1}", D48, A36), a, pecas=1) for k, a in enumerate((45.0, -45.0))])

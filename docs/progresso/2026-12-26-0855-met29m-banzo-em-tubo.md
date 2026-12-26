@@ -8,4 +8,6 @@
 - Uma diagonal em tubo ligada a um nó não vira mais apoio das vizinhas na lista.
 - O detalhe em DXF do tubo redondo sai com o contorno, sem as arestas das faces da malha.
 - Testes em `test_banzo_em_tubo_met29m.py` (charneiras plásticas, conta à mão e colapso da malha) e `test_banzo_em_tubo_no_projeto_met29m.py`. Capturas: `docs/capturas/met29m-*.png`.
-- Pendências: chapas dos dois lados do tubo na mesma conta, nó na ponta do banzo, conferência com a NBR 16239 (falta na pasta de normas) e o desenho do detalhe, que espera a referência do Eng. Rodrigo.
+- Revisão independente: a escolha das combinações podia deixar de fora a que mais carrega a parede (91 % em vez de 110 % no exemplo). Corrigida, com teste sorteado. Entraram também a classe do tubo
+  comprimido, o limite d/t de 10, a redução do aço acima de 355 MPa na punção e a compressão do tubo que muda de perfil com esforços digitados.
+- Pendências: motivo mais claro na lista quando o banzo é de uma cantoneira ou U e o montante é tubo; chapas dos dois lados do tubo na mesma conta, nó na ponta do banzo, conferência com a NBR 16239 (falta na pasta de normas) e o desenho do detalhe, que espera a referência do Eng. Rodrigo.

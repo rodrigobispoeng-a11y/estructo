@@ -179,13 +179,22 @@ def _uso_do_apoio(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
     return float(min(100, math.ceil(100 * max(usos) - 1e-6)))
 
 
+def _por_a_compressao(entrada: dict, uso: float) -> None:
+    """A ligação guardada antes de haver apoio em tubo não tem o campo: sem compressão ele não entra, para o resultado dela continuar valendo."""
+    if uso or "uso_do_apoio" in entrada:
+        entrada["uso_do_apoio"] = uso
+
+
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
     p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [f"D{k}" for k in range(1, len(x.barras) + 1)], aco)
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
+    try:
+        p.uso_do_apoio = _uso_do_apoio(leitura, lugares) if p.casos else 0.0
+    except lm.LigacaoInvalida:                                # sem a compressão do tubo, os esforços do nó não bastam: fica com os de exemplo, que a lista acusa
+        p.casos = {}
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
-    p.uso_do_apoio = _uso_do_apoio(leitura, lugares) if p.casos else 0.0
     p.casos = p.casos or {"ELU 1": tuple(60.0 * (-1) ** k for k in range(len(x.barras)))}
     return gd.guardar(p), origem
 
@@ -441,10 +450,13 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
                 gd.por_a_outra(entrada, outro, dois)
             if y.no == lgp.TRELICA:
-                entrada["uso_do_apoio"] = _uso_do_apoio(leitura, lugares)
+                _por_a_compressao(entrada, _uso_do_apoio(leitura, lugares))
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
         elif y.origem == lgp.DO_PORTICO:
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
+    elif y.no == lgp.TRELICA and leitura.esforcos is not None and entrada["pilar"] != y.entrada["pilar"]:
+        # a compressão digitada era a do tubo antigo: no que entrou vale a maior das duas, a favor da segurança
+        _por_a_compressao(entrada, max(entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, lugares)))
     y.entrada = entrada
     return y
 

@@ -12,6 +12,7 @@ from estructo.aco.barras import Passo
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import GAMA_A1, GAMA_A2
 
+MAIS_GROSSO = "Espessura máxima da parede do tubo"
 FLEXAO, PUNCAO = "Flexão da parede do tubo", "Punção da parede do tubo"
 ESBELTEZ, PROPORCAO, CHAPA_GROSSA = "Espessura mínima da parede do tubo", "Lado maior do tubo em relação ao menor", "Espessura da chapa em relação à face do tubo"
 TAB_REDONDO, TAB_RETANGULAR = "EN 1993-1-8, Tab. 7.3", "EN 1993-1-8, Tab. 7.13"
@@ -39,10 +40,13 @@ def fator_da_compressao(redondo: bool, uso: float) -> float:
     return max(0.01, min(1.0, 1 - 0.3 * n * (1 + n) if redondo else 1.3 * (1 - n)))
 
 
+def _aco_de_alta(p: Parede) -> float:
+    return 0.9 if p.fy > FY_CHEIO else 1.0
+
+
 def forca_resistente(p: Parede) -> float:
     """kN, perpendicular à parede, com a chapa carregada no centro."""
-    fy = p.fy * (0.9 if p.fy > FY_CHEIO else 1.0)
-    k = fator_da_compressao(p.redondo, p.uso) * fy * p.t ** 2 / GAMA_A1 / 1e3
+    k = fator_da_compressao(p.redondo, p.uso) * _aco_de_alta(p) * p.fy * p.t ** 2 / GAMA_A1 / 1e3
     if p.redondo:
         return 5 * k * (1 + 0.25 * min(p.comprimento / p.largura, MAIS_LONGA))
     return k * (2 * p.comprimento / p.largura + 4 * math.sqrt(max(0.0, 1 - p.chapa / p.largura)))
@@ -54,7 +58,7 @@ def verificar(p: Parede, n: float, v: float, m: float) -> list[Conferencia]:
     n, v, m, h = abs(n), abs(v), abs(m), p.comprimento
     rd = forca_resistente(p)
     fluxo = math.hypot(n / h + 6e3 * m / h ** 2, v / h)                                          # kN/mm, na ponta mais carregada da chapa
-    corta = 2 * p.t * 0.6 * min(p.fy / GAMA_A1, p.fu / GAMA_A2) / 1e3
+    corta = _aco_de_alta(p) * 2 * p.t * 0.6 * min(p.fy / GAMA_A1, p.fu / GAMA_A2) / 1e3
     esforcos = Passo("N", n, "kN"), Passo("M", m, "kN·m")
     return [Conferencia(FLEXAO, TAB_REDONDO if p.redondo else TAB_RETANGULAR, n + 2e3 * m / h, rd, passos=(
                 *esforcos, Passo("M1,Rd", rd * h / 2e3, "kN·m"), Passo("h1", h, "mm"), Passo("t0", p.t, "mm"),
@@ -64,10 +68,15 @@ def verificar(p: Parede, n: float, v: float, m: float) -> list[Conferencia]:
 
 
 def disposicoes(p: Parede) -> list[Conferencia]:
-    """Os limites em que as resistências valem."""
+    """Os limites em que as resistências valem. O tubo comprimido tem de ser também de classe 2 (EN 1993-1-1, Tab. 5.2)."""
     item = TAB_REDONDO if p.redondo else TAB_RETANGULAR
     maior, menor = max(p.largura, p.altura), min(p.largura, p.altura)
-    r = [Conferencia(ESBELTEZ, "EN 1993-1-8, Tab. 7.1" if p.redondo else "EN 1993-1-8, Tab. 7.8", p.t, maior / (50 if p.redondo else 35), "mm", False)]
-    if not p.redondo:
+    tabela, esbeltez = ("EN 1993-1-8, Tab. 7.1", 50.0) if p.redondo else ("EN 1993-1-8, Tab. 7.8", 35.0)
+    if p.uso > 0:
+        esbeltez = min(esbeltez, 70 * 235 / p.fy if p.redondo else 38 * math.sqrt(235 / p.fy) + 3)
+    r = [Conferencia(ESBELTEZ, tabela, p.t, maior / esbeltez, "mm", False)]
+    if p.redondo:
+        r.append(Conferencia(MAIS_GROSSO, tabela, p.t, p.largura / 10, "mm"))
+    else:
         r += [Conferencia(PROPORCAO, "EN 1993-1-8, Tab. 7.8", maior, 2 * menor, "mm"), Conferencia(CHAPA_GROSSA, item, p.chapa, 0.2 * p.largura, "mm")]
     return r

@@ -682,9 +682,14 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     return dict(zip(titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
 
 
+# A chapa no tubo carrega a parede com |ΣN| + |p·ΣV + q·ΣN| na flexão, e a ponta dela com a resultante de |ΣN| + 3·|p·ΣV + q·ΣN| e ΣV na punção. p = h0/h1, com h0 a altura do
+# tubo e h1 o trecho soldado; q = 2·z/h1, com z do centro da solda ao encontro dos eixos. Os pares cobrem as chapas usuais, também a que se alonga depois.
+PESOS_NA_PAREDE = [(p, q) for p in (0.1, 0.2, 0.3, 0.45, 0.7, 1.0) for q in (-0.2, 0.0, 0.2)]
+
+
 def casos_da_trelica(demandas: dict[str, Demanda], rd: np.ndarray, angulos, minimo: float = 0.005, na_parede: bool = False) -> dict[str, tuple[float, ...]]:
     """Os casos que governam no nó de treliça: a maior tração e a maior compressão de cada barra e as maiores somas ao longo do apoio e para fora dele,
-    que são o que a solda leva. `na_parede`: a do apoio em tubo soma as duas em módulo, a que afasta e a que faz momento (D-3522). Sai o caso que outro cobre em tudo isso, com o mesmo sinal."""
+    que são o que a solda leva. `na_parede`: também as que mais carregam a parede do apoio em tubo (`PESOS_NA_PAREDE`, D-3522). Sai o caso que outro cobre em tudo isso, com o mesmo sinal."""
     quem = [(lugar, nome) for lugar, d in demandas.items() for nome in d.nomes]
     if not quem:
         return {}
@@ -692,7 +697,11 @@ def casos_da_trelica(demandas: dict[str, Demanda], rd: np.ndarray, angulos, mini
     a = np.radians(np.asarray(angulos, float))
     somas = np.column_stack([v @ np.cos(a), v @ np.sin(a)]) / float(np.max(rd))
     u = np.hstack([_relativos(v, rd), np.where(np.abs(somas) < 1e-6, 0.0, somas)])
-    alvos = [s * c for c in u.T for s in (1, -1)] + [np.abs(u[:, :-2]).sum(axis=1), np.hypot(u[:, -1], u[:, -2])] + [np.abs(u[:, -2:]).sum(axis=1)] * na_parede
+    alvos = [s * c for c in u.T for s in (1, -1)] + [np.abs(u[:, :-2]).sum(axis=1), np.hypot(u[:, -1], u[:, -2])]
+    if na_parede:
+        fora, ao_longo = u[:, -2], u[:, -1]
+        for m in (np.abs(p * ao_longo + q * fora) for p, q in PESOS_NA_PAREDE):
+            alvos += [np.abs(fora) + m, np.hypot(np.abs(fora) + 3 * m, ao_longo)]
     ficam: list[int] = []
     for k in _governam(alvos, u, minimo):
         if not any(np.all((np.abs(u[k]) <= minimo) | (np.sign(u[k]) == np.sign(u[q])) & (np.abs(u[k]) <= np.abs(u[q]) + minimo)) for q in ficam):

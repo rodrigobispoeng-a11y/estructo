@@ -59,6 +59,11 @@ def cheio_da_grade(grade: str) -> float:
     return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
 
 
+def nome_da_barra_chata(altura: float, t: float) -> str:
+    from estructo.unidades import formatar_numero as fn
+    return " × ".join(fn(x, 0 if abs(x - round(x)) < 0.005 else 2) for x in (altura, t))
+
+
 @dataclass
 class ChapaMetalica:
     """Uma chapa em qualquer posição: o contorno no plano (origem, u, v), a espessura e os furos."""
@@ -74,6 +79,7 @@ class ChapaMetalica:
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
     revisao: int = 0
     grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
+    barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
 
     @property
     def normal(self) -> Ponto3:
@@ -114,6 +120,8 @@ class ChapaMetalica:
         a, b = self.medidas
         if self.grade:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
+        if self.barra:
+            return texto_da_barra_chata(self.barra, 1e6 * self.area, self.espessura)
         return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
@@ -185,6 +193,15 @@ def _numeros(p, n: int) -> bool:
 
 def _unitario(v) -> bool:
     return _numeros(v, 3) and abs(math.hypot(*v) - 1.0) < 1e-6
+
+
+def texto_da_barra_chata(barra: str, area: float, espessura: float) -> str:
+    """O nome nas listas, com o comprimento desenvolvido. `area` em mm², do contorno: na curvada, vista de cima, a `espessura` dele é a altura da
+    barra; na reta, é a espessura dela mesmo."""
+    from estructo.unidades import formatar_numero as fn
+    altura, t = (float(x.replace(",", ".")) for x in barra.split(" × "))
+    curvada = abs(espessura - altura) < abs(espessura - t)
+    return f"Barra chata {barra}{', curvada' if curvada else ''}, L = {fn(area / (t if curvada else altura), 0)}"
 
 
 def _erros_da_chapa(c: ChapaMetalica):

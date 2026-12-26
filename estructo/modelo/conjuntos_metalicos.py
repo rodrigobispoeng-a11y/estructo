@@ -23,9 +23,10 @@ TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contravent
                                                "Pilar treliçado")
 CORRENTES, FECHAMENTO, MAOS = "Linhas de corrente", "Fechamento", "Mãos-francesas"
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
-TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO)
+MARINHEIRO = "Escada marinheiro"                            # AS.10, em `macros_marinheiro`
+TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO, MARINHEIRO)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF",
-            ESCADA: "ES", GUARDA_CORPO: "GC"}
+            ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
 POR_CANTOS = (VERTICAL, FECHAMENTO)           # os quatro cantos do painel
 ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS)      # refazem-se por último, quando muda de lugar uma barra em que encostam
@@ -56,6 +57,9 @@ CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
 EM_CIMA, COM_PLACA = "Soldado em cima", "Placa parafusada"
 NA_ESCADA, SEM_CORRIMAO = "Nas longarinas de escada", "Sem"
+A_DIREITA, A_ESQUERDA, NA_FRENTE, ATRAS = "À direita da linha", "À esquerda da linha", "Na frente da vista", "Atrás da vista"
+NA_PAREDE, NO_PERFIL, COM_GAIOLA, SEM_GAIOLA = "Na parede", "No perfil", "Com gaiola", "Sem gaiola"
+CONCRETO, ALVENARIA = "Concreto", "Alvenaria"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 
@@ -70,7 +74,7 @@ class ConjuntoMetalico:
     pontos: list[Ponto3] = field(default_factory=list)
     u: Ponto3 = (1.0, 0.0, 0.0)               # horizontal da vista em que nasceu: a largura do pilar treliçado
     normal: Ponto3 = (0.0, 1.0, 0.0)          # para onde a macro se repete
-    base: list[str] = field(default_factory=list)            # ids das barras em que as terças e o contraventamento da cobertura se apoiam
+    base: list[str] = field(default_factory=list)            # ids das peças em que a macro se apoia
     parametros: dict = field(default_factory=dict)
     barras: dict[str, str] = field(default_factory=dict)     # chave da barra na macro → id
     revisao: int = 0
@@ -268,6 +272,42 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
         Parametro("horizontal", "Força no corrimão", 1.0, "forca_por_comprimento", grupo="Verificação", minimo=0.0, maximo=10.0,
                   ajuda="NBR 6120, Tabela 12: 1,0 kN/m em escadas; 2,0 e 3,0 em áreas de público; 0,4 em passarela de inspeção.")),
+    MARINHEIRO: (
+        Parametro("subida", "Sobe", ATE_O_PONTO, opcoes=(ATE_O_PONTO, PELA_ALTURA), ajuda="Na planta, marque a face da parede e o lado de quem sobe, e dê a altura."),
+        _medida("altura", "Altura a vencer", 6.0, 1.0, 10.0, se=(("subida", (PELA_ALTURA,)),), ajuda="NR-12: até 10 m num lance."),
+        Parametro("lado", "Quem sobe fica", A_DIREITA, opcoes=(A_DIREITA, A_ESQUERDA, NA_FRENTE, ATRAS), se=(("subida", (ATE_O_PONTO,)),)),
+        _medida("largura", "Largura livre", 0.45, 0.40, 0.60, ajuda="Entre os montantes. NR-12: de 0,40 a 0,60 m."),
+        _medida("passo", "Degraus a cada até", 0.30, 0.25, 0.30, ajuda="O último fica no nível do piso de cima. NR-12: de 0,25 a 0,30 m."),
+        _medida("afastamento", "Da face ao degrau", 0.20, 0.15, 0.60, ajuda="Livre atrás do degrau, para o pé. NR-12: 0,15 m ou mais; ISO 14122-4: 0,20 m."),
+        _medida("passa", "Acima do piso", 1.10, 0.0, 1.20, ajuda="Quanto os montantes passam do piso de cima. NR-12: de 1,10 a 1,20 m."),
+        Parametro("gaiola", "Gaiola", AUTOMATICO, opcoes=(AUTOMATICO, COM_GAIOLA, SEM_GAIOLA), grupo="Gaiola", ajuda="Automático: acima de 3,50 m de altura, como na NR-12."),
+        _medida("inicio_gaiola", "Começa a", 2.0, 2.0, 3.0, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),), ajuda="Do piso de baixo."),
+        _medida("diametro_gaiola", "Livre por dentro", 0.70, 0.65, 0.80, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),), ajuda="De lado a lado e do degrau ao fundo. NR-12: de 0,65 a 0,80 m."),
+        _medida("vao_arcos", "Arcos a cada até", 1.20, 0.30, 1.50, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),), ajuda="NR-12: até 1,50 m."),
+        _medida("vao_barras", "Verticais a cada até", 0.30, 0.10, 0.30, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),), ajuda="NR-12: até 0,30 m."),
+        Parametro("h_arco", "Altura do arco", 50.0, "comprimento_armadura", minimo=25.0, maximo=100.0, casas=1, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),), ajuda="Barra chata curvada, em pé."),
+        Parametro("t_arco", "Espessura do arco", 6.35, "comprimento_armadura", minimo=4.75, maximo=12.7, casas=2, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
+        Parametro("l_vertical", "Largura da vertical", 38.0, "comprimento_armadura", minimo=25.0, maximo=100.0, casas=1, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
+        Parametro("t_vertical", "Espessura da vertical", 6.35, "comprimento_armadura", minimo=4.75, maximo=12.7, casas=2, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
+        _perfil("montante", "Montantes", "TR 60 × 40 × 3,00"), _perfil("degrau", "Degraus", "TC 33,70 × 3,00"),
+        _perfil("braco", "Braços da fixação", "TQ 50 × 3,00"),
+        Parametro("fixacao", "Fixada", NA_PAREDE, opcoes=(NA_PAREDE, NO_PERFIL), grupo="Fixação",
+                  ajuda="No perfil: nas vigas e longarinas atrás dela e, onde faltam, no pilar, com uma travessa."),
+        _medida("vao_fixacao", "Fixações a cada até", 2.0, 0.50, 3.0, grupo="Fixação"),
+        Parametro("parede", "Parede de", CONCRETO, opcoes=(CONCRETO, ALVENARIA), grupo="Fixação", se=(("fixacao", (NA_PAREDE,)),),
+                  ajuda="Na alvenaria os chumbadores ficam sem verificação: dependem do bloco e do produto."),
+        Parametro("fck", "fck da parede", 25.0, "resistencia", minimo=20.0, maximo=90.0, casas=0, grupo="Fixação", se=(("fixacao", (NA_PAREDE,)), ("parede", (CONCRETO,)))),
+        _medida("t_parede", "Espessura da parede", 0.20, 0.10, 2.0, grupo="Fixação", se=(("fixacao", (NA_PAREDE,)), ("parede", (CONCRETO,)))),
+        Parametro("prender", "Presa ao perfil", PARAFUSADO, opcoes=(PARAFUSADO, SOLDADO), grupo="Fixação", se=(("fixacao", (NO_PERFIL,)),),
+                  ajuda="Nos tubos e onde a placa não cabe, vai soldada."),
+        _perfil("travessa", "Travessa no pilar", "U 100 × 50 × 3,00", se=(("fixacao", (NO_PERFIL,)),)),
+        Parametro("pe", "Pé", CHUMBADO, opcoes=(CHUMBADO, SEM_CHAPA), grupo="Fixação"),
+        _medida("folga_pe", "Folga até o piso", 0.05, 0.0, 0.30, grupo="Fixação", se=(("pe", (SEM_CHAPA,)),)),
+        Parametro("t_placa", "Placas", 9.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Fixação"),
+        Parametro("diametro", "Parafusos e chumbadores", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Fixação"),
+        Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
+        Parametro("pessoa", "Peso no degrau", 2.5, "forca", grupo="Verificação", minimo=1.5, maximo=10.0, casas=2,
+                  ajuda="Uma pessoa com ferramentas, num degrau qualquer. NBR 6120: 2,5 kN no degrau isolado de escada.")),
 }
 
 
@@ -345,6 +385,7 @@ class _Barras(dict):
         self.feito = None                     # AS.5: chapas, parafusos, soldas e cortes (`ligacoes_metalicas.Feito`), com as chaves das barras
         self.resumo = ""                      # para o painel
         self.avisos: list[str] = []
+        self.apoios: list[str] | None = None  # AS.10: os perfis que a macro achou sozinha, um por fixação; ficam em `ConjuntoMetalico.base`
 
     def por(self, chave: str, a, b, perfil: str, funcao: str, articulada: tuple[bool, bool] = (True, True), altura=None, **k) -> None:
         a, b = (tuple(round(c, 6) + 0.0 for c in p) for p in (a, b))
@@ -837,6 +878,12 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         if conjunto.tipo == ESCADA:
             from estructo.modelo import macros_escada as me
             return me.escada(conjunto, v, edificio)
+        if conjunto.tipo == MARINHEIRO:
+            from estructo.modelo import macros_marinheiro as mm
+            if edificio is not None:                                              # as barras como ficam, e não as que o edifício ainda tem
+                edificio = copy.copy(edificio)
+                edificio.barras_metalicas = list(barras)
+            return mm.escada_marinheiro(conjunto, v, edificio)
         saida = {TESOURA: _tesoura, PILAR: _pilar, VERTICAL: _vertical}[conjunto.tipo](conjunto, v)
     if not saida:
         raise ConjuntoInvalido("nenhuma barra com estes parâmetros")
@@ -958,6 +1005,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
             agora.pop(i, None)
         agora.update((feitas[k].id, feitas[k]) for k in novas)
         c.barras = novas
+        if feitas.apoios is not None:
+            c.base = feitas.apoios
         if feitas.feito is not None:                                            # AS.5: as peças que não são barra
             for x, y in zip(entradas, lm.diferenca_das_pecas(listas, contas, c, feitas.feito, novas)):
                 x.extend(y)
@@ -965,7 +1014,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
     try:
         conjunto.parametros = conferir(conjunto.tipo, conjunto.parametros)
         refazer(conjunto)
-        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM):
+        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: (c.tipo == MARINHEIRO, c.tipo in ENCOSTAM)):   # ela se fixa nas longarinas
             if outro.id == conjunto.id:
                 continue
             if outro.tipo in ENCOSTAM:

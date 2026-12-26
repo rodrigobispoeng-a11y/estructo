@@ -117,7 +117,7 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
-        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as da escada e do guarda-corpo."))
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as das escadas e do guarda-corpo."))
     return rr._pagina("".join(corpo))
 
 
@@ -126,7 +126,7 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
           "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
-          "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos"}
+          "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos", "Escada marinheiro": "Escadas marinheiro"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

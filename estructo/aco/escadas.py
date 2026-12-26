@@ -439,7 +439,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     fica sem conferir, para a Central. `portico`: o `Verificador`, de onde saem as forças do pé e do topo e a flexão das vigas de apoio (AS.5c)."""
     from estructo.aco.verificacao_edificio import PerfilVerificado
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    macros = [c for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO)]
+    macros = [c for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO)]
     if not macros:
         return []
     chapas, barras = {c.id: c for c in edificio.chapas_metalicas}, {b.id: b for b in edificio.barras_metalicas}
@@ -447,6 +447,10 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     pecas = {x.id: x for x in (*edificio.chapas_metalicas, *edificio.parafusos_metalicos, *edificio.soldas_metalicas)}
     cortes, saida, faltas = dos_perfis(edificio), [], {}
     for c in macros:
+        if c.tipo == cj.MARINHEIRO:                          # AS.10
+            from estructo.aco import marinheiro
+            saida += marinheiro.verificar(edificio, c, aco_do_perfil, v_, faltas)
+            continue
         if c.tipo == cj.ESCADA:
             feito = _do_degrau(c, chapas, pecas, barras, v_, aco_do_perfil, faltas)
             if feito is not None:

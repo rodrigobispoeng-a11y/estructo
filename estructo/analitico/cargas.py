@@ -55,7 +55,7 @@ from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.barras_metalicas import GUARDA_CORPO
+from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
 
@@ -798,9 +798,13 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                 cargas += pp_secao.viga(pav.id, viga, barras, inst.indice)
             cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), tot, viga.nome, diag,
                                   _eixo_sem_carga_no_rigido(projeto, edificio, barras))
+    dos_guarda_corpos = guarda_corpos.pesos(edificio)
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
+        da_escada = guarda_corpos.nos_lances(edificio, pilar, dos_guarda_corpos.get(pilar.id, 0.0))                    # AS.10
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
+            if q := da_escada.get((prisma.pavimento_id, prisma.ocorrencia)):
+                cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_do_pilar(snap, barras), {(pilar.id, "Permanente"): q}, pilar.nome, diag)
             if pp_secao is not None and barras:                                         # D-2330
                 cargas += pp_secao.pilar(pilar, barras, prisma.ocorrencia)
                 continue
@@ -811,12 +815,14 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     for b in snap.barras:
         if b.origem and b.origem[0].motivo == barras_soltas.MOTIVO:
             soltas[b.origem[0].elemento_id].append(b)
-    dos_guarda_corpos = guarda_corpos.pesos(edificio)
     if fora := guarda_corpos.soltos(edificio):
-        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: guarda-corpo sem apoio conhecido ({len(fora)} barras); o peso fica fora do pórtico. "
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: {fora[0].funcao.lower()} sem apoio conhecido ({len(fora)} barras); o peso fica fora do pórtico. "
                                    "Some-o na carga permanente do apoio", fora[0].id))
+    for macro, q in guarda_corpos.em_parede(edificio):                                           # AS.10 (D-3712)
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{macro.nome}: escada marinheiro presa na parede; os {q:.2f} kN dela ficam fora do pórtico. "
+                                   "Some-os na carga da parede", macro.id))
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
-        if barra.funcao == GUARDA_CORPO:                                                         # AS.5 (D-3633): pesa no apoio
+        if barra.funcao in FORA_DO_PORTICO:                                                         # AS.5 (D-3633): pesa no apoio
             continue
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
         totais[(barra.id, "Permanente")] += dos_guarda_corpos.get(barra.id, 0.0)

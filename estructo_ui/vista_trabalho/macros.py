@@ -16,7 +16,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo"}
+            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
@@ -27,9 +27,10 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.MARINHEIRO: "Numa vista de lado, marque o pé e o topo na face da parede ou do perfil. Na planta, a face e depois o lado de quem sobe.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
-SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO)          # os cortes, as chapas e as cargas delas vivem na macro
+SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO)          # os cortes, as chapas e as cargas delas vivem na macro
 
 
 class _CampoPerfil(QWidget):

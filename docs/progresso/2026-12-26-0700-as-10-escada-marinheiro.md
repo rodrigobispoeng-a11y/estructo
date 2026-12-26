@@ -1,0 +1,11 @@
+## 26/12/2026 — AS.10: escada marinheiro
+
+- Macro «Escada marinheiro» (`estructo/modelo/macros_marinheiro.py`): montantes, degraus, gaiola, pé chumbado e fixação na parede, nas vigas e longarinas ou num
+  pilar com travessa em U. Limites do painel pela NR-12, Anexo III (D-3710). Ela se refaz quando o perfil que a segura muda.
+- Verificação (`estructo/aco/marinheiro.py`): pórtico espacial só dela, com uma pessoa em cada degrau, a mão no alto dos montantes e as cargas de ensaio da
+  gaiola (D-3711 e D-3713). Relatório «Perfis de aço»: grupo «Escadas marinheiro».
+- Peso próprio nos pilares, vigas e barras de apoio; na parede, aviso com o valor (D-3712).
+- Barra chata nas listas com o comprimento desenvolvido, fora do corte de chapa.
+- Comando `metalica.escada_marinheiro` no grupo «Aço» e na vista de trabalho.
+
+Pendências: AS.10b (helicoidal) e AS.10c (força de quem sobe no perfil que segura a escada).

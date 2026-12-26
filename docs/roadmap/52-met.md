@@ -171,6 +171,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.6d Piso metálico: guarda-corpo por cima do piso, em volta das aberturas e nas bordas livres, com o piso recortado só nos montantes (D-3743 a D-3745)
 - [x] AS.6e Piso metálico: abertura poligonal e circular, com o rodapé que acompanha a borda (curvo na circular), o requadro e o guarda-corpo em volta
   do retângulo dela e o raio cotado na prancha (D-3746)
+- [x] AS.6f Piso metálico: encontros das peças. Os grampos de peças vizinhas não se sobrepõem, a peça da ponta não se emenda na última viga (D-3747), a cantoneira
+  da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 

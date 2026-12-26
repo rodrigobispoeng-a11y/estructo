@@ -97,15 +97,19 @@ def _rotulos(calc) -> list[str]:
                   for t in calc.vista._escritos[n][1])
 
 
-def test_modelagem_mostra_o_caso_da_linha_escolhida_e_a_caixa_esconde(calc):
+def test_modelagem_mostra_o_caso_da_linha_escolhida_e_o_botao_esconde(calc):
     assert _rotulos(calc) == ["My = 3,94 tf·m (6,12 na ligação)", "Vz = -6,12 tf"]
     calc.acrescentar_caso()
     calc.casos.item(1, 1).setText("-3,5")
     assert calc.atualizar_previa()
     calc.casos.setCurrentCell(1, 1)
     assert _rotulos(calc) == ["N = -3,50 tf"] and calc.vista._titulo_cargas.GetInput() == "Cargas do caso ELU 2 na seção de corte"
-    calc.ver_cargas.setChecked(False)
+    assert calc.ver_cargas.text() == "Ocultar cargas"
+    calc.ver_cargas.click()
     assert not _rotulos(calc) and calc.vista.cargas == [] and not calc.vista._titulo_cargas.GetVisibility()
+    assert calc.ver_cargas.text() == "Mostrar cargas"
+    calc.ver_cargas.click()
+    assert _rotulos(calc) == ["N = -3,50 tf"]
 
 
 def test_tirar_um_caso_com_erro_na_tabela_nao_mostra_o_que_saiu(calc):

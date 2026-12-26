@@ -717,8 +717,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         cv = QVBoxLayout(caixa)
         cv.setContentsMargins(0, 0, 0, 0)
         cv.addWidget(self.barra_resultados)
-        cv.addWidget(self.vista, 1)
         cv.addWidget(self._barra_das_cargas())
+        cv.addWidget(self.vista, 1)
         lado = QWidget()
         ld = QVBoxLayout(lado)
         ld.setContentsMargins(0, 0, 0, 0)
@@ -728,22 +728,25 @@ class CalculadoraLigacaoMetalica(QWidget):
         return lado
 
     def _barra_das_cargas(self) -> QWidget:
-        """Embaixo do 3D, na modelagem e na verificação: ligar as cargas e a cor de cada tipo."""
-        self.ver_cargas = QCheckBox("Cargas")
+        """Em cima do 3D, na modelagem e na verificação: ligar as cargas e a cor de cada tipo."""
+        self.ver_cargas = QPushButton("Ocultar cargas")
+        self.ver_cargas.setObjectName("botaoEsquema")
+        self.ver_cargas.setCheckable(True)
         self.ver_cargas.setChecked(True)
         self.ver_cargas.setToolTip("Mostra no 3D os esforços do caso, no eixo de cada barra: normal, cortantes, fletores e torsor. "
                                    "Ficam na seção em que a barra foi cortada; o momento lá inclui o do cortante até a ligação, e o da tabela vai entre parênteses. "
                                    "A seta aponta para onde a barra leva a ligação")
-        self.ver_cargas.toggled.connect(lambda *_: self.redesenhar())
+        self.ver_cargas.toggled.connect(lambda sim: (self.ver_cargas.setText("Ocultar cargas" if sim else "Mostrar cargas"), self.redesenhar()))
         self.casos.currentCellChanged.connect(lambda i, _j, antes, _k: self.redesenhar() if i != antes and not self._preenchendo else None)
         self.texto_cargas = QLabel()
         self.texto_cargas.setTextFormat(Qt.TextFormat.RichText)
         w = QWidget()
         linha = QHBoxLayout(w)
-        linha.setContentsMargins(0, 4, 0, 0)
+        linha.setContentsMargins(0, 0, 0, 4)
         linha.setSpacing(12)
         linha.addWidget(self.ver_cargas)
         linha.addWidget(self.texto_cargas, 1)
+        pintar(w, _estilo_dos_botoes)
         return w
 
     def _mostrar_cargas(self, c: lm.ResultadoCaso | None, parcela: float, u: np.ndarray | None, escala: float, cabem: bool) -> None:

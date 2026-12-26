@@ -82,6 +82,9 @@ def main(saida: Path, qual: str) -> None:
         if not c.calcular():
             raise SystemExit(c.erro.text())
         foto("met-13e-verificacao")
+        c.ver_cargas.setChecked(False)
+        foto("met-13e-ocultas")
+        c.ver_cargas.setChecked(True)
         c.exportador.exportar_pdf(str(saida / "met-13e-memorial.pdf"))
         c.ver(cj.VON_MISES)
         c.deformada.setCurrentIndex(c.deformada.findData(cj.AMPLIADA))

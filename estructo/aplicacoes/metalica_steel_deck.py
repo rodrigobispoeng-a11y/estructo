@@ -37,6 +37,7 @@ from estructo.aplicacoes.metalica_folha import (
     _tracejar,
 )
 from estructo.modelo import aberturas_piso as ap
+from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas as mistas
@@ -61,7 +62,7 @@ def areas(edificio, gama: float = 25.0) -> list[al.DaArea]:
 
 def _forma(edificio, x: al.DaArea) -> tuple:
     return (tuple(np.round(x.face.regiao.exterior.coords, 3).ravel()), tuple((a.nome, a.peca(edificio)[0].perfil, round(a.s, 3), round(a.t0, 3), round(a.t1, 3)) for a in [*x.face.donos, *x.face.paralelas]),
-            tuple(x.apoios), round(x.borda, 2), tuple((v.classe, *(round(k, 3) for k in (v.t0, v.t1, v.s0, v.s1))) for v in x.face.domos),
+            tuple(x.apoios), round(x.borda, 2), tuple((v.classe, *(round(k, 3) for k in (v.t0, v.t1, v.s0, v.s1))) for v in x.face.domos), tuple(bv.notas_do_piso(edificio, x.face)),
             tuple(a.peca(edificio)[0].perfil for a in (*x.face.travessas, *x.face.barrotes)))
 
 
@@ -467,6 +468,7 @@ def _notas_dos_vaos(x: al.DaArea, edificio) -> list[str]:
         dos_vaos = {v.id for v in x.face.domos if v.classe == ap.REQUADRO}
         ids = [i for c in edificio.conjuntos_metalicos if c.id in dos_vaos for i in c.barras.values()]
         saida.append(f"{por[ap.REQUADRO]}: requadro de aço montado antes da fôrma, que se fixa nele. {ap.da_ligacao(edificio, ids)}")
+    saida += bv.notas_do_piso(edificio, x.face)
     if x.face.domos and x.apoios:
         saida.append("A barra sobre a viga e a tela que o vão cortar repõem-se dos dois lados dele, com a mesma seção.")
     return saida

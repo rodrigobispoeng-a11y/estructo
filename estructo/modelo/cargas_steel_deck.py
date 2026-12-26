@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from estructo.modelo import aberturas_cobertura as ac
+from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
@@ -180,9 +181,11 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
     cargas, falhas = [], []
     for c, v, faces in horizontais(edificio, falhas):
         if not v["leva_carga"]:
+            cargas += [x for face in faces for x in _das_bordas(edificio, face, falhas)]
             continue
         q = por_area(v, gama)
         for face in faces:
+            cargas += _das_bordas(edificio, face, falhas)
             falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
             for f in faixas(face):
                 junto_do_vao = f.apoios and (f.s0 > 1e-6 or f.s1 < float(face.s[-1]) - 1e-6)                     # AS.9s: sobrou um apoio só entre o vão e a borda
@@ -197,7 +200,17 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
                     de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
                     fator = f.largura / (ate - de)
                     cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))
-    return cargas + ac.cargas_nas_tercas(edificio), falhas
+    return cargas + ac.cargas_nas_tercas(edificio, falhas), falhas
+
+
+def _das_bordas(edificio, face, falhas: list) -> list[CargaDeApoio]:
+    """AS.9u5 (D-4043): a parede e o guarda-corpo em volta dos vãos da face."""
+    saida = []
+    for x in face.domos:
+        cargas, faltam = bv.no_piso(edificio, face, x)
+        saida += cargas
+        falhas += [(x.id, texto) for texto in faltam]
+    return saida
 
 
 def nas_vigas(edificio, pavimento_id: str, ocorrencia: int, gama: float = GAMA) -> list[CargaDeApoio]:

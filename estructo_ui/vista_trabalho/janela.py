@@ -6,6 +6,7 @@ de qualquer tela aberta.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -545,7 +546,19 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     @staticmethod
     def _linhas_do_vao(conjunto, barras) -> list:
         from estructo.modelo import aberturas_piso as ap
-        return [*barras, *(lado for _r, _n, q in ap.cantos(conjunto) for lado in (*zip(q, [*q[1:], q[0]]), (q[0], q[2]), (q[1], q[3])))]
+        from estructo.modelo import bordas_dos_vaos as bv
+        return [*barras, *(lado for _r, _n, q in ap.cantos(conjunto) for lado in (*zip(q, [*q[1:], q[0]]), (q[0], q[2]), (q[1], q[3]), *bv.tracos(q, conjunto.parametros)))]
+
+    def _na_borda_da_cobertura(self, conjunto) -> tuple[list, str]:
+        """AS.9u5: (uma linha ao lado de cada borda com parede ou guarda-corpo, o que há nelas)."""
+        from estructo.modelo import aberturas_cobertura as ac
+        from estructo.modelo import bordas_dos_vaos as bv
+        if not bv.tem(conjunto.parametros):
+            return [], ""
+        edificio = copy.copy(self.edificio)
+        edificio.conjuntos_metalicos = [*(c for c in edificio.conjuntos_metalicos if c.id != conjunto.id), conjunto]
+        vaos = [x for x in ac.do_edificio(edificio) if x.id == conjunto.id]
+        return [t for x in vaos for t in bv.tracos(ac.cantos(x), x.v)], "\n" + bv.texto(bv.da_cobertura(edificio, vaos[0]), vaos[0].v) if vaos else ""
 
     def _atualizar_previa(self) -> None:
         """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""
@@ -572,6 +585,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                         previa, todas, resumo = self._linhas_do_vao(conjunto, previa), None, ap.resumo(self.edificio, conjunto)
                     else:
                         resumo = f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+                        if tipo == cj.ABRIR:
+                            tracos, na_borda = self._na_borda_da_cobertura(conjunto)
+                            previa, resumo = previa + tracos, resumo + ("." if na_borda else "") + na_borda
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)

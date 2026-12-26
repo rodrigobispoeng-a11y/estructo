@@ -6431,6 +6431,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))
         return menu
@@ -6495,6 +6496,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.raise_()
             janela.activateWindow()
         return janela
+
+    def conferir_modelo_de_aco(self):
+        """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
+        janela = self.abrir_nos_e_barras()
+        return janela.abrir_conferencia() if janela is not None else None
 
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""

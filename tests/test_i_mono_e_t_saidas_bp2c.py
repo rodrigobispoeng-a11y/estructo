@@ -234,6 +234,22 @@ def test_cnc_do_i_de_mesas_diferentes_e_perfil_especial():
     assert f.face == "u" and (f.x, f.y, f.d) == pytest.approx((400, 75, 22))
 
 
+def test_forca_na_mesa_do_pilar_vale_a_mesa_mais_fraca():
+    """5.7.2 à mão, na mesa de 12,5 mm: 6,25 × 0,0125² × 345 / 1,10 = 306,3 kN; na de 16 mm seriam 501,8. A força pode chegar a qualquer das duas."""
+    from dataclasses import replace
+
+    from estructo.aco import forcas_localizadas as fl
+    s = sc.secao(MONO)
+    rd = {x.item: x.rd for x in fl.na_tracao(s, A572, 0.0125, 2.0).todos}
+    assert rd["5.7.2"] == pytest.approx(306.3, abs=0.1)
+    cada = [replace(s, b=b, tf=t) for b, t in s.mesas]
+    assert rd["5.7.3"] == pytest.approx(min(fl.escoamento_da_alma(q, A572, 0.0125, 2.0).rd for q in cada))
+    rd = {x.item: x.rd for x in fl.na_compressao(s, A572, 0.0125, 2.0, 9.0, True).todos}
+    assert rd["5.7.4"] == pytest.approx(min(fl.enrugamento_da_alma(q, A572, 0.0125, 2.0).rd for q in cada))
+    lateral = [x.rd for q in cada if (x := fl.flambagem_lateral_da_alma(q, 9.0))]
+    assert lateral and rd["5.7.5"] == pytest.approx(min(lateral))
+
+
 # --- IFC -------------------------------------------------------------------------------------------------------------------
 def test_ifc_leva_as_medidas():
     f = ifcopenshell.file(schema="IFC4")
@@ -283,12 +299,12 @@ def test_o_que_cabe_na_alma_segue_a_biblioteca(biblioteca):  # noqa: F811
     from estructo.aco import biblioteca as bb
     from estructo.aplicacoes import ligacoes_do_portico as lp
     from estructo.modelo import ligacoes_projeto as lgp
-    antes = lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0)
+    antes = lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0)
     assert antes[0], antes[1]                                                # o T de 200 × 150 entra entre as mesas do pilar
     outra = bb.Biblioteca()
     bb.guardar_perfil(outra, bb.PerfilProprio(TS, bb.T_SOLDADO, h=40, b=30, tw=3, tf=3))
     bb.usar(outra)
-    assert lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0) != antes
+    assert lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0) != antes
 
 
 @pytest.mark.parametrize("tipo", [lt.JOELHO, lt.CUMEEIRA])

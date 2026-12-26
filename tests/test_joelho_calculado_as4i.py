@@ -342,5 +342,5 @@ def test_a_lista_le_o_galpao_com_tercas_na_viga_variavel(variavel):
                                  n for n in pf.catalogo() if pf.perfil(n).forma == "2L"), funcao="Contraventamento")]
     t1 = g.e.barras_metalicas[-2]
     achados = {x.pecas: x for x in lp.lugares(g.e)}
-    assert "altura variável" in achados[t1.id, g.V1.id].motivo
+    assert achados[t1.id, g.V1.id].motivo == "o apoio é inclinado"        # desde a AS.4j a altura variável não impede; a viga é que sobe com o telhado
     assert achados[g.V1.id, g.C1.id].calculavel and achados[g.V1.id, g.V2.id].calculavel

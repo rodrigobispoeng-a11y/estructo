@@ -22,6 +22,7 @@ from estructo.modelo import produtos_fechamento as pr
 NAS_PONTAS = 0.05                # m da ponta da peça à carga mais próxima dela
 ENTRE = 1.0                      # m, no máximo, entre duas posições; um número par de partes, quatro ou mais, para uma cair no meio
 ESTACOES = 8                     # por barra, na verificação dos perfis
+NO_PILAR = 0.30                  # m da ponta da viga: mais perto que isto, o apoio é o da ponta
 MOTIVO = "carga_concentrada_piso"
 
 
@@ -59,8 +60,28 @@ def _ao_longo(x0: float, x1: float) -> list[float]:
     return [float(x) for x in np.unique(np.linspace(a, b, max(4, 2 * math.ceil((b - a) / ENTRE / 2 - 1e-9)) + 1).round(6))]
 
 
+def _apoios_do_meio(edificio, a, eixo) -> list[float]:
+    """m, no eixo da viga `a`, dos pilares e das outras vigas que ela cruza: junto deles, de cada lado, a cortante e a reação são as maiores."""
+    from shapely.geometry import LineString, Polygon
+
+    from estructo.geometria.solidos import caixa_do_pilar
+    if a.tipo != "Viga":
+        return []
+    linha = LineString([q[:2] for q in eixo])
+    secoes = [Polygon([c[:2] for c in caixa_do_pilar(q, lance)]) for q in edificio.pilares for lance in q.lances]        # o pilar pode se inserir pelo canto
+    saida = [linha.project(s.centroid) for s in secoes if linha.intersects(s)]
+    for v in next(p for p in edificio.pavimentos if p.id == a.pavimento_id).vigas:
+        outra = LineString([q[:2] for q in v.pontos]) if v.id != a.id and len(v.pontos) > 1 else None
+        if outra is None or not linha.crosses(outra):
+            continue
+        cruzam = linha.intersection(outra)
+        saida += [linha.project(q) for q in getattr(cruzam, "geoms", [cruzam]) if q.geom_type == "Point" and NO_PILAR < outra.project(q) < outra.length - NO_PILAR]
+    return [s for s in {round(s, 4) for s in saida} if NO_PILAR < s < linha.length - NO_PILAR]
+
+
 def posicoes(edificio) -> list[Posicao]:
-    """Onde a força se põe: ao longo de cada viga ou barra sob as áreas. Na peça de duas áreas, vale a maior."""
+    """Onde a força se põe: ao longo de cada viga ou barra sob as áreas, e dos dois lados dos apoios do meio da viga contínua. Na peça de duas áreas,
+    vale a maior."""
     saida: dict[tuple, Posicao] = {}
     for c, v, face in _com_a_carga(edificio):
         comprimento, largura = float(face.s[-1]), float(face.regiao.bounds[2])
@@ -75,7 +96,9 @@ def posicoes(edificio) -> list[Posicao]:
             trechos.append((a, a.t0, a.t1, 1.0 + max(0.0, livre - v["contato_traves"] / 2) / min(outros) if outros else 1.0))
         for a, de, ate, k in trechos:
             peca, eixo = a.peca(edificio)
-            for x in _ao_longo(*a.no_eixo(de, ate)):
+            x0, x1 = a.no_eixo(de, ate)
+            nos_apoios = [x for s in _apoios_do_meio(edificio, a, eixo) for x in (s - NAS_PONTAS, s + NAS_PONTAS) if x0 < x < x1]
+            for x in sorted({*_ao_longo(x0, x1), *(round(x, 6) for x in nos_apoios)}):
                 p = Posicao(c.nome, a.id, a.nome, a.ocorrencia, x, _no_eixo(eixo, x), v["carga_concentrada"] * k)
                 chave = a.tipo, a.id, a.ocorrencia, round(x, 2)
                 if chave not in saida or saida[chave].forca < p.forca:
@@ -312,8 +335,31 @@ class NasVigas:
         return self._postos[id(snap)][1]
 
     def diagramas(self, diagramas, viga_id: str, ocorrencia: int, eixo, fatores_: dict[str, float]) -> tuple:
-        """Os diagramas a mais da viga: cada um dos `diagramas` com sobrecarga, com cada posição que está nela ou que dá um extremo de momento,
-        cortante, torção ou reação em alguma estação."""
+        """Os diagramas a mais da viga: cada um dos `diagramas` com sobrecarga, com cada posição que `pedem`."""
+        da_forca, m, v, t, pedem = self._que_pedem(viga_id, ocorrencia, eixo)
+        saida = []
+        for d in diagramas:
+            f = fatores_.get(_sem_variante(d.nome), 0.0)
+            if not f:
+                continue
+            if len(d.x) != m.shape[1]:
+                raise ValueError(f"{viga_id}: o diagrama {d.nome} não tem as estações da carga concentrada")
+            for i in pedem:
+                saida.append(replace(d, nome=f"{d.nome} com {self.nomes[da_forca[i].nome]}", m=tuple((np.array(d.m) + f * m[i]).tolist()),
+                                     v=tuple((np.array(d.v) + f * v[i]).tolist()), t=tuple((np.array(d.t) + f * t[i]).tolist())))
+        return tuple(saida)
+
+    def so_a_forca(self, edificio, pavimento_id: str, viga_id: str, eixo) -> tuple:
+        """Os diagramas da força sozinha, característica, nas mesmas posições: para as cargas da viga protendida (D-4224)."""
+        saida = []
+        for k in [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]:
+            da_forca, *_mvt, pedem = self._que_pedem(viga_id, k, eixo)
+            saida += [replace(da_forca[i], nome=self.nomes[da_forca[i].nome]) for i in pedem]
+        return tuple(saida)
+
+    def _que_pedem(self, viga_id: str, ocorrencia: int, eixo) -> tuple:
+        """(os diagramas da viga em todas as posições; m, v e t deles; os índices das posições que estão nela ou que dão um extremo de momento, cortante,
+        torção ou reação em alguma estação)."""
         from estructo.vigas import leitura as lt
         da_forca = lt.esforco_do_solver(self.snap, self.resultados, self.unitarias, viga_id, tipo=lt.PORTICO, ocorrencia=ocorrencia, eixo=eixo).diagramas
         m, v, t = (np.array([getattr(d, serie) for d in da_forca]) for serie in "mvt")
@@ -323,17 +369,7 @@ class NasVigas:
             for x in (conta, -conta):
                 quem = x.argmax(axis=0)
                 pedem.update(int(i) for i, maior in zip(quem, x.max(axis=0)) if maior > DESPREZIVEL)
-        saida = []
-        for d in diagramas:
-            f = fatores_.get(_sem_variante(d.nome), 0.0)
-            if not f:
-                continue
-            if len(d.x) != m.shape[1]:
-                raise ValueError(f"{viga_id}: o diagrama {d.nome} não tem as estações da carga concentrada")
-            for i in sorted(pedem):
-                saida.append(replace(d, nome=f"{d.nome} com {self.nomes[da_forca[i].nome]}", m=tuple((np.array(d.m) + f * m[i]).tolist()),
-                                     v=tuple((np.array(d.v) + f * v[i]).tolist()), t=tuple((np.array(d.t) + f * t[i]).tolist())))
-        return tuple(saida)
+        return da_forca, m, v, t, sorted(pedem)
 
 
 def nas_vigas(edificio, portico) -> NasVigas | None:
@@ -418,7 +454,7 @@ def na_interacao(edificio, m: Movel, nas: NasVigas, combs) -> tuple[dict[str, tu
 
 def quem_nao_recebe(projeto, edificio) -> list[tuple[str, str]]:
     """[(id da macro, aviso)]: as peças que se dimensionam sem a carga concentrada. Ela está na verificação dos perfis de aço, nos pilares e nas vigas
-    de concreto, nas sapatas, nos blocos, nas brocas, no radier, nos tubulões e na interação solo-estrutura, fora dos casos do pórtico."""
+    de concreto, armadas ou protendidas, nos consolos, nas sapatas, nos blocos, nas brocas, no radier, nos tubulões e na interação solo-estrutura, fora dos casos do pórtico."""
     from estructo.modelo import barras_de_aco as ba
     from estructo.modelo import elementos as el
     from estructo.unidades import formatar_numero as num
@@ -433,9 +469,9 @@ def quem_nao_recebe(projeto, edificio) -> list[tuple[str, str]]:
     consolos = [c for p in edificio.pavimentos for c in p.consolos]
     saida = []
     for ident, (nome, forca) in por_macro.items():
-        pecas = ([f"nas vigas protendidas ({ba._nomes(com_cabos)})"] if com_cabos else []) + \
+        pecas = ([f"nas vigas protendidas ({ba._nomes(com_cabos)})"] if com_cabos and not pelo_portico else []) + \
             ([f"{'na flecha e na fissuração das' if pelo_portico else 'nas'} vigas de concreto ({ba._nomes(armadas)})"] if armadas else []) + \
-            ([f"nos consolos ({ba._nomes(consolos)})"] if consolos else []) + ["na planta de cargas"]
+            ([f"nos consolos ({ba._nomes(consolos)})"] if consolos and not pelo_portico else []) + ["na planta de cargas"]
         onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
         saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
     return saida

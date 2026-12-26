@@ -78,6 +78,8 @@ class DetalhamentoMetalico:
     pecas: list[PecaDetalhada] = field(default_factory=list)
     parafusos: list[ParafusoDetalhado] = field(default_factory=list)
     assinaturas: dict[str, str] = field(default_factory=dict)             # id do elemento → como ele estava no modelo ao detalhar
+    aposentadas: list[str] = field(default_factory=list)                  # AS.2d: marcas de revisões anteriores do arquivo, que não se dão a outra peça
+    subiu: float = 0.0                                  # m: a cota do zero do arquivo no edifício (AS.2d)
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 
@@ -120,6 +122,8 @@ def assinatura(edificio, elemento) -> str:
     else:
         cota = next((p.cota for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)), 0.0)
         dados = (elemento.perfil, [tuple(round(c, 3) for c in p) for p in elemento.pontos], round(cota - elemento.dfs, 3), elemento.alinhamento)
+        if elemento.dfs_fim is not None:                 # só na inclinada: a assinatura guardada das horizontais é a de sempre
+            dados = (*dados, round(cota - elemento.dfs_fim, 3))
     return repr(dados)
 
 

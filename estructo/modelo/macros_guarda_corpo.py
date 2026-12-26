@@ -25,8 +25,9 @@ SOBRE_O_PISO = 0.010                     # m, do piso ao rodapé
 LONGE_DA_PONTA = 0.09                    # m, do fim do aço ao montante, para a placa caber
 LONGE_DO_JOELHO = 0.12                   # m
 LIVRE_DO_CORRIMAO = 0.040                # m, do montante ao corrimão mais baixo (NBR 9050, 6.9)
+FORA_DA_MESA = 0.005                     # m, o que o montante pode sobrar para fora da mesa do apoio
 ALEM_DO_POSTE = 0.05                     # m, em planta
-ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE, CHAPA_DO_SUPORTE = 45.0, 20.0, 6.35                 # mm, do L que segura o corrimão mais baixo
+ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE, CHAPA_DO_SUPORTE = 45.0, 25.0, 6.35                 # mm, do L que segura o corrimão mais baixo
 ALTURA_DA_DE_BAIXO = 0.05                # m, do rodapé (ou do piso) ao eixo da travessa de baixo dos balaústres
 
 
@@ -267,6 +268,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     postes = q.montantes(v)
     topo, poste, fino = (perfil(v[k]) for k in ("corrimao", "montante", "travessa"))
     d_topo, meio_poste, d_fino = topo.h / 1000, poste.b / 2000, fino.h / 1000
+    meio_poste_h = poste.h / 2000
     eixo_do_topo = v["altura"] - d_topo / 2
     if v["altura"] - d_topo < v["rodape"] / 1000 + 0.10:
         raise ConjuntoInvalido("o guarda-corpo é baixo demais para o rodapé")
@@ -326,6 +328,8 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         x, z_apoio, m_apoio = q.apoio(s)
         z, m = q.trecho(s)
         alto = z + m * s + eixo_do_topo
+        if abs(v["desvio"]) + meio_poste_h > x.largura / 2 + FORA_DA_MESA:
+            raise ConjuntoInvalido("o montante não assenta no apoio: diminua o afastamento do eixo ou o perfil dele")
         chapa = not x.perfil or v["fixacao"] == cj.COM_PLACA
         t = v["t_placa"] / 1000 if chapa else 0.0
         cos = 1.0 / math.hypot(1.0, m_apoio)
@@ -444,10 +448,13 @@ def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: floa
         fora = p.b / 4 if p.forma == "I" else 0.0             # no I, ao lado da alma
         if (p.b / 2 - fora if fora else p.b / 2 - p.tw) < d:
             raise ConjuntoInvalido(f"a mesa do {x.perfil} é estreita para o parafuso")
+        no_perfil = abs(1000 * v["desvio"] + q.lado * fora)                      # do meio da mesa
+        if no_perfil + d > p.b / 2 or p.forma == "I" and no_perfil - p.tw / 2 < d or p.forma != "I" and no_perfil + d > p.b / 2 - p.tw:
+            raise ConjuntoInvalido("com esse afastamento do eixo o parafuso não cabe na mesa do apoio")
         furos = [(i * (ao_longo - borda), q.lado * fora) for i in (-1, 1)]
     else:
         larg = 2 * (_acima(poste.h / 2 + d + 10.0) + borda)
-        if larg / 1000 > x.largura + 1e-6:
+        if larg / 1000 + 2 * abs(v["desvio"]) > x.largura + 1e-6:
             raise ConjuntoInvalido("a viga de concreto é estreita para a placa do montante")
         furos = [(i * (ao_longo - borda), j * (larg / 2 - borda)) for i in (-1, 1) for j in (-1, 1)]
     f.chapa(f"{nome}PL{k}", centro, rumo, q.w, [(-ao_longo, -larg / 2), (ao_longo, -larg / 2), (ao_longo, larg / 2), (-ao_longo, larg / 2)], t, v["aco"])

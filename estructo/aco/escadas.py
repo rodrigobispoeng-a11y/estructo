@@ -51,7 +51,7 @@ def _conferidas(lista, combinacao: str) -> list[Verificacao]:
     return [Verificacao(x.titulo, x.sd, x.rd, x.unidade, x.aproveitamento, combinacao, "", None, x.item, x.passos) for x in lista]
 
 
-def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao, permanente, aco_do_perfil) -> list[Verificacao]:
+def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao, permanente, aco_do_perfil, faltas) -> list[Verificacao]:
     """A ligação numa ponta: a força concentrada junto da longarina, na borda da frente do piso, ou a carga distribuída."""
     longarina = next((barras[i] for k, i in c.barras.items() if k[0] == "L" and i in barras), None)
     if longarina is None:
@@ -59,6 +59,9 @@ def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao
     s, aco, casos = secao(longarina.perfil), buscar_aco(v["aco"]), []
     lateral, grupo = chapas.get(c.criadas.get(chave + "E")), grupos.get(c.criadas.get("PE" + chave[2:]))
     furos, borda = None, 0.0
+    if v["prender"] == cj.PARAFUSADO and (lateral is None or grupo is None):
+        faltas.setdefault(("Escada metálica", "ligação do degrau; a chapa lateral ou os parafusos não estão no modelo"), []).append(c.nome)
+        return []
     if lateral is not None and grupo is not None:
         def na_chapa(p):
             return [1000 * sum((a - b) * e for a, b, e in zip(p, lateral.origem, eixo)) for eixo in (lateral.u, lateral.v)]
@@ -72,7 +75,7 @@ def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao
     return casos
 
 
-def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil) -> tuple | None:
+def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | None:
     """O degrau comum da escada: o segundo, que não tem o canto recortado."""
     from estructo.modelo.macros_escada import _frente
     v = cj.conferir(cj.ESCADA, c.parametros)
@@ -98,7 +101,7 @@ def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil) -> tuple | None:
         casos.append(Verificacao("Flexão do degrau", md, rd, "kN·m", md / rd, nome, "", vao / 2, "5.4.2", (*passos, ba.Passo("fy", aco.fy, "MPa"))))
         casos.append(Verificacao("Flecha do degrau", flecha, 1000 * vao / v_["flecha_viga"], "mm", flecha * v_["flecha_viga"] / (1000 * vao), nome, "", vao / 2, "Tabela B.1"))
     casos += _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao,
-                              (v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * fixa) * vao / 2, aco_do_perfil)
+                              (v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * fixa) * vao / 2, aco_do_perfil, faltas)
     return piso, chave, vao, aco, casos
 
 
@@ -140,9 +143,9 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             leva = meios[k] + meios[k + 1]
             if pior is None or leva * braco > pior[1] * pior[2]:
                 pior = (b, leva, braco)
-            if apoios:                                       # a base se confere em cada tipo de apoio
+            if apoios:                                       # a base se confere em cada tipo de apoio; no concreto, onde a borda muda, em todos
                 x = le.apoio_do_montante(apoios, np.array(b.inicio, float))
-                tipo = x.perfil or (x.id, k in (0, len(lista) - 1))
+                tipo = (x.perfil, bool(x.lado)) if x.perfil else b.id
                 if tipo not in por_apoio or leva * braco > por_apoio[tipo][1] * por_apoio[tipo][2]:
                     por_apoio[tipo] = (b, leva, braco, x)
         if vaos and max(vaos) > vao:
@@ -156,8 +159,8 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
         for b, leva, braco, x in por_apoio.values():
             feitas, falta = le.do_montante(edificio, c, v, chave_da[b.id], b, x, gama * h * leva * braco, gama * h * leva, leva, pecas, aco_do_perfil, gama)
             bases += _conferidas(feitas, "Força horizontal")
-            if falta:
-                faltas.setdefault(falta, []).append(c.nome)
+            for texto in falta:
+                faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
         *antes, casos, motivo = saida[-1]
         saida[-1] = (*antes, _piores([*casos, *bases]), motivo)
     corrimao = next((b for k, b in minhas.items() if e_corrimao(k) and k.rpartition("CM")[0] == do_vao), None)
@@ -192,7 +195,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     cortes, saida, faltas = dos_perfis(edificio), [], {}
     for c in macros:
         if c.tipo == cj.ESCADA:
-            feito = _do_degrau(c, chapas, pecas, barras, v_, aco_do_perfil)
+            feito = _do_degrau(c, chapas, pecas, barras, v_, aco_do_perfil, faltas)
             if feito is not None:
                 piso, chave, vao, aco, casos = feito
                 saida.append(PerfilVerificado(piso.id, f"{c.nome}-{chave}", DEGRAU, piso.descricao if piso.grade else f"Chapa {piso.descricao}", aco.nome, vao, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
@@ -204,7 +207,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     return saida
 
 
-def _sem_conferir(macros, faltas: dict[str, list[str]]) -> list[str]:
+def _sem_conferir(macros, faltas: dict[tuple[str, str], list[str]]) -> list[str]:
     def nomes(lista):
         return ", ".join(sorted(dict.fromkeys(lista)))
     saida = []
@@ -212,4 +215,4 @@ def _sem_conferir(macros, faltas: dict[str, list[str]]) -> list[str]:
         saida.append(f"Escada metálica ({nomes(pe_e_topo)}): a placa do pé e a ligação do topo não são verificadas. Confira-as na calculadora «Ligação metálica».")
     if guarda := [c.nome for c in macros if c.tipo == cj.GUARDA_CORPO and cj.conferir(cj.GUARDA_CORPO, c.parametros)["horizontal"] > 0.0]:
         saida.append(f"Guarda-corpo ({nomes(guarda)}): a torção que a força no corrimão causa na viga ou na longarina de apoio não é calculada.")
-    return saida + [f"Guarda-corpo ({nomes(quem)}): sem verificação da base do montante; {falta}." for falta, quem in faltas.items()]
+    return saida + [f"{peca} ({nomes(quem)}): sem verificação da {falta}." for (peca, falta), quem in faltas.items()]

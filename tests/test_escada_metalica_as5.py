@@ -498,8 +498,12 @@ def test_base_do_montante_em_mesa_de_i_a_mao():
     assert p == pytest.approx(48.59 + 46.65, abs=0.01) and max(25 * b / 15, 40 * b / 25) < 1.75 * b
     assert itens["Flexão da placa do montante"].sd == pytest.approx(ft)
     assert itens["Flexão da placa do montante"].rd == pytest.approx(12.5 ** 2 * p * 400 / (4 * (b - 6.35) * 1.10) / 1000)
-    # mesa de 9,7 com a alma de 5,8: b = 40 − 2,9 = 37,1; de um lado meio caminho até o outro parafuso, 50; do outro 1,75 · 37,1 = 64,9
-    assert itens["Flexão da mesa do apoio"].rd == pytest.approx(9.7 ** 2 * (50 + 1.75 * 37.1) * 450 / (4 * (37.1 - 6.35) * 1.10) / 1000)
+    # mesa de 9,7 com a alma de 5,8, 30,77 kN em cada aba. Tração: 37,1 − 6,35 = 30,75 mm em 100 + 3,5 · 37,1 = 229,9 de mesa → 4,116 N·m/mm.
+    # Compressão: 25 − 2,9 = 22,1 mm em 75 + 3,5 · 22,1 = 152,4 → 4,463: é a que governa
+    assert 30.75 / (100 + 3.5 * 37.1) < 22.1 / (75 + 3.5 * 22.1)
+    mesa = itens["Flexão da mesa do apoio"]
+    assert mesa.sd == pytest.approx(2 * ft * 22.1 / 1000)
+    assert mesa.rd == pytest.approx(9.7 ** 2 * (75 + 3.5 * 22.1) * 450 / (4 * 1.10) / 1e6)
 
 
 def test_solda_e_mesa_do_montante_soldado_a_mao():
@@ -514,9 +518,9 @@ def test_solda_e_mesa_do_montante_soldado_a_mao():
     assert c.sd == pytest.approx(math.hypot(4e6 / math.pi / 42.2 ** 2, 2000 / math.pi / 42.2))
     # U 8": a parede de fora do tubo fica a 28,7 + 25 − 5,59 = 48,11 mm da alma: F = 40 kN em 50 + 3,5 · 48,11 de mesa de 9,5
     u = secao('U 8" × 17,10')
-    c = le.mesa_soldada(2.0, secao("TQ 50 × 3,00"), u, aco("ASTM A36"))
+    c = le.mesa(2.0, (-25.0, 50.0), (25.0, 50.0), 0.0, u, 0.0, True, aco("ASTM A36"))
     a = 28.7 + 25 - 5.59
-    assert c.sd == pytest.approx(40.0) and c.rd == pytest.approx(9.5 ** 2 * (50 + 3.5 * a) * 400 / (4 * a * 1.10) / 1000, rel=2e-3)
+    assert c.sd == pytest.approx(0.040 * a, rel=1e-3) and c.rd == pytest.approx(9.5 ** 2 * (50 + 3.5 * a) * 400 / (4 * 1.10) / 1e6, rel=2e-3)
     assert not c.ok
 
 
@@ -607,3 +611,85 @@ def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
     topos = [x.fim for k, x in sorted(_das(e, g).items(), key=lambda t: t[1].inicio[1]) if mg.e_montante(k)]
     vaos = [math.dist(a, b) for a, b in zip(topos, topos[1:])]
     assert max(vaos) <= 1.2 + 1e-6 and max(vaos) > 0.9
+
+
+def test_mesa_do_u_com_placa_leva_o_momento_inteiro():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    from estructo.aco.secoes import secao
+    # tração no meio da mesa e compressão na ponta, as duas do mesmo lado da alma: por equilíbrio, a raiz leva os 1,85 kN·m
+    itens = {c.titulo: c for c in le.placa_no_aco(1.85, 1.7, [(-50.0, 0.0), (50.0, 0.0)], (75.0, 27.5), 12.5, '1/2"', secao("TQ 50 × 3,00"), aco("ASTM A36"),
+                                                  secao('U 8" × 17,10'), aco("ASTM A36"), 0.0, True)}
+    c = itens["Flexão da mesa do apoio"]
+    assert c.sd == pytest.approx(1.85)
+    # a compressão, de 50 + 2 · 12,5 = 75 mm pela placa, a 48,11 da alma
+    assert c.rd == pytest.approx(9.5 ** 2 * (75 + 3.5 * 48.11) * 400 / (4 * 1.10) / 1e6, rel=2e-3)
+
+
+def test_montante_afastado_do_eixo_da_viga():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+
+    def mesa_com(desvio, **v):
+        _p, e = _com_viga()
+        _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], desvio=desvio, **v)
+        r = ed.verificar(e, lambda _n: aco("ASTM A572 Gr. 50"))[0]
+        return next(x for x in r.verificacoes if x.nome == "Flexão da mesa do apoio")
+    # soldado: a 40 mm do eixo as duas paredes ficam na mesma aba (15 e 65 mm; alma de 5,8), que leva o momento inteiro
+    m = mesa_com(0.040, fixacao=cj.EM_CIMA)
+    pe = 1.5 * 1.0 * (1.10 - 0.0211) * 11.70 / 10
+    assert m.solicitante == pytest.approx(pe, rel=1e-3)
+    assert mesa_com(0.0, fixacao=cj.EM_CIMA).solicitante < 0.6 * pe
+    assert mesa_com(-0.040, fixacao=cj.EM_CIMA).solicitante == pytest.approx(pe, rel=1e-3)
+    # parafuso sobre a alma, e montante fora da mesa: a macro recusa
+    for desvio in (0.040, -0.040, 0.30):
+        with pytest.raises(cm.ComandoRecusado):
+            mesa_com(desvio)
+
+
+@pytest.mark.parametrize("livre", [0, 1])
+def test_a_ponta_livre_da_viga_de_concreto_e_borda_dos_dois_lados(livre):
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga(perfil="")
+    e.pavimentos[-1].vigas.clear()
+    # em y = −5, longe dos pilares: uma ponta em cima de um pilar posto ali, a outra livre
+    xs = (0.0, 12.0)
+    pilar = copy.deepcopy(e.pilares[0])
+    pilar.id, pilar.nome, pilar.x, pilar.y = "px", "PX", xs[1 - livre], -5.0
+    e.pilares.append(pilar)
+    viga = el.Viga(nome="V9", pontos=[(xs[0], -5.0), (xs[1], -5.0)], apoios=[pilar.id], b=0.30)
+    e.pavimentos[-1].vigas.append(viga)
+    _por(e, cj.GUARDA_CORPO, base=[viga.id], ponta=0.10, horizontal=0.4)
+    r = ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"))[0]
+    # o furo da ponta fica a menos de 55 mm, o mínimo do catálogo do M12
+    assert any("distância à face" in v.nome and not v.ok for v in r.verificacoes)
+
+
+def test_suporte_do_corrimao_a_mao():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    # 1,8 kN no eixo do tubo, a 21,1 + 45 − 12,5 = 53,6 mm do eixo do trecho deitado; chapa de 25 × 6,35: Z = 992 mm³
+    solda, chapa = le.suporte_do_corrimao(1.8, 53.6, 25.0, 6.35, aco("ASTM A36"), 3.0, 485.0)
+    assert chapa.sd == pytest.approx(0.09648) and chapa.rd == pytest.approx(992.2 * 250 / 1.10 / 1e6, rel=1e-3)
+    assert solda.sd == pytest.approx(1800 * 53.6 / (6.35 * 25 + 25 ** 2 / 3) + 1800 / 62.7)
+
+
+def test_o_que_falta_no_modelo_e_avisado():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga()
+    c = _escada(e)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+
+    def avisos():
+        saida = []
+        ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"), avisos=saida)
+        return [x for x in saida if "sem verificação" in x]
+    assert avisos() == []
+    presos = {g.criadas[k] for k in g.criadas if k.startswith("PM")} | {c.criadas["PE2"]}
+    e.parafusos_metalicos = [x for x in e.parafusos_metalicos if x.id not in presos]
+    assert len(avisos()) == 2
+    soldas = {g.criadas[k] for k in g.criadas if k.startswith("SM")}
+    e.soldas_metalicas = [x for x in e.soldas_metalicas if x.id not in soldas]
+    assert any("solda do montante" in x for x in avisos())

@@ -11,16 +11,17 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
+from estructo.aco.ligacao_portico import Portico
 from estructo.aco.materiais import aco as buscar_aco
-from estructo.aco.secoes import secao
+from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico")
 
 
-def barra(nome: str, perfil: str, aco: str) -> lt.Barra:
+def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
     a = buscar_aco(aco)
-    return lt.Barra(nome, secao(perfil), Aco(a.nome, a.fy, a.fu))
+    return lt.barra_do_perfil(nome, perfil, Aco(a.nome, a.fy, a.fu), ponta, comprimento, altura)
 
 
 def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
@@ -29,7 +30,10 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         raise LigacaoInvalida("o nó de treliça ainda não se guarda no projeto")
 
     def das(b):
-        return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome} if b is not None else None
+        if b is None:
+            return None
+        return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome, **({"ponta": b.ponta, "comprimento": b.comprimento} if b.comprimento else {}),
+                **({"altura": round(1000 * b.secao.h, 2)} if b.comprimento and abs(b.secao.h - na_altura(b.secao.nome, float(b.ponta)).h) > 5e-5 else {})}
 
     def dos(f):
         return {"d": f.d, "classe": f.classe, "folga": f.folga, "atrito": f.atrito, "posicoes": [list(q) for q in f.posicoes]}
@@ -48,6 +52,9 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    if p.portico is not None:
+        q = p.portico
+        d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
     if p.outra is not None:
         d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
     return d
@@ -58,7 +65,7 @@ def ler(d: dict) -> lt.Parametros:
     v = {k: x for k, x in d.items() if k in conhecidos and k not in ESPECIAIS}
 
     def da(x):
-        return barra(x["nome"], x["perfil"], x["aco"]) if x else None
+        return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0)) if x else None
 
     def dos(x):
         campos = {f.name for f in fields(lt.Furacao)}
@@ -75,6 +82,9 @@ def ler(d: dict) -> lt.Parametros:
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
         if outra := d.get("outra"):
             v["outra"] = replace(ler(outra), vao=outra.get("vao", VAO))
+        if q := d.get("portico"):
+            campos = {f.name for f in fields(Portico)}
+            v["portico"] = Portico(**{**{k: x for k, x in q.items() if k in campos}, "misula_perfil": secao(q["misula_perfil"]) if q.get("misula_perfil") else None})
         return lt.Parametros(**v)
     except (KeyError, StopIteration, TypeError, ValueError) as erro:
         raise LigacaoInvalida(f"a ligação guardada não se lê mais: {erro}") from None

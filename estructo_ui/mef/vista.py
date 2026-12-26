@@ -114,6 +114,7 @@ class VistaMEF(QWidget):
         self._gesto: tuple | None = None                      # (botão, x, y iniciais, x, y últimos, arrastou)
         self._cursor: np.ndarray | None = None
         self._escritos: dict[str, tuple[np.ndarray, list[str]]] = {}      # todos os textos de cada camada
+        self._saem_de: dict[str, np.ndarray] = {}             # por camada de textos fixos, o ponto de que cada um se afasta
         self._arrumado: np.ndarray | None = None              # câmera da última escolha dos textos que cabem
         self._descanso = QTimer(self)
         self._descanso.setSingleShot(True)
@@ -170,7 +171,8 @@ class VistaMEF(QWidget):
 
     def _arrumar_textos(self) -> None:
         """Só ficam os textos que não caem em cima de outro, os maiores valores primeiro; aproximando, aparecem os
-        demais. Os das camadas `TEXTOS_FIXOS` nunca somem: sobem ou descem até um lugar livre."""
+        demais. Os das camadas `TEXTOS_FIXOS` nunca somem: ficam para fora do ponto
+        de `_saem_de`, cabem na largura da janela e sobem ou descem até um lugar livre."""
         self._arrumado = self._matriz()
         w, h = self.janela.GetSize()
         q = 4                                                 # pixels por célula do mapa de ocupação
@@ -190,9 +192,12 @@ class VistaMEF(QWidget):
                 largo = math.ceil(7.2 * len(t[k]) / q)
                 caixa = mapa[i:i + alto, j:j + largo]
                 if nome in self.TEXTOS_FIXOS:
+                    if nome in self._saem_de and self.na_janela(self._saem_de[nome][k])[0, 0] > q * j + 40:
+                        j -= largo
+                    j = max(0, min(j, w // q - largo))
                     passos = sorted(range(max(-8, -(i // (alto + 1))), 9), key=abs)
                     n = next((n for n in passos if not mapa[i + n * (alto + 1):i + n * (alto + 1) + alto, j:j + largo].any()), 0)
-                    p[k] = self._subir(p[k], q * n * (alto + 1))
+                    p[k] = self._mover_na_tela(p[k], q * (j - x[k, 0]), q * n * (alto + 1))
                     mapa[i + n * (alto + 1):i + n * (alto + 1) + alto, j:j + largo] = True
                     fica.append(k)
                 elif not caixa.any():
@@ -200,16 +205,17 @@ class VistaMEF(QWidget):
                     fica.append(k)
             a.GetMapper().SetInputData(cena.poli_textos(p[fica], [t[k] for k in fica]))
 
-    def _subir(self, p: np.ndarray, pixels: float) -> np.ndarray:
-        """O ponto levado para cima na tela."""
-        if not pixels:
+    def _mover_na_tela(self, p: np.ndarray, dx: float, dy: float) -> np.ndarray:
+        """O ponto levado `dx` pixels para a direita e `dy` para cima, na mesma profundidade."""
+        if not dx and not dy:
             return p
         cam = self.ren.GetActiveCamera()
         cam.OrthogonalizeViewUp()
         cima = np.array(cam.GetViewUp())
         passo = 1e-3 * max(cam.GetDistance(), 1e-6)
-        a, b = self.na_janela(np.array([p, p + passo * cima]))
-        return p + cima * passo * pixels / max(float(np.linalg.norm(b - a)), 1e-9)
+        direita = np.cross(np.array(cam.GetDirectionOfProjection()), cima)
+        a, b, c = self.na_janela(np.array([p, p + passo * direita, p + passo * cima]))
+        return p + passo * np.linalg.solve(np.column_stack([b - a, c - a]), (dx, dy)) @ np.array([direita, cima])
 
     def _fatia(self) -> float:
         """Meia espessura da fatia que a vista do plano mostra no modelo 3D (0 = tudo): como nas vistas planas do SAP2000,

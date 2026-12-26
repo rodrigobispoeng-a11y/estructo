@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -146,6 +146,10 @@ class _Obra:
         for i in x.pecas:
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
+            if pf.perfil(self.de[i][0].nome).forma == "2L":
+                raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo not in (lm.BASE, *lm.DE_PORTICO):
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, já existem no modelo a placa de base, o joelho e a cumeeira (D-3504)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -290,7 +294,7 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     from shapely.geometry import Point, Polygon
     p = pf.perfil(q.nome)
     d, furo = _d(v)
-    minima, tubo = lg.borda_minima(d), p.forma in ("TR", "TC")
+    minima, tubo = lg.borda_minima(d), p.forma in pf.FECHADAS
     h, tf = p.h / cos, p.tf / cos
     folgada = _acima(2 * max(minima, 1.5 * d)) if tubo else 15.0
     cima, baixo = (v[c] if v[c] is not None else folgada for c in ("sobra_cima", "sobra_baixo"))
@@ -420,7 +424,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         f.soldar(f"S{s}", viga, [f"CH{s}"], v)
         lugares = [e.p(t, y, z + c) for y, c, _o in furos]
         f.parafusar(f"PF{s}", _a_furar(obra, f, lugares, e.X), -e.X, v)
-        if w.forma in ("TR", "TC"):
+        if w.forma in pf.FECHADAS:
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, *e.corte(t), -e.X)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and (not na_alma or v["atras"]):
@@ -514,7 +518,7 @@ def _viga_soldada(obra: _Obra, v: dict, f: Feito) -> None:
 # --- a chapa simples ----------------------------------------------------------------------------------------------------
 def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     """mm a tirar em cima e embaixo da viga para passar as mesas da que apoia, de 5 em 5 mm, com a folga."""
-    if w.forma == "TC" or w.forma == "TR":
+    if w.forma in pf.FECHADAS:
         return 0.0, 0.0
     z0, z1 = _extensao(e.w, e, e.Z)
     tan, cos = _queda(e)
@@ -804,7 +808,12 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
         raise LigacaoInvalida(f"{obra.nome(ident)} não está a prumo: a placa de base pede um pilar vertical")
     X, Y = q.R[:, 1], q.R[:, 2]
     Z = np.array([0.0, 0.0, 1.0])
-    p, (d, padrao) = pf.perfil(q.nome), _d(v)
+    p, (d, padrao), do_pe = pf.perfil(q.nome), _d(v), _secao_mm(q)
+    if p.alturas:                                            # AS.4e: a placa vê a seção do pé, com o meio no meio dela
+        if np.linalg.norm(pe - _pontas(q)[1][0]) < 1e-9:
+            do_pe = [(1000 * a, 1000 * b) for a, b in q.secao1]
+        baixo, cima = min(b for _a, b in do_pe), max(b for _a, b in do_pe)
+        p, pe, do_pe = replace(p, h=cima - baixo, alturas=()), pe + (baixo + cima) / 2000 * Y, [(a, b - (baixo + cima) / 2) for a, b in do_pe]
     borda = v["borda"] if v["borda"] is not None else max(50.0, _borda(d))
     furo = v["furo"] or padrao
     if furo < d:
@@ -830,7 +839,7 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
     dx, dy = v["desvio_x"], v["desvio_y"]
     furos = [((i - (nx - 1) / 2) * vao_x, (j - (ny - 1) / 2) * vao_y, furo) for j in range(ny) for i in range(nx)
              if i in (0, nx - 1) or j in (0, ny - 1)]
-    secao = Polygon([(a - dx, b - dy) for a, b in _secao_mm(q)])               # do centro da chapa; o tubo, cheio
+    secao = Polygon([(a - dx, b - dy) for a, b in do_pe])                      # do centro da chapa; o tubo, cheio
     contorno = _retangulo(-largura / 2, largura / 2, -comprimento / 2, comprimento / 2, v["chanfro"])
     chapa = Polygon(contorno)
     if not chapa.contains(secao):
@@ -1003,7 +1012,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
         ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
         centro = 1000 * float((p - O) @ N)
-        if forma in ("TR", "TC"):
+        if forma in pf.FECHADAS:
             if not soldada:
                 raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
             barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws), max(ws)), (min(ws), max(ws)), 0, desvio - centro, max(ws) - min(ws)))
@@ -1143,8 +1152,13 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
         f.soldar(f"S{_numero(k)}", ident, feitas, v)
 
 
+def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.ligacoes_portico import fazer
+    fazer(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores}
+            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
@@ -1152,7 +1166,8 @@ def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
     v = lm.conferir(x.tipo, x.parametros)
     minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
     if len(x.pecas) < minimas:
-        raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha as peças da ligação")
+        raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
+                              "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
     f = Feito()
     _DO_TIPO[x.tipo](_Obra(edificio, x), v, f)
     return f
@@ -1191,6 +1206,9 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
             t, o = todas[i]
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
         return [nova(sorted(ids, key=ordem))]
+    if tipo in lm.DE_PORTICO:
+        from estructo.geometria.ligacoes_portico import pares
+        return [nova(p) for p in pares(edificio, tipo, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     saida = []

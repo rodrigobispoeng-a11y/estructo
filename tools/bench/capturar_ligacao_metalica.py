@@ -1,7 +1,7 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
@@ -97,6 +98,57 @@ def main(saida: Path, qual: str) -> None:
         c.atualizar_previa()
         c.vista.enquadrar()
         foto("met-13e-dois-lados")
+    if qual == "variavel":                                  # AS.4e: joelho, cumeeira e base com o I de altura variável
+        from estructo_ui.janelas import perfil_variavel as pv
+        viga, pilar = "IV 400/800 × 200 × 8 × 12,5", "IV 300/800 × 200 × 8 × 12,5"
+        casos = {"joelho": (-40.0, 0.0, -90.0, 0.0, 250.0, 0.0), "cumeeira": (-40.0, 0.0, -10.0, 0.0, -120.0, 0.0), "base": (-300.0, 0.0, 40.0, 0.0, 0.0, 0.0)}
+        for nome, tipo, item in (("joelho", lt.JOELHO, cj.VIGA), ("cumeeira", lt.CUMEEIRA, cj.PORTICO), ("base", lt.BASE, cj.PILAR)):
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            c._por_perfil(c.viga, viga)
+            c._por_perfil(c.pilar, pilar)
+            c.escrever_casos({"ELU 1": casos[nome]})
+            c.atualizar_previa()
+            c.modos.setCurrentIndex(0)
+            c.escolher_item(item)
+            foto(f"as-4e-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            foto(f"as-4e-{nome}-verificacao")
+        j = pv.JanelaPerfilVariavel(viga, c, cj.NOTA_DA_JANELA)
+        j.show()
+        app.processEvents()
+        j.grab().save(str(saida / "as-4e-janela.png"))
+        os._exit(0)
+    if qual == "portico":                                   # MET.14h
+        def escolher(w, dado) -> None:
+            w.setCurrentIndex(w.findData(dado))
+
+        def medir(nome: str, item: str, vista: str = cj.VON_MISES) -> None:
+            c.atualizar_previa()
+            c.escolher_item(item)
+            foto(f"met-14h-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(vista)
+            foto(f"met-14h-{nome}-verificacao")
+            c.modos.setCurrentIndex(0)
+
+        escolher(c.tipo, lt.JOELHO)
+        c.viga.setCurrentText("W 360 × 44,6")
+        c.pilar.setCurrentText("W 360 × 64,0")
+        medir("joelho", cj.MISULA)
+        c.exportador.exportar_pdf(str(saida / "met-14h-memorial.pdf"))
+        escolher(c.posicao_chapa, po.DIAGONAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-diagonal-modelagem")
+        escolher(c.posicao_chapa, po.HORIZONTAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-deitada-modelagem")
+        escolher(c.tipo, lt.CUMEEIRA)
+        medir("cumeeira", cj.PORTICO)
         os._exit(0)
     if qual == "dois_lados":                                # MET.14g
         c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))

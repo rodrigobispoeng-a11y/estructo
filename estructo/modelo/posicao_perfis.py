@@ -292,23 +292,31 @@ def _a_prumo(edificio, x, prismas, sinal: float) -> tuple[float, float]:
     return _ate_a_face(edificio, x, linhas, 0.0, prismas, 1, sinal), 1.0
 
 
-def _ate_o_plano(prisma, a, fora):
+def _dobras(prismas) -> list[tuple[bool, bool]]:
+    """De cada parte, se o começo e o fim dela continuam noutra parte, com outra direção: ali o apoio dobra, e a peça não segue reta."""
+    pontas = [[p.origem + s * p.R[:, 0] for s in (p.s0, p.s1)] for p in prismas]
+    return [tuple(any(abs(p.R[:, 0] @ q.R[:, 0]) < 1.0 - 1e-9 and min(math.dist(ponta, c) for c in de_q) < 1e-6 for q, de_q in zip(prismas, pontas))
+                  for ponta in de_p) for p, de_p in zip(prismas, pontas)]
+
+
+def _ate_o_plano(prisma, a, fora, dobra=(False, False)):
     """A peça que o plano por `a`, de normal `fora`, corta, prolongada até o corte mostrar a seção toda quando ele sai pela ponta dela. A face de
-    cima do apoio inclinado acaba antes ou depois do eixo, e a mesa da barra que está na ponta ainda pega nela."""
+    cima do apoio inclinado acaba antes ou depois do eixo, e a mesa da barra que está na ponta ainda pega nela. A ponta em `dobra` fica como é."""
     from dataclasses import replace
 
     import numpy as np
     n = prisma.R.T @ fora
     onde = np.dot(np.array(a, float) - prisma.origem, fora)
     s = (onde - np.array([*prisma.secao, *prisma.secao1], float) @ n[1:]) / n[0]
-    s0, s1 = min(prisma.s0, float(s.min())), max(prisma.s1, float(s.max()))
+    s0, s1 = prisma.s0 if dobra[0] else min(prisma.s0, float(s.min())), prisma.s1 if dobra[1] else max(prisma.s1, float(s.max()))
+    n0, n1 = prisma.n0 if dobra[0] else None, prisma.n1 if dobra[1] else None
     if (s0, s1) == (prisma.s0, prisma.s1) or s.max() < prisma.s0 or s.min() > prisma.s1:
         return prisma
     if not prisma.secao1:
-        return replace(prisma, s0=s0, s1=s1, n0=None, n1=None)
+        return replace(prisma, s0=s0, s1=s1, n0=n0, n1=n1)
     q0, q1 = np.array(prisma.secao, float), np.array(prisma.secao1, float)
     pontas = [tuple(map(tuple, q0 + (q1 - q0) * (k - prisma.s0) / (prisma.s1 - prisma.s0))) for k in (s0, s1)]
-    return replace(prisma, s0=s0, s1=s1, n0=None, n1=None, secao=pontas[0], secao1=pontas[1])
+    return replace(prisma, s0=s0, s1=s1, n0=n0, n1=n1, secao=pontas[0], secao1=pontas[1])
 
 
 def _envolventes(prismas) -> list:
@@ -370,13 +378,14 @@ def _ate_o_conjunto(edificio, x, linhas, giro: float, prismas, eixo: int, sinal:
     from estructo.modelo import comandos as cm
     chapa = any(c.id == prismas[0].id for c in edificio.chapas_metalicas)
     lados = [np.array(bm.quadro_da_posicao(a, b, giro)[eixo]) * sinal for a, b, *_r in linhas]
+    dobras = _dobras(prismas)
     trechos = []                                                             # de cada linha: os eixos dela e as partes do apoio como ela as vê
     for (a, b, *_r), direcao in zip(linhas, lados):
         ao_longo = np.subtract(b, a) / math.dist(a, b)
         fora = np.cross(direcao, ao_longo)
         # o plano que corre ao longo do apoio pode passar só pela alma: ali quem conta é a caixa do perfil
         corre = [not chapa and abs(fora @ q.R[:, 0]) < 0.2 for q in prismas]
-        inteiras = [q if chapa else _ate_o_plano(q, a, fora) for q, c in zip(prismas, corre) if not c]
+        inteiras = [q if chapa else _ate_o_plano(q, a, fora, d) for q, c, d in zip(prismas, corre, dobras) if not c]
         trechos.append((fora, np.column_stack([ao_longo, fora, direcao]), (*inteiras, *_envolventes([q for q, c in zip(prismas, corre) if c]))))
 
     def cortes(t: float) -> list[tuple]:
@@ -399,7 +408,7 @@ def _ate_o_conjunto(edificio, x, linhas, giro: float, prismas, eixo: int, sinal:
         return not chapa and abs(lados[n] @ q.R[:, 0]) > 0.4 and abs(trechos[n][0] @ q.R[:, 0]) < 0.2
     if not (achados := cortes(0.0)):
         return _ate_a_face(edificio, x, linhas, giro, prismas, eixo, sinal)
-    baixo, t, perto, trecho = min(achados, key=lambda c: (round(max(0.0, c[0], -c[1]), 9), len(linhas) > 1 and atravessa(*c[2:])))
+    baixo, t, perto, trecho = min(achados, key=lambda c: (round(max(0.0, c[0], -c[1]), 9), atravessa(*c[2:])))
     _conferir_apoio(edificio, x, perto, lados[trecho], max(0.0, baixo, -t))
     recusa = f"{x.nome}: a peça de apoio corre na direção escolhida; use outro lado"
     if atravessa(perto, trecho):
@@ -408,9 +417,11 @@ def _ate_o_conjunto(edificio, x, linhas, giro: float, prismas, eixo: int, sinal:
         return [c for c in cortes(t) if c[1] > t + 1e-7 and c[0] < t + ocupa - 1e-7]
     # a parte que ainda fica no caminho empurra a peça; a que está além dela, não
     while achados := no_caminho(t):
-        _de, t, q, n = min(achados, key=lambda c: c[:2])
-        if n != trecho and linhas[n][3] == linhas[trecho][3] and atravessa(q, n):
+        _de, ate, q, n = min(achados, key=lambda c: c[:2])
+        # a parte que sai do apoio para o lado escolhido (o apoio em L) só se vence andando o comprimento dela
+        if atravessa(q, n) and (ate > t + ocupa or n != trecho and linhas[n][3] == linhas[trecho][3]):
             raise cm.ComandoRecusado(recusa)
+        t = ate
     if len(linhas) > 1:                      # o trecho que encurta na dobra ao andar pode ter deixado o canto que o empurrou: volta até tocar
         preso = max((c[1] for c in cortes(t) if t - ocupa < c[1] <= t), default=t)
         if t - preso > 1e-7 and not no_caminho(preso):
@@ -433,8 +444,10 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
         raise cm.ComandoRecusado("selecione as barras ou vigas de aço que vão encostar; o pilar do pavimento não encosta por aqui")
     if presa := next((x.nome for t, x in escolha if not campos_de(edificio, t, x)), None):
         raise cm.ComandoRecusado(f"{presa}: a macro define a posição; solte as barras dela antes")
-    prismas = pa.prismas(edificio, {apoio_id}, inteiras=True)
+    prismas = pa.prismas(edificio, {apoio_id}, inteiras=True, quebradas=True)
     if not prismas:
+        if any(v.id == apoio_id and v.perfil for pav in edificio.pavimentos for v in pav.vigas):
+            raise cm.ComandoRecusado("a viga inclinada de eixo quebrado ainda não serve de apoio")
         raise cm.ComandoRecusado("escolha uma peça de aço como apoio")
     posicao, desloca, valor, sinal = LADOS[lado]
     alterados = []
@@ -442,8 +455,9 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
         a_prumo = 1.0
         if tipo == "BarraMetalica":
             eixo, quartos = 0 if posicao == "pos_plano" else 1, bm.quadro_da_posicao(x.inicio, x.fim, x.angulo)[2]
-            ocupa = max(0.0, folga) + 2 * max(bm.meias_medidas(x.perfil, quartos, k)[eixo] for k in (0.0, 1.0))
-            t = _ate_o_conjunto(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, eixo, sinal, ocupa)
+            meias = [max(m) for m in zip(*(bm.meias_medidas(x.perfil, quartos, k) for k in (0.0, 1.0)))]
+            t = _ate_o_conjunto(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, eixo, sinal, max(0.0, folga) + 2 * meias[eixo],
+                                 0.0 if eixo else meias[1])
         elif posicao == "pos_plano":
             t = _ate_o_conjunto(edificio, x, _linhas_da_viga(edificio, x, True), 0.0, prismas, 0, sinal, max(0.0, folga) + x.b, x.h / 2)
         else:

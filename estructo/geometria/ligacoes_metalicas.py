@@ -200,12 +200,14 @@ class _Obra:
 
 
 def em_frente(b, q, p):
-    """AS.4p: o prisma `q`, um trecho do perfil curvo `b`, como o pedaço reto que toca o arco em frente a `p` e vai até as pontas dele."""
+    """AS.4p: o prisma `q`, um trecho do perfil curvo `b`, como o pedaço reto que toca em frente a `p` o círculo dele, e as pontas do perfil, que o nó pode
+    passar um pouco."""
     from estructo.geometria.solidos_metalicos import eixos_no_arco
     from estructo.modelo.barras_metalicas import arco_montado
     arco = arco_montado(b)
-    s = arco.abscissa(p)
-    a = arco.angulo(s)
+    d = np.array(p, float) - arco.centro
+    a = math.atan2(float(d @ np.array(arco.x)), float(d @ np.array(arco.n)))
+    s = (a - arco.a0) * arco.raio
     return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=-s, s1=arco.comprimento - s, n0=None, n1=None)
 
 
@@ -1276,8 +1278,7 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
     if arco is not None:
         if _dupla(obra.de[principal][0]):
             raise LigacaoInvalida(f"{obra.nome(principal)} é um perfil curvo de duas peças: ele ainda não recebe a chapa de nó (D-3738)")
-        chegam = [min((p for p, _n in _pontas(obra.de[i][0])), key=lambda p: math.dist(p, arco.em(arco.abscissa(p)))) for i in barras]
-        obra.no_ponto(principal, np.mean(chegam, axis=0))
+        obra.no_ponto(principal, _onde_chegam(arco, [[p for p, _n in _pontas(obra.de[i][0])] for i in barras]))
     pontas = []
     for i in barras:
         q = obra.de[i][0]
@@ -1300,7 +1301,7 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
         raise LigacaoInvalida("as barras chegam fora do eixo do perfil que recebe a chapa")
     if arco is not None and abs(float(N @ np.array(arco.fora))) < 0.9998:
         raise LigacaoInvalida(f"as barras não chegam no plano da curva de {obra.nome(principal)}: a chapa de nó fora dele ainda não existe (D-3738)")
-    centro = w.origem + float(np.mean([(p - w.origem) @ a for _i, _q, _k, p, _d, _w in pontas])) * a
+    centro = w.origem if arco is not None else w.origem + float(np.mean([(p - w.origem) @ a for _i, _q, _k, p, _d, _w in pontas])) * a
     # as barras do mesmo lado de todos os perfis dividem uma chapa
     grupos: dict[tuple, list] = {}
     dos_outros = []
@@ -1327,6 +1328,16 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
                 q = min(qs, key=lambda x: _da_reta(x, centro))
                 apoios.append(_Apoio(i, q, g, _uni(q.R[:, 0]), _face_do_apoio(q, _pe(q, centro), g, N, v["desvio"]) + 1000 * float((_pe(q, centro) - centro) @ g)))
         _uma_chapa_de_no(obra, v, f, _numero(k), centro, a, Gs[0], N, apoios, minhas)
+
+
+def _onde_chegam(arco, pontas) -> np.ndarray:
+    """O encontro das barras no perfil curvo. `pontas`: as duas de cada barra; a que tem as duas nele, como um tirante, vale pela mais perto das outras."""
+    def longe(p) -> float:
+        return math.dist(p, arco.em(arco.abscissa(p)))
+    perto = [[p for p in ps_ if longe(p) < min(map(longe, ps_)) + 0.001] for ps_ in pontas]
+    certas = [ps_[0] for ps_ in perto if len(ps_) == 1] or [perto[0][0]]
+    meio = np.mean(certas, axis=0)
+    return np.mean([min(ps_, key=lambda p: math.dist(p, meio)) for ps_ in perto], axis=0)
 
 
 def _borda_da_dupla(obra: _Obra, i: str, w, O, G, N, v: dict) -> float:
@@ -1574,13 +1585,17 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
     casco = MultiPoint([tuple(p) for p in pontos]).convex_hull
     if v["forma"] == lm.RETANGULAR:
         x0, _y0, x1, y1 = casco.bounds
-        y0 = min(y for _x, y in entre[0]) if banzo else min(apoios[0].na_face(x) for x in (x0, (x0 + x1) / 2, x1))
+        no_arco = apoios[0].centro is not None
+        y0 = min(y for _x, y in entre[0]) if banzo else min(y for _x, y in pontos) if no_arco else apoios[0].face
         f.auto.update(largura=_acima(x1 - x0), altura=_acima(y1 - y0))
         largura, altura = v["largura"] or f.auto["largura"], v["altura"] or f.auto["altura"]
         if len(meios) > 1:
             x0 = x0 if meios[1][1][0] > 0 else x1 - largura
         else:
             x0 = (x0 + x1 - largura) / 2
+        if no_arco:                                          # a chapa larga alcança o ponto da face mais longe das barras
+            topo, y0 = y0 + altura, min(apoios[0].na_face(x) for x in (x0, x0 + largura, min(x0 + largura, max(x0, 0.0))))
+            altura = topo - y0
         casco = box(x0, y0, x0 + largura, y0 + altura)
     for ap, g in meios[banzo:]:                              # nada entra nos perfis, fora a chapa entre os dois perfis do banzo
         if ap.centro is not None:

@@ -4,4 +4,6 @@
 - Os nós da tesoura de banzo curvo entram nas ligações do projeto com o ângulo da tangente, e o detalhe calculado vai ao 3D.
 - O perfil curvo sai na vista 3D, no contato das soldas e na conferência do modelo em trechos a até 1 mm do arco.
 - Junta o #2622, que refez a chapa de nó, ao #2645. Teste: `test_chapa_de_no_no_banzo_curvo_as4p.py`, com as distâncias ao centro do arco feitas à mão.
+- Revisão independente: 1ª rodada reprovada (fresta na chapa retangular larga ou assimétrica e nó além da ponta do banzo), corrigida com teste.
+  Capturas por `tools/bench/capturar_as4p.py`, no cartão ao Eng. Rodrigo; espera o ok visual.
 - Pendências: chapa do contraventamento da cobertura no banzo curvo; nó do apoio com o banzo curvo chegando ao pilar.

@@ -677,7 +677,7 @@ class _Montador:
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
         self.pecas_da_vista: list | None = None
-        self.ligadas = dos_perfis(edificio)                                               # MET.28: o que as macros de ligação cortam
+        self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)

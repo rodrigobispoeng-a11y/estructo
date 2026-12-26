@@ -247,3 +247,69 @@ def test_a_conferencia_do_modelo_nao_acusa_as_chapas():
     chapas = {c.id for c in g.e.chapas_metalicas}
     casos = [(c.tipo, c.nomes) if hasattr(c, "nomes") else c for c in cf.conferir(g.e, chapas) if {g.b["BS1"].id, g.b["BI1"].id} & set(c.pecas)]
     assert len(chapas) == 4 and not casos
+
+
+def _no_solto(raio: float, angulos, por_fora: bool = False, **valores):
+    """Um arco de 60° e barras que chegam ao meio dele, a `angulos` graus da normal: (os pontos da chapa, vistos do centro do arco; o raio da face)."""
+    p, e = _galpao()
+    alto = raio * math.cos(math.pi / 6)
+    arco = bm.BarraMetalica("A1", inicio=(-raio / 2, 50.0, alto), fim=(raio / 2, 50.0, alto), perfil=PERFIL_I, funcao="Banzo", flecha=raio - alto)
+    s = 1.0 if por_fora else -1.0
+    barras = [bm.BarraMetalica(f"M{k}", inicio=(0.0, 50.0, raio), fim=(1.5 * math.sin(a), 50.0, raio + s * 1.5 * math.cos(a)), perfil=L2, funcao="Montante")
+              for k, a in enumerate(math.radians(x) for x in angulos)]
+    e.barras_metalicas += [arco, *barras]
+    f = gl.gerar(e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[arco.id, *(b.id for b in barras)], parametros=valores))
+    c, = f.chapas.values()
+    return contorno3d(c)[:, [0, 2]], raio + s * MEIA[PERFIL_I]
+
+
+def _frestas(pontos, face: float, por_fora: bool) -> np.ndarray:
+    """m, da face a cada ponto do trecho da chapa voltado para o banzo: em cada posição, o ponto da borda mais perto dele."""
+    from shapely.geometry import LineString, Polygon
+    chapa_ = Polygon(pontos).buffer(0)
+    x0, _y0, x1, _y1 = chapa_.bounds
+    saida = []
+    for x in np.linspace(x0 + 1e-4, x1 - 1e-4, 41):
+        corte = chapa_.intersection(LineString([(x, 0.0), (x, 10 * face)])).bounds
+        saida.append(math.hypot(x, corte[1]) - face if por_fora else face - math.hypot(x, corte[3]))
+    return np.array(saida)
+
+
+@pytest.mark.parametrize("raio, angulos, por_fora, largura", ((1.5, (-65, 35), False, None), (4.5, (-25, 10, 65), False, None), (12.75, (0,), True, 600.0),
+                                                               (2.0, (0,), True, 400.0), (2.0, (-40, 40), True, 600.0), (12.75, (0,), False, 800.0)))
+def test_a_chapa_retangular_encosta_na_largura_toda(raio, angulos, por_fora, largura):
+    """O retângulo só perde a borda do arco: de lado a lado a fresta fica entre zero e 1 mm."""
+    pontos, face = _no_solto(raio, angulos, por_fora, forma=lgm.RETANGULAR, **({"largura": largura} if largura else {}))
+    d = _frestas(pontos, face, por_fora)
+    assert d.min() > -1e-5 and d.max() < FRESTA + 3e-5
+
+
+@pytest.mark.parametrize("por_fora", (False, True))
+def test_no_um_pouco_alem_da_ponta(por_fora):
+    """O banzo recuado 100 mm: o nó fica no círculo, além da ponta, e a chapa segue o mesmo círculo."""
+    p, e = _galpao()
+    raio, s = 4.0, 1.0 if por_fora else -1.0
+    alto = raio * math.cos(math.pi / 6)
+    arco = bm.BarraMetalica("A1", inicio=(-raio / 2, 50.0, alto), fim=(raio / 2, 50.0, alto), perfil=PERFIL_I, funcao="Banzo", flecha=raio - alto, ponta_inicio=-0.1)
+    para_fora = np.array([-0.5, 0.0, math.cos(math.pi / 6)])
+    b = bm.BarraMetalica("M1", inicio=arco.inicio, fim=tuple(np.array(arco.inicio) + s * 1.5 * para_fora), perfil=L2, funcao="Montante")
+    e.barras_metalicas += [arco, b]
+    f = gl.gerar(e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[arco.id, b.id], parametros={"forma": lgm.RETANGULAR, "largura": 400.0}))
+    c, = f.chapas.values()
+    d = s * (np.hypot(*ao_longo(contorno3d(c))[:, [0, 2]].T) - raio) - MEIA[PERFIL_I]
+    assert -1e-5 < d.min() < 5e-4
+
+
+def test_o_tirante_com_as_duas_pontas_no_arco():
+    """Junto de um montante, o tirante entra pela ponta que está no nó dele."""
+    p, e = _galpao()
+    raio = 4.0
+    arco = bm.BarraMetalica("A1", inicio=(-2.0, 50.0, 3.0), fim=(2.0, 50.0, 3.0), perfil=PERFIL_I, funcao="Banzo", flecha=raio - math.sqrt(12.0))
+    centro = 3.0 - math.sqrt(12.0)
+    a, b = ((x, 50.0, centro + math.sqrt(raio ** 2 - x * x)) for x in (-1.5, 1.5))
+    tirante = bm.BarraMetalica("T1", inicio=a, fim=b, perfil=L2, funcao="Tirante")
+    m = bm.BarraMetalica("M1", inicio=b, fim=(1.5, 50.0, 1.0), perfil=L2, funcao="Montante")
+    e.barras_metalicas += [arco, tirante, m]
+    f = gl.gerar(e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[arco.id, tirante.id, m.id]))
+    c, = f.chapas.values()
+    assert contorno3d(c)[:, 0].min() > 0.5

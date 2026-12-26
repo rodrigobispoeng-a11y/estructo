@@ -19,6 +19,7 @@ from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
+from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
@@ -54,6 +55,12 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
             nome = perto[1]
         saida[nome] = int(n)
     return saida
+
+
+def escolher(o, doc, nome: str) -> None:
+    """A escala escolhida de `doc`, para o desenho que sai agora com o nome `nome` (a marca pode ter mudado)."""
+    n = (doc.aplicacao or {}).get(ESCOLHIDA)
+    o.escalas = {nome: int(n)} if n else {}
 
 
 def marcar(docs, o, ligacoes, bases) -> None:
@@ -193,12 +200,12 @@ def trocar(edificio, criterios, documento_id: str, n: int, pranchas=None, modelo
         cd.aplicar(novo, com_a_edicao(novo, n))
     except cd.ComandoRecusado as recusa:
         raise cm.ComandoRecusado(str(recusa)) from recusa
-    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos}, pranchas, modelo)
+    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos, "aplicacao": novo.aplicacao}, pranchas, modelo)
 
 
 def com_a_edicao(doc, n: int) -> cd.DiferencaDocumento:
-    """O desenho editado em 1:n: `definir_escala`, com o número certo onde o desenho diz a escala dele."""
-    dif = cd.definir_escala(doc, n)
+    """O desenho editado em 1:n: `projecao_metalica.definir_escala`, com o número certo onde o desenho diz a escala dele."""
+    dif = pj.definir_escala(doc, n)
     velha, nova = int(doc.escala), round(float(n))
     movidos = {a.id: a for a in dif.alterados}
     for o in doc.objetos:

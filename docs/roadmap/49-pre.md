@@ -89,6 +89,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.10b1 Radier, brocas, tubulões, punção, planta de cargas e flecha das vigas pela envoltória das etapas. Feito em 26/12/2026: D-3616
   - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual no PR
   - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
+  - [x] PRE.10d Combinações das etapas na lista «Resultado» da interação solo-estrutura e lista «Modelo» do visualizador em dia com as etapas. Feito em 26/12/2026; ok visual no PR
   - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**

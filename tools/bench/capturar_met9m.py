@@ -1,7 +1,7 @@
 """MET.9m e MET.9n: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação. Com `nervura` no fim, as terças
-levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p.
+levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p; com `central`, a nervura do meio em todos os suportes (MET.9v).
 
-QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro]"""
+QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro|central]"""
 import os
 import sys
 import time
@@ -9,8 +9,9 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 CHANFRO = {"chanfro_x": 30.0, "chanfro_y": 60.0, "canto": 15.0} if sys.argv[-1] == "chanfro" else {}
+CENTRAL = sys.argv[-1] == "central"
 NERVURA = sys.argv[-1] == "nervura" or bool(CHANFRO)
-NOME = "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
+NOME = "met-9v" if CENTRAL else "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
 
 
 def montar(continua: bool, importar: bool = True):
@@ -22,6 +23,10 @@ def montar(continua: bool, importar: bool = True):
     for b in e.barras_metalicas:
         if NERVURA and b.funcao == "Terça":
             b.carga_variavel *= 2.0 if continua else 4.0
+    if CENTRAL:
+        from estructo.criterios.catalogo.metalicas import NERVURA_CENTRAL_SEMPRE
+        from tests.test_terca_continua_edificio_met9g import _criterio
+        _criterio(p, "metalicas_suporte_nervura", NERVURA_CENTRAL_SEMPRE)
     if importar:
         r = sp.importar(e, _resultado(p, e))
         print(r.lugares, r.fora)
@@ -70,11 +75,13 @@ def main(saida: Path, qual: str) -> None:
         from estructo.modelo import ligacoes_modelo as lgm
         from estructo_ui.janela_principal import JanelaPrincipal
         j = JanelaPrincipal()
-        j.definir_projeto(montar(False, importar=False)[0])
+        j.definir_projeto(montar(CENTRAL, importar=False)[0])
         v = j.abrir_vista_de_trabalho()
         v.resize(1700, 1000)
         v.acao_rotulos.setChecked(False)
         v.abrir_3d()
+        if CENTRAL:
+            v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.NERVURA_CENTRAL}
         if NERVURA:
             v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.COM_NERVURA, **CHANFRO}
         v.usar(lgm.SUPORTE)

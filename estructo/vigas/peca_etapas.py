@@ -5,11 +5,12 @@ da laje e o da capa ainda fresca. Depois resiste junto com a capa. No ELU, a pe�
 serviço, a tensão no aço é a soma da que ficou da montagem com a das cargas que vieram depois.
 
 Ligação com a capa (6.3.3): τsd = Fmd/(av·b) ≤ βs·fyd·ρ + βc·fctd, menor que 0,25·fcd, com ρ = As/(b·s) dos estribos que atravessam a
-junta, rugosa (6.3.4), e o concreto mais fraco dos dois. Unidades: m, kN e MPa.
+junta, rugosa (6.3.4), e o concreto mais fraco dos dois. A junta só fica sem armadura contada nas condições do 6.3.5 (D-3347).
+Unidades: m, kN e MPa.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.concreto import ancoragem as anc
 
@@ -17,6 +18,7 @@ SAQUE, ICAMENTO, MONTAGEM = "saque e transporte", "içamento", "montagem"
 RHO_SEM, RHO_CHEIO = 0.002, 0.005                    # 6.3.3: os limites da tabela de βs e βc
 BETA_S, BETA_C = (0.0, 0.9), (0.3, 0.6)
 FYD = 500.0 / 1.15                                  # MPa
+MESA_LARGA = 2.0                                    # 6.3.5: a junta larga, em larguras da alma (D-3347)
 ESTRIBO_NA_CAPA = 0.02                              # m, o mínimo do estribo acima da junta para ligar as duas partes
 L_SOBRE_B, LH_SOBRE_B2 = 50.0, 500.0                # 6.1.6: a viga que dispensa a conta do tombamento lateral
 
@@ -122,6 +124,11 @@ def taxa_necessaria(tau: float, fck: float) -> float:
     return b
 
 
+def estribo_inteiro(vsd: float, util: float) -> float:
+    """cm²/m de estribo de pé para o cortante todo, sem a parcela do concreto (NBR 6118:2023, 17.4.2.2, com Vc = 0)."""
+    return vsd / (0.9 * util * FYD * 1000.0) * 1e4
+
+
 @dataclass(frozen=True)
 class LigacaoComCapa:
     fmd: float                      # kN, a compressão acima da junta
@@ -140,6 +147,15 @@ class LigacaoComCapa:
     @property
     def atende(self) -> bool:
         return self.b > 0.0 and self.tau_sd < self.limite
+
+    @property
+    def sem_armadura(self) -> bool:
+        """A junta vale sem contar armadura: o estribo da alma tem de resistir ao cortante todo (6.3.5)."""
+        return self.taxa == 0.0
+
+    def com_a_minima(self) -> LigacaoComCapa:
+        """Fora das condições do 6.3.5: a menor taxa da tabela do 6.3.3 (D-3347)."""
+        return replace(self, taxa=max(self.taxa, RHO_SEM))
 
 
 def ligar(fmd: float, av: float, b: float, fck: float) -> LigacaoComCapa:

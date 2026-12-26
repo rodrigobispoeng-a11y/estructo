@@ -229,15 +229,15 @@ def test_laje_fora_do_comum_nao_para_a_central(furos, contorno):
 def test_erro_da_conferencia_vira_aviso_e_nao_para_o_processamento(monkeypatch):
     def quebra(_e):
         raise ZeroDivisionError("teste")
-    monkeypatch.setattr(cf, "conferir", quebra)
+    monkeypatch.setattr(cf, "conferir_tudo", quebra)
     e = com_choque()
     [a] = cf.avisos_da_central(None, e)
     assert "não terminou" in a.mensagem
 
 
 def test_a_central_nao_confere_de_novo_o_mesmo_modelo(monkeypatch):
-    e, vezes, original = com_choque(), [], cf.conferir
-    monkeypatch.setattr(cf, "conferir", lambda x: vezes.append(1) or original(x))
+    e, vezes, original = com_choque(), [], cf.conferir_tudo
+    monkeypatch.setattr(cf, "conferir_tudo", lambda x: vezes.append(1) or original(x))
     assert cf.avisos_da_central(None, e) == cf.avisos_da_central(None, e) and len(vezes) == 1
     e.chapas_metalicas.pop()
     cf.avisos_da_central(None, e)
@@ -289,3 +289,4 @@ def test_peca_lida_com_o_solido_aberto_fica_de_fora_com_o_nome(lido):
     parte.faces = parte.faces[:-1]
     casos, abertas = cf.conferir_tudo(lido)
     assert casos == [] and len(abertas) == 1 and (peca.marca or "") in abertas[0]
+    assert "1 peça ficou fora" in cf.avisos_da_central(None, lido)[0].mensagem

@@ -136,8 +136,10 @@ def avisos_da_central(_projeto, edificio) -> list:
     if (guardado := _da_central.get(edificio.id)) and guardado[0] == modelo:
         return list(guardado[1])
     try:
-        texto = abertos(conferir(edificio))
-        texto = f"{texto} no modelo de aço. Veja cada caso em «Conferir modelo»." if texto else ""
+        casos, fora = conferir_tudo(edificio)
+        partes = [f"{texto} no modelo de aço"] if (texto := abertos(casos)) else []
+        partes += [_conta(len(fora), "peça ficou fora da conferência do aço", "peças ficaram fora da conferência do aço")] if fora else []
+        texto = "; ".join(partes) + ". Veja em «Conferir modelo»." if partes else ""
     except Exception as erro:  # noqa: BLE001
         texto = f"A conferência do modelo de aço não terminou ({type(erro).__name__}: {erro})."
     saida = [Aviso("ACO-10", AVISO, texto, None, CONFERENCIA_DO_ACO)] if texto else []

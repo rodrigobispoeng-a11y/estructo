@@ -455,10 +455,15 @@ class _Pecas:
             return not (self._gira(linha[apoio - 1], no) or self._gira(linha[apoio], no))
         return not self._gira(linha[0 if ponta else -1], no) and self.seguros.isdisjoint(nos[apoio + 1:] if ponta else nos[:apoio])
 
+    def _rumo(self, de: str, para: str) -> np.ndarray:
+        v = np.subtract(self.xyz[para], self.xyz[de])
+        return v / max(float(np.linalg.norm(v)), 1e-9)
+
     @cached_property
     def seguros(self) -> set[str]:
         """D-3731: os nós em pé, os que ficam entre dois deles numa reta (vista de cima, para valer a viga em arco e a de duas águas), os das treliças
-        que chegam a um e a outra ponta das escoras. A testeira que só liga as pontas de balanços fica de fora."""
+        que chegam a um e os que duas retas presas noutros nós em pé sustentam na vertical só com esforço normal, como a escora e a viga. O braço
+        inclinado sozinho não se sustenta, e a testeira que só liga as pontas de balanços fica de fora."""
         fracas = (bm.CORRENTE, bm.MAO, *SEM_TRAVAR)
         barras = {b.id: b for bs in self.chegam.values() for b in bs if self.funcao(b) not in fracas}
         ligam, retas, vistas = [], [], set()                     # o que leva o apoio de uma ponta à outra, e as retas em ordem
@@ -466,8 +471,12 @@ class _Pecas:
         def de_cima(b, no):
             v = np.array(self.direcao(b)[:2]) * (1.0 if self.raiz(b.no_i) == no else -1.0)
             return v / max(float(np.linalg.norm(v)), 1e-9)
+
+        def reto(b, no, o) -> float:
+            """Cosseno entre as duas barras no nó, no espaço: -1 quando uma segue a outra."""
+            return float(np.dot(self.direcao(b), self.direcao(o))) * (1.0 if (self.raiz(b.no_i) == no) == (self.raiz(o.no_i) == no) else -1.0)
         for b in barras.values():
-            if self.funcao(b) in (*ALMA, *BANZOS) or abs(self.direcao(b)[2]) > 0.5:
+            if self.funcao(b) in (*ALMA, *BANZOS):
                 ligam.append((self.raiz(b.no_i), self.raiz(b.no_j)))
                 vistas.add(b.id)
         for b in barras.values():
@@ -479,7 +488,9 @@ class _Pecas:
                 atual, no = b, nos[-1 if frente else 0]
                 while atual is not None:
                     chega = de_cima(atual, no)
-                    atual = next((o for o in self.chegam[no] if o.id in barras and o.id not in vistas and float(np.dot(de_cima(o, no), chega)) < -RETA), None)
+                    seguem = [o for o in self.chegam[no] if o.id in barras and o.id not in vistas
+                              and (float(np.dot(de_cima(o, no), chega)) < -RETA or reto(atual, no, o) < -RETA)]
+                    atual = min(seguem, key=lambda o: reto(atual, no, o), default=None)
                     if atual is not None:
                         vistas.add(atual.id)
                         no = self._na_outra_ponta(atual, no)
@@ -495,6 +506,20 @@ class _Pecas:
                 k = [q for q, no in enumerate(nos) if no in seguros]
                 if k:
                     seguros.update(nos[k[0]:k[-1] + 1])
+            presas = defaultdict(list)                           # por nó, as direções das retas que o prendem a um nó seguro
+            for nos in retas:
+                for passo in (nos, nos[::-1]):
+                    desde = None
+                    for antes_dele, no in zip([None, *passo], passo):
+                        if no in seguros:
+                            desde = no
+                        elif desde is not None:
+                            rumo = self._rumo(desde, no)
+                            if float(np.dot(rumo, self._rumo(antes_dele, no))) > RETA:
+                                presas[no].append(rumo)
+                            else:
+                                desde = None                     # dobrou na vertical: não trabalha mais só com esforço normal
+            seguros.update(no for no, rumos in presas.items() if _sustentam(rumos))
         return seguros
 
     def _medir_linha(self, pecas: list[_Peca]) -> None:
@@ -837,6 +862,14 @@ class _Pecas:
                 p.lances = tuple((t.topo.pavimento_id, t.topo.indice) for t in trechos if t.topo.cota > z0 + 1e-6 and t.base.cota < z1 - 1e-6)
             saida.append(p)
         return saida
+
+
+def _sustentam(rumos: list) -> bool:
+    """D-3731: se as barras com esses rumos equilibram uma carga vertical só com esforço normal, nenhum maior que 3 vezes ela (a escora a uns 20° com
+    a viga). Equilíbrio do nó: Σ Ni·ui = z."""
+    sobe, u = np.array([0.0, 0.0, 1.0]), np.array(rumos).T
+    n = np.linalg.lstsq(u, sobe, rcond=1e-6)[0]
+    return float(np.linalg.norm(u @ n - sobe)) < 0.05 and float(np.abs(n).max()) <= 3.0
 
 
 def perfil_da_secao(s) -> str:

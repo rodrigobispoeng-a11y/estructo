@@ -1033,3 +1033,36 @@ def test_marquise_de_balancos_ligados_pela_testeira(funcao, ys, sobra):
     r = _verificar(p, e)
     limite = 4000 / (350 if funcao == "Barra" else 250)
     assert all(_flecha_de(r, b).resistente == pytest.approx(limite) and _flecha_de(r, b).aproveitamento > 1.0 for b in bs)
+
+
+@pytest.mark.parametrize("na_ponta", ["testeira", "testeira com sobra", "corrente"])
+@pytest.mark.parametrize("ys", [(0.0,), (0.0, 5.0), (0.0, 2.5, 5.0)], ids=["um", "dois", "três"])
+@pytest.mark.parametrize("graus", [0, 29, 31, 45])
+def test_braco_inclinado_em_balanco_nao_e_escora(graus, ys, na_ponta):
+    """Braços de 3 m em planta que saem de pilares: com a inclinação que for, o que liga as pontas pende deles, e cada um se mede como balanço.
+    Só com o esforço normal o nó da ponta não se equilibra: a força do braço tem parte horizontal, que nada segura."""
+    p, e = _galpao()
+    topo = Z + 3.0 * math.tan(math.radians(graus))
+    if len(ys) > 2:
+        _barra(e, (0.0, 0.0, Z), (0.0, 5.0, Z), perfil="W 610 × 155,0", funcao="Viga de cobertura")
+    bs = [_barra(e, (0.0, y, Z), (-3.0, y, topo), perfil="W 200 × 46,1", carga_variavel=8.0) for y in ys]
+    if na_ponta != "corrente":
+        sobra = 1.0 if na_ponta == "testeira com sobra" or len(ys) == 1 else 0.0
+        _barra(e, (-3.0, -sobra, topo), (-3.0, ys[-1] + sobra, topo), perfil="W 150 × 13,0", carga_variavel=1.0)
+    elif len(ys) > 1:
+        _barra(e, (-3.0, 0.0, topo), (-3.0, 5.0, topo), perfil="W 150 × 13,0", funcao=bm.CORRENTE)
+    r = _verificar(p, e)
+    L = 3000 / math.cos(math.radians(graus))
+    for b in bs:
+        assert _flecha_de(r, b).resistente == pytest.approx(2 * L / 350, rel=1e-3)
+        assert _flecha_de(r, b).aproveitamento > 1.0
+
+
+@pytest.mark.parametrize("pe", [-1.2, -1.5, -2.0])
+def test_viga_presa_por_escora_na_ponta_nao_e_balanco(pe):
+    """A escora que desce da ponta da viga ao pilar a sustenta: N·sen α = carga, e a viga leva N·cos α. A flecha se mede entre o pilar e a ponta."""
+    p, e = _galpao()
+    b = _barra(e, (0.0, 0.0, Z), (-2.0, 0.0, Z), perfil="W 200 × 46,1", carga_variavel=8.0)
+    _barra(e, (-2.0, 0.0, Z), (0.0, 0.0, Z + pe), perfil="W 200 × 46,1")
+    w = _flecha_de(_verificar(p, e), b)
+    assert w.resistente == pytest.approx(2000 / 350, rel=1e-3) and w.aproveitamento < 0.5

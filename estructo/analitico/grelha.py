@@ -57,7 +57,7 @@ from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
-                                       secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
+                                       pendura_a_viga, secoes_ao_longo, so_compatibiliza, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
 
@@ -473,6 +473,11 @@ class _Gerador:
                 abaixo, base = pr.z1 - pr.z0, pr.contorno
             elif abs(pr.z0 - self.z) <= pg.TOL:
                 acima, topo = pr.z1 - pr.z0, pr.contorno
+        if abaixo is None and not self.nivel and pendura_a_viga(pilar):
+            # D-3853 (OBRA-9, tirante P201 14 × 30 no FOR0005M.GRE do Superior, TQS V25): na viga que ele pendura, as molas
+            # são as de um pilar que morre ali, com o pé-direito de baixo (T.1b2, adiante): iguais às do P14, 14 × 30, com
+            # Z = E·A/3,63, e não com os 3,22 m do lance que sobe. Sem planta embaixo, fica o lance de cima
+            abaixo, base, acima, topo = acima, topo, None, None
         if base is not None and topo is not None and not _mesmo_contorno(base, topo) \
                 and self.p("grelha_mola_secao_varia_tqs") >= 0.5:
             # D-1086 (06/12/2026, A2 do CT-D4): medido no .GRE do Piso 3 do EST-CT-D4-P2 (TQS V26), P2 de 30 × 30 com 25 × 25
@@ -780,14 +785,21 @@ class _Gerador:
                     continue
                 ref = (t.topo.pavimento_id, t.topo.indice)
             elif chega is not None:
-                # D-3133: como no TQS, o pilar de compatibilização que morre na planta não apoia a grelha dela
-                if chega is trechos[-1] and pilar.trabalho == TRABALHO_PILAR[2]:
+                # D-3133: como no TQS, o pilar de compatibilização que morre na planta não apoia a grelha dela, a não
+                # ser que uma viga o declare como apoio (D-3852)
+                if chega is trechos[-1] and so_compatibiliza(self.pav, pilar):
                     self.aviso("K3-COMPATIBILIZACAO", f"{pilar.nome}: pilar de compatibilização que morre nesta planta não "
                                "apoia a grelha; ele só trabalha no pórtico (D-3133)", pilar.id)
                     continue
+                if chega is trechos[-1] and self.pendurado(pilar):
+                    self.aviso("K3-PILAR-PENDURA", f"{pilar.nome}: pilar «{pilar.trabalho}» que morre na viga desta planta; "
+                               "a viga o segura e não se apoia nele" + (
+                                   "" if pilar.trabalho == TRABALHO_PILAR[3] else "; como no TQS, a força dele não entra na grelha: os "
+                                   "esforços desta viga têm de vir do pórtico") + " (D-3853)", pilar.id)
+                    continue
                 ref = (self.pav.id, self.k)                                  # chega de baixo: apoia a planta
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \
-                    and pilar.nasce_em not in ("Viga", "Laje"):
+                    and (pilar.nasce_em not in ("Viga", "Laje") or pendura_a_viga(pilar)):       # D-3853: pendura a viga
                 ref = (trechos[0].topo.pavimento_id, trechos[0].topo.indice)   # base na planta (fundação, bloco...)
                 nascem_aqui.add(pilar.id)
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k):
@@ -821,6 +833,10 @@ class _Gerador:
                           "não o resolve (G09)", pilar.id)
             self.leitura[pilar.id] = p
             self.pilares.append((pilar, poli, pg.centroide(poli)))
+
+    def pendurado(self, pilar) -> bool:
+        from estructo.analitico.pilares_nascendo import pendurado_na_viga
+        return pendurado_na_viga(self.ed, self.pav, pilar)
 
     def _apoio_na_planta(self, pilar) -> None:
         """IP.1 (D-1370, .GRE da cobertura do TQS: o nó do apoio com UZ, RX e RY nas molas do CML): o apoio elástico
@@ -4593,7 +4609,12 @@ class _Gerador:
             self._alem_pilar[no] = alem
             return t, no, "pilar"
         if direcao is not None and self.travamento_solto_no_pilar(q, d, sentido, direcao):
-            return t, self.no(q[0], q[1], origem_no), "livre"
+            no = self.no(q[0], q[1], origem_no)
+            if self.p("grelha_travamento_solto_no_pilar") < 1.5:
+                return t, no, "livre"
+            pilar, c = next((p, c) for p, poli, c in self.pilares if _distancia_poligono(q, poli) <= 1e-6)
+            self._face_pilar[no] = (pilar, c)                    # D-3855: barra rígida ao apoio do pilar, no centroide
+            return t, no, "pilar"
         no = self.apoio_no_pilar(laje, q, origem_no, d)
         if no is not None:
             return t, no, "pilar"
@@ -4631,7 +4652,9 @@ class _Gerador:
         - do lado de coordenada maior da viga paralela, o TQS atravessa o pilar (OBRA-3, Cobertura, P19 e V320, também no
           sentido decrescente): fica com a D-1976 e, fora dela, com o G11 de antes.
         O TQS para a linha no meio da última fileira de blocos; o Estructo, na face (a ponta solta não leva carga que
-        mude as vigotas). Critério `grelha_travamento_solto_no_pilar` (1; 0 volta ao G11)."""
+        mude as vigotas). Critério `grelha_travamento_solto_no_pilar` (1; 0 volta ao G11).
+        D-3855: na OBRA-9 remontada no TQS V25 a mesma linha x = 30,736 não fica solta: chega à face do P14 (barra 2654) e vai
+        por barra rígida (2657) ao nó do centro dele (1655, Z preso), com 25 kN. É o valor 2 do critério, o padrão."""
         if self.p("grelha_travamento_solto_no_pilar") < 0.5 or self.travamento(*direcao) is None:
             return False
         n = math.hypot(d[0], d[1])

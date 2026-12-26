@@ -756,11 +756,15 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.usar(qd.SELECIONAR)
         ids = frozenset(i for i in achado.ids if self.layers is None or self.layers.escolhivel(i))
         self.conjunto.ids = ids if len(ids) > 1 else frozenset()             # a peça sozinha não é conjunto
-        self.definir_selecao(ids)
-        self.conjuntoEscolhido.emit(ids)
+        self.quadro.clicando(self._escolher_conjunto, ids)
         fora = len(achado.ids) - len(ids)
         self.avisar(f"{achado.texto}." + (f" {fora} fora da seleção, em layer oculto ou bloqueado." if fora else ""))
         return True
+
+    def _escolher_conjunto(self, ids) -> None:
+        """MT.2f: dentro de `clicando`, o quadro com o conjunto sai antes da árvore, do painel e das outras telas."""
+        self.definir_selecao(ids)
+        self.conjuntoEscolhido.emit(ids)
 
     def ocultar_conjunto(self) -> bool:
         achado = self._anexadas()
@@ -775,7 +779,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         achado = self._anexadas()
         if not achado.ids:
             return False
-        self.mudar_layers("isolar_pecas", achado.ids)
+        self.quadro.clicando(self.mudar_layers, "isolar_pecas", achado.ids)
         self.selecionar_conjunto()
         self.avisar(f"Isolado: {achado.texto}. «Reexibir» traz o resto de volta.")
         return True

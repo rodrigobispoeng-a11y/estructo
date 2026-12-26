@@ -76,15 +76,18 @@ def main() -> None:
             time.sleep(0.002)
         app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-    def medir(nome: str, fazer, alvo=None, desfazer=None, n: int = 0, espera: float = 0.25, clique: bool = False, na_vista: bool = False) -> None:
+    def medir(nome: str, fazer, alvo=None, desfazer=None, n: int = 0, espera: float = 0.25, clique: bool = False, na_vista: bool = False,
+              antes=None) -> None:
         """`fazer(k)` e tudo o que ele deixou na fila, até o repintar de `alvo`. `clique`: até o quadro com o realce; o que
         vem depois dele (árvore, painéis e as outras telas) sai na linha seguinte. `na_vista`: o mesmo no comando dado na vista de trabalho, até o
-        primeiro quadro dela com o resultado."""
+        primeiro quadro dela com o resultado. `antes`: a escolha que já estava na tela quando o comando foi dado."""
         if so and not any(t in nome for t in so):
             return
         tempos, resto, perfil = [], [], cProfile.Profile() if pasta else None
         try:
             for k in range(n or voltas):
+                if antes is not None:
+                    antes(k)
                 assentar(espera)
                 gc.disable()
                 if perfil:
@@ -230,8 +233,10 @@ def main() -> None:
     medir("3D: lançar barra", lambda k: w.lancar((1.0 + k, 0.0, 1.0), (2.0 + k, 0.0, 3.3)), lambda: w, lambda _k: w.desfazer(), espera=0.6, na_vista=True)
     medir("3D: apagar uma barra", lambda k: (w.definir_selecao([barras[soltas[k].nome].id]), w.apagar_escolhidos()), lambda: w, lambda _k: w.desfazer(), espera=0.6, na_vista=True)
     if hasattr(w, "selecionar_conjunto"):
-        medir("3D: selecionar conjunto", lambda k: (w.definir_selecao([ed.pilares[k].id]), w.selecionar_conjunto()), lambda: w)
-        medir("3D: isolar conjunto", lambda k: (w.definir_selecao([ed.pilares[k].id]), w.isolar_conjunto()), lambda: w, lambda _k: w.reexibir_pecas(), espera=0.6)
+        def escolher(k: int) -> None:
+            na_tela(q, q.pecaClicada, ed.pilares[k].id, False)
+        medir("3D: selecionar conjunto", lambda _k: w.selecionar_conjunto(), lambda: w, clique=True, antes=escolher)
+        medir("3D: isolar conjunto", lambda _k: w.isolar_conjunto(), lambda: w, lambda _k: w.reexibir_pecas(), espera=0.6, clique=True, antes=escolher)
         w.definir_selecao(())
         janelas = []
         medir("abrir «Peças e conjuntos»", lambda _k: janelas.append(w.abrir_pecas_e_conjuntos()), lambda: janelas[-1], lambda _k: janelas[-1].close())

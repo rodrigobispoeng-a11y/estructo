@@ -10,4 +10,7 @@
   «Peças e conjuntos» 600 para 312.
 - O resultado é o mesmo: 186 comandos de layer sorteados com a imagem e os itens da planta refeita inteira; a fabricação do galpão com todas as macros igual campo a
   campo, com as 1.576 chaves de conjunto iguais. Testes: `tests/test_layers_fluidez_mt2e.py` e `tests/test_conjunto_fluidez_mt2f.py`.
-- Pendência: medir de novo no notebook.
+- Notebook, 26/12 03h20: layers 72 a 93 ms para 34 a 44; escolher tudo 71 para 51; selecionar conjunto 77 para 64; isolar 89 para 67 a 78; «Peças e conjuntos» 395 para 250.
+- Depois dessa medida: ao selecionar e isolar o conjunto, a vista de trabalho mostra o quadro primeiro e a janela principal se atualiza em seguida, como no clique. A medida
+  também contava a escolha da peça junto com o comando; separada, na nuvem os dois ficam em 34 a 41 ms.
+- Fica acima de 50 ms abrir «Peças e conjuntos» (250 ms): é a fabricação inteira do galpão de 812 barras, calculada ao abrir a janela.

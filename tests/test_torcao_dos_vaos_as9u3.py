@@ -192,7 +192,9 @@ def test_o_barrote_que_segura_a_terca_ainda_lhe_entrega_a_torcao_dele(monkeypatc
     _direta, mx = dos_vaos.na_peca(apoio, v.pecas[apoio], v._estacoes[apoio][1], len(v._nomes_da(apoio)))[0]
     assert mx == pytest.approx(sum(dos_vaos.na_ponta(z) for z in dos_vaos._no_apoio[q.apoio.id])[:len(mx)]) and mx.max() > 0.005
     da_ligacao = dos_vaos.leitor.verificar(q, 0.00475, solto, dos_vaos.torque(q))[1]
-    assert max(x.verificacoes[0].aproveitamento for x in r.ligacoes if x.verificacoes) >= max(x.aproveitamento for x in da_ligacao.values()) - 1e-9
+    aba = max(y.aproveitamento for x in r.ligacoes for y in x.verificacoes if y.nome == lr.ABA_DA_PECA)
+    trd = 140 * 4.75 ** 2 / 3 * 0.6 * 250 / 1.1 / 1e6
+    assert aba >= da_ligacao[lr.ABA_DA_PECA].aproveitamento - 1e-9 and aba > solto.max() / trd
 
 
 def _tem(v, k, ponto):

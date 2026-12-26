@@ -46,20 +46,26 @@ class DosVaos:
     def _ligar(self) -> list:
         grupos, saida = defaultdict(list), []
         for peca, apoio, q in self.encontros:
-            # a abertura dona do barrote do encontro
-            macro = next((m for m in (cj.da_barra(self._v.edificio, x.id) for x in (peca, apoio) if x is not None) if m is not None and m.tipo == cj.ABRIR), None)
-            grupos[macro.nome if macro is not None else "barrotes avulsos"].append((peca, q))
+            grupos[self._grupo(peca, apoio)].append((peca, q))
         for nome, lista in grupos.items():
             self._v.checar()
             saida += lq.do_grupo(nome, lista, self)
         return saida
+
+    def _grupo(self, peca, apoio) -> str:
+        """A abertura dona do barrote do encontro."""
+        macro = next((m for m in (cj.da_barra(self._v.edificio, x.id) for x in (peca, apoio) if x is not None) if m is not None and m.tipo == cj.ABRIR), None)
+        return macro.nome if macro is not None else "barrotes avulsos"
 
     def _com_o_perfil(self, p) -> DosVaos:
         """O mesmo com o perfil que se experimenta em `p`: outra espessura de alma pode deixar de segurar, ou de ser segurada."""
         ident, chave = p.elemento.id, (p.elemento.id, p.perfil)
         if chave not in self._trocas:
             encontros, mudou = [], False
+            dela = {self._grupo(p_, a) for p_, a, _q in self.encontros if ident in (p_.id, getattr(a, "id", ""))}
             for peca, apoio, q in self.encontros:
+                if self._grupo(peca, apoio) not in dela:
+                    continue
                 if isinstance(q, lq.Encontro) and ident in (q.peca.id, q.apoio.id) and q.perfis[q.peca.id != ident] != p.perfil:
                     q, mudou = self.leitor.trocar(q, int(q.peca.id != ident), p.perfil), True
                 encontros.append((peca, apoio, q))

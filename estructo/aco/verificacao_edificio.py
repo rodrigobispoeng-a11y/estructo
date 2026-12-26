@@ -51,6 +51,7 @@ COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
 PILAR_TRELICADO = "Pilar treliçado"
+LIGACAO_DO_VAO = "Ligação do vão da cobertura"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
 SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
@@ -108,10 +109,17 @@ class PerfilVerificado:
         return rgp.ATENDE if self.ok else rgp.NAO_ATENDE if self.verificado else rgp.SEM_DIMENSIONAMENTO
 
 
+@dataclass(frozen=True)
+class LigacaoVerificada(PerfilVerificado):
+    """AS.9u2: as ligações iguais do contorno de um vão da cobertura; `perfil` é a cantoneira e `banzos`, as outras peças ligadas."""
+    quantos: int = 0
+
+
 @dataclass
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    ligacoes: list[LigacaoVerificada] = field(default_factory=list)         # à parte: não entram no aproveitamento do perfil
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -120,6 +128,11 @@ class ResultadoMetalicas:
     @property
     def sem_verificacao(self) -> list[PerfilVerificado]:
         return [p for p in self.perfis if not p.verificado]
+
+    @property
+    def ligacoes_a_ver(self) -> list[LigacaoVerificada]:
+        """As que não atendem ou não foram verificadas."""
+        return [x for x in self.ligacoes if not x.ok]
 
     def por_elemento(self) -> dict[str, float]:
         """O maior aproveitamento de cada elemento verificado."""
@@ -963,11 +976,13 @@ class Verificador:
         em_local = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._local[1][c.id], grupos)) for c in local.casos]) if local is not None else None
         self._estacoes, i, g = [], 0, 0
         self._acrescimo: dict[int, np.ndarray] = {}              # terça → caso da sucção local × estação × 6
+        self._em_local: list = []                                # peça → caso da sucção local × estação × 6
         for p in self.pecas:
             meus = grupos[g:g + len(p.barras)]
             ests = [e for _b, es in meus for e in es]
             x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(meus) for e in es])
             self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
+            self._em_local.append(em_local[:, i:i + len(ests)] if em_local is not None else None)
             if p.tipo in NAS_TELHAS and em_local is not None and np.abs(em_local[:, i:i + len(ests)]).max() > 1e-6:
                 self._acrescimo[len(self._estacoes) - 1] = em_local[:, i:i + len(ests)]
             g += len(p.barras)
@@ -1365,6 +1380,13 @@ class Verificador:
             return esf
         return np.concatenate([esf, esf[self._repetidas] + np.tensordot(self._fatores_locais, self._acrescimo[k], axes=(1, 0))])
 
+    def esforcos_com_succao(self, k: int) -> np.ndarray:
+        """Todas as combinações da peça e, no fim, as da sucção local, na mesma ordem em todas as peças."""
+        esf = self._esforcos(k)
+        if k in self._acrescimo or not len(self._repetidas) or self._em_local[k] is None:
+            return esf
+        return np.concatenate([esf, esf[self._repetidas] + np.tensordot(self._fatores_locais, self._em_local[k], axes=(1, 0))])
+
     def _compressao_que_some(self, k: int) -> np.ndarray:
         """Por combinação, a compressão média da diagonal mais comprimida do X de `k`."""
         n = np.minimum(*(self._lineares(i)[..., 0].mean(axis=1) for i in (k, self._x[k])))
@@ -1536,8 +1558,9 @@ class Verificador:
         return self._travamento.verificar(k, secao(p.perfil), secao(self.pecas[k].perfil), rds)
 
     def resultado(self) -> ResultadoMetalicas:
+        from estructo.aco.ligacoes_do_requadro import ligacoes
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos, ligacoes(self))
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

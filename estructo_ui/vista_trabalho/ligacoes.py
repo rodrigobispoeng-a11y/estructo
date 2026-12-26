@@ -22,6 +22,7 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.biblioteca import FaixaBiblioteca, UsoDaBiblioteca
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
@@ -137,6 +138,8 @@ class PainelLigacao(mc.PainelMacro):
         self.trocar.toggled.connect(lambda _v: self.mudou.emit())
         self.coluna.insertWidget(2, self.desenho)
         self.coluna.insertWidget(3, self._faixa_do_grupo())
+        self.biblioteca = FaixaBiblioteca()             # AS.3
+        self.coluna.insertWidget(4, self.biblioteca)
         self.coluna.insertWidget(self.coluna.count() - 1, self.avisos)
         self.coluna.insertWidget(self.coluna.count() - 1, self.trocar)
         self.botao_apagar.setToolTip("Apaga as chapas, os parafusos e as soldas da ligação. O perfil volta a ficar inteiro.")
@@ -161,6 +164,7 @@ class PainelLigacao(mc.PainelMacro):
         self.mostrar_feito(None)
         self.faixa.setVisible(conjunto is not None)
         self.trocar.hide()
+        self.biblioteca.hide()                          # quem abre diz se há biblioteca
         self._travar(False)
 
     def _travar(self, so_do_lugar: bool) -> None:
@@ -206,6 +210,13 @@ class PainelLigacao(mc.PainelMacro):
         self.botao_apagar.hide()
         self._travar(seguir)
 
+    def escrever(self, valores: dict) -> None:
+        """Outros valores nos campos, sem contar como mudança do usuário (AS.3)."""
+        self._calado = True
+        self._escrever({**lgm.padroes(self.tipo), **valores})
+        self._calado = False
+        self._mostrar_os_que_valem()
+
     def _campo(self, p) -> QWidget:
         campo = super()._campo(p)
         if isinstance(campo, (QSpinBox, QLineEdit)):
@@ -232,7 +243,7 @@ class PainelLigacao(mc.PainelMacro):
         self.avisos.setVisible(bool(self.avisos.text()))
 
 
-class ModoLigacoes:
+class ModoLigacoes(UsoDaBiblioteca):
     """A parte da janela da vista de trabalho que cria e muda as ligações, no plano e no 3D."""
 
     def _barra_das_ligacoes(self, grupo) -> QToolBar:
@@ -249,7 +260,9 @@ class ModoLigacoes:
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),
                 ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem.",
-                 self.importar_ligacoes)):
+                 self.importar_ligacoes),
+                ("biblioteca_ligacoes", "Biblioteca", "biblioteca_ligacoes", "Os detalhes de ligação do escritório, para qualquer obra.",          # AS.3
+                 lambda: self.ligacoes_do_projeto.biblioteca.abrir())):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
             barra.addAction(acao)
@@ -275,7 +288,8 @@ class ModoLigacoes:
 
     def _montar_painel_da_ligacao(self) -> None:
         self.painel_ligacao = PainelLigacao()
-        self.painel_ligacao.mudou.connect(self._atualizar_ligacao)
+        self.painel_ligacao.mudou.connect(self._painel_mudou)
+        self._montar_faixa_da_biblioteca()
         self.painel_ligacao.aplicar.connect(self.aplicar_ligacao)
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
         self.painel_ligacao.vinculo.connect(self._do_grupo)
@@ -296,6 +310,7 @@ class ModoLigacoes:
         self.acoes[tipo].setChecked(True)
         self.rotulo_instrucao.setText(INSTRUCAO)
         self.painel_ligacao.abrir(tipo)
+        self._comecar_na_biblioteca()
         self.painel_ligacao.show()
         self.definir_selecao(self._que_ligam(self.selecao))
         self._mostrar_ou_nao_propriedades()
@@ -392,7 +407,7 @@ class ModoLigacoes:
     def _largar_ligacao(self) -> None:
         self.vai_ao_grupo = ""
         if self.tipo_da_ligacao and self.copia is None:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_proprios()
         if self.tipo_da_ligacao or self.ligacao is not None:
             self.quadro_plano.previa = self.quadro_3d.previa = self.posicao.previa = []
             self.quadro.update()
@@ -415,7 +430,7 @@ class ModoLigacoes:
 
     def _novas(self) -> list:
         from estructo.geometria.ligacoes_metalicas import candidatas
-        return candidatas(self.edificio, self.tipo_da_ligacao, sorted(self.selecao), self.painel_ligacao.valores())
+        return self._com_a_biblioteca(candidatas(self.edificio, self.tipo_da_ligacao, sorted(self.selecao), self.painel_ligacao.valores()))
 
     def _diferenca_da_ligacao(self, no_maximo: int | None = None):
         """(diferença, avisos das que não couberam, quantas ao todo); `ComandoRecusado` com o motivo."""
@@ -450,6 +465,7 @@ class ModoLigacoes:
             return
         from estructo.geometria.ligacoes_metalicas import gerar
         painel, previa, feito, pode, texto = self.painel_ligacao, [], None, False, ""
+        self._seguir_a_biblioteca()
         try:
             dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
             prontas = [e.objeto if e.objeto is not None else e.depois for e in (*dif.criados, *dif.alterados)]
@@ -463,6 +479,7 @@ class ModoLigacoes:
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."
                 if sem := [x for x in ligacoes[1:] if x.problema]:
                     texto += f" Sem chapas com estes valores: {_lista(sem)}, porque {sem[0].problema}."
+            texto += self._quantas_da_biblioteca(todas)
             if fora:
                 texto += f" {len(fora)} não couberam: {fora[0]}."
         except cm.ComandoRecusado as recusa:
@@ -474,6 +491,7 @@ class ModoLigacoes:
         painel.mostrar_feito(feito)
         painel.resumo.setText(texto)
         painel.botao_aplicar.setEnabled(pode)
+        painel.biblioteca.pode_guardar(self.ligacao is not None and feito is not None and not pode)
         self.quadro.previa = self.posicao.previa = previa
         self.quadro.update()
         self.posicao.update()
@@ -497,7 +515,7 @@ class ModoLigacoes:
                 return True
             self.usar(qd.SELECIONAR)
         elif criando:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_proprios()
             self.usar(qd.SELECIONAR)                        # criada, fica escolhida para ajustar
         self.recarregar()
         feitas = [x for x in self.edificio.ligacoes_metalicas if x.id in ids]
@@ -525,6 +543,7 @@ class ModoLigacoes:
         if ligacao is not None:
             self._parametros_vistos = dict(ligacao.parametros)
             self.painel_ligacao.abrir(ligacao.tipo, ligacao)
+            self._comecar_na_biblioteca()
             self._mostrar_grupo()
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}

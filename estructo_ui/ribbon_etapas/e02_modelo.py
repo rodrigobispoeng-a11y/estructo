@@ -51,6 +51,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
                             _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
                                palavras=("3D", "atualizar", "dimensionada", "detalhe", "conexão")),
+                            _p("metalica.biblioteca_ligacoes", "Biblioteca de ligações", "biblioteca_ligacoes",   # AS.3
+                               palavras=("escritório", "detalhe", "padrão", "reaproveitar", "tabela", "library", "Advance Steel")),
                             _p("metalica.soldar", "Soldar peças", "soldar_pecas",                              # MET.25
                                palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),

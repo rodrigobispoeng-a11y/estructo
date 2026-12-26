@@ -7,8 +7,8 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.aco import ligacao_guardada as gd
@@ -87,6 +87,12 @@ class JanelaLigacoesDoProjeto(QWidget):
             b.setToolTip(dica)
             b.clicked.connect(lambda *_, f=funcao: f())
             linha.addWidget(b)
+        self.menu_biblioteca = QMenu(self)              # AS.3
+        self.menu_biblioteca.aboutToShow.connect(self._montar_menu_da_biblioteca)
+        b = self.botoes["biblioteca"] = QPushButton("Biblioteca")
+        b.setToolTip("Os detalhes do escritório: guardar o da ligação escolhida ou usar um já guardado nela")
+        b.setMenu(self.menu_biblioteca)
+        linha.addWidget(b)
         linha.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
@@ -268,6 +274,27 @@ class JanelaLigacoesDoProjeto(QWidget):
             return self.controle.abrir(ids[0])
         livres = self._lugares_livres()
         return self.controle.criar(livres, self) if livres and not ids else None
+
+    def _montar_menu_da_biblioteca(self) -> None:
+        from estructo.aplicacoes import ligacoes_da_biblioteca as lb
+        m, bib, ids = self.menu_biblioteca, self.controle.biblioteca, self.escolhidas_ids()
+        m.clear()
+        x = self.controle.ligacao(ids[0]) if len(ids) == 1 else None
+        if x is not None:
+            servem = bib.ler().calculados(lb.encontro_da_ligacao(x))
+            for d in servem:
+                a = m.addAction(f"Usar «{d.nome}» em {x.nome}")
+                a.setCheckable(True)
+                a.setChecked(lb.ja_tem(x, d))
+                a.triggered.connect(lambda _=False, i=x.id, d=d.id: bib.usar_na_ligacao(i, d))
+            if not servem:
+                m.addAction(f"Sem detalhe calculado para os perfis de {x.nome}").setEnabled(False)
+            m.addSeparator()
+            m.addAction(f"Guardar o detalhe de {x.nome}…").triggered.connect(lambda _=False: bib.guardar_ligacao(x, self))
+        else:
+            m.addAction("Escolha uma ligação para guardar ou usar um detalhe").setEnabled(False)
+        m.addSeparator()
+        m.addAction("Abrir a biblioteca").triggered.connect(lambda _=False: bib.abrir())
 
     def _com(self, comando, descricao: str) -> bool:
         try:

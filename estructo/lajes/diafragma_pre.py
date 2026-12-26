@@ -89,6 +89,10 @@ class Diafragma:
     rd: float = 0.0                  # kN no pilar mais solicitado
     pilar: str = ""
     motivo: str = ""
+    pavimento_id: str = ""
+    graus: int = 0                   # a direção do vento
+    por_pilar: tuple = ()            # PRE.23j: ((id do pilar, ((Fx, Fy) de cálculo em cada caso, kN, …)), …)
+    onde_tela: tuple = ()            # PRE.23j: ((s0, s1), …), as faixas de través ao vento em que a junta passa da dispensa
 
     @property
     def ligacao(self) -> float:
@@ -284,6 +288,20 @@ def verificar(projeto, edificio) -> list[Diafragma]:
     return do_portico(projeto, edificio, portico_do_vento(projeto, edificio))
 
 
+_ULTIMO: list = [None, None]          # PRE.23j: (chave do modelo, resultado), para a prancha avulsa não refazer o pórtico a cada tipo
+
+
+def do_modelo(projeto, edificio, resultado=None) -> list[Diafragma]:
+    """O do modelo como está; `resultado`: o que o global acabou de fazer."""
+    if not tem_paineis(edificio):
+        return []
+    from estructo import processamento as prc
+    chave = repr((edificio.id, prc.assinaturas(edificio, projeto.criterios)))
+    if resultado is not None or _ULTIMO[0] != chave:
+        _ULTIMO[:] = [chave, resultado if resultado is not None else verificar(projeto, edificio)]
+    return _ULTIMO[1]
+
+
 def do_portico(projeto, edificio, portico) -> list[Diafragma]:
     por_id = {p.id: p for p in edificio.pavimentos}
     instancias = edificio.instancias()
@@ -298,7 +316,7 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
         inst = instancias[k]
         pav = por_id[inst.pavimento_id]
         if not casos:
-            saida.append(Diafragma(pav.nome, inst.indice, "", motivo=SEM_VENTO))
+            saida.append(Diafragma(pav.nome, inst.indice, "", motivo=SEM_VENTO, pavimento_id=pav.id))
             continue
         piso = Piso(edificio, pav, inst.indice)
         baixo = (instancias[k - 1].cota + inst.cota) / 2.0 if k else None
@@ -307,7 +325,7 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
         for c in casos:
             por_direcao.setdefault(round(math.degrees(c.angulo)) % 180, []).append(c)
         for graus, deles in por_direcao.items():
-            saida.append(_da_direcao(piso, lances, resultados, deles, gama, baixo, cima, Diafragma(pav.nome, inst.indice, f"{graus}°")))
+            saida.append(_da_direcao(piso, lances, resultados, deles, gama, baixo, cima, Diafragma(pav.nome, inst.indice, f"{graus}°", pavimento_id=pav.id, graus=graus)))
     return saida
 
 
@@ -316,7 +334,7 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
         return replace(base, motivo=SEM_CAPA)
     if baixo is None:
         return replace(base, motivo="o piso não tem lance de pilar embaixo: a força vai direto à fundação")
-    x = base
+    x, forcas, passam = base, {}, []
     for c in casos:
         nos = nos_do_piso(lances, resultados[c.nome], c.nome, c.angulo, baixo, cima)
         forca = sum(n.vento for n in nos)
@@ -335,7 +353,7 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
             return replace(base, motivo=solto)
         alt = alturas(planta, [e.s for e in esforcos if extensao[0] < e.s < extensao[1]])
         x = replace(x, forca=max(x.forca, abs(forca)))
-        for e in esforcos:
+        for k, e in enumerate(esforcos):
             h = alt.get(e.s, 0.0)
             z = braco(extensao[1] - extensao[0], h)
             if z <= 0.1:
@@ -348,6 +366,8 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
             if aqui:
                 dispensa, biela = resistencias(piso.fck, min(aqui))
                 v = gama * abs(e.v) / z
+                if v > dispensa * (1.0 + TOL):
+                    passam.append((esforcos[max(k - 1, 0)].s, esforcos[min(k + 1, len(esforcos) - 1)].s))
                 if x.dispensa == 0.0 or v / dispensa > x.junta / x.dispensa:
                     x = replace(x, vd=gama * abs(e.v), junta=v, dispensa=dispensa, biela=biela, tela=v / (MU * FYD) * 10.0 if v > dispensa * (1.0 + TOL) else 0.0)
         por_pilar: dict[str, list[float]] = {}
@@ -355,10 +375,24 @@ def _da_direcao(piso: Piso, lances: Lances, resultados, casos, gama: float, baix
             soma = por_pilar.setdefault(n.pilar, [0.0, 0.0])
             soma[0] += n.fd
             soma[1] += n.fs
+        (dx, dy), (tx, ty) = (math.cos(c.angulo), math.sin(c.angulo)), vt._transversal(c.angulo)  # noqa: SLF001
         for pilar, (a, b) in por_pilar.items():
+            forcas.setdefault(pilar, []).append((float(gama * (a * dx + b * tx)), float(gama * (a * dy + b * ty))))
             if gama * math.hypot(a, b) > x.rd:
                 x = replace(x, rd=gama * math.hypot(a, b), pilar=lances.nomes.get(pilar, ""))
+    x = replace(x, por_pilar=tuple((k, tuple(v)) for k, v in forcas.items()), onde_tela=_unidas(passam))
     return x if x.rd > 0.0 else replace(base, motivo="nenhum pilar leva o vento deste piso")
+
+
+def _unidas(faixas) -> tuple:
+    """As faixas (de, até) que se tocam, juntas."""
+    saida: list = []
+    for a, b in sorted(faixas):
+        if saida and a <= saida[-1][1] + TOL:
+            saida[-1] = (saida[-1][0], max(b, saida[-1][1]))
+        else:
+            saida.append((a, b))
+    return tuple(saida)
 
 
 def _fora_da_laje(piso: Piso, lances: Lances, nos: list[NoPiso], angulo: float, passa: float) -> str:

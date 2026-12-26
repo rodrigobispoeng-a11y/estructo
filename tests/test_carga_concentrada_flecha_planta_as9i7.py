@@ -269,6 +269,23 @@ def test_diagramas_em_bloco_iguais_a_um_a_um():
                 assert np.abs(valores - np.array([getattr(d, serie) for d in um])).max() < 1e-9
 
 
+def test_planta_com_caso_do_usuario_que_acaba_em_v():
+    """O nome do caso do usuário não troca o pórtico em que a força se resolve: as envoltórias são as mesmas."""
+    envoltorias = []
+    for nome in ("EQUIPA", "EQUIP_V"):
+        p, e = _obra(P)
+        _na_transicao(e)
+        caso = CasoCarga(nome=nome, natureza="Variável")
+        e.casos_carga = [caso]
+        e.pavimentos[1].vigas[-1].cargas.append(el.CargaAplicada("Variável", 1.0, "equipamento", caso=caso.id))
+        portico = pdm.portico_resolvido(p, e)
+        casos = pc.casos_da_planta(portico[0], portico[2], 1.4, 0.3, com_vtn=True)
+        reacoes = pc.reacoes_por_caso(portico[0], portico[1], casos, portico.vtn, portico.enrijecido, edificio=e)
+        k = [reacoes[c.curto][q.id][pc.COMPONENTES.index(c.componente)] for c in casos if c.tipo == "envoltória" and c.curto in reacoes for q in e.pilares[:4]]
+        envoltorias.append(k)
+    assert len(envoltorias[0]) > 40 and envoltorias[0] == pytest.approx(envoltorias[1], rel=1e-9, abs=1e-9)
+
+
 def test_caso_do_usuario_com_o_nome_parecido():
     """Um caso «Carga concentrada da ponte» do usuário não tira a força da flecha."""
     flechas = []

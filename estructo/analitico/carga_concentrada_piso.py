@@ -229,12 +229,12 @@ def _que_pedem(casos: list[str], por_caso: dict, grupo: set[str]) -> list[str]:
     return sorted({casos[int(x.argmax())] for x in (*contas, normal, -normal) if x.max() > 1e-3}, key=casos.index)
 
 
-def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: dict, gama: float, psi1: float, outros: dict | None = None
-                ) -> tuple[list, dict, dict]:
+def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: dict, gama: float, psi1: float, outros: dict | None = None,
+                do_portico: dict | None = None) -> tuple[list, dict, dict]:
     """(combinações, ações na base {combinação: {pilar: Esforcos}}, tipos) a mais, com a carga concentrada: cada combinação com sobrecarga se repete com
     as posições que mais pedem de cada fundação, uma por vez, com o fator da sobrecarga, e só com os pilares dela. Sem sobrecarga nenhuma no
     modelo, `gama` no ELU, `psi1` na frequente e 1 na característica (D-4129). `outros`: {fim do nome da combinação: o pórtico em que ela foi
-    resolvida}, quando não é o `snap` (`dos_outros`)."""
+    resolvida}, quando não é o `snap` (`dos_outros`). `do_portico`: {combinação: a chave dele em `outros`}, quando o fim do nome não basta."""
     from estructo.analitico import combinacoes as cm
     local, nomes, _avisos = no_portico(edificio, snap)
     if local is None:
@@ -245,7 +245,7 @@ def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: 
         antes = acoes.get(c.nome)
         if not f or not antes:
             continue
-        qual = _qual(c.nome, outros)
+        qual = _qual(c.nome, outros) if do_portico is None else do_portico.get(c.nome, "")
         if qual not in no:
             dele = no_portico(edificio, outros[qual])[0] if qual else local
             por_caso = cm.acoes_na_fundacao(dele, *_resolvidos(dele))

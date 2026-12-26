@@ -9,7 +9,7 @@
 - Tempo: com 30 vigas, 3 pisos e 516 posições, o dimensionamento das vigas caiu de 164 para 61 s; sem a força são 11 s.
 - O aviso da Central fica só para o critério que manda usar só a grelha nas vigas.
 
-**Reprocessar:** os edifícios com vigas de concreto e «Carga concentrada» preenchida no steel deck (nas vigas de transição, o aço pode aumentar), e gerar de novo a planta de cargas.
+**Reprocessar:** os edifícios com vigas de concreto e «Carga concentrada» preenchida no steel deck (nas vigas de transição, o aço pode aumentar; nos pilares e nas fundações os esforços mudam um pouco), e gerar de novo a planta de cargas.
 
 **Testes:** `tests/test_carga_concentrada_flecha_planta_as9i7.py`: viga biapoiada à mão, o equilíbrio na fundação e a conta direta com todas as posições.
 

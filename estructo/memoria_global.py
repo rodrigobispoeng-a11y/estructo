@@ -122,6 +122,9 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
         if nos := campos.pop("nos_metalicos", None):                     # MET.20g
             campos["nos_metalicos"] = [_sem_desenho(n) for n in nos]
+        from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+        if macros := lidas_pelo_calculo(edificio):                       # AS.5
+            campos["macros_no_calculo"] = _puro(macros)
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

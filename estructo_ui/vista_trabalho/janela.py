@@ -27,6 +27,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
+from estructo.modelo.macros_guarda_corpo import ids_dos_apoios
 from estructo.unidades import formatar_numero
 from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
@@ -107,11 +108,16 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         for tipo in cj.TIPOS:                              # MET.20d
             acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            barra.addAction(acao)
+            if tipo not in (cj.ESCADA, cj.GUARDA_CORPO):
+                barra.addAction(acao)
             self.acoes[tipo] = acao
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
-        self.addToolBar(self._barra_das_pecas(grupo))
+        das_pecas = self._barra_das_pecas(grupo)
+        primeira = das_pecas.actions()[0]                  # AS.5: na primeira linha elas não cabem
+        das_pecas.insertActions(primeira, [self.acoes[cj.ESCADA], self.acoes[cj.GUARDA_CORPO]])
+        das_pecas.insertSeparator(primeira)
+        self.addToolBar(das_pecas)
         self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_ligacoes(grupo))
@@ -390,10 +396,12 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._mostrar(enquadrar=True)
 
     def _mostrar(self, enquadrar: bool = False) -> None:
-        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS)
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ESCADA,
+                                                                                       cj.GUARDA_CORPO)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
-                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
+                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.TRAVESSA_DE_ESCADA,
+                                                                               bm.GUARDA_CORPO)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._reler_ligacao()
         if self.em_3d:
@@ -509,8 +517,13 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             pontos = cj.painel_da_vista(v, *pontos)
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
+        valores = self.painel.valores()
+        if tipo == cj.ESCADA and len(pontos) == 2:
+            pontos = sorted(pontos, key=lambda p: round(p[2], 3))
+            if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
+                valores["subida"] = cj.PELA_ALTURA
         return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal,
-                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], self.painel.valores())
+                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], valores)
 
     def _sugerir_repeticao(self) -> None:
         """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
@@ -521,12 +534,12 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             if self.tipo_da_macro == cj.TESOURA:
                 guardados["quantidade"] = achado[0]
 
-    def _barras_de(self, conjunto) -> list:
-        return list(cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio)).values())
+    def _barras_de(self, conjunto):
+        return cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio))
 
     def _previa_de(self, conjunto) -> list:
         try:
-            return [(b.inicio, b.fim) for b in self._barras_de(conjunto)]
+            return [(b.inicio, b.fim) for b in self._barras_de(conjunto).values()]
         except cj.ConjuntoInvalido:
             return []
 
@@ -539,10 +552,13 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             try:
                 if not self.painel.valido():
                     raise cj.ConjuntoInvalido("corrija os valores marcados")
-                barras = self._barras_de(conjunto)
+                feitas = self._barras_de(conjunto)
+                barras, chapas = list(feitas.values()), list(feitas.feito.chapas.values()) if feitas.feito is not None else []
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
                 previa = [(b.inicio, b.fim) for b in barras] if pode else []
-                resumo = f"{len(barras)} barras, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+                massa = sum(bm.massa(b) for b in barras) + sum(ps.massa(self.edificio, ps.CHAPA, c) for c in chapas)
+                resumo = " ".join([feitas.resumo, f"{len(barras)} barras, " + (f"{len(chapas)} chapas, " if chapas else "") +
+                                   f"{formatar_numero(massa, 0)} kg", *(a[:1].upper() + a[1:] for a in feitas.avisos)]).strip()
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)
@@ -599,7 +615,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def apagar_macro(self) -> None:
         if self.macro is not None:
             existem = {b.id for b in self.edificio.barras_metalicas}
-            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id])):
+            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id], propagar=True)):
                 self._mostrar_macro(None)
                 self.recarregar()
 
@@ -613,6 +629,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 if c.tipo == cj.TERCAS and ids.intersection(c.barras.values()):
                     ids |= set(c.barras.values())
             return ids & tercas
+        if self.tipo_da_macro == cj.GUARDA_CORPO:
+            vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
+            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao != bm.GUARDA_CORPO and
+                      math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
+            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
         for b in self.edificio.barras_metalicas:
             if b.id not in ids or b.funcao not in cj.APOIAM:
                 continue

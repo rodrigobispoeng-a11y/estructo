@@ -79,9 +79,14 @@ class PrismaDeAco:
         from shapely.geometry import LineString, Point
         q, w = self.local(p), np.asarray(d, float) @ self.R
         t0, t1 = -10.0, 10.0
-        if abs(w[0]) > 1e-9:
-            t0, t1 = sorted(((self.s0 - q[0]) / w[0], (self.s1 - q[0]) / w[0]))
-        elif not self.s0 <= q[0] <= self.s1:
+        for s, c, lado in ((self.s0, self.n0, -1.0), (self.s1, self.n1, 1.0)):              # dentro dos dois planos das pontas
+            n = np.array(c) * math.copysign(1.0, c[0]) * lado if c else np.array([lado, 0.0, 0.0])
+            alem, anda = float(n @ (q - (s, 0.0, 0.0))), float(n @ w)
+            if abs(anda) > 1e-9:
+                t0, t1 = (t0, min(t1, -alem / anda)) if anda > 0 else (max(t0, -alem / anda), t1)
+            elif alem > 0:
+                return []
+        if t1 <= t0:
             return []
         no_plano = math.hypot(w[1], w[2])
         poligono = self._poligono_em(q[0])                   # o parafuso é quase perpendicular ao eixo: a seção é a do ponto dado
@@ -249,19 +254,25 @@ def comprimento(grupo: ps.ParafusosMetalicos, espessura: float) -> str:
 
 
 # --- a folga entre duas peças -------------------------------------------------------------------------------------------
-def folga(a: list[PrismaDeAco], b: list[PrismaDeAco]) -> float:
+def folga(a: list[PrismaDeAco], b: list[PrismaDeAco], basta: float = 0.0) -> float:
     """m, a menor distância entre as superfícies, medida em pontos a cada 4 mm das arestas de uma contra as faces da outra. As peças que se
-    atravessam dão zero ou perto disso."""
+    atravessam dão zero ou perto disso. Quem só quer saber se elas se tocam diz com quanto `basta`: a conta para ali."""
     melhor = math.inf
     for x in a:
         for y in b:
             fora = float(np.linalg.norm(np.maximum(0.0, np.maximum(x.caixa[0] - y.caixa[1], y.caixa[0] - x.caixa[1]))))
             if fora < melhor:
-                melhor = min(melhor, _ate(x, y), _ate(y, x)) if fora < 0.10 else fora
+                if fora >= 0.10:
+                    melhor = fora
+                    continue
+                for p, q in ((x, y), (y, x)):
+                    melhor = min(melhor, _ate(p, q, basta))
+                    if melhor <= basta:
+                        return melhor
     return melhor
 
 
-def _ate(x: PrismaDeAco, y: PrismaDeAco) -> float:
+def _ate(x: PrismaDeAco, y: PrismaDeAco, basta: float = 0.0) -> float:
     lo, hi = y.caixa[0] - 0.10, y.caixa[1] + 0.10
     pontos = []
     for f in x.faces:
@@ -281,7 +292,16 @@ def _ate(x: PrismaDeAco, y: PrismaDeAco) -> float:
     if not pontos:
         return math.inf
     P = np.vstack(pontos)
-    return min(float(_do_poligono(P, f).min()) for f in y.faces)
+    melhor = math.inf
+    for f in y.faces:
+        # fora da caixa da face a distância não é menor que a da caixa
+        fora = np.maximum(0.0, np.maximum(f.min(0) - P, P - f.max(0)))
+        perto = P[(fora * fora).sum(1) < melhor * melhor]
+        if len(perto):
+            melhor = min(melhor, float(_do_poligono(perto, f).min()))
+            if melhor <= basta:
+                break
+    return melhor
 
 
 def _do_poligono(P: np.ndarray, f: np.ndarray) -> np.ndarray:
@@ -403,9 +423,17 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
             x, y = x + t * ps.escalar(g.direcao, chapa.u), y + t * ps.escalar(g.direcao, chapa.v)
             if z0 - ALCANCE <= z <= z1 + ALCANCE:
                 contorno = contorno or Polygon(chapa.contorno)
-                if contorno.contains(Point(x, y)):
+                if contorno.contains(Point(x, y)) and (z0 - 0.001 <= z <= z1 + 0.001 or _aperta(edificio, g, p, chapa)):
                     saida.append((x, y, PARAFUSOS[g.diametro][1]))
     return saida
+
+
+def _aperta(edificio, grupo, lugar, chapa) -> bool:
+    """A chapa que não está no lugar do parafuso só leva o furo quando está na pilha que ele aperta, e não quando apenas passa perto."""
+    lo, hi = np.array(lugar) - ALCANCE, np.array(lugar) + ALCANCE
+    vizinhos = _perto(edificio, lo, hi)
+    achada = pega(lugar, grupo.direcao, vizinhos)
+    return not achada.ids or chapa.id in achada.ids or all(x.id != chapa.id for x in vizinhos)
 
 
 def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
@@ -425,6 +453,29 @@ def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float
             if not contorno.contains(ps._disco(f)) or any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
 
 
+def _da_grade(chapa: ps.ChapaMetalica) -> list:
+    """AS.5: as barras portantes, ao longo de `u`, e as de ligação, faceadas em cima, dentro do contorno."""
+    from shapely.geometry import Polygon, box
+    _h, t, passo, ligacao = (x / 1000.0 for x in ps.medidas_da_grade(chapa.grade))
+    d, forma = ps.LIGACAO_DA_GRADE / 1000.0, Polygon(chapa.contorno)
+    x0, y0, x1, y1 = forma.bounds
+    z0, z1 = chapa.faixa
+    cima = (z1 - d, z1) if chapa.normal[2] >= 0 else (z0, z0 + d)
+
+    def lugares(a, b, passo_):
+        n = max(1, math.floor((b - a) / passo_ + 1e-6))
+        return [a + (b - a - n * passo_) / 2 + k * passo_ for k in range(n + 1)]
+    faixas = [(box(x0, max(y0, y - t / 2), x1, min(y1, y + t / 2)), z0, z1) for y in lugares(y0, y1, passo)]
+    faixas += [(box(max(x0, x - d / 2), y0, min(x1, x + d / 2), y1), *cima) for x in lugares(x0, x1, ligacao)]
+    saida = []
+    for faixa, a, b in faixas:
+        corte = faixa.intersection(forma)
+        for g in getattr(corte, "geoms", [corte]):
+            if g.geom_type == "Polygon" and g.area > 1e-7:
+                saida.append((list(g.exterior.coords)[:-1], [], chapa.ponto, a, b))
+    return saida
+
+
 def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     furos = furos_da_chapa(edificio, chapa)
     # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
@@ -432,6 +483,8 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     dentro = [f for f in furos if f not in fora]
     aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
+    if chapa.grade:
+        return _solido(edificio, chapa, TIPO_CHAPA, _da_grade(chapa), area * chapa.espessura / 1000.0 * chapa.cheio)
     return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
 
 

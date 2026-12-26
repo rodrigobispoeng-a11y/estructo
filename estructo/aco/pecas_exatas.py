@@ -64,8 +64,15 @@ class ChapaExata:
     prefixo: str = "CH"
     chanfros: tuple = ()
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
+    grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
+    cheio: float = 1.0                       # quanto da caixa é aço
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
+
+    @property
+    def rotulo(self) -> str:
+        """Antes das medidas nas listas; vazio na chapa."""
+        return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
 
     @property
     def area(self) -> float:
@@ -74,7 +81,7 @@ class ChapaExata:
 
     @property
     def peso(self) -> float:
-        return self.area * self.t * DENSIDADE
+        return self.area * self.t * self.cheio * DENSIDADE
 
     @property
     def pintura(self) -> float:

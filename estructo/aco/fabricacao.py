@@ -14,6 +14,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
+from typing import ClassVar
 
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
@@ -66,6 +67,8 @@ class Chapa:
     aco: str
     furos: tuple = ()
     chanfros: tuple = ()         # cantos chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda
+    grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
+    rotulo: ClassVar[str] = ""
 
     @property
     def contorno(self) -> list[tuple[float, float]]:

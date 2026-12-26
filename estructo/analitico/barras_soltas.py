@@ -80,7 +80,7 @@ class BarrasSoltas:
         self.g = gerador
         from estructo.modelo.perfis_metalicos import catalogo
         self.barras = [b for b in sorted(gerador.ed.barras_metalicas, key=ordem_estavel)
-                       if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO]
+                       if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO and b.funcao != bm.GUARDA_CORPO]          # D-3633
         self.cortes: dict[str, list[float]] = {b.id: [0.0, b.comprimento] for b in self.barras}
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g

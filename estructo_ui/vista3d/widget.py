@@ -425,7 +425,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.renderer.antes_de_colher = self._concluir_recorte
         self._relogio_malhas = QTimer(self)
         self._relogio_malhas.setSingleShot(True)
-        self._relogio_malhas.setInterval(15)
+        self._relogio_malhas.setInterval(self.FUNDO_DO_COMANDO_MS)
         self._relogio_malhas.timeout.connect(self._colher_malhas)
         self.cena = Cena3D(self.renderer)
         self.cena.recorte_em_segundo_plano = self.na_tela      # MS.4b: o recorte da edição também sai noutra linha
@@ -2688,6 +2688,8 @@ class Vista3D(PlanosDeCorte, QWidget):
         elif not (self.renderer.malhas_pendentes() or self.cena.recorte_pendente()):
             self._fundo_desde = None         # IU.F158: o fundo terminou; o próximo comando conta o prazo de novo
 
+    # MT.2: o recorte e as malhas de um comando levam 1 a 2 ms cada, e o relógio de 15 ms os deixava prontos à espera, duas vezes seguidas
+    FUNDO_DO_COMANDO_MS = 3
     # IU.F159: acima de quantos lotes à espera da malha a vista colhe a cada 0,1 s (abrir o 3D, trocar o estilo)
     MUITOS_LOTES_NO_FUNDO = 16
 
@@ -2699,7 +2701,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         ~0,1 s cada um depois de prontos (o fundo passava dos 0,3 s do IU.F158 e o 3D desenhava duas vezes)."""
         if self.cena.carga_pendente() or self.renderer.malhas_pendentes() > self.MUITOS_LOTES_NO_FUNDO:
             return 100
-        return 15
+        return self.FUNDO_DO_COMANDO_MS
 
     def _iniciar_segundo_plano(self) -> None:
         import shiboken6

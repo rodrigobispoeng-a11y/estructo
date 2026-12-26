@@ -1351,6 +1351,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços; com vigas dos dois lados, ficam à vista os da
         primeira. `limite` em % e `vao` em m."""
         self._preenchendo = self._enquadrar = True
+        self.livres.abrir(p)
         self._la, self._casos_la, self._no_outro = p.outra, [p.outra.casos.get(c, (0.0,) * 6) for c in p.casos] if p.outra is not None else [], False
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)
@@ -1402,6 +1403,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.limite.setValue(limite)
         self.vao.setValue(vao)
         self.escrever_casos(p.casos)
+        self._montar_arvore()
         self._casos_por_barra, self.casos_de_exemplo = False, exemplo
         self._preenchendo = False
         self._entrada_mudou()

@@ -106,6 +106,10 @@ class LivresDaLigacao:
     def em(self, p: lt.Parametros) -> lt.Parametros:
         return replace(p, livres=[replace(e) for e in self.enrijecedores], cortes=[replace(c) for c in self.cortes])
 
+    def abrir(self, p: lt.Parametros) -> None:
+        """Os da ligação guardada, no lugar dos que estavam."""
+        self.enrijecedores, self.cortes, self._qual = [replace(e) for e in p.livres], [replace(c) for c in p.cortes], ""
+
     def novo(self, qual: str, p: lt.Parametros) -> str:
         """Acrescenta um na ligação `p`, com o que ela já tem, e devolve a chave dele."""
         g = lt.montar(p)

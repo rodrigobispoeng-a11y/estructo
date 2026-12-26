@@ -454,7 +454,8 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     if outra is not None and p.grupo == lm.CHAPA:
         fora = n if n @ (dobra - np.mean([q.mean(axis=0) for q in outra.poligonos], axis=0)) > 0 else -n
         u = np.cross(v, fora)
-    s = solido(g, p)
+    plana = p.nome == f"{p.barra} alma" and p.barra in ll.barras(g)                  # o raio fica na frente da alma e, na ponta inclinada, passaria dela
+    s = solido(replace(g, raios={}) if plana else g, p)
     forma = _limpo(unary_union([MultiPoint([(u @ x, v @ x) for x in q]).convex_hull.buffer(1e-6) for q in s.partes]))
     furos = [(float(u @ c), float(v @ c), d) for c, d, _ in lm.furos(g, p)]
     aberturas = [_sem_colineares(c.coords[:-1]) for c in forma.interiors]                           # também a que passa de uma metade da mesa à outra

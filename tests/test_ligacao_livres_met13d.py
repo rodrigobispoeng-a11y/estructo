@@ -192,3 +192,34 @@ def test_partida_do_morris_na_ligacao_soldada_e_na_mesa_de_cima():
     p = _p(lt.SOLDADA)
     e = ll.enrijecedor_de_partida(p, lt.montar(p), morris=True)
     assert 1000 * p.viga.secao.h / 2 - 20 < e.x1 <= 1000 * p.viga.secao.h / 2
+
+
+def test_livres_vao_ao_arquivo_do_projeto_e_voltam():
+    """Guardada em JSON e lida de volta, a ligação monta as mesmas peças; a macro do 3D, que não os repete, recusa com o motivo."""
+    import json
+
+    from estructo.aco import ligacao_guardada as gd
+    from estructo.aplicacoes import importar_ligacoes as il
+    p = _p(livres=[ll.Enrijecedor("Pilar", 170.0, -80.0, reto=80.0)], cortes=[ll.Corte("Viga alma", 250.0, 10.0, ll.REDONDA, 100.0)])
+    volta = gd.ler(json.loads(json.dumps(gd.guardar(p))))
+    assert volta.livres == p.livres and volta.cortes == p.cortes
+    a, b = lt.montar(p), lt.montar(volta)
+    assert [q.nome for q in a.pecas] == [q.nome for q in b.pecas] and np.allclose(a.peca("Viga alma").aberturas, b.peca("Viga alma").aberturas)
+    assert "livres" not in gd.guardar(_p()) and gd.ler(gd.guardar(_p())).livres == []
+    with pytest.raises(il.NaoVaiAo3D, match="livres"):
+        il.parametros(p)
+
+
+def test_enrijecedor_encosta_na_mesa_inclinada_da_barra_de_altura_variavel():
+    """Pilar de 300 a 800 mm de altura em 6 m, com uma mesa reta: a 100 mm do pé tem 308,33 e a 300 mm, 325. Por dentro das mesas de 12,5, a inclinada a 4,76 graus,
+    são 308,33 − 12,5 − 12,54 = 283,29 e 299,96 mm."""
+    p = lt.sugerir(lt.BASE, None, lt.barra_do_perfil("Pilar", "IV 300/800 × 200 × 8 × 12,5", ACO, 0, 6.0))
+    p.casos = {"A": (-60.0, 0.0, 20.0, 0.0, 0.0, 0.0)}
+    g = lt.montar(replace(p, chanfro=0.0, livres=[ll.Enrijecedor("Pilar", x, x) for x in (100.0, 300.0)]))
+    for k, comp in ((1, 283.29), (2, 299.96)):
+        assert 1000 * _comprimento(g, f"{ll.NOME} {k} esquerdo", "na alma, por fora") == pytest.approx(comp, abs=0.1)
+        nas_mesas = [s for s in g.soldas if s.nome.startswith(f"{ll.NOME} {k} ") and "na mesa" in s.nome]
+        assert len(nas_mesas) == 8
+        for s in nas_mesas:                                 # na face de dentro da mesa, a meia espessura do plano médio
+            m = g.peca(s.na)
+            assert max(abs(abs((q - m.poligonos[0][0]) @ m.normal) - m.t / 2) for q in (s.a, s.b)) < 1e-6

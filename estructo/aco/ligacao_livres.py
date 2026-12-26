@@ -63,12 +63,20 @@ class Alma:
     d: np.ndarray
     w: np.ndarray
     n: np.ndarray
-    cima: float                                             # da face de dentro de cada mesa
-    baixo: float
+    faces: tuple[tuple[float, float], tuple[float, float]]  # (altura na origem, quanto sobe por metro) da face de dentro de cada mesa: na altura variável uma é inclinada
     largura: float                                          # da alma à borda da mesa mais estreita
 
     def em(self, x: float, h: float) -> np.ndarray:
         return self.o + x * self.d + h * self.w
+
+    def cima(self, x: float) -> float:
+        return self.faces[0][0] + self.faces[0][1] * x
+
+    def baixo(self, x: float) -> float:
+        return self.faces[1][0] + self.faces[1][1] * x
+
+    def vao(self, x: float) -> float:
+        return self.cima(x) - self.baixo(x)
 
     def no_plano(self, v: np.ndarray) -> np.ndarray:
         v = np.atleast_2d(v) - self.o
@@ -109,19 +117,27 @@ def alma(p: lt.Parametros, g: Ligacao, barra: str) -> Alma:
     w = (c1 - c2) - ((c1 - c2) @ d) * d
     w = w - (w @ peca.normal) * peca.normal
     w = w / np.linalg.norm(w)
-    h1, h2 = float(w @ c1) + m1.t / 2, float(w @ c2) - m2.t / 2
     plano = peca.poligonos[0][0]
-    o = plano + ((h1 + h2) / 2 - float(w @ plano)) * w      # no meio da altura
+
+    def linha(m: Peca, o: np.ndarray, desvio: float) -> tuple[float, float]:              # a face de uma mesa, a `desvio` do plano médio dela, vista de `o`
+        fora = m.normal * (1 if m.normal @ w > 0 else -1)
+        return (float((m.poligonos[0][0] - o) @ fora) + desvio) / float(w @ fora), -float(d @ fora) / float(w @ fora)
+
+    def no_meio(o: np.ndarray) -> np.ndarray:
+        return o + (linha(m1, o, m1.t / 2)[0] + linha(m2, o, -m2.t / 2)[0]) / 2 * w
+
     if do_meio(p, barra):
-        o = o - float(d @ o) * d
-    else:
-        eixo = LineString([(-50.0, 0.0), (50.0, 0.0)])
-        corta = Polygon(np.column_stack([(peca.poligonos[0] - o) @ d, (peca.poligonos[0] - o) @ w])).intersection(eixo)
-        o = o + corta.bounds[0] * d
+        o = no_meio(plano - float(d @ plano) * d)
+    else:                                                   # na ponta: onde o meio da altura encontra a borda da alma
+        o = no_meio(plano)
+        for _ in range(4):
+            eixo = LineString([(-50.0, 0.0), (50.0, 0.0)])
+            corta = Polygon(np.column_stack([(peca.poligonos[0] - o) @ d, (peca.poligonos[0] - o) @ w])).intersection(eixo)
+            o = no_meio(o + corta.bounds[0] * d)
     n = np.cross(w, d)
     n = n if (n[1] if abs(n[1]) > 0.01 else n[0]) > 0 else -n
     larg = min(np.ptp(np.concatenate(m.poligonos) @ n) for m in (m1, m2))
-    return Alma(peca, (m1, m2), o, d, w, n, (h1 - h2) / 2 - m1.t, -(h1 - h2) / 2 + m2.t, float(larg - peca.t) / 2)
+    return Alma(peca, (m1, m2), o, d, w, n, (linha(m1, o, -m1.t / 2), linha(m2, o, m2.t / 2)), float(larg - peca.t) / 2)
 
 
 # ------------------------------------------------------------------------------------------------ enrijecedores
@@ -129,15 +145,16 @@ def caminho(a: Alma, e: Enrijecedor, qual: str) -> list[tuple[float, float]]:
     """(x, altura) dos cantos do enrijecedor na alma, em m."""
     x1, x2, reto, alt = (v / 1000 for v in (e.x1, e.x2, e.reto, e.altura))
     if e.mesas != AS_DUAS:
-        if not 0.02 <= alt <= a.cima - a.baixo - 0.005:
-            raise LigacaoInvalida(f"{qual}: a altura tem de ficar entre 20 mm e {1000 * (a.cima - a.baixo) - 5:.0f} mm; para ir de mesa a mesa, escolha as duas mesas")
-        return [(x1, a.cima), (x1, a.cima - alt)] if e.mesas == PRIMEIRA else [(x2, a.baixo + alt), (x2, a.baixo)]
+        x = x1 if e.mesas == PRIMEIRA else x2
+        if not 0.02 <= alt <= a.vao(x) - 0.005:
+            raise LigacaoInvalida(f"{qual}: a altura tem de ficar entre 20 mm e {1000 * a.vao(x) - 5:.0f} mm; para ir de mesa a mesa, escolha as duas mesas")
+        return [(x, a.cima(x)), (x, a.cima(x) - alt)] if e.mesas == PRIMEIRA else [(x, a.baixo(x) + alt), (x, a.baixo(x))]
     if reto <= 0 or abs(x1 - x2) < 1e-6:
-        r = [(x1, a.cima), (x2, a.baixo)]
-    elif reto < 0.02 or reto > a.cima - a.baixo - 0.02:
-        raise LigacaoInvalida(f"{qual}: a dobra tem de ficar entre 20 mm e {1000 * (a.cima - a.baixo) - 20:.0f} mm da mesa")
+        r = [(x1, a.cima(x1)), (x2, a.baixo(x2))]
+    elif reto < 0.02 or reto > a.vao(x1) - 0.02:
+        raise LigacaoInvalida(f"{qual}: a dobra tem de ficar entre 20 mm e {1000 * a.vao(x1) - 20:.0f} mm da mesa")
     else:
-        r = [(x1, a.cima), (x1, a.cima - reto), (x2, a.baixo)]
+        r = [(x1, a.cima(x1)), (x1, a.cima(x1) - reto), (x2, a.baixo(x2))]
     (xa, ha), (xb, hb) = r[-2:]
     if math.degrees(math.atan2(ha - hb, abs(xb - xa))) < MENOR_ANGULO:
         raise LigacaoInvalida(f"{qual}: ele faz menos de {MENOR_ANGULO:.0f}° com a mesa, e a solda não entra no canto: aproxime as duas pontas")
@@ -175,7 +192,7 @@ def _enrijecer(p: lt.Parametros, g: Ligacao, e: Enrijecedor, k: int) -> None:
             faces = (("por fora", fora / np.linalg.norm(fora)), ("por dentro", -fora / np.linalg.norm(fora)))
             q0, comp = p.chanfro / 1000, float(np.linalg.norm(f - i))                       # o canto entre a alma e a mesa, livre do raio do perfil
             corre, sai = (f - i) / comp, v / larg
-            em_i, em_f = abs(de[1] - a.cima) < 1e-9, abs(ate[1] - a.baixo) < 1e-9
+            em_i, em_f = abs(de[1] - a.cima(de[0])) < 1e-9, abs(ate[1] - a.baixo(ate[0])) < 1e-9
             if q0 and (q0 > larg - 0.020 or q0 * (em_i + em_f) > comp - 0.020):
                 raise LigacaoInvalida(f"{qual}: o chanfro de {p.chanfro:.0f} mm dos cantos não deixa lugar para a solda: diminua-o ou aumente a chapa")
             qi, qf = q0 * em_i, q0 * em_f
@@ -211,7 +228,8 @@ def eixos_da_peca(p: lt.Parametros, g: Ligacao, nome: str) -> tuple[np.ndarray, 
         a = alma(p, g, peca.barra)
         if peca is a.peca:
             return a.o, a.d, a.w
-        return peca.projetar(a.o, a.w), a.d, a.n
+        corre = np.cross(a.n, peca.normal)                  # na mesa inclinada, ao longo dela
+        return peca.projetar(a.o, a.w), corre / np.linalg.norm(corre) * (1 if corre @ a.d > 0 else -1), a.n
     n = peca.normal
     u = np.cross(Z, n) if abs(n[2]) < 0.99 else X
     u = u - (u @ n) * n
@@ -331,7 +349,6 @@ def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -
     ordem = [b for b in ordem if do_meio(p, b)] if morris else ordem
     for barra in ordem:
         a = alma(p, g, barra)
-        vao = 1000 * (a.cima - a.baixo)
         t = lt._chapa(max(0.6 * 1000 * a.peca.t, 8.0))
         lo, _, hi, _ = (1000 * v for v in Polygon(a.no_plano(a.peca.poligonos[0])).bounds)
         lugares = sorted(range(10 * math.ceil(lo / 10), int(hi), 10), key=(lambda x: -x) if morris else abs)
@@ -340,6 +357,7 @@ def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -
             alto = max((1000 * float(a.no_plano(q)[0, 0]) for q in de_cima), default=0.0)
             lugares = [x for x in lugares if x <= alto]
         for x in lugares:
+            vao = 1000 * a.vao(x / 1000)
             reto = 5.0 * round(vao / 15) if morris else 0.0
             e = Enrijecedor(barra, float(x), float(x) - (5.0 * round((vao - reto) / 5) if morris else 0.0), t, reto=reto)
             h = replace(g, pecas=list(g.pecas), soldas=list(g.soldas))
@@ -360,10 +378,10 @@ def corte_de_partida(p: lt.Parametros, g: Ligacao) -> Corte:
     inteira = lt.montar(replace(p, cortes=[])) if p.cortes else g
     for barra in barras(g):
         a = alma(p, inteira, barra)
-        d = 10.0 * round(35 * (a.cima - a.baixo))
         lo, _, hi, _ = (1000 * v for v in Polygon(a.no_plano(a.peca.poligonos[0])).bounds)
         for x in sorted(range(10 * math.ceil(lo / 10), int(hi), 10), key=lambda x: abs(x - (lo + hi) / 2)):  # noqa: B023
-            c = Corte(a.peca.nome, float(x), 0.0, REDONDA, d, d)
+            d = 10.0 * round(35 * a.vao(x / 1000))
+            c = Corte(a.peca.nome, float(x), 5.0 * round(100 * (a.cima(x / 1000) + a.baixo(x / 1000))), REDONDA, d, d)
             h = replace(g, pecas=[replace(q, aberturas=list(q.aberturas)) for q in g.pecas])
             antes = len(h.soldas), sum(float(np.linalg.norm(s.b - s.a)) for s in h.soldas)
             try:

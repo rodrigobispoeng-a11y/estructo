@@ -11,3 +11,4 @@
 - Revisor, duas rodadas: um corte deslocava os seguintes da mesma peça; excluir um enrijecedor passava o corte dele a outro; o detalhe quebrava com só um recorte de borda, sem a cota da altura dele, e o corte redondo na borda saía com raio
   falso; o corte só da mesa fazia um dente na alma. Corrigidos, com teste para cada um.
 - Para depois: a mensagem da malha que não fecha não diz qual corte a causou; o desnível da ponta inclinada não tem cota própria na folha da alma.
+- 26/12, junção com a main: os livres se guardam no arquivo do projeto com a ligação (MET.29). A macro do 3D ainda não os repete, e a importação recusa com o motivo. A folha da alma sai sem a projeção do raio de concordância, que passava da ponta inclinada.

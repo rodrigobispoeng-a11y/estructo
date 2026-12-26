@@ -1,6 +1,8 @@
 """MET.13d: os enrijecedores e cortes livres na janela da calculadora. O cálculo tem os oráculos em test_ligacao_livres_met13d.py."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from estructo.aco import ligacao_livres as ll
@@ -119,3 +121,14 @@ def test_excluir_um_enrijecedor_leva_os_cortes_dele_e_guarda_os_dos_outros(calc)
     calc.escolher_item("livre:0")
     lv.tirar_bt.click()
     assert [c.peca for c in lv.cortes] == [f"{ll.NOME} 1 direito", "Viga alma"] and altura(1) == pytest.approx(antes)
+
+
+def test_abrir_a_ligacao_guardada_traz_os_livres(calc):
+    calc.acrescentar_livre(cl.MORRIS)
+    calc.acrescentar_livre(cl.ABERTURA)
+    p = calc.dados()
+    calc.abrir_dados(replace(p, livres=[], cortes=[]), 5.0, 5.0)
+    assert not calc.livres and "livre:0" not in calc._itens
+    calc.abrir_dados(p, 5.0, 5.0)
+    assert {"livre:0", "corte:0"} <= calc._itens.keys() and calc.dados().livres == p.livres and calc.dados().cortes == p.cortes
+    assert calc.atualizar_previa(), calc.erro.text()

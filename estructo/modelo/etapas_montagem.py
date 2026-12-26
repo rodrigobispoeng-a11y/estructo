@@ -194,6 +194,9 @@ def validar(edificio) -> list[tuple[str, str]]:
     nomes = [r.nome.strip().casefold() for r in dados.regioes]
     if len(set(ids)) < len(ids) or len(set(nomes)) < len(nomes) or not all(nomes):
         erros.append(("pre_moldado.regioes", "regiões de montagem sem nome ou com nome repetido."))
+    nomes = [e.nome.strip().casefold() for e in dados.etapas]
+    if len(set(nomes)) < len(nomes) or not all(nomes):
+        erros.append((base, "etapas de montagem sem nome ou com nome repetido."))
     por_id, ultimo = {r.id: r.nome for r in dados.regioes}, len(pisos(edificio)) - 1
     anterior = None
     for k, e in enumerate(dados.etapas):

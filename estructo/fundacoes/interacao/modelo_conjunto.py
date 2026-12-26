@@ -136,6 +136,7 @@ class ModeloConjunto:
         self.rasas = fundacoes_rasas.Rasas()                        # SE.10: sapatas, tubulões e radier, para a bacia de recalques
         self.fator_vertical: dict[str, float] = {}                  # {modelo: fator sobre o CRV}
         self.etapas: tuple[tuple[str, ModeloConjunto], ...] = ()    # PRE.10b: (nome da etapa de montagem, o modelo dela)
+        self.sem_etapas = False                                    # True: o edifício tem etapas e quem pediu só queria a bacia
         self.acoes_elu: dict = {}                                   # {combinação de ELU: {pilar: `Esforcos`}}, com tubulões
 
     @property
@@ -363,6 +364,12 @@ def guardado(chave_: str | None) -> ModeloConjunto | None:
     return _ULTIMO.get(chave_) if chave_ is not None else None
 
 
+def guardado_da_interacao(projeto, edificio) -> ModeloConjunto | None:
+    """O guardado, se serve à janela da interação: o da bacia deixa de fora as etapas de montagem, e o do global, as sapatas do edifício só com elas."""
+    modelo = guardado(chave(projeto, edificio))
+    return modelo if modelo is not None and modelo.completo and not modelo.sem_etapas else None
+
+
 def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
     """Do nó, com o peso do bloco e a fundação solta do edifício."""
     return fundacao.subestrutura.deslocamentos_do_peso(peso)
@@ -518,6 +525,7 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
     if etapas:
         modelo.etapas, das_etapas = etapas_do_conjunto.calcular(projeto, edificio, checar, sapatas)
         modelo.avisos += tuple(das_etapas)
+    modelo.sem_etapas = not etapas and ec.tem_etapas(edificio)
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))

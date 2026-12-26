@@ -154,15 +154,18 @@ def test_puncao_da_laje_pela_etapa_que_governa(modelo):
         assert "Etapa 1" in f.combinacao and f.f == pytest.approx(max(z.f for z in dobro[nome].esforcos), rel=2e-3)
         soma += f.f
     assert soma == pytest.approx(1.4 * 15.0 * 30.0, rel=0.02)
+    padrao = puncao(*plataforma(modelo, [_tudo(permanente=2.0)], gama=1.2))       # o γf é o da etapa, uma vez só
+    assert sum(max(z.f for z in x.esforcos if "Etapa 1" in z.combinacao) for x in padrao.values()) == pytest.approx(1.2 / 1.4 * soma, rel=2e-3)
     sem = puncao(*plataforma(modelo, [_tudo(permanente=0.5)]))
     assert all("Etapa" not in max(x.esforcos, key=lambda z: z.f).combinacao for x in sem.values())
 
 
 # --- planta de cargas -------------------------------------------------------------------------------------------------------------------
-def test_planta_de_cargas_pela_envoltoria():
+@pytest.mark.parametrize("gama", (1.2, 1.4))
+def test_planta_de_cargas_pela_envoltoria(gama):
     """Característicos do P1 na etapa com 200 % da permanente: um quarto de 25·(4·0,16·3 + 30·0,20) + 2·5·30, e na nova planta da NBR 6122 o
     extremo do Grupo A diz a etapa."""
-    p, e = plataforma("VI", [_tudo(permanente=2.0)], radier=False)
+    p, e = plataforma("VI", [_tudo(permanente=2.0)], gama=gama, radier=False)
     r = pm.portico_resolvido(p, e)
     esperado = (25.0 * (4 * 0.16 * 3.0 + 30 * 0.20) + 2 * Q * 30.0) / 4
     opcoes = pc.OpcoesPlantaCargas()
@@ -174,6 +177,9 @@ def test_planta_de_cargas_pela_envoltoria():
     assert p1.valores["6122/ELU/A/FZ MAX"][2] * KN_POR_TF == pytest.approx(esperado, rel=0.02)
     assert p1.combinacoes["6122/ELU/A/FZ MAX"].titulo.endswith("(Etapa 1)")
     assert "Etapa" not in p1.combinacoes["6122/ELU/A/FZ MIN"].titulo
+    _s, _c, linhas, _av = pc.processar(p, e, r, pc.OpcoesPlantaCargas(modelo="nbr6122", valores="calculo"))
+    p1 = next(x for x in linhas if x.elemento == "P1")
+    assert p1.valores["6122/ELU/A/FZ MAX"][2] * KN_POR_TF == pytest.approx(1.4 * esperado, rel=0.02)      # o γf da planta, não o da etapa
 
 
 def test_planta_de_cargas_minimo_da_etapa():
@@ -275,3 +281,85 @@ def test_flecha_da_etapa_no_modelo():
     assert sem_a_capa and 23.0 * dados.vao ** 2 / 8 * 0.98 <= max(ms) / k <= 23.25 * dados.vao ** 2 / 8 * 1.01
     fase, = (f for f in pecas[0].armada.flecha.fases if "Etapa 1" in f.nome)
     assert fase.flecha > 0.0 and any("Etapa 1" in getattr(b, "nome", "") for b in mv._flecha_da_peca("V1-1", pecas[0].armada.flecha).blocos)
+
+
+def test_flecha_final_com_a_peca_ja_fissurada_na_etapa():
+    """Uma etapa que passa do momento de fissuração deixa a peça menos rígida para sempre: a flecha final cresce."""
+    _t, _pf, leve = _flecha(("Etapa 1", True, 6.0))
+    for sem_a_capa in (True, False):
+        _t, _pf, pesada = _flecha(("Etapa 1", sem_a_capa, 20.0))
+        assert pesada.fases[-1].flecha > 1.05 * leve.fases[-1].flecha
+
+
+# --- o que a revisão achou ----------------------------------------------------------------------------------------------------------------
+def test_modelo_sem_as_etapas_nao_serve_a_janela_da_interacao():
+    """O da bacia fica guardado com a mesma chave: só vale para a janela no edifício sem etapas."""
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    com = _sobre_o_solo("tubulão", [_tudo(permanente=2.0)])
+    try:
+        for (projeto, ed), etapas, vale in ((com, False, False), (com, True, True), (_sobre_o_solo("tubulão"), False, True)):
+            modelo = mc.calcular(projeto, ed, etapas=etapas)
+            mc.guardar(mc.chave(projeto, ed), modelo)
+            assert (mc.guardado_da_interacao(projeto, ed) is modelo) == vale
+    finally:
+        mc._ULTIMO.clear()
+
+
+def test_etapa_que_nao_fecha_nao_derruba_a_interacao(monkeypatch):
+    from estructo.analitico.solver.nucleo import Mecanismo
+    from estructo.execucao_global import Cancelado
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    projeto, ed = _sobre_o_solo("tubulão", [_tudo(permanente=2.0)])
+
+    def levanta(erro):
+        def portico(_x):
+            raise erro
+        monkeypatch.setattr(ec, "portico_da_etapa", portico)
+    levanta(Mecanismo("a viga gira"))
+    m = mc.calcular(projeto, ed)
+    assert m.tubuloes and not m.etapas and any("Etapa 1" in a and "a viga gira" in a for a in m.avisos)
+    levanta(Cancelado())
+    with pytest.raises(Cancelado):
+        mc.calcular(projeto, ed)
+
+
+def _sapata(etapas=(), q=60.0):
+    """Sapata flexível de 4,80 × 1,60 m com viga de rigidez, dois pilares e uma viga de `q` kN/m entre eles."""
+    from tests import test_sapata_portico_se3f as t
+    from tests.test_detalhe_vigas_rigidez_se3f2b import FLEXIVEL, VIGAS
+    ed, projeto = t.modelo(lx=4.8, ly=1.6, pilares=(-1.5, 1.5), altura=0.30, criterios=FLEXIVEL, vigas_rigidez=list(VIGAS))
+    viga, = ed.pavimentos[1].vigas
+    viga.moldada_no_local = True
+    viga.cargas.append(el.CargaAplicada(valor=q, natureza="Permanente"))
+    ed.tipo_estrutura = pre.PRE_MOLDADA
+    ed.pre_moldado.regioes = [em.RegiaoMontagem("A", "A")]
+    for x in (*ed.pilares, viga):
+        x.regiao = "A"
+    ed.pre_moldado.etapas = list(etapas)
+    projeto.criterios.append(Criterio(ec.CRITERIO_GAMA, 1.4, "edifício", ed.id))
+    return projeto, ed
+
+
+def test_sapata_com_viga_de_rigidez_pela_etapa_que_governa():
+    """Tensão, mapa de tensões e armadura da viga de rigidez: os do edifício com o dobro da carga, com o nome da etapa."""
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
+    m, dobro = mc.calcular(*_sapata([_tudo(permanente=2.0)]), sapatas=True), mc.calcular(*_sapata(q=120.0), sapatas=True)
+    (a,), (b,) = m.sapatas_no_solo, dobro.sapatas_no_solo
+    assert a.pior.tensao == pytest.approx(b.pior.tensao, rel=1e-6) and a.pior.combinacao.endswith("(Etapa 1)")
+    maximas = [sac.envoltoria_dos_nos(x, e.id)[1].max() for x, e in ((m, a), (dobro, b))]
+    assert maximas[0] == pytest.approx(maximas[1], rel=1e-6)
+    assert a.vigas and len(a.vigas) == len(b.vigas)
+    for v, w in zip(a.vigas, b.vigas):
+        assert (v.v, v.asw) == pytest.approx((w.v, w.asw), rel=1e-6) and v.combinacao_v.endswith("(Etapa 1)")
+        for campo in ("inferior", "superior"):
+            x, y = getattr(v, campo), getattr(w, campo)
+            assert (x.valor, x.armadura) == pytest.approx((y.valor, y.armadura), rel=1e-6) and (not y.combinacao or x.combinacao.endswith("(Etapa 1)"))
+
+
+def test_etapas_com_nome_repetido_sao_recusadas():
+    _projeto, ed = _sobre_o_solo("tubulão", [_tudo(permanente=2.0), _tudo(permanente=1.0)])
+    ed.pre_moldado.etapas[1].nome = ed.pre_moldado.etapas[0].nome = "Etapa 1"
+    assert any("nome repetido" in m for _c, m in em.validar(ed))
+    ed.pre_moldado.etapas[1].nome = "Etapa 2"
+    assert not any("nome repetido" in m for _c, m in em.validar(ed))

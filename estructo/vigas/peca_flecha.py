@@ -196,7 +196,9 @@ def calcular(d, baixo, cima) -> FlechaDaPeca | None:
         composta = secao_da_fase(faixas(s.contorno, s.h, d.capa.faixas, f.n), barras(d.acima), d.fck, larga, alfa_e)
 
     vao, m_montagem = d.vao, _maximo(f.montagem)
-    ei_montagem = sozinha.ei(m_montagem)
+    # o que cada etapa já fissurou não volta: a rigidez da peça e a da seção com a capa são as do maior momento que passou por elas
+    ei_montagem = sozinha.ei(max(m_montagem, *(_maximo(d) for _n, sem_a_capa, d in f.etapas if sem_a_capa), 0.0))
+    m_etapas = max(0.0, *(_maximo(d) - m_montagem for _n, sem_a_capa, d in f.etapas if not sem_a_capa), 0.0)
     na_montagem = flecha_ei(f.montagem) / ei_montagem
     q_peca = d.peso * f.fator
     # a peça já montada, sem a laje e a capa: a rigidez é a do momento desse peso
@@ -214,8 +216,8 @@ def calcular(d, baixo, cima) -> FlechaDaPeca | None:
         das_etapas[nome] = max(das_etapas.get(nome, 0.0), da_etapa(sem_a_capa, diagrama))
 
     def resultado(permanentes, tudo) -> FlechaDaPeca:
-        perm = flecha_ei(permanentes) / composta.ei(ficou + _maximo(permanentes))
-        ei_final = composta.ei(ficou + max(_maximo(permanentes), _maximo(tudo)))
+        perm = flecha_ei(permanentes) / composta.ei(ficou + max(_maximo(permanentes), m_etapas))
+        ei_final = composta.ei(ficou + max(_maximo(permanentes), _maximo(tudo), m_etapas))
         var = max(flecha_ei(tudo) / ei_final - perm, 0.0)
         alfas = (f.alfa_montagem, f.alfa_permanentes, f.alfa_variaveis)
         final = sum(w * (1.0 + a) for w, a in zip((na_montagem, perm, var), alfas))

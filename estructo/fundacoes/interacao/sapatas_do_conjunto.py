@@ -137,9 +137,13 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
 
 
 def envoltoria_dos_nos(modelo, sapata: str, combinacao: str | None = None, molas: str | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """(mínima, máxima) tensão em cada nó da malha (kPa) na `combinacao` ou em todas as características, no modelo de `molas` ou nos dois."""
+    """(mínima, máxima) tensão em cada nó da malha (kPa) na `combinacao` ou em todas as características, com as das etapas de montagem,
+    no modelo de `molas` ou nos dois."""
+    from estructo.aplicacoes import etapas_no_calculo as ec
     from estructo.fundacoes.blocos import cargas as cb
-    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
+    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA] + [
+        ec.marcada(c.nome, nome) for nome, x in modelo.etapas if any(e.id == sapata for e in x.sapatas_no_solo)
+        for c in x.combinacoes if c.finalidade == cb.CARACTERISTICA]
     q = np.array([modelo.tensoes_na_sapata(sapata, c, m) for m in ((molas,) if molas else modelo.modelos) for c in nomes])
     return q.min(axis=0), q.max(axis=0)
 

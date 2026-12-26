@@ -15,6 +15,7 @@ from estructo.aplicacoes import etapas_no_calculo as ec
 
 def calcular(projeto, edificio, checar=None, sapatas: bool = False) -> tuple[tuple, list[str]]:
     """([(nome da etapa, `ModeloConjunto`)], avisos). `projeto`: já com a fundação discretizada. A etapa que não fecha sai, com aviso."""
+    from estructo.execucao_global import Cancelado
     from estructo.fundacoes.interacao import modelo_conjunto as mc
     if not ec.tem_etapas(edificio):
         return (), []
@@ -28,7 +29,9 @@ def calcular(projeto, edificio, checar=None, sapatas: bool = False) -> tuple[tup
         try:
             portico = ec.portico_da_etapa(x)
             modelos.append((etapa.nome, mc.calcular(x.projeto, x.edificio, lambda _p, _e, p=portico: p, checar, sapatas)))
-        except (ValueError, ZeroDivisionError, KeyError, np.linalg.LinAlgError) as erro:
+        except Cancelado:
+            raise
+        except Exception as erro:                                          # noqa: BLE001 (a etapa que não monta não para as outras, D-3615)
             avisos.append(f"fundações {ec.SEM_A_ETAPA} «{etapa.nome}»: {str(erro)[:160]}")
     return tuple(modelos), avisos
 

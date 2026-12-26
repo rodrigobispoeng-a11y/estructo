@@ -35,9 +35,8 @@ NERVURAS = 2
 ALCAS = pp.ALCAS
 N_TELA = pdt.N_FERRO
 N_CONECTOR = pd.N_PINO
-JUNTA = 0.01                         # m, entre as mesas, no detalhe do conector
 ENTRE_DETALHES = 8.0                 # (t)
-ESCALA_CONECTOR = 10
+ESCALA_CONECTOR, ESCALA_CORTE = 10, 5
 FORA_DA_TELA = 0.02                  # m, da ponta da tela à borda do painel
 NIVEIS = ((N_SECAO, "Peça"), (pd.N_AUXILIAR, "Nervuras encobertas e capa"), (pd.N_ALCA, "Alças"), (N_CONECTOR, "Conectores das mesas"), (N_COTA, "Cotas e níveis"),
           (N_TELA, "Telas"), (pd.N_DADOS, "Quadro da peça"), (pd.N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
@@ -122,10 +121,10 @@ def _conectores(peca: lpi.PecaPi) -> list[float]:
 
 
 def _conector_em_planta(f, x: float, y: float, para_dentro: float, k: float, perna: float) -> None:
-    """A chapa na borda da mesa em `y` e as duas pernas a 45°; `k` amplia o conector em volta de (`x`, `y`)."""
-    meia, espessura = jp.CHAPA[0] / 2, jp.CHAPA[2]
-    f.prim(N_CONECTOR, "Polilinha", [(x - meia * k, y), (x + meia * k, y), (x + meia * k, y + para_dentro * espessura * k),
-                                     (x - meia * k, y + para_dentro * espessura * k)], fechada=True)
+    """A cantoneira na borda da mesa em `y` e as duas pernas a 45°; `k` amplia o conector em volta de (`x`, `y`)."""
+    meia, aba, espessura = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1], jp.CANTONEIRA[2]
+    f.prim(N_CONECTOR, "Polilinha", [(x - meia * k, y), (x + meia * k, y), (x + meia * k, y + para_dentro * aba * k),
+                                     (x - meia * k, y + para_dentro * aba * k)], fechada=True)
     alcance, dx = perna * math.sqrt(0.5), meia - 0.03
     for lado in (-1.0, 1.0):
         f.prim(N_CONECTOR, "Linha", [(x + lado * dx * k, y + para_dentro * espessura * k),
@@ -139,7 +138,7 @@ def _detalhes(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, k: float) -> None:
     if a.alca is not None:
         x0 = _detalhe_da_alca(f, a.alca, secao, a.dados.capa, x0, topo, k) + ENTRE_DETALHES * t
     if a.conector is not None and a.conector.espacamento > 0.0:
-        _detalhe_do_conector(f, a.conector, x0, topo, f.escala / ESCALA_CONECTOR)
+        _detalhe_do_conector(f, a.conector, secao.mesa, x0, topo, f.escala / ESCALA_CONECTOR)
 
 
 def _titulo(f, texto: str, meio: float, topo: float) -> None:
@@ -179,24 +178,46 @@ def _angulos(de: float, ate: float, n: int = 12) -> list[float]:
     return [de + (ate - de) * i / n for i in range(n + 1)]
 
 
-def _detalhe_do_conector(f, c: jp.Conector, x0: float, topo: float, k: float) -> None:
+def _detalhe_do_conector(f, c: jp.Conector, mesa: float, x0: float, topo: float, k: float) -> None:
     t = f.t
     alcance = c.ancoragem * math.sqrt(0.5)
-    meia = jp.CHAPA[0] / 2 + alcance + 0.05
+    meia = jp.CANTONEIRA[0] / 2 + alcance + 0.05
     meio, y0 = x0 + meia * k, topo - 4.0 * t - (alcance + 0.05) * k
-    folga = JUNTA / 2 * k
+    folga = jp.JUNTA / 2 * k
     for lado in (-1.0, 1.0):
         f.prim(N_SECAO, "Linha", [(meio - meia * k, y0 + lado * folga), (meio + meia * k, y0 + lado * folga)])
         _conector_em_planta(f, meio, y0 + lado * folga, lado, k, c.ancoragem)
     b, e = jp.CHAPINHA[0] / 2 * k, jp.CHAPINHA[1] / 2 * k
     f.prim(N_CONECTOR, "Polilinha", [(meio - b, y0 - e), (meio + b, y0 - e), (meio + b, y0 + e), (meio - b, y0 + e)], fechada=True)
     fundo = y0 - (alcance + 0.05) * k
-    f.cota((meio - jp.CHAPA[0] / 2 * k, fundo), (meio + jp.CHAPA[0] / 2 * k, fundo), (0.0, -1.0), pd.COTA_1 * t, jp.CHAPA[0])
-    dx = jp.CHAPA[0] / 2 - 0.03
+    f.cota((meio - jp.CANTONEIRA[0] / 2 * k, fundo), (meio + jp.CANTONEIRA[0] / 2 * k, fundo), (0.0, -1.0), pd.COTA_1 * t, jp.CANTONEIRA[0])
+    dx = jp.CANTONEIRA[0] / 2 - 0.03
     p0, p1 = (meio + dx * k, y0 + folga), (meio + (dx + alcance) * k, y0 + folga + alcance * k)
     f.cota(p0, p1, (math.sqrt(0.5), -math.sqrt(0.5)), 3.0 * t, math.ceil(c.ancoragem * 100 - 1e-6) / 100)
     _titulo(f, f"LIGAÇÃO DAS MESAS (PLANTA, 1:{ESCALA_CONECTOR})", meio, topo)
     f.texto(N_COTA, f"2 ø{lpi._n(jp.PHI, 1)} CA-50 A 45°", (meio, y0 + (alcance + 0.02) * k))
+    _corte_do_conector(f, mesa, meio, f.caixa()[1] - 5.0 * t, f.escala / ESCALA_CORTE)
+
+
+def _corte_do_conector(f, mesa: float, meio: float, topo: float, k: float) -> None:
+    """As duas mesas de topo: as cantoneiras rentes à face de cima, a chapinha sobre as abas e os dois filetes."""
+    t, (_c, aba, e), (_cc, largura, grossa), z = f.t, jp.CANTONEIRA, jp.CHAPINHA, jp.SOLDA
+    y0 = topo - 4.0 * t - (mesa + grossa) * k                       # a face de baixo da mesa
+
+    def p(x, y):
+        return meio + x * k, y0 + y * k
+    for s in (-1.0, 1.0):
+        j, fim = jp.JUNTA / 2, jp.JUNTA / 2 + aba + 0.06
+        f.prim(N_SECAO, "Polilinha", [p(s * fim, 0.0), p(s * j, 0.0), p(s * j, mesa), p(s * fim, mesa)])
+        f.prim(N_CONECTOR, "Polilinha", [p(s * x, y) for x, y in ((j, mesa), (j + aba, mesa), (j + aba, mesa - e), (j + e, mesa - e), (j + e, mesa - aba),
+                                                                  (j, mesa - aba))], fechada=True)
+        meio_da_aba, r = mesa - e - (aba - e) / 2, jp.PHI / 2000.0
+        for y in (meio_da_aba - r, meio_da_aba + r):
+            f.prim(N_CONECTOR, "Linha", [p(s * (j + e), y), p(s * fim, y)])
+        f.prim(N_CONECTOR, "Polilinha", [p(s * largura / 2, mesa), p(s * (largura / 2 + z), mesa), p(s * largura / 2, mesa + z)], fechada=True)
+    f.prim(N_CONECTOR, "Polilinha", [p(-largura / 2, mesa), p(largura / 2, mesa), p(largura / 2, mesa + grossa), p(-largura / 2, mesa + grossa)], fechada=True)
+    f.cota(p(-largura / 2, 0.0), p(largura / 2, 0.0), (0.0, -1.0), pd.COTA_1 * t, largura)
+    _titulo(f, f"CORTE DA LIGAÇÃO (1:{ESCALA_CORTE})", meio, topo)
 
 
 def _alca(peca: lpi.PecaPi) -> float:
@@ -270,9 +291,9 @@ def _notas_do_conector(peca: lpi.PecaPi) -> list[str]:
 
     def chapa(medidas):
         return " × ".join(lpi._n(m * 1000, 0) for m in medidas)
-    return [f"Conectores das mesas: {lpi.texto_do_conector(peca.armado)}, soldados na chapa A36 de {chapa(jp.CHAPA)} mm;",
+    return [f"Conectores das mesas: {lpi.texto_do_conector(peca.armado)}, soldados na cantoneira A36 L{lpi._n(jp.CANTONEIRA[1] * 1000, 0)} × {lpi._n(jp.CANTONEIRA[2] * 1000, 0)} de {pd._cm(jp.CANTONEIRA[0])} cm;",
             f"o primeiro a {pd._cm(jp.DA_PONTA)} cm da ponta e os outros a cada {lpi._n((xs[1] - xs[0]) * 100, 1)} cm.",
-            f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas mesas."]
+            f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas bordas compridas, sobre as cantoneiras."]
 
 
 def _a_esquerda(d, objetos, f, k: float) -> None:

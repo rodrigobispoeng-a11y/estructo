@@ -53,6 +53,11 @@ class Alca:
         return 2.0 * self.raio + self.phi / 1000.0
 
     @property
+    def alcance(self) -> float:
+        """m, do eixo do laço à face de fora do gancho, ao longo da peça."""
+        return self.perna + _fora_da_perna(self.phi)
+
+    @property
     def comprimento(self) -> float:
         """m de barra, pelas medidas externas."""
         return 2.0 * (self.desce + FORA + self.perna + self.gancho) + self.abertura
@@ -63,8 +68,14 @@ def pino(phi: float) -> float:
     return (4.0 if phi < 20.0 else 5.0) * phi
 
 
+def _fora_da_perna(phi: float) -> float:
+    """m: a meia abertura do laço e a saliência do gancho."""
+    return pino(phi) / 1000.0 + 0.0015 * phi
+
+
 def dimensionar(carga: float, fck: float, angulo: float, desce: float, espaco: float) -> Alca:
-    """`carga`: a parte do peso que cabe à alça; `desce`: da face de cima ao trecho deitado; `espaco`: o maior trecho deitado que cabe."""
+    """`carga`: a parte do peso que cabe à alça; `desce`: da face de cima ao trecho deitado; `espaco`: do eixo do laço ao mais longe que o
+    gancho pode ir."""
     if angulo < ANGULO_MINIMO:
         raise SemAlca("o cabo precisa ficar a 45° ou mais da peça")
     fd = GAMA_F * BETA * carga / math.sin(math.radians(angulo))
@@ -77,7 +88,7 @@ def dimensionar(carga: float, fck: float, angulo: float, desce: float, espaco: f
         lb = max(phi / 4.0 * FYD / anc.fbd_eta1(fck, phi, 1.0) / 1000.0, 0.025 * phi)
         necessaria = max(lb * fd / frd, 0.3 * lb, 0.010 * phi, 0.10)
         perna = max(math.ceil((necessaria - desce) / PASSO - 1e-9) * PASSO, 0.10)
-        if perna <= espaco + 1e-9:
+        if perna + _fora_da_perna(phi) <= espaco + 1e-9:
             return Alca(phi, angulo, carga, fd, frd, necessaria, desce, round(perna, 3))
         curta = True
     pede = f"{_n(fd)} kN de cálculo em cada alça"

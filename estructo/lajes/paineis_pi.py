@@ -369,8 +369,8 @@ def _do_conector(a: pp.PainelArmado) -> list[str]:
     antes = "antes da capa" if a.dados.capa > 0.0 else "sem capa"
     if x.espacamento <= 0.0:
         return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e a mesa leva {_n(x.rd_vertical)} kN em cada um: não serve"]
-    return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes} = {_n(x.vd)} ≤ "
-            f"{_n(x.rd_vertical)} kN em cada um; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
+    return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes}, {_n(x.vd)} ≤ "
+            f"{_n(x.rd_vertical)} kN no mais carregado; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
 
 
 def _n(v: float, casas: int = 2) -> str:

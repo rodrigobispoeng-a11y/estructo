@@ -54,7 +54,7 @@ SIGMA_ALMOFADA = 7.0                 # MPa, almofada simples (NBR 9062, 7.2.1.6)
 BORDA_ALMOFADA, LADO_ALMOFADA = 0.03, 0.01      # m, da ponta e da face da nervura até a almofada
 PARTES = 20
 ALCA_ACIMA_DAS_BARRAS = 0.01         # m, entre as barras de baixo e a perna da alça
-ALCA_ATE_A_PONTA = 0.10              # m, da perna, com o gancho, à ponta do painel
+ALCA_ATE_A_PONTA = 0.05              # m, da face do gancho da alça à ponta do painel
 
 
 class PainelNaoAtende(ValueError):

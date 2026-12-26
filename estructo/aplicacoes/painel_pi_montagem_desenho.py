@@ -117,10 +117,10 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
     vizinhos = [Polygon(x.contorno).buffer(lpa.ENCOSTA, join_style=2) for x in n.paineis if x is not q]
     for s in conector.posicoes(c) if conector is not None else ():
         for t in (-m.largura / 2.0, m.largura / 2.0):
-            a, b = ponto(s - jp.CHAPA[0] / 2, t), ponto(s + jp.CHAPA[0] / 2, t)
+            a, b = ponto(s - jp.CANTONEIRA[0] / 2, t), ponto(s + jp.CANTONEIRA[0] / 2, t)
             if any(x.contains(LineString([a, b])) for x in vizinhos):
                 dentro = math.copysign(CONECTOR_MM * mm, -t)
-                f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + jp.CHAPA[0] / 2, t + dentro), ponto(s - jp.CHAPA[0] / 2, t + dentro)], fechada=True)
+                f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + jp.CANTONEIRA[0] / 2, t + dentro), ponto(s - jp.CANTONEIRA[0] / 2, t + dentro)], fechada=True)
     giro = math.remainder(n.angulo, 180.0)
     giro = giro if giro > -90.0 + 1e-9 else 90.0
     a = math.radians(giro)

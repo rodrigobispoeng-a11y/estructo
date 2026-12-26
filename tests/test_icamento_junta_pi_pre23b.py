@@ -1,5 +1,5 @@
 """PRE.23b e PRE.23c (D-3880 e D-3881): alça de içamento e junta entre painéis π. Oráculos: contas à mão do painel de 2,50 × 0,40 m com 8,10 m, a
-grelha de painéis articulados nas juntas, resolvida aqui, e o conector A ensaiado por Naito, Cao e Peter (PCI Journal, primavera de 2009, tabela 3)."""
+grelha de painéis articulados nas juntas, resolvida aqui, e o conector A ensaiado por Cao e Naito (PCI Journal, primavera de 2009, tabela 3)."""
 import itertools
 import math
 from dataclasses import replace
@@ -37,7 +37,7 @@ def test_alca_do_painel(armado):
     assert (a.phi, a.angulo) == (20.0, 60.0) and a.carga == pytest.approx(22.58, abs=0.01)
     assert a.fd == pytest.approx(101.7, abs=0.1) and a.frd == pytest.approx(136.6, abs=0.1)
     assert a.ancoragem == pytest.approx(0.732, abs=0.001) and a.desce == pytest.approx(0.3325) and a.perna == pytest.approx(0.40)
-    assert armado.sem_alca == "" and a.perna <= DADOS.distancia_da_alca - 0.10
+    assert armado.sem_alca == "" and a.alcance == pytest.approx(0.40 + 0.10 + 0.03)
 
 
 def test_comprimento_da_alca(armado):
@@ -66,6 +66,19 @@ def test_a_barra_mais_grossa_que_sobra_encurta_a_perna():
     a = ai.dimensionar(1.0, 40.0, 60.0, 0.33, 2.0)
     assert a.phi == 10.0 and a.ancoragem == pytest.approx(max(0.3 * 10 / 4 * 217.39 / (0.21 * 40 ** (2 / 3) / 1.4), 100.0) / 1000, rel=1e-3)
     assert a.perna == 0.10
+
+
+@pytest.mark.parametrize("comprimento, h, mesa, angulo", [(5.0, 0.30, 0.10, 45.0), (4.8, 0.40, 0.10, 45.0), (8.1, 0.40, 0.05, 60.0)])
+def test_o_gancho_fica_dentro_do_painel(comprimento, h, mesa, angulo):
+    """Do eixo do laço à face do gancho: meia abertura (raio + φ/2), a perna, e o raio mais φ da saliência. Ela para a 5 cm da ponta ou não há alça."""
+    d = replace(DADOS, secao=replace(DADOS.secao, altura=h, mesa=mesa), comprimento=comprimento, vao=comprimento - 0.1, fck_saque=12.0, g=0.5, q=1.0,
+                angulo_do_cabo=angulo)
+    r = pp.dimensionar(d)
+    if r.alca is None:
+        assert "não cabe" in r.sem_alca
+    else:
+        a = r.alca
+        assert a.raio + a.phi / 2000 + a.perna + a.raio + a.phi / 1000 <= d.distancia_da_alca - 0.05 + 1e-9
 
 
 # --- junta ------------------------------------------------------------------------------------------
@@ -103,7 +116,8 @@ def forca_nas_juntas(q, momento, r):
 
 def test_metade_da_carga_cobre_a_grelha_de_paineis_articulados():
     """Seção de 2,50 e cortada em 1,51 m, com a capa: r = (0,4·J·(π/L)² + I·(0,625)²·(π/L)⁴)/(I·(π/L)⁴·b²/4), de 0,8 a 1,9. Nessa faixa, nenhum
-    arranjo de painéis carregados e descarregados passa por uma junta mais que q·b/2, e a carga na borda de um painel só, mais que 52 % de P."""
+    arranjo de painéis carregados e descarregados passa por uma junta mais que q·b/2, e a carga na borda de um painel só, mais que 52 % de P. No
+    extremo da D-3881 (r = 5,72), 20 % a mais."""
     for largura, r in ((2.50, 0.76), (1.51, 1.94)):
         t, bw, h = 0.10, 0.14, 0.35
         area = largura * t + 2 * bw * h
@@ -115,6 +129,7 @@ def test_metade_da_carga_cobre_a_grelha_de_paineis_articulados():
         for n in (2, 4, 8):
             assert max(forca_nas_juntas(q, [0.0] * n, r) for q in itertools.product((0.0, 1.0), repeat=n)) <= 0.5
             assert max(forca_nas_juntas(np.eye(n)[k], np.eye(n)[k] / 2 * s, min(r, 2.0)) for k in range(n) for s in (-1, 1)) <= 0.52
+    assert 0.59 < max(forca_nas_juntas(q, [0.0] * 8, 5.72) for q in itertools.product((0.0, 1.0), repeat=8)) <= 0.60
 
 
 # --- conector ---------------------------------------------------------------------------------------
@@ -123,7 +138,7 @@ def test_conector_na_montagem(armado):
     30,7 cm; ρ = 1,96/2,5 % = 0,784 %; 0,13 × 2 × (0,784 × 28)^(1/3) = 0,728 MPa; × 30,7 × 2,5 = 5,59 kN. 5,59/4,875 = 1,147 → a cada 1,10 m."""
     c = armado.conector
     assert c.v == pytest.approx(4.875) and c.rd_vertical == pytest.approx(5.59, abs=0.01) and c.espacamento == pytest.approx(1.10)
-    assert c.vd <= c.rd_vertical < c.v * (c.espacamento + 0.05)
+    assert c.vd == pytest.approx(4.875 * 1.10) and c.vd <= c.rd_vertical < c.v * (c.espacamento + 0.05)
     # ø10 CA-50 no C40: 10/4 × 434,8/(2,25 × 0,21 × 40^(2/3)/1,4) = 275 mm no C40; o concreto da montagem é o C28: 349 mm
     assert c.ancoragem == pytest.approx(2.5 * 434.78 / (2.25 * 0.21 * 28 ** (2 / 3) / 1.4) / 1000, rel=1e-3)
 
@@ -138,13 +153,39 @@ def test_conector_ao_longo_da_junta_como_no_ensaio(armado):
     assert nosso < 8.7 / calculado * 0.7854 * 50 * math.cos(math.pi / 4)
 
 
+def test_a_chapinha_e_soldada_sobre_as_cantoneiras():
+    """Com a junta de 0, 1 ou 2 cm, a borda comprida da chapinha de 6 cm e o filete de 5 mm caem sobre a aba de 4 cm."""
+    for junta in (0.0, jp.JUNTA, 0.02):
+        borda = jp.CHAPINHA[1] / 2
+        assert junta / 2 < borda and borda + jp.SOLDA <= junta / 2 + jp.CANTONEIRA[1]
+    assert jp.SOLDA <= jp.CANTONEIRA[2]
+
+
+def test_o_filete_leva_a_forca_e_o_momento(armado):
+    """F·6/2 em cada filete de 10 cm: tração na ponta de 6 × 3F/10² = 0,18F por cm, com 0,1F ao longo: 2,06 vezes a média. 0,6 × 485/1,35 × 0,707 × 5 × 100
+    = 76,2 kN; / 2,06 = 37,0, mais que os 24,1 da perna."""
+    assert 0.6 * 485 / 1.35 * 0.707 * 5 * 100 / 1000 / math.hypot(1, 1.8) == pytest.approx(37.0, abs=0.1)
+    assert armado.conector.rd_horizontal < 37.0
+
+
+@pytest.mark.parametrize("v, mesa", [(4.875, 0.05), (8.0, 0.05), (10.0, 0.06), (6.98, 0.05)])
+def test_o_conector_da_ponta_cabe_na_resistencia(v, mesa):
+    """O da ponta leva 0,40 m mais meio espaçamento."""
+    c = jp.conector(v, mesa, 1.96, 28.0, 1.5)
+    if c.espacamento:
+        assert max(v * c.espacamento, v * (0.40 + c.espacamento / 2)) <= c.rd_vertical + 1e-9
+        assert c.vd == pytest.approx(v * max(c.espacamento, 0.40 + c.espacamento / 2))
+    else:
+        assert v * (0.40 + 0.15) > c.rd_vertical
+
+
 def test_posicoes_dos_conectores(armado):
     """8,10 − 2 × 0,40 = 7,30 m em 7 partes de 1,043."""
     s = armado.conector.posicoes(8.10)
     assert len(s) == 8 and (s[0], s[-1]) == pytest.approx((0.40, 7.70)) and s[1] - s[0] == pytest.approx(7.3 / 7)
     assert [8.10 - x for x in reversed(s)] == pytest.approx(s) and armado.conector.posicoes(0.7) == []
     # as pernas cabem: a primeira acaba a 40 − 4,5 − 34,9 × cos 45° = 10,8 cm da ponta
-    assert s[0] - (jp.CHAPA[0] / 2 - 0.03) - armado.conector.ancoragem * math.sqrt(0.5) > 0.10
+    assert s[0] - (jp.CANTONEIRA[0] / 2 - 0.03) - armado.conector.ancoragem * math.sqrt(0.5) > 0.10
 
 
 def test_sem_capa_o_conector_leva_o_uso_final():
@@ -204,9 +245,10 @@ def test_alca_e_conector_na_prancha():
     assert "ALÇA 4X" in textos and f"A36 C={math.ceil(a.alca.comprimento * 100 - 1e-6)}" in textos and "LIGAÇÃO DAS MESAS (PLANTA, 1:10)" in textos
     assert f"{n} em cada borda" in textos and "Não usar CA-25, CA-50 ou CA-60" in textos and "Içar com os quatro cabos a 60°" in textos
     chapas = [o for o in doc.objetos if o.nivel == pid.N_CONECTOR and o.primitiva is not None and o.primitiva.tipo == "Polilinha"]
-    assert len(chapas) == 2 * n + 3                                                         # nas duas bordas, mais as duas do detalhe e a chapinha
+    assert len(chapas) == 2 * n + 3 + 5                       # nas duas bordas; duas e a chapinha no detalhe; no corte, mais os dois filetes
     # a cota da perna sai arredondada para cima, em centímetro inteiro
     assert str(math.ceil(a.conector.ancoragem * 100)) in textos.split(" | ")
+    assert "CORTE DA LIGAÇÃO (1:5)" in textos and "cantoneira A36 L40 × 5" in textos
 
 
 def test_conectores_so_onde_ha_vizinho_na_montagem():

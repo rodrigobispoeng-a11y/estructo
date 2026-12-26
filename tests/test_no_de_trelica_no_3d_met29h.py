@@ -240,8 +240,7 @@ def test_o_centro_de_gravidade_da_cantoneira_fica_na_linha_lancada():
 
 @pytest.mark.parametrize("mudar, motivo", (
     ({"no_x": 30.0}, "se encontram no eixo do apoio"),
-    ({"pecas": 2}, "é uma peça só"),
-    ({"pilar": gd.barra("Banzo", L2, "ASTM A36")}, "parafusado na chapa ainda não existe"),
+    ({"pilar": gd.barra("Banzo", U6, "ASTM A36")}, "dois perfis U"),
     ({"furos": lt.Furacao(12.0)}, "polegadas")))
 def test_o_que_o_3d_nao_repete(mudar, motivo):
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", W15, "ASTM A572 Gr. 50"),

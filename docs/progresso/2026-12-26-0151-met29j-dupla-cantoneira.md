@@ -8,6 +8,7 @@
 - As chapas de nó postas à mão nas duas pontas de um U ligado pela mesa ficam do mesmo lado dele.
 - Junção com os perfis compostos (AS.4a) e a geometria real (MET.33). A leitura das ligações parava com erro num edifício com dupla cantoneira. A viga soldada num pilar e parafusada no outro virava um nó do pilar
   errado na prancha. As abas da cantoneira voltavam a ocupar o mesmo canto na vista da ligação. `_entra`, do teste da calculadora, contava os pontos das curvas como nós da malha.
+- Revisão: a macro recusa os parafusos do banzo, ou a chapa soldada, que passem da ponta dele. A conta supõe o banzo contínuo, e com muitos parafusos perto da ponta o nó saía como pronto no 3D.
 - Testes em `test_no_de_trelica_duas_pecas_met29j.py`: os 13 nós de uma tesoura comparados, furo a furo e barra a barra, com a geometria da análise.
 - Capturas: `docs/capturas/met29j-*.png` (`tools/bench/capturar_met29j.py`).
 - Pendências: dois U laminados costas com costas, chapas espaçadoras como peças, nó do apoio e da cumeeira, tubos.

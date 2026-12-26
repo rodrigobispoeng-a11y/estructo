@@ -1035,9 +1035,18 @@ def _no_banzo_duplo(obra: _Obra, v: dict, f: Feito, s: str, O, X, Y, N, ap, bord
     if na_borda < lg.borda_minima(d) - 0.5:
         f.avisar(f"{obra.nome(ap.ident)}: furo a {na_borda:.0f} mm da borda da barra; a mínima da NBR 8800 é {lg.borda_minima(d):.0f} mm.")
     xs = [(j - (n - 1) / 2) * v["passo"] for j in range(n)]
+    lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, X)
+    if xs[0] - lo < lg.borda_minima(d) - 0.5 or hi - xs[-1] < lg.borda_minima(d) - 0.5:
+        raise LigacaoInvalida(f"os {n} parafusos no banzo passam da ponta de {obra.nome(ap.ident)}, ou ficam perto demais dela")
     f.parafusar(f"PB{s}", [O + (x * X + fila * Y + v["espessura"] / 2 * N) / 1000.0 for x in xs], -N, v)
     fundo = max(min(costas[0], quina), fila - borda)
     return [np.array([x, y]) for x in (xs[0] - borda, xs[-1] + borda) for y in (fundo, ap.face)], [(x, fila, d_furo[1]) for x in xs]
+
+
+def _de_ponta_a_ponta(obra: _Obra, i: str, O, d) -> tuple[float, float]:
+    """mm, de O às duas pontas do perfil inteiro, na direção `d` dele."""
+    s = [1000 * float((p - O) @ d) for q in obra.de[i] if abs(float(q.R[:, 0] @ d)) > 0.999 for p, _n in _pontas(q)]
+    return min(s), max(s)
 
 
 def _pe(q, p) -> np.ndarray:
@@ -1220,6 +1229,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             vistos = [float(c @ ao_longo) for c in pontos[:4 * len(barras)]]
             f.auto["pe"] = max(100.0, 10.0 * round(0.08 * (max(vistos) - min(vistos))))
             pe = v["pe"] or f.auto["pe"]
+            lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
+            if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
+                raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
             pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]

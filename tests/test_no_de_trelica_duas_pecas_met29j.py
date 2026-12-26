@@ -48,6 +48,10 @@ def em_banzo(g):
     return [x for x in nos(g) if por_id[x.pecas[0]].nome.startswith(("TS1-BS", "TS1-BI"))]
 
 
+def em_no(g):
+    return [x for x in nos(g) if len(x.barras) == 2]
+
+
 def conferir(g, ligacao, k: int = 0):
     """A chapa, os furos e as barras do 3D contra os da análise."""
     p, por_id = gd.ler(ligacao.entrada), {b.id: b for b in g.e.barras_metalicas}
@@ -73,8 +77,10 @@ def conferir(g, ligacao, k: int = 0):
     for grupo in grupos:
         for q in pa.pegas(g.e, grupo):
             quem = [t[0] for t in q.trechos]
-            assert len(quem) == 3 and quem[1] == c.id and quem[0] == quem[2]
-            assert 1000 * q.espessura == pytest.approx(8.0 + 2 * {DUPLA: 4.76, BANZO: 6.35}[por_id[quem[0]].perfil], abs=0.02)
+            [barra] = {i for i in quem if i != c.id}
+            perfil = por_id[barra].perfil
+            assert len(quem) == (3 if perfil in (DUPLA, BANZO) else 2) and (len(quem) == 2 or quem[1] == c.id)
+            assert 1000 * q.espessura == pytest.approx(8.0 + {DUPLA: 2 * 4.76, BANZO: 2 * 6.35, L2: 4.76, U6: 5.08}[perfil], abs=0.02)
     for i, diagonal, inicio, na_analise in zip(x.pecas[1:], p.diagonais, lt.comeco_das_barras(p), lt._barras_na_chapa(p, x0 / 1000 + p.no_x / 1000)):  # noqa: SLF001
         duas = pa.prismas(g.e, {i})
         assert len(duas) == diagonal.pecas
@@ -86,6 +92,10 @@ def conferir(g, ligacao, k: int = 0):
         no_calculo = 1000 * np.array(na_analise.contorno().exterior.coords) - (x0, 0.0)
         assert (min(meus @ v), max(meus @ v)) == pytest.approx((min(no_calculo @ v), max(no_calculo @ v)), abs=0.5)
         # uma de cada lado da chapa, encostadas nela
+        if diagonal.pecas == 1:
+            ys = [1000 * float((w - no) @ Y) for f in duas[0].faces for w in f]
+            assert min(ys) == pytest.approx(4.0, abs=0.01) or max(ys) == pytest.approx(-4.0, abs=0.01)
+            continue
         dela = sorted((min(ys), max(ys)) for q in duas for ys in [[1000 * float((w - no) @ Y) for f in q.faces for w in f]])
         assert dela[0][1] == pytest.approx(-4.0, abs=0.01) and dela[1][0] == pytest.approx(4.0, abs=0.01)
     return m
@@ -188,6 +198,57 @@ def test_barra_que_deixa_de_ser_dupla_desatualiza():
     assert s.nome == il.DESATUALIZADA and s.motivo == f"o perfil no nó é {L2}, e o cálculo usou 2{L2}"
     y = lj.reler(leitura(g), x)
     assert y.entrada["diagonais"][0]["pecas"] == 1 and y.entrada["t_chapa"] == 8.0
+
+
+def test_calculada_com_duas_pecas_e_lancada_com_uma():
+    """A conta de duas cantoneiras não vai a um nó lançado com uma: o corte duplo dos parafusos não existe lá."""
+    g = com_pilar()
+    x = lj.nova(leitura(g), [no_da_altura(g, 1.2)])
+    d = gd.ler(x.entrada).diagonais
+    d[0].pecas = 2
+    x = aprovada(g, trocar(x, diagonais=d))
+    assert il.situacao(g.e, x).nome == il.DESATUALIZADA and not importar(g).lugares
+
+
+def solto(ponta: float, perfis=(DUPLA, DUPLA), sobe: float = 0.0, banzo: str = BANZO):
+    """Um banzo com um nó de duas barras a 45°, que passa `ponta` (m) do nó."""
+    g = galpao()
+    a, no = np.array([20.0, 0.0, 6.0]), np.array([22.0, 0.0, 6.0 + 2 * sobe])
+    e = (no - a) / np.linalg.norm(no - a)
+    n = np.array([-e[2], 0.0, e[0]])
+    g.e.barras_metalicas.append(bm.BarraMetalica("BI", inicio=tuple(a), fim=tuple(no + ponta * e), perfil=banzo, angulo=math.pi))
+    for k, (s, p) in enumerate(zip((1, -1), perfis), 1):
+        g.e.barras_metalicas.append(bm.BarraMetalica(f"D{k}", inicio=tuple(no), fim=tuple(no + 1.2 * (n + s * e)), perfil=p))
+    return g
+
+
+@pytest.mark.parametrize("n, cabe", ((3, True), (8, False)))
+def test_parafusos_do_banzo_nao_passam_da_ponta_dele(n, cabe):
+    """O banzo passa 130 mm do nó. Três parafusos a cada 40 mm vão até 40; oito, até 140, já fora dele."""
+    g = solto(0.13)
+    x = aprovada(g, trocar(lj.nova(leitura(g), em_no(g)), n_banzo=n))
+    r = importar(g)
+    if cabe:
+        assert not r.fora
+        conferir(g, g.e.ligacoes_projeto[0])
+    else:
+        assert "passam da ponta de BI" in r.fora[0][1] and il.situacao(g.e, x).nome != il.NO_3D
+
+
+def test_chapa_soldada_nao_passa_da_ponta_do_banzo():
+    g = solto(0.30, (L2, L2), banzo=W15)
+    aprovada(g, trocar(lj.nova(leitura(g), em_no(g)), altura_chapa=700.0))
+    assert "passa da ponta de BI" in importar(g).fora[0][1]
+
+
+@pytest.mark.parametrize("sobe", (0.0, 0.35))
+@pytest.mark.parametrize("perfis", ((DUPLA, L2), (U6, DUPLA), (L2, L2)))
+def test_pecas_misturadas_no_mesmo_no(perfis, sobe):
+    """Barra simples, de um lado da chapa, com a dupla, dos dois lados, em banzo duplo horizontal e inclinado."""
+    g = solto(2.0, perfis, sobe)
+    aprovada(g, lj.nova(leitura(g), em_no(g)))
+    assert not importar(g).fora
+    conferir(g, g.e.ligacoes_projeto[0])
 
 
 def test_dois_perfis_u_ainda_nao_existem_no_3d():

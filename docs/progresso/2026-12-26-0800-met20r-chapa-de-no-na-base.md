@@ -7,6 +7,8 @@
 - Chumbador no plano da chapa de nó (seis ou mais): a chapa sai soldada só no pilar, acima da ponta deles (D-3559). Antes a ponta ficava no eixo, com aviso.
 - O detalhe e a lista da ligação levam a chapa inteira; a conta e a vista 3D, até onde a força entra.
 - Duas barras na mesma chapa: cada faixa só até a bissetriz entre elas, sem sobrepor peças. Pilar girado em relação à diagonal: a força fica no plano da chapa.
+- Na calculadora, a força da diagonal tem coluna própria na tabela de casos; juntar bases digitadas com diagonais diferentes é recusado.
 - Testes: `tests/test_no_na_base_met20r.py`, com equilíbrio à mão e a geometria do galpão. Capturas por `tools/bench/capturar_met20r.py` e `capturar_met22b.py` (`seis tubo`).
+- Três revisões independentes: pilar girado, duas diagonais na mesma chapa e a força que se perdia nos casos digitados foram corrigidos.
 
-Pendências: MET.20t. Na ligação digitada, o caso criado ou renomeado à mão começa com força zero na diagonal; a nota da tela só mostra a faixa de valores. O pé espelhado (diagonal para o outro lado) fica em outro grupo, mesmo com o detalhe igual girado de 180°.
+Pendências: MET.20t. O pé espelhado (diagonal para o outro lado) fica em outro grupo, mesmo com o detalhe igual girado de 180°.

@@ -51,6 +51,7 @@ from estructo.aco.materiais import ACOS
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import ajustar_ligacao as aj
+from estructo.aplicacoes import nos_na_base as nb
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
 from estructo_ui.exportar_calculadora import Exportador
@@ -841,7 +842,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.nota_esforcos.setText(
             "Força de cálculo no eixo de cada barra, as duas peças juntas quando são duas: positiva é tração, negativa é compressão." if trelica else
             "Valores de cálculo no pé do pilar. N positivo é tração, negativo é compressão; Vz corre na direção da alma e My positivo traciona os chumbadores "
-            "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas." if base else
+            "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas."
+            + (f" N {' e N '.join(b.nome for b in self._barras_do_no())}: a força do contraventamento preso na placa no mesmo caso, tração positiva; já está somada nos outros esforços."
+               if self._barras_do_no() else "") if base else
             "Valores de cálculo, na face em que a ligação encosta ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; My positivo traciona a mesa de cima.")
         self.botoes_vista[PRESSAO].setVisible(base)
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
@@ -1170,6 +1173,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.setValue(v)
         self.limite.setValue(limite)
         self.vao.setValue(vao)
+        self._colunas_dos_casos()
         self.escrever_casos(p.casos)
         self._casos_por_barra, self.casos_de_exemplo = False, exemplo
         self._preenchendo = False
@@ -1179,9 +1183,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Os casos, em kN e kN·m."""
         antes, self._preenchendo = self._preenchendo, True
         self.casos.setRowCount(0)
+        barras = self._barras_do_no()
         for nome, v in casos.items():
+            v = (*v, *(b.forcas.get(nome, 0.0) for b in barras))                 # a força da diagonal anda na linha do caso dela
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
-                                       for e, x in zip(ESFORCOS, v)], v)
+                                       for e, x in zip((*ESFORCOS, *("N" for _b in barras)), v)], v)
         self._preenchendo = antes
 
     def casos_dos_lados(self) -> tuple[dict, dict]:
@@ -1228,10 +1234,23 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._casos_la.append((0.0,) * 6)
         self._casos_mudaram()
 
+    def _barras_do_no(self) -> list[lt.BarraNaBase]:
+        """As dos contraventamentos presos na placa de base."""
+        return [b for n in self.nos for b in n.barras] if self.tipo.currentData() == lt.BASE else []
+
+    def _nos_da_tela(self, linhas: dict[str, tuple[float, ...]]) -> tuple:
+        """As chapas de nó com a força de cada barra da linha do caso."""
+        n = len(self._barras_do_no())
+        if not n:
+            return ()
+        forcas = {k: v[-n:] for k, v in linhas.items()}
+        return nb.com_forcas(self.nos, forcas if any(map(any, forcas.values())) else {})
+
     def _colunas_dos_casos(self) -> None:
-        """Seis esforços na ponta da viga ou, na treliça, a força normal de cada barra."""
+        """Seis esforços na ponta da viga, e na base a força de cada contraventamento preso nela; na treliça, a força normal de cada barra."""
         trelica = self.tipo.currentData() == lt.TRELICA
-        nomes = [f"N {self._texto(self.barras, i, 0) or i + 1}" for i in range(self.barras.rowCount())] if trelica else list(ESFORCOS)
+        nomes = [f"N {self._texto(self.barras, i, 0) or i + 1}" for i in range(self.barras.rowCount())] if trelica else \
+            [*ESFORCOS, *(f"N {b.nome}" for b in self._barras_do_no())]
         self.casos.blockSignals(True)
         self.casos.setColumnCount(1 + len(nomes))
         self.casos.setHorizontalHeaderLabels(["Caso", *(f"{e}\n({self.u_f if e[0] in 'NV' else self.u_m})" for e in nomes)])
@@ -1323,6 +1342,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._casos_mudaram()
 
     def _casos(self) -> dict[str, tuple[float, ...]]:
+        """Os esforços, sem as forças dos contraventamentos no pé."""
+        n = len(self._barras_do_no())
+        return {k: v[:len(v) - n] for k, v in self._linhas_dos_casos().items()}
+
+    def _linhas_dos_casos(self) -> dict[str, tuple[float, ...]]:
         r = {}
         for i in range(self.casos.rowCount()):
             texto = [(self.casos.item(i, j).text().strip() if self.casos.item(i, j) else "") for j in range(self.casos.columnCount())]
@@ -1396,7 +1420,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             furos_mesa=mesa, enrijecedores=self.enrijecedores.value(),
             placa_x=self.placa_x.value(), placa_y=self.placa_y.value(), embutimento=self.embutimento.value(), bloco_x=self.bloco_x.value(),
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), bloco_dx=self.bloco_dx.value(), bloco_dy=self.bloco_dy.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
-            cortante=self.cortante.currentData(), ancoragem=ancoragem, vizinhas=self.vizinhas if t == lt.BASE else (), nos=self.nos if t == lt.BASE else (), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
+            cortante=self.cortante.currentData(), ancoragem=ancoragem, vizinhas=self.vizinhas if t == lt.BASE else (), nos=self._nos_da_tela(self._linhas_dos_casos()), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
             **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))

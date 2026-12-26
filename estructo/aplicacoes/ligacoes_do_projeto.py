@@ -269,6 +269,8 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     antigos = {tuple(q.pecas): q.lado for q in x.lugares}
     _dar_os_lados(leitura, y, antigos, x.dois_detalhes)
     z = reler(leitura, y)
+    if x.origem == lgp.DIGITADOS:
+        _sem_perder_as_forcas(x, z)
     novos = [tuple(q) for q in listas if tuple(q) not in antigos]
     if not novos or x.origem == lgp.DE_EXEMPLO:
         return z
@@ -346,6 +348,14 @@ def _somar_casos(entrada: dict, casos: dict, outro: dict, detalhe_proprio: bool 
     return titulos
 
 
+def _sem_perder_as_forcas(x: lgp.LigacaoDeProjeto, y: lgp.LigacaoDeProjeto) -> None:
+    """A força digitada na diagonal só passa para um detalhe que tem a mesma diagonal."""
+    tinha = nb.forcas(gd.ler(x.entrada).nos) if "nos" in x.entrada else {}
+    if any(map(any, tinha.values())) and not nb.forcas_de(x.entrada, y.entrada):
+        raise lm.LigacaoInvalida(f"{x.nome}: a força digitada no contraventamento se perderia, porque os do outro nó chegam em outra direção ou são outros. Deixe os nós em "
+                                 "ligações separadas ou volte aos esforços do pórtico")
+
+
 def _somar_com_as_barras(y: lgp.LigacaoDeProjeto, casos: dict, outro: dict, das_barras: dict) -> None:
     """`casos` a mais em `y`, cada um com a força das barras da chapa de nó da base nele."""
     nos = gd.ler(y.entrada).nos if das_barras else ()
@@ -383,6 +393,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
                 meus, dela = x.entrada["casos"], gd.casos_da_outra(x.entrada)
                 if y.dois_detalhes and lado[tuple(x.lugares[0].pecas)] != x.lugares[0].lado:           # a primeira viga de lá é a segunda daqui
                     meus, dela = {k: dela.get(k, y.entrada["casos"].get(k, SEM_CARGA)) for k in meus}, meus
+                _sem_perder_as_forcas(x, y)
                 _somar_com_as_barras(y, meus, dela, nb.forcas_de(x.entrada, y.entrada))
                 y.origem, y.modelo = lgp.DIGITADOS, ""
     return y

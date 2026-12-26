@@ -227,7 +227,8 @@ def por_na_entrada(entrada: dict, nos) -> None:
 
 def _mesmas_barras(uns, outros) -> bool:
     umas, outras = ([b for n in q for b in n.barras] for q in (uns, outros))
-    return len(umas) == len(outras) and all(math.dist(a.direcao, b.direcao) <= MESMA_DIRECAO for a, b in zip(umas, outras))
+    return len(umas) == len(outras) and (all(math.dist(a.direcao, b.direcao) <= MESMA_DIRECAO for a, b in zip(umas, outras))
+                                         or [a.nome for a in umas] == [b.nome for b in outras])                  # a que mudou de inclinação no modelo
 
 
 def forcas_de(uma: dict, outra: dict) -> dict[str, tuple[float, ...]]:

@@ -38,6 +38,12 @@ def _casos_de(entrada: dict) -> tuple[dict, dict]:
     return entrada.get("casos", {}), gd.casos_da_outra(entrada)
 
 
+def _esforcos_de(entrada: dict) -> tuple:
+    """Os casos com a força de cada contraventamento preso na base."""
+    barras = [b.get("forcas") or {} for n in entrada.get("nos", ()) for b in n["barras"]]
+    return *_casos_de(entrada), {k: [f.get(k, 0.0) for f in barras] for k in entrada.get("casos", {})}
+
+
 class LigacaoVinculada(QObject):
     def __init__(self, controle, x: lgp.LigacaoDeProjeto) -> None:
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
@@ -108,11 +114,12 @@ class LigacaoVinculada(QObject):
 
     def _trocar_casos(self, digitados: bool = False) -> None:
         """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
-        if self._partida is None or not digitados and self._casos_da_tela() != _casos_de(self._partida):
+        if self._partida is None or not digitados and self._esforcos_da_tela() != _esforcos_de(self._partida):
             return
+        self.calc.nos = gd.ler(self.x.entrada).nos
+        self.calc._colunas_dos_casos()  # noqa: SLF001
         self.calc.escrever_casos_dos_lados(*({k: tuple(v) for k, v in c.items()} for c in _casos_de(self.x.entrada)))
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
-        self.calc.nos = gd.ler(self.x.entrada).nos
         casos, dela = self._casos_da_tela()
         self._partida["casos"] = casos
         nb.guardar(self._partida, self.calc.nos)
@@ -125,6 +132,14 @@ class LigacaoVinculada(QObject):
             return tuple({k: list(v) for k, v in c.items()} for c in self.calc.casos_dos_lados())
         except LigacaoInvalida:
             return None
+
+    def _esforcos_da_tela(self) -> tuple | None:
+        try:
+            linhas = self.calc._linhas_dos_casos()  # noqa: SLF001
+        except LigacaoInvalida:
+            return None
+        n = len(self.calc._barras_do_no())  # noqa: SLF001
+        return *self._casos_da_tela(), {k: list(v[len(v) - n:]) for k, v in linhas.items()}
 
     def entrada(self) -> dict | None:
         """A dos campos; None quando algum não se lê."""
@@ -145,7 +160,7 @@ class LigacaoVinculada(QObject):
             return None
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
-            if _casos_de(e) != _casos_de(self.x.entrada):
+            if _esforcos_de(e) != _esforcos_de(self.x.entrada):
                 if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"]:      # só os da oposta: os desta ainda são de exemplo
                     y.origem = lgp.DIGITADOS
                 y.modelo = ""
@@ -319,7 +334,7 @@ class LigacaoVinculada(QObject):
                     self.mensagem = "As vigas do pilar mudaram no projeto: os esforços são os de lá, e o detalhe continua como estava aqui."
                 except LigacaoInvalida:                     # um campo que não se lê: valem os do projeto
                     self._carregar()
-            elif _casos_de(atual.entrada) != _casos_de(antes):
+            elif _esforcos_de(atual.entrada) != _esforcos_de(antes):
                 self._trocar_casos()
 
     def perguntar(self) -> str:

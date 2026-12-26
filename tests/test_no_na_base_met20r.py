@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from estructo import unidades as un
 from estructo.aco import base_do_no as bn
 from estructo.aco import base_pilar as bp
 from estructo.aco import fabricacao as fb
@@ -330,6 +331,23 @@ def test_juntar_bases_digitadas_guarda_a_forca_de_cada_caso(com_portico):
     assert {(tuple(R), (0.0,)), (tuple(R), (120.0,)), (tuple(S), (70.0,))} <= tem and set(f) == set(z["casos"])
 
 
+def test_a_forca_digitada_nao_se_perde_ao_juntar_bases_diferentes(com_portico):
+    """P1 e P2 têm a diagonal em sentidos opostos: juntos não haveria chapa de nó na conta, e os 120 kN digitados sumiriam ao separar. Sem força digitada, juntam."""
+    p, e, lida = com_portico
+    e = copy.deepcopy(e)
+    lida = _leitura(p, e, lida.esforcos, "m")
+
+    def digitada(nome, kn):
+        y = lj.nova(lida, _bases(lida, nome))
+        y.origem, y.nome, y.entrada["casos"] = lgp.DIGITADOS, f"LG{nome}", {"ELU 1": [72.0, -96.0, 0.0, 0.0, 0.0, 4.8]}
+        nb.guardar(y.entrada, nb.com_forcas(gd.ler(y.entrada).nos, {"ELU 1": (kn,)}))
+        return y
+    for kn in ((120.0, 0.0), (0.0, 120.0)):
+        with pytest.raises(lm.LigacaoInvalida, match="contraventamento"):
+            lj.juntar(lida, [digitada("P1", kn[0]), digitada("P2", kn[1])])
+    assert len(lj.juntar(lida, [digitada("P1", 0.0), digitada("P2", 0.0)]).lugares) == 2
+
+
 # --- o chumbador no plano da chapa ----------------------------------------------------------------------------------------
 @pytest.mark.parametrize("quantos", ["6", "8"])
 def test_com_chumbador_no_plano_a_chapa_vai_so_no_pilar(quantos):
@@ -385,5 +403,32 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
     try:
         assert "com a chapa de nó de B12" in v.calc.faixa.texto.text()
         assert v.entrada()["nos"] == x.entrada["nos"]
+        # a força da diagonal fica na linha do caso: não troca com o nome, sai com a linha, e a linha nova começa em zero
+        c = v.calc
+        escreve = lambda i, j, t: c.casos.item(i, j).setText(t)  # noqa: E731
+        forcas = lambda: nb.forcas(gd.ler(v.entrada()).nos)  # noqa: E731
+        assert c.casos.columnCount() == 8 and c.casos.horizontalHeaderItem(7).text().startswith("N B12")
+        fator = 1.0 if c.u_f == "kN" else un.para_interna(1.0, "forca", c.u_f)
+        escreve(0, 7, "5")
+        assert forcas() == {"ELU 1": (pytest.approx(5 * fator),)} and v.mudada
+        assert v.guardar() and v.x.origem == lgp.DIGITADOS and nb.forcas(gd.ler(v.x.entrada).nos) == {"ELU 1": (pytest.approx(5 * fator),)}
+        c.acrescentar_caso()
+        escreve(1, 7, "-3")
+        escreve(0, 0, "Vento")
+        escreve(1, 0, "ELU 1")
+        assert forcas() == {"Vento": (pytest.approx(5 * fator),), "ELU 1": (pytest.approx(-3 * fator),)}
+        c.casos.setCurrentCell(1, 0)
+        c.tirar_caso()
+        c.acrescentar_caso()
+        assert forcas() == {"Vento": (pytest.approx(5 * fator),), "ELU 2": (0.0,)}
+        assert v.entrada()["casos"]["Vento"] == x.entrada["casos"]["ELU 1"]
+        # a força que muda no projeto entra na tela aberta
+        assert v.guardar()
+        y = copy.deepcopy(j.ligacoes.ligacao(x.id))
+        nb.guardar(y.entrada, nb.com_forcas(gd.ler(y.entrada).nos, {"Vento": (77.0,), "ELU 2": (0.0,)}))
+        c.t_chapa.setValue(c.t_chapa.value() + 3)
+        j.ligacoes.guardar(y)
+        v.modelo_mudou()
+        assert forcas()["Vento"] == (77.0,)
     finally:
         j.ligacoes.fechar()

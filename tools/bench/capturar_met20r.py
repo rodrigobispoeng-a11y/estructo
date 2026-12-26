@@ -20,6 +20,7 @@ def main(pasta: str) -> None:
     from estructo.aplicacoes import nos_na_base as nb
     from estructo.modelo import ligacoes_projeto as lgp
     from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import calculadora_ligacao_metalica as clm
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app)
     saida = Path(pasta)
@@ -42,6 +43,10 @@ def main(pasta: str) -> None:
     calc.raise_()
     QTest.qWait(1500)
     app.primaryScreen().grabWindow(calc.winId()).save(str(saida / "MET.20r-base-com-chapa-de-no.png"))
+    calc.modos.setCurrentIndex(0)
+    calc.escolher_item(clm.ESFORCOS_ITEM)
+    QTest.qWait(500)
+    app.primaryScreen().grabWindow(calc.winId()).save(str(saida / "MET.20r-forca-na-tabela-de-casos.png"))
     j.ligacoes.fechar()
 
 

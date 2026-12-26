@@ -102,7 +102,7 @@ def main(saida: Path, partes=("joelho", "mesas", "3d")) -> None:
         foto(lista, "bp2g-1-lista", gif=1800)
         x = next(x for x in g.e.ligacoes_projeto if x.dois_detalhes)
         y = copy.deepcopy(x)
-        y.entrada["elemento"] = y.entrada["outra"]["elemento"] = MALHA
+        enxugar(y.entrada)
         y, a = lj.ajustar(y)
         print(y.nome, a.ok, a.motivo, y.resultado)
         j.ligacoes.guardar(y)
@@ -138,9 +138,7 @@ def main(saida: Path, partes=("joelho", "mesas", "3d")) -> None:
         print([(x.nome, x.no, len(x.lugares), x.dois_detalhes, x.entrada.get("mesa_de_baixo")) for x in k.e.ligacoes_projeto])
         x = next(x for x in k.e.ligacoes_projeto if x.no == lgp.JOELHO and any(q.pecas[1] == k.C2.id for q in x.lugares))
         y = copy.deepcopy(x)
-        y.entrada["elemento"] = MALHA
-        if "outra" in y.entrada:
-            y.entrada["outra"]["elemento"] = MALHA
+        enxugar(y.entrada)
         y, a = lj.ajustar(y)
         print(y.nome, a.ok, a.motivo)
         w.ligacoes.guardar(y)
@@ -148,6 +146,14 @@ def main(saida: Path, partes=("joelho", "mesas", "3d")) -> None:
         lista.close()
         macro = next((m for m in k.e.ligacoes_metalicas if m.criadas), None)
         no_3d(w, app, k, macro, foto, "bp2f-3-no-3d", qd, (2 * V, Y, 6.0 - S / 4))
+
+
+def enxugar(entrada: dict) -> None:
+    """Malha grossa e só os dois primeiros casos, nos dois lados."""
+    casos = list(entrada["casos"])[:2]
+    for e in (entrada, entrada.get("outra")):
+        if e:
+            e["elemento"], e["casos"] = MALHA, {k: e["casos"][k] for k in casos}
 
 
 def no_3d(j, app, g, macro, foto, nome, qd, alvo) -> None:

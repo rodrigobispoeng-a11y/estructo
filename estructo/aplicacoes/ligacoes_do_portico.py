@@ -134,6 +134,11 @@ class Lugar:
         """Se a ponta `k` chega à mesa de baixo do pilar de mesas diferentes."""
         return self.baixos[k] if self.baixos else self.mesa_de_baixo
 
+    @property
+    def virada(self) -> bool:
+        """`LugarDaLigacao.virada`"""
+        return bool(self.baixos) and self.baixos[0]
+
     def medida(self, k: int) -> Medida:
         """Da viga (0) ou do apoio (1)."""
         return self.medidas[k] if self.medidas else Medida(self.perfis[k])

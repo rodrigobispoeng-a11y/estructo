@@ -23,6 +23,7 @@ from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
 MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.SIMPLES, lt.EMENDA_TOPO: lgm.EMENDA_TOPO, lt.EMENDA_TALAS: lgm.TALAS,
          lt.BASE: lgm.BASE, lt.JOELHO: lgm.JOELHO, lt.CUMEEIRA: lgm.CUMEEIRA}
@@ -262,14 +263,19 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
-    p = gd.ler(x.entrada)
-    if agora.baixos and (p.outra is None or x.dois_detalhes):
+    if agora.baixos and ("outra" not in x.entrada or x.dois_detalhes):
         return "a viga chega às duas mesas do pilar, e o cálculo tem uma"
-    if not agora.baixos and agora.mesa_de_baixo != (lt.na_outra_mesa(p) if lado else p.mesa_de_baixo):
+    if agora.baixos and agora.virada != next((q.virada for q in x.lugares if tuple(q.pecas) == agora.pecas), False):
+        return "o pilar girou, e cada lado da viga chega à outra mesa, que é diferente"
+    embaixo = x.entrada.get("mesa_de_baixo", False)
+    if lado and agora.no in (lgp.MESA, lgp.JOELHO):  # a mesa da outra viga é a que sobra
+        embaixo = bool(pf.perfil(agora.perfis[1]).mesas) and not embaixo
+    if not agora.baixos and agora.mesa_de_baixo != embaixo:
         return "a viga chega à outra mesa do pilar, que é diferente"
     if agora.medidas and (difere := agora.difere(_como_no_calculo(e, agora))):
         return difere
     if agora.quadro is not None:
+        p = gd.ler(x.entrada)
         p = lt.da_outra(p) if lado else p
         return agora.quadro.medidas(p.portico.chapa).difere(gp.Medidas.de(p))
     return ""

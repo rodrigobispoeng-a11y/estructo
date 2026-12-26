@@ -272,9 +272,9 @@ def test_o_que_cabe_na_alma_segue_a_biblioteca(biblioteca):  # noqa: F811
     from estructo.aco import biblioteca as bb
     from estructo.aplicacoes import ligacoes_do_portico as lp
     from estructo.modelo import ligacoes_projeto as lgp
-    antes = lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0)
+    antes = lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0)
     assert antes[0], antes[1]                                                # o T de 200 × 150 entra entre as mesas do pilar
     outra = bb.Biblioteca()
     bb.guardar_perfil(outra, bb.PerfilProprio(TS, bb.T_SOLDADO, h=40, b=30, tw=3, tf=3))
     bb.usar(outra)
-    assert lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0) != antes
+    assert lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0) != antes

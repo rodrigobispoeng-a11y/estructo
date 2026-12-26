@@ -1,5 +1,5 @@
 """BP.2g: vigas nas duas mesas do pilar de mesas diferentes, na mesma conta. Oráculos: a ligação vista de um lado e do outro é a mesma peça girada 180°, o
-equilíbrio do nó e as medidas do perfil."""
+equilíbrio do nó, os esforços dados em cada lado do modelo e as medidas do perfil."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -16,7 +16,7 @@ from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import ligacoes_projeto as lgp
 from test_i_mono_e_t_bp2c import MONO, biblioteca  # noqa: F401
-from test_ligacoes_do_projeto_met29 import galpao, importar, leitura
+from test_ligacoes_do_projeto_met29 import galpao, leitura
 from test_ligacoes_do_projeto_met29d import com_opostas
 
 pytestmark = pytest.mark.usefixtures("biblioteca")
@@ -76,6 +76,16 @@ def test_o_calculo_e_o_mesmo_dos_dois_lados():
     a, b = (lm.calcular(lt.montar(q)).casos[0] for q in (p, trocada(p)))
     assert a.fator == pytest.approx(b.fator, rel=0.02)
     assert sorted(x.tracao for x in a.parafusos.values()) == pytest.approx(sorted(x.tracao for x in b.parafusos.values()), rel=0.02, abs=0.2)
+
+
+def test_o_no_fecha_o_equilibrio():
+    """As reações do pilar somam os cortantes das duas vigas, 30 + 20 kN. O momento de cada uma sai do nó, 20 kN·m para um lado e 12 para o outro, mais o dos
+    cortantes na face do pilar, a 250 mm do meio: 20 − 12 + 30 × 0,25 − 20 × 0,25 = 10,5 kN·m."""
+    r = lm.calcular(lt.montar(duas()))
+    c = r.casos[0]
+    assert c.fator == 1.0 and c.reacoes[:, :3].sum(axis=0) == pytest.approx([0, 0, 50], abs=0.01)
+    momento = (np.cross(r.nos, c.reacoes[:, :3]) + c.reacoes[:, 3:]).sum(axis=0)
+    assert np.abs(momento) == pytest.approx([0, 10.5, 0], abs=0.01)
 
 
 def test_a_outra_vai_e_volta_do_arquivo():
@@ -144,6 +154,53 @@ def test_a_viga_que_passa_pelo_pilar_tem_um_detalhe_so_que_cabe_na_mesa_estreita
     um = next(q for q in duplas if list(q.pecas) == list(x.lugares[0].pecas))
     (a, i), (b, j) = lp.opostas([um])[0]
     assert a is b and not um.baixos[i] and um.baixos[j]
+
+
+class _Desiguais:
+    """100 kN e 80 kN·m na viga que sai para +X do modelo; 20 % disso na que sai para −X."""
+    def no_lugar(self, x):
+        v = [[0.0, 0.0, -100.0 * k, 0.0, 80.0 * k, 0.0] for k in (1.0 if p.X[0] > 0.5 else 0.2 for p in x.pontas)]
+        return lp.Demanda(["C1"] * len(v), np.array(v), False, np.arange(len(v)))
+
+
+def desigual(g):
+    return lj.Leitura(g.projeto, g.e, lp.lugares(g.e), _Desiguais(), "m1")
+
+
+@pytest.mark.parametrize("girado", [False, True])
+@pytest.mark.parametrize("caso", ["passa", "outro perfil", "iguais"])
+def test_os_esforcos_nunca_trocam_de_mesa(caso, girado):
+    g = com_mono(galpao() if caso == "passa" else com_opostas(True, W25 if caso == "outro perfil" else W31))
+    for p in g.e.pilares:
+        p.angulo += np.pi * girado
+    lido, feitas = desigual(g), 0
+    por = lido.por_pecas()
+    for x in lj.sugerir_grupos(lido)[0]:
+        if "outra" not in x.entrada:
+            continue
+        p = gd.ler(x.entrada)
+        for lugar in (por[tuple(q.pecas)] for q in x.lugares):
+            for k, ponta in enumerate(lugar.pontas):
+                casos = p.casos if lugar.embaixo(k) == p.mesa_de_baixo else p.outra.casos
+                assert max(abs(v[2]) for v in casos.values()) == pytest.approx(100 if ponta.X[0] > 0.5 else 20)
+                feitas += 1
+    assert feitas
+
+
+def test_pilar_girado_troca_os_esforcos_digitados_da_viga_que_passa():
+    g = com_mono(galpao())
+    lido = leitura(g)
+    um = next(x for x in lido.lugares if x.baixos)
+    x = lj.nova(lido, [um])
+    x.origem, x.entrada["casos"], x.entrada["outra"]["casos"] = lgp.DIGITADOS, {"A": list(DAQUI)}, {"A": list(DE_LA)}
+    assert il.mudou_no_lugar(x, um) == ""
+    next(p for p in g.e.pilares if p.id in um.pecas).angulo += np.pi
+    lido = leitura(g)
+    agora = lido.por_pecas()[um.pecas]
+    assert "girou" in il.mudou_no_lugar(x, agora)
+    y = lj.reler(lido, x)
+    assert (y.entrada["casos"], y.entrada["outra"]["casos"]) == ({"A": list(DE_LA)}, {"A": list(DAQUI)})
+    assert il.mudou_no_lugar(y, agora) == "" and lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
 
 
 def test_vao_ao_3d_e_o_pilar_virado_desatualiza():

@@ -183,7 +183,7 @@ def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) ->
     if not tipo:
         raise lm.LigacaoInvalida("as duas vigas opostas não cabem na mesma conta com as medidas usuais: crie a ligação de cada uma")
     entrada, origem = _entrada(leitura, lugares, tipo, lado, dif)
-    return lgp.LigacaoDeProjeto(lgp.proximo_nome(leitura.edificio, nomes), no, [lgp.LugarDaLigacao(list(x.pecas), lado=lado[x.pecas]) for x in lugares],
+    return lgp.LigacaoDeProjeto(lgp.proximo_nome(leitura.edificio, nomes), no, [lgp.LugarDaLigacao(list(x.pecas), lado=lado[x.pecas], virada=x.virada) for x in lugares],
                                 entrada, origem, leitura.modelo if origem == lgp.DO_PORTICO else "")
 
 
@@ -235,7 +235,8 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     traz sempre os esforços dele: na ligação de esforços digitados, eles se somam aos digitados."""
     y = copy.deepcopy(x)
     macros = {tuple(q.pecas): q.macro for z in (*leitura.edificio.ligacoes_projeto, x) for q in z.lugares}
-    y.lugares = [lgp.LugarDaLigacao(list(q), macros.get(tuple(q), "")) for q in listas]
+    do_modelo, viradas = leitura.por_pecas(), {tuple(q.pecas): q.virada for q in x.lugares}
+    y.lugares = [lgp.LugarDaLigacao(list(q), macros.get(tuple(q), ""), virada=viradas.get(tuple(q), tuple(q) in do_modelo and do_modelo[tuple(q)].virada)) for q in listas]
     antigos = {tuple(q.pecas): q.lado for q in x.lugares}
     _dar_os_lados(leitura, y, antigos, x.dois_detalhes)
     z = reler(leitura, y)
@@ -424,7 +425,9 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
         if "outra" not in entrada:                   # a viga que fica pode ser qualquer das duas: os esforços da oposta viram casos dela
             _somar_casos(entrada, {k: v for k, v in dela.items() if any(v)}, {})
-    if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
+    vai_ler = (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None
+    _virar(y, entrada, lugares, vai_ler)
+    if vai_ler:
         casos, outro = _casos_da(leitura, replace(y, entrada=entrada), lugares)
         if casos:
             if not _mesmos(casos, outro, entrada):
@@ -435,6 +438,20 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
     y.entrada = entrada
     return y
+
+
+def _virar(y: lgp.LigacaoDeProjeto, entrada: dict, lugares: list[lp.Lugar], vai_ler: bool) -> None:
+    """Na viga que passa pelo pilar de mesas diferentes, os esforços guardados são os da ponta na mesa de cima: com o pilar girado, eles trocam de lado. `vai_ler`: os do
+    pórtico entram logo depois."""
+    giraram = [q.virada != agora.virada for q, agora in zip(y.lugares, lugares)]
+    if not any(giraram):
+        return
+    if "outra" in entrada and not y.dois_detalhes and (not vai_ler or all(giraram)):
+        if not all(giraram):
+            raise lm.LigacaoInvalida(f"{y.nome}: alguns dos pilares giraram, e a viga chega a eles pela outra mesa. Separe os que mudaram")
+        entrada["casos"], entrada["outra"]["casos"] = entrada["outra"]["casos"], entrada["casos"]
+    for q, agora in zip(y.lugares, lugares):
+        q.virada = agora.virada
 
 
 def _acertar_os_quadros(entrada: dict, dif: lp.DoisLados | None, x: lp.Lugar) -> dict:

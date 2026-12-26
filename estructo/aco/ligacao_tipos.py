@@ -545,6 +545,8 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         p.furos = Furacao(d, posicoes=[(y, z) for z in zs for y in (-gabarito / 2, gabarito / 2)])
     elif tipo in (CHAPA_SIMPLES, EMENDA_TALAS, CANTONEIRAS):
         n = max(1, min(6, int((reta - 2 * borda - 5) // entre) + 1))
+        if n == 1 and entre + 2 * borda <= reta:                                            # um parafuso só deixa a viga girar: a folga de 5 mm cede
+            n = 2
         zs = [entre * (k - (n - 1) / 2) for k in range(n)]
         p.altura_chapa = (n - 1) * entre + 2 * borda
         p.t_chapa = _chapa(max(tw, 6.3) if tipo == CHAPA_SIMPLES else max(0.6 * tw, 6.3))

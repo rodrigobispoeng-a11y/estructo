@@ -109,6 +109,7 @@ class DadosConsolo:
     s_costura: float = 0.10       # m, maior espaçamento
     almofada: DadosAlmofada | None = field(default_factory=DadosAlmofada)
     pino: pn.DadosPino | None = None
+    desce: float = 0.0            # m, o quanto o tirante fica abaixo do cobrimento, para passar sob o do consolo da face vizinha (D-3627)
 
     @property
     def h(self) -> float:
@@ -257,7 +258,7 @@ def _validar(d: DadosConsolo) -> None:
         raise ValueError("informe a reação vertical (maior que zero) e as horizontais sem sinal")
     if d.concretagem not in MU:
         raise ValueError(f"tipo de concretagem desconhecido: {d.concretagem}")
-    if d.h - d.cobrimento - max(BITOLAS_TIRANTE) / 2000.0 <= 0 or d.b <= 2 * d.cobrimento:
+    if d.desce < 0 or d.h - d.cobrimento - d.desce - max(BITOLAS_TIRANTE) / 2000.0 <= 0 or d.b <= 2 * d.cobrimento:
         raise ValueError("o cobrimento não cabe na seção do consolo")
     if d.gama_f <= 0 or d.gama_n < 1 or d.hk_min < 0 or d.s_costura <= 0:
         raise ValueError("γf e o espaçamento da costura são maiores que zero, γn é 1 ou mais e Hk,mín não é negativa")
@@ -269,7 +270,7 @@ def _validar(d: DadosConsolo) -> None:
 
 def _tirante(d: DadosConsolo, phi: float, fyd: float) -> tuple[str, float, float, float, float]:
     """(tipo, d em m, As,v, Hd/fyd e As,mín em cm²) com a bitola `phi`."""
-    util = d.h - d.cobrimento - phi / 2000.0
+    util = d.h - d.cobrimento - d.desce - phi / 2000.0
     vd, hd = d.gama_n * d.gama_f * d.fk, d.gama_n * d.gama_f * d.hk
     razao = d.a / util
     if razao > 1.0 + 1e-9:

@@ -35,12 +35,12 @@ def _classes(c) -> set:
 
 
 def _peca(consolos, *, b=0.40, h=0.40, arranjo=(3, 3), bitola=20.0, grampos=((3, 35.0, 134),)):
-    """Um pilar de 8 m com os consolos (direção em graus, largura, reação em kN) no topo 4,00, sem o modelo do edifício."""
+    """Um pilar de 8 m com os consolos (direção em graus, largura, reação em kN e, se houver, a descida do tirante em m) no topo 4,00, sem o modelo do edifício."""
     lista, armados = [], {}
-    for k, (graus, larg, fg) in enumerate(consolos):
+    for k, (graus, larg, fg, *desce) in enumerate(consolos):
         lista.append((4.0, math.radians(graus), 0.0, larg, 0.40, 0.20, 0.20))
         r = cc.calcular(cc.DadosConsolo(f"C{k + 1}", larg, 0.40, 0.20, 0.20, 0.21, h if graus % 180 else b, 0.025, 40.0, fg, 0.0, 0.0, 0.0,
-                                        almofada=None, pino=pn.DadosPino(20.0, 0.21, 0.35, 0.01, (0.35, larg - 0.05), 40.0)))
+                                        almofada=None, pino=pn.DadosPino(20.0, 0.21, 0.35, 0.01, (0.35, larg - 0.05), 40.0), desce=desce[0] if desce else 0.0))
         armados[f"id{k}"] = (f"C{k + 1}", r)
     n = len(lista)
     peca = pc.Peca(pc.PILAR, "x", "pav", "P1", (pc.TrechoPeca(0.0, 8.0, 0.0, b, 0.0, h, b * h, ((0, 0), (b, 0), (b, h), (0, h))),),
@@ -91,13 +91,14 @@ def test_o_estribo_do_pilar_desvia_sem_mudar_a_quantidade(modelo):
 
 
 def test_consolos_em_faces_vizinhas_cruzam_em_camadas():
-    """Os dois tirantes ø16 estão na mesma altura: o segundo desce o diâmetro com as nervuras (1,15 · 16 = 18,4 mm) ou mais, no máximo 6 cm."""
-    doc = _peca(((0, 0.40, 200.0), (90, 0.40, 200.0)))
+    """Os dois tirantes ø16 na mesma altura: o cálculo põe o segundo 2 cm mais baixo (D-3627), mais que o diâmetro com as nervuras (18,4 mm), e
+    o 3D usa essa altura."""
+    doc = _peca(((0, 0.40, 200.0), (90, 0.40, 200.0, 0.02)))
     c = co.do_documento(doc)
     z = {n: {round(b.pontos[-1][2], 4) for b in c.barras if b.elemento == n and b.marca == 1} for n in ("C1", "C2")}
     [z1], [z2] = z["C1"], z["C2"]
     assert {b.bitola for b in c.barras if b.elemento == "C1" and b.marca == 1} == {16.0}
-    assert 0.0184 <= z1 - z2 <= cnp.ABAIXO
+    assert z1 - z2 == pytest.approx(0.02)
     assert not {"C1", "C5", "nó"} & _classes(c)
 
 

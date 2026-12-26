@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
-from estructo.concreto.consolo import lb_detalhe
+from estructo.concreto.consolo import lb_detalhe, texto
 from estructo.concreto.pino_consolo import PERNA
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
@@ -281,8 +281,14 @@ def _tirante(f: _Folha, r, pos, y_topo: float) -> float:
         f.palavras(vd.N_TEXTOS_ARMACAO, [str(sol.n), "N2", f"ø {texto_bitola(sol.phi)}", f"C={sol.comprimento}"],
                    (x0 + reto + 0.3, y - 0.1), pd.T, 45.0)
         f.texto(vd.N_TEXTOS_ARMACAO, "(soldado)", (x0 + reto + 0.3 + PASSO * 0.7, y - 0.1 - PASSO * 0.7), pd.T, 45.0)
-    base = y - dobra - 0.5
-    return f.chamadas(pos[:1], 0.0, base)
+    base = f.chamadas(pos[:1], 0.0, y - dobra - 0.5)
+    d = r.dados
+    if d.desce > 0:                                        # D-3627: o lugar dele não é o do cobrimento
+        with f.no_conjunto("N1"):
+            for linha in (f"(eixo a {texto(100 * (d.h - r.d))} cm do topo,", "sob o tirante do consolo vizinho)"):
+                base -= PASSO
+                f.texto(vd.N_TEXTOS_ARMACAO, linha, (0.0, base), pd.T)
+    return base
 
 
 def _costura(f: _Folha, pos, y_topo: float) -> float:

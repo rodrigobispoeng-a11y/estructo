@@ -20,7 +20,7 @@ PASSO = 0.001                    # m, da procura do lugar
 CORDA = 0.0005                   # m, da flecha das cordas nas dobras
 ENCOSTO = 0.002                  # m, das nervuras de duas barras encostadas
 AO_LADO = 0.06                   # m, o quanto uma barra do tirante anda para o lado
-ABAIXO = 0.06                    # m, o quanto a armadura de um consolo desce para cruzar a do outro
+ABAIXO = 0.06                    # m, o quanto o laço de um consolo sobe ou desce para cruzar o do outro
 TOLERANCIA = 0.005               # m, no cobrimento, do laço que desce
 NO_ESTRIBO = 0.07                # m, o quanto o estribo do pilar sobe ou desce
 
@@ -96,57 +96,54 @@ def _mais_perto(limite: float, primeiro: float = 0.0):
         yield -s * k * PASSO
 
 
-def _no_lugar(c: dict, nome: str) -> list[tuple[str, b3.Barra3D]]:
+def _no_lugar(c: dict, nome: str) -> list[b3.Barra3D]:
     (x0, y0, z0), (co, si) = c["origem"], (math.cos(c["direcao"]), math.sin(c["direcao"]))
     saida = []
     for n, (peca, marca, bitola, uso, fechada, pontos) in enumerate(c["barras"], 1):
-        saida.append((peca, b3.Barra3D(f"{nome} N{marca}#{n}", tuple((x0 + x * co - y * si, y0 + x * si + y * co, z0 + z) for x, y, z in pontos),
-                                       bitola=bitola, uso=uso, papel="estribo" if uso == "estribo" else "longitudinal", fechada=fechada, marca=marca,
-                                       elemento=nome, so_choque=peca == "pino")))
+        saida.append(b3.Barra3D(f"{nome} N{marca}#{n}", tuple((x0 + x * co - y * si, y0 + x * si + y * co, z0 + z) for x, y, z in pontos),
+                                bitola=bitola, uso=uso, papel="estribo" if uso == "estribo" else "longitudinal", fechada=fechada, marca=marca,
+                                elemento=nome, so_choque=peca == "pino"))
     return saida
 
 
-def _assentar(c: dict, nome: str, fixas: list) -> list[b3.Barra3D]:
-    """As barras de um consolo entre as `fixas` (do pilar e dos outros consolos). O tirante anda de lado, com o espaço da norma quando há lugar
-    para ele; onde não basta, porque cruza o de um consolo da face vizinha, desce com a barra soldada nele. Sem lugar, a barra fica onde o detalhe
-    a põe, e o aviso de colisão mostra."""
+def _de_lado(b: b3.Barra3D, c: dict, y: float, limite: float, obstaculos, livre: float = PASSO, soltos=()) -> b3.Barra3D | None:
+    """A barra do consolo `c`, a `y` (m) do meio dele, no lugar mais perto em que não toca os `obstaculos`, com `livre` (m), nem os `soltos`."""
     lado = (-math.sin(c["direcao"]), math.cos(c["direcao"]), 0.0)
-    pecas = _no_lugar(c, nome)
-    ys = [pontos[0][1] for *_x, pontos in c["barras"]]
-    por = {nome: [n for n, (p, _b) in enumerate(pecas) if p == nome] for nome in ("tirante", "solda", "pino", "costura", "construtiva")}
-    barras = [b for _p, b in pecas]
-    pinos = [barras[n] for n in por["pino"]]
-    lacos, retas = [x for x in fixas if x.uso == "estribo"], [x for x in fixas if x.uso != "estribo"]     # a dobra encosta no laço do outro
-    meia = max((abs(ys[n]) for n in por["tirante"]), default=0.0)
+    for v in _mais_perto(AO_LADO, -y):
+        q = _andar(b, tuple(v * i for i in lado))
+        if abs(y + v) <= limite + 1e-9 and not any(_toca(q, x, livre) for x in obstaculos) and not any(_toca(q, x) for x in soltos):
+            return q
+    return None
 
-    def de_lado(n: int, b: b3.Barra3D, limite: float, obstaculos, livre: float = PASSO, soltos=(), encostam=()):
-        for v in _mais_perto(AO_LADO, -ys[n]):
-            q = _andar(b, tuple(v * i for i in lado))
-            if abs(ys[n] + v) <= limite + 1e-9 and not any(_toca(q, x, livre) for x in obstaculos) and not any(_toca(q, x) for x in soltos) \
-                    and not any(_toca(q, x, -ENCOSTO) for x in encostam):
-                return q
-        return None
 
-    def tirantes(dz: float) -> dict | None:
-        prontas = {n: _andar(barras[n], (0.0, 0.0, -dz)) for n in por["solda"]}
-        if any(_toca(b, x) for b in prontas.values() for x in retas):
-            return None
-        feitos: list = []
-        for n in por["tirante"]:
-            b = _andar(barras[n], (0.0, 0.0, -dz))
-            espacos = (espacamento_minimo(b.bitola, False) + PASSO, 0.015, 0.010, 0.005)      # o da norma ou o maior que couber
-            q = de_lado(n, b, meia, [*retas, *feitos], PASSO, pinos, lacos)
-            if q is None:
-                return None
-            q = next((q2 for livre in espacos if (q2 := de_lado(n, b, meia, [*retas, *feitos], livre, pinos, lacos)) is not None), q)
-            feitos.append(q)
-            prontas[n] = q
-        return prontas
-    for n, b in next((t for i in range(int(round(ABAIXO / PASSO)) + 1) if (t := tirantes(i * PASSO)) is not None), {}).items():
-        barras[n] = b
+def _quais(c: dict, *pecas: str) -> list[int]:
+    return [n for n, (peca, *_r) in enumerate(c["barras"]) if peca in pecas]
+
+
+def _tirantes(c: dict, nome: str, retas: list) -> list[b3.Barra3D]:
+    """As barras de um consolo com o tirante entre as `retas` (do pilar e dos tirantes dos outros consolos). Ele anda de lado, com o espaço da
+    norma quando há lugar para ele. A altura é a do cálculo, que já desconta a descida do que cruza o de um consolo da face vizinha (D-3627). Sem
+    lugar, a barra fica onde o detalhe a põe, e o aviso de colisão mostra."""
+    barras = _no_lugar(c, nome)
+    ys = {n: c["barras"][n][5][0][1] for n in _quais(c, "tirante")}
+    meia, pinos = max(map(abs, ys.values()), default=0.0), [barras[n] for n in _quais(c, "pino")]
+    feitos: dict[int, b3.Barra3D] = {}
+    for n, y in ys.items():
+        b, outras = barras[n], [*retas, *feitos.values()]
+        espacos = (espacamento_minimo(b.bitola, False) + PASSO, 0.015, 0.010, 0.005, PASSO)      # o da norma ou o maior que couber
+        q = next((q for livre in espacos if (q := _de_lado(b, c, y, meia, outras, livre, pinos)) is not None), None)
+        if q is None:
+            return barras
+        feitos[n] = q
+    return [feitos.get(n, b) for n, b in enumerate(barras)]
+
+
+def _lacos(c: dict, barras: list, do_pilar: list, vizinhas: list) -> list[b3.Barra3D]:
+    """As barras do consolo com os laços e as construtivas no lugar, entre as do pilar e as `vizinhas`, dos outros consolos."""
+    barras = list(barras)
     # os laços dos consolos opostos, um acima do outro com um diâmetro livre, o que o gancho pede; no próprio consolo, sem entrar nas barras
-    suas = [x for x in fixas if x.elemento != fixas[0].elemento and x.uso != "estribo"]
-    suas += [barras[n] for nome in ("tirante", "solda", "construtiva") for n in por[nome]]
+    lacos, retas = [x for x in vizinhas if x.uso == "estribo"], [x for x in vizinhas if x.uso != "estribo"]
+    suas = [*retas, *(barras[n] for n in _quais(c, "tirante", "solda", "construtiva"))]
 
     def cabe(b: b3.Barra3D) -> bool:
         return not any(_toca(b, x, b.diametro() / 1000.0 + PASSO) for x in lacos) and not any(_toca(b, x, -ENCOSTO) for x in suas)
@@ -158,24 +155,34 @@ def _assentar(c: dict, nome: str, fixas: list) -> list[b3.Barra3D]:
         pontos, f = c["barras"][n][5], c["barras"][n][2] / 1000.0
         x, z = max(q[0] for q in pontos), pontos[0][2]
         return max((z - tang * x) - (c["cobrimento"] - TOLERANCIA + f / 2) * math.hypot(1.0, tang), 0.0)
-    for n in por["costura"]:
+    for n in _quais(c, "costura"):
         desce = ate_a_misula(n)
         barras[n] = next((q for v in _mais_perto(ABAIXO) if v >= -desce and cabe(q := _andar(barras[n], (0.0, 0.0, v)))), barras[n])
-    em_volta = [*retas, *(barras[n] for n in por["tirante"])]
-    for n in por["construtiva"]:
-        barras[n] = de_lado(n, barras[n], abs(ys[n]), em_volta) or barras[n]
+    em_volta = [*do_pilar, *retas, *(barras[n] for n in _quais(c, "tirante"))]
+    for n in _quais(c, "construtiva"):
+        y = c["barras"][n][5][0][1]
+        barras[n] = _de_lado(barras[n], c, y, abs(y), em_volta) or barras[n]
     return barras
+
+
+def _do_tirante(c: dict) -> float:
+    """m, a altura do tirante no pilar."""
+    return c["origem"][2] + next((pontos[-1][2] for peca, *_r, pontos in c["barras"] if peca == "tirante"), 0.0)
 
 
 def colocar(consolos, do_pilar: list) -> tuple[list, list, set]:
     """(barras, concreto, contatos esperados) dos consolos, com as barras em pé do pilar já no lugar em `do_pilar`."""
     barras, concreto, contatos, vezes = [], [], set(), {}
-    # os de faces opostas um depois do outro: os tirantes deles dividem a mesma camada
-    em_ordem = sorted(consolos, key=lambda c: (-round(c["origem"][2], 3), abs(math.sin(c["direcao"])) > 0.5))
+    # os de cima primeiro; os de faces opostas um depois do outro, que os tirantes deles dividem a mesma camada
+    em_ordem = sorted(consolos, key=lambda c: (-round(_do_tirante(c), 2), abs(math.sin(c["direcao"])) > 0.5))
+    postas: dict[str, list] = {}                            # todos os tirantes antes dos laços, que desviam deles
     for c in em_ordem:
         vezes[c["nome"]] = vezes.get(c["nome"], 0) + 1
         nome = c["nome"] + (f" ({vezes[c['nome']]})" if vezes[c["nome"]] > 1 else "")       # o mesmo consolo em cada repetição do pavimento
-        suas = _assentar(c, nome, [*do_pilar, *barras])
+        postas[nome] = _tirantes(c, nome, [*do_pilar, *(outro[n] for outro, x in zip(postas.values(), em_ordem) for n in _quais(x, "tirante", "solda"))])
+    for k, (c, nome) in enumerate(zip(em_ordem, list(postas))):
+        depois = [outro[n] for outro, x in list(zip(postas.values(), em_ordem))[k + 1:] for n in _quais(x, "tirante", "solda")]
+        suas = postas[nome] = _lacos(c, postas[nome], do_pilar, [*barras, *depois])
         contatos |= {frozenset((suas[i].id, suas[j].id)) for i, j in c["contatos"]}
         contatos |= {frozenset((a.id, x.id)) for a in suas for x in barras if (a.uso == "estribo") != (x.uso == "estribo")}      # dobra no laço
         barras += suas

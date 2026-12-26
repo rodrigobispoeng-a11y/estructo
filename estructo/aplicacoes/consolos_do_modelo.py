@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from estructo.concreto import consolo as cc
 from estructo.concreto import pino_consolo as pn
+from estructo.geometria import poligonos as pg
 from estructo.modelo import apoios_pre_moldados as ap
 from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_pre_moldadas as pc
@@ -20,6 +21,9 @@ from estructo.vigas.esforcos import ELU
 
 TIPO, PASTA = "armadura_consolo", "pre_moldados"
 EPS = 1e-6
+DESCE_MAX = 6                               # cm, o quanto o tirante desce para passar sob o do consolo da face vizinha (D-3627)
+LIVRE = 0.001                               # m, entre as nervuras dos dois tirantes que se cruzam
+NERVURAS = 1.15                             # do diâmetro nominal ao de fora das nervuras
 NO_APOIO = 0.05                             # m, do centro do apoio ao nó dele na grelha
 
 
@@ -358,17 +362,68 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
             if isinstance(dados, str):
                 item.aviso = dados
                 continue
-            item.dados = dados
-            try:
-                item.resultado = r = cc.calcular(dados)
-            except ValueError as erro:
-                item.motivo = str(erro)
-                continue
-            falhas = [v for v in r.verificacoes if not v.ok]
-            if falhas:
-                item.motivo = "; ".join(f"{v.nome}: {cc.texto(v.solicitante, 2)} contra {cc.texto(v.limite, 2)} {v.unidade}"
-                                        for v in falhas)
+            _dimensionar(item, dados)
+    _cruzar(edificio, saida)
     return saida
+
+
+def _dimensionar(item: ConsoloCalculado, dados: cc.DadosConsolo) -> None:
+    item.dados, item.resultado, item.motivo = dados, None, ""
+    try:
+        item.resultado = cc.calcular(dados)
+    except ValueError as erro:
+        item.motivo = str(erro)
+        return
+    item.motivo = "; ".join(f"{v.nome}: {cc.texto(v.solicitante, 2)} contra {cc.texto(v.limite, 2)} {v.unidade}"
+                            for v in item.resultado.verificacoes if not v.ok)
+
+
+@dataclass(frozen=True)
+class TiranteNoPilar:
+    """O tirante de um consolo dentro do pilar."""
+    direcao: tuple[float, float]
+    faixa: tuple[tuple[float, float], ...]      # em planta, da face do consolo à de trás do pilar
+    eixo: float                                 # m, a altura
+    phi: float                                  # mm
+
+    def cruza(self, outro: "TiranteNoPilar") -> bool:
+        """Os de faces opostas dividem a camada; os outros que se encontram em planta precisam de uma altura cada."""
+        (ax, ay), (bx, by) = self.direcao, outro.direcao
+        if abs(ax * by - ay * bx) < 0.02 or pg.area_comum(self.faixa, outro.faixa) <= 1e-6:
+            return False
+        return abs(self.eixo - outro.eixo) < NERVURAS * (self.phi + outro.phi) / 2000.0 + LIVRE - 1e-9
+
+
+def _no_pilar(lugar, topo: float, r: cc.ResultadoConsolo) -> TiranteNoPilar:
+    d = r.dados
+    m = d.b / 2 - d.cobrimento
+    return TiranteNoPilar(lugar.direcao, tuple(lugar.ponto(s, t) for s, t in ((0.0, -m), (0.0, m), (-d.pilar, m), (-d.pilar, -m))),
+                          topo - d.h + r.d, r.phi)
+
+
+def _cruzar(edificio, itens: list[ConsoloCalculado]) -> None:
+    """D-3627: os tirantes de consolos em faces vizinhas se cruzam dentro do pilar. O do consolo mais alto e, na mesma altura, o do mais
+    carregado fica no lugar; o outro desce de centímetro em centímetro até passar por baixo, e é dimensionado com a altura útil que sobra."""
+    plantas = {p.id: p for p in edificio.pavimentos}
+    nos: dict[tuple[str, str], list[ConsoloCalculado]] = {}
+    for x in itens:
+        if x.resultado is not None:
+            nos.setdefault((x.pavimento_id, x.consolo.hospedeiro_id), []).append(x)
+    for (pav_id, _pilar), dele in nos.items():
+        postos: list[TiranteNoPilar] = []
+        for x in sorted(dele, key=lambda x: (round(float(x.consolo.rebaixo), 2), -round(x.reacao, 3))) if len(dele) > 1 else ():
+            onde, original = cs.lugar(edificio, plantas[pav_id], x.consolo), x.dados
+            for cm in range(DESCE_MAX + 1):
+                if cm:
+                    _dimensionar(x, replace(original, desce=cm / 100.0))
+                    if x.resultado is None:                     # não dimensiona com a altura que sobra: o motivo já diz
+                        break
+                este = _no_pilar(onde, -float(x.consolo.rebaixo), x.resultado)
+                if not any(este.cruza(y) for y in postos):
+                    postos.append(este)
+                    break
+            else:
+                x.motivo = f"o tirante não passa sob os dos consolos vizinhos, nem {DESCE_MAX} cm mais baixo"
 
 
 def _nome_na_analise(edificio, pav, apoio_id: str) -> str:
@@ -391,7 +446,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             avisos.append(f"{onde}: consolo não detalhado: {x.aviso}")
             continue
         d = x.dados
-        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.fck,
+        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.desce, d.fck,
                  (d.pino.phi, d.pino.x, d.pino.altura) if d.pino else None)
         if x.motivo:
             avisos.append(f"{onde}: impossível dimensionar o consolo ({x.motivo})")

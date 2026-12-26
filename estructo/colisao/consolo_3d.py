@@ -4,8 +4,9 @@ Eixos (m): x da face do pilar para a ponta, y na largura (0 no meio), z da base 
 são as do detalhe (`aplicacoes.consolo_desenho.itens`), com as mesmas quantidades. O encaixe entre as peças é o da montagem:
 a costura por fora, os estribos por dentro dela e em volta do tirante, e as construtivas ao lado das barras de fora.
 
-O tirante fica na altura útil do cálculo. No detalhe, ele e o ramo de cima do estribo estão na mesma altura; no espaço os
-dois não cabem ali, e o estribo passa por cima, com o cobrimento do tirante menos a bitola dele (D-2253).
+O tirante fica na altura útil do cálculo, também quando desce para passar sob o do consolo vizinho (D-3627). No detalhe, ele e
+o ramo de cima do estribo estão na mesma altura; no espaço os dois não cabem ali, e o estribo passa por cima, com o cobrimento
+do tirante menos a bitola dele (D-2253). Se o tirante desceu, o estribo fica no cobrimento.
 
 O pilar entra com a largura do consolo e sem armadura, que a calculadora não conhece."""
 from __future__ import annotations
@@ -122,7 +123,7 @@ def barras_consolo(r) -> tuple[list, list, set]:
         tras = c + fc / 2 - d.pilar
         barra("costura", marca, ((tras, -q, alt), (fim, -q, alt), (fim, q, alt), (tras, q, alt)), r.phi_cost, True)
     # estribos verticais, por dentro da costura e por cima do tirante
-    q, topo = meia - fc - ft / 2, z + f / 2 + ft / 2
+    q, topo = meia - fc - ft / 2, max(z + f / 2, d.h - c - ft) + ft / 2     # no cobrimento, quando o tirante deixa
     curva = (pino_minimo(r.phi_cost, "50A", "estribo") + r.phi_cost) / 2000.0
     if tang > 0:                                              # nem o canto de baixo do estribo encosta no laço
         curva = max(curva, (pino_minimo(r.phi_transv, "50A", "estribo") + r.phi_transv) / 2000.0 / tang)

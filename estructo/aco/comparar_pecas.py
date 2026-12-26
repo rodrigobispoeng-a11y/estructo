@@ -74,7 +74,9 @@ def ficha(x, funcao: str) -> dict:
     if hasattr(x, "contorno") and hasattr(x, "prefixo"):
         return {"funcao": funcao, "peso": _dec(x.peso), "chapa": [_dec(x.largura), _dec(x.altura), _dec(x.t)], "aco": x.aco,
                 "furos": sorted([_dec(a), _dec(b), _dec(d)] for a, b, d in x.furos), "contorno": [[_dec(a), _dec(b)] for a, b in x.contorno]}
+    recortes = getattr(x, "recortes", ())
     if isinstance(x, cs.Soldado):
+        recortes = [r for p in x.partes for r in p.recortes]
         g = x.geometria()
         partes, peso, soldas = _da_geometria(g), g.peso, x.soldas
     elif isinstance(x, px.Exata):
@@ -84,7 +86,7 @@ def ficha(x, funcao: str) -> dict:
     else:
         from estructo.aco.fabricacao import pernas_dos_criterios
         partes, peso, soldas = _do_conjunto(x), x.peso, [cs.SoldaNoDetalhe(*p) for p in pernas_dos_criterios(x)]
-    return {"funcao": funcao, "peso": _dec(peso), "partes": partes, "recortes": [[_dec(v) for v in r] for r in getattr(x, "recortes", ())],
+    return {"funcao": funcao, "peso": _dec(peso), "partes": partes, "recortes": [[_dec(v) for v in r] for r in recortes],
             "soldas": sorted(_solda(s) for s in soldas)}
 
 

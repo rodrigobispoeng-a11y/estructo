@@ -195,6 +195,7 @@ class _Parte:
     marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
+    recortes: tuple = ()                             # os do `fabricacao.Conjunto` de onde o perfil veio, nos eixos dele
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -217,7 +218,7 @@ def _do_conjunto(c) -> list[_Parte]:
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
                     solta=c if c.funcao == CANTONEIRA else None,
-                    curva=None if c.curva is None else (c.curva, T, R))]
+                    curva=None if c.curva is None else (c.curva, T, R), recortes=c.recortes)]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))

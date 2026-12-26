@@ -647,10 +647,8 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     for grupo in grupos.values():
         _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
         grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao)]  # noqa: SLF001
-    if len(comuns) == len(chapas) and (chapas or not any(g.lugares for g in grupos.values())):
-        return False
-    f.chapas.update({nome + sufixo: chapa for nome, chapa in chapas.items() if nome not in comuns})
-    f.parafusos.update({nome + sufixo: grupo for nome, grupo in grupos.items() if grupo.lugares})
+    soldadas = {(s.principal, i) for s in (*obra.e.soldas_metalicas, *f.soldas.values()) if s.id not in minhas for i in s.secundarias}
+    soldadas |= {(b, a) for a, b in soldadas}
 
     def peca(nome: str) -> str:
         if nome[0] == "p":
@@ -658,14 +656,19 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
         if nome not in nomes:
             raise LigacaoInvalida("o modelo guardado não se lê")
         return nomes[nome]
+    soldas = {}
     for nome, x in m["soldas"].items():
-        principal, secundarias = x["principal"], list(x["secundarias"])
-        if principal[0] == "p" or principal in comuns:       # a chapa comum já está soldada no perfil
-            secundarias = [i for i in secundarias if i not in comuns]
-        outras = [i for i in dict.fromkeys(map(peca, secundarias)) if i != peca(principal)]
-        if outras and not (principal in comuns and all(i[0] == "p" for i in secundarias)):
-            f.soldas[nome + sufixo] = _sem_erros(ps.SoldaMetalica(nome + sufixo, principal=peca(principal), secundarias=outras,
-                                                                  **{k: x[k] for k in ("uniao", "tipo", "perna", "lados", "eletrodo")}), ps._erros_da_solda)  # noqa: SLF001
+        # a chapa comum pode já estar soldada nesta peça: o pilar, sim; a outra viga, ainda não
+        principal, dela = peca(x["principal"]), x["principal"] in comuns
+        outras = [i for i, q in {peca(q): q for q in x["secundarias"]}.items() if i != principal and not ((dela or q in comuns) and (principal, i) in soldadas)]
+        if outras:
+            soldas[nome + sufixo] = _sem_erros(ps.SoldaMetalica(nome + sufixo, principal=principal, secundarias=outras, eletrodo=str(x["eletrodo"]),
+                                                                **{k: x[k] for k in ("uniao", "tipo", "perna", "lados")}), ps._erros_da_solda)  # noqa: SLF001
+    if len(comuns) == len(chapas) and not soldas and not any(g.lugares for g in grupos.values()):
+        return False
+    f.chapas.update({nome + sufixo: chapa for nome, chapa in chapas.items() if nome not in comuns})
+    f.parafusos.update({nome + sufixo: grupo for nome, grupo in grupos.items() if grupo.lugares})
+    f.soldas.update(soldas)
     for ident, a, b, n in c.cortes:
         f.cortar(ident, a, b, n)
     for k, a, b, v0, v1 in m["recortes"]:
@@ -680,6 +683,14 @@ def _sem_erros(x, erros):
     for _campo, erro in erros(x):
         raise LigacaoInvalida(erro.rstrip("."))
     return x
+
+
+def usa_de_outra(x: lm.LigacaoMetalica) -> bool:
+    """Se falta nela alguma chapa ou parafuso do modelo, que é de outra ligação do mesmo nó."""
+    m = x.parametros.get(lm.MODELO) or {}
+    nomes = {*m.get("chapas", ()), *m.get("parafusos", ())}
+    lugares_ = {sufixo for i in x.criadas for _nome, _sep, sufixo in (i.partition("-"),)}
+    return any(n + ("-" + k if k else "") not in x.criadas for k in lugares_ for n in nomes)
 
 
 def _vista(f, m: dict, c: Lugar):

@@ -249,13 +249,73 @@ def test_o_enrijecedor_do_pilar_e_um_so_para_as_duas_vigas(g):
     assert sum(n.e.pilares[1].id == s.principal for s in n.e.soldas_metalicas) == 2
 
 
-def test_duas_vigas_no_mesmo_pilar_dividem_os_enrijecedores(g):
-    d, n = com_enrijecedores(g), de_mesa()
+def duas_vigas():
+    """A viga do mezanino partida no P2: (obra, P2, VA de 0 a 6 m, VB de 6 a 12 m)."""
+    n = de_mesa()
     pav, p2 = n.e.pavimentos[1], n.e.pilares[1]
     va, vb = (copy.deepcopy(pav.vigas[0]) for _ in range(2))
     va.id, va.nome, va.pontos = "va", "VA", [(0.0, 0.0), (6.0, 0.0)]
     vb.id, vb.nome, vb.pontos = "vb", "VB", [(6.0, 0.0), (12.0, 0.0)]
     pav.vigas[0:1] = [va, vb]
+    return n, p2, va, vb
+
+
+def soldas_por_chapa(e):
+    """{lugar da chapa: os perfis soldados nela, em ordem}: a solda repetida apareceria duas vezes."""
+    lugar = {c.id: tuple(round(float(v), 3) + 0.0 for v in meio(c)) for c in e.chapas_metalicas}
+    saida = {}
+    for s in e.soldas_metalicas:
+        assert all(i in lugar or i in ps.pecas(e) for i in s.ids)
+        for i in s.secundarias:
+            for a, b in ((s.principal, i), (i, s.principal)):
+                if a in lugar and b not in lugar:
+                    saida.setdefault(lugar[a], []).append(b)
+    return {k: sorted(v) for k, v in saida.items()}
+
+
+@pytest.mark.parametrize("juntas", [False, True])
+def test_cada_viga_se_solda_na_chapa_comum_e_o_pilar_uma_vez_so(g, juntas):
+    com_enrijecedores(g)
+    g.e.soldas_metalicas.append(ps.SoldaMetalica("SV", principal=g.e.pavimentos[1].vigas[0].id, secundarias=[c.id for c in g.e.chapas_metalicas[2:]]))
+    d, (n, p2, va, vb) = guardada(g, *g.e.chapas_metalicas), duas_vigas()
+    for vez in ([va, vb],) if juntas else ([va], [vb]):
+        repetir(n, d, p2, *vez)
+    soldas = soldas_por_chapa(n.e)
+    assert soldas[6.0, 0.063, 3.995] == soldas[6.0, -0.063, 3.995] == sorted(["va", "vb", p2.id])
+    assert not lgm.mexidas(n.e, {x.id for x in n.e.ligacoes_metalicas})
+    assert not gl.candidatas(n.e, lgm.MONTADA, [p2.id, va.id, vb.id], lb.na_macro(d, {}))
+
+
+@pytest.mark.parametrize("como", ["copiar", "espelhar", "mover"])
+@pytest.mark.parametrize("comum_manda", [False, True])
+def test_o_pilar_com_uma_so_das_vigas_leva_a_ligacao_inteira(g, como, comum_manda):
+    """A 20 m, a ligação da VB, que usava os enrijecedores da VA e está soldada neles, passa a ter os seus."""
+    com_enrijecedores(g)
+    a, b = (g.topo.id, g.e.chapas_metalicas[2].id)[::-1 if comum_manda else 1]
+    g.e.soldas_metalicas.append(ps.SoldaMetalica("SX", principal=a, secundarias=[b]))
+    d, (n, p2, va, vb) = guardada(g, *g.e.chapas_metalicas), duas_vigas()
+    repetir(n, d, p2, va)
+    repetir(n, d, p2, vb)
+    ids = [p2.id, vb.id]
+    ids += lgm.inteiras(n.e, ids)
+    dif = {"copiar": lambda: cm.copiar(n.e, ids, 0.0, 20.0), "mover": lambda: cm.mover(n.e, ids, 0.0, 20.0),
+           "espelhar": lambda: cm.espelhar(n.e, ids, (0.0, 10.0), (5.0, 10.0))}[como]()
+    n.h.executar(lgm.ajustar_ligacoes(n.e, dif))
+    s = -1.0 if como == "espelhar" else 1.0
+    la = sorted((x, round(20.0 + s * y, 3), z) for x, y, z in NO_P2 if x >= 6.0)
+    assert sorted(q for q in lugares_das_chapas(n.e) if q[1] > 10.0) == la
+    if como != "mover":
+        assert [q for q in lugares_das_chapas(n.e) if q[1] < 10.0] == NO_P2
+    ha = {o.id for campo in ps.CAMPOS for o in getattr(n.e, campo)} | set(ps.pecas(n.e))
+    assert all(ha.issuperset(q.ids) for q in n.e.soldas_metalicas) and all(ha.issuperset(x.criadas.values()) for x in n.e.ligacoes_metalicas)
+    longe = {c.id for c in n.e.chapas_metalicas if meio(c)[1] > 10.0}
+    assert not any(0 < len(longe.intersection(q.ids)) < len({c.id for c in n.e.chapas_metalicas}.intersection(q.ids)) for q in n.e.soldas_metalicas)
+    n.h.desfazer()
+    assert lugares_das_chapas(n.e) == NO_P2
+
+
+def test_duas_vigas_no_mesmo_pilar_dividem_os_enrijecedores(g):
+    d, (n, p2, va, vb) = com_enrijecedores(g), duas_vigas()
     [x] = repetir(n, d, p2, va)
     [y] = repetir(n, d, p2, vb)
     assert (len(x.criadas), len(y.criadas)) == (4 + 1 + 4, 2 + 1 + 2) and lugares_das_chapas(n.e) == NO_P2

@@ -444,6 +444,9 @@ def _acumulador(edificio, refeitas=()):
 def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     """A ligação seguinte da mesma ação enxerga o que esta pôs: a viga do outro lado da alma usa os mesmos parafusos e enrijecedores."""
     minhas = set(x.criadas.values())
+    nomes = {chave: o.id for chave, o in feito.objetos().items()}
+    for s in feito.soldas.values():                              # nas do edifício a peça é o id
+        s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
 
@@ -510,14 +513,19 @@ def ajustar_ligacoes(edificio, dif):
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
+    # AS.3b: a montada à mão que usa a chapa de outra ligação do nó, copiada ou movida sem ela, passa a criar a sua
+    from estructo.geometria.ligacao_montada import usa_de_outra
+    juntas = {e.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo == MONTADA and usa_de_outra(x)}
+    if any(e.tipo == "ChapaMetalica" for e in (*dif.alterados, *dif.apagados)):
+        mudaram |= {i for x in podem if x.tipo == MONTADA and usa_de_outra(x) for i in x.pecas}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
                 and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
-    if not alvo:
+    if not alvo and not juntas:
         return dif
     depois = _depois(edificio, dif)
-    ids = {x.id for x in alvo}
+    ids = {x.id for x in alvo} | juntas
     alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(depois, alvo)
     if not any(extra):

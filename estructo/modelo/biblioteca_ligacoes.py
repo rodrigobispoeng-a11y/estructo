@@ -111,7 +111,7 @@ def abrir(caminho: str | os.PathLike) -> Biblioteca:
         raise ArquivoInvalido(f"{caminho.name} é de outra versão do Estructo")
     b = Biblioteca([_construir(DetalheGuardado, d, f"detalhes[{k}]") for k, d in enumerate(dados["detalhes"])])
     for d in b.detalhes:
-        if not all(isinstance(x, dict) for x in (d.parametros, d.entrada, d.vista)) or not isinstance(d.perfis, list):
+        if not all(isinstance(x, dict) for x in (d.parametros, d.entrada, d.vista)) or not isinstance(d.perfis, list) or not all(isinstance(p, str) for p in d.perfis):
             raise ArquivoInvalido(f"{caminho.name}: «{d.nome}» tem dados inválidos")
     _LIDA[caminho] = chave, b
     return b

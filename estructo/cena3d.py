@@ -385,6 +385,8 @@ class Cena3D:
         self.cores_grupos: dict[str, Cor] = {}
         self.cores_layers: dict[str, Cor] = {}              # do aço, por baixo das outras (25/12/2026)
         self.ocultos_grupos: frozenset[str] = frozenset()
+        self.detalhe = None                                 # MET.22f: `aplicacoes.metalica_3d.Detalhe3D`; None: o modelo como é
+        self._soltos: set[str] = set()                      # dos elementos do detalhe, os mudados depois dele
 
     # MS.4 (11/12/2026, modelador sem travar): a vista 3D na tela liga; o recorte dos encontros de uma edição (0,3–0,5 s
     # ao mover um pilar da OBRA-7) sai noutra linha e os prismas exibidos antes ficam até ele chegar
@@ -516,6 +518,7 @@ class Cena3D:
         `concluir_recorte`); as diferenças que chegam antes são aplicadas depois, na ordem."""
         self._descartar_recorte()
         self._descartar_carga()
+        self.definir_detalhe(None)
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.exibidos = {}
@@ -636,6 +639,7 @@ class Cena3D:
                 antes[ident] = self.por_elemento.get(ident, [])
                 self.por_elemento[ident] = novos
                 afetados.add(ident)
+        self._soltar_do_detalhe(afetados)
         depois = {ident: self.por_elemento.get(ident, []) for ident in afetados}
         antigos = [p for prismas in antes.values() for p in cantos.esticar(prismas)]
         cantos_mudados = cantos.trocar(antes, depois)
@@ -674,14 +678,14 @@ class Cena3D:
         self._aplicar_recorte(recortar_encontros(self.prismas(), elementos), elementos)
 
     def _aplicar_recorte(self, recortados: dict[str, list[Prisma]], elementos) -> None:
-        exibidos = self._exibidos
+        exibidos, trocados = self._exibidos, self._trocados()
         if elementos is None:
             novos = {p.id: p for lista in recortados.values() for p in lista}
             for pid, p in exibidos.items():
                 if novos.get(pid) != p:
                     self.renderer.remover(pid)
             for pid, p in novos.items():
-                if exibidos.get(pid) != p:
+                if exibidos.get(pid) != p and p.elemento_id not in trocados:
                     self.renderer.adicionar(p)
             self._exibidos = novos
             return
@@ -694,8 +698,61 @@ class Cena3D:
             del exibidos[pid]
         for pid, p in refeitos.items():
             if exibidos.get(pid) != p:
-                self.renderer.adicionar(p)
+                if p.elemento_id not in trocados:
+                    self.renderer.adicionar(p)
                 exibidos[pid] = p
+
+    # --- as peças exatas do aço (MET.22f) --------------------------------------------------------------------------------
+    def _trocados(self) -> frozenset[str]:
+        return self.detalhe.trocados - self._soltos if self.detalhe is not None else frozenset()
+
+    def _do_detalhe(self) -> dict[str, Prisma]:
+        return {p.id: p for p in self.detalhe.solidos if p.elemento_id not in self._soltos} if self.detalhe is not None else {}
+
+    @property
+    def detalhe_em_falta(self) -> bool:
+        return self.detalhe is None or bool(self._soltos)
+
+    def definir_detalhe(self, detalhe) -> None:
+        """Os perfis cortados, as chapas e os parafusos no lugar do sólido simples dos elementos de aço; None volta ao modelo. O que a cena
+        guarda em `por_elemento` não muda: caixa, seleção, ocultar e isolar são os do elemento."""
+        if detalhe is self.detalhe and not self._soltos:
+            return
+        antes, trocados = self._do_detalhe(), self._trocados()
+        self.detalhe, self._soltos = detalhe, set()
+        self._trocar_no_renderer(antes, trocados)
+
+    def _soltar_do_detalhe(self, ids: set[str]) -> None:
+        """O elemento editado volta ao sólido do modelo até o detalhe novo chegar."""
+        if self.detalhe is None or ids <= self._soltos:
+            return
+        antes, trocados = self._do_detalhe(), self._trocados()
+        self._soltos |= ids
+        self._trocar_no_renderer(antes, trocados)
+
+    def _trocar_no_renderer(self, antes: dict[str, Prisma], trocados: frozenset[str]) -> None:
+        novos, agora = self._do_detalhe(), self._trocados()
+        for pid, p in antes.items():
+            if novos.get(pid) != p:
+                self.renderer.remover(pid)
+        for pid, p in novos.items():
+            if antes.get(pid) != p:
+                self.renderer.adicionar(p)
+        if trocados != agora:
+            for pid, p in self._exibidos.items():
+                if p.elemento_id in agora and p.elemento_id not in trocados:
+                    self.renderer.remover(pid)
+                elif p.elemento_id in trocados and p.elemento_id not in agora:
+                    self.renderer.adicionar(p)
+
+    def desenhados(self) -> list[Prisma]:
+        """`mostrados`, com as peças exatas no lugar dos elementos trocados por elas."""
+        lista = self.mostrados()
+        if self.detalhe is None:
+            return lista
+        estados, escondidos, trocados = self.estados_pavimentos(), self.escondidos(), self._trocados()
+        return [p for p in lista if p.elemento_id not in trocados] + [
+            p for p in self._do_detalhe().values() if estados.get(p.pavimento_id, NORMAL) != OCULTO and not na_chave(p, escondidos)]
 
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]

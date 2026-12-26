@@ -75,11 +75,11 @@ def mesas(v, viga) -> list[Mesa]:
 def _da_solda(v, a, b, onde: np.ndarray) -> tuple[Mesa, bool] | None:
     """(a mesa da mísula, se a solda é a da ponta dela na viga); None se a solda não é uma das duas."""
     for chapa, outra in ((a, b), (b, a)):
-        if chapa.nome:
-            continue
+        if chapa.nome or not outra.nome and _em_pe(outra, chapa) and outra.id in v.juntas[chapa.id] and _na_viga(v, outra.id):
+            continue                                                         # a solda com a alma da mísula
         for i in sorted({x for j in v.pares[chapa.id] for x in v.pares[j]}):
             for viga in v.prismas.get(i, ()):
-                if not viga.nome or (m := next((m for m in mesas(v, viga) if m.chapa is chapa), None)) is None or any(x is outra for x in m.almas):
+                if not viga.nome or (m := next((m for m in mesas(v, viga) if m.chapa is chapa), None)) is None:
                     continue
                 lugar = m.ponta if outra is viga else m.fundo
                 if abs(float((onde - lugar) @ m.sai)) <= NO_LUGAR:
@@ -87,13 +87,32 @@ def _da_solda(v, a, b, onde: np.ndarray) -> tuple[Mesa, bool] | None:
     return None
 
 
+def _em_pe(alma, mesa) -> bool:
+    """Se a chapa `alma` está no plano da alma da mísula de `mesa`: de pé e ao longo dela."""
+    return abs(alma.R[:, 0] @ mesa.R[:, 0]) < 0.05 and abs(alma.R[2, 0]) < 0.05
+
+
+def _na_viga(v, alma: str) -> bool:
+    return any(q.nome and abs(q.R[2, 0]) <= DEITADA for i in v.juntas[alma] for q in v.prismas.get(i, ()))
+
+
+def _apoios(v, m: Mesa) -> set:
+    """As peças em que a mesa da mísula e a alma dela estão soldadas, as duas, fora a própria viga e as barras alinhadas com ela: o pilar ou a chapa de ligação."""
+    def da_viga(i) -> bool:
+        return i == m.viga.id or any(q.nome and abs(q.R[:, 0] @ m.viga.R[:, 0]) > 0.99 for q in v.prismas.get(i, ()))
+    almas = [i for i in v.juntas[m.chapa.id] for c in v.prismas.get(i, ()) if not c.nome and abs(c.R[:, 0] @ m.viga.R[:, 1]) >= 0.95 and any(da_viga(j) for j in v.juntas[i])]
+    return {i for a in almas for i in v.juntas[m.chapa.id] & v.juntas[a] if not da_viga(i)}
+
+
 def do_outro_lado(v, m: Mesa) -> list[Mesa]:
-    """As mesas das mísulas do outro lado da viga, no mesmo apoio."""
-    return [x for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and abs(float((x.fundo - m.fundo) @ m.sai)) < MESMO_APOIO]
+    """As mesas das mísulas do outro lado da viga, soldadas, com a alma, na peça de apoio em que esta está."""
+    return [x for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and abs(float((x.fundo - m.fundo) @ m.sai)) < MESMO_APOIO
+            and _apoios(v, x) & v.juntas[m.chapa.id]]
 
 
 def _oposta(v, m: Mesa, s: float) -> float:
-    """m, a altura do meio da mesa do outro lado, na viga ou na mísula dela, na abscissa `s` do apoio."""
+    """m, a altura do meio da mesa do outro lado, na viga ou na mísula dela, na abscissa `s` do apoio. A mísula de lá só entra se está soldada, com a alma, na peça de
+    apoio em que esta está: solta, não leva a força, e o braço maior a diminuiria."""
     v0, v1 = sm.alturas(m.viga, s)
     tf = pf.perfil(m.viga.nome).tf / 2000
     outras = [float(m.viga.local(x.fundo)[2]) for x in do_outro_lado(v, m)]

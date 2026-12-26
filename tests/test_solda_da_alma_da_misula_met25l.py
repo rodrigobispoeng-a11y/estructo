@@ -253,3 +253,22 @@ def test_macro_da_cumeeira():
     assert len(feitas) == 6 and all("Metal da solda" in [q.titulo for q in x.conferencias] for x in feitas)
     por = sorted(x.aproveitamento for x in feitas)
     assert np.allclose(por[::2], por[1::2], rtol=0.01)                      # o pórtico é simétrico
+
+
+def test_cada_conferencia_mostra_as_forcas_da_combinacao_dela():
+    """O metal da solda é regido pelo binário inteiro na mesa, e a alma junto dela, pela seção plana: a memória de cada um traz as suas."""
+    g, b, p, *_r = _com_misula()
+    x = _verificar(g, _soldas(g, b, p)[0], b, (0.0, 0.0, -60.0))
+    metal, chapa = (_conta(x, t).passos[0].valor for t in ("Metal da solda", "Chapa junto da solda"))
+    A, cg, inercia, _h = _secao()
+    assert metal == pytest.approx(90 / D, rel=2e-3)
+    assert chapa == pytest.approx(AREA_MESA * math.cos(ALFA) ** 3 * abs(90 * (-FUNDO - cg) / inercia), rel=5e-3)
+
+
+def test_misula_do_outro_lado_solta_do_pilar_nao_alivia_a_alma():
+    g, b, p, *_r = _com_misula()
+    antes = _verificar(g, _soldas(g, b, p)[1], b).aproveitamento
+    n = len(g.e.soldas_metalicas)
+    _misula(g, p, b, 1)
+    g.e.soldas_metalicas[n:] = [s for s in g.e.soldas_metalicas[n:] if p.id not in s.ids]
+    assert _verificar(g, _soldas(g, b, p)[1], b).aproveitamento == pytest.approx(antes, rel=1e-3)

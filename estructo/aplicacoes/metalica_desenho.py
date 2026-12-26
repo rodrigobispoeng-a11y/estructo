@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass
-from itertools import pairwise
+from functools import cached_property
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
@@ -20,6 +20,7 @@ from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes import ligacoes_verificadas as lv
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_chumbador as mcb
 from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
@@ -96,6 +97,10 @@ class Obra:
     lugares: list                 # metalica_criadas.Lugar de cada nó
     verificadas: dict             # {detalhe: ligacoes_verificadas.Verificacao} (MET.22c)
 
+    @cached_property
+    def chumbadores(self) -> list:
+        return mcb.formas(self.bases, self.o.f.parafusos)
+
     @property
     def cena(self) -> mc.Cena:
         return self.o.cena
@@ -150,12 +155,14 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
         elif x.grupo == GRUPO_CHAPAS:
             k, c, marca = x.dados
             docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
+        elif x.grupo == GRUPO_CHUMBADORES:
+            docs.append(mcb.chumbador(o, x.dados[1], x.dados[0], _cabecalho, (limites or {}).get(CHAPAS)))
     # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
     simples = {d.aplicacao["marca"] for d in edificio.documentos if (d.aplicacao or {}).get("peca_simples")}
     docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
-        docs += [*([mj.simbologia(d for c in o.f.chapas for _x, _y, d, *_r in c.furos)] if SIMBOLOGIA in quais else ()), *(_lista(o, obra.verificadas) if LISTA in quais else ())]
+        docs += [*([mj.simbologia(d for c in o.f.chapas for _x, _y, d, *_r in c.furos)] if SIMBOLOGIA in quais else ()), *(_lista(o, obra.verificadas, obra.chumbadores) if LISTA in quais else ())]
     # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
     ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
@@ -166,9 +173,9 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     return docs + criadas.documentos, [*f.avisos, *criadas.avisos]
 
 
-GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_LISTAS = (
-    "Plantas e elevações de montagem", "Ligações e bases típicas", "Peças e conjuntos", "Chapas", "Simbologia e lista de material")
-GRUPOS = (GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_LISTAS)
+GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS = (
+    "Plantas e elevações de montagem", "Ligações e bases típicas", "Peças e conjuntos", "Chapas", "Chumbadores", "Simbologia e lista de material")
+GRUPOS = (GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS)
 
 
 @dataclass(frozen=True)
@@ -205,6 +212,8 @@ def inventario(obra: Obra) -> list[Item]:
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
         saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
+    for k, c in enumerate(obra.chumbadores):
+        saida.append(Item(GRUPO_CHUMBADORES, mcb.nome(c.marca), f"{c.quantidade}× ø{c.nome} × {_mm(c.corte)} mm", frozenset(c.pilares), (k, c)))
     return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
 
 
@@ -587,7 +596,7 @@ def _em_colunas(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, t
     return x0 - 8.0 * f.mm, fundo
 
 
-def _lista(o: _Obra, verificadas=None) -> list:
+def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
     """A lista de material: uma folha só na obra pequena; na grande, a das peças e a do resto (cada uma cabe na A1)."""
     f = _Folha(ESCALA_DA_LISTA)
     fab, mm = o.f, f.mm
@@ -658,7 +667,7 @@ def _lista(o: _Obra, verificadas=None) -> list:
     topo = 0.0
     if separa:                                               # embaixo do resumo dos perfis, na coluna dele
         x3, topo = x2, fundo_dos_perfis - 9.0 * mm
-    linhas = [["Chumbador" if "mm" in l else "Parafuso com porca e arruela", f"ø{d}", l, aco, str(n)]
+    linhas = [[f"Chumbador {mcb.marcas_da_lista(chumbadores, d, l, aco)}".strip() if "mm" in l else "Parafuso com porca e arruela", f"ø{d}", l, aco, str(n)]
               for (d, l, aco), n in sorted(fab.parafusos.items(), key=lambda i: ("mm" in i[0][1], i[0])) if n > 0]
     y3 = topo + 9.0 * mm if separa else 0.0
     if linhas:

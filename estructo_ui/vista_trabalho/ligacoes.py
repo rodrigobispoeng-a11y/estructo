@@ -347,7 +347,7 @@ class ModoLigacoes:
         self.recarregar()
         self._mostrar_ligacao(next(x for x in self.edificio.ligacoes_metalicas if x.id == self.ligacao.id))
         n = len(outros) - len(fora)
-        self.avisar(("Os outros suportes já tinham estes chanfros." if not outros else f"Chanfros levados a {n} suporte{'s' if n != 1 else ''}.")
+        self.avisar(("Os outros suportes já tinham estes chanfros." if not outros else "Suporte refeito." if not n else f"Chanfros levados a {n} suporte{'s' if n != 1 else ''}.")
                     + (f" {len(fora)} não couberam: {fora[0]}." if fora else ""))
         return True
 

@@ -32,6 +32,7 @@ from estructo.modelo import perfis_metalicos as pf
 K_BALANCO = 2.1                             # a chapa solta em cima, a favor da segurança
 GARGANTA = math.sqrt(0.5)
 LARGURA_MINIMA = 0.10                       # m, da chapa
+CANTO_MAXIMO = 0.030                        # m: até aqui a nervura ainda apoia na mesa junto da alma da viga (D-3329)
 SOBRA = 0.010                               # m que ficam retos em cada lado da nervura chanfrada
 DA_BORDA = 0.010                            # m, da borda da chapa à nervura do lado: o lugar do filete de fora
 CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafusos"
@@ -161,7 +162,7 @@ def conferir(s: Suporte, pontas: Sequence[Ponta]) -> None:
         if min(n.espessura, n.comprimento) <= 0 or not 0 < n.altura <= s.altura + 1e-9:
             raise NaoPrevisto("a nervura do suporte tem medida inválida")
         if min(*n.chanfro, n.canto) < 0 or (n.chanfro[0] > 0) != (n.chanfro[1] > 0) \
-                or max(n.chanfro[0], n.canto) > n.comprimento - SOBRA + 1e-9 or n.chanfro[1] + n.canto > n.altura - SOBRA + 1e-9:
+                or n.canto > CANTO_MAXIMO + 1e-9 or max(n.chanfro[0], n.canto) > n.comprimento - SOBRA + 1e-9 or n.chanfro[1] + n.canto > n.altura - SOBRA + 1e-9:
             raise NaoPrevisto("o chanfro da nervura do suporte não cabe nela")
         limite = 0.56 * math.sqrt(E / s.aco.fy)                                    # borda livre, Tabela F.1
         if min(n.comprimento, n.altura) / n.espessura > limite:

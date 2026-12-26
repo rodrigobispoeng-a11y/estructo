@@ -51,7 +51,7 @@ def importar(edificio, resultado) -> Importacao:
             for apoio, tercas in s.detalhe.lugares:
                 m = suporte_no_lugar(edificio, apoio, tercas)
                 pecas = [apoio_da_chapa(edificio, apoio, tercas), *tercas]
-                if m is not None and m.parametros == v and m.pecas == pecas and not m.problema:
+                if m is not None and {**lgm.padroes(lgm.SUPORTE), **m.parametros} == v and m.pecas == pecas and not m.problema:
                     continue
                 if m is None:
                     nomes.append(lgm.proximo_nome(edificio, lgm.SUPORTE, nomes))

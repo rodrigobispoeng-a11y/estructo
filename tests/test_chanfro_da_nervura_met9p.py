@@ -56,7 +56,7 @@ def test_chanfro_acima_do_ultimo_parafuso_nao_muda_a_conta():
     assert st.NO_CHANFRO not in _um(replace(FLAT, nervura=replace(N, chanfro=(0.030, 0.030))), pontas=DUPLA, t=0.5)
 
 
-@pytest.mark.parametrize("muda", [{"chanfro": (0.055, 0.03)}, {"chanfro": (0.03, 0.175)}, {"chanfro": (0.03, 0.0)}, {"canto": 0.055},
+@pytest.mark.parametrize("muda", [{"chanfro": (0.055, 0.03)}, {"chanfro": (0.03, 0.175)}, {"chanfro": (0.03, 0.0)}, {"canto": 0.035},
                                   {"canto": 0.03, "chanfro": (0.03, 0.145)}, {"canto": -0.01}])
 def test_chanfro_que_nao_cabe_na_conta(muda):
     with pytest.raises(NaoPrevisto, match="chanfro"):
@@ -88,10 +88,10 @@ def test_vertical_vazia_repete_a_horizontal():
     assert len(x) == 5 and sorted(zip(x.round(3), (y - y.min()).round(3)))[-2:] == [(60.0, 0.0), (60.0, 155.0)]
 
 
-@pytest.mark.parametrize("muda", [{"chanfro_x": 55.0}, {"chanfro_x": 30.0, "chanfro_y": 175.0}, {"chanfro_y": 20.0}, {"canto": 55.0}])
+@pytest.mark.parametrize("muda", [{"chanfro_x": 55.0}, {"chanfro_x": 30.0, "chanfro_y": 175.0}, {"chanfro_y": 20.0}, {"canto": 35.0}])
 def test_chanfro_que_nao_cabe_na_macro(muda):
     p, e = _nas_vigas()
-    with pytest.raises(cm.ComandoRecusado, match="chanfro"):
+    with pytest.raises(cm.ComandoRecusado, match="(?i)chanfro"):
         _por(p, e, **COM, **muda)
 
 
@@ -116,6 +116,31 @@ def test_o_calculo_conta_e_a_importacao_mantem_os_chanfros():
     h.executar(sp.importar(e, _resultado(p, e)).diferenca)                                # a nervura volta à do cálculo, com os chanfros
     um = next(x for x in e.ligacoes_metalicas if x.id == um.id)
     assert um.parametros["c_nervura"] == certa and {k: um.parametros[k] for k in CHANFROS} == CHANFROS
+
+
+def test_avisa_quando_a_nervura_com_chanfro_vai_sair():
+    """O cálculo que dispensa a nervura, e o chanfro de 200 que não cabe em nenhuma nervura da lista (até 150)."""
+    for fator, postos, trecho in ((1.0, CHANFROS, ""), (1.8, {"c_nervura": 300.0, "t_nervura": 19.0, "chanfro_x": 200.0, "chanfro_y": 60.0}, "não coube")):
+        p, e = _nas_vigas(3, continua=True)
+        for b in _tercas(e):
+            b.carga_variavel *= fator
+        h = cm.Historico(p)
+        h.executar(sp.importar(e, _resultado(p, e)).diferenca)
+        um = e.ligacoes_metalicas[1]
+        h.executar(lgm.lancar(e, replace(um, parametros={**um.parametros, **COM, **postos})))
+        s, = _resultado(p, e).suportes
+        assert s.ok and s.detalhe.chapa.nervura is None
+        assert any("sai a nervura com chanfro que está no 3D em 1 suporte" in a for a in s.avisos) and any(trecho in a for a in s.avisos)
+
+
+def test_suporte_antigo_sem_os_campos_nao_e_refeito():
+    p, e = _nas_vigas(3, continua=True)
+    r = _resultado(p, e)
+    cm.Historico(p).executar(sp.importar(e, r).diferenca)
+    for x in e.ligacoes_metalicas:
+        for k in CHANFROS:
+            x.parametros.pop(k)
+    assert sp.importar(e, r).diferenca is None
 
 
 # --- a tela -----------------------------------------------------------------------------------------------------------

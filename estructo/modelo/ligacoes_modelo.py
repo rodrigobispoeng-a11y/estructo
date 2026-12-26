@@ -208,7 +208,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
             se=(("nervura", (COM_NERVURA,)),)),
         _mm("chanfro_y", "Chanfro no alto, na vertical", None, 0.0, 2000.0, grupo="Nervura", ajuda="Vazio: igual ao da horizontal.",
             se=(("nervura", (COM_NERVURA,)),)),
-        _mm("canto", "Chanfro no canto das soldas", 0.0, 0.0, 100.0, grupo="Nervura", ajuda="No pé, junto da chapa, para as soldas não se cruzarem.",
+        _mm("canto", "Chanfro no canto das soldas", 0.0, 0.0, 30.0, grupo="Nervura", ajuda="No pé, junto da chapa, para as soldas não se cruzarem.",
             se=(("nervura", (COM_NERVURA,)),)),
         _conta("quantidade", "Por terça, na alma", 2, 6), _mm("passo", "Entre furos", None, 20.0, grupo=FURACAO),
         _mm("borda", "Do furo à ponta da terça", 40.0, 10.0, 300.0, grupo=FURACAO),

@@ -413,7 +413,7 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
         nervuras = (s.nervura.quantas, round(s.nervura.x, 5), *n.chanfros) if s.nervura else (0, 0.0, 0.0, 0.0, 0.0)
         for lista_, x in zip(finais[(s.largura, s.altura, *nervuras)], (n, r), strict=True):
             lista_.append(x)
-    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
+    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 and not any(any(n.chanfros) for n in quais) else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)
@@ -424,6 +424,10 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
 
 def _pior(contas: list[dict]) -> float:
     return max((q.aproveitamento for r in contas for q in r.values()), default=0.0)
+
+
+def _lugares(nos: list[_NoDeApoio]) -> str:
+    return "1 suporte" if len(nos) == 1 else f"{len(nos)} suportes"
 
 
 def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[float, float], leitor: _Leitor, barrada: str = ""):
@@ -449,6 +453,8 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
         avisos.append(MESA_SEM_CONTA)
     avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
+    if s.nervura is None and (com := [x for x in nos if any(x.chanfros)]):
+        avisos.append(f"O cálculo ficou sem nervura: ao importar, sai a nervura com chanfro que está no 3D em {_lugares(com)}.")
     chapa = f"Chapa {mm} mm"
     if s.nervura is not None:
         medidas = f"{1000 * s.nervura.comprimento:.0f} × {1000 * s.nervura.espessura:.1f} mm".replace(".", ",")

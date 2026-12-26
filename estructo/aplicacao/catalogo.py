@@ -26,6 +26,8 @@ PROCESSAMENTO = "Processamento"
 # M.4b (D-872): grava arquivos e dá revisão às folhas; não se desfaz. Sem tela, só no nível Execução e numa pasta nova
 # ou vazia; com tela, a janela Emitir abre com o pedido da IA e só o engenheiro emite
 EMISSAO = "Emissão"
+# TK.6 (D-3332): os pedidos à ponte com o Tekla que mudam algo; só com tela, e a pessoa conclui em qualquer nível
+PONTE = "Ponte"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -33,7 +35,7 @@ ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus 
 class EntradaCatalogo:
     nome: str
     funcao: Callable[..., Any]
-    nivel: str                                   # LEITURA, MODELAGEM ou PROCESSAMENTO
+    nivel: str                                   # LEITURA, MODELAGEM, PROCESSAMENTO, EMISSAO ou PONTE
     descricao: str
     unidades: dict[str, str] = field(default_factory=dict)
     desfaz: bool = True
@@ -1275,6 +1277,25 @@ def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cim
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
 
 
+def _criterios_da_sessao():
+    projeto = _PROJETO.get()
+    return projeto.criterios if projeto is not None else ()
+
+
+@registrar("numerar_pecas", MODELAGEM, "Guarda no projeto as marcas das peças de aço (pilares, vigas, conjuntos e chapas): daqui em diante, mudar uma peça não "
+           "renumera as outras. `do_zero` esquece as marcas guardadas e recomeça no número 1; só com as pranchas ainda não emitidas.")
+def numerar_pecas(edificio, do_zero: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.numerar(edificio, _criterios_da_sessao(), do_zero)
+
+
+@registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "
+           "função, a marca e a posição do desenho.")
+def escolher_peca_principal(edificio, id: str):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.trocar_principal(edificio, id, _criterios_da_sessao())
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd
@@ -1790,3 +1811,6 @@ def como_json(valor: Any) -> Any:
     if isinstance(valor, (list, tuple)):
         return [como_json(v) for v in valor]
     return valor
+
+
+from estructo.aplicacao import catalogo_tekla  # noqa: E402,F401  (registra os comandos da ponte com o Tekla)

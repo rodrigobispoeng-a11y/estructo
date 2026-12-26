@@ -18,7 +18,7 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
-PREFIXO_DA_CHAPA, PREFIXO_DO_CONJUNTO = "CH", "CJ"          # a chapa do modelo; o conjunto sem perfil
+PREFIXO_DA_CHAPA = "CH"          # a chapa do modelo
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
 MEIA_ALMA = 25.0                 # mm, do eixo da peça
@@ -67,16 +67,29 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
                 fundo, topo, *lados = (np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(furo, a, b).faces)
                 aneis += [(k, fundo), (k + 1, topo)]
                 novas += lados
-        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) else ()):
-            n = c.pontas[k]
-            if n and s == meio:                              # MET.28: até o plano do corte, que passa pelo eixo onde a sobra começa
-                eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * u + n[2] * v) / n[0] for u, v in inteira)
-                for f in (*novas, *(r for _i, r in aneis)):
-                    na_ponta = np.abs(f[:, 0] - s) < 1e-6
-                    f[na_ponta, 0] = eixo - (n[1] * f[na_ponta, 1] + n[2] * f[na_ponta, 2]) / n[0]
-        vazios += [(len(faces) + k, r) for k, r in aneis]
-        faces += [c.afunilado(f) for f in novas]
+        vazios += [(len(faces) + k, no_lugar(c, inteira, r)) for k, r in aneis]
+        faces += [no_lugar(c, inteira, f) for f in novas]
     return faces, vazios
+
+
+def no_lugar(c, secao, pontos):
+    """Os pontos (s, u, v) da peça reta, no esquadro e com a maior altura, levados à altura de cada seção (AS.4b) e aos cortes das pontas (MET.28)."""
+    if not any(c.pontas):
+        return c.afunilado(pontos)
+    retos = np.array(pontos, float)
+    p, eixos = np.array(c.afunilado(retos), float), c.eixos_dos_cortes(secao)
+    for _ in range(6 if c.variacao else 1):                  # o corte inclinado muda a abscissa, e com ela a altura
+        s = [no_corte(c, eixos, r[0], q[1], q[2]) for r, q in zip(retos, p)]
+        p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]])), float)
+    return p
+
+
+def no_corte(c, eixos, s: float, u: float, v: float) -> float:
+    """O s do ponto, trazido para o plano do corte quando passa dele. `eixos`: onde o plano de cada ponta corta o eixo (MET.28)."""
+    for n, eixo, limite in zip(c.pontas, eixos, (max, min)):
+        if n:
+            s = limite(s, eixo - (n[1] * u + n[2] * (v - (c.em(eixo)[1] if c.variacao else 0.0))) / n[0])
+    return s
 
 
 def _entre(secao, vazio, baixo: float, alto: float) -> list[tuple[list, list]]:
@@ -172,7 +185,7 @@ def _do_conjunto(c) -> list[_Parte]:
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
 
     def furo(f):
-        return R @ np.array([f.s, f.u, f.v]) + T, R[:, "suv".index(f.eixo)], f.d
+        return R @ np.array([f.s, f.u, f.v]) + T, R @ np.array(c.direcao_do_furo(f)), f.d
     faces, vazios = corpo_do_perfil(c)
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
                     vazios=[(k, a @ R.T + T) for k, a in vazios], curva=None if c.curva is None else (c.curva, T, R))]
@@ -217,6 +230,7 @@ class Soldado:
     composta: bool = False
     eixo_a_eixo: bool = False
     soldas: tuple[SoldaNoDetalhe, ...] = ()
+    onde: str = ""                                   # AS.2: o da peça principal
 
     def __post_init__(self) -> None:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
@@ -407,7 +421,8 @@ class Montagem:
             usadas |= {j for j, _q in todas if j in chapas}
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
-                                         tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas))
+                                         tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
+                                         getattr(x, "onde", i)))
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
@@ -464,22 +479,16 @@ class Montagem:
             self.m.f.avisos.append("soldas dos conjuntos sem verificação da resistência: confira na calculadora «Ligação metálica» antes de fabricar.")
 
     # -- as marcas
-    def marcar(self, usadas: set[str]) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
-        """[(marca, geometria, conjuntos iguais, peças)], com números que nenhuma outra peça usa."""
-        from estructo.aco.fabricacao import BARRA, PREFIXO_DA_FUNCAO
+    def marcar(self, marca) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
+        """[(marca, geometria, conjuntos iguais, peças)]. `marca`: a de um conjunto (AS.2)."""
         grupos: dict[tuple, list[Soldado]] = {}
         for x in self.soldados:
             grupos.setdefault(x.chave, []).append(x)
-        numeros: Counter = Counter()
         saida = []
         for xs in grupos.values():
             x = xs[0]
-            p = {pd.PILAR: "PL", pd.VIGA: "VG", BARRA: PREFIXO_DA_FUNCAO.get(x.funcao, "BR")}.get(x.elemento, PREFIXO_DO_CONJUNTO)
-            numeros[p] += 1
-            while f"{p}{numeros[p]}" in usadas:
-                numeros[p] += 1
             g = x.geometria()
-            g.peca.marca, g.peca.lugares = f"{p}{numeros[p]}", [y.lugar() for y in xs]
+            g.peca.marca, g.peca.lugares = marca(x), [y.lugar() for y in xs]
             saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas)
                                                 for y, lugar in zip(xs, g.peca.lugares)]))
         return saida
@@ -501,7 +510,10 @@ def _furo_local(c, furo):
     o, *eixos = (np.array(x, float) for x in c.origem)
     cos = [abs(float(d @ e)) for e in eixos]
     k = int(np.argmax(cos))
-    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if cos[k] > pa.DIRETO else None
+    direto = cos[k] > pa.DIRETO
+    if not direto and k == 2 and c.variacao:                 # na altura variável, o parafuso é perpendicular à mesa, que se inclina (AS.4h)
+        direto = any(abs(float(d @ (a * eixos[0] + b * eixos[2]))) > pa.DIRETO for a, _u, b in c.normais_das_mesas())
+    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if direto else None
 
 
 def _quadro(x) -> tuple[np.ndarray, np.ndarray]:

@@ -115,9 +115,10 @@ def cortante_das_mesas(x: np.ndarray, m: np.ndarray, h: np.ndarray) -> np.ndarra
 
 
 def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, *, fracao, comprimento: float, lx: float, ly: float,
-              trechos, viga: bool, axial_de_viga: float) -> None:
+              trechos, viga: bool, axial_de_viga: float, destravados=None) -> None:
     """As verificações da peça em `pior` (`verificacao_edificio._Pior`). `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais, com a tração
-    positiva; `fracao(x)`: a da barra na abscissa da peça; `trechos`: entre contenções laterais (m)."""
+    positiva; `fracao(x)`: a da barra na abscissa da peça; `trechos`: entre contenções laterais (m); `destravados`: trecho → Lb (m), quando
+    passa do próprio trecho (D-3509). O Cb é sempre 1."""
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     t0, t1 = fracao(0.0), fracao(comprimento)
     ts = [min(max(fracao(float(v)), min(t0, t1)), max(t0, t1)) for v in x]
@@ -165,12 +166,12 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
         c, k = np.unravel_index(mya.argmax(), mya.shape)
         pior.por("Flexão no plano das mesas (My)", mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "5.4.2 e Anexo D", r_my.passos)
     if tem_mx:
-        for a, b in trechos:
+        for q, (a, b) in enumerate(trechos):
             dentro = np.flatnonzero((x >= a - 1e-9) & (x <= b + 1e-9))
             if not len(dentro) or mxa[:, dentro].max() <= tol:
                 continue
             ta, tb = fracao(a), fracao(b)
-            r = flexao_x(nome, aco, ta, tb, round(b - a, 4))
+            r = flexao_x(nome, aco, ta, tb, round(max(b - a, (destravados or {}).get(q, 0.0)), 4))
             f = np.array([reducao_x(nome, ta, tb, ts[k]) for k in dentro])
             aqui = mxa[:, dentro] / (r.rd * f)
             razao_x[:, dentro] = np.maximum(razao_x[:, dentro], aqui)

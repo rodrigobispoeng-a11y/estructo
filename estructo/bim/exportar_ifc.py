@@ -32,6 +32,7 @@ from typing import Callable, Iterable
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
+from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -141,7 +142,7 @@ def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), ang
         if getattr(b, "fechada", False) and pts and pts[0] != pts[-1]:
             pts = pts + pts[:1]
         marca = getattr(b, "marca", None)
-        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
+        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id.partition("#")[0] if b.uso == BAINHA else b.id,
                               float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A",
                               bool(getattr(b, "fechada", False)), getattr(b, "uso", "longitudinal") or "longitudinal",
                               getattr(b, "pino", None)))
@@ -289,6 +290,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
+        elif p.tipo == "Enchimento do cálice":    # PRE.14b
+            nome = f"{nome} enchimento do cálice"
         elif p.tipo == "Painel":
             nome = f"{nome} painel {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
@@ -369,6 +372,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     for b in barras:
         pts = [tuple(map(float, q)) for q in b.pontos]
         if b.uso == "cordoalha" or len(pts) < 2 or b.bitola <= 0:
+            continue
+        if b.uso == BAINHA:                              # PRE.13d
+            _bainha_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
             continue
         nome_aco = "Aço CA-" + b.aco.rstrip("AB") if b.aco[:2].isdigit() else "Aço " + b.aco
         if nome_aco not in acos:
@@ -496,6 +502,21 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     return materiais[chave]
 
 
+def _bainha_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
+    """PRE.13d: a bainha corrugada por onde passa a armadura da capa, um tubo de face a face do pilar (IfcDiscreteAccessory), fora das barras."""
+    st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
+    raio = b.bitola / 2000.0
+    solido = f.createIfcSweptDiskSolid(f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts]), raio + PAREDE_BAINHA, raio, None, None)
+    f.createIfcStyledItem(solido, [f.createIfcSurfaceStyle("Bainha corrugada", "BOTH", [f.createIfcSurfaceStyleShading(
+        f.createIfcColourRgb(None, *COR_BAINHA), 0.0)])], None)
+    forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(corpo, "Body", "AdvancedSweptSolid", [solido])])
+    peca = f.createIfcDiscreteAccessory(guid(f"bainha:{b.elemento_id}:{b.chave}"), dono, f"{nomes.get(b.elemento_id) or b.elemento_id} {b.posicao}",
+                                        None, "Bainha corrugada", f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0), forma,
+                                        b.elemento_id, "USERDEFINED")
+    elementos.append(peca)
+    (filhos[st] if st else sem_andar).append(peca)
+
+
 def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
     """LP.8 (lajes) e W.8b (vigas): cada cordoalha dos cabos protendidos é um IfcTendon (IFC4 8.8.3.40, tipo STRAND: monocordoalha
     engraxada) com IfcSweptDiskSolid ao longo do eixo (o círculo da capa de PEAD, a envolvente da colisão), diâmetro e
@@ -609,7 +630,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
-        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca"):
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca", "Enchimento do cálice"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
         da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
         if da_peca is not None:
@@ -809,11 +830,11 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
         grupos: dict = {}
         for p in solidos[eid]:
-            if p.tipo not in ("Estaca", "Capa"):
+            if p.tipo not in ("Estaca", "Capa", "Enchimento do cálice"):
                 grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
         colocadas = 0
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
-            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, getattr(p, "topo", p.z1))], float)      # sem o colarinho
             caixa = (pts.min(axis=0), pts.max(axis=0))
             if tipo_doc == "escada" and local is not None:
                 pe = _pe_da_escada(edificio, pav, _oc, eid, float(local[1][2] - local[0][2]))
@@ -950,7 +971,7 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
                               "de baixo (o detalhe centra os lances, D-388)")
             lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
-            for b in barras_da_colocacao(c.barras, "", (p["x"], p["y"], p["z"]), p["angulo"]):
+            for b in barras_da_colocacao([*c.barras, *c.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
                 pe = min(q[2] for q in b.pontos)
                 dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
                     min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))

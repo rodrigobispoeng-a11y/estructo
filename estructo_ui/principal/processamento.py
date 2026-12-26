@@ -2203,6 +2203,12 @@ class ProcessamentoMixin:
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
 
+    def abrir_calculadora_dente(self):
+        """PRE.12: calculadora do dente Gerber e do apoio da viga pré-moldada (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_dente import CalculadoraDente
+        self._calculadora_dente = _mostrar_e_calcular(vigiar_verificacao(CalculadoraDente(calcular_ao_abrir=False)))
+        return self._calculadora_dente
+
     def abrir_calculadora_calice(self):
         """PRE.14: calculadora do cálice de fundação do pilar pré-moldado (NBR 9062:2017). Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_calice import CalculadoraCalice

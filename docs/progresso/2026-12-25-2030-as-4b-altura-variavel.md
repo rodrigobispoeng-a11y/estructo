@@ -13,4 +13,4 @@
 - Pendências: ligações deste perfil e as chapas no CNC (D-3504, AS.4e); perfil curvo (AS.4c). Quando o dividir e o unir de barras entrarem na main,
   as alturas das metades precisam ser recalculadas.
 
-AGUARDA VALIDAÇÃO: ok visual das capturas do PR.
+VALIDADO por Eng. Rodrigo em 26/12/2026 (visual ok no PR 2470).

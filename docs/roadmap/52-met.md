@@ -147,7 +147,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [ ] MET.28d Cantoneiras na alma pelas macros; ligação típica dos critérios na viga inclinada e no pilar U
-- [ ] MET.25b Símbolo de solda (AWS A2.4) nas vistas dos conjuntos, `IfcElementAssembly` por conjunto no IFC e resistência das soldas lançadas (D-3200)
+- [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
+- [x] MET.25c Soldas lançadas no processamento global, na Central de avisos e no relatório dos perfis; força da mesa da viga nos enrijecedores (D-3413). Pronto com ok visual
+- [x] MET.25d Solda do enrijecedor com o desconto do que a mesa e a alma do pilar resistem sozinhas (NBR 8800, 5.7; D-3414) e com a viga de altura variável (D-3415)
+- [x] MET.25e Critério «Soldas» no mapa de cores: cordões no 3D e a pior solda de cada peça na planta. Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)
@@ -173,6 +176,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Pronto com ok visual
 - [x] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio
   (D-3191). Pronto com ok visual
+- [x] AS.1 Conferir o modelo de aço: choques entre perfis, chapas e parafusos, peças repetidas, soltas ou sem ligação, e parafusos sem pega, perto da
+  borda ou sem espaço para a chave; lista com o lugar no 3D e «Ignorar» (pedido do Eng. Rodrigo, 25/12/2026; D-3480 e D-3481). Pronto com ok visual
+- [ ] AS.1b Conferir o modelo de aço: aviso na emissão quando houver casos abertos; choque do aço com o concreto; peças lidas de IFC
 - [x] MET.24d Colapso igual em qualquer máquina: sinal e base dos modos de flambagem fixos, e a onda das chapas nos dois sentidos na seção simétrica
 - [x] MET.24e Enrugamento da alma no perfil dobrado: o ponto de contato rola para a alma quando a dobra gira (D-3191)
 - [x] MET.24f Tempo da barra por elementos finitos: terça contínua de três vãos de 309 s para 88 s (tangente exata, elementos elásticos sem camadas,

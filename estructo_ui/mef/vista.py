@@ -145,7 +145,7 @@ class VistaMEF(QWidget):
         if self.fechada:
             return
         self.desenhos += 1
-        self.ren.ResetCameraClippingRange()
+        self._profundidade()
         e = self._fatia()
         if e:                                                 # só o que está no plano de trabalho
             cam = self.ren.GetActiveCamera()
@@ -157,6 +157,11 @@ class VistaMEF(QWidget):
             self._descanso.start()                            # a câmera anda: os textos se rearrumam quando ela para
         self.janela.Render()
 
+    def _profundidade(self) -> None:
+        """O alcance da câmera, com tudo o que se vê dentro."""
+        self.ren.ResetCameraClippingRange()
+
+    TEXTOS_FIXOS: tuple[str, ...] = ()
     ORDEM_TEXTOS = ("eixos_t", "extremos_t", "diagrama_t", "reacoes_t", "cargas_t", "rotulos")
 
     def _arrumar_e_desenhar(self) -> None:
@@ -165,7 +170,7 @@ class VistaMEF(QWidget):
 
     def _arrumar_textos(self) -> None:
         """Só ficam os textos que não caem em cima de outro, os maiores valores primeiro; aproximando, aparecem os
-        demais."""
+        demais. Os das camadas `TEXTOS_FIXOS` nunca somem: sobem ou descem até um lugar livre."""
         self._arrumado = self._matriz()
         w, h = self.janela.GetSize()
         q = 4                                                 # pixels por célula do mapa de ocupação
@@ -177,16 +182,34 @@ class VistaMEF(QWidget):
             p, t = self._escritos[nome]
             x = (self.na_janela(p) / q).astype(int)
             alto = math.ceil(a.GetMapper().GetLabelTextProperty().GetFontSize() / q)
-            fica = []
+            fica, p = [], p.copy()
             for k in sorted(range(len(t)), key=lambda k: -_grandeza(t[k])):
                 i, j = x[k, 1], x[k, 0]
                 if i < 0 or j < 0 or i >= mapa.shape[0] or j >= mapa.shape[1]:
                     continue
-                caixa = mapa[i:i + alto, j:j + math.ceil(7.2 * len(t[k]) / q)]
-                if not caixa.any():
+                largo = math.ceil(7.2 * len(t[k]) / q)
+                caixa = mapa[i:i + alto, j:j + largo]
+                if nome in self.TEXTOS_FIXOS:
+                    passos = sorted(range(max(-8, -(i // (alto + 1))), 9), key=abs)
+                    n = next((n for n in passos if not mapa[i + n * (alto + 1):i + n * (alto + 1) + alto, j:j + largo].any()), 0)
+                    p[k] = self._subir(p[k], q * n * (alto + 1))
+                    mapa[i + n * (alto + 1):i + n * (alto + 1) + alto, j:j + largo] = True
+                    fica.append(k)
+                elif not caixa.any():
                     caixa[:] = True
                     fica.append(k)
             a.GetMapper().SetInputData(cena.poli_textos(p[fica], [t[k] for k in fica]))
+
+    def _subir(self, p: np.ndarray, pixels: float) -> np.ndarray:
+        """O ponto levado para cima na tela."""
+        if not pixels:
+            return p
+        cam = self.ren.GetActiveCamera()
+        cam.OrthogonalizeViewUp()
+        cima = np.array(cam.GetViewUp())
+        passo = 1e-3 * max(cam.GetDistance(), 1e-6)
+        a, b = self.na_janela(np.array([p, p + passo * cima]))
+        return p + cima * passo * pixels / max(float(np.linalg.norm(b - a)), 1e-9)
 
     def _fatia(self) -> float:
         """Meia espessura da fatia que a vista do plano mostra no modelo 3D (0 = tudo): como nas vistas planas do SAP2000,

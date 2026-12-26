@@ -1,0 +1,122 @@
+"""MET.13e: cargas em 3D na ligação metálica. O oráculo do sentido é a própria carga da análise: as forças nos nós do corte da barra."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aco import secoes as se
+from estructo_ui.janelas import calculadora_ligacao_metalica as cj
+from estructo_ui.janelas import cargas_ligacao as cg
+
+ACO = lm.Aco("aço", 345.0, 450.0)
+VIGA, PILAR = lt.Barra("Viga", se.secao("W 310 × 38,7"), ACO), lt.Barra("Pilar", se.secao("W 250 × 73,0"), ACO)
+SEIS = (40.0, 10.0, -60.0, 2.0, 60.0, -8.0)
+
+
+def _ligacao(tipo: str, valores=SEIS):
+    apoio, viga = (PILAR, None) if tipo == lt.BASE else (PILAR, VIGA)
+    p = lt.sugerir(tipo, viga, apoio)
+    p.casos = {"ELU 1": tuple(valores)}
+    g = lt.montar(p)
+    return g, *lm.malhar(g)
+
+
+def _ponta(c: cg.Carga) -> np.ndarray:
+    return c.p[-cg.LADOS:].mean(axis=0)
+
+
+@pytest.mark.parametrize("tipo", (lt.TOPO, lt.BASE))
+@pytest.mark.parametrize("k", range(6))
+@pytest.mark.parametrize("sinal", (1.0, -1.0))
+def test_seta_e_arco_tem_o_sentido_da_forca_que_a_analise_aplica(tipo, k, sinal):
+    e = np.zeros(6)
+    e[k] = 10.0 * sinal
+    g, _, areas, malha, _ = _ligacao(tipo, e)
+    x = next(x for x in g.extremos if not x.preso)
+    f = lm._cargas(g, malha, areas, x, e).reshape(-1, 6)[:, :3]
+    (c,) = cg.cargas(g, malha.nos, "ELU 1")
+    centros = c.p.reshape(-1, cg.LADOS, 3).mean(axis=1)
+    if k < 3:
+        aplicada, desenhada = f.sum(axis=0), _ponta(c) - centros[0]
+    else:                                                   # o giro das forças em torno do ponto dado, e o do arco em torno do centro dele
+        aplicada = np.cross(malha.nos - np.asarray(x.aplicacao, float), f).sum(axis=0)
+        meio = centros.mean(axis=0)
+        desenhada = np.cross(centros[:-1] - meio, np.diff(centros, axis=0)).sum(axis=0)
+    unitario = lambda v: v / np.linalg.norm(v)  # noqa: E731
+    assert unitario(desenhada) == pytest.approx(unitario(aplicada), abs=1e-6)
+    assert c.esforco == cg.ESFORCOS[k] and c.valor == pytest.approx(10.0 * sinal)
+
+
+def test_cortantes_e_fletores_no_ponto_dado_e_normal_e_torsor_na_ponta_da_barra():
+    g, _, _, malha, _ = _ligacao(lt.TOPO)
+    x = next(x for x in g.extremos if not x.preso)
+    c = {c.esforco: c for c in cg.cargas(g, malha.nos, "ELU 1")}
+    assert list(c) == list(cg.ESFORCOS)
+    for e in ("Vy", "Vz"):
+        assert c[e].p[:cg.LADOS].mean(axis=0) == pytest.approx(np.asarray(x.aplicacao, float), abs=1e-9)
+    assert c["N"].p[:, 0].min() > malha.nos[:, 0].max()                                      # tração: toda fora da barra, saindo dela
+    assert c["Mx"].p[:, 0].mean() == pytest.approx(x.origem[0], abs=1e-9)
+    assert np.ptp(c["My"].p[:, 2]) > np.ptp(c["Mz"].p[:, 0])                                 # 60 contra 8 kN·m
+
+
+def test_parcela_da_carga_encolhe_a_seta_e_o_valor_e_zero_nao_desenha():
+    g, _, _, malha, _ = _ligacao(lt.TOPO, (0, 0, -60, 0, 0, 0))
+    (toda,), (parte,) = cg.cargas(g, malha.nos, "ELU 1"), cg.cargas(g, malha.nos, "ELU 1", 0.6)
+    assert parte.valor == pytest.approx(-36.0)
+    assert np.ptp(parte.p[:, 2]) == pytest.approx(0.6 * np.ptp(toda.p[:, 2]))
+    assert cg.cargas(g, malha.nos, "ELU 1", 0.0) == [] and cg.cargas(g, malha.nos, "outro") == []
+
+
+def test_a_carga_acompanha_a_deformada():
+    g, _, _, malha, _ = _ligacao(lt.TOPO, (0, 0, -60, 0, 0, 0))
+    u = np.zeros((len(malha.nos), 6))
+    u[:, 0] = 0.002
+    (antes,), (depois,) = cg.cargas(g, malha.nos, "ELU 1"), cg.cargas(g, malha.nos, "ELU 1", 1.0, u, 10.0)
+    assert depois.p - antes.p == pytest.approx(np.tile([0.02, 0, 0], (len(antes.p), 1)))
+
+
+@pytest.fixture
+def calc(qtbot):
+    c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
+    qtbot.addWidget(c)
+    return c
+
+
+def _rotulos(calc) -> list[str]:
+    return sorted(t.strip() for n in calc.vista.TEXTOS_FIXOS if n in calc.vista._escritos and calc.vista._atores[n].GetVisibility()
+                  for t in calc.vista._escritos[n][1])
+
+
+def test_modelagem_mostra_o_caso_da_linha_escolhida_e_a_caixa_esconde(calc):
+    assert _rotulos(calc) == ["My = 6,12 tf·m", "Vz = -6,12 tf"]
+    calc.acrescentar_caso()
+    calc.casos.item(1, 1).setText("-3,5")
+    assert calc.atualizar_previa()
+    calc.casos.setCurrentCell(1, 1)
+    assert _rotulos(calc) == ["N = -3,50 tf"] and calc.vista._titulo_cargas.GetInput() == "Cargas do caso ELU 2"
+    calc.ver_cargas.setChecked(False)
+    assert not _rotulos(calc) and calc.vista.cargas == [] and not calc.vista._titulo_cargas.GetVisibility()
+
+
+def test_vigas_dos_dois_lados_e_barras_da_trelica_tem_cada_uma_as_suas(calc):
+    calc.dois_lados.setChecked(True)
+    calc.atualizar_previa()
+    assert len({c.barra for c in calc.vista.cargas}) == 2 and len(calc.vista.cargas) == 4
+    calc.dois_lados.setChecked(False)
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.TRELICA))
+    calc.atualizar_previa()
+    assert _rotulos(calc) == ["N D1 = 6,12 tf", "N D2 = -6,12 tf"]
+
+
+def test_nenhum_valor_some_e_nenhum_cobre_outro(calc):
+    """Com todas as cargas no mesmo ponto da tela, os textos sobem ou descem até caber."""
+    v = calc.vista
+    lista = [cg.Carga("Viga", "Vz", -k, cg.CORTANTES, c.p, c.faces, np.zeros(3), c.direcao) for k, c in enumerate(calc.vista.cargas * 3, 1)]
+    v.mostrar_cargas(lista, lambda c: f"Vz = {c.valor:.0f} tf")
+    v.imagem()
+    nome = f"cargas {cg.CORTANTES} t"
+    pd = v._atores[nome].GetMapper().GetInput()
+    y = np.sort([v.na_janela(pd.GetPoint(i))[0, 1] for i in range(pd.GetNumberOfPoints())])
+    assert len(y) == len(lista) and np.diff(y).min() > 15

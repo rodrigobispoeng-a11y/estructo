@@ -96,6 +96,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
   - [x] PRE.11e Junta com a capa: conferir as condições do 6.3.5 antes de dispensar armadura (contra a segurança)
     Feito em 25/12/2026: D-3347; junta estreita ou com engaste leva 0,2 %, e a larga leva o cortante todo no estribo
+  - [x] PRE.11f Negativo sem barra mais curta que a ancoragem, na capa com vãos curtos e carga alta
+    Feito em 26/12/2026: D-3708
 - [x] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
   Feito em 26/12/2026: o cálculo saiu com a PRE.16c e a PRE.16e; a calculadora «Dente Gerber», com prancha e ferros em 3D, na D-3622
 - [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
@@ -105,9 +107,27 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 25/12/2026: D-2977 a D-2979; bainha corrugada grauteada
 - [x] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
 - [x] PRE.13d Pilar: armadura única e bainhas da capa em «Ferros em 3D», no IFC, no Viewer e no Tekla
+  Feito em 26/12/2026: D-3621
+- [x] PRE.13e Viga: armadura por peça em «Ferros em 3D», no IFC, no Viewer e no Tekla
+  Feito em 26/12/2026: D-3624; falta a armadura da capa e a do painel π
+- [x] PRE.13f Consolo: armadura junto da do pilar em «Ferros em 3D», no IFC, no Viewer e no Tekla
+  Feito em 26/12/2026: D-3625; falta o tirante passante nos consolos opostos, que muda a prancha
   Feito em 26/12/2026: D-3621; falta o mesmo para a viga pré-moldada
 - [x] PRE.13g Pilar: tensão na almofada da viga que assenta no topo
   Feito em 26/12/2026: D-3626
+- [x] PRE.13h Consolos em faces vizinhas: altura útil do tirante que passa por baixo, igual no cálculo, na prancha e no 3D
+  Feito em 26/12/2026: D-3627
+- [x] PRE.13i Consolo: cobrimento contado até o estribo, no cálculo, na prancha e no 3D
+  Feito em 26/12/2026: D-3700 e D-3701
+- [x] PRE.13j Consolos opostos: tirante e costura passantes, na prancha e no 3D
+  Feito em 26/12/2026: D-3702
+- [x] PRE.13k Viga I e T: estribo da mesa com o cobrimento medido na mísula
+  Feito em 26/12/2026: D-3703
+- [x] PRE.13l Consolos opostos de medidas diferentes: cada um com o seu tirante, lado a lado no 3D, com aviso quando não cabem
+  (D-3704)
+- [x] PRE.13m Armadura do painel π em «Ferros em 3D», no IFC e no Viewer: nervuras, tela da mesa e tela da capa (D-3705)
+- [x] PRE.13n Armadura da capa da viga pré-moldada em «Ferros em 3D», no IFC e no Viewer (D-3706)
+- [x] PRE.13o «Ferros em 3D» a partir do detalhe do consolo do edifício (D-3707)
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
@@ -131,6 +151,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: D-2823
 - [x] PRE.16f Vista 3D da peça com alças e centro de gravidade, e estribos e laços um a um na elevação armada da viga
   Feito em 24/12/2026: D-2824
+- [x] PRE.16g Barras e laços por dentro do estribo mais grosso da ponta, e costura abaixo das barras de cima
+  Feito em 26/12/2026: D-3623
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas

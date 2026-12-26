@@ -56,7 +56,7 @@ from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
-from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, recebe_no_x, secao_em,
+from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
                                        pendura_a_viga, secoes_ao_longo, so_compatibiliza, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
@@ -792,7 +792,9 @@ class _Gerador:
                     continue
                 if chega is trechos[-1] and self.pendurado(pilar):
                     self.aviso("K3-PILAR-PENDURA", f"{pilar.nome}: pilar «{pilar.trabalho}» que morre na viga desta planta; "
-                               "a viga o segura e não se apoia nele (D-3853)", pilar.id)
+                               "a viga o segura e não se apoia nele" + (
+                                   "" if pilar.trabalho == TRABALHO_PILAR[3] else "; como no TQS, a força dele não entra na grelha: os "
+                                   "esforços desta viga têm de vir do pórtico") + " (D-3853)", pilar.id)
                     continue
                 ref = (self.pav.id, self.k)                                  # chega de baixo: apoia a planta
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \

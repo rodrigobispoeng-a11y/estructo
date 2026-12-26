@@ -56,3 +56,17 @@ def test_no_piso_de_cima_a_carga_segue_no_lance_que_chega():
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     (c,) = _pontuais(p)
     assert next(b for b in p.barras if b.id == c.barra_id).origem[0].motivo == "lance_pilar"
+
+
+@pytest.mark.parametrize(("centro", "ponto"), [(0.0, 0.15), (0.11, 0.0), (0.25, 0.0), (0.15, 0.30)])
+def test_carga_na_secao_do_pilar_deslocado_ou_ao_lado_da_viga_vai_a_viga(centro, ponto):
+    # PC de 20 × 60 atravessado na viga de 20: centro e carga dentro e fora da largura dela; o momento do afastamento
+    # gira a viga e não muda a soma das reações
+    proj, ed, pavs = _com_carga(COMUM, (4.0, ponto))
+    pc = next(p for p in ed.pilares if p.nome == "PC")
+    pc.y = centro
+    for lance in pc.lances:
+        lance.b, lance.h = 0.20, 0.60
+    p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    assert sum(c.forca[2] for c in _pontuais(p)) == pytest.approx(-40.0)
+    assert sum(v[2] for v in ss.resolver_snapshot(p, _pontuais(p)[0].caso).reacoes.values()) == pytest.approx(40.0)

@@ -89,14 +89,17 @@ def test_enrijecedor_na_altura_da_mesa_fica_com_a_solda_dele():
 
 
 def test_chapa_que_nao_e_enrijecedor_na_altura_da_mesa():
-    """A chapa de topo do pilar não se verifica como enrijecedor, e o nó o diz; a de ligação, por fora da mesa dele, não muda a conta."""
+    """A chapa de topo do pilar fica com a mesa de cima (MET.25i); a de través que não é ela nem enrijecedor deixa o nó sem conta; a de ligação, por fora da mesa dele, não a muda."""
     g, b = _joelho(3.655)
     p = g.e.barras_metalicas[0]
     assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ""]
     c = _ret("CT", (0.0, 0.0, 3.655 + 0.00475), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.256, 0.246, 9.5)
     g.e.chapas_metalicas.append(c)
     _soldar(g, p.id, c.id, perna=6.0)
+    assert [m.motivo for m in _paineis(g)[0].mesas] == [""]
+    p.fim = (0.0, 0.0, 4.5)                                               # agora ela atravessa o pilar
     assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ap.OUTRA_CHAPA]
+    p.fim = (0.0, 0.0, 3.655)
     c.origem, c.contorno = (0.123 + 0.05, 0.0, c.origem[2]), [(-0.08, -0.05), (0.08, -0.05), (0.08, 0.05), (-0.08, 0.05)]
     assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ""]
 

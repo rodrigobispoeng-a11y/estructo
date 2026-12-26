@@ -47,6 +47,10 @@ def parametros(tipo: str) -> lt.Parametros:
         p = lt.sugerir(t, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), ACO) if apoio == lt.VIGA else PILAR, apoio=apoio)
         p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}
         return p
+    if tipo == "simples_u":                                 # MET.29i: viga U na alma de outra viga
+        p = lt.sugerir(lt.CHAPA_SIMPLES, lt.Barra("Viga", se.secao('U 8" × 17,10'), ACO), lt.Barra("Viga de apoio", se.secao("W 310 × 38,7"), ACO), apoio=lt.VIGA)
+        p.casos = {"ELU 1": (0.0, 0.0, -15.0, 0.0, 0.0, 0.0)}
+        return p
     if tipo in UMA_PECA:
         perfil, pecas, apoio = UMA_PECA[tipo]
         p = lt.sugerir(lt.TRELICA, None, PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
@@ -68,7 +72,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*lt.TIPOS, *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*lt.TIPOS, *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

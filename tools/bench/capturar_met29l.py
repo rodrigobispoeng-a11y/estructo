@@ -13,8 +13,9 @@ RAIZ = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
 
 
-def principal(j, app, x, arquivo: Path) -> None:
+def principal(j, app, x, arquivo: Path, de=(-0.75, -1.0, 0.3), longe: float = 1.0) -> None:
     import os
+    from dataclasses import replace
 
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QSplitter
@@ -35,9 +36,12 @@ def principal(j, app, x, arquivo: Path) -> None:
     v3.definir_modo("edificio")
     QTest.qWait(1500)
     e = j.projeto.edificios[0]
-    chapa = min(e.chapas_metalicas, key=lambda c: abs(c.origem[2] - x.ponto[2]))
-    v3.orientar((-0.75, -1.0, 0.3))
+    chapa = min(e.chapas_metalicas, key=lambda c: sum((a - b) ** 2 for a, b in zip(c.origem, x.ponto)))
+    v3.orientar(de)
     v3.enquadrar({chapa.id})
+    cam = v3.renderer.camera()
+    v3.renderer.definir_camera(replace(cam, posicao=tuple(a + longe * (p - a) for a, p in zip(cam.alvo, cam.posicao))))
+    v3.desenhar()
     QTest.qWait(1500)
     app.primaryScreen().grabWindow(j.winId()).save(str(arquivo))
     os._exit(0)

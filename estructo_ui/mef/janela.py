@@ -916,6 +916,10 @@ class CalculadoraMEF(QWidget):
         self.redesenhar()
         return True
 
+    def quantos_modos_mudou(self, n: float) -> None:
+        if self.modal is not None and self.estado_modos.estado == ATUALIZADO and int(n) != self._modos_pedidos:
+            self.estado_modos.definir(DESATUALIZADO, "o número de modos mudou; clique em Calcular (F5)")
+
     def calcular_modos(self) -> bool:
         from estructo_ui.janelas import em_segundo_plano
         self._confirmar_campo()
@@ -933,7 +937,7 @@ class CalculadoraMEF(QWidget):
             self.pg_vibracao.novo_resultado()
             self.redesenhar()
             return False
-        self.modal = r
+        self.modal, self._modos_pedidos = r, n
         soma = r.participacao.sum(axis=0)
         eixos = [k for k in range(3) if r.massa[k] > 0]
         self.estado_modos.definir(ATUALIZADO, " ".join([
@@ -1059,7 +1063,11 @@ class CalculadoraMEF(QWidget):
             t.resizeColumnsToContents()
             for c in range(len(cab)):                         # a folga do estilo das células não entra na conta do Qt
                 t.setColumnWidth(c, t.columnWidth(c) + 22)
-            self.abas_tabelas.addTab(t, titulo)
+            if len(linhas) > LINHAS_TABELA:
+                k = self.abas_tabelas.addTab(t, f"{titulo} ({LINHAS_TABELA} de {len(linhas)})")
+                self.abas_tabelas.setTabToolTip(k, "A tela mostra as primeiras linhas; «Exportar CSV» grava todas.")
+            else:
+                self.abas_tabelas.addTab(t, titulo)
         self.abas_tabelas.setCurrentIndex(max(0, atual))
         self.abas_tabelas.setUpdatesEnabled(True)
 
@@ -1146,11 +1154,13 @@ class CalculadoraMEF(QWidget):
             return False
         if not caminho.lower().endswith(".emef"):
             caminho += ".emef"
+        nome = self.modelo.nome
         if self.arquivo != caminho:
             self.modelo.nome = Path(caminho).stem
         try:
             Path(caminho).write_text(self.modelo.para_texto(), encoding="utf-8")
         except OSError as erro:
+            self.modelo.nome = nome
             QMessageBox.warning(self, "Elementos finitos", f"Não foi possível salvar: {erro}")
             return False
         self.arquivo, self._salvo = caminho, pickle.dumps(self.modelo)

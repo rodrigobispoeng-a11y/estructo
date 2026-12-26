@@ -143,8 +143,8 @@ def test_municipio_no_mapa_de_isopletas():
         return mu.sugerir(mapa, mu.procurar(texto)[0])[1]
     # pela figura da norma: Salvador na região de 30 m/s, São Paulo entre 35 e 40, Florianópolis e Porto Alegre entre 40 e 45, Foz entre 45 e 50
     assert [v0(n).v0 for n in ("Salvador, BA", "São Paulo, SP", "Florianópolis, SC", "Porto Alegre, RS", "Foz do Iguaçu, PR")] == [30.0, 40.0, 45.0, 45.0, 50.0]
-    sem = [str(m) for _n, m in mu.municipios() if mu.posicao(mapa, m) is None]
-    assert len(mu.municipios()) == 5571 and sem == ["Fernando de Noronha, PE"]
+    sem = [m for _n, m in mu.municipios() if mu.posicao(mapa, m) is None]
+    assert len(mu.municipios()) == 5571 and len(sem) == 1 and sem[0].longitude > -33.0          # só a ilha oceânica
 
 
 # --- platibanda no galpão ----------------------------------------------------------------------------------------------

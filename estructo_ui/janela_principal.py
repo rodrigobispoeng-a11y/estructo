@@ -6474,9 +6474,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
 
-    def _marca_do_modelo(self):
-        return self.historico.marca_do_modelo() if self.historico is not None else None
-
     def abrir_pecas_e_conjuntos(self, marcas: bool = False):
         """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos

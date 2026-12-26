@@ -791,6 +791,8 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             barras += b_est
             avisos += av_est
             continue
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "consolo":           # vão com a armadura do pilar (PRE.13f)
+            continue
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje":
             b_laj, av_laj = _barras_das_lajes(doc, solidos)
             barras += b_laj
@@ -937,6 +939,9 @@ def cabos_das_vigas(barras, nomes: dict[str, str]):
     return saida
 
 
+POR_PECA = ("painel_pi", "viga_capa")            # PRE.13m e PRE.13n: as posições levam o nome do desenho, que divide o elemento com outro
+
+
 def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:
     """BIM.8: as barras do documento pela posição dele no modelo (`posicao_detalhe`), em cada ocorrência de cada
     elemento do detalhe. A gravada no documento vale; se o elemento saiu do lugar depois do detalhe, aviso (as barras
@@ -945,9 +950,13 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     from estructo.colisao import colocacao as co
     atual = pd.posicao_analitica(edificio, doc)
     gravada = getattr(doc, "posicao_modelo", None) or atual
-    if not gravada.get("elementos"):
-        return False
     nome = str(getattr(doc, "nome", "") or "")
+    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+    if not gravada.get("elementos"):
+        if tipo in POR_PECA and str(doc.tipo).startswith("armadura"):         # a caixa da laje ou da viga não diz onde a peça fica
+            avisos.append(f"{nome}: sem lugar no modelo para a armadura (refaça o detalhe; a viga inclinada ou que dobra em planta fica de fora)")
+            return True
+        return False
     if atual and pd.mudou(gravada, atual):
         avisos.append(f"{nome}: o elemento mudou de lugar depois do detalhe (refaça o detalhe)")
     try:
@@ -957,7 +966,6 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         return True
     if not c.barras:
         return True
-    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
     altura = None
     if tipo == "escada":
         local = _caixa_hospedeiros(c.hospedeiros)
@@ -967,7 +975,14 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
             c = replace(c, barras=[replace(b, pontos=tuple((x, y + lado, z) for x, y, z in b.pontos)) for b in c.barras])
     for p in gravada["elementos"]:
         eid = p["id"]
-        if eid in feitos or eid not in solidos:
+        if p.get("chave", eid) in feitos or eid not in solidos:
+            continue
+        if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada ou painel π, em cada repetição
+            for b in barras_da_colocacao(c.barras, p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
+                # a N1 da LP1 não é a da LP2, na mesma laje, nem a da capa a da peça; os fios de uma tela são uma posição só
+                posicao = f"{b.elemento_id} {b.posicao.partition('#')[0]}" if tipo in POR_PECA else b.posicao
+                barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}", posicao=posicao))
+            feitos |= {p["chave"], eid}
             continue
         if p.get("cota") == "edificio":
             # BIM.8b (pilar): o detalhe já está na cota do edifício e cobre todos os lances; vai uma vez, e cada
@@ -976,11 +991,17 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
                               "de baixo (o detalhe centra os lances, D-388)")
             lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
-            for b in barras_da_colocacao([*c.barras, *c.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
+            dele, consolos = c, set()
+            por_pilar = ((getattr(doc, "aplicacao", None) or {}).get("modelo_3d") or {}).get("consolos")
+            if por_pilar:                      # PRE.13f: os consolos mudam de um pilar para outro do mesmo desenho
+                dele, consolos = co.do_documento(doc, pilar=eid), {x["nome"] for x in por_pilar.get(eid, ())}
+            for b in barras_da_colocacao([*dele.barras, *dele.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
                 pe = min(q[2] for q in b.pontos)
                 dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
                     min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
-                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}"))
+                do_consolo = b.elemento_id.partition(" (")[0]                       # «C1 (2)», na segunda planta igual
+                posicao = f"{do_consolo} {b.posicao}" if do_consolo in consolos else b.posicao      # a N1 do consolo não é a do pilar
+                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}", posicao=posicao))
             feitos.add(eid)
             continue
         ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},

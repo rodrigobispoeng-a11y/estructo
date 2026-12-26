@@ -11,7 +11,7 @@ import math
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -150,7 +150,18 @@ def _lista(v) -> str:
     return "; ".join(un.formatar_numero(x, 0 if abs(x - round(x)) < 1e-6 else 1) for x in v)
 
 
+def _escolher(w: QComboBox, dado) -> None:
+    """O item de `dado`, sem o sinal."""
+    w.blockSignals(True)
+    w.setCurrentIndex(max(w.findData(dado), 0))
+    w.blockSignals(False)
+
+
 class CalculadoraLigacaoMetalica(QWidget):
+    vai_calcular = Signal()
+    calculada = Signal(object)                                # o resultado
+    redesenhada = Signal()                                    # a entrada mudou e a prévia já é dela
+
     def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de ligação metálica")
@@ -165,6 +176,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._perfil_da_forma = {f: perfil for f, (_, perfil) in BANZOS.items()} | {lt.VIGA: PERFIL_DE_APOIO}
         self._forma_do_apoio = "I"
         self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
+        self.pode_fechar = lambda: True                       # MET.29: a ligação do projeto pergunta pelo que não foi guardado
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
         self._preenchendo = self._enquadrar = True
         self._de_lado = False
@@ -183,7 +195,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.divisor.setStretchFactor(0, 1)
         self.divisor.setSizes([930, 730])
 
-        cabecalho = CabecalhoFerramenta("Calculadora de ligação metálica")
+        self.cabecalho = cabecalho = CabecalhoFerramenta("Calculadora de ligação metálica")
         self.sugerir_bt = QPushButton("Sugerir medidas")
         self.sugerir_bt.setObjectName("botaoSugerirLigacao")
         self.sugerir_bt.setMinimumHeight(40)
@@ -197,8 +209,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · chapas por elementos finitos com aço elastoplástico (NBR 8800:2024)",
-                               f"mm · {self.u_f} · {self.u_m}"))
+        self.faixa = FaixaInfo("Cálculo isolado · não vinculado ao modelo · chapas por elementos finitos com aço elastoplástico (NBR 8800:2024)",
+                               f"mm · {self.u_f} · {self.u_m}")
+        cc.addWidget(self.faixa)
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -850,13 +863,20 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self.casos_de_exemplo:
             self.casos.setRowCount(0)
             self._escrever_caso("ELU 1", self._caso_de_exemplo())
+        if t == lt.BASE:
+            lt.ancorar(p, self.tipo_chumbador.currentData())
+        self._escrever(p)
+
+    def _escrever(self, p: lt.Parametros) -> None:
+        """As medidas de `p` nos campos; os perfis, os aços e os casos ficam como estão."""
+        self._preenchendo = True
         for w, v in ((self.t_chapa, p.t_chapa), (self.t_tala, p.t_tala), (self.sobra_sup, p.sobra_sup), (self.sobra_inf, p.sobra_inf),
                      (self.sobra_lat, p.sobra_lat), (self.altura_chapa, p.altura_chapa), (self.largura_chapa, p.largura_chapa), (self.folga, p.folga),
                      (self.enrijecedores, p.enrijecedores), (self.chapa_z, p.chapa_z), (self.recorte_cima, p.recorte_cima),
                      (self.recorte_baixo, p.recorte_baixo), (self.recorte_comprimento, p.recorte_comprimento), (self.perna_mesa, p.solda_mesa * RAIZ2), (self.perna_alma, p.solda_alma * RAIZ2)):
             w.setValue(v)
+        furos = p.furos
         if p.tipo == lt.BASE:
-            lt.ancorar(p, self.tipo_chumbador.currentData())
             for w, v in ((self.placa_x, p.placa_x), (self.placa_y, p.placa_y), (self.embutimento, p.embutimento), (self.bloco_x, p.bloco_x),
                          (self.bloco_y, p.bloco_y), (self.bloco_h, p.bloco_h), (self.fck, p.fck), (self.argamassa, p.argamassa),
                          (self.chave_altura, p.chave_altura), (self.chave_largura, p.chave_largura), (self.chave_t, p.chave_t)):
@@ -864,14 +884,14 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._escrever_chumbador(p)
             self.chumbador_x.setText(_lista(sorted({x for x, _ in p.furos.posicoes})))
             self.chumbador_y.setText(_lista(sorted({y for _, y in p.furos.posicoes})))
-            p.furos = lt.Furacao(self.diametro.currentData(), self.classe.currentText())        # os campos de parafuso ficam como estavam
+            furos = lt.Furacao(self.diametro.currentData(), self.classe.currentText())          # os campos de parafuso ficam como estavam
         if p.tipo == lt.TRELICA:
             for w, v in ((self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x), (self.n_banzo, p.n_banzo),
                          (self.gabarito_banzo, p.gabarito_banzo or 0.0)):
                 w.setValue(v)
-        self.diametro.setCurrentIndex(max(self.diametro.findData(p.furos.d), 0))
-        self.classe.setCurrentText(p.furos.classe)
-        pos = p.furos.posicoes
+        self.diametro.setCurrentIndex(max(self.diametro.findData(furos.d), 0))
+        self.classe.setCurrentText(furos.classe)
+        pos = furos.posicoes
         if p.tipo in (lt.TOPO, lt.EMENDA_TOPO):
             self.gabarito.setValue(2 * max(abs(y) for y, _ in pos))
         elif pos:
@@ -888,6 +908,61 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._entrada_mudou()
         self._enquadrar = True
 
+    def abrir_dados(self, p: lt.Parametros, limite: float, vao: float, exemplo: bool = False) -> None:
+        """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços. `limite` em % e `vao` em m."""
+        self._preenchendo = self._enquadrar = True
+        _escolher(self.tipo, p.tipo)
+        self._listar_apoios()
+        _escolher(self.apoio, p.apoio)
+        self._listar_perfis()
+        self.desnivel.setValue(p.desnivel)
+        self.dentro.setChecked(p.dentro)
+        pares = []
+        for perfil, aco, b in ((self.viga, self.aco_viga, p.viga), (self.pilar, self.aco_pilar, p.pilar)):
+            if b is not None:
+                if perfil.findText(b.secao.nome) < 0:
+                    perfil.addItem(b.secao.nome)
+                pares += [(perfil, perfil.findText(b.secao.nome)), (aco, aco.findData(b.aco.nome))]
+        tipo = p.ancoragem.tipo if p.ancoragem is not None else anc.NBR8800
+        pares += [(self.aco_chapa, self.aco_chapa.findData(p.aco_chapa.nome)), (self.tipo_chumbador, self.tipo_chumbador.findData(tipo)),
+                  (self.eletrodo, self.eletrodo.findData(p.fw)), (self.aperto, self.aperto.findData(p.furos.atrito)),
+                  (self.cortante, self.cortante.findData(p.cortante))]
+        for w, i in pares:                                    # sem o sinal: trocar de tipo ou de perfil sugere outras medidas
+            w.blockSignals(True)
+            w.setCurrentIndex(max(i, 0))
+            w.blockSignals(False)
+        if a := p.ancoragem:
+            self.fissurado.setChecked(a.fissurado)
+            self.fendilhamento.setChecked(a.fendilhamento)
+            self.tau_ucr.setValue(a.tau[0])
+            self.tau_cr.setValue(a.tau[1])
+        self._escrever(p)
+        self._preenchendo = True
+        if a:
+            for i in range(self.aco_chumbador.count()):
+                if self.aco_chumbador.itemData(i).nome == a.aco.nome:
+                    self.aco_chumbador.setCurrentIndex(i)
+            self.embutimento.setValue(p.embutimento)
+            self.nrk_p.setValue(a.nrk_p)
+            self.gama_inst.setValue(a.gama_inst)
+        for w, v in ((self.elemento, p.elemento), (self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x)):
+            w.setValue(v)
+        self.limite.setValue(limite)
+        self.vao.setValue(vao)
+        self.escrever_casos(p.casos)
+        self._casos_por_barra, self.casos_de_exemplo = False, exemplo
+        self._preenchendo = False
+        self._entrada_mudou()
+
+    def escrever_casos(self, casos: dict) -> None:
+        """Os casos, em kN e kN·m."""
+        antes, self._preenchendo = self._preenchendo, True
+        self.casos.setRowCount(0)
+        for nome, v in casos.items():
+            self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
+                                       for e, x in zip(ESFORCOS, v)], v)
+        self._preenchendo = antes
+
     def _caso_de_exemplo(self) -> list[float]:
         """Esforços de partida: cortante de 60 kN e, fora da chapa simples e das cantoneiras, 60 kN·m; na base, compressão com flexão."""
         if self.tipo.currentData() == lt.BASE:
@@ -897,13 +972,16 @@ class CalculadoraLigacaoMetalica(QWidget):
         m = 0.0 if self.tipo.currentData() in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) else 60.0
         return [0.0, 0.0, un.de_interna(-60, "forca", self.u_f), 0.0, un.de_interna(m, "momento", self.u_m), 0.0]
 
-    def _escrever_caso(self, nome: str, valores) -> None:
+    def _escrever_caso(self, nome: str, valores, exatos=()) -> None:
+        """`exatos`: os mesmos em kN e kN·m; valem enquanto ninguém mexe no que a tela mostra."""
         i = self.casos.rowCount()
         self.casos.insertRow(i)
         self.casos.setItem(i, 0, QTableWidgetItem(nome))
         for j, v in enumerate(valores):
             item = QTableWidgetItem(un.formatar_numero(v, 2))
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if exatos:
+                item.setData(Qt.ItemDataRole.UserRole, (item.text(), float(exatos[j])))
             self.casos.setItem(i, j + 1, item)
 
     def acrescentar_caso(self) -> None:
@@ -1011,7 +1089,11 @@ class CalculadoraLigacaoMetalica(QWidget):
                 raise lm.LigacaoInvalida(f"há dois casos com o nome «{nome}»")
             v = []
             nomes = [self.casos.horizontalHeaderItem(j).text().split("\n")[0] for j in range(1, self.casos.columnCount())]
-            for e, t in zip(nomes, texto[1:]):
+            for j, (e, t) in enumerate(zip(nomes, texto[1:]), 1):
+                exato = self.casos.item(i, j).data(Qt.ItemDataRole.UserRole) if self.casos.item(i, j) else None
+                if exato and exato[0] == t:
+                    v.append(exato[1])
+                    continue
                 g = "forca" if e[0] in "NV" else "momento"
                 try:
                     v.append(un.para_interna(un.ler_numero(t) if t else 0.0, g, self.u_f if g == "forca" else self.u_m))
@@ -1059,8 +1141,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
             cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
-            ponta=self.ponta.value(), no_x=self.no_x.value(), n_banzo=self.n_banzo.value(),
-            gabarito_banzo=self.gabarito_banzo.value(), casos=self._casos(), elemento=self.elemento.value())
+            ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(),
+            **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))
 
     def ligacao(self) -> lm.Ligacao:
         g = lt.montar(self.dados())
@@ -1090,6 +1172,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._avisar(f"⚠ {_frase(erro)}")
             self._limpar()
             self.redesenhar()
+            self.redesenhada.emit()
             return False
         self._avisar("")
         if self.resultado is not None:
@@ -1102,6 +1185,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                 self._de_lado = alma
                 self.vista.girar(22 if alma else -22)
             self.vista.enquadrar()
+        self.redesenhada.emit()
         return True
 
     def documentos_do_detalhe(self) -> list:
@@ -1112,6 +1196,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def calcular(self) -> bool:
         from estructo_ui.janelas import em_segundo_plano
         self._espera.stop()
+        self.vai_calcular.emit()
         try:
             g = self.ligacao()
             n = len(g.casos)
@@ -1121,6 +1206,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         except lm.LigacaoInvalida as erro:
             return self._falhou(_frase(erro))
         self._mostrar(r)
+        self.calculada.emit(r)
         return True
 
     def _falhou(self, motivo: str) -> bool:
@@ -1610,6 +1696,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         super().hideEvent(evento)
 
     def closeEvent(self, evento) -> None:                       # noqa: N802 (nome do Qt)
+        if not self.pode_fechar():
+            evento.ignore()
+            return
         self._espera.stop()
         self.vista.encerrar()
         super().closeEvent(evento)

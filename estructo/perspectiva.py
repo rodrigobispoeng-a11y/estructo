@@ -125,7 +125,9 @@ TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular"
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
-    "Pilar": "Pilares", "Viga": "Vigas", "Capa": "Vigas", "Barra metálica": "Vigas", "Fechamento": "Vigas", "Consolo": "Pilares", "Laje": "Lajes", "Painel": "Lajes",
+    "Pilar": "Pilares", "Viga": "Vigas", "Capa": "Vigas", "Barra metálica": "Vigas", "Chapa metálica": "Vigas", "Parafusos": "Vigas",
+    "Fechamento": "Vigas",
+    "Consolo": "Pilares", "Laje": "Lajes", "Painel": "Lajes",
     "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações", "Tubulão": "Fundações",
     "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",

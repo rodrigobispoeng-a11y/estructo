@@ -18,6 +18,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
+from estructo.desenho import folhas_metalicas as fm
+
 FORMAS = "formas"
 CATEGORIAS = (                                  # (chave, rótulo); as armaduras pela pasta da árvore
     (FORMAS, "Fôrmas"), ("fundacoes", "Armaduras de fundações"), ("pilares", "Armaduras de pilares"),
@@ -29,9 +31,11 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
     ("pre_moldados", "Peças pré-moldadas (fôrma e armadura)"),      # PRE.4: só no edifício pré-moldado
+    ("metalicas", "Estrutura metálica (montagem e fabricação)"),    # MET.22: só no edifício metálico
     ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
 PRE_MOLDADOS = "pre_moldados"
+METALICAS = "metalicas"
 PERSPECTIVAS = "perspectivas"
 CORTES = "cortes"
 PROTENSAO = "protensao"
@@ -41,9 +45,11 @@ ROTULOS = dict(CATEGORIAS)
 
 
 def categorias_do_edificio(edificio) -> tuple:
-    """As `CATEGORIAS` que o edifício pode ter: as peças pré-moldadas, só no edifício pré-moldado (PRE.4)."""
-    from estructo.modelo.pre_moldado import e_pre_moldado
-    return tuple(c for c in CATEGORIAS if c[0] != PRE_MOLDADOS or e_pre_moldado(edificio))
+    """As `CATEGORIAS` que o edifício pode ter: as peças pré-moldadas, só no edifício pré-moldado (PRE.4), e a estrutura metálica, só no
+    metálico (MET.22)."""
+    from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
+    so_em = {PRE_MOLDADOS: e_pre_moldado, METALICAS: e_metalico}
+    return tuple(c for c in CATEGORIAS if c[0] not in so_em or so_em[c[0]](edificio))
 
 
 @dataclass
@@ -64,7 +70,7 @@ ETAPA_DO_CONTEUDO = {
     "Armação de fundações": "fundacoes", "Armação de pilares": "pilares", "Armação de vigas": "vigas",
     "Armação de lajes": "lajes", "Armação de lajes protendidas": PROTENSAO, "Armação de vigas protendidas": PROTENSAO,
     "Escadas e reservatórios": "escadas", "Perspectivas": PERSPECTIVAS, "Cortes": CORTES,
-    "Peças pré-moldadas": PRE_MOLDADOS,
+    "Peças pré-moldadas": PRE_MOLDADOS, "Estrutura metálica": METALICAS,
 }
 
 
@@ -136,8 +142,9 @@ def _pecas_com_a_forma_ao_lado(edificio) -> set[str]:
     return {nome for ap in aps if ap.get("forma_ao_lado") for nome in ap.get("pecas", ())}
 
 
-def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
-    """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
+def _livres(edificio, categoria: str, pavimentos, desenhos=None) -> dict[str, list]:
+    """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora. `desenhos` (MET.22e): os
+    nomes dos desenhos metálicos que podem entrar."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho import tarja_igualado as tj
     from estructo.desenho.montagem import chave_natural
@@ -150,6 +157,8 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
         if d.tipo == "forma_pre_moldado" and com_forma.issuperset(d.aplicacao.get("pecas") or ("",)):
             continue
         if not _da_categoria(d, categoria, pasta) or d.id in com_vista or tj.fora_do_projeto(d):
+            continue
+        if categoria == METALICAS and desenhos is not None and d.nome not in desenhos:
             continue
         pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or d.pavimento_id not in ids else d.pavimento_id
         if pavimentos is not None and pav and pav not in pavimentos:
@@ -180,7 +189,7 @@ class FormasProntas:
 
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
           planta=None, corte=None, aviso=None, so_formas: bool = False,
-          formas: FormasProntas | None = None, processos=None) -> ResultadoGerar | FormasProntas:
+          formas: FormasProntas | None = None, processos=None, desenhos=None) -> ResultadoGerar | FormasProntas:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
@@ -197,7 +206,10 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     dois (o «Gerar detalhamento» só muda no meio as plantas de lajes e os cabos).
 
     GD.23 (22/12/2026): `processos` (`formas_em_processos.Processos`): as folhas de fôrmas montadas em processos de
-    trabalho e entregues na mesma ordem; None: uma de cada vez, aqui."""
+    trabalho e entregues na mesma ordem; None: uma de cada vez, aqui.
+
+    MET.22e (25/12/2026): `desenhos`: os nomes dos desenhos da estrutura metálica que vão para as folhas (None = todos); o formato e o
+    número de peças por folha de cada conjunto delas são os dos critérios (`folhas_metalicas`)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -286,7 +298,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for categoria, _rotulo in CATEGORIAS:
             if categoria in (FORMAS, PERSPECTIVAS, CORTES) or categoria not in categorias:
                 continue
-            livres = _livres(edificio, categoria, escolhidos)
+            livres = _livres(edificio, categoria, escolhidos, desenhos)
             if not livres:
                 passo(ROTULOS[categoria])
             # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
@@ -307,20 +319,27 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 docs_pav = [d for d in docs_pav if not _ao_pe(d)]
                 usadas = []
                 for sufixo, docs in _grupos_de_folha(docs_pav) if docs_pav else ():
+                    modo, formato = _arranjo_metalico(categoria, docs, criterios)
+                    if modo == fm.INDIVIDUAL:
+                        docs = _nas_folhas_individuais(edificio, docs, formato, criterios, escritorio, r, novas, criados)
+                        if not docs:
+                            continue
+                        formato = ""
                     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                                   and f.pavimento_id == pav and f.revisao < 0
                                   and (sufixo in f.titulo if sufixo else
-                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))), None)
+                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))
+                                  and (not formato or f.formato == formato)), None)
                     if folha is None:
                         titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
                                                     pav, criterios)
                         titulo = _titulo_das_sapatas(edificio, conteudo, titulo, escritorio, criterios)
                         if sufixo:      # EO.4: as treliçadas em folhas positiva e negativa
                             titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
-                        folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
+                        folha = em.Folha(titulo, conteudo, formato or em.formatos_preferidos(conteudo, criterios)[0], pav)
                         edificio.folhas.append(folha)
                         novas.append(folha)
-                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
+                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios, len(docs) if categoria == METALICAS else 0)
                     for d, erro in fora:
                         # 07/12/2026 (emissão real, OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
@@ -337,7 +356,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         continue
                     cm.aplicar(edificio, p.diferenca)
                     criados.append(p.diferenca)
-                    usadas.append(folha)
+                    from estructo.desenho import folha as fl
+                    if categoria == METALICAS and folha in novas and p.novas and not fl.vistas_da_folha(edificio, folha.id):
+                        novas.remove(folha)          # MET.22d: a planta foi para o formato maior e esta ficou sem desenho
+                        edificio.folhas.remove(folha)
+                    else:
+                        usadas.append(folha)
                     for f in p.novas:
                         edificio.folhas.append(f)
                         novas.append(f)
@@ -553,7 +577,34 @@ def _com_campos(detalhe, campos: dict):
 # D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
 SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
                  "cisalhamento": " - arm. de cisalhamento",
-                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior"}      # SE.4b
+                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
+                 "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22
+                 "met_chapas": " - chapas e lista de material"}
+
+
+def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:
+    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    return (fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")) if categoria == METALICAS else ("", "")
+
+
+def _nas_folhas_individuais(edificio, docs, formato: str, criterios, escritorio, r, novas, criados) -> list:
+    """MET.22e: cada peça na folha dela. Devolve os que não têm peça (a simbologia e a lista de material), que vão juntos como sempre."""
+    from estructo.aplicacoes.metalica_folha import CHAPAS
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.modelo import emissao as em
+    juntos = [d for d in docs if d.aplicacao.get(td.FOLHA_LAJES) == CHAPAS and not d.aplicacao.get("marca")]
+    pecas = [d for d in docs if all(d is not x for x in juntos)]
+
+    def titulo(sufixo: str) -> str:
+        base = em.titulo_sugerido(em.CONTEUDO_METALICA, "", edificio.folhas, escritorio, "", criterios)
+        return _com_sufixo(base, sufixo, edificio.folhas, "")
+    fora, avisos = fm.individuais(edificio, pecas, formato, criterios, titulo, novas, criados)
+    r.nao_couberam += [d.nome for d in fora]
+    if pecas:
+        r.resumo.append(f"{ROTULOS[METALICAS]}: {len(pecas) - len(fora)} desenho(s), um por folha em {formato}")
+    r.resumo += avisos
+    return juntos
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
@@ -623,15 +674,16 @@ def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
     return p
 
 
-def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
+def _puxar_sem_os_que_falham(edificio, folha, docs, criterios, max_folhas: int = 0):
     """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe que o `ValueError` da montagem nomeia («P404 N1:
     marca repetida no elemento», `_detalhes_do_erro`) sai do grupo e a montagem se refaz com os outros; erro que não
-    diz o detalhe tira o grupo todo. Sem nenhum que monte, (None, fora)."""
+    diz o detalhe tira o grupo todo. Sem nenhum que monte, (None, fora). `max_folhas`: o limite das folhas de continuação quando
+    passa das 20 de sempre (MET.22d: a obra metálica com uma centena de conjuntos)."""
     from estructo.desenho import arvore_detalhes as ad
     fora = []
     while docs:
         try:
-            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios, *([max_folhas] if max_folhas > 20 else [])), fora
         except ValueError as erro:
             ruins = _detalhes_do_erro(erro, docs) or list(docs)
             fora += [(d, str(erro)) for d in ruins]

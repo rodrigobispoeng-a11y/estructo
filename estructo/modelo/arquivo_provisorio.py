@@ -23,8 +23,13 @@ from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.barras_metalicas import construir_barra
 from estructo.modelo.conjuntos_metalicos import construir_conjunto
+from estructo.modelo.ligacoes_modelo import construir_ligacao
+from estructo.modelo.ligacoes_projeto import construir_ligacao_de_projeto
+from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
+from estructo.modelo.pecas_detalhadas import construir_detalhamento
 from estructo.modelo.nos_metalicos import construir_no
 from estructo.modelo.vistas_salvas import construir_vista_salva
+from estructo.modelo.vistas_desenho import construir_vista_de_desenho
 from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
@@ -306,9 +311,25 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "conjuntos_metalicos": [construir_conjunto(x, lambda c, d, cam, i=i, k=k: _construir(
                                             c, d, f"edificios[{i}].conjuntos_metalicos[{k}]"))
                                         for k, x in enumerate(e.get("conjuntos_metalicos", []))],
+                "chapas_metalicas": [construir_chapa(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].chapas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("chapas_metalicas", []))],
+                "parafusos_metalicos": [construir_parafusos(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].parafusos_metalicos[{k}]"))
+                                        for k, x in enumerate(e.get("parafusos_metalicos", []))],
+                "soldas_metalicas": [construir_solda(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].soldas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("soldas_metalicas", []))],
+                "ligacoes_metalicas": [construir_ligacao(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].ligacoes_metalicas[{k}]"))
+                                       for k, x in enumerate(e.get("ligacoes_metalicas", []))],
+                "ligacoes_projeto": [construir_ligacao_de_projeto(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].ligacoes_projeto[{k}]"))
+                                     for k, x in enumerate(e.get("ligacoes_projeto", []))],
+                "detalhamentos_metalicos": [construir_detalhamento(x, lambda c, d, cam, i=i, k=k: _construir(
+                                                c, d, f"edificios[{i}].detalhamentos_metalicos[{k}]"))
+                                            for k, x in enumerate(e.get("detalhamentos_metalicos", []))],
                 "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
                                         c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
                                     for k, x in enumerate(e.get("vistas_trabalho", []))],
+                "vistas_desenho": [construir_vista_de_desenho(x, lambda c, d, cam, i=i, k=k: _construir(
+                                       c, d, f"edificios[{i}].vistas_desenho[{k}]"))
+                                   for k, x in enumerate(e.get("vistas_desenho", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
@@ -358,6 +379,15 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo import nomear_cortes_sem_titulo
         for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
             nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
+        from estructo.modelo.ids import novo_id
+        vistos: set = set()                    # MET.22g: antes, duplicar o edifício repetia o id dos grupos do organizador
+        for e in projeto.edificios:
+            for g in e.grupos_3d:
+                if g.id in vistos:
+                    antigo, g.id = g.id, novo_id()
+                    for v in e.vistas_desenho:
+                        v.grupo_id = g.id if v.grupo_id == antigo else v.grupo_id
+                vistos.add(g.id)
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro

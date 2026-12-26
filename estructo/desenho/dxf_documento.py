@@ -29,9 +29,11 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
 from estructo.desenho import padroes_hachura as ph
+from estructo.desenho.nuvem_revisao import pontos_dxf
 
 FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
 APLICACAO = "ESTRUCTO"
@@ -62,9 +64,15 @@ def _e_detalhe(doc) -> bool:
     return tipo.startswith("armadura_") or tipo == "puncao"
 
 
+# MET.22d: os níveis das perspectivas da estrutura metálica, com a pena mais fina que o PDF imprime
+PERSPECTIVA, ESPESSURA_DA_PERSPECTIVA = "(perspectiva)", 13
+
+
 def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     """Lineweight do nível no DXF: 0,35 mm no contorno da seção e nos ferros (barras, armaduras, estribos) dos
     detalhes de armadura; None = o da camada (cotas, textos, tabelas, círculos e pontos das barras cortadas)."""
+    if getattr(doc, "tipo", "") == "estrutura_metalica" and (nome_nivel or "").endswith(PERSPECTIVA):
+        return ESPESSURA_DA_PERSPECTIVA
     if not _e_detalhe(doc):
         return None
     n = (nome_nivel or "").strip().lower()
@@ -85,6 +93,7 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
 
 
 FONTE_ROMANS = "romans.shx"
+ARCO_NUVEM_MM = 6.0                            # a corda dos arcos da nuvem de revisão, como na tela
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
 PEDACO = 250                                   # caracteres por grupo 1000 do XDATA (o limite do DXF é 255)
@@ -219,7 +228,27 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 texto_centrado(t)
         else:
             a = o.anotacao
-            if a.tipo in ("Texto", "Nota"):
+            partes = cm.partes(doc, a)
+            if partes is not None:                   # MET.30: solda, marca e cota de fabricação, com o traço da tela
+                for q in partes.linhas:
+                    novas.append(msp.add_lwpolyline([pt(z) for z in q], dxfattribs=atrib) if len(q) > 2 else
+                                 msp.add_line(pt(q[0]), pt(q[1]), dxfattribs=atrib))
+                for c, r in partes.circulos:
+                    novas.append(msp.add_circle(pt(c), r * k, dxfattribs=atrib))
+                for q in partes.cheios:
+                    h = msp.add_hatch(color=256, dxfattribs=atrib)
+                    h.paths.add_polyline_path([pt(z) for z in q], is_closed=True)
+                    novas.append(h)
+                for t, p, altura, alinhar, angulo in partes.textos:
+                    e = msp.add_text(t, height=altura * papel, dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(angulo)})
+                    e.set_placement(pt(p), align={"esquerda": TextEntityAlignment.LEFT, "direita": TextEntityAlignment.RIGHT}.get(
+                        alinhar, TextEntityAlignment.CENTER))
+                    novas.append(e)
+            elif a.tipo == "Nuvem" and cm.da_metalica(doc) and len(a.pontos) == 2:
+                novas.append(msp.add_lwpolyline([(x * k, y * k, i * k, f * k, b) for x, y, i, f, b in
+                                                 pontos_dxf(a.pontos[0], a.pontos[1], ARCO_NUVEM_MM * doc.escala / 1000.0)],
+                                                format="xyseb", close=True, dxfattribs=atrib))
+            elif a.tipo in ("Texto", "Nota"):
                 e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,   # Romans (16/11/2026)
                                  dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)

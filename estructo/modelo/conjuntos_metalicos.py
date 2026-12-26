@@ -90,6 +90,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str, tuple], ...] = ()    # só vale com estes valores nos outros
     ajuda: str = ""
+    automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
 
     @property
     def inteiro(self) -> bool:
@@ -1025,6 +1026,9 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
+        # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
+        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas}
+        comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         de_antes = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), c)
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         for chave, b in feitas.items():
@@ -1035,6 +1039,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
+            for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
+                setattr(b, campo, valor)
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

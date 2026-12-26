@@ -65,6 +65,7 @@ def _para_frente(janela) -> None:
 
 class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
+    VISTA = VistaDocumento                       # o editor das peças metálicas (MET.30) tem a dele
 
     def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         super().__init__(parent)
@@ -93,7 +94,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if edificio is not None:            # CD.4: as tags vivas com a descrição atual (o modelo pode ter mudado fora)
             from estructo.desenho import tag_inteligente as ti
             ti.tags_vivas_no_documento(copia, edificio)
-        self.vista = VistaDocumento(copia)
+        self.vista = self.VISTA(copia)
         self.vista.setObjectName("vistaDocumentoProjeto")
         self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
         self.vista.redesenhar()
@@ -200,6 +201,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
                  "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
                  "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
+        if self.refeitos:                             # MET.28b: a escala escolhida fica na aplicação
+            antes["aplicacao"] = self.original.aplicacao
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
         campos = {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
@@ -359,7 +362,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
-        self.original = doc
+        self.original, self.refeitos = doc, ()
         self.vista.abrir(copy.deepcopy(doc))
         if hasattr(self, "preparar_documento_no_editor"):
             self.preparar_documento_no_editor()           # níveis travados como ao abrir (revisão de 27/11/2026)
@@ -549,3 +552,12 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if self.janela_3d is not None:
             self.janela_3d.close()
         super().done(r)
+
+
+def janela_do_documento(doc, parent=None, **opcoes) -> JanelaDocumentoProjeto:
+    """O editor do desenho: o das peças metálicas (MET.30) para os da estrutura metálica, o de armaduras para os outros."""
+    from estructo.desenho.cotas_metalica import da_metalica
+    if da_metalica(doc):
+        from estructo_ui.folha.editor_metalica import JanelaDesenhoMetalica
+        return JanelaDesenhoMetalica(doc, parent, **opcoes)
+    return JanelaDocumentoProjeto(doc, parent, **opcoes)

@@ -434,7 +434,8 @@ class CenasGuardadasMixin:
         self._grip_pendente = None
         self.grips_vertice = []
         existentes = self._ids_existentes(self.selecao) if self.selecao else ()     # IU.F104: sem seleção, nada a conferir
-        self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+        self.selecao = frozenset(i for i in self.selecao
+                                 if (i in existentes or not self.figuras) and self._layer_deixa_escolher(i))
         self._referencias_valor = None
         self._encontros_guardados = None
         # marcadores e linhas temporárias de agora entram como avulsos: o próximo redesenho por partes os tira

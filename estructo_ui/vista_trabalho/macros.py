@@ -68,12 +68,14 @@ class PainelMacro(QFrame):
     apagar = Signal()
     fechar = Signal()
     listar = Signal()
+    fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
+    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
         self.setMinimumWidth(340)
         self.tipo = ""
-        self.guardados = {t: cj.padroes(t) for t in cj.TIPOS}         # os últimos usados de cada macro, para a próxima
+        self.guardados = {t: self.fonte.padroes(t) for t in self.fonte.TIPOS}         # os últimos usados de cada macro, para a próxima
         self.campos: dict[str, QWidget] = {}
         self._rotulos: dict[str, QLabel] = {}
         self._calado = False
@@ -100,6 +102,7 @@ class PainelMacro(QFrame):
             botoes.addWidget(botao)
         coluna.addLayout(topo)
         coluna.addWidget(self.como)
+        self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
         coluna.addWidget(self.resumo)
         self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
@@ -113,12 +116,12 @@ class PainelMacro(QFrame):
         self._calado = True
         if tipo != self.tipo:
             self._montar(tipo)
-        self._escrever({**cj.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
+        self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
         self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
         chapas = tipo in cj.SEM_BARRAS
-        self.como.setText(COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
-                          else "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro.")
+        self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
+                          else self.AO_MUDAR)
         self.botao_lista.setVisible(chapas)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA and not chapas)        # sem a macro a parede se fecharia
@@ -132,13 +135,15 @@ class PainelMacro(QFrame):
         grade.setContentsMargins(0, 4, 6, 4)
         grade.setColumnStretch(1, 1)
         grupo, linha = "", 0
-        for p in cj.PARAMETROS[tipo]:
+        for p in self.fonte.PARAMETROS[tipo]:
             if p.grupo != grupo:
                 grupo = p.grupo
                 titulo = QLabel(grupo)
                 titulo.setStyleSheet("font-weight: 600; margin-top: 6px")
                 grade.addWidget(titulo, linha, 0, 1, 2)
+                self._grupos[titulo] = []
                 linha += 1
+            self._grupos[titulo].append(p.chave)
             campo = self._campo(p)
             campo.setToolTip(p.ajuda)
             rotulo = QLabel(p.rotulo, toolTip=p.ajuda)
@@ -176,7 +181,8 @@ class PainelMacro(QFrame):
             campo = QSpinBox(minimum=int(p.minimo), maximum=int(p.maximo), value=p.padrao)
             campo.valueChanged.connect(lambda _v: self._ao_mudar())
         elif p.grandeza:
-            campo = CampoNumerico(p.grandeza, p.padrao, minimo=p.minimo, maximo=p.maximo, casas=p.casas, **({"unidade": p.unidade} if p.unidade else {}))
+            campo = CampoNumerico(p.grandeza, p.padrao, minimo=p.minimo, maximo=p.maximo, casas=p.casas, obrigatorio=not p.automatico,
+                                  **({"unidade": p.unidade} if p.unidade else {}))
             campo.valorAlterado.connect(lambda _v: self._ao_mudar())
         else:
             campo = QLineEdit(p.padrao)
@@ -192,7 +198,7 @@ class PainelMacro(QFrame):
         return saida
 
     def valido(self) -> bool:
-        valem = cj.valendo(self.tipo, self.valores())
+        valem = self.fonte.valendo(self.tipo, self.valores())
         return all(c.valido() for k, c in self.campos.items() if k in valem and isinstance(c, CampoNumerico))
 
     def _escrever(self, valores: dict) -> None:
@@ -208,7 +214,7 @@ class PainelMacro(QFrame):
                 c.setText(str(v))
             else:
                 if isinstance(c, CampoEscolha):
-                    c.trocar_opcoes([(o, o) for o in cj.opcoes(self.tipo, chave, valores)], v)
+                    c.trocar_opcoes([(o, o) for o in self.fonte.opcoes(self.tipo, chave, valores)], v)
                 c.definir_valor(v)
 
     def _ao_mudar(self) -> None:
@@ -219,17 +225,19 @@ class PainelMacro(QFrame):
     def _mostrar_os_que_valem(self) -> None:
         """Esconde o que não conta e troca as listas que dependem de outro campo."""
         v = self.valores()
-        for p in cj.PARAMETROS[self.tipo]:
-            lista = cj.opcoes(self.tipo, p.chave, v)
+        for p in self.fonte.PARAMETROS[self.tipo]:
+            lista = self.fonte.opcoes(self.tipo, p.chave, v)
             campo = self.campos[p.chave]
             if p.opcoes and lista != p.opcoes or p.opcoes and campo.count() != len(lista):
                 self._calado, antes = True, self._calado
                 campo.trocar_opcoes([(o, o) for o in lista], v[p.chave] if v[p.chave] in lista else lista[0])
                 self._calado = antes
                 v[p.chave] = campo.valor()                   # a lista seguinte pode depender desta
-        valem = cj.valendo(self.tipo, self.valores())
+        valem = self.fonte.valendo(self.tipo, self.valores())
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)
             self._rotulos[chave].setVisible(chave in valem)
+        for titulo, chaves in self._grupos.items():
+            titulo.setVisible(not valem.isdisjoint(chaves))
         if self.isVisible():
             self._largura()

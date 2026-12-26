@@ -7,7 +7,10 @@
   espera por ele.
 - A etapa que não monta dá o mesmo aviso de antes. A que não chega (processo morto, falta de memória, disco cheio) o processo do pórtico calcula
   ele mesmo: uma falha passageira não a tira da envoltória nem fica guardada na memória do global. Falta de memória no próprio cálculo da etapa
-  passa a ser erro do pórtico, e não aviso.
+  passa a ser erro do pórtico, e não aviso. O processo que morre calculando uma etapa pode levar junto as vigas das plantas daquela rodada, que
+  dividem os mesmos processos: sai o erro delas, como já acontecia com as grelhas, e a rodada seguinte as calcula.
+- O Cancelar não espera as etapas em curso. O processo do pórtico à espera de outro (etapas ou grelhas) desiste também quando o programa morreu
+  antes de a espera começar, e no Windows, onde `os.getppid` não acusa a morte.
 - Seguem o caminho de antes, uma etapa por vez no processo do pórtico: o global com um processo só ou sem as vigas, o pórtico grande (vários ao
   mesmo tempo não cabem na memória) e o edifício com RPUs (as etapas atrasariam o hiperestático, que está no caminho crítico).
 - Memória: os diagramas das vigas das etapas ficam compactados, os pontos da envoltória mínima dos pilares dividem um texto só (vale para

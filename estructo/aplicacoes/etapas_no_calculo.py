@@ -415,9 +415,10 @@ def arquivo_das_etapas() -> str | None:
 def esperar_entrega() -> None:
     """Até a entrega acabar, com arquivo ou sem. Só no processo filho do programa: com ele morto, desiste."""
     from estructo.execucao_global import ESPERA_DAS_GRELHAS
-    pai = os.getppid()
-    while _PRONTAS_EM[0] and os.path.exists(_PRONTAS_EM[0] + A_CAMINHO):
-        if os.getppid() != pai:
+    from estructo.processos_trabalho import programa_morto
+    caminho = _PRONTAS_EM[0]
+    while caminho and os.path.exists(caminho + A_CAMINHO) and not os.path.exists(caminho):
+        if programa_morto():
             raise RuntimeError("processo principal encerrado antes das etapas de montagem")
         time.sleep(ESPERA_DAS_GRELHAS)
 
@@ -457,7 +458,12 @@ def entregar(caminho: str, futuros) -> None:
     except OSError:                                                        # disco cheio, sem permissão ou arquivo preso
         apagar_entrega(caminho)
     finally:
-        _insistir(lambda: os.remove(caminho + A_CAMINHO))
+        while True:                                                        # a marca que fica deixaria o pórtico à espera
+            try:
+                _insistir(lambda: os.remove(caminho + A_CAMINHO))
+                break
+            except PermissionError:
+                continue
 
 
 def apagar_entrega(caminho: str) -> None:

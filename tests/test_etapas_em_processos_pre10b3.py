@@ -1,6 +1,8 @@
 """PRE.10b3: as etapas de montagem nos processos de trabalho do global dão o mesmo que uma depois da outra, e não deixam o pórtico vivo."""
 import dataclasses
+import multiprocessing
 import os
+import time
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
 
@@ -114,13 +116,65 @@ def test_disco_cheio_nao_deixa_o_portico_esperando(modelo, monkeypatch, tmp_path
     _igual(portico.etapas, r.etapas)
 
 
-def test_quem_espera_desiste_com_o_programa_morto(monkeypatch, tmp_path):
+def _portico_orfao(caminho, pid_em, saida):
+    """O processo do pórtico: só começa a esperar depois de o programa morrer."""
+    with open(pid_em + ".parcial", "w") as f:
+        f.write(str(os.getpid()))
+    os.replace(pid_em + ".parcial", pid_em)
+    time.sleep(3.0)
+    with ec.recebendo(caminho):
+        try:
+            ec.esperar_entrega()
+        except RuntimeError as erro:
+            with open(saida, "w") as f:
+                f.write(str(erro))
+
+
+def _programa(*args):
+    multiprocessing.get_context("spawn").Process(target=_portico_orfao, args=args).start()
+    time.sleep(60.0)
+
+
+def test_quem_espera_desiste_com_o_programa_morto_antes_da_espera(tmp_path):
+    caminho, pid_em, saida = (str(tmp_path / n) for n in ("etapas.pk", "pid", "saida"))
+    assert ec.anunciar(caminho)
+    programa = multiprocessing.get_context("spawn").Process(target=_programa, args=(caminho, pid_em, saida))
+    programa.start()
+    fim = time.monotonic() + 60.0
+    while not os.path.exists(pid_em) and time.monotonic() < fim:
+        time.sleep(0.05)
+    programa.kill()
+    programa.join()
+    fim = time.monotonic() + 15.0
+    while not (os.path.exists(saida) and os.path.getsize(saida)) and time.monotonic() < fim:
+        time.sleep(0.1)
+    if not os.path.exists(saida):
+        os.kill(int(open(pid_em).read()), 9)
+    assert "principal encerrado" in open(saida).read()
+
+
+def test_a_entrega_pronta_basta_com_a_marca_presa(tmp_path):
     caminho = str(tmp_path / "etapas.pk")
     assert ec.anunciar(caminho)
-    pais = iter((10, 10, 1))
-    monkeypatch.setattr(ec.os, "getppid", lambda: next(pais))
-    with ec.recebendo(caminho), pytest.raises(RuntimeError, match="principal encerrado"):
+    eg._entregar_grelhas(caminho, [])
+    with ec.recebendo(caminho):
         ec.esperar_entrega()
+
+
+def test_cancelar_nao_espera_as_etapas_em_curso(modelo, monkeypatch):
+    """As plantas acabam antes do pórtico e o global fecharia os processos delas esperando as etapas que ainda rodam."""
+    p, e, _r = modelo
+    presa = Future()                                                       # a etapa que não acaba
+
+    def em_paralelo(*_a, **_k):
+        externo = Future()
+        externo.grelhas, externo.etapas = {}, [presa]
+        return externo
+    monkeypatch.setattr(eg, "_portico_com_grelhas_em_paralelo", em_paralelo)
+    original, chegou = eg._esperar_atento, []
+    monkeypatch.setattr(eg, "_esperar_atento", lambda *a: chegou.append(time.monotonic()) or original(*a))
+    r = eg.executar(p, e, ("portico", "vigas"), cancelar=lambda: bool(chegou) and time.monotonic() - chegou[0] > 0.5, processos=3)
+    assert r.cancelado and chegou and time.monotonic() - chegou[0] < 10.0
 
 
 def test_falta_de_memoria_nao_e_etapa_que_nao_monta(modelo, monkeypatch):

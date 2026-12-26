@@ -490,6 +490,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # da transferência que faltarem); os processos novos da troca e das flechas nascem já, do processo
                     # principal ainda sem o pórtico (OBRA-7: nascidos depois, cada um começava com os 11 GB dele, e as
                     # flechas estouravam a memória)
+                    _esperar_atento(getattr(portico_futuro, "etapas", ()), checar)
                     paralelo.shutdown(wait=True)
                     paralelo = None
                     executor().submit(int)
@@ -1350,14 +1351,22 @@ def _insistir(acao):
             time.sleep(ESPERA_DAS_GRELHAS)
 
 
+def _esperar_atento(futuros, checar) -> None:
+    """PRE.10b3: espera as etapas de montagem sem deixar de atender o Cancelar."""
+    from concurrent.futures import wait
+    faltam = set(futuros)
+    while faltam:
+        checar()
+        faltam = wait(faltam, timeout=0.2).not_done
+
+
 def _esperar_grelhas(caminho: str) -> list:
     """RR.25: as grelhas da transferência que `_portico_com_grelhas_em_paralelo` grava em `caminho` quando todas
     terminam (`_entregar_grelhas`); a falha de uma delas chega no lugar e sobe aqui. Sem o processo principal (pai
     morto), desiste."""
     import pickle
-    pai = os.getppid()
     while not os.path.exists(caminho):
-        if os.getppid() != pai:
+        if _pt.programa_morto():
             raise RuntimeError("processo principal encerrado antes das grelhas")
         time.sleep(ESPERA_DAS_GRELHAS)
     try:
@@ -1692,7 +1701,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     caminho_et = _nome_livre("estructo-etapas-") if (
         ex_portico is not None and extras and not caminho_hp and ec.nos_processos(edificio)) else None
     if caminho_et and ec.anunciar(caminho_et):
-        etapas = [ex.submit(_etapa_no_processo, edificio.id, k) for k in range(len(edificio.pre_moldado.etapas))]
+        etapas = externo.etapas = [ex.submit(_etapa_no_processo, edificio.id, k) for k in range(len(edificio.pre_moldado.etapas))]
         entrega = threading.Thread(target=ec.entregar, args=(caminho_et, etapas), name="etapas-pre10b3", daemon=True)
         entrega.start()
 

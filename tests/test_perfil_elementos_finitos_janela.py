@@ -51,7 +51,7 @@ def test_perfil_que_nao_cabe_avisa_na_calculadora(qtbot):
     )
     c = CalculadoraPerfilMetalico(calcular_ao_abrir=False)
     qtbot.addWidget(c)
-    c.familia.setCurrentText(bc.DUPLA_CANTONEIRA)
+    c.esquema.setCurrentText(bc.CONTINUA)                                            # laminado: a contínua é só de dobrado
     assert c.abrir_elementos_finitos() is None and c.erro.text().startswith("⚠")
 
 
@@ -102,7 +102,8 @@ def test_cada_vista_mostra_o_seu_campo(janela, pronto):
     assert faixa[pj.FLAMBAGEM] == 1.0
     assert 0.7 * c.tensao.max() < faixa[pj.TENSAO] <= c.tensao.max() + 1e-6
     assert faixa[pj.COLAPSO] == pytest.approx(pronto.aco.fy, rel=0.06)
-    assert faixa[pj.PLASTICA] == pytest.approx(max(100 * c.colapso.plastica.max(), 0.1), rel=1e-6)          # a escala da tela não desce de 0,1 %
+    # a escala nunca é menor que 0,1 %; o último passo do colapso muda com o processador e o máximo daqui cai dos dois lados desse piso
+    assert faixa[pj.PLASTICA] == pytest.approx(max(100 * c.colapso.plastica.max(), 0.1), rel=1e-6)
     sem = next(i for i, x in enumerate(pronto.combinacoes) if x.colapso is None)
     janela.combinacao.setCurrentIndex(sem)                                           # sem colapso calculado: volta às tensões
     assert janela.qual == pj.TENSAO and not janela.botoes[pj.COLAPSO].isEnabled()
@@ -133,3 +134,67 @@ def test_memorial_leva_as_cargas_as_figuras_e_a_solda(janela, pronto, tmp_path):
     for trecho in ("VS 250 × 27", "Variável Q", "em x = 1,00 m", "Mesa de cima", "Alma junto da solda", "Pela conta da norma"):
         assert trecho in texto
     assert janela.qual == pj.TENSAO                                                  # a tela volta à vista em que estava
+
+
+# ------------------------------------------------------------------------------------------------ MET.24c
+def _abrir(qtbot, **k):
+    j = pj.JanelaPerfilMEF(bc.DadosBarra(**({"aco": "NBR 6650 CF-30", "travamentos": 0, "permanente": bc.Carga(), "peso_proprio": False} | k)))
+    qtbot.addWidget(j)
+    return j
+
+
+def test_comprimentos_de_apoio_da_janela(qtbot):
+    j = _abrir(qtbot, perfil="Ue 200 × 75 × 20 × 2,00", vao=1.5, posicao_p=0.75, apoio=0.05, variavel=bc.Carga(p=4.0))
+    assert j.apoio.value() == 50 and j.apoio_p.isEnabled() and j.barra_da_tela() == j.dados
+    j.apoio_p.setValue(80)
+    assert j.barra_da_tela().apoio_p == pytest.approx(0.08)
+    i = _abrir(qtbot, perfil="VS 250 × 27", aco="ASTM A572 Gr. 50", vao=2.0, apoio=0.05, variavel=bc.Carga(q=4.0))      # a calculadora ignora no soldado
+    assert i.apoio.value() == 0 and i.apoio.isEnabled() and not i.apoio_p.isEnabled()
+    d = _abrir(qtbot, perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, variavel=bc.Carga(n=40.0))
+    assert not d.apoio.isEnabled() and "Ligação entre as duas" in [x[0] for x in _textos(d.barra_tab)]
+
+
+def test_solda_do_caixao_na_tela(qtbot):
+    j = _abrir(qtbot, perfil="2U 150 × 50 × 3,00", vao=1.5, variavel=bc.Carga(qx=8.0))
+    j.cordao.setValue(60)
+    assert j.tem_solda and j.opcoes().cordao == pytest.approx(0.06) and j.opcoes().perna == 0
+    r = pf.verificar(j.barra_da_tela(), pf.Opcoes(finura=4, cordao=0.06))
+    j._mostrar(r)
+    linhas = _textos(j.soldas)
+    assert {x[0] for x in linhas} == {"Cima", "Baixo", ""} and any("10.2.2-b" == x[3] for x in linhas)
+    assert any("Cordões de 60 mm" in j.avisos.item(i).text() for i in range(j.avisos.count()))
+    assert len(r.soldas) == 2 and r.ok == (r.critica.colapso.fator >= 1 and max(s.aproveitamento for s in r.soldas) <= 1)
+
+
+def test_ligacao_da_dupla_cantoneira_na_tela(qtbot):
+    j = _abrir(qtbot, perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, ligacoes=2, variavel=bc.Carga(n=60.0))
+    assert j.opcoes().parafuso == 15.9 and j.opcoes().perna == 0 and not j.perna.isEnabled()
+    assert [j.classe.itemText(i) for i in range(j.classe.count())] == ["ASTM A325", "ASTM A490"]
+    r = pf.verificar(j.barra_da_tela(), pf.Opcoes(finura=4, parafuso=15.9))
+    j._mostrar(r)
+    linhas = _textos(j.soldas)
+    assert linhas[0][:2] == ["Parafuso", "Ao longo da barra, mínima"] and any(x[3] == "6.3.4.4" for x in linhas)
+    assert "parafuso" in j.ind_solda.detalhe.text()
+    j.tipo_ligacao.setCurrentIndex(1)
+    assert j.opcoes().parafuso == 0 and j.opcoes().perna == 3 and j.perna.isEnabled() and not j.classe.isEnabled()
+    k = _abrir(qtbot, perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, aperto_normal=True, afastamento=0.0, variavel=bc.Carga(n=60.0))
+    assert k.classe.count() > 2 and k.tipo_ligacao.count() == 1
+
+
+def _colapso_de_mentira(mod, fatores, e, modos, primeiro, avanco=None, ajudante=None):
+    """Escoa no meio do primeiro vão."""
+    onde = np.abs(mod.malha.nos[mod.malha.quads, 0].mean(axis=1) - 1.5) < 0.1
+    return pf.Colapso(1.2, 1.1, pf.NAO_EQUILIBROU, np.zeros((len(mod.malha.nos), 6)), np.zeros(len(onde)), np.where(onde, 0.01, 0.0), ((0.0, 0.0), (1.2, 0.01)))
+
+
+def test_terca_continua_mostra_a_linha_ou_um_trecho(qtbot, monkeypatch):
+    monkeypatch.setattr(pf.Modelo, "pior_colapso", _colapso_de_mentira)                # a subida da carga leva minutos na linha inteira
+    j = _abrir(qtbot, perfil="Cartola 100 × 80 × 20 × 2,00", esquema=bc.CONTINUA, vao=3.0, variavel=bc.Carga(q=2.0))
+    assert [j.trecho.itemText(i) for i in range(j.trecho.count())] == ["Linha inteira", "Vão 1", "Vão 2", "Vão 3", "Apoio 2", "Apoio 3"]
+    r = pf.verificar(j.barra_da_tela(), pf.Opcoes(finura=3))
+    assert {"1,5·Q", "1,5·Q(ímpares)", "1,5·Q(pares)", "1,5·Q(apoio 2)"} == {c.nome for c in r.combinacoes}
+    j._mostrar(r)
+    assert j.trecho.currentText().startswith("Vão")                                 # abre onde a terça escoou
+    assert np.ptp(j.vista._xyz[:, 0]) < 3.5
+    j.trecho.setCurrentIndex(0)
+    assert np.ptp(j.vista._xyz[:, 0]) == pytest.approx(9.0, abs=0.2)

@@ -205,6 +205,11 @@ def _dobrada(s: SecaoAco) -> SecaoDobrada:
     raise NaoPrevisto(f"seção {s.forma} não é formada a frio: use a NBR 8800")
 
 
+def alma_plana(s: SecaoAco) -> float:
+    """Parte plana da alma (m), também do perfil do catálogo."""
+    return _dobrada(s).alma_plana
+
+
 # --- flambagem elástica da seção -----------------------------------------------------------------------------------
 _SEM_CRITICOS: ContextVar[bool] = ContextVar("sem_criticos", default=False)
 

@@ -189,6 +189,19 @@ def test_nc_so_sai_com_as_duas_pontas_ligadas(g):
     assert x.peca is None and "eixo a eixo" in x.avisos[0]
 
 
+@pytest.mark.parametrize("nivel, sai", [(3.0, True), (0.0, False)])
+@pytest.mark.parametrize("para", [bm.ACIMA, bm.ABAIXO])
+def test_a_ponta_livre_da_marquise_nao_segura_o_nc(g, nivel, sai, para):
+    """Ligada só no pilar: a outra ponta não chega a nada, e a peça acaba nela; no nível mais baixo ela é base, e falta a placa."""
+    m = bm.BarraMetalica("MQ1", inicio=(0.0, 0.0, 3.2), fim=(0.0, -4.0, nivel), perfil=W, funcao="Barra", flecha=0.1, curva_para=para)
+    g.e.barras_metalicas.append(m)
+    fazer(g, lgm.TOPO, m, g.p1)
+    f = fb.fabricacao(g.e)
+    peca, = [x.peca for x in f.marcas if m.id in x.elementos]
+    assert peca.eixo_a_eixo is not sai
+    assert max(peca.curva.n, key=abs) > 0                                          # na folha, a curva fica para cima
+
+
 def test_a_barra_reta_volta_ao_arco(g):
     """Ida e volta: o ponto a `s` do meio e `w` do eixo na reta, posto no arco pela fórmula do círculo."""
     from estructo.aco.peca_curva import da_barra

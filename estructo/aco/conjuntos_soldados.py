@@ -222,7 +222,15 @@ class Soldado:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
         giros = {pd.PILAR: ((1, 1, 1), (1, -1, -1)), pd.VIGA: ((1, 1, 1), (-1, -1, 1))}.get(
             self.elemento, ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)))
-        self.chave, self.origem, self.R = min((self._em(g) for g in giros), key=lambda x: x[0])
+        # AS.4f: o perfil curvo se desenha com a curva para cima
+        self.chave, self.origem, self.R = min((self._em(g) for g in giros), key=lambda x: (self._para_baixo(x[2]), x[0]))
+
+    def _para_baixo(self, R) -> bool:
+        if self.partes[0].curva is None:
+            return False
+        c, _T, eixos = self.partes[0].curva
+        n = np.asarray(eixos) @ np.array([0.0, *c.n]) @ R
+        return bool(n[1 + int(np.argmax(np.abs(n[1:])))] < 0)
 
     def _em(self, giro) -> tuple:
         R = self.R * np.array(giro, float)

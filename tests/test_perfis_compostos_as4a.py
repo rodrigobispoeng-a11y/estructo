@@ -259,8 +259,8 @@ def test_cnc_corta_os_dois_perfis_soltos(nome):
     from estructo.aplicacoes import exportar_cnc as ec
     um = pf.componente(pf.perfil(nome))
     saida = ec._perfis_da(SimpleNamespace(marca="B7", peca=_conjunto(nome)))                       # noqa: SLF001
-    assert [(m, p, L) for m, p, _a, L, _c in saida] == [("B7-P1", um.nome, 2000.0)] * 2
-    pecas = [ec.cp.do_perfil(m, p, a, *c)[0] for m, p, a, _L, c in saida]
+    assert [(m, p, L) for m, p, _a, L, _c, _raio in saida] == [("B7-P1", um.nome, 2000.0)] * 2
+    pecas = [ec.cp.do_perfil(m, p, a, *c)[0] for m, p, a, _L, c, _raio in saida]
     assert all(q.comprimento == pytest.approx(2000.0) and q.massa == um.massa for q in pecas)
     assert ec._igual(*pecas)                                                                       # noqa: SLF001  (uma peça só, em dobro)
 
@@ -304,6 +304,6 @@ def test_tubo_pelos_criterios_sai_no_cnc():
     from types import SimpleNamespace
 
     from estructo.aplicacoes import exportar_cnc as ec
-    (m, p, a, _L, c), = ec._perfis_da(SimpleNamespace(marca="B7", peca=_conjunto("TR 200 × 100 × 6,30")))          # noqa: SLF001
+    (m, p, a, _L, c, _raio), = ec._perfis_da(SimpleNamespace(marca="B7", peca=_conjunto("TR 200 × 100 × 6,30")))          # noqa: SLF001
     q, avisos = ec.cp.do_perfil(m, p, a, *c)
     assert (q.codigo, q.comprimento, avisos) == ("M", pytest.approx(2000.0), []) and {k.face for k in q.contornos} == set("vouh")

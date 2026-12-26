@@ -116,7 +116,7 @@ def test_tekla_e_cnc_dizem_por_que_ficou_de_fora():
     aviso, = (a for a in edificio_para_tekla(e)["avisos"] if "curv" in a)
     assert b.nome in aviso
     linha, = (x for x in ec.linhas(e, p.criterios) if "6.435" in x.descricao or "6435" in x.descricao)
-    assert linha.avisos == [ec.CURVA] and linha.peca is None
+    assert linha.avisos == [ec.EIXO_A_EIXO] and linha.peca is None
 
 
 def test_a_volta_do_tekla_nao_traz_a_reta_de_antes():

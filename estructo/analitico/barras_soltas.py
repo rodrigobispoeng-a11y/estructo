@@ -224,6 +224,13 @@ class BarrasSoltas:
         seguros = {nos[(b.id, s)] for b in self.barras if b.funcao == bm.CORRENTE and 0.05 < abs(b.fim[2] - b.inicio[2]) / b.comprimento < 0.95 for s in self.cortes[b.id]}
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
         excentricas = EXCENTRICIDADE in g.par and g.p(EXCENTRICIDADE) >= 0.5
+        from estructo.modelo.encosto_longarinas import do_edificio
+        por_fora = do_edificio(g.ed) if excentricas else []
+        if por_fora:                                         # D-3585
+            nomes = {c.id: c.nome for c in g.ed.conjuntos_metalicos}
+            maior = max(p.face + p.altura / 2 for p in por_fora)
+            g.aviso("K2-LONGARINA-FORA", f"{', '.join(dict.fromkeys(nomes[p.macro] for p in por_fora))}: longarinas por fora dos pilares; o peso da parede "
+                    f"chega a até {f'{100 * maior:.0f}'} cm do eixo deles e dá momento no pilar (hipótese D-3585)", por_fora[0].macro)
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
             rotula_i = rotula_j = _ROTULA

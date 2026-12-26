@@ -52,6 +52,7 @@ ATE_AS_VIZINHAS, INTEIRAS = "Entre as longarinas vizinhas", "Do pé ao alto da p
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
+POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
 MANTER, TROCAR = "Manter a da macro", "Trocar pelo peso do produto"
 ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA = "De apoio a apoio", "Na horizontal da vista", "Na vertical da vista"
 
@@ -202,6 +203,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     FECHAMENTO: (
         _medida("primeira", "Primeira longarina a", 1.20, maximo=50.0, ajuda="Do pé do painel. Suba-a quando houver mureta."),
         _medida("espacamento", "Espaçamento de até", 1.80, 0.2, 10.0),
+        Parametro("encosto", "Longarinas", POR_FORA_DO_PILAR, opcoes=(POR_FORA_DO_PILAR, NO_EIXO),
+                  ajuda="Por fora: encostam na face do pilar, e a telha segue. O peso da parede passa a chegar ao pilar fora do eixo dele, o que dá "
+                        "momento no pilar."),
         Parametro("topo", "Longarina no alto do painel", False, ajuda="Ligue quando não há viga nem banzo no alto do painel."),
         _medida("vao_maximo", "Vão da longarina até", 6.0, 1.0, 30.0, ajuda="Vão maior entre pilares ganha montantes de fechamento."),
         Parametro("oitao", "Subir até a cobertura", True, ajuda="No oitão: montantes e longarinas seguem acima do painel até a viga de cobertura ou o "
@@ -816,21 +820,23 @@ def entorno(edificio) -> dict:
              for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])]
     prumos = dict.fromkeys((round(b.inicio[0], 3), round(b.inicio[1], 3)) for b in edificio.barras_metalicas      # as barras «Pilar» (D-3180)
                            if b.funcao == bm.PILAR and math.dist(b.inicio[:2], b.fim[:2]) <= PERTO)
-    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
+    from estructo.modelo import encosto_longarinas as el
+    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "secoes": el.pilares_do(edificio), "base": min((i.cota for i in edificio.instancias()), default=0.0),
             "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS],
             "aberturas": [c for c in edificio.conjuntos_metalicos if c.tipo == ABERTURA],
             "paredes": [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO]}
 
 
 def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: float = 0.0, grupos=(), aberturas=(),
-          paredes=()) -> dict[str, bm.BarraMetalica]:
+          paredes=(), secoes=()) -> dict[str, bm.BarraMetalica]:
     """Chave → barra, sem nome. Do edifício: `barras`; (x, y) dos pilares; (ponta, ponta, cota do topo, altura) das vigas; cota do nível mais
-    baixo; os ids das terças de cada macro delas; e as macros de abertura e de fechamento."""
+    baixo; os ids das terças de cada macro delas; as macros de abertura e de fechamento; e as seções dos pilares em planta."""
     v = conferir(conjunto.tipo, conjunto.parametros)
     if conjunto.tipo in SEM_BARRAS:
         return {}
     if conjunto.tipo in ENCOSTAM:
         from estructo.modelo import aberturas_metalicas as ma
+        from estructo.modelo import encosto_longarinas as el
         from estructo.modelo import macros_secundarias as ms
         minhas = set(conjunto.barras.values())
         outras = [b for b in barras if b.id not in minhas]
@@ -838,6 +844,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
             raise ConjuntoInvalido("faltam pontos")
         saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))
+        el.aplicar(conjunto, saida, paredes, barras, secoes)
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
         g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares)
@@ -1008,6 +1015,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
     causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar."""
     from estructo.modelo import comandos as cm
+    from estructo.modelo import encosto_longarinas as el
     conjunto = copy.deepcopy(conjunto)
     if conjunto.tipo in SEM_BARRAS:
         return _lancar_chapas(edificio, conjunto)
@@ -1026,10 +1034,12 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
-        # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
-        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas}
-        comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         de_antes = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), c)
+        # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
+        # AS.9e: na parede com a longarina por fora, quem dá a posição é a macro; de volta ao eixo, ela se desfaz
+        da_macro = el.manda(c, do_edificio["paredes"]) or el.manda(de_antes, edificio.conjuntos_metalicos)
+        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas and not da_macro}
+        comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
@@ -1039,7 +1049,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
-            for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
+            for campo, valor in ({} if da_macro else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
                 setattr(b, campo, valor)
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
@@ -1047,6 +1057,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             novas[chave] = b.id
         if not novas:
             raise ConjuntoInvalido("todas as barras desta macro já existem no lugar")
+        el.aplicar(c, {k: feitas[k] for k in novas}, do_edificio["paredes"], agora.values(), do_edificio["secoes"])     # com os perfis trocados à mão
         for i in meus - set(novas.values()):
             agora.pop(i, None)
         agora.update((feitas[k].id, feitas[k]) for k in novas)
@@ -1147,6 +1158,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("u", "normal") if isinstance(dados.get(k), list)}}
     if isinstance(dados.get("pontos"), list):
         dados["pontos"] = [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]
+    if dados.get("tipo") == FECHAMENTO and isinstance(dados.get("parametros"), dict):       # AS.9e: a parede de antes fica como estava
+        dados["parametros"] = {"encosto": NO_EIXO, **dados["parametros"]}
     return construir(ConjuntoMetalico, dados, "macro")
 
 

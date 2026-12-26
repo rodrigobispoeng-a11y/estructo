@@ -9,9 +9,9 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from tests.test_aberturas_met20h import JANELA, PORTAO
-from tests.test_fechamentos_as9a import L, _fechada, _parede, _telhado
+from tests.test_fechamentos_as9a import LATERAL, OITAO, L, _fechada, _parede, _telhado
 from tests.test_macros_metalicas_met20d import _por
-from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas
+from tests.test_macros_metalicas_met20e import _com_tercas
 
 ACO = 7850 * 0.0005          # kg/m² da chapa de 0,50 mm
 

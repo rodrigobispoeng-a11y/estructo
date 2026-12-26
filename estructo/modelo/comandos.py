@@ -35,6 +35,7 @@ from estructo.modelo.piscinas import Parede
 from estructo.modelo import protensao_lajes as pl
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cjm
+from estructo.modelo import encosto_longarinas as el_enc
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -3006,6 +3007,7 @@ class Historico:
             from estructo.modelo.titulos_planta import completar_diferenca
             completa = completar_diferenca(edificio, dif)   # G.18: o grupo acompanha a instância (mesma diferença)
             completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
+            completa = el_enc.completar_diferenca(edificio, completa)            # AS.9e: a longarina segue a face do pilar
             for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
                 if e.id not in estado_antes:
                     # IU.F149: o «antes» da diferença é só lido (`aplicar` copia dele): os próprios valores
@@ -3361,13 +3363,14 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     leitores = _LEITORES_TODOS
     if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
-        objs = []
+        objs = {id(b): b for b in el_enc.do_fechamento(edificio, dif)}
         for e in (*dif.alterados, *dif.apagados):
             try:
-                objs.append(localizar(edificio, e.id)[3])
+                obj = localizar(edificio, e.id)[3]
             except ComandoRecusado:
                 continue
-        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
+            objs[id(obj)] = obj
+        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs.values()]
         return listas, campos
     from estructo.modelo.documentos_sob_demanda import Pendente
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))

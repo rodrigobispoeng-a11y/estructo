@@ -14,7 +14,12 @@ from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 from tests.test_aberturas_met20h import JANELA, PORTAO
 from tests.test_macros_metalicas_met20d import H, _galpao, _por
-from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas
+from tests.test_macros_metalicas_met20e import LATERAL as DA_LATERAL
+from tests.test_macros_metalicas_met20e import OITAO as DO_OITAO
+from tests.test_macros_metalicas_met20e import _com_tercas
+
+# as contas daqui são com a longarina no eixo dos pilares; por fora deles, `test_encosto_as9e`
+LATERAL, OITAO = ({**x, "encosto": cj.NO_EIXO} for x in (DA_LATERAL, DO_OITAO))
 
 L = 6 * math.sqrt(1.01)
 PLANTA = [(0.0, 0.0, H), (12.0, 0.0, H), (12.0, 5.0, H), (0.0, 5.0, H)]

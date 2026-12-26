@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import encosto_longarinas as el
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import arremates_fechamento as ar
 from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escalar, _soma, _unitario
@@ -232,7 +233,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     for a in aguas:
         for ponta, lado in ((a[0], 0), (a[-1], 1)):
             de_cima.setdefault(ponta, []).append((lado, _rumo(linhas, a, lado)))
-    faces = []
+    paredes, faces = el.do_edificio(edificio), []
     for n, agua in enumerate(aguas, 1):
         caminho = [_soma((0.0, 0.0, linhas[i][1]), (linhas[i][0], w)) for i in agua]
         trechos = [_unitario([y - x for x, y in zip(p, q)]) for p, q in zip(caminho, caminho[1:])]
@@ -242,6 +243,16 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             ss.append(ss[-1] + math.dist(p, q))
         livre = [not _encontra(de_cima, agua[0], 0), not _encontra(de_cima, agua[-1], 1)]
         passa = [v["inferior"] if livre[0] else 0.0, v["superior"] if livre[1] else 0.0]
+        t_meio = sum(x for par in linhas[agua[0]][2] for x in par) / (2 * len(linhas[agua[0]][2]))
+        for i in (0, 1):                                     # AS.9e: a telha passa da face das longarinas por fora do pilar
+            if livre[i] and paredes:
+                para_la = -1.0 if linhas[agua[0]][0] < linhas[agua[-1]][0] else 1.0
+                d = el.saliencia(paredes, _soma((0.0, 0.0, 0.0), (t_meio, u), (linhas[agua[-i]][0], w)), tuple(para_la * (1 - 2 * i) * x for x in w))
+                passa[i] += max(0.0, d or 0.0) / max(0.2, math.hypot(*trechos[-i][:2]))
+
+        def lateral(t: float, s: float, sinal: float) -> float:
+            d = el.saliencia(paredes, _soma((0.0, 0.0, 0.0), (t, u), (s, w)), tuple(sinal * x for x in u))
+            return v["lateral"] + max(0.0, d or 0.0)
         for curta in curtas:                                 # a cumeeira entre duas terças: metade para cada água
             for ponta, i in ((agua[0], 0), (agua[-1], 1)):
                 if ponta in curta:
@@ -250,10 +261,12 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         caixas, larguras, bordas = [], [], []
         for k, (i, j) in enumerate(zip(agua, agua[1:])):
             comuns = [(max(a, x), min(b, y)) for a, b in _unir(linhas[i][2]) for x, y in _unir(linhas[j][2]) if min(b, y) - max(a, x) > NA_LINHA]
-            larguras.append(sum(b - a + 2 * v["lateral"] for a, b in comuns))
+            meio = (linhas[i][0] + linhas[j][0]) / 2
+            comuns = [(a - lateral(a, meio, -1.0), b + lateral(b, meio, 1.0)) for a, b in comuns]
+            larguras.append(sum(b - a for a, b in comuns))
             de, ate = ss[k] - (passa[0] if k == 0 else 0.0), ss[k + 1] + (passa[1] if k + 2 == len(agua) else 0.0)
-            caixas += [box(a - v["lateral"], de, b + v["lateral"], ate) for a, b in comuns]
-            for t, sinal in ((x, s) for a, b in comuns for x, s in ((a - v["lateral"], -1.0), (b + v["lateral"], 1.0))):
+            caixas += [box(a, de, b, ate) for a, b in comuns]
+            for t, sinal in ((x, s) for a, b in comuns for x, s in ((a, -1.0), (b, 1.0))):
                 antes = next((x for x in bordas if x[2] == sinal and abs(x[1] - t) + abs(x[4] - de) < 1e-4), None)
                 if antes is not None:                        # a mesma borda, no trecho de cima
                     antes[4] = ate
@@ -272,7 +285,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             arremates["Cumeeira"] = larguras[-1] / 2         # a outra metade é da água vizinha
         if alto:
             tangente = abs(trechos[-1][2]) / max(1e-9, math.hypot(*trechos[-1][:2]))
-            bordas += [[alto, a - v["lateral"], b + v["lateral"], ate, tangente] for a, b in comuns]
+            bordas += [[alto, a, b, ate, tangente] for a, b in comuns]
         if not livre[0]:
             arremates["Calha"] /= 2
         pav = bm.pavimento_da_cota(edificio, max(linhas[i][1] for i in agua))
@@ -308,7 +321,9 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
     if not macros:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     por_id, abertos = {b.id: b for b in longarinas}, vaos(edificio.conjuntos_metalicos)
-    centro = [sum(getattr(p, k) for p in edificio.pilares) / len(edificio.pilares) for k in "xy"] if edificio.pilares else None
+    centro = el.centro_de([*((p.x, p.y) for p in edificio.pilares),
+                           *dict.fromkeys(tuple(round(x, 3) for x in b.inicio[:2]) for b in edificio.barras_metalicas if b.funcao == bm.PILAR)])
+    planos, por_dentro = el.do_edificio(edificio), v["lado"] == cj.POR_DENTRO
     faces = []
     for m in macros:
         a, b, _topo_b, topo_a = m.pontos
@@ -316,19 +331,31 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
         u, largura, topo = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2]), topo_a[2]
         for r, desvio in cj._repeticoes(vm, m.normal):  # noqa: SLF001
             pe, n = _soma(a, (1.0, desvio)), (-u[1], u[0], 0.0)
-            meio = _soma(pe, (largura / 2, u))
-            fora = _escalar(n, (meio[0] - centro[0], meio[1] - centro[1], 0.0)) if centro else 1.0
-            n = n if (fora >= 0) == (v["lado"] == cj.POR_FORA) else tuple(-x + 0.0 for x in n)
+            n = el.para_fora(n, _soma(pe, (largura / 2, u)), centro)
+            n = tuple(-x + 0.0 for x in n) if por_dentro else n
             minhas = [por_id[i] for k, i in m.barras.items() if k.startswith(r) and i in por_id]
             if not minhas:
                 continue
             trechos = _unir(sorted((_escalar([p - q for p, q in zip(x, pe)], u) for x in (b.inicio, b.fim))) for b in minhas)
-            alto = [box(-v["lateral"], pe[2] - v["inferior"], largura + v["lateral"], topo + v["superior"])]
+            # a face das longarinas, medida da linha para o lado da telha
+            afastamento = max(_escalar(bm.deslocamento(b), n) + _altura_do_perfil(b) / 2 for b in minhas if abs(b.inicio[2] - b.fim[2]) <= PERTO)
+            plano, sobras = next((p for p in planos if p.macro == m.id and p.r == r), None), []
+            for k, x in enumerate((0.0, largura)):           # AS.9e: no canto, até a face das longarinas da outra parede
+                d = el.saliencia(planos, _soma(pe, (x, u)), tuple((2 * k - 1) * q for q in u), por_dentro)
+                sobras.append(v["lateral"] + (plano.pontas[k] if plano and not por_dentro else 0.0) if d is None else d)
+            esq, dir_ = sobras
+            alto = [box(-esq, pe[2] - v["inferior"], largura + dir_, topo + v["superior"])]
             for b in edificio.barras_metalicas if vm["oitao"] else ():
                 if b.funcao not in ("Viga de cobertura", "Banzo"):
                     continue
                 p, q = sorted(((_escalar(w, u), x[2], _escalar(w, n)) for x in (b.inicio, b.fim) for w in ([i - j for i, j in zip(x, pe)],)))
                 if max(abs(p[2]), abs(q[2])) <= NA_LINHA and q[0] - p[0] > NA_LINHA and max(p[1], q[1]) >= topo - NA_LINHA:
+                    # no canto, a telha que passa da viga acompanha a inclinação dela
+                    cai = (q[1] - p[1]) / (q[0] - p[0])
+                    if p[0] <= NA_LINHA and esq > v["lateral"]:
+                        p = (-esq, p[1] - cai * (esq + p[0]))
+                    if q[0] >= largura - NA_LINHA and dir_ > v["lateral"]:
+                        q = (largura + dir_, q[1] + cai * (largura + dir_ - q[0]))
                     alto.append(Polygon([(p[0], topo - PERTO), (q[0], topo - PERTO), (q[0], max(topo, q[1]) + v["superior"]),
                                          (p[0], max(topo, p[1]) + v["superior"])]).buffer(0))
             for b in edificio.barras_metalicas if v["beiral"] else ():
@@ -336,9 +363,9 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                     continue
                 p, q = sorted(((_escalar(w, u), x[2], _escalar(w, n)) for x in (b.inicio, b.fim) for w in ([i - j for i, j in zip(x, pe)],)))
                 if max(abs(p[2]), abs(q[2])) <= DO_BEIRAL and abs(p[1] - q[1]) <= NA_LINHA < q[0] - p[0] and p[1] > topo + v["superior"]:
-                    x0, x1 = (x - v["lateral"] if x <= NA_LINHA else x + v["lateral"] if x >= largura - NA_LINHA else x for x in (p[0], q[0]))
+                    x0, x1 = (x - esq if x <= NA_LINHA else x + dir_ if x >= largura - NA_LINHA else x for x in (p[0], q[0]))
                     alto.append(box(x0, topo - PERTO, x1, p[1]))
-            faixas = unary_union([box(x0 - (v["lateral"] if x0 <= NA_LINHA else 0.0), -1e4, x1 + (v["lateral"] if x1 >= largura - NA_LINHA else 0.0), 1e4)
+            faixas = unary_union([box(x0 - (esq if x0 <= NA_LINHA else 0.0), -1e4, x1 + (dir_ if x1 >= largura - NA_LINHA else 0.0), 1e4)
                                   for x0, x1 in trechos])
             cheia = unary_union(alto).intersection(faixas)
             buracos = [(x, vao) for vao in abertos if (x := na_parede(vao, pe, u, largura))]
@@ -352,14 +379,14 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                     vaos_na_telha.append((*x, z0, z1, vao.z0 <= max(pe[2], pe_da_telha) + NA_LINHA))
             arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x in vaos_na_telha if x[4]), "Cantos": 0.0}
             cantos = []
-            for x, y, sinal in ((x0, -v["lateral"], -1.0), (x1, largura + v["lateral"], 1.0)):
+            for x, y, sinal in ((x0, -esq, -1.0), (x1, largura + dir_, 1.0)):
                 if abs(x - y) <= PERTO:
                     _a, z0, _b, z1 = regiao.intersection(box(x - NO_CANTO, -1e4, x + NO_CANTO, 1e4)).bounds
                     cantos.append((x, sinal, _soma(pe, (0.0 if sinal < 0 else largura, u))[:2], z0, z1))
             if vaos_na_telha:
                 arremates["Contorno das aberturas"] = sum(2 * (b - a) + (q - p) * (1 if no_pe else 2) for p, q, a, b, no_pe in vaos_na_telha)
             base = (pe[0], pe[1], 0.0)
-            faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], _altura_do_perfil(minhas[0]) / 2, u, regiao,
+            faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], afastamento, u, regiao,
                                _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo), cantos=cantos,
                                vaos=vaos_na_telha))
     if not faces:

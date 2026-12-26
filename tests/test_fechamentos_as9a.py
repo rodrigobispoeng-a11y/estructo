@@ -3,6 +3,7 @@
 Oráculos à mão. Galpão de 12 × 15 m, pórticos a cada 5 m, tesouras de 10 % com terças nos nós. Cada água tem L = 6·√(1 + 0,10²) = 6,02993 m. A telha
 passa 0,10 m do beiral e das pontas das terças: 6,12993 × 15,20 m por água. Com 0,980 m de largura útil, 15,20/0,98 = 15,51: 16 chapas por água, 15
 inteiras e uma de 15,20 − 15 × 0,98 = 0,50 m."""
+import copy
 import math
 
 import pytest
@@ -12,7 +13,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 from tests.test_aberturas_met20h import JANELA, PORTAO
-from tests.test_macros_metalicas_met20d import H, _por
+from tests.test_macros_metalicas_met20d import H, _galpao, _por
 from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas
 
 L = 6 * math.sqrt(1.01)
@@ -300,6 +301,51 @@ def test_arquivo_guarda_a_macro():
     p, _e, _t, telha = _telhado()
     volta = de_dicionario(para_dicionario(p))
     assert next(c for c in volta.edificios[0].conjuntos_metalicos if c.tipo == cj.COBRIR) == telha
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("comprimento, recobrimento", [(0.1, 0.15), (1.0, 1.0), (1.2, 1.0), (0.01, 0.0)])
+def test_chapa_curta_e_recusada_sem_travar(comprimento, recobrimento):
+    _p, e, _t, telha = _telhado()
+    telha.parametros.update(comprimento=comprimento, recobrimento=recobrimento)
+    with pytest.raises(cj.ConjuntoInvalido, match="dobro do recobrimento"):
+        fc.paginar(e, telha)
+
+
+def test_trocar_o_peso_guarda_o_perfil_mudado_a_mao():
+    _p, e, *_ = _com_tercas()
+    tercas = [b for b in e.barras_metalicas if b.funcao == "Terça"]
+    antes = {b.id: b.carga_permanente for b in tercas}
+    for b in tercas:
+        b.perfil = "W 200 × 15,0"
+    _por(e, cj.COBRIR, base=[tercas[0].id], carga=cj.TROCAR)
+    depois = [b for b in e.barras_metalicas if b.funcao == "Terça"]
+    assert {b.perfil for b in depois} == {"W 200 × 15,0"} and {b.id for b in depois} == set(antes)
+    # 4,81 kg/m² × 9,80665 / 1000 = 0,0472 kN/m² no lugar de 0,10
+    assert all(b.carga_permanente == pytest.approx(antes[b.id] * 0.472, rel=2e-3) for b in depois)
+
+
+def test_trocar_o_peso_chega_a_verga_e_ao_peitoril():
+    """Painel de 32 kg/m² (0,3138 kN/m²) no lugar de 0,06: a parcela de telha da verga sobe na mesma proporção, 5,23 vezes; o peitoril sobe."""
+    painel = _produto("Painel Wall 1,20 × 2,50 m", "40 mm")
+    _p, e, _f, telha = _parede(aberturas=((JANELA, {}),), produto=painel)
+
+    def cargas():
+        return [next(b.carga_permanente for b in e.barras_metalicas if b.nome == n) for n in ("AB1-V", "AB1-P")]
+    verga, peitoril = cargas()
+    assert any("AB1 tem" in a for a in fc.paginar(e, telha).avisos)
+    telha = copy.deepcopy(telha)
+    telha.parametros["carga"] = cj.TROCAR
+    cm.aplicar(e, cj.lancar(e, telha))
+    peso = fc.paginar(e, telha).peso
+    assert cargas()[0] == pytest.approx(verga * peso / 0.06, rel=5e-3) and cargas()[1] > peitoril
+    assert not any("pesa" in a for a in fc.paginar(e, telha).avisos)
+
+
+def test_area_sem_vigas_avisa():
+    _p, e = _galpao()
+    c = _por(e, cj.AREA, [(1.0, 1.0, 3.0), (6.0, 1.0, 3.0), (6.0, 4.0, 3.0), (1.0, 4.0, 3.0)], normal=(0.0, 0.0, 1.0))
+    assert any("Faltam vigas" in a for a in fc.paginar(e, c).avisos)
 
 
 # --- telas ----------------------------------------------------------------------------------------------------------

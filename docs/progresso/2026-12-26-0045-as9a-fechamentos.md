@@ -6,3 +6,5 @@
 - Oráculos: contas à mão de área, número de chapas, peso e volume no próprio teste.
 - O núcleo em Rust mudou uma linha (a chapa não recorta nem é recortada): recompilar no notebook ao atualizar.
 - Fila: AS.9b (prancha e lista na emissão), AS.9c (aberturas na cobertura, arremates no 3D, fixadores) e a laje mista.
+- Revisão independente: reprovou a chapa mais curta que a emenda, que travava a tela, e a troca do peso, que refazia o perfil das terças e não chegava à
+  verga e ao peitoril das aberturas. Corrigidos, com testes.

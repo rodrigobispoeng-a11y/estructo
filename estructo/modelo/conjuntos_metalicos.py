@@ -1086,7 +1086,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
 
 
 def _lancar_chapas(edificio, conjunto: ConjuntoMetalico):
-    """AS.9a: a telha ou o painel não cria barras. Com «Trocar pelo peso do produto», refaz as terças ou o fechamento com a carga nova."""
+    """AS.9a: a telha ou o painel não cria barras. Com «Trocar pelo peso do produto», as barras das terças, ou da parede e das aberturas dela,
+    recebem só a carga nova: perfil, posição e o mais mudado à mão ficam."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import fechamentos as fc
     try:
@@ -1097,11 +1098,20 @@ def _lancar_chapas(edificio, conjunto: ConjuntoMetalico):
     novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
     depois = copy.deepcopy(edificio)
     if conjunto.parametros.get("carga") == TROCAR:
-        for m in fc.macros_de_apoio(edificio, conjunto):
-            if {**padroes(m.tipo), **m.parametros}["permanente"] != peso:
-                m = copy.deepcopy(m)
-                m.parametros["permanente"] = peso
-                cm.aplicar(depois, lancar(depois, m, manter_perfis=m.tipo == FECHAMENTO))
+        trocar = [m for m in fc.macros_com_peso(edificio, conjunto) if {**padroes(m.tipo), **m.parametros}["permanente"] != peso]
+        refeito = copy.deepcopy(edificio) if trocar else depois
+        for m in trocar:
+            m = copy.deepcopy(next(c for c in refeito.conjuntos_metalicos if c.id == m.id))
+            m.parametros["permanente"] = peso
+            cm.aplicar(refeito, lancar(refeito, m, manter_perfis=True))
+        cargas = {b.id: b.carga_permanente for b in refeito.barras_metalicas}
+        minhas = {i for m in trocar for i in m.barras.values()}
+        for b in depois.barras_metalicas:
+            if b.id in minhas:
+                b.carga_permanente = cargas.get(b.id, b.carga_permanente)
+        for c in depois.conjuntos_metalicos:
+            if any(c.id == m.id for m in trocar):
+                c.parametros["permanente"] = peso
     lista = depois.conjuntos_metalicos
     if novo:
         lista.append(conjunto)

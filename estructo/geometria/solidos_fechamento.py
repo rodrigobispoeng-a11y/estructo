@@ -40,12 +40,13 @@ def de_fechamentos(edificio, somente=None) -> dict[str, list[SolidoMalha]]:
 def afetados(edificio, diferenca) -> set[str]:
     """As macros de chapa que a diferença pode mudar: a da barra em que se apoiam, e todas quando muda uma macro (terças, parede, porta)."""
     from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo import fechamentos as fc
     macros = [c for c in edificio.conjuntos_metalicos if c.tipo in cj.SEM_BARRAS]
     entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados) if macros else ()
     if any(e.tipo == "ConjuntoMetalico" for e in entradas):
         return {c.id for c in macros}
     ids = {e.id for e in entradas if e.tipo in ("BarraMetalica", "Pilar")}
-    return {c.id for c in macros if ids.intersection(c.base)} if ids else set()
+    return {c.id for c in macros if ids.intersection((*c.base, *(i for m in fc.macros_de_apoio(edificio, c) for i in m.barras.values())))} if ids else set()
 
 
 def _chapa(c, p, chapa, numero: int) -> ChapaNaVista:

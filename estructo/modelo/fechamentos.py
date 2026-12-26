@@ -18,6 +18,7 @@ from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escala
 
 NA_LINHA = 0.05              # m
 DO_BEIRAL = 0.60             # m: a terça até aqui da parede é a do beiral dela
+MENOR_CHAPA = 0.30           # m
 NO_CANTO = 0.01              # m: faixa em que se mede a altura do canto
 SEM_AREA = 1e-3              # m²: resto menor que isto não é chapa
 MAXIMO_DE_CHAPAS = 20000
@@ -111,6 +112,8 @@ def _cortar(k: int, face: Face, v: dict, produto: pr.Produto) -> list[Chapa]:
     from shapely.prepared import prep
     t0, s0, t1, s1 = face.regiao.bounds
     maximo = min(v["comprimento"] or produto.comprimento, produto.comprimento)
+    if maximo < max(MENOR_CHAPA, 2 * v["recobrimento"] if not produto.em_placas else 0.0) - 1e-9:      # a chapa tem de andar além da emenda
+        raise ConjuntoInvalido("o comprimento da chapa tem de passar de 30 cm e do dobro do recobrimento")
     if produto.em_placas:
         linhas = [[(s0 + (i - meia / 2) * maximo, s0 + (i + 1 - meia / 2) * maximo) for i in range(math.ceil((s1 - s0) / maximo - 1e-6) + meia)]
                   for meia in ((0, 1) if v["amarrar"] else (0,))]
@@ -163,6 +166,15 @@ def macros_de_apoio(edificio, conjunto) -> list:
     """As macros de terças ou de fechamento em que a telha se apoia."""
     onde = {cj.COBRIR: (cj.TERCAS, "Terça"), cj.REVESTIR: (cj.FECHAMENTO, bm.LONGARINA)}.get(conjunto.tipo)
     return _das_mesmas_macros(edificio, conjunto.base, *onde)[1] if onde else []
+
+
+def macros_com_peso(edificio, conjunto) -> list:
+    """As macros que levam o peso da telha às barras: as de apoio e as portas e janelas da parede, que o dão à verga e ao peitoril."""
+    from estructo.modelo import aberturas_metalicas as ma
+    macros = macros_de_apoio(edificio, conjunto)
+    if conjunto.tipo != cj.REVESTIR:
+        return macros
+    return macros + [x for x in edificio.conjuntos_metalicos if x.tipo == cj.ABERTURA and any(ma.na_macro(m, vao) for vao in ma.vaos([x]) for m in macros)]
 
 
 def _unir(intervalos) -> list[tuple[float, float]]:
@@ -395,6 +407,8 @@ def paginar(edificio, conjunto) -> Paginacao:
 def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     from estructo.unidades import formatar_numero as num
     saida = []
+    if conjunto.tipo == cj.AREA and any(len(f.apoios) < 2 for f in p.faces):
+        saida.append("Faltam vigas ou barras sob as chapas nesta área.")
     if p.variante.apoio and p.apoio > p.variante.apoio + 0.01:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
     if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):
@@ -402,7 +416,7 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     if p.produto.laje_minima and v["laje"] < p.produto.laje_minima - 1e-6:
         saida.append(f"A laje com {p.produto.nome} tem {num(100 * p.produto.laje_minima, 0)} cm ou mais.")
     if v.get("carga", cj.MANTER) == cj.MANTER:
-        for m in macros_de_apoio(edificio, conjunto):
+        for m in macros_com_peso(edificio, conjunto):
             q = {**cj.padroes(m.tipo), **m.parametros}["permanente"]
             if p.peso > q + 5e-4:
                 saida.append(f"O produto pesa {num(p.peso, 3)} kN/m² e {m.nome} tem {num(q, 3)} kN/m² de telha. Troque a carga ou o produto.")

@@ -880,3 +880,46 @@ def test_a_emenda_da_terca_nao_e_ponta_de_balanco(emenda):
     vizinhas = [((20.0, 0.0, Z), (20.0, 5.0, Z)), ((12.0, 5.0, Z), (20.0, 5.0, Z))]
     inteira, partida = _piores_da_linha([(0.0, 20.0), (0.0, emenda, 20.0)], (), vizinhas, perfil="W 200 × 46,1", funcao="Terça", carga_variavel=2.0)
     assert (partida.solicitante, partida.resistente) == pytest.approx((inteira.solicitante, inteira.resistente), rel=0.03)
+
+
+@pytest.mark.parametrize("no_meio, livre", [(None, 40 ** 0.5), ("Corrente", 40 ** 0.5), ("Mão-francesa", 40 ** 0.5), ("Contraventamento", 10 ** 0.5)])
+@pytest.mark.parametrize("funcao", ["Contraventamento", "Tirante"])
+def test_diagonal_emendada_so_encurta_com_quem_a_segura(funcao, no_meio, livre):
+    """Diagonal de 6 × 2 m em duas barras: a corrente e a mão-francesa na emenda não a seguram."""
+    p, e = _galpao()
+    meio = (3.0, 0.0, 1.0)
+    bs = [_barra(e, u, v, perfil="W 150 × 13,0", funcao=funcao) for u, v in (((0.0, 0.0, 0.0), meio), (meio, (6.0, 0.0, 2.0)))]
+    if no_meio:
+        _barra(e, meio, (3.0, 1.0, 1.0), funcao=no_meio)
+    r = _verificar(p, e)
+    assert [lk for b in bs for q in _de(r, b) for lk in q.flambagem] == pytest.approx([livre] * 4)
+
+
+@pytest.mark.parametrize("emenda, cargas_em", [(12.5, (13.0, 16.0)), (14.0, (13.0, 15.0, 16.0)), (14.5, (13.0, 14.5, 16.0))])
+def test_beiral_da_terca_emendada_com_pecas_no_caminho(emenda, cargas_em):
+    """Beiral de x = 12 a 16 com peças que ligam duas terças, no caminho e na ponta: a pior flecha é a da terça inteira."""
+    piores = []
+    for pontos in ((6.0, 16.0), (6.0, emenda, 16.0)):
+        p, e = _galpao()
+        bs = [_barra(e, (a, y, Z), (b, y, Z), funcao="Terça", perfil="W 200 × 46,1", carga_variavel=6.0)
+              for y in (0.0, 5.0) for a, b in zip(pontos, pontos[1:])]
+        for x in cargas_em:
+            _barra(e, (x, 0.0, Z), (x, 5.0, Z))
+        r = _verificar(p, e)
+        piores.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
+    assert piores[0].resistente == pytest.approx(8000 / 250)
+    assert (piores[1].solicitante, piores[1].resistente) == pytest.approx((piores[0].solicitante, piores[0].resistente), rel=0.01)
+
+
+def test_o_balanco_ate_a_rotula_da_terca_se_mede():
+    """Terça de x = 0 a 14, articulada no fim com a que segue até x = 20, numa testeira que só liga terças: vale o balanço de 2 m até a rótula."""
+    from estructo.modelo import nos_metalicos as nm
+    p, e = _galpao()
+    terca = dict(funcao="Terça", perfil="W 200 × 46,1", carga_variavel=10.0)
+    b = _barra(e, (0.0, 0.0, Z), (14.0, 0.0, Z), articulada_fim=True, **terca)
+    _barra(e, (14.0, 0.0, Z), (20.0, 0.0, Z), articulada_inicio=True, **terca)
+    _barra(e, (0.0, 5.0, Z), (14.0, 5.0, Z), **terca)
+    e.nos_metalicos.append(nm.NoMetalico("N20", ponto=(20.0, 0.0, Z), vinculo=nm.OUTRO, restricoes=(True, True, True, False, False, False)))
+    _barra(e, (14.0, 0.0, Z), (14.0, 5.0, Z))
+    r = _verificar(p, e)
+    assert any(_v(q, "Flecha").resistente == pytest.approx(4000 / 250) for q in _de(r, b))

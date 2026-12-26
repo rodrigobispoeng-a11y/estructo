@@ -11,5 +11,5 @@
   A quinta, também liberada por ele, achou a emenda sobre nó preso só na vertical, a emenda no balanço com peça na ponta e o X partido no cruzamento;
   corrigidos, com teste.
 - Já com o MET.20r e o MET.20s dentro: a emendada que passa por cima de pilares mede cada vão entre eles.
-
-AGUARDA VALIDAÇÃO: como liberar o MET.20q depois da quinta revisão.
+- A sexta revisão achou a corrente que encurtava o contraventamento emendado e o balanço da terça emendada sem medir, com rótula ou com peças no
+  caminho; corrigidos, com teste. `tools/bench/sortear_emendadas.py` compara a inteira com a partida.

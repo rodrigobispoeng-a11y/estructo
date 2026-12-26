@@ -980,6 +980,12 @@ def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima:
 
 
 @lru_cache(maxsize=4096)
+def _m0_dobrado(s: SecaoAco, aco: Aco) -> float:
+    """kN·m: o momento de início de escoamento da seção efetiva (NBR 14762, 9.8.2.1), que a 9.8.4 junta com o cortante; o menor dos dois lados."""
+    return min(dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)[do.ESCOAMENTO] for k in (1.0, -1.0))
+
+
+@lru_cache(maxsize=4096)
 def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
     """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
     divide pelas ligações intermediárias."""
@@ -1109,9 +1115,11 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                     pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
-        soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2
+        m0 = _m0_dobrado(s, aco)
+        soma = (mxa / m0) ** 2 + (np.abs(vy) / rd.rd) ** 2
         c, k = np.unravel_index(soma.argmax(), soma.shape)
-        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4")
+        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4",
+                 (ba.Passo("M0,rd", m0, "kN·m", "9.8.2.1"), ba.Passo("Msd/M0,rd", float(mxa[c, k]) / m0), ba.Passo("Vsd/Vrd", float(abs(vy[c, k])) / rd.rd)))
     if (axial.max() > 1e-6) or (tem_mx and tem_my):
         momentos = razao_x + razao_y
         # 14762 (9.9.1) é a soma direta; 8800, 5.5.1.2

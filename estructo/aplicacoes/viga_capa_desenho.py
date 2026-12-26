@@ -141,7 +141,7 @@ class _Desenho(vd._Viga):
                 d.circulo(vd.N_PONTOS, (px, py), vd.R_PONTO)
                 self._ponto(px, py)
             camadas.setdefault(round(y, 3), []).append((px, py, phi, n))
-        xr, anterior = q(direita, 0.0)[0], None
+        xr, anterior, chamada = q(direita, 0.0)[0], None, 1.0
         for _y, pontos in sorted(camadas.items(), reverse=True):
             px, py = max(p[:2] for p in pontos)
             yt = py if anterior is None else min(py, anterior - vd.T_ROT_CORTE - 0.06)
@@ -151,6 +151,7 @@ class _Desenho(vd._Viga):
                 iguais = [p for p in pontos if p[3] == n]
                 palavras += (["+"] if palavras else []) + [str(len(iguais)), f"N{n}", f"ø {texto_bitola(iguais[0][2])}"]
             d.linha(vd.N_COTA_PONTA, (px, py), (xr + vd.ROT_CORTE_DX - 0.09, yt))
+            chamada = max(chamada, pdt.largura(" ".join(palavras), vd.T_ROT_CORTE))
             d.palavras(vd.N_TEXTOS_ARMACAO, palavras, (xr + vd.ROT_CORTE_DX, yt - vd.ROT_CORTE_BASE), vd.T_ROT_CORTE)
         meio, texto = q((u0 + u1) / 2.0, base + self.capa.h_peca / 2.0), pdt.largura("Peça")
         cabe = texto + 0.2 <= (alma - 2.0 * c) * k                 # na alma estreita, o nome vai ao lado dela
@@ -158,7 +159,7 @@ class _Desenho(vd._Viga):
         cantos = [q(esquerda, base + v)[1] for v in (0.0, self.capa.h_peca, topo)]
         for ya, yb, valor in ((cantos[0], cantos[1], self.capa.h_peca), (cantos[1], cantos[2], topo - self.capa.h_peca)):
             d.cota((x0, ya), (x0, yb), (-1.0, 0.0), vd._cm(valor * 100.0), nivel=vd.N_COTAS, fora="a" if ya == cantos[0] else "b")
-        return xr + vd.ROT_CORTE_DX + 1.0, cantos[0]
+        return xr + vd.ROT_CORTE_DX + chamada, cantos[0]
 
     def _ponto(self, x: float, y: float) -> None:
         r, cantos = vd.R_PONTO, [math.radians(45.0 * i) for i in range(8)]

@@ -5,6 +5,8 @@ import copy
 import math
 
 import numpy as np
+from types import SimpleNamespace
+
 import pytest
 
 from estructo.aco import fabricacao as fb
@@ -571,18 +573,27 @@ def test_ligacoes_na_verificacao_e_na_central():
     degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
     assert {"Parafuso do degrau", "Solda do degrau", "Pressão no furo do degrau"} <= {v.nome for v in degrau.verificacoes}
     montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    # soldado direto no U 8", a mesa não atende: vai à Central como erro
-    assert montante.verificacoes[0].nome == "Flexão da mesa do apoio" and not montante.ok
+    # soldado direto no U 8", a mesa e a alma não atendem: vai à Central como erro
+    piores = {v.nome for v in montante.verificacoes if v.aproveitamento > 1.0}
+    assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
-    assert any("flexão da mesa do apoio" in x for x in textos)
-    assert any("placa do pé" in x and c.nome in x for x in textos) and any("torção" in x and g.nome in x for x in textos)
+    assert any(f"{g.nome}-M" in x and " %" in x for x in textos)
+    # o pé e o topo saem do pórtico: só a força do corrimão dentro da escada fica sem verificação
+    assert ["pela escada" in x for x in textos if "sem verificação" in x] == [True]
+    pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
+    assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
+    # a chapa não tem comprimento de barra: um traço no quadro e nada na página dela
+    ctx = SimpleNamespace(projeto=p, edificio=e, resultado=SimpleNamespace(metalicas=r))
+    assert f"{c.nome}-topo" in relatorio.pagina(ctx) and "0,00 m" not in relatorio.pagina_do_elemento(ctx, pontas[f"{c.nome}-topo"].elemento_id)
+    # nesta escada de 10 m a força do corrimão de lado passa da chapa do topo; o resto do pé e do topo atende
+    assert [(n, v.nome) for n, x in pontas.items() for v in x.verificacoes if v.aproveitamento > 1.0] == [(f"{c.nome}-topo", "Flexão da chapa do topo")]
     # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    pior = next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes[0]
-    assert pior.nome == "Flexão da mesa do apoio" and pior.aproveitamento > 1.2
+    mesa = next(v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Flexão da mesa do apoio")
+    assert mesa.aproveitamento > 1.2
     m = copy.deepcopy(m)
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
     cm.aplicar(e, cj.lancar(e, m))

@@ -1026,10 +1026,23 @@ class Verificador:
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))),
                                 avisos=tuple(notas))
 
+    def da_peca(self, elemento_id: str) -> list[int]:
+        return [k for k, p in enumerate(self.pecas) if p.elemento.id == elemento_id]
+
+    def no_apoio(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:
+        """(combinações, combinação × (x, y, z) globais, kN) da força da barra sobre o que a segura numa ponta (AS.5c)."""
+        ks = self.da_peca(elemento_id)
+        if not ks:
+            return None
+        k = ks[-1 if fim else 0]
+        barra = self.pecas[k].barras[-1 if fim else 0]
+        f = self._esforcos(k)[:, -1 if fim else 0, :3] @ np.array(self._juncoes.eixos[barra.id], float)
+        return self._nomes_da(k), -f if fim else f
+
     def resultado(self) -> ResultadoMetalicas:
         from estructo.aco import escadas                                                    # AS.5: fora do pórtico
         locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
-                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos)
+                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos, self)
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
                                   + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, self.avisos)
 

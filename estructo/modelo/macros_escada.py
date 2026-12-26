@@ -269,6 +269,7 @@ def escada(c, v: dict, edificio=None) -> _Barras:
     from estructo.modelo.ligacoes_modelo import LigacaoInvalida
     s, saida = resolver(c, v, edificio), _Barras()
     saida.feito, saida.resumo = Feito(), s.resumo
+    saida.feito.de_fora = {s.apoio.id} if s.apoio is not None and s.apoio.aco else set()                   # a chapa do topo se solda na viga
     try:
         _montar(s, v, saida)
     except LigacaoInvalida as erro:

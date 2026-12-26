@@ -161,7 +161,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
 - [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
   com ok visual
-- [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
+- [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
+- [ ] AS.5d Escada metálica: a força do corrimão por dentro da escada, conferida por modelo de cascas (D-3639); torção na viga em balanço; chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 

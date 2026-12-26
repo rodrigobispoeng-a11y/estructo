@@ -100,7 +100,7 @@ def pagina(ctx) -> str:
         linhas, com_local = [], any(p.local for p in lista)
         for p in sorted(lista, key=_ordem):
             v = p.verificacoes[0] if p.verificacoes else None
-            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
+            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento or math.nan),
                            escape(v.nome + (f" ({v.modo.lower()})" if v.modo and not v.nome.startswith("Flecha") else "")) if v else escape(p.motivo or "Sem esforço"),
                            _aproveitamento(v), _situacao(p)])
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
@@ -117,7 +117,7 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
-        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as do degrau e as da base do montante do guarda-corpo."))
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as da escada e do guarda-corpo."))
     return rr._pagina("".join(corpo))
 
 
@@ -126,7 +126,7 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
           "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
-          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos"}
+          "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
@@ -147,7 +147,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     corpo = [f"<h1>{nome}</h1>"]
     for p in sorted(lista, key=lambda p: p.nome):
         corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}. {_situacao(p)}</p>"]
+                  f"<p class='sub'>{f'L = {_n(p.comprimento)} m' if p.comprimento else ''}{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}{'. ' if p.comprimento else ''}{_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

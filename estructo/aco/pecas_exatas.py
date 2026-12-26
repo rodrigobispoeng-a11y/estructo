@@ -371,6 +371,7 @@ class Exata:
     funcao: str = ""
     eixo_a_eixo: bool = False
     soldas: tuple = ()                               # MET.25: [conjuntos_soldados.SoldaNoDetalhe] do conjunto soldado no modelo
+    onde: str = ""                                   # AS.8: o elemento e o trecho da peça principal, como no `fabricacao.Conjunto`
 
     @property
     def elemento_id(self) -> str:

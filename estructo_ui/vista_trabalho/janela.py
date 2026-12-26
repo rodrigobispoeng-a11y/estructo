@@ -208,6 +208,8 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
                 ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
                  "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta.", self.abrir_curva),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos),
+                ("listas", "Listas e lotes", "listas_aco", "Busca por propriedade, peso e centro de gravidade, lote e fase, e a lista de material em planilha.",
+                 self.abrir_listas_do_aco),            # AS.8
                 ("conferir", "Conferir modelo", "conferir_modelo_aco", "Procura choques, peças repetidas ou soltas e parafusos que não se montam.",
                  self.abrir_conferencia)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
@@ -349,6 +351,7 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
     # --- vistas ---------------------------------------------------------------------------------------------------
     def recarregar(self) -> None:
         """As vistas e o desenho pelo modelo de agora."""
+        self.quadro_3d.centro_de_gravidade = None
         if self.conferencia is not None and not self._por_diferenca:
             self.conferencia.edificio = self.edificio
             self.conferencia.velho.show()                  # a janela Edifício troca tudo, sem dizer o quê
@@ -878,6 +881,28 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         janela.show()
         return janela
 
+    def abrir_listas_do_aco(self):
+        """AS.8: busca, peso, lote, fase e planilha das peças de aço."""
+        from estructo_ui.janelas import listas_aco
+        janela = listas_aco.abrir(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao, getattr(self, "marca_do_modelo", None))
+
+        def escolher(ids) -> None:
+            self.definir_selecao(ids)
+            self.elementoClicado.emit("", True)
+        janela.pecasEscolhidas.connect(escolher)
+        janela.centroPedido.connect(self.mostrar_centro_de_gravidade)
+        return janela
+
+    def mostrar_centro_de_gravidade(self, ponto, ids) -> None:
+        """AS.8: as peças escolhidas no 3D, com o centro de gravidade; some quando a seleção ou o modelo muda."""
+        if not self.em_3d:
+            self.abrir_3d()
+        self.definir_selecao(ids)
+        self.quadro_3d.centro_de_gravidade = tuple(ponto)
+        self.quadro_3d.update()
+        self.raise_()
+        self.activateWindow()
+
     def abrir_conferencia(self):
         """AS.1: os choques e erros do modelo de aço; clicar num caso mostra o lugar no 3D."""
         from estructo_ui.janelas.conferir_modelo_aco import JanelaConferirModelo
@@ -1010,8 +1035,11 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.em_conjunto = em_conjunto
         existentes = {p.peca.id for p in (*self.quadro.conteudo.pecas, *getattr(self.quadro.conteudo, "detalhes", ()))}
+        antes = self.selecao
         self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
             i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))
+        if self.selecao != antes:
+            self.quadro_3d.centro_de_gravidade = None
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()

@@ -446,7 +446,7 @@ class Montagem:
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
                                          tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
-                                         getattr(x, "onde", i)))
+                                         getattr(x, "onde", "") or i))
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
@@ -519,7 +519,7 @@ class Montagem:
             x = xs[0]
             g = x.geometria()
             g.peca.marca, g.peca.lugares = marca(x), [y.lugar() for y in xs]
-            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas)
+            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas, y.onde)
                                                 for y, lugar in zip(xs, g.peca.lugares)]))
         return saida
 

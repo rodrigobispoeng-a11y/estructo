@@ -32,6 +32,8 @@ DICAS = {
     "metalica.detalhar_selecao": "Abre o «Gerar detalhamento» com os desenhos das peças escolhidas já marcados.",
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
     "metalica.numerar": "Guarda as marcas das peças de aço, mostra as que mudaram depois de numeradas e compara duas peças.",
+    "metalica.listas": "Busca peças de aço por propriedade, mostra o peso e o centro de gravidade delas, define lote e fase e grava a lista de "
+                       "material em planilha.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.conferir_modelo": "Procura choques entre perfis, chapas e parafusos, peças repetidas ou sem ligação e parafusos que não se montam, e "
                                 "mostra cada caso no 3D.",

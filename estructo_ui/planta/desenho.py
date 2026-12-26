@@ -1847,6 +1847,14 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_sapata" if f.arestas_continuas else "linhas_bloco")   # P.6i3b: o chanfro
             itens.append(linhas)
+        if f.linhas_calice:                            # PRE.14b
+            caminho = QPainterPath()
+            for a, b in f.linhas_calice:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_sapata")
+            itens.append(linhas)
         if f.tipo == "Laje" and f.nomes_estacas:       # SE.5b: estacas do radier, como as dos blocos, e o nome de cada uma
             caminho = QPainterPath()
             for a, b in f.arestas:

@@ -320,10 +320,5 @@ class PecaArmada:
     contatos: tuple = ()            # `peca_ligacoes.ContatoNoTopo`, das vigas que assentam no topo (D-3626)
 
     @property
-    def altura_util_estribo(self) -> tuple[float, float]:
-        c = self.dados.cobrimento
-        return self.dados.b - 2.0 * c, self.dados.h - 2.0 * c
-
-    @property
     def area_aco(self) -> float:
         return self.arranjo.n_barras * math.pi * mm_para_m(self.arranjo.bitola_mm) ** 2 / 4.0

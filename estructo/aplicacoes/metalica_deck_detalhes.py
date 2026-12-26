@@ -1,0 +1,584 @@
+"""Os cortes em 1:5 e os detalhes típicos da laje de steel deck (AS.9j), no padrão de montagem do escritório: fôrma, fixações, tampa da onda, contenção
+do concreto com a cinta, pinos, tela e barras. Medidas em mm, com o zero na face de cima da mesa. As fixações são as típicas de montagem. Sem Qt."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from shapely.geometry import LineString, Polygon
+
+from estructo.aco import armadura_laje_mista as al
+from estructo.aplicacoes import metalica_steel_deck as dk
+from estructo.aplicacoes import metalica_viga_mista as vm
+from estructo.aplicacoes import metalica_vistas as mv
+from estructo.aplicacoes.metalica_folha import (
+    COTA_1,
+    COTA_2,
+    LIGACOES,
+    N_CHAPA,
+    N_CONCRETO,
+    N_FURO,
+    N_MARCA,
+    N_OCULTA,
+    N_PERFIL,
+    N_QUADRO,
+    N_SOLDA,
+    N_SUBTITULO,
+    _documento,
+    _Folha,
+    _mm,
+    _tracejar,
+)
+from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import fechamentos as fc
+from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo import vigas_mistas as mistas
+
+ESCALA = 5
+MEIO = 300.0                 # mm de laje de cada lado do apoio
+BALANCO_INTEIRO = 330.0      # mm: o balanço maior sai interrompido
+ALMA = 190.0                 # mm da viga mostrados abaixo da mesa
+ABA, LABIO, DOBRA = 75.0, 50.0, 20.0        # da contenção do concreto
+CINTA = 200.0                # mm da borda à ponta da cinta
+FUROU = 12.7                 # mm: a maior mesa que o parafuso autoperfurante atravessa
+LINHA_DO_TEXTO = 3.3         # mm de papel
+NA_VIGA = ('PFS 12-24x1.1/2"', "CAB. LENTILHA")
+NA_CHAPA = 'PFS 1/4"-14x1"'
+CADA_ONDA = "01x CADA ONDA, MÁX. 300 mm"
+NOTA = "Fixações típicas de montagem (PFS: parafuso autoperfurante); conferir com o fornecedor da fôrma."
+
+
+# --- peças ----------------------------------------------------------------------------------------------------------
+def onda(produto, a: float, b: float) -> list[tuple[float, float]]:
+    """A chapa cortada de través entre `a` e `b`, com a costura entre duas chapas em x = 0 e os vincos das mesas."""
+    p, hf = mistas.passo_da_nervura(produto) * 1000, produto.altura * 1000
+    ondas = max(1, round(produto.util * 1000 / p))
+    alta, rampa = produto.crista * 1000, produto.rampa * 1000
+    baixa = p - alta - 2 * rampa
+    pontos = []
+    for k in range(math.floor(a / p) - 1, math.ceil(b / p) + 1):
+        x = k * p
+        pontos += [(x - 9, 0.0), (x, 11.0), (x + 9, 0.0)] if k % ondas == 0 else [(x - 14, 0.0), (x - 12, 6.0), (x + 12, 6.0), (x + 14, 0.0)]
+        c = x + p / 2
+        pontos += [(x + baixa / 2, 0.0), (x + baixa / 2 + rampa, hf), (c - 13, hf), (c - 11, hf - 8), (c + 11, hf - 8), (c + 13, hf), (x + p - baixa / 2 - rampa, hf),
+                   (x + p - baixa / 2, 0.0)]
+    return list(LineString(pontos).intersection(Polygon([(a, -1), (b, -1), (b, hf + 1), (a, hf + 1)])).coords)
+
+
+def _ao_longo(f: _Folha, produto, a: float, b: float, subir: float = 0.0, tracejada: bool = False) -> None:
+    """A chapa vista ao longo das nervuras: a mesa de baixo, a de cima e os vincos."""
+    hf = produto.altura * 1000
+    for v in (0.0, 6.0, hf - 8, hf):
+        f.reta(N_CHAPA, (a, v + subir), (b, v + subir), not tracejada or v in (0.0, hf))
+
+
+def _grossa(f: _Folha, pontos, e: float = 1.2) -> None:
+    """A chapa fina em linha grossa."""
+    f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in LineString(pontos).buffer(e, cap_style="flat", join_style="mitre").exterior.coords[:-1]], fechada=True)
+
+
+def _quebra(f: _Folha, x: float, y0: float, y1: float) -> None:
+    m = (y0 + y1) / 2
+    f.prim(N_QUADRO, "Polilinha", [f.p(q) for q in ((x, y0 - 12), (x, m - 9), (x - 8, m - 4), (x + 8, m + 4), (x, m + 9), (x, y1 + 12))])
+
+
+def _pfs(f: _Folha, x: float, y: float, compr: float, d: float = 5.5, giro: float = 0.0) -> None:
+    """O parafuso autoperfurante, com a cabeça em (x, y) e a ponta para baixo; `giro` em graus."""
+    c, s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+
+    def q(u, v):
+        return x + c * u - s * v, y + s * u + c * v
+    f.anel(N_FURO, [q(*k) for k in ((-7, 0), (7, 0), (7, 1.5), (4, 1.5), (4, 6), (-4, 6), (-4, 1.5), (-7, 1.5))])
+    f.anel(N_FURO, [q(*k) for k in ((-d / 2, 0), (d / 2, 0), (d / 2, -compr + 5), (0, -compr), (-d / 2, -compr + 5))])
+    for k in range(1, int((compr - 6) / 4)):
+        f.reta(N_FURO, q(-d / 2, -4.0 * k - 1), q(d / 2, -4.0 * k + 1))
+
+
+def _nota(f: _Folha, textos, alvo, onde, lado: float) -> None:
+    """A chamada com o texto em `onde` (mm de papel a partir do zero do corte), a linha na altura da primeira linha e a seta no alvo (mm da peça)."""
+    x, y, desde = f.x0 + onde[0] * f.mm, f.y0 + onde[1] * f.mm, len(f.objetos)
+    for k, t in enumerate(textos):
+        f.texto(N_MARCA, t, (x, y - k * LINHA_DO_TEXTO * f.mm), alinhar="esquerda" if lado > 0 else "direita")
+    cotovelo = (x - lado * 3.0 * f.mm, y)
+    f.prim(N_MARCA, "Linha", [(x - lado * 0.8 * f.mm, y), cotovelo])
+    mv.seta_cheia(f, N_MARCA, cotovelo, f.p(alvo))
+    f.juntar(mv.MARCA, desde)
+
+
+def _viga(f: _Folha, peca, marca: str, x: float, nome: float = 18.0) -> float:
+    """A viga embaixo da laje, tracejada e interrompida na alma. Devolve a meia largura da mesa."""
+    if not peca.perfil:                                                      # viga de concreto
+        b, h = peca.b * 1000, min(peca.h * 1000, ALMA)
+        mv.hachura(f, [(x - b / 2, -h), (x + b / 2, -h), (x + b / 2, 0.0), (x - b / 2, 0.0)], "Concreto", 0.6)
+        f.texto(N_MARCA, f"{marca}  {_mm(peca.b * 100)}×{_mm(peca.h * 100)}", (f.p((x, 0))[0], f.p((0, -h))[1] - 3.0 * f.mm))
+        return b / 2
+    perfil = pf.perfil(peca.perfil)
+    contorno = Polygon([(x + u * 1000, v * 1000 - perfil.h / 2) for u, v in pf.contorno(perfil)])
+    fundo = -min(ALMA, perfil.h + 1.0)
+    visto = contorno.intersection(Polygon([(x - 500, fundo), (x + 500, fundo), (x + 500, 1), (x - 500, 1)]))
+    for parte in getattr(visto, "geoms", [visto]):
+        borda = list(parte.exterior.coords)
+        for a, b in zip(borda, borda[1:]):
+            if not (abs(a[1] - fundo) < 1e-6 and abs(b[1] - fundo) < 1e-6 and perfil.h > ALMA):
+                _tracejar(f, N_OCULTA if math.dist(a, b) < 12 else N_PERFIL, f.p(a), f.p(b), (2.2, 0.9))
+    if perfil.h > ALMA:
+        f.reta(N_QUADRO, (x - 28, fundo - 10), (x + 28, fundo + 10))
+    f.texto(N_MARCA, f"{marca}  {perfil.nome}", f.p((x + nome, max(fundo + 60, -perfil.h / 2))), alinhar="esquerda")
+    return perfil.b / 2
+
+
+def _na_mesa(peca) -> tuple[str, ...]:
+    """Como a fôrma prende na mesa: a mesa grossa não se fura, pede solda bujão."""
+    if not peca.perfil:
+        return "FIXADOR A PÓLVORA", CADA_ONDA
+    return ("SOLDA BUJÃO", CADA_ONDA) if pf.perfil(peca.perfil).tf > FUROU else (*NA_VIGA, CADA_ONDA)
+
+
+def _prender(f: _Folha, peca, xs, y: float = 3.0) -> None:
+    for x in xs:
+        if peca.perfil and pf.perfil(peca.perfil).tf > FUROU:
+            f.anel(N_SOLDA, [(x - 9, 0.0), (x + 9, 0.0), (x + 6, 4.0), (x - 6, 4.0)])
+        else:
+            _pfs(f, x, y, 38.0 if peca.perfil else 25.0)
+
+
+def _longe(candidatos, pinos) -> float:
+    return max(candidatos, key=lambda x: min((abs(x - p) for p in pinos), default=0.0) if pinos else 0.0)
+
+
+# --- cortes ---------------------------------------------------------------------------------------------------------
+class _Corte:
+    """Um corte em curso: a folha com o zero no eixo da viga e o que é da laje dele."""
+
+    def __init__(self, f: _Folha, o, x: al.DaArea) -> None:
+        self.f, self.o, self.x, self.produto = f, o, x, x.produto
+        self.ht, self.hf = x.valores["laje"] * 1000, x.produto.altura * 1000
+        self.alto = self.ht / ESCALA                                         # mm de papel, a face de cima da laje
+
+    def concreto(self, a: float, b: float, quebra=(True, True)) -> None:
+        self.f.reta(N_CONCRETO, (a, self.ht), (b, self.ht))
+        for x, sim in ((a, quebra[0]), (b, quebra[1])):
+            if sim:
+                _quebra(self.f, x, 0.0, self.ht)
+
+    def altura(self, a: float) -> None:
+        self.f.cadeia([0.0, self.hf, self.ht], lambda v: (a, v), (-1.0, 0.0), COTA_1)
+        self.f.medida((a, 0.0), (a, self.ht), (-1.0, 0.0), COTA_2)
+
+    def tela(self, trechos, alvo: float) -> float:
+        """O fio no plano e os de frente. Devolve a altura."""
+        f, x = self.f, self.x
+        y = self.ht - x.cobrimento * 1000 - 4.0
+        malha = al.TELAS_Q[x.tela][1] * 10
+        for a, b in trechos:
+            f.prim(N_FURO, "Linha", [f.p((a, y)), f.p((b, y))])
+            for k in range(int((b - a - 40) / malha) + 1):
+                f.prim(N_FURO, "Círculo", [f.p((a + 20 + k * malha, y - 3.0))], raio=2.2 / 1000)
+        _nota(f, [f"TELA {x.tela}"], (alvo, y), (alvo / ESCALA, self.alto + 9.0), -1.0)
+        return y
+
+    def barra(self, barra, a: float, b: float, y: float, onde: float, interrompida=None) -> None:
+        z, (p, q) = y - 9.0, (a, b)
+        for u, v in ([(p, interrompida[0]), (interrompida[1], q)] if interrompida else [(p, q)]):
+            f = self.f
+            f.anel(mv.N_CHUMBADOR, [(u, z - barra.phi / 2), (v, z - barra.phi / 2), (v, z + barra.phi / 2), (u, z + barra.phi / 2)])
+        _nota(self.f, [dk.texto_da_barra(self.x, barra)], (onde * ESCALA - 8.0, z), (onde, self.alto + 9.0), 1.0)
+
+    def pinos(self, a) -> list[float]:
+        """Os pinos com cabeça do apoio, tracejados dentro do concreto. Devolve onde estão."""
+        f, x = self.f, self.x
+        t = next((t for t in mistas.trechos(self.o.edificio)[0] if t.macro_id == x.macro.id and t.apoio.id == a.id and t.linhas), None)
+        if t is None:
+            return []
+        xs, d, h = [u * 1000 for u in mistas.na_linha(t.d, t.linha)], t.d * 1000, t.hcs * 1000
+        cabeca, alta = (v * 1000 for v in mistas.CABECAS[t.d])
+        for u in xs:
+            f.anel(mv.N_CHUMBADOR, [(u - cabeca / 2, h - alta), (u + cabeca / 2, h - alta), (u + cabeca / 2, h), (u - cabeca / 2, h)])
+            for s in (-d / 2, d / 2):
+                mv.reta_tracejada(f, mv.N_CHUMBADOR, (u + s, 0.0), (u + s, h - alta), (1.8, 0.7))
+            f.anel(mv.N_CHUMBADOR, [(u - d / 2 - 4, 0.0), (u + d / 2 + 4, 0.0), (u + d / 2 + 4, 7.0), (u - d / 2 - 4, 7.0)])
+        _nota(f, [f"{len(xs)} × " * (len(xs) > 1) + f"PINO ø{x.valores['conector_d']} × {_mm(h)}", "+ ANEL CERÂMICO"], (xs[0] - 3, h - alta - 12), (-8.0, self.alto + 15.0), -1.0)
+        return xs
+
+    def forma(self, a: float, meia: float = 0.0) -> None:
+        """A chamada da fôrma, por baixo dela. `meia`: a meia largura do apoio, que o texto não pode cruzar."""
+        _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, 0.0), (a / ESCALA - (18.0 if meia > 80 else 10.0), -5.5), 1.0)
+
+    def contencao(self, x: float, direita: float, tampa: bool, na_viga: bool, peca=None) -> None:
+        """A contenção do concreto na borda em `x`, a cinta e as chamadas, à direita."""
+        f, ht, hf = self.f, self.ht, self.hf
+        _grossa(f, [(x - ABA, -1.2), (x, -1.2), (x, ht), (x - LABIO, ht), (x - LABIO, ht - DOBRA)])
+        _pfs(f, x - LABIO, ht - 11, 25.0, 6.3, 90.0)
+        col = x / ESCALA + direita
+        pontos = [(x - LABIO, ht - DOBRA), (x - CINTA + 25, hf + 1), (x - CINTA - 15, hf + 1)]
+        f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in pontos])
+        _pfs(f, x - CINTA + 5, hf + 1, 25.0, 6.3)
+        _nota(f, ["CINTA METÁLICA", "01x A CADA 550 mm"], tuple((np.array(pontos[0]) + pontos[1]) / 2), (col, self.alto + 14.0), 1.0)
+        _nota(f, [NA_CHAPA, "01x CADA PONTA DE CINTA"], (x - LABIO + 12, ht - 11), (col, self.alto + 5.0), 1.0)
+        _nota(f, ["CONTENÇÃO DE CONCRETO", f"H={_mm(ht)}, ABA {_mm(ABA)}"], (x + 1, 0.70 * ht), (col, self.alto - 4.5), 1.0)
+        if tampa:
+            _grossa(f, [(x - 4, 3.0), (x - 4, hf), (x - 34, hf)], 0.8)
+            _pfs(f, x - 22, hf + 1.5, 25.0, 6.3)
+            _nota(f, ["TAMPA DA ONDA", f"{NA_CHAPA}, 01x CADA ONDA"], (x - 3, 0.6 * hf), (col, self.alto - 14.5), 1.0)
+        if na_viga:
+            _prender(f, peca, (x - ABA + 22,))
+        else:
+            _pfs(f, x - ABA + 22, 3.0, 25.0, 6.3)
+        textos = _na_mesa(peca) if na_viga else (NA_CHAPA, "01x CADA ONDA BAIXA")
+        _nota(f, textos, (x - ABA + 24, -16.0), (col, -5.5), 1.0)
+
+
+def cortes(o, todas):
+    """Os cortes de cada tipo de laje, com as fixações."""
+    f = _Folha(ESCALA)
+    tipos: dict[tuple, list[al.DaArea]] = {}
+    for x in todas:
+        tipos.setdefault((x.produto.nome, x.valores["laje"], x.tela, x.phi, x.passo, x.valores["viga_mista"], x.valores["conector_d"], x.valores["conector_h"],
+                          x.valores["conector_linha"], tuple(sorted({(a.phi, a.passo) for a in x.apoios if a.balanco}))), []).append(x)
+    y = 0.0
+    for xs in tipos.values():
+        nomes = ", ".join(dict.fromkeys(a.macro.nome for a in xs))
+        f.em(0.0, 0.0)
+        f.sublinhado(f"CORTES DA LAJE DE STEEL DECK - {nomes}", (0.0, y), "", vm.TITULO_DETALHE_MM, vm.N_TITULO)
+        y = _do_tipo(f, o, xs, y - 16.0 * f.mm) - 20.0 * f.mm
+    f.texto(N_QUADRO, NOTA, (0.0, y + 8.0 * f.mm), alinhar="esquerda")
+    return _documento(f, dk.CORTES, LIGACOES, 997)
+
+
+def _do_tipo(f: _Folha, o, xs, y: float) -> float:
+    """Os cortes do tipo, três por fila; cada um sai da primeira área que o tem. Devolve o fundo."""
+    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(xs), _emenda(o, xs)) if c]
+    fundo, x0 = y, 0.0
+    for k, (titulo, x, fazer, esquerda) in enumerate(largos):
+        if k and k % 3 == 0:
+            y, x0 = fundo - 12.0 * f.mm, 0.0
+        desde = len(f.objetos)
+        c = _Corte(f, o, x)
+        f.em(x0 + (esquerda / ESCALA + 26.0) * f.mm, y - (c.alto + 27.0) * f.mm)
+        fazer(c)
+        caixa = f.caixa(f.objetos[desde:])
+        f.sublinhado(titulo, (min(caixa[0], x0 + 3.0 * f.mm), y), f"1:{ESCALA}")
+        fundo, x0 = min(fundo, caixa[1]), caixa[2] + 12.0 * f.mm
+    return fundo
+
+
+def _apoio_interno(xs):
+    x = next((x for x in xs if dk._apoio_de_dentro(x) is not None), None)
+    if x is None:
+        return None
+    a = dk._apoio_de_dentro(x)
+
+    def fazer(c: _Corte) -> None:
+        peca = a.peca(c.o.edificio)[0]
+        meia = _viga(c.f, peca, a.nome, 0.0)
+        _ao_longo(c.f, c.produto, -MEIO, MEIO)
+        _apoiado(c, a, peca, meia, MEIO)
+        c.concreto(-MEIO, MEIO)
+        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60)
+        barra = next((b for b in x.apoios if b.nome == a.nome), None)
+        if barra is not None:
+            c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
+        c.altura(-MEIO)
+        c.forma(-MEIO + 60, meia)
+    return "CORTE A - APOIO INTERNO", x, fazer, MEIO
+
+
+def _apoiado(c: _Corte, a, peca, meia: float, direita: float, texto: float = -14.0) -> None:
+    """Os pinos e os parafusos dos dois lados da alma."""
+    pinos = c.pinos(a)
+    u = min(meia - 14.0, _longe((meia - 14.0, meia / 2), pinos) if pinos else meia - 14.0)
+    _prender(c.f, peca, (-u, u) if direita > u + 20 else (-u,))
+    _nota(c.f, _na_mesa(peca), (-u - 1, -14.0), (texto if peca.perfil else min(texto, -meia / ESCALA - 4.0), -12.0), -1.0)
+
+
+def _ponta(xs):
+    x = max((x for x in xs if dk.ponta_livre(x) and x.face.donos), key=lambda x: round(dk._balanco(x, dk.ponta_livre(x)), 3), default=None)
+    if x is None:
+        return None
+    fim, ls = dk.ponta_livre(x) == "fim", float(x.face.s[-1])
+    a = (max if fim else min)(x.face.donos, key=lambda a: a.s)
+    alem = (ls - a.s if fim else a.s) * 1000
+
+    def fazer(c: _Corte) -> None:
+        f, peca = c.f, a.peca(c.o.edificio)[0]
+        borda = min(alem, BALANCO_INTEIRO)
+        meio = (88.0, 100.0) if alem > BALANCO_INTEIRO else None
+        meia = _viga(f, peca, a.nome, 0.0)
+        for p, q in ([(-MEIO, meio[0]), (meio[1], borda)] if meio else [(-MEIO, borda)]):
+            _ao_longo(f, c.produto, p, q)
+            c.concreto(p, q, (True, q < borda))
+        _apoiado(c, a, peca, meia, borda - ABA)
+        y = c.tela([(-MEIO + 15, meio[0]), (meio[1], borda - 25)] if meio else [(-MEIO + 15, borda - 25)], -MEIO + 60)
+        barra = next((b for b in x.apoios if b.nome == a.nome and b.balanco), None)
+        if barra is not None:
+            c.barra(barra, max(-MEIO + 15, -(barra.antes if fim else barra.depois) * 1000), min(borda - 25, (barra.depois if fim else barra.antes) * 1000) if not meio else borda - 25,
+                    y, 8.0, meio)
+        c.contencao(borda, max(8.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
+        if abs(alem) > 1:
+            f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 17.0, _mm(abs(alem)))
+        c.altura(-MEIO)
+        c.forma(-MEIO + 60, meia)
+    return "CORTE B - BORDA NA PONTA DAS CHAPAS", x, fazer, MEIO
+
+
+def _ao_lado(o, xs):
+    x = next((x for x in xs if dk.lado_livre(x)), None)
+    if x is None:
+        return None
+    esq = -1.5 * mistas.passo_da_nervura(x.produto) * 1000 - 60
+
+    def fazer(c: _Corte) -> None:
+        f = c.f
+        v = dk._viga_da_borda(o, x)
+        meia = _viga(f, v[0], v[0].nome, -v[1]) if v else 0.0
+        f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda(c.produto, esq, 0.0)])
+        c.concreto(esq, 0.0, (True, False))
+        c.tela([(esq + 15, -25.0)], esq + 60)
+        c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, bool(v) and -v[1] - meia < -ABA / 2, v[0] if v else None)
+        c.altura(esq)
+        c.forma(esq + 60)
+    return "CORTE C - BORDA AO LONGO DAS CHAPAS", x, fazer, -esq
+
+
+def _paralela(xs):
+    x = next((x for x in xs if any(a.paralela for a in x.apoios)), None)
+    if x is None:
+        return None
+    barra = next(a for a in x.apoios if a.paralela)
+    viga = next(a for a in x.face.paralelas if a.nome == barra.nome)
+
+    def fazer(c: _Corte) -> None:
+        f, peca = c.f, viga.peca(c.o.edificio)[0]
+        esq, direita = (MEIO if d < 0.05 else min(MEIO, d * 1000) for d in (barra.s, x.face.regiao.bounds[2] - barra.s))
+        _viga(f, peca, viga.nome, 0.0)
+        f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda(c.produto, -esq, direita)])
+        _prender(f, peca, (-32.0, 32.0))
+        _nota(f, _na_mesa(peca), (-33.0, -14.0), (-14.0, -12.0), -1.0)
+        c.concreto(-esq, direita)
+        y = c.tela([(-esq + 15, direita - 15)], -esq + 60)
+        c.barra(barra, max(-esq + 15, -barra.antes * 1000), min(direita - 15, barra.depois * 1000), y, 14.0)
+        c.altura(-esq)
+        c.forma(-esq + 60)
+    return "CORTE D - VIGA AO LONGO DAS CHAPAS", x, fazer, MEIO
+
+
+def emenda(o, x: al.DaArea):
+    """(o apoio, mm da chapa de cá além do eixo dele, mm da chapa de lá aquém) da primeira emenda das chapas, ou None."""
+    chapas = [c for c in fc.paginar(o.edificio, x.macro).chapas if c.face == x.numero]
+    for c in chapas:
+        fim = max(q[1] for q in c.contorno)
+        d = next((d for d in chapas if d.fiada == c.fiada + 1 and abs(d.t0 - c.t0) < 1e-6), None)
+        if d is not None and x.face.donos:
+            comeca = min(q[1] for q in d.contorno)
+            a = min(x.face.donos, key=lambda a: abs(a.s - (fim + comeca) / 2))
+            if comeca - 1e-6 <= a.s <= fim + 1e-6:
+                return a, (fim - a.s) * 1000, (a.s - comeca) * 1000
+    return None
+
+
+def _emenda(o, xs):
+    achada = next(((x, e) for x in xs if (e := emenda(o, x))), None)
+    if achada is None:
+        return None
+    x, (a, de_ca, de_la) = achada
+
+    def fazer(c: _Corte) -> None:
+        f, peca = c.f, a.peca(c.o.edificio)[0]
+        meia = _viga(f, peca, a.nome, 0.0, de_ca + 12.0)
+        _ao_longo(f, c.produto, -MEIO, de_ca)
+        _ao_longo(f, c.produto, -de_la, MEIO, 2.0)
+        for u, s in ((de_ca, 0.0), (-de_la, 2.0)):
+            _grossa(f, [(u, s), (u, c.hf + s)], 0.6)
+        _apoiado(c, a, peca, meia, MEIO, -de_la / ESCALA - 4.0)
+        c.concreto(-MEIO, MEIO)
+        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60)
+        if (barra := next((b for b in x.apoios if b.nome == a.nome), None)) is not None:
+            c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
+        f.cadeia([-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 17.0)
+        _nota(f, ["TRANSPASSE DAS CHAPAS"], (de_ca, 0.25 * c.hf), (de_ca / ESCALA + 8.0, -8.0), 1.0)
+        c.altura(-MEIO)
+        c.forma(-MEIO + 60, meia)
+    return "CORTE E - TRANSPASSE DAS CHAPAS", x, fazer, MEIO
+
+
+# --- a seção da chapa, no quadro da planta ---------------------------------------------------------------------------
+def secao_da_chapa(f: _Folha, x: al.DaArea, x0: float, y: float, escala: int = 10) -> float:
+    """A chapa inteira de través, com as medidas. `y`: o alto do título, em m. Devolve o fundo."""
+    produto, mm = x.produto, f.mm
+    util, hf, p = produto.util * 1000, produto.altura * 1000, mistas.passo_da_nervura(produto) * 1000
+    k = f.escala / escala
+    f.texto(N_SUBTITULO, f"FÔRMA {produto.nome.upper()}", (x0, y), altura_mm=vm.SUBTITULO_MM, alinhar="esquerda")
+    f.em(x0 + 4.0 * mm, y - 18.0 * mm - hf * k / 1000, k)
+    f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda(produto, 0.0, util)])
+    n = round(util / p)
+    f.medida((0.0, hf), (util, hf), (0.0, 1.0), 5.0)
+    f.cadeia([0.0, *(p * (i + 0.5) for i in range(n)), util], lambda v: (v, hf), (0.0, 1.0), 2.5)
+    pe = p - produto.crista * 1000 - 2 * produto.rampa * 1000                # a nervura, em cima da viga
+    f.cadeia([pe / 2, p - pe / 2, p + pe / 2], lambda v: (v, 0.0), (0.0, -1.0), 2.5)
+    f.medida((util, 0.0), (util, hf), (1.0, 0.0), 2.5)
+    f.texto(N_MARCA, f"GALVANIZADA, {x.valores['espessura']}", (f.p((util, 0))[0] + 9.0 * mm, f.p((0, hf / 2))[1]), alinhar="esquerda")
+    fundo = f.p((0, 0))[1] - 14.0 * mm
+    f.em(0.0, 0.0)
+    return fundo
+
+
+# --- detalhes típicos -----------------------------------------------------------------------------------------------
+def tipicos(o, todas):
+    """A perspectiva da viga mista, a solda do pino, a costura das chapas e o recorte no pilar, com os perfis da obra."""
+    f = _Folha(ESCALA)
+    x = next((x for x in todas if x.valores["viga_mista"] and dk._apoio_de_dentro(x) is not None), todas[0])
+    de_aco = [a for a in x.face.donos if a.peca(o.edificio)[0].perfil]
+    a = next((a for a in (dk._apoio_de_dentro(x), *de_aco) if a in de_aco), None)
+    f.sublinhado("DETALHES TÍPICOS DA LAJE DE STEEL DECK", (0.0, 0.0), "", vm.TITULO_DETALHE_MM, vm.N_TITULO)
+    alto, x0 = -16.0 * f.mm, 0.0
+    peca = a.peca(o.edificio)[0] if a is not None else None
+    if peca is not None:
+        x0 = _perspectiva(f, x, peca, x0, alto) + 16.0 * f.mm
+        if x.valores["viga_mista"]:
+            x0 = _solda_do_pino(f, o, x, a, x0, alto) + 16.0 * f.mm
+    direita = _costura(f, x, x0, alto)
+    pilar = next((k for p in o.edificio.pilares for k in p.lances if k.perfil), None)
+    if pilar is not None:
+        _no_pilar(f, x, pilar, direita + 16.0 * f.mm, alto)
+    f.em(0.0, 0.0)
+    f.texto(N_QUADRO, NOTA, (0.0, f.caixa()[1] - 8.0 * f.mm), alinhar="esquerda")
+    return _documento(f, dk.TIPICOS, LIGACOES, 996)
+
+
+def _cilindro(cx: float, cy: float, d: float, z0: float, z1: float) -> vs.Corpo:
+    return vs.prisma([(cx + d / 2 * math.cos(math.pi * k / 8), cy + d / 2 * math.sin(math.pi * k / 8)) for k in range(16)], z0, z1, tipo="pino")
+
+
+def _solidos(x: al.DaArea, perfil) -> tuple[list, dict]:
+    """A viga ao longo de X, as chapas ao longo de Y, o concreto recuado para a tela, a fôrma e os pinos aparecerem; e os pontos das chamadas."""
+    produto, ht = x.produto, x.valores["laje"] * 1000
+    hf, p = produto.altura * 1000, mistas.passo_da_nervura(produto) * 1000
+    compr, frente, fundo, corte = 3.5 * p, -perfil.b / 2 - 40, 700.0, 330.0
+    em_x = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])                      # o contorno (y, z) levado ao longo de x
+    em_y = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]])                      # o contorno (x, z) levado ao longo de y
+    zero = np.zeros(3)
+    corpos = [vs.prisma([(u * 1000, v * 1000 - perfil.h / 2) for u, v in pf.contorno(perfil)], -60.0, compr + 60, em_x, zero, tipo="viga")]
+    linha = [(u + p / 2, v) for u, v in onda(produto, -p / 2, compr - p / 2)]
+    chapa = [*linha, *[(u, v + 2.0) for u, v in linha[::-1]]]
+    corpos.append(vs.prisma(chapa, frente, fundo, em_y, zero, tipo="chapa"))
+    corpos.append(vs.prisma([*[(u, v + 2.5) for u, v in linha], (compr, ht), (0.0, ht)], corte, fundo, em_y, zero, tipo="concreto"))
+    z, fio = ht - x.cobrimento * 1000 - 4, 5.0
+    malha = al.TELAS_Q[x.tela][1] * 10
+    for k in range(int((compr - 40) / malha) + 1):
+        corpos.append(vs.prisma([(20 + k * malha, z), (20 + k * malha + fio, z), (20 + k * malha + fio, z + fio), (20 + k * malha, z + fio)], frente + 40, corte + 60, em_y, zero, tipo="tela"))
+    for k in range(int((corte - frente - 60) / malha) + 1):
+        c = frente + 60 + k * malha
+        corpos.append(vs.prisma([(c, z - fio), (c + fio, z - fio), (c + fio, z), (c, z)], -20.0, compr + 20, em_x, zero, tipo="tela"))
+    d, h = _pino(x)
+    centros = [k * p + p / 2 for k in range(4) if k * p + p / 2 < compr] if x.valores["viga_mista"] else []
+    for u in centros:
+        cabeca, alta = (v * 1000 for v in mistas.CABECAS[d])
+        corpos += [_cilindro(u, 0.0, d * 1000, 0.0, h * 1000 - alta), _cilindro(u, 0.0, cabeca, h * 1000 - alta, h * 1000)]
+    return corpos, {"concreto": (0.55 * compr, (corte + fundo) / 2, ht), "tela": (20 + malha / 2, frente + 60, z), "viga": (0.75 * compr, -perfil.b / 2, -perfil.h + 5),
+                    "chapa": (compr - p / 2, frente, hf), "pino": (centros[-1] if centros else 0.0, 0.0, h * 1000)}
+
+
+def _pino(x: al.DaArea) -> tuple[float, float]:
+    from estructo.modelo import conjuntos_metalicos as cj
+    return cj.PINOS[x.valores["conector_d"]], x.valores["conector_h"]
+
+
+def _perspectiva(f: _Folha, x: al.DaArea, peca, x0: float, y: float) -> float:
+    corpos, pontos = _solidos(x, pf.perfil(peca.perfil))
+    az, el = math.radians(-62.0), math.radians(32.0)
+    para = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+    direita = np.array([-math.sin(az), math.cos(az), 0.0])
+    cima = np.cross(para, direita)
+    ls = vs.perspectiva(corpos, direita, cima)
+    k = 0.5                                                                  # 1:10
+    xs, ys = [q[0] for v in ls for q in (v.a, v.b)], [q[1] for v in ls for q in (v.a, v.b)]
+    f.em(x0 + 44.0 * f.mm - min(xs) * k / 1000, y - 22.0 * f.mm - max(ys) * k / 1000, k)
+    nivel = {"viga": N_PERFIL, "chapa": N_CHAPA, "concreto": N_CONCRETO, "tela": N_FURO, "pino": mv.N_CHUMBADOR}
+    for v in ls:
+        f.reta(nivel[v.corpo.tipo], v.a, v.b)
+    f.sublinhado("LAJE MISTA" if not x.valores["viga_mista"] else "VIGA MISTA", (x0, y), "1:10")
+    na_vista = {n: (float(np.array(q) @ direita), float(np.array(q) @ cima)) for n, q in pontos.items()}
+    esq, dire, topo = min(xs) * k / ESCALA, max(xs) * k / ESCALA, max(ys) * k / ESCALA
+
+    def nota(nome, textos, onde, lado):
+        _nota(f, textos, na_vista[nome], onde, lado)
+    pf_nome = pf.perfil(peca.perfil).nome
+    em = {n: (q[0] * k / ESCALA, q[1] * k / ESCALA) for n, q in na_vista.items()}
+    nota("concreto", [f"CONCRETO C{x.valores['fck']:g}", f"H={_mm(x.valores['laje'] * 1000)}"], (em["concreto"][0] - 20.0, topo + 6.0), -1.0)
+    nota("tela", [f"TELA {x.tela}"], (min(em["tela"][0] - 14.0, esq - 2.0), em["tela"][1] + 8.0), -1.0)
+    nota("viga", [f"VIGA {pf_nome}"], (em["viga"][0] - 14.0, em["viga"][1] - 9.0), -1.0)
+    nota("chapa", [f"FÔRMA {x.produto.nome.upper()}", x.valores["espessura"]], (dire + 6.0, em["chapa"][1] - 4.0), 1.0)
+    if x.valores["viga_mista"]:
+        d, h = _pino(x)
+        nota("pino", ["PINO COM CABEÇA", f"ø{x.valores['conector_d']} × {_mm(h * 1000)}"], (dire + 6.0, em["pino"][1] + 14.0), 1.0)
+    return f.caixa()[2]
+
+
+def _solda_do_pino(f: _Folha, o, x: al.DaArea, a, x0: float, y: float) -> float:
+    """O pino soldado à mesa através da fôrma, com o anel cerâmico."""
+    c = _Corte(f, o, x)
+    f.em(x0 + 34.0 * f.mm, y - (c.alto + 27.0) * f.mm)
+    peca, m = a.peca(o.edificio)[0], 150.0
+    _viga(f, peca, a.nome, 0.0)
+    _ao_longo(f, c.produto, -m, m)
+    c.concreto(-m, m)
+    xs = c.pinos(a) or [0.0]
+    d = _pino(x)[0] * 1000
+    alvo = f.p((xs[-1] + d / 2, 2.0))
+    px, py, t = f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm, f.t
+    f.seta(N_SOLDA, (px, py), alvo)
+    f.prim(N_SOLDA, "Linha", [(px, py), (px + 10 * t, py)])
+    f.prim(N_SOLDA, "Polilinha", [(px, py), (px, py + 2.0 * t), (px + 1.2 * t, py + 1.5 * t), (px, py + 1.0 * t)])
+    cx, r = px + 8.0 * t, 0.75 * t
+    f.prim(N_SOLDA, "Círculo", [(cx, py - r)], raio=r)
+    for s in (-1, 1):
+        f.prim(N_SOLDA, "Linha", [(cx - 0.7 * r, py - r - 0.7 * s * r), (cx + 0.7 * r, py - r + 0.7 * s * r)])
+    f.texto(N_SOLDA, f"ø{x.valores['conector_d']}", (cx - 1.5 * t, py - r), alinhar="direita")
+    f.texto(N_SOLDA, "SOLDA DE PINO, AWS D1.1", (px, py - 3.4 * t), alinhar="esquerda")
+    f.sublinhado("FIXAÇÃO DO PINO", (x0, y), f"1:{ESCALA}")
+    return f.caixa()[2]
+
+
+def _costura(f: _Folha, x: al.DaArea, x0: float, y: float) -> float:
+    """O encontro de duas chapas ao longo da nervura."""
+    m = 0.62 * mistas.passo_da_nervura(x.produto) * 1000
+    f.em(x0 + (m / ESCALA + 6.0) * f.mm, y - 44.0 * f.mm)
+    pontos = onda(x.produto, -m, m)
+    f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in pontos])
+    f.prim(N_CHAPA, "Polilinha", [f.p((u, v + 1.8)) for u, v in onda(x.produto, -9.0, 9.0)])
+    hf = x.produto.altura * 1000
+    for u in (-m, m):
+        _quebra(f, u, 0.0, hf)
+    _pfs(f, 4.5, 8.0, 19.0, 4.2, -50.0)
+    _nota(f, ["PARAFUSO AUTOPERFURANTE", "4,2x19 mm, 01x CADA 300 mm"], (9.0, 13.0), (8.0, hf / ESCALA + 10.0), 1.0)
+    _nota(f, [f"FÔRMA {x.produto.nome.upper()}"], (-0.42 * m, 0.0), (-14.0, -7.0), -1.0)
+    f.sublinhado("COSTURA DAS CHAPAS", (x0, y), f"1:{ESCALA}")
+    return f.caixa()[2]
+
+
+def _no_pilar(f: _Folha, x: al.DaArea, pilar, x0: float, y: float) -> None:
+    """A planta da fôrma recortada em volta do pilar, com o isopor entre o aço e o concreto."""
+    perfil = pf.perfil(pilar.perfil)
+    contorno = Polygon([(u * 1000, v * 1000) for u, v in pf.contorno(perfil)])
+    isopor = contorno.buffer(20.0, join_style="mitre")
+    if isopor.geom_type != "Polygon":
+        return
+    m = max(perfil.b, perfil.h) / 2 + 90
+    k = min(1.0, 170.0 / m)
+    f.em(x0 + m * k / 1000, y - 22.0 * f.mm - m * k / 1000, k)
+    mv.hachura(f, list(isopor.exterior.coords)[:-1], "Diagonal", 0.6, [list(contorno.exterior.coords)[:-1]], N_QUADRO)
+    f.anel(N_PERFIL, list(contorno.exterior.coords)[:-1])
+    p, alta, rampa = (v * 1000 for v in (mistas.passo_da_nervura(x.produto), x.produto.crista, x.produto.rampa))
+    for n in range(-math.ceil(m / p) - 1, math.ceil(m / p) + 2):
+        for d in (alta / 2, alta / 2 + rampa, p - alta / 2 - rampa, p - alta / 2):
+            u = n * p + d
+            if abs(u) < m:
+                resto = LineString([(u, -m), (u, m)]).difference(isopor)
+                for g in getattr(resto, "geoms", [resto]):
+                    f.reta(N_CHAPA, *g.coords)
+    f.anel(N_CHAPA, [(-m, -m), (m, -m), (m, m), (-m, m)])
+    fora = m * k / ESCALA + 8.0
+    _nota(f, ["ISOPOR 20 mm", "EM VOLTA DO PILAR"], (perfil.b / 2 + 10, perfil.h / 2 - 5), (fora, 0.55 * m * k / ESCALA), 1.0)
+    _nota(f, [f"PILAR {perfil.nome}"], (perfil.b / 2 - 6, -perfil.h / 2 + perfil.tf / 2), (fora, -0.25 * m * k / ESCALA), 1.0)
+    _nota(f, ["FÔRMA RECORTADA"], (0.9 * m, -0.9 * m), (fora, -0.75 * m * k / ESCALA), 1.0)
+    f.sublinhado("FÔRMA NO PILAR", (x0, y), f"1:{ESCALA if k == 1 else round(ESCALA / k)}")

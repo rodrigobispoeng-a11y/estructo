@@ -6,7 +6,7 @@ Comprimentos em m, bitolas em mm, áreas de aço em cm²/m.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.lajes.nervurada import TELAS_Q, area_tela
 from estructo.unidades import formatar_numero as num
@@ -15,6 +15,7 @@ AUTOMATICA, NENHUMA = "Automática", "Nenhuma"
 FYS, FCT_MINIMO, KC = 500.0, 3.0, 0.55                    # MPa; L.5.2.3; N.3.2.1.3
 WK = {"I": 0.4, "II": 0.3, "III": 0.3, "IV": 0.2}         # mm, Tabela L.4
 BITOLAS, PASSOS = (6.3, 8.0, 10.0, 12.5), (0.20, 0.175, 0.15, 0.125, 0.10)
+CURTA = 0.15                                              # m: menos laje que isto além da viga não pede barra
 ALCANCE = 0.25                                            # do vão, para cada lado do apoio
 ACO = 7850.0
 JUNTA = 0.005                                             # m: áreas a menos disto se encostam
@@ -64,6 +65,10 @@ class NoApoio:
     antes: float                              # m para cada lado do eixo
     depois: float
     quantos: int
+    phi: float
+    passo: float
+    paralela: bool = False                    # sobre a peça ao longo das nervuras: `s` é a posição em t e `t0` e `t1` são em s
+    balanco: float = 0.0                      # m, quando a barra arma o balanço
 
     @property
     def comprimento(self) -> float:
@@ -88,6 +93,7 @@ class DaArea:
     borda: float = 0.0                        # m de contorno livre
     livres: object = None                     # as linhas do contorno livre, em (t, s)
     avisos: list[str] = field(default_factory=list)
+    tela_fraca: str = ""                      # o aviso da tela, que também vai à lista de material
     vezes: int = 1                            # quantas iguais a planta representa
 
     @property
@@ -97,7 +103,7 @@ class DaArea:
 
     @property
     def massa_barras(self) -> float:
-        return sum(a.quantos * a.comprimento for a in self.apoios) * math.pi / 4 * (self.phi / 1000) ** 2 * ACO
+        return sum(a.quantos * a.comprimento * a.phi ** 2 for a in self.apoios) * math.pi / 4e6 * ACO
 
 
 def _no_plano(face, regiao):
@@ -105,7 +111,7 @@ def _no_plano(face, regiao):
     return transform(regiao, lambda p: face.no_espaco(p[:, 0], p[:, 1], 0.0 * p[:, 0])[:, :2])
 
 
-def do_edificio(edificio) -> list[DaArea]:
+def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
     from shapely.ops import unary_union
 
     from estructo.aco.laje_mista import BALANCO_CURTO
@@ -125,7 +131,10 @@ def do_edificio(edificio) -> list[DaArea]:
         x.area = face.regiao.area
         x.concreto = x.area * max(0.0, v["laje"] - produto.concreto)
         if area_tela(tela) < tela_minima(tc) - 1e-9:
-            x.avisos.append(f"a tela {tela} tem {num(area_tela(tela), 2)} cm²/m e a retração pede {num(tela_minima(tc), 2)} cm²/m (N.3.2.1.2)")
+            x.tela_fraca = (f"a tela {tela} tem {num(area_tela(tela), 2)} cm²/m e a retração pede {num(tela_minima(tc), 2)} cm²/m (N.3.2.1.2)")
+            x.avisos.append(x.tela_fraca)
+        if (fora := max((f.t1 - f.t0 for f in csd.faixas(face) if len(f.apoios) < 2), default=0.0)) > BALANCO_CURTO:
+            x.avisos.append(f"faixa de {num(fora, 2)} m sem duas vigas sob as chapas, como no balanço de través, fica sem cálculo")
         ao_lado.append([k for k in range(len(faces)) if k != i and abs(cota[k] - cota[i]) < 0.02 and plano[k].distance(plano[i]) < JUNTA])
         x.livres = plano[i].exterior.difference(unary_union([plano[k].buffer(JUNTA, join_style="mitre") for k in ao_lado[i]]))
         x.borda = x.livres.length
@@ -133,9 +142,8 @@ def do_edificio(edificio) -> list[DaArea]:
             x.phi, x.passo = escolher_barras(v["laje"] - produto.concreto, fck, WK.get(caa, 0.2), area_tela(tela))
         saida.append(x)
     for i, x in enumerate(saida):
-        _barras(saida, plano, ao_lado[i], i)
-        if (ponta := _maior_balanco(x, plano, ao_lado[i])) > BALANCO_CURTO + 1e-6:
-            x.avisos.append(f"o balanço de {num(ponta, 2)} m pede armadura negativa, que não se calcula aqui")
+        _barras(edificio, saida, plano, ao_lado[i], i, gama)
+    _nas_paralelas(saida, plano, ao_lado)
     return saida
 
 
@@ -167,44 +175,122 @@ def _do_lado(areas: list[DaArea], plano, vizinhas, x: DaArea, t: float, s: float
     return k, vao, min(abs(a - (0.0 if sk < fim / 2 else fim)) for a in apoios) < 0.05
 
 
-def _maior_balanco(x: DaArea, plano, vizinhas) -> float:
-    """O maior balanço das chapas numa ponta livre."""
-    from shapely.geometry import Point
-
+def do_balanco(edificio, v: dict, balanco: float, vao: float, gama: float = 25.0):
+    """O `balanco_deck.Balanco` de uma ponta da área com os valores `v`; None quando ela está sem barras sobre os apoios."""
+    from estructo.aco import balanco_deck as bd
     from estructo.modelo import cargas_steel_deck as csd
-    comprimento, maior = float(x.face.s[-1]), 0.0
-    for f in csd.faixas(x.face):
-        for s, balanco in ((-0.10, f.apoios[0].s), (comprimento + 0.10, comprimento - f.apoios[-1].s)) if f.apoios else ():
-            p = Point(*x.face.no_espaco((f.t0 + f.t1) / 2, s, 0.0)[:2])
-            if not any(plano[k].covers(p) for k in vizinhas):
-                maior = max(maior, balanco)
-    return maior
+    from estructo.modelo import produtos_fechamento as pr
+    from estructo.normas.durabilidade_6118 import cobrimento_nominal
+    if v["barras_apoio"] != AUTOMATICA:
+        return None
+    produto, _variante = pr.do_painel(v)
+    tela = escolher_tela(v["laje"] - produto.altura) if v["tela"] == AUTOMATICA else v["tela"]
+    cobrimento = cobrimento_nominal(edificio.caa_projeto, "laje", edificio.norma, controle_rigoroso=edificio.controle_rigoroso).valor / 1000
+    return bd.dimensionar(produto, v["laje"], v["fck"], cobrimento, WK.get(edificio.caa_projeto, 0.2), tela, balanco, vao, csd.por_area(v, gama))
 
 
-def _barras(areas: list[DaArea], plano, vizinhas, i: int) -> None:
-    """As barras sobre os apoios de dentro e sobre a ponta em que a laje segue noutra área: nesta, arma quem pede mais aço, ou a primeira."""
+def _para_cima(x: float) -> float:
+    return math.ceil(x / 0.05 - 1e-6) * 0.05
+
+
+def _somar(feitos: list[NoApoio], novo: NoApoio) -> None:
+    """Junta ao trecho que termina onde este começa, quando as barras são as mesmas."""
+    def chave(y: NoApoio) -> tuple:
+        return y.nome, round(y.s, 6), y.antes, y.depois, y.phi, y.passo, y.paralela
+    antes = next((y for y in feitos if chave(y) == chave(novo) and abs(y.t1 - novo.t0) < 1e-6), None)
+    if antes is not None:
+        feitos.remove(antes)
+        novo = replace(novo, t0=antes.t0)
+    feitos.append(replace(novo, quantos=math.floor((novo.t1 - novo.t0) / novo.passo + 1e-6) + 1))
+
+
+def _barras(edificio, areas: list[DaArea], plano, vizinhas, i: int, gama: float) -> None:
+    """As barras que atravessam as vigas: sobre os apoios de dentro, no balanço e na ponta em que a laje segue noutra área. Nesta, arma quem pede mais
+    aço, ou a primeira."""
+    from estructo.aco.laje_mista import BALANCO_CURTO
     from estructo.modelo import cargas_steel_deck as csd
     x = areas[i]
     comprimento = float(x.face.s[-1])
     feitos: list[NoApoio] = []
-    for f in csd.faixas(x.face) if x.phi else ():
+    for f in csd.faixas(x.face):
         s = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
         if len(s) < 2:
             continue
         vaos = [b - a for a, b in zip(s, s[1:])]
         for j, a in enumerate(f.apoios):
+            de, ate = max(f.t0, a.t0), min(f.t1, a.t1)
             antes, depois = vaos[max(j - 1, 0)], vaos[min(j, len(vaos) - 1)]
             if j in (0, len(s) - 1):
                 ponta, alem = (0.0, -0.10) if j == 0 else (comprimento, comprimento + 0.10)
-                outra = _do_lado(areas, plano, vizinhas, x, (f.t0 + f.t1) / 2, alem) if abs(s[j] - ponta) <= 0.05 else None
+                if (balanco := abs(s[j] - ponta)) > BALANCO_CURTO + 1e-6:
+                    _no_balanco(edificio, x, feitos, a.nome, s[j], de, ate, balanco, vaos[0 if j == 0 else -1], j == 0, gama)
+                    continue
+                outra = _do_lado(areas, plano, vizinhas, x, (f.t0 + f.t1) / 2, alem) if balanco <= 0.05 else None
                 if outra is None or outra[2] and (_aco(areas[outra[0]]), -outra[0]) > (_aco(x), -i):
                     continue
                 antes, depois = (outra[1] or antes, depois) if j == 0 else (antes, outra[1] or depois)
-            lados = [math.ceil(ALCANCE * v / 0.05 - 1e-6) * 0.05 for v in (antes, depois)]
-            de, ate = max(f.t0, a.t0), min(f.t1, a.t1)
-            junto = next((k for k, y in enumerate(feitos) if y.nome == a.nome and abs(y.s - s[j]) < 1e-6 and abs(y.t1 - de) < 1e-6
-                          and (y.antes, y.depois) == tuple(lados)), None)
-            if junto is not None:
-                de = feitos.pop(junto).t0
-            feitos.append(NoApoio(a.nome, s[j], de, ate, *lados, math.floor((ate - de) / x.passo + 1e-6) + 1))
+            if x.phi:
+                _somar(feitos, NoApoio(a.nome, s[j], de, ate, _para_cima(ALCANCE * antes), _para_cima(ALCANCE * depois), 0, x.phi, x.passo))
     x.apoios = sorted(feitos, key=lambda y: (y.s, y.t0))
+
+
+def _no_balanco(edificio, x: DaArea, feitos: list[NoApoio], nome: str, s: float, de: float, ate: float, balanco: float, vao: float, no_inicio: bool,
+                gama: float) -> None:
+    onde = f"o balanço de {num(balanco, 2)} m"
+    try:
+        r = do_balanco(edificio, x.valores, balanco, vao, gama)
+    except ValueError as erro:
+        r, onde = None, f"{onde}: {erro}"
+    if r is None:
+        aviso = f"{onde} fica sem armadura negativa"
+    else:
+        fora = math.floor((balanco - x.cobrimento) * 100 + 1e-6) / 100
+        antes, depois = (fora, r.dentro) if no_inicio else (r.dentro, fora)
+        _somar(feitos, NoApoio(nome, s, de, ate, antes, depois, 0, r.phi, r.passo, balanco=balanco))
+        aviso = "" if r.ok else f"{onde} não atende: {'; '.join(r.falhas)}"
+    if aviso and aviso not in x.avisos:
+        x.avisos.append(aviso)
+
+
+def _nas_paralelas(areas: list[DaArea], plano, vizinhas) -> None:
+    """As barras sobre as vigas ao longo das nervuras (N.3.2.1.4), só onde há laje dos dois lados e nenhuma barra ainda."""
+    from shapely.geometry import LineString, Point
+    from shapely.ops import unary_union
+
+    from estructo.modelo import cargas_steel_deck as csd
+
+    def no_plano(x: DaArea, *pontos):
+        return LineString([x.face.no_espaco(t, s, 0.0)[:2] for t, s in pontos])
+    cota = [float(x.face.no_espaco(0.0, 0.0, 0.0)[2]) for x in areas]
+    feitas = [(z, a.nome, no_plano(x, (a.t0, a.s), (a.t1, a.s))) for x, z in zip(areas, cota) for a in x.apoios]
+    for i in sorted((i for i, x in enumerate(areas) if x.phi), key=lambda i: (-_aco(areas[i]), i)):
+        x, novas = areas[i], []
+        largura = float(x.face.regiao.bounds[2])
+        vaos = [b - a for f in csd.faixas(x.face) for a, b in zip([a.s for a in f.apoios], [a.s for a in f.apoios][1:])]
+        if not vaos:
+            continue
+        alcance = _para_cima(ALCANCE * max(vaos))
+        for a in x.face.paralelas:
+            t = min(max(a.s, 0.0), largura)
+            meio = (a.t0 + a.t1) / 2
+            lados = []
+            outras = [b.s - t for b in x.face.paralelas if abs(b.s - t) > 0.05 and min(a.t1, b.t1) - max(a.t0, b.t0) > CURTA]
+            for ate_a_borda, borda in ((t, -0.10), (largura - t, largura + 0.10)):
+                p = Point(*x.face.no_espaco(borda, meio, 0.0)[:2])
+                segue = any(plano[k].covers(p) for k in vizinhas[i])
+                lados.append(alcance if segue else min(alcance, math.floor((ate_a_borda - x.cobrimento) * 100 + 1e-6) / 100))
+            # entre duas vigas próximas, cada barra vai até o meio
+            meias = (min((-d / 2 for d in outras if d < 0), default=alcance), min((d / 2 for d in outras if d > 0), default=alcance))
+            lados = [min(k, math.floor(m * 100 + 1e-6) / 100) for k, m in zip(lados, meias)]
+            if min(lados) < CURTA:
+                continue                                                    # viga de borda: a laje não continua
+            linha = no_plano(x, (t, a.t0), (t, a.t1))
+            ja = [q.buffer(0.05) for z, nome, q in feitas if nome == a.nome and abs(z - cota[i]) < 0.02]
+            livre = linha.difference(unary_union(ja)) if ja else linha
+            for trecho in getattr(livre, "geoms", [livre]):
+                if trecho.length < CURTA:
+                    continue
+                de, ate = (a.t0 + linha.project(Point(q)) for q in (trecho.coords[0], trecho.coords[-1]))
+                _somar(novas, NoApoio(a.nome, t, de, ate, *lados, 0, x.phi, x.passo, True))
+                feitas.append((cota[i], a.nome, trecho))
+        x.apoios += sorted(novas, key=lambda y: (y.s, y.t0))

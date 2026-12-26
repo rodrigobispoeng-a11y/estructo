@@ -22,6 +22,7 @@ from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
+from estructo.aplicacoes import metalica_deck_detalhes as dt
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
@@ -112,7 +113,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
     o.escalas = ms.escolhidas(edificio, ligacoes, bases)
-    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), dk.areas(edificio))
+    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), dk.areas(edificio, float(_criterio(edificio, criterios, "peso_especifico_concreto_armado"))))
 
 
 @dataclass(frozen=True)
@@ -193,8 +194,11 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_LIGACOES, vm.NOME, f"{sum(t.quantos for t in com_pinos)} pinos", frozenset(t.apoio.id for t in com_pinos)))
     for x in obra.lajes:                                                                # AS.9j
         saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos)))
+        if quantos := sum(t.quantos for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.macro_id == x.macro.id and t.face == x.numero):
+            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in x.face.donos)))
     if obra.lajes:
-        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoio interno e bordas"))
+        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoios, bordas e transpasse, com as fixações"))
+        saida.append(Item(GRUPO_LIGACOES, dk.TIPICOS, "Perspectiva, pino, costura e pilar"))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas}
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
         soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
@@ -276,9 +280,13 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
         lista = fechamentos.lista(o.edificio)[0]
         for k, x in enumerate(obra.lajes):
             if quer(nome := dk.nome_da_planta(x, obra.lajes)):
-                docs.append(dk.planta(o, x, nome, lista, _tabela, 150 + k))
+                docs.append(dk.planta(o, x, nome, lista, _tabela, 150 + 2 * k))
+            if quer(nome := dk.nome_dos_pinos(x, obra.lajes)):
+                docs.append(dk.pinos(o, x, nome, _tabela, 151 + 2 * k))
         if quer(dk.CORTES):
-            docs.append(dk.cortes(o, obra.lajes))
+            docs.append(dt.cortes(o, obra.lajes))
+        if quer(dk.TIPICOS):
+            docs.append(dt.tipicos(o, obra.lajes))
     if quer(vm.NOME):
         docs.append(vm.documento(o.edificio, _tabela))
     return [d for d in docs if d is not None]

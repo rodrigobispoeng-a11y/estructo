@@ -87,6 +87,22 @@ def test_unir_as_partes_devolve_a_barra_e_a_viga():
     assert e.barras_metalicas == antes.barras_metalicas
 
 
+def test_peca_com_ligacao_ou_solda_nao_se_divide_nem_se_une():
+    from types import SimpleNamespace
+
+    from estructo.modelo.pecas_soldadas import SoldaMetalica
+    e, pav = _edificio()
+    b = e.barras_metalicas[0]
+    outra = next(x for x in e.barras_metalicas if x is not b)
+    v = pav.vigas[0]
+    e.soldas_metalicas.append(SoldaMetalica(principal=outra.id, secundarias=[b.id]))
+    e.ligacoes_metalicas.append(SimpleNamespace(id="lig", criadas={}, pecas=[v.id]))
+    for ident in (b.id, v.id):
+        for comando in (lambda i=ident: ee.dividir(e, [i], 2), lambda i=ident: ee.unir(e, [i])):
+            with pytest.raises(cm.ComandoRecusado, match="tem ligação ou solda"):
+                comando()
+
+
 def test_unir_barras_recusa_o_que_nao_continua():
     e, _pav = _edificio()
     b1, b2 = e.barras_metalicas

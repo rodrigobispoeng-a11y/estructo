@@ -79,6 +79,14 @@ def _livre_de_macro(edificio, barra) -> None:
         raise cm.ComandoRecusado(f"{barra.nome} é da macro {macro.nome}, que a refaria inteira: solte a macro antes")
 
 
+def _sem_ligacao_nem_solda(edificio, pecas) -> None:
+    """MET.25 e MET.28: a ligação e a solda valem para a peça inteira; no pedaço, ficariam na ponta errada ou presas a uma peça que saiu."""
+    presas = {i for x in edificio.ligacoes_metalicas for i in x.pecas} | {i for x in edificio.soldas_metalicas for i in x.ids}
+    for o in pecas:
+        if o.id in presas:
+            raise cm.ComandoRecusado(f"{o.nome} tem ligação ou solda: apague-a antes e lance de novo depois")
+
+
 def _mudar_barra(edificio, barra, **campos) -> cm.Diferenca:
     _livre_de_macro(edificio, barra)
     return cm.alterar(edificio, barra.id, **campos)
@@ -100,6 +108,7 @@ def dividir(edificio, ids: Iterable[str], partes: int = 0, distancia: float | No
     """Divide cada viga ou barra em `partes` iguais ou, com `distancia`, em duas, a essa distância da ponta inicial (ou da
     final, com `do_fim`). O primeiro pedaço fica com o nome."""
     vigas, barras = _separar(edificio, ids)
+    _sem_ligacao_nem_solda(edificio, [*(v for lista in vigas.values() for v in lista), *barras])
 
     def cortes(objeto) -> list[float]:
         total = comprimento(objeto)
@@ -180,6 +189,7 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
 def unir(edificio, ids: Iterable[str]) -> cm.Diferenca:
     """Une as vigas, ou as barras, que se encontram pela ponta numa só; fica a de menor número."""
     vigas, barras = _separar(edificio, ids)
+    _sem_ligacao_nem_solda(edificio, [*(v for lista in vigas.values() for v in lista), *barras])
     if barras and vigas:
         raise cm.ComandoRecusado("escolha só vigas ou só barras metálicas para unir")
     if barras:
@@ -504,6 +514,7 @@ def _cortar(edificio, ids, cruza, dentro, nomear) -> cm.Diferenca:
             saem = _que_saem(viga.pontos, cruza, dentro)
             if saem:
                 n += 1
+                _sem_ligacao_nem_solda(edificio, [viga])
                 _tirar_da_viga(leve, pav_id, viga.id, saem, nomear)
         difs.append(_diferenca(edificio, leve, pav_id, ""))
     nomes, novas = _nomes_de_barra(edificio), 0
@@ -512,6 +523,7 @@ def _cortar(edificio, ids, cruza, dentro, nomear) -> cm.Diferenca:
         if not saem:
             continue
         n += 1
+        _sem_ligacao_nem_solda(edificio, [barra])
         razao = barra.comprimento / math.dist(barra.inicio[:2], barra.fim[:2])
         ficam = _que_ficam([(u * razao, v * razao) for u, v in saem], barra.comprimento, barra.nome)
         dif = _barra_em_pedacos(edificio, barra, ficam, nomes, novas)

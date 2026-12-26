@@ -339,7 +339,8 @@ def capturar(c: Conteudo, ponto: Ponto2, raio: float, fixo: Ponto2 | None = None
     if perto is not None and math.dist(perto.ponto, ponto) <= raio:
         return perto
     if fixo is not None:
-        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas) if p.situacao == "no plano" and (q := pe_da_perpendicular(fixo, p.a, p.b))]
+        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas)
+               if p.situacao == "no plano" and p.peca.tipo not in DETALHES and (q := pe_da_perpendicular(fixo, p.a, p.b))]
         if pes and min(pes)[0] <= raio:
             _d, k, q = min(pes)
             return Captura("Perpendicular", q, c.vista.no_espaco(*q), c.pecas[k].peca.nome)

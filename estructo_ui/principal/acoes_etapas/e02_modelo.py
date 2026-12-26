@@ -33,6 +33,7 @@ ACOES = (
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.posicao", "posicionar_perfis"),  # MET.32
+    ("metalica.curvar", "curvar_perfis"),  # AS.4c
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),

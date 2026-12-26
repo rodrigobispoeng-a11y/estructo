@@ -46,12 +46,16 @@ def onde_clicou(quadro, ident: str, q) -> tuple | None:
     for x in quadro.conteudo.pecas:                           # o pilar vem um por lance
         if x.peca.id != ident:
             continue
-        a, b = quadro.editor.na_tela(x.peca.a), quadro.editor.na_tela(x.peca.b)
-        d = b - a
-        n2 = d.x() ** 2 + d.y() ** 2
-        t = min(0.97, max(0.03, ((q.x() - a.x()) * d.x() + (q.y() - a.y()) * d.y()) / n2)) if q is not None and n2 > 1.0 else 0.5
-        c = a + d * t
-        achados.append((math.hypot(c.x() - q.x(), c.y() - q.y()) if q is not None else 0.0, tuple(u + t * (v - u) for u, v in zip(x.peca.a, x.peca.b))))
+        pontos = [quadro.editor.na_tela(p) for p in x.peca.linha]              # os trechos do arco, na peça curva (AS.4f)
+        perto = []
+        for k, (a, b) in enumerate(zip(pontos, pontos[1:])):
+            d = b - a
+            n2 = d.x() ** 2 + d.y() ** 2
+            t = min(1.0, max(0.0, ((q.x() - a.x()) * d.x() + (q.y() - a.y()) * d.y()) / n2)) if q is not None and n2 > 1.0 else 0.5
+            c = a + d * t
+            perto.append((math.hypot(c.x() - q.x(), c.y() - q.y()) if q is not None else 0.0, (k + t) / (len(pontos) - 1)))
+        longe, t = min(perto) if q is not None else (0.0, 0.5)
+        achados.append((longe, x.peca.em(min(0.97, max(0.03, t)))))
     return min(achados)[1] if achados else None
 
 

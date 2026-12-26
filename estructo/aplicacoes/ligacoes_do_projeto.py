@@ -263,6 +263,8 @@ def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple
     if any(q is None or not q.calculavel for q in lugares):
         return                                       # quem relê diz o que falta
     lado, dif = lp.lados(lugares, antigos)
+    if dif is not None and y.entrada.get("contra"):
+        raise lm.LigacaoInvalida(f"{y.nome}: o contraventamento ainda não se faz com viga dos dois lados do pilar")
     for q in y.lugares:
         q.lado = lado[tuple(q.pecas)]
     if tinha and dif is None:
@@ -287,7 +289,12 @@ def _um_lado(entrada: dict, lado: int) -> dict:
     return e
 
 
+COM_OUTRA_LIGACAO = "crie outra ligação para eles, com os esforços digitados"
+
+
 def _somar_casos(entrada: dict, casos: dict, outro: dict, detalhe_proprio: bool = False) -> None:
+    if entrada.get("contra") and any(len(v) != len(w) for v in casos.values() for w in entrada["casos"].values()):
+        raise lm.LigacaoInvalida(f"a ligação tem contraventamento, e a força das diagonais nos nós que entram não vem do pórtico: {COM_OUTRA_LIGACAO}")
     zero, dela = SEM_CARGA, dict(gd.casos_da_outra(entrada))
     junto = lambda nome, v, o: tuple(round(float(c), 3) for c in (*v, *o.get(nome, zero)))  # noqa: E731
     ja = {junto(nome, v, dela) for nome, v in entrada["casos"].items()}
@@ -408,7 +415,10 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
         if "outra" not in entrada:                   # a viga que fica pode ser qualquer das duas: os esforços da oposta viram casos dela
             _somar_casos(entrada, {k: v for k, v in dela.items() if any(v)}, {})
-    if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
+    if entrada.get("contra"):                                # a força das diagonais é digitada, e os esforços da viga são os do mesmo caso dela
+        if do_portico:
+            raise lm.LigacaoInvalida(f"{x.nome}: a ligação tem contraventamento, e a força das diagonais não vem do pórtico: atualize os esforços à mão, na calculadora")
+    elif (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
         casos, outro = _casos_da(leitura, replace(y, entrada=entrada), lugares)
         if casos:
             if not _mesmos(casos, outro, entrada):
@@ -437,7 +447,7 @@ def _mesmos(casos: dict, oposta: dict, entrada: dict) -> bool:
         return False
     um, outro = (sorted(tuple(round(float(c), 3) for c in (*v, *y.get(k, ()))) for k, v in x.items())
                  for x, y in ((casos, oposta), (entrada.get("casos", {}), gd.casos_da_outra(entrada))))
-    return len(um) == len(outro) and all(max(abs(p - q) for p, q in zip(v, w)) <= IGUAL for v, w in zip(um, outro))
+    return len(um) == len(outro) and all(len(v) == len(w) and max(abs(p - q) for p, q in zip(v, w)) <= IGUAL for v, w in zip(um, outro))
 
 
 # --- o cálculo ----------------------------------------------------------------------------------------------------------

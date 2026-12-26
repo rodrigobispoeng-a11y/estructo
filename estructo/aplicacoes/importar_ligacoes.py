@@ -50,6 +50,8 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
     if p.livres or p.cortes:
         raise NaoVaiAo3D("a ligação tem enrijecedores ou cortes livres, e a macro do 3D ainda não os repete")
+    if p.contra is not None:
+        raise NaoVaiAo3D("a ligação tem chapa de contraventamento, e a macro do 3D ainda não a repete")
     if p.reforco > 0:
         raise NaoVaiAo3D("a ligação tem chapa de reforço na alma do pilar, e a macro do 3D ainda não a repete")
     if p.outra is not None and parametros(replace(p, outra=None)) != parametros(_da_outra(p)):

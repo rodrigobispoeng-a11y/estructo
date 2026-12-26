@@ -2,7 +2,8 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i) e os de
+`CONTRAVENTOS` (MET.14j);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from capturar_pre11d import png
 from PySide6.QtWidgets import QApplication
 
 from estructo.aco import ancoragem as anc
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_mesas as ms
@@ -50,6 +52,25 @@ VARIAVEIS = {"joelho": {}, "deitada": {"chapa": po.HORIZONTAL}, "diagonal": {"ch
 MESAS = {"mesas_parafusadas": (ms.PARAFUSADAS, False, 0), "mesas_soldadas": (ms.SOLDADAS, False, 2), "mesas_diretas": (ms.DIRETAS, False, 1), "mesas_tampa": (ms.SOLDADAS, True, 1),
          "mesas_tampa_parafusadas": (ms.PARAFUSADAS, True, 0)}       # MET.14i: como, com a tampa do pilar e quantos reforços da alma
 
+CONTRAVENTOS = {"contra_simples": (lt.CHAPA_SIMPLES, lt.MESA), "contra_topo": (lt.TOPO, lt.MESA), "contra_redonda": (lt.CHAPA_SIMPLES, lt.MESA), "contra_alma": (lt.CHAPA_SIMPLES, lt.ALMA),
+                "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO)}       # MET.14j
+
+
+def contravento(qual: str) -> lt.Parametros:
+    tipo, onde = CONTRAVENTOS[qual]
+    a36 = lm.Aco("ASTM A36", 250.0, 400.0)
+    um = onde in (lt.ALMA, cv.POR_PARAFUSO) and tipo != lt.BASE
+    barra = lambda nome, graus, n=3: lt.Diagonal(cv.barra(nome, 'L 2.1/2" × 1/4"', a36), graus, 1 if onde == cv.POR_PARAFUSO else n, pecas=1 if um else 2)  # noqa: E731
+    redonda = lambda nome, graus: lt.Diagonal(cv.barra(nome, 'Ø 3/4"', a36), graus, 2, pecas=1, redonda=cv.ponta_usual(19.05))  # noqa: E731
+    if tipo == lt.CRUZAMENTO:
+        p = cv.sugerir(lt.Parametros(tipo=tipo), [barra("D1", 45), barra("D2", -45)], onde)
+        p.casos = {"ELU 1": (80.0, -60.0)}
+        return p
+    p = lt.sugerir(tipo, None if tipo == lt.BASE else VIGA, PILAR, **({"apoio": onde} if tipo != lt.BASE else {}))
+    p = cv.sugerir(p, [redonda("D1", 40), redonda("D2", -40)] if qual == "contra_redonda" else [barra("D1", 50)] if tipo == lt.BASE or um else [barra("D1", 45), barra("D2", -40)], onde=onde)
+    p.casos = {"ELU 1": ((-300.0, 0.0, 0.0, 0.0, 0.0, 0.0) if tipo == lt.BASE else (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)) + ((30.0, 25.0) if qual == "contra_redonda" else (80.0, -60.0))[:len(p.diagonais)]}
+    return p
+
 
 def variavel(qual: str) -> lt.Parametros:
     barra = lambda nome, perfil, ponta=1: lt.barra_do_perfil(nome, perfil, ACO, ponta, 6.0)  # noqa: E731
@@ -65,6 +86,8 @@ def variavel(qual: str) -> lt.Parametros:
 
 
 def parametros(tipo: str) -> lt.Parametros:
+    if tipo in CONTRAVENTOS:
+        return contravento(tipo)
     if tipo.startswith("variavel_"):
         return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro
@@ -116,7 +139,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA)), *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO)), *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

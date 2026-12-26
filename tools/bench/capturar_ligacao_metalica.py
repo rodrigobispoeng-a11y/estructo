@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d) e as chapas de mesa (MET.14i).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i) e os contraventamentos (MET.14j).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -18,9 +18,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_contravento as cv  # noqa: E402
 from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_contravento as cx  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_mesas as cm  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
@@ -169,6 +171,70 @@ def main(saida: Path, qual: str) -> None:
             c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
             gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
         gif.salvar(saida / "met-14i-chapas-de-mesa.gif")
+        os._exit(0)
+    if qual in ("contra_canto", "contra_base", "contra_redonda", lt.CRUZAMENTO):                 # MET.14j
+        c.tipo.setCurrentIndex(c.tipo.findData({"contra_base": lt.BASE, lt.CRUZAMENTO: lt.CRUZAMENTO}.get(qual, lt.CHAPA_SIMPLES)))
+        c.contra.com.setChecked(True)
+        if qual in ("contra_canto", "contra_redonda"):
+            c.acrescentar_barra()
+        if qual == "contra_redonda":
+            for i in (0, 1):
+                c.barras.cellWidget(i, 4).setCurrentText(cx.UMA_REDONDA)
+        if not c.atualizar_previa():
+            raise SystemExit(c.erro.text())
+        nome = qual.replace("_", "-")
+        c.escolher_item({"contra_redonda": cx.REDONDA, lt.CRUZAMENTO: cj.BARRAS}.get(qual, cx.CONTRA))
+        foto(f"met-14j-{nome}-modelagem")
+        if qual == "contra_canto":
+            c.escolher_item(cj.BARRAS)
+            foto(f"met-14j-{nome}-diagonais")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver(cj.VON_MISES)
+        foto(f"met-14j-{nome}-verificacao")
+        if qual == "contra_redonda":
+            c.exportador.exportar_pdf(str(saida / "met-14j-memorial.pdf"))
+        os._exit(0)
+    if qual == "gif_contra":                                # MET.14j: do canto à barra redonda, e o cruzamento
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+
+        def resultado(legenda: str) -> None:
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c._preparar_animacao()
+            for k in range(17):
+                c._no_instante(cj.SUBIDA * k / 16 * (1 - 1e-9))
+                gif.quadro(legenda, 1.8 if k == 16 else 0.1)
+            c.modos.setCurrentIndex(0)
+
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPA_SIMPLES))
+        passo("Ligação da viga no pilar, sem contraventamento", cx.CONTRA)
+        c.contra.com.setChecked(True)
+        passo("Com a diagonal: a chapa de nó entra no canto", cx.CONTRA)
+        c.acrescentar_barra()
+        passo("Outra diagonal, no canto de baixo", cj.BARRAS)
+        resultado("Resultado: a carga cresce até a de cálculo")
+        for i in (0, 1):
+            c.barras.cellWidget(i, 4).setCurrentText(cx.UMA_REDONDA)
+        passo("Barra redonda, com chapa de ponta e esticador", cx.REDONDA)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+        c.contra.com.setChecked(True)
+        passo("No canto entre o pilar e a placa de base", cx.CONTRA)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CRUZAMENTO))
+        passo("Cruzamento do X com chapa no meio", cx.CRUZAMENTO)
+        c.contra.como.setCurrentIndex(c.contra.como.findData(cv.POR_PARAFUSO))
+        passo("Cruzamento do X com um parafuso", cx.CRUZAMENTO)
+        gif.salvar(saida / "met-14j-contraventamentos.gif")
         os._exit(0)
     if qual == "livres":                                    # MET.13d
         c.enrijecedores.setValue(0)

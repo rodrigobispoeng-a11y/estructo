@@ -235,6 +235,10 @@ def _barra(f: _Folha, c: Forma) -> None:
         f.reta(N_CHUMBADOR, (-d / 2, base), (d / 2, base))
         return
     volta = q[k:]
+    r = float(volta[-2, 0]) / 2
+    if abs(volta[-2, 1] - base) < 0.5 and np.abs(np.hypot(volta[:-1, 0] - r, volta[:-1, 1] - base) - r).max() < 0.5:         # a meia volta, sem as cordas do 3D
+        a = np.linspace(0.0, math.pi, 37)
+        volta = np.vstack([np.column_stack([r * (1 - np.cos(a)), base - r * np.sin(a)]), volta[-1:]])
     t = np.gradient(volta, axis=0)
     t[0], t[-1] = (0.0, -1.0), volta[-1] - volta[-2]
     t /= np.linalg.norm(t, axis=1)[:, None]

@@ -234,7 +234,9 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
             g = next(g for g in s.degraus if g.patamar and g.k == int(k[1:].partition(".")[0]))
             travessas[x] = (t, g.z - chapas[c.criadas[f"PT{g.k}"]].espessura / 1000 - t.h / 2)
             do_piso = max(do_piso, *(float(np.abs(portico._esforcos(n)[..., 4]).max()) for n in portico.da_peca(i)))  # noqa: SLF001
-    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q, (v["pe"] == cj.SEM_CHAPA, s.apoio is None))
+    def sem(peca: str) -> bool:                              # a placa do pé ou a chapa do topo: sem ela nada prende o giro da ponta
+        return any(c.criadas.get(peca + lado) not in chapas for lado in "ED")
+    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q, (sem("PB"), sem("CT")))
     flexao = max((x.aproveitamento for k in todas for x in portico.peca(k).verificacoes if x.nome == MX), default=0.0)
     g, p = v_["gama_permanente"] * dela.carga_permanente + v_["gama_peso_proprio"] * sec.area * PESO_ESPECIFICO, v_["gama_variavel"] * dela.carga_variavel
     largura, grade = d.largura / 1000, v["degrau"] == cj.DE_GRADE

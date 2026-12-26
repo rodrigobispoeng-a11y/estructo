@@ -119,18 +119,18 @@ def montar(s, sec, d: cg.Degrau, no_meio: float, travessas: dict[float, tuple], 
 
 
 def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: list[Montante], q: float, livres: tuple[bool, bool] = (False, False)) -> Esforcos:
-    """`q`: kN/m de cálculo no corrimão de um lado por vez, o pior de quatro quadros: o topo solto ou preso ao longo da escada, e as longarinas presas ao
+    """`q`: kN/m de cálculo no corrimão de um lado por vez, o pior dos quadros com o topo solto ou preso ao longo da escada e as longarinas presas ao
     giro nas pontas ou não. Presas, dão as tensões; soltas, os degraus levam a torção toda, que é o que as cascas mostram perto das pontas, onde a alma se
-    dobra e a longarina não a leva até o apoio. `livres`: o pé e o topo que não têm ligação capaz de prender o giro; ficam soltos também nas tensões."""
+    dobra e a longarina não a leva até o apoio. `livres`: o pé e o topo que não têm ligação capaz de prender o giro; são mais um quadro, com as tensões."""
     pior, n = np.zeros(10), sum(not g.patamar for g in s.degraus)
     for lado in {m.lado for m in montantes}:
         dele = [m for m in montantes if m.lado == lado]
-        for solta, gira in itertools.product((True, False), (False, True)):
+        for solta, giram in itertools.product((True, False), dict.fromkeys(((False, False), livres, (True, True)))):
             quadro, cargas, linhas = montar(s, sec, d, no_meio, travessas, dele, solta)
-            quadro.soltar_o_giro([ids[i] for ids in linhas.values() for i, livre in zip((0, -1), livres) if gira or livre])
+            quadro.soltar_o_giro([ids[i] for ids in linhas.values() for i, gira in zip((0, -1), giram) if gira])
             r = quadro.resolver([(no, np.array([0.0, q * m.leva, 0.0]), np.array([0.0, m.y, m.altura]) - quadro.nos[no] * (0.0, 1.0, 1.0)) for no, m in cargas])
             meio = len(r.trechos) // 2
-            sigma = 0.0 if gira else max(float(qe.tensao(sec, y, r.trechos[i * meio:(i + 1) * meio]).max()) for i, y in enumerate((1.0, -1.0)))
+            sigma = 0.0 if all(giram) and giram != livres else max(float(qe.tensao(sec, y, r.trechos[i * meio:(i + 1) * meio]).max()) for i, y in enumerate((1.0, -1.0)))
             dos, das = np.abs(r.travessas[:n]), np.abs(r.travessas[n:])
             pior = np.maximum(pior, (sigma, dos[..., 4].max(), dos[-1, :, 4].max(), dos[..., 5].max(), dos[-1, :, 5].max(), dos[..., 2].max(), *(
                 (das[..., 4].max(), das[..., 5].max(), das[..., 2].max(), np.hypot(r.molas[:, 0], r.molas[:, 1]).max()) if len(das) else (0.0, 0.0, 0.0, 0.0))))
@@ -157,7 +157,7 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
     # no meio do vão, a metade do momento da ponta, porque na outra ele é quase zero, repartida pela largura toda
     fixa, forca, da_faixa = concentrada
     no_meio = e.degrau / 2 * da_faixa / w
-    saida.append(max((Conferencia("Flexão do degrau", "5.4.2", m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("M das outras cargas", outras, "kN·m"),
+    saida.append(max((Conferencia("Flexão do degrau", "5.4.2", m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("o que entra dele na seção", m - outras, "kN·m"), Passo("M das outras cargas", outras, "kN·m"),
                                                                                         Passo("W", r * 1e6, "cm³")))
                       for m, outras, r in ((e.degrau + md, md, w), (e.degrau, 0.0, w_na_ponta), (fixa + forca + PSI0 * no_meio, fixa + forca, da_faixa),
                                            (fixa + PSI0 * forca + no_meio, fixa + PSI0 * forca, da_faixa))), key=lambda c: c.aproveitamento))

@@ -233,11 +233,14 @@ def test_sem_placa_no_pe_a_longarina_gira_ali():
     from estructo.aplicacoes import pilares_do_modelo as pdm
     from tests.test_escada_metalica_as5 import _por
     pior = []
-    for pe in (cj.CHUMBADO, cj.SEM_CHAPA):
+    for pe, apaga in ((cj.CHUMBADO, False), (cj.SEM_CHAPA, False), (cj.CHUMBADO, True)):
         p, e = _com_viga()
         c = _por(e, cj.ESCADA, [(6.0, -8.0, 0.0), (6.0, 0.0, 6.0)], pe=pe)
         _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+        if apaga:                                        # a placa tirada do modelo à mão vale como a escada sem placa
+            e.chapas_metalicas = [x for x in e.chapas_metalicas if x.id != c.criadas["PBE"]]
         r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
         pior.append({v.nome: v.aproveitamento for x in r.perfis if x.tipo == ed.CORRIMAO for v in x.verificacoes})
-    com, sem = pior
+    com, sem, apagada = pior
+    assert apagada == pytest.approx(sem, rel=0.02)
     assert sem["Longarina com a força no corrimão"] > 1.02 * com["Longarina com a força no corrimão"]

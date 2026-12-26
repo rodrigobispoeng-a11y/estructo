@@ -52,6 +52,19 @@ class Beiral:
         """z da face de baixo da telha."""
         return self.afastamento * math.hypot(1.0, self.tangente) - self.tangente * x
 
+    def x_da_alma(self, z: float) -> float:
+        """A face da alma, que acompanha a telha."""
+        return self.alma * math.hypot(1.0, self.tangente) + self.tangente * z
+
+    def na_terca(self, z: float) -> float:
+        """m do eixo da terça, na altura da seção dela, ao ponto da alma na cota z."""
+        return self.alma * self.tangente + z * math.hypot(1.0, self.tangente)
+
+    @property
+    def z_do_suporte(self) -> float:
+        """O eixo do braço, por cima da parede."""
+        return self.telha(self.dentro) - SOB_A_TELHA - FOLGA
+
     @property
     def dentro(self) -> float:
         return self.parede + FOLGA_DO_SUPORTE + self.barra[2]
@@ -75,11 +88,10 @@ def _longe(v: dict, barra: tuple) -> float:
     return v["condutor_d"] / 2 + barra[1] / 2 + DO_BOCAL
 
 
-def no_suporte(v: dict, beiral: Beiral, peso: float, barra: tuple) -> float:
-    """kN·m de cálculo: a barra chata em balanço da alma da terça ao meio da calha cheia. A parede não conta como apoio."""
+def no_suporte(v: dict, beiral: Beiral, peso: float, barra: tuple, faixa: float) -> float:
+    """kN·m de cálculo: a barra chata em balanço do pé da aba dela, na alma da terça, ao meio da calha cheia. A parede não conta como apoio."""
     s = secao(v)
-    braco = beiral.dentro - beiral.alma * math.hypot(1.0, beiral.tangente) + s.b / 2 + s.abertura * s.altura / 2
-    faixa = max(v["suportes"], 2 * _longe(v, barra) + v["suportes"] / 2)         # o que um suporte ao lado do condutor da ponta pode receber
+    braco = beiral.dentro - beiral.x_da_alma(beiral.z_do_suporte - ABA_DO_SUPORTE) + s.b / 2 + s.abertura * s.altura / 2
     return GAMA_F * braco * (peso * faixa + 77.0 * barra[1] * barra[2] * braco / 2)
 
 
@@ -96,7 +108,8 @@ def escolher_barra(v: dict, beiral: Beiral) -> None:
             continue
         beiral.barra = (nome, *medidas)
         peso = peso_cheia(s, 2 * s.altura * math.hypot(1.0, s.abertura) + s.b + BORDA + beiral.tangente * ENTRA + TRANSBORDA)
-        if no_suporte(v, beiral, peso, beiral.barra) <= resistente(beiral.barra):
+        faixa = max(v["suportes"], 2 * _longe(v, beiral.barra) + v["suportes"] / 2)              # o que um suporte ao lado do condutor da ponta pode receber
+        if no_suporte(v, beiral, peso, beiral.barra, faixa) <= resistente(beiral.barra):
             return
 
 
@@ -139,7 +152,12 @@ class Calha:
 
     @property
     def momento(self) -> float:
-        return no_suporte(self.v, self.beiral, self.peso_cheia, self.barra)
+        faixa = 0.0                                          # a maior que um suporte recebe
+        for t0, t1 in self.beiral.faixas:
+            ts = self.posicoes_dos_suportes(t0, t1)
+            divisas = [t0, *((a + b) / 2 for a, b in zip(ts, ts[1:])), t1]
+            faixa = max([faixa, *(b - a for a, b in zip(divisas, divisas[1:]))])
+        return no_suporte(self.v, self.beiral, self.peso_cheia, self.barra, faixa)
 
     @property
     def resistente(self) -> float:
@@ -156,7 +174,7 @@ class Calha:
         if self.momento > self.resistente:
             saida.append(f"Suporte da calha fraco: com a calha cheia, {num(self.momento, 2)} kN·m contra {num(self.resistente, 2)}. Aproxime os suportes ou use uma barra maior.")
         z -= FOLGA                                           # o braço do suporte
-        if z + self.barra[2] / 2 > self.beiral.meia_altura - DA_MESA or z - ABA_DO_SUPORTE < DA_MESA - self.beiral.meia_altura:
+        if max(abs(self.beiral.na_terca(q)) for q in (z + self.barra[2] / 2, z - ABA_DO_SUPORTE)) > self.beiral.meia_altura - DA_MESA:
             saida.append("O suporte da calha não cabe na alma da terça do beiral. Use uma terça mais alta.")
         elif self.beiral.topo is not None and z - self.barra[2] / 2 < self.beiral.topo + FOLGA_DO_SUPORTE:
             saida.append("A parede sobe até o suporte da calha. Baixe a telha dela ou use uma terça mais alta no beiral.")
@@ -199,7 +217,7 @@ class Calha:
         ts = [t for i in range(n) if all(abs((t := t0 + (i + 0.5) * (t1 - t0) / n) - b) >= longe - 1e-9 for b in bocais)]
         for b in bocais:
             antes, depois = max((t for t in ts if t < b), default=t0 - cada / 2), min((t for t in ts if t > b), default=t1 + cada / 2)
-            lados = [t for t in (b - longe, b + longe) if antes + self.barra[1] < t < depois - self.barra[1] and t0 < t < t1]
+            lados = [t for t in (b - longe, b + longe) if all(abs(t - q) >= longe - 1e-9 for q in bocais) and antes + self.barra[1] < t < depois - self.barra[1] and t0 < t < t1]
             if depois - antes > cada + 1e-6:
                 um_so = [t for t in lados if t - antes <= cada + 1e-6 and depois - t <= cada + 1e-6]
                 ts += um_so[:1] or lados

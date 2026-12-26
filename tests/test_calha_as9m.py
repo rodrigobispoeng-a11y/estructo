@@ -143,14 +143,16 @@ def test_suporte_da_alma_da_terca_ao_lado_de_fora():
 
 
 def test_barra_do_suporte_a_mao():
-    """Fundo 0,25 × 0,15 m a 0,378 m do eixo da terça de 75 mm. Braço até o meio da calha: 0,378 − 0,0375 + 0,125 = 0,4655 m. Calha cheia: 10·0,25·0,15 +
-    7850·0,00065·0,585·0,00981 = 0,4043 kN/m. A barra de 2" × 1/2" até a calha: 77·0,0508·0,0127·0,4655/2 = 0,0116 kN.
-    M = 1,5·0,4655·(0,4043 + 0,0116) = 0,290 kN·m. 2" × 1/2": Z = 50,8·12,7²/4 = 2048 mm³, M_Rd = 2048·250/1,1 = 0,466 kN·m. 2" × 3/8": 0,262, não serve."""
+    """Fundo 0,25 × 0,15 m a 0,378 m do eixo da terça de 75 mm. Telha a 0,1·√1,01 − 0,0378 = 0,0627 m do eixo
+    no lado da calha: o braço da barra fica 3 cm abaixo e o pé da aba, mais 6 cm: z = −0,0273 m. Ali a alma está a 0,0375·√1,01 − 0,1·0,0273 = 0,0350 m. Braço até o meio
+    da calha: 0,378 − 0,0350 + 0,125 = 0,4680 m. São 15 suportes em 15 m, um por metro. Calha cheia: 10·0,25·0,15 +
+    7850·0,00065·0,585·0,00981 = 0,4043 kN/m. A barra de 2" × 1/2" até a calha: 77·0,0508·0,0127·0,4680/2 = 0,0116 kN.
+    M = 1,5·0,4680·(0,4043 + 0,0116) = 0,292 kN·m. 2" × 1/2": Z = 50,8·12,7²/4 = 2048 mm³, M_Rd = 2048·250/1,1 = 0,466 kN·m. 2" × 3/8": 0,262, não serve."""
     v = {**cj.padroes(cj.COBRIR), "calha": cj.RETANGULAR}
     beiral = calhas.Beiral((0.0, 0.0, 6.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.1, 0.1, 0.0375, 0.1, 0.3603, 0.0, [(0.0, 15.0)], 6.0, 0.6, [0.0, 15.0], 0.0, barra=(BARRA, 0.0508, 0.0127))
     assert beiral.dentro == pytest.approx(0.378, abs=1e-4)
     c = calhas.Calha(v, beiral)
-    assert c.peso_cheia == pytest.approx(0.4043, abs=2e-4) and c.momento == pytest.approx(0.2904, abs=3e-4) and c.resistente == pytest.approx(0.4655, abs=3e-4)
+    assert c.peso_cheia == pytest.approx(0.4043, abs=2e-4) and c.momento == pytest.approx(0.2920, abs=5e-4) and c.resistente == pytest.approx(0.4655, abs=3e-4)
     assert not any("Suporte da calha fraco" in a for a in c.avisos())
     calhas.escolher_barra(v, beiral)
     assert beiral.barra[0] == BARRA
@@ -186,6 +188,29 @@ def test_suporte_na_alma_da_terca_de_qualquer_lado(caso, alma):
         aco = Polygon(secao)
         assert aco.contains(Point(b.alma - 5e-4, 0.0)) and not aco.contains(Point(b.alma + 5e-4, 0.0))
     assert round(alma, 2) in achadas
+
+
+@pytest.mark.parametrize(("telhado", "cabe"), [
+    ({"contorno": cj.UMA_AGUA, "inclinacao": 0.4}, True), ({"contorno": cj.UMA_AGUA, "inclinacao": 0.8}, False), ({"contorno": cj.ARCO, "flecha": 2.4}, False)])
+def test_suporte_em_telhado_ingreme(telhado, cabe):
+    """Terça de 200 mm aberta para fora: o pé da aba fica a v = alma·tan + z/cos do eixo dela, e tem de sobrar 1 cm até a mesa. O braço da conta vai do pé da aba,
+    achado no caminho desenhado, ao meio da calha."""
+    from tests.test_macros_metalicas_met20d import _galpao, _superiores, _tesoura
+    _p, e = _galpao()
+    t = _tesoura(e, **telhado)
+    tercas = _por(e, cj.TERCAS, base=_superiores(t))
+    pag = fc.paginar(e, _por(e, cj.COBRIR, base=list(tercas.barras.values())[:1], calha=cj.RETANGULAR))
+    c = min((f.calha for f in pag.faces), key=lambda c: c.beiral.alma)
+    b = c.beiral
+    assert b.alma < 0 and any("não cabe na alma" in a for a in pag.avisos) != cabe
+    (x, z), *_ = c.caminho_do_suporte()
+    cos = math.cos(math.atan(b.tangente))
+    x -= c.barra[2] / 2 / cos                                # do meio da barra à face da alma
+    braco = c.perfil[1][0] + 0.125 - x
+    ts = c.posicoes_dos_suportes(*b.faixas[0])
+    faixa = max(ts[0] - b.faixas[0][0] + (ts[1] - ts[0]) / 2, *((q - p) / 2 for p, q in zip(ts, ts[2:])))
+    assert c.momento == pytest.approx(1.5 * braco * (c.peso_cheia * faixa + 77 * c.barra[1] * c.barra[2] * braco / 2), rel=0.01)
+    assert c.momento <= c.resistente or any("Suporte da calha fraco" in a for a in pag.avisos)
 
 
 @pytest.mark.parametrize("v", [{"suportes": 0.2}, {"suportes": 0.25}, {"suportes": 0.5, "calha_b": 0.5, "condutor_d": 0.4}, {"condutor_cada": 5.0}])

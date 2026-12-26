@@ -103,7 +103,7 @@ class Chapa:
 
 
 def _redondo(c: Chapa) -> Chapa:
-    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1),
+    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1), t=round(c.t, 3),       # o resto da subtração não faz outra chapa
                    furos=tuple(tuple(round(x, 1) + 0.0 for x in f) for f in c.furos))
 
 
@@ -220,9 +220,8 @@ class Conjunto:
 
 
 def perimetro(nome: str) -> float:
-    """m, o contorno de fora da seção."""
-    c = pf.contorno(pf.perfil(nome))
-    return sum(math.dist(a, b) for a, b in zip(c, [*c[1:], c[0]]))
+    """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
+    return sum(math.dist(a, b) for c in pf.contornos(pf.perfil(nome)) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]))
 
 
 @dataclass
@@ -425,8 +424,8 @@ def _p(nome: str):
 
 def _raio(nome: str) -> float:
     """mm, da mesa ao começo da parte plana da alma."""
-    from estructo.aco.secoes import secao
-    return secao(nome).raio * 1000.0 if _p(nome).familia == pf.W_HP else lg.perna_minima(_p(nome).tw)
+    p = _p(nome)
+    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO) else lg.perna_minima(p.tw)
 
 
 def _aco_do_perfil(edificio, criterios, nome: str) -> str:

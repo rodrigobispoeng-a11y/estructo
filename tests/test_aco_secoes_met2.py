@@ -146,7 +146,7 @@ def test_tubos_fecham_com_a_massa_publicada(p):
 
 def test_contorno_e_vazio_dos_tubos():
     p = pf.perfil("TR 200 × 100 × 6,30")
-    liquida = pg.area_assinada(pf.contorno(p)) - pg.area_assinada(pf.vazio(p))
+    liquida = pg.area_assinada(pf.contorno_vivo(p)) - pg.area_assinada(pf.vazio_vivo(p))
     r = pf.retangulos(p)
     assert liquida * 1e6 == pytest.approx(200 * 100 - 187.4 * 87.4)
     assert sum((b - a) * (d - c) for a, b, c, d in r) * 1e6 == pytest.approx(liquida * 1e6 + 4 * 6.3 ** 2)
@@ -206,8 +206,8 @@ def test_todo_perfil_do_catalogo_tem_secao_coerente():
         s = sc.secao(nome)
         assert s.nome == nome and s.forma == p.forma
         assert s.area * 7850 == pytest.approx(p.massa, rel=0.09 if p.forma == "TR" else 0.035), nome
-        assert min(s.wx, s.wy, s.j, s.avx, s.avy) > 0 and s.zx > s.wx and s.zy > s.wy, nome
-        assert s.ix >= s.iy * 0.999 >= s.i2 * 0.99, nome
+        assert min(s.wx, s.wy, s.j, s.avx, s.avy) > 0 and (p.forma in ("2U", "2Ue") or s.zx > s.wx and s.zy > s.wy), nome    # no caixão dobrado não há módulo plástico
+        assert s.forma.startswith("2") or s.ix >= s.iy * 0.999 >= s.i2 * 0.99, nome                 # nos compostos a largura dobra
 
 
 def test_acos():

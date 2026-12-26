@@ -27,24 +27,52 @@ MEIA_ALMA = 25.0                 # mm, do eixo da peça
 # --- faces das peças pelos critérios ------------------------------------------------------------------------------------
 def faces_do_perfil(c) -> list[np.ndarray]:
     """As faces do perfil de um `fabricacao.Conjunto`, nos eixos dele, com os recortes das mesas: um prisma por trecho."""
+    return corpo_do_perfil(c)[0]
+
+
+def corpo_do_perfil(c) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
+    """(faces, [(índice da face, contorno vazado nela)]): as pontas dos tubos e dos caixões são abertas."""
+    faces, vazios = [], []
+    for q in pf.contornos(pf.perfil(c.perfil)):
+        novas, aneis = _faces_do_contorno(c, q.contorno, q.vazio)
+        vazios += [(len(faces) + k, a) for k, a in aneis]
+        faces += novas
+    return faces, vazios
+
+
+def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
+    """[(perfil, faces, sinal de u do lado dele)] dos dois perfis soltos que formam o composto; vazio nos outros."""
     p = pf.perfil(c.perfil)
-    secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+    return [(pf.componente(p).nome, _faces_do_contorno(c, q)[0], sum(u for u, _v in q)) for q in pf.pecas_do_composto(p)]
+
+
+def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
+    p = pf.perfil(c.perfil)
+    secao, vazio = ([(u * 1000, v * 1000) for u, v in q] for q in (contorno_m, vazio_m))
+    inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
     ss = sorted({c.s0, c.s1, *(x for r in c.recortes for x in r[:2] if c.s0 < x < c.s1)})
-    faces = []
+    faces, vazios = [], []
     for a, b in zip(ss, ss[1:]):
         baixo, alto = -p.h / 2, p.h / 2
         for r0, r1, v0, v1, _raio in c.recortes:
             if r0 <= a + 0.1 and r1 >= b - 0.1:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
-        contorno = _entre(secao, baixo, alto)
-        novas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
-        for f in novas if any(c.pontas) else ():
-            f[:, 0] = [no_corte(c, secao, *q) for q in f]
+        novas, aneis = [], []
+        for contorno, furos in _entre(secao, vazio, baixo, alto):
+            k = len(novas)
+            novas += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+            for furo in furos:
+                fundo, topo, *lados = (np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(furo, a, b).faces)
+                aneis += [(k, fundo), (k + 1, topo)]
+                novas += lados
+        for f in (*novas, *(r for _i, r in aneis)) if any(c.pontas) else ():
+            f[:, 0] = [no_corte(c, inteira, *q) for q in f]
+        vazios += [(len(faces) + k, r) for k, r in aneis]
         faces += novas
     for canto, us in cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
         contorno = [(canto[-1][0], canto[0][1]), *canto]
         faces += [np.array([(s, u, v) for s, v, u in f]) for f in vs.prisma(contorno, *us).faces]
-    return faces
+    return faces, vazios
 
 
 def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
@@ -55,7 +83,7 @@ def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
         if raio:
             em_cima = v1 >= h - 0.1
             nivel = v0 if em_cima else v1
-            us = [u for u, v in _entre(secao, *((-h, nivel) if em_cima else (nivel, h))) if abs(v - nivel) < 0.01]
+            us = [u for contorno, _furos in _entre(secao, (), *((-h, nivel) if em_cima else (nivel, h))) for u, v in contorno if abs(v - nivel) < 0.01]
             dentro, para = (b, 1) if a <= c.s0 + 0.1 else (a, -1)
             saida.append((arco(dentro, nivel, para, 1 if em_cima else -1, raio), (min(us), max(us))))
     return saida
@@ -71,13 +99,16 @@ def no_corte(c, secao, s: float, u: float, v: float) -> float:
     return s
 
 
-def _entre(secao, baixo: float, alto: float) -> list:
+def _entre(secao, vazio, baixo: float, alto: float) -> list[tuple[list, list]]:
+    """[(contorno, vazios)] da seção entre as duas alturas: a do perfil fechado sem uma das mesas é aberta, e sem as duas, duas chapas."""
     if baixo <= min(v for _u, v in secao) + 0.01 and alto >= max(v for _u, v in secao) - 0.01:
-        return secao
+        return [(secao, [vazio] if vazio else [])]
     from shapely.geometry import Polygon, box
-    q = Polygon(secao).intersection(box(-1e4, baixo, 1e4, alto))
-    q = max(q.geoms, key=lambda g: g.area) if hasattr(q, "geoms") else q
-    return list(q.exterior.coords)[:-1]
+    q = Polygon(secao, [vazio] if vazio else []).intersection(box(-1e4, baixo, 1e4, alto))
+    partes = [g for g in getattr(q, "geoms", [q]) if g.geom_type == "Polygon" and g.area > 1.0]
+    if not vazio:
+        partes = [max(partes, key=lambda g: g.area)]
+    return [(list(g.exterior.coords)[:-1], [list(r.coords)[:-1] for r in g.interiors]) for g in partes]
 
 
 def faces_da_parte(q) -> list[np.ndarray]:
@@ -161,7 +192,9 @@ def _do_conjunto(c) -> list[_Parte]:
 
     def furo(f):
         return R @ np.array([f.s, f.u, f.v]) + T, R[:, "suv".index(f.eixo)], f.d
-    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces_do_perfil(c)], [furo(f) for f in c.furos], dono=c.elemento_id)]
+    faces, vazios = corpo_do_perfil(c)
+    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
+                    vazios=[(k, a @ R.T + T) for k, a in vazios])]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))

@@ -49,8 +49,12 @@ def _perfis_da(m: fb.Marca) -> list[tuple]:
     x = m.peca
     if isinstance(x, fb.Conjunto):
         eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
-        return [(m.marca, x.perfil, x.aco, x.comprimento,
-                 (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]))]
+        furos = [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]
+        soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
+        if soltos:
+            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0])) for nome, faces, lado in soltos]
+        faces, vazios = cs.corpo_do_perfil(x)
+        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios))]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")

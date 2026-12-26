@@ -224,9 +224,11 @@ def _larguras(contorno) -> list[tuple[float, float, float, float]]:
     return saida
 
 
-def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
+def _malha(eixo: _Eixo, secoes, linhas=None) -> tuple[tuple, tuple, tuple]:
     """`secoes`: [(s0, s1, seção)] ou, quando ela muda de s0 a s1 com os mesmos vértices, [(s0, s1, seção em s0, seção em s1)]. Devolve (vértices, triângulos para fora, arestas) da seção varrida. No encontro de dois trechos só fica a parte da face
-    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela."""
+    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela. `linhas`: no perfil de aço, os vértices que,
+    além das quinas, têm aresta ao longo da peça (MET.33); sem elas, todos têm."""
+    from estructo.geometria.malha3d import _quinas
     from estructo.geometria.triangulacao import triangular
     indice: dict[tuple, int] = {}
     vertices: list[tuple] = []
@@ -264,7 +266,7 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
     for k, (s0, s1, contorno, *no_fim) in enumerate(secoes):
         estacoes = [s0, *eixo.vertices(s0, s1), s1]
         fim = no_fim[0] if no_fim else contorno
-        for a, b, a1, b1 in zip(contorno, [*contorno[1:], contorno[0]], fim, [*fim[1:], fim[0]]):
+        for a, b, a1, b1, quina in zip(contorno, [*contorno[1:], contorno[0]], fim, [*fim[1:], fim[0]], [True] * len(contorno) if linhas is None else _quinas(contorno)):
             for j, (x, y) in enumerate(zip(estacoes, estacoes[1:])):
                 antes = _no_lado(a, b, encontros[k][0] if j == 0 else ())
                 depois = _no_lado(a1, b1, encontros[k + 1][0] if j == len(estacoes) - 2 else ())
@@ -278,7 +280,8 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
                     else:
                         triangulos.append((baixo[i], cima[m + 1], cima[m]))
                         m += 1
-                aresta(baixo[0], cima[0])
+                if quina or a in linhas:
+                    aresta(baixo[0], cima[0])
                 if j and eixo.dobra(x):
                     aresta(baixo[0], baixo[-1])
     return tuple(vertices), tuple(triangulos), tuple(arestas)

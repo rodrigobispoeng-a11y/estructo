@@ -194,20 +194,14 @@ def test_base_com_macro_nao_repete_os_chumbadores():
 
 # --- na janela ----------------------------------------------------------------------------------------------------------
 @pytest.fixture
-def app():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
-def janela(app):
+def janela(qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     p, _e = galpao()
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                               # apagada no fim: a janela só fechada tomava o Esc dos testes seguintes do mesmo processo
     j.definir_projeto(p)
     j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
-    yield j
-    j.close()
+    return j
 
 
 def test_botao_liga_as_pecas_e_os_nomes(janela):
@@ -262,17 +256,17 @@ def test_o_preparo_das_folhas_espera_ate_as_pecas_aparecerem(janela, monkeypatch
     assert id(c) not in prioridade._pedidas and not c._ate_aparecer.isActive()  # noqa: SLF001
 
 
-def test_edificio_de_concreto_nao_tem_o_botao(app):
+def test_edificio_de_concreto_nao_tem_o_botao(qtbot):
     from estructo.modelo import Edificio, Obra, Pavimento, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal()
+    qtbot.addWidget(j)
     j.definir_projeto(Projeto(obra=Obra("Exemplo", autores=["Autor"]), edificios=[Edificio("Torre", "Residencial", pavimentos=[Pavimento("T", 0.0, 3.0)])]))
     j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
     assert j.vista_principal.vista3d.botao_exatas.isHidden()
-    j.close()
 
 
-def test_janela_3d_propria_e_parafusos_de_longe(janela, app):
+def test_janela_3d_propria_e_parafusos_de_longe(janela, qtbot):
     """Na janela 3D própria o botão fica na barra do alto. De longe, os parafusos menores que um ponto da tela não se desenham."""
     from dataclasses import replace
 
@@ -281,6 +275,7 @@ def test_janela_3d_propria_e_parafusos_de_longe(janela, app):
     j.pecas_exatas.alternar("pecas", True)
     e = j.vista_principal.vista3d.cena.edificio
     w = JanelaVista3D(e)
+    qtbot.addWidget(w)
     j.janelas_3d.append(w)
     j.atualizar_mapa()
     v = w.vista
@@ -295,10 +290,9 @@ def test_janela_3d_propria_e_parafusos_de_longe(janela, app):
         r.desenhar()
         assert all(x.longe == longe and bool(x.solido.GetVisibility()) != longe for x in lotes)
     j.janelas_3d.remove(w)
-    w.close()
 
 
-def test_dois_edificios_em_duas_vistas(janela, app):
+def test_dois_edificios_em_duas_vistas(janela, qtbot):
     """O Início mostra um edifício e a janela própria, outro: cada vista recebe as peças do seu."""
     from estructo_ui.vista3d.janela import JanelaVista3D
     j = janela
@@ -306,6 +300,7 @@ def test_dois_edificios_em_duas_vistas(janela, app):
     outro.nome = "Galpão 2"
     j.projeto.edificios.append(outro)
     w = JanelaVista3D(outro)
+    qtbot.addWidget(w)
     j.janelas_3d.append(w)
     j.atualizar_mapa()
     w.vista.acoes_exatas["pecas"].trigger()
@@ -314,4 +309,3 @@ def test_dois_edificios_em_duas_vistas(janela, app):
     v = j.vista_principal.vista3d
     assert v.cena.detalhe is not None and not minhas & {s.elemento_id for s in v.cena.detalhe.solidos}
     j.janelas_3d.remove(w)
-    w.close()

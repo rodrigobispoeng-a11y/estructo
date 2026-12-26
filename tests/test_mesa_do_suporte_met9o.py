@@ -59,13 +59,14 @@ def test_a_face_de_cada_perfil():
 
 
 def test_entra_na_verificacao_do_suporte():
-    """t = 0,5 kN a 210 mm da solda e p = 0: 0,105 kN·m contra 0,22836."""
+    """t = 0,5 kN a 210 mm da solda e p = 0: 0,105 kN·m contra 0,22836. Com p = 2 kN no meio da mesa, a 36 mm da alma do U, e a terça sem poder segurar a
+    chapa, mais 0,072 kN·m no plano dela, contra 0,106824 (D-3777)."""
     ponta = st.Ponta((secao("Ue 200 × 75 × 25 × 2,65"),), 0.0127, "ASTM A307", 2, 0.08)
     s = st.Suporte(aco("ASTM A36"), 0.0063, 0.075, 0.18)
     v = st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))
     assert v[st.FACE].aproveitamento == pytest.approx(0.105 / 0.22836, rel=1e-3)
     com_p = st.verificar(s, (ponta,), [[2.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))[st.FACE]
-    assert com_p.aproveitamento == pytest.approx((0.105 + 2.0 * 0.004475) / 0.22836 + 2.0 / 21.341, rel=1e-3)
+    assert com_p.aproveitamento == pytest.approx((0.105 + 2.0 * 0.004475) / 0.22836 + 2.0 / 21.341 + 0.072 / 0.106824, rel=1e-3)
     assert st.FACE not in st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075)
 
 

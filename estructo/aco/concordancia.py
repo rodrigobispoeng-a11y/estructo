@@ -7,39 +7,63 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
 
-VIVO = (0.0, False)
-_ANGULOS = np.linspace(math.pi, 1.5 * math.pi, math.ceil(90 / pf.PASSO_DO_ARCO) + 1)
-_ARCO = np.column_stack([np.cos(_ANGULOS), np.sin(_ANGULOS)])
 
 
-def da_secao(s: SecaoAco) -> tuple[float, bool]:
-    """(raio de dentro, m; se é dobra, com o raio também por fora) do perfil da barra."""
+class Curva(NamedTuple):
+    """As curvas da seção da barra (m). `dobra`: o raio vai também por fora. MET.33b: `inclina` é quanto a mesa do U laminado engrossa para a
+    alma, e `ponta` o raio da ponta da mesa ou da aba, por dentro."""
+    raio: float = 0.0
+    dobra: bool = False
+    inclina: float = 0.0
+    ponta: float = 0.0
+
+
+def _arco(de: float, ate: float) -> np.ndarray:
+    a = np.linspace(de, ate, max(1, math.ceil(math.degrees(abs(ate - de)) / pf.PASSO_DO_ARCO - 1e-9)) + 1)
+    return np.column_stack([np.cos(a), np.sin(a)])
+
+
+def da_secao(s: SecaoAco) -> Curva:
+    """As curvas do perfil da barra."""
     p = pf.catalogo().get(s.nome[1:] if s.forma == "2L" else s.nome)
-    return (pf.raios(p)[0], p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)) if p is not None else (s.raio, False)
+    if p is None:
+        return Curva(s.raio)
+    r, fora = pf.raios(p)
+    dobra = p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
+    return Curva(r, dobra, pf.INCLINACAO_DA_MESA_U if p.familia == pf.U_LAMINADO else 0.0,
+                 fora if p.familia in (pf.U_LAMINADO, pf.CANTONEIRA) else 0.0)
 
 
-def da_ligacao(p) -> dict[str, tuple[float, bool]]:
-    """O raio de cada barra dos `Parametros` da ligação e o das cantoneiras dela, pelo nome."""
+def da_ligacao(p) -> dict[str, Curva]:
+    """As curvas de cada barra dos `Parametros` da ligação e as das cantoneiras dela, pelo nome."""
     barras = [b for b in (p.viga, p.pilar, *(d.barra for d in p.diagonais)) if b is not None]
-    aba = (pf.raio_da_cantoneira(p.largura_chapa) / 1000, False)
+    r = pf.raio_da_cantoneira(p.largura_chapa) / 1000
+    aba = Curva(r, ponta=r / 2)
     return {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
 
 
-def celulas(raio: float, dobra: bool, tx: float, ty: float, quina: bool) -> list[np.ndarray]:
+def _centro(raio: float, tx: float, ty: float, inclina: float, sobe: float) -> np.ndarray:
+    """O centro do arco tangente à face da alma e à da mesa."""
+    return np.array([tx / 2 + raio, ty / 2 + sobe + raio * (math.hypot(1.0, inclina) - inclina)])
+
+
+def celulas(raio: float, dobra: bool, tx: float, ty: float, quina: bool, inclina: float = 0.0, sobe: float = 0.0) -> list[np.ndarray]:
     """Os pedaços convexos (k, 2) que faltam às duas chapas no quadrante x, y > 0; `tx` e `ty` são as espessuras da alma e da mesa.
-    `quina`: nenhuma das duas passa do encontro, e o canto de fora também falta."""
-    centro = np.array([tx / 2 + raio, ty / 2 + raio])
-    dentro = centro + raio * _ARCO
+    `quina`: nenhuma das duas passa do encontro, e o canto de fora também falta. A face da mesa sai da alma `sobe` acima da
+    espessura nominal e desce `inclina` (m/m)."""
+    centro, arco = _centro(raio, tx, ty, inclina, sobe), _arco(math.pi, math.pi + math.atan2(1.0, inclina))
+    dentro = centro + raio * arco
     if dobra:
-        fora = centro + (raio + tx) * _ARCO
-        return [np.array([fora[k], fora[k + 1], dentro[k + 1], dentro[k]]) for k in range(len(_ARCO) - 1)]
-    r = [np.array([(tx / 2, ty / 2), dentro[k + 1], dentro[k]]) for k in range(len(_ARCO) - 1)] if raio > 0 else []
+        fora = centro + (raio + tx) * arco
+        return [np.array([fora[k], fora[k + 1], dentro[k + 1], dentro[k]]) for k in range(len(arco) - 1)]
+    r = [np.array([(tx / 2, ty / 2 + sobe), dentro[k + 1], dentro[k]]) for k in range(len(arco) - 1)] if raio > 0 else []
     return [*r, np.array([(-tx / 2, -ty / 2), (0, -ty / 2), (0, 0), (-tx / 2, 0)])] if quina else r
 
 
@@ -51,6 +75,41 @@ class Encontro:
     raio: float
     dobra: bool
     quina: bool
+    inclina: float = 0.0
+    ponta: float = 0.0
+    larguras: tuple[float, float] = (0.0, 0.0)              # de cada chapa, da linha até a borda livre
+
+    def _sobe(self, t: tuple[float, float]) -> float:
+        """Quanto a mesa que afina passa da espessura nominal, a do meio do trecho livre, na face da alma."""
+        return self.inclina * (self.larguras[1] - t[0] / 2) / 2
+
+    def face(self, k: int, x, t: tuple[float, float]):
+        """Do plano médio à face de dentro da chapa `k`, à distância `x` da linha."""
+        return t[k] / 2 + (self._sobe(t) - self.inclina * (x - t[0] / 2) if k else 0.0 * x)
+
+    def centro(self, t: tuple[float, float]) -> np.ndarray:
+        return _centro(self.raio, *t, self.inclina, self._sobe(t))
+
+    def fim(self, k: int, t: tuple[float, float]) -> float:
+        """A distância da linha em que a curva acaba na chapa `k`."""
+        c = self.centro(t)
+        return float(c[1] if k == 0 else c[0] - self.raio * self.inclina / math.hypot(1.0, self.inclina))
+
+    def arco_da_ponta(self, k: int, t: tuple[float, float]) -> np.ndarray | None:
+        """(n, 2) a curva da borda livre da chapa `k`, da face de dentro até a borda: (distância da linha, do plano médio); nada se não tem."""
+        if not self.quina or self.ponta <= 0 or self.inclina and not k:
+            return None
+        m, fim = self.inclina if k else 0.0, self.larguras[k]
+        r = min(self.ponta, 0.9 * float(t[k] / 2 + self.face(k, fim, t)))
+        c = np.array([fim - r, self.face(k, fim - r, t) - r * math.hypot(1.0, m)])
+        return c + r * _arco(math.atan2(1.0, m), 0.0)
+
+    def secao(self, k: int, t: tuple[float, float]) -> np.ndarray | None:
+        """(n, 2) a seção da chapa `k`, da linha à borda livre, quando ela não é um retângulo."""
+        arco = self.arco_da_ponta(k, t)
+        if arco is None:
+            return None
+        return np.array([(0.0, -t[k] / 2), (self.larguras[k], -t[k] / 2), *arco[::-1], (0.0, self.face(k, 0.0, t))])
 
     def recuo(self, k: int, t: tuple[float, float]) -> float:
         """Quanto a chapa `k` recua da linha para a dobra tomar o lugar dela."""
@@ -58,14 +117,20 @@ class Encontro:
 
     def pedacos(self, t: tuple[float, float]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
         """[(sentido x, sentido y, célula)] da curva inteira."""
-        return [(dx, dy, c) for dy in self.dirs[0] for dx in self.dirs[1] for c in celulas(self.raio, self.dobra, t[0], t[1], self.quina)]
+        return [(dx, dy, c) for dy in self.dirs[0] for dx in self.dirs[1] for c in self.celulas(t)]
+
+    def celulas(self, t: tuple[float, float]) -> list[np.ndarray]:
+        return celulas(self.raio, self.dobra, *t, self.quina, self.inclina, self._sobe(t))
 
 
-def encontro(i: int, j: int, dirs_i: list, dirs_j: list, raio: tuple[float, bool], outras: bool = False) -> Encontro | None:
-    """O encontro das chapas `i` e `j`; nada quando não há o que desenhar. `outras`: há mais chapas da barra na mesma linha."""
+def encontro(i: int, j: int, dirs_i: list, dirs_j: list, curva: Curva, outras: bool = False,
+             larguras: tuple[float, float] = (0.0, 0.0)) -> Encontro | None:
+    """O encontro das chapas `i` e `j`; nada quando não há o que desenhar. `outras`: há mais chapas da barra na mesma linha.
+    No U laminado a primeira é a alma."""
     quina = len(dirs_i) == len(dirs_j) == 1 and not outras
-    if not dirs_i or not dirs_j or (raio[0] <= 0 and not quina):
+    if not dirs_i or not dirs_j or (curva.raio <= 0 and not quina):
         return None
     if len(dirs_i) > len(dirs_j):
-        i, j, dirs_i, dirs_j = j, i, dirs_j, dirs_i
-    return Encontro((i, j), (dirs_i, dirs_j), raio[0], raio[1] and quina, quina)
+        i, j, dirs_i, dirs_j, larguras = j, i, dirs_j, dirs_i, larguras[::-1]
+    so_na_quina = (curva.inclina, curva.ponta) if quina else (0.0, 0.0)
+    return Encontro((i, j), (dirs_i, dirs_j), curva.raio, curva.dobra and quina, quina, *so_na_quina, larguras)

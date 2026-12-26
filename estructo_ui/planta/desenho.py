@@ -2602,9 +2602,17 @@ class DesenhoPlantaMixin:
             # ponta do sublinhado dentro do elemento: o título encosta nele e não leva chamada (revisão m6)
             if any(pg_ponto_no_poligono((x0, y0), c) != pg_FORA for c in f.contornos):
                 return
+        linha = self._itens_da_chamada((x0, y0), (x1, y1), sublinhado, QColor(self.cores["titulo"]))
+        if linha is not None:
+            linha.setData(2, f.elemento_id)
+            self.cena.addItem(linha)
+
+    def _itens_da_chamada(self, de, ate, sublinhado, cor: QColor):
+        """A linha de chamada de `de` até `ate` (m), com a seta vazada na ponta (item filho) e o traço sob o título; None sem comprimento."""
+        (x0, y0), (x1, y1) = de, ate
         comp = math.hypot(x1 - x0, y1 - y0)
         if comp <= 1e-9:
-            return
+            return None
         seta = min(pl.altura_no_modelo(pl.SETA_CHAMADA_MM, self.escala_vista), comp)
         ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
         bx, by = x1 - ux * seta, y1 - uy * seta              # base da seta, com meia largura de seta/3
@@ -2617,7 +2625,6 @@ class DesenhoPlantaMixin:
         ponta.lineTo(bx - uy * seta / 3, by + ux * seta / 3)
         ponta.lineTo(bx + uy * seta / 3, by - ux * seta / 3)
         ponta.closeSubpath()
-        cor = QColor(self.cores["titulo"])
         caneta = QPen(cor, 1.0)
         caneta.setCosmetic(True)
         linha = QGraphicsPathItem(caminho)
@@ -2628,8 +2635,7 @@ class DesenhoPlantaMixin:
         cabeca.setData(1, "seta_chamada")
         linha.setZValue(Z_ROTULO)
         linha.setData(1, "chamada")
-        linha.setData(2, f.elemento_id)
-        self.cena.addItem(linha)
+        return linha
 
     @staticmethod
     def _sublinhado_do_titulo(titulo):

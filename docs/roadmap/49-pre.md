@@ -42,6 +42,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2832
   - [x] PRE.5c Viga sobre a aba de um L ou T invertido e sobre o topo de outra viga: a peça deixa de ser cortada na face; o apoio errado no pilar vira erro
     Feito em 24/12/2026: D-2834
+  - [x] PRE.5d Títulos dos consolos na planta de fôrmas fora dos títulos de vigas e pilares e sem um sobre o outro
+    Feito em 26/12/2026: `estructo/titulos_consolos.py`
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)
@@ -94,7 +96,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
   - [x] PRE.11e Junta com a capa: conferir as condições do 6.3.5 antes de dispensar armadura (contra a segurança)
     Feito em 25/12/2026: D-3347; junta estreita ou com engaste leva 0,2 %, e a larga leva o cortante todo no estribo
-- [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
+- [x] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
+  Feito em 26/12/2026: o cálculo saiu com a PRE.16c e a PRE.16e; a calculadora «Dente Gerber», com prancha e ferros em 3D, na D-3622
 - [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
   etapas, momento do consolo e estribos junto de consolo e embutimento
   Feito em 24/12/2026: D-2971. As etapas por quadro, com vento e laje na montagem, vêm com a PRE.10

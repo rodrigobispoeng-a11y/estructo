@@ -297,6 +297,9 @@ def test_processamento_traz_as_longarinas_e_as_pecas_locais():
             assert x.destravado == pytest.approx(x.comprimento)
     # travada pelos degraus, que é a partida: Lb é o passo deles na inclinação, com o vão inteiro repartido por igual
     m = copy.deepcopy(c)
+    cm.aplicar(e, cj.lancar(e, m))
+    assert next(x for x in e.conjuntos_metalicos if x.id == c.id).parametros["travam"] is False      # a lançada guarda a escolha
+    m = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == c.id))
     del m.parametros["travam"]
     cm.aplicar(e, cj.lancar(e, m))
     s, lance = _resolvida(e, m), next(x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if x.elemento_id == m.barras["LE1"])

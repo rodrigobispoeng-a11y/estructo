@@ -34,3 +34,4 @@ Revisão independente (26/12/2026), corrigido:
 - Fila: otimizar banzo e cantoneiras em U juntos; indicar a mão das cantoneiras espelhadas, se o escritório quiser.
 - Segunda rodada da revisão: aprovado. Corrigidos também os menores: a troca que já tira o par não é recusada, a «Lista de perfis» só oferece ao banzo o que recebe o par, e a barra solta em par sai em duas cantoneiras na lista.
 - Capturas: `docs/capturas/met37-1` a `met37-4`.
+- Todos os desenhos aprovados pelo Eng. Rodrigo em 26/12/2026 (elevações 21h51 e perspectiva 22h24 UTC). Item fechado; terça, escada e telhas ficam na MET.37b.

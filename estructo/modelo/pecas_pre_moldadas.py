@@ -80,6 +80,7 @@ class Peca:
     pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
     furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
     bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)
+    esperas: tuple = ()             # pilar: `lajes.diafragma_armadura.EsperaDoTopo`, as barras que saem do topo para dobrar na capa (PRE.23o)
     pino_fora: bool = False         # o pino de um consolo não cai dentro da viga, ou ela é inclinada
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
@@ -114,6 +115,7 @@ class Peca:
                 tuple(p and tuple(map(mm, p)) for p in self.pinos),
                 *((tuple(tuple(map(mm, p)) for p in self.furos_pino),) if self.furos_pino else ()),
                 *((tuple((mm(s), eixo, mm(x), mm(d)) for s, eixo, x, d in self.bainhas),) if self.bainhas else ()),
+                *((tuple((x.eixo, x.sentido, mm(x.u), mm(x.v), x.phi, mm(x.comprimento), mm(x.embutida)) for x in self.esperas),) if self.esperas else ()),
                 None if self.alca is None else mm(self.alca))
 
 
@@ -824,11 +826,12 @@ def _no_canto(trechos) -> tuple[TrechoPeca, ...]:
 
 # --- pilares ----------------------------------------------------------------------------------------
 def _do_pilar(edificio, pilar, folga: float) -> Peca | None:
-    from estructo.geometria.solidos import solidos_do_consolo, solidos_do_pilar
+    from estructo.geometria.solidos import solidos_do_consolo
+    from estructo.modelo import topo_na_capa
     from estructo.modelo.elementos import APOIOS_PILAR, nome_exibido
     if not _pre_moldada(pilar) or pilar.estaca_broca or pilar.apoio_na_planta or pilar.ficticio:
         return None
-    prismas = sorted(solidos_do_pilar(edificio, pilar), key=lambda p: p.z0)
+    prismas = sorted(topo_na_capa.solidos(edificio, pilar), key=lambda p: p.z0)
     if not prismas:
         return None
     k = pilar.estiramento[0] if pilar.inclinado and pilar.estiramento else 1.0     # comprimento ao longo do eixo

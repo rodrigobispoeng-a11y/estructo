@@ -190,5 +190,5 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados (D-4105 e D-4106)
 - [x] PRE.23m Diafragma: desaprumo somado ao vento, quando o pórtico o tem (D-4107)
 - [ ] PRE.23n Laje alveolar e π sem capa no lançamento e na tabela do fabricante, com a cinta de contorno e as barras da ponta dos painéis na prancha
-- [ ] PRE.23o Diafragma: ligação do piso no topo do pilar que termina nele (cobertura), com barras do pilar dobradas na capa, na fôrma e na armação do pilar
+- [x] PRE.23o Diafragma: ligação do piso no topo do pilar que termina nele (cobertura), com barras do pilar dobradas na capa, na fôrma e na armação do pilar (D-4108)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

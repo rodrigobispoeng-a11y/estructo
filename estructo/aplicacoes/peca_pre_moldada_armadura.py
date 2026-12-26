@@ -39,6 +39,7 @@ FAIXA, DIREITA = 1.2, 1.0           # da última barra à linha das faixas e del
 N_CALICE = 234                      # o 231 da fôrma é aqui a seção do lance de cima, tracejada
 ENTRE_QUADROS = 3.0                 # do quadro da armadura à fôrma
 ENTRE_DEITADAS = 0.36               # entre os textos deitados de faixas curtas vizinhas
+ESPERA = 1.2                        # da última barra longitudinal às que saem do topo (PRE.23o)
 CHAMADA_EM = 0.9                    # a chamada da barra acima do pé dela
 
 
@@ -57,6 +58,13 @@ class PilarArmado:
     grampos: list                   # [(posição, quantos por camada)]
     fck_fases: tuple[float, float]
     cinta: object = None            # posição do estribo do cintamento do topo, quando é mais grosso que o da peça (PRE.13b)
+    esperas: tuple = ()             # as `EsperaDoTopo` da ligação com a capa do piso (PRE.23o)
+
+
+    @property
+    def marca_das_esperas(self) -> int:
+        """Depois de todas as outras: elas não mudam de número."""
+        return max([self.estribo.numero, *(g.numero for g, _n in self.grampos), *([self.cinta.numero] if self.cinta else [])]) + 1
 
 
 # --- cálculo do modelo ------------------------------------------------------------------------------------
@@ -213,6 +221,7 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
         armado.armada.dados_montagem = montagem
         armado.armada.montagem = pmt.verificar(arranjo, dados, max(phi_t, recuo_mm), montagem, casos)
     armado.armada.avisos += da_montagem
+    armado.esperas = ligacoes.esperas
     return armado
 
 
@@ -322,7 +331,7 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance; a do
     pilar que a Central recusa (`resultados`) também fica fora, para sair como impossível de dimensionar."""
     lista = nas_pecas([p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR],
-                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
+                      {k: x.bainhas for k, x in (ligacoes or {}).items()}, {k: x.esperas for k, x in (ligacoes or {}).items()})
     if not lista or not esforcos:
         return [], [], set()
     pilares = {p.id: p for p in edificio.pilares}
@@ -407,7 +416,7 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
     pdt._anexar(d, g, MARGEM_SECAO - min(x0 + 0.5, 0.0), max(alto / 2.0 - (y0 + y1) / 2.0, livre - y0))
     primeira = MARGEM_SECAO - min(x0 + 0.5, 0.0) + x1 + BARRA_1
     xs = [primeira + BARRA_2 * (len(barras) - 1 - k) for k in range(len(barras))]      # a de baixo à direita
-    faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA
+    faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA + (ESPERA if p.esperas else 0.0)
     direita = faixa + DIREITA + (0.9 if len(a.faixas) > 1 else 0.0)        # o comprimento das faixas, uma linha a mais
     deitadas = [pdt.comprimento_linha(_palavras_deitadas(p, f)) for f, y0, y1 in _trechos_das_faixas(p, E, alto) if not _cabe_em_pe(p, f, y0, y1)]
     if deitadas:
@@ -421,11 +430,13 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
         if k:                                               # do topo da peça ao pé da barra emendada
             d.cota((x, b.pe), (x, alto), (-1.0, 0.0), f"{round(a.dados.comprimento * 100 - a.barras[k].inicio * 100):d}",
                    afastamento=0.45)
+    if p.esperas:
+        _esperas(d, p, primeira + BARRA_2 * (len(barras) - 1) + ESPERA, alto)
     _faixas(d, p, faixa, alto)
     fundo = 0.12
     for texto, pos, giro in ((f"1:{S}", (direita * 0.3, fundo), 0.0), (f"1:{E}", (direita - 0.08, fundo), 90.0)):
         d.texto(pdt.N_INDICACAO, texto, pos, estilo.escala_texto, giro)
-    y = alto + 0.5
+    y = alto + 0.5 + (p.esperas[0].para_fora * 100.0 / E if p.esperas else 0.0)
     for linha in reversed(pd.lista_de_nomes(nomes)):
         d.texto(pdt.N_TEXTOS, linha, (0.0, y), pd.SUBTITULO_MM / 10.0)
         y += 0.46
@@ -499,6 +510,20 @@ def _barra(d, b, x: float, alto: float) -> None:
     inicio = min(b.pe + CHAMADA_EM, max(topo - 0.2 - comprimento, b.pe + 0.4))
     d.palavras(pdt.N_TEXTOS, palavras, (x + pdt.CHAMADA_BARRA, inicio), pdt.T, 90.0)
     d.simbolo((x + pdt.SIMBOLO, inicio - pdt.SIMBOLO), b.simbolo)
+
+
+def _esperas(d, p: PilarArmado, x: float, alto: float) -> None:
+    """As barras que saem retas do topo, com o trecho de fora e o de dentro cotados à esquerda e a chamada embaixo delas."""
+    e, n = p.esperas[0], p.marca_das_esperas
+    corte = round(e.comprimento * 100)
+    pe, topo = alto - e.embutida * 100.0 / d.E, alto + e.para_fora * 100.0 / d.E
+    with d.no_conjunto(f"N{n}"):
+        d.ferro(Ferro(pontos=[(x, pe), (x, topo)], bitola=e.phi, aco=pdt.ACO_FERRO["CA-50"], marca=n, quantidade=len(p.esperas), tipo="reto",
+                      comprimento_cm=corte, arcos=[]))
+        palavras = [str(len(p.esperas)), f"N{n}", pdt.palavras_bitola(e.phi), f"C={corte}"]
+        d.palavras(pdt.N_TEXTOS, palavras, (x + pdt.T / 2.0, pe - 0.2 - pdt.comprimento_linha(palavras)), pdt.T, 90.0)
+    for a, b, v in ((pe, alto, e.embutida), (alto, topo, e.para_fora)):
+        d.cota((x, a), (x, b), (-1.0, 0.0), f"{round(v * 100):d}", afastamento=0.45)
 
 
 def _trechos_das_faixas(p: PilarArmado, E: int, alto: float) -> list[tuple]:
@@ -589,6 +614,9 @@ def _notas(d, edificio, p: PilarArmado) -> None:
               f"Tolerâncias: comprimento ± {n(comprimento)} mm; seção {n(menos)} e + {n(mais)} mm"]
     if len(a.barras) > 1:
         linhas.append(f"Emenda das barras longitudinais: traspasse de {a.traspasse_cm} cm")
+    if p.esperas:
+        e = p.esperas[0]
+        linhas.append(f"N{p.marca_das_esperas}: sai reta do topo; dobrar na obra a 90°, com pino de {n(5.0 * e.phi / 10.0)} cm, para dentro da capa do piso")
     x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
     for k, linha in enumerate(linhas):
         d.texto(pdt.N_TEXTOS, linha, (x0 / d.m, y0 / d.m - 0.6 - 0.36 * k), pdt.T)

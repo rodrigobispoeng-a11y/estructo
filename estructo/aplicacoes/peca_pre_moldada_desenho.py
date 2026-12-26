@@ -25,11 +25,12 @@ from estructo.unidades import KN_POR_TF
 
 TIPO, APLICACAO, PASTA = "forma_pre_moldado", "peca_pre_moldada", "pre_moldados"
 N_AUXILIAR, N_MARCA_CORTE, N_DADOS, N_ALCA, N_CALICE, N_FURO, N_PINO = 240, 241, 242, 232, 231, 233, 234
+N_ESPERA = 235
 N_SUBTITULO = 227                    # títulos das vistas, em cinza (a indicação dos detalhes de pilares)
 NIVEIS = ((N_SECAO, "Peça"), (N_AUXILIAR, "Furos e arestas encobertas"), (N_COTA, "Cotas e níveis"),
           (N_MARCA_CORTE, "Marcas dos cortes"), (N_DADOS, "Quadro da peça"), (N_ALCA, "Alças de içamento"),
           (N_CALICE, "Trecho no cálice"), (N_FURO, "Furo de levantamento e bainhas"),
-          (N_PINO, "Pinos dos consolos"),
+          (N_PINO, "Pinos dos consolos"), (N_ESPERA, "Barras que saem do topo"),
           (N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
 PREFIXOS = {pc.PILAR: "P", pc.VIGA: "V"}
 SUBTITULO_MM = 2.8
@@ -329,7 +330,7 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
     niveis = _colunas([*_cortes_do_comprimento(peca), *(c.topo for c in consolos), *(s for s, *_r in peca.bainhas)], 2.0 * t)
     dos_niveis = b + direita_1 + (2.0 + (COTA_1 + 1.5 if lados_1[1.0] else 0.0)) * t
     # o pino do consolo que nasce no topo do pilar passa dele: os títulos sobem
-    teto = max([fim, *(c.topo + c.pino.altura for c in consolos if c.pino)])
+    teto = max([fim, *(c.topo + c.pino.altura for c in consolos if c.pino), *(fim + x.para_fora for x in peca.esperas)])
     segunda = dos_niveis + (20.0 + PASSO_NIVEL * max(coluna for _s, coluna in niveis)) * t + esquerda_2
     secoes = _cortes_do_pilar(peca, consolos, t)
     das_bainhas = _cortes_das_bainhas(peca, len(secoes))
@@ -345,6 +346,8 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
             u0, u1 = _faces(peca.trechos[0], eixo)
             _hachura(f, x0 + u0, 0.0, x0 + u1, peca.embutimento)
         _bainhas_na_vista(f, peca, eixo, x0)
+        for p in _unicos(getattr(x, eixo) for x in peca.esperas):
+            f.prim(N_ESPERA, "Linha", [(x0 + p, fim), (x0 + p, fim + peca.esperas[0].para_fora)])
         for letra, _x, marcas, _c in [*secoes, *das_bainhas]:
             for s in marcas:
                 _marca_do_corte(f, (x0 - sobra - (COTA_2 + 5.0) * t, s), letra)
@@ -366,6 +369,8 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
         _nivel(f, (dos_niveis + PASSO_NIVEL * coluna * t, s), s)
     x = segunda + h + direita_2 + 16.0 * t
     y = fim
+    if peca.esperas:
+        y = _topo_com_esperas(f, peca, x, y, k)
     for letra, trecho, _marcas, dele in secoes:
         y = _corte_do_pilar(f, trecho, x, y, k, letra, dele)
     for letra, trecho, _marcas, dela in das_bainhas:
@@ -458,6 +463,16 @@ def _bainhas_na_vista(f, peca, eixo: str, x0: float) -> None:
                 _linha(f, (x0 + a, s + lado * d / 2), (x0 + b, s + lado * d / 2), False)
 
 
+def _cadeia_atravessada(f, cadeia, ponto, lado) -> None:
+    """As cotas de trechos curtos, à esquerda ou em cima: o número atravessado na linha, por fora dela."""
+    t = f.t
+    for a, b in itertools.pairwise(cadeia):
+        f.cota(ponto(a), ponto(b), lado, COTA_1 * t, b - a, texto=" ")
+        meio, fora = ponto((a + b) / 2), (COTA_1 + 0.8) * t
+        f.texto(N_COTA, _cm(b - a), (meio[0] + lado[0] * fora, meio[1] + lado[1] * fora), alinhar="direita" if lado[0] else "esquerda",
+                angulo=0.0 if lado[0] else math.pi / 2)
+
+
 def _corte_da_bainha(f, trecho, x: float, y: float, k: float, letra: str, bainhas) -> float:
     """As bainhas em planta, cotadas entre elas e até as faces, com a chamada embaixo; devolve onde começa o corte de baixo."""
     t = f.t
@@ -476,12 +491,7 @@ def _corte_da_bainha(f, trecho, x: float, y: float, k: float, letra: str, bainha
     for e, (de, ate), ponto, lado in (("u", (trecho.v0, trecho.v1), lambda v: g(trecho.u0, v), (-1.0, 0.0)),
                                       ("v", (trecho.u0, trecho.u1), lambda u: g(u, trecho.v1), (0.0, 1.0))):
         if posicoes[e]:
-            cadeia = _unicos([de, *posicoes[e], ate])
-            for a, b in itertools.pairwise(cadeia):         # trechos curtos: o número atravessado na linha, por fora dela
-                f.cota(ponto(a), ponto(b), lado, COTA_1 * t, b - a, texto=" ")
-                meio, fora = ponto((a + b) / 2), (COTA_1 + 0.8) * t
-                f.texto(N_COTA, _cm(b - a), (meio[0] + lado[0] * fora, meio[1] + lado[1] * fora), alinhar="direita" if e == "u" else "esquerda",
-                        angulo=0.0 if e == "u" else math.pi / 2)
+            _cadeia_atravessada(f, _unicos([de, *posicoes[e], ate]), ponto, lado)
             f.cota(ponto(de), ponto(ate), lado, COTA_DA_BAINHA * t, ate - de)
     if not posicoes["v"]:
         f.cota(g(trecho.u0, trecho.v0), g(trecho.u1, trecho.v0), (0.0, -1.0), COTA_1 * t, trecho.b)
@@ -493,6 +503,35 @@ def _corte_da_bainha(f, trecho, x: float, y: float, k: float, letra: str, bainha
         n = len({(e, p) for e, p, x_ in bainhas if x_ == d})
         f.texto(N_COTA, f"{n}x BAINHA ø{_mm(d)}", (x, base), alinhar="esquerda")
     return base - 5.0 * t
+
+
+def _topo_com_esperas(f, peca, x: float, y: float, k: float) -> float:
+    """O topo em planta, com as barras que saem dele cotadas e o lado para onde cada uma dobra na obra; devolve onde começa o corte de baixo."""
+    t, trecho, r = f.t, peca.trechos[-1], max(peca.esperas[0].phi / 2000.0 * k, 0.6 * f.mm)
+    f.texto(N_SUBTITULO, "Topo", (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+    base = y - (4.0 + COTA_DA_BAINHA + 1.5) * t - trecho.h * k
+    x += (4.5 + COTA_DA_BAINHA) * t
+
+    def g(u, v):
+        return x + (u - trecho.u0) * k, base + (v - trecho.v0) * k
+    f.prim(N_SECAO, "Polilinha", [g(u, v) for u, v in trecho.poligono], fechada=True)
+    for e in peca.esperas:
+        c = g(e.u, e.v)
+        ux, uy = (e.sentido, 0.0) if e.eixo == "u" else (0.0, e.sentido)
+        ponta = (c[0] + ux * 3.0 * t, c[1] + uy * 3.0 * t)
+        f.prim(N_ESPERA, "Círculo", [c], raio=r)
+        _cheio(f, N_ESPERA, [(c[0] + r * math.cos(a), c[1] + r * math.sin(a)) for a in (math.pi * n / 6 for n in range(12))])
+        f.prim(N_ESPERA, "Linha", [c, ponta])
+        _cheio(f, N_ESPERA, [ponta, (ponta[0] - ux * t - uy * 0.35 * t, ponta[1] - uy * t + ux * 0.35 * t), (ponta[0] - ux * t + uy * 0.35 * t, ponta[1] - uy * t - ux * 0.35 * t)])
+    for (de, ate), valores, ponto, lado in (((trecho.v0, trecho.v1), [e.v for e in peca.esperas], lambda v: g(trecho.u0, v), (-1.0, 0.0)),
+                                            ((trecho.u0, trecho.u1), [e.u for e in peca.esperas], lambda u: g(u, trecho.v1), (0.0, 1.0))):
+        _cadeia_atravessada(f, _unicos([de, *valores, ate]), ponto, lado)
+        f.cota(ponto(de), ponto(ate), lado, COTA_DA_BAINHA * t, ate - de)
+    e = peca.esperas[0]
+    phi = pc._numero(e.phi, 1).removesuffix(",0")
+    for n, linha in enumerate((f"{len(peca.esperas)} barras ø {phi}", f"{_cm(e.para_fora)} cm para fora do topo", "Dobrar na obra, para o lado da seta")):
+        f.texto(N_COTA, linha, (x, base - (2.0 + LINHA * n) * t), alinhar="esquerda")
+    return base - (2.0 + 3 * LINHA + 3.0) * t
 
 
 def _icamento_do_pilar(f, peca, segunda: float, borda: float, alca: float, furo: float) -> None:
@@ -1085,6 +1124,8 @@ def _notas(grupo) -> list[str]:
     if peca.bainhas:
         notas += sd.quebrar("Bainhas corrugadas de face a face, para a armadura da capa; diâmetro interno. Grautear depois de colocar as barras, com fck "
                             "de pelo menos 30 MPa")
+    if peca.esperas:
+        notas += sd.quebrar(f"Barras retas saindo {_cm(peca.esperas[0].para_fora)} cm do topo: dobrar na obra, depois de montar as lajes, e concretar na capa do piso")
     if peca.dobras:
         notas += sd.quebrar("Vistas desenvolvidas pelo eixo. Dobra em planta: " + "; ".join(
             f"{_cm(s)} cm da ponta esquerda, {pc._numero(abs(g), 1)}° à {'esquerda' if g > 0 else 'direita'}"

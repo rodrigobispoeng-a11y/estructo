@@ -118,8 +118,8 @@ def test_ligacao_de_cada_pilar(dois_pisos):
     assert p4.comprimento == pytest.approx(0.82) and p4.ancoragem == 0.35
     p1 = por_nome["P1"]
     assert p1.eixo == "u" and p1.v_kn > 5 * p1.n_kn and p1.b[0] > p1.a[0]
-    # o topo do pilar está no nível da cobertura: não há concreto em volta da bainha
-    assert all("termina neste piso" in x.motivo for x in cob.ligacoes) and any("termina neste piso" in a for a in cob.avisos)
+    # o topo do pilar está no fundo da capa da cobertura: em vez das bainhas, as barras que saem dele (PRE.23o)
+    assert all(x.esperas and not x.bainhas and not x.motivo for x in cob.ligacoes)
 
 
 def test_pilar_no_meio_do_piso_passa_a_barra_dos_dois_lados(dois_pisos):
@@ -303,7 +303,7 @@ def test_uma_planta_por_pavimento_com_os_ferros(dois_pisos, pranchas):
     docs, avisos = pranchas
     piso = dois_pisos[3][0]
     assert [d.nome for d in docs] == ["Piso 1 - Armadura do diafragma", "Cobertura - Armadura do diafragma"]
-    assert any("Cobertura" in a and "termina neste piso" in a for a in avisos)
+    assert not any("não detalhada" in a for a in avisos)
     assert [dd.validar(d) for d in docs] == [[], []]
     ferros = [o.ferro for o in docs[0].objetos if o.ferro is not None]
     esperado = sum(b.n * sum(b.pecas) for b in piso.bordas) + sum(x.n * x.comprimento for x in piso.ligacoes)

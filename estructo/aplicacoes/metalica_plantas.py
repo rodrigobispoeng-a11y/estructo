@@ -39,6 +39,8 @@ MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
 
 
 # --- perspectiva ------------------------------------------------------------------------------------------------------------
+DE_PERTO = 20                                            # escala: daí para baixo a vista é um detalhe, com o perfil do contraventamento
+CORTADA_MM = 100.0                                       # a peça que acaba a mais do que isto da ponta dela foi cortada pela vista
 FILA_DO_MEIO_MM = 7.0                                    # MET.37: a fila das terças, entre o desenho e a dos eixos
 
 
@@ -336,8 +338,16 @@ def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
 
 
 def contraventamentos(edificio) -> dict:
-    """{id: a barra} dos contraventamentos lançados: em planta sai só o eixo deles, tracejado (Rodrigo, 26/12/2026)."""
+    """{id: a barra} dos contraventamentos lançados: na planta e na elevação sai só o eixo deles, tracejado (Rodrigo, 26/12/2026)."""
     return {b.id: b for b in edificio.barras_metalicas if b.funcao == "Contraventamento"}
+
+
+def eixo_do_contraventamento(p: mc.Peca, b) -> tuple:
+    """As pontas do eixo, em mm: de nó a nó, ou até onde a caixa da vista cortou a peça."""
+    s = (np.vstack([fa for c in p.corpos if c.tipo == pd.PERFIL for fa in c.faces]) - p.T) @ p.R[:, 0]
+    nos = [np.array(q, float) * 1000 for q in (b.inicio, b.fim)]
+    return tuple(min(nos, key=lambda q: float(np.linalg.norm(q - p.ponto(fim)))) if abs(onde - fim) < CORTADA_MM else p.ponto(onde)
+                 for onde, fim in ((float(s.min()), p.s0), (float(s.max()), p.s1)))
 
 
 def eixo_tracejado(f: _Folha, oc: mv.Ocupado, a, b) -> None:
@@ -378,8 +388,9 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     mv.desenhar(f, ls)
     for a in ls:
         oc.reta(f.p(a.a), f.p(a.b))
-    for b in (contra[p.elemento_id] for p in barras if p.elemento_id in contra):
-        eixo_tracejado(f, oc, *(np.array(q[:2]) * 1000 for q in (b.inicio, b.fim)))
+    for p in barras:
+        if p.elemento_id in contra:
+            eixo_tracejado(f, oc, *(q[:2] for q in eixo_do_contraventamento(p, contra[p.elemento_id])))
     exs, eys = mv.ortogonais(o.eixos)
     caixa = (float(x0), float(y0), float(x1), float(y1))
     tercas = _tercas(o.edificio, barras)

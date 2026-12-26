@@ -26,7 +26,6 @@ from estructo.modelo import vistas_desenho as vd
 
 VISTA_MM = (700.0, 430.0)                   # o que a vista pode ocupar no papel
 EM_PE_MM = 1500.0                          # a barra que sobe mais do que isto fica em pé, fora da planta
-DE_PERTO = 20                              # escala: daí para baixo a planta é um detalhe, com o perfil do contraventamento
 ESCALAS = tuple(e for e in vd.ESCALAS if e >= 10)
 ORDEM_DA_VISTA, ORDEM_DA_LIGACAO = 700, 800
 MESMO_LUGAR = 300.0                         # mm: a ligação da vista é o nó mais perto do lugar guardado
@@ -233,25 +232,23 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     f = _Folha(vista.escala or _escala(ESCALAS, (largura, VISTA_MM[0] - 60), (altura, VISTA_MM[1] - 90)))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    contra = mp.contraventamentos(o.edificio) if f.escala > DE_PERTO else {}
-    so_eixo = [c for p in parte.pecas if p.elemento_id in contra and np.ptp(np.array(p.caixa), 0)[2] < EM_PE_MM for c in p.corpos if c.tipo == pd.PERFIL]
-    deles = {id(c) for c in so_eixo}
-    corpos = [c for p in parte.pecas for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala and id(c) not in deles]
+    contra = mp.contraventamentos(o.edificio) if f.escala > mp.DE_PERTO else {}
+    so_eixo = [p for p in parte.pecas if p.elemento_id in contra and np.ptp(np.array(p.caixa), 0)[2] < EM_PE_MM and any(c.tipo == pd.PERFIL for c in p.corpos)]
+    deles = {id(p) for p in so_eixo}
+    corpos = [c for p in parte.pecas if id(p) not in deles for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala]
     ls = mv.sem_coladas(mv.linhas(f, corpos, centro, u, v), 0.3 * f.escala, True)
     mv.desenhar(f, ls)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
-    for c in so_eixo:                                       # no comprimento que a caixa da vista deixou
-        q, e = c.dono.T, c.dono.R[:, 0]
-        s = (np.vstack(c.faces) - q) @ e
-        mp.eixo_tracejado(f, oc, *(((q + e * t - centro) @ u, (q + e * t - centro) @ v) for t in (s.min(), s.max())))
+    for p in so_eixo:
+        mp.eixo_tracejado(f, oc, *(((q - centro) @ u, (q - centro) @ v) for q in mp.eixo_do_contraventamento(p, contra[p.elemento_id])))
     vistos = set()
     for b in parte.parafusos:
         w = b.meio - centro
         if len(b.pecas) > 1 and (k := (round(float(w @ u) / 10), round(float(w @ v) / 10))) not in vistos:
             vistos.add(k)
             mv.parafuso(f, b, centro, u, v, simples=True)
-    lo, hi = mp.extensao([*corpos, *so_eixo], u, v)
+    lo, hi = mp.extensao([*corpos, *(c for p in so_eixo for c in p.corpos)], u, v)
     d = np.array([centro @ u, centro @ v])
     x0, y0, x1, y1 = (float(q) / 1000 for q in (*(lo - d), *(hi - d)))
     eixos = [(nome, _no_plano(p, centro, u, v), (float(np.dot((e[0], e[1], 0.0), u)), float(np.dot((e[0], e[1], 0.0), v)))) for nome, p, e in o.eixos]

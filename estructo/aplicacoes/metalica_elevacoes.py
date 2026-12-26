@@ -89,6 +89,9 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
         return f.p((x, z - zp))
     oc = mv.Ocupado()
     _concreto(f, cena, blocos, pl, zp)
+    for b, _p in blocos:                                    # as etiquetas passam ao largo do bloco, da base e dos chumbadores
+        ub = [float((q - org) @ d) for fa in b.faces for q in fa]
+        oc.caixa(*f.p((min(ub), float(b.caixa[0][2]) - zp)), *f.p((max(ub), float(b.caixa[1][2]) - zp + 200.0)))
     for laje in pl.lajes:
         ul = [(v - org) @ d for fa in laje.faces for v in fa]
         a, b = max(min(ul), u0 - 50), min(max(ul), u1 + 50)
@@ -99,7 +102,10 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
             zt = max(zt, z1 + zp)
     esq = f.p((u0, 0))[0]                                   # o lugar dos níveis e das cotas
     oc.caixa(esq - 60 * f.mm, f.p((0, -500))[1], esq - 5.5 * f.mm, f.p((0, zt - zp))[1])
-    corpos = [c for p in pl.pecas for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala]
+    contra = _so_o_eixo(f, o, pl)
+    das_barras = [b for b in cena.parafusos if any(id(p) in contra for p in b.pecas)]
+    corpos = [c for p in pl.pecas if id(p) not in contra for c in p.corpos
+              if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala and not (contra and _chapa_de_no(c, das_barras))]
     for v in pl.atravessam:
         corpos += ml.cortado(v.corpos, [(org + JUNTO_DO_PLANO * pl.para, -pl.para), (org - JUNTO_DO_PLANO * pl.para, pl.para)])
         zt = max(zt, v.topo)
@@ -112,7 +118,10 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
     mv.desenhar(f, mv.sem_coladas(ls, 0.3 * f.escala, True), traco=mv.TRACO_LONGO)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
-    meus = {id(p) for p in pl.pecas}
+    for p in pl.pecas:
+        if id(p) in contra:
+            mp.eixo_tracejado(f, oc, *((float((v - centro) @ d), float(v[2] - centro[2])) for v in mp.eixo_do_contraventamento(p, contra[id(p)])))
+    meus = {id(p) for p in pl.pecas if id(p) not in contra}
     vistos = set()
     for b in cena.parafusos:
         if len(b.pecas) > 1 and sum(id(p) in meus for p in b.pecas) > 1:
@@ -126,12 +135,33 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
     # a linha do terreno (o topo dos blocos)
     if pl.terreno:
         f.prim(N_CONCRETO, "Linha", [q(u0 - 6 * f.mm * 1000, zp), q(u1 + 6 * f.mm * 1000, zp)])
-    alto = _marcas(f, cena, pl, vigas, pilares, oc, zp)
+    alto = _marcas(f, cena, pl, vigas, pilares, oc, zp, contra)
     zt = max(zt, zp + (alto - f.p((0, 0))[1]) * 1000)
     if pl.ligacoes:
         _parafusos(f, cena, pl, oc, zp)
     fundo = min((float(b.caixa[0][2]) for b, _p in blocos), default=zp)
     return u0, u1, zp, zt, fundo, oc
+
+
+def _so_o_eixo(f: _Folha, o, pl: Plano) -> dict:
+    """{id da peça: a barra lançada} dos contraventamentos ao longo da vista, que saem só com o eixo, menos na vista de perto."""
+    if f.escala <= mp.DE_PERTO:
+        return {}
+    lancados = mp.contraventamentos(o.edificio)
+    return {id(p): lancados[p.elemento_id] for p in pl.pecas if p.elemento_id in lancados and any(c.tipo == pd.PERFIL for c in p.corpos)
+            and abs(float((p.pontas[1] - p.pontas[0]) @ pl.direita)) > 500}
+
+
+def _chapa_de_no(c, parafusos) -> bool:
+    """A chapa em que o contraventamento se aparafusa: sai no detalhe da ligação."""
+    if c.tipo != pd.CHAPA:
+        return False
+    lo, hi = c.caixa[0] - 1.0, c.caixa[1] + 1.0
+    for b in parafusos:
+        a, z = b.p, b.p + b.d * b.mm
+        if (np.maximum(a, z) >= lo).all() and (np.minimum(a, z) <= hi).all():
+            return True
+    return False
 
 
 def _nomes_dos_nos(f: _Folha, cena: mc.Cena, pl: Plano, oc, caixa) -> None:
@@ -201,7 +231,7 @@ def u_z(u, k: int) -> float:
     return float(max(zs) if k else min(zs))
 
 
-def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float) -> float:
+def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float, contra: dict) -> float:
     d, org = pl.direita, pl.origem
     lugares = set()
     for v in vigas:
@@ -222,7 +252,10 @@ def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float) 
     for p in pl.pecas:
         if p.elemento in (pd.PILAR, pd.VIGA) or np.ptp(np.array(p.caixa), 0)[2] < 500:
             continue
-        if (linha := _da_escada(p, d)) is not None:
+        if id(p) in contra:
+            a, b = (f.p((float((q - org) @ d), q[2] - zp)) for q in p.pontas)
+            mp.marca_ao_longo(f, oc, cena.nome(p.marca), a, b, 0.0, preferir=1.0)
+        elif (linha := _da_escada(p, d)) is not None:
             a, b = (f.p((float((q - org) @ d), q[2] - zp)) for q in linha[:2])
             mp.marca_ao_longo(f, oc, cena.nome(p.marca), a, b, linha[2] / 1000, preferir=1.0)
     alturas = [v.topo - zp for v in vigas]

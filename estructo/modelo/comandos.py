@@ -392,7 +392,7 @@ FORA_DA_COPIA = {
     "BarraMetalica": {"inicio", "fim"},
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -2086,8 +2086,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.tipo == "Extrusão":
             obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
         if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
-            obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
-            obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
+            if obj.em_pe:                                # MET.33b: em pé, o y local é o −v da seção; o caminho fica
+                obj.secao = [(u, -v + 0.0) for u, v in obj.secao]
+            else:
+                obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
+                obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
         for op in obj.operandos:                         # N.5: o diag(1, −1) nos operandos é o espelho pelo x local
             _espelhar_objeto(op, (0.0, 0.0), (1.0, 0.0))
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
@@ -2525,9 +2528,15 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
     z0 = min((z for _, z in obj.perfil), default=0.0)
     obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
-    obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
-    v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
-    obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
+    if obj.em_pe:                                                             # MET.33b: em pé, quem sobe é o caminho
+        from estructo.geometria.volumetria import cotas
+        sobe = (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)
+        obj.caminho = [(x * fator, z * fator + sobe) for x, z in obj.caminho]
+        obj.secao = [(u * fator, v * fator) for u, v in obj.secao]
+    else:
+        obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]        # N.2c: a varredura, como a revolução,
+        v0 = min((v for _, v in obj.secao), default=0.0)                      # escala o v em volta do mais baixo
+        obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
     if obj.operandos:                     # N.5: dentro do composto a homotetia é em volta da origem local, também no z,
         from estructo.geometria.volumetria import cotas        # e o conjunto desce ou sobe para o fundo dele não sair
         obj.cota_base += (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)       # do lugar (D-101)

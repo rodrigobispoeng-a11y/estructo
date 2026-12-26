@@ -7,9 +7,11 @@ from __future__ import annotations
 import copy
 import math
 
+import numpy as np
 import pytest
 
 from estructo.aplicacoes import detalhar as dtl
+from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_editor as me
 from estructo.aplicacoes import metalica_refazer as mr
@@ -310,6 +312,10 @@ def test_segundo_perfil_do_conjunto_da_a_dimensao_dele(galpao):
     p, e = copy.deepcopy(galpao)
     viga = next(v for q in e.pavimentos for v in q.vigas)
     cmd.aplicar(e, ps.soldar(e, e.pilares[0].id, [viga.id]))
+    # a ponta da viga soldada, a 6 m do pilar dela, é uma viga que chega no pilar do meio, e não um pilar sob a viga
+    nos = mc.nos(md.montar(e, p.criterios).o.cena)
+    assert {n.tipo for n in nos} == {mc.NO_PILAR}
+    assert [len(n.vigas) for n in nos if np.allclose(n.ponto, (6000, 0, 3845), atol=1)] == [2]
     doc = next(d for d in md.documentos(e, p.criterios)[0] if sum(x[1] == "Perfil" for x in (d.aplicacao.get("ancoras") or {}).get("corpos", ())) > 1)
     lidas = set()
     for v in doc.aplicacao["projecoes"]:
@@ -319,6 +325,22 @@ def test_segundo_perfil_do_conjunto_da_a_dimensao_dele(galpao):
                 q = fm.pecas_no_ponto(doc, (x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * n / 20))
                 lidas |= {fm.texto_associado(doc, "<dimensao>: <espessura>", x) for x in q if x["tipo"] == "Perfil"}
     assert lidas == {"HP 250 × 62,0: alma 10,5 / mesa 10,7", "W 310 × 38,7: alma 5,8 / mesa 9,7"}
+
+
+def test_so_a_viga_soldada_chega_no_pilar_da_ponta(galpao):
+    """A viga de x = 6 a 12 m soldada no pilar do meio: no de x = 12 m só chega a ponta dela, e o pilar do meio não vira um pilar que passa."""
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import pecas_soldadas as ps
+    p, e = copy.deepcopy(galpao)
+    viga = next(v for q in e.pavimentos for v in q.vigas)
+    assert viga.pontos == [(0, 0), (6, 0), (12, 0)]
+    viga.pontos = viga.pontos[1:]
+    meio = next(x for x in e.pilares if np.allclose((x.x, x.y), (6, 0)))
+    cmd.aplicar(e, ps.soldar(e, meio.id, [viga.id]))
+    nos = mc.nos(md.montar(e, p.criterios).o.cena)
+    n = next(n for n in nos if np.allclose(n.ponto, (12000, 0, 3845), atol=1))
+    assert n.tipo == mc.NO_PILAR and [v.elemento for v in n.vigas] == ["Pilar"]
+    md.documentos(e, p.criterios)
 
 
 def test_ponta_um_pouco_fora_da_peca_continua_ligada_a_ela(pilar):

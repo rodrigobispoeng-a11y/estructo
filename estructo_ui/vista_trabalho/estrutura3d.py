@@ -477,5 +477,5 @@ class Modo3D:
         self.quadro_3d.marcar(tuple(round(c, 6) + 0.0 for c in p))
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
-        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"]) == "Barra":
+        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":
             valores["funcao"] = e3.funcao_do_traco(self.edificio, a, b, valores["funcao"])

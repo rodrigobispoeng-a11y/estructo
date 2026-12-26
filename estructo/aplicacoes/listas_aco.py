@@ -125,7 +125,7 @@ class _Leitor:
         reto = replace(x, origem=((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), elemento_id="", nome="", onde="", funcao="")
 
         def partes():
-            return [(peso, p.faces, ()) for peso, p in zip([x.peso_do_perfil, *(q.chapa.peso for q in x.partes)], cs._do_conjunto(reto))]  # noqa: SLF001
+            return [(peso, p.faces, p.vazios) for peso, p in zip([x.peso_do_perfil, *(q.chapa.peso for q in x.partes)], cs._do_conjunto(reto))]  # noqa: SLF001
         c, cantos = self._guardado(reto, partes)
         return self._no_edificio(x, c), float(self._no_edificio(x, cantos)[:, 2].max())
 
@@ -138,10 +138,19 @@ class _Leitor:
 
     @staticmethod
     def trelica(x: fb.Trelica) -> tuple[np.ndarray, float]:
-        """As barras, de eixo a eixo, e as chapas soldadas nela."""
-        pesos = [bm.massa(b) for _k, b in x.barras] + [c.chapa.peso for c in x.chapas]
-        centros = [1000 * (np.array(b.inicio, float) + np.array(b.fim, float)) / 2 for _k, b in x.barras] + [centro(c.faces)[0] for c in x.chapas]
-        return np.average(centros, axis=0, weights=pesos), 1000 * max(p[2] for _k, b in x.barras for p in (b.inicio, b.fim))
+        """As barras, no lugar do perfil e com o comprimento que o peso delas usa, e as chapas soldadas nela."""
+        pesos, centros, alto = [c.chapa.peso for c in x.chapas], [centro(c.faces)[0] for c in x.chapas], -np.inf
+        for _k, b in x.barras:
+            a, z = (1000 * np.array(p, float) for p in bm.eixo_montado(b))
+            alto = max(alto, a[2], z[2])
+            pedacos = x.cortadas.get(b.id)
+            if pedacos:                                      # cortada pelas ligações (MET.28c)
+                pesos += [c.peso_do_perfil for c in pedacos]
+                centros += [np.array(c.origem[0], float) + (c.s0 + c.s1) / 2 * np.array(c.origem[1], float) for c in pedacos]
+            else:
+                pesos.append(x.peso_da(b))
+                centros.append((a + z) / 2)
+        return np.average(centros, axis=0, weights=pesos), float(alto)
 
     # -- as peças
     def da_marca(self, m: fb.Marca) -> list[Peca]:
@@ -150,13 +159,15 @@ class _Leitor:
             if isinstance(x, fb.Trelica):
                 c, alto = self.trelica(x)
                 barras = [b for _k, b in x.barras]
-                perfis = tuple(Perfil(b.perfil, self.aco(b.perfil), 1000 * b.comprimento, bm.massa(b), self.pele(b.perfil) * b.comprimento) for b in barras)
+                perfis = tuple(Perfil(b.perfil, self.aco(b.perfil), 1000 * metros, peso, self.pele(b.perfil) * metros)
+                               for b in barras for metros, peso in ([(c.comprimento / 1000, c.peso_do_perfil) for c in x.cortadas.get(b.id, ())]
+                                                                or [(x.comprimento_da(b), x.peso_da(b))]))
                 pontas = np.array([p for b in barras for p in (b.inicio, b.fim)], float)
                 vao = 1000 * max(float(np.hypot(*np.ptp(pontas[:, :2], axis=0))), float(np.ptp(pontas[:, 2])))
                 saida.append(self.nova(x.onde, alto, marca=m.marca, funcao=x.tipo, nome=x.nome, perfil=", ".join(dict.fromkeys(b.perfil for b in barras)),
                                        aco=", ".join(dict.fromkeys(p.aco for p in perfis)), comprimento=vao, peso=x.peso, centro=_m(c),
                                        ids=tuple(b.id for b in barras) + tuple(q.dono for q in x.chapas if q.dono), perfis=perfis,
-                                       chapas=tuple(q.chapa for q in x.chapas), de_eixo=True))
+                                       chapas=tuple(q.chapa for q in x.chapas), de_eixo=any(b.id not in x.cortadas for b in barras)))
                 continue
             funcao = (x.funcao or "Barra") if x.elemento == fb.BARRA else x.elemento
             a, b = x.acabado
@@ -167,7 +178,7 @@ class _Leitor:
                 onde = x.onde or x.elemento_id or f"{pd.AVULSA} {m.marca}"           # a do arquivo sem elemento: pela marca e pela ordem dela
             else:
                 c, alto = self.conjunto(x)
-                perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, self.pele(x.perfil) * x.comprimento / 1000),)
+                perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000),)
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
             saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a, peso=x.peso,
@@ -223,7 +234,7 @@ def _lugares(todas: Iterable[Peca]) -> dict[str, tuple]:
 
 
 def sem_peca(edificio, todas: Iterable[Peca]) -> list[str]:
-    """Os nomes dos pilares, vigas e barras de aço que não estão em peça nenhuma, como a viga inclinada, sem detalhe de fabricação."""
+    """Os nomes dos pilares, vigas e barras de aço que não estão em peça nenhuma, como a viga curva, sem detalhe de fabricação."""
     dentro = {i for p in todas for i in p.ids}
     xs = [p for p in edificio.pilares if any(x.perfil for x in p.lances)] + [v for pav in edificio.pavimentos for v in pav.vigas if v.perfil]
     return list(dict.fromkeys(x.nome or "sem nome" for x in (*xs, *edificio.barras_metalicas) if x.id not in dentro))

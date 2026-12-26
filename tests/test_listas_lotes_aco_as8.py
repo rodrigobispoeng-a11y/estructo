@@ -12,6 +12,8 @@ import zipfile
 
 import numpy as np
 import pytest
+from test_macros_de_ligacao_met28 import g  # noqa: F401
+from test_macros_de_ligacao_met28c import cortar, tesoura  # noqa: F401
 from test_pecas_soldadas_met25 import _chapa, obra  # noqa: F401
 from test_vistas_de_trabalho_met20c import _galpao
 
@@ -152,6 +154,47 @@ def test_tesoura_e_uma_peca_no_meio_do_vao():
         assert min(abs(x.centro[k] - VAO / 2) for k in (0, 1)) < 1e-3         # simétrica
     arruelas = sum(n * c.peso for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA)
     assert sum(x.peso for x in todas) + arruelas == pytest.approx(f.peso)
+
+
+def _confere_a_soma(e, criterios=()):
+    f = fb.fabricacao(e, criterios)
+    todas = li.pecas(e, criterios, f)
+    arruelas = [(n, c) for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA]
+    assert sum(x.peso for x in todas) + sum(n * c.peso for n, c in arruelas) == pytest.approx(f.peso)
+    for x in todas:                                              # a peça é a soma do que a planilha manda cortar
+        assert sum(q.peso for q in x.perfis) + sum(c.peso for c in x.chapas) == pytest.approx(x.peso, abs=0.01)
+    return todas
+
+
+def test_barra_de_altura_variavel_com_a_mesa_de_cima_na_linha():
+    """Alma de 8 e mesas de 200 × 12,5; altura de 0,30 a 0,60 m em 6 m, abaixo da linha em z = 2. Área A(x) = 0,005 + 0,008 · (0,275 + 0,05x) =
+    0,0072 + 0,0004x. ∫A = 0,0504; ∫A·x = 0,1296 + 0,0288 = 0,1584; ∫A·h/2, com h/2 = 0,15 + 0,025x, = 0,00648 + 0,00432 + 0,00072 = 0,01152."""
+    from tests.test_altura_variavel_as4b import _obra
+    _p, e, b = _obra(pos_altura="Abaixo")
+    [x] = [x for x in _confere_a_soma(e) if x.ids == (b.id,)]
+    assert x.centro == pytest.approx((0.1584 / 0.0504, 0.0, 2.0 - 0.01152 / 0.0504), abs=1e-4)
+    assert x.peso == pytest.approx(0.0504 * ACO, rel=2e-3)
+    assert x.pintura == pytest.approx(6.0 * (4 * 0.2 + 2 * 0.45 - 2 * 0.008), rel=1e-6)
+
+
+def test_barra_deslocada_da_linha():
+    """O perfil encostado por baixo e 0,5 m além da ponta: o centro anda meia altura e 0,25 m."""
+    from estructo.modelo import barras_metalicas as bm
+    _p, e = _galpao()
+    e.barras_metalicas.append(b := bm.BarraMetalica("B", inicio=(0.0, 2.0, 3.0), fim=(4.0, 2.0, 3.0), perfil="W 310 × 38,7", pos_altura=bm.ABAIXO, ponta_fim=0.5))
+    [x] = [x for x in _confere_a_soma(e) if x.ids == (b.id,)]
+    assert x.centro == pytest.approx((2.25, 2.0, 3.0 - 0.155), abs=1e-4) and x.peso == pytest.approx(38.7 * 4.5, rel=1e-3)
+
+
+def test_tesoura_cortada_pelas_ligacoes(tesoura):  # noqa: F811
+    """O pedaço que vai embora fica do lado do nó: o centro da treliça se afasta dele e a planilha corta a barra no comprimento menor."""
+    g = tesoura
+    antes = next(x for x in _confere_a_soma(g.e) if len(x.perfis) > 5)
+    d, _x = cortar(g)
+    [t] = [m.peca for m in fb.fabricacao(g.e).trelicas]
+    depois = next(x for x in _confere_a_soma(g.e) if len(x.perfis) > 5)
+    assert depois.peso == pytest.approx(t.peso) and depois.centro != pytest.approx(antes.centro, abs=1e-6)
+    assert any(q.comprimento == pytest.approx(1000 * t.comprimento_da(d)) for q in depois.perfis)
 
 
 # --- lote e fase --------------------------------------------------------------------------------------------------------

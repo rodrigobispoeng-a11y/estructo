@@ -110,8 +110,8 @@ def _existentes(edificio) -> set[str]:
 
 
 def _com(guardados: dict[str, str], agora: dict[str, str], existentes: set[str]) -> dict[str, str]:
-    """`agora`: o valor de cada peça da lista. O elemento sem peça na lista guarda o dele enquanto existir no modelo: a viga inclinada, sem detalhe
-    de fabricação, volta ao lote quando volta ao nível."""
+    """`agora`: o valor de cada peça da lista. O elemento sem peça na lista guarda o dele enquanto existir no modelo: a viga de eixo quebrado,
+    sem detalhe de fabricação, volta ao lote quando volta à reta."""
     por: dict[str, dict[str, str]] = {}
     for chave, v in agora.items():
         por.setdefault(chave.partition(SEPARADOR)[0], {})[chave] = v

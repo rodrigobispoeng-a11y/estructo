@@ -8,7 +8,7 @@ import pytest
 
 from estructo.aco import faixas_finitas as ff
 from estructo.aco import perfis_dobrados as pd
-from estructo.modelo.perfis_metalicos import catalogo
+from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, catalogo
 
 POL = 25.4
 APOIO, ENGASTE = (0, 1, 2), (0, 1, 2, 3)
@@ -159,7 +159,7 @@ def test_nao_depende_da_posicao_nem_do_giro_da_secao():
 
 def test_massa_do_catalogo_com_raio_interno_igual_a_espessura():
     """Os 202 perfis dobrados do catálogo (D-3060): massa da linha média contra a publicada, aço de 7850 kg/m³."""
-    perfis = [p for p in catalogo().values() if "dobrado" in p.familia]
+    perfis = [p for p in catalogo().values() if p.familia in (U_DOBRADO, UE_DOBRADO)]
     assert len(perfis) == 202
     for p in perfis:
         area, *_ = _centro(pd.do_catalogo(p, por_dobra=16))

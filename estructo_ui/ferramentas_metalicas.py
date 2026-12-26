@@ -16,7 +16,7 @@ FORA_IDS = frozenset({
     "analise.nlfg", "armaduras.escada",
     # Calculadoras de elementos de concreto (as de fundação e contenção ficam)
     "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.laje", "calculadora.furo_viga",
-    "calculadora.consolo", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
+    "calculadora.consolo", "calculadora.dente", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
     "calculadora.escada_especial", "calculadora.reservatorio", "calculadora.viga_protendida",
     "calculadora.laje_protendida",
     # TQS: a ponte só conhece barra de concreto (MET.21); importar uma obra cria outro edifício e fica
@@ -32,7 +32,8 @@ SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", 
                             "metalica.pecas_conjuntos", "metalica.numerar", "metalica.listas", "metalica.exportar_cnc", "metalica.selecionar_conjunto",
                             "metalica.isolar_conjunto", "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
-                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28 e 29
+                            "metalica.posicao",
+                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29 e 32
 
 
 def fora(ids) -> frozenset[str]:

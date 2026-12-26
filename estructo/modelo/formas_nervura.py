@@ -147,6 +147,14 @@ def secao_transversal_da_calha(forma: FormaNervura, capa: float, altura_aba: flo
     return secao_da_nervura(t, "x", capa)
 
 
+def volume_da_tabela(forma: FormaNervura) -> float:
+    """D-3858: o volume de um vazio da tabela do fabricante (m³), 0 sem ele ou quando não é o desta forma: mais de 10 % acima do vazio
+    desenhado (no FABNER.DAT do TQS as fôrmas chegam a 7 %). Na OBRA-6 (LDF do TQS V25) a NERV de intereixo 61 × 61 e HN 25 traz no
+    INER os 106 000 cm³ da Atex 800, contra 55 200 do vazio, e o FOR*M.GRE põe 0,116 tf/m na nervura, o peso com o calculado."""
+    calculado = volume_do_vazio(forma)
+    return forma.volume_vazio if calculado and 0.0 < forma.volume_vazio <= 1.10 * calculado else 0.0
+
+
 def volume_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> float | None:
     """K.3d8a: volume de um vazio da fôrma bidirecional (m³), sólido de bases retangulares (`extensoes_do_vazio`, embaixo
     e em cima), altura da fôrma. Fórmula do

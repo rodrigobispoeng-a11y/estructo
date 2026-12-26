@@ -721,7 +721,7 @@ class Modelo:
             for x, ks, c in trechos:
                 fl, ft, fv, mo = (abs(float(v)) for v in q[junta, ks].sum(axis=0) / c)
                 casos.append(Solda(titulo, nome, x, fl, fv, ft, mo, cx.conferir_solda(s.forma, 1000 * s.tw, 1000 * s.raio, self.aco, fl, ft, fv, mo,
-                                                                                        lg.ELETRODOS[self.op.eletrodo])))
+                                                                                        lg.fw_do_eletrodo(self.op.eletrodo))))
             saida.append(max(casos, key=lambda k: k.pela_forca))
         return saida
 
@@ -732,7 +732,7 @@ class Modelo:
             return self.soldas_do_caixao(nome, self.forcas_na_junta(u))
         if not (s.forma == "I" and s.soldado and op.perna > 0):
             return []
-        a, fw, tw = op.perna / math.sqrt(2), lg.ELETRODOS[op.eletrodo], 1000 * s.tw
+        a, fw, tw = op.perna / math.sqrt(2), lg.fw_do_eletrodo(op.eletrodo), 1000 * s.tw
         x = self.malha.x
         saida = []
         for mesa, q in self.forcas_na_solda(u).items():

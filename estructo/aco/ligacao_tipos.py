@@ -87,6 +87,7 @@ class Parametros:
     solda_mesa: float = 5.0                                 # gargantas
     solda_alma: float = 4.0
     fw: float = 485.0
+    eletrodo: str = ""                                      # BP.4: o do escritório, pelo nome; vazio = o de fábrica com esse fw
     furos: Furacao = field(default_factory=Furacao)
     furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga; cantoneiras no pilar: (y, z)
     enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
@@ -437,7 +438,7 @@ def _sugerir_recortes(p: Parametros) -> None:
 
 
 def _conferir_ancoragem(a: anc.Ancoragem, posicoes) -> None:
-    if a.d not in anc.DIAMETROS[a.tipo]:
+    if a.d not in anc.diametros(a.tipo, a.aco.nome):
         raise LigacaoInvalida("escolha um dos diâmetros da lista para este tipo de chumbador")
     if not 2 <= len(posicoes) <= 9 or any(len({q[k] for q in posicoes}) > 3 for k in (0, 1)):
         raise LigacaoInvalida("a base tem de ter de 2 a 9 chumbadores, em até três filas por direção: a EN 1992-4 só trata de grupos de até três por três")
@@ -522,7 +523,7 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida("informe ao menos um caso de carga")
     # comprimento de verificação da solda: 50 e 60 mm nos relatórios da referência; h/5 é a regra deduzida deles (D-3053)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
-    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)), raios=concordancia.da_ligacao(p))
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)), raios=concordancia.da_ligacao(p), eletrodo=p.eletrodo)
     {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo](p, g)
     if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")

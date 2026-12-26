@@ -49,6 +49,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
     if not p.mesa_de_baixo:                          # as entradas já guardadas não têm o campo, e a assinatura delas não muda
         d.pop("mesa_de_baixo")
+    if not p.eletrodo:
+        d.pop("eletrodo")
     return d
 
 
@@ -70,7 +72,7 @@ def ler(d: dict) -> lt.Parametros:
             v["aco_chapa"] = Aco(a.nome, a.fy, a.fu)
         if a := d.get("ancoragem"):
             campos = {f.name for f in fields(anc.Ancoragem)}
-            aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
+            aco = bp.A36 if a["aco"] == bp.A36.nome and a["tipo"] == anc.PARABOLT else anc.aco_do(a["tipo"], a["aco"])
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
         return lt.Parametros(**v)
     except (KeyError, StopIteration, TypeError, ValueError) as erro:

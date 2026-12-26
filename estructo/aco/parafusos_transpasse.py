@@ -21,10 +21,17 @@ CLASSES = {"ASTM A307": (0.0063, 0.102, 415.0), "ASTM A325": (0.0126, 0.0255, 82
 DIAMETROS = (("M10", 0.010), ("M12", 0.012), ('1/2"', 0.0127), ("M16", 0.016), ('5/8"', 0.0159))
 
 
+def classes() -> tuple[str, ...]:
+    """As da norma e as do escritório."""
+    return (*CLASSES, *(c.nome for c in lg.proprias()))
+
+
 def fub(classe: str, d: float) -> float:
-    if classe not in CLASSES:
-        raise ValueError(f"classe de parafuso fora da lista: {classe or 'vazia'}")
-    menor, maior, valor = CLASSES[classe]
+    if classe in CLASSES:
+        menor, maior, valor = CLASSES[classe]
+    else:                                                                 # BP.4
+        c = lg.classe(classe)
+        menor, maior, valor = 0.006, c.d_max / 1000 + 5e-5, c.fub
     if not menor <= d <= maior:
         raise ValueError(f"parafuso {classe} não existe com {d * 1000:.1f} mm de diâmetro".replace(".", ","))
     return 370.0 if classe == "ASTM A307" and d < 0.0126 else valor

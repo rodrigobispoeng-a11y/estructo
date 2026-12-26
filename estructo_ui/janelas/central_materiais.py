@@ -1,6 +1,8 @@
-"""BP.1: a aba «Materiais» da central: os aços das normas e os do escritório e, só para consulta, o que o cálculo usa de parafusos, eletrodos,
-chumbadores, concretos e armaduras."""
+"""BP.1: a aba «Materiais» da central: os aços, os parafusos, os eletrodos e os chumbadores (BP.4) de fábrica e os do escritório e, só para
+consulta, os concretos e as armaduras."""
 from __future__ import annotations
+
+from dataclasses import replace
 
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -9,40 +11,83 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDoubleSpinBox, QForm
 from estructo.aco import ancoragem, ligacoes
 from estructo.aco import biblioteca as bb
 from estructo.aco import materiais as mt
+from estructo.aco import meios_proprios as mp
 from estructo.modelo.biblioteca_materiais import BIBLIOTECA_PADRAO
 from estructo.unidades import formatar_numero
+from estructo_ui.janelas.central_meios import JanelaMeio
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
 ACOS, PARAFUSOS, ELETRODOS, CHUMBADORES, CONCRETO = "Aços estruturais", "Parafusos", "Eletrodos", "Chumbadores", "Concreto e armaduras"
 NOTAS = {
     ACOS: "Os das normas são fixos: copie um para criar o do escritório. O fu é o menor da faixa do produto.",
-    PARAFUSOS: "Resistências das normas ASTM e ISO 898-1. Só para consulta.",
-    ELETRODOS: "Resistência mínima à tração do metal da solda, da NBR 8800:2024. Só para consulta.",
-    CHUMBADORES: "Os aços que cada tipo de chumbador aceita. Só para consulta.",
+    PARAFUSOS: "Os das normas ASTM e ISO 898-1 são fixos: copie um para criar o do escritório.",
+    ELETRODOS: "Resistência mínima à tração do metal da solda. Os da NBR 8800:2024 são fixos: copie um para criar o do escritório.",
+    CHUMBADORES: "Os aços que cada tipo de chumbador aceita e, no parabolt, os produtos. O da Tabela 18 da NBR 8800 é sempre em ASTM A36.",
     CONCRETO: "O que «Incluir biblioteca padrão» põe no projeto. Os concretos e as armaduras se editam em cada projeto.",
 }
+TIPOS_DO_GRUPO = {PARAFUSOS: (mp.PARAFUSO,), ELETRODOS: (mp.ELETRODO,), CHUMBADORES: tuple(mp.CHUMBADORES)}
+_TIPO_DO_CHUMBADOR = {v: k for k, v in mp.CHUMBADORES.items()}
+PARABOLT_DE_PARTIDA = ancoragem.ACOS[ancoragem.PARABOLT][0].nome
+_NOVO = {ACOS: "Novo aço…", PARAFUSOS: "Novo parafuso…", ELETRODOS: "Novo eletrodo…", CHUMBADORES: "Novo chumbador…"}
+
+
+NOVOS = {PARAFUSOS: mp.Meio("Parafuso novo", mp.PARAFUSO, 640, 800), ELETRODOS: mp.Meio("Eletrodo novo", mp.ELETRODO, fub=485),
+         CHUMBADORES: mp.Meio("Chumbador novo", mp.BARRA_GANCHO, 250, 400)}
+
+
+def _mpa(v: float) -> str:
+    return formatar_numero(v, 1 if v % 1 else 0)
+
+
+def _ate(d: float) -> str:
+    return formatar_numero(d, 1) if d < 100 else "sem limite"
+
+
+def _origem(grupo: str, nome: str) -> str:
+    """De onde vem o item: o do projeto aberto que difere do escritório, o do escritório ou o de fábrica."""
+    soltos, b = bb.so_do_projeto(), bb.do_escritorio()
+    if nome in (soltos.acos if grupo == ACOS else soltos.meios):
+        return "Projeto aberto"
+    return "Escritório" if any(x.nome == nome for x in (b.acos if grupo == ACOS else b.meios)) else "Norma" if nome != PARABOLT_DE_PARTIDA else "Partida"
+
+
+def itens(grupo: str) -> list[tuple[str, str]]:
+    """(tipo, nome) de cada linha de `linhas`; o tipo só importa nos meios de ligação."""
+    if grupo == ACOS:
+        return [("", a.nome) for a in mt.acos()]
+    if grupo == PARAFUSOS:
+        return [(mp.PARAFUSO, c.nome) for c in ligacoes.classes()]
+    if grupo == ELETRODOS:
+        return [(mp.ELETRODO, n) for n in ligacoes.eletrodos()]
+    if grupo == CHUMBADORES:
+        return [(_TIPO_DO_CHUMBADOR.get(t, ""), a.nome) for t in ancoragem.TIPOS
+                for a in (ancoragem.acos_do(t) if t in ancoragem.ACOS else (ancoragem.A36,))]
+    return [("", m.nome) for m in BIBLIOTECA_PADRAO]
 
 
 def linhas(grupo: str) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
     """(cabeçalho, linhas) de cada grupo."""
-    mpa = lambda v: formatar_numero(v, 1 if v % 1 else 0)
     if grupo == ACOS:
-        proprios = {a.nome for a in bb.do_escritorio().acos}
-        do_projeto = bb.so_do_projeto()[1]
-        origem = lambda n: "Projeto aberto" if n in do_projeto else "Escritório" if n in proprios else "Norma"
-        return ("Aço", "fy (MPa)", "fu (MPa)", "fu/fy", "Origem"), [(a.nome, mpa(a.fy), mpa(a.fu), formatar_numero(a.fu / a.fy, 2), origem(a.nome))
+        return ("Aço", "fy (MPa)", "fu (MPa)", "fu/fy", "Origem"), [(a.nome, _mpa(a.fy), _mpa(a.fu), formatar_numero(a.fu / a.fy, 2), _origem(grupo, a.nome))
                                                                      for a in mt.acos()]
     if grupo == PARAFUSOS:
-        return ("Classe", "fyb (MPa)", "fub (MPa)", "Diâmetro até (mm)"), [
-            (c.nome, mpa(c.fyb), mpa(c.fub), formatar_numero(c.d_max, 1) if c.d_max < 100 else "sem limite") for c in ligacoes.CLASSES]
+        return ("Classe", "fyb (MPa)", "fub (MPa)", "Diâmetro até (mm)", "Por atrito", "Origem"), [
+            (c.nome, _mpa(c.fyb), _mpa(c.fub), _ate(c.d_max), "sim" if ligacoes.protensao_de(c) else "não", _origem(grupo, c.nome)) for c in ligacoes.classes()]
     if grupo == ELETRODOS:
-        return ("Eletrodo", "fw (MPa)"), [(n, mpa(v)) for n, v in ligacoes.ELETRODOS.items()]
+        return ("Eletrodo", "fw (MPa)", "Origem"), [(n, _mpa(v), _origem(grupo, n)) for n, v in ligacoes.eletrodos().items()]
     if grupo == CHUMBADORES:
-        return ("Tipo", "Aço", "fy (MPa)", "fu (MPa)"), [(ancoragem.TIPOS[t], a.nome, mpa(a.fyb), mpa(a.fub))
-                                                         for t in ancoragem.TIPOS for a in ancoragem.ACOS.get(t, (ancoragem.A36,))]
+        saida = []
+        for (tipo, nome), t in zip(itens(grupo), (t for t in ancoragem.TIPOS for _a in (ancoragem.acos_do(t) if t in ancoragem.ACOS else (0,))), strict=True):
+            if t == ancoragem.PARABOLT:
+                fy, fu, ate = "da tabela", "da tabela", ", ".join(formatar_numero(d, 1).removesuffix(",0") for d in ancoragem.parabolts(nome))
+            else:
+                a = ancoragem.aco_do(t, nome) if tipo else ancoragem.A36
+                fy, fu, ate = _mpa(a.fyb), _mpa(a.fub), "até " + _ate(a.d_max) if a.d_max < 100 else "sem limite"
+            saida.append((ancoragem.TIPOS[t], nome, fy, fu, ate, _origem(grupo, nome)))
+        return ("Tipo", "Aço ou produto", "fy (MPa)", "fu (MPa)", "Diâmetros (mm)", "Origem"), saida
     return ("Material", "Tipo", "fck ou fyk (MPa)", "Peso específico (kN/m³)"), [
-        (m.nome, m.tipo, mpa(m.resistencia), formatar_numero(m.peso_especifico, 1)) for m in BIBLIOTECA_PADRAO]
+        (m.nome, m.tipo, _mpa(m.resistencia), formatar_numero(m.peso_especifico, 1)) for m in BIBLIOTECA_PADRAO]
 
 
 class JanelaAco(QDialog):
@@ -110,12 +155,17 @@ class JanelaAco(QDialog):
         self.salvar.setEnabled(not motivo)
 
 
+def _guardar(b: bb.Biblioteca, x: mt.Aco | mp.Meio, no_lugar_de: str = "") -> None:
+    (bb.guardar_meio if isinstance(x, mp.Meio) else bb.guardar_aco)(b, x, no_lugar_de)
+
+
 class PainelMateriais(QWidget):
     """`central`: a janela que grava a biblioteca (`mudar`, `em_uso`)."""
 
     def __init__(self, central, abrir_materiais=None) -> None:
         super().__init__()
         self.central = central
+        self._itens: list[tuple[str, str]] = []
         linha = QHBoxLayout(self)
         self.grupos = QListWidget()
         self.grupos.setObjectName("gruposDeMateriais")
@@ -167,7 +217,7 @@ class PainelMateriais(QWidget):
             return
         grupo, t = self.grupo(), self.tabela
         escolher = escolher or self.selecionado()
-        cabecalho, dados = linhas(grupo)
+        (cabecalho, dados), self._itens = linhas(grupo), itens(grupo)
         t.clear()
         t.setColumnCount(len(cabecalho))
         t.setHorizontalHeaderLabels(cabecalho)
@@ -183,61 +233,86 @@ class PainelMateriais(QWidget):
         t.horizontalHeader().setMinimumSectionSize(110)
         t.horizontalHeader().setStretchLastSection(False)
         self.nota.setText(NOTAS[grupo])
-        r = next((r for r, linha in enumerate(dados) if linha[0] == escolher), 0)
+        r = next((r for r, (_tipo, nome) in enumerate(self._itens) if nome == escolher), 0)
         t.selectRow(r)
         t.scrollToItem(t.item(r, 0))
         for b in (self.novo, self.copiar, self.editar, self.apagar):
-            b.setVisible(grupo == ACOS)
-        self.trazer.setVisible(grupo == ACOS and bool(bb.so_do_projeto()[1]))
+            b.setVisible(grupo != CONCRETO)
+        self.novo.setText(_NOVO.get(grupo, ""))
+        self.trazer.setVisible(any(nome in self._soltos() for _tipo, nome in self._itens))
         self.do_projeto.setVisible(grupo == CONCRETO and self._tem_projeto)
         self._botoes()
 
     def selecionado(self) -> str:
+        return self._item()[1]
+
+    def _item(self) -> tuple[str, str]:
         r = self.tabela.currentRow()
-        return self.tabela.item(r, 0).text() if r >= 0 and self.tabela.item(r, 0) else ""
+        return self._itens[r] if 0 <= r < len(self._itens) else ("", "")
+
+    def _soltos(self) -> dict:
+        """Os do projeto aberto que o escritório não tem iguais, no grupo da tela."""
+        soltos = bb.so_do_projeto()
+        return {} if self.grupo() == CONCRETO else soltos.acos if self.grupo() == ACOS else soltos.meios
+
+    def _do_escritorio(self) -> list:
+        b = bb.do_escritorio()
+        return b.acos if self.grupo() == ACOS else b.meios if self.grupo() != CONCRETO else []
 
     def _botoes(self) -> None:
-        nome = self.selecionado()
-        proprio = any(a.nome == nome for a in bb.do_escritorio().acos)
-        self.copiar.setEnabled(bool(nome))
+        tipo, nome = self._item()
+        proprio = any(a.nome == nome for a in self._do_escritorio())
+        self.copiar.setEnabled(bool(nome) and (self.grupo() == ACOS or bool(tipo)))          # o chumbador da Tabela 18 é só o de A36
         self.editar.setEnabled(proprio)
         self.apagar.setEnabled(proprio)
-        self.trazer.setEnabled(nome in bb.so_do_projeto()[1])
+        self.trazer.setEnabled(nome in self._soltos())
 
-    def _motivo(self, a: mt.Aco, no_lugar_de: str, usados: set[str]) -> str:
-        if a.nome in usados and bb.definicoes()[1].get(a.nome) != a:
+    def _motivo(self, a: mt.Aco | mp.Meio, no_lugar_de: str, usados: set[str]) -> str:
+        valem = bb.definicoes()
+        if a.nome in usados and (valem.meios if isinstance(a, mp.Meio) else valem.acos).get(a.nome) != a:
             return f"{a.nome} está em uso no projeto aberto com outros valores: escolha outro nome"
         try:
-            bb.guardar_aco(bb.copia(bb.do_escritorio()), a, no_lugar_de)
+            _guardar(bb.copia(bb.do_escritorio()), a, no_lugar_de)
         except ValueError as erro:
             return str(erro)
         return ""
 
-    def _editar(self, a: mt.Aco, titulo: str, no_lugar_de: str = "", em_uso: bool = False) -> bool:
+    def _editar(self, a: mt.Aco | mp.Meio, titulo: str, no_lugar_de: str = "", em_uso: bool = False, tipos: tuple[str, ...] = ()) -> bool:
         usados = self.central.em_uso()
-        janela = JanelaAco(a, titulo, lambda x: self._motivo(x, no_lugar_de, usados), em_uso, self)
+        conferir = lambda x: self._motivo(x, no_lugar_de, usados)  # noqa: E731
+        janela = JanelaMeio(a, titulo, conferir, em_uso, tipos, self) if isinstance(a, mp.Meio) else JanelaAco(a, titulo, conferir, em_uso, self)
         if not janela.exec():
             return False
-        novo = janela.aco()
-        feito = self.central.mudar(lambda b: bb.guardar_aco(b, novo, no_lugar_de))
+        novo = janela.meio() if isinstance(a, mp.Meio) else janela.aco()
+        feito = self.central.mudar(lambda b: _guardar(b, novo, no_lugar_de))
         self.recarregar(novo.nome)
         return feito
 
     def criar(self) -> bool:
+        if self.grupo() != ACOS:
+            novo = NOVOS[self.grupo()]
+            return self._editar(replace(novo, nome=bb.nome_livre(bb.do_escritorio(), novo.nome)), _NOVO[self.grupo()].rstrip("…"),
+                                tipos=TIPOS_DO_GRUPO[self.grupo()])
         return self._editar(mt.Aco(bb.nome_livre(bb.do_escritorio(), "Aço novo"), 350, 485), "Novo aço")
 
     def copiar_para_editar(self) -> bool:
-        a = mt.aco(self.selecionado())
-        return self._editar(mt.Aco(bb.nome_livre(bb.do_escritorio(), a.nome), a.fy, a.fu), f"Copiar {a.nome}")
+        tipo, nome = self._item()
+        livre = bb.nome_livre(bb.do_escritorio(), nome if nome != PARABOLT_DE_PARTIDA else "Parabolt novo")
+        if self.grupo() == ACOS:
+            a = replace(mt.aco(nome), nome=livre)
+        else:
+            proprio = bb.definicoes().meios.get(nome)
+            a = replace(proprio, nome=livre) if proprio else mp.de_fabrica(tipo, nome, livre)
+        return self._editar(a, f"Copiar {nome}")
 
     def editar_proprio(self) -> bool:
-        a = next(x for x in bb.do_escritorio().acos if x.nome == self.selecionado())
+        a = next(x for x in self._do_escritorio() if x.nome == self.selecionado())
         if a.nome in self.central.em_uso():
-            return self._editar(mt.Aco(bb.nome_livre(bb.do_escritorio(), a.nome), a.fy, a.fu), f"Editar {a.nome}", em_uso=True)
+            return self._editar(replace(a, nome=bb.nome_livre(bb.do_escritorio(), a.nome)), f"Editar {a.nome}", em_uso=True)
         return self._editar(a, f"Editar {a.nome}", a.nome)
 
     def editar_ou_copiar(self) -> bool:
-        return self.grupo() == ACOS and (self.editar_proprio() if self.editar.isEnabled() else self.copiar_para_editar())
+        return self.editar_proprio() if self.editar.isEnabled() else self.copiar.isEnabled() and self.copiar_para_editar()
 
     def apagar_proprio(self) -> bool:
         nome = self.selecionado()
@@ -248,14 +323,14 @@ class PainelMateriais(QWidget):
             return False
 
         def fazer(b: bb.Biblioteca) -> None:
-            b.acos = [a for a in b.acos if a.nome != nome]
+            b.acos, b.meios = ([a for a in lista if a.nome != nome] for lista in (b.acos, b.meios))
         feito = self.central.mudar(fazer)
         self.recarregar()
         return feito
 
     def trazer_do_projeto(self) -> bool:
-        a = bb.so_do_projeto()[1][self.selecionado()]
-        novo = mt.Aco(bb.nome_livre(bb.do_escritorio(), a.nome), a.fy, a.fu)
-        feito = self.central.mudar(lambda b: bb.guardar_aco(b, novo))
+        a = self._soltos()[self.selecionado()]
+        novo = replace(a, nome=bb.nome_livre(bb.do_escritorio(), a.nome))
+        feito = self.central.mudar(lambda b: _guardar(b, novo))
         self.recarregar(novo.nome)
         return feito

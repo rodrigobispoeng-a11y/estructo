@@ -65,6 +65,31 @@ class NomesDosAcos(Sequence):
         return self._nomes()[k]
 
 
+PARAFUSOS, ELETRODOS, CHUMBADORES = "parafusos", "eletrodos", "chumbadores"
+_MEIOS_PROPRIOS: dict[str, tuple[str, ...]] = {}            # BP.4: os nomes por grupo; só `aco.meios_proprios` muda
+
+
+def definir_nomes_dos_meios(nomes: dict[str, tuple[str, ...]]) -> None:
+    _MEIOS_PROPRIOS.clear()
+    _MEIOS_PROPRIOS.update(nomes)
+
+
+class NomesDosMeios(Sequence):
+    """Como `NomesDosAcos`, para os parafusos, os eletrodos ou os chumbadores: os de fábrica que cabem ali e os próprios de agora."""
+
+    def __init__(self, grupo: str, de_fabrica: tuple[str, ...]) -> None:
+        self.grupo, self.de_fabrica = grupo, tuple(de_fabrica)
+
+    def _nomes(self) -> tuple[str, ...]:
+        return (*self.de_fabrica, *_MEIOS_PROPRIOS.get(self.grupo, ()))
+
+    def __len__(self) -> int:
+        return len(self._nomes())
+
+    def __getitem__(self, k):
+        return self._nomes()[k]
+
+
 def aco(nome: str) -> Aco:
     a = _POR_NOME.get(nome) or _PROPRIOS.get(nome)
     if a is None:

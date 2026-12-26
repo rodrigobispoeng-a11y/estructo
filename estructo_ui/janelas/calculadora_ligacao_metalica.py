@@ -11,7 +11,7 @@ import math
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -295,12 +295,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         for d in lig.DIAMETROS:
             self.diametro.addItem(self._bitola(d), d)
         self.classe = QComboBox()
-        self.classe.addItems([c.nome for c in lig.CLASSES])
         self.aperto = QComboBox()
         self.aperto.addItem("Normal, por contato", 0.0)
         for nome, mu in lig.ATRITO.items():
             self.aperto.addItem(f"Atrito · {nome[:1].lower() + nome[1:]} (μ = {un.formatar_numero(mu, 2)})", mu)
-        self.aperto.setToolTip("Por atrito, o parafuso é apertado com a protensão da norma (A325 ou A490) e a ligação não pode deslizar em serviço")
+        self.aperto.setToolTip("Por atrito, o parafuso é apertado com a protensão da norma (A325, A490 ou o do escritório que a recebe) e a ligação não pode deslizar em serviço")
         self.alturas, self.colunas = QLineEdit(), QLineEdit()
         self.alturas.setToolTip("Altura de cada fila a partir do meio da viga, para cima positiva, separadas por ponto e vírgula")
         self.gabarito = mm(20, 1000, 100, 0)
@@ -313,6 +312,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         for chave, rotulo in anc.TIPOS.items():
             self.tipo_chumbador.addItem(rotulo, chave)
         self._listar_chumbadores(anc.NBR8800)
+        self._produto = None                                                                # o chumbador do escritório que está nos campos
         self.fissurado = QCheckBox("Concreto fissurado")
         self.fissurado.setChecked(True)
         self.fissurado.setToolTip("Desmarque só se o concreto em volta dos chumbadores fica comprimido em serviço")
@@ -340,9 +340,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
         self.perna_mesa, self.perna_alma = mm(3, 40, 7), mm(3, 40, 5)
         self.eletrodo = QComboBox()
-        for nome, fw in lig.ELETRODOS.items():
-            self.eletrodo.addItem(f"{nome} ({fw:g} MPa)", fw)
-        self.eletrodo.setCurrentIndex(1)
+        self._listar_meios(eletrodo="E70")
 
         self.casos = QTableWidget(0, 1 + len(ESFORCOS))
         self.casos.setObjectName("tabelaCasosLigacao")
@@ -705,6 +703,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.tipo_chumbador.currentIndexChanged.connect(lambda *_: self._trocar_chumbador())
         self.d_chumbador.currentIndexChanged.connect(lambda *_: self._parabolt_do_catalogo(True))
         self.fissurado.toggled.connect(lambda *_: self._parabolt_do_catalogo(False))
+        self.aco_chumbador.currentIndexChanged.connect(lambda *_: self._trocar_aco_do_chumbador())
         self.fissurado.toggled.connect(lambda *_: self._mostrar_chumbador())
         for w in (self.fissurado, self.fendilhamento):
             w.toggled.connect(self._entrada_mudou)
@@ -793,20 +792,78 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.ver(USO)
         self._montar_arvore()
 
-    def _listar_chumbadores(self, tipo: str) -> None:
-        """Os diâmetros e os aços do tipo."""
-        for w, itens in ((self.d_chumbador, [(self._bitola(d), d) for d in (bp.TABELA_18 if tipo == anc.NBR8800 else anc.DIAMETROS[tipo])]),
-                         (self.aco_chumbador, [(a.nome, a) for a in (anc.ACOS[tipo] if tipo != anc.NBR8800 else (bp.A36,))])):
+    def _listar_meios(self, classe: str = "", eletrodo: str = "") -> None:
+        """Os parafusos e eletrodos que existem agora. O escolhido que saiu da biblioteca fica na lista, para `dados` dizer qual é."""
+        fw = lambda v: f" ({un.formatar_numero(v, 1 if v % 1 else 0)} MPa)"  # noqa: E731
+        for w, nomes, atual in ((self.classe, {c.nome: c.nome for c in lig.classes()}, classe or self.classe.currentData()),
+                                (self.eletrodo, {n: n + fw(v) for n, v in lig.eletrodos().items()}, eletrodo or self.eletrodo.currentData())):
+            if atual:
+                nomes.setdefault(atual, atual)
+            w.blockSignals(True)
+            w.clear()
+            for nome, rotulo in nomes.items():
+                w.addItem(rotulo, nome)
+            w.setCurrentIndex(max(w.findData(atual), 0))
+            w.blockSignals(False)
+
+    def changeEvent(self, evento) -> None:  # noqa: N802
+        """Ao voltar para a janela, entra o que se criou na Central."""
+        super().changeEvent(evento)
+        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and hasattr(self, "arvore"):
+            self._listar_meios()
+            aco, d = self.aco_chumbador.currentData(), self.d_chumbador.currentData()
+            tipo = self.tipo_chumbador.currentData()
+            if aco is not None and tipo != anc.NBR8800 and [a.nome for a in anc.acos_do(tipo)] != [
+                    self.aco_chumbador.itemText(k) for k in range(self.aco_chumbador.count())] and any(a.nome == aco.nome for a in anc.acos_do(tipo)):
+                self._listar_chumbadores(tipo, aco.nome)
+                self.d_chumbador.blockSignals(True)
+                self.d_chumbador.setCurrentIndex(max(self.d_chumbador.findData(d), 0))
+                self.d_chumbador.blockSignals(False)
+
+    def _listar_chumbadores(self, tipo: str, aco: str = "") -> None:
+        """Os diâmetros e os aços do tipo, com `aco` escolhido; no parabolt, os produtos e os diâmetros da tabela de cada um."""
+        acos = anc.acos_do(tipo) if tipo != anc.NBR8800 else (bp.A36,)
+        escolhido = next((a for a in acos if a.nome == aco), acos[0])
+        for w, itens in ((self.d_chumbador, [(self._bitola(d), d) for d in (bp.TABELA_18 if tipo == anc.NBR8800 else anc.diametros(tipo, escolhido.nome))]),
+                         (self.aco_chumbador, [(a.nome, a) for a in acos])):
             w.blockSignals(True)
             w.clear()
             for rotulo, v in itens:
                 w.addItem(rotulo, v)
+            if w is self.aco_chumbador:
+                w.setCurrentIndex(acos.index(escolhido))
             w.blockSignals(False)
+
+    def _trocar_aco_do_chumbador(self) -> None:
+        """O do escritório traz o que se sabe do produto: a aderência da resina, a instalação e, no parabolt, a tabela."""
+        aco, tipo, d = self.aco_chumbador.currentData(), self.tipo_chumbador.currentData(), self.d_chumbador.currentData()
+        if self._preenchendo or aco is None or tipo == anc.NBR8800:
+            return
+        self._preenchendo = True
+        if tipo == anc.PARABOLT:
+            self._listar_chumbadores(tipo, aco.nome)
+            self.d_chumbador.setCurrentIndex(min(range(self.d_chumbador.count()), key=lambda k: abs(self.d_chumbador.itemData(k) - d)))
+            self._parabolt_do_catalogo(True)
+        self._dados_do_produto(aco)
+        self._preenchendo = False
+        self._mostrar_chumbador()
+        self._entrada_mudou()
+
+    def _dados_do_produto(self, aco) -> None:
+        """A aderência e a instalação do produto. Os números do produto que sai não ficam no que entra: voltam os de partida."""
+        novo, saiu = anc.proprio(aco.nome), self._produto
+        self._produto = novo
+        for campos, dele, do_que_saiu, partida in (
+                ((self.tau_ucr, self.tau_cr), novo and novo.tau, saiu and saiu.tau, anc.Ancoragem.tau),
+                ((self.gama_inst,), novo and novo.gama_inst and (novo.gama_inst,), saiu and saiu.gama_inst and (saiu.gama_inst,), (1.2,))):
+            if dele or do_que_saiu and tuple(w.value() for w in campos) == tuple(do_que_saiu):
+                for w, v in zip(campos, dele or partida, strict=True):
+                    w.setValue(v)
 
     def _escrever_chumbador(self, p: lt.Parametros) -> None:
         """Tipo, bitola, aço, embutimento e caminho do cortante de `p` nos campos."""
         a, tipo = p.ancoragem, self.tipo_chumbador.currentData()
-        self._listar_chumbadores(tipo)
+        self._listar_chumbadores(tipo, a.aco.nome if a else "")
         self.d_chumbador.setCurrentIndex(self.d_chumbador.findData(p.furos.d))
         self.embutimento.setValue(p.embutimento)
         self.bloco_h.setValue(p.bloco_h)
@@ -824,11 +881,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         lt.ancorar(p, self.tipo_chumbador.currentData())
         self._preenchendo = True
         self._escrever_chumbador(p)
+        self._dados_do_produto(self.aco_chumbador.currentData())
         self._preenchendo = False
         self._entrada_mudou()
 
     def _parabolt_do_catalogo(self, embutimento: bool) -> None:
-        q = anc.PARABOLTS.get(self.d_chumbador.currentData()) if self.tipo_chumbador.currentData() == anc.PARABOLT else None
+        q = anc.parabolts(self.aco_chumbador.currentData().nome).get(self.d_chumbador.currentData()) if self.tipo_chumbador.currentData() == anc.PARABOLT else None
         if q:
             self.nrk_p.setValue(q.nrk_p[self.fissurado.isChecked()])
             if embutimento:
@@ -836,7 +894,8 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _mostrar_chumbador(self) -> None:
         form, t = self.secoes[CHUMBADORES].layout_conteudo.itemAt(0).layout(), self.tipo_chumbador.currentData()
-        for w, sim in ((self.aco_chumbador, t != anc.PARABOLT), (self.fissurado, t != anc.NBR8800),
+        form.labelForField(self.aco_chumbador).setText("Produto" if t == anc.PARABOLT else "Aço")
+        for w, sim in ((self.aco_chumbador, t != anc.PARABOLT or self.aco_chumbador.count() > 1), (self.fissurado, t != anc.NBR8800),
                        (self.fendilhamento, t != anc.NBR8800 and self.fissurado.isChecked()), (self.tau_ucr, t == anc.QUIMICO), (self.tau_cr, t == anc.QUIMICO),
                        (self.nrk_p, t == anc.PARABOLT), (self.gama_inst, t in (anc.PARABOLT, anc.QUIMICO))):
             form.setRowVisible(w, sim)
@@ -911,7 +970,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                          (self.gabarito_banzo, p.gabarito_banzo or 0.0)):
                 w.setValue(v)
         self.diametro.setCurrentIndex(max(self.diametro.findData(furos.d), 0))
-        self.classe.setCurrentText(furos.classe)
+        if furos.classe != self.classe.currentData():
+            self._listar_meios(classe=furos.classe)
         pos = furos.posicoes
         if p.tipo in (lt.TOPO, lt.EMENDA_TOPO):
             self.gabarito.setValue(2 * max(abs(y) for y, _ in pos))
@@ -939,6 +999,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.desnivel.setValue(p.desnivel)
         self.dentro.setChecked(p.dentro)
         self.mesa_de_baixo.setChecked(p.mesa_de_baixo)
+        eletrodo = p.eletrodo or next((n for n, fw in lig.ELETRODOS.items() if fw == p.fw), "")
+        self._listar_meios(eletrodo=eletrodo)
         pares = []
         for perfil, aco, b in ((self.viga, self.aco_viga, p.viga), (self.pilar, self.aco_pilar, p.pilar)):
             if b is not None:
@@ -947,7 +1009,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                 pares += [(perfil, perfil.findText(b.secao.nome)), (aco, aco.findData(b.aco.nome))]
         tipo = p.ancoragem.tipo if p.ancoragem is not None else anc.NBR8800
         pares += [(self.aco_chapa, self.aco_chapa.findData(p.aco_chapa.nome)), (self.tipo_chumbador, self.tipo_chumbador.findData(tipo)),
-                  (self.eletrodo, self.eletrodo.findData(p.fw)), (self.aperto, self.aperto.findData(p.furos.atrito)),
+                  (self.eletrodo, self.eletrodo.findData(eletrodo)), (self.aperto, self.aperto.findData(p.furos.atrito)),
                   (self.cortante, self.cortante.findData(p.cortante))]
         for w, i in pares:                                    # sem o sinal: trocar de tipo ou de perfil sugere outras medidas
             w.blockSignals(True)
@@ -964,6 +1026,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             for i in range(self.aco_chumbador.count()):
                 if self.aco_chumbador.itemData(i).nome == a.aco.nome:
                     self.aco_chumbador.setCurrentIndex(i)
+            self._produto = anc.proprio(a.aco.nome)
             self.embutimento.setValue(p.embutimento)
             self.nrk_p.setValue(a.nrk_p)
             self.gama_inst.setValue(a.gama_inst)
@@ -1129,10 +1192,18 @@ class CalculadoraLigacaoMetalica(QWidget):
         viga, pilar = self._barras()
         a = buscar_aco(self.aco_chapa.currentData())
         fur = lambda pos: lt.Furacao(self.diametro.currentData(), self.classe.currentText(), posicoes=pos, atrito=self.aperto.currentData())  # noqa: E731
+        try:                                                                                # podem ter saído da biblioteca com a janela aberta
+            lig.classe(self.classe.currentText())
+            fw = lig.fw_do_eletrodo(self.eletrodo.currentData())
+            aco = self.aco_chumbador.currentData()
+            if self.tipo_chumbador.currentData() != anc.NBR8800:
+                aco = anc.aco_do(self.tipo_chumbador.currentData(), aco.nome)
+        except ValueError as erro:
+            raise lm.LigacaoInvalida(f"{erro}. Escolha outro") from None
         furos, mesa, ancoragem = fur([]), fur([]), None
         if t == lt.BASE:
             xs, ys = _numeros(self.chumbador_x.text(), "Filas na direção da alma"), _numeros(self.chumbador_y.text(), "Filas na direção das mesas")
-            d, aco, tipo = self.d_chumbador.currentData(), self.aco_chumbador.currentData(), self.tipo_chumbador.currentData()
+            d, tipo = self.d_chumbador.currentData(), self.tipo_chumbador.currentData()
             if tipo != anc.NBR8800:
                 ancoragem = anc.Ancoragem(tipo, d, aco, self.embutimento.value(), self.fissurado.isChecked(), (self.tau_ucr.value(), self.tau_cr.value()),
                                           self.nrk_p.value(), self.gama_inst.value() if tipo != anc.GANCHO else 1.0,
@@ -1157,7 +1228,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             recorte_cima=recorte(self.recorte_cima), recorte_baixo=recorte(self.recorte_baixo), recorte_comprimento=recorte(self.recorte_comprimento), tipo=t, viga=viga, pilar=pilar, aco_chapa=lm.Aco(a.nome, a.fy, a.fu), t_chapa=self.t_chapa.value(), sobra_sup=self.sobra_sup.value(),
             sobra_inf=self.sobra_inf.value(), sobra_lat=self.sobra_lat.value(), altura_chapa=self.altura_chapa.value(),
             largura_chapa=self.largura_chapa.value(), t_tala=self.t_tala.value(), folga=self.folga.value(),
-            solda_mesa=self.perna_mesa.value() / RAIZ2, solda_alma=self.perna_alma.value() / RAIZ2, fw=self.eletrodo.currentData(), furos=furos,
+            solda_mesa=self.perna_mesa.value() / RAIZ2, solda_alma=self.perna_alma.value() / RAIZ2, fw=fw, eletrodo="" if self.eletrodo.currentData() in lig.ELETRODOS else self.eletrodo.currentData(), furos=furos,
             furos_mesa=mesa, enrijecedores=self.enrijecedores.value(),
             placa_x=self.placa_x.value(), placa_y=self.placa_y.value(), embutimento=self.embutimento.value(), bloco_x=self.bloco_x.value(),
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),

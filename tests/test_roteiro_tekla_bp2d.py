@@ -1,0 +1,65 @@
+"""BP.2d: o roteiro da conferência no Tekla, sem o Tekla: os sólidos contra a seção calculada à parte e a comparação que acusa a peça virada."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from estructo.aco import biblioteca as bb
+from estructo.aco import secoes as sc
+from estructo.tekla.enviar import edificio_para_tekla
+from estructo.tekla.receber import tekla_para_edificio
+from estructo.tekla.simular import leitura
+
+
+@pytest.fixture
+def roteiro():
+    spec = importlib.util.spec_from_file_location("tekla_perfis", Path(__file__).parents[1] / "tools" / "bench" / "tekla_perfis_do_escritorio.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.biblioteca()
+    yield m
+    bb.usar(bb.Biblioteca())
+
+
+def _lido(m, e):
+    """A leitura simulada, com o volume e o centro que as peças teriam."""
+    lido = leitura(edificio_para_tekla(e))
+    solidos = m.solidos(e)
+    for p in lido["pecas"]:
+        v, c, a, b = m.medidas(solidos[p["id"].split(":")[0]])
+        p.update(volume=v, centro=c.tolist(), minimo=a.tolist(), maximo=b.tolist())
+    return lido
+
+
+def test_o_centro_da_viga_e_o_da_secao(roteiro):
+    e = roteiro.edificio()
+    solidos = roteiro.solidos(e)
+    for v in e.pavimentos[1].vigas:
+        s = sc.secao(v.perfil)
+        volume, centro, baixo, alto = roteiro.medidas(solidos[v.id])
+        assert volume == pytest.approx(s.area * 3.0 * 1e9, rel=0.01)
+        assert centro[2] - baixo[2] == pytest.approx(1000 * s.yg, abs=0.6) and alto[2] - baixo[2] == pytest.approx(1000 * s.h, abs=0.1)
+
+
+def test_vao_todas_as_pecas_e_a_virada_aparece(roteiro):
+    e = roteiro.edificio()
+    lido = _lido(roteiro, e)
+    linhas = roteiro.comparar(e, lido)
+    assert len(linhas) == 18 and all(x.startswith("igual") for x in linhas)
+    p = next(p for p in lido["pecas"] if p["id"].startswith("PERF-V2"))
+    p["centro"][2] = p["minimo"][2] + p["maximo"][2] - p["centro"][2]                      # de mesas trocadas: a caixa e o volume não mudam
+    assert [x for x in roteiro.comparar(e, lido) if x.startswith("DIFERENTE")] == [x for x in roteiro.comparar(e, lido) if "PERF-V2" in x] != []
+
+
+def test_so_leva_o_que_e_dele(roteiro):
+    assert all(p["id"].startswith(roteiro.MEU) for p in edificio_para_tekla(roteiro.edificio())["pecas"])
+    assert np.unique([p["perfil"] for p in edificio_para_tekla(roteiro.edificio())["pecas"]]).size == 3
+
+
+def test_perfis_na_volta(roteiro):
+    e = roteiro.edificio()
+    volta, _avisos = tekla_para_edificio({**leitura(edificio_para_tekla(e)), "malhas": []})
+    assert roteiro.perfis_de(volta) == roteiro.perfis_de(e) and sum(roteiro.perfis_de(e).values()) == 18

@@ -204,6 +204,8 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = x.entrada.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
+    if agora.mesa_de_baixo != x.entrada.get("mesa_de_baixo", False):
+        return "a viga chega à outra mesa do pilar, que é diferente"
     return ""
 
 

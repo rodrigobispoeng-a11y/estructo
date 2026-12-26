@@ -53,6 +53,12 @@ class Lugar:
     perfis: tuple[str, str] = ("", "")               # viga e pilar
     pontas: tuple[Ponta, ...] = ()
     motivo: str = ""                                 # por que a calculadora não trata
+    mesa_de_baixo: bool = False                      # do pilar de mesas diferentes
+
+    @property
+    def detalhe(self) -> tuple:
+        """O que tem de ser igual para dois lugares receberem o mesmo detalhe."""
+        return self.no, self.perfis, self.mesa_de_baixo
 
     @property
     def calculavel(self) -> bool:
@@ -141,6 +147,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     e = es[0]
     viga, apoio = e.q.nome, e.w.nome
     na_mesa = all(gl._extensao(x.w, x, x.X)[1] <= 1.0 for x in es)  # noqa: SLF001
+    mesas = {float(x.X @ x.w.R[:, 2]) < 0 for x in es} if pf.perfil(apoio).mesas else {False}
     if not all(x.em_pe for x in es):
         motivo = "apoio em outra viga ou barra"
     elif not _de_i(viga) and pf.perfil(viga).forma != "T":
@@ -149,14 +156,14 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
         motivo = f"pilar {apoio}: a calculadora só tem pilar I ou H"
     elif not na_mesa:
         motivo = "chega à alma do pilar"
-    elif pf.perfil(apoio).mesas and any(float(x.X @ x.w.R[:, 2]) < 0 for x in es):
-        motivo = f"chega à mesa de baixo do pilar {apoio}: a calculadora liga na de cima. Vire o pilar ou cadastre o perfil com as mesas trocadas"
+    elif len(mesas) > 1:
+        motivo = f"chega às duas mesas do pilar {apoio}: elas são diferentes, e a calculadora trata uma ligação por vez"
     elif any(abs(x.tan) > TORTA for x in es):
         motivo = "chega inclinada ao pilar"
     else:
         motivo = ""
     pontas = tuple(_ponta(i, x.o, x.X, x.Z) for x in es)
-    return Lugar((i, j), "" if motivo else lgp.MESA, _t(e.o), (viga, apoio), pontas, motivo)
+    return Lugar((i, j), "" if motivo else lgp.MESA, _t(e.o), (viga, apoio), pontas, motivo, mesas == {True})
 
 
 def _emenda(edificio, i: str, j: str) -> Lugar | None:
@@ -336,9 +343,9 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         d = esforcos.no_lugar(x) if esforcos is not None else None
         rd = resistencias(x.perfis[x.no == lgp.BASE], buscar_aco(aco_do_perfil(projeto, edificio, x.perfis[x.no == lgp.BASE])).fy)
         env = envoltoria(d, rd) if d is not None and len(d) else np.zeros(12)
-        familias[(x.no, tipo_de_partida(x, d), x.perfis, d is None)].append((x, d, env))
+        familias[(x.no, tipo_de_partida(x, d), x.perfis, d is None, x.mesa_de_baixo)].append((x, d, env))
     saida = []
-    for (no, tipo, perfis, _sem), itens in familias.items():
+    for (no, tipo, perfis, *_outros), itens in familias.items():
         for juntos in _juntar([env for *_x, env in itens], tolerancia):
             deles = [itens[k] for k in juntos]
             saida.append(Grupo(no, tipo, perfis, [x for x, _d, _e in deles], [d for _x, d, _e in deles if d is not None]))

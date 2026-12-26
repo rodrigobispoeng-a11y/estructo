@@ -429,7 +429,7 @@ def perfil(nome: str) -> Perfil:
 
 # listas que um parâmetro pode oferecer (`Parametro.lista`)
 QUADRADO, REAIS = "Perfil quadrado", "Perfis reais"
-_FAMILIAS_DA_LISTA = {"perfis": FAMILIAS, "perfis dos banzos": (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP),
+_FAMILIAS_DA_LISTA = {"perfis": FAMILIAS, "perfis dos banzos": (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP, T_LAMINADO, T_SOLDADO),
                       "perfis da alma": (CANTONEIRA, U_DOBRADO, U_LAMINADO, UE_DOBRADO)}
 LISTAS = ("geometria da treliça", *_FAMILIAS_DA_LISTA)
 

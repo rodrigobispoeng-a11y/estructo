@@ -1151,6 +1151,8 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.soldas:
         eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
+    if any(p.nome == lt.CHAPA_DE_NO for p in g.pecas) and not g.soldas and "Banzo alma" in {p.nome for p in g.pecas}:
+        n.append("Chapa de nó soldada de topo na ponta da alma do T, com penetração total.")
     if any(b.atrito > 0 for b in g.parafusos):
         n.append("Parafusos com protensão: ligação por atrito.")
     if any(_quina(g, p)[1] is not None and p.grupo == lm.CHAPA for p in g.pecas):

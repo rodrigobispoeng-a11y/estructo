@@ -12,7 +12,6 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as sc
 from estructo.aplicacoes import ligacao_metalica_desenho as de
-from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.bim.exportar_ifc import _perfil_do_catalogo
 from estructo.desenho import dxf_documento as dx
 from estructo.modelo import ligacoes_modelo as lgm
@@ -25,7 +24,6 @@ from test_cnc_dstv_met31 import _corpo, _furo, _reto, _secao
 from test_fabricacao_metalica_met22 import _cruzam
 from test_i_mono_e_t_bp2c import MONO, TS, WT, biblioteca  # noqa: F401
 from test_ligacao_metalica_desenho import _sobrepostos, resultado
-from test_ligacoes_do_projeto_met29 import galpao as galpao_met29
 from test_macros_de_ligacao_met28 import chapa, fazer, galpao, lados
 from test_tqs_aco_met21d import edificio, pacote
 from tools.bench.capturar_met21b import galpao as galpao_met21b
@@ -124,15 +122,6 @@ def test_calcula_e_fecha_o_equilibrio(tipo, viga):
         assert r.base.compressao == pytest.approx(200, abs=0.1)
     else:
         assert r.reacoes[:, :3].sum(axis=0) == pytest.approx([0, 0, 20], abs=0.05)
-
-
-def test_viga_na_mesa_de_baixo_do_pilar_fica_na_lista_com_o_motivo():
-    g = galpao_met29()
-    for p in g.e.pilares:
-        for lance in p.lances:
-            lance.perfil = MONO
-    motivos = [x.motivo.split(":")[0] for x in lp.lugares(g.e) if len(x.pecas) == 2]
-    assert any(m.startswith("chega à mesa de baixo") for m in motivos) and "" in motivos
 
 
 # --- macros 3D e fabricação ------------------------------------------------------------------------------------------------

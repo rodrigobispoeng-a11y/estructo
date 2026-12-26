@@ -329,50 +329,60 @@ def _perfis(medidas) -> tuple[pf.Perfil, dict[str, pf.Perfil], float]:
     if faltam:
         raise ValueError(f"faltam os perfis {', '.join(faltam)}")
     banzo = pf.perfil(medidas["perfil_banzo"])
-    if banzo.forma in ("L", "T"):
-        raise ValueError("o banzo é um perfil U, Ue, W ou HP")
+    if banzo.forma not in ("U", "Ue", "I", "T"):
+        raise ValueError("o banzo é um perfil U, Ue, W, HP ou T")
     livre = banzo.h - 2 * (banzo.enrijecedor or banzo.tf)
     alma = {k: pf.perfil(medidas[f"perfil_{k}"]) for k in ("diagonal", "montante", "extremo")}
     for posicao, p in alma.items():
         if p.forma in ("I", "T"):
             raise ValueError(f"{posicao}: use cantoneira, U ou Ue")
-        if 2 * p.b > livre + TOL:
+        if banzo.forma != "T" and 2 * p.b > livre + TOL:
             raise ValueError(f"{posicao}: o par de {p.nome} ocupa {2 * p.b:.0f} mm e o banzo só tem {livre:.0f} mm livres "
                              "por dentro")
     return banzo, alma, livre / 1000
 
 
-def _par(p: pf.Perfil, livre: float) -> list[tuple[float, float, float, float]]:
+def _medidas_do_banzo(p: pf.Perfil) -> tuple[float, float]:
+    """m: a altura dele no plano da treliça e a distância do eixo à face em que o montante para, do lado de fora. O T fica com a alma no plano
+    da treliça e a mesa para fora; os outros, com as mesas de um lado e do outro dela."""
+    if p.forma == "T":
+        return p.h / 1000, -p.h / 2000 + p.tf / 1000
+    return p.b / 1000, p.tw / 2000 if p.forma == "I" else (-p.b / 2 + p.tw) / 1000
+
+
+def _par(p: pf.Perfil, livre: float, banzo: pf.Perfil) -> list[tuple[float, float, float, float]]:
     """Chapas do par (t0, t1, y0, y1), t no plano da treliça: a alma do U, ou uma aba da cantoneira, encosta em cada mesa
-    do banzo, e a abertura fica para o meio."""
+    do banzo, e a abertura fica para o meio. No banzo T, encosta em cada face da alma, e a abertura fica para fora."""
     saida = []
     for lado in (-1, 1):
         for x0, x1, t0, t1 in pf.retangulos(p):
-            ys = sorted(lado * (livre / 2 - (x + p.b / 2000)) for x in (x0, x1))
+            ys = sorted(lado * (banzo.tw / 2000 + x + p.b / 2000 if banzo.forma == "T" else livre / 2 - (x + p.b / 2000)) for x in (x0, x1))
             saida.append((t0, t1, ys[0], ys[1]))
     return saida
 
 
 def _chapas_do_banzo(p: pf.Perfil, dentro: int) -> list[tuple[float, float, float, float]]:
     """O mesmo para o banzo; `dentro` = 1 se o interior da treliça fica acima dele e −1 se fica abaixo."""
+    if p.forma == "T":
+        return [(*sorted((-dentro * y0, -dentro * y1)), x0, x1) for x0, x1, y0, y1 in pf.retangulos(p)]
     return [(*sorted((dentro * x0, dentro * x1)), y0, y1) for x0, x1, y0, y1 in pf.retangulos(p)]
 
 
 def secoes_do_no(medidas) -> list[tuple[str, list, list]]:
     """Cortes para o desenho da janela: (título, chapas do banzo, chapas do par), cada chapa (x0, x1, y0, y1) em m, com o x
     na largura da treliça. O primeiro é o corte do banzo inferior, com as abas do montante que encostam nas mesas dele; os outros são o
-    corte de cada par, entre as mesas do banzo (no Ue, entre os enrijecedores)."""
+    corte de cada par, entre as mesas do banzo (no Ue, entre os enrijecedores) ou dos dois lados da alma do T."""
     banzo, alma, livre = _perfis(medidas)
-    b, h = banzo.b / 1000, banzo.h / 1000
-    fundo = banzo.tw / 2000 if banzo.forma == "I" else -b / 2 + banzo.tw / 1000
-    t = alma["montante"].tw / 1000
+    h, (b, fundo) = banzo.h / 1000, _medidas_do_banzo(banzo)
+    t, no_t = alma["montante"].tw / 1000, banzo.tw / 2000 if banzo.forma == "T" else None
+    encosta = [(livre / 2 - t, livre / 2)] if no_t is None else [(no_t, no_t + t)]
     saida = [("Banzo", [(y0, y1, t0, t1) for t0, t1, y0, y1 in _chapas_do_banzo(banzo, 1)],
-              [(-livre / 2, -livre / 2 + t, fundo, b), (livre / 2 - t, livre / 2, fundo, b)])]
+              [(*lado, fundo, b) for y0, y1 in encosta for lado in ((-y1, -y0), (y0, y1))])]
     for titulo, posicao in (("Diagonal", "diagonal"), ("Montante", "montante"), ("Montante do apoio", "extremo")):
         p = alma[posicao]
         meia = p.h / 2000 + 0.01
-        saida.append((titulo, [(-h / 2, -livre / 2, -meia, meia), (livre / 2, h / 2, -meia, meia)],
-                      [(y0, y1, t0, t1) for t0, t1, y0, y1 in _par(p, livre)]))
+        mesas = [(-h / 2, -livre / 2, -meia, meia), (livre / 2, h / 2, -meia, meia)] if no_t is None else [(-no_t, no_t, -meia, meia)]
+        saida.append((titulo, mesas, [(y0, y1, t0, t1) for t0, t1, y0, y1 in _par(p, livre, banzo)]))
     return saida
 
 
@@ -405,13 +415,12 @@ def _barras_da_alma(t: Trelica) -> list[tuple[str, int, int]]:
 
 
 def pecas_reais(tipo: str, medidas: dict) -> list[PecaReal]:
-    """As peças com os perfis do catálogo. O eixo do banzo fica no meio da mesa; o montante e a diagonal entram no banzo até
-    a alma dele. No nó a diagonal para na face do montante, e duas diagonais param na bissetriz delas."""
+    """As peças com os perfis do catálogo. O eixo do banzo fica no meio da mesa (no T, no meio da altura); o montante e a
+    diagonal entram no banzo até a alma dele (no T, até a mesa). No nó a diagonal para na face do montante, e duas diagonais param na bissetriz delas."""
     banzo, alma, livre = _perfis(medidas)
     t = gerar(tipo, medidas)
-    vao, b = float(medidas["vao"]), banzo.b / 1000
+    vao, (b, face) = float(medidas["vao"]), _medidas_do_banzo(banzo)       # face: da alma, no lado em que a peça encosta
     _conferir_folgas(t, vao, b)
-    face = banzo.tw / 2000 if banzo.forma == "I" else -b / 2 + banzo.tw / 1000   # da alma, no lado em que a peça encosta
     barras = []                                                        # (papel, a, b, perfil)
     for papel, i, j in _barras_da_alma(t):
         no_apoio = all(min(abs(t.nos[k][0]), abs(t.nos[k][0] - vao)) <= TOL for k in (i, j))
@@ -471,7 +480,7 @@ def pecas_reais(tipo: str, medidas: dict) -> list[PecaReal]:
         vira = n[1] < 0 if papel == "Diagonal" else n[0] * (vao / 2 - A[0]) < 0     # a aba solta embaixo, ou do lado do apoio
         retas = cortes(i, j, este) + cortes(j, i, este)
         chapas, comprimento = [], 0.0
-        for t0, t1, y0, y1 in _par(p, livre):
+        for t0, t1, y0, y1 in _par(p, livre, banzo):
             if vira:
                 t0, t1 = -t1, -t0
             pts = [(A[0] - u[0] * folga + n[0] * s, A[1] - u[1] * folga + n[1] * s) for s in (t0, t1)]

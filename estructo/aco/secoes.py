@@ -155,6 +155,13 @@ def secao_i(d: float, b: float, tw: float, tf: float, raio: float = 0.0, b_inf: 
     return replace(s, cw=h0 ** 2 * isup * iinf / (isup + iinf), y0=ys - s.yg, mesas=((b, tf), (bi, ti)))
 
 
+def virada(s: SecaoAco) -> SecaoAco:
+    """O I de mesas diferentes com a de baixo em cima; os outros I ficam como estão."""
+    if not s.mesas:
+        return s
+    return replace(s, tf=s.mesas[1][1], yg=s.h - s.yg, y0=-s.y0, mesas=s.mesas[::-1])
+
+
 def _mesa(b: float, t: float) -> float:
     """Torção de uma mesa retangular com o efeito das pontas (El Darwish e Johnston, 1965)."""
     return b * t ** 3 / 3 - 0.21 * t ** 4 * (1 - t ** 4 / (12 * b ** 4))

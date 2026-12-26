@@ -119,7 +119,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str) -> tuple[dict
     aco = lambda perfil: lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)  # noqa: E731
     viga = gd.barra("Viga", x.perfis[0], aco(x.perfis[0])) if x.perfis[0] else None
     pilar = gd.barra("Pilar", x.perfis[1], aco(x.perfis[1])) if x.perfis[1] else None
-    p = lt.sugerir(tipo, viga, pilar)
+    p = lt.sugerir(tipo, viga, pilar, mesa_de_baixo=x.mesa_de_baixo)
     principal = pilar if x.no == lgp.BASE else viga
     p.casos = _casos(leitura, lugares, principal.secao.nome, principal.aco.nome)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
@@ -131,7 +131,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str) -> tuple[dict
 
 def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) -> lgp.LigacaoDeProjeto:
     """A ligação dos `lugares`, todos com o mesmo tipo de nó e os mesmos perfis, com as medidas usuais e os casos que governam."""
-    if len({(x.no, x.perfis) for x in lugares}) != 1 or not lugares[0].calculavel:
+    if len({x.detalhe for x in lugares}) != 1 or not lugares[0].calculavel:
         raise lm.LigacaoInvalida("só nós do mesmo tipo e com os mesmos perfis recebem o mesmo detalhe")
     rotuladas = [d is not None and d.rotulada for d in map(leitura.demanda, lugares)]
     partida = lp.tipo_de_partida(lugares[0], leitura.demanda(lugares[0])) if all(rotuladas) else lp.TIPOS_DO_NO[lugares[0].no][0]
@@ -171,7 +171,7 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
         return []
     ocupados = {tuple(q.pecas) for y in leitura.edificio.ligacoes_projeto if not intocada(y) or y.id == x.id for q in y.lugares}
     ocupados |= {q.pecas for q in dentro}
-    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and (q.no, q.perfis) == (dentro[0].no, dentro[0].perfis)]
+    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.detalhe == dentro[0].detalhe]
     if not candidatos:
         return []
     grupos = lp.agrupar(leitura.edificio, leitura.projeto, [*dentro, *candidatos], leitura, tolerancia)
@@ -237,7 +237,7 @@ def separar(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> list[lgp.Ligac
 
 
 def _perfis(x: lgp.LigacaoDeProjeto) -> tuple:
-    return tuple((x.entrada.get(c) or {}).get("perfil") for c in (("pilar",) if x.no == lgp.BASE else ("viga",) if x.no == lgp.EMENDA else ("viga", "pilar")))
+    return x.entrada.get("mesa_de_baixo", False), *((x.entrada.get(c) or {}).get("perfil") for c in (("pilar",) if x.no == lgp.BASE else ("viga",) if x.no == lgp.EMENDA else ("viga", "pilar")))
 
 
 def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -> lgp.LigacaoDeProjeto:
@@ -247,12 +247,15 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     lugares = [todos.get(tuple(q.pecas)) for q in y.lugares]
     if any(q is None or not q.calculavel for q in lugares):
         raise lm.LigacaoInvalida(f"{x.nome}: um dos nós não existe mais ou mudou de tipo. Separe-o ou apague a ligação")
-    if len({q.perfis for q in lugares}) != 1:
-        raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
+    if len({(q.perfis, q.mesa_de_baixo) for q in lugares}) != 1:
+        raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis ou a mesma mesa ligada. Separe os que mudaram")
     entrada = copy.deepcopy(y.entrada)
     for chave, perfil in zip(("viga", "pilar"), lugares[0].perfis):
         if perfil and entrada.get(chave):
             entrada[chave] = {**entrada[chave], "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}
+    entrada.pop("mesa_de_baixo", None)
+    if lugares[0].mesa_de_baixo:
+        entrada["mesa_de_baixo"] = True
     if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
         principal = entrada["pilar" if y.no == lgp.BASE else "viga"]
         casos = _casos(leitura, lugares, principal["perfil"], principal["aco"])

@@ -11,6 +11,7 @@ from dataclasses import replace
 from estructo_ui.ribbon_dados import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon
 
 GRUPO_DECLARADO = "Aço"
+GRUPOS_DECLARADOS = (GRUPO_DECLARADO, "Cargas na estrutura")   # o segundo vem das cargas em nó, barra e plano (MET.35)
 OUTRAS = "Outras ferramentas"
 
 # aba → grupo → ids na ordem da tela; «*» marca o botão grande e «=» a cópia de um comando que mora em outra aba
@@ -25,9 +26,10 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
                                     "metalica.piso", "metalica.guarda_corpo", "metalica.escada",
                                     "metalica.escada_marinheiro", "metalica.escada_helicoidal"),
         "Perfis": ("*metalica.posicao", "metalica.curvar", "metalica.agrupar", "metalica.desagrupar", "=projeto.perfis_e_materiais"),
+        "Cargas na estrutura": ("*metalica.carga_barra", "metalica.carga_no", "metalica.carga_plano", "metalica.editar_carga",
+                                "metalica.tabela_cargas"),
         "Modificar": ("=editar.mover", "=editar.copiar", "=editar.espelhar", "=editar.dividir", "=editar.unir",
                       "=editar.ajustar_ponta", "=editar.cortar"),
-        "Verificar": ("*metalica.conferir_modelo",),
     },
     "Ligações e fabricação": {
         "Ligações": ("*metalica.ligacoes_projeto", "*metalica.ligacoes", "metalica.importar_ligacoes",
@@ -35,6 +37,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Soldas": ("metalica.soldar", "metalica.separar"),
         "Conjuntos": ("metalica.selecionar_conjunto", "metalica.isolar_conjunto", "metalica.ocultar_conjunto",
                       "metalica.reexibir_pecas"),
+        "Verificar": ("*metalica.conferir_modelo",),
         "Peças": ("*metalica.pecas_conjuntos", "*metalica.numerar", "metalica.listas", "metalica.lista_chapas"),
         "Pranchas e fábrica": ("*metalica.vistas_desenho", "*metalica.detalhar_selecao", "*metalica.exportar_cnc"),
     },
@@ -42,11 +45,11 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 def organizar(etapa: Etapa, *outras: Etapa) -> Etapa:
-    """A etapa com o grupo «Aço» da primeira aba distribuído nas abas do `ARRANJO`, logo depois dela. As cópias vêm das
+    """A etapa com os `GRUPOS_DECLARADOS` da primeira aba distribuídos nas abas do `ARRANJO`, logo depois dela. As cópias vêm das
     demais abas dela e das etapas `outras`."""
     primeira, *demais = etapa.abas
-    declarados = {i.id: i for g in primeira.grupos if g.nome == GRUPO_DECLARADO for i in g.itens}
-    primeira = replace(primeira, grupos=tuple(g for g in primeira.grupos if g.nome != GRUPO_DECLARADO))
+    declarados = {i.id: i for g in primeira.grupos if g.nome in GRUPOS_DECLARADOS for i in g.itens}
+    primeira = replace(primeira, grupos=tuple(g for g in primeira.grupos if g.nome not in GRUPOS_DECLARADOS))
     de_outras = {i.id: i for a in (primeira, *demais, *(b for e in outras for b in e.abas)) for g in a.grupos for i in g.itens}
     faltam, abas = dict(declarados), []
     for nome, arranjo in ARRANJO.items():

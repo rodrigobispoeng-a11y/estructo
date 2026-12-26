@@ -29,7 +29,7 @@ def janela(qtbot):
 
 
 def _declarados():
-    return [i.id for g in e02_modelo.DECLARADA.abas[0].grupos if g.nome == aco.GRUPO_DECLARADO for i in g.itens]
+    return [i.id for g in e02_modelo.DECLARADA.abas[0].grupos if g.nome in aco.GRUPOS_DECLARADOS for i in g.itens]
 
 
 def test_todo_comando_declarado_aparece_uma_vez():
@@ -54,7 +54,9 @@ DE_OUTRAS_FRENTES = {
     "metalica.abertura": "Porta ou janela", "metalica.posicao": "Posição do perfil", "metalica.conferir_modelo": "Conferir modelo",
     "metalica.telhas": "Telhas da cobertura", "metalica.telhas_parede": "Telhas da parede", "metalica.steel_deck": "Steel deck e painéis",
     "metalica.escada": "Escada metálica", "metalica.escada_marinheiro": "Escada marinheiro",
-    "metalica.escada_helicoidal": "Escada helicoidal", "metalica.laje_mista": "Laje de steel deck", "metalica.curvar": "Curvar perfil", "metalica.guarda_corpo": "Guarda-corpo", "metalica.piso": "Piso metálico", "metalica.numerar": "Numerar peças",
+    "metalica.escada_helicoidal": "Escada helicoidal", "metalica.laje_mista": "Laje de steel deck", "metalica.curvar": "Curvar perfil",
+    "metalica.carga_barra": "Carga em barra", "metalica.carga_no": "Carga em nó", "metalica.carga_plano": "Carga em plano",
+    "metalica.editar_carga": "Editar carga", "metalica.tabela_cargas": "Tabela de cargas", "metalica.guarda_corpo": "Guarda-corpo", "metalica.piso": "Piso metálico", "metalica.numerar": "Numerar peças",
     "metalica.listas": "Listas e lotes", "metalica.lista_chapas": "Lista de chapas",
     "metalica.biblioteca_ligacoes": "Biblioteca de ligações"}
 
@@ -63,7 +65,11 @@ def test_com_todos_os_comandos_previstos_nada_vira_menu_em_1366(qtbot):
     declarados = set(_declarados())
     primeira, *demais = e02_modelo.DECLARADA.abas
     novos = tuple(_p(i, r, "viga") for i, r in DE_OUTRAS_FRENTES.items() if i not in declarados)
-    grupos = tuple(replace(g, itens=g.itens + novos) if g.nome == aco.GRUPO_DECLARADO else g for g in primeira.grupos)
+    ja = {i.id for g in primeira.grupos for i in g.itens}
+    edicao = tuple(_p(f"editar.{k}", r, "mover") for k, r in (("dividir", "Dividir peças"), ("unir", "Unir peças"),
+                   ("ajustar_ponta", "Ajustar ponta"), ("cortar", "Cortar")) if f"editar.{k}" not in ja)       # IU.TM2
+    extra = {aco.GRUPO_DECLARADO: novos, "Modificar": edicao}
+    grupos = tuple(replace(g, itens=g.itens + extra.get(g.nome, ())) for g in primeira.grupos)
     etapa = aco.organizar(replace(e02_modelo.DECLARADA, abas=(replace(primeira, grupos=grupos), *demais)))
     previstos = {e.lstrip("*") for g in aco.ARRANJO.values() for es in g.values() for e in es if not e.startswith("=")}
     assert previstos <= declarados | set(DE_OUTRAS_FRENTES)

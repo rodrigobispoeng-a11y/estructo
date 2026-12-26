@@ -447,6 +447,17 @@ def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
     return avisos
 
 
+def casos_proprios_da_pasta(pasta) -> dict:
+    """D-3782: {número do caso no LDF: `CasoCarga`} dos casos de carga próprios do edifício, pelo ESPACIAL/CARRPOR.DAT."""
+    from estructo.modelo import CasoCarga
+    from estructo.tqs.carrpor import casos_proprios
+    arq = Path(pasta) / "ESPACIAL" / "CARRPOR.DAT"
+    if not arq.is_file():
+        return {}
+    return {n: CasoCarga(titulo, natureza, "lido do TQS", psi=psi)
+            for n, (titulo, natureza, psi) in casos_proprios(arq.read_bytes()).items()}
+
+
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
              volta: dict | None = None, semente_ids: str | None = None, fck_vigas_por_planta: bool = True):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
@@ -475,6 +486,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     tabcar, avisos_tabela = ler_tabela_cargas(ed.pasta)
     pisos_aux, avisos_pax = pisos_auxiliares_da_pasta(ed.pasta)
     avisos_tabela += avisos_pax
+    casos = casos_proprios_da_pasta(ed.pasta)                   # D-3782
     plantas = []
     for p in ed.plantas:
         # D-521: a tabela da listagem da planta (texto) vale; o TABCAR.DAT (binário) completa e é conferido contra ela
@@ -487,7 +499,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
             tabela[nome_carga] = (perm, acid)
         plantas.append(PlantaTQS(p.nome, p.tipo, float(p.cota), float(p.altura),
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
-                                 int(p.repeticoes)))
+                                 int(p.repeticoes), casos_proprios=casos))
         # D-2017: desnível dos PAX desta planta lido do MODELPAVX.DAT (a dedução da D-112 só sem ele)
         if lista := pisos_aux.get(p.nome.upper()):
             plantas[-1].niveis_auxiliares = {k: v for k, v in enumerate(lista) if k > 0}

@@ -13,6 +13,10 @@ valor da excentricidade; no fim, «(1) Aplicar excentricidade».
 Hipóteses (D-1710): a excentricidade vale em porcentagem da dimensão perpendicular ao vento, como a do Estructo, e só
 quando «Aplicar excentricidade» = 1 (com 0 o Estructo fica sem excentricidade, como o TQS); a cota de vento só com
 «Definir cota» = 1. Sem a API, o vento do CARRPOR vale; com a API (`volta`), o da API substitui este.
+
+D-3780 (EST-OP-OBLIQUA, 26/12/2026): a excentricidade lançada por caso (a que a ponte manda, e a tela do TQS por piso)
+não vai no campo do caso, que fica 0 com «Aplicar excentricidade» = 0. Vai num bloco próprio do fim do arquivo, «Número
+de excentricidades», com o caso de vento associado, os pisos, a porcentagem e os valores impostos.
 """
 from __future__ import annotations
 
@@ -33,6 +37,30 @@ def _pares(texto: str) -> list[tuple[str, str]]:
 
 def _num(v: str) -> float:
     return float(v.replace(",", "."))
+
+
+def _excentricidades_por_caso(pares: list[tuple[str, str]]) -> dict[int, list[list[float]]]:
+    """D-3780: {nº do caso de vento (1, 2, ...): [[piso inicial, piso final, −1, %, largura, força, S2B, S2Fr, S2P, força
+    lateral, torsor]]} do bloco «Número de excentricidades», na ordem da API do TQS (que tem ainda o pilar, −1 = todos)."""
+    i = next((k for k, (_v, r) in enumerate(pares) if r.startswith("número de excentricidades")
+              or r.startswith("numero de excentricidades")), None)
+    if i is None:
+        return {}
+    saida: dict[int, list[list[float]]] = {}
+    atual: list[float] = []
+    for v, r in pares[i + 1:]:
+        if r.startswith("caso de vento associado"):
+            if len(saida) and sum(map(len, saida.values())) >= int(_num(pares[i][0])):
+                break
+            atual = []
+            saida.setdefault(int(_num(v)), []).append(atual)
+        elif not saida or r.startswith("número de") or r.startswith("numero de"):
+            break
+        else:
+            atual.append(_num(v))
+            if len(atual) == 2:
+                atual.append(-1.0)
+    return {caso: [e for e in lista if len(e) >= 4] for caso, lista in saida.items()}
 
 
 def ler_vento(conteudo: bytes | str) -> dict | None:
@@ -81,13 +109,17 @@ def ler_vento(conteudo: bytes | str) -> dict | None:
         k += 1
     if k < len(seq) and "aplicar excentricidade" in seq[k][1]:
         aplicar = _num(seq[k][0]) == 1
+    por_caso = _excentricidades_por_caso(pares)
+    for i, c in enumerate(casos, start=1):
+        c["impostas"] = por_caso.get(i, [])
     casos = [c for c in casos if c["angulo"] is not None]
     if not casos:
         return None
     for c in casos:
         e = abs(c.pop("excentricidade"))
         # D-1710 (hipótese): com «Aplicar excentricidade», +e e −e (o Estructo considera os dois sinais, D-367)
-        c["excentricidades"] = [[-1, -1, -1, e], [-1, -1, -1, -e]] if aplicar and e > 0.0 else []
+        c["excentricidades"] = c.pop("impostas") or \
+            ([[-1, -1, -1, e], [-1, -1, -1, -e]] if aplicar and e > 0.0 else [])
     return {"v0": v0, "s1": s1, "s3": s3,
             "categoria": CATEGORIAS[int(rug) - 1] if 1 <= int(rug) <= 5 else None,
             "classe": CLASSES[int(classe)] if 0 <= int(classe) <= 2 else None,
@@ -146,6 +178,36 @@ def ler_coeficientes(conteudo: bytes | str) -> dict[str, dict]:
                 continue
         if nome and "psi2" in bloco:
             saida[nome] = bloco
+    return saida
+
+
+def casos_proprios(conteudo: bytes | str) -> dict[int, tuple[str, str, tuple[float, float, float] | None]]:
+    """D-3782: {número do caso do CAD/Formas («CARGAS CASO n» do LDF): (título, natureza, ψ0/ψ1/ψ2 ou None)} dos casos
+    verticais que o usuário criou no edifício («se caso adicional» = 1, sem a cópia «VT normal»). O número vem da lista de
+    casos ordenados do fim do arquivo. Com os ψ do ACID, None (os da ação variável), como no `volta`."""
+    texto = conteudo.decode("latin-1") if isinstance(conteudo, bytes) else conteudo
+    pares = _pares(texto)
+    numeros = {pares[i - 1][0]: int(_num(v)) for i, (v, r) in enumerate(pares)
+               if i and r.startswith("caso do cad/formas")}
+    coeficientes = ler_coeficientes(texto)
+    padrao = coeficientes.get("ACID", {})
+    saida: dict[int, tuple[str, str, tuple[float, float, float] | None]] = {}
+    for i, (v, r) in enumerate(pares):
+        if not r.startswith("(0)car") or v != "0" or i + 4 >= len(pares):
+            continue
+        nome, titulo, adicional, vtn = pares[i + 2][0], pares[i + 4][0], False, False
+        for v2, r2 in pares[i + 5:i + 22]:
+            if r2.startswith("(0)car"):
+                break
+            adicional |= r2.startswith("(1) se caso adicional") and v2 == "1"
+            vtn |= r2.startswith("(1) se vt normal") and v2 == "1"
+        c = coeficientes.get(nome)
+        if not adicional or vtn or c is None or c.get("tipo") not in (0, 1) or numeros.get(nome, 0) <= 0:
+            continue
+        psi = None
+        if c["tipo"] == 1 and any(abs(c[k] - padrao.get(k, -1.0)) > 1e-9 for k in ("psi0", "psi1", "psi2")):
+            psi = (c["psi0"], c["psi1"], c["psi2"])
+        saida[numeros[nome]] = (titulo or nome, "Variável" if c["tipo"] == 1 else "Permanente", psi)
     return saida
 
 

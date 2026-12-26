@@ -87,7 +87,8 @@ def _lajes(e: Edificio, pav, chave: str, uso: CasoCarga) -> None:
         for y0, y1 in zip(YS, YS[1:]):
             laje = laje_painel(f"L{len(pav.lajes) + 1}", x0, y0, x1, y1, H_MACICA, g, q)
             if chave == "Tipo":
-                vazios = distribuir(laje.contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
+                # 10 cm até a viga: com a faixa de 8,7 cm que os 5 cm deixavam, a extração de formas do TQS (FXEXTME) para
+                vazios = distribuir(laje.contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.10),
                                     vigas=vigas, pilares=pilares)
                 laje.tipo, laje.espessura = "Nervurada", CAPA_ATEX + FORMA_ATEX.altura
                 laje.nervura = NervuraLaje(FORMA_ATEX, CAPA_ATEX, 0.0, 0.0, vazios)

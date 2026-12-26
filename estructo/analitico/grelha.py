@@ -177,7 +177,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
-              "grelha_cruzamento_junto_face_linha_que_chega",
+              "grelha_cruzamento_junto_face_linha_que_chega", "grelha_cruzamento_ponta_macica",
+              "grelha_cruzamento_faixa_viga_obliqua",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_cruzamento_junto_pilar_nasce_laje",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
@@ -1595,6 +1596,7 @@ class _Gerador:
                     c = round(cx if direcao == "y" else cy, 9)
                     linhas[direcao] = sorted(linhas[direcao] + [c])
                     trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, colados)
+            self.malha_na_faixa_da_viga_obliqua(linhas, trechos, regiao)
             if self._nerv is not None and self._nerv.get("pontas_no_bloco"):      # D-2553
                 from estructo.lajes import trelicada as tl
                 d_v = self._nerv["trelicada"]
@@ -1761,6 +1763,58 @@ class _Gerador:
                     t0, t1 = (vigota, t1) if ponta == t0 else (t0, vigota)
             saida.append((t0, t1))
         return saida
+
+    def malha_na_faixa_da_viga_obliqua(self, linhas, trechos, regiao) -> None:
+        """D-3785: na laje maciça as linhas do TQS vão ao eixo da viga, e na viga oblíqua à malha duas linhas podem se cruzar entre a
+        face e o eixo dela. FOR0004M.GRE do Tipo do EST-OP-OBLIQUA (TQS V26), V9 a 45° com 20 cm:
+        - os 13 cruzamentos a 7 cm do eixo dela (0,35; 5,25 … 4,55; 9,45) têm nó, a 10 cm da ponta das duas linhas;
+        - no canto dela com a V6 (P8), a y = 9,80 vai de eixo a eixo (4,80 a 5,00), embora as faixas das duas vigas se toquem ali.
+        O cruzamento a até `grelha_distancia_contorno` da ponta de uma das linhas segue sem nó, como junto do pilar (D-3784)."""
+        if self._nerv is not None or self.p("grelha_cruzamento_faixa_viga_obliqua") < 0.5:
+            return
+        obliquas = [(a, b, float(v.b) / 2.0) for _v, v, eixo in self.vigas for a, b in zip(eixo, eixo[1:])
+                    if min(abs(b[0] - a[0]), abs(b[1] - a[1])) > SENO_MINIMO * math.dist(a, b)]
+        if not obliquas:
+            return
+        contorno = regiao[0]
+        pilares = [poli for _p, poli, _c in self.pilares]
+        dmin = self.dmin + (self.c_ponta_no_pilar() if self.p("grelha_cruzamento_ponta_macica") >= 0.5 else 0.0)
+
+        def cortes(direcao, c):
+            return [t for a, b, _m in obliquas if (t := _corte_reta(*_reta(direcao, c), a, b)) is not None]
+        eixos = {(d, c): cortes(d, c) for d in ("y", "x") for c in linhas[d]}
+        for cx in linhas["y"]:
+            for cy in linhas["x"]:
+                q = (cx, cy)
+                if any(pg.distancia_ponto_segmento(q, a, b) < m - pg.TOL for a, b, m in obliquas) and \
+                        pg.ponto_no_poligono(q, contorno) != pg.FORA and \
+                        all(pg.ponto_no_poligono(q, poli) == pg.FORA for poli in pilares) and \
+                        all(abs(t - v) > dmin + pg.TOL for t, v in ((t, cy) for t in eixos[("y", cx)])) and \
+                        all(abs(t - v) > dmin + pg.TOL for t, v in ((t, cx) for t in eixos[("x", cy)])):
+                    self._nos_na_faixa.setdefault(("y", cx), []).append(cy)
+                    self._nos_na_faixa.setdefault(("x", cy), []).append(cx)
+        for direcao in ("y", "x"):
+            for c in linhas[direcao]:
+                p0, d = _reta(direcao, c)
+                todos = sorted(t for _v, _r, eixo in self.vigas for a, b in zip(eixo, eixo[1:])
+                               if (t := _corte_reta(p0, d, a, b)) is not None)
+                for a, b in zip(todos, todos[1:]):
+                    m = (a + b) / 2.0
+                    if b - a <= 2.0 * dmin or not any(abs(t - x) <= pg.TOL for t in eixos[(direcao, c)] for x in (a, b)) or \
+                            any(t0 < b - pg.TOL and t1 > a + pg.TOL for t0, t1 in trechos[direcao][c]):
+                        continue
+                    pontos = [(p0[0] + t * d[0], p0[1] + t * d[1]) for t in (a, m, b)]
+                    if pg.ponto_no_poligono(pontos[1], contorno) == pg.FORA or any(
+                            pg.ponto_no_poligono(q, poli) != pg.FORA for q in pontos for poli in pilares) or not all(
+                            any(pg.ponto_no_poligono(pontos[1], poli) != pg.FORA for poli in fx)
+                            for t in (a, b) for fx in self._faixas_no_eixo(p0, d, t)):
+                        continue
+                    trechos[direcao][c] = sorted([*trechos[direcao][c], (m - MEIO_TRECHO_NA_FAIXA, m + MEIO_TRECHO_NA_FAIXA)])
+
+    def _faixas_no_eixo(self, p0, d, t) -> list:
+        """As faixas das vigas cujo eixo a reta corta no parâmetro t."""
+        return [fx for _v, _r, eixo, fx in self.faixas if any(
+            (x := _corte_reta(p0, d, a, b)) is not None and abs(x - t) <= pg.TOL for a, b in zip(eixo, eixo[1:]))]
 
     def sem_toco_da_viga_a_vigota(self, direcao, c, trechos, vigotas) -> list:
         """D-2986: o pedaço de uma nervura de travamento que só liga uma viga à primeira vigota ao lado dela, mais curto que meio
@@ -2106,6 +2160,10 @@ class _Gerador:
         alcance = dmin + (self.c_ponta_no_pilar() if self.p("grelha_cruzamento_ponta_nervurada") >= 0.5 else 0.0)
         junto = max(pg.TOL, self.precisao)
         cp_fim = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
+        # D-3784 (FOR0004M.GRE do Tipo do EST-OP-OBLIQUA, TQS V26): na maciça a distância também conta do início da ponta de
+        # 1 cm (P9 girado: a y = 5,25 passa direto pela x = 17,15, a 5,7 cm da face 17,207 e a 4,7 cm da ponta 17,197)
+        dmin_macica = dmin + (self.c_ponta_no_pilar() if self.p("grelha_cruzamento_ponta_macica") >= 0.5
+                              and not self.pavimento_nervurado() else 0.0)
         no_fim: set[tuple[str, float, float]] = set()
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
@@ -2152,14 +2210,15 @@ class _Gerador:
                                 # antes da face dos pilares de borda P10 e P11, passa direto pelas linhas que chegam a eles
                                 if self.p("grelha_cruzamento_junto_face_linha_que_chega") >= 0.5 and \
                                         not self.pavimento_nervurado():
-                                    cp = max(cp, dmin)
+                                    cp = max(cp, dmin_macica)
                                 for c2 in linhas[outra]:
                                     if (lado_a and t0 - cp - pg.TOL <= c2 < t0 - pg.TOL) or \
                                             (lado_b and t1 + pg.TOL < c2 <= t1 + cp + pg.TOL):
                                         saida |= {(direcao, c, c2), (outra, c2, c)}
                                 continue
                         for c2 in linhas[outra]:
-                            if t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL:
+                            if (t0 - dmin_macica - pg.TOL <= c2 < t0 - pg.TOL
+                                    or t1 + pg.TOL < c2 <= t1 + dmin_macica + pg.TOL):
                                 if capiteis and not (t0 - cp_capitel - pg.TOL <= c2 <= t1 + cp_capitel + pg.TOL) and any(
                                         pg.ponto_no_poligono((p0[0] + c2 * d[0], p0[1] + c2 * d[1]), cap) != pg.FORA
                                         for cap in capiteis):
@@ -7143,6 +7202,9 @@ def _meio_da_corda(eixo, acum, poli, s) -> float:
             if t0 - 1e-6 <= t <= t1 + 1e-6:
                 return acum[i] + (t0 + t1) / 2
     return s
+
+
+MEIO_TRECHO_NA_FAIXA = 0.01          # m; D-3785: o trecho mínimo entre dois eixos de vigas de faixas que se tocam
 
 
 def _corte_reta(p0, d, a, b) -> float | None:

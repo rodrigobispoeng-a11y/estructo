@@ -849,7 +849,7 @@ def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
     a, b = d.acabado
     xa, xb = v.p(a, 0.0)[0], v.p(b, 0.0)[0]
     linha = pe + (FOLGA_MARCAS_MM + (FILA_MM if tem_pontas(d) else 2.0)) * mm
-    alto, desde = linha + FILA_MM * mm, len(f.objetos)
+    alto = linha + FILA_MM * mm
     e0, e1 = (xa - APOIO_MM * mm if folga[0] > 0.5 else xa), (xb + APOIO_MM * mm if folga[1] > 0.5 else xb)
     for e, x, g, s in ((e0, xa, folga[0], a - folga[0]), (e1, xb, folga[1], b + folga[1])):
         if g > 0.5:
@@ -857,6 +857,7 @@ def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
             p, q = sorted((e, x))
             mv.corrente(f, [p, q], linha, medidas={p: 0.0, q: g}, oc=v.oc)
         _tracejar(f, N_EIXO, (e, pe - 6.0 * mm), (e, alto + 1.2 * mm), TRACO_PONTO)
+    desde = len(f.objetos)                                   # cada corrente é um grupo: o editor lê uma de cada vez
     mv.corrente(f, [e0, e1], alto, medidas={e0: 0.0, e1: b - a + sum(folga)}, oc=v.oc)
     f.texto(N_COTA, "DE EIXO A EIXO DOS APOIOS", ((e0 + e1) / 2, alto - 1.6 * mm))
     f.juntar(COTA, desde)

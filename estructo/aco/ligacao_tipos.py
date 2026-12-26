@@ -86,7 +86,7 @@ class Cunha:
 @dataclass
 class Barra:
     """Na altura variável, `secao` é a da ponta que chega à ligação e a mesa de fora segue reta; quem se inclina é a de dentro do pórtico (D-3690). Fora do
-    pórtico, `reta` diz qual das duas mesas da viga segue reta (D-3694)."""
+    pórtico, `reta` diz qual das duas mesas da viga segue reta (D-3694). Na base, a de fora é a esquerda, e `NENHUMA` inclina as duas (D-3960)."""
     nome: str
     secao: SecaoAco
     aco: Aco
@@ -1243,7 +1243,9 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
         tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))))
     H = t + max(1.1 * s.h, 0.25)
+    abre = p.pilar.cone * (H - t)
+    esquerda = -abre / 2 if p.pilar.reta == NENHUMA else 0.0                             # onde a mesa esquerda chega em cima
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
-                *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE, p.pilar.cone * (H - t))]
+                *perfil_i(p.pilar, t * Z, H * Z + esquerda * X, Y, X, MESAS_NA_BASE, abre)]
     g.soldas += soldas_de_topo(p, p.pilar, t * Z, placa, "", X, MESAS_NA_BASE)
-    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + p.pilar.cone * (H - t) / 2 * X, np.array([Z, -Y, X]), False, np.zeros(3), dict(p.casos)))
+    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + (esquerda + abre / 2) * X, np.array([Z, -Y, X]), False, np.zeros(3), dict(p.casos)))

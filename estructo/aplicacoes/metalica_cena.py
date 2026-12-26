@@ -131,7 +131,7 @@ def diametro(nome: str) -> float:
 
 def em_polegadas(texto: str) -> str:
     """«1.1/4"», como se escreve nas chamadas."""
-    return texto.replace(" ", ".")
+    return texto if texto.endswith(" mm") else texto.replace(" ", ".")
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------

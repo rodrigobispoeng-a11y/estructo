@@ -484,6 +484,65 @@ def test_ligacao_do_degrau_a_mao():
     assert solda.sd == pytest.approx(4 * 3750 / 300 + 400 / 300) and solda.rd == pytest.approx(0.6 * 485 * 3 * 0.70711 / 1.35, rel=1e-4)
 
 
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+@pytest.mark.parametrize("tras", [False, True])
+def test_frentes_da_grade_soldadas_nas_pontas(prender, tras):
+    """AS.5h: cada frente chega à lateral ou à longarina com solda dos dois lados; a escada sem essa solda não se verifica e avisa."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga()
+    c = _escada(e, prender=prender, degrau=cj.DE_GRADE)
+    chapas, soldas = {x.id: x for x in e.chapas_metalicas}, {x.id: x for x in e.soldas_metalicas}
+    nome = {i: k for k, i in c.criadas.items()}
+    s = _resolvida(e, c)
+    lisos = [g for g in s.degraus if not g.patamar]
+    for g in lisos:
+        inteiro = len(chapas[c.criadas[f"DG{g.k}"]].contorno) == 4
+        for lado in "ED":
+            presas = {nome[i] for k, i in c.criadas.items() if i in soldas and k.startswith((f"SL{g.k}{lado}", f"SD{lado}")) for i in soldas[i].secundarias}
+            assert (f"DG{g.k}F" in presas) and (f"DG{g.k}T" in presas) == inteiro, (g.k, lado)
+
+    def solda():
+        r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+        return ["Solda do degrau" in {v.nome for v in x.verificacoes} for x in r.perfis if x.tipo == "Degrau de escada"], [a for a in r.avisos if "frentes da grade" in a]
+    assert sem_contato(e) == []
+    assert solda() == ([True], [])
+    alvo = c.criadas["DG2T" if tras else "DG2F"]
+    for x in soldas.values():
+        if x.principal != c.criadas["DG2"] and alvo in x.secundarias:
+            x.secundarias.remove(alvo)
+    tem, avisos = solda()
+    assert tem == [False] and avisos
+
+
+@pytest.mark.parametrize("topo", ["aço", "concreto", "livre"])
+@pytest.mark.parametrize("ultimo", [False, True])
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+@pytest.mark.parametrize("pe", [(6.0, -8.0, 0.0), (6.0, -1.0, 5.4)])
+def test_solda_das_frentes_so_onde_encostam(topo, ultimo, prender, pe):
+    """No último degrau, a traseira passa da ponta da longarina (viga no topo) ou cai na chegada (sem apoio). A outra escada tem três espelhos."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga() if topo == "aço" else _galpao(2)
+    if topo == "concreto":
+        e.pavimentos[-1].vigas.append(el.Viga(nome="V9", pontos=[(0.0, 0.0), (12.0, 0.0)], b=0.20, h=0.50, apoios=[e.pilares[0].id, e.pilares[1].id]))
+    c = _escada(e, pe=pe, prender=prender, degrau=cj.DE_GRADE, ultimo=ultimo, longarina='U 12" × 30,80', patamares=cj.SEM_PATAMAR if pe[2] else cj.padroes(cj.ESCADA)["patamares"])
+    assert sem_contato(e) == []
+    nome = {i: k for k, i in c.criadas.items()}
+    presas = [nome[i] for x in e.soldas_metalicas if nome[x.id].startswith(("SDE", "SL")) for i in x.secundarias if nome[i][-1] in "FT"]
+    vezes = 1 if prender == cj.SOLDADO else 2                 # nas laterais, a da esquerda e a da direita
+    lisos = [g.k for g in _resolvida(e, c).degraus if not g.patamar]
+    todas = {f"DG{k}{x}" for k in lisos for x in "FT"}
+    ultima = f"DG{lisos[-1]}T"
+    assert all(presas.count(x) == vezes for x in todas - {ultima})
+    # no aço, a traseira recua com o canto recortado do piso; no concreto, a longarina para na chapa do topo, antes dela, e a lateral não
+    piso = next(x for x in e.chapas_metalicas if x.id == c.criadas[ultima[:-1]])
+    solta = len(piso.contorno) > 4 if topo == "aço" else topo == "concreto" and prender == cj.SOLDADO
+    assert presas.count(ultima) == (0 if solta else vezes)
+    if topo != "livre" and not pe[2]:                         # a curta não tem piso no pé: só a geometria
+        assert not [a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos if "frentes da grade" in a]
+
+
 def test_base_do_montante_em_mesa_de_i_a_mao():
     from estructo.aco import ligacoes_escada as le
     from estructo.aco.materiais import aco
@@ -859,3 +918,15 @@ def test_braco_do_suporte_acompanha_a_inclinacao():
     # o L fica a d/2 · √(1 + (e/p)²) do eixo do tubo, na vertical; 45 mm de altura até o eixo da haste de 25
     braco = 21.1 * math.hypot(s.p, s.e) / s.p + 45 - 12.5
     assert v.solicitante == pytest.approx(1.5 * _leva(r) * braco / 1000, rel=2e-3)
+
+
+def test_fabricacao_da_escada_com_chumbador_no_pe():
+    """O chumbador do pé traz o comprimento em mm, e não em polegadas: a cena da fabricação lê os dois."""
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.aplicacoes import metalica_desenho as md
+    assert fb.polegadas("180 mm") == 180.0 and fb.polegadas('3 1/2"') == pytest.approx(88.9)
+    assert mc.em_polegadas("180 mm") == "180 mm" and mc.em_polegadas('3 1/2"') == '3.1/2"'
+    _p, e = _com_viga()
+    _escada(e, degrau=cj.DE_GRADE)
+    cena = md.montar(e).cena
+    assert any(b.comprimento.endswith(" mm") and b.mm > 50.0 for b in cena.parafusos)

@@ -219,15 +219,6 @@ def test_no_processamento(v):
     assert next(q.valor for q in r.passos if q.simbolo == "Msd") == pytest.approx(maior)
 
 
-def test_a_solda_na_longarina_so_pega_a_grade():
-    """A premissa da conta do degrau de grade soldado: as frentes ficam fora da solda da longarina."""
-    _p, e = _com_viga()
-    c = _escada(e, prender=cj.SOLDADO, degrau=cj.DE_GRADE)
-    chave = {i: k for k, i in c.criadas.items()}
-    solda = next(x for x in e.soldas_metalicas if x.id == c.criadas["SDE1"])
-    assert solda.secundarias and all(chave[i][:2] == "DG" and chave[i][2:].isdigit() for i in solda.secundarias)
-
-
 @pytest.mark.parametrize("prender, some", [(cj.PARAFUSADO, "DG3E"), (cj.PARAFUSADO, "DG3F"), (cj.PARAFUSADO, "PD4"), (cj.PARAFUSADO, "SDG3"), (cj.SOLDADO, "SDE1")])
 def test_peca_do_degrau_que_falta_avisa(prender, some):
     p, e = _com_viga()

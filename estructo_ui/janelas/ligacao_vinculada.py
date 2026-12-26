@@ -16,6 +16,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import DESATUALIZADO
 
@@ -48,7 +49,10 @@ class LigacaoVinculada(QObject):
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
         c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo):
+        if x.no in lgp.DE_PORTICO:
+            c.do_no = self._medidas_do_no
+        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
+                  *((c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar) if x.no in lgp.DE_PORTICO else ())):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -68,6 +72,19 @@ class LigacaoVinculada(QObject):
         self._ligado = True
         self._carregar()
         self._ver_parecidos()
+
+    def _medidas_do_no(self, chapa: str) -> gp.Medidas:
+        """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""
+        p = gd.ler(self.x.entrada)
+        if p.portico.chapa == chapa:
+            return gp.Medidas.de(p)
+        lugar = self.controle.leitura(com_esforcos=False).por_pecas().get(tuple(self.x.lugares[0].pecas))
+        if lugar is None or lugar.quadro is None:
+            return gp.Medidas.de(p)
+        try:
+            return lugar.quadro.medidas(chapa)
+        except ValueError as erro:                           # a da macro, que a calculadora não conhece
+            raise LigacaoInvalida(str(erro)) from None
 
     # --- entre o projeto e os campos --------------------------------------------------------------------------------------
     def _carregar(self) -> None:
@@ -282,7 +299,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais

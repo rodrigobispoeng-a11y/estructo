@@ -29,7 +29,7 @@ from estructo.aco.materiais import E, G, Aco
 from estructo.aco.parede_fina import propriedades_linha_media
 from estructo.aco.secoes import SecaoAco
 
-__all__ = ["compressao", "contorno", "contornos", "cortante_x", "cortante_y", "designacao", "e_dobrada", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
+__all__ = ["compressao", "contorno", "contornos", "cortante_x", "cortante_y", "designacao", "e_dobrada", "espacamento_da_solda", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
            "inercia_efetiva", "inercia_lateral", "interacao", "momento_e_cortante", "pela_designacao", "secao_dobrada", "tracao"]
 
 GAMA, GAMA_COMPRESSAO, GAMA_CONCENTRADA = 1.10, 1.20, 1.35
@@ -193,6 +193,17 @@ def contornos(s: SecaoAco) -> list[list[tuple[float, float]]]:
     return [esquerda, [(-x, y) for x, y in reversed(esquerda)]]
 
 
+def espacamento_da_solda(s: SecaoAco, vao: float, klx: float, kly: float, comprimida: bool, tracionada: bool) -> float:
+    """Maior distância (m) entre os cordões intermitentes do caixão: um sexto do vão (9.8.6); na compressão, cada perfil com até metade da
+    esbeltez do conjunto (9.7.5); na tração, até 300 (9.6.3)."""
+    limites = [vao / 6]
+    if comprimida:
+        limites.append(0.5 * max(klx / s.rx, kly / s.ry) * s.rmin_componente)
+    if tracionada:
+        limites.append(300.0 * s.rmin_componente)
+    return min(limites)
+
+
 def e_dobrada(s: SecaoAco) -> bool:
     return isinstance(s, SecaoDobrada) or s.forma == pd.UE or s.forma == pd.U and s.raio > 0
 
@@ -203,6 +214,11 @@ def _dobrada(s: SecaoAco) -> SecaoDobrada:
     if e_dobrada(s):
         return secao_dobrada(s.forma, s.h, s.b, s.tw, s.enrijecedor, s.raio - s.tw)
     raise NaoPrevisto(f"seção {s.forma} não é formada a frio: use a NBR 8800")
+
+
+def alma_plana(s: SecaoAco) -> float:
+    """Parte plana da alma (m), também do perfil do catálogo."""
+    return _dobrada(s).alma_plana
 
 
 # --- flambagem elástica da seção -----------------------------------------------------------------------------------
@@ -234,7 +250,7 @@ def _chave_do_catalogo(s: SecaoDobrada) -> tuple:
 def _criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
     """MET.21g: a seção do catálogo sai da tabela pronta (`criticos_catalogo`); a de medidas livres se calcula."""
     from estructo.aco.criticos_catalogo import TABELA
-    pronto = TABELA.get(_chave_do_catalogo(s))
+    pronto = None if s.solda_continua else TABELA.get(_chave_do_catalogo(s))
     if pronto is None:
         return _calcular_criticos(s, caso)
     k = 2 * CASOS.index(caso)

@@ -74,9 +74,9 @@ def _fora_do_projeto(edificio) -> dict[tuple, lgm.LigacaoMetalica]:
     """As peças → a macro que está nelas sem ser o detalhe de uma ligação do projeto."""
     dona, saida = donas(edificio), {}
     for x in edificio.ligacoes_metalicas:
-        if x.id not in dona and x.tipo in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA):
+        if x.id not in dona and x.tipo in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO):
             pecas = tuple(x.pecas[:2])
-            saida.update({q: x for q in ((pecas, pecas[::-1]) if x.tipo in lgm.DE_EMENDA else (pecas,))})
+            saida.update({q: x for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO) else (pecas,))})
     return saida
 
 

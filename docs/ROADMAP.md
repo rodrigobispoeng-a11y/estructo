@@ -69,3 +69,5 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 51 | [51-re.md](roadmap/51-re.md) | RE. Relatórios e memoriais mais enxutos (pedido do Eng. Rodrigo, 24/12/2026) |
 | 52 | [52-met.md](roadmap/52-met.md) | MET. Perfis metálicos laminados, soldados e formados a frio (pedido do Eng. Rodrigo, 25/12/2026: «Implemente o dimensionamento de perfis metálicos, ligações com análises por MEF igual ao idea statica ou cype connect») |
 | 53 | [53-tk.md](roadmap/53-tk.md) | TK. Ponte com o Tekla Structures (pedido do Eng. Rodrigo, 25/12/2026: «Vamos criar uma ponte com o tekla, para que um modelo feito nele seja lido no estructo e vice versa») |
+| 54 | [54-lf.md](roadmap/54-lf.md) | LF. Elementos de cada folha na lista de emissão (pedido do Eng. Rodrigo, 25/12/2026: «no gerenciador de folhas de emissão, cada folha terá um submenu recolhido que apresenta os elementos que fazem parte daquela folha») |
+| 55 | [55-mt.md](roadmap/55-mt.md) | MT. Fluidez das funcionalidades novas (pedido do Eng. Rodrigo, 25/12/2026) |

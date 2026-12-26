@@ -13,7 +13,6 @@ import numpy as np
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.guardados import Guardados
-from estructo.geometria.pecas_de_aco import lendo
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm

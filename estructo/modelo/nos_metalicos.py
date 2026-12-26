@@ -183,7 +183,7 @@ def das_barras(edificio, ids) -> list[str]:
     if not any(b.id in ids for b in edificio.barras_metalicas):
         return saida
     for n in edificio.nos_metalicos:
-        chegam = {b.id for b in edificio.barras_metalicas if distancia(n.ponto, b.inicio, b.fim) <= MESMO_NO}
+        chegam = {b.id for b in edificio.barras_metalicas if math.dist(n.ponto, bm.ponto_em(b, bm.abscissa_de(b, n.ponto))) <= MESMO_NO}
         if n.id not in ids and chegam and chegam <= ids:
             saida.append(n.id)
     return saida

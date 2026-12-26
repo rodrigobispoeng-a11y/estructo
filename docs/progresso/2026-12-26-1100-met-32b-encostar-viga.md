@@ -12,4 +12,6 @@ medida na normal; sobre apoio perpendicular e a 45°, nos dois sentidos de lanç
 **Revisão:** as duas primeiras rodadas acharam a viga inclinada fora do lugar sobre apoio oblíquo ou quase paralelo; o contato passou a sair do corte do apoio pelo
 plano a prumo da viga. A repetição com só uma ponta em desnível próprio é recusada, também em «Posição», porque mudaria de inclinação.
 
-**Pendências:** ok visual do Eng. Rodrigo. Suporte de terça no lugar do encosto é da MET.22b e da MET.9m.
+**Pendências:** Suporte de terça no lugar do encosto é da MET.22b e da MET.9m.
+
+VALIDADO por Eng. Rodrigo em 26/12/2026: aprovado como nas capturas (cartão, 09h49 de Cuiabá).

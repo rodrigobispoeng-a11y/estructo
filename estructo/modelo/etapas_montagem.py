@@ -291,9 +291,9 @@ def _soltar(viga, pav_id: str, repeticoes_: int) -> None:
     viga.capa_ligacao, viga.excecoes = base, {k: v for k, v in todas.items() if v}
 
 
-def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: dict[str, str], regiao, de_pe):
+def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: dict[str, str], regiao, de_pe, apoios=()):
     """A planta com as repetições `a` a `b`, sem o que não está montado no piso `numero` (o da repetição `a`). `de_pe(id do pilar)`: o
-    último piso a que o pilar chega na etapa."""
+    último piso a que o pilar chega na etapa; `apoios`: os pilares que são apoio nesta planta, um em cada planta nova."""
     nova = copy.copy(pav)
     for lista in SO_DESENHO:
         setattr(nova, lista, [])
@@ -335,7 +335,7 @@ def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: 
         novos = {x.id: f"{x.id}@{a}" for x in objetos if getattr(x, "id", "")}
         elementos_.update({n: v for v, n in novos.items()})
         for x in objetos:
-            _trocar_ids(x, novos | {pav.id: nova.id})
+            _trocar_ids(x, novos | {i: f"{i}@{a}" for i in apoios} | {pav.id: nova.id})
     for v in nova.vigas:
         if regiao(v) and numero > etapa.solidarizada_ate(regiao(v)):
             _soltar(v, nova.id, nova.repeticoes)
@@ -365,8 +365,9 @@ def do_edificio(projeto, edificio, etapa: EtapaMontagem) -> EdificioDaEtapa:
     dos_antigos: dict[str, list] = {}                                    # id do pavimento no modelo → plantas da etapa
     for pav in ordem:
         k0 = numeros[pav.id][0]
+        apoios = [q.id for q in edificio.pilares if q.apoio_na_planta and q.nasce_pavimento_id == pav.id]
         for a, b in _grupos(pav, k0, etapa, regioes):
-            nova = _planta(pav, a, b, etapa, k0 + a - 1, trocados, regiao, de_pe)
+            nova = _planta(pav, a, b, etapa, k0 + a - 1, trocados, regiao, de_pe, apoios)
             novo.pavimentos.append(nova)
             origem[nova.id] = (pav.id, a)
             pisos_da_planta[nova.id] = (k0 + a - 1, k0 + b - 1)

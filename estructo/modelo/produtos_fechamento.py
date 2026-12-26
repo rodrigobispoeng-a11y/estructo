@@ -15,6 +15,7 @@ NA_AREA = (DECK, WALL, CIMENTICIA, GLASROC, TELHA, TERMICA, ISOTERMICO, OUTRO)
 LINHAS = (TELHA, TERMICA, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO)
 EM_PLACAS = (WALL, CIMENTICIA, GLASROC)       # cortadas em módulos, com junta de topo; as outras correm na onda e se sobrepõem
 BOBINA, ACO, NUCLEO = 1.200, 7850.0, 38.0     # m; kg/m³; kg/m³ do PIR
+POR_TELHA = 4                                 # parafusos de cada telha em cada apoio
 KN = 9.80665 / 1000                           # kN por kg
 ACO_CLARO, BRANCO, CINZA, AMARELO, MADEIRA = (0.80, 0.83, 0.86), (0.93, 0.94, 0.94), (0.70, 0.71, 0.70), (0.93, 0.83, 0.45), (0.78, 0.74, 0.66)
 
@@ -109,6 +110,12 @@ PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
                                                          Variante("100 mm", 0.100, 13.7, 4.70)), BRANCO, _KINGSPAN),
 )}
 PRODUTO_LIVRE, ESPESSURA_LIVRE = "Medidas abaixo", "A de baixo"
+
+
+def nas_ondas(quantas: int) -> list[int]:
+    """As ondas baixas, de 0 a `quantas` − 1, que levam parafuso: as das pontas e as outras repartidas."""
+    n = min(POR_TELHA, quantas)
+    return sorted({round(k * (quantas - 1) / max(n - 1, 1)) for k in range(n)})
 
 
 def da_linha(linha: str) -> tuple[str, ...]:

@@ -43,6 +43,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
     DefinicaoCriterio("metalicas_telha_nas_tercas", "Metálicas: telha como travamento das terças", _G, SEM_TELHA, 0.0, 0.0, "adimensional",
                       "D-3321 (NBR 14762:2010, Anexo F)", _ESC, _DIM, tipo="escolha", opcoes=(SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F)),
+    DefinicaoCriterio("metalicas_telha_no_giro", "Metálicas: telha como trava ao giro das terças", _G, NAO, 0.0, 0.0, "adimensional",
+                      "D-3903 (EN 1993-1-3:2006, 10.1.5.2)", _ESC, _DIM, tipo="escolha", opcoes=(NAO, SIM)),
     DefinicaoCriterio(EXCENTRICIDADE, "Metálicas: excentricidade das barras deslocadas no pórtico", _G, SIM, 0.0, 0.0,
                       "adimensional", "D-3390", _ESC, _DIM, tipo="escolha", opcoes=(SIM, NAO)),
     _numero("metalicas_gama_peso_proprio", "γ do peso próprio do aço", 1.25, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),

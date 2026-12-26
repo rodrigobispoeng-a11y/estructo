@@ -59,16 +59,22 @@ class PorTorcao:
 
 
 @lru_cache(maxsize=4096)
-def na_aberta(s: SecaoAco) -> PorTorcao:
-    a = math.sqrt(E * s.cw / (G * s.j))
+def na_aberta(s: SecaoAco, polo: float = 0.0) -> PorTorcao:
+    """`polo`: m acima do centro de torção, no prumo dele, em que a seção gira; a área setorial passa a ser a desse ponto."""
+    cw = s.cw + polo ** 2 * s.iy
+    a = math.sqrt(E * cw / (G * s.j))
     if s.forma == "I":
-        omega = (s.h - s.tf) * s.b / 4                       # na ponta da mesa
+        omega = ((s.h - s.tf) / 2 + polo) * s.b / 2          # na ponta da mesa mais longe do polo
         setorial = omega * s.b / 4                           # S_ω/t, no meio dela
     else:
         nos = linha_media_u(s.h, s.b, s.tw, s.enrijecedor) if s.tw == s.tf else \
             [(s.b, s.tf / 2), (s.tw / 2, s.tf / 2), (s.tw / 2, s.h - s.tf / 2), (s.b, s.h - s.tf / 2)]
         ts = [s.tw] * (len(nos) - 1) if s.tw == s.tf else [s.tf, s.tw, s.tf]
         w = np.array(propriedades_linha_media(nos, [(i, i + 1, t) for i, t in enumerate(ts)]).omega)
+        if polo:
+            comp = np.array([t * math.dist(p, q) for p, q, t in zip(nos, nos[1:], ts)])
+            x = np.array([p[0] for p in nos])
+            w = w + polo * (x - float(comp @ (x[:-1] + x[1:])) / 2 / float(comp.sum()))
         omega = float(np.abs(w).max())
         soma, setorial = 0.0, 0.0
         for (p, q), t, w0, w1 in zip(zip(nos, nos[1:]), ts, w, w[1:]):
@@ -76,8 +82,8 @@ def na_aberta(s: SecaoAco) -> PorTorcao:
             parcial = soma + t * d * (w0 * r + (w1 - w0) * r * r / 2)
             setorial = max(setorial, float(np.abs(parcial).max()) / t)
             soma = float(parcial[-1])
-    return PorTorcao(a * omega / s.cw / 1e3, (max(s.tw, s.tf) / s.j + 2 * setorial / s.cw) / 1e3, a,
-                     omega / s.cw / 1e3, max(s.tw, s.tf) / s.j / 1e3, setorial / s.cw / 1e3)
+    return PorTorcao(a * omega / cw / 1e3, (max(s.tw, s.tf) / s.j + 2 * setorial / cw) / 1e3, a,
+                     omega / cw / 1e3, max(s.tw, s.tf) / s.j / 1e3, setorial / cw / 1e3)
 
 
 PRESO, TALVEZ = "preso", "talvez"          # o giro: seguro, ou por uma peça que pode ceder
@@ -85,10 +91,11 @@ CHAVES = 16                              # vínculos incertos em todas as combin
 JUNTO = 2e-3                             # m: posições mais perto que isto são o mesmo ponto; um trecho minúsculo estraga a conta
 
 
-def empenamento(s: SecaoAco, comprimento: float, torques, nos, x) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 0.0) -> tuple[np.ndarray, ...]:
     """(bimomento kN·m², T de Saint-Venant e T do empenamento, kN·m), em módulo e em cada `x`, da barra contínua de seção aberta com os `torques` [(posição, kN·m)].
     `nos`: [(posição, PRESO ou TALVEZ)] em que algo segura o giro. O que não se sabe, a peça que pode ceder e o empenamento nas pontas e nos apoios, entra nos dois
-    extremos, livre e preso, em todas as combinações: cada esforço varia num só sentido com a rigidez de cada mola, e o maior deles fica num dos extremos."""
+    extremos, livre e preso, em todas as combinações: cada esforço varia num só sentido com a rigidez de cada mola, e o maior deles fica num dos extremos.
+    `mola`: kN·m/m por rad, a que segura o giro ao longo da barra toda; com ela sai também o giro, em rad."""
     ej, gj = 1e3 * E * s.cw, 1e3 * G * s.j
     malha = np.linspace(0.0, comprimento, math.ceil(comprimento / max(min(math.sqrt(ej / gj) / 3, comprimento / 12), comprimento / 120)) + 1)
     z: list[float] = []
@@ -100,15 +107,17 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x) -> tuple[np.nd
     n, onde = len(z), lambda p: int(np.abs(z - p).argmin())
     k, f = np.zeros((2 * n, 2 * n)), np.zeros(2 * n)
     # de cada lado de cada nó: (bimomento, G·J·φ′, o resto da torção), do deslocamento dos nós
-    saidas, no_da_saida = np.zeros((2 * (n - 1), 3, 2 * n)), np.repeat(np.arange(n), 2)[1:-1]
+    saidas, no_da_saida = np.zeros((2 * (n - 1), 4 if mola else 3, 2 * n)), np.repeat(np.arange(n), 2)[1:-1]
     for i, c in enumerate(np.diff(z)):
-        m, g = _hermite(ej, c) + _saint_venant(gj, c), slice(2 * i, 2 * i + 4)
+        m, g = _hermite(ej, c) + _saint_venant(gj, c) + mola * _apoiada(c), slice(2 * i, 2 * i + 4)
         k[g, g] += m
         for lado, sinal, j in ((0, -1.0, 0), (1, 1.0, 2)):
             q = saidas[2 * i + lado]
             q[1, 2 * (i + lado) + 1] = gj
             q[0, g], q[2, g] = m[j + 1], sinal * m[j]
             q[2] -= q[1]
+            if mola:
+                q[3, 2 * (i + lado)] = 1.0
     for p, t in torques:
         f[2 * onde(p)] += t
     firmes = {2 * onde(p) for p, q in nos if q == PRESO}
@@ -150,10 +159,15 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x) -> tuple[np.nd
             antes, juntas = soma, np.unique(melhor[aqui].reshape(-1, len(chaves)), axis=0)       # a pior de uma seção serve de começo às outras
             valor = np.abs(np.tensordot(por_chave[aqui], _resolver(K, F, juntas).T, axes=(2, 0)) + fixo[aqui][..., None])
             maior[aqui], melhor[aqui] = _subir(K, F, por_chave[aqui], fixo[aqui], valor.max(axis=2), juntas[valor.argmax(axis=2)], None if firmes else gira)
-    por_no = np.zeros((3, n))
+    por_no = np.zeros((saidas.shape[1], n))
     for q, no in zip(maior, no_da_saida):
         por_no[:, no] = np.maximum(por_no[:, no], q)
     return tuple(por_no[:, onde_x])
+
+
+def _apoiada(c: float) -> np.ndarray:
+    """∫ NᵀN no trecho `c`: a mola contínua nos quatro deslocamentos de `_hermite`."""
+    return c / 420 * np.array([[156, 22 * c, 54, -13 * c], [22 * c, 4 * c * c, 13 * c, -3 * c * c], [54, 13 * c, 156, -22 * c], [-13 * c, -3 * c * c, -22 * c, 4 * c * c]])
 
 
 def _resolver(K, F, livre) -> np.ndarray:

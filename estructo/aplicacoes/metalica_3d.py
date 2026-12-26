@@ -21,7 +21,8 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.layers_modelo import POR_CHAVE
 
 COR_DO_GROUT = (0.74, 0.74, 0.72)
-FOLGA_DO_LANCE = 0.5                      # m: a peça responde pelo sólido do modelo que passa a até isto dela
+FOLGA = 0.05                              # m: a peça responde pelo sólido do modelo que tem o meio dentro dela, com esta folga
+MESMO_CHUMBADOR = 20.0                    # mm
 LINHAS_DO_TUBO, LADOS_DA_HASTE = 4, 8
 
 
@@ -188,7 +189,7 @@ def montar(obra, prismas) -> Detalhe3D:
     cena, f = obra.cena, obra.o.f
     do_modelo = f.do_modelo
     formas = {id(p) for p in do_modelo.pecas} if do_modelo is not None else set()
-    guardados = sum(len(b.lugares) for b in do_modelo.parafusos) if do_modelo is not None else 0
+    guardados = sum(len(b.lugares) for b in do_modelo.parafusos if "mm" not in b.comprimento) if do_modelo is not None else 0
     pecas = [q for q in cena.pecas if q.forma not in formas and (q.elemento_id in prismas or any(i in prismas for i in q.elementos))]
     parafusos = cena.parafusos[:len(cena.parafusos) - guardados]
     aco, chapas, miudos = defaultdict(_Malha), defaultdict(_Malha), defaultdict(_Malha)
@@ -212,7 +213,10 @@ def montar(obra, prismas) -> Detalhe3D:
             por_forma[chave] = [_triangulos(c) for c in q.corpos]
         return por_forma[chave]
 
+    # ficam com o perfil do modelo: o pilar de vários pavimentos, para cada lance aparecer com o pavimento dele, e o elemento com algum trecho
+    # num conjunto do modelo, que já está cortado
     inteiros = {i for i, ps in prismas.items() if ps[0].tipo == "Pilar" and len({p.pavimento_id for p in ps}) > 1}
+    inteiros |= {i for q in cena.pecas if q.forma in formas for i in (q.elemento_id, *q.elementos)}
     for q in pecas:
         ts = triangulos(q)
         if q.elementos:                                        # a tesoura: um corpo por barra e, depois, as chapas de nó
@@ -228,7 +232,7 @@ def montar(obra, prismas) -> Detalhe3D:
             perfil = c.tipo == pd.PERFIL
             if perfil:
                 cobertos[dono].update(p.id for p in prismas[dono] if _passa(p, c.caixa))
-                if dono in inteiros:                           # o pilar de vários pavimentos: cada lance aparece com o pavimento dele
+                if dono in inteiros:
                     continue
             malha = (aco if perfil else chapas)[(dono, *lugar)]
             malha.corpo(c, t)
@@ -253,9 +257,15 @@ def montar(obra, prismas) -> Detalhe3D:
 
     def do_pilar(ponto) -> tuple:
         return onde[id(pilares[int(np.argmin(((pes[:, :2] - ponto[:2]) ** 2).sum(1)))])]
+    lancados = np.array([p[:2] for g in obra.o.edificio.parafusos_metalicos if g.chumbador for p in g.lugares], float).reshape(-1, 2) * 1000
+
+    def ja_no_modelo(baixo, alto) -> bool:
+        return bool(((lancados > np.asarray(baixo)[:2] - MESMO_CHUMBADOR) & (lancados < np.asarray(alto)[:2] + MESMO_CHUMBADOR)).all(1).any())
     if pilares:
         reto = _tubo(LADOS_DA_HASTE, (0, 1))
         for x in cena.chumbadores:
+            if ja_no_modelo(x.eixo[0], x.eixo[0]):
+                continue
             malha = miudos[do_pilar(x.eixo[0])]
             trechos = [(a, b - a, float(np.linalg.norm(b - a))) for a, b in zip(x.eixo, x.eixo[1:])]
             for k, (a, v, n) in enumerate(trechos):
@@ -266,6 +276,8 @@ def montar(obra, prismas) -> Detalhe3D:
         iguais: dict[tuple, list] = {}
         for destino, corpos in ((miudos, cena.porcas), (chapas, cena.arruelas), (grouts, cena.grouts)):
             for c in corpos:
+                if ja_no_modelo(*c.caixa):
+                    continue
                 chave = _medidas(c)
                 if chave not in iguais:
                     iguais[chave] = _triangulos(c)
@@ -289,8 +301,8 @@ def montar(obra, prismas) -> Detalhe3D:
 
 
 def _passa(p, caixa) -> bool:
-    a, b = np.array(p.caixa[:3]), np.array(p.caixa[3:])
-    return bool((caixa[0] / 1000.0 <= b + FOLGA_DO_LANCE / 10).all() and (caixa[1] / 1000.0 >= a - FOLGA_DO_LANCE / 10).all())
+    meio = (np.array(p.caixa[:3]) + p.caixa[3:]) / 2
+    return bool((caixa[0] / 1000.0 - FOLGA <= meio).all() and (meio <= caixa[1] / 1000.0 + FOLGA).all())
 
 
 def _lugar(ps, centro) -> tuple[str, int]:

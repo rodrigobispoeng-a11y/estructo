@@ -1570,7 +1570,7 @@ class RendererVTK:
             c = np.asarray(x.solido.GetBounds(), dtype=np.float64)
             distancia = float(np.linalg.norm(np.maximum(np.maximum(c[::2] - olho, olho - c[1::2]), 0.0)))
             alcance = 2 * cam.GetParallelScale() if cam.GetParallelProjection() else 2 * distancia * math.tan(math.radians(cam.GetViewAngle()) / 2)
-            longe = alcance / altura > CABECA_DO_PARAFUSO
+            longe = self.exibicao != SO_LIGACOES and alcance / altura > CABECA_DO_PARAFUSO
             if longe != x.longe:
                 x.longe = longe
                 self._aplicar_estado(x)

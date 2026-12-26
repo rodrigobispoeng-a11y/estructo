@@ -17,20 +17,23 @@ DEPOIS_DA_EDICAO_MS, OLHAR_MS = 600, 40
 _LOG = logging.getLogger(__name__)
 
 
-def _calcular(edificio, criterios, prismas):
+def _calcular(edificio, criterios):
     from estructo.aplicacoes import metalica_3d as m3
     from estructo.aplicacoes import metalica_desenho as md
+    from estructo.geometria.solidos import solidos_do_edificio
     obra = md.montar(edificio, criterios)
-    return obra, m3.montar(obra, prismas) if obra is not None else m3.Detalhe3D()
+    return obra, m3.montar(obra, solidos_do_edificio(edificio)) if obra is not None else m3.Detalhe3D()
 
 
 class ControlePecasExatas(QObject):
+    _linha = None
+
     def __init__(self, janela) -> None:
         super().__init__(janela)
         self.j = janela
         self.ligadas = {PECAS: False, NOMES: False}
         self.versao = 0                                    # do modelo
-        self._pronto = None                                # (edifício, versão, Detalhe3D)
+        self._prontos: list = []                           # [(edifício, versão, Detalhe3D)]
         self._conta = None                                 # (futuro, edifício, versão)
         self._espera = QTimer(self, singleShot=True, interval=DEPOIS_DA_EDICAO_MS)
         self._espera.timeout.connect(self._comecar)
@@ -47,7 +50,7 @@ class ControlePecasExatas(QObject):
     def alternar(self, chave: str, ligar: bool) -> None:
         self.ligadas[chave] = bool(ligar)
         self.atualizar()
-        if self.ligado and self._falta():
+        if self.ligado:
             self._comecar()
 
     def diferenca(self, diferenca) -> None:
@@ -67,16 +70,24 @@ class ControlePecasExatas(QObject):
             for chave, acao in v.acoes_exatas.items():
                 acao.setChecked(self.ligadas[chave])
             self._na_vista(v)
-        if self.ligado and self._falta() and self._conta is None and not self._espera.isActive():
+        if self.ligado and self._falta() is not None and self._conta is None and not self._espera.isActive():
             self._espera.start()
 
-    def _edificio(self):
-        e = next((v.cena.edificio for v in self.vistas() if v.cena.edificio is not None), None)
-        return e if e is not None and e_metalico(e) else None
+    def _edificios(self) -> list:
+        """Os de aço, das vistas abertas."""
+        saida = []
+        for v in self.vistas():
+            e = v.cena.edificio
+            if e is not None and e_metalico(e) and not any(e is x for x in saida):
+                saida.append(e)
+        return saida
 
-    def _falta(self) -> bool:
-        e = self._edificio()
-        return e is not None and (self._pronto is None or self._pronto[0] is not e or self._pronto[1] != self.versao)
+    def _pronto_do(self, edificio):
+        return next((p for p in self._prontos if p[0] is edificio), None)
+
+    def _falta(self):
+        """O primeiro edifício sem o detalhe do estado atual do modelo."""
+        return next((e for e in self._edificios() if (p := self._pronto_do(e)) is None or p[1] != self.versao), None)
 
     def _ligar_botao(self, v) -> None:
         if not getattr(v, "_exatas_conectadas", False):
@@ -93,7 +104,7 @@ class ControlePecasExatas(QObject):
         """A cena montada de novo volta ao modelo como é; o detalhe em dia entra outra vez."""
         if shiboken6.isValid(v):
             self._ligar_botao(v)
-            if self.ligado and v.cena.detalhe_em_falta and not self._falta():
+            if self.ligado and v.cena.detalhe_em_falta and (p := self._pronto_do(v.cena.edificio)) is not None and p[1] == self.versao:
                 self._na_vista(v)
             elif self.ligado:
                 self.atualizar()
@@ -103,27 +114,30 @@ class ControlePecasExatas(QObject):
             if v.cena.detalhe is not None or v.nomes_dos_nos_ligados:
                 v.definir_pecas_exatas(None)
             return
-        if self._pronto is None or v.cena.edificio is not self._pronto[0] or v.cena.carga_pendente():
+        pronto = self._pronto_do(v.cena.edificio)
+        if pronto is None or v.cena.carga_pendente():
             return
-        if self._falta() and self.ligadas[PECAS]:          # o detalhe de antes da edição não volta por cima dela
+        if pronto[1] != self.versao and self.ligadas[PECAS]:       # o detalhe de antes da edição não volta por cima dela
             return
-        d = self._pronto[2]
+        d = pronto[2]
         v.definir_pecas_exatas(d if self.ligadas[PECAS] else None, d.rotulos, self.ligadas[NOMES])
 
-    # --- a conta, noutra linha ----------------------------------------------------------------------------------------
+    # --- a conta, noutra linha (a do recorte do 3D continua livre para as edições) ------------------------------------
+    @classmethod
+    def _executor(cls):
+        if cls._linha is None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            from estructo.prioridade import baixa_prioridade
+            cls._linha = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pecas-exatas", initializer=baixa_prioridade)
+        return cls._linha
+
     def _comecar(self) -> None:
-        if not self.ligado or not self._falta() or self._conta is not None:
+        if not self.ligado or self._conta is not None or (e := self._falta()) is None:
             return
-        e = self._edificio()
-        v = next(v for v in self.vistas() if v.cena.edificio is e)
-        if v.cena.carga_pendente():                        # o 3D ainda está sendo montado
-            self._espera.start()
-            return
-        from estructo.cena3d import Cena3D
-        prismas = {i: list(ps) for i, ps in v.cena.por_elemento.items()}
         self.j.statusBar().showMessage("Montando as chapas e os parafusos do 3D…", 4000)
-        self._conta = (Cena3D._executor().submit(_calcular, e, getattr(self.j.projeto, "criterios", ()), prismas), e, self.versao)  # noqa: SLF001
-        if v.na_tela:
+        self._conta = (self._executor().submit(_calcular, e, getattr(self.j.projeto, "criterios", ())), e, self.versao)
+        if any(v.na_tela for v in self.vistas()):
             self._olhar.start()
         else:
             self._colher(esperar=True)
@@ -143,7 +157,6 @@ class ControlePecasExatas(QObject):
             if versao == self.versao:
                 _LOG.exception("peças exatas do 3D")
                 self.j.statusBar().showMessage("Não foi possível montar as chapas e os parafusos no 3D", 8000)
-                self._pronto = (e, versao, self._pronto[2]) if self._pronto is not None and self._pronto[0] is e else None
                 self.ligadas = dict.fromkeys(self.ligadas, False)
                 self.atualizar()
             else:
@@ -152,6 +165,10 @@ class ControlePecasExatas(QObject):
         if versao != self.versao:                          # editado durante a conta: a que vale é a próxima
             self._espera.start()
             return
-        self._pronto = (e, versao, detalhe)
+        abertos = self._edificios()
+        self._prontos = [p for p in self._prontos if p[0] is not e and any(p[0] is x for x in abertos)] + [(e, versao, detalhe)]
         self.j.vistas_desenho.obra_pronta(e, obra)
         self.atualizar()
+        if self._falta() is not None:                      # outro edifício aberto noutra vista
+            self._espera.stop()
+            self._comecar()

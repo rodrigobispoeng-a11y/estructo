@@ -382,7 +382,7 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
     if f is not None:
         _dos_criterios(cena, edificio, f, r, cobre)
         if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
-            _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos])
+            _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos if "mm" not in b.comprimento])
     if r is not None:
         _blocos_que_faltam(cena, r)
     _ligar(cena)

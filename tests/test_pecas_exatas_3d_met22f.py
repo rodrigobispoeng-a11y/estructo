@@ -150,11 +150,46 @@ def test_ligar_editar_e_desligar_na_cena(tudo):
     assert r.p == simples
 
 
-def test_o_que_o_modelo_ja_guarda_nao_se_repete(tudo):
-    """Uma chapa e um grupo de parafusos lançados já têm sólido no 3D: o detalhe só traz as ligações típicas."""
-    _e, _o, prismas, d = tudo
-    assert {s.elemento_id for s in d.solidos} <= set(prismas)
-    assert len({s.id for s in d.solidos}) == len(d.solidos)
+def _com_macro(tipo, *pecas, **medidas):
+    import test_macros_de_ligacao_met28 as t28
+    g = t28.galpao()
+    t28.fazer(g, tipo, *(getattr(g, x) for x in pecas), **medidas)
+    prismas = solidos_do_edificio(g.e)
+    return g, prismas, m3.montar(md.montar(g.e, g.projeto.criterios), prismas)
+
+
+@pytest.mark.parametrize("caso", [("SIMPLES", ("v3", "v1"), {}), ("ENRIJECEDORES", ("v2",), dict(posicao=1000.0, quantidade=3, passo=500.0))])
+def test_viga_com_macro_continua_inteira(caso):
+    """A viga contínua de dois vãos com um deles num conjunto do modelo: nenhum trecho some, e as chapas lançadas não se repetem."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    tipo, pecas, medidas = caso
+    g, prismas, d = _com_macro(getattr(lgm, tipo), *pecas, **medidas)
+    r = _Registro()
+    cena = Cena3D(r)
+    cena.carregar(g.e)
+
+    vigas = [v.id for q in g.e.pavimentos for v in q.vigas]
+    antes = [p for p in r.p.values() if p.elemento_id in vigas and p.tipo == "Viga"]
+    assert len(antes) > len(vigas)                                                  # há viga de mais de um vão
+    cena.definir_detalhe(d)
+    for p in antes:                                                                 # as duas pontas de cada vão continuam lá, a menos do corte
+        pontos = np.vstack([malha_de_prismas((q,)).pontos for q in r.p.values() if q.elemento_id == p.elemento_id and q.tipo == "Viga"])
+        eixo = 0 if p.caixa[3] - p.caixa[0] > p.caixa[4] - p.caixa[1] else 1
+        for ponta in (p.caixa[eixo], p.caixa[eixo + 3]):
+            assert np.abs(pontos[:, eixo] - ponta).min() < 0.05
+    lancados = {x.id for x in (*g.e.chapas_metalicas, *g.e.parafusos_metalicos)}
+    assert lancados and lancados <= {p.elemento_id for p in r.p.values()} and not lancados & {s.elemento_id for s in d.solidos}
+
+
+def test_base_com_macro_nao_repete_os_chumbadores():
+    """P1 tem a base da macro, com os chumbadores do modelo; os outros pilares, a base típica."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    g, _prismas, d = _com_macro(lgm.BASE, "p1")
+    com_miudos = {s.elemento_id for s in d.solidos if s.tipo == m3.TIPO_PARAFUSOS and s.z0 < -0.2}
+    assert com_miudos == {p.id for p in g.e.pilares} - {g.p1.id}
+    for s in d.solidos:
+        if s.elemento_id in com_miudos and s.tipo == m3.TIPO_PARAFUSOS:
+            assert s.caixa[3] - s.caixa[0] < 1.0                                    # nenhum pilar leva os chumbadores do vizinho
 
 
 # --- na janela ----------------------------------------------------------------------------------------------------------
@@ -236,5 +271,24 @@ def test_janela_3d_propria_e_parafusos_de_longe(janela, app):
         r.definir_camera(replace(cam, ortogonal=False, alvo=(6.0, 4.0, 4.0), posicao=(6.0, 4.0 - distancia, 4.0)))
         r.desenhar()
         assert all(x.longe == longe and bool(x.solido.GetVisibility()) != longe for x in lotes)
+    j.janelas_3d.remove(w)
+    w.close()
+
+
+def test_dois_edificios_em_duas_vistas(janela, app):
+    """O Início mostra um edifício e a janela própria, outro: cada vista recebe as peças do seu."""
+    from estructo_ui.vista3d.janela import JanelaVista3D
+    j = janela
+    _p, outro = galpao()
+    outro.nome = "Galpão 2"
+    j.projeto.edificios.append(outro)
+    w = JanelaVista3D(outro)
+    j.janelas_3d.append(w)
+    j.atualizar_mapa()
+    w.vista.acoes_exatas["pecas"].trigger()
+    minhas = {p.id for p in outro.pilares}
+    assert w.vista.cena.detalhe is not None and minhas <= {s.elemento_id for s in w.vista.cena.detalhe.solidos}
+    v = j.vista_principal.vista3d
+    assert v.cena.detalhe is not None and not minhas & {s.elemento_id for s in v.cena.detalhe.solidos}
     j.janelas_3d.remove(w)
     w.close()

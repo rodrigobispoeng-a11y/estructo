@@ -838,6 +838,42 @@ def _porticos_de(c: ConjuntoMetalico, barras: dict) -> set:
     return {_lugar(barras[i]) for i in c.barras.values() if i in barras and barras[i].funcao in (*APOIAM, "Terça")}
 
 
+def _virar_como(feitas: dict, pares: dict, de_antes) -> None:
+    """Põe a seção das barras refeitas para o lado em que está a das que já estavam no edifício (`pares`: chave → barra ou None): girar e
+    espelhar a planta mudam o sentido delas, e a macro as gera pelo sentido dos pontos (D-4242). `de_antes`: dá as barras da macro como ela
+    estava, só chamada quando há barra de prumo girada."""
+    def de_cada_uma(lidos: dict, padrao) -> dict:
+        """Chave → o valor lido na barra que estava no lugar ou, com o mesmo perfil, na chave; senão, o das outras da mesma função e perfil, se
+        todas concordam; senão, o da chave (o montante do apoio e o do meio podem trocar de chave quando o painel muda)."""
+        certos = {k: x for k, x in lidos.items() if pares[k].perfil == feitas[k].perfil or _lugar(pares[k]) == _lugar(feitas[k])}
+        grupos: dict = {}
+        for k, x in certos.items():
+            grupos.setdefault((feitas[k].funcao, feitas[k].perfil), set()).add(x)
+
+        def valor(k):
+            grupo = grupos.get((feitas[k].funcao, feitas[k].perfil), ())
+            return certos[k] if k in certos else next(iter(grupo)) if len(grupo) == 1 else lidos.get(k, padrao)
+        return {k: valor(k) for k in feitas}
+    deitadas = {k: b for k, b in feitas.items() if not bm.de_prumo(b)}
+    ao_contrario = {k: x for k, b in deitadas.items() if pares[k] is not None and (x := bm.ao_contrario(pares[k], b)) is not None}
+    ao_contrario = de_cada_uma(ao_contrario, False)
+    for k, b in deitadas.items():
+        if ao_contrario[k]:
+            bm.inverter(b)
+    de_pe = {k: b for k, b in feitas.items() if k not in deitadas}
+    if all(pares[k] is None or _giro(pares[k].angulo - b.angulo) == 0.0 for k, b in de_pe.items()):
+        return
+    antes = {_lugar(b): b for b in de_antes().values()}
+    giros = de_cada_uma({k: _giro(pares[k].angulo - antes[lugar].angulo) for k in de_pe
+                         if pares[k] is not None and (lugar := _lugar(pares[k])) in antes}, 0.0)
+    for k, b in de_pe.items():
+        b.angulo = _giro(b.angulo + giros[k])
+
+
+def _giro(angulo: float) -> float:
+    return round(math.remainder(angulo, 2 * math.pi), 9) + 0.0
+
+
 def lancar(edificio, conjunto: ConjuntoMetalico):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto."""
@@ -848,6 +884,13 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
     do_edificio = entorno(edificio)
     trocados: dict[str, ConjuntoMetalico] = {}
 
+    def _de_antes(ident: str) -> dict:
+        """As barras que a macro dá sem a mudança deste comando, para saber o quanto as do edifício foram giradas."""
+        try:
+            return gerar(next(c for c in edificio.conjuntos_metalicos if c.id == ident), antigas.values(), **entorno(edificio))
+        except (StopIteration, ConjuntoInvalido):
+            return {}
+
     def refazer(c: ConjuntoMetalico) -> None:
         do_edificio["grupos"] = [set(trocados.get(x.id, x).barras.values()) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
         feitas = gerar(c, agora.values(), **do_edificio)
@@ -855,19 +898,20 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
-        # MET.32: a posição dada às barras fica, a de cada lugar no lugar dela, mesmo se o espelho trocou o sentido ou a ordem das barras (D-4241);
-        # a barra nova segue a das que já estavam, se for uma só
+        # MET.32: a posição dada às barras fica, a de cada lugar no lugar dela, mesmo se o espelho trocou a ordem das barras (D-4241); a barra
+        # nova segue a das que já estavam, se for uma só
         minhas = {k: antigas[i] for k, i in c.barras.items() if i in antigas}
-        no_lugar, refeitas = {_lugar(v): v for v in minhas.values()}, {_lugar(b): b for b in feitas.values()}
-        comuns = {tuple(bm.posicao_no_sentido(v, refeitas.get(_lugar(v)) or feitas.get(k, v)).values())[:4] for k, v in minhas.items()}
+        no_lugar = {_lugar(v): v for v in minhas.values()}
+        velhas = {k: minhas.get(k) or minhas.get(_a_mesma(c.tipo, k)) for k in feitas}
+        _virar_como(feitas, pares := {k: no_lugar.get(_lugar(b), velhas[k]) for k, b in feitas.items()}, lambda: _de_antes(c.id))
+        comuns = {bm.posicao_de(v)[:4] for v in minhas.values()}
         comum = dict(zip(bm.POSICAO, comuns.pop())) if len(comuns) == 1 else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
-            velha = antigas.get(c.barras.get(chave) or c.barras.get(_a_mesma(c.tipo, chave), ""))
+            velha, de = velhas[chave], pares[chave]
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
-            de = no_lugar.get(_lugar(b), velha)
-            for campo, valor in (bm.posicao_no_sentido(de, b) if de is not None else comum).items():
+            for campo, valor in ({k: getattr(de, k) for k in bm.POSICAO} if de is not None else comum).items():
                 setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)

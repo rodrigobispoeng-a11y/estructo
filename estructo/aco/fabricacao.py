@@ -41,6 +41,8 @@ RETO = math.radians(1.0)        # a viga que chega ao pilar ou à viga fora do e
 PERTO = 0.03                    # m
 DENSIDADE = 7850e-9             # kg/mm³
 POLEGADA = 25.4
+SEM_RESISTENCIA = ("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação metálica» "
+                   "antes de fabricar.")
 
 
 # --- o que se fabrica -------------------------------------------------------------------------------------------------
@@ -956,8 +958,7 @@ class _Montador:
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
                             "suportes das terças.")
         if f.ligacoes or f.bases:
-            f.avisos.append("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação "
-                            "metálica» antes de fabricar.")
+            f.avisos.append(SEM_RESISTENCIA)
         return f
 
     def _avisar_dos_vencidos(self) -> None:

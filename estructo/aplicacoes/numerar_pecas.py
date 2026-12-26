@@ -5,11 +5,14 @@ era provisório passa a valer.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 from estructo.aco import comparar_pecas as cp
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
+from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_nomes as nm
 from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import pecas_soldadas as ps
 
@@ -104,18 +107,97 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
     from estructo.modelo import comandos as cm
     f = fb.fabricacao(edificio, criterios, do_zero)
     n = f.numeracao
-    if not n.linhas:
+    obra = md.montar(edificio, criterios, f, do_zero)
+    nomes = obra.nomes if obra is not None else nm.Nomes()
+    if not n.linhas and not nomes.grupos:
         raise cm.ComandoRecusado("não há peças de aço para numerar" + ("; as do arquivo IFC já têm a marca delas" if f.marcas else ""))
     marcas = [mf.MarcaFixa(x.marca, x.classe, x.forma, sorted(x.pecas),
                            x.fixa.ficha if x.situacao == nu.FIXA and x.fixa.ficha else cp.ficha(x.objeto, x.funcao)) for x in n.linhas]
     marcas += [mf.MarcaFixa(m.marca, m.classe, m.forma, [], m.ficha) for m in n.fora_do_modelo]
-    marcas.sort(key=lambda m: (m.classe != mf.PECA, nu.ordem_da_marca(m.marca)))
+    marcas = _em_ordem(marcas)
+    marcas += nm.guardar(edificio, nomes)
     pecas = sum(x.classe == mf.PECA for x in n.linhas)
-    texto = f"{'Renumerar do zero' if do_zero else 'Numerar'}: {pecas} marcas de peça e {len(n.linhas) - pecas} de chapa"
+    texto = f"{'Renumerar do zero' if do_zero else 'Numerar'}: {pecas} marcas de peça e {len(n.linhas) - pecas} de chapa, {len(nomes.grupos)} detalhes típicos"
     try:
         return mf.guardar(edificio, texto, marcas=marcas)
     except cm.ComandoRecusado:
         raise cm.ComandoRecusado("as marcas já estão em dia com o modelo") from None
+
+
+_MARCA = re.compile(r"[^\W\d_][\w./-]{0,15}")
+
+
+def trocar_marca(edificio, classe: str, marca: str, nova: str, criterios=(), f: fb.Fabricacao | None = None):
+    """A marca digitada à mão (D-3494): `classe` é «Peça» ou «Chapa». A antiga fica aposentada; os desenhos dela mudam de nome junto."""
+    from estructo.modelo import comandos as cm
+    nova = str(nova).strip()
+    f = f or fb.fabricacao(edificio, criterios)
+    n = f.numeracao
+    linha = next((x for x in n.linhas if x.classe == classe and x.marca == marca), None)
+    if linha is None:
+        raise cm.ComandoRecusado(f"{marca} não é uma marca do modelo; a das peças do arquivo IFC não se troca")
+    if nova == marca:
+        raise cm.ComandoRecusado("a marca é a mesma")
+    if not _MARCA.fullmatch(nova):
+        raise cm.ComandoRecusado("a marca começa com letra e tem até 16 letras, números, hífens, pontos ou barras")
+    if not n.numerada:
+        raise cm.ComandoRecusado("numere as peças antes de trocar uma marca à mão")
+    igual = nova.casefold()
+    if any(m.casefold() == igual and m != marca for m in (*(x.marca for x in n.linhas), *(m.marca for m in f.marcas), *f.chapas.values())):
+        raise cm.ComandoRecusado(f"{nova} já é a marca de outra peça ou chapa")
+    volta = next((m for m in n.fora_do_modelo if m.marca.casefold() == igual), None)
+    if volta is not None and (volta.classe, volta.forma) != (classe, linha.forma):
+        raise cm.ComandoRecusado(f"{nova} já saiu em outra peça desta obra e não se usa de novo")
+    marcas = [m for m in n.guardadas if m is not volta and m is not linha.fixa]
+    if linha.fixa is not None:
+        marcas += [replace(linha.fixa, marca=nova), replace(linha.fixa, pecas=[])]
+    else:
+        marcas.append(mf.MarcaFixa(nova, classe, linha.forma, sorted(linha.pecas), cp.ficha(linha.objeto, linha.funcao)))
+    dif = mf.guardar(edificio, f"Marca {marca} → {nova}", marcas=_em_ordem(marcas))
+    return replace(dif, alterados=(*dif.alterados, *_desenhos(edificio, classe, marca, nova)))
+
+
+def _desenhos(edificio, classe: str, marca: str, nova: str) -> list:
+    """O desenho da peça segue com ela, no lugar em que está na folha; o texto da marca nele muda ao gerar o detalhamento."""
+    from estructo.aplicacoes.metalica_conjuntos import nome_da_chapa
+    from estructo.aplicacoes.metalica_folha import TIPO
+    from estructo.modelo import comandos as cm
+    de, para = (nome_da_chapa(marca), nome_da_chapa(nova)) if classe == mf.CHAPA else (marca, nova)
+    saida = []
+    for d in edificio.documentos:
+        dados = d.aplicacao or {}
+        if d.tipo == TIPO and d.nome == de and not dados.get("vista_id"):
+            campos = {"aplicacao": {**dados, "marca": nova}} if dados.get("marca") == marca else {}
+            saida += cm.alterar(edificio, d.id, nome=para, desatualizado=True, **campos).alterados
+    return saida
+
+
+def _em_ordem(marcas) -> list[mf.MarcaFixa]:
+    return sorted(marcas, key=lambda m: (mf.CLASSES.index(m.classe), nu.ordem_da_marca(m.marca), not m.pecas))
+
+
+def avisos_da_central(projeto, edificio) -> list:
+    """As peças a rever, na Central: só da obra já numerada. ACO-04: mudou depois de numerada; ACO-05: sem marca guardada."""
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    n = mf.da(edificio)
+    if n is None or not n.marcas:
+        return []
+    saida, chapas = [], []
+    for x in linhas(edificio, projeto.criterios):
+        if x.situacao not in (nu.MUDOU, nu.SEM_MARCA):
+            continue
+        if x.classe == mf.CHAPA:
+            chapas.append(x.marca)
+        elif x.situacao == nu.MUDOU:
+            saida.append(Aviso("ACO-04", AVISO, f"{x.marca} ({x.funcao.lower()}) mudou depois de numerada: reveja a prancha já emitida. O que mudou está em «Numerar peças».",
+                               x.ids[0] if x.ids else None, ESTRUTURA_METALICA))
+        else:
+            antes = x.mudanca.split(". ")[0]                 # «Era VG1» ou «Peça nova»
+            saida.append(Aviso("ACO-05", AVISO, f"{x.marca} ({x.funcao.lower()}) está sem marca guardada ({antes[:1].lower()}{antes[1:]}): use «Numerar peças».",
+                               x.ids[0] if x.ids else None, ESTRUTURA_METALICA))
+    if chapas:
+        saida.append(Aviso("ACO-06", AVISO, f"chapas a rever em «Numerar peças»: {nu._lista(chapas)}.", None, ESTRUTURA_METALICA))
+    return saida
 
 
 def _na_trelica(edificio, conjunto) -> bool:

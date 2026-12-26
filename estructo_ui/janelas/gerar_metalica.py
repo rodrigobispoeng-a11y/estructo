@@ -3,13 +3,14 @@ peças e conjuntos, chapas e listas) e o formato da folha de cada conjunto de pe
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.desenho import folhas_metalicas as fm
 from estructo_ui.comandos import normalizar
 from estructo_ui.entrada import CampoEscolha
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vistas_desenho_tela import DESENHOS
 
 PAPEL = Qt.ItemDataRole.UserRole
@@ -64,7 +65,30 @@ class EscolhaMetalica(QGroupBox):
         self.refazer.setToolTip("Tira os desenhos marcados das folhas ainda não emitidas e monta de novo no formato escolhido. A arrumação feita à "
                                 "mão nessas folhas se perde; a folha emitida não muda")
         coluna.addWidget(self.refazer)
+        # AS.2b: a prancha que sai sem as marcas guardadas pode ficar diferente do modelo
+        self.numerar = QCheckBox("Guardar as marcas das peças e os nomes dos detalhes ao gerar")
+        self.numerar.setObjectName("metalica_numerar")
+        self.numerar.setToolTip("O mesmo que «Numerar peças»: daqui em diante, mudar uma peça não renumera as outras")
+        self.aviso_das_marcas = QLabel(wordWrap=True)
+        self.aviso_das_marcas.setObjectName("metalica_aviso_das_marcas")
+        pintar(self.aviso_das_marcas, lambda: f"color:{CORES.ambar};font-weight:600;")
+        texto = self._das_marcas(obra)
+        self.aviso_das_marcas.setText(texto)
+        for w in (self.aviso_das_marcas, self.numerar):
+            w.setVisible(bool(texto))
+            coluna.addWidget(w)
         self._contar()
+
+    @staticmethod
+    def _das_marcas(obra) -> str:
+        """O que falta guardar; vazio com tudo em dia."""
+        if obra is None:
+            return ""
+        n = obra.o.f.numeracao
+        if not n.numerada:
+            return "As marcas ainda são provisórias: mudar uma peça pode renumerar as outras depois da prancha emitida."
+        a_rever = len(n.mudadas) + len(n.sem_marca) + sum(g.novo or g.mudou for g in obra.nomes.grupos)
+        return f"{a_rever} marcas ou detalhes mudaram ou são novos desde a última numeração. Veja em «Numerar peças»." if a_rever else ""
 
     def _montar(self) -> None:
         self.arvore.blockSignals(True)

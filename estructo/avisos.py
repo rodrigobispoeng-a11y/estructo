@@ -204,6 +204,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
                      (PRE_MOLDADOS, "estructo.modelo.pre_moldado", "avisos_da_central"),      # PRE.3
                      (ESTRUTURA_METALICA, "estructo.modelo.barras_de_aco", "avisos_da_central"),       # MET.20b
+                     (ESTRUTURA_METALICA, "estructo.aplicacoes.numerar_pecas", "avisos_da_central"),   # AS.2b
                      (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"),   # FR.1 (D-1060)
                      # LP.8b (D-1270): cabos das lajes protendidas × passiva gravada (só pavimento com cabos e plantas)
                      (LAJES_PROTENDIDAS, "estructo.lajes.colisao_passiva", "avisos_de_colisao"))

@@ -967,7 +967,7 @@ class _Montador:
 
     def _cortado(self, elemento: str, peca, t, x, angulo: float = 0.0, funcao: str = "") -> Conjunto:
         """Um trecho reto em qualquer posição, com as pontas no esquadro do corte de cada uma."""
-        es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo)
+        es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo + t.giro)
         # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
         normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
         sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(peca.perfil)))) if abs(n[0]) < 0.99999 else 0.0

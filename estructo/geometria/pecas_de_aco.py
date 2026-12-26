@@ -87,7 +87,7 @@ def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
 
 def do_trecho(ident: str, t, angulo: float, contorno, vazio, perfil: str) -> PrismaDeAco:
     """A barra reta de um `solidos_metalicos.Trecho`, com o esquadro de cada ponta."""
-    R = np.column_stack(bm.eixos_locais(t.a, t.b, angulo))
+    R = np.column_stack(bm.eixos_locais(t.a, t.b, angulo + t.giro))
     n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
     return PrismaDeAco(ident, np.array(t.a, float), R, contorno, 0.0, math.dist(t.a, t.b), vazio, perfil, n0, n1)
 

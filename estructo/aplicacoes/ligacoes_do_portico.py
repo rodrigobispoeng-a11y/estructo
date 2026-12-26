@@ -121,7 +121,9 @@ def lugares(edificio) -> list[Lugar]:
             x = _emenda(edificio, i, j)
             if x is not None and not any(k in (i, j) and math.dist(o, x.ponto) < 0.6 for k, o in apoiados):
                 saida.append(x)
-        nos = _nos_de_trelica(edificio, todas, lidas, ids)
+        # o nó quase simétrico troca de sentido com pouca mudança de ângulo: vale o da ligação que já o tem
+        ja = {tuple(q.pecas) for y in edificio.ligacoes_projeto if y.no == lgp.TRELICA for q in y.lugares}
+        nos = [_virado(x) if x.pecas not in ja and (x.pecas[0], *reversed(x.pecas[1:])) in ja else x for x in _nos_de_trelica(edificio, todas, lidas, ids)]
         saida = [x for x in saida if not any(len(x.pecas) == 2 and set(x.pecas) <= set(q.pecas) and math.dist(x.ponto, q.ponto) < 0.6 for q in nos)] + nos
     # a ponta que está num pilar não se liga também à viga que passa por ele
     saida = [x for x in saida if not (len(x.pecas) == 2 and x.pontas and not x.barras and todas[x.pecas[1]][0] != ps.PILAR and x.no != lgp.EMENDA and all(
@@ -282,6 +284,19 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> 
     Y = np.cross(Z, X)
     return Lugar((j, *quem), "" if motivo else lgp.TRELICA, _t(no), perfis, tuple(_ponta(i, no, d, np.cross(d, Y)) for i, d in zip(quem, dirs)), motivo,
                  barras=tuple(vistas), apoio=apoio)
+
+
+def _virado(x: Lugar) -> Lugar:
+    """O mesmo nó visto de cabeça para baixo, como o `lt.Parametros` equivalente."""
+    barras = [BarraDoNo(b.perfil, -b.angulo + 0.0, pf.perfil(b.perfil).forma == "L" and not b.vira, b.atras != x.barras[-1].atras) for b in reversed(x.barras)]
+    pontas = tuple(Ponta(p.peca, p.o, p.X, tuple(-c for c in p.Y), tuple(-c for c in p.Z)) for p in reversed(x.pontas))
+    return replace(x, pecas=(x.pecas[0], *reversed(x.pecas[1:])), perfis=(" e ".join(dict.fromkeys(b.perfil for b in barras)), x.perfis[1]), pontas=pontas, barras=tuple(barras))
+
+
+def mesmas_barras(a: Lugar, b: Lugar) -> bool:
+    """Se o nó de treliça é o mesmo, com os ângulos a até `MESMO_ANGULO`; nos outros, se os perfis são os mesmos."""
+    sem_angulo = lambda x: (x.perfis, x.apoio, [(q.perfil, q.vira, q.atras) for q in x.barras])  # noqa: E731
+    return sem_angulo(a) == sem_angulo(b) and all(abs(p.angulo - q.angulo) <= MESMO_ANGULO for p, q in zip(a.barras, b.barras))
 
 
 def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:

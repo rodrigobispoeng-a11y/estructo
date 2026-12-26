@@ -419,7 +419,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         lb.addWidget(self.menos_barra)
         lb.addStretch(1)
         self.aco_barras = self._acos("ASTM A36")
-        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, na frente dela.")
+        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela.")
         nota_barras.setWordWrap(True)
         nota_barras.setObjectName("textoSecundario")
         self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)

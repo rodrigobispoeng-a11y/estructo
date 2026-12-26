@@ -400,7 +400,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         entrada["outra"]["viga"] = com_o_aco(entrada["outra"]["viga"], dif.perfis[1])
         entrada["outra"]["pilar"] = com_o_aco(entrada["outra"]["pilar"], lugares[0].perfis[1])
         perfis = dif.perfis[0], lugares[0].perfis[1]
-    elif len({q.iguais[1:] for q in lugares}) != 1:
+    elif not all(lp.mesmas_barras(lugares[0], q) for q in lugares):
         raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
     else:
         perfis, niveis = lugares[0].perfis, [q.desnivel for q in lugares]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -112,9 +113,7 @@ def conferir_no_3d(g, ligacao, k: int = 0):
         meus = pontos[pontos @ u < 1000 * (q.s1 - q.s0) / 2]
         assert min(meus @ u) == pytest.approx(inicio, abs=1.5)
         no_calculo = 1000 * np.array(na_analise.contorno().exterior.coords)
-        # a barra com chapa numa ponta só fica 2° torta em relação à outra ponta, que segue na linha lançada
-        torta = len({q[1] for m2 in g.e.ligacoes_metalicas for q in m2.desvios if q[0] == i}) == 1
-        assert (min(meus @ n), max(meus @ n)) == pytest.approx((min(no_calculo @ n), max(no_calculo @ n)), abs=3.5 if torta else 0.5)
+        assert (min(meus @ n), max(meus @ n)) == pytest.approx((min(no_calculo @ n), max(no_calculo @ n)), abs=0.5)
     solda = next(s for s in g.e.soldas_metalicas if s.id == m.criadas["S"])
     assert solda.perna == pytest.approx(p.solda_alma * math.sqrt(2), abs=0.06)
     return m
@@ -270,6 +269,76 @@ def test_o_modelo_que_muda_desatualiza():
         for k, v in velho.items():
             setattr(b, k, v)
     assert il.situacao(g.e, x).nome == il.NO_3D
+
+
+def test_no_quase_simetrico_segue_na_ligacao():
+    """45/−45 que passa a cerca de 46/−45: a maior das inclinações vira a de baixo, e a ligação continua valendo, com o mesmo detalhe no 3D."""
+    g = com_pilar()
+    x = aprovada(g, lj.nova(leitura(g), [no_da_altura(g, 1.2)]))
+    importar(g)
+    antes = lp.lugares(g.e)
+    b = next(b for b in g.e.barras_metalicas if b.id == x.lugares[0].pecas[2])
+    ponta = "fim" if math.dist(b.inicio, next(q for q in antes if q.pecas == tuple(x.lugares[0].pecas)).ponto) < 0.01 else "inicio"
+    livre = copy.deepcopy(g.e)
+    livre.ligacoes_projeto.clear()
+    for e in (livre, g.e):
+        q = next(q for q in e.barras_metalicas if q.id == b.id)
+        setattr(q, ponta, tuple(np.array(getattr(q, ponta)) - (0.0, 0.0, 0.02)))
+    assert tuple(x.lugares[0].pecas) not in {q.pecas for q in lp.lugares(livre)}          # sem a ligação, o nó seria lido no outro sentido
+    x = next(y for y in g.e.ligacoes_projeto if y.id == x.id)
+    [agora] = [q for q in lp.lugares(g.e) if q.pecas == tuple(x.lugares[0].pecas)]
+    do_antes = next(q for q in antes if q.pecas == agora.pecas)
+    assert [(q.vira, q.atras) for q in agora.barras] == [(q.vira, q.atras) for q in do_antes.barras]
+    assert agora.barras[1].angulo == pytest.approx(-45.94, abs=0.1) and eixos_do_no(g, agora)
+    assert il.situacao(g.e, x).nome != il.DESATUALIZADA, il.situacao(g.e, x)
+    importar(g)
+    assert il.situacao(g.e, next(y for y in g.e.ligacoes_projeto if y.id == x.id)).nome == il.NO_3D
+    assert not any(set(q.pecas) == set(agora.pecas) and q.pecas != agora.pecas for q in lp.lugares(g.e))
+
+
+def test_angulos_a_menos_de_um_grau_ficam_na_mesma_ligacao():
+    """45,4° e 45,6° arredondam para graus diferentes, mas são o mesmo nó (D-3267)."""
+    a = lp.Lugar(("P", "1", "2"), lgp.TRELICA, (0, 0, 0), (L2, W15), barras=(lp.BarraDoNo(L2, 45.4), lp.BarraDoNo(L2, -45.0, True, True)), apoio=lt.ALMA)
+    com = lambda ang, **k: replace(a, pecas=("P", "3", "4"), barras=(lp.BarraDoNo(L2, ang, **k), a.barras[1]))  # noqa: E731
+    assert lp.mesmas_barras(a, com(45.6)) and not lp.mesmas_barras(a, com(46.6)) and not lp.mesmas_barras(a, com(45.4, vira=True))
+
+
+@pytest.mark.parametrize("dx", [0.0, 0.0005, 0.01, 0.10, 0.30])
+@pytest.mark.parametrize("perfil,angulo", [(L2, 0.0), (L2, math.pi / 2), (U6, math.pi / 2)])
+def test_montante_com_chapa_numa_ponta_so_nao_gira(perfil, angulo, dx):
+    """O montante entre dois banzos horizontais, a prumo ou quase, com só o nó de baixo no 3D: a aba ou a alma continua encostada na chapa, e a barra segue
+    paralela à lançada."""
+    g = galpao()
+    g.e.pilares.clear()
+    for p in g.e.pavimentos:
+        p.vigas.clear()
+    g.e.barras_metalicas += [bm.BarraMetalica("BI", inicio=(17, 3, 8), fim=(23, 3, 8), perfil="W 310 × 38,7"), bm.BarraMetalica("BS", inicio=(17, 3, 9.5), fim=(23, 3, 9.5), perfil="W 310 × 38,7"),
+                             bm.BarraMetalica("M", inicio=(20, 3, 8), fim=(20 + dx, 3, 9.5), perfil=perfil, angulo=angulo)]
+    m = g.e.barras_metalicas[-1]
+    if dx and perfil == U6:
+        m.angulo = 0.0                                       # fora do prumo a largura já fica perpendicular ao plano da treliça
+    [antes] = pa.prismas(g.e, {m.id})
+    lida = lj.Leitura(g.projeto, g.e, lp.lugares(g.e), None)
+    x = aprovada(g, lj.nova(lida, [next(q for q in nos(g) if q.ponto[2] == pytest.approx(8.0))]))
+    importar(g)
+    assert il.situacao(g.e, next(y for y in g.e.ligacoes_projeto if y.id == x.id)).nome == il.NO_3D
+    [q] = pa.prismas(g.e, {m.id})
+    assert all(math.degrees(math.acos(min(1.0, antes.R[:, k] @ q.R[:, k]))) < 0.01 for k in range(3))
+    # a chapa de 8 mm está no plano y = 3 m: a barra encosta numa face dela, a 4 mm, e não a atravessa
+    [chapa] = g.e.chapas_metalicas
+    ys = [1000 * (v[1] - 3.0) for f in q.faces for v in f if v[2] < 8.75]
+    assert chapa.espessura == 8.0 and (min(ys) == pytest.approx(4.0, abs=0.01) or max(ys) == pytest.approx(-4.0, abs=0.01)), (min(ys), max(ys))
+
+
+def test_montante_com_a_outra_ponta_presa_inclina_sem_girar():
+    """Com a outra ponta cortada por outra ligação, ela segue na linha lançada: a barra se inclina, mas a seção não roda em torno do eixo."""
+    from estructo.geometria.solidos_metalicos import trechos_da_barra
+    b = bm.BarraMetalica("M", inicio=(0, 0, 0), fim=(0, 0, 1.5), perfil=U6, angulo=0.3)
+    x = lgm.NoPerfil(cortes=[((0, 0, 1.4), (0, 0, 1.5), (0, 0, 1))], desvios={0: (0.01, 0.03, 0.0)})
+    [t] = trechos_da_barra(b, x)
+    antes, agora = (np.array(bm.eixos_locais(p, q, a)) for p, q, a in ((b.inicio, b.fim, b.angulo), (t.a, t.b, b.angulo + t.giro)))
+    inclina = math.degrees(math.atan(math.hypot(0.01, 0.03) / 1.5))
+    assert t.a == pytest.approx((0.01, 0.03, 0.0)) and all(math.degrees(math.acos(p @ q)) <= inclina + 0.01 for p, q in zip(antes, agora))
 
 
 def test_outra_chapa_no_mesmo_no_nao_fica_por_baixo():

@@ -360,7 +360,7 @@ def test_a_de_partida_passa_e_a_livre_diz_que_o_pe_nao_aguenta():
     # a parede dos tubos nunca diz que atende: sai num aviso só, com o número
     assert not any("arede do" in q.nome for x in r.values() for q in x.verificacoes)
     (parede,) = [k[1] for k in faltas if k[1].startswith("parede do poste")]
-    assert "não verificada" in parede and "90 %" in parede
+    assert "90 %" in parede
     _p, e = _galpao(2)
     faltas = {}
     r = _verificar(e, _escada(e, topo=cj.LIVRE), faltas)

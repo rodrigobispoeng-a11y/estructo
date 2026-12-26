@@ -87,6 +87,10 @@ class QuadroVista(QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
+        from estructo_ui.vista_trabalho.alcas import Editor   # aqui: `alcas` usa as canetas deste módulo
+        self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
+        self.ultimo_clique = None
+        self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -138,6 +142,8 @@ class QuadroVista(QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
+        if self.editor.apertar(ev):
+            return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
         elif ev.button() == Qt.MouseButton.RightButton:
@@ -148,6 +154,7 @@ class QuadroVista(QWidget):
         elif ev.button() == Qt.MouseButton.LeftButton:
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta in ESCOLHEM:
+                self.ultimo_clique = ev.position()
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
@@ -160,9 +167,13 @@ class QuadroVista(QWidget):
             self._centro = (self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala)
             self.update()
             return
+        if self.editor.mover(ev):
+            return
         self.apontar(ev.position(), ev.modifiers())
 
     def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
+        if self.editor.soltar(ev):
+            return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
 
@@ -250,6 +261,10 @@ class QuadroVista(QWidget):
         self._pecas(p)
         self._previa(p)
         self._traco(p)
+        self.editor.pintar(p)
+        if self.ordem:
+            from estructo_ui.vista_trabalho.ligar import pintar_ordem
+            pintar_ordem(self, p, self.editor.na_tela)
         self._eixos_da_vista(p)
         p.end()
 
@@ -305,7 +320,7 @@ class QuadroVista(QWidget):
                     p.drawLine(self.na_tela(x.a), self.na_tela(x.b))
         nomes = []
         for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.tipo in av.DETALHES, x.peca.id in self.selecao, x.situacao == "cruza")):
-            if x.situacao == "fora":
+            if x.situacao == "fora" or x.peca.id in self.editor.esconde:
                 continue
             escolhida = x.peca.id in self.selecao
             cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else self.cores.get(x.peca.id) or (

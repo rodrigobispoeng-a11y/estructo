@@ -77,14 +77,15 @@ def parafuso(f: _Folha, p, n, compr: float, d: float = 5.5) -> None:
         f.reta(N_FURO, q(-d / 2, -4.0 * k - 1), q(d / 2, -4.0 * k + 1))
 
 
-def quebra(f: _Folha, a, b) -> None:
-    """A linha de interrupção de a até b (mm da peça), que passa 2 mm de papel de cada lado."""
+def quebra(f: _Folha, a, b) -> tuple:
+    """A linha de interrupção de a até b (mm da peça), que passa 2 mm de papel de cada lado. Devolve as pontas dela, em m da folha."""
     a, b = np.array(f.p(a)), np.array(f.p(b))
     d = (b - a) / max(float(np.linalg.norm(b - a)), 1e-9)
     n, m = np.array([-d[1], d[0]]), (a + b) / 2
     z = min(1.2 * f.mm, 0.25 * float(np.linalg.norm(b - a)) + 0.4 * f.mm)
     pontos = [a - 2.0 * f.mm * d, m - z * d, m - 0.4 * z * d + z * n, m + 0.4 * z * d - z * n, m + z * d, b + 2.0 * f.mm * d]
     f.prim(N_QUADRO, "Polilinha", [tuple(map(float, q)) for q in pontos])
+    return tuple(map(float, pontos[0])), tuple(map(float, pontos[-1]))
 
 
 def quebras(f: _Folha, ls, meia, mapa) -> list:
@@ -105,8 +106,7 @@ def quebras(f: _Folha, ls, meia, mapa) -> list:
         for a, b in trechos:
             if b - a > 5.0:                                  # numa chapa fina a linha da interrupção vira um borrão
                 pontas = [mapa((valor, v) if eixo == 0 else (v, valor)) for v in (a, b)]
-                quebra(f, *pontas)
-                feitas.append([f.p(q) for q in pontas])
+                feitas.append(quebra(f, *pontas))
     return feitas
 
 

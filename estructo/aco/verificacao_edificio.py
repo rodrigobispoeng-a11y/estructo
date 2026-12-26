@@ -789,7 +789,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b) if alem is None else _cb(alem[0], alem[1][c], a, b))
+                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b) if alem is None else 1.0 if alem[1] is None else _cb(alem[0], alem[1][c], a, b))
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
                     # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
@@ -1366,14 +1366,14 @@ class Verificador:
         return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
 
     def _alem(self, p: _Peca, x: np.ndarray, mx: np.ndarray):
-        """AS.9n: o diagrama de Mx da peça com o do trecho comum da outra água. Sem as mesmas combinações nas duas, o momento da ponta se repete."""
+        """AS.9n: o diagrama de Mx da peça com o do trecho comum da outra água. Sem as mesmas combinações nas duas, não há Cb."""
         if not p.segue:
             return None
         for ponta, (outra, dela, quanto) in p.segue.items():
             j = next(j for j, q in enumerate(self.pecas) if q is outra)
             xo, mo = self._estacoes[j][1], self._esforcos(j)[..., 4]
             if len(mo) != len(mx):
-                continue
+                return x, None
             longe = xo if dela == 0 else outra.L - xo
             usa = np.flatnonzero((longe <= quanto + 1e-9) & (longe > 1e-6))
             usa = usa[np.argsort(longe[usa])]

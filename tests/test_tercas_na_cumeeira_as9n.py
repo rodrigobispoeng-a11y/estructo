@@ -246,10 +246,10 @@ def test_trecho_comum_e_verificado_nas_duas_aguas():
     O Cb sai do diagrama das duas, e desenhar a segunda água do beiral para o alto não muda nada."""
     from estructo.aco import verificacao_edificio as ve
 
-    def lido(ao_contrario, perfis):
+    def lido(ao_contrario, perfis, giro=0.0):
         p, e, base = _vigas((0.0, H), (6.5, H + 0.65), (12.0, H))
         for k, b in enumerate(e.barras_metalicas):
-            b.perfil = perfis[k % 2]
+            b.perfil, b.angulo = perfis[k % 2], giro * (k % 2)
             if ao_contrario and k % 2:
                 b.inicio, b.fim = b.fim, b.inicio
         _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=1.6, permanente=0.5, variavel=1.0)
@@ -257,11 +257,12 @@ def test_trecho_comum_e_verificado_nas_duas_aguas():
         _por(e, cj.COBERTURA, base=base, paineis=1)
         return {x.nome: x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
 
-    um, outro = (lido(x, ("W 360 × 91,0", "HP 250 × 62,0")) for x in (False, True))
+    um, outro, girada = (lido(x, ("W 360 × 91,0", "HP 250 × 62,0"), giro) for x, giro in ((False, 0.0), (True, 0.0), (False, math.pi)))
     comum = math.hypot(6.5, 0.65) + math.hypot(5.5, 0.65)
     for nome in ("B3", "B4"):
         assert um[nome].destravado == pytest.approx(comum, abs=1e-3) and um[nome].flambagem[1] == pytest.approx(comum, abs=1e-3)
         assert outro[nome].aproveitamento == pytest.approx(um[nome].aproveitamento, rel=1e-3)
+        assert girada[nome].aproveitamento == pytest.approx(um[nome].aproveitamento, rel=1e-3)
     assert um["B4"].aproveitamento > 1.0 > um["B3"].aproveitamento
     # os momentos das duas águas nos quartos do trecho dão Cb 1,20 (o da ponta repetido daria 1,05 e 107,7 kN·m); na FLT o resistente cresce com ele
     flexao = next(v for v in um["B4"].verificacoes if "Mx" in v.nome)

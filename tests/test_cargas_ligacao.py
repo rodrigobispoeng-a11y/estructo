@@ -30,23 +30,27 @@ def _ponta(c: cg.Carga) -> np.ndarray:
 @pytest.mark.parametrize("tipo", (lt.TOPO, lt.BASE))
 @pytest.mark.parametrize("k", range(6))
 @pytest.mark.parametrize("sinal", (1.0, -1.0))
-def test_seta_e_arco_tem_o_sentido_da_forca_que_a_analise_aplica(tipo, k, sinal):
+@pytest.mark.parametrize("parcela", (1.0, 0.2, 0.02))
+def test_seta_e_arco_tem_o_sentido_da_forca_que_a_analise_aplica(tipo, k, sinal, parcela):
     e = np.zeros(6)
     e[k] = 10.0 * sinal
     g, _, areas, malha, _ = _ligacao(tipo, e)
     x = next(x for x in g.extremos if not x.preso)
     f = lm._cargas(g, malha, areas, x, e).reshape(-1, 6)[:, :3]
-    (c,) = cg.cargas(g, malha.nos, "ELU 1")
+    (c,) = cg.cargas(g, malha.nos, "ELU 1", parcela)
     centros = c.p.reshape(-1, cg.LADOS, 3).mean(axis=1)
     if k < 3:
         aplicada, desenhada = f.sum(axis=0), _ponta(c) - centros[0]
+        assert np.all(np.diff(centros, axis=0) @ desenhada >= -1e-12)                        # o corpo não volta para trás do começo
     else:                                                   # o giro das forças em torno do ponto dado, e o do arco em torno do centro dele
         aplicada = np.cross(malha.nos - np.asarray(x.aplicacao, float), f).sum(axis=0)
         meio = centros.mean(axis=0)
-        desenhada = np.cross(centros[:-1] - meio, np.diff(centros, axis=0)).sum(axis=0)
+        desenhada = np.cross(centros[:-1] - meio, np.diff(centros, axis=0))
+        assert np.all(desenhada @ aplicada >= -1e-12)                                        # cada trecho, e não só a soma
+        desenhada = desenhada.sum(axis=0)
     unitario = lambda v: v / np.linalg.norm(v)  # noqa: E731
     assert unitario(desenhada) == pytest.approx(unitario(aplicada), abs=1e-6)
-    assert c.esforco == cg.ESFORCOS[k] and c.valor == pytest.approx(10.0 * sinal)
+    assert c.esforco == cg.ESFORCOS[k] and c.valor == pytest.approx(10.0 * sinal * parcela)
 
 
 def test_cortantes_e_fletores_no_ponto_dado_e_normal_e_torsor_na_ponta_da_barra():
@@ -98,6 +102,29 @@ def test_modelagem_mostra_o_caso_da_linha_escolhida_e_a_caixa_esconde(calc):
     assert _rotulos(calc) == ["N = -3,50 tf"] and calc.vista._titulo_cargas.GetInput() == "Cargas do caso ELU 2"
     calc.ver_cargas.setChecked(False)
     assert not _rotulos(calc) and calc.vista.cargas == [] and not calc.vista._titulo_cargas.GetVisibility()
+
+
+def test_tirar_um_caso_com_erro_na_tabela_nao_mostra_o_que_saiu(calc):
+    for _ in range(2):
+        calc.acrescentar_caso()
+    calc.casos.item(1, 1).setText("5")
+    calc.atualizar_previa()
+    calc.casos.item(2, 1).setText("abc")
+    calc.casos.setCurrentCell(0, 0)
+    calc.tirar_caso()
+    calc.casos.setCurrentCell(0, 0)
+    assert not calc.atualizar_previa()
+    assert calc.vista._titulo_cargas.GetInput() == "Cargas do caso ELU 2" and _rotulos(calc) == ["N = 5,00 tf"]
+
+
+def test_trocar_o_lado_mantem_o_caso_a_vista(calc):
+    calc.dois_lados.setChecked(True)
+    calc.acrescentar_caso()
+    calc.casos.item(1, 1).setText("5")
+    calc.casos.setCurrentCell(1, 1)
+    calc.trocar_lado(True)
+    calc.atualizar_previa()
+    assert calc.casos.currentRow() == 1 and calc.vista._titulo_cargas.GetInput() == "Cargas do caso ELU 2"
 
 
 def test_vigas_dos_dois_lados_e_barras_da_trelica_tem_cada_uma_as_suas(calc):

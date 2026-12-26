@@ -606,7 +606,8 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _mostrar_cargas(self, c: lm.ResultadoCaso | None, parcela: float, u: np.ndarray | None, escala: float, cabem: bool) -> None:
         """Na modelagem, as do caso da linha escolhida na tabela de esforços; na verificação, as do caso à vista, com a parcela da carga."""
         g, nos, *_ = self._malha
-        caso = c.caso if c is not None else g.casos[min(max(self.casos.currentRow(), 0), len(g.casos) - 1)]
+        i = max(self.casos.currentRow(), 0)                                                 # pelo nome: a malha pode ser de antes da última mudança
+        caso = c.caso if c is not None else self._texto(self.casos, i, 0) or f"ELU {i + 1}"
         medida = float((nos.max(axis=0) - nos.min(axis=0)).max())
         if g.base is not None:                                                              # o bloco é maior que o pedaço de pilar
             medida = max(medida, (g.base.altura + g.base.argamassa) / 1000)
@@ -1204,10 +1205,13 @@ class CalculadoraLigacaoMetalica(QWidget):
     def escrever_casos(self, casos: dict) -> None:
         """Os casos, em kN e kN·m."""
         antes, self._preenchendo = self._preenchendo, True
+        linha = self.casos.currentRow()
         self.casos.setRowCount(0)
         for nome, v in casos.items():
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
                                        for e, x in zip(ESFORCOS, v)], v)
+        if 0 <= linha < self.casos.rowCount():                                              # o caso à vista no 3D continua o mesmo
+            self.casos.setCurrentCell(linha, 0)
         self._preenchendo = antes
 
     def casos_dos_lados(self) -> tuple[dict, dict]:

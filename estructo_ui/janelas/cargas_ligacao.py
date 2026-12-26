@@ -46,6 +46,7 @@ def _seta(de: np.ndarray, para: np.ndarray, r: float) -> tuple[np.ndarray, np.nd
     eixo = (para - de) / np.linalg.norm(para - de)
     a = np.cross(eixo, np.eye(3)[int(np.argmin(np.abs(eixo)))])
     a /= np.linalg.norm(a)
+    r = min(r, 0.075 * float(np.linalg.norm(para - de)))    # com pouca carga a ponta encolhe junto e não passa da metade da seta
     base = para - 6.5 * r * eixo
     c = np.array([de, de, base, base, para])
     return _tubo(c, np.array([0, r, r, 2.4 * r, 0]), np.tile(a, (5, 1)), np.tile(np.cross(eixo, a), (5, 1)))
@@ -53,6 +54,7 @@ def _seta(de: np.ndarray, para: np.ndarray, r: float) -> tuple[np.ndarray, np.nd
 
 def _arco(centro: np.ndarray, w: np.ndarray, meio: np.ndarray, raio: float, r: float) -> tuple[np.ndarray, np.ndarray]:
     """Gira em torno de `w` pela mão direita, com o meio do arco na direção `meio`."""
+    r = min(r, raio / 6.5)                                  # a ponta não passa de 1 rad: maior, o corpo giraria ao contrário
     lado, ponta = np.cross(w, meio), 6.5 * r / raio
     t = np.linspace(-VOLTA / 2, VOLTA / 2 - ponta, 40)
     t = np.concatenate([t[:1], t, t[-1:], [VOLTA / 2]])

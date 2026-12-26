@@ -111,7 +111,8 @@ class Grupo:
         solto = M @ v[:, ~firme]                     # em volta de um cordão só, quem resiste é a seção da garganta: W = L·a²/6
         extra = 6 * np.linalg.norm(solto, axis=1) / (self.comprimento * garganta)
         modulo = np.linalg.norm(f, axis=2, keepdims=True)
-        return f * (1 + np.where(modulo > 1e-9, extra[:, None, None] / np.maximum(modulo, 1e-9), 0.0))
+        normais = np.repeat([c.normal for c in self.cordoes], 2, axis=0)            # sem força nenhuma, a flexão da garganta puxa pela normal
+        return np.where(modulo > 1e-9, f * (1 + extra[:, None, None] / np.maximum(modulo, 1e-9)), extra[:, None, None] * normais[None])
 
 
 # --- o contato ----------------------------------------------------------------------------------------------------------

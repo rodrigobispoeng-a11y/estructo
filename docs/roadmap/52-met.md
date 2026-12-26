@@ -58,6 +58,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.13c Animação da ligação de zero à carga que ela leva, e do modo de flambagem, com gravação em GIF
 - [ ] MET.13d Cortes e enrijecedores livres na calculadora
 - [x] MET.13e Cargas do caso em 3D na seção de corte de cada barra: normal, cortantes, fletores e torsor, na modelagem, na verificação, na animação e no memorial
+- [x] MET.13f Mudar a carga clicando na seta, no arco ou no valor, no 3D da ligação, e reação nas barras presas depois de calcular
 - [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
 - [x] MET.14b Placa de base com chumbadores sobre bloco de concreto: pressão no concreto e cortante por atrito, arruelas soldadas ou placa de
   cisalhamento (D-3056)
@@ -177,7 +178,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2e IFC exportado do Advance Steel: perfis extrudados com cortes e aberturas, marca do campo `Reference`, e leitura em menos de um minuto (D-3974 a D-3976)
 - [x] AS.2f Edifício lido do IFC: pilar no nível em que nasce, com o apoio dele, viga inclinada com as duas alturas e nome dos pavimentos do arquivo (D-3977 e D-3978)
 - [x] AS.2g Treliças, terças, U e cantoneiras do IFC no 3D do programa (D-3979)
-- [ ] AS.2h Ler certo o IFC com o eixo da seção não perpendicular ao da peça (`leitura_aco_ifc._corpos`)
+- [x] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
 
 **H. Segunda entrega**
 

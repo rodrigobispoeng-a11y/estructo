@@ -3,6 +3,7 @@
 Oráculo: a prancha de consolos de uma obra processada na referência, com consolos de 20 × 34 cm e 25 cm de comprimento nas duas faces, cobrimento de
 2,5 cm e laço ø10. Pilar de 20, 30 e 40 cm: tirante reto C = 65, 75 e 85; laço de 65, 75 e 85 por 15, C = 198, 218 e 238. Nos três, duas barras
 soldadas C = 15, quatro estribos ø6,3 C = 100 (13 × 29) e quatro construtivas ø6,3 C = 66 (37 + 29)."""
+import math
 from dataclasses import replace
 
 import pytest
@@ -10,11 +11,14 @@ import pytest
 from estructo.aplicacoes import consolo_desenho as cd
 from estructo.aplicacoes import consolos_do_modelo as cm
 from estructo.colisao import colocacao as co
+from estructo.colisao import consolo_no_pilar as cnp
 from estructo.colisao import propostas as pr
 from estructo.concreto import consolo as cc
+from estructo.modelo import pecas_pre_moldadas as pc
 from tests.test_consolo_global_p12e1c2 import pre_moldado_continuo
 from tests.test_consolo_no_pilar_3d_pre13f import _peca
 
+JUNTAR = cm._juntar_opostos
 DOIS_VAOS = ((0, 0), (1, 180), (1, 0), (2, 180))
 
 
@@ -51,6 +55,58 @@ def test_os_dois_ficam_com_a_armadura_do_mais_carregado(monkeypatch):
     _c1, c2, c3, c4 = cm.calcular(p, e, {})
     assert (c2.reacao, c3.reacao) == (280.0, 60.0)
     assert c2.dados.fg == c3.dados.fg == pytest.approx(200.0) and c2.resultado.as_tir == c3.resultado.as_tir > c4.resultado.as_tir
+
+
+def test_cada_pino_com_a_forca_do_seu_consolo(monkeypatch):
+    """420 e 210 kN de cálculo, Fk = 300 e 150 kN: Hd = 1,2 · 1,4 · 0,165 · Fk = 83,16 e 41,58 kN, embora a armadura seja a mesma. O resultado do
+    pino e os avisos são os do consolo sozinho."""
+    monkeypatch.setattr(cm, "_juntar_opostos", lambda *_: None)
+    lidos = []
+    for juntar in (False, True):
+        cargas = iter((420.0, 420.0, 210.0, 210.0))
+        monkeypatch.setattr(cm, "reacao_na_barra_rigida", lambda *_, c=cargas: next(c))
+        if juntar:
+            monkeypatch.setattr(cm, "_juntar_opostos", JUNTAR)
+        p, e = pre_moldado_continuo((0.0, 8.0, 12.0), 12.0, DOIS_VAOS)
+        lidos.append(cm.calcular(p, e, {})[1:3])
+    sozinhos, juntos = lidos
+    assert juntos[0].par is juntos[1]
+    for a, b in zip(sozinhos, juntos):
+        assert a.resultado.pino == b.resultado.pino and [t for t in a.resultado.avisos if t[:4] == "Pino"] == [t for t in b.resultado.avisos if t[:4] == "Pino"]
+    assert sozinhos[0].resultado.hd == pytest.approx(83.16) and sozinhos[1].resultado.hd == pytest.approx(41.58)
+    assert juntos[0].resultado.pino != juntos[1].resultado.pino
+
+
+def test_pilar_moldado_no_local_nao_junta():
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, DOIS_VAOS)
+    e.pilares[1].moldada_no_local = True
+    itens = [x for x in cm.calcular(p, e, {}) if x.dados is not None]
+    assert itens and not any(x.par or x.dados.oposto for x in itens)
+
+
+def test_faces_com_vao_entre_elas_nao_juntam():
+    """Na seção em U a profundidade de concreto atrás da face (40 cm) não chega à outra face, a 1,60 m."""
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, DOIS_VAOS)
+    _c1, c2, c3, _c4 = itens = cm.calcular(p, e, {})
+    for x in (c2, c3):
+        x.par, x.dados = None, replace(x.dados, oposto=False, pilar=0.20)
+    cm._juntar_opostos(e, itens)
+    assert c2.par is None is c3.par
+
+
+def test_dois_pares_na_mesma_altura():
+    """Dois consolos em cada face: cada um divide o tirante com o que está de frente para ele."""
+    base = dict(b=0.20, comprimento=0.25, h_ponta=0.34, h_misula=0.0, a=0.14, pilar=0.40, cobrimento=0.025, fck=40.0, fg=100.0, fq=0.0, hq=0.0, almofada=None)
+    lista, armados = [], {}
+    for k, (graus, lado) in enumerate(((0, 0.15), (0, -0.15), (180, 0.15), (180, -0.15))):
+        lista.append((4.0, math.radians(graus), lado, 0.20, 0.25, 0.34, 0.0))
+        armados[f"id{k}"] = (f"C{k + 1}", cc.calcular(cc.DadosConsolo(f"C{k + 1}", **base, oposto=True)))
+    contorno = ((0, 0), (0.4, 0), (0.4, 0.6), (0, 0.6))
+    peca = pc.Peca(pc.PILAR, "x", "pav", "P1", (pc.TrechoPeca(0.0, 8.0, 0.0, 0.4, 0.0, 0.6, 0.24, contorno),),
+                   consolos=tuple(lista), nomes_consolos=("CS",) * 4, pinos=(None,) * 4, ids_consolos=tuple(armados))
+    feitos = {d["nome"]: d for d in cnp.dados(peca, armados)}
+    pares = {n: d["par"] for n, d in feitos.items() if "par" in d}
+    assert len(pares) == 2 and all(feitos[a]["origem"][1] == pytest.approx(feitos[b]["origem"][1]) for a, b in pares.items())
 
 
 @pytest.mark.parametrize("muda", ("altura", "lado", "pino"))

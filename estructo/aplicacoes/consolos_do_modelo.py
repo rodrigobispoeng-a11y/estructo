@@ -378,6 +378,10 @@ def _dimensionar(item: ConsoloCalculado, dados: cc.DadosConsolo) -> None:
     except ValueError as erro:
         item.motivo = str(erro)
         return
+    if dados.oposto:                                    # a armadura é a do mais carregado, mas cada pino segura a viga dele
+        dele = cc.calcular(replace(dados, fg=item.reacao / dados.gama_f))
+        item.resultado = replace(item.resultado, pino=dele.pino, avisos=(*(a for a in item.resultado.avisos if not a.startswith("Pino")),
+                                                                         *(a for a in dele.avisos if a.startswith("Pino"))))
     item.motivo = "; ".join(f"{v.nome}: {cc.texto(v.solicitante, 2)} contra {cc.texto(v.limite, 2)} {v.unidade}"
                             for v in item.resultado.verificacoes if not v.ok)
 
@@ -414,10 +418,13 @@ def _do_pino(d: cc.DadosConsolo) -> tuple | None:
 
 def _juntar_opostos(edificio, itens: list[ConsoloCalculado]) -> None:
     """D-3702: dois consolos de mesmas medidas, frente a frente no pilar e na mesma altura, têm o tirante e a costura de ponta a ponta, como na
-    referência. Os dois ficam com a armadura do mais carregado; o que não dimensiona segue sozinho, com o motivo dele."""
+    referência. Os dois ficam com a armadura do mais carregado; o que não dimensiona segue sozinho, com o motivo dele. O pilar moldado no local
+    não entra."""
+    from estructo.modelo.pre_moldado import fck_final_da_peca
     plantas = {p.id: p for p in edificio.pavimentos}
+    pre_moldados = {q.id for q in edificio.pilares if fck_final_da_peca(edificio, q, "Pilar") is not None}
     for k, x in enumerate(itens):
-        if x.par is not None or x.resultado is None or x.motivo:
+        if x.par is not None or x.resultado is None or x.motivo or x.consolo.hospedeiro_id not in pre_moldados:
             continue
         ox = cs.lugar(edificio, plantas[x.pavimento_id], x.consolo)
         for y in itens[k + 1:]:
@@ -430,8 +437,8 @@ def _juntar_opostos(edificio, itens: list[ConsoloCalculado]) -> None:
             oy = cs.lugar(edificio, plantas[y.pavimento_id], y.consolo)
             (ux, uy), (vx, vy) = ox.direcao, oy.direcao
             (xx, xy), (yx, yy) = ox.ponto(0.0), oy.ponto(0.0)
-            fora = abs((yx - xx) * -uy + (yy - xy) * ux)
-            if ux * vx + uy * vy > -0.9998 or fora > NO_EIXO:
+            fora, entre = abs((yx - xx) * -uy + (yy - xy) * ux), (xx - yx) * ux + (xy - yy) * uy
+            if ux * vx + uy * vy > -0.9998 or fora > NO_EIXO or abs(entre - a.pilar) > NO_EIXO:       # `entre`: as faces, que na seção vazada têm vão
                 continue
             fg = max(a.fg, b.fg)
             for q in (x, y):

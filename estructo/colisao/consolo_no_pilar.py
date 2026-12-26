@@ -39,7 +39,7 @@ def dados(peca, armados: dict) -> list[dict]:
         par = None
         if r.dados.oposto:
             em_frente = next((y for y in todos if y is not x and armados[y.id][1].dados.oposto and abs(y.base - x.base) < 1e-3
-                              and math.cos(y.direcao - x.direcao) < -0.9998), None)
+                              and math.cos(y.direcao - x.direcao) < -0.9998 and _de_frente(x, y)), None)
             if em_frente is None:
                 r = replace(r, dados=replace(r.dados, oposto=False))
             elif any(em_frente is y for y in passantes):
@@ -60,6 +60,12 @@ def dados(peca, armados: dict) -> list[dict]:
                       "contatos": sorted(sorted(ordem[i] for i in ij) for ij in contatos if all(i in ordem for i in ij)),
                       **({"par": par} if par is not None else {})})
     return saida
+
+
+def _de_frente(x, y) -> bool:
+    """Os meios das faces de dois `ConsoloNaPeca` opostos estão no mesmo eixo?"""
+    dx, dy = (sum(p[k] for p in y.face) / 2 - sum(p[k] for p in x.face) / 2 for k in (0, 1))
+    return abs(-dx * math.sin(x.direcao) + dy * math.cos(x.direcao)) <= 0.006
 
 
 def _peca(ident: str) -> str:

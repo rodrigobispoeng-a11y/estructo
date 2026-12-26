@@ -135,13 +135,24 @@ class Api:
                     raise
             time.sleep(self.PAUSA_LEITURA * (tentativa + 1))
 
+    PAGINAS_MAXIMAS = 10                                  # até 1.000 PRs abertos
+
     # leitura
     def sha_main(self) -> str:
         return self._req("GET", "/git/ref/heads/main")["object"]["sha"]
 
     def prs_abertos(self) -> list[dict]:
         # todos os abertos (10/12/2026): os empilhados (base = ramo de outro PR) entram no lote junto com a base
-        return self._req("GET", "/pulls?state=open&per_page=100")
+        # 26/12/2026: com mais de 100 PRs abertos, só a 1ª página (os 100 mais novos) era lida; o #2401 (pronto e
+        # prioridade, pré-teste verde) e a pilha dele ficaram na 2ª e o lote verde das 02h21 UTC não os mesclou
+        # («saiu da fila»). Lê página a página até uma vir incompleta.
+        prs: list[dict] = []
+        for pagina in range(1, self.PAGINAS_MAXIMAS + 1):
+            lote = self._req("GET", f"/pulls?state=open&per_page=100&page={pagina}")
+            prs.extend(lote)
+            if len(lote) < 100:
+                break
+        return prs
 
     def pr(self, numero: int) -> dict:
         return self._req("GET", f"/pulls/{numero}")

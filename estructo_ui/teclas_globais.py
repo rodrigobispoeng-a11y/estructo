@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 # comandos que não viram «último comando»: navegação, arquivo, desfazer e liga/desliga da interface (repetir com o
 # botão direito trocaria a etapa, o tema ou a área de trabalho por acidente)
-PREFIXOS_SEM_REPETIR = ("etapa.", "programa.", "projeto.", "janela.")
+PREFIXOS_SEM_REPETIR = ("etapa.", "programa.", "projeto.", "janela.", "ver.exibicao_")
 SEM_REPETIR = frozenset({"editar.desfazer", "editar.refazer", "editar.colar", "ver.tema", "ver.minimizar_ribbon",
                          "ver.area_maxima", "ver.plotagem", "ver.verificacao", "modelagem.capturas"})
 

@@ -81,7 +81,7 @@ class CartaoResultado(QFrame):
         pintar(self.mudou, lambda: f"color:{CORES.ambar};")
         coluna.addWidget(self.mudou)
         self._linhas: list[tuple[QLabel, QLabel, BarraUso]] = []      # reaproveitadas de uma seleção para a outra
-        self.resultado = None
+        self.resultado, self._modelo_mudou = None, False
         self.hide()
 
     def _linha(self, k: int):
@@ -97,9 +97,12 @@ class CartaoResultado(QFrame):
             self._linhas.append((rotulo, valor, barra))
         return self._linhas[k]
 
+    def repetir(self, outro: CartaoResultado) -> None:
+        self.mostrar(outro.resultado, outro._modelo_mudou)
+
     def mostrar(self, resultado, modelo_mudou: bool = False) -> None:
         """`resultado`: `estructo.resultado_do_elemento.ResultadoElemento`, ou None (o cartão some)."""
-        self.resultado = resultado
+        self.resultado, self._modelo_mudou = resultado, modelo_mudou
         if resultado is None:
             self.hide()
             return

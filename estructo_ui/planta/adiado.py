@@ -292,7 +292,8 @@ class RedesenhoAdiadoMixin:
             return False
         entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
         if not entradas or self.pavimento_ativo is None \
-                or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas):
+                or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas) \
+                or not all(self._layer_visivel(e.id, e.tipo) for e in entradas):      # IU.LM1
             return False
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS and not self._so_apoios(e)]

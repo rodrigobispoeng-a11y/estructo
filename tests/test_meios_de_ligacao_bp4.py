@@ -310,6 +310,8 @@ def test_copiar_criar_e_apagar_na_central(qapp, tmp_path, monkeypatch):
 def test_celula_que_nao_e_numero_diz_qual(qapp):
     j = JanelaMeio(PARABOLT, "x", lambda m: "")
     assert j.meio() == PARABOLT and j.salvar.isEnabled()
+    grande = replace(PARABOLT, medidas=((*PARABOLT.medidas[0][:7], 1250.0, *PARABOLT.medidas[0][8:]),))        # sem ponto de milhar na célula
+    assert JanelaMeio(grande, "x", lambda m: "").meio() == grande
     j.tabela.item(3, 1).setText("oitenta")
     assert "oitenta" in j.motivo.text() and "NRk,s" in j.motivo.text() and not j.salvar.isEnabled()
 

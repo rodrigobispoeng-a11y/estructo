@@ -2,8 +2,8 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i) e os de
-`CONTRAVENTOS` (MET.14j);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
+`CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from capturar_pre11d import png
 from PySide6.QtWidgets import QApplication
 
 from estructo.aco import ancoragem as anc
+from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
@@ -38,7 +39,7 @@ BANZOS = {lt.TRELICA: "W 250 × 73,0", "trelica_l": 'L 3" × 5/16"', "trelica_u"
 ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 
-APOIOS = {f"{t}_{a}": (t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t != lt.TRELICA}       # MET.14f
+APOIOS = {f"{t}_{a}": (t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t not in (lt.TRELICA, lt.ASSENTO, lt.SOBRE)}       # MET.14f
 UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA)}
 PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": po.INCLINADO, "misula": po.SOLDADA, "diagonal": 9.5, "enrijecedor_viga": 8.0}),
             "joelho_nervura": (lt.JOELHO, {"nervura": 8.0}), "joelho_deitada": (lt.JOELHO, {"chapa": po.HORIZONTAL}),
@@ -54,6 +55,20 @@ MESAS = {"mesas_parafusadas": (ms.PARAFUSADAS, False, 0), "mesas_soldadas": (ms.
 
 CONTRAVENTOS = {"contra_simples": (lt.CHAPA_SIMPLES, lt.MESA), "contra_topo": (lt.TOPO, lt.MESA), "contra_redonda": (lt.CHAPA_SIMPLES, lt.MESA), "contra_alma": (lt.CHAPA_SIMPLES, lt.ALMA),
                 "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO)}       # MET.14j
+
+
+ASSENTOS = {"assento_cantoneira": (lt.MESA, {}), "assento_soldada": (lt.MESA, {"soldada": True, "trava": ass.SOLDADA}), "assento_alma": (lt.ALMA, {}),
+            "assento_console": (lt.MESA, {"como": ass.CONSOLE, "enrijecedor": 1.0}), "assento_console_i": (lt.MESA, {"como": ass.CONSOLE, "mesa_baixo": 1.0, "nervuras": 2}),
+            "assento_chapa": (lt.ALMA, {"como": ass.CHAPA, "nas_mesas": True}), "sobre_topo": (lt.NO_TOPO, {"enrijecedor": 1.0}),
+            "sobre_topo_girado": (lt.NO_TOPO, {"girado": True, "segue": False, "enrijecedor": 1.0}), "sobre_viga": (lt.NA_MESA_DA_VIGA, {"calco": True})}        # MET.14k
+
+
+def assento(qual: str) -> lt.Parametros:
+    apoio, escolhas = ASSENTOS[qual]
+    tipo = lt.SOBRE if qual.startswith("sobre") else lt.ASSENTO
+    p = lt.sugerir(tipo, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), ACO) if apoio == lt.NA_MESA_DA_VIGA else PILAR, apoio=apoio, assento=ass.Assento(**escolhas))
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0) + ((0.0, -60.0, 0.0) if tipo == lt.SOBRE and p.assento.segue else ())}
+    return p
 
 
 def contravento(qual: str) -> lt.Parametros:
@@ -88,6 +103,8 @@ def variavel(qual: str) -> lt.Parametros:
 def parametros(tipo: str) -> lt.Parametros:
     if tipo in CONTRAVENTOS:
         return contravento(tipo)
+    if tipo in ASSENTOS:
+        return assento(tipo)
     if tipo.startswith("variavel_"):
         return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro
@@ -139,7 +156,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO)), *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

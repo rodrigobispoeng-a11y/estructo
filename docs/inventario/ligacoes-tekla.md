@@ -57,9 +57,12 @@ Emendas: Turnbuckle connection (126) · Contraventamento: Simple bolt connection
 
 Três arranjos: chapa de nó soldada no canto, com cantoneira, U ou barra redonda; cruzamento do X com chapa no meio ou com um parafuso; barra redonda com chapa de ponta e esticador. Ficam de fora a chapa que contorna o pilar (58), as nervuras na chapa (165) e a cantoneira entre a chapa e o pilar (opção do 57).
 
-## MET.14k Apoio por assento
+## MET.14k Apoio por assento (feito em 26/12/2026)
 
 Chapa de topo: Seating cap plate (2), Bolted cap plate (27), Stiffened end plate (27), Stub connection (119), HQ End plate (97) · Assento: Bearing plate (7), Stiffener seating (12), Stub (28), Seating (30), Seating with nail (36), Seating cap (37), Seating (39), U.S. Seat connection (72), U.S. Seat connection 2 (73), U.S. Seat connection 3 (74), U.S. Seat connection 4 (75), Angle profile box (170), Stub plate (1013), Angle profile box (1040), U.S. Seat detail (1048), U.S. Seat detail 2 (1049).
+
+Quatro arranjos: cantoneira de assento, console de chapas (com nervuras ou em I), chapa grossa soldada e viga por cima do pilar ou de outra viga, com calço. Ficam para o MET.14k2: duas vigas na mesma tampa (39), viga inclinada (37), assento
+inclinado (74, 75) e em T (1049), grampos (36), o perfil HQ do 97 e dois perfis lado a lado (28). O Stub connection (119) é a emenda com chapa de topo, já calculada.
 
 ## MET.14l Emendas de pilar, cantoneira e viga caixão
 

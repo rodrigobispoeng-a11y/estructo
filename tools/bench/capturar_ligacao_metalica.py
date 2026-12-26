@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i) e os contraventamentos (MET.14j).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j) e a viga em assento ou por cima do apoio (MET.14k).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|assento|gif_assento. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -18,16 +18,34 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_assento as ass  # noqa: E402
 from estructo.aco import ligacao_contravento as cv  # noqa: E402
 from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_assento as ca  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_contravento as cx  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_mesas as cm  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
 from estructo_ui.tema import qt as tema  # noqa: E402
+
+
+ASSENTOS = (("cantoneira", ca.ASSENTO, cj.VON_MISES), ("console", ca.ASSENTO, cj.VON_MISES), ("console-i", ca.ASSENTO, ""), ("chapa", ca.ASSENTO, ""), ("topo", ca.PASSAGEM, cj.VON_MISES),
+            ("sobre-viga", ca.PASSAGEM, cj.VON_MISES))      # nome, item aberto na árvore e a vista do resultado
+
+
+def montar_o_assento(c, nome: str) -> None:
+    """A ligação `nome` de `ASSENTOS`, pelas escolhas da tela."""
+    q, por = c.assento, lambda w, dado: w.setCurrentIndex(w.findData(dado))
+    por(c.tipo, lt.SOBRE if nome in ("topo", "sobre-viga") else lt.ASSENTO)
+    por(c.apoio, {"topo": lt.NO_TOPO, "sobre-viga": lt.NA_MESA_DA_VIGA}.get(nome, lt.MESA))
+    if c.tipo.currentData() == lt.ASSENTO:
+        por(q.como, {"cantoneira": ass.CANTONEIRA, "chapa": ass.CHAPA}.get(nome, ass.CONSOLE))
+        q.mesa_baixo.setValue(12.5 if nome == "console-i" else 0)
+    q.enrijecedor.setValue(0 if nome in ("cantoneira", "chapa") else 8)
+    c.sugerir()
 
 
 def main(saida: Path, qual: str) -> None:
@@ -140,6 +158,46 @@ def main(saida: Path, qual: str) -> None:
             c.ver(cj.VON_MISES)
             foto(f"met-14i-{nome}-verificacao")
         c.exportador.exportar_pdf(str(saida / "met-14i-memorial.pdf"))
+        os._exit(0)
+    if qual == "assento":                                   # MET.14k
+        for nome, item, vista in ASSENTOS:
+            c.modos.setCurrentIndex(0)
+            montar_o_assento(c, nome)
+            if not c.atualizar_previa():
+                raise SystemExit(f"{nome}: {c.erro.text()}")
+            c.escolher_item(item)
+            foto(f"met-14k-{nome}-modelagem")
+            if vista:
+                if not c.calcular():
+                    raise SystemExit(f"{nome}: {c.erro.text()}")
+                c.ver(vista)
+                foto(f"met-14k-{nome}-verificacao")
+                if nome == "cantoneira":
+                    c.exportador.exportar_pdf(str(saida / "met-14k-memorial.pdf"))
+        os._exit(0)
+    if qual == "gif_assento":
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+        for nome, legenda, item in (("cantoneira", "Viga apoiada em cantoneira de assento", ca.ASSENTO), ("console", "Console de chapas, com nervura", ca.ASSENTO),
+                                    ("console-i", "Console em perfil I", ca.ASSENTO), ("topo", "Viga por cima do pilar", ca.PASSAGEM), ("sobre-viga", "Viga por cima de outra viga", ca.PASSAGEM)):
+            montar_o_assento(c, nome)
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):                             # vai e volta, para a vista não se perder
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+        montar_o_assento(c, "cantoneira")
+        c.atualizar_previa()
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.REAL))
+        c._preparar_animacao()
+        for k in range(21):                                 # a carga sobe de zero à do caso
+            c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
+        gif.salvar(saida / "met-14k-assento.gif")
         os._exit(0)
     if qual == "gif_mesas":                                 # MET.14i: da escolha do modelo ao resultado, na janela inteira
         from tools.bench.gif_da_janela import Gif

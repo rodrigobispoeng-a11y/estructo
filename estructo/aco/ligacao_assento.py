@@ -1,0 +1,455 @@
+"""MET.14k: a viga apoiada em assento no pilar (cantoneira, console ou chapa grossa) e a viga que passa por cima do apoio, no topo do pilar ou sobre outra viga.
+Sem Qt. Os eixos são os de `ligacao_tipos`: o meio da altura da viga fica em Z = 0 e a face de baixo dela, em −h/2 (D-3357 a D-3359).
+
+A viga só se apoia: a força passa por contato, e os parafusos a seguram no lugar. Os esforços valem no ponto de apoio de `apoio_x`, onde o momento de quem é
+biapoiado é nulo, e não na face do pilar."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacoes as lig
+from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca, Solda
+from estructo.aco.ligacao_tipos import X, Y, Z
+
+CANTONEIRA, CONSOLE, CHAPA = "cantoneira", "console", "chapa"
+COMO = {CANTONEIRA: "Cantoneira de assento", CONSOLE: "Console de chapas, com nervura", CHAPA: "Chapa grossa soldada no pilar"}
+SEM, PARAFUSADA, SOLDADA = "sem", "parafusada", "soldada"
+TRAVAS = {PARAFUSADA: "Cantoneira parafusada", SOLDADA: "Cantoneira soldada nas pontas", SEM: "Sem trava em cima"}
+ASSENTO, TRAVA = "Cantoneira de assento", "Cantoneira de trava"          # as barras de duas abas
+NA_VIGA, NO_PILAR = "Aba na viga", "Aba no pilar"
+CHAPA_DO_ASSENTO, NERVURA, MESA_DO_CONSOLE = "Chapa de assento", "Nervura do assento", "Mesa de baixo do console"
+TAMPA, CALCO, DA_VIGA, DO_APOIO = "Tampa do pilar", "Calço", "Enrijecedor da viga", "Enrijecedor da viga de apoio"
+DO_OUTRO_LADO = ("N'", "Vz'", "My'")                        # da viga que segue: os esforços da outra ponta, depois dos seis
+PONTA_DA_NERVURA = 0.010                                    # m, da ponta da chapa de assento à da nervura
+NO_CONSOLE = 0.8                                            # da projeção: onde o AISC Manual, parte 10, põe a reação no assento enrijecido
+LADOS = (-1, "esq."), (1, "dir.")
+
+
+@dataclass
+class Assento:
+    """mm. Na cantoneira e no console a espessura é `t_chapa`, os furos na viga são `furos`, (x da face do pilar, y), e os da cantoneira no pilar, `furos_mesa`,
+    (y, distância abaixo da viga). No topo do pilar, `t_chapa` é a tampa e, sobre outra viga, o calço, nas medidas `placa_x` e `placa_y`."""
+    como: str = CANTONEIRA
+    largura: float = 200.0                                  # ao longo da face do pilar
+    projecao: float = 101.6                                 # da face do pilar para fora
+    altura: float = 101.6                                   # da aba no pilar ou da nervura
+    soldada: bool = False                                   # a cantoneira no pilar, pelas duas bordas em pé
+    nervura: float = 9.5
+    nervuras: int = 1
+    entre_nervuras: float = 100.0
+    ponta: float = 30.0                                     # altura da nervura na ponta livre
+    mesa_baixo: float = 0.0                                 # espessura da chapa que fecha o console por baixo e faz dele um perfil I; 0 = sem
+    nas_mesas: bool = False                                 # na alma do pilar: a chapa vai de mesa a mesa e se solda nelas também
+    trava: str = PARAFUSADA                                 # a cantoneira na mesa de cima, que segura a viga contra o tombamento
+    trava_conta: bool = False                               # se ela leva carga na análise; senão o assento resiste sozinho (D-3358)
+    trava_aba: float = 76.2
+    trava_t: float = 6.3
+    trava_largura: float = 150.0
+    trava_furo: float = 45.0                                # da quina à linha dos furos, nas duas abas
+    trava_gabarito: float = 90.0
+    enrijecedor: float = 0.0                                # espessura das chapas entre as mesas da viga, em cima do apoio; 0 = sem
+    enrijecedor_x: float = 0.0                              # da face do pilar; na viga por cima do apoio, dos dois lados do eixo, e 0 = um par só no meio
+    # a viga por cima do apoio
+    segue: bool = True                                      # a viga passa; senão acaba `sobra` além do eixo do apoio
+    sobra: float = 150.0
+    girado: bool = False                                    # a alma do pilar atravessada, em vez de no plano da alma da viga
+    calco: bool = False                                     # a chapa entre as duas vigas
+
+
+def _do(p: lt.Parametros) -> Assento:
+    if p.assento is None or p.assento.como not in COMO or p.assento.trava not in TRAVAS:
+        raise LigacaoInvalida("escolha o tipo do assento")
+    return p.assento
+
+
+def apoio_x(p: lt.Parametros) -> float:
+    """mm da face do pilar ao ponto em que a viga descarrega: 0,8 da projeção no console, como no assento enrijecido do AISC, e o meio do contato nos outros."""
+    q = p.assento
+    return max(NO_CONSOLE * q.projecao if q.como == CONSOLE else 0.0, (p.folga + q.projecao) / 2)
+
+
+def altura_abaixo(p: lt.Parametros) -> float:
+    """m, até onde o assento desce no pilar, a partir de z = 0."""
+    q = p.assento
+    return p.viga.secao.h / 2 + (p.t_chapa + (q.altura + q.mesa_baixo if q.como == CONSOLE else q.altura if q.como == CANTONEIRA else 0.0)) / 1000
+
+
+def altura_do_enrijecedor(p: lt.Parametros) -> list[tuple[str, float]]:
+    """m, o do pilar: na altura da chapa de assento, que é onde a flexão do assento puxa ou empurra a mesa."""
+    return [("do assento", -p.viga.secao.h / 2 - p.t_chapa / 2000)]
+
+
+def com_folga(p: lt.Parametros, folga: float) -> lt.Parametros:
+    """A viga afastada do pilar até `folga`, com os furos, o assento e o enrijecedor dela juntos; a trava passa à aba comercial em que os furos cabem."""
+    d, q = folga - p.folga, p.assento
+    furo = q.trava_furo + d
+    precisa = q.trava_aba + d if q.trava == SOLDADA else max(q.trava_aba, furo + lig.borda_minima(p.furos.d))
+    aba = next((a for a in lt.ABAS_COMERCIAIS if a >= precisa - 0.05), precisa)
+    return replace(p, folga=folga, furos=replace(p.furos, posicoes=[(x + d, y) for x, y in p.furos.posicoes]),
+                   assento=replace(q, projecao=q.projecao + d, enrijecedor_x=q.enrijecedor_x + d, trava_furo=furo, trava_aba=aba))
+
+
+# ------------------------------------------------------------------------------------------------ o assento no pilar
+def montar_assento(p: lt.Parametros, g: Ligacao) -> None:
+    q, s = _do(p), p.viga.secao
+    face, h = lt._apoiar(p, g), s.h / 2
+    alma = p.apoio == lt.ALMA
+    if not p.furos.posicoes:
+        raise LigacaoInvalida("a viga não tem parafusos no assento: sem eles nada a segura no lugar")
+    if q.projecao < p.folga + 40:
+        raise LigacaoInvalida(f"a viga se apoia em menos de 40 mm do assento: aumente a projeção dele ou diminua a folga, de {p.folga:.0f} mm")
+    lt._caber_entre_as_mesas(p, max(b for b, _ in lt._mesas(s)), "a viga")
+    if not (alma and q.nas_mesas and q.como != CANTONEIRA):
+        lt._caber_entre_as_mesas(p, q.largura / 1000, "o assento")
+    distancia = 1000 * face + apoio_x(p) if p.distancia is None else p.distancia
+    lt._ponta_da_viga(replace(p, distancia=distancia), g, face + p.folga / 1000, face, face + (q.projecao + 500 * s.h) / 1000)
+    mesa = f"{p.viga.nome} mesa inferior"
+    if q.como == CANTONEIRA:
+        peca = _cantoneira(p, g, ASSENTO, face, -1, q.projecao, q.altura, p.t_chapa, q.largura, min(x for x, _ in p.furos.posicoes),
+                           min((v for _, v in p.furos_mesa.posicoes), default=q.altura) if not q.soldada else q.altura)
+        if q.soldada:
+            for k, txt in ((-1, "esquerda"), (1, "direita")):
+                a = (face + p.t_chapa / 2000) * X + k * q.largura / 2000 * Y - (h + p.t_chapa / 1000) * Z
+                g.soldas.append(Solda(f"Assento, no pilar, {txt}", f"{NO_PILAR}, assento", lt._no_apoio(p), a, a + (p.t_chapa - q.altura) / 1000 * Z, k * Y, p.solda_mesa, p.fw))
+        elif not p.furos_mesa.posicoes:
+            raise LigacaoInvalida("a cantoneira de assento não tem parafusos no pilar")
+        else:
+            lt._parafusos(p.furos_mesa, g, face * X - h * Z, Y, -Z, -X, (f"{NO_PILAR}, assento", lt._no_apoio(p)))
+    else:
+        peca = _console(p, g, face)
+    g.contatos.append((mesa, peca))
+    lt._parafusos(p.furos, g, face * X, X, Y, -Z, (mesa, peca))
+    if q.trava != SEM:
+        _por_a_trava(p, g, face)
+        if not q.trava_conta:                               # presa só na viga: nada passa por ela ao pilar
+            g.sem_carga = (f"{NO_PILAR}, trava",)
+    if q.enrijecedor > 0:
+        _enrijecer_a_viga(p, g, face + q.enrijecedor_x / 1000)
+
+
+def _cantoneira(p: lt.Parametros, g: Ligacao, barra: str, face: float, k: int, aba_x: float, aba_z: float, t: float, larg: float, furo_x: float, furo_z: float) -> str:
+    """As duas abas, da quina para fora: `k` = −1 embaixo da viga e +1 em cima. Do encosto ao aperto do parafuso a aba dobra num trecho curto, que vai em faixas à malha.
+    Devolve a aba que encosta na viga."""
+    if min(aba_x, aba_z) <= 2 * t:
+        raise LigacaoInvalida("a aba da cantoneira tem de ser maior que o dobro da espessura")
+    onde = "assento" if k < 0 else "trava"
+    canto = (face + t / 2000) * X - larg / 2000 * Y + k * (p.viga.secao.h / 2 + t / 2000) * Z
+    for nome, v, aba, furo, outra in ((NA_VIGA, X, aba_x, furo_x, f"{p.viga.nome} mesa {'inferior' if k < 0 else 'superior'}"), (NO_PILAR, k * Z, aba_z, furo_z, lt._no_apoio(p))):
+        peca = f"{nome}, {onde}"
+        g.pecas.append(Peca(peca, lt._faixas(canto, v, larg / 1000 * Y, (furo - t / 2 - 0.75 * p.furos.d) / 1000, (aba - t / 2) / 1000), t / 1000, p.aco_chapa, barra=barra))
+        if nome == NO_PILAR or k > 0:
+            g.contatos.append((outra, peca))
+    return f"{NA_VIGA}, {onde}"
+
+
+def _console(p: lt.Parametros, g: Ligacao, face: float) -> str:
+    """A chapa de assento e, no console, a nervura ou as duas embaixo dela e a mesa que o fecha."""
+    q, t, no = p.assento, p.t_chapa / 1000, lt._no_apoio(p)
+    pilar, w, topo = p.pilar.secao, q.projecao / 1000, -p.viga.secao.h / 2
+    z0, pe = (topo - t / 2) * Z, p.solda_mesa * math.sqrt(2) / 1000
+    de_mesa_a_mesa = q.nas_mesas and p.apoio == lt.ALMA
+    if de_mesa_a_mesa:
+        (_, ts), (_, ti) = lt._mesas(pilar)
+        y0, y1, c = -pilar.h / 2 + ti, pilar.h / 2 - ts, max(p.chanfro / 1000, pilar.raio)
+        larg = (y0 + c, y1 - c)
+        pol = [(face, y0 + c), (face + c, y0), (face + w, y0), (face + w, y1), (face + c, y1), (face, y1 - c)]
+    else:
+        y0, y1 = -q.largura / 2000, q.largura / 2000
+        larg = (max(y0, -pilar.b / 2), min(y1, pilar.b / 2)) if p.apoio == lt.MESA else (y0, y1)
+        pol = [(face, y0), (face + w, y0), (face + w, y1), (face, y1)]
+    g.pecas.append(Peca(CHAPA_DO_ASSENTO, [np.array([x * X + y * Y + z0 for x, y in pol])], t, p.aco_chapa))
+    lados = [(-1, "por baixo")]
+    if q.como == CHAPA:                                     # sem nervura, a flexão da chapa pede o cordão de cima também
+        if p.folga / 1000 < pe + 0.001:
+            raise LigacaoInvalida(f"a folga entre a viga e o pilar ({p.folga:.0f} mm) não deixa lugar para o cordão de cima do assento, de perna {1000 * pe:.0f} mm: aumente-a")
+        lados.append((1, "por cima"))
+    for k, txt in lados:
+        g.soldas.append(Solda(f"{CHAPA_DO_ASSENTO}, no pilar, {txt}", CHAPA_DO_ASSENTO, no, face * X + larg[0] * Y + z0, face * X + larg[1] * Y + z0, k * Z, p.solda_mesa, p.fw, binario=q.como == CHAPA))
+    if de_mesa_a_mesa:
+        fim = min(face + w, pilar.b / 2)
+        if fim < face + c + 0.020:
+            raise LigacaoInvalida("o assento é curto demais para se soldar nas mesas do pilar: aumente a projeção")
+        livre = min(-y0, y1) - max(b for b, _ in lt._mesas(p.viga.secao)) / 2 > pe
+        for y, mesa in ((y1, lt.MESAS_NA_BASE[0]), (y0, lt.MESAS_NA_BASE[1])):
+            for k, txt in lados[:1] + [(1, "por cima")] * livre:
+                g.soldas.append(Solda(f"{CHAPA_DO_ASSENTO}, na {mesa}, {txt}", CHAPA_DO_ASSENTO, f"{p.pilar.nome} {mesa}", (face + c) * X + y * Y + z0, fim * X + y * Y + z0, k * Z,
+                                      p.solda_mesa, p.fw, binario=True))
+    if q.como == CONSOLE:
+        _nervuras(p, g, face, topo - t, w - PONTA_DA_NERVURA, larg)
+    return CHAPA_DO_ASSENTO
+
+
+def _nervuras(p: lt.Parametros, g: Ligacao, face: float, z1: float, w: float, larg: tuple[float, float]) -> None:
+    """Embaixo da chapa de assento: retas quando o console tem mesa de baixo, com a ponta cortada quando não tem."""
+    q, no, H = p.assento, lt._no_apoio(p), p.assento.altura / 1000
+    if q.nervuras not in (1, 2):
+        raise LigacaoInvalida("o console vai com uma nervura ou duas")
+    if q.nervuras == 2 and not q.nervura + 20 <= q.entre_nervuras <= 1000 * (larg[1] - larg[0]) - 4 * p.solda_alma:
+        raise LigacaoInvalida("as duas nervuras não cabem no assento com essa distância entre elas")
+    ponta, pe = min(H, q.ponta / 1000) if not q.mesa_baixo else H, min(w, 0.025)
+    for k, txt in ((0, ""),) if q.nervuras == 1 else LADOS:
+        nome, y = f"{NERVURA} {txt}".strip(), k * q.entre_nervuras / 2000 * Y
+        em = lambda x, z: x * X + y + z * Z  # noqa: B023, E731
+        pol = [em(face, z1), em(face + w, z1), em(face + w, z1 - ponta), *([em(face + pe, z1 - H)] if ponta < H - 1e-6 else []), em(face, z1 - H)]
+        g.pecas.append(Peca(nome, [np.array(pol)], q.nervura / 1000, p.aco_chapa))
+        bordas = [("no pilar", no, em(face, z1 - H), em(face, z1)), ("no assento", CHAPA_DO_ASSENTO, em(face, z1), em(face + w, z1))]
+        if q.mesa_baixo:
+            bordas.append(("na mesa de baixo", MESA_DO_CONSOLE, em(face, z1 - H), em(face + w, z1 - H)))
+        for onde, na, a, b in bordas:
+            for lado, qual in ((-1, "esquerda"), (1, "direita")):
+                g.soldas.append(Solda(f"{nome}, {onde}, {qual}", nome, na, a, b, lado * Y, p.solda_alma, p.fw))
+    if q.mesa_baixo:
+        z = (z1 - H - q.mesa_baixo / 2000) * Z
+        a, b = face * X + larg[0] * Y + z, face * X + larg[1] * Y + z
+        g.pecas.append(Peca(MESA_DO_CONSOLE, [lt._faixa(a, b, q.projecao / 1000 * X)], q.mesa_baixo / 1000, p.aco_chapa))
+        g.soldas.append(Solda(f"{MESA_DO_CONSOLE}, no pilar, por baixo", MESA_DO_CONSOLE, no, a, b, -Z, p.solda_mesa, p.fw))
+
+
+def _por_a_trava(p: lt.Parametros, g: Ligacao, face: float) -> None:
+    """A cantoneira da mesa de cima: impede o tombamento da viga e, flexível, deixa-a girar no apoio."""
+    q, h, t = p.assento, p.viga.secao.h / 2, p.assento.trava_t / 1000
+    lt._caber_entre_as_mesas(p, q.trava_largura / 1000, "a trava")
+    furo = q.trava_furo if q.trava == PARAFUSADA else q.trava_aba
+    _cantoneira(p, g, TRAVA, face, 1, q.trava_aba, q.trava_aba, q.trava_t, q.trava_largura, furo, furo)
+    na_viga, no_pilar, mesa = f"{NA_VIGA}, trava", f"{NO_PILAR}, trava", f"{p.viga.nome} mesa superior"
+    if q.trava == PARAFUSADA:
+        meio = q.trava_gabarito / 2
+        f = replace(p.furos, posicoes=[(q.trava_furo, k * meio) for k in (-1, 1)])
+        lt._parafusos(f, g, face * X, X, Y, Z, (mesa, na_viga))
+        lt._parafusos(replace(f, posicoes=[(y, x) for x, y in f.posicoes]), g, face * X + h * Z, Y, Z, -X, (no_pilar, lt._no_apoio(p)))
+        return
+    aba, y = q.trava_aba / 1000, q.trava_largura / 2000 * Y
+    for nome, de, na, c, lado in (("na viga", na_viga, mesa, (face + aba) * X + (h + t / 2) * Z, X), ("no pilar", no_pilar, lt._no_apoio(p), (face + t / 2) * X + (h + aba) * Z, Z)):
+        g.soldas.append(Solda(f"Trava, {nome}", de, na, c - y, c + y, lado, p.solda_alma, p.fw))
+
+
+def _enrijecer_a_viga(p: lt.Parametros, g: Ligacao, x: float, sufixo: str = "") -> None:
+    """Duas chapas em `x`, uma de cada lado da alma, soldadas nela e nas duas mesas."""
+    s = p.viga.secao
+    comeco, fim = (f(float(c[0]) for q in g.pecas if q.barra == p.viga.nome for a in q.poligonos for c in a) for f in (min, max))
+    if not comeco + 0.010 <= x <= fim - 0.010:
+        raise LigacaoInvalida("o enrijecedor da viga cai fora dela: mude a posição")
+    (bs, ts), (bi, ti) = lt._mesas(s)
+    for k, txt in LADOS:
+        a, c = (x * X + k * s.tw / 2 * Y + z * Z for z in (-s.h / 2 + ti, s.h / 2 - ts))
+        nomes = [(f"{p.viga.nome} {m}", f"na {m}") for m in ("alma", "mesa superior", "mesa inferior")]
+        _por(g, lt._enrijecedor(p, f"{DA_VIGA} {txt}{sufixo}", a, c, k * (min(bs, bi) - s.tw) / 2 * Y, nomes, X, s, p.assento.enrijecedor))
+
+
+def _por(g: Ligacao, chapa: tuple[Peca, list[Solda]]) -> None:
+    g.pecas.append(chapa[0])
+    g.soldas += chapa[1]
+
+
+# ------------------------------------------------------------------------------------------------ a viga por cima do apoio
+def montar_sobre(p: lt.Parametros, g: Ligacao) -> None:
+    """A viga passa por cima do apoio, ou acaba em cima dele. A força desce por contato; os parafusos levam o arrancamento, o cortante e o momento que o apoio recebe."""
+    q, s = _do(p), p.viga.secao
+    if not p.furos.posicoes:
+        raise LigacaoInvalida("a viga não tem parafusos no apoio: sem eles nada a segura no lugar")
+    alcance = max((_no_topo if p.apoio == lt.NO_TOPO else _na_outra_viga)(p, g), q.enrijecedor_x / 1000)
+    x1 = alcance + max(1.1 * s.h, 0.25)
+    x0 = -x1 if q.segue else -q.sobra / 1000
+    if not q.segue and q.sobra / 1000 < max(-min(x for x, _ in p.furos.posicoes) / 1000 + lig.borda_minima(p.furos.d) / 1000, 0.0):
+        raise LigacaoInvalida("a viga acaba antes dos parafusos do apoio: aumente a sobra dela")
+    g.pecas += lt.perfil_i(p.viga, x0 * X, x1 * X, Y, Z)
+    meio = p.distancia / 1000 * X if p.distancia is not None else 0 * X
+    g.extremos.append(lm.Extremo(p.viga.nome, x1 * X, np.eye(3), False, meio, {c: tuple(v[:6]) for c, v in p.casos.items()}))
+    if q.segue:
+        de_la = {c: (*v[6:9], 0.0, 0.0, 0.0)[:3] for c, v in p.casos.items()}               # sem eles, o outro lado está descarregado
+        g.extremos.append(lm.Extremo(p.viga.nome, x0 * X, np.diag([-1.0, -1.0, 1.0]), False, meio, {c: (n, 0.0, vz, 0.0, my, 0.0) for c, (n, vz, my) in de_la.items()}))
+    g.mede_rigidez = False                                  # apoio simples: a viga gira em cima dele
+    if q.enrijecedor > 0:
+        for k, txt in ((0, ""),) if q.enrijecedor_x <= 0 else ((-1, ", par 1"), (1, ", par 2")):
+            _enrijecer_a_viga(p, g, k * q.enrijecedor_x / 1000, txt)
+
+
+def _no_topo(p: lt.Parametros, g: Ligacao) -> float:
+    """O pilar que acaba numa tampa soldada em volta dele. Devolve até onde ela vai no eixo da viga, em m."""
+    q, s, t, z = p.assento, p.pilar.secao, p.t_chapa / 1000, -p.viga.secao.h / 2
+    a, b = (z - t - max(2.0 * s.h, 0.35)) * Z, (z - t) * Z
+    alma, larg, mesas = (Y, X, lt.MESAS_NA_BASE) if q.girado else (X, Y, lt.MESAS_DO_PILAR)
+    g.pecas += lt.perfil_i(p.pilar, a, b, larg, alma, mesas)
+    g.extremos.append(lm.Extremo(p.pilar.nome, a, np.array([-Z, -larg, np.cross(Z, larg)]), True))
+    soldas = lt.soldas_de_topo(p, p.pilar, b, TAMPA, "Tampa, ", X, mesas)
+    if q.girado:                                            # as soldas saem com a alma no X: um quarto de volta leva X a Y
+        gira = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        soldas = [replace(w, a=w.a @ gira, b=w.b @ gira, lado=w.lado @ gira) for w in soldas]
+    g.soldas += soldas
+    _placa(p, g, TAMPA, z - t / 2)
+    mesa = f"{p.viga.nome} mesa inferior"
+    g.contatos.append((mesa, TAMPA))
+    lt._parafusos(p.furos, g, z * Z, X, Y, -Z, (mesa, TAMPA))
+    return p.placa_x / 2000
+
+
+def _na_outra_viga(p: lt.Parametros, g: Ligacao) -> float:
+    """A viga de apoio, atravessada embaixo, com o calço entre as duas quando ele existe."""
+    q, s, z = p.assento, p.pilar.secao, -p.viga.secao.h / 2
+    t = p.t_chapa / 1000 if q.calco else 0.0
+    larg = max(lt._mesas(p.viga.secao)[1][0], p.placa_y / 1000 if q.calco else 0.0)
+    H, meio = larg / 2 + 1.25 * s.h, (z - t - s.h / 2) * Z
+    g.pecas += lt.perfil_i(p.pilar, -H * Y + meio, H * Y + meio, X, Z)
+    eixos = np.array([Y, X, -Z])
+    g.extremos += [lm.Extremo(p.pilar.nome, H * Y + meio, eixos, True), lm.Extremo(p.pilar.nome, -H * Y + meio, np.array([-Y, -X, -Z]), True)]
+    de, para = f"{p.viga.nome} mesa inferior", f"{p.pilar.nome} mesa superior"
+    pilha = (de, CALCO, para) if q.calco else (de, para)
+    if q.calco:
+        _placa(p, g, CALCO, z - t / 2)
+    g.contatos += list(zip(pilha, pilha[1:]))
+    lt._parafusos(p.furos, g, z * Z, X, Y, -Z, pilha)
+    if p.enrijecedores > 0:
+        (bs, ts), (bi, ti) = lt._mesas(s)
+        for k, txt in LADOS:
+            a, c = (k * s.tw / 2 * X + meio + v * Z for v in (-s.h / 2 + ti, s.h / 2 - ts))
+            nomes = [(f"{p.pilar.nome} {m}", f"na {m}") for m in ("alma", "mesa superior", "mesa inferior")]
+            _por(g, lt._enrijecedor(p, f"{DO_APOIO} {txt}", a, c, k * (min(bs, bi) - s.tw) / 2 * X, nomes, Y, s))
+    return max(max(b for b, _ in lt._mesas(s)), p.placa_x / 1000 if q.calco else 0.0) / 2
+
+
+def _placa(p: lt.Parametros, g: Ligacao, nome: str, z: float) -> None:
+    a, b = p.placa_x / 2000, p.placa_y / 2000
+    g.pecas.append(Peca(nome, [np.array([x * X + y * Y + z * Z for x, y in ((-a, -b), (a, -b), (a, b), (-a, b))])], p.t_chapa / 1000, p.aco_chapa))
+
+
+# ------------------------------------------------------------------------------------------------ medidas de partida
+def _acima(v: float) -> float:
+    return 5.0 * math.ceil(v / 5 - 1e-9)
+
+
+def _meio_gabarito(d: float, *perfis) -> float | None:
+    """mm, do meio da mesa à coluna de parafusos: 0,275 da mais estreita das larguras, fora dos raios de todas as almas; nada quando não cabe."""
+    larg = min(b for b, _, _ in perfis)
+    y = max(5.0 * round(0.275 * larg / 5), *(_acima(tw / 2 + raio + 0.9 * d + 2) for _, tw, raio in perfis))
+    return y if 2 * (y + lig.borda_minima(d)) <= larg + 1e-6 else None
+
+
+def _da_mesa(s, k: int = 1) -> tuple[float, float, float]:
+    """mm: largura da mesa (0 = a de cima, 1 = a de baixo), alma e raio."""
+    return 1000 * lt._mesas(s)[k][0], 1000 * s.tw, 1000 * s.raio
+
+
+def _diametro(d_max: float, viga, *gabaritos) -> float:
+    """O maior que cabe em todas as mesas, limitado pela altura da viga como nas outras ligações."""
+    teto = 15.9 if viga.h < 0.230 else 19.05 if viga.h < 0.450 else 22.2
+    return next((d for d in (22.2, 19.05, 15.9, 12.7) if d <= min(d_max, teto) and all(_meio_gabarito(d, *x) is not None for x in gabaritos)), 12.7)
+
+
+def sugerir(tipo: str, viga: lt.Barra, pilar: lt.Barra, modelo: Assento | None = None, apoio: str = lt.MESA, d_max: float = 22.2) -> lt.Parametros:
+    """Do `modelo` valem as escolhas: o tipo do assento, as soldas, a trava, se a viga segue. As medidas são as usuais; quem decide é o cálculo."""
+    p = lt.Parametros(tipo=tipo, viga=viga, pilar=pilar, apoio=apoio, assento=replace(modelo or Assento()))
+    p.chanfro = max(lt.CHANFRO, *(5.0 * math.ceil(200 * b.secao.raio - 1e-9) for b in (viga, pilar)))
+    p.solda_alma = max(5.0, float(round(700 * viga.secao.tw))) / math.sqrt(2)
+    return (_sugerir_assento if tipo == lt.ASSENTO else _sugerir_sobre)(p, d_max)
+
+
+def _sugerir_assento(p: lt.Parametros, d_max: float) -> lt.Parametros:
+    q, v, s = p.assento, p.viga.secao, p.pilar.secao
+    baixo, cima = lt._reta(s)
+    no_pilar = _da_mesa(s, 0) if p.apoio == lt.MESA else (2000 * min(-baixo, cima), 0.0, 0.0)
+    viga = _da_mesa(v)
+    d = _diametro(d_max, v, [viga], [no_pilar])
+    y, yp = (_meio_gabarito(d, x) or x[0] / 4 for x in (viga, no_pilar))
+    borda, entre = _acima(1.75 * d), _acima(3 * d)
+    p.furos, p.folga = lt.Furacao(d), 10.0
+    pe = 6.0 if v.h < 0.45 else 8.0
+    if q.como == CANTONEIRA:
+        p.t_chapa = 12.5 if v.h < 0.23 else 16.0 if v.h < 0.45 else 19.0
+        abas = 101.6 if v.h < 0.23 else 127.0 if v.h < 0.45 else 152.4
+        # a fila do pilar abaixo da curva da cantoneira e da outra aba; a da viga depois da folga
+        zf = _acima(p.t_chapa + 0.55 * (abas - p.t_chapa))
+        filas = [zf]
+        x = _acima(max(p.folga + borda, p.t_chapa + 0.75 * d + 10))
+        q.projecao, q.altura = abas, max(abas, next((a for a in lt.ABAS_COMERCIAIS if a >= filas[-1] + borda), abas))
+        q.largura = min(_acima(2 * (max(y, yp) + borda)), no_pilar[0])
+        if q.soldada:
+            pe = min(pe, 5.0 if p.t_chapa < 12 else 8.0)
+            q.largura = 5.0 * math.floor(min(_acima(2 * (y + borda)), no_pilar[0] - 2 * (pe + 5)) / 5)
+        p.furos_mesa = lt.Furacao(d, posicoes=[(k * yp, z) for z in filas for k in (-1, 1)] if not q.soldada else [])
+        xs = [x]
+    else:
+        p.t_chapa = (12.5 if v.h < 0.35 else 16.0) if q.como == CONSOLE else 37.5
+        p.folga = 10.0 if q.como == CONSOLE else max(10.0, _acima(pe + 2))
+        pe = max(pe, lig.perna_minima(min(p.t_chapa, 1000 * (lt._mesas(s)[0][1] if p.apoio == lt.MESA else s.tw))))
+        if q.como == CONSOLE and q.mesa_baixo:              # o console de perfil recebe a viga longe do pilar: duas filas
+            xs = [p.folga + borda, p.folga + borda + entre]
+        else:
+            xs = [p.folga + borda]
+        q.projecao = xs[-1] + borda + (5.0 if q.como == CONSOLE else 0.0)
+        if q.como == CONSOLE and q.projecao < 100:
+            q.projecao = 100.0
+        q.largura = min(_acima(2 * (y + borda)), 5.0 * math.floor(no_pilar[0] / 5))
+        q.altura = max(100.0, 10.0 * math.ceil((1.5 if not q.mesa_baixo else 1.2) * q.projecao / 10))
+        q.nervura = lt._chapa(max(8.0, 1000 * v.tw))
+        q.entre_nervuras = 10.0 * round(0.5 * q.largura / 10)
+        if q.mesa_baixo:
+            q.mesa_baixo = p.t_chapa
+        if q.nervuras == 2:                                 # as porcas ficam entre as nervuras ou por fora delas
+            fora = 2 * (y + 0.9 * d + q.nervura / 2 + 2)
+            q.entre_nervuras = _acima(fora)
+            q.largura = min(max(q.largura, q.entre_nervuras + q.nervura + 4 * pe), 5.0 * math.floor(no_pilar[0] / 5))
+    p.furos.posicoes = [(float(a), k * y) for a in xs for k in (-1, 1)]
+    p.solda_mesa = pe / math.sqrt(2)
+    p.solda_alma = max(p.solda_alma, 5.0 / math.sqrt(2))
+    q.trava_aba = 76.2 if d <= 19.05 else 88.9
+    q.trava_t = 6.3 if v.h < 0.45 else 8.0
+    if q.trava == SOLDADA:                                  # o cordão corre pela borda dela
+        q.trava_t = next(t for t in lt.CHAPAS_COMERCIAIS if t >= q.trava_t and lig.perna_maxima_na_borda(t) >= math.sqrt(2) * p.solda_alma - 0.05)
+    q.trava_furo = _acima(q.trava_aba - lig.borda_minima(d) - 5)
+    if q.trava_furo + lig.borda_minima(d) > q.trava_aba:
+        q.trava_furo -= 5.0
+    yt = max(y, _meio_gabarito(d, no_pilar) or y) if 2 * (yp + lig.borda_minima(d)) <= viga[0] else y
+    q.trava_gabarito = 2 * yt
+    q.trava_largura = min(_acima(2 * (yt + borda)), viga[0], no_pilar[0])
+    p.enrijecedores = 0.0
+    # o enrijecedor da viga perto do ponto de apoio, fora das cabeças dos parafusos
+    t = lt._chapa(max(6.3, 1000 * v.tw))
+    q.enrijecedor = t if q.enrijecedor > 0 else 0.0
+    alvo, longe = apoio_x(p), 0.866 * d + t / 2 + 3
+    lugares = [float(a) for a in range(int(p.folga) + 15, int(q.projecao) + 41, 5) if all(abs(a - x) >= longe for x in (*xs, *([q.trava_furo] if q.trava == PARAFUSADA else [])))]
+    q.enrijecedor_x = min(lugares, key=lambda a: abs(a - alvo), default=q.projecao)
+    return p
+
+
+def _sugerir_sobre(p: lt.Parametros, d_max: float) -> lt.Parametros:
+    q, v, s = p.assento, p.viga.secao, p.pilar.secao
+    viga, t = _da_mesa(v), lt._chapa(max(6.3, 1000 * v.tw))
+    q.enrijecedor = t if q.enrijecedor > 0 else 0.0            # a trava não entra aqui, e a escolha dela fica para a volta ao assento
+    if p.apoio == lt.NO_TOPO:
+        h, b = 1000 * s.h, 1000 * max(x for x, _ in lt._mesas(s))
+        tf, tw, raio = 1000 * max(x for _, x in lt._mesas(s)), 1000 * s.tw, 1000 * s.raio
+        # a coluna da viga tem de livrar a alma do pilar e as filas, as mesas dele
+        reta = (viga, (1e4, tw, raio)) if not q.girado else (viga,)
+        d = _diametro(d_max, v, reta)
+        y, borda = _meio_gabarito(d, *reta) or viga[0] / 4, _acima(1.75 * d)
+        pe = max(5.0, float(round(0.7 * tf)))
+        x = 5.0 * math.floor((h / 2 - tf - raio - 0.9 * d - 2) / 5) if not q.girado else max(_acima(tw / 2 + raio + 0.9 * d + 2), 5.0 * round(0.275 * b / 5))
+        if x < max(1.5 * d, 0.866 * d + t / 2 + 3 if q.enrijecedor else 0.0):            # não cabe entre as mesas do pilar: vai por fora delas
+            x = _acima(h / 2 + pe + 0.9 * d + 2)
+        x = min(x, 100.0) if not q.girado and x < h / 2 else x
+        comprimento, largura = (h, b) if not q.girado else (b, h)
+        p.t_chapa = lt._chapa(max(12.5, 0.8 * d))
+        pe = max(pe, lig.perna_minima(min(p.t_chapa, tf)))
+        p.solda_mesa, p.solda_alma = pe / math.sqrt(2), max(p.solda_alma * math.sqrt(2), round(0.7 * tw), lig.perna_minima(min(p.t_chapa, tw))) / math.sqrt(2)
+        p.placa_x = max(_acima((comprimento + 2 * (pe + 5)) / 2) * 2, 2 * (x + borda))
+        p.placa_y = max(_acima((largura + 2 * (pe + 5)) / 2) * 2, 2 * (y + borda))
+        # em cima das mesas do pilar, quando elas ficam atravessadas e os parafusos deixam; senão, um par no eixo
+        q.enrijecedor_x = 0.0 if q.girado or x + 0.866 * d + t / 2 + 2 > (h - tf) / 2 and x < h / 2 + tf else round((h - tf) / 2, 1)
+        p.enrijecedores = 0.0
+    else:
+        apoio = _da_mesa(s, 0)
+        d = _diametro(d_max, v, [viga], [apoio])
+        y, x = (_meio_gabarito(d, g) or g[0] / 4 for g in (viga, apoio))
+        borda = _acima(1.75 * d)
+        p.t_chapa = 9.5
+        p.placa_x, p.placa_y = max(10.0 * math.floor(apoio[0] / 10), 2 * (x + borda)), max(10.0 * math.floor(viga[0] / 10), 2 * (y + borda))
+        p.enrijecedores, q.enrijecedor_x = lt._chapa(max(6.3, 1000 * s.tw)), 0.0
+        p.solda_alma = max(5.0, float(round(700 * min(v.tw, s.tw)))) / math.sqrt(2)
+    p.furos = lt.Furacao(d, posicoes=[(a, k * y) for a in (-x, x) for k in (-1, 1)])
+    q.sobra = max(5.0 * math.ceil(500 * s.h / 5), x + borda, p.placa_x / 2)
+    return p

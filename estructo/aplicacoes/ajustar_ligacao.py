@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -32,9 +33,9 @@ SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa reso
 JUNTO = "acompanha o chumbador maior"
 ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t", "reforco", "mesas.tampa", "mesas.nervura",
-              "contra.t")                                   # com ponto, o campo de `Parametros.mesas` ou `Parametros.contra`
+              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor")          # com ponto, o campo de `mesas`, `contra` ou `assento`
 SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
-COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA)
+COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
 NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
@@ -42,7 +43,9 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
          "largura_chapa": "Largura da chapa", "ponta": "Do furo à ponta", "folga": "Folga", "mesas.solda": "Perna da solda da chapa na viga",
          "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco": "Reforço da alma do pilar",
-         "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó"}
+         "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
+         "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
+         "assento.enrijecedor": "Enrijecedores da viga"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
 
@@ -233,6 +236,11 @@ class _Ajustador:
             setattr(self.p, campo, valor)
         self.motivos.setdefault(campo, motivo)
         self.feitos.add(campo)
+        if campo == "solda_mesa" and self.p.assento is not None and self.p.assento.como == ass.CHAPA and self.p.folga < (minima := RAIZ2 * valor + 2):
+            self.p = ass.com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
+            self._por("folga", self.p.folga, "o cordão de cima do assento tem de caber nela")
+            for c in ("projecao", "trava_aba") if self.p.assento.trava != ass.SEM else ("projecao",):
+                self.motivos.setdefault(f"assento.{c}", "acompanha a folga")
         if campo == "solda_mesa" and self.p.tipo == lt.CHAPAS_DE_MESA and self.p.folga < (minima := lt.ligacao_mesas().folga_minima(self.p)):
             self.p = lt.ligacao_mesas().com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
             self._por("folga", self.p.folga, "o cordão da chapa de mesa tem de caber nela")
@@ -514,6 +522,9 @@ class _Ajustador:
         falhas = [v for v in r.verificacoes if not v.conferencia.ok and (v.conferencia.unidade != "mm" or v.conferencia.titulo == CHAVE_FINA) and v.elemento != "Ligação"]
         if menor < 1:                                       # a carga não chegou ao fim: conta também o que já estava no limite
             falhas += [v for v in r.verificacoes if v.conferencia.ok and not v.conferencia.disposicao and v.conferencia.aproveitamento >= QUASE]
+            if not falhas:                                  # a chapa que dobra, antes de o pico dela chegar ao limite
+                c = min(r.casos, key=lambda c: c.fator)
+                falhas = [v for v in r.verificacoes if v.caso == c.caso and v.elemento == g.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]].nome and v.conferencia.titulo == lm.DEFORMACAO]
         falhas.sort(key=lambda v: -v.conferencia.aproveitamento)
         donos_dos_furos = {b.nome: self._dos_furos(b) for b in g.parafusos}
         presos, dos_parafusos = [], [v for v in falhas if v.grupo == "Parafusos" and not v.conferencia.titulo.startswith("Pressão de contato")]
@@ -567,9 +578,12 @@ class _Ajustador:
     def _enrijecer(self, v: lm.Verificacao, motivo: str, onde: str = "") -> bool:
         """O pilar que cede ganha enrijecedores na altura das mesas da viga, se ainda não tem."""
         p = self.p
+        if p.assento is not None and (onde or v.elemento).startswith(f"{p.viga.nome} "):        # a alma da viga cede em cima do apoio
+            t = lt._chapa(max(6.3, 1000 * p.viga.secao.tw))  # noqa: SLF001
+            return "assento.enrijecedor" in self.feitos or p.assento.enrijecedor == 0 and self._cabe(_com(p, "assento.enrijecedor", t)) and self._por("assento.enrijecedor", t, motivo)
         if any("enrijecedores" in f for f in self._feitos):
             return True
-        if p.tipo not in COM_ENRIJECEDOR or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
+        if not (p.tipo in COM_ENRIJECEDOR or p.apoio == lt.NA_MESA_DA_VIGA) or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
             return False
         for self.k in sorted(range(len(self.lados)), key=lambda k: k != self.k):
             p = self.p
@@ -642,15 +656,28 @@ def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, st
                 lista.append(Mudanca(o_que, f"{bitola(a.d)} {a.classe}", f"{bitola(b.d)} {b.classe}", motivo))
             if len(b.posicoes) != len(a.posicoes):
                 lista.append(Mudanca("Quantidade de parafusos", str(len(a.posicoes)), f"{len(b.posicoes)}, com fila abaixo da mesa de baixo", motivo))
-            elif a.posicoes != b.posicoes and antes.tipo != lt.CHAPAS_DE_MESA:      # nesta, os furos só acompanham a folga
+            elif a.posicoes != b.posicoes and antes.tipo not in (lt.CHAPAS_DE_MESA, lt.ASSENTO):      # nesta, os furos só acompanham a folga
                 lista.append(Mudanca(f"{o_que}, do eixo", _afastamento(a.posicoes), _afastamento(b.posicoes), "distâncias mínimas do diâmetro maior"))
         elif campo == "cortante":
             lista.append(Mudanca(NOMES[campo], bp.CORTANTE[a], bp.CORTANTE[b], motivo))
         elif abs(a - b) > 1e-6:
             k = RAIZ2 if campo in SOLDAS else 1.0
-            nome = CHAPA.get(antes.tipo, "Chapa de topo") if campo == "t_chapa" else NOMES[campo]
+            nome = _nome(antes, campo)
             lista.append(Mudanca(nome, _mm(k * a) if a else "sem", _mm(k * b), motivo))
     return lista
+
+
+def _nome(p: lt.Parametros, campo: str) -> str:
+    if campo == "t_chapa":
+        if p.tipo == lt.ASSENTO:
+            return ass.ASSENTO if p.assento.como == ass.CANTONEIRA else ass.CHAPA_DO_ASSENTO
+        return {lt.NO_TOPO: ass.TAMPA, lt.NA_MESA_DA_VIGA: ass.CALCO}.get(p.apoio) or CHAPA.get(p.tipo, "Chapa de topo")
+    if p.assento is not None:                                # as mesmas soldas têm outro lugar nestas ligações
+        novo = {"solda_mesa": "Perna da solda da tampa nas mesas" if p.tipo == lt.SOBRE else "Perna da solda do assento no pilar",
+                "solda_alma": "Perna da solda da alma e dos enrijecedores" if p.tipo == lt.SOBRE else "Perna da solda das nervuras, da trava e dos enrijecedores",
+                "enrijecedores": "Enrijecedores da viga de apoio" if p.apoio == lt.NA_MESA_DA_VIGA else NOMES["enrijecedores"]}.get(campo)
+        return novo or NOMES[campo]
+    return NOMES[campo]
 
 
 def _afastamento(posicoes) -> str:

@@ -61,6 +61,7 @@ LAYERS = (
     Layer("tirantes", "Tirantes", ACO, "#FFA726"),
     Layer("longarinas", "Longarinas de fechamento", ACO, "#6D4C41"),
     Layer("montantes_fechamento", "Montantes de fechamento", ACO, "#A1887F"),
+    Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("maos_francesas", "Mãos-francesas", ACO, "#C0CA33"),
     Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),

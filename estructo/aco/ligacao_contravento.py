@@ -294,9 +294,9 @@ def por(p: lt.Parametros, g: Ligacao) -> None:
         _soldar(p, b, no.nome, bordas, p.diagonais[no.indice].pecas)
         _barra(replace(q, casos={k: _da_diagonal(v, 6 + no.indice) for k, v in p.casos.items()}), b, no.barra, no.nome)
         if no.gira:
-            _girar(b, np.diag([-1.0, -1.0, 1.0]))
+            girar(b, np.diag([-1.0, -1.0, 1.0]))
         if p.tipo == lt.BASE and alma:                      # a chapa sai da alma, na direção das mesas
-            _girar(b, np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]))
+            girar(b, np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]))
         _juntar(g, b)
     g.contraventos = tuple(d.barra.nome for d in p.diagonais)
 
@@ -308,12 +308,15 @@ def _soldar(p: lt.Parametros, g: Ligacao, chapa: str, bordas, pecas: int) -> Non
             g.soldas.append(Solda(f"{chapa}, {txt}, {qual}", chapa, peca, x, y, lado * Y, p.contra.solda, p.fw, 0.025 if pecas == 1 else 0.050))
 
 
-def _girar(g: Ligacao, gira: np.ndarray, leva: np.ndarray | float = 0.0) -> None:
+def girar(g: Ligacao, gira: np.ndarray, leva: np.ndarray | float = 0.0) -> None:
     """Gira em torno da origem, com os eixos locais nas linhas de `gira`, e leva. Os travamentos dos cortes são nos eixos globais e trocam com eles."""
+    levada = lambda x: replace(x, poligonos=[y @ gira + leva for y in x.poligonos])  # noqa: E731
     eixo = np.argmax(np.abs(gira), axis=0)                  # o eixo de antes que cai em cada um dos globais
     for x in g.pecas:
         x.poligonos = [y @ gira + leva for y in x.poligonos]
     g.soldas = [replace(s, a=s.a @ gira + leva, b=s.b @ gira + leva, lado=s.lado @ gira) for s in g.soldas]
+    g.encostos = [replace(q, a=q.a @ gira + leva, b=q.b @ gira + leva, eixo=q.eixo @ gira) for q in g.encostos]
+    g.calcos = [replace(c, peca=levada(c.peca)) for c in g.calcos]
     g.parafusos = [replace(x, centro=x.centro @ gira + leva, eixo=x.eixo @ gira) for x in g.parafusos]
     g.extremos = [replace(x, origem=x.origem @ gira + leva, eixos=x.eixos @ gira, aplicacao=None if x.aplicacao is None else x.aplicacao @ gira + leva,
                           guia=x.guia and (*(x.guia[k] for k in eixo), *(x.guia[3 + k] for k in eixo))) for x in g.extremos]
@@ -515,7 +518,7 @@ def montar_contorno(p: lt.Parametros, g: Ligacao) -> None:
     _soldar(p, b, lt.CHAPA_DE_NO, ((f"{p.viga.nome} alma", f"na viga {p.viga.nome}", x0 * X + fz * Z, (x0 + c.na_viga / 1000) * X + fz * Z),
                                    (f"{a2.nome} alma", f"na viga {a2.nome}", fx * X + z0 * Z, fx * X + (z0 + c.no_pilar / 1000) * Z)), p.diagonais[0].pecas)
     _barra(replace(q, casos={k: _da_diagonal(v, 0) for k, v in p.casos.items()}), b, t.barra, lt.CHAPA_DE_NO)
-    _girar(b, DEITA, c.no_z / 1000 * Z)
+    girar(b, DEITA, c.no_z / 1000 * Z)
     _juntar(g, b)
     g.deitada = True
 
@@ -523,7 +526,7 @@ def montar_contorno(p: lt.Parametros, g: Ligacao) -> None:
 def em_pe(g: Ligacao) -> Ligacao:
     """A ligação da chapa em volta do pilar com a chapa no plano XZ e o alto em −Y: para o detalhe, que a mostra em planta."""
     g = copy.deepcopy(g)
-    _girar(g, DEITA.T)
+    girar(g, DEITA.T)
     return g
 
 

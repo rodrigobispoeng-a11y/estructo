@@ -117,6 +117,32 @@ class Solda:
 
 
 @dataclass
+class Encosto:
+    """A ponta da peça `de` assentada na da peça `na`, na linha a–b do meio da área comum às duas, de espessura `t`: só passa compressão, na direção `eixo`, que
+    vai de `na` a `de` (D-4270)."""
+    nome: str
+    de: str
+    na: str
+    a: np.ndarray
+    b: np.ndarray
+    t: float                                                # m
+    eixo: np.ndarray
+
+    @property
+    def area(self) -> float:
+        """mm²"""
+        return 1e6 * self.t * float(np.linalg.norm(self.b - self.a))
+
+
+@dataclass
+class Calco:
+    """A chapa solta que ocupa o vão entre as duas peças de `entre`. Não entra na malha: o contato passa por ela, e os parafusos que a atravessam perdem
+    resistência (NBR 8800:2024, 6.5.7.2, D-4271)."""
+    peca: Peca
+    entre: tuple[str, str]
+
+
+@dataclass
 class Extremo:
     """A seção onde a barra foi cortada. `eixos`: linhas x (para fora do nó), y e z da barra. Presa, ou com os esforços aplicados no ponto
     `aplicacao`: N, Vy, Vz, Mx, My, Mz (kN e kN·m; N positivo é tração, My positivo traciona o lado +z)."""
@@ -168,6 +194,8 @@ class Ligacao:
     parafusos: list[Parafuso] = field(default_factory=list)
     soldas: list[Solda] = field(default_factory=list)
     contatos: list[tuple[str, str]] = field(default_factory=list)
+    encostos: list[Encosto] = field(default_factory=list)
+    calcos: list[Calco] = field(default_factory=list)
     encontro: tuple[str, str] | None = None                 # joelho e cumeeira: a barra que chega e a peça em que ela se solda
     extremos: list[Extremo] = field(default_factory=list)
     tirantes: list = field(default_factory=list)            # `ligacao_contravento.Tirante`: as barras redondas, com o que as chapas não conferem
@@ -197,6 +225,37 @@ class Ligacao:
             if p.nome == nome:
                 return p
         raise LigacaoInvalida(f"não há a peça «{nome}»")
+
+    def calco(self, a: str, b: str) -> Calco | None:
+        return next((c for c in self.calcos if set(c.entre) == {a, b}), None)
+
+    def calcos_de(self, b: Parafuso) -> list[Calco]:
+        """Os que o parafuso atravessa, um por par de peças vizinhas."""
+        return [c for x in pairwise(b.pecas) if (c := self.calco(*x))]
+
+
+def com_os_calcos(g: Ligacao) -> Ligacao:
+    """A mesma ligação com os calços entre as peças e nos parafusos, e com as pontas encostadas sem a fresta da malha, para o desenho e a lista de materiais."""
+    if g.encostos:
+        def sem_fresta(p: Peca) -> Peca:
+            poligonos = [np.array(c, float) for c in p.poligonos]
+            for c in poligonos:
+                longe = (c - g.encostos[0].a) @ g.encostos[0].eixo
+                junto = abs(longe) < 1e-3
+                c[junto] -= longe[junto, None] * g.encostos[0].eixo
+            return replace(p, poligonos=poligonos)
+        g = replace(g, pecas=[sem_fresta(p) for p in g.pecas], calcos=[replace(c, peca=sem_fresta(c.peca)) for c in g.calcos], encostos=[])
+    if not g.calcos:
+        return g
+
+    def com(pecas: tuple[str, ...]) -> tuple[str, ...]:
+        r = [pecas[0]]
+        for x, y in pairwise(pecas):
+            c = g.calco(x, y)
+            r += [c.peca.nome, y] if c else [y]
+        return tuple(r)
+    return replace(g, pecas=[*g.pecas, *(c.peca for c in g.calcos)], parafusos=[replace(b, pecas=com(b.pecas)) for b in g.parafusos], calcos=[],
+                   contatos=[x for par in g.contatos for x in pairwise(com(par))])
 
 
 @dataclass
@@ -245,6 +304,7 @@ class ResultadoCaso:
     soldas: dict[str, EsforcoSolda]
     reacoes: np.ndarray
     contato: float                                          # kN, soma da compressão entre chapas
+    encostos: dict[str, float] = field(default_factory=dict)       # kN, a compressão que passa de ponta a ponta
     base: bp.EsforcoBase | None = None
     rigidez: list[rl.Rigidez] = field(default_factory=list)
     flambagem: list[ModoFlambagem] = field(default_factory=list)
@@ -467,6 +527,7 @@ class _Mapa:
     parafusos: dict[str, tuple[int, list[int]]] = field(default_factory=dict)      # nome → (haste, cortes entre peças vizinhas)
     soldas: dict[str, list[tuple[list[int], float, float]]] = field(default_factory=dict)      # molas, comprimento e parcela do cordão
     contatos: list[int] = field(default_factory=list)
+    encostos: dict[str, list[int]] = field(default_factory=dict)
     concreto: list[tuple[int, int, float]] = field(default_factory=list)            # mola, nó e área de influência (m²)
     chumbadores: dict[str, tuple[int, int | None]] = field(default_factory=dict)      # tração e, com arruelas soldadas, corte
     chave: list[int] = field(default_factory=list)
@@ -487,10 +548,10 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
     for na, nb in g.contatos:
         if {na, nb} & set(g.sem_carga):
             continue
-        a, b = g.peca(na), g.peca(nb)
-        n = a.normal
+        a, b, calco = g.peca(na), g.peca(nb), g.calco(na, nb)
+        n, vao = a.normal, calco.peca.t if calco else 0.0
         dist = float(n @ (b.poligonos[0][0] - a.poligonos[0][0]))
-        if abs(abs(n @ b.normal) - 1) > 1e-6 or abs(abs(dist) - (a.t + b.t) / 2) > 5e-4:
+        if abs(abs(n @ b.normal) - 1) > 1e-6 or abs(abs(dist) - (a.t + b.t) / 2 - vao) > 5.01e-4:
             raise LigacaoInvalida(f"as peças «{na}» e «{nb}» não estão encostadas uma na outra")
         n = n if dist > 0 else -n
         nos, inf = chapas[nb].areas_de_influencia()
@@ -499,6 +560,8 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
             if pa is not None:
                 pb = lg.Ponto(np.full((1, 4), k), np.array([[1.0, 0, 0, 0]]), -n * b.t / 2)
                 mapa.contatos.append(L.novo(pa, pb, _base(n), lg.Lei(0.0, E * s / ((a.t + b.t) / 2), 0.0)))
+    for q in g.encostos:
+        mapa.encostos[q.nome] = _encosto(g, chapas, L, q)
     for b in g.parafusos:
         mapa.parafusos[b.nome] = _parafuso(g, chapas, L, b)
     for borda in _bordas(g):
@@ -506,6 +569,25 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
     if g.base:
         _apoiar_no_concreto(g, chapas[g.base.placa], malha, L, mapa)
     return L.fechar(), mapa
+
+
+def _encosto(g: Ligacao, chapas, L: lg.Ligadores, q: Encosto) -> list[int]:
+    """Ligadores só de compressão ao longo da linha, com o braço do plano médio de cada peça até ela."""
+    n = max(2, round(float(np.linalg.norm(q.b - q.a)) / PASSO_SOLDA))
+    dl, eixos, r = float(np.linalg.norm(q.b - q.a)) / n, _base(np.asarray(q.eixo, float)), []
+
+    def ponto(nome: str, x: np.ndarray, sentido: int) -> lg.Ponto:
+        p = g.peca(nome)
+        beira = max(float((c - x) @ eixos[0]) * -sentido for pol in p.poligonos for c in pol)          # da linha à ponta da peça, que não chega até ela
+        plano = p.projetar(x + sentido * (abs(beira) + 1e-4) * eixos[0])
+        k = lg.ponto(chapas[nome], plano[None], x - plano)
+        if k is None:
+            raise LigacaoInvalida(f"a peça «{nome}» não chega ao {q.nome[:1].lower()}{q.nome[1:]}")
+        return k
+    for i in range(n):
+        x = q.a + (i + 0.5) / n * (q.b - q.a)
+        r.append(L.novo(ponto(q.na, x, -1), ponto(q.de, x, 1), eixos, lg.Lei(0.0, g.e * 1000 * dl, 0.0)))
+    return r
 
 
 def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: lg.Ligadores, mapa: _Mapa) -> None:
@@ -558,9 +640,12 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     centros = [p.projetar(np.asarray(b.centro, float), n) for p in pecas]
     cabeca, porca = pontas_do_parafuso(g, b)
     k_uniao = FROUXA if set(b.pecas) & set(g.sem_carga) else 1.0
+    vaos = [q.peca.t if (q := g.calco(*x)) else 0.0 for x in pairwise(b.pecas)]           # com calço, o corte age no meio dele
+    perde = lig.reducao_do_calco(1000 * sum(vaos))
 
     def ponto(k: int, lado: float) -> lg.Ponto:
-        q = lg.ponto(chapas[b.pecas[k]], centros[k] + circulo, n * lado * pecas[k].t / 2)
+        vao = vaos[k if lado > 0 else k - 1] if 0 <= (k if lado > 0 else k - 1) < len(vaos) else 0.0
+        q = lg.ponto(chapas[b.pecas[k]], centros[k] + circulo, n * lado * (pecas[k].t + vao) / 2)
         if q is None:
             raise LigacaoInvalida(f"o parafuso {b.nome} cai fora da peça «{b.pecas[k]}»")
         return q
@@ -573,7 +658,7 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
         flex = 1 / (8 * d * d * c.fub * 1000 / 0.016)                                   # a tabela dá filas de dois parafusos: metade; kb no máximo
         for p in (pecas[k], pecas[k + 1]):
             flex += 1 / (12 * d * 1.25 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
-        cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, k_uniao / flex, fy_corte=resist_v)))
+        cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, k_uniao / flex, fy_corte=perde * resist_v)))
     return h, cortes
 
 
@@ -821,6 +906,7 @@ def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
             vm, eps = _nos_elementos(g, r)
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
+                                       {k: float(-L.forca[v, 0].sum()) for k, v in mapa.encostos.items()},
                                        _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
                                        _rigidezes(g, malha, puro, trajeto),
                                        [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem],
@@ -977,16 +1063,18 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             modo = c.flambagem[0]
             r.append(Verificacao("Perfis" if g.peca(modo.peca).grupo == PERFIL else "Chapas", modo.peca, c.caso, _conferencia_da_flambagem(modo.fator)))
         for b in g.parafusos:
-            f, k = c.parafusos[b.nome], lig.classe(b.classe)
-            confs = [lig.tracao(f.tracao, b.d, k), lig.corte(f.corte, b.d, k, 1, b.rosca_no_plano),
-                     lig.combinados(f.tracao, f.corte, b.d, k, b.rosca_no_plano)]
-            furo = [lig.contato(q, min(lf, 1e4), b.d, 1000 * g.peca(n).t, g.peca(n).aco.fu) for n, (q, lf) in f.contato.items()]
+            f, k, ts = c.parafusos[b.nome], lig.classe(b.classe), 1000 * sum(x.peca.t for x in g.calcos_de(b))
+            confs = [lig.tracao(f.tracao, b.d, k), lig.corte(f.corte, b.d, k, 1, b.rosca_no_plano, ts),
+                     lig.combinados(f.tracao, f.corte, b.d, k, b.rosca_no_plano, ts)]
+            furo = [lig.contato(q, min(lf, 1e4), b.d, 1000 * g.peca(n).t, g.peca(n).aco.fu, ts) for n, (q, lf) in f.contato.items()]
             confs.append(max(furo, key=lambda x: x.aproveitamento))
             if b.atrito > 0:
                 confs.append(lig.deslizamento(f.corte, f.tracao, b.d, k, b.atrito))
             r += [Verificacao("Parafusos", b.nome, c.caso, x) for x in confs]
         for nome, x in rasgamento.verificar(g, {b: f.no_furo for b, f in c.parafusos.items()}):
             r.append(Verificacao("Perfis" if g.peca(nome).grupo == PERFIL else "Chapas", nome, c.caso, x))
+        for q in g.encostos:
+            r.append(Verificacao("Perfis", q.de, c.caso, lig.contato_usinado(c.encostos[q.nome], q.area, min(g.peca(q.de).aco.fy, g.peca(q.na).aco.fy))))
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))

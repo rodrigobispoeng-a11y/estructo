@@ -25,6 +25,7 @@ from estructo.modelo import perfis_metalicos as pf
 if TYPE_CHECKING:
     from estructo.aco.ligacao_assento import Assento
     from estructo.aco.ligacao_contravento import Contravento, PontaDaRedonda
+    from estructo.aco.ligacao_emendas import Emenda
     from estructo.aco.ligacao_livres import Corte, Enrijecedor
     from estructo.aco.ligacao_mesas import Mesas
     from estructo.aco.ligacao_portico import Portico
@@ -38,13 +39,14 @@ CHAPAS_DE_MESA = "chapas_de_mesa"                          # montada em `ligacao
 CRUZAMENTO = "cruzamento"                                   # montado em `ligacao_contravento` (MET.14j, D-3354)
 CONTORNO = "contorno"                                       # idem: a chapa horizontal entre duas vigas, em volta do pilar (MET.14j2, D-4021)
 ASSENTO, SOBRE = "assento", "sobre"                           # montados em `ligacao_assento` (MET.14k, D-3357)
+EMENDA_PILAR, EMENDA_L = "emenda_pilar", "emenda_l"          # montadas em `ligacao_emendas` (MET.14l, D-4270)
 JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO, EMENDA_PILAR)
 SEM_VIGA = (BASE, TRELICA, CRUZAMENTO)
 SO_BARRAS = (TRELICA, CRUZAMENTO, CONTORNO)                           # os esforços são a normal de cada barra
 EMENDAS = (EMENDA_TOPO, EMENDA_TALAS)
 DE_PORTICO = (JOELHO, CUMEEIRA)
-SEM_ALTURA_VARIAVEL = (TRELICA, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE)
+SEM_ALTURA_VARIAVEL = (TRELICA, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE, EMENDA_PILAR, EMENDA_L)
 CIMA, BAIXO, NENHUMA = "cima", "baixo", "nenhuma"            # a mesa que segue reta na viga de altura variável (AS.4j, D-3694)
 RETAS = {CIMA: "A de cima", BAIXO: "A de baixo", NENHUMA: "Nenhuma, abre dos dois lados"}
 QUEBRA_NA_TALA = 0.005                                      # m/m, 1,5 mm em 300: até aí a tala reta assenta nas duas mesas (D-3695)
@@ -80,6 +82,8 @@ TIPOS = {
     SOBRE: "Viga por cima do pilar ou de outra viga",
     EMENDA_TOPO: "Emenda de viga com chapas de topo",
     EMENDA_TALAS: "Emenda de viga com talas",
+    EMENDA_PILAR: "Emenda de pilar",
+    EMENDA_L: "Emenda de cantoneira",
     BASE: "Placa de base com chumbadores",
     TRELICA: "Nó de treliça com chapa",
     CRUZAMENTO: "Cruzamento de contraventamento em X",
@@ -242,6 +246,7 @@ class Parametros:
     mesas: Mesas | None = None                              # chapas de mesa; a espessura é `t_tala` e os furos na viga, `furos_mesa`, da face do pilar
     contra: Contravento | None = None                       # chapa de nó das `diagonais` no canto ou no cruzamento; a normal delas vai em `casos` depois dos seis esforços
     assento: Assento | None = None                          # o assento da viga e o que vai em cima do apoio
+    emenda: Emenda | None = None                            # de pilar, com `viga` em cima e `pilar` embaixo, ou de cantoneira
     reforco: float = 0.0                                    # espessura da chapa deitada na alma do pilar, no painel entre as mesas da viga; 0 = sem
     reforco_lados: int = 1
     cone_outro: float | None = None                         # emenda: m/m, quanto a altura da outra viga cresce saindo da ligação; nada = a mesma peça que segue
@@ -401,6 +406,11 @@ def ligacao_contravento():
 
 def ligacao_assento():
     from estructo.aco import ligacao_assento as modulo
+    return modulo
+
+
+def ligacao_emendas():
+    from estructo.aco import ligacao_emendas as modulo                                       # tarde: ele importa este
     return modulo
 
 
@@ -672,9 +682,9 @@ def _chapa(t: float) -> float:
 
 def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2, diagonais: list[Diagonal] | None = None,
             apoio: str = MESA, desnivel: float = 0.0, dentro: bool = False, cone_outro: float | None = None,
-            mesas: Mesas | None = None, assento: Assento | None = None) -> Parametros:
-    """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo. `mesas` e
-    `assento`: de onde saem as escolhas deles."""
+            mesas: Mesas | None = None, assento: Assento | None = None, emenda: Emenda | None = None) -> Parametros:
+    """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo. `mesas`, `assento` e
+    `emenda`: de onde saem as escolhas deles."""
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
         return ligacao_portico.sugerir(tipo, viga, pilar)
@@ -682,6 +692,8 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         return ligacao_mesas().sugerir(viga, pilar, d_max, *((mesas.como, mesas.tampa > 0) if mesas is not None else ()))
     if tipo in (ASSENTO, SOBRE):
         return ligacao_assento().sugerir(tipo, viga, pilar, assento, apoio if apoio in APOIOS_DO_TIPO[tipo] else APOIOS_DO_TIPO[tipo][0], d_max)
+    if tipo in (EMENDA_PILAR, EMENDA_L):
+        return ligacao_emendas().sugerir(tipo, viga, pilar, emenda, d_max)
     if tipo == BASE:
         return _sugerir_base(pilar)
     if tipo == TRELICA:
@@ -1043,6 +1055,7 @@ def montar(p: Parametros) -> Ligacao:
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CHAPAS_DE_MESA: ligacao_mesas().montar,
                 ASSENTO: ligacao_assento().montar_assento, SOBRE: ligacao_assento().montar_sobre,
+                EMENDA_PILAR: ligacao_emendas().montar_pilar, EMENDA_L: ligacao_emendas().montar_cantoneira,
                 CRUZAMENTO: ligacao_contravento().montar_cruzamento, CONTORNO: ligacao_contravento().montar_contorno}[p.tipo]
     _com_o_contravento(p, g, montador)
     if p.outra is not None:

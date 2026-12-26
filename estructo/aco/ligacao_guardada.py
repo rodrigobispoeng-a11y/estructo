@@ -13,6 +13,7 @@ from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_assento import Assento
+from estructo.aco.ligacao_emendas import Emenda
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
@@ -21,7 +22,7 @@ from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
-             "contra", "assento")
+             "contra", "assento", "emenda")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
 
 
@@ -50,7 +51,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, cone_outro=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO, lt.EMENDA_PILAR, lt.EMENDA_L):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -74,6 +75,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
                           for x in p.diagonais]
     if p.assento is not None:
         d["assento"] = asdict(p.assento)
+    if p.emenda is not None:
+        d["emenda"] = asdict(p.emenda)
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
@@ -117,6 +120,9 @@ def ler(d: dict) -> lt.Parametros:
         if q := d.get("assento"):
             campos = {f.name for f in fields(Assento)}
             v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
+        if q := d.get("emenda"):
+            campos = {f.name for f in fields(Emenda)}
+            v["emenda"] = Emenda(**{k: x for k, x in q.items() if k in campos})
         if c := d.get("contra"):
             campos, da_ponta = {f.name for f in fields(cv.Contravento)}, {f.name for f in fields(cv.PontaDaRedonda)}
             v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos")), "segunda": da(c.get("segunda"))})

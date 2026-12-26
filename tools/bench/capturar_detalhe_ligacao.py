@@ -3,7 +3,7 @@
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
 os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
-`CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k e MET.14k2);
+`CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k e MET.14k2) e os de `EMENDAS` (MET.14l);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
 com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication
 from estructo.aco import ancoragem as anc
 from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
+from estructo.aco import ligacao_emendas as emd
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_mesas as ms
@@ -74,6 +75,23 @@ ASSENTOS = {"assento_cantoneira": (lt.MESA, {}), "assento_soldada": (lt.MESA, {"
             "sobre_topo_inclinado": (lt.NO_TOPO, {"enrijecedor": 1.0, "inclinacao": 10.0}), "sobre_topo_duas": (lt.NO_TOPO, {"duas": True, "enrijecedor": 1.0}),
             "sobre_topo_duas_outra": (lt.NO_TOPO, {"duas": True, "outra": "W 250 × 32,7"}), "sobre_viga_duas": (lt.NA_MESA_DA_VIGA, {"duas": True}),
             "sobre_topo_duas_inclinadas": (lt.NO_TOPO, {"duas": True, "enrijecedor": 1.0, "inclinacao": 10.0})}        # MET.14k2
+
+
+EMENDAS = {"emenda_pilar_fora": ("W 250 × 73,0", "W 250 × 73,0", {}), "emenda_pilar_calcos": ("W 310 × 38,7", "W 310 × 52,0", {}),
+           "emenda_pilar_dentro": ("W 310 × 97,0", "W 310 × 97,0", {"mesas": emd.DENTRO}), "emenda_pilar_duplas": ("W 310 × 97,0", "W 310 × 97,0", {"mesas": emd.DUPLAS, "encostadas": False}),
+           "emenda_pilar_chapas": ("W 250 × 73,0", "W 310 × 97,0", {"como": emd.CHAPAS}), "emenda_pilar_chapas_face": ("W 250 × 73,0", "W 310 × 97,0", {"como": emd.CHAPAS, "alinhado": emd.DIREITA}),
+           **{f"emenda_{k}": ('L 3" × 5/16"', "", {"barra": k}) for k in emd.DA_CANTONEIRA}}         # MET.14l: pilar de cima, de baixo e escolhas
+
+
+def emenda(qual: str) -> lt.Parametros:
+    cima, baixo, escolhas = EMENDAS[qual]
+    if not baixo:
+        p = lt.sugerir(lt.EMENDA_L, lt.Barra("Barra", se.secao(cima), lm.Aco("ASTM A36", 250.0, 400.0)), emenda=emd.Emenda(**escolhas))
+        p.casos = {"ELU 1": (100.0,)}
+        return p
+    p = lt.sugerir(lt.EMENDA_PILAR, lt.Barra("Pilar de cima", se.secao(cima), ACO), lt.Barra("Pilar de baixo", se.secao(baixo), ACO), emenda=emd.Emenda(**escolhas))
+    p.casos = {"ELU 1": (-300.0, 0.0, 20.0, 0.0, 30.0, 0.0)}
+    return p
 
 
 def assento(qual: str) -> lt.Parametros:
@@ -134,6 +152,8 @@ def variavel(qual: str) -> lt.Parametros:
 def parametros(tipo: str) -> lt.Parametros:
     if tipo in CONTRAVENTOS:
         return contravento(tipo)
+    if tipo in EMENDAS:
+        return emenda(tipo)
     if tipo in ASSENTOS:
         return assento(tipo)
     if tipo.endswith("_soldadas") and tipo not in MESAS:                      # MET.28e: cantoneiras soldadas nas duas abas
@@ -196,7 +216,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE, lt.EMENDA_PILAR, lt.EMENDA_L)), *ASSENTOS, *EMENDAS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

@@ -16,6 +16,7 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
+from estructo.aco import ligacao_emendas as le
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
@@ -32,13 +33,13 @@ GANCHO_FUNDO = 40                                           # diâmetros: mais f
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
 JUNTO = "acompanha o chumbador maior"
-ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
+ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "emenda.t_dentro", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t", "reforco", "mesas.tampa", "mesas.nervura",
-              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor")          # com ponto, o campo de `mesas`, `contra` ou `assento`
+              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor", "emenda.t_dentro")          # com ponto, o campo de `mesas`, `contra` ou `assento`
 SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
 COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
-NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
+NOMES = {"t_tala": "Talas das mesas", "emenda.t_dentro": "Talas de dentro das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
          "bloco_y": "Bloco na direção das mesas", "bloco_h": "Altura do bloco", "embutimento": "Embutimento", "argamassa": "Argamassa", "cortante": "Cortante na base",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
@@ -343,7 +344,7 @@ class _Ajustador:
         if q.mesas is not None:
             q = _com(q, "mesas.furos_tampa", replace(q.mesas.furos_tampa, d=d, classe=classe))
         ponta = 5.0 * math.ceil(1.75 * d / 5 - 1e-9)
-        if q.tipo == lt.EMENDA_TALAS:                       # a tala acaba a 1,75·d do último furo, e o primeiro fica a isso da ponta da viga
+        if q.tipo in (lt.EMENDA_TALAS, lt.EMENDA_L) or q.tipo == lt.EMENDA_PILAR and q.emenda.como == le.TALAS:       # a tala acaba a 1,75·d do último furo, e o primeiro fica a isso da ponta da viga
             for nome in ("furos", "furos_mesa"):
                 f = getattr(q, nome)
                 if f.posicoes and (falta := ponta - min(x for x, _ in f.posicoes)) > 0:
@@ -711,6 +712,8 @@ def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, st
 
 def _nome(p: lt.Parametros, campo: str) -> str:
     if campo == "t_chapa":
+        if p.emenda is not None:
+            return "Chapa da emenda" if p.tipo == lt.EMENDA_L else CHAPA[lt.EMENDA_TALAS] if p.emenda.como == le.TALAS else "Chapas de topo"
         if p.tipo == lt.ASSENTO:
             return ass.ASSENTO if p.assento.como == ass.CANTONEIRA else ass.CHAPA_DO_ASSENTO
         return {lt.NO_TOPO: ass.TAMPA, lt.NA_MESA_DA_VIGA: ass.CALCO}.get(p.apoio) or CHAPA.get(p.tipo, "Chapa de topo")

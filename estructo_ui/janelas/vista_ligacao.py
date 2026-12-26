@@ -164,6 +164,13 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         p, f, ln = _juntar([_prisma(cabeca - eixo * 0.65 * db, cabeca, hexagono), _prisma(porca, porca + eixo * 0.8 * db, hexagono),
                             _prisma(cabeca, porca + eixo * 1.05 * db, fuste)])
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
+    for c in g.calcos:                                      # não levam força nem têm malha: vão com a chapa que calçam
+        fixo = nos[das_pecas[next(i for i, p in enumerate(g.pecas) if p.nome == c.entre[1])]]
+        anda = d[das_pecas[next(i for i, p in enumerate(g.pecas) if p.nome == c.entre[1])]]
+        contorno, h = c.peca.poligonos[0], c.peca.normal * c.peca.t / 2
+        contorno = contorno + anda[[int(np.argmin(((fixo - x) ** 2).sum(axis=1))) for x in contorno], :3]
+        p, f, ln = _prisma(-h, h, contorno)
+        saida.append(Corpo(CHAPAS, c.peca.nome, p, f, ln, vazio))
     if g.base is not None:
         saida += _corpos_da_base(g.base)
     for s in g.soldas:

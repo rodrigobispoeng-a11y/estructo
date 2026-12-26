@@ -171,20 +171,22 @@ def test_aco_fora_da_lista_das_macros_vale_nas_chapas(g):
     assert {c.aco for c in x.edificio.chapas_metalicas} == {"NBR 7007 AR 350"}
 
 
-def test_vigas_de_alturas_diferentes_no_mesmo_no_nao_sobrepoem_furos(g):
-    """W 310 de um lado da alma do P2 em U e W 410 do outro: as linhas de parafusos cairiam a 3,5 mm umas das outras, com furos de 21. Uma das duas vai
-    de chapa simples, que não atravessa a alma, e a fabricação avisa."""
+@pytest.mark.parametrize("baixa, alta, tipo", [("W 310 × 38,7", "W 410 × 60,0", lgm.TOPO), ("W 200 × 26,6", "W 250 × 32,7", lgm.SIMPLES)])
+def test_vigas_de_alturas_diferentes_no_mesmo_no_nao_sobrepoem_furos(g, baixa, alta, tipo):
+    """Nas duas faces da alma do P2 em U, as linhas usuais de parafusos cairiam a poucos milímetros umas das outras. Com lugar para isso, a segunda chapa de
+    topo se acerta pelas filas da primeira (D-4200); sem lugar, uma das duas vai de chapa simples, que não atravessa a alma, e a fabricação avisa."""
     for lance in g.p2.lances:
         lance.perfil = 'U 10" × 29,76'
-    g.v1.pontos = [(0.0, 0.0), (6.0, 0.0)]
-    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(6.0, 0.0), (12.0, 0.0)], perfil="W 410 × 60,0"))
+    g.v1.perfil, g.v1.pontos = baixa, [(0.0, 0.0), (6.0, 0.0)]
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(6.0, 0.0), (12.0, 0.0)], perfil=alta))
     f = fb.fabricacao(g.e)
     no = {n: x.tipo for n, x in tipicas(f).items() if n.endswith("com P2")}
-    assert sorted(no.values()) == sorted([lgm.TOPO, lgm.SIMPLES]) and any("chapa simples, que não transmite momento" in a for a in f.avisos)
-    assert not any("furo cortando" in a for a in f.avisos)
+    assert sorted(no.values()) == sorted([lgm.TOPO, tipo])
+    assert any("chapa simples, que não transmite momento" in a for a in f.avisos) == (tipo == lgm.SIMPLES)
+    assert not any("furo cortando" in a or "sem furo" in a for a in f.avisos)
     for c in f.edificio.chapas_metalicas:
         q = [(x, y) for x, y, *_r in pa.furos_dos_parafusos(f.edificio, c)]
-        assert all(math.dist(a, b) * 1000 > 21.0 for i, a in enumerate(q) for b in q[:i])
+        assert all(math.dist(a, b) * 1000 > 2.7 * 19.05 - 0.1 for i, a in enumerate(q) for b in q[:i])
 
 
 @pytest.mark.parametrize("torta", [False, True])

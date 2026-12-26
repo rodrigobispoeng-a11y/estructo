@@ -146,6 +146,7 @@ def test_pilar_parede_no_lance_da_etapa():
     res = dimensionar_lance_do_modelo(e, p1, lance, es)
     assert res.faixas and {d.combinacao for d in res.faixas} == {x.combinacao for x in es if x.do_lance}
     assert not res.localizados.dispensa
+    assert res.esbeltez[1] == pytest.approx(next(x.do_lance[2] for x in es if x.do_lance) * 12 ** 0.5 / 0.42)     # o maior λ, o da etapa
     da_etapa = [x for x in es if x.do_lance]
     dados, combinacao = dados_do_lance(e, p1, SimpleNamespace(lance_id=lance, esforcos=da_etapa, erro=None, resultado=res))
     assert "Etapa 1" in combinacao and dados.comprimento == 8.0

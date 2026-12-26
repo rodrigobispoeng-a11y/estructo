@@ -136,7 +136,7 @@ GRUPOS: dict[str, tuple[tuple[tuple[str, ...], Callable], ...]] = {
 
 
 # as soldas da ligação em cada componente (`w1_size`…): a numeração é de cada um, vista no Tekla mudando uma por vez
-SOLDAS = {144: (1, 2, 3), 146: (5,), 1042: (1, 2), 1003: (1, 2, 3)}
+SOLDAS = {29: (1, 2, 3), 101: (1,), 144: (1, 2, 3), 103: (1,), 146: (5,), 31: (4, 5, 6), 1004: (1, 2, 3), 1042: (1, 2), 1003: (1, 2, 3)}
 
 
 def _soldas_do(numero: int) -> Callable:

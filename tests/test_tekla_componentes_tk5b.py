@@ -223,6 +223,31 @@ def test_chapa_simples_fora_do_plano_e_viga_entre_as_mesas(g):
     assert a[0] == pytest.approx(0.01525, abs=1e-5)
 
 
+def test_recorte_lido_do_tekla(g):
+    """End plate (144) entre a V3 e a V1, como o Tekla 2025 o fez em 26/12: chapa de 805 a 955, e o corte da mesa de 2,9 a 92,5 da V1, 20 mm abaixo do topo."""
+    lido, p = _modelo(g, "V3")
+    c = {"guid": "C", "numero": 144, "nome": "", "pecas": [p["V1"]["guid"], p["V3"]["guid"]]}
+    p["V3"]["cortes"] = [{"classe": "ContourPlate", "contorno": [{"p": [3000, y, z]} for y, z in ((2.9, 3980), (92.5, 3980), (92.5, 4010), (2.9, 4010))]}]
+    lido["pecas"].append(_chapa_lida("CH", c, [(2915, 7.9, 3805), (3085, 7.9, 3805), (3085, 7.9, 3955), (2915, 7.9, 3955)], 10.0, [3000, 7.9, 3880]))
+    lido["parafusos"].append(_grupo(c, [(x, 12.9, z) for x in (2955, 3045) for z in (3840, 3920)], [0, -1, 0]))
+    lido["soldas"].append(_solda("S", c, p["V3"]["guid"], "CH"))
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    v = y.parametros
+    assert (v["recorte_cima"], v["recorte_comprimento"], v["recorte_baixo"]) == (20.0, 89.6, None)
+    assert (v["sobra_cima"], v["sobra_baixo"], v["borda"], v["gabarito"], v["largura"]) == (-45.0, -5.0, 35.0, 90.0, 170.0)
+
+
+def test_chapa_simples_inclinada_entre_as_mesas(g):
+    """Na viga inclinada a folga não se mede: o parafuso a menos de 122 mm da alma do pilar diz que a viga está entre as mesas dele."""
+    from estructo.modelo import barras_metalicas as bm
+    g.e.barras_metalicas.append(b := bm.BarraMetalica("I1", inicio=(6.0, 0.0, 1.0), fim=(9.0, 0.0, 2.0), perfil="W 310 × 38,7", funcao="Viga"))
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80")
+    novo, avisos = importar(g.e, x)
+    confere(novo, x, entre_mesas=True, linhas=2, folga=10.0)
+    assert any("a folga da viga não se mediu" in a for a in avisos)
+
+
 def test_placa_de_base_so_com_os_furos(g):
     """Base plate (1042): 500 × 450 × 12 no pé do pilar, com quatro furos de 26 mm sem parafuso."""
     lido, p = _modelo(g)

@@ -155,7 +155,7 @@ def dados_do_lance(edificio, pilar, la, opcoes=None):
     if la.erro is None:
         combinacao = la.resultado.escolha.resultado.governante().secao.combinacao
     if not any(e.combinacao == combinacao for e in ent.esforcos):     # envoltória com sufixo, ou lance sem resultado
-        combinacao = max(ent.esforcos, key=lambda e: (combinacao.startswith(e.combinacao), e.N)).combinacao
+        combinacao = max(ent.esforcos, key=lambda e: (len(e.combinacao) if combinacao.startswith(e.combinacao) else 0, e.N)).combinacao
     por = {e.estacao: e for e in ent.esforcos if e.combinacao == combinacao}
     topo, base = por.get("topo"), por.get("base")
     topo, base = topo or base, base or topo

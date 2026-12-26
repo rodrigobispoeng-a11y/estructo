@@ -131,7 +131,7 @@ def test_viga_com_o_pior_de_todas_as_posicoes():
                 assert (base.max(axis=0) >= cada.max(axis=0) - f_tol(0)).all() and (base.min(axis=0) <= cada.min(axis=0) + f_tol(0)).all()
 
 
-def test_pavimento_repetido_transicao_e_vtn():
+def test_pavimento_repetido_e_vtn():
     """Dois pisos iguais e o VTN: cada diagrama a mais sai do mesmo piso, do pórtico dele, e nenhum nome se repete."""
     p, e = _obra(P)
     e.pavimentos[-1].repeticoes, e.pavimentos[-1].pe_direito = 2, 6.0
@@ -140,6 +140,37 @@ def test_pavimento_repetido_transicao_e_vtn():
     assert any("(VTN) com carga concentrada" in d.nome for d in v.esforco.diagramas) == any("(VTN)" in d.nome for d in v.esforco.diagramas)
     com = {(x.pilar, x.lance) for x in _pilares(p, e) if "concentrada" in x.combinacao}
     assert len(com) == 2 * len(e.pilares)
+
+
+def test_incendio_ve_a_carga():
+    """Sem o VTN, a normal do lance em incêndio (0,7 da de cálculo, D-2771) sobe com a força."""
+    from estructo.incendio.verificacao import _na_situacao, combinacoes_sem_vento
+    p, e = _obra(P)
+    p.criterios = [Criterio("portico_vtn", 0)]
+    portico = pdm.portico_resolvido(p, e)
+    sem_vento = combinacoes_sem_vento(portico)
+    esforcos = pdm.esforcos_do_dimensionamento(p, e, portico)[0]
+    assert not any("VTN" in x.combinacao for x in esforcos)
+    for x in esforcos:
+        assert _na_situacao(x.combinacao, sem_vento) == (ccp.sem_a_posicao(x.combinacao) in sem_vento)
+    n = {com: max(x.N for x in esforcos if _na_situacao(x.combinacao, sem_vento) and ("concentrada" in x.combinacao) == com) for com in (False, True)}
+    assert n[True] > n[False] + 0.93 * GAMA * P
+
+
+def test_transicao_enrijecida_soma_a_mesma_parcela():
+    """Com outro pórtico no lugar do enrijecido, os diagramas dele também ganham a força, nas mesmas estações e sem nome repetido."""
+    p, e = _obra(P)
+    portico = pdm.portico_resolvido(p, e)
+    assert portico.vtn is not None
+    portico.enrijecido = portico.vtn
+    v = next(v for v in e.pavimentos[-1].vigas if v.nome == "V3")
+    esforco = pv.esforco_do_portico(e, e.pavimentos[-1].id, v.id, portico)
+    assert esforco.problemas(12.0) == [] and any("(transição enrijecida) com carga concentrada" in d.nome for d in esforco.diagramas)
+    assert any("(transição enrijecida) com carga" in x.combinacao for x in pdm.esforcos_do_dimensionamento(p, e, portico)[0])
+
+
+def test_os_nomes_nao_quebram_a_lista_das_combinacoes():
+    assert not any(", " in x.combinacao for x in _pilares(*_obra(P)))
 
 
 def test_pela_grelha_o_aviso_cita_as_vigas():

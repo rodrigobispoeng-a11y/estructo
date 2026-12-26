@@ -111,12 +111,12 @@ def _na_estacao(snap: ct.AnalysisSnapshot, terca, b, p: Posicao, pos: float) -> 
 
 def _por_extenso(postas: list[tuple[str, Posicao, float]]) -> dict[str, str]:
     """{caso: a posição por extenso}, sem dois iguais: a peça que se repete noutro piso leva a cota, e o que ainda coincidir, o número do caso.
-    As combinações da fundação se guardam por esse nome."""
+    As combinações se guardam por esse nome, sem ", " porque os relatórios as separam assim."""
     from estructo.unidades import formatar_numero as num
     pisos = defaultdict(set)
     for _caso, p, z in postas:
         pisos[p.peca].add((p.peca_id, p.ocorrencia))
-    nomes = {caso: f"carga concentrada em {p.peca}{f' (cota {num(z, 2)} m)' if len(pisos[p.peca]) > 1 else ''}, a {num(p.x, 2)} m" for caso, p, z in postas}
+    nomes = {caso: f"carga concentrada em {p.peca}{f' (cota {num(z, 2)} m)' if len(pisos[p.peca]) > 1 else ''} a {num(p.x, 2)} m" for caso, p, z in postas}
     vezes = Counter(nomes.values())
     return {caso: nome if vezes[nome] == 1 else f"{nome} (posição {caso.rsplit(' ', 1)[1]})" for caso, nome in nomes.items()}
 
@@ -216,7 +216,7 @@ def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: 
             ids = set().union(*(g for g, pedem in do_grupo if caso in pedem))
             com = {p: e + por_caso[caso][p] * f if p in por_caso[caso] else e for p, e in antes.items() if p in ids}
             if com:
-                nome = f"{c.nome} com {nomes[caso]}".replace(", a ", " a ")                       # os relatórios separam as combinações por vírgula
+                nome = f"{c.nome} com {nomes[caso]}"
                 novas.append(replace(c, nome=nome, parcelas=(*c.parcelas, (caso, f))))
                 mais[nome] = com
     return novas, mais, dict.fromkeys(casos, cb.VARIAVEL)
@@ -230,6 +230,11 @@ def _fatores_por_nome(combs, tipos: dict, gama: float) -> dict[str, float]:
     """{combinação de ELU: o fator da sobrecarga nela}; sem sobrecarga nenhuma no modelo, `gama` em todas (D-4129)."""
     f = {c.nome: _da_sobrecarga(c, tipos) for c in combs if c.finalidade == cb.ELU}
     return f if any(f.values()) else dict.fromkeys(f, gama)
+
+
+def sem_a_posicao(combinacao: str) -> str:
+    """O nome da combinação sem a posição da carga concentrada, para quem procura a combinação do pórtico."""
+    return combinacao.partition(" com carga concentrada ")[0]
 
 
 def _sem_variante(nome: str) -> str:
@@ -286,13 +291,16 @@ class NasVigas:
 
     def __init__(self, snap: ct.AnalysisSnapshot, local: ct.AnalysisSnapshot, nomes: dict[str, str]):
         self.casos, self.cargas, self.nomes = local.casos, local.cargas_concentradas, nomes
+        self._postos: dict[int, tuple] = {}
         self.snap = self.com_as_cargas(snap)
         resultados, self.unitarias = _resolvidos(local)
         self.resultados = {c: replace(r, hash_snapshot=snap.hash) for c, r in resultados.items()}
 
     def com_as_cargas(self, snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:
         """O mesmo pórtico (e o mesmo hash, para os resultados dele valerem) com as forças nas barras, cada uma no caso dela."""
-        return replace(snap, casos=(*snap.casos, *self.casos), cargas_concentradas=(*snap.cargas_concentradas, *self.cargas))
+        if id(snap) not in self._postos:                        # uma vez por pórtico: os índices das barras ficam no que sai daqui
+            self._postos[id(snap)] = snap, replace(snap, casos=(*snap.casos, *self.casos), cargas_concentradas=(*snap.cargas_concentradas, *self.cargas))
+        return self._postos[id(snap)][1]
 
     def diagramas(self, diagramas, viga_id: str, ocorrencia: int, eixo, fatores_: dict[str, float]) -> tuple:
         """Os diagramas a mais da viga: cada um dos `diagramas` com sobrecarga, com cada posição que está nela ou que dá um extremo de momento,

@@ -150,7 +150,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     if not p.casos:
         p.casos = {"ELU 1": (-300.0, 0.0, -30.0, 0.0, 60.0, 0.0) if x.no == lgp.BASE else
-                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo == lt.CHAPA_SIMPLES else 60.0, 0.0)}
+                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) else 60.0, 0.0)}
     outro = outro or {c: SEM_CARGA for c in p.casos}                           # a de exemplo vai sem carga: o momento dela aliviaria o painel
     if dif is not None:
         p.outra = replace(p.outra, casos=outro, vao=vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]]))

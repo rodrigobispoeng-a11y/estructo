@@ -354,6 +354,9 @@ def _folgadas(qs: list[float], minimo: float) -> list[float]:
     return [*saida, qs[-1]]
 
 
+ACABADO = "COMPRIMENTO ACABADO DA PEÇA"
+
+
 def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas: bool = False, sentido: float = -1.0) -> None:
     """Uma corrente ao longo da peça em `onde` (m da folha, na outra direção), com as linhas de chamada saindo de `pe`."""
     f, k = v.f, 1 if v.em_pe else 0
@@ -372,6 +375,8 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
         mv.corrente(f, list(pos), onde, em_pe=v.em_pe, pes={q: pe for q in pos}, oc=v.oc, medidas=pos)
     if texto:
         a, b = min(pos), max(pos)
+        if texto == ACABADO and b - a < _largura(texto, sd.TEXTO_MM) * f.mm:          # na peça curta, a frase passaria por cima das linhas de chamada
+            texto = "ACABADO"
         m, w = (a + b) / 2, onde + (1.6 if v.em_pe else -1.6) * f.mm
         f.texto(N_COTA, texto, (w, m) if v.em_pe else (m, w), angulo=math.pi / 2 if v.em_pe else 0.0)
     if acumuladas:
@@ -705,7 +710,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
         k = folga_marcas * mm
-        texto = "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
+        texto = "DE EIXO A EIXO" if d.simples else ACABADO
         if total:
             _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), pe0, texto)
             _fila(v, d.do_perfil, pe0 + s * k, pe0)

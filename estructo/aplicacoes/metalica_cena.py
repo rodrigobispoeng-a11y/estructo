@@ -522,6 +522,11 @@ class No:
     vigas: list                               # as que chegam
     parafusos: list
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
+    na_alma: list = field(default_factory=list)              # MET.28d: os que prendem na viga a cantoneira solta deste nó
+
+    @property
+    def todos(self) -> list:
+        return [*self.parafusos, *self.na_alma]
 
     @property
     def chave(self) -> int:
@@ -530,6 +535,9 @@ class No:
 
     def dos(self, viga: Peca) -> list:
         return [b for b in self.parafusos if any(x is viga for x in b.pecas)]
+
+    def da_alma(self, viga: Peca) -> list:
+        return [b for b in self.na_alma if any(x is viga for x in b.pecas)]
 
 
 def nos(cena: Cena) -> list[No]:
@@ -583,8 +591,16 @@ def nos(cena: Cena) -> list[No]:
             else:
                 tipo = EMENDA if len(vigas) == 1 and max(_da_ponta(apoio, ponto), _da_ponta(vigas[0], ponto)) < PERTO_DA_PONTA and \
                     abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
-            saida.append(No(tipo, apoio, vigas, parafusos, ponto))
+            saida.append(No(tipo, apoio, vigas, parafusos, ponto, _na_alma(cena, vigas, parafusos)))
     return saida
+
+
+def _na_alma(cena: Cena, vigas, parafusos) -> list:
+    """Os parafusos da outra aba das cantoneiras soltas que os do nó prendem no apoio: na cena elas são da viga, e eles só atravessam peças dela."""
+    def passa(b, c) -> bool:
+        return bool((c.caixa[0] <= np.maximum(b.p, b.p + b.d * b.mm) + 1.0).all() and (np.minimum(b.p, b.p + b.d * b.mm) - 1.0 <= c.caixa[1]).all())
+    soltas = [c for v in vigas for c in v.corpos if getattr(c.dados, "funcao", "") == fb.CANTONEIRA and any(passa(b, c) for b in parafusos)]
+    return [b for b in cena.parafusos if soltas and len(b.pecas) == 1 and any(b.pecas[0] is v for v in vigas) and any(passa(b, c) for c in soltas)]
 
 
 def _da_ponta(p: Peca, ponto) -> float:

@@ -589,7 +589,6 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         kk = p.tf + _raio(e.q.nome)
         alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
         zs, meio, altura, borda = _linhas_na_alma(f, v, p, d, alto, fundo, obra.nome(viga), "a chapa")
-        n = len(zs)
         # no comprimento
         recuo = fora + v["folga"]
         bh, colunas = v["borda_h"] if v["borda_h"] is not None else _borda(d), v["colunas"]

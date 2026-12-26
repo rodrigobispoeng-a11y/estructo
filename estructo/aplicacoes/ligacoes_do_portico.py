@@ -37,7 +37,8 @@ MIUDO = 0.05                     # diferença, em relação à resistência do p
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
 SO_FORMA = "ASTM A572 Gr. 50"    # o aço não conta para saber se as peças cabem
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
-TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.VIGA: (lt.CHAPA_SIMPLES,),
+EM_PILAR = (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.CANTONEIRAS)          # do mais rígido ao menos
+TIPOS_DO_NO = {lgp.MESA: EM_PILAR, lgp.ALMA: EM_PILAR, lgp.VIGA: (lt.CHAPA_SIMPLES, lt.CANTONEIRAS),
                lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS)}
 
 

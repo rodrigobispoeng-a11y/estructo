@@ -46,12 +46,14 @@ def em_3d(saida: Path) -> None:
     for nome, ponto, escala, giro, altura in (("cantoneiras-pilar", (0.15, 0.0, 3.85), 1000.0, 300.0, 25.0), ("cantoneiras-viga", (3.0, 0.1, 3.9), 1000.0, 50.0, 30.0)):
         q.olhar(giro, altura)
         q.grab()
-        q._ajustar = False  # noqa: SLF001
+        q._ajustar = False
         q.camera.alvo, q.camera.escala = ponto, escala
         QTest.qWait(900)
         app.primaryScreen().grabWindow(vista.winId()).save(str(saida / f"met28d-{nome}.png"))
     x = next(x for x in g.e.ligacoes_metalicas if x.tipo == lgm.CANTONEIRAS)
-    vista.definir_selecao({x.id})
+    from estructo_ui.vista_trabalho import quadro as qd
+    vista.usar(qd.SELECIONAR)
+    vista._peca_clicada(x.criadas["CL"], False)
     QTest.qWait(900)
     app.primaryScreen().grabWindow(vista.winId()).save(str(saida / "met28d-painel.png"))
 

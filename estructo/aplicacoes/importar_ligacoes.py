@@ -21,9 +21,10 @@ from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
-MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.SIMPLES, lt.EMENDA_TOPO: lgm.EMENDA_TOPO, lt.EMENDA_TALAS: lgm.TALAS,
-         lt.BASE: lgm.BASE}
+MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.SIMPLES, lt.CANTONEIRAS: lgm.CANTONEIRAS, lt.EMENDA_TOPO: lgm.EMENDA_TOPO,
+         lt.EMENDA_TALAS: lgm.TALAS, lt.BASE: lgm.BASE}
 CHUMBADOR = {anc.NBR8800: ps.COM_PLACA, anc.GANCHO: ps.GANCHO, anc.PARABOLT: ps.PARABOLT, anc.QUIMICO: ps.QUIMICO}
 ACO_DO_CHUMBADOR = {"CA-50 nervurado": "CA-50"}
 NOME_DO_NO = {lgp.MESA: "viga na mesa do pilar", lgp.ALMA: "viga na alma do pilar", lgp.VIGA: "viga em viga", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda"}
@@ -31,6 +32,7 @@ RAIZ2 = 2 ** 0.5
 FW_DO_3D = lig.ELETRODOS["E70"]
 MM = 0.05                        # mm: diferença que não é diferença
 MESMA_BITOLA = 0.06              # mm: 16 mm não é 5/8"
+MESMA_CANTONEIRA = 0.25          # mm: a de 1/4" se calcula com 6,3 mm e a de 5/16", com 8 mm
 
 A_DIMENSIONAR, NAO_ATENDE, DESATUALIZADA, PRONTA, NO_3D = "A dimensionar", "Não atende", "Desatualizada", "Pronta para importar", "No 3D"
 
@@ -48,9 +50,9 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
-    if p.tipo not in (lt.SOLDADA, lt.BASE) and p.furos.atrito > 0:
+    if p.tipo not in (lt.SOLDADA, lt.BASE) and (p.furos.atrito > 0 or p.furos_mesa.posicoes and p.furos_mesa.atrito > 0):
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
-    if p.fw > FW_DO_3D:
+    if p.fw > FW_DO_3D and p.tipo != lt.CANTONEIRAS:         # sem solda nenhuma
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
 
@@ -141,16 +143,38 @@ def _soldada(p: lt.Parametros) -> dict:
             **_enrijecer(p)}
 
 
+def _recortes(p: lt.Parametros) -> dict:
+    return {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento} if p.apoio == lt.VIGA else {}
+
+
 def _simples(p: lt.Parametros) -> dict:
     xs, zs = _em_grade(p.furos.posicoes, "os parafusos")
     passo = _passo(xs, "as colunas de parafusos")
     na_alma = p.apoio == lt.ALMA
     ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if na_alma and not p.dentro else 0.0)          # a viga para antes das mesas do pilar
-    recortes = {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento} if p.apoio == lt.VIGA else {}
-    return {**recortes, "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
+    return {**_recortes(p), "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
             "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
             "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - ate_a_viga, 3),
             "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
+
+
+def _cantoneiras(p: lt.Parametros) -> dict:
+    """MET.28d: as duas abas parafusadas, com os furos na mesma altura e do mesmo parafuso."""
+    perfil = next((n for n in lgm.CANTONEIRAS_DO_CATALOGO if max(abs((q := pf.perfil(n)).b - p.largura_chapa), abs(q.tw - p.t_chapa)) < MESMA_CANTONEIRA), "")
+    if not perfil:
+        raise NaoVaiAo3D(f"a cantoneira de {p.largura_chapa:g} × {p.t_chapa:g} mm não está no catálogo".replace(".", ","))
+    xs, zs = _em_grade(p.furos.posicoes, "os parafusos da viga")
+    ys, no_apoio = _em_grade(p.furos_mesa.posicoes, "os parafusos do apoio")
+    if len(xs) != 1 or len(ys) != 2 or abs(ys[0] + ys[1]) > MM:
+        raise NaoVaiAo3D("as cantoneiras do 3D pedem uma coluna de parafusos na viga e uma de cada lado dela no apoio")
+    if len(zs) != len(no_apoio) or any(abs(a - b) > MM for a, b in zip(zs, no_apoio)):
+        raise NaoVaiAo3D("os parafusos das duas abas estão em alturas diferentes, e a macro tem uma só")
+    if (p.furos.d, p.furos.classe) != (p.furos_mesa.d, p.furos_mesa.classe):
+        raise NaoVaiAo3D("os parafusos da viga e do apoio são diferentes, e a macro só tem um")
+    alto = p.chapa_z + p.altura_chapa / 2
+    return {**_recortes(p), "perfil": perfil, "altura": p.altura_chapa, "lado": lgm.DOIS_LADOS, "do_topo": round(500 * p.viga.secao.h - alto, 3), "folga": p.folga,
+            "aco": p.aco_chapa.nome, "na_viga": lgm.PARAFUSADA, "no_apoio": lgm.PARAFUSADA, "linhas": len(zs), "passos": _vaos(zs), "borda": round(alto - zs[-1], 3),
+            "furo_na_viga": xs[0], "entre_colunas": round(ys[1] - ys[0], 3), "diametro": _diametro(p.furos.d), "classe": _classe(p.furos)}
 
 
 def _talas(p: lt.Parametros) -> dict:
@@ -207,7 +231,7 @@ def _base(p: lt.Parametros) -> dict:
             "perna": _perna(p.solda_mesa, p.solda_alma), "lados": ps.CONTORNO}
 
 
-_DO_TIPO = {lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base}
+_DO_TIPO = {lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.CANTONEIRAS: _cantoneiras, lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base}
 
 
 # --- a situação ---------------------------------------------------------------------------------------------------------

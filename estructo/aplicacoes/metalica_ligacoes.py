@@ -180,7 +180,7 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
         fim.append((alcance, d, v, bs))
     _linhas(f, oc, corpos, n, x, y, [((0, 0, topo), (0, 0, -1.0))],
             ocultas=lambda c: c.tipo == pd.PERFIL and c.dono is not n.apoio)
-    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    _parafusos_da_vista(f, n, n.todos, x, y)
     centro = np.zeros(2)
     chamadas = []
     for alcance, d, v, bs in fim:
@@ -194,7 +194,7 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
         chamadas.append((["VIGA"], centro + e * (alcance - 0.45 * ALEM_DOS_PARAFUSOS) + g * lado * w, g * lado))
         b = max(bs, key=lambda b: float(((b.p - n.ponto) @ x) * -g[0] * lado + ((b.p - n.ponto) @ y) * -g[1] * lado))
         q = b.p - n.ponto
-        chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.8 * b.ø - 0 * e, -g * lado))
+        chamadas.append((_textos([*bs, *n.da_alma(v)]), np.array([q @ x, q @ y]) - g * lado * 0.8 * b.ø - 0 * e, -g * lado))
     cs = [np.array([(q - n.ponto) @ x, (q - n.ponto) @ y]) for c in n.apoio.corpos if c.tipo == pd.PERFIL for fa in c.faces for q in fa]
     baixo = min(cs, key=lambda q: (round(q[1]), abs(q[0])))
     livres = [d for d in ds if float(d @ y) < -0.7]
@@ -257,7 +257,7 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
     # a chapa que os parafusos de frente prendem fica por trás da alma: tracejada
     de_frente = n.tipo == mc.NA_VIGA and any(abs(float(b.d @ para)) > 0.7 for b in bs)
     _linhas(f, oc, corpos, n, x, y, corte, ocultas=lambda c: c.tipo == pd.CHAPA and de_frente)
-    _parafusos_da_vista(f, n, bs, x, y)
+    _parafusos_da_vista(f, n, n.todos, x, y)
     for a, b in quebras:
         _quebra(f, oc, a, b)
     if n.tipo in (mc.NA_VIGA, mc.EMENDA):
@@ -266,7 +266,7 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
             s = 1.0 if float(_saida(n, v) @ x) >= 0 else -1.0
             b = min(seus, key=lambda b: (round(float((b.p - n.ponto) @ y)), -s * float((b.p - n.ponto) @ x)))
             q = b.p + (b.d * mv.pega(b) / 2 if abs(float(b.d @ para)) > 0.7 else 0) - n.ponto
-            chamadas.append((_textos(seus), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45 * s, -1.0])))
+            chamadas.append((_textos([*seus, *n.da_alma(v)]), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45 * s, -1.0])))
     else:
         b = min(bs, key=lambda b: float((b.p - n.ponto) @ y))
         q = b.p - n.ponto

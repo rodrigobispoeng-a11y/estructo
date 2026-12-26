@@ -1,9 +1,9 @@
-"""PRE.5d: o lugar do título do consolo (nome e medidas) na planta, sem cair sobre outro texto.
+"""PRE.5d: o lugar do nome do consolo na planta, sem cair sobre outro texto.
 
-Cada título tem o seu lugar de sempre junto da ponta do consolo; só sai dele quando encosta num título de viga, de pilar, de
-laje ou de outro consolo, ou na seção de um pilar. Aí vai para o primeiro lugar livre, sem se afastar da ponta: o da direita
-passa para depois da ponta, sob a viga, e todos escorregam no sentido em que o consolo aponta. Em metros do modelo, com y para
-cima; `k` é um milímetro de papel em metros. Só desenho: o modelo não muda."""
+Cada nome tem o seu lugar de sempre junto da ponta do consolo; só sai dele quando encosta num título de viga, de pilar, de
+laje ou de outro consolo, ou na seção de um pilar. Aí vai para o primeiro lugar livre, escorregando no sentido em que o consolo
+aponta, e o que fica afastado ganha linha de chamada (Eng. Rodrigo, 26/12/2026). Em metros do modelo, com y para cima; `k` é um
+milímetro de papel em metros. Só desenho: o modelo não muda."""
 from __future__ import annotations
 
 import math
@@ -19,7 +19,7 @@ FOLGA_MM = 1.0            # e o que está em cima e embaixo
 DIAMETRO_DESNIVEL_MM = 9.0             # o círculo do desnível depois da seção, com a folga
 ALCANCE_MM = 40           # até onde ele escorrega, de milímetro em milímetro
 FOLGA_PONTA_MM = 1.0      # entre a ponta do consolo e o título
-ALTURA_TITULO_PILAR_MM = 9.0         # nome e medidas do pilar, à direita dele, que o título do consolo não cobre
+AFASTADO_MM = 2.0         # do contorno ao nome: daí em diante, com linha de chamada
 
 Caixa = tuple[float, float, float, float]
 
@@ -31,7 +31,6 @@ class Titulo:
     direcao: tuple[float, float]
     largura: float
     altura: float
-    no_pilar: bool = True
 
     @property
     def deitado(self) -> bool:
@@ -121,30 +120,60 @@ def _lugares(t: Titulo, k: float):
     """O canto de cima à esquerda do texto em cada lugar, do preferido ao último."""
     folga = FOLGA_PONTA_MM * k
     xs, ys = [q[0] for q in t.contorno], [q[1] for q in t.contorno]
-    x, y = min(t.contorno[1:3], key=lambda q: (round(q[1], 4), -q[0]))       # o canto de baixo da ponta
     ux, uy = t.direcao
-    if ux < -0.5:                                       # à esquerda do pilar: o título termina na ponta
-        x = min(xs) - folga - t.largura
-    elif ux > 0.5 and t.no_pilar:                       # à direita: sob o título do pilar
-        x, y = min(xs) + folga, y - ALTURA_TITULO_PILAR_MM * k
-    else:                                               # ao lado do consolo, sem encostar no contorno
-        x += folga
-    y -= folga
-    yield x, y
-    if ux > 0.5:                                        # depois da ponta, sob a viga
-        x, y = max(xs) + folga, min(ys) - folga
-        yield x, y
-    for n in range(1, ALCANCE_MM + 1):
-        yield x + ux * n * k, y + uy * n * k
-    if t.deitado:                                       # do outro lado da viga
-        y = max(ys) + folga + t.altura
+    if t.deitado:                                       # sob a viga, depois da ponta; à esquerda do pilar o nome termina nela
+        x = max(xs) + folga if ux > 0 else min(xs) - folga - t.largura
+        lados = (min(ys) - folga, max(ys) + folga + t.altura)            # embaixo e, sem lugar, do outro lado da viga
+    else:                                               # à direita do consolo, sem encostar no contorno
+        x, y = min(t.contorno[1:3], key=lambda q: (round(q[1], 4), -q[0]))       # o canto de baixo da ponta
+        x, lados = x + folga, (y - folga,)
+    for y in lados:
         for n in range(ALCANCE_MM + 1):
             yield x + ux * n * k, y + uy * n * k
 
 
+def _mais_perto(p, contorno) -> tuple[float, float]:
+    """O ponto do contorno mais perto de `p`."""
+    melhor = []
+    for (ax, ay), (bx, by) in zip(contorno, (*contorno[1:], contorno[0])):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+        melhor.append((ax + t * dx, ay + t * dy))
+    return min(melhor, key=lambda q: math.dist(p, q))
+
+
+def chamada(t: Titulo, canto: tuple[float, float], k: float):
+    """((ponta do sublinhado, ponto no contorno), sublinhado) do nome posto em `canto`, ou None se ele está junto do consolo."""
+    x, y = canto
+    baixo = y - t.altura
+    # entre a caixa do nome e o contorno, que não se cruzam: do canto de um ao lado do outro
+    cantos = ((x, y), (x + t.largura, y), (x + t.largura, baixo), (x, baixo))
+    distancias = [math.dist(p, _mais_perto(p, c)) for a, c in ((cantos, t.contorno), (t.contorno, cantos)) for p in a]
+    if min(distancias) <= AFASTADO_MM * k:
+        return None
+    sublinhado = ((x, baixo), (x + t.largura, baixo))
+    de = min(sublinhado, key=lambda p: math.dist(p, _mais_perto(p, t.contorno)))
+    return (de, _mais_perto(de, t.contorno)), sublinhado
+
+
+def _cruza(a, b, caixas) -> bool:
+    """O segmento passa por alguma das caixas (linhas de um array)?"""
+    ini, fim = np.zeros(len(caixas)), np.ones(len(caixas))
+    livre = np.zeros(len(caixas), bool)
+    for e in (0, 1):
+        d = b[e] - a[e]
+        if abs(d) < 1e-9:
+            livre |= (caixas[:, e] >= a[e]) | (caixas[:, e + 2] <= a[e])
+            continue
+        t0, t1 = (caixas[:, e] - a[e]) / d, (caixas[:, e + 2] - a[e]) / d
+        ini, fim = np.maximum(ini, np.minimum(t0, t1)), np.minimum(fim, np.maximum(t0, t1))
+    return bool((~livre & (ini < fim)).any())
+
+
 def colocar(titulos: Sequence[Titulo], ocupados: Sequence[Caixa], k: float) -> list[tuple[float, float]]:
-    """O canto de cima à esquerda de cada título, na ordem dada. Os dos consolos para cima e para baixo escolhem primeiro:
-    ficam ao lado do consolo, e os outros têm mais lugar para onde ir. Sem lugar livre, o título fica no de sempre."""
+    """O canto de cima à esquerda de cada nome, na ordem dada. Os dos consolos para cima e para baixo escolhem primeiro:
+    ficam ao lado do consolo, e os outros têm mais lugar para onde ir. De preferência, a linha de
+    chamada também não passa por outro texto. Sem lugar livre, o nome fica no de sempre."""
     lado, m = FOLGA_LADO_MM * k, FOLGA_MM * k
     caixas = np.array(ocupados, float).reshape(-1, 4)
     saida: list = [None] * len(titulos)
@@ -155,9 +184,15 @@ def colocar(titulos: Sequence[Titulo], ocupados: Sequence[Caixa], k: float) -> l
         # só o que está ao alcance dos lugares entra na conferência de cada um
         perto = caixas[(caixas[:, 0] < max(px) + t.largura + lado) & (caixas[:, 2] > min(px) - lado)
                        & (caixas[:, 1] < max(py) + m) & (caixas[:, 3] > min(py) - t.altura - m)]
-        saida[i] = x, y = next(
-            ((x, y) for x, y in lugares
-             if not ((perto[:, 0] < x + t.largura + lado) & (perto[:, 2] > x - lado)
-                     & (perto[:, 1] < y + m) & (perto[:, 3] > y - t.altura - m)).any()), lugares[0])
+
+        def livre(x: float, y: float) -> bool:
+            return not ((perto[:, 0] < x + t.largura + lado) & (perto[:, 2] > x - lado)
+                        & (perto[:, 1] < y + m) & (perto[:, 3] > y - t.altura - m)).any()
+
+        def linha_livre(canto: tuple[float, float]) -> bool:
+            linha = chamada(t, canto, k)
+            return linha is None or not _cruza(*linha[0], perto)
+        livres = [p for p in lugares if livre(*p)]
+        saida[i] = x, y = next(filter(linha_livre, livres), (livres or lugares)[0])
         caixas = np.vstack([caixas, (x, y - t.altura, x + t.largura, y)])
     return saida

@@ -33,7 +33,7 @@ def _titulo(x, y, ux, uy):
 def test_sem_vizinhos_fica_no_lugar_de_sempre():
     direita, esquerda, cima, baixo = tc.colocar(
         [_titulo(0.2, 0, 1, 0), _titulo(9.8, 0, -1, 0), _titulo(20, 0.2, 0, 1), _titulo(30, -0.2, 0, -1)], [], K)
-    assert direita == pytest.approx((0.2 + 0.05, -0.2 - 0.45 - 0.05))       # sob o título do pilar, de 9 mm
+    assert direita == pytest.approx((0.6 + 0.05, -0.2 - 0.05))        # sob a viga, começa na ponta
     assert esquerda == pytest.approx((9.4 - 0.05 - 1.0, -0.2 - 0.05))       # termina na ponta
     assert cima == pytest.approx((20.25, 0.6 - 0.05))                        # à direita da ponta
     assert baixo == pytest.approx((30.25, -0.6 - 0.05))
@@ -45,10 +45,30 @@ def test_o_de_cima_sobe_ate_sair_do_titulo_da_viga():
     assert (x, y) == pytest.approx((0.25, 0.55 + 0.15))
 
 
-def test_o_da_direita_cede_ao_de_baixo_e_vai_para_depois_da_ponta():
-    direita, baixo = tc.colocar([_titulo(0.2, 0, 1, 0), _titulo(0, -0.2, 0, -1)], [], K)
-    assert baixo == pytest.approx((0.25, -0.65))                             # quem fica é o que está ao lado do consolo
-    assert direita == pytest.approx((0.6 + 0.05, -0.25))                    # sob a viga, depois da ponta
+def test_o_nome_junto_do_consolo_nao_leva_chamada():
+    for t in (_titulo(0.2, 0, 1, 0), _titulo(9.8, 0, -1, 0), _titulo(20, 0.2, 0, 1), _titulo(30, -0.2, 0, -1)):
+        canto, = tc.colocar([t], [], K)
+        assert tc.chamada(t, canto, K) is None
+
+
+def test_o_da_direita_passa_para_o_outro_lado_da_viga():
+    canto, = tc.colocar([_titulo(0.2, 0, 1, 0)], [(0.5, -0.7, 1.98, -0.2)], K)       # mais à frente a chamada cruzaria o título
+    assert canto == pytest.approx((0.65, 0.2 + 0.05 + 0.30))
+
+
+def test_o_nome_afastado_leva_chamada():
+    # o título da viga vai até 0,72: o pé do nome precisa de 0,77 e, de milímetro em milímetro, para em 0,80
+    t = _titulo(0, 0.2, 0, 1)
+    canto, = tc.colocar([t], [(0.24, 0.1, 1.3, 0.72)], K)
+    assert canto == pytest.approx((0.25, 1.10))
+    (de, ate), (a, b) = tc.chamada(t, canto, K)
+    assert (*de, *ate) == pytest.approx((0.25, 0.80, 0.20, 0.60))            # da ponta do traço ao canto do consolo
+    assert (*a, *b) == pytest.approx((0.25, 0.80, 1.25, 0.80))               # o traço sob o nome
+
+
+def test_sem_lugar_para_a_linha_o_nome_ainda_sai_de_cima_do_texto():
+    canto, = tc.colocar([_titulo(0, 0.2, 0, 1)], [(0.1, 0.1, 1.3, 0.72)], K)
+    assert canto == pytest.approx((0.25, 1.10))
 
 
 def test_sem_lugar_livre_fica_no_de_sempre():
@@ -83,6 +103,19 @@ def _letras(item):
     return item.mapToScene(item.caixa_das_letras())          # o retângulo girado, não a caixa em volta dele
 
 
+def _folga_mm(v, consolo, nome) -> float:
+    """mm de papel entre a caixa do nome (sem giro) e o contorno do consolo, com o contorno em pontos de 1 em 1 mm da peça."""
+    r = nome.mapRectToScene(nome.boundingRect())
+    contorno = v.contornos_furo_viga[consolo.id]
+    folga = math.inf
+    for (ax, ay), (bx, by) in zip(contorno, contorno[1:] + contorno[:1]):
+        n = math.ceil(math.dist((ax, ay), (bx, by)) * 1000)
+        for i in range(n + 1):
+            px, py = ax + (bx - ax) * i / n, ay + (by - ay) * i / n
+            folga = min(folga, math.hypot(max(0.0, r.left() - px, px - r.right()), max(0.0, r.top() - py, py - r.bottom())))
+    return folga * 1000.0 / v.escala_vista
+
+
 def _planta(qtbot, e, escala, folha):
     pytest.importorskip("PySide6")
     from estructo_ui.planta import VistaPlanta
@@ -96,13 +129,14 @@ def _planta(qtbot, e, escala, folha):
 
 def _conferir(v, piso):
     """As letras dos títulos dos consolos não encostam nas dos outros textos da planta."""
-    from PySide6.QtGui import QPolygonF
-
     from estructo_ui.desenho2d.texto_romans import TextoCad
     caixas = {}
     for c in piso.consolos:
-        a, b = (_letras(i) for i in v.itens_desenho[c.id] if isinstance(i, TextoCad))
-        caixas[c.nome] = QPolygonF(a.boundingRect().united(b.boundingRect()))
+        (nome,) = (i for i in v.itens_desenho[c.id] if isinstance(i, TextoCad))
+        assert nome.text() == c.nome                         # sem as medidas (Eng. Rodrigo, 26/12/2026)
+        caixas[c.nome] = _letras(nome)
+        chamadas = [i for i in v.itens_desenho[c.id] if i.data(1) == "chamada"]
+        assert len(chamadas) == (_folga_mm(v, c, nome) > tc.AFASTADO_MM), c.nome
     dos_consolos = {id(i) for c in piso.consolos for i in v.itens_desenho[c.id]}
     outros = [(i.text(), _letras(i)) for i in v.cena.items()
               if isinstance(i, TextoCad) and i.isVisible() and i.text() and id(i) not in dos_consolos]
@@ -142,6 +176,18 @@ def test_desvia_da_secao_levada_pelo_grip(qtbot, folha):
     piso = e.pavimentos[1]
     piso.vigas[0].deslocamento_dimensao = (-0.4, -1.05)          # cai no lugar de sempre do título do C16
     _conferir(_planta(qtbot, e, 50, folha), piso)
+
+
+def test_nome_e_chamada_no_dxf(qtbot):
+    from estructo_ui.planta.exportar_dxf import tracos_da_planta
+    _p, e = edificio_de_nove_pilares()
+    piso = e.pavimentos[1]
+    v = _planta(qtbot, e, 50, True)
+    com = {c.nome for c in piso.consolos if any(i.data(1) == "chamada" for i in v.itens_desenho[c.id])}
+    assert {"C1", "C5"} <= com                               # à direita do pilar, com o título dele no caminho
+    tracos = tracos_da_planta(v)
+    assert sorted(t.texto for t in tracos if t.objeto == "Consolo" and t.tipo == "texto") == sorted(c.nome for c in piso.consolos)
+    assert sum(t.objeto == "Chamada" and t.tipo == "linha" for t in tracos) == 2 * len(com)       # a linha e a seta
 
 
 def test_pilar_girado_e_viga_inclinada(qtbot):

@@ -1073,7 +1073,7 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d import estilo_bim as eb
         r = self.vista.renderer
         if hasattr(r, "definir_sombra"):
-            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados())
+            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados() + self.vista.cena.soltas_a_vista())
                              if self.detalhe_bim() and self.sombra_bim else ())
         self.vista.desenhar()
 

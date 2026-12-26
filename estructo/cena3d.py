@@ -1050,6 +1050,7 @@ class Cena3D:
             pecas = self.pecas_de(e)
             fora = [k for k in pecas if k not in mapa]
             saida.update([e] if len(fora) == len(pecas) else fora)
+        saida.update(p.elemento_id for p in self.soltas)           # AS.2g: não têm resultado
         return frozenset(saida)
 
     def cores_efetivas(self) -> dict[str, Cor]:

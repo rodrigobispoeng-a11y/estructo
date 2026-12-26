@@ -332,6 +332,7 @@ class VistaAnalitica3D(Vista3D):
         self.nomes_elementos: dict[str, str] = {}     # elemento físico → nome (K.5c)
         self.cores_nomes: dict[str, tuple] | None = None   # cor do nome por tipo (None: a da camada)
         self.renderer.cor_transparente = COR_VOLUMETRIA
+        self.cena.mostrar_soltas = False                    # AS.2g: não entram na análise
 
     def aplicar(self, diferenca) -> set[str]:
         afetados = super().aplicar(diferenca)

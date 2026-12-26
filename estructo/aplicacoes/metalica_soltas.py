@@ -12,6 +12,7 @@ import numpy as np
 
 from estructo.geometria.solidos import COR_ACO, SolidoMalha
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.prioridade import ceder
 
 TIPO = "Peça do IFC"
 _GUARDADAS: list = []                     # [(chave, as faces da chave, os sólidos)], as duas últimas
@@ -53,7 +54,8 @@ def solidos(edificio) -> tuple[PecasSoltas, ...]:
         for guardada, _faces, saida in _GUARDADAS:
             if guardada == chave:
                 return saida
-        saida = tuple(s for d, ps in listas if ps for s in _montar(d, ps, niveis))
+    saida = tuple(s for d, ps in listas if ps for s in _montar(d, ps, niveis))              # fora da trava: a linha de fundo cede a vez à tela
+    with _TRAVA:
         _GUARDADAS[:] = [*_GUARDADAS[-1:], (chave, faces, saida)]
     return saida
 
@@ -79,6 +81,7 @@ def _montar(d, pecas, niveis) -> list[PecasSoltas]:
     cotas = np.array([z for z, _i in niveis]) * 1000.0
     grupos: dict[str, list] = {}
     for p, lugares in pecas:
+        ceder()
         molde = _molde(p)
         if molde is None:
             continue

@@ -913,8 +913,6 @@ class RendererVTK:
             celula = int(lista.GetValue(0))
             if 0 <= celula < len(lote.celulas):
                 k = int(lote.celulas[celula])
-                if lote.chave[1] == PECA_SOLTA:              # AS.2g: não é elemento; o clique passa ao que estiver perto
-                    continue
                 return lote.pecas[k] if peca and k < len(lote.pecas) else lote.elementos[k]
         return None
 
@@ -1527,8 +1525,8 @@ class RendererVTK:
             todos = [p for p in todos if not na_chave(p, self.apagados)]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
-        for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
-                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha]
+        for lote, prismas in ((self.lote_transparente, [p for p in todos if not self._sem_escolha(p.tipo)]),
+                              (self.lote_contexto, [p for p in todos if self._sem_escolha(p.tipo)]
                                + fantasmas)):
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
@@ -1565,6 +1563,9 @@ class RendererVTK:
             rgb.Modified()
             poly.Modified()
 
+    def _sem_escolha(self, tipo: str) -> bool:
+        return tipo == PECA_SOLTA or tipo in self.tipos_sem_escolha              # AS.2g: a peça solta não é elemento
+
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
             return
@@ -1572,7 +1573,7 @@ class RendererVTK:
         lote.linhas.SetVisibility(estado != OCULTO and not lote.longe)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
-        lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
+        lote.solido.SetPickable(not esmaecido and not self._sem_escolha(lote.chave[1]))
         lote.opacidades = ((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
                            * self.opacidade_modelos,
                            OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)

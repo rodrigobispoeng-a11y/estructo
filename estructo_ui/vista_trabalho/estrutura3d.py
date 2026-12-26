@@ -344,6 +344,8 @@ class Modo3D:
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
+        if self.modelo is not None and (em_3d or self.modelo.tipo != lgm.ENRIJECEDORES):       # MET.38; o enrijecedor da biblioteca é só do 3D
+            ferramenta = self.modelo.id
         self.usar(ferramenta)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:

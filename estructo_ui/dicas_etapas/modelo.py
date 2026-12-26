@@ -18,6 +18,8 @@ DICAS = {
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
     "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: clique na primeira peça, na segunda e aperte Enter. Depois a chapa se puxa e "
                          "as cotas se digitam no próprio desenho. " + CTRL_Z,
+    "metalica.ligacoes_categoria": "Abre a biblioteca de ligações: escolha a figura e clique nos perfis na ordem que a linha de comando pede. O último "
+                                   "clique cria a ligação. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,

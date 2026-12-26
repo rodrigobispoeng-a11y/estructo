@@ -247,6 +247,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.36 Ligar peças clicando em ordem e Enter, e mudar a ligação no desenho, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): alças que puxam a
   chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
 - [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
+- [x] MET.36c Enrijecedor: o cursor prende nas mesas da viga inclinada e da de altura variável que chegam, e a posição se digita na cota do desenho, do começo ou do fim da peça (D-3844). Pronto com ok visual
+- [ ] MET.38 [validação] Biblioteca de ligações por categoria, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): 49 figuras em 9 categorias; a linha de
+  comando pede os perfis na ordem, recusa o que não serve e o último clique cria
+- [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

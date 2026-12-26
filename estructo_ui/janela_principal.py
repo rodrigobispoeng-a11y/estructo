@@ -6419,6 +6419,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.calculadoraPedida.connect(self.abrir_calculadora_ligacao_metalica)                  # MET.38
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
@@ -6527,6 +6528,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
         janela = self.abrir_nos_e_barras()
         return janela.abrir_conferencia() if janela is not None else None
+
+    def abrir_ligacoes_por_categoria(self):
+        """MET.38: a estrutura em 3D com a biblioteca de ligações ao lado."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.abrir_biblioteca()
+        return janela
 
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""

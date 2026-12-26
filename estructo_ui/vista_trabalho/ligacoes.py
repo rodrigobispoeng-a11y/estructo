@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QToolBar, QWidget
 
+from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
@@ -194,6 +195,12 @@ class PainelLigacao(mc.PainelMacro):
         self.como.setVisible(not tipos)
         self.rolagem.setVisible(bool(tipos))
 
+    def mostrar_modelo(self, modelo) -> None:
+        """MET.38: o nome, os cliques na ordem e os valores da figura."""
+        self.titulo.setText(modelo.nome)
+        self.como.setText(ct.ordem(modelo))
+        self.levar({**self.valores(), **ct.da_figura(modelo)})
+
     def levar(self, valores: dict) -> None:
         """MET.36: os valores mudados no desenho, sem avisar como digitados aqui."""
         self._calado = True
@@ -342,7 +349,8 @@ class ModoLigacoes:
         self._montar_enrijecer()                            # MET.36b
 
     # --- a ferramenta -------------------------------------------------------------------------------------------------
-    def _usar_ligacao(self, tipo: str, ligando: bool = False) -> None:
+    def _usar_ligacao(self, tipo: str, ligando: bool = False, modelo=None) -> None:
+        """`modelo`: o da biblioteca por categoria (MET.38)."""
         self.macro, self.tipo_da_macro = None, ""
         self.painel.hide()
         self.painel_pecas.hide()
@@ -351,10 +359,13 @@ class ModoLigacoes:
         self.tipo_da_ligacao = tipo
         self.quadro_3d.nos_escolhidos = []
         self.ligando, self.ordem, self.quadro.ordem, self.quadro.ultimo_clique = ligando, [], [], None
-        self.ultima_ligacao = lgr.LIGAR if ligando else tipo
-        self.acoes[self.ultima_ligacao].setChecked(True)
+        self.modelo = modelo
+        self.ultima_ligacao = lgr.LIGAR if ligando else modelo.id if modelo is not None else tipo
+        self.acoes[lgr.LIGAR if ligando else tipo].setChecked(True)
         self.rotulo_instrucao.setText(INSTRUCAO)
         self.painel_ligacao.abrir(tipo)
+        if modelo is not None:
+            self.painel_ligacao.mostrar_modelo(modelo)
         self.painel_ligacao.show()
         self.definir_selecao(self._que_ligam(self.selecao))
         self._mostrar_ou_nao_propriedades()
@@ -462,6 +473,10 @@ class ModoLigacoes:
             self.quadro.update()
         self.ligacao, self.tipo_da_ligacao, self.copia = None, "", None
         self.ligando, self.ordem, self.chave_editada, self.solda_escolhida = False, [], "", None
+        if self.modelo is not None:
+            self.modelo, self.recusado = None, ""
+            self.biblioteca.marcar("")
+        self.rotulo_instrucao.setStyleSheet("")
         self.lugar, self._retas = None, {}
         self._pedir_choques(None, None)
         for quadro in (self.quadro_plano, self.quadro_3d):

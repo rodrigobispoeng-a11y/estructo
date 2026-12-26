@@ -2241,10 +2241,14 @@ class ProcessamentoMixin:
         self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
         return self._calculadora_perfil_metalico
 
-    def abrir_calculadora_ligacao_metalica(self):
-        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+    def abrir_calculadora_ligacao_metalica(self, tipo: str = ""):
+        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular, já no `tipo` pedido.
+        Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
         self._calculadora_ligacao_metalica = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        if tipo:
+            lista = self._calculadora_ligacao_metalica.tipo
+            lista.setCurrentIndex(lista.findData(tipo))
         self._calculadora_ligacao_metalica.show()
         return self._calculadora_ligacao_metalica
 

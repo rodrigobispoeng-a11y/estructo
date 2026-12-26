@@ -75,7 +75,7 @@ class PainelMacro(QFrame):
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(10, 8, 10, 8)
         topo = QHBoxLayout()
-        self.titulo = QLabel()
+        self.titulo = QLabel(wordWrap=True)
         self.titulo.setStyleSheet("font-weight: 600; font-size: 14px")
         fechar = QPushButton("Fechar", flat=True, toolTip="Volta a selecionar (Esc)")
         fechar.clicked.connect(self.fechar)

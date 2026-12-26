@@ -149,7 +149,7 @@ def test_carga_dos_degraus_chega_ao_portico():
 def test_guarda_corpo_pesa_no_apoio_e_nao_entra_no_portico():
     p, e = _com_viga()
     viga = e.pavimentos[-1].vigas[-1]
-    c = _por(e, cj.GUARDA_CORPO, base=[viga.id], fechar=cj.ABERTO, rodape=0.0)
+    c = _por(e, cj.GUARDA_CORPO, base=[viga.id], fechar=cj.ABERTO, rodape=0.0, fixacao=cj.EM_CIMA)
     pesos = gcs.pesos(e)
     assert set(pesos) == {viga.id}
     # corrimão de 12 − 0,30 + 0,05 e 11 montantes (11,70/1,20 → 10 vãos)
@@ -259,7 +259,7 @@ def test_degrau_montante_e_corrimao_no_resultado():
     from estructo.aco.secoes import secao
     _p, e = _com_viga()
     c = _escada(e, largura=1.0)
-    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], horizontal=1.0)
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], horizontal=1.0, fixacao=cj.EM_CIMA)
     r = ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"))
     degrau, montante, corrimao = r
     v = degrau.verificacoes[0]
@@ -273,7 +273,7 @@ def test_degrau_montante_e_corrimao_no_resultado():
     # montante: a força no eixo do corrimão, a 1,10 − 0,0211 m da mesa; vãos iguais a L; corrimão com 1,5 · 1 · L²/8
     b = _das(e, g)
     vao = abs(b["M2"].inicio[0] - b["M1"].inicio[0])
-    assert montante.verificacoes[0].solicitante == pytest.approx(1.5 * 1.0 * vao * (1.10 - 0.0211), rel=1e-3)
+    assert next(v for v in montante.verificacoes if v.nome == "Flexão no pé do montante").solicitante == pytest.approx(1.5 * 1.0 * vao * (1.10 - 0.0211), rel=1e-3)
     assert corrimao.verificacoes[0].solicitante == pytest.approx(1.5 * 1.0 * vao ** 2 / 8, rel=1e-6)
     # tubo 42,2 × 3,0: Z = (42,2³ − 36,2³)/6 = 4619 mm³
     tubo = secao("TC 42,20 × 3,00")
@@ -370,6 +370,11 @@ def test_copiar_mover_apagar_e_desfazer():
     assert set(_todas(e)) == set(_todas(antes)) and e.conjuntos_metalicos == antes.conjuntos_metalicos
 
 
+def _leva(m) -> float:
+    pe = next(v for v in m.verificacoes if v.nome == "Flexão no pé do montante")
+    return next(p.valor for p in pe.passos if "leva" in p.simbolo)
+
+
 def _do_montante(e, g) -> tuple[float, float]:
     """(m de corrimão no pior montante, vão do corrimão), do relatório."""
     from estructo.aco import escadas as ed
@@ -377,7 +382,7 @@ def _do_montante(e, g) -> tuple[float, float]:
     m, c = [x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo"]
     assert m.elemento_id in {i for k, i in g.barras.items() if mg.e_montante(k)}
     assert c.elemento_id in {i for k, i in g.barras.items() if mg.e_corrimao(k)}
-    return next(p.valor for p in m.verificacoes[0].passos if "leva" in p.simbolo), c.comprimento
+    return _leva(m), c.comprimento
 
 
 def test_as_tres_linhas_do_guarda_corpo_sao_verificadas():
@@ -418,7 +423,7 @@ def test_montante_da_ponta_leva_o_vao_dele():
     del g.barras[chave]
     pior = next(x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo")
     assert pior.elemento_id == m[-1].id
-    assert next(p.valor for p in pior.verificacoes[0].passos if "leva" in p.simbolo) == pytest.approx(2 * vao)
+    assert _leva(pior) == pytest.approx(2 * vao)
 
 
 def test_mudar_a_macro_desatualiza_o_calculo():
@@ -457,3 +462,148 @@ def test_guarda_corpo_sem_o_apoio_e_avisado():
     assert gcs.pesos(e) and not gcs.soltos(e)
     e.barras_metalicas.remove(b)
     assert not gcs.pesos(e) and {x.id for x in gcs.soltos(e)} == set(g.barras.values())
+
+
+# --- AS.5b: as ligações -----------------------------------------------------------------------------------------------
+def test_ligacao_do_degrau_a_mao():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    v = {**cj.padroes(cj.ESCADA)}
+    # 3,75 kN na borda de um piso de 300 mm, parafusos a 45 mm de cada lado: 210 entre eles, 150 da borda ao meio
+    solda, corte, lateral, alma = le.do_degrau(v, 3.75, 0.40, 300.0, 4.75, [45.0, 255.0], 25.0, (5.59, 400.0), aco("ASTM A36"))
+    assert corte.sd == pytest.approx(3.75 * (0.5 + 150 / 210) + 0.20)
+    assert corte.rd == pytest.approx(0.4 * math.pi * 12.7 ** 2 / 4 * 825 / 1.35 / 1000)
+    # chapa lateral de 6,35: lf = 25 − 14/2 = 18; 1,2 · 18 · 6,35 · 400/1,35 = 40,64 kN, menor que 2,4 · 12,7 · 6,35 · 400/1,35 = 57,35
+    assert lateral.rd == pytest.approx(40.64, abs=0.01) and alma.rd == pytest.approx(min(1.2 * 25.4, 2.4 * 12.7) * 5.59 * 400 / 1350)
+    # filete de 3 mm, 300 de comprimento e a força na ponta: V/L + 6 · V · 150/L² = 4 V/L
+    assert solda.sd == pytest.approx(4 * 3750 / 300 + 400 / 300) and solda.rd == pytest.approx(0.6 * 485 * 3 * 0.70711 / 1.35, rel=1e-4)
+
+
+def test_base_do_montante_em_mesa_de_i_a_mao():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    from estructo.aco.secoes import secao
+    poste, viga = secao("TQ 50 × 3,00"), secao(VIGA)
+    a36, a572 = aco("ASTM A36"), aco("ASTM A572 Gr. 50")
+    # M = 2,0 kN·m; parafusos a 40 mm da alma, do lado de quem usa: z = 40 + 25 = 65 → 15,385 kN em cada
+    furos = [(-50.0, -40.0), (50.0, -40.0)]
+    itens = {c.titulo: c for c in le.placa_no_aco(2.0, 1.8, furos, (75.0, 80.0), 12.5, '1/2"', poste, a36, viga, a572)}
+    ft = 2000 / 65 / 2
+    ab = math.pi * 12.7 ** 2 / 4
+    assert itens["Parafusos do montante"].sd == pytest.approx((ft / (0.75 * ab * 825 / 1350)) ** 2 + (0.9 / (0.4 * ab * 825 / 1350)) ** 2)
+    # placa: do furo ao canto do tubo, (25, 15) → b = 29,155; largura: 1,75·b = 51,02 de cada lado, mas a borda corta. No rumo perpendicular
+    # (−0,5145; 0,8575), a borda x = 75 fica a 25/0,5145 = 48,6 e a y = −80, a 40/0,8575 = 46,65; as outras, mais longe
+    b = math.hypot(25, 15)
+    p = 25 * b / 15 + 40 * b / 25
+    assert p == pytest.approx(48.59 + 46.65, abs=0.01) and max(25 * b / 15, 40 * b / 25) < 1.75 * b
+    assert itens["Flexão da placa do montante"].sd == pytest.approx(ft)
+    assert itens["Flexão da placa do montante"].rd == pytest.approx(12.5 ** 2 * p * 400 / (4 * (b - 6.35) * 1.10) / 1000)
+    # mesa de 9,7 com a alma de 5,8: b = 40 − 2,9 = 37,1; de um lado meio caminho até o outro parafuso, 50; do outro 1,75 · 37,1 = 64,9
+    assert itens["Flexão da mesa do apoio"].rd == pytest.approx(9.7 ** 2 * (50 + 1.75 * 37.1) * 450 / (4 * (37.1 - 6.35) * 1.10) / 1000)
+
+
+def test_solda_e_mesa_do_montante_soldado_a_mao():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    from estructo.aco.secoes import secao
+    # contorno de 50 × 50: W = b·h + h²/3 = 3333 mm²; 2,0 kN·m → 600 N/mm; 1,8 kN em 2 · 50 mm → 18
+    c = le.solda_do_montante(2.0, 1.8, secao("TQ 50 × 3,00"), 5.0, 485.0)
+    assert c.sd == pytest.approx(math.hypot(600.0, 18.0)) and c.rd == pytest.approx(0.6 * 485 * 5 * 0.70711 / 1.35, rel=1e-4)
+    # tubo redondo: W = π·d²/4; o cortante máximo na linha é o dobro do médio
+    c = le.solda_do_montante(1.0, 1.0, secao("TC 42,20 × 3,00"), 3.0, 485.0)
+    assert c.sd == pytest.approx(math.hypot(4e6 / math.pi / 42.2 ** 2, 2000 / math.pi / 42.2))
+    # U 8": a parede de fora do tubo fica a 28,7 + 25 − 5,59 = 48,11 mm da alma: F = 40 kN em 50 + 3,5 · 48,11 de mesa de 9,5
+    u = secao('U 8" × 17,10')
+    c = le.mesa_soldada(2.0, secao("TQ 50 × 3,00"), u, aco("ASTM A36"))
+    a = 28.7 + 25 - 5.59
+    assert c.sd == pytest.approx(40.0) and c.rd == pytest.approx(9.5 ** 2 * (50 + 3.5 * a) * 400 / (4 * a * 1.10) / 1000, rel=2e-3)
+    assert not c.ok
+
+
+def test_chumbadores_do_montante_na_viga_de_concreto():
+    from estructo.aco import ligacoes_escada as le
+    from estructo.aco.materiais import aco
+    from estructo.aco.secoes import secao
+    furos = [(x, y) for x in (-50.0, 50.0) for y in (-50.0, 50.0)]
+    lista = sorted(le.placa_no_concreto(2.0, 1.8, furos, (75.0, 75.0), 12.5, '1/2"', secao("TQ 50 × 3,00"), aco("ASTM A36"),
+                                                       (300.0, 6000.0, 600.0), 25.0, 80.0), key=lambda c: c.aproveitamento)
+    itens = {c.titulo: c for c in lista}                        # de cada nome, o chumbador mais solicitado
+    # z = 50 + 25 = 75 → 26,67 kN no par; aço do parabolt M12: 40,4/1,5
+    aco_ = itens["Chumbadores: tração no chumbador"]
+    assert aco_.sd == pytest.approx(2000 / 75 / 2) and aco_.rd == pytest.approx(40.4 / 1.5)
+    # cone do par: hef 70, ccr 105; as bordas ficam a 100 e a 200 da fila: Ac = (105 + 100) · (210 + 100); N0 = 7,7 · √25 · 70^1,5
+    cone = itens["Chumbadores: cone de concreto"]
+    n0 = 7.7 * 5 * 70 ** 1.5 / 1000
+    assert cone.sd == pytest.approx(2000 / 75)
+    assert cone.rd == pytest.approx(n0 * (205 * 310) / 210 ** 2 * (0.7 + 0.3 * 100 / 105) * (0.5 + 70 / 200) / 1.5)
+
+
+def test_guarda_corpo_sobre_viga_de_concreto_confere_os_chumbadores():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    p, e = _com_viga(perfil="")
+    viga = e.pavimentos[-1].vigas[-1]
+    viga.b = 0.30
+    g = _por(e, cj.GUARDA_CORPO, base=[viga.id])
+    montante = ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"))[0]
+    nomes = {v.nome for v in montante.verificacoes}
+    assert {"Chumbadores: tração no chumbador", "Chumbadores: cone de concreto", "Flexão da placa do montante", "Solda do montante"} <= nomes
+    m = copy.deepcopy(g)
+    m.parametros["diametro"] = '3/8"'
+    cm.aplicar(e, cj.lancar(e, m))
+    avisos = []
+    ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B"), avisos=avisos)
+    assert any('3/8"' in x and g.nome in x for x in avisos)
+
+
+def test_ligacoes_na_verificacao_e_na_central():
+    from estructo.aco import relatorio
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga()
+    c = _escada(e)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA)
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
+    assert {"Parafuso do degrau", "Solda do degrau", "Pressão no furo do degrau"} <= {v.nome for v in degrau.verificacoes}
+    montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
+    # soldado direto no U 8", a mesa não atende: vai à Central como erro
+    assert montante.verificacoes[0].nome == "Flexão da mesa do apoio" and not montante.ok
+    textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
+    assert any("flexão da mesa do apoio" in x for x in textos)
+    assert any("placa do pé" in x and c.nome in x for x in textos) and any("torção" in x and g.nome in x for x in textos)
+    # com placa atende
+    m = copy.deepcopy(g)
+    m.parametros["fixacao"] = cj.COM_PLACA
+    cm.aplicar(e, cj.lancar(e, m))
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
+
+
+def test_corrimao_a_92_cm_na_escada():
+    _p, e = _com_viga()
+    c = _escada(e)
+    s = _resolvida(e, c)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    b = _das(e, g)
+    baixos = {k: x for k, x in b.items() if k.startswith("CI")}
+    patamar = next(x for x in baixos.values() if abs(x.fim[2] - x.inicio[2]) < 1e-6)
+    assert patamar.inicio[2] + 0.0211 == pytest.approx(s.lances[0] * s.e + 0.92, abs=1e-6)
+    # 40 mm livres entre o montante e o tubo, do lado de dentro
+    assert abs(patamar.inicio[0] - b["M1"].inicio[0]) == pytest.approx(0.025 + 0.040 + 0.0211)
+    assert abs(patamar.inicio[0] - s.O[0]) < abs(b["M1"].inicio[0] - s.O[0])
+    postes = [k for k in b if mg.e_montante(k)]
+    assert {f"CS{k[1:]}" for k in postes} <= set(g.criadas)
+    assert sem_contato(e) == []
+    # sobre viga de piso não há
+    outro = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
+    assert not any(k.startswith("CI") for k in outro.barras)
+
+
+def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_poste=1.2)
+    topos = [x.fim for k, x in sorted(_das(e, g).items(), key=lambda t: t[1].inicio[1]) if mg.e_montante(k)]
+    vaos = [math.dist(a, b) for a, b in zip(topos, topos[1:])]
+    assert max(vaos) <= 1.2 + 1e-6 and max(vaos) > 0.9

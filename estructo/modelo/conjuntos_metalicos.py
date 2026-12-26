@@ -55,6 +55,7 @@ PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
 EM_CIMA, COM_PLACA = "Soldado em cima", "Placa parafusada"
+NA_ESCADA, SEM_CORRIMAO = "Nas longarinas de escada", "Sem"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 
@@ -252,11 +253,14 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("t_rodape", "Chapa do rodapé", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2),
         Parametro("lado", "Lado de quem usa", "À esquerda", opcoes=("À esquerda", "À direita"), ajuda="O do rodapé. De quem anda do começo ao fim da peça. Na escada "
                   "da macro, é sempre o de dentro."),
+        Parametro("corrimao_baixo", "Corrimão mais baixo", NA_ESCADA, opcoes=(NA_ESCADA, SEM_CORRIMAO), ajuda="O que se segura ao subir, por dentro do guarda-corpo."),
+        _medida("altura_baixo", "Altura dele", 0.92, 0.60, 1.00, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="NBR 9050: 0,92 m; saída de emergência: de 0,80 a 0,92 m."),
         _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda."),
         _perfil("corrimao", "Corrimão", "TC 42,20 × 3,00"), _perfil("montante", "Montantes", "TQ 50 × 3,00"),
         _perfil("travessa", "Travessas", "TC 33,70 × 2,00"),
-        Parametro("fixacao", "No aço", EM_CIMA, opcoes=(EM_CIMA, COM_PLACA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada."),
-        Parametro("t_placa", "Espessura da placa", 9.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Fixação"),
+        Parametro("fixacao", "No aço", COM_PLACA, opcoes=(COM_PLACA, EM_CIMA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada."),
+        Parametro("t_placa", "Espessura da placa", 12.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Fixação"),
+        Parametro("perna", "Perna da solda do montante", 5.0, "comprimento_armadura", minimo=3.0, maximo=16.0, casas=1, grupo="Fixação"),
         Parametro("diametro", "Parafusos e chumbadores", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Fixação"),
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
         Parametro("horizontal", "Força no corrimão", 1.0, "forca_por_comprimento", grupo="Verificação", minimo=0.0, maximo=10.0,

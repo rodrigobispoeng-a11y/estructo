@@ -154,4 +154,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
 - [x] AS.5 Escada metálica reta com patamares e guarda-corpo sobre vigas e longarinas, como macros: degraus de chapa ou de grade, pé e topo ligados, cargas
   no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
-- [ ] AS.5b Escada metálica: corrimão de 80 a 92 cm, chegada numa viga de viés, verificação das ligações do degrau e da placa do montante
+- [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
+  com ok visual
+- [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm

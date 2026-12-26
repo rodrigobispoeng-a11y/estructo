@@ -555,3 +555,14 @@ def test_ponta_inclinada_com_abertura_nao_cota_a_quebra():
     (_, f), = [q for q in de.pontas_furadas(g) if "alma (Pilar)" in q[0]]
     assert de._recortes(f.contorno, (0, 0, f.largura, f.altura)) == []
     assert "6,8" not in textos(de.documento(resultado(g), "LM1"))
+
+
+def test_furos_e_abertura_da_mesa_do_pilar_medem_se_do_mesmo_eixo():
+    """Filas a 200, 100 e -100 do eixo e uma abertura no próprio eixo: 100, 100 e 100."""
+    p = _com_cortes(ll.Corte("Pilar mesa ligada", 0.0, 0.0, ll.REDONDA, 40.0))
+    p.furos.posicoes = [(y, z) for z in (200.0, 100.0, -100.0) for y in (-45.0, 45.0)]
+    g = lt.montar(p)
+    (_, f), = [q for q in de.pontas_furadas(g) if "Pilar" in q[0]]
+    doc = de.documento(resultado(g), "LM1")
+    assert f.eixo_da_ligacao is not None and textos(doc).count("100") >= textos(de.documento(resultado(lt.montar(_com_cortes())), "LM1")).count("100") + 2
+    assert not _sobrepostos(doc)

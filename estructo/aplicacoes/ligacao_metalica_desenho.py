@@ -1028,7 +1028,9 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         a, b = ((em((v, 0))[0], y0 - 0.15), (em((v, 0))[0], y0 + H + 0.15)) if i == 0 else ((x0 - 0.15, em((0, v))[1]), (x0 + L + 0.15, em((0, v))[1]))
         f.eixo(a, b)
         na_frente = [r for r, _ in x.cortes if i == 1 and r[1] < v + 0.02 and r[3] > v and 1000 * r[0] / k < 0.25 + largura("eixo da ligação")]       # a abertura que o texto encontraria
-        f.texto(vd.N_TEXTOS, "eixo da ligação", (x0 + L + 0.2 if na_frente else a[0] + 0.25, a[1] + 0.2 if i == 0 else a[1] + 0.06), pd.T)
+        w = largura("eixo da ligação") + 0.1
+        a_direita = x0 + L - w if all(1000 * r[2] / k + 0.6 < L - w for r in na_frente) else x0 + L + 0.2
+        f.texto(vd.N_TEXTOS, "eixo da ligação", (a_direita if na_frente else a[0] + 0.25, a[1] + 0.2 if i == 0 else a[1] + 0.06), pd.T)
     if x.quina:                                             # a outra aba, por trás
         t, z = x.t / k, {"esq": (x0, 1), "dir": (x0 + L, -1), "baixo": (y0, 1), "cima": (y0 + H, -1)}[x.quina]
         c = z[0] + z[1] * t
@@ -1055,6 +1057,8 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
     for i, (fixo, lado, (ini, fim), c0, tam) in enumerate(((y0, (0, -1), ("esq", "dir"), x0, L), (x0, (-1, 0), ("baixo", "cima"), y0, H))):
         pontas = [e for e, l in ((c0, ini), (c0 + tam, fim)) if l not in x.abertas]
         cadeias = [[em(q)[i] for q in furos] + pontas] if furos and not (chapa_de_no and i == 0) else []
+        if cadeias and x.eixo_da_ligacao and x.eixo_da_ligacao[0] == i:                                   # liga os furos ao eixo de onde se medem os cortes
+            cadeias[0].append(em((x.eixo_da_ligacao[1],) * 2)[i])
         if x.aberturas:                                     # a retangular pelas bordas; a redonda pelo centro
             cadeias.append(pontas + [v for (a, r) in x.cortes for v in ([(em(a[:2])[i] + em(a[2:])[i]) / 2] if r else [em(a[:2])[i], em(a[2:])[i]])]
                            + ([em((x.eixo_da_ligacao[1],) * 2)[i]] if x.eixo_da_ligacao and x.eixo_da_ligacao[0] == i else []))

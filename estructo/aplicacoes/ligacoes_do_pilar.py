@@ -64,9 +64,12 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
         deles |= {por_nome[a.nome].id for _pav, lista in no_topo for _v, _e, a, *_resto in lista if a.nome in por_nome}
         return {k: LigacoesDoPilar(avisos=(SEM_GRELHA,)) for k in deles}
     tirantes: dict[str, list] = {}
+    armados: dict[str, list] = {}                           # PRE.13f: os que o pilar mostra em 3D
     for x in cdm.calcular(projeto, edificio, grelhas):
         if x.resultado is not None:
             tirantes.setdefault(x.consolo.hospedeiro_id, []).append(TiranteNaFace(x.consolo.nome, _eixo(x.consolo.direcao), x.resultado.as_tir * 1e-4))
+            if not x.motivo:
+                armados.setdefault(x.consolo.hospedeiro_id, []).append((x.consolo.id, x.consolo.nome, x.resultado))
     falhas = cdm.completar_grelhas(projeto, edificio, grelhas, [*(pav for pav, _l in no_topo), *(_com_capa(edificio, criterios) if processar else ())])
     reacao = cdm.leitor_de_reacoes(projeto, edificio, ap.assentos(edificio, criterios) if no_topo else [])
     topo: dict[str, list] = {}
@@ -91,7 +94,8 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
     bainhas = bainhas_dos_pilares(projeto, edificio, grelhas) if processar else {}      # o memorial não tem o que dizer delas
     for k, dele in bainhas.items():
         avisos.setdefault(k, []).extend(bc.conferir(dele))
-    return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())))
+    return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())),
+                               tuple(armados.get(k, ())))
             for k in {**tirantes, **topo, **avisos}}
 
 

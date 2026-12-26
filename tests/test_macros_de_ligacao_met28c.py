@@ -273,7 +273,7 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     corte = f"{1000 * t.comprimento_da(d):.0f}"
     folha = next(x for x in md.documentos(g.e)[0] if x.nome == f.trelicas[0].marca)
     textos = [o.anotacao.texto for o in folha.objetos if o.anotacao is not None]
-    assert corte in [s.replace(".", "") for s in textos] and "COMPRIMENTO (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
+    assert corte in [s.replace(".", "") for s in textos] and "CORTE (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
     assert all(f.chapas[c.chapa] in textos for c in t.chapas) and t.chapas
     [corpo] = [c for (_k, b), c in zip(t.barras, _da_trelica("TS1", t).corpos) if b.id == d.id]
     v = np.vstack(corpo.faces)
@@ -285,7 +285,7 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
 
 def test_a_trelica_sem_corte_nao_muda(tesoura):
     t = tesoura.antes
-    assert not t.cortadas and t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * b.comprimento for b in tesoura.barras.values()))
+    assert all(c.eixo_a_eixo for _k, c in t.perfis) and t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * b.comprimento for b in tesoura.barras.values()))
 
 
 # --- as pranchas --------------------------------------------------------------------------------------------------------

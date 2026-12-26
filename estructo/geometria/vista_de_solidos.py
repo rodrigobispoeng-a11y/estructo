@@ -153,7 +153,11 @@ def _fatia(c: Corpo, p: np.ndarray, n: np.ndarray, tampa: bool) -> tuple[Corpo |
         faces += _tampas(contorno, n)
     if not faces:
         return None, contorno
-    return Corpo(faces, ar, c.tipo, c.dono, c.dados), contorno
+    lisas = None
+    if c.lisas is not None:                                  # sem elas o tubo redondo cortado perde os lados
+        fica = ((c.lisas[0] - p) @ n > 0).any(1)
+        lisas = (_aparar(c.lisas[0], p, n), c.lisas[1][fica]) if fica.any() else None
+    return Corpo(faces, ar, c.tipo, c.dono, c.dados, lisas=lisas), contorno
 
 
 def _tampas(segs: np.ndarray, n: np.ndarray) -> list:

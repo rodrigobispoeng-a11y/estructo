@@ -73,6 +73,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _medida("grout", "espessura do grout sob a base (mm)", 50.0, 0.0, 100.0),
     _medida("barra_maxima", "maior barra sem emenda (mm)", 12000.0, 3000.0, 24000.0),
     _medida("emenda", "altura da emenda do pilar acima do piso (mm)", 500.0, 0.0, 1500.0),
+    # MET.22b (D-3400 e D-3401)
+    _escolha("no_trelica", "nós das tesouras e dos pilares treliçados", "Barras soldadas nos banzos",
+             ("Barras soldadas nos banzos", "Chapa de nó em todos os nós")),
+    _escolha("parafusos_contraventamento", "parafusos em cada ponta do contraventamento", "2", ("2", "3", "4", "5", "6")),
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

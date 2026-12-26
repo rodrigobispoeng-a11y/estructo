@@ -21,6 +21,7 @@ LIGAR = "ligar_pecas"
 TEXTO, DICA = "Ligar peças", "Clique na primeira peça, na segunda e aperte Enter. O programa escolhe a ligação pelas peças, e você troca no painel."
 ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 LADO_PX = 18.0
+EM_DESTAQUE = "font-weight: 600; padding: 4px 8px; color: {texto}; background: {fundo}; border-left: 3px solid {borda};"       # MET.38
 
 
 def pintar_ordem(quadro, p, na_tela) -> None:
@@ -119,7 +120,13 @@ class ModoLigar:
         """A próxima peça a clicar; vazio quando o Enter já cria."""
         if self.ligando and self.opcoes_de_ligar and len(self.ordem) == 1:
             return ""                                         # o pilar sozinho: placa de base
-        return lp.passo("" if self.ligando else self.tipo_da_ligacao, len(self.ordem))
+        passos, k = self._passos(), len(self.ordem)
+        return passos[k] if k < len(passos) else ""
+
+    def _passos(self) -> tuple[str, ...]:
+        if self.modelo is not None:                           # MET.38
+            return tuple(p.texto for p in self.modelo.passos)
+        return lp.passos("" if self.ligando else self.tipo_da_ligacao)
 
     def _porque_nao(self) -> str:
         return lp.porque_nao(self.edificio, self.tipo_da_ligacao, self.ordem)
@@ -128,14 +135,18 @@ class ModoLigar:
         """A linha de instrução, como a linha de comando do Advance Steel."""
         if self.copia is not None or not self.tipo_da_ligacao:
             return
-        titulo = TEXTO if self.ligando else self.tipo_da_ligacao
+        titulo = TEXTO if self.ligando else self.modelo.nome if self.modelo is not None else self.tipo_da_ligacao
+        passos, k = self._passos(), len(self.ordem)
         todas, falta = ps.pecas(self.edificio), self._falta()
         nome = lambda i: todas[i][1].nome  # noqa: E731
         if self._no_ponto and not self.ordem:                 # MET.36b
-            texto = PEDE
+            texto = PEDE if self.modelo is None else f"{falta}.{PEDE.partition('.')[2]}"
         elif falta:
             ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
-            texto = f"{ja}{falta}. Esc sai."
+            depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
+            texto = f"{self.recusado + ' ' if self.recusado else ja}{falta}.{depois} Esc sai."
+            if len(passos) > 1:
+                titulo = f"{titulo} ({k + 1} de {len(passos)})"
         elif not novas:
             texto = "Clique de novo numa peça para tirá-la, ou noutra para somar. Esc sai."
         else:
@@ -149,7 +160,11 @@ class ModoLigar:
             texto = f"{quem}. Enter cria" + (", ou clique noutro ponto." if self.lugar is not None else ".")
             if self.ligando and len(self.ordem) == 1:
                 texto = f"{quem}. Enter cria, ou clique na peça que chega."
+            elif self.modelo is not None and self.modelo.mais:
+                texto = f"{quem}. {self.modelo.mais}. Enter cria."
         self.rotulo_instrucao.setText(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
+        fundo, borda = (CORES.ambar_fundo, CORES.ambar) if self.recusado else (CORES.hover_botao, CORES.petroleo)
+        self.rotulo_instrucao.setStyleSheet(EM_DESTAQUE.format(texto=CORES.texto, fundo=fundo, borda=borda))
 
     # --- Enter --------------------------------------------------------------------------------------------------------
     def keyPressEvent(self, ev) -> None:  # noqa: N802

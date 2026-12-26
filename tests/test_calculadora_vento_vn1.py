@@ -173,6 +173,8 @@ def test_bordas_do_telhado_multiplo():
     p = {l.nome: l.pressao for l in cv.calcular(d).locais}
     assert p["Telhado, frente e fundos no primeiro e no último tramo"] == pytest.approx(-2.017, abs=2e-3)
     assert p["Telhado, frente e fundos nos tramos do meio"] == pytest.approx(-1.513, abs=2e-3)
+    assert p["Telhado, cumeeiras até h de cada ponta"] == pytest.approx(-2.017, abs=2e-3)
+    assert p["Telhado, cumeeiras no meio"] == pytest.approx(-1.513, abs=2e-3)
     assert not any("tramos do meio" in l.nome for l in cv.calcular(replace(d, tramos=2)).locais)
 
 
@@ -184,6 +186,8 @@ def test_pressao_interna_pelas_faces_do_shed():
         i = caso(d, nome)
         verticais = [z.ce for z in i.zonas if "face vertical" in z.nome]
         assert sum(verticais) / 4 == pytest.approx(esperado) and i.cpis[0] == pytest.approx(esperado)
+    # ao longo das cumeeiras, as faixas do telhado pelo comprimento: 6 m, 6 m e 28 m. A 30°: (6·0,9 + 6·0,6 + 28·0,3)/40 = 0,435
+    assert caso(d, "Vento a 0°").cpis[0] == pytest.approx(-0.435)
 
 
 def test_telhas_fora_das_bordas():

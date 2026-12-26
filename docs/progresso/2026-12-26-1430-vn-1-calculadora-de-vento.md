@@ -11,7 +11,7 @@
 
 Pendências: comparar com o Notus (VN.2).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo na tela da calculadora.
+VALIDADO por Eng. Rodrigo em 26/12/2026: tela aprovada.
 
 Revisão independente (26/12/2026): reprovou a primeira versão por dois erros nos telhados múltiplos, corrigidos com teste. A sucção das bordas da frente e dos fundos
 no primeiro e no último tramo era −1,5 e é −2,0; a abertura nas faces verticais do shed usava o Ce das águas. As melhorias apontadas também entraram.

@@ -281,7 +281,7 @@ def _medio_na_face(d: DadosVento, angulo: int, zonas, face: str) -> float:
     if d.tipo in (SERRA_60, SERRA_VERTICAL) and angulo in (90, 270) and face in (TELHADO, FACES_DA_SERRA):
         da_face = da_face[0 if face == FACES_DA_SERRA else 1::2]                     # em cada tramo, a face da serra e a água
         return sum(z.ce for z in da_face) / len(da_face)                             # os tramos são iguais
-    pesos = [z.area_planta if face == TELHADO else (z.caixa[1] - z.caixa[0]) + (z.caixa[3] - z.caixa[2]) for z in da_face]
+    pesos = [z.area_planta if face in (TELHADO, FACES_DA_SERRA) else (z.caixa[1] - z.caixa[0]) + (z.caixa[3] - z.caixa[2]) for z in da_face]
     return sum(p * z.ce for p, z in zip(pesos, da_face)) / sum(pesos)
 
 
@@ -373,7 +373,7 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         if d.tramos > 2:
             locais.append(("Telhado, frente e fundos nos tramos do meio", f"{_n(y)} m", vo.CPE_MEDIO_INTERNO))
         onde = f"{_n(0.1 * d.largura)} m " + ("da água, a partir da face vertical" if d.tipo == SERRA_VERTICAL else "de cada lado")
-        locais += [("Cumeeiras, até h de cada ponta", onde, vo.CPE_MEDIO_BORDA), ("Cumeeiras, no meio", onde, vo.CPE_MEDIO_INTERNO)]
+        locais += [("Telhado, cumeeiras até h de cada ponta", onde, vo.CPE_MEDIO_BORDA), ("Telhado, cumeeiras no meio", onde, vo.CPE_MEDIO_INTERNO)]
     else:
         forma = vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA
         faixa = f"{_n(min(d.altura, 0.15 * b))} m"

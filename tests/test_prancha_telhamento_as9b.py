@@ -254,15 +254,24 @@ def test_canto_dividido_na_altura():
 
 
 # --- detalhes típicos -----------------------------------------------------------------------------------------------
-def _parafusos(monkeypatch) -> list:
-    """[(cabeça em mm do corte, comprimento)] de todos os parafusos desenhados; cada corte sai duas vezes, a primeira para medir."""
+def _nos_cortes(monkeypatch, p, e, nome="TL1"):
+    """`do(título)`: (o corte, os corpos, [(cabeça em mm do corte, sentido da cabeça, comprimento)]) com os parafusos desenhados nele."""
     feitos, de_antes = [], td.parafuso
 
-    def anotar(f, p, n, compr, d=5.5):
-        feitos.append((np.array(p, float), compr, f.k))
-        de_antes(f, p, n, compr, d)
+    def anotar(f, q, n, compr, d=5.5):
+        feitos.append((np.array(q, float), np.array(n, float), compr))
+        de_antes(f, q, n, compr, d)
     monkeypatch.setattr(td, "parafuso", anotar)
-    return feitos
+    d = next(d for d in mt.das_macros(e) if d.nome == nome)
+    o = md.montar(e, p.criterios).o
+    tudo = mt.corpos(e, [d]) + [c for x in o.cena.pecas for c in x.corpos]
+
+    def do(titulo):
+        feitos.clear()
+        c = next(c for c in d.cortes if c.titulo == titulo)
+        mt._um_corte(mt._Folha(mt.ESCALA_DOS_CORTES), o, d, c, tudo, "TERÇA")
+        return c, tudo, list(feitos)
+    return do
 
 
 def test_secao_da_telha_40_980():
@@ -292,19 +301,9 @@ def test_parafuso_no_meio_da_mesa_e_a_60_mm_da_ponta(monkeypatch):
     """No beiral a telha passa 100 mm do eixo da terça e o parafuso vai ao meio da mesa de 75 mm. Na cumeeira, com abas de 300 mm, a costura fica a
     240 mm da dobra, na inclinação de 10 %."""
     p, e, _t, _telha = _telhado()
-    feitos = _parafusos(monkeypatch)
-    d, = mt.das_macros(e)
-    o = md.montar(e, p.criterios).o
-    corpos = mt.corpos(e, [d])
-    tudo = corpos + [c for x in o.cena.pecas for c in x.corpos]
-
-    def do_corte(titulo):
-        feitos.clear()
-        c = next(c for c in d.cortes if c.titulo == titulo)
-        mt._um_corte(mt._Folha(mt.ESCALA_DOS_CORTES), o, d, c, tudo, "TERÇA")
-        return c, [(q, compr) for q, compr, _k in feitos]
-    c, do_beiral = do_corte("BEIRAL")
-    (q, compr), = do_beiral
+    do_corte = _nos_cortes(monkeypatch, p, e)
+    c, tudo, do_beiral = do_corte("BEIRAL")
+    (q, sentido, compr), = do_beiral
     assert compr == 19.0
     # as duas quinas da mesa de cima da terça do beiral, medidas na direção da água
     ao_longo, fora = np.array([math.cos(math.atan(0.1)), -math.sin(math.atan(0.1))]), np.array([math.sin(math.atan(0.1)), math.cos(math.atan(0.1))])
@@ -313,17 +312,62 @@ def test_parafuso_no_meio_da_mesa_e_a_60_mm_da_ponta(monkeypatch):
     na = (vs - c.centro) @ B
     na = na[(np.abs(na @ fora) < 1.0) & (np.abs(na @ ao_longo + 100.0) < 80.0)] @ ao_longo
     assert na.max() - na.min() == pytest.approx(75.0, abs=0.5) and q @ ao_longo == pytest.approx((na.max() + na.min()) / 2, abs=0.5)
-    c, da_cumeeira = do_corte("CUMEEIRA")
-    assert [compr for _q, compr in da_cumeeira] == [22.0, 22.0]                                # a terça fica no fim das telhas: ali não há onde prender
-    (x1, y1), (x2, y2) = sorted(tuple(q) for q, _c in da_cumeeira)
+    assert sentido == pytest.approx(fora)
+    _c, _tudo, da_cumeeira = do_corte("CUMEEIRA")
+    assert [compr for _q, _n, compr in da_cumeeira] == [22.0, 22.0]                                # a terça fica no fim das telhas: ali não há onde prender
+    (x1, y1), (x2, y2) = sorted(tuple(q) for q, _n, _c in da_cumeeira)
     # duas vezes 240 mm na inclinação; na horizontal, 240/√1,01
     assert x2 - x1 == pytest.approx(2 * 240 / math.sqrt(1.01), abs=0.5) and y1 == pytest.approx(y2, abs=0.5)
+
+
+def test_a_cabeca_do_parafuso_fica_do_lado_de_fora(monkeypatch):
+    """Na verga e no peitoril o de fora é a direita; na ombreira e no canto, vistos do alto, embaixo. Com a telha por dentro, o contrário."""
+    p, e, _f, _telha = _parede(aberturas=((JANELA, {}),))
+    do = _nos_cortes(monkeypatch, p, e, "TP1")
+    for titulo, sentido in (("VERGA", (1, 0)), ("PEITORIL", (1, 0)), ("OMBREIRA", (0, -1)), ("CANTO", (0, -1))):
+        feitos = do(titulo)[2]
+        assert 22.0 in [compr for _q, _n, compr in feitos], titulo                             # há costura no arremate
+        assert all(n == pytest.approx(np.array(sentido, float), abs=1e-6) for _q, n, _c in feitos), titulo
+
+
+def test_no_canto_o_parafuso_fica_na_longarina(monkeypatch):
+    """A longarina acaba antes da telha: nenhum parafuso de apoio depois da ponta dela."""
+    p, e, _f, _telha = _parede(produto=_produto("Ondulada 17/980", "0,50 mm"))
+    c, _tudo, feitos = _nos_cortes(monkeypatch, p, e, "TP1")("CANTO")
+    ys = [q[1] for b in e.barras_metalicas if b.funcao == "Longarina" for q in (b.inicio, b.fim)]
+    onde = [(c.centro + q[0] * c.direita)[1] / 1000 for q, _n, compr in feitos if compr == 19.0]
+    assert onde and all(min(ys) + 0.02 < y < max(ys) - 0.02 for y in onde)
+
+
+def test_a_onda_alta_aparece_na_agua_so(monkeypatch):
+    """No topo de uma água só a crista fica além da janela do corte: ela sai assim mesmo, e o rufo é costurado nela a 60 mm da ponta da aba de 200."""
+    p, e, _t, tercas = _com_tercas(contorno=cj.UMA_AGUA)
+    _por(e, cj.COBRIR, base=list(tercas.barras.values()))
+    _c, _tudo, feitos = _nos_cortes(monkeypatch, p, e)("TOPO DA ÁGUA")
+    (q, n, _compr), = [x for x in feitos if x[2] == 22.0]
+    assert n == pytest.approx(np.array([-0.1, 1.0]) / math.sqrt(1.01), abs=1e-6)
+    # da dobra, na ponta da telha e na altura da onda, 200 − 60 mm para trás
+    assert -q @ np.array([1.0, 0.1]) / math.sqrt(1.01) == pytest.approx(140.0, abs=2.5) and q @ n == pytest.approx(42.0, abs=2.0)
+
+
+def test_disposicao_do_oitao_fora_do_pilar_do_meio():
+    """Oitão de 12 m com pilar no meio: o corte passa a 0,37 da largura, e fora da janela quando ela está ali."""
+    _p, e, _f, _telha = _parede(OITAO)
+    d, = mt.das_macros(e)
+    t0, _s0, t1, _s1 = d.p.faces[0].regiao.bounds
+    (_face, t, _a, _b), = td.disposicao(d).faces
+    assert t == pytest.approx(t0 + 0.37 * (t1 - t0))
+    d.p.faces[0].vaos = [(t - 0.5, t + 0.5, 1.0, 2.0, False)]
+    (_face, t, _a, _b), = td.disposicao(d).faces
+    assert t == pytest.approx(t0 + 0.63 * (t1 - t0))
 
 
 def test_o_que_passa_do_usual_sai_em_nota():
     p, e, _t, _telha = _telhado()
     t = " ".join(_textos(_docs(p, e)["Detalhes do telhamento - TL1"]))
-    assert "a telha acaba a 0 mm do eixo da terça" in t and "no beiral" not in t and "fita de" not in t
+    assert "na cumeeira a telha acaba a 0 mm do eixo do apoio" in t and "no beiral" not in t and "fita de" not in t
+    p, e, _t, _telha = _telhado(inferior=0.0)
+    assert "no beiral a telha acaba a 0 mm do eixo do apoio" in " ".join(_textos(_docs(p, e)["Detalhes do telhamento - TL1"]))
     p, e, _t, _telha = _telhado(inferior=0.35)
     assert "a telha passa 350 mm da última terça no beiral" in " ".join(_textos(_docs(p, e)["Detalhes do telhamento - TL1"]))
 

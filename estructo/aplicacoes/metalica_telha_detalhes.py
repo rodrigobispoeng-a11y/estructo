@@ -4,6 +4,7 @@ cortes. A forma dos detalhes é a do manual «Desenho de Estruturas Metálicas»
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -40,6 +41,7 @@ COSTURA = ('PFS 1/4"-14x7/8"', 22.0)
 VEDACAO, POR_TELHA, DA_COSTURA = "COM ARRUELA E NEOPRENE", 4, "01x A CADA 500 mm"
 FIM_DO_PARAFUSO = 60.0       # mm, do parafuso de costura à ponta do arremate
 BALANCO, FITA = 0.300, 0.08  # m, o maior balanço usual no beiral; a inclinação abaixo da qual o transpasse leva fita
+DA_BORDA = 8.0               # mm, o menos que a costura fica da ponta da aba
 ENCOSTA = 4.0                # mm: a mesa a menos disto da telha é apoio dela
 ESCALAS_DA_DISPOSICAO = (10, 20, 25, 30, 40, 50, 75, 100)
 DISPOSICAO_MM = (330.0, 170.0)              # no papel
@@ -101,7 +103,7 @@ def quebras(f: _Folha, ls, meia, mapa) -> list:
             else:
                 trechos.append([a, b])
         for a, b in trechos:
-            if b - a > 12.0:                                 # numa chapa fina a linha da interrupção vira um borrão
+            if b - a > 5.0:                                  # numa chapa fina a linha da interrupção vira um borrão
                 pontas = [mapa((valor, v) if eixo == 0 else (v, valor)) for v in (a, b)]
                 quebra(f, *pontas)
                 feitas.append([f.p(q) for q in pontas])
@@ -120,8 +122,9 @@ def _encostada(ls, p, u, n) -> float | None:
     return sum(max(achados, key=lambda s: s[1] - s[0])) / 2 if achados else None
 
 
-def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da_telha: str, apoio: str) -> list:
-    """Os parafusos da telha no apoio e os de costura dos arremates. Devolve as chamadas a escrever, [(textos, ponto em mm)]."""
+def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da_telha: str, apoio: str, barras_em) -> list:
+    """Os parafusos da telha no apoio e os de costura dos arremates. Devolve as chamadas a escrever, [(textos, ponto em mm)]. `barras_em(face, s)`: os trechos (t, t)
+    das barras de apoio em s."""
     chamadas = []
     tipo = na_terca(d.p.produto, d.p.variante)
     if tipo is None:
@@ -148,8 +151,7 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
             q = c.centro - o
             s = float(np.interp(0.0, *zip(*sorted((float((1000 * face.no_espaco(0.0, v, 0.0) - o - q) @ (face.no_espaco(0.0, v + 0.01, 0.0) - face.no_espaco(0.0, v, 0.0))), v)
                                                   for v in np.linspace(face.regiao.bounds[1], face.regiao.bounds[3], 200)))))
-            if not any(abs(a - s) < 0.16 for a in face.apoios):
-                continue
+            trechos = barras_em(face, s)
             ondas = max(1, round(d.p.produto.util / d.p.produto.passo))
             passo = d.p.produto.util / ondas
             for chapa in d.p.chapas:
@@ -158,7 +160,7 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
                     continue
                 for i in nas_ondas(ondas - 1):
                     x = chapa.t0 + (i + 1) * passo
-                    if min(ts) + 0.02 < x < max(ts) - 0.02 and (not d.pontas.get(k) or min(d.pontas[k]) < x < max(d.pontas[k])):
+                    if min(ts) + 0.02 < x < max(ts) - 0.02 and any(a + 0.02 < x < b - 0.02 for a, b in trechos):
                         a, topo = (na_folha(1000 * face.no_espaco(x, s, h)) for h in (0.0, 0.1))
                         if visivel(a):
                             n = (topo - a) / np.linalg.norm(topo - a)
@@ -169,14 +171,24 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
     if postos:
         p, n = postos[0]
         chamadas.append(([texto, VEDACAO, f"0{POR_TELHA}x POR TELHA EM CADA {apoio}"], tuple(p + 5 * n)))
+    return chamadas + _costurar(f, oc, ls, _abas_na_telha(d, c, na_folha, abas), texto_da_telha)
+
+
+def _abas_na_telha(d, c, na_folha, abas) -> list:
+    """[(ponta solta, dobra, para fora)] das abas deitadas na telha; a que ela encosta de topo não se costura."""
     normais = []
-    for face in d.p.faces:                                   # a aba que a telha encosta de topo não se costura
+    for face in d.p.faces:
         s = sum(face.regiao.bounds[1::2]) / 2
         n = na_folha(c.centro + 100.0 * _unitario(face.no_espaco(0.0, s, 1.0) - face.no_espaco(0.0, s, 0.0))) - na_folha(c.centro)
         if np.linalg.norm(n) > 30.0:
             normais.append(_unitario(n))
-    abas = [(a, b) for a, b in abas if any(abs(_unitario(b - a) @ n) < 0.3 for n in normais)]
-    return chamadas + _costurar(f, oc, ls, abas, texto_da_telha)
+    saida = []
+    for a, b in abas:
+        u = _unitario(b - a)
+        if (n := next((n for n in normais if abs(u @ n) < 0.3), None)) is not None:
+            v = np.array([-u[1], u[0]])
+            saida.append((a, b, v if v @ n > 0 else -v))
+    return saida
 
 
 def _unitario(v) -> np.ndarray:
@@ -184,29 +196,105 @@ def _unitario(v) -> np.ndarray:
 
 
 def _costurar(f: _Folha, oc: mv.Ocupado, ls, abas, texto_da_telha: str) -> list:
-    """Um parafuso de costura em cada aba de arremate que o corte mostra deitada na telha. `abas`: [(ponta solta, dobra)]."""
+    """Um parafuso de costura em cada aba que toca a onda alta: a 60 mm da ponta solta ou no meio da crista mais perto dela."""
     postos = []
     das_telhas = [(np.array(x.a), np.array(x.b)) for x in ls if x.corpo.dados == texto_da_telha and not x.oculta]
-    for solta, dobra in abas:
+    for solta, dobra, fora in abas:
         n = float(np.linalg.norm(dobra - solta))
         u = (dobra - solta) / n
-        v = np.array([-u[1], u[0]])
-        contatos = []
-        for p, q in das_telhas:
-            (a, da), (b, db) = sorted(((r - solta) @ u, (r - solta) @ v) for r in (p, q))
-            if max(abs(da), abs(db)) < ENCOSTA and min(b, n) - max(a, 0.0) > 15.0:
-                contatos.append((max(a, 0.0), min(b, n)))
-        if not contatos:
-            continue
-        perto = [((r - solta) @ v) for p, q in das_telhas for r in ((p + q) / 2,) if 0 < (r - solta) @ u < n]
-        fora = -v if perto and np.mean(perto) > 0 else v
-        a, b = min(contatos)
-        p = solta + (FIM_DO_PARAFUSO if a + 8.0 <= FIM_DO_PARAFUSO <= b - 8.0 else (a + b) / 2) * u
-        postos.append((p, fora))
+        toques = sorted(t for p, q in das_telhas if (t := _toque((p - solta) @ u, (p - solta) @ fora, (q - solta) @ u, (q - solta) @ fora, n)))
+        contatos: list[list[float]] = []
+        for a, b in toques:
+            if contatos and a - contatos[-1][1] < 1.0:
+                contatos[-1][1] = max(contatos[-1][1], b)
+            else:
+                contatos.append([a, b])
+        no_meio = [(a + b) / 2 for a, b in contatos if b - a > 6.0 and (a + b) / 2 >= DA_BORDA]
+        if any(a + 8.0 <= FIM_DO_PARAFUSO <= b - 8.0 for a, b in contatos):
+            postos.append((solta + FIM_DO_PARAFUSO * u, fora))
+        elif no_meio:
+            postos.append((solta + min(no_meio) * u, fora))
     for p, n in postos:
         parafuso(f, p, n, COSTURA[1], 6.3)
         oc.reta(f.p(p + 7 * n), f.p(p - COSTURA[1] * n))
     return [([COSTURA[0], DA_COSTURA], tuple(postos[0][0] + 5 * postos[0][1]))] if postos else []
+
+
+def _toque(x0: float, y0: float, x1: float, y1: float, n: float) -> tuple[float, float] | None:
+    """O trecho de 0 a n em que a linha fica a menos de `ENCOSTA` da aba."""
+    if x0 > x1:
+        x0, y0, x1, y1 = x1, y1, x0, y0
+    a, b = max(x0, 0.0), min(x1, n)
+    if x1 - x0 < 0.5:
+        return None
+    m = (y1 - y0) / (x1 - x0)
+    if abs(m) > 1e-9:
+        q = sorted(x0 + (v - y0) / m for v in (-ENCOSTA, ENCOSTA))
+        a, b = max(a, q[0]), min(b, q[1])
+    elif abs(y0) > ENCOSTA:
+        return None
+    return (a, b) if b - a > 0.5 else None
+
+
+def crista(d, c, ls, partes, no_corte) -> list:
+    """A onda alta que se vê atrás do plano num corte ao longo da telha, onde a vista não a mostra: [(corpo, a, b)] em mm do corte. A profundidade da
+    janela pode parar antes dela ou no meio dela."""
+    if not d.p.produto.passo:
+        return []
+    para, alto, saida = np.cross(c.direita, c.cima), d.p.produto.alto(d.p.variante), []
+    corpo = next((x.corpo for x in ls if x.corpo.dados == caixa_alta(d)), None)
+    if corpo is None:
+        return []
+    das_telhas = [(np.array(x.a), np.array(x.b)) for x in ls if x.corpo.dados == caixa_alta(d) and not x.oculta]
+    for face in d.p.faces:
+        t = np.array(face.t)
+        onde = float((c.centro - 1000 * face.no_espaco(0.0, 0.0, 0.0)) @ t) / 1000
+        if abs(t @ para) < 0.99:
+            continue
+        for chapa in d.p.chapas:
+            if d.p.faces[chapa.face] is not face or (trecho := _em_t(chapa, onde)) is None:
+                continue
+            cotas = [trecho[0], *(float(s) for s in face.s[1:-1] if trecho[0] < s < trecho[1]), trecho[1]]
+            q = [[no_corte(1000 * face.no_espaco(onde, s, h))[:2] for s in cotas] for h in (alto - d.p.produto.altura, alto)]
+            for a, b in [*pairwise(q[1]), (q[0][0], q[1][0]), (q[0][-1], q[1][-1])]:
+                for meia in partes:
+                    if (r := _aparada(a, b, meia)) is not None and not any(_coberta(r, x) for x in das_telhas):
+                        saida.append((corpo, *r))
+    return saida
+
+
+def _em_t(chapa, t: float) -> tuple[float, float] | None:
+    """De que s a que s vai a chapa em t."""
+    from shapely.geometry import LineString, Polygon
+    ts, ss = zip(*chapa.contorno)
+    if not min(ts) < t < max(ts):
+        return None
+    nela = Polygon(chapa.contorno).intersection(LineString([(t, min(ss) - 1), (t, max(ss) + 1)]))
+    return (nela.bounds[1], nela.bounds[3]) if nela.geom_type == "LineString" and nela.length > 1e-3 else None
+
+
+def _aparada(a, b, meia) -> tuple | None:
+    from shapely.geometry import LineString, box
+    (x0, x1), (y0, y1) = meia
+    nela = LineString([a, b]).intersection(box(x0, y0, x1, y1))
+    return tuple(np.array(q) for q in nela.coords) if nela.geom_type == "LineString" and nela.length > 2.0 else None
+
+
+def _coberta(r, x) -> bool:
+    """A linha r já está desenhada pela x, por ao menos quatro quintos dela."""
+    a, b = r
+    n = float(np.linalg.norm(b - a))
+    u = (b - a) / n
+    v = np.array([-u[1], u[0]])
+    if any(abs((q - a) @ v) > 1.5 for q in x):
+        return False
+    s0, s1 = sorted((q - a) @ u for q in x)
+    return min(s1, n) - max(s0, 0.0) > 0.8 * n
+
+
+def caixa_alta(d) -> str:
+    """O nome do produto nas chamadas, sem trocar a unidade."""
+    return re.sub(r"(?<=\d) M\b", " m", d.p.produto.nome.upper()) + f", {d.p.variante.nome}"
 
 
 # --- a seção e a costura --------------------------------------------------------------------------------------------
@@ -238,7 +326,7 @@ def secao(f: _Folha, d, x0: float, y: float, apoio: str) -> float:
     ondas = max(1, round(produto.util / produto.passo))
     p, e = util / ondas, 1000 * variante.nucleo
     alem = max(0.0, (largura_total(produto) - util) / 2) or p / 4
-    f.sublinhado(f"SEÇÃO DA TELHA {produto.nome.upper()}, {variante.nome}", (x0, y), f"1:{f.escala}")
+    f.sublinhado(f"SEÇÃO DA TELHA {caixa_alta(d)}", (x0, y), f"1:{f.escala}")
     f.em(x0 + (0.8 * p / f.escala + 10.0) * f.mm, y - 36.0 * f.mm - (h + e) / f.escala * f.mm)
     linha = onda(produto, -alem, util + alem)
     if e:                                                    # a de cima e a chapa plana de baixo, com o isolante no meio
@@ -321,7 +409,9 @@ def disposicao(d) -> Disposicao | None:
         return None
     face = d.p.faces[0]
     t0, _s0, t1, _s1 = face.regiao.bounds
-    t = max((t0 + u * (t1 - t0) for u in (0.37, 0.63, 0.2, 0.8, 0.5, 0.1, 0.9)), key=lambda v: round(np.ptp(inteira(face, v) or (0.0, 0.0)), 3))
+    ts = [t0 + u * (t1 - t0) for u in (0.37, 0.63, 0.2, 0.8, 0.1, 0.9, 0.5)]
+    # fora dos vãos, se der: a chapa de cima de um portão não é a da parede
+    t = next((v for v in ts if inteira(face, v) and not any(x0 - 0.05 < v < x1 + 0.05 for x0, x1, *_z in face.vaos)), ts[0])
     if inteira(face, t) is None:
         return None
     eixo = np.array(face.t)
@@ -443,19 +533,30 @@ def tem_onda(d) -> bool:
 def notas(d) -> list[str]:
     """As do desenho dos detalhes, com o que passa do usual para verificar."""
     saida = []
+    cobre = d.macro.tipo == cj.COBRIR
+    peca = "a telha" if d.p.produto.linha in (pr.TELHA, pr.TERMICA) else "o painel"
     if tem_onda(d):
         saida += ["PFS: parafuso autoperfurante. Tipos, quantidades e largura total típicos de catálogo; confirmar com o fabricante e com a sucção do vento do projeto.",
                   "Parafusos da telha no apoio na onda baixa; os de costura, na onda alta."]
-    elif not d.p.produto.em_placas:
-        saida.append("Fixação do painel no apoio e nos encaixes pelo fabricante; não está desenhada.")
-    if d.macro.tipo == cj.COBRIR and any(face.inclinacao < FITA for face in d.p.faces) and any(c.fiada for c in d.p.chapas):
+    else:
+        saida.append("Fixação nos apoios, juntas e encaixes pelo fabricante; não está desenhada.")
+    if cobre and not all(_reta(face) for face in d.p.faces):
+        saida.append("Água curva ou dobrada: as distâncias entre as terças estão na planta de telhamento.")
+    if cobre and any(face.inclinacao < FITA for face in d.p.faces) and any(c.fiada for c in d.p.chapas):
         saida.append(f"Inclinação abaixo de {100 * FITA:.0f} %: fita de vedação nos transpasses e nas costuras.")
-    if d.macro.tipo == cj.COBRIR:
-        juntas = [1000 * (face.regiao.bounds[3] - face.apoios[-1]) for face in d.p.faces if face.apoios and _na_cumeeira(face)]
-        if juntas and min(juntas) < FIM_DO_PARAFUSO - 1:
-            saida.append(f"VERIFICAR: na cumeeira a telha acaba a {max(0.0, min(juntas)):.0f} mm do eixo da terça e não tem onde prender; prever uma terça de cada lado.")
-        maior = max((max((a[0] for a in [face.apoios] if a), default=0.0) - face.regiao.bounds[1] for face in d.p.faces if face.apoios and "Beiral" in face.arremates), default=0.0)
+    if cobre:
+        maior = max((face.apoios[0] - face.regiao.bounds[1] for face in d.p.faces if face.apoios and "Beiral" in face.arremates), default=0.0)
         if maior > BALANCO + 1e-3:
-            saida.append(f"VERIFICAR: a telha passa {1000 * maior:.0f} mm da última terça no beiral; o usual é até {1000 * BALANCO:.0f} mm.")
+            saida.append(f"VERIFICAR: {peca} passa {1000 * maior:.0f} mm da última terça no beiral; o usual é até {1000 * BALANCO:.0f} mm.")
+    curtas: dict[str, float] = {}
+    for face in d.p.faces if tem_onda(d) else ():
+        if face.apoios:
+            _t0, s0, _t1, s1 = face.regiao.bounds
+            pe, topo = ("no beiral", "na cumeeira" if _na_cumeeira(face) else "no alto") if cobre else ("no pé", "no topo")
+            for onde, v in ((pe, face.apoios[0] - s0), (topo, s1 - face.apoios[-1])):
+                if 1000 * v < FIM_DO_PARAFUSO - 1:
+                    curtas[onde] = min(curtas.get(onde, math.inf), max(0.0, 1000 * v))
+    for onde, v in curtas.items():
+        saida.append(f"VERIFICAR: {onde} {peca} acaba a {v:.0f} mm do eixo do apoio e o parafuso fica sem borda; "
+                     + ("prever uma terça de cada lado." if onde == "na cumeeira" else f"prever ao menos {FIM_DO_PARAFUSO:.0f} mm."))
     return saida
-

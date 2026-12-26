@@ -339,6 +339,6 @@ def test_secao_da_peca_no_memorial(galpao):
     secao = lista[0].secoes[-1]
     assert secao.titulo == "Peça pré-moldada: armadura única"
     nomes = [b.nome for b in secao.blocos if isinstance(b, me.Verificacao)]
-    assert nomes == ["Flexão no saque e transporte"] * 2 + ["Flexão no levantamento"] * 2 + ["Pilar sozinho na montagem"]
+    assert nomes == ["Flexão no saque e transporte"] * 2 + ["Flexão no levantamento"] * 2 + ["Barra da alça", "Pilar sozinho na montagem"]
     assert all(b.situacao == me.ATENDE for b in secao.blocos if isinstance(b, me.Verificacao))
     assert len(secao.resumo[0]) == len(secao.resumo[1])

@@ -91,6 +91,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_alca_pilar",
                       "Pré-moldados: distância da alça de içamento à ponta do pilar, fração do comprimento", _G,
                       0.20, 0.05, 0.40, "adimensional", "D-2820", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_angulo_do_cabo", "Pré-moldados: menor ângulo do cabo de içamento com a viga ou o pilar", _G,
+                      60.0, 45.0, 90.0, "angulo", "NBR 9062:2017, 5.3.3 (45° ou mais); D-4100", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_furo_pilar",
                       "Pré-moldados: distância do furo de levantamento ao topo do pilar, fração do comprimento", _G,
                       0.1667, 0.05, 0.40, "adimensional", "D-2820 e D-2974", _ESC, _DIM),

@@ -109,11 +109,12 @@ class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
     soldas: list = field(default_factory=list)       # MET.25c: `aplicacoes.soldas_do_modelo.SoldaVerificada`, das lançadas no modelo
+    paineis: list = field(default_factory=list)      # MET.25f: `aplicacoes.alma_do_pilar.Painel`, da alma do pilar entre as mesas das vigas
 
     @property
     def pendente(self) -> bool:
-        """Há perfil ou solda que não atende ou ficou sem verificação."""
-        return bool(self.reprovados or self.sem_verificacao) or any(s.pendente for s in self.soldas)
+        """Há perfil, solda ou alma de pilar que não atende ou ficou sem verificação."""
+        return bool(self.reprovados or self.sem_verificacao) or any(s.pendente for s in (*self.soldas, *self.paineis))
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:

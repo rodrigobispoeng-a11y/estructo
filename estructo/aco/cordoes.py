@@ -26,6 +26,9 @@ FUNDA = 100.0                    # mm: mais que isto atrás da solda é o compri
 MENOR = 0.0005                   # m: trecho de cordão que não conta
 QUINA = 0.5                        # seno do ângulo: acima, o canto é vivo; abaixo, é um pedaço do raio
 FINA = 1.10                      # o contato é a ponta de uma chapa se um lado dele é a espessura dela
+ABERTA = 15.5                    # graus: até 15 (D-3691) a borda no esquadro ainda encosta na mesa inclinada da altura variável (D-3418); o meio grau é do arredondamento
+FRESTA = 1.6                     # mm: a abertura na raiz do filete que passa disto se desconta da perna (AWS D1.1)
+FRESTA_MAXIMA = 5.0              # mm: acima, o AWS D1.1 não aceita o filete sem encher a raiz
 
 
 class SemConta(ValueError):
@@ -41,6 +44,7 @@ class Regiao:
     poligono: object
     faces: tuple                                     # os dois polígonos, no mesmo plano
     na_ponta: tuple[bool, bool]                      # a face é a do corte do perfil ou da chapa?
+    abertura: float = 0.0                            # graus entre as duas faces: a borda da chapa na mesa inclinada
 
     @property
     def normal(self) -> np.ndarray:
@@ -60,6 +64,12 @@ class Cordao:
     parede: float
     fundos: tuple[float, float]
     sobreposta: bool = False
+    abertura: float = 0.0                            # graus que o diedro da solda passa de 90, no lado mais aberto
+    fresta: float = 0.0                              # mm, na raiz
+
+    def garganta(self, perna: float) -> float:
+        """mm do filete, da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado fechado seria maior, e fica a do aberto."""
+        return (perna - (self.fresta if self.fresta > FRESTA else 0.0)) * math.cos(math.radians((90.0 + self.abertura) / 2))
 
     @property
     def comprimento(self) -> float:
@@ -123,6 +133,41 @@ def _normal(f: np.ndarray) -> np.ndarray:
     return n / max(float(np.linalg.norm(n)), 1e-15)
 
 
+def _abertura(p, j: int, n: np.ndarray, m: np.ndarray, desvio: float) -> float:
+    """Graus entre a borda `j` da chapa `p` (normal `n`) e a mesa de normal `m`, inclinada só ao longo da espessura da chapa; 0 se elas não se encostam assim.
+    `desvio`: m, do meio da borda ao plano da mesa."""
+    if j < 2 or abs(float(m @ np.cross(p.R[:, 0], n))) > 0.01:
+        return 0.0
+    graus = math.degrees(math.acos(min(abs(float(n @ m)), 1.0)))
+    return graus if graus <= ABERTA and abs(desvio) <= pa.CONTATO + (p.s1 - p.s0) / 2 * math.tan(math.radians(graus)) else 0.0
+
+
+def _na_mesa_inclinada(a, b) -> list[Regiao]:
+    """A borda da chapa, cortada no esquadro, na mesa do perfil de altura variável: o contato se lê no plano da borda."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    saida = []
+    for chapa, perfil, vira in ((a, b, False), (b, a, True)):
+        if chapa.nome or not perfil.secao1:
+            continue
+        for j, f in enumerate(chapa.faces):
+            n, meio, juntas = _normal(f), f.mean(0), {}
+            for g in perfil.faces[2:]:
+                m = _normal(g)
+                if abs(float(n @ m)) < 0.9999 and (graus := _abertura(chapa, j, n, m, float((g[0] - meio) @ m))):
+                    juntas.setdefault(round(graus, 2), [graus]).append(g)
+            x = chapa.R[:, 0]                        # a espessura
+            y = np.cross(n, x)
+            for graus, *faces in juntas.values():
+                plano = lambda g: Polygon([((p - meio) @ x, (p - meio) @ y) for p in g]).buffer(0)  # noqa: B023, E731
+                A, B = plano(f), unary_union([plano(g) for g in faces])
+                corte = A.intersection(B)
+                for q in getattr(corte, "geoms", [corte]):
+                    if q.geom_type == "Polygon" and q.area > 1e-6:
+                        saida.append(Regiao(meio, x, y, q, (B, A) if vira else (A, B), (False, False), graus))
+    return saida
+
+
 def regioes(a, b) -> list[Regiao]:
     """Os planos em que os dois prismas se encostam (até `pa.CONTATO`, D-3202)."""
     from shapely.geometry import Polygon
@@ -154,7 +199,7 @@ def regioes(a, b) -> list[Regiao]:
         corte = A.intersection(B)
         partes = [g for g in getattr(corte, "geoms", [corte]) if g.geom_type == "Polygon" and g.area > 1e-6]
         saida += [Regiao(o, x, y, g, (A, B), (pa_, pb)) for g in partes]
-    return saida
+    return saida + _na_mesa_inclinada(a, b)
 
 
 def _cortado(p, k: int, t: float, n: tuple):
@@ -202,6 +247,7 @@ def _vetorial(u, v) -> float:
 def _retas(poligono) -> list[tuple[np.ndarray, np.ndarray]]:
     """Os lados do contorno, com os pontos alinhados juntos."""
     p = np.array(poligono.exterior.coords)[:-1]
+    p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > 1e-6]                      # a quina que só toca a outra face sai duas vezes no mesmo lugar
     fica = [k for k in range(len(p)) if abs(_vetorial(p[k] - p[k - 1], p[(k + 1) % len(p)] - p[k])) > 1e-9]
     p = p[fica]
     return [(p[k], p[(k + 1) % len(p)]) for k in range(len(p))]
@@ -291,7 +337,7 @@ def grupos(a, b, lados: str) -> list[Grupo]:
         curtos = _curtos(retas, finas)
         fechado = any(p.vazio for p in (a, b)) or _redondo(retas)
 
-        def cordao(k: int, parede: float, desvio=0.0, r=r, retas=retas, estreita=estreita):
+        def cordao(k: int, parede: float, desvio=0.0, r=r, retas=retas, estreita=estreita, menor=menor):
             nonlocal sem_canto
             p, q = retas[k]
             reta = LineString([p, q])
@@ -302,7 +348,8 @@ def grupos(a, b, lados: str) -> list[Grupo]:
                     any(_no_raio(x, r.ponto(p), r.ponto(q)) for x, na_ponta in zip((a, b), r.na_ponta) if not na_ponta):       # entre a mesa e a alma
                 return []
             dentro = r.ponto((p + q) / 2 + 0.001 * _para_dentro(r.poligono, p, q))
-            return [Cordao(r.ponto(p + desvio), r.ponto(q + desvio), r.normal, parede, (_fundo(a, dentro, r.normal), _fundo(b, dentro, r.normal)), not estreita)]
+            return [Cordao(r.ponto(p + desvio), r.ponto(q + desvio), r.normal, parede, (_fundo(a, dentro, r.normal), _fundo(b, dentro, r.normal)), not estreita,
+                           r.abertura, menor * math.tan(math.radians(r.abertura)))]
         if lados == ps.CONTORNO or fechado:
             if lados == ps.UM_LADO:
                 raise SemConta("solda de um lado só em perfil fechado ou redondo")
@@ -346,8 +393,12 @@ def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco,
     filete = tipo == ps.FILETE
     if tipo == ps.PARCIAL:
         raise SemConta("penetração parcial sem a garganta efetiva")
-    garganta = perna / math.sqrt(2) if filete else min(c.parede for c in g.cordoes)       # mm
-    f = g.forcas(np.atleast_2d(F), np.atleast_2d(M), garganta / 1000)
+    if filete and max(c.fresta for c in g.cordoes) > FRESTA_MAXIMA:
+        raise SemConta("a fresta na raiz passa de 5 mm: chanfre a borda na inclinação da mesa")
+    gargantas = [c.garganta(perna) if filete else c.parede for c in g.cordoes]             # mm
+    if min(gargantas) <= 0.0:
+        raise SemConta("a fresta na raiz passa da perna do filete")
+    f = g.forcas(np.atleast_2d(F), np.atleast_2d(M), min(gargantas) / 1000)
     n = np.repeat([c.normal for c in g.cordoes], 2, axis=0)
     modulo = np.linalg.norm(f, axis=2)
     fora = np.abs(np.einsum("ijk,jk->ij", f, n))
@@ -361,8 +412,8 @@ def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco,
     if filete:
         fw = FW[eletrodo]
         beta = [fator_do_comprido(1000 * c.comprimento, perna) if c.sobreposta else 1.0 for c in g.cordoes]
-        pior(modulo, np.repeat([0.6 * fw * garganta * b / lig.GAMA_W2 for b in beta], 2), "Metal da solda", "6.2.5", lambda k: (
-            Passo("perna", perna, "mm"), Passo("a", garganta, "mm"), Passo("L", 1000 * g.comprimento, "mm"), Passo("fw", fw, "MPa"),
+        pior(modulo, np.repeat([0.6 * fw * a * b / lig.GAMA_W2 for a, b in zip(gargantas, beta)], 2), "Metal da solda", "6.2.5", lambda k: (
+            Passo("perna", perna, "mm"), Passo("a", gargantas[k], "mm"), Passo("L", 1000 * g.comprimento, "mm"), Passo("fw", fw, "MPa"),
             Passo("β", beta[k]), Passo("γw2", lig.GAMA_W2)))
     fraco = min(acos, key=lambda a: min(a.fy / GAMA_A1, a.fu / GAMA_A2))
     if g.da_chapa:
@@ -382,4 +433,4 @@ def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco,
 
 def resistencia_do_metal_da_solda(g: Grupo, perna: float, eletrodo: str) -> float:
     """kN do filete com a força no centro do grupo, para quem não tem o esforço."""
-    return 0.6 * FW[eletrodo] * perna / math.sqrt(2) * g.comprimento / lig.GAMA_W2
+    return 0.6 * FW[eletrodo] * sum(max(c.garganta(perna), 0.0) * c.comprimento for c in g.cordoes) / lig.GAMA_W2

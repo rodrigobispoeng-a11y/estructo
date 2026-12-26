@@ -626,6 +626,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
                       "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
+    # D-3516 (VI.11g6, 26/12/2026): I3 das barras de laje nos FOR<n>MSE.GRE do TQS V26 = h·b³/12, em todas as seções
+    DefinicaoCriterio("portico_vi_laje_inercia_no_plano",
+                      "Pórtico (Modelo VI): barras de laje com a inércia inteira no plano do piso, sem a redução da flexão "
+                      "(1 sim, como o TQS; 0 a mesma redução da flexão)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3516: seções dos FOR000xMSE.GRE do EST-OP-NUCLEO, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2930 (VI.11f2, 24/12/2026): no Modelo VI o TQS troca a barra única do pilar «DSC 1» pelas faixas dele
     DefinicaoCriterio("portico_vi_pilar_em_faixas",
                       "Pórtico (Modelo VI): pilar-parede com inércia à torção aproximada dividido nas faixas dele, com a viga e "
@@ -2217,6 +2224,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_pilar_em_faixas": ("Análise", "Vigas", "Lajes", "Pilares"),
+    "portico_vi_laje_inercia_no_plano": ("Análise", "Lajes", "Pilares"),
     "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_modulo_tangente": ("Análise", "Vigas", "Lajes", "Pilares"),
     "portico_vi_laje_na_viga_junto_da_p1": ("Análise", "Lajes", "Vigas", "Pilares"),

@@ -19,6 +19,7 @@ class EdicaoLaje:
         self._faixa_modo = ""                # "", explodir, juntar, cortar, cortar2, restaurar, propriedades
         self._faixas_escolhidas = []
         self.vista.captura_clique = self._clique_faixa
+        self.vista.capturaLargada.connect(self._largar_faixa)
         self._marcar_botoes_laje()
 
     def acoes_laje(self) -> dict:
@@ -191,6 +192,13 @@ class EdicaoLaje:
                  "restaurar_faixas": "Restaurar: clique na faixa editada (volta às automáticas da laje)",
                  "propriedades_faixa": "Propriedades: clique na faixa"}
         self.mensagem.setText(dicas[nome])
+
+    def _largar_faixa(self) -> None:
+        """Outro comando, Esc, Selecionar ou troca de planta: a ferramenta de faixa ou de punção não fica esperando."""
+        if self._faixa_modo:
+            self._faixa_modo, self._faixas_escolhidas = "", []
+            self._realcar_escolhidas()
+            self.mensagem.clear()
 
     def _realcar_escolhidas(self) -> None:
         from estructo.lajes.visualizar import Sobreposicao

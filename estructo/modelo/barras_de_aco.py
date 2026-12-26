@@ -86,7 +86,7 @@ def _nomes(elementos) -> str:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    from estructo.avisos import AVISO, ERRO, ESTRUTURA_METALICA, Aviso
     from estructo.modelo.pre_moldado import e_metalico
     barras = [*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas]
     aco = barras_do_edificio(edificio)
@@ -95,4 +95,6 @@ def avisos_da_central(projeto, edificio) -> list:
         saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
     if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):
         saida.append(("ACO-03", AVISO, "sem perfil de aço, tratados como concreto armado: " + _nomes(sem) + "."))
-    return [Aviso(c, g, m, None, ESTRUTURA_METALICA) for c, g, m in saida]
+    from estructo.aco.laje_mista import avisos as das_lajes
+    return [*(Aviso(c, g, m, None, ESTRUTURA_METALICA) for c, g, m in saida),
+            *(Aviso(*(("LMX-01", ERRO) if erro else ("LMX-02", AVISO)), m, ident, ESTRUTURA_METALICA) for ident, erro, m in das_lajes(projeto, edificio))]

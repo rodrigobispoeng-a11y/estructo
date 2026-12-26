@@ -53,6 +53,7 @@ from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
+from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.ids import ordem_estavel
 
@@ -174,6 +175,14 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
+    do_deck = [c for c in csd.nas_vigas(edificio, pavimento_id, ocorrencia, som.peso_especifico(projeto, edificio))        # AS.9f (D-3675)
+               if any(v.id == c.apoio.id and do_nivel(v) for v in pav.vigas)]
+    if do_deck:
+        da_viga = defaultdict(list)
+        for b in snap.barras:
+            if b.tipo == "grelha_viga":
+                da_viga[(b.origem[0].elemento_id, ocorrencia)].append(b)
+        concentradas += _steel_deck(edificio, geo, do_deck, da_viga, diag)
     pecas = [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
              for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)]
     concentradas += adp.cargas_ate_o_eixo(snap, pecas, cargas)                                # PRE.6b (D-2838)
@@ -821,6 +830,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
                                     som.area_entre_faces(projeto, edificio),
                                     _trecho_no_pilar_na_viga(projeto, edificio))                 # D-467, D-2426
+    do_deck, falhas = csd.do_edificio(edificio, gama)                                            # AS.9f (D-3675)
+    diag += [ct.Diagnostico("aviso", "K4-STEEL-DECK-SEM-APOIO", texto, macro) for macro, texto in falhas]
+    momentos += _steel_deck(edificio, geo, do_deck, {**vigas, **{(i, 1): bs for i, bs in soltas.items()}}, diag)
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
@@ -1411,6 +1423,30 @@ def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
                                           [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
                                           revisao=viga.revisao))
     return saida
+
+
+def _steel_deck(edificio, geo, cargas, barras_de: dict, diag) -> list:
+    """AS.9f (D-3675): a laje de steel deck na viga ou barra em que se apoia, em forças a cada `PASSO_TRECHO`. Cada uma vai à barra da própria peça
+    mais perto, com o momento do transporte quando cai no trecho rígido: a resultante e o ponto de aplicação ficam exatos."""
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for c in cargas:
+        peca, eixo = c.apoio.peca(edificio)
+        barras = barras_de.get((peca.id, c.apoio.ocorrencia))
+        if not barras:
+            diag.append(ct.Diagnostico("aviso", "K4-STEEL-DECK-SEM-APOIO", f"{c.macro}: {peca.nome} não está no modelo; a carga da laje nela não entra "
+                                       "na análise", peca.id))
+            continue
+        for p, ds in _pontos_do_trecho(eixo, c.x0, c.x1):
+            ponto = CargaPontual(peca.nome, peca.id, [p], [0.0, 0.0, c.permanente * ds, 0.0, 0.0], [0.0, 0.0, c.variavel * ds, 0.0, 0.0],
+                                 "", "", revisao=peca.revisao)
+            pos, p3, _d, bid = min((_projecao(geo, b.id, p) + (b.id,) for b in barras), key=lambda x: (x[2], geo.ordem(x[3])))
+            for natureza in NATUREZAS_CARGA:
+                forca, _m = _vetores(ponto, natureza)
+                if any(forca):
+                    saida.append(_concentrada(ponto, natureza, bid, pos, forca, _transporte((p[0] - p3[0], p[1] - p3[1], 0.0), forca), c.apoio.ocorrencia,
+                                              arredondar=False, edificio=edificio))
+    return _juntar_cobertura(saida, "carga_steel_deck", "SD")
 
 
 def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True,

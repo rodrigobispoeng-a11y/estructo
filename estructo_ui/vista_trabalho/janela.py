@@ -65,6 +65,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.conjunto = conjunto if conjunto is not None else cp.ConjuntoMarcado()              # MET.26: o que está em vermelho
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
+        self.abrir_laje_mista = lambda _pai: None                          # AS.9f: a da janela principal
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
         self.ligacoes_do_projeto = None          # MET.29: o controle da janela principal (`ligacoes_tela`)
         self.selecao: frozenset[str] = frozenset()
@@ -138,6 +139,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.painel.soltar.connect(self.soltar_macro)
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.listar.connect(self.listar_chapas)
+        self.painel.verificar_laje.connect(lambda: self.abrir_laje_mista(self))
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
         self._montar_painel_da_ligacao()

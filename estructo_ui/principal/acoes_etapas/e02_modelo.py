@@ -34,6 +34,7 @@ ACOES = (
     ("metalica.telhas_parede", lambda j: j.abrir_macro_metalica("Telhas e painéis da parede")),
     ("metalica.steel_deck", lambda j: j.abrir_macro_metalica("Steel deck e painéis")),
     ("metalica.lista_chapas", lambda j: j.abrir_lista_de_chapas()),
+    ("metalica.laje_mista", lambda j: j.abrir_laje_mista()),                 # AS.9f
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.posicao", "posicionar_perfis"),  # MET.32
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h

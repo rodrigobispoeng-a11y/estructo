@@ -22,6 +22,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import cargas_da_calha
 
 NOME = "Torção com flexão"
+DA_CALHA = "da calha"
 CASOS = ("Permanente", "Variável")
 RESOLVE = ("A calha cheia torce esta terça mais do que ela aguenta. Troque o perfil dela por um tubo ou um I, ou, no beiral, prenda o suporte da calha também na parede, com uma "
            "linha de corrente nas terças.")
@@ -48,8 +49,7 @@ class DaCalha:
             self._cargas[c.barra.id].append(c)
         self._do_elemento = defaultdict(list)
         for k, p in enumerate(pecas):
-            if p.elemento.id in self._cargas:
-                self._do_elemento[p.elemento.id].append(k)
+            self._do_elemento[p.elemento.id].append(k)
 
     def __bool__(self) -> bool:
         return bool(self._cargas)
@@ -85,12 +85,18 @@ class DaCalha:
             if firme(n, so_nas_pontas and x in pontas):
                 saida.append((x, tb.PRESO))
             elif x in pontas and any(abs(float(np.dot(j.direcao(b), rumo))) > 0.98 for b in j.outras(n, ident)):
-                raise ba.NaoPrevisto("torção da calha: a terça do beiral está emendada fora do apoio; lance uma barra só")
+                raise ba.NaoPrevisto("a terça está emendada fora do apoio; lance uma barra só")
             elif any(abs(float(np.dot(j.direcao(b), rumo))) < 0.87 for b in j.outras(n, ident)):
                 saida.append((x, tb.TALVEZ))
         if not any(q == tb.PRESO for _x, q in saida):
-            raise ba.NaoPrevisto("torção da calha: nada segura o giro da terça do beiral. A viga que a apoia precisa da função «Viga de cobertura»")
+            raise ba.NaoPrevisto("nada segura o giro da terça. A viga que a apoia precisa da função «Viga de cobertura»")
         return sorted(saida)
+
+    def _da_terca(self, ident: str, comeco, rumo) -> list[tuple[float, str]]:
+        try:
+            return self._vinculos(ident, comeco, rumo)
+        except ba.NaoPrevisto as motivo:
+            raise ba.NaoPrevisto(f"torção da calha: {motivo}") from None
 
     def direta(self, k: int, peca, x: np.ndarray) -> np.ndarray | None:
         """Caso × (bimomento, T de Saint-Venant, T do empenamento) × estação da peça `k`, em módulo e sem majorar; None sem calha nela. No tubo, só o T de Saint-Venant.
@@ -103,7 +109,7 @@ class DaCalha:
             if not tb.tem_conta(s):
                 raise ba.NaoPrevisto("torção da calha do beiral: só verifica I de mesas iguais, U, Ue e tubo")
             comeco, rumo, comprimento, aqui = self._linha(k, ident, x)
-            torques, nos = self._torques(ident, s, comeco, rumo), self._vinculos(ident, comeco, rumo)
+            torques, nos = self._torques(ident, s, comeco, rumo), self._da_terca(ident, comeco, rumo)
             saida = []
             for caso in range(len(CASOS)):
                 dele = [(min(max(p, 0.0), comprimento), t[caso]) for p, t in torques]
@@ -151,7 +157,7 @@ class DaCalha:
         if (na_terca := tg.na_terca(telha, s, aco)) is None:
             return None, "a mesa da terça fica fora dos limites da norma para o parafuso da telha"
         comeco, rumo, comprimento, aqui = self._linha(k, ident, x)
-        nos, livre = self._vinculos(ident, comeco, rumo), tb.na_aberta(s)
+        nos, livre = self._da_terca(ident, comeco, rumo), tb.na_aberta(s)
         direta, momento, gira = np.zeros((len(CASOS), 3, len(x))), np.zeros((len(CASOS), len(x))), np.zeros((len(CASOS), len(x)))
         for polo in (0.0, s.h / 2):
             torques, presa = self._torques(ident, s, comeco, rumo, polo > 0.0), tb.na_aberta(s, polo)
@@ -190,9 +196,9 @@ def no_tubo(torques, presos, x) -> np.ndarray:
     return maior
 
 
-def verificar(s: SecaoAco, aco: Aco, comprimento: float, direta: np.ndarray, razoes, momentos, resistencias) -> tuple[np.ndarray, Callable]:
+def verificar(s: SecaoAco, aco: Aco, comprimento: float, direta: np.ndarray, razoes, momentos, resistencias, de: str = DA_CALHA) -> tuple[np.ndarray, Callable]:
     """(aproveitamento por combinação × estação, passos de um deles). `direta`: (bimomento, T livre, T do empenamento) × combinação × estação, majorados.
-    `razoes`: (axial, Mx, My) sobre as resistências; `momentos`: (Mx, My); `resistencias`: (MRd,y, cortantes somados sobre as deles)."""
+    `razoes`: (axial, Mx, My) sobre as resistências; `momentos`: (Mx, My); `resistencias`: (MRd,y, cortantes somados sobre as deles). `de`: de onde vem a torção."""
     axial, razao_x, razao_y = razoes
     my_rd, corte = resistencias
     fletida = tb.flexoes(s, aco, razao_x, momentos[0], razao_y, momentos[1])
@@ -207,7 +213,7 @@ def verificar(s: SecaoAco, aco: Aco, comprimento: float, direta: np.ndarray, raz
 
     def passos(c: int, k: int) -> tuple[ba.Passo, ...]:
         torcao = (ba.Passo("TSd", float(livre[c, k]), "kN·m", "D-3900"),) if s.forma in tb.TUBOS else (
-            ba.Passo("bimomento da calha", float(bim[c, k]), "kN·m²", "D-3900"), ba.Passo("T de Saint-Venant", float(livre[c, k]), "kN·m"),
+            ba.Passo(f"bimomento {de}", float(bim[c, k]), "kN·m²", "D-3900" if DA_CALHA in de else "D-4041"), ba.Passo("T de Saint-Venant", float(livre[c, k]), "kN·m"),
             ba.Passo("T do empenamento", float(empenada[c, k]), "kN·m"))
         return (*torcao, *(p for p in da_conta if p.simbolo != "a"), ba.Passo("Nsd/Nrd", float(axial[c, k])), ba.Passo("ΣMsd/Mrd", float(fletida[c, k])), ba.Passo("ΣVsd/Vrd", float(corte[c, k])))
     return soma, passos

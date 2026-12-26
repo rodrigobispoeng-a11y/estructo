@@ -33,7 +33,8 @@ A_MAIS = 0.002                              # m no diâmetro do furo, na área l
 NA_PECA, NO_APOIO = "Parafusos na peça", "Parafusos no apoio"
 FURO_DA_ABA, FURO_DA_PECA, FURO_DO_APOIO = "Furos da cantoneira", "Furos da peça", "Furos do apoio"
 ABA_DA_PECA, ABA_DO_APOIO = "Cantoneira, aba da peça", "Cantoneira, aba do apoio"
-CORTANTE, BLOCO, ALMA = "Cortante na cantoneira", "Rasgamento em bloco da cantoneira", "Flexão da alma do apoio"
+CORTANTE, BLOCO = "Cortante na cantoneira", "Rasgamento em bloco da cantoneira"
+ALMA, ALMA_DA_PECA = "Flexão da alma do apoio", "Flexão da alma da peça"
 
 
 @dataclass(frozen=True)
@@ -91,10 +92,25 @@ def _mrd_no_plano(c: Cantoneira, furos: float) -> tuple[float, float]:
     return min(w * c.aco.fy, mcr) / GAMA_A1 * KN, w
 
 
+def _faixa_da_alma(s: SecaoAco, aco: Aco, c: Cantoneira, fora: float, d: float, ponta: float = math.inf) -> tuple[float, float, float, float]:
+    """(Rd em kN por parafuso, quanto do binário entre os dois conta, faixa, distância do parafuso à mesa) da alma puxada: cada parafuso dobra uma faixa que se abre a 45° até a mesa, com a alma apoiada nas duas
+    mesas. `fora`: do meio da altura do perfil ao da cantoneira; `ponta`: do parafuso à ponta do perfil, em que a faixa acaba. Com um
+    parafuso puxando e o outro empurrando, a faixa dobra menos."""
+    plana = do.alma_plana(s)
+    perto, longe = (plana / 2 - c.entre / 2 + k * fora for k in (-1, 1))
+    a, dobra = max(((x, x * (1 + (y - x) / plana)) for x, y in ((perto, longe), (longe, perto))), key=lambda q: q[1] / (q[0] + min(q[0], ponta) + d))
+    faixa = a + min(a, ponta) + d
+    # as reações do binário F·entre nas mesas são F·entre/plana, e o momento sob cada parafuso, isso vezes a distância dele
+    binario = max(x * c.entre / plana / (x * (1 + (y - x) / plana)) for x, y in ((perto, longe), (longe, perto)))
+    return faixa * s.tw ** 2 / 4 * aco.fy / GAMA_A1 * KN / dobra, binario, faixa, a
+
+
 def verificar(c: Cantoneira, peca: SecaoAco, aco_da_peca: Aco, apoio: SecaoAco, aco_do_apoio: Aco, d: float, classe: str, borda_da_peca: float,
-              n, l, v, nomes: Sequence[str]) -> dict[str, Verificacao]:  # noqa: E741
-    """O pior caso de cada verificação. `n`, `l`, `v`: uma força por combinação; o sinal não conta."""
-    n, l, v = (np.abs(np.asarray(x, float)) for x in (n, l, v))  # noqa: E741
+              n, l, v, nomes: Sequence[str], t=0.0, segura=0.0) -> dict[str, Verificacao]:  # noqa: E741
+    """O pior caso de cada verificação. `n`, `l`, `v`: uma força por combinação; o sinal não conta. `t`: a torção na ponta da peça, em
+    volta do eixo dela (kN·m, D-4041): um binário entre os dois parafusos, que puxa os da peça e corta os do apoio. `segura`: o
+    momento (kN·m) em volta do eixo do apoio com que a ligação impede o giro dele, levando a força da peça da face da alma ao centro de torção."""
+    n, l, v, gira, segura = np.broadcast_arrays(*(np.abs(np.asarray(x, float)) for x in (n, l, v, t, segura)))  # noqa: E741
     pior, t, fy, fu = _Pior(), c.espessura, c.aco.fy, c.aco.fu
     e, g, b, s, h = c.excentricidade, c.gramil, c.borda, c.entre, c.altura
 
@@ -104,17 +120,19 @@ def verificar(c: Cantoneira, peca: SecaoAco, aco_da_peca: Aco, apoio: SecaoAco, 
             pior(Verificacao(nome, float(sd[k]), rd, unidade, float(sd[k]) / rd, nomes[k], modo, None, item, tuple(passos(k))))
 
     # parafusos: a cortante excêntrica gira o par, e a força perpendicular à alma da peça abre as duas abas
-    no_plano = v * e + n * c.fora_da_peca
+    no_plano = v * e + n * c.fora_da_peca + segura
     na_peca = np.hypot(v / 2, n / 2 + no_plano / s)
     de_lado = l * (0.5 + c.fora_da_peca / s)
-    no_apoio = np.hypot(v / 2, de_lado + v * g / s)
+    no_apoio = np.hypot(v / 2, de_lado + v * g / s + gira / s)
+    par_peca, par_apoio = gira / s, segura / s * (g + b) / b                                 # binários: um parafuso puxa e o outro empurra
     puxa_peca, puxa_apoio = de_lado, (n * (g + b) / b * (1 + 2 * c.fora_da_peca / s) + l * e / min(g, b)) / 2
     r_corte = pt.corte(d, classe)
     r_tracao = 0.75 * math.pi * d ** 2 / 4 * pt.fub(classe, d) / pt.GAMA_PARAFUSO * KN       # 14762, 10.3.6
-    for nome, corte, tracao in ((NA_PECA, na_peca, puxa_peca), (NO_APOIO, no_apoio, puxa_apoio)):
+    for nome, corte, tracao in ((NA_PECA, na_peca, puxa_peca + par_peca), (NO_APOIO, no_apoio, puxa_apoio + par_apoio)):
         anotar(nome, (corte / r_corte.rd) ** 2 + (tracao / r_tracao) ** 2, 1.0, "", "14762, 10.3.8", "Tração e corte no parafuso",
                lambda k, corte=corte, tracao=tracao: (
                    Passo("Força na altura da peça", float(v[k]), "kN"), Passo("Força ao longo da peça", float(n[k]), "kN"), Passo("Força de lado", float(l[k]), "kN"),
+                   Passo("Torção na ponta da peça", float(gira[k]), "kN·m"), Passo("Momento que segura o giro do apoio", float(segura[k]), "kN·m"),
                    Passo("Corte no parafuso", float(corte[k]), "kN"), Passo("Fv,rd", r_corte.rd, "kN"), Passo("Tração no parafuso", float(tracao[k]), "kN"),
                    Passo("Ft,rd", r_tracao, "kN")))
 
@@ -134,23 +152,24 @@ def verificar(c: Cantoneira, peca: SecaoAco, aco_da_peca: Aco, apoio: SecaoAco, 
     nt = min(h * t * fy / GAMA_A1, (h - 2 * dh) * t * fu / GAMA_A2) * KN
     ne = math.pi ** 2 * E * h * t ** 3 / 12 / (K_BALANCO * e) ** 2 * KN
     nrd = min(nt, ba.fator_chi(math.sqrt(h * t * fy * KN / ne)) * h * t * fy / GAMA_A1 * KN)
-    anotar(ABA_DA_PECA, n / nrd + np.maximum(no_plano / mrd, l * e / fora), 1.0, "", "8800, 5.5.1.2", "Flexão da aba com a força da peça", lambda k: (
+    trd = h * t ** 2 / 3 * 0.6 * fy / GAMA_A1 * KN                                            # chapa fina, elástica (8800, 5.5.2.3)
+    anotar(ABA_DA_PECA, n / nrd + np.maximum(no_plano / mrd, l * e / fora) + gira / trd, 1.0, "", "8800, 5.5.1.2", "Flexão da aba com a força da peça", lambda k: (
         Passo("Da face do apoio aos parafusos", 1000 * e, "mm"), Passo("M no plano da aba", float(no_plano[k]), "kN·m"), Passo("Mrd no plano", mrd, "kN·m", "Anexo G"),
-        Passo("M fora do plano", float(l[k] * e), "kN·m"), Passo("Mrd fora do plano", fora, "kN·m"), Passo("Nrd", nrd, "kN")))
-    anotar(ABA_DO_APOIO, v * g / mrd + (n * g + l * e) / fora_liquida, 1.0, "", "8800, 5.5.1.2", "Flexão da aba na linha de furos", lambda k: (
-        Passo("Da dobra aos parafusos", 1000 * g, "mm"), Passo("M no plano da aba", float(v[k] * g), "kN·m"), Passo("Mrd no plano", mrd, "kN·m"),
-        Passo("M fora do plano", float(n[k] * g + l[k] * e), "kN·m"), Passo("Mrd fora do plano", fora_liquida, "kN·m")))
+        Passo("M fora do plano", float(l[k] * e), "kN·m"), Passo("Mrd fora do plano", fora, "kN·m"), Passo("Torção", float(gira[k]), "kN·m"),
+        Passo("Trd", trd, "kN·m", "5.5.2.3"), Passo("Nrd", nrd, "kN")))
+    anotar(ABA_DO_APOIO, (v * g + gira) / mrd + ((n + 2 * segura / s) * g + l * e) / fora_liquida, 1.0, "", "8800, 5.5.1.2", "Flexão da aba na linha de furos", lambda k: (
+        Passo("Da dobra aos parafusos", 1000 * g, "mm"), Passo("M no plano da aba", float(v[k] * g + gira[k]), "kN·m"), Passo("Mrd no plano", mrd, "kN·m"),
+        Passo("M fora do plano", float((n[k] + 2 * segura[k] / s) * g + l[k] * e), "kN·m"), Passo("Mrd fora do plano", fora_liquida, "kN·m")))
     anotar(CORTANTE, np.hypot(v, np.maximum(n, l)), min(0.6 * h * t * fy / GAMA_A1, 0.6 * (h - 2 * dh) * t * fu / GAMA_A2) * KN, "kN", "8800, 5.4.3 e 6.5.5")
     agv = (h - b) * t * 1e6
     bloco = lg.rasgamento_em_bloco(0.0, agv, agv - 1.5 * dh * t * 1e6, (b - dh / 2) * t * 1e6, fy, fu)
     anotar(BLOCO, v, bloco.rd, "kN", "8800, 6.5.6", "", lambda k: bloco.passos)
 
-    # a alma do apoio puxada: cada parafuso dobra uma faixa que se abre a 45° até a mesa, com a alma apoiada nas duas mesas
-    plana = do.alma_plana(apoio)
-    perto, longe = (plana / 2 - s / 2 + k * c.fora_do_apoio for k in (-1, 1))
-    a, dobra = max(((x, x * (1 + (y - x) / plana)) for x, y in ((perto, longe), (longe, perto))), key=lambda q: q[1] / (2 * q[0] + d))
-    rd = (2 * a + d) * apoio.tw ** 2 / 4 * aco_do_apoio.fy / GAMA_A1 * KN / dobra
-    anotar(ALMA, puxa_apoio, rd, "kN", "8800, 5.4.2", "Dobra da alma com a tração do parafuso", lambda k: (
-        Passo("Faixa da alma", 1000 * (2 * a + d), "mm"), Passo("Do parafuso à mesa", 1000 * a, "mm"), Passo("Força ao longo da peça", float(n[k]), "kN"),
-        Passo("Força de lado", float(l[k]), "kN")))
+    # as almas puxadas pelos parafusos
+    for nome, s_, aco, fora_, ponta, forca, par in ((ALMA, apoio, aco_do_apoio, c.fora_do_apoio, math.inf, puxa_apoio, par_apoio), (ALMA_DA_PECA, peca, aco_da_peca, c.fora_da_peca, borda_da_peca, puxa_peca, par_peca)):
+        rd, binario, faixa, a = _faixa_da_alma(s_, aco, c, fora_, d, ponta)
+        anotar(nome, forca + binario * par, rd, "kN", "8800, 5.4.2", "Dobra da alma com a tração do parafuso", lambda k, faixa=faixa, a=a: (
+            Passo("Faixa da alma", 1000 * faixa, "mm"), Passo("Do parafuso à mesa", 1000 * a, "mm"), Passo("Força ao longo da peça", float(n[k]), "kN"),
+            Passo("Força de lado", float(l[k]), "kN"), Passo("Torção na ponta da peça", float(gira[k]), "kN·m"),
+            Passo("Momento que segura o giro do apoio", float(segura[k]), "kN·m")))
     return pior.itens

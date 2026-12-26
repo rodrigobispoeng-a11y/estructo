@@ -354,7 +354,7 @@ def _mesa_no_raio(p: pf.Perfil) -> float:
     """Espessura da mesa (mm) onde acaba o raio da alma: é ali que a peça de dentro encosta. No U laminado a mesa engrossa para a alma."""
     if p.familia != pf.U_LAMINADO:
         return p.tf
-    return p.tf + pf.INCLINACAO_DA_MESA_U * ((p.b - p.tw) / 2 - 1000 * _raio(p))
+    return 1000 * pf.espessura_da_mesa(p, p.tw / 1000 + _raio(p))
 
 
 def _fundo(p: pf.Perfil) -> float:

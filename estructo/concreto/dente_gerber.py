@@ -5,11 +5,9 @@ A conta é a da viga do modelo (`vigas.ponta_pre_moldada`, D-2821 e D-2823). Aqu
 Unidades: m, kN, MPa e cm² de aço."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from estructo.concreto.consolo import Verificacao, texto
-from estructo.desenho.barra import pino_minimo
 from estructo.vigas import ponta_pre_moldada as pt
 
 BITOLAS_BARRAS = (10.0, 12.5, 16.0, 20.0, 25.0, 32.0)
@@ -99,16 +97,10 @@ def calcular(d: DadosDente) -> ResultadoDente:
     return ResultadoDente(d, p, tuple(lista), tuple(_avisos(r)))
 
 
-def pino_do_laco(x: pt.Laco) -> float:
-    """mm, o menor pino de dobra da bitola (NBR 6118, tabela 9.1)."""
-    return pino_minimo(x.phi, "60A" if x.phi < 6.0 else "50A", "longitudinal") or 0.0
-
-
 def _avisos(r: ResultadoDente) -> list[str]:
     d, p, saida = r.dados, r.ponta, []
     for k, x in r.pecas.items():
-        if isinstance(x, pt.Laco) and 10 * x.largura_cm < pino_do_laco(x) + 2 * x.phi - 1e-9:
-            preciso = math.ceil((pino_do_laco(x) + 2 * x.phi) / 10.0 - 1e-9)
+        if isinstance(x, pt.Laco) and (preciso := pt.largura_da_dobra(x)):
             saida.append(f"{nome_da_peca(r, k)}: o laço ø{texto(x.phi)} tem {x.largura_cm} cm de largura, e a dobra com o pino mínimo pede {preciso} cm: "
                          "alargue a viga ou ancore as barras de outro modo.")
     norma = p.necessarias["tirante_norma"]

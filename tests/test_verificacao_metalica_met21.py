@@ -344,6 +344,44 @@ def test_peca_ligada_na_ponta_nao_vira_apoio_do_balanco(funcao, fim):
     assert vs[0].resistente == vs[1].resistente and vs[1].aproveitamento >= vs[0].aproveitamento > 1.0 * (funcao == "Barra")
 
 
+@pytest.mark.parametrize("bordas", [(-4.0,), (-4.0, -2.0)])
+@pytest.mark.parametrize("funcao", ["Terça", "Longarina"])
+def test_balanco_da_barra_partida_nos_apoios_com_peca_na_ponta(funcao, bordas):
+    """A terça e a longarina se partem em todo nó; a descida da ponta é a da mesma barra com a função Viga de cobertura, que não se parte.
+    A peça que só chega ao balanço é carga e não o encurta."""
+    vs = []
+    for f in (funcao, "Viga de cobertura"):
+        p, e = _galpao()
+        b = _barra(e, (-4.0, 0.0, 2.0), (6.0, 0.0, 2.0), perfil="W 150 × 22,5", funcao=f, carga_permanente=0.5)
+        for x in bordas:
+            _barra(e, (x, 0.0, 2.0), (x, 1.0, 2.0), perfil="W 150 × 22,5", carga_permanente=2.5)
+        vs.append(_flecha_de(_verificar(p, e), b))
+    assert vs[0].aproveitamento > 1.0
+    assert (vs[0].solicitante, vs[0].resistente) == pytest.approx((vs[1].solicitante, vs[1].resistente)) and vs[0].resistente == pytest.approx(8000 / 250)
+
+
+def test_balanco_da_viga_do_pavimento_com_viga_de_borda():
+    """A viga do pavimento de x = −3 a 6, com a de borda carregada na ponta: vale o balanço de 3 m, e não a corda entre as pontas dele."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m = e.pavimentos[1]
+    for k in (0, 1):
+        m.vigas[k].pontos = [(-3.0, 5.0 * k), (0.0, 5.0 * k), (6.0, 5.0 * k), (12.0, 5.0 * k)]
+    m.vigas.append(el.Viga(nome="V9", pontos=[(-3.0, 0.0), (-3.0, 5.0)], perfil=W))
+    _barra(e, (-3.0, 2.5, 4.0), (-3.0, 2.5, 5.0), carga_variavel=35.0)
+    v = max((_v(q, "Flecha") for q in _verificar(p, e).perfis if q.nome == "V1 vão 1"), key=lambda v: v.resistente)
+    assert v.resistente == pytest.approx(6000 / 350) and v.aproveitamento > 1.0
+
+
+def test_terca_sobre_vigas_de_cobertura_nao_e_balanco():
+    """A terça que termina na viga de cobertura está apoiada nela, mesmo longe do pilar: vale o vão."""
+    p, e = _galpao()
+    for x in (0.0, 6.0, 12.0):
+        _barra(e, (x, 0.0, 7.0), (x, 5.0, 7.0), funcao="Viga de cobertura", carga_variavel=20.0 * (x == 6.0))
+    b = _barra(e, (0.0, 2.5, 7.0), (12.0, 2.5, 7.0), funcao="Terça", carga_variavel=1.0)
+    assert all(_v(q, "Flecha").resistente == pytest.approx(6000 / 250) for q in _de(_verificar(p, e), b))
+
+
 def test_o_pilar_pendurado_na_barra_nao_a_apoia():
     """Barra entre os topos dos pilares, com um pilar que nasce numa viga do mezanino e sobe até ela: o vão continua de 5 m."""
     from estructo.modelo import elementos as el

@@ -249,6 +249,16 @@ def test_fabricacao_da_continua():
     assert sum(F.parafusos.values()) == 2 * 3 + 4
 
 
+def test_corrente_com_chapa_numa_ponta_e_terca_na_outra():
+    """A chapa de nó leva a barra inteira para a face dela; a ponta presa na terça sobe ainda com a terça, e só ela."""
+    from estructo.geometria.solidos_metalicos import trechos_da_barra
+    b = bm.BarraMetalica("CO", inicio=(0, 0, 0), fim=(2.0, 0, 0), perfil='L 2" × 3/16"')
+    [t] = trechos_da_barra(b, lgm.NoPerfil(desvios={0: (0.0, 0.03, 0.0)}, subidas={1: (0.0, 0.0, 0.1)}))
+    assert (*t.a, *t.b) == pytest.approx((0, 0.03, 0, 2.0, 0.03, 0.1))
+    [t] = trechos_da_barra(b, lgm.NoPerfil(subidas={1: (0.0, 0.0, 0.1)}))
+    assert (*t.a, *t.b) == pytest.approx((0, 0, 0, 2.0, 0, 0.1))
+
+
 def test_na_prancha_o_suporte_fica_em_cima_da_viga():
     p, e = _nas_vigas()
     _por(p, e)

@@ -16,6 +16,11 @@ sem ambiguidade (D-930):
   pilar poligonal, em L/U/T ou inclinado fica sem posição (a colocação 3D não monta esses, D-930).
 - tubulão (SE.6d): eixo do fuste na origem, z = 0 no TOPO do fuste (cota da planta − `desnivel_topo`); os elementos vêm pelos ids de
   `aplicacao["elementos"]`. No detalhe comum a tubulões de comprimentos diferentes, a gaiola é a mesma, contada do topo.
+- viga pré-moldada por peça (PRE.13e): a origem no canto de baixo da ponta inicial, x ao longo da peça e y à esquerda, com a cota do
+  edifício e uma posição por peça e por repetição (`"chave"`: a do sólido).
+- painel π (PRE.13m): a origem no canto de baixo da ponta inicial, x ao longo dele, com a cota do edifício e uma posição por painel e por
+  repetição; a peça é a mesma girada de 180°, e o ângulo diz como ela ficou.
+- armadura da capa (PRE.13n): os eixos da primeira peça da viga, em cada repetição do pavimento.
 Os outros tipos (viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
 Sem Qt."""
 from __future__ import annotations
@@ -89,6 +94,12 @@ def posicao_analitica(edificio, doc) -> dict:
     tipo = ap.get("tipo")
     if tipo == "pilar_lance" and ap.get("modelo_3d"):
         return _posicao_das_pecas(edificio, ap)
+    if tipo == "viga_peca" and ap.get("modelo_3d"):
+        return _posicao_das_vigas(edificio, ap)
+    if tipo == "painel_pi" and ap.get("modelo_3d"):
+        return _posicao_dos_paineis(edificio, ap)
+    if tipo == "viga_capa" and ap.get("modelo_3d"):
+        return _posicao_da_capa(edificio, ap["modelo_3d"])
     if tipo not in TIPOS:
         return {}
     if tipo == "pilar":
@@ -148,6 +159,9 @@ def _posicao_das_pecas(edificio, ap: dict) -> dict:
     """PRE.13d: a armadura única do pilar pré-moldado, da ponta de baixo da peça, no pé do cálice; uma vez por pilar."""
     from estructo.geometria.solidos import solidos_do_pilar
     por_id, elementos = {p.id: p for p in edificio.pilares}, []
+    consolos: dict[str, list] = {}
+    for c in (c for pav in edificio.pavimentos for c in pav.consolos):
+        consolos.setdefault(c.hospedeiro_id, []).append([round(float(v), 4) for v in (c.direcao, c.afastamento, c.rebaixo)])
     for ident in ap.get("elementos") or ():
         pilar = por_id.get(ident)
         prismas = solidos_do_pilar(edificio, pilar) if pilar is not None else ()
@@ -156,7 +170,93 @@ def _posicao_das_pecas(edificio, ap: dict) -> dict:
             continue
         z0, z1 = min(p.z0 for p in prismas), max(p.z1 for p in prismas)
         lance = pilar.lances[0]
-        elementos.append({**pos, "z": z0, "lances": [[round(z0, 4), round(z1, 4), round(float(lance.b), 4), round(float(lance.h), 4)]]})
+        elementos.append({**pos, "z": z0, "lances": [[round(z0, 4), round(z1, 4), round(float(lance.b), 4), round(float(lance.h), 4)]],
+                          **({"consolos": sorted(consolos[ident])} if ident in consolos else {})})
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_das_vigas(edificio, ap: dict) -> dict:
+    """PRE.13e: cada peça da viga pré-moldada em cada repetição do pavimento, com a origem no canto da ponta inicial, como em
+    `colisao.viga_pre_3d`. A mesma viga tem uma posição por peça: a `chave` é a do sólido dela. A repetição em que a peça tem outra medida
+    fica de fora: ela tem o desenho dela."""
+    from estructo.geometria import solidos_pecas as sp
+    pedidas = {tuple(e) for e in ap.get("elementos") or ()}
+    solidos, elementos = sp.das_vigas(edificio, {ident for ident, _pav, _n in pedidas}), []
+    volume = ap["modelo_3d"]["volume"]
+    for ident, pavimento, n in sorted(pedidas):
+        for q in solidos.get(ident, ()):
+            if q.tipo != "Viga" or q.pavimento_id != pavimento or q.id.rpartition(":")[2] != str(n):
+                continue
+            (x0, y0), (x1, y1) = q.contorno[:2]
+            comprimento = math.dist((x0, y0), (x1, y1))
+            if abs(comprimento - ap["comprimento"]) > 0.001 or abs(q.volume_exato - volume) > 0.001 * volume:
+                continue
+            elementos.append({"id": ident, "chave": q.id, "pavimento": pavimento, "x": x0, "y": y0, "z": q.z0, "cota": "edificio",
+                              "angulo": math.atan2(y1 - y0, x1 - x0)})
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_da_capa(edificio, d: dict) -> dict:
+    """PRE.13n: a viga inteira pela primeira peça dela, em cada repetição em que as peças são as do desenho e ficam em linha."""
+    from estructo.geometria import solidos_pecas as sp
+    por_vez: dict[int, dict] = {}
+    for q in sp.das_vigas(edificio, {d["viga"]}).get(d["viga"], ()):
+        if q.tipo == "Viga" and q.pavimento_id == d["pavimento"]:
+            por_vez.setdefault(q.ocorrencia, {})[int(q.id.rpartition(":")[2])] = q
+    elementos = []
+    for _vez, pecas in sorted(por_vez.items()):
+        lista = [(p, pecas.get(p["ordem"])) for p in d["pecas"]]
+        if any(q is None or q.volume_exato is None or abs(q.volume_exato - p["volume"]) > 0.001 * p["volume"] for p, q in lista):
+            continue
+        primeira = lista[0][1]
+        (x0, y0), (x1, y1) = primeira.contorno[:2]
+        angulo = math.atan2(y1 - y0, x1 - x0)
+        c, s = math.cos(angulo), math.sin(angulo)
+        if any(math.dist(q.contorno[k], (x0 + c * x, y0 + s * x)) > 0.005 or abs(q.z0 - primeira.z0) > 0.005
+               for p, q in lista for k, x in ((0, p["x"]), (1, p["x"] + p["comprimento"]))):
+            continue
+        elementos.append({"id": d["viga"], "chave": f"{primeira.id}:capa", "pavimento": d["pavimento"], "x": x0, "y": y0, "z": primeira.z0,
+                          "cota": "edificio", "angulo": angulo})
+    return {"elementos": elementos} if elementos else {}
+
+
+MESMA = 1e-4                       # m²
+
+
+def _posicao_dos_paineis(edificio, ap: dict) -> dict:
+    """PRE.13m: cada painel π da peça em cada repetição da laje. O que mudou de forma depois do desenho fica de fora."""
+    from shapely.affinity import rotate, translate
+    from shapely.geometry import Polygon
+
+    from estructo.colisao import painel_pi_3d as p3
+    from estructo.geometria.solidos import solidos_da_laje_na_vista
+    from estructo.geometria.solidos_alveolares import PAINEL
+    from estructo.modelo import pavimento_tipo as pt
+    planta, elementos = p3.planta(ap["modelo_3d"]), []
+    x1, y1 = planta.bounds[2:]
+    solidos: dict[tuple, dict] = {}
+    for pav_id, vez, laje_id, i in ap.get("elementos") or ():
+        pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+        laje = next((x for x in pav.lajes if x.id == laje_id), None) if pav is not None else None
+        if laje is None:
+            continue
+        if (pav_id, laje_id) not in solidos:
+            solidos[pav_id, laje_id] = {(q.ocorrencia, int(q.id.rpartition(":")[2])): q for q in solidos_da_laje_na_vista(edificio, laje, pav_id)
+                                        if q.tipo == PAINEL}
+        q = solidos[pav_id, laje_id].get((vez, i + 1))
+        nervura = pt.ler(laje, pav_id, vez).nervura
+        if q is None or nervura is None:
+            continue
+        local = rotate(Polygon(q.contorno, q.furos), -nervura.angulo, origin=(0, 0))
+        a0, b0, a1, b1 = local.bounds
+        no_lugar = translate(local, -a0, -b0)
+        girado = translate(rotate(local, 180, origin=(0, 0)), a1, b1)
+        falta, (a, b), graus = min(((forma.symmetric_difference(planta).area, canto, g) for forma, canto, g in (
+            (no_lugar, (a0, b0), nervura.angulo), (girado, (a1, b1), nervura.angulo + 180.0))), key=lambda v: v[0])   # o recorte pequeno também decide
+        if falta < 0.001 * (x1 + y1) + MESMA:                                             # as medidas da peça são em mm
+            t, w = math.radians(nervura.angulo), math.radians(graus)
+            elementos.append({"id": laje_id, "chave": q.id, "pavimento": pav_id, "x": a * math.cos(t) - b * math.sin(t),
+                              "y": a * math.sin(t) + b * math.cos(t), "z": q.z0, "cota": "edificio", "angulo": math.atan2(math.sin(w), math.cos(w))})
     return {"elementos": elementos} if elementos else {}
 
 
@@ -170,8 +270,8 @@ def gravar_posicoes(edificio, documentos) -> None:
 
 def mudou(gravada: dict, atual: dict, tolerancia: float = 0.005) -> bool:
     """O elemento saiu do lugar do detalhe (± `tolerancia` m, ou 0,001 rad)?"""
-    a = {p["id"]: p for p in (gravada or {}).get("elementos", ())}
-    b = {p["id"]: p for p in (atual or {}).get("elementos", ())}
+    a = {p.get("chave", p["id"]): p for p in (gravada or {}).get("elementos", ())}
+    b = {p.get("chave", p["id"]): p for p in (atual or {}).get("elementos", ())}
     if set(a) != set(b):
         return True
     if any(a[k].get("lances") is not None and b[k].get("lances") is not None and (
@@ -179,5 +279,7 @@ def mudou(gravada: dict, atual: dict, tolerancia: float = 0.005) -> bool:
                 abs(u - v) > tolerancia for la, lb in zip(a[k]["lances"], b[k]["lances"]) for u, v in zip(la, lb)))
            for k in a):
         return True                # pilar: lance a mais ou a menos, seção ou cota diferente
+    if any(a[k].get("consolos") != b[k].get("consolos") for k in a):
+        return True                # PRE.13f: consolo a mais, a menos ou em outro lugar
     return any(abs(a[k][c] - b[k][c]) > tolerancia for k in a for c in ("x", "y", "z")) or \
         any(abs(math.remainder(a[k]["angulo"] - b[k]["angulo"], 2 * math.pi)) > 1e-3 for k in a)

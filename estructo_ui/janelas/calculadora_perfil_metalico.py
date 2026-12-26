@@ -37,7 +37,7 @@ from estructo.aco import barra_carregada as bc
 from estructo.aco import dobrados as do
 from estructo.aco import parafusos_transpasse as pt
 from estructo.aco import perfis_dobrados as pd
-from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import acos
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
@@ -191,7 +191,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.campo_perfil = self._campo_do_perfil()
         self._listar_perfis(d.perfil)
         self.aco = QComboBox()
-        for a in ACOS:
+        for a in acos():
             self.aco.addItem(f"{a.nome} (fy {a.fy:g})", a.nome)
         self.aco.setCurrentIndex(self.aco.findData(d.aco))
         self.busca = CampoSegmentado((("A família", False), ("I e H", True)), False)
@@ -555,7 +555,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.sob_medida.setVisible(sob_medida)
         self.perfil.blockSignals(True)
         self.perfil.clear()
-        self.perfil.addItems([p.nome for p in bc.perfis_da_familia(self.familia.currentText())])
+        self.perfil.addItems([p.nome for p in bc.perfis_da_familia(self.familia.currentText(), escolhido)])
         self.perfil.setCurrentIndex(max(self.perfil.findText(escolhido), 0))
         self.perfil.blockSignals(False)
 

@@ -318,7 +318,7 @@ class _Pecas:
     @cached_property
     def em_pe(self) -> set[str]:
         """D-3731: os nós presos na vertical e os dos pilares que sobem deles; o pilar que nasce numa viga, pendurado ou plantado, fica de fora."""
-        fila = [self.raiz(v.no) for v in self.snap.vinculos if v.restricoes[2] or any(g == "UZ" for g, _ in v.molas)]
+        fila = [self.raiz(v.no) for v in self.snap.vinculos if v.restricoes[2] or v.mola_regra is not None or any(g == "UZ" for g, _ in v.molas)]
         achados: set[str] = set()
         while fila:
             no = fila.pop()
@@ -624,16 +624,18 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
 def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha") -> None:
     """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
     cortes = [0.0, *p.apoios, p.L]
+    # a medida de ponta a ponta fica junto: se um dos apoios ceder, ela pega o vão inteiro
+    vaos = [*zip(cortes, cortes[1:]), *([(0.0, p.L)] if p.apoios else [])]
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
-        for a, b in zip(cortes, cortes[1:]):                                      # D-3731: cada vão entre os pilares por onde a barra passa
+        for a, b in vaos:                                                         # D-3731: cada vão entre os pilares por onde a barra passa
             onde = np.flatnonzero((x > a - 1e-6) & (x < b + 1e-6))
             de_a, de_b = np.interp((a, b), x, total)
             corda = de_a + (de_b - de_a) * (x[onde] - a) / (b - a)
             i, j = a == 0.0, b == p.L
             # a ponta livre, em relação ao apoio; a que não está em pilar e recebe outra peça, das duas maneiras: a peça pode ser carga ou apoio
             medidas = [(de_a, 2.0)] if j and "j" in p.livre else [(de_b, 2.0)] if i and "i" in p.livre else [(corda, 1.0)]
-            if p.apoios:
+            if p.apoios and (a, b) != (0.0, p.L):
                 medidas += [(de, 2.0) for ponta, de, vale in (("i", de_b, i), ("j", de_a, j)) if vale and ponta in p.sem_pilar]
             for reta, k_vao in medidas:
                 L = (b - a) * k_vao                                               # Tabela B.1, nota a: o dobro no balanço

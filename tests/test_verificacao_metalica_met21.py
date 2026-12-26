@@ -344,3 +344,12 @@ def test_o_pilar_pendurado_na_barra_nao_a_apoia():
     e.pilares[-1].lances = [el.LancePilar(c.id, perfil=e.pilares[0].lances[0].perfil)]
     b = _barra(e, (0.0, 0.0, 7.0), (0.0, 5.0, 7.0), carga_variavel=10.0)
     assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(5000 / 350)
+
+
+def test_apoio_que_cede_nao_esconde_o_vao_inteiro():
+    """Barra de 12 m com um pilar no meio que desce com a laje flexível em que nasce: a medida de ponta a ponta continua valendo."""
+    x = np.linspace(0.0, 12.0, 241)
+    combinacao = type("C", (), dict(parcelas=(("Q", 1.0),), nome="rara"))
+    pior = ve._Pior({})
+    ve._flecha(ve._Peca(None, "Barra", W, [], [0.0, 6.0, 12.0], apoios=(6.0,)), {"Q": 0.05 * np.sin(np.pi * x / 12)}, [combinacao], x, 350.0, pior)
+    assert pior["Flecha"].solicitante == pytest.approx(50.0) and pior["Flecha"].resistente == pytest.approx(12000 / 350)

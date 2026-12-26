@@ -4,3 +4,6 @@
   segurança.
 - Testes em `tests/test_verificacao_metalica_met21.py`: fórmula fechada e a viga partida nos pilares.
 - Pendências: D-3731 (barra por cima de outras vigas).
+- Bloqueio: o revisor reprovou nas três rodadas. Os achados foram corrigidos, com teste; o último ficou sem nova revisão.
+
+AGUARDA VALIDAÇÃO: uma quarta rodada de revisão do MET.20s.

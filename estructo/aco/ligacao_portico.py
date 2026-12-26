@@ -13,7 +13,7 @@ import numpy as np
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import CHAPA, PERFIL, Ligacao, LigacaoInvalida, Peca, Solda
-from estructo.aco.ligacao_tipos import OUTRO, Barra, Parametros, X, Y, Z, _faixa, _mesas
+from estructo.aco.ligacao_tipos import ENTRE_ENRIJECEDORES, OUTRO, Barra, Parametros, X, Y, Z, _faixa, _mesas
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
 
@@ -308,13 +308,54 @@ def _nervuras(p: Parametros, g: Ligacao, c: _Chega, na: str, prefixo: str) -> No
         raise LigacaoInvalida("a nervura precisa de pelo menos 40 mm de chapa além da mesa da viga: aumente a sobra da chapa ou tire a nervura")
 
 
-def _barra_portante(p: Parametros, g: Ligacao, barra: Barra, c: _Chega, chapa: tuple[float, float]) -> tuple[lm.Extremo, ...]:
+@dataclass
+class DoOutroLado:
+    """A outra viga do joelho (AS.4k): `p` é a ligação dela como a de um lado só, no sistema próprio, em que a mesa ligada, que é a de trás da primeira, fica no eixo Z.
+    As linhas de `r` são os eixos dele no sistema da primeira, e `lugar`, o ponto da mesa ligada em z = 0."""
+    p: Parametros
+    r: np.ndarray
+    lugar: np.ndarray
+
+    def leva(self, v) -> np.ndarray:
+        return self.lugar + (np.asarray(v, float) - self.p.pilar.secao.h / 2 * X) @ self.r
+
+    def traz(self, v) -> np.ndarray:
+        return (np.asarray(v, float) - self.lugar) @ self.r.T + self.p.pilar.secao.h / 2 * X
+
+    @property
+    def limites(self) -> tuple[float, float]:
+        """m, no sistema dela: da chapa ou, na soldada, do que chega ao pilar."""
+        c = barra_na_chapa(self.p)
+        return limites_da_chapa(self.p, c) if self.p.portico.parafusada else bordas(self.p, c)
+
+
+def do_outro_lado(p: Parametros) -> DoOutroLado:
+    """O pilar visto do outro lado: a mesa ligada é a de trás, que é a reta, e a altura dele é a que tem onde a outra viga chega. `Parametros.desnivel` conta entre os topos
+    das duas vigas, cada um na face do pilar em que ela chega, com a mesa de trás a prumo; a inclinação da outra também conta daí."""
+    q, porta = p.portico, _Recebe(p.pilar)
+    if p.outra.portico is None:
+        raise LigacaoInvalida("faltam as medidas do joelho do outro lado")
+    r = replace(p.outra.portico, angulo=p.outra.portico.angulo + math.degrees(porta.g), fim=q.fim, sobra_pilar=q.sobra_pilar, tampa=q.tampa, diagonal=0.0)
+    o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos={c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}, outra=None, portico=r)
+    c, d, (cima, dentro) = barra_na_chapa(p), barra_na_chapa(o), porta.eixos
+    # daqui e de lá, a altura da face de cima da viga na face do pilar, na direção da mesa de trás
+    daqui, de_la = float(c.em(c.xf, _fora(c.barra.secao)[2]) @ cima), d.z(d.xf, _fora(d.barra.secao)[2])
+    tras = porta.tras(0.0) * X
+    lugar = tras + (daqui + (p.desnivel - o.desnivel) / 1000 - de_la - float(tras @ cima)) * cima
+    o.pilar = replace(p.pilar, secao=replace(p.pilar.secao, h=p.pilar.secao.h / 2 - float(lugar[0])))
+    return DoOutroLado(o, np.array([-dentro, -Y, cima]), lugar)
+
+
+def _barra_portante(p: Parametros, g: Ligacao, barra: Barra, c: _Chega, chapa: tuple[float, float], la: DoOutroLado | None = None) -> tuple[lm.Extremo, ...]:
     """A barra que recebe a chapa numa das mesas, no eixo Z: ela, a chapa que a fecha, os enrijecedores e o diagonal do painel. Devolve as pontas dela, ainda
-    sem dizer se estão presas."""
+    sem dizer se estão presas. `la`: a viga da outra mesa, que também conta no comprimento dela e nos enrijecedores."""
     q, s, nome = p.portico, barra.secao, barra.nome
     (bs, ts), (bi, ti) = _mesas(s)
     r, ligada = _Recebe(barra), s.h / 2 - ts / 2
     baixo, cima = _mesas_na_chapa(p, c)
+    if la is not None:                                      # o corte do pilar é no esquadro da mesa de trás
+        na_ligada = lambda z: float((v := la.leva(la.p.pilar.secao.h / 2 * X + z * Z))[2] - math.tan(r.g) * (s.h / 2 - v[0]))  # noqa: E731
+        chapa = min(chapa[0], na_ligada(la.limites[0])), max(chapa[1], na_ligada(la.limites[1]))
     base = min(chapa[0], baixo) - max(1.25 * s.h, 0.30)
     t = q.tampa / 1000
     if q.fim == INCLINADO:                                  # a tampa segue a mesa de cima da viga
@@ -342,14 +383,16 @@ def _barra_portante(p: Parametros, g: Ligacao, barra: Barra, c: _Chega, chapa: t
         _soldar_ponta(p, g, barra, "Chapa de fechamento", p_tras[1], p_lig[1], mesas, "Ponta: ", "" if passa else mesas[0])
     fechada = q.fim == INCLINADO and t > 0 or q.fim == RETO and t > 0 and fim(ligada) - cima < lt.ENTRE_ENRIJECEDORES / 1000
     so = replace(p, pilar=barra)
-    if p.enrijecedores > 0:
+    if la is not None:
+        _enrijecer_os_dois_lados(so, g, r, la, fim)
+    elif p.enrijecedores > 0:
         for onde, z in (("superior", cima), ("inferior", baixo)):
             if onde == "superior" and fechada:
                 continue
             if z + p.enrijecedores / 2000 > min(p_lig[1][2], p_tras[1][2]) - 0.005:
                 raise LigacaoInvalida("a barra que recebe a chapa termina antes do enrijecedor de cima: aumente a sobra dela, ponha a chapa de fechamento ou tire os enrijecedores")
             lt._enrijecer_a_mesa(so, g, onde, z, r.tras(z, ti) if barra.cone else None)
-    if q.diagonal > 0:
+    if q.diagonal > 0 and la is None:
         topo = (p_tras[1][2] if fechada else cima) - LONGE_DO_CANTO
         if topo - baixo < 0.10:
             raise LigacaoInvalida("o painel da alma é baixo demais para o enrijecedor diagonal")
@@ -365,6 +408,89 @@ def _barra_portante(p: Parametros, g: Ligacao, barra: Barra, c: _Chega, chapa: t
     if q.fim == CONTINUA:
         pontas.append(lm.Extremo(nome, r.no_meio(fim(ligada), ligada), np.array([cima_, Y, -dentro]), True))
     return tuple(pontas)
+
+
+@dataclass
+class _Par:
+    """Um par de enrijecedores, um de cada lado da alma: da face de dentro da mesa de trás (`a`) à da mesa ligada (`c`)."""
+    nome: str
+    a: np.ndarray
+    c: np.ndarray
+    t: float                                                # mm
+
+    def afasta(self, outro: "_Par") -> float:
+        """m, na ponta em que os dois ficam mais perto; 0 quando se cruzam."""
+        d = [float((x - y)[2]) for x, y in ((self.a, outro.a), (self.c, outro.c))]
+        return 0.0 if d[0] * d[1] <= 0 else min(map(abs, d))
+
+    def em(self, x: float) -> np.ndarray:
+        return self.a + (x - self.a[0]) / (self.c[0] - self.a[0]) * (self.c - self.a)
+
+
+def pares_de_enrijecedores(p: Parametros, la: DoOutroLado, fim=None) -> list[_Par]:
+    """Os das duas vigas, no sistema da primeira. Os de cima e os de baixo que ficariam a menos de `ENTRE_ENRIJECEDORES` são um só, da mesa de uma viga à da outra (D-3697).
+    `fim`: a reta em que o pilar acaba; junto da chapa de fechamento não há enrijecedor."""
+    s, r, o = p.pilar.secao, _Recebe(p.pilar), la.p
+    (_, ts), (_, ti) = _mesas(s)
+    ligada, dentro, perto = s.h / 2 - ts, r.eixos[1], ENTRE_ENRIJECEDORES / 1000
+    daqui, dela = {}, {}
+    for onde, z, z2 in zip(("inferior", "superior"), _mesas_na_chapa(p, barra_na_chapa(p)), _mesas_na_chapa(o, barra_na_chapa(o))):
+        if p.enrijecedores > 0:
+            daqui[onde] = _Par(f"Enrijecedor {onde}", r.tras(z, ti) * X + z * Z, ligada * X + z * Z, p.enrijecedores)
+        if o.enrijecedores > 0:
+            a = la.leva((o.pilar.secao.h / 2 - ti) * X + z2 * Z)
+            dela[onde] = _Par(f"Enrijecedor {onde}", a, a + (ligada - a[0]) / dentro[0] * dentro, o.enrijecedores)
+    if fim is not None:
+        for v, ponta in ((daqui, "c"), (dela, "a")):
+            for onde, x in list(v.items()):
+                sobra = float(fim(getattr(x, ponta)[0]) - getattr(x, ponta)[2])
+                if p.portico.fim == RETO and p.portico.tampa > 0 and 0 < sobra < perto:
+                    del v[onde]
+                elif min(fim(q[0]) - q[2] for q in (x.a, x.c)) < x.t / 2000 + 0.005:
+                    raise LigacaoInvalida("a barra que recebe a chapa termina antes do enrijecedor de cima: aumente a sobra dela, ponha a chapa de fechamento ou tire os enrijecedores")
+    saida = []
+    for onde in ("superior", "inferior"):
+        a, b = daqui.get(onde), dela.get(onde)
+        if a and b and a.afasta(b) < perto:
+            um = _Par(a.nome, b.a, a.c, max(a.t, b.t))
+            v = um.c - um.a
+            if float(v @ dentro) < math.cos(math.atan(lt.CONE_MAXIMO)) * np.linalg.norm(v):
+                raise LigacaoInvalida(f"o enrijecedor {onde}, comum às duas vigas, ficaria inclinado mais de 15°: iguale as alturas das mesas ou tire os enrijecedores de um dos lados")
+            saida.append(um)
+            continue
+        saida += [a] if a else []
+        saida += [replace(b, nome=b.nome + OUTRO)] if b else []
+    for k, a in enumerate(saida):
+        for b in saida[k + 1:]:
+            if (d := a.afasta(b)) < perto - 1e-9:
+                raise LigacaoInvalida(f"os enrijecedores das duas vigas ficam a {1000 * d:.0f} mm um do outro, sem lugar para a solda: iguale as alturas das mesas ou tire os de um dos lados")
+    return saida
+
+
+def _enrijecer_os_dois_lados(p: Parametros, g: Ligacao, r: _Recebe, la: DoOutroLado, fim) -> None:
+    s, nome = p.pilar.secao, p.pilar.nome
+    pares = {x.nome: x for x in pares_de_enrijecedores(p, la, fim)}
+    for x in pares.values():
+        base, _s, k = x.nome.partition(OUTRO)
+        for lado, txt in ((-1, "esquerdo"), (1, "direito")):
+            y0 = lado * s.tw / 2 * Y
+            chapa, soldas = lt._enrijecedor(replace(p, enrijecedores=x.t), f"{base} {txt}{_s}", x.a + y0, x.c + y0, lado * (s.b - s.tw) / 2 * Y, (
+                (f"{nome} alma", "na alma"), (f"{nome} {lt.MESAS_DO_PILAR[0]}", "na mesa ligada"), (f"{nome} {lt.MESAS_DO_PILAR[1]}", "na mesa de trás")))
+            g.pecas.append(chapa)
+            g.soldas += soldas
+    if p.portico.diagonal <= 0:
+        return
+    baixo, cima = (pares.get(f"Enrijecedor {onde}") for onde in ("inferior", "superior"))
+    if baixo is None or cima is None:
+        raise LigacaoInvalida("com viga dos dois lados, a diagonal vai do enrijecedor de baixo ao de cima desta viga: ponha os dois ou aumente a sobra do pilar")
+    (_, ts), (_, ti) = _mesas(s)
+    a = baixo.em(s.h / 2 - ts - DEPOIS_DAS_PORCAS) + baixo.t / 2000 * Z
+    b = cima.em(r.tras(float(cima.a[2]), ti) + DEPOIS_DAS_PORCAS) - cima.t / 2000 * Z
+    if b[2] - a[2] < 0.10:
+        raise LigacaoInvalida("o painel da alma é baixo demais para o enrijecedor diagonal")
+    if a[0] - b[0] < 0.27 * (b[2] - a[2]):                  # tan 15°
+        raise LigacaoInvalida("o painel da alma é alto e estreito demais para o enrijecedor diagonal: tire-o ou use uma barra mais alta")
+    _entre_as_mesas(p, g, "Diagonal do painel", p.pilar, p.portico.diagonal, a, b, (baixo.nome, cima.nome), Z)
 
 
 # ------------------------------------------------------------------------------------------------ montagem
@@ -456,18 +582,63 @@ def _conferir(p: Parametros) -> None:
         raise LigacaoInvalida(f"a barra faz mais de {ANGULO_MAXIMO:.0f}° com a perpendicular à chapa: mude o ângulo ou a posição da chapa")
 
 
+def _conferir_os_dois_lados(p: Parametros) -> None:
+    if any(x.portico is not None and x.portico.chapa != VERTICAL for x in (p, p.outra)):
+        raise LigacaoInvalida("com viga dos dois lados do pilar, a chapa de ligação fica em pé, na mesa dele, nas duas")
+    if p.portico.fim == INCLINADO:
+        raise LigacaoInvalida("com viga dos dois lados, a ponta do pilar não segue a mesa de uma delas: termine-a reta ou contínua")
+    if p.portico.fim == RETO and p.portico.tampa > 0 and p.portico.sobra_pilar < 0:
+        raise LigacaoInvalida("com viga dos dois lados, a chapa de fechamento passa por cima das duas chapas de ligação: o pilar tem de chegar pelo menos ao topo delas")
+
+
+def _montar_o_outro_lado(p: Parametros, g: Ligacao, la: DoOutroLado) -> None:
+    """A outra viga, com a chapa e os parafusos dela, no sistema da primeira. O pilar já está montado."""
+    o, b, (ligada, tras) = la.p, Ligacao(casos=g.casos), (f"{p.pilar.nome} {m}" for m in lt.MESAS_DO_PILAR)
+    try:
+        _conferir(o)
+        c = barra_na_chapa(o)
+        _chegar(o, b, c, ligada, {"aplicacao": c.ao_longo((o.distancia or 0.0) / 1000, 0.0), "esforcos": dict(o.casos)})
+    except LigacaoInvalida as erro:
+        raise LigacaoInvalida(f"do outro lado: {erro}") from erro
+    novo = {ligada: tras, **{x.nome: f"{x.barra}{OUTRO}{x.nome.removeprefix(x.barra)}" if x.barra == o.viga.nome else x.nome + OUTRO for x in b.pecas}}
+    da_viga = lambda barra: barra and barra + OUTRO  # noqa: E731
+    g.pecas += [replace(x, nome=novo[x.nome], poligonos=[la.leva(v) for v in x.poligonos], barra=da_viga(x.barra)) for x in b.pecas]
+    g.soldas += [replace(x, nome=f"Outro lado: {x.nome}", de=novo[x.de], na=novo[x.na], a=la.leva(x.a), b=la.leva(x.b), lado=x.lado @ la.r, media=lt._media_da_solda(o.viga))
+                 for x in b.soldas]
+    g.contatos += [(novo[x], novo[y]) for x, y in b.contatos]
+    g.extremos += [replace(x, barra=da_viga(x.barra), origem=la.leva(x.origem), eixos=x.eixos @ la.r, aplicacao=la.leva(x.aplicacao), vao=o.vao) for x in b.extremos]
+    n = len(g.parafusos)
+    g.parafusos += [replace(x, nome=f"P{n + k}", centro=la.leva(x.centro), eixo=x.eixo @ la.r, pecas=tuple(novo[q] for q in x.pecas)) for k, x in enumerate(b.parafusos, 1)]
+
+
+def _chegar(p: Parametros, g: Ligacao, c: _Chega, mesa: str, extremo: dict) -> None:
+    """A barra que chega à mesa `mesa` da outra, com a chapa de topo e os parafusos."""
+    if p.portico.parafusada:
+        _chapas_de_ligacao(p, g, limites_da_chapa(p, c), _largura(p, c), (CHAPA_DE_TOPO,), (c.xf + p.t_chapa / 2000,))
+        g.contatos.append((mesa, CHAPA_DE_TOPO))
+        lt._parafusos(p.furos, g, np.zeros(3), Y, Z, -X, (CHAPA_DE_TOPO, mesa))
+    g.encontro = (c.barra.nome, CHAPA_DE_TOPO if p.portico.parafusada else mesa)
+    _barra_que_chega(p, g, c, g.encontro[1], extremo)
+
+
+def _largura(p: Parametros, *barras: _Chega) -> float:
+    """m, das chapas de ligação: a mesa mais larga do que chega e as sobras."""
+    return max(*(b for x in barras for b, _ in _mesas(x.barra.secao)), *(_secao_da_misula(p.portico, x.barra.secao)[0] for x in barras if _lados(p.portico))) + 2 * p.sobra_lat / 1000
+
+
 def montar(p: Parametros, g: Ligacao) -> None:
     _conferir(p)
+    if p.outra is not None:
+        _conferir_os_dois_lados(p)
     q, (fi, _, gira) = p.portico, angulos(p)
     apl = lambda c, a=0.0: c.ao_longo(a, 0.0)  # noqa: E731
     distancia = (p.distancia or 0.0) / 1000
-    larg = lambda *bs: max(*(b for x in bs for b, _ in _mesas(x.secao)), *(_secao_da_misula(q, x.secao)[0] for x in bs if _lados(q))) + 2 * p.sobra_lat / 1000  # noqa: E731
     c = barra_na_chapa(p)
     if p.tipo == lt.CUMEEIRA or q.chapa == DIAGONAL:
         d = outra_na_chapa(p)
         lim, t = limites_da_chapa(p, c, d), p.t_chapa / 1000
         nomes = (CHAPA_DE_TOPO, f"{CHAPA_DE_TOPO}{OUTRO}") if q.parafusada else (CHAPA_DO_CANTO,)
-        _chapas_de_ligacao(p, g, lim, larg(p.viga, d.barra), nomes, (t / 2, -t / 2) if q.parafusada else (0.0,))
+        _chapas_de_ligacao(p, g, lim, _largura(p, c, d), nomes, (t / 2, -t / 2) if q.parafusada else (0.0,))
         g.encontro = (c.barra.nome, nomes[0])
         _barra_que_chega(p, g, c, nomes[0], {"aplicacao": apl(c, distancia), "esforcos": dict(p.casos)})
         la = Ligacao(pecas=[replace(x, poligonos=[v @ VIRA for v in x.poligonos]) for x in g.pecas if x.nome == nomes[-1]])
@@ -480,16 +651,14 @@ def montar(p: Parametros, g: Ligacao) -> None:
         return
     porta = p.viga if q.chapa == HORIZONTAL else p.pilar
     lim, mesa = limites_da_chapa(p, c), f"{porta.nome} {lt.MESAS_DO_PILAR[0]}"
-    pontas = _barra_portante(p, g, porta, c, lim if q.parafusada else bordas(p, c))
-    if q.parafusada:
-        _chapas_de_ligacao(p, g, lim, larg(c.barra), (CHAPA_DE_TOPO,), (c.xf + p.t_chapa / 2000,))
-        g.contatos.append((mesa, CHAPA_DE_TOPO))
-        lt._parafusos(p.furos, g, np.zeros(3), Y, Z, -X, (CHAPA_DE_TOPO, mesa))
+    la = do_outro_lado(p) if p.outra is not None else None
+    pontas = _barra_portante(p, g, porta, c, lim if q.parafusada else bordas(p, c), la)
     deitada = q.chapa == HORIZONTAL
-    g.encontro = (c.barra.nome, CHAPA_DE_TOPO if q.parafusada else mesa)
-    _barra_que_chega(p, g, c, CHAPA_DE_TOPO if q.parafusada else mesa, {"preso": True} if deitada else {"aplicacao": apl(c, distancia), "esforcos": dict(p.casos)})
+    _chegar(p, g, c, mesa, {"preso": True} if deitada else {"aplicacao": apl(c, distancia), "esforcos": dict(p.casos)})
     if not deitada:
         g.extremos += pontas
+        if la is not None:
+            _montar_o_outro_lado(p, g, la)
         _girar(g, gira)
         return
     # a viga passa por cima: o eixo dela é o −Z daqui, e os esforços entram sobre a face de dentro do pilar
@@ -572,6 +741,45 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, portico: Portico
         return p
     furar(p)
     return p
+
+
+def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float = 0.0, angulo: float | None = None, portico: Portico | None = None) -> Parametros:
+    """`p` com a viga da outra mesa do pilar (AS.4k), no `angulo` dela, em graus, e com o topo `desnivel` mm abaixo do desta. A ligação dela é a mesma quando a viga, o ângulo e o
+    nível são os mesmos; senão, a usual da viga, com as escolhas de `portico` ou as desta. A fila de parafusos que bateria no enrijecedor da outra sai do lugar."""
+    viga, q = viga or p.viga, p.portico
+    angulo, casos = q.angulo if angulo is None else angulo, {c: (0.0,) * 6 for c in p.casos}
+    p = replace(p, outra=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)))
+    igual = (viga.secao, viga.cone, angulo, desnivel, p.pilar.cone, portico) == (p.viga.secao, p.viga.cone, q.angulo, p.desnivel, 0.0, None)
+    if igual:
+        o = replace(p, viga=viga, distancia=None, portico=replace(q), furos=replace(p.furos, posicoes=list(p.furos.posicoes)))
+    else:
+        g = math.degrees(math.atan(p.pilar.cone))
+        o = sugerir(p.tipo, viga, p.pilar, replace(portico or q, angulo=angulo + g, chapa=VERTICAL, fim=q.fim, tampa=q.tampa, diagonal=0.0, sobra_pilar=q.sobra_pilar))
+        o.portico.angulo, o.enrijecedores = angulo, p.enrijecedores and o.enrijecedores
+    o.desnivel, o.casos = desnivel, casos
+    p = replace(p, outra=o)
+    _livrar_dos_enrijecedores(p)
+    return p
+
+
+def _livrar_dos_enrijecedores(p: Parametros) -> None:
+    """Muda de lugar, 5 mm de cada vez, a fila de parafusos que bateria num enrijecedor, e a chapa cresce com ela quando preciso."""
+    la = do_outro_lado(p)
+    pares = pares_de_enrijecedores(p, la)
+    for q, c, alturas in ((p, barra_na_chapa(p), [(1000 * float(x.c[2]), x.t) for x in pares]), (p.outra, barra_na_chapa(la.p), [(1000 * float(la.traz(x.a)[2]), x.t) for x in pares])):
+        d, um = q.furos.d, replace(la.p, furos=q.furos) if q is p.outra else p
+        linhas, feitas = sorted({z for _, z in q.furos.posicoes}), {}
+        mesas = [1000 * z for z in _mesas_na_chapa(um, c)] + [1000 * c.z(c.x0, v) for v in _fora(c.barra.secao)[:2]]
+        for z in linhas:
+            outras = [feitas.get(x, x) for x in linhas if x != z]
+            feitas[z] = next((v for k in range(20) for v in (z + 5 * k, z - 5 * k) if lt._livre_de(v, d, alturas) and all(abs(v - x) >= 2.7 * d for x in outras)
+                              and all((v - x) * (z - x) > 0 and abs(v - x) >= min(1.5 * d, abs(z - x)) for x in mesas)), z)
+        if feitas and any(k != v for k, v in feitas.items()):
+            baixo, cima = (1000 * v for v in limites_da_chapa(um, c))
+            borda = 5 * round(1.75 * d / 5 + 0.49)
+            q.sobra_sup += max(0.0, 5 * math.ceil((max(feitas.values()) + borda - cima) / 5))
+            q.sobra_inf += max(0.0, 5 * math.ceil((baixo + borda - min(feitas.values())) / 5))
+            q.furos.posicoes = [(y, feitas[z]) for y, z in q.furos.posicoes]
 
 
 def furar(p: Parametros) -> None:

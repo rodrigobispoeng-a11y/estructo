@@ -6496,6 +6496,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.activateWindow()
         return janela
 
+    def conferir_modelo_de_aco(self):
+        """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
+        janela = self.abrir_nos_e_barras()
+        return janela.abrir_conferencia() if janela is not None else None
+
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
         janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()

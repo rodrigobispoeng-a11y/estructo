@@ -1223,12 +1223,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._casos_la = [tuple(da_outra.get(c, (0.0,) * 6)) for c in casos] if da_outra else []
 
     def _caso_de_exemplo(self) -> list[float]:
-        """Esforços de partida: cortante de 60 kN e, fora da chapa simples e das cantoneiras, 60 kN·m; na base, compressão com flexão."""
+        """Esforços de partida: cortante de 60 kN e, fora da chapa simples, das cantoneiras e da viga em viga, 60 kN·m; na base, compressão com flexão."""
         if self.tipo.currentData() == lt.BASE:
             return [un.de_interna(-300, "forca", self.u_f), 0.0, un.de_interna(-30, "forca", self.u_f), 0.0, un.de_interna(60, "momento", self.u_m), 0.0]
         if self.tipo.currentData() == lt.TRELICA:
             return [un.de_interna(60.0 * (-1) ** k, "forca", self.u_f) for k in range(self.barras.rowCount())]
-        m = 0.0 if self.tipo.currentData() in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) else 60.0
+        m = 0.0 if self.tipo.currentData() in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) or self._apoio() == lt.VIGA else 60.0
         return [0.0, 0.0, un.de_interna(-60, "forca", self.u_f), 0.0, un.de_interna(m, "momento", self.u_m), 0.0]
 
     def _escrever_caso(self, nome: str, valores, exatos=()) -> None:

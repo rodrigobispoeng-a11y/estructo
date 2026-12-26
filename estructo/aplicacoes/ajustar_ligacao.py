@@ -232,6 +232,9 @@ class _Ajustador:
         maxima = next((x for x in PERNAS if x >= teto - 0.05), PERNAS[-1])
         if na_borda:                                        # na borda da aba a perna não passa da espessura dela
             maxima = min(maxima, max(x for x in PERNAS if x <= max(lig.perna_maxima_na_borda(1000 * de.t), PERNAS[0]) + 0.05))
+        if campo == "solda_mesa" and self.p.tipo == lt.TOPO and self.p.apoio == lt.VIGA:            # por fora da mesa, a perna fica na sobra da chapa
+            sobras = [q for q, tirada in zip((self.p.sobra_sup, self.p.sobra_inf), lt._recortada(self.p)) if not tirada]  # noqa: SLF001
+            maxima = min(maxima, max(x for x in PERNAS if x <= max(min(sobras, default=PERNAS[-1]), PERNAS[0]) + 0.05))
         nova = min(next((x for x in PERNAS if x >= precisa - 0.01), PERNAS[-1]), maxima)
         if nova <= atual + 0.05:
             return campo in self.feitos

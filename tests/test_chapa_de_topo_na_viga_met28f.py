@@ -72,10 +72,19 @@ def test_o_sugerido_se_monta_e_cumpre_as_distancias(viga, apoio, desnivel):
 
 
 @pytest.mark.parametrize("mudar, motivo", [({"sobra_sup": 0.0}, "parte reta da alma"), ({"recorte_cima": 0.0, "recorte_comprimento": 0.0}, "acaba antes da mesa de cima|bate na mesa"),
-                                           ({"sobra_inf": -30.0}, "acaba antes da mesa de baixo"), ({"sobra_inf": -30.0, "recorte_baixo": 30.0, "sobra_sup": -260.0}, "40 mm")])
+                                           ({"sobra_inf": -30.0}, "acaba antes da mesa de baixo"), ({"sobra_inf": 5.0}, "menor que a perna de 7 mm"),
+                                           ({"recorte_cima": 200.0, "recorte_baixo": 25.0, "recorte_raio": 0.0, "sobra_inf": -150.0}, "40 mm da alma"), ({"sobra_inf": -30.0, "recorte_baixo": 30.0, "sobra_sup": -260.0}, "40 mm")])
 def test_o_que_nao_fecha_diz_o_motivo(mudar, motivo):
     with pytest.raises(lm.LigacaoInvalida, match=motivo):
         lt.montar(replace(_sugerida(), **mudar))
+
+
+def test_sem_lugar_para_a_solda_por_fora_a_mesa_sai():
+    """W 200 no meio da alma da W 310, 20 mm abaixo do topo: entre a mesa dela e o raio do apoio sobram menos que os 5 mm da perna."""
+    p = _sugerida(W20, W31, desnivel=20.0)
+    assert p.recorte_cima > 0 and p.sobra_sup == -p.recorte_cima and p.sobra_inf >= 5
+    with pytest.raises(lm.LigacaoInvalida, match="duas filas"):
+        _sugerida(W20, W31, desnivel=200.0)
 
 
 def test_no_pilar_a_chapa_continua_a_cobrir_as_mesas():
@@ -112,6 +121,10 @@ def test_o_ajuste_nao_poe_fila_nem_enrijecedor_onde_nao_cabem():
     assert pecas == {"Chapa de topo": (0, "t_chapa")} and {c for _k, c in soldas.values()} == {"solda_mesa", "solda_alma"}
     assert not a._fila_de_baixo([], lt.montar(p), "teste")
     v = next(v for v in lm._disposicao(lt.montar(p)))
+    # por fora da mesa de baixo a perna fica nos 15 mm de sobra
+    s = next(s for s in lt.montar(p).soldas if "por fora" in s.nome)
+    a._perna("solda_mesa", 19.0, s, replace(lt.montar(p).peca(s.de), t=0.05), "teste")
+    assert a.p.solda_mesa * math.sqrt(2) <= 15.05
     assert not a._enrijecer(v, "teste", "Viga de apoio alma")
 
 
@@ -165,7 +178,7 @@ def test_na_tela_a_chapa_de_topo_aceita_a_viga_de_apoio(qtbot):
     c.apoio.setCurrentIndex(c.apoio.findData(lt.VIGA))
     assert c.atualizar_previa(), c.erro.text()
     p = c.dados()
-    assert (p.apoio, p.sobra_sup, p.recorte_cima) == (lt.VIGA, -25.0, 25.0) and cj.RECORTE in c._itens and cj.ENRIJECEDORES not in c._itens
+    assert (p.apoio, p.sobra_sup, p.recorte_cima) == (lt.VIGA, -25.0, 25.0) and set(p.casos["ELU 1"][3:]) == {0.0} and cj.RECORTE in c._itens and cj.ENRIJECEDORES not in c._itens
     c.desnivel.setValue(60)                                  # a viga passa a caber sob a mesa do apoio
     assert c.dados().recorte_cima == 0 and c.dados().sobra_sup >= 0 and c.atualizar_previa()
     c.desnivel.setValue(0)

@@ -383,13 +383,17 @@ def _conferir_chapa_de_topo(p: Parametros) -> None:
     for sobra, tirada, onde in zip((p.sobra_sup, p.sobra_inf), _recortada(p), ("cima", "baixo")):
         if sobra < 0 and not tirada:
             raise LigacaoInvalida(f"a chapa de topo acaba antes da mesa de {onde} da viga, que se solda nela: aumente a sobra ou recorte a mesa")
+        if p.apoio == VIGA and not tirada and sobra < (perna := p.solda_mesa * 2 ** 0.5) - 0.05:
+            raise LigacaoInvalida(f"a sobra da chapa de topo em {onde} é menor que a perna de {perna:.0f} mm da solda por fora da mesa: aumente a sobra ou recorte a mesa")
     if p.apoio != VIGA:
         return
     if sup - inf < 0.040:
         raise LigacaoInvalida("a chapa de topo tem de ter ao menos 40 mm de altura: aumente as sobras")
+    h = p.viga.secao.h / 2
+    if min(sup, h - p.recorte_cima / 1000) - max(inf, p.recorte_baixo / 1000 - h) < 0.040:
+        raise LigacaoInvalida("a chapa de topo tem de pegar ao menos 40 mm da alma que sobra no recorte: aumente as sobras ou diminua o recorte")
     m, (baixo, cima) = _meio_do_apoio(p), _reta(p.pilar.secao)
     if inf < m + baixo - 1e-6 or sup > m + cima + 1e-6:
-        h = p.viga.secao.h / 2
         raise LigacaoInvalida(f"a chapa de topo sai da parte reta da alma da viga de apoio: a sobra vai no máximo a {_inteiro(1000 * (m + cima - h))} mm em cima e a "
                               f"{_inteiro(1000 * (-h - m - baixo))} mm embaixo; negativa, a chapa acaba antes da mesa recortada")
 
@@ -441,10 +445,12 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
             break
     borda = 5 * round(1.75 * d / 5 + 0.49)
     entre = 5 * round(3 * d / 5 + 0.49)
-    p.t_chapa, p.solda_mesa, p.solda_alma = 16.0, max(5.0, round(0.7 * tf)) / 2 ** 0.5, max(5.0, round(0.7 * tw)) / 2 ** 0.5
+    p.t_chapa, p.solda_mesa, p.solda_alma = 16.0, _perna_da_mesa(s) / 2 ** 0.5, max(5.0, round(0.7 * tw)) / 2 ** 0.5
     if tipo == TOPO and apoio == VIGA:
         _sugerir_chapa_na_viga(p, Furacao(d), float(gabarito))
-        if len({z for _, z in p.furos.posicoes}) < 2 and d > 12.7:                          # chapa baixa: parafuso menor
+        if len({z for _, z in p.furos.posicoes}) < 2:                                       # chapa baixa: parafuso menor
+            if d <= 12.7:
+                raise LigacaoInvalida("não cabem duas filas de parafusos na chapa de topo: mude o desnível ou use a chapa simples")
             return sugerir(tipo, viga, pilar, d - 0.1, None, apoio, desnivel)
         return p
     baixo, cima = (1000 * z for z in _altura_livre(p)) if pilar is not None else (tf + 1000 * s.raio - h / 2, h / 2 - tf - 1000 * s.raio)
@@ -611,6 +617,8 @@ def _casar_chapas_na_viga(p: Parametros, o: Parametros, dz: float) -> Parametros
             if fora(z, desta, dz):
                 zs = sorted([*zs, z])
             z += sinal * passo
+    if len(zs) < 2:
+        raise LigacaoInvalida("a chapa da viga do outro lado fica com menos de duas filas de parafusos: mude o desnível")
     o.furos = replace(p.furos, posicoes=[(y, z) for z in zs for y in ys])
     borda = 5 * round(1.75 * d / 5 + 0.49)
     o.sobra_lat = max(o.sobra_lat, ys[-1] + borda - 500 * max(b for b, _ in _mesas(o.viga.secao)))
@@ -641,16 +649,21 @@ def _livrar_dos_enrijecedores(p: Parametros, o: Parametros, dz: float) -> None:
     o.sobra_sup, o.sobra_inf = max(o.sobra_sup, max(feitas.values()) + borda - h), max(o.sobra_inf, borda - h - min(feitas.values()))
 
 
+def _perna_da_mesa(s: SecaoAco) -> float:
+    """mm, a perna usual do filete da mesa do perfil."""
+    return max(5.0, round(700 * s.tf))
+
+
 def _sugerir_recortes(p: Parametros) -> None:
     """O que as mesas da viga de apoio pedem, de 5 em 5 mm, com `FOLGA_DO_RECORTE`: a mesma regra da macro do modelo."""
     v, a, m = p.viga.secao, p.pilar.secao, 1000 * _meio_do_apoio(p)
     h, ha, acima = 500 * v.h, 500 * a.h, lambda x: 5.0 * math.ceil(x / 5 - 1e-9)
     ((_, ts), (_, ti)), ((_, tvs), (_, tvi)) = _mesas(a), _mesas(v)
     cima, baixo = m + ha - 1000 * ts - FOLGA_DO_RECORTE, m - ha + 1000 * ti + FOLGA_DO_RECORTE          # até onde a viga pode ir
-    # a chapa de topo ainda tem de livrar o raio de concordância do apoio, que pode ser maior que a folga
-    raio = max(0.0, 1000 * a.raio - FOLGA_DO_RECORTE) if p.tipo == TOPO else 0.0
-    p.recorte_cima = acima(max(h - cima, 1000 * tvs)) if h > cima - raio and -h < m + ha else 0.0
-    p.recorte_baixo = acima(max(h + baixo, 1000 * tvi)) if -h < baixo + raio and h > m - ha else 0.0
+    # a chapa de topo passa da mesa o bastante para a solda por fora, sem subir no raio de concordância do apoio; se não dá, a mesa também sai
+    mais = max(0.0, 1000 * a.raio - FOLGA_DO_RECORTE + acima(_perna_da_mesa(v))) if p.tipo == TOPO else 0.0
+    p.recorte_cima = acima(max(h - cima, 1000 * tvs)) if h > cima - mais + 1e-6 and -h < m + ha else 0.0
+    p.recorte_baixo = acima(max(h + baixo, 1000 * tvi)) if -h < baixo + mais - 1e-6 and h > m - ha else 0.0
     p.recorte_comprimento = acima(1000 * _aba(p) + FOLGA_DO_RECORTE) if p.recorte_cima or p.recorte_baixo else 0.0
     cabe = min((q - 1000 * t for q, t in ((p.recorte_cima, tvs), (p.recorte_baixo, tvi)) if q), default=0.0)
     p.recorte_raio = min(RAIO_DO_RECORTE, 5.0 * math.floor(cabe / 5 + 1e-9))

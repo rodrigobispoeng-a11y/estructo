@@ -31,8 +31,10 @@ CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE:
 
 
 def _detalhe(x) -> str:
-    """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
+    """O tipo de ligação com o apoio do nó, que os nomes da calculadora não dizem ou dão como a mesa do pilar."""
     nome = lt.TIPOS[x.entrada["tipo"]]
+    if x.entrada["tipo"] == lt.TOPO:
+        return "Chapa de topo " + {lgp.ALMA: "na alma do pilar", lgp.VIGA: "na alma de outra viga"}.get(x.no, "na mesa do pilar")
     return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
 
 

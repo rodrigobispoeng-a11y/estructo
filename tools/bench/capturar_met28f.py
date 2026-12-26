@@ -44,7 +44,7 @@ def main(saida: Path) -> None:
     print(c.calcular(), c.estado.texto.text())
     c.modos.setCurrentIndex(1)
     c.ver(cj.VON_MISES)
-    c.vista.girar(-65.0)                                     # de lado, com a alma recortada à vista
+    c.vista.girar(55.0)                                     # de lado, com a alma recortada à vista
     c.vista.enquadrar()
     foto(c, "2-resultado")
     c.close()

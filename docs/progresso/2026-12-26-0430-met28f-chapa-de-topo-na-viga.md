@@ -5,5 +5,6 @@
 - «Importar ligações», «Ajustar até passar», ligações do projeto e detalhe em DXF seguem o mesmo caminho. Nas ligações do projeto, a chapa simples continua como o primeiro tipo sugerido.
 - Detalhe: com vigas dos dois lados, a letra do corte B não cai mais sobre o título da elevação.
 - Macros: junção da MET.28e com a TK.5f. O parâmetro `entre_mesas` da TK.5f virou `dentro`, o nome da MET.28c.
+- Revisão independente: corrigidos o filete por fora da mesa sem lugar na chapa, o momento no caso de exemplo e a chapa com uma fila só.
 - Testes com conta à mão em `tests/test_chapa_de_topo_na_viga_met28f.py`; capturas por `tools/bench/capturar_met28f.py`.
-- Pendências: comparar um caso com o CYPE Connect; somar o raio do canto do recorte (#2469) na casca.
+- Pendências: comparar um caso com o CYPE Connect; levar o raio do canto do recorte ao 3D, com o #2469; filas não alinhadas para vigas de alturas muito diferentes nos dois lados.

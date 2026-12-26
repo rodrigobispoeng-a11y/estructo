@@ -7,7 +7,7 @@ O lado do vão que cai no pórtico não tem barrote: ali a peça se apoia na vig
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -32,7 +32,7 @@ SO_DOBRADOS = "a ligação do contorno do vão só é calculada entre perfis U e
 
 
 @dataclass
-class _Encontro:
+class Encontro:
     peca: object                             # BarraMetalica que termina
     apoio: object                            # e a que passa
     forcas: np.ndarray                       # combinação × (N, na largura, na altura)
@@ -42,6 +42,7 @@ class _Encontro:
     aberto: bool                             # se a peça chega pelo lado aberto do apoio
     desnivel: float                          # m, do meio da altura do apoio ao da peça, para cima
     ponto: np.ndarray                        # do nó
+    perfis: tuple[str, str]                  # da peça e do apoio
 
     @property
     def nome(self) -> str:
@@ -57,7 +58,7 @@ class _Leitor:
         self.d = v._parafusos_das_tercas()
         self.nos = {n.id: np.array((n.x, n.y, n.z), float) for n in v.snap.nos}
 
-    def encontros(self) -> list[tuple[object, object, _Encontro | str]]:
+    def encontros(self) -> list[tuple[object, object, Encontro | str]]:
         """(peça que termina, a que a apoia, o encontro ou por que não se calcula), em cada nó a que chega um barrote."""
         j, saida = self.j, []
         nos = dict.fromkeys(j.raiz(n) for p in self.v.pecas if p.tipo == bm.BARROTE for b in p.barras for n in (b.no_i, b.no_j))
@@ -89,20 +90,20 @@ class _Leitor:
                         saida.append((peca, apoio, str(motivo)))
         return self._sem_sobrepor(saida)
 
-    def _ler(self, no: str, b, do_apoio) -> _Encontro:
+    def _ler(self, no: str, b, do_apoio) -> Encontro:
         j, v = self.j, self.v
         x, altura = (np.array(j.eixos[b.id][q], float) for q in (0, 2))
         eixo, largura, em_pe = (np.array(q, float) for q in j.eixos[do_apoio.id])
         sai = x if j.raiz(b.no_i) == no else -x
-        secoes, acos = [], []
+        secoes, acos, perfis = [], [], []
         for q in (b, do_apoio):
             peca = v.pecas[self.onde[q.id][0]]
-            if pf.perfil(peca.perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
-                raise NaoPrevisto(SO_DOBRADOS)
+            s, aco = self._dobrado(peca.perfil)
             if peca.motivo:
                 raise NaoPrevisto(peca.motivo)
-            secoes.append(secao(peca.perfil))
-            acos.append(buscar_aco(v._v(ve.CRITERIO_DO_ACO[pf.perfil(peca.perfil).familia])))
+            secoes.append(s)
+            acos.append(aco)
+            perfis.append(peca.perfil)
         if abs(float(sai @ eixo)) > FORA_DO_ESQUADRO or abs(float(altura @ em_pe)) < 1 - FORA_DO_ESQUADRO:
             raise NaoPrevisto("a peça não chega no esquadro do apoio")
         k, i, f = self.onde[b.id]
@@ -111,16 +112,30 @@ class _Leitor:
             raise NaoPrevisto("a ponta da peça tem momento e a ligação é articulada: articule a ponta da barra")
         peca, apoio = (j.elementos[q.origem[0].elemento_id] for q in (b, do_apoio))
         cima = em_pe if em_pe[2] >= 0 else -em_pe
-        return _Encontro(peca, apoio, esf[:, :3], [*v._nomes, *v._nomes_locais], tuple(secoes), tuple(acos),
+        return Encontro(peca, apoio, esf[:, :3], [*v._nomes, *v._nomes_locais], tuple(secoes), tuple(acos),
                          float(sai @ largura) > 0,                                       # a alma do U fica do lado contrário ao da largura
-                         round(float((np.array(bm.deslocamento(peca)) - bm.deslocamento(apoio)) @ cima), 4), self.nos[no])
+                         round(float((np.array(bm.deslocamento(peca)) - bm.deslocamento(apoio)) @ cima), 4), self.nos[no], tuple(perfis))
 
-    def cantoneira(self, q: _Encontro, espessura: float) -> lr.Cantoneira:
+    def _dobrado(self, perfil: str) -> tuple[SecaoAco, Aco]:
+        if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            raise NaoPrevisto(SO_DOBRADOS)
+        return secao(perfil), buscar_aco(self.v._v(ve.CRITERIO_DO_ACO[pf.perfil(perfil).familia]))
+
+    def trocar(self, q: Encontro, qual: int, perfil: str) -> Encontro | str:
+        """O encontro com outro perfil na peça (`qual` 0) ou no apoio (1), sob as mesmas forças."""
+        try:
+            s, aco = self._dobrado(perfil)
+        except NaoPrevisto as motivo:
+            return str(motivo)
+        por = lambda lista, novo: tuple(novo if i == qual else x for i, x in enumerate(lista))  # noqa: E731
+        return replace(q, secoes=por(q.secoes, s), acos=por(q.acos, aco), perfis=por(q.perfis, perfil))
+
+    def cantoneira(self, q: Encontro, espessura: float) -> lr.Cantoneira:
         return lr.cantoneira(*q.secoes, q.aberto, self.d.diametro, self.d.borda, buscar_aco(ACO), espessura, q.desnivel)
 
     def _sem_sobrepor(self, lista: list) -> list:
         """Na alma do barrote, a cantoneira da ponta dele e a da peça que chega perto dela não podem ficar no mesmo lugar."""
-        prontos, fora = [q for _p, _a, q in lista if isinstance(q, _Encontro)], set()
+        prontos, fora = [q for _p, _a, q in lista if isinstance(q, Encontro)], set()
         for ponta in prontos:
             for q in prontos:
                 if q.apoio.id != ponta.peca.id or self.d.diametro <= 0:
@@ -134,7 +149,7 @@ class _Leitor:
                     fora |= {id(q), id(ponta)}
         return [(p, a, SOBREPOSTAS if id(q) in fora else q) for p, a, q in lista]
 
-    def verificar(self, q: _Encontro, espessura: float, torcao=0.0, segura=None) -> tuple[lr.Cantoneira, dict]:
+    def verificar(self, q: Encontro, espessura: float, torcao=0.0, segura=None) -> tuple[lr.Cantoneira, dict]:
         """`torcao`: a da ponta da peça, por combinação. `segura`: o momento com que a ligação impede o giro do apoio; as duas pontas da peça o dividem em mais força na altura dela."""
         d, (n, lado, v) = self.d, np.abs(q.forcas.T)
         c = self.cantoneira(q, espessura)
@@ -152,7 +167,7 @@ def ligacoes(v) -> list:
 
 def do_grupo(nome: str, lista, torcao) -> list:
     """`lista`: [(peça, encontro ou por que não se calcula)] de uma abertura. `torcao`: o `DosVaos`, que fica sabendo que encontros seguram o giro do apoio. A espessura é a menor em
-    que todas passam segurando o giro; se nenhuma chega, a torção fica com o apoio, e a ligação leva só a que o barrote lhe entrega."""
+    que todas passam segurando o giro; se nenhuma chega, a torção fica com o apoio. Nos dois casos a ligação leva a que o barrote lhe entrega."""
     leitor, sem_conta, certos = torcao.leitor, defaultdict(list), []
     for peca, q in lista:
         if leitor.d.diametro <= 0:
@@ -165,10 +180,10 @@ def do_grupo(nome: str, lista, torcao) -> list:
                 certos.append(q)
             except (NaoPrevisto, ValueError) as motivo:
                 sem_conta[str(motivo)].append(peca)
-    contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, segura=torcao.torque(q)))
-    if all(x.ok for _c, r in contas for x in r.values()):
-        torcao.seguram |= {id(q) for q in certos}
-    else:
+    torcao.seguram |= {id(q) for q in certos}
+    contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ponta(q), torcao.torque(q)))
+    if not all(x.ok for _c, r in contas for x in r.values()):
+        torcao.seguram -= {id(q) for q in certos}
         contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ponta(q)))
     por: dict[tuple, list] = defaultdict(list)                       # as de mesmas medidas, com o desnível que tiverem
     for q, (c, r) in zip(certos, contas, strict=True):

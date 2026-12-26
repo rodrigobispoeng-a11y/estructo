@@ -836,7 +836,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         a_mais, rd = calha.flexao[:, None], _rd_mx(s, aco, dobrado, round(lb, 4), 1.0).rd
         mxa, razao_x = mxa + a_mais, razao_x + a_mais / rd
         c, k = np.unravel_index(razao_x.argmax(), razao_x.shape)
-        pior[MX] = replace(pior[MX], solicitante=float(mxa[c, k]), resistente=float(mxa[c, k] / razao_x[c, k]), aproveitamento=float(razao_x[c, k]), combinacao=nomes[c], x=float(x[k]))
+        pior[MX] = replace(pior[MX], solicitante=float(mxa[c, k]), resistente=float(mxa[c, k] / razao_x[c, k]), aproveitamento=float(razao_x[c, k]), combinacao=nomes[c], x=float(x[k]),
+                            passos=(*pior[MX].passos, ba.Passo("Momento das ligações do contorno do vão", float(a_mais[c, 0]), "kN·m", "D-4041")))
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
         soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2
@@ -998,7 +999,7 @@ class Verificador:
             x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(meus) for e in es])
             self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
             self._em_local.append(em_local[:, i:i + len(ests)] if em_local is not None else None)
-            if p.tipo in NAS_TELHAS and em_local is not None and np.abs(em_local[:, i:i + len(ests)]).max() > 1e-6:
+            if (p.tipo in NAS_TELHAS or p.tipo == bm.BARROTE) and em_local is not None and np.abs(em_local[:, i:i + len(ests)]).max() > 1e-6:
                 self._acrescimo[len(self._estacoes) - 1] = em_local[:, i:i + len(ests)]
             g += len(p.barras)
             i += len(ests)
@@ -1502,6 +1503,9 @@ class Verificador:
         if dos_vaos is None:
             return calha, [*notas, *mais]
         direta, flexao = dos_vaos
+        if p.continua is not None and not direta.any():
+            valor = f"{flexao.max():.2f}".replace(".", ",")
+            mais = [*mais, f"O momento de até {valor} kN·m que as ligações do contorno do vão põem nesta terça não está somado à flexão, porque ela tem transpasse."]
         if calha is None:
             return _DaCalha(direta, flexao=flexao, de=(DO_VAO,)), mais
         return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, flexao=flexao, de=(*calha.de, DO_VAO)), [*notas, *mais]

@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.aco import ligacao_requadro as lr
 from estructo.aco import ligacoes_do_requadro as lq
 from estructo.aco import torcao_do_requadro as td
@@ -16,7 +17,7 @@ from estructo.aco.secoes import secao
 from estructo.criterios.catalogo.metalicas import SEM_PARAFUSO
 from estructo.modelo import Criterio
 from estructo.modelo import conjuntos_metalicos as cj
-from tests.test_aberturas_cobertura_as9d import VAO, _com_vao, _das
+from tests.test_aberturas_cobertura_as9d import VAO, _cantos, _com_vao, _com_vento, _das
 from tests.test_ligacao_requadro_as9u import BORDA, CF26, D, UE, _cantoneira, _verificador
 
 FAIXA = 2.65 ** 2 / 4 * 260 / 1.1 / 1000                          # kN·mm por mm de alma: 0,41496
@@ -130,3 +131,78 @@ def test_o_que_nao_tem_conta_aparece_na_peca_que_apoia():
     r = _verificador(p, e).resultado()
     com_nota = {x.nome for x in r.perfis if any("não é verificada: " + lq.SO_DOBRADOS in a for a in x.avisos)}
     assert {"AC1-B1", "AC1-B2"} < com_nota and len(com_nota) == 4
+
+
+def test_a_chapa_engrossa_para_segurar():
+    """Alma de 6,3 mm, M = 0,16 kN·m: a aba do apoio dá 2 × 2 kN × 40 mm sobre 0,1379 kN·m, 1,16 vez, com 4,75 mm; com 6,3 o Mrd sobe (6,3/4,75)² = 1,76 vez."""
+    import dataclasses
+    grosso = dataclasses.replace(secao(UE), tw=0.0063, tf=0.0063, raio=0.0126)
+    por = []
+    for t in (0.00475, 0.0063):
+        r = lr.verificar(_cantoneira(t=t), grosso, CF26, grosso, CF26, D, "ASTM A307", BORDA, [0.0], [0.0], [0.0], ["ELU1"], 0.0, [0.16])
+        por.append(r[lr.ABA_DO_APOIO].aproveitamento)
+    assert por[0] == pytest.approx(0.160 / 0.137939, rel=1e-3) and por[1] == pytest.approx(por[0] / (6.3 / 4.75) ** 2, rel=0.01) and por[1] < 1 < por[0]
+
+
+def test_outro_perfil_refaz_a_decisao_da_ligacao(monkeypatch):
+    """A alma de 2 mm da terça dobra (2/2,65)² vezes mais cedo: 0,79 vira mais de 1,3 e a ligação não segura. A conta com o perfil experimentado é a do edifício com ele lançado."""
+    fino = "Ue 250 × 85 × 25 × 2,00"
+    p, e, _t, _c = _com_vao(VAO)
+    v = _verificador(p, e)
+    k = next(i for i, q in enumerate(v.pecas) if q.rotulo == "TR1-2.2")
+    tentado = v.peca(k, fino)
+    v.pecas[k].elemento.perfil = fino
+    lancado = _verificador(p, e).peca(k)
+    da = [next(q.aproveitamento for q in x.verificacoes if q.nome == "Torção com flexão") for x in (tentado, lancado)]
+    assert len(v.torcao_dos_vaos.seguram) == 10 and da[0] > 1 and da[0] == pytest.approx(da[1], rel=0.15)      # a rigidez nova redistribui um pouco as forças
+    assert not any(q.nome == "Torção com flexão" for q in v.peca(k).verificacoes if v.peca(k).perfil == UE)
+
+
+def test_torcao_sem_conta_deixa_a_peca_sem_verificacao(monkeypatch):
+    from estructo.aco import torcao_da_calha as tdc
+    from estructo.aco.barras import NaoPrevisto
+    monkeypatch.setattr(tdc.DaCalha, "_vinculos", lambda *_a: (_ for _ in ()).throw(NaoPrevisto("a terça está emendada fora do apoio")))
+    r = _obra(monkeypatch, vezes=1.5)[-1]
+    assert {x.nome for x in r.sem_verificacao} == {"TR1-2.2", "TR1-4.2"} and all(x.motivo.startswith("torção das peças do contorno do vão: a terça") for x in r.sem_verificacao)
+
+
+def test_o_barrote_leva_a_succao_local_das_tercas():
+    """V0 = 40 m/s e o vão junto da borda: a flexão do barrote sobe com a sucção local da travessa, e as combinações dela entram também no momento da ligação."""
+    p, e, _t, c = _com_vao(_cantos(2.0, 4.0, 1.0, 3.0))
+    _com_vento(p, e)
+    e.vento.v0 = 40.0
+    v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
+    k = next(i for i, q in enumerate(v.pecas) if q.elemento.id == _das(e, c)["B1"].id)
+    todas = len(v._nomes) + len(v._nomes_locais)
+    (_direta, mx), _notas = v.torcao_dos_vaos.na_peca(k, v.pecas[k], v._estacoes[k][1], len(v._nomes_da(k)))
+    assert len(v._nomes_da(k)) == len(v._esforcos(k)) == len(mx) == todas > len(v._nomes)
+    assert mx.max() > 1.2 * mx[:len(v._nomes)].max()
+    linha = next(q for q in v.peca(k).verificacoes if q.nome == ve.MX)
+    assert linha.combinacao.endswith("com sucção local")
+
+
+def test_o_barrote_que_segura_a_terca_ainda_lhe_entrega_a_torcao_dele(monkeypatch):
+    """Travessas em que dois parafusos não cabem ficam sem conta de ligação, mas a força delas torce o barrote do mesmo jeito: metade em cada ponta, por simetria."""
+    e, _t, c, v, r = _obra_com(monkeypatch, perfil="Ue 100 × 50 × 17 × 2,65", perfil_barrote=UE)
+    dos_vaos, b1 = v.torcao_dos_vaos, _das(e, c)["B1"]
+    q = dos_vaos._da_peca[b1.id][0]
+    solto = dos_vaos.na_ponta(q)
+    assert r.ligacoes_a_ver and id(q) in dos_vaos.seguram and solto.max() > 0.005
+    apoio = next(k for k, p in enumerate(v.pecas) if p.elemento.id == q.apoio.id and _tem(v, k, q.ponto))
+    _direta, mx = dos_vaos.na_peca(apoio, v.pecas[apoio], v._estacoes[apoio][1], len(v._nomes_da(apoio)))[0]
+    assert mx == pytest.approx(sum(dos_vaos.na_ponta(z) for z in dos_vaos._no_apoio[q.apoio.id])[:len(mx)]) and mx.max() > 0.005
+    da_ligacao = dos_vaos.leitor.verificar(q, 0.00475, solto, dos_vaos.torque(q))[1]
+    assert max(x.verificacoes[0].aproveitamento for x in r.ligacoes if x.verificacoes) >= max(x.aproveitamento for x in da_ligacao.values()) - 1e-9
+
+
+def _tem(v, k, ponto):
+    p = v.pecas[k]
+    a, b = np.array(p.elemento.inicio), np.array(p.elemento.fim)
+    t = float((ponto - a) @ (b - a) / ((b - a) @ (b - a)))
+    return -0.01 <= t <= 1.01
+
+
+def _obra_com(monkeypatch, **perfis):
+    p, e, t, c = _com_vao(_cantos(2.0, 4.0, 6.5, 7.5), pecas=cj.OUTRAS, **perfis)
+    v = _verificador(p, e)
+    return e, t, c, v, v.resultado()

@@ -25,10 +25,11 @@ def braco(s: SecaoAco, aberto: bool) -> float:
 class DosVaos:
     """As torções das peças do contorno de todos os vãos da cobertura. `v`: o `Verificador` do edifício."""
 
-    def __init__(self, v) -> None:
-        self._v, self._influencias = v, {}
-        self.leitor, self.encontros = None, []
-        if any(p.tipo == bm.BARROTE for p in v.pecas):
+    def __init__(self, v, de=None) -> None:
+        """`de`: (outro `DosVaos`, os encontros dele com a seção de uma peça trocada)."""
+        self._v, self._influencias, self._trocas = v, {}, {}
+        self.leitor, self.encontros = (None, []) if de is None else (de[0].leitor, de[1])
+        if de is None and any(p.tipo == bm.BARROTE for p in v.pecas):
             self.leitor = lq._Leitor(v)  # noqa: SLF001
             self.encontros = self.leitor.encontros()
         self.seguram: set[int] = set()                   # os encontros em que a ligação segura o giro do apoio
@@ -53,17 +54,28 @@ class DosVaos:
             saida += lq.do_grupo(nome, lista, self)
         return saida
 
+    def _com_o_perfil(self, p) -> DosVaos:
+        """O mesmo com o perfil que se experimenta em `p`: outra espessura de alma pode deixar de segurar, ou de ser segurada."""
+        ident, chave = p.elemento.id, (p.elemento.id, p.perfil)
+        if chave not in self._trocas:
+            encontros, mudou = [], False
+            for peca, apoio, q in self.encontros:
+                if isinstance(q, lq.Encontro) and ident in (q.peca.id, q.apoio.id) and q.perfis[q.peca.id != ident] != p.perfil:
+                    q, mudou = self.leitor.trocar(q, int(q.peca.id != ident), p.perfil), True
+                encontros.append((peca, apoio, q))
+            self._trocas[chave] = DosVaos(self._v, (self, encontros)) if mudou else self
+        return self._trocas[chave]
+
     def _soltos(self, ident: str) -> list:
         return [q for q in self._no_apoio.get(ident, ()) if id(q) not in self.seguram]
 
-    def torque(self, q, s: SecaoAco | None = None) -> np.ndarray:
-        """kN·m por combinação, em módulo, no apoio com a seção dele ou com `s`: a força na altura, da face da alma, e a ao longo da peça, do meio da cantoneira."""
-        s = s or q.secoes[1]
+    def torque(self, q) -> np.ndarray:
+        """kN·m por combinação, em módulo, no apoio: a força na altura, da face da alma, e a ao longo da peça, do meio da cantoneira."""
         try:
             sobe = self.leitor.cantoneira(q, lq.ESPESSURAS[0]).fora_do_apoio
         except (NaoPrevisto, ValueError):
             sobe = abs(q.desnivel)
-        return np.abs(q.forcas[:, 2]) * braco(s, q.aberto) + np.abs(q.forcas[:, 0]) * sobe
+        return np.abs(q.forcas[:, 2]) * braco(q.secoes[1], q.aberto) + np.abs(q.forcas[:, 0]) * sobe
 
     def na_ponta(self, q) -> np.ndarray:
         """kN·m por combinação: a torção que a peça de `q` entrega nessa ponta. O barrote, preso nas duas, divide cada torque pela distância, como a viga biapoiada; outra
@@ -82,22 +94,23 @@ class DosVaos:
     def na_peca(self, k: int, p, x: np.ndarray, quantas: int) -> tuple[tuple[np.ndarray, np.ndarray] | None, list[str]]:
         """((bimomento, T de Saint-Venant, T do empenamento) × combinação × estação e o momento Mx por combinação, majorados e em módulo) da peça `k` com o perfil de `p`,
         ou None; e as notas do que não tem conta. `quantas`: as combinações da peça."""
+        if (outro := self._com_o_perfil(p)) is not self:
+            return outro.na_peca(k, p, x, quantas)
         ident = p.elemento.id
         notas = [f"A torção que a ligação de {', '.join(nomes)} causa nesta peça não é verificada: {motivo}." for motivo, nomes in self._sem_conta.get(ident, {}).items()]
         # a ponta em que a ligação segura o giro do apoio põe esse momento na peça
         momento = sum((self.torque(q)[:quantas] for q in self._da_peca.get(ident, ()) if id(q) in self.seguram), np.zeros(quantas))
+        # e o barrote, a torção dele
+        momento = momento + sum((self.na_ponta(q)[:quantas] for q in self._no_apoio.get(ident, ())), np.zeros(quantas))
         if not (chegam := self._soltos(ident)):
             return ((np.zeros((3, quantas, len(x))), momento) if momento.any() else None), notas
-        s = secao(p.perfil)
         try:
-            if s.forma not in ("U", "Ue"):
-                raise NaoPrevisto("só no perfil U ou Ue")
             influencias = self._por_torque(k, p, x)
         except NaoPrevisto as motivo:
-            return None, [*notas, f"A torção que as peças do contorno do vão causam nesta peça não é verificada: {motivo}."]
+            raise NaoPrevisto(f"torção das peças do contorno do vão: {motivo}") from None
         # cada torque com os vínculos que mais o pioram: a soma nunca é menor que a da conta com todos juntos
-        direta = sum(np.einsum("c,qe->qce", self.torque(q, s)[:quantas], i) for q, i in zip(chegam, influencias, strict=True))
-        return (direta, momento + sum(self.na_ponta(q)[:quantas] for q in chegam)), notas
+        direta = sum(np.einsum("c,qe->qce", self.torque(q)[:quantas], i) for q, i in zip(chegam, influencias, strict=True))
+        return (direta, momento), notas
 
     def _por_torque(self, k: int, p, x: np.ndarray) -> list[np.ndarray]:
         """Os esforços de torção em cada estação para 1 kN·m em cada encontro."""

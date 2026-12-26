@@ -26,10 +26,10 @@ from __future__ import annotations
 import math
 from contextlib import contextmanager
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QScrollArea, QSizePolicy, QSlider, QSplitter,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QSlider, QSplitter,
     QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from estructo import unidades as un
@@ -47,6 +47,7 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
 
+NAO_EXISTE = " (não existe mais)"          # PRE.10d: o modelo da tela que saiu do edifício
 ETAPA = "@etapa:"                          # PRE.10b2: a chave do pórtico de uma etapa de montagem, `ETAPA` + id dela
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
 COR_POSITIVO, COR_NEGATIVO = (0.91, 0.36, 0.31), (0.31, 0.63, 0.91)
@@ -1512,7 +1513,6 @@ class VistaEsforcos(VistaAnalitica3D):
         for _ in range(atores.GetNumberOfItems()):
             a = atores.GetNextActor2D()
             if hasattr(a, "em_bloco") and a.GetVisibility() and not a.em_bloco.atualizar(ren, a):
-                from PySide6.QtCore import QTimer
                 if self.refazer_valores is not None and not self._valores_pedidos:
                     self._valores_pedidos = True
                     QTimer.singleShot(0, self, self._valores_de_novo)
@@ -1541,7 +1541,6 @@ class VistaEsforcos(VistaAnalitica3D):
             self._pedir_rotulos()
 
     def _pedir_rotulos(self) -> None:
-        from PySide6.QtCore import QTimer
         if self._relogio_rotulos is None:
             self._relogio_rotulos = QTimer(self)
             self._relogio_rotulos.setSingleShot(True)
@@ -1751,11 +1750,16 @@ class VisualizadorEsforcos(QWidget):
         rapido.setSpacing(6)
         self.modelo = QComboBox()
         self.modelo.setObjectName("modeloEsforcos")
-        modelos = va.modelos_do_edificio(edificio)
-        etapas = [(f"Pórtico na montagem ({e.nome})", ETAPA + e.id) for e in edificio.pre_moldado.etapas] if tem_etapas(edificio) else []
-        modelos[1:1] = ef.itens(projeto, edificio) + etapas          # SE.7c: depois do pórtico, antes das grelhas
-        for rotulo, chave in modelos:
+        for rotulo, chave in self._modelos():
             self.modelo.addItem(rotulo, chave)
+        self.botao_etapa = QPushButton("O modelo mudou: recalcular a etapa")       # PRE.10d
+        self.botao_etapa.setObjectName("recalcularEtapa")
+        self.botao_etapa.setToolTip("Os esforços na tela são os da etapa de montagem antes da última alteração do modelo.")
+        pintar(self.botao_etapa, lambda: f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
+                                         " padding: 2px 8px; border-radius: 3px;")
+        self.botao_etapa.clicked.connect(lambda: self.carregar())
+        self.botao_etapa.hide()
+        self._revisao_da_lista = self._revisao_calculada = self._revisao_da_cena = projeto.revisao
         self.combinacao = QComboBox()
         self.combinacao.setObjectName("combinacaoEsforcos")
         self.combinacao.setMinimumWidth(240)
@@ -1834,6 +1838,7 @@ class VisualizadorEsforcos(QWidget):
         self.tabela.setObjectName("tabelaEsforcos")
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        dl.addWidget(self.botao_etapa)                # aqui, e não na barra de cima, que alargaria a janela
         dl.addWidget(self.titulo_dados)
         dl.addWidget(self.tabela, 1)
         esquerda = QSplitter(Qt.Orientation.Vertical)
@@ -1875,6 +1880,9 @@ class VisualizadorEsforcos(QWidget):
         self.modelo.setCurrentIndex(max(0, i))
         self.resultado.setCurrentIndex(max(0, self.resultado.findData(resultado)))
         self.modelo.currentIndexChanged.connect(lambda _i: self.carregar())
+        relogio = QTimer(self)                         # PRE.10d: a janela não é modal, e o modelo muda com ela aberta
+        relogio.timeout.connect(self.conferir_modelos)
+        relogio.start(700)
         self.combinacao.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.resultado.currentIndexChanged.connect(lambda _i: self._resultado_mudou())
         self.resultado.currentIndexChanged.connect(lambda _i: self._atualizar_contexto())
@@ -2483,6 +2491,41 @@ class VisualizadorEsforcos(QWidget):
         nomes.update({b.id: b.nome for b in self.edificio.barras_metalicas})
         return nomes
 
+    def _modelos(self) -> list[tuple[str, str]]:
+        """[(rótulo, chave)] da lista «Modelo»: o pórtico, com a fundação (SE.7c), o das etapas de montagem e as grelhas."""
+        e = self.edificio
+        etapas = [(f"Pórtico na montagem ({x.nome})", ETAPA + x.id) for x in e.pre_moldado.etapas] if tem_etapas(e) else []
+        modelos = va.modelos_do_edificio(e)
+        return modelos[:1] + ef.itens(self.projeto, e) + etapas + modelos[1:]
+
+    def conferir_modelos(self) -> None:
+        """PRE.10d: depois de um comando, a lista «Modelo» acompanha o edifício (etapa nova, com outro nome, fora de ordem ou apagada). O que está na
+        tela fica, sem calcular nada; se é o de uma etapa, o botão oferece o cálculo de novo."""
+        from estructo_ui.janelas import em_segundo_plano
+        if em_segundo_plano.em_curso:                  # o relógio anda no laço de espera do cálculo: a lista já está no modelo pedido
+            return
+        if self.projeto.revisao != self._revisao_da_lista and not self.modelo.view().isVisible():
+            self._revisao_da_lista = self.projeto.revisao
+            self._refazer_lista()
+
+    def _refazer_lista(self) -> None:
+        modelos, chave = self._modelos(), self._chave_aberta
+        existe = any(c == chave for _r, c in modelos)
+        if not existe:                                 # o apagado segue na lista enquanto está na tela
+            rotulo = self.modelo.itemText(self.modelo.findData(chave)).removesuffix(NAO_EXISTE)
+            modelos.append((rotulo + NAO_EXISTE, chave))
+        if modelos != [(self.modelo.itemText(i), self.modelo.itemData(i)) for i in range(self.modelo.count())]:
+            self.modelo.blockSignals(True)
+            self.modelo.clear()
+            for rotulo, c in modelos:
+                self.modelo.addItem(rotulo, c)
+            self.modelo.blockSignals(False)
+        if self.modelo.currentData() != chave:         # a lista nunca diz um modelo e a tela mostra outro
+            self.modelo.blockSignals(True)
+            self.modelo.setCurrentIndex(self.modelo.findData(chave))
+            self.modelo.blockSignals(False)
+        self.botao_etapa.setVisible(existe and chave.startswith(ETAPA) and self.projeto.revisao != self._revisao_calculada)
+
     def _calcular(self, chave: str):
         funcao = lambda: self._resolver(self.projeto, self.edificio, chave)     # noqa: E731
         if not self._segundo_plano:
@@ -2500,6 +2543,7 @@ class VisualizadorEsforcos(QWidget):
                 del self._cache[chave]
                 self._avaliadores.pop(chave, None)
         if chave not in self._cache:
+            revisao = self.projeto.revisao
             try:
                 if chave.startswith(ETAPA):
                     self._das_etapas[chave] = conteudo, self._so_o_montado(chave)
@@ -2515,7 +2559,15 @@ class VisualizadorEsforcos(QWidget):
                 return
             from estructo_ui import coleta_lixo
             coleta_lixo.congelar_resultados()     # VE.14: árvore sem ciclos; sai das coletas depois da completa
+            if revisao != self._revisao_da_cena:       # PRE.10d: os esforços novos vão sobre as peças e os nomes de agora
+                self._revisao_da_cena = revisao
+                self.vista.cena.carga_sob_demanda = True
+                self.vista.carregar(self.edificio, None, modo="edificio", enquadrar=False)
+                self.vista.nomes_elementos = self._nomes()
+        de_novo = self.dados is not None and self._chave_aberta == chave       # PRE.10d: a etapa recalculada fica na mesma combinação
         self.dados, self._chave_aberta = self._cache[chave], chave
+        self._revisao_calculada = self.projeto.revisao
+        self._refazer_lista()                          # sem o modelo apagado que estava na tela
         # IU.F7 (05/12/2026): um avaliador por modelo resolvido; os esforços dos casos nas estações ficam nele e a
         # troca de combinação ou de grandeza não refaz a conta (4 s → 0,3 s no edifício do Eng. Rodrigo)
         if chave not in self._avaliadores:
@@ -2540,7 +2592,7 @@ class VisualizadorEsforcos(QWidget):
             self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
         # SE.7c: a mesma combinação ao comparar as molas mínimas com as máximas
         self.combinacao.setCurrentIndex(next((i for i in range(self.combinacao.count()) if self.combinacao.itemData(i) == antes), 0)
-                                        if da_fundacao and antes is not None else 0)
+                                        if (da_fundacao or de_novo) and antes is not None else 0)
         self.combinacao.blockSignals(False)
         pav = va.chave_da_grelha(chave)[0] if self._chave_da_grelha() else None
         for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só
@@ -2901,7 +2953,6 @@ class VisualizadorEsforcos(QWidget):
             tirar_guardadas()
         self.vista.desenhar()
         if descartados:
-            from PySide6.QtCore import QTimer
             self._descartados.append(descartados)
             if len(self._descartados) == 1:
                 QTimer.singleShot(0, self._soltar_descartados)   # depois do quadro que `desenhar` pediu (fila do Qt)

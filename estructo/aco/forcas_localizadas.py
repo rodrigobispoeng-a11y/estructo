@@ -1,13 +1,15 @@
-"""MET.25d: mesa e alma de perfil I ou H sob força transversal localizada, sem enrijecedor (NBR 8800:2024, 5.7). Sem Qt.
+"""MET.25d e MET.25f: mesa e alma de perfil I ou H sob força transversal localizada, sem enrijecedor (NBR 8800:2024, 5.7). Sem Qt.
 
 A força atua na face de fora da mesa, perpendicular a ela e centrada na alma, como a que a mesa da viga leva ao pilar. O que passa da menor
-resistência é o que os enrijecedores e as soldas deles recebem (5.7.9.1 a 5.7.9.3). Medidas em m, resistências em kN."""
+resistência é o que os enrijecedores e as soldas deles recebem (5.7.9.1 a 5.7.9.3). Aqui também o painel de alma entre as mesas da viga (5.7.7) e
+as medidas mínimas do enrijecedor (5.7.9.5). Medidas em m, resistências em kN."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
-from estructo.aco.barras import altura_plana
+from estructo.aco import ligacoes as lig
+from estructo.aco.barras import SEM_ENRIJECEDOR, Passo, altura_plana, cortante_y
 from estructo.aco.materiais import GAMA_A1, Aco, E
 from estructo.aco.secoes import SecaoAco
 
@@ -70,3 +72,25 @@ def na_compressao(s: SecaoAco, aco: Aco, ln: float, ponta: float, destravado: fl
     if par:
         todos.append(instabilidade_da_alma(s, aco, ponta))
     return min((x for x in todos if x is not None), key=lambda x: x.rd)
+
+
+def cisalhamento_do_painel(s: SecaoAco, aco: Aco, fsd: float, nsd: float, enrijecedores: float = SEM_ENRIJECEDOR) -> lig.Conferencia:
+    """5.7.7.1. `fsd`: o cortante no painel, com o do pilar; `nsd`: a compressão no pilar, kN; `enrijecedores`: m, a distância entre os que fecham o painel."""
+    v, npl = cortante_y(s, aco, enrijecedores), s.area * aco.fy * KN
+    r = nsd / npl
+    fator = 1.0 if r <= 0.4 else max(1.4 - r, 0.0)
+    return lig.Conferencia("Cisalhamento do painel de alma", "5.7.7", abs(fsd), fator * v.rd, "kN", passos=(
+        *v.passos, Passo("VRd", v.rd, "kN", "5.4.3.1"), Passo("NSd", nsd, "kN"), Passo("Npl", npl, "kN", "5.7.7.1"), Passo("Redução pela normal", fator, "", "5.7.7.1")))
+
+
+def enrijecedor_do_painel(b: float, t: float, s: SecaoAco, aco: Aco, a: float) -> bool:
+    """5.4.3.1.3-b e -c: se o par de enrijecedores de largura `b` e espessura `t` serve para contar a distância `a` entre eles em kv."""
+    h = altura_plana(s)
+    j = max(2.5 / (a / h) ** 2 - 2.0, 0.5)
+    return b / t <= 0.56 * math.sqrt(E / aco.fy) and t * (2 * b + s.tw) ** 3 / 12 >= a * s.tw ** 3 * j
+
+
+def medidas_do_enrijecedor(b: float, t: float, s: SecaoAco, bf: float, tf: float) -> tuple[lig.Conferencia, lig.Conferencia]:
+    """5.7.9.5: (largura, espessura), mm. `bf` e `tf`: da mesa que traz a força; vale a maior entre ela e a do pilar, a que recebe (D-3416)."""
+    return (lig.Conferencia("Largura mínima do enrijecedor", "5.7.9.5-a", 1000 * b, 1000 * (max(s.b, bf) / 3 - s.tw / 2), "mm", False),
+            lig.Conferencia("Espessura mínima do enrijecedor", "5.7.9.5-b", 1000 * t, 1000 * max(s.tf / 2, tf / 2, b / 16), "mm", False))

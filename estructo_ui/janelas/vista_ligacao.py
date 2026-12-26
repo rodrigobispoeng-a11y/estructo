@@ -82,7 +82,8 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=f
     for i, a in enumerate(g.pecas):
         for j in range(i + 1, len(g.pecas)):
             b, comuns = g.pecas[j], np.intersect1d(pecas[i], pecas[j], assume_unique=True)
-            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > 0.95:
+            # as faces do tubo redondo já se encontram no plano médio
+            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > (0.5 if a.barra and a.barra == b.barra else 0.95):
                 continue
             la, lb = lados(i, j, nos[comuns[0]]), lados(j, i, nos[comuns[0]])
             for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
@@ -96,6 +97,20 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=f
     return r
 
 
+def _faces_do_tubo(g: lm.Ligacao, pecas: list[np.ndarray]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
+    """Das faces planas do tubo redondo, [(nós comuns com a vizinha, para onde a superfície sai neles)]: na bissetriz, as duas se fecham sem fresta."""
+    r: dict[int, list] = {}
+    for q in g.tubos:
+        faces = [i for i, p in enumerate(g.pecas) if q.redondo and p.barra == q.barra]
+        for i in faces:
+            for j in faces:
+                comuns, ni, nj = np.intersect1d(pecas[i], pecas[j]), g.pecas[i].normal, g.pecas[j].normal
+                if i != j and len(comuns):
+                    nj = nj if ni @ nj > 0 else -nj
+                    r.setdefault(i, []).append((comuns, (ni + nj) / (1 + ni @ nj)))
+    return r
+
+
 def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, u: np.ndarray | None = None, escala: float = 0.0,
            pontas: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[Corpo]:
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
@@ -103,13 +118,16 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
     encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
     das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
-    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
+    das_pecas = [np.unique(quads[peca == i]) for i in range(len(g.pecas))]
+    recuos, dos_tubos = _ate_a_face(g, nos, das_pecas, das_curvas), _faces_do_tubo(g, das_pecas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
         inv = inv.reshape(q.shape)
         n = len(no)
         h = np.tile(p.normal * p.t / 2, (n, 1))
+        for comuns, sai in dos_tubos.get(i, ()):
+            h[np.isin(no, comuns)] = sai * p.t / 2
         h = h + np.cross(d[no, 3:], h)
         r = recuos[i] + c3.recuar(encontros, i, no, espessuras)
         x = nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
@@ -117,9 +135,10 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)
         borda = ar[idx[cont == 1]]
+        vistas = borda[~np.any([np.isin(no[borda], comuns).all(axis=1) for comuns, _ in dos_tubos.get(i, ())] or [np.zeros(len(borda), bool)], axis=0)]
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
-                           np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
+                           np.concatenate([vistas, vistas + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
         c3.arredondar(saida[-1], i, encontros, g, nos, d)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
@@ -146,7 +165,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
         perto = [int(np.argmin(((nos - c) ** 2).sum(axis=1))) for c in (a, b)]
         perna, lado = s.garganta * 2 ** 0.5 / 1000, np.asarray(s.lado, float) / np.linalg.norm(s.lado)
-        fora = na.normal * (1.0 if na.normal @ (centros[s.de] - a) > 0 else -1.0)
+        # a borda da parede do tubo fica na face da chapa, com a parede dos dois lados dela; as outras vão até o plano médio
+        fora = na.normal * (1.0 if na.normal @ ((a - na.poligonos[0][0]) if abs(na.normal @ (a - na.poligonos[0][0])) > 1e-6 else centros[s.de] - a) > 0 else -1.0)
         base = a - fora * (fora @ (a - na.poligonos[0][0]) - na.t / 2) - a                          # do pé na peça até a face da outra
         o = lado * de.t / 2 + base
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))

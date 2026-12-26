@@ -38,7 +38,7 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
          "bloco_y": "Bloco na direção das mesas", "bloco_h": "Altura do bloco", "embutimento": "Embutimento", "argamassa": "Argamassa", "cortante": "Cortante na base",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
-         "largura_chapa": "Largura da chapa", "ponta": "Do furo à ponta", "folga": "Folga"}
+         "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "ponta": "Do furo à ponta", "folga": "Folga"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples"}
 
 
@@ -442,7 +442,7 @@ class _Ajustador:
             if v.grupo == "Soldas":
                 s, (self.k, campo) = next(x for x in g.soldas if x.nome == v.elemento), soldas[v.elemento]
                 feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo) or \
-                    self._enrijecer(v, motivo, s.na)
+                    self._enrijecer(v, motivo, s.na) or s.na == lt.CHAPA_DE_NO and self._mais_soldado(v, motivo)
             elif v.grupo == "Parafusos":
                 feito = self._furo(v, g, pecas, motivo) if c.titulo.startswith("Pressão de contato") else \
                     self._fila_de_baixo(dos_parafusos, g, motivo) or self._parafuso(motivo)
@@ -454,6 +454,8 @@ class _Ajustador:
             elif v.grupo == "Placa de cisalhamento":
                 feito = self._por("chave_altura", self.p.chave_altura + 20, motivo) if c.titulo == "Cortante no concreto" else \
                     self._chapa("chave_t", motivo, c.aproveitamento)
+            elif c.titulo in (lm.PAREDE_DO_TUBO, lm.SECAO_RASGADA):
+                feito = self._mais_soldado(v, motivo)
             elif v.elemento in pecas:
                 vezes = math.sqrt(c.aproveitamento) if c.titulo == lm.FLAMBAGEM else 1.0
                 self.k, campo = pecas[v.elemento]
@@ -468,6 +470,18 @@ class _Ajustador:
         if not any(self._feitos) or do_bloco:
             return self._sem_saida(do_bloco, r) if do_bloco else self._sem_saida(presos, r)
         return self._construtivas("medida mínima com o que cresceu")
+
+    def _mais_soldado(self, v: lm.Verificacao, motivo: str) -> bool:
+        """O tubo entra mais na chapa: o cordão mais comprido alivia a parede, e o Ct da seção rasgada sobe até perto de 1, sem passar da área líquida."""
+        if "cobre" in self.feitos:
+            return True
+        c, x = v.conferencia, {q.simbolo: q.valor for q in v.conferencia.passos}
+        if c.titulo == lm.SECAO_RASGADA and c.rd / x["Ct"] < c.sd:
+            return False
+        novo = 5.0 * math.ceil(self.p.cobre * max(1.05, c.aproveitamento) / 5 - 1e-9)
+        if novo > 4 * max(1000 * d.barra.secao.h for d in self.p.diagonais) or not self._cabe(replace(self.p, cobre=novo)):
+            return False
+        return self._por("cobre", novo, motivo)
 
     def _furo(self, v: lm.Verificacao, g: lm.Ligacao, pecas: dict[str, tuple[int, str]], motivo: str) -> bool:
         """O contato no furo: cresce a chapa, quando é dela; no perfil, só o diâmetro ajuda."""

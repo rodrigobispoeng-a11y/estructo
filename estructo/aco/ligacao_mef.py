@@ -5,7 +5,7 @@ as pontas das barras presas ou carregadas. `calcular` gera a malha, resolve cada
 conferências da NBR 8800:2024 e os campos para o desenho. Geometria em m, no sistema global; forças em kN; tensões em MPa.
 
 Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053; base sobre concreto, D-3056; rigidez da ligação, D-3230;
-flambagem das chapas, D-3231.
+flambagem das chapas, D-3231; tubo rasgado, D-3520.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import numpy as np
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacoes as lig
 from estructo.aco import rasgamento
 from estructo.aco import rigidez_ligacao as rl
@@ -118,6 +119,18 @@ class Extremo:
 
 
 @dataclass
+class TuboRasgado:
+    """A ponta de um tubo rasgado e soldado na chapa, para o que a malha não confere: a ruptura na seção rasgada, na parede junto da solda e na chapa."""
+    barra: str
+    parede: str                                             # a peça do tubo que a chapa corta
+    na: str                                                 # a chapa
+    chapa: cn.Chapa
+    ponta: cn.Ponta
+    rasgo: float                                            # mm, da ponta do tubo ao fundo do rasgo
+    redondo: bool = False
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -133,6 +146,7 @@ class Ligacao:
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
     raios: dict[str, tuple[float, bool]] = field(default_factory=dict)      # barra → (raio entre alma e mesa, m; se é dobra), só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
+    tubos: list[TuboRasgado] = field(default_factory=list)
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:
@@ -826,9 +840,23 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
+        r += _verificar_tubos(g, c.caso)
         if g.base:
             r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
+
+
+PAREDE_DO_TUBO, SECAO_RASGADA, RASGAMENTO = "Parede do tubo junto da solda", "Seção rasgada do tubo", "Rasgamento da chapa junto do tubo"
+
+
+def _verificar_tubos(g: Ligacao, caso: str) -> list[Verificacao]:
+    """As resistências pela norma da ponta rasgada (D-3520). A tração e a flambagem da chapa e a solda saem da malha."""
+    r = []
+    for q in g.tubos:
+        n = next(x for x in g.extremos if x.barra == q.barra).esforcos[caso][0]
+        onde = {PAREDE_DO_TUBO: ("Perfis", q.parede), SECAO_RASGADA: ("Perfis", q.parede), RASGAMENTO: ("Chapas", q.na)}
+        r += [Verificacao(*onde[x.titulo], caso, x) for x in cn.da_barra(q.chapa, q.ponta, max(n, 0.0), max(-n, 0.0)) if x.titulo in onde and x.sd > 0]
+    return r
 
 
 def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:

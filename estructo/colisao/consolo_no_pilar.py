@@ -151,18 +151,24 @@ def _quais(c: dict, *pecas: str) -> list[int]:
 def _tirantes(c: dict, nome: str, retas: list) -> list[b3.Barra3D]:
     """As barras de um consolo com o tirante entre as `retas` (do pilar e dos tirantes dos outros consolos). Ele anda de lado, com o espaço da
     norma quando há lugar para ele. A altura é a do cálculo, que já desconta a descida do que cruza o de um consolo da face vizinha (D-3627). Sem
-    lugar, a barra fica onde o detalhe a põe, e o aviso de colisão mostra."""
+    lugar para uma, só ela fica onde o detalhe a põe, e o aviso de colisão mostra."""
     barras = _no_lugar(c, nome)
     ys = {n: c["barras"][n][5][0][1] for n in _quais(c, "tirante")}
     meia, pinos = max(map(abs, ys.values()), default=0.0), [barras[n] for n in _quais(c, "pino")]
-    feitos: dict[int, b3.Barra3D] = {}
-    for n, y in ys.items():
-        b, outras = barras[n], [*retas, *feitos.values()]
-        espacos = (espacamento_minimo(b.bitola, False) + PASSO, 0.015, 0.010, 0.005, PASSO)      # o da norma ou o maior que couber
-        q = next((q for livre in espacos if (q := _de_lado(b, c, y, meia, outras, livre, pinos)) is not None), None)
-        if q is None:
-            return barras
-        feitos[n] = q
+    achados: list[dict[int, b3.Barra3D]] = []
+    # na ordem do detalhe; se alguma ficar sem lugar, as de fora primeiro, que têm o canto do estribo
+    for ordem in (list(ys), sorted(ys, key=lambda n: -abs(ys[n]))):
+        feitos: dict[int, b3.Barra3D] = {}
+        for n in ordem:
+            b, outras = barras[n], [*retas, *feitos.values()]
+            espacos = (espacamento_minimo(b.bitola, False) + PASSO, 0.015, 0.010, 0.005, PASSO)      # o da norma ou o maior que couber
+            q = next((q for livre in espacos if (q := _de_lado(b, c, ys[n], meia, outras, livre, pinos)) is not None), None)
+            if q is not None:
+                feitos[n] = q
+        achados.append(feitos)
+        if len(feitos) == len(ys):
+            break
+    feitos = max(achados, key=len)
     return [feitos.get(n, b) for n, b in enumerate(barras)]
 
 
@@ -243,7 +249,11 @@ def _lacos(em_ordem: list, postas: dict[str, list], do_pilar: list, sem_lugar) -
     recuadas = {nome: _recuadas(c, postas[nome]) for c, nome in zip(em_ordem, nomes)}
     # o laço passante cruza as construtivas dos dois consolos opostos, que recuam juntas
     juntas = {nome: [sum(q, []) for q in zip(*(recuadas[x] for x in nomes if dono[x] == nome))] for nome in nomes if dono[nome] == nome}
-    lacos = [_Laco(nome, c, n, postas[nome][n], retas, juntas[dono[nome]]) for c, nome in zip(em_ordem, nomes) for n in _quais(c, "costura")]
+    # e o de um consolo sozinho vai até a face de trás, onde entram as construtivas do que está na face oposta (D-3704)
+    opostas = {nome: [postas[outro][n] for x, outro in zip(em_ordem, nomes) if dono[outro] != dono[nome] and math.cos(x["direcao"] - c["direcao"]) < -0.9998
+                      for n in _quais(x, "construtiva")] for c, nome in zip(em_ordem, nomes)}
+    lacos = [_Laco(nome, c, n, postas[nome][n], [*retas, *opostas[nome]], juntas[dono[nome]])
+             for c, nome in zip(em_ordem, nomes) for n in _quais(c, "costura")]
     lacos.sort(key=lambda x: -round(x.z, 3))
     planta = {(x.b.id, y.b.id): _em_planta(x.b, y.b) for x, y in itertools.combinations(lacos, 2)}
     planta |= {(b, a): v for (a, b), v in planta.items()}

@@ -120,6 +120,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 26/12/2026: D-3702
 - [x] PRE.13k Viga I e T: estribo da mesa com o cobrimento medido na mísula
   Feito em 26/12/2026: D-3703
+- [x] PRE.13l Consolos opostos de medidas diferentes: cada um com o seu tirante, lado a lado no 3D, com aviso quando não cabem
+  (D-3704)
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações

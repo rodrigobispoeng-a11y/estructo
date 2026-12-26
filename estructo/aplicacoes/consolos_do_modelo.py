@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 
 from estructo.concreto import consolo as cc
 from estructo.concreto import pino_consolo as pn
+from estructo.desenho.barra import pino_minimo
 from estructo.geometria import poligonos as pg
 from estructo.modelo import apoios_pre_moldados as ap
 from estructo.modelo import consolos as cs
@@ -368,6 +369,7 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
             _dimensionar(item, dados)
     _juntar_opostos(edificio, saida)
     _cruzar(edificio, saida)
+    _conferir_opostos(edificio, saida)
     return saida
 
 
@@ -477,6 +479,46 @@ def _cruzar(edificio, itens: list[ConsoloCalculado]) -> None:
             else:
                 for q, *_r in juntos:
                     q.motivo = f"o tirante não passa sob os dos consolos vizinhos, nem {DESCE_MAX} cm mais baixo"
+
+
+def _cabem(largura: float, a, b, pino: float) -> bool:
+    """As barras dos dois tirantes, (quantidade, φ em mm), cabem lado a lado na `largura` (m), com o pino (mm) no meio? Entre elas, só a folga da
+    montagem: são as duas ancoragens, que podem ficar encostadas."""
+    pa, pb, q = (NERVURAS * phi / 1000.0 + LIVRE if phi else 0.0 for phi in (a[1], b[1], pino))
+    if not pino:
+        return a[0] * pa + b[0] * pb <= largura + LIVRE
+    lado = (largura - q + LIVRE) / 2                        # de cada lado do pino, com a folga entre ele e a primeira barra já em `q`
+    return any(i * pa + j * pb <= lado and (a[0] - i) * pa + (b[0] - j) * pb <= lado for i in range(a[0] + 1) for j in range(b[0] + 1))
+
+
+def _entre_os_estribos(r: cc.ResultadoConsolo) -> float:
+    """m, a largura livre para as barras do tirante, por dentro dos estribos do consolo e da curva do canto deles."""
+    canto = max(0.0, (pino_minimo(r.phi_transv, "50A", "estribo") - r.phi) / 2000.0)
+    return r.dados.b - 2 * (r.dados.cobrimento + (r.phi_cost + r.phi_transv) / 1000.0 + canto)
+
+
+def _conferir_opostos(edificio, itens: list[ConsoloCalculado]) -> None:
+    """D-3704: os consolos opostos que não dividem o tirante têm cada um o seu, dobrado na face de trás, como na referência. As barras de um
+    passam ao lado das do outro; quando não há largura para as duas, sai um aviso."""
+    from estructo.modelo.pre_moldado import fck_final_da_peca
+    plantas = {p.id: p for p in edificio.pavimentos}
+    pre_moldados = {q.id for q in edificio.pilares if fck_final_da_peca(edificio, q, "Pilar") is not None}
+    postos = [(x, _no_pilar(cs.lugar(edificio, plantas[x.pavimento_id], x.consolo), -float(x.consolo.rebaixo), x.resultado))
+              for x in itens if x.resultado is not None and not x.motivo and x.par is None and x.consolo.hospedeiro_id in pre_moldados]
+    for k, (x, tx) in enumerate(postos):
+        for y, ty in postos[k + 1:]:
+            if (y.pavimento_id, y.consolo.hospedeiro_id) != (x.pavimento_id, x.consolo.hospedeiro_id) or \
+                    sum(p * q for p, q in zip(tx.direcao, ty.direcao)) > -0.9998 or pg.area_comum(tx.faixa, ty.faixa) <= 1e-6:
+                continue
+            rx, ry = x.resultado, y.resultado
+            if abs(tx.eixo - ty.eixo) > (rx if tx.eixo > ty.eixo else ry).lb_tir:       # a dobra do de cima não chega ao de baixo
+                continue
+            pino = max((r.dados.pino.phi for r in (rx, ry) if r.dados.pino is not None), default=0.0)
+            if not _cabem(max(_entre_os_estribos(rx), _entre_os_estribos(ry)), (rx.n, rx.phi), (ry.n, ry.phi), pino):
+                aviso = (f"os tirantes de {x.consolo.nome} e {y.consolo.nome}, em faces opostas do pilar, não cabem lado a lado: iguale as medidas dos "
+                         "dois, para o tirante passar reto, ou alargue-os")
+                x.resultado = replace(rx, avisos=(*rx.avisos, aviso))
+                break
 
 
 def _nome_na_analise(edificio, pav, apoio_id: str) -> str:

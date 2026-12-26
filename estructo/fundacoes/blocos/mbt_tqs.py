@@ -9,7 +9,7 @@ Leitura do BLOCO.LST do TQS V26.8.42 da obra-padrão (B1 a B3: 4 estacas ø30 a 
   próprio (BLOCO.LST: «Fmx: FEq/Estacas»; critério «Considerar Peso Próprio no dimensionamento: SIM»). No Estructo,
   Rmáx = a maior reação do bloco rígido (`reacoes.rigido_6gl`) na combinação ELU, com o peso próprio;
 - tirante por estaca na direção x: Rsx = Rd·cx/z, cx = distância em x do centro da estaca ao ponto a ap/4 do eixo do
-  pilar (ap/3 com três colunas de estacas em x, D-2447; nunca negativa; idem em y com bp/4); o tirante de uma linha de estacas é o maior Rs dela;
+  pilar (ap/3 com três colunas de estacas em x na grade 3 × 2, D-2447 e D-3860; nunca negativa; idem em y com bp/4); o tirante de uma linha de estacas é o maior Rs dela;
 - z = COEFRED·(h − altura da estaca no bloco − x/2), COEFRED 0,90 (`bielas.braco_tqs` com `coef_d`), x pela tensão
   do pilar espraiada a 45° (D-706), sem passar de 0,85 da largura do bloco em cada direção (`largura_no`, D-2446);
 - As = γn·Rs/fyd (o TQS multiplica a armadura por γn = 1,2, D-704).
@@ -33,8 +33,8 @@ pilar, na reta da estaca, am = (menor lado + maior lado)/2 com o maior limitado 
 Rs = Rd·c/(z·√3), igual nos três. Lido em cinco blocos de três pilares diferentes (ver `docs/duvidas/D-3787.md`).
 
 Cinco estacas (D-3861): em pentágono regular, a conta do triângulo com o nó a 0,25·am do eixo e a decomposição da força radial nos dois
-lados, Rs = Rd·c/(z·2·sen 36°); no quadrado com uma estaca no centro, a conta da grade com a FEq repartida só pelas quatro de canto,
-Rd = 1,4·FEq/4.
+lados, Rs = Rd·c/(z·2·sen 36°); no quadrado com uma estaca no centro, a conta da grade, Rd = 1,4·FEq/5 (a central não dá tirante); em malha
+distribuída o TQS multiplica a soma por 1,25 (D-705).
 """
 from __future__ import annotations
 
@@ -122,7 +122,14 @@ def pentagono(bloco: Bloco) -> float | None:
     es = bloco.estacas
     if len(es) != 5 or len(bloco.pilares) != 1 or any(abs(e.inclinacao) > 1e-9 for e in es) or _fora_do_centro(bloco) > TOL_CENTRO:
         return None
-    cx, cy = _centro_das_estacas(bloco)
+    return lado_do_pentagono(es)
+
+
+def lado_do_pentagono(es) -> float | None:
+    """O lado (m) do pentágono regular formado por cinco estacas; None se não formam um."""
+    if len(es) != 5:
+        return None
+    cx, cy = sum(e.x for e in es) / 5.0, sum(e.y for e in es) / 5.0
     if min(math.dist((e.x, e.y), (cx, cy)) for e in es) <= TOL_LADOS:                  # uma no centro: não é polígono
         return None
     volta = sorted(es, key=lambda e: math.atan2(e.y - cy, e.x - cx))
@@ -186,8 +193,7 @@ def _lados_do_pilar(p) -> tuple[float, float]:
 
 def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d: float,
              largura_no: float = 0.0) -> dict[tuple[str, float], float]:
-    """{("x", y) ou ("y", x): As (cm²)} de uma combinação ELU (`carga` com o peso próprio), sem a envoltória. No quadrado com estaca
-    central, a FEq (5·Rmáx) vai toda às quatro de canto (D-3861)."""
+    """{("x", y) ou ("y", x): As (cm²)} de uma combinação ELU (`carga` com o peso próprio), sem a envoltória."""
     from estructo.fundacoes.blocos.bielas import braco_tqs, recuo_no_tqs
     from estructo.fundacoes.blocos.calculo import com_gama_n
     from estructo.fundacoes.blocos.reacoes import rigido_6gl
@@ -195,8 +201,6 @@ def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d:
     rmax = max(reais.values())
     if rmax <= 0:
         return {}
-    if quadrado_com_centro(bloco.estacas):
-        rmax *= 5.0 / 4.0
     excentrico = _fora_do_centro(bloco) > TOL_CENTRO
     real = bloco.pilares[0].contorno()
     if excentrico:                                                      # D-3122

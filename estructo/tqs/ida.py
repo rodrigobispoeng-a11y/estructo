@@ -44,7 +44,7 @@ from typing import Any
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
-from estructo.fundacoes.blocos.mbt_tqs import quadrado_com_centro
+from estructo.fundacoes.blocos.mbt_tqs import lado_do_pentagono, quadrado_com_centro
 from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
                                         carga_linear_da_viga, tem_desnivel_por_trecho)
@@ -1010,7 +1010,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             sx = sy = min(math.hypot(q.x - p.x, q.y - p.y) for i, p in enumerate(ests) for q in ests[i + 1:])
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
                           f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
-                          "confira as posições (D-1117)")
+                          + ("com cinco estacas ele é o pentágono: refaça o arranjo lá (D-3862)" if len(ests) == 5 and lado_do_pentagono(ests) is None
+                             else "confira as posições (D-1117)"))
         face = _face(ests, list(b.contorno))
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "

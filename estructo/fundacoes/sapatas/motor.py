@@ -90,7 +90,7 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`).
     `flexao_tqs` (D-2366, critérios `sapatas_s1_recua_colar` e `sapatas_flexao_pressao_bruta`): (a S1 do CEB-70
     recua o colar da sapata trapezoidal para dentro do pilar, a flexão usa a pressão bruta sem descontar o peso
-    próprio); as demais posições são as de `processamento.escolhas_tqs` (a última, o γn do DIMSAP.LST do TQS)."""
+    próprio); as demais posições são as de `processamento.escolhas_tqs` (a oitava, o γn do DIMSAP.LST do TQS; a nona, a associada pelo pilar envolvente, D-3863)."""
     from estructo.fundacoes.sapatas import cargas as sc
     from estructo.fundacoes.sapatas import calculo as sk
     from estructo.modelo import sapatas as sm

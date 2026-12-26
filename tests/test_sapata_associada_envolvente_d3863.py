@@ -84,3 +84,40 @@ def test_criterio_ligado_por_padrao():
     from estructo.fundacoes.sapatas import processamento as psp
     assert POR_CHAVE["sapatas_associada_envolvente_tqs"].padrao is True
     assert psp.escolhas_tqs(SimpleNamespace(criterios=()), SimpleNamespace(id="E", norma="NBR 6118:2023"))[8] is True
+
+
+def test_balanco_curto_fica_nos_cortes():
+    """Maior balanço além do pilar envolvente < h/2: a S1 sai do domínio e a direção fica como sem o critério."""
+    for balanco in (0.35, 0.25, 0.05):
+        p = _projeto("C50", vao=3.90 - 0.40 - 2 * balanco, associada_envolvente=True)
+        com, _ = _malhas(p)
+        sem, _ = _malhas(_projeto("C50", vao=3.90 - 0.40 - 2 * balanco))
+        # o d de x acompanha a bitola de y, que muda com o critério: por isso 1 %
+        assert com["inferior_x"]["req"] == pytest.approx(sem["inferior_x"]["req"], rel=0.01)
+        assert "Md,mín" not in com["inferior_x"]["nota"]
+
+
+def test_pilares_desalinhados_e_momentos_nas_duas_direcoes():
+    """Desalinhados em y com 0,2 m de balanço: x pelo envolvente, y pelos cortes; My e Mx entram na pressão da S1."""
+    def desalinhada(**opcoes):
+        p = _projeto("C50", vao=1.50, **opcoes)
+        for c, y in zip(p["columns"], (-0.8, 0.8)):
+            c["y"] = y
+        return p
+    com, _ = _malhas(desalinhada(associada_envolvente=True))
+    sem, _ = _malhas(desalinhada())
+    assert com["inferior_y"]["req"] <= sem["inferior_y"]["req"] * 1.001
+    p = _projeto("C50", associada_envolvente=True)
+    for ac in p["actions"]:
+        ac.update(Mx=100.0, My=100.0)
+    base, _ = _malhas(_projeto("C50", associada_envolvente=True))
+    com, _ = _malhas(p)
+    assert com["inferior_x"]["Md"] > base["inferior_x"]["Md"]
+
+
+def test_a_memoria_diz_de_onde_vem_a_minima():
+    def texto(p):
+        r = next(r for r in an.analyze(copy.deepcopy(p))["results"] if r["nature"] == "De cálculo")
+        return str(r["checks"])
+    assert "D-3863" in texto(_projeto("C50", associada_envolvente=True))
+    assert "D-3863" not in texto(_projeto("C50"))

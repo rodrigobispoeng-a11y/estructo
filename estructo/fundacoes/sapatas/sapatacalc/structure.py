@@ -481,7 +481,8 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             cx = [p.caixa for p in pilares]
             caixa = (min(c[0] for c in cx), max(c[1] for c in cx), min(c[2] for c in cx), max(c[3] for c in cx))
             for eixo in (0, 1):
-                if (B, L)[eixo]-(caixa[2*eixo+1]-caixa[2*eixo]) > 1e-6:
+                # só com o maior balanço ≥ h/2, o domínio da S1: com menos, o d reduzido a 1,5c não serve ao braço do pilar envolvente
+                if max((B, L)[eixo]/2-caixa[2*eixo+1], caixa[2*eixo]+(B, L)[eixo]/2) >= h/2:
                     envolve[eixo] = _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, dl[eixo])
         # cortes em toda a largura nas duas direções: na longitudinal, momento positivo e negativo;
         # na transversal, o negativo entre linhas de pilares (reação do solo entre eles, tração no
@@ -639,6 +640,8 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             flex_ok = False
             flex_motivos.append(f'{face} em {"xy"[eixo]}: espaçamento livre abaixo do mínimo (aumente Ø ou h)')
     det['armaduras'] = {f'{face}_{"xy"[eixo]}': _publico(a) for (face, eixo), a in arm.items()}
+    env_min = (' e '.join('xy'[e] for e in sorted(envolve)) if modelo != 'placa' and not isolada and f.get('associada_envolvente')
+               and f.get('minima_md_min_fck') else '')
     fonte_flex = rules.FONTES['flexao']+'; '+rules.FONTES['rho_min']+'; '+(
         rules.FONTES['wood_armer'] if modelo == 'placa' else rules.FONTES['ceb70'] if isolada else rules.FONTES['faixa'])
     ex, ix = 'xy'[mat.externa], 'yx'[mat.externa]
@@ -646,10 +649,13 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
               f"sobre elas, d_{ix} = d_{ex} − Ø = {dl[1-mat.externa]:.4f} m (punção com o d médio {d:.4f} m).")
     rho_txt = (' As,mín: a do Md,mín = 0,8·W0·fctk,sup da seção S1, com piso de 0,15 % da área (17.3.5.2.1; D-3688).'
                if isolada and modelo != 'placa' and f.get('minima_md_min_fck') else
+               f' As,mín embaixo em {env_min}: a do Md,mín = 0,8·W0·fctk,sup da seção S1 do pilar que envolve todos, com piso de 0,15 % da área '
+               '(17.3.5.2.1; D-3863); no resto, a taxa ρmín sobre a seção.'
+               if env_min else
                ' ρmín: Tabela 17.3.' if rules.tabela_17_3_aplicavel(mat.fyk, mat.gamma_c, mat.gamma_s) else
                f' ρmín = {rules.rho_min_material(mat.fck, mat.fyk, mat.gamma_c, mat.gamma_s)*100:.3f} % pelo Md,mín = '
                '0,8·W0·fctk,sup (17.3.5.2.1): fyk, γc ou γs fora do domínio da Tabela 17.3.')
-    nota_min = ' As,mín sobre b·h na largura toda (divergências: 0,67·ρmín da Tabela 19.1 e 0,0018·b·h do ACI; E12).'
+    nota_min = '' if env_min else ' As,mín sobre b·h na largura toda (divergências: 0,67·ρmín da Tabela 19.1 e 0,0018·b·h do ACI; E12).'
     if flex_nv:
         checks.append(check('Flexão e armaduras', NAO_VERIFICADO, '; '.join(flex_nv)+'.'+nota_d+rho_txt+nota_min, fonte_flex))
     else:

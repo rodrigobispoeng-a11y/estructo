@@ -130,14 +130,17 @@ class ParametrosBlocos:
             casos = tuple(n for n, liga in ((3, self.mbt_triangular), (5, self.mbt_cinco)) if liga >= 0.5)
             a_s = mb.tirante_poligonal(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no, casos)
             return nec if a_s is None else mb.nos_lados(bloco, nec, a_s)
-        if len(bloco.pilares) > 1 or len(bloco.estacas) == 5:            # D-3786 e D-3861: a treliça com cada pilar no lugar fica como piso
+        centro = mb.quadrado_com_centro(bloco.estacas)
+        if len(bloco.pilares) > 1 or centro:                             # D-3786 e D-3861: a treliça, com as posições reais, fica como piso
             fx = mb.com_piso(fx, nec.faixas)
         # D-2446: a malha uniforme que substitui as faixas que não cabem (D-2077) não fica abaixo do MBT
-        soma = {d: sum(f.as_cm2 for f in fx if f.direcao == d) for d in ("x", "y")}
+        # D-3861: fora da grade a malha é a armação do bloco e leva o multiplicador da D-705, como no TQS
+        fator = self.mult_malha if centro else 1.0
+        soma = {d: fator * sum(f.as_cm2 for f in fx if f.direcao == d) for d in ("x", "y")}
         nec = replace(nec, faixas=fx, as_uniforme_x=max(nec.as_uniforme_x, soma["x"]),
                       as_uniforme_y=max(nec.as_uniforme_y, soma["y"]), avisos=tuple(nec.avisos) + (
             "tirantes principais pelo MBT do TQS: a mesma reação em todas as estacas (n·Rmáx com o peso próprio), "
-            "Rs = Rd·c/z com o nó a ap/4 (ap/3 com três colunas) do eixo do pilar (D-2365, D-2447)",))
+            "Rs = Rd·c/z com o nó a ap/4 (ap/3 na grade 3 × 2) do eixo do pilar (D-2365, D-2447, D-3860)",))
         return mb.igualar_quadrado(bloco, nec, self.quadrado_tolerancia)
 
     def ancoragem(self) -> dict:

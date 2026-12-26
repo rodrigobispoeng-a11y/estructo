@@ -189,7 +189,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-3861 (26/12/2026, BLOCO.LST do TQS, seis blocos de cinco estacas): pentágono e quadrado com uma estaca no centro
     DefinicaoCriterio("blocos_mbt_cinco_estacas", "Blocos: MBT do TQS com cinco estacas, em pentágono ou em quadrado com uma no centro "
                       "(1 sim, 0 não)", "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
-                      "BLOCO.LST do TQS: Rs = Rd·c/(z·2·sen 36°) no pentágono e FEq/4 por canto no quadrado; D-3861", _B_ESC, _BLOCOS),
+                      "BLOCO.LST do TQS: Rs = Rd·c/(z·2·sen 36°) no pentágono e a conta da grade no quadrado; D-3861", _B_ESC, _BLOCOS),
     # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
     DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
                       "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",

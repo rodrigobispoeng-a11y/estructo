@@ -40,7 +40,7 @@ SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é 
 SO_FORMA = "ASTM A572 Gr. 50"    # o aço não conta para saber se as peças cabem
 VARIAVEL = "{}: com altura variável, daqui só se dimensionam o joelho e a cumeeira"
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
-TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.VIGA: (lt.CHAPA_SIMPLES,),
+TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.ASSENTO), lgp.ALMA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.ASSENTO), lgp.VIGA: (lt.CHAPA_SIMPLES,),
                lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS), lgp.JOELHO: (lt.JOELHO,), lgp.CUMEEIRA: (lt.CUMEEIRA,)}
 
 

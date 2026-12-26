@@ -79,8 +79,8 @@ def _lugares_de(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> list[lp.Lugar]:
 
 
 def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
-    """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta."""
-    return bool(lp.opostas(_lugares_de(leitura, x)))
+    """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta. O assento se calcula de um lado só."""
+    return x.entrada["tipo"] in lt.DOS_DOIS_LADOS and bool(lp.opostas(_lugares_de(leitura, x)))
 
 
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
@@ -97,7 +97,8 @@ def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
-def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None) -> tuple[dict[str, tuple], dict[str, tuple]]:
+def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None,
+           tipo: str = lt.TOPO) -> tuple[dict[str, tuple], dict[str, tuple]]:
     """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do apoio; vazios quando falta o esforço de algum
     lugar ou não há esforço que dimensione. `barra`: a principal da entrada. `lado` e `outra`: de cada lugar e a viga do lado 1, com detalhes diferentes."""
     demandas = [leitura.demanda(x) for x in lugares]
@@ -110,7 +111,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
     if outra is None:
-        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
+        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in (lp.opostas(lugares) if tipo in lt.DOS_DOIS_LADOS else ())]
         return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma) if pares else (lp.casos_de_calculo(por_nome, rd), {})
     pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
     return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
@@ -151,16 +152,16 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         p.casos = {"": SEM_CARGA}
         p = lt.sugerir_outra(p, gd.barra("Viga", dif.perfis[1], aco(dif.perfis[1])), dif.desniveis[1])
     principal, da_outra = (pilar if x.no == lgp.BASE else viga), p.outra and {"perfil": p.outra.viga.secao.nome, "aco": p.outra.viga.aco.nome}
-    p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra)
+    p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra, tipo)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     if not p.casos:
         p.casos = {"ELU 1": (-300.0, 0.0, -30.0, 0.0, 60.0, 0.0) if x.no == lgp.BASE else (-20.0, 0.0, 0.0, 0.0, -60.0, 0.0) if x.no == lgp.CUMEEIRA else
-                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo == lt.CHAPA_SIMPLES else 60.0, 0.0)}
+                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo in (lt.CHAPA_SIMPLES, lt.ASSENTO) else 60.0, 0.0)}
     outro = outro or {c: SEM_CARGA for c in p.casos}                           # a de exemplo vai sem carga: o momento dela aliviaria o painel
     if dif is not None:
         p.outra = replace(p.outra, casos=outro, vao=vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]]))
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
-    if dif is None and lp.opostas(lugares):
+    if dif is None and tipo in lt.DOS_DOIS_LADOS and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
     return entrada, origem
 
@@ -252,7 +253,7 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
 def _casos_da(leitura: Leitura, x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> tuple[dict, dict]:
     """Os de `lugares`, com as barras e os lados de `x`."""
     lado = {tuple(q.pecas): q.lado for q in x.lugares} if x.dois_detalhes else None
-    return _casos(leitura, lugares, x.entrada["pilar" if x.no == lgp.BASE else "viga"], lado, x.entrada["outra"]["viga"] if lado else None)
+    return _casos(leitura, lugares, x.entrada["pilar" if x.no == lgp.BASE else "viga"], lado, x.entrada["outra"]["viga"] if lado else None, x.entrada["tipo"])
 
 
 def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple, int], tinha: bool) -> None:

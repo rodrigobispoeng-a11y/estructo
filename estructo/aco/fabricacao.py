@@ -30,6 +30,7 @@ PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
 PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo"
 LIGACOES = (PELA_VINCULACAO, SIMPLES, TOPO)
 BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"       # prefixos das chapas
+CANTONEIRA = "Cantoneira de ligação"        # MET.28d: a função do pedaço de perfil das ligações
 EM_TRELICA = (cj.TESOURA, cj.PILAR)
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
@@ -1097,6 +1098,7 @@ class _Montador:
             self.montar_pilares()
         self.prontos = [x for x in self.prontos if x.elemento_id not in self.cobertos]
         self.montar_barras()
+        self.prontos += [_pedaco_de_perfil(c) for c in self.e.chapas_metalicas if c.perfil in pf.catalogo()]
         trechos: Counter = Counter()
         for k, x in enumerate(self.prontos):
             trechos[x.elemento_id] += 1
@@ -1109,9 +1111,13 @@ class _Montador:
         self.num.reservar(mf.PECA, (g[0] for g in self.grupos))
         formas = [(x, nu.assinatura(x.forma)) for x in (*self.prontos, *self.trelicas)]
         dos_soldados = [(x, nu.assinatura(x.chave)) for x in self.soldadas.soldados]
-        self.num.preparar(mf.PECA, [(forma, funcao(x), x.onde, x) for x, forma in (*formas, *dos_soldados)])
+        cantoneiras = [(p, nu.assinatura(p.solta.forma)) for p in self.soldadas.cantoneiras()]
+        self.num.preparar(mf.PECA, [*((forma, funcao(x), x.onde, x) for x, forma in (*formas, *dos_soldados)),
+                                    *((forma, CANTONEIRA, p.dono, p.solta) for p, forma in cantoneiras)])
         for alvo, elemento in ((f.pilares, PILAR), (f.vigas, VIGA), (f.barras, BARRA), (f.trelicas, TRELICA)):
             alvo += self._marcar([x for x in formas if x[0].elemento == elemento])
+        for p, forma in cantoneiras:
+            p.marca = self.num.marca(mf.PECA, forma, self.num.prefixo(mf.PECA, CANTONEIRA))
         ordem = {p: k for k, p in enumerate((BASE, DE_TOPO, DE_LIGACAO, ENRIJECEDOR, ARRUELA))}
         for m, pecas in (*((m, m.pecas) for m in (*f.pilares, *f.vigas)), (None, self.soldadas.absorvidos)):
             for x in pecas:
@@ -1241,6 +1247,12 @@ class _Montador:
 
 
 CHUMBADOR = "ASTM A36"
+
+
+def _pedaco_de_perfil(c) -> Conjunto:
+    """A cantoneira de ligação lançada no modelo (`pecas_soldadas.ChapaMetalica.perfil`), como barra."""
+    return Conjunto(BARRA, c.id, c.nome, c.perfil, c.aco, 0.0, c.espessura, funcao=CANTONEIRA,
+                    origem=(tuple(1000 * x for x in c.ponto(0.0, 0.0, c.faixa[0])), c.normal, c.u, c.v))
 
 
 def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:

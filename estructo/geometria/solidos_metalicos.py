@@ -35,7 +35,7 @@ def das_vigas(edificio, somente=None, inteiras: bool = False) -> dict[str, list[
         pedidas = [v for v in pav.vigas if _tem_secao(v) and (somente is None or v.id in somente)]
         if pedidas:
             if pilares is None:
-                pilares = [s for p in edificio.pilares for s in solidos_do_pilar(edificio, p)]
+                pilares = _pilares(edificio, ligadas)
             saida.update(das_vigas_do_pavimento(edificio, pav, pedidas, pilares, ligadas))
     return saida
 
@@ -45,7 +45,7 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
     from estructo.geometria.solidos_pecas import _na_repeticao
     from estructo.modelo import pavimento_tipo as pt
     if pilares is None:
-        pilares = [s for p in edificio.pilares for s in solidos_do_pilar(edificio, p)]
+        pilares = _pilares(edificio, ligadas or {})
     por_id = {v.id: v for v in pav.vigas}
     prontas: dict[tuple, list[Prisma]] = {}                  # as repetições iguais têm as mesmas barras, noutra cota
     saida: dict[str, list[Prisma]] = {}
@@ -65,6 +65,20 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
             if chave not in prontas:
                 prontas[chave] = _barras(v, pav.id, apoios, das_ligacoes)
             saida.setdefault(viga.id, []).extend(_na_repeticao(p, inst.indice, nivel) for p in prontas[chave])
+    return saida
+
+
+def _pilares(edificio, ligadas) -> list[Prisma]:
+    """Os que param a viga. O que acaba numa tampa embaixo dela, por ligação, não para (MET.14k3)."""
+    saida = []
+    for p in edificio.pilares:
+        dele = solidos_do_pilar(edificio, p)
+        x = ligadas.get(p.id)
+        if x is not None and x.cortes and dele:
+            antes, depois = faixas_do_pilar(x.cortes, max(q.z1 for q in dele))[1]
+            if depois < antes - pg.TOL:
+                dele = do_pilar(edificio, p, dele, ligadas)
+        saida += dele
     return saida
 
 

@@ -93,7 +93,8 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         grupos[CONJUNTOS if varias and not uma_so else INDIVIDUAIS].append(item)
     por_forma: dict[object, list[str]] = {}
     for c in edificio.chapas_metalicas if f.avulsas else ():
-        por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
+        if not c.perfil:
+            por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
     for c, n in f.avulsas.items():
         donos = [i for i in por_forma.get(c, []) if not _tem_conjunto(edificio, i)]
         grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", ps.SIMPLES, n, c.peso, tuple(donos),

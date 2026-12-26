@@ -6,6 +6,7 @@ A ligação pronta se copia para outras peças, solta ou como escrava da que foi
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -23,12 +24,17 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
 
+# na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
+CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.VIGA_SOLDADA: "Soldada", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas",
+          lgm.EMENDA_TOPO: "Emenda de topo"}
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
-            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
+            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.ASSENTO: "ligacao_assento", lgm.SOBRE: "ligacao_sobre",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
+        lgm.ASSENTO: "Escolha a viga e o pilar. A viga pode chegar de nível ou, no console e na chapa grossa, inclinada.",
+        lgm.SOBRE: "Escolha a viga e o que está embaixo dela: o pilar, que passa a acabar numa tampa, ou outra viga. Duas vigas que se encontram no apoio entram juntas.",
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
@@ -221,6 +227,17 @@ class PainelLigacao(mc.PainelMacro):
         self.avisos.setVisible(bool(self.avisos.text()))
 
 
+def _linhas(c) -> list[tuple]:
+    """As da peça na prévia: o contorno da chapa ou, no pedaço de cantoneira, as duas pontas e as arestas entre elas."""
+    seguinte = [*c.contorno[1:], c.contorno[0]]
+    if not c.perfil:
+        return [(c.ponto(*a), c.ponto(*b)) for a, b in zip(c.contorno, seguinte)]
+    pontas, anterior = (-c.espessura / 2000, c.espessura / 2000), [c.contorno[-1], *c.contorno[:-1]]
+    vira = lambda a, p, b: abs(math.remainder(math.atan2(b[1] - p[1], b[0] - p[0]) - math.atan2(p[1] - a[1], p[0] - a[0]), math.tau)) > 0.75  # noqa: E731 — não o raio
+    return [(c.ponto(*a, z), c.ponto(*b, z)) for z in pontas for a, b in zip(c.contorno, seguinte)] + \
+           [tuple(c.ponto(*p, z) for z in pontas) for a, p, b in zip(anterior, c.contorno, seguinte) if vira(a, p, b)]
+
+
 class ModoLigacoes:
     """A parte da janela da vista de trabalho que cria e muda as ligações, no plano e no 3D."""
 
@@ -229,7 +246,7 @@ class ModoLigacoes:
         barra.setMovable(False)
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for tipo in lgm.TIPOS:
-            acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), tipo, self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
+            acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
             self.acoes[tipo] = acao
@@ -397,7 +414,7 @@ class ModoLigacoes:
             feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
-                previa = [(c.ponto(*a), c.ponto(*b)) for c in prontas if isinstance(c, ps.ChapaMetalica) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
+                previa = [linha for c in prontas if isinstance(c, ps.ChapaMetalica) for linha in _linhas(c)]
             texto = _resumo(feito) if todas == 1 else f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if self.ligacao is not None and len(ligacoes) > 1:                      # MET.29e: a mestre leva as escravas
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."

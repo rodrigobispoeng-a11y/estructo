@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
@@ -42,7 +43,7 @@ class LigacaoVinculada(QObject):
         self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
         self._em_calculo: dict | None = None
         for i in reversed(range(c.tipo.count())):
-            if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no]:
+            if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no] or x.dois_detalhes and c.tipo.itemData(i) not in lt.DOS_DOIS_LADOS:
                 c.tipo.blockSignals(True)
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)

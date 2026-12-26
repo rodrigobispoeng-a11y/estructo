@@ -524,3 +524,26 @@ def test_varias_de_uma_vez_e_troca_de_ferramenta(tela):
 def test_o_comando_so_aparece_no_edificio_metalico():
     from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
     assert "metalica.ligacoes" in SO_NO_METALICO
+
+
+@pytest.mark.parametrize("valores, giro", [({"recorte_cima": 50.0, "recorte_baixo": 0.0}, 0.0), ({"recorte_cima": 0.0, "recorte_baixo": 50.0}, math.pi),
+                                           ({"do_topo": 30.0}, 0.0)])
+def test_ligacao_do_u_espelhada_se_refaz_com_as_mesmas_medidas(g, valores, giro):
+    """O recorte de cima e o «do topo» contam da altura da seção: o espelho não pode levá-los para a mesa de baixo quando a ligação se refaz."""
+    b = bm.BarraMetalica("B9", inicio=(4.0, 0.0, 3.9), fim=(4.0, 5.0, 3.9), perfil="U 200 × 75 × 4,75", angulo=giro)
+    g.e.barras_metalicas.append(b)
+    [x] = [x for x in fazer(g, lgm.SIMPLES, b, g.v1, **valores)]
+
+    def lido():
+        from estructo.geometria.pecas_de_aco import prismas
+        x = g.e.ligacoes_metalicas[0]
+        q, = prismas(g.e, {x.recortes[0][0]}, inteiras=True)
+        furos = sorted(round(p[2], 4) for q in g.e.parafusos_metalicos for p in q.lugares)
+        return furos, [round(float((r[1][2] + r[2][2]) / 2 + (r[3] + r[4]) / 2 * q.R[2, 2]), 4) for r in x.recortes]
+    antes = lido()
+    tudo = [*(b.id for b in g.e.barras_metalicas), *(q.id for q in g.e.pilares), *(v.id for v in g.mez.vigas), x.id]
+    g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    assert lido() == antes
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.alterar(g.e, b.id, perfil="U 200 × 75 × 3,00")))
+    furos, recortes = lido()
+    assert furos == pytest.approx(antes[0], abs=0.003) and recortes == pytest.approx(antes[1], abs=0.003) and not g.e.ligacoes_metalicas[0].problema

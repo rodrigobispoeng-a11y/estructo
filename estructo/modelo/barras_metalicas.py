@@ -209,6 +209,18 @@ def posicao_de(b: BarraMetalica) -> tuple:
     return () if valores == tuple(POSICAO.values()) else valores
 
 
+def posicao_no_sentido(b: BarraMetalica, outra: BarraMetalica) -> dict:
+    """Os campos da posição de `b` para valerem em `outra`, que pode ser paralela em sentido contrário: a direita vira esquerda e o começo, fim."""
+    p = {c: getattr(b, c) for c in POSICAO}
+    if sum((f - i) * (g - h) for i, f, h, g in zip(b.inicio, b.fim, outra.inicio, outra.fim)) >= -0.9 * b.comprimento * outra.comprimento:
+        return p
+    p["ponta_inicio"], p["ponta_fim"] = p["ponta_fim"], p["ponta_inicio"]
+    antes, agora = (quadro_da_posicao(x.inicio, x.fim, x.angulo)[0] for x in (b, outra))
+    if sum(u * v for u, v in zip(antes, agora)) < 0:
+        p["pos_plano"], p["desloc_lateral"] = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(p["pos_plano"], p["pos_plano"]), -p["desloc_lateral"] + 0.0
+    return p
+
+
 def _manter_lugar(b: BarraMetalica, d) -> None:
     """Acha de novo a posição da barra de prumo que girou em planta, com o perfil a `d` da linha; das equivalentes, a de menor deslocamento."""
     direita, cima, quartos = quadro_da_posicao(b.inicio, b.fim, b.angulo)
@@ -300,13 +312,21 @@ def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
 
 
 def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> None:
-    """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
+    """`ponto`: (x, y) → (x, y). A cota fica; no espelho a seção também se reflete, e o U e a cantoneira viram para o outro lado (D-4241)."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes, d = eixos_locais(b.inicio, b.fim, b.angulo)[1], deslocamento(b)
     p0 = ponto((0.0, 0.0))
+    q = ponto(d[:2])
+    d = (q[0] - p0[0], q[1] - p0[1], d[2])
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        b.angulo = -b.angulo
+        giro = _giro_do_espelho(b, vertical)
+        if giro is None:
+            b.inicio, b.fim = b.fim, b.inicio
+            b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+            b.ponta_inicio, b.ponta_fim = b.ponta_fim, b.ponta_inicio
+        else:
+            b.angulo = giro - b.angulo
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
     if vertical:                                        # a referência da vertical é fixa: o giro leva a seção junto
@@ -314,6 +334,22 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
-        if any(d):
-            q = ponto(d[:2])
-            _manter_lugar(b, (q[0] - p0[0], q[1] - p0[1], 0.0))
+        b.angulo += giro if espelho else 0.0
+    b.angulo = math.remainder(b.angulo, 2 * math.pi)
+    if math.dist(deslocamento(b), d) > 1e-9:
+        _manter_lugar(b, d)
+
+
+def _giro_do_espelho(b: BarraMetalica, vertical: bool) -> float | None:
+    """O giro (rad) a somar para a barra espelhada ter a seção refletida; zero na simétrica e None quando é a troca das pontas que a reflete.
+
+    O reflexo troca os lados da seção e deixa em cima o que estava em cima: na barra vista da outra ponta é o que acontece, e as medidas das
+    ligações, contadas de cima, continuam valendo. A vertical não troca o pé pelo topo, nem a longarina da escada, que a macro lê do pé."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(b.perfil)
+    forma = p.forma if p is not None else ""
+    if vertical:
+        return {"2L": math.pi, "L": -math.pi / 2}.get(forma, 0.0)
+    if forma in ("U", "Ue", "L"):
+        return {"L": math.pi / 2}.get(forma, math.pi) if b.funcao == "Longarina de escada" else None
+    return 0.0

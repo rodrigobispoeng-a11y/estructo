@@ -23,7 +23,8 @@ COMUNS = {"Viga": ("perfil", "engaste_inicio", "engaste_fim", "fixidez_inicio", 
           "BarraMetalica": ("perfil", "funcao", "angulo", *DA_POSICAO_DO_PERFIL, "articulada_inicio", "articulada_fim", "so_tracao")}
 
 # mudam sozinhas quando a peça gira, espelha ou inverte o sentido: com a posição mudada na mesma ação, não passam às que ficaram paradas
-DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo", *DA_POSICAO_DO_PERFIL}
+DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "articulada_inicio", "articulada_fim", "angulo",
+              *DA_POSICAO_DO_PERFIL}
 
 
 def pecas(edificio):

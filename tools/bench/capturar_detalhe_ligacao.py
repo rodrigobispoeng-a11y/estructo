@@ -1,10 +1,11 @@
 """MET.13b: o detalhe da ligação metálica de cada tipo, com medidas sugeridas, em DXF e em PNG com as cores da folha. Não calcula: serve para ver o desenho.
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
-«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
+«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
 `CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k);
-com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
+com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
+com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
 from __future__ import annotations
 
@@ -40,7 +41,10 @@ ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 
 APOIOS = {f"{t}_{a}": (t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t not in (lt.TRELICA, lt.ASSENTO, lt.SOBRE)}       # MET.14f
-UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA)}
+UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA),
+            "trelica_tc": ("TC 73,00 × 3,75", 1, lt.MESA), "trelica_tr": ("TR 100 × 50 × 3,00", 1, lt.MESA),              # MET.29l
+            "trelica_no_tq": ("TC 48,30 × 3,00", 1, lt.MESA), "trelica_no_tc": ('L 2" × 3/16"', 2, lt.MESA)}
+EM_TUBO = {"trelica_no_tq": "TQ 100 × 4,75", "trelica_no_tc": "TC 114,30 × 6,30"}                                 # MET.29m
 PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": po.INCLINADO, "misula": po.SOLDADA, "diagonal": 9.5, "enrijecedor_viga": 8.0}),
             "joelho_nervura": (lt.JOELHO, {"nervura": 8.0}), "joelho_deitada": (lt.JOELHO, {"chapa": po.HORIZONTAL}),
             "joelho_diagonal": (lt.JOELHO, {"chapa": po.DIAGONAL, "misula": po.NENHUMA}), "joelho_soldado": (lt.JOELHO, {"parafusada": False, "misula": po.NENHUMA}),
@@ -48,13 +52,18 @@ PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": p
             "cumeeira_quebrada": (lt.CUMEEIRA, {"angulo": 20.0, "angulo_outro": 0.0, "misula": po.NENHUMA})}
 
 VARIAVEIS = {"joelho": {}, "deitada": {"chapa": po.HORIZONTAL}, "diagonal": {"chapa": po.DIAGONAL}, "misula": {"misula": po.SOLDADA}, "cumeeira": None, "base": None}     # AS.4e
+FORA_DO_PORTICO = {"topo": (lt.TOPO, lt.ALMA, None), "simples": (lt.CHAPA_SIMPLES, lt.ALMA, None), "viga": (lt.CHAPA_SIMPLES, lt.VIGA, None),
+                   "emenda": (lt.EMENDA_TOPO, "", None), "pico": (lt.EMENDA_TOPO, "", -0.05), "talas": (lt.EMENDA_TALAS, "", None)}     # AS.4j: (tipo, apoio, abertura do outro lado)
+VARIAVEIS |= dict.fromkeys(FORA_DO_PORTICO)
 
 
 MESAS = {"mesas_parafusadas": (ms.PARAFUSADAS, False, 0), "mesas_soldadas": (ms.SOLDADAS, False, 2), "mesas_diretas": (ms.DIRETAS, False, 1), "mesas_tampa": (ms.SOLDADAS, True, 1),
          "mesas_tampa_parafusadas": (ms.PARAFUSADAS, True, 0)}       # MET.14i: como, com a tampa do pilar e quantos reforços da alma
 
 CONTRAVENTOS = {"contra_simples": (lt.CHAPA_SIMPLES, lt.MESA), "contra_topo": (lt.TOPO, lt.MESA), "contra_redonda": (lt.CHAPA_SIMPLES, lt.MESA), "contra_alma": (lt.CHAPA_SIMPLES, lt.ALMA),
-                "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO)}       # MET.14j
+                "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO),
+                "contorno": (lt.CONTORNO, lt.MESA), "contorno_alma": (lt.CONTORNO, lt.ALMA), "contra_base_dois": (lt.BASE, lt.MESA), "contra_simples_dois": (lt.CHAPA_SIMPLES, lt.MESA),
+                "contra_alma_dois": (lt.CHAPA_SIMPLES, lt.ALMA), "contra_topo_duas": (lt.TOPO, lt.MESA)}       # MET.14j e MET.14j2
 
 
 ASSENTOS = {"assento_cantoneira": (lt.MESA, {}), "assento_soldada": (lt.MESA, {"soldada": True, "trava": ass.SOLDADA}), "assento_alma": (lt.ALMA, {}),
@@ -81,8 +90,21 @@ def contravento(qual: str) -> lt.Parametros:
         p = cv.sugerir(lt.Parametros(tipo=tipo), [barra("D1", 45), barra("D2", -45)], onde)
         p.casos = {"ELU 1": (80.0, -60.0)}
         return p
+    if tipo == lt.CONTORNO:
+        segunda = lt.Barra("Segunda viga", se.secao("W 250 × 32,7" if onde == lt.ALMA else VIGA.secao.nome), ACO)
+        p = cv.sugerir(lt.Parametros(tipo=tipo, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=segunda)), [redonda("D1", 45) if onde == lt.ALMA else barra("D1", 40)], onde=onde)
+        p.casos = {"ELU 1": (30.0 if onde == lt.ALMA else 80.0,)}
+        return p
+    if qual.endswith(("_dois", "_duas")) and tipo != lt.BASE:                                       # do outro lado, uma diagonal só
+        p = contravento(qual[:-5])
+        d, antes = p.diagonais, p
+        p = lt.sugerir_outra(p, None if qual.endswith("_dois") else lt.Barra("Viga", se.secao("W 250 × 32,7"), ACO))
+        p.contra, p.diagonais = antes.contra, d
+        p.outra = cv.sugerir(p.outra, [barra("D1", 40 if tipo == lt.TOPO else 50)], onde=onde)
+        p.outra.casos = {"ELU 1": (0.0, 0.0, -45.0, 0.0, 0.0, 0.0, 70.0)}
+        return p
     p = lt.sugerir(tipo, None if tipo == lt.BASE else VIGA, PILAR, **({"apoio": onde} if tipo != lt.BASE else {}))
-    p = cv.sugerir(p, [redonda("D1", 40), redonda("D2", -40)] if qual == "contra_redonda" else [barra("D1", 50)] if tipo == lt.BASE or um else [barra("D1", 45), barra("D2", -40)], onde=onde)
+    p = cv.sugerir(p, [redonda("D1", 40), redonda("D2", -40)] if qual == "contra_redonda" else [barra("D1", 50), barra("D2", 125)] if qual == "contra_base_dois" else [barra("D1", 50)] if tipo == lt.BASE or um else [barra("D1", 45), barra("D2", -40)], onde=onde)
     p.casos = {"ELU 1": ((-300.0, 0.0, 0.0, 0.0, 0.0, 0.0) if tipo == lt.BASE else (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)) + ((30.0, 25.0) if qual == "contra_redonda" else (80.0, -60.0))[:len(p.diagonais)]}
     return p
 
@@ -90,6 +112,11 @@ def contravento(qual: str) -> lt.Parametros:
 def variavel(qual: str) -> lt.Parametros:
     barra = lambda nome, perfil, ponta=1: lt.barra_do_perfil(nome, perfil, ACO, ponta, 6.0)  # noqa: E731
     pilar = "IV 300/800 × 200 × 8 × 12,5"
+    if qual in FORA_DO_PORTICO:
+        t, apoio, cone_outro = FORA_DO_PORTICO[qual]
+        onde = barra("Viga de apoio", "IV 700/900 × 250 × 8 × 12,5") if apoio == lt.VIGA else lt.Barra("Pilar", se.secao("W 610 × 174,0"), ACO)
+        p = lt.sugerir(t, lt.barra_do_perfil("Viga", "IV 400/800 × 200 × 8 × 12,5", ACO, 1, 8.0), onde if apoio else None, apoio=apoio or lt.MESA, cone_outro=cone_outro)
+        return replace(p, casos={"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0 if t == lt.CHAPA_SIMPLES else 60.0, 0.0)})
     if qual == "base":
         p = lt.sugerir(lt.BASE, None, barra("Pilar", pilar, 0))
     elif qual == "cumeeira":
@@ -105,6 +132,11 @@ def parametros(tipo: str) -> lt.Parametros:
         return contravento(tipo)
     if tipo in ASSENTOS:
         return assento(tipo)
+    if tipo.endswith("_soldadas") and tipo not in MESAS:                      # MET.28e: cantoneiras soldadas nas duas abas
+        p = parametros(tipo[:-9])
+        for q in filter(None, (p, p.outra)):
+            q.solda_na_viga = q.solda_no_apoio = True
+        return p
     if tipo.startswith("variavel_"):
         return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro
@@ -135,9 +167,13 @@ def parametros(tipo: str) -> lt.Parametros:
         p = lt.sugerir(t, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), ACO) if apoio == lt.VIGA else PILAR, apoio=apoio)
         p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}
         return p
+    if tipo == "simples_u":                                 # MET.29i: viga U na alma de outra viga
+        p = lt.sugerir(lt.CHAPA_SIMPLES, lt.Barra("Viga", se.secao('U 8" × 17,10'), ACO), lt.Barra("Viga de apoio", se.secao("W 310 × 38,7"), ACO), apoio=lt.VIGA)
+        p.casos = {"ELU 1": (0.0, 0.0, -15.0, 0.0, 0.0, 0.0)}
+        return p
     if tipo in UMA_PECA:
         perfil, pecas, apoio = UMA_PECA[tipo]
-        p = lt.sugerir(lt.TRELICA, None, PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
+        p = lt.sugerir(lt.TRELICA, None, lt.Barra("Pilar", se.secao(EM_TUBO[tipo]), ACO) if tipo in EM_TUBO else PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
         p.casos = {"ELU 1": (30.0, -30.0)}
         return p
     if tipo.startswith(lt.TRELICA):
@@ -156,7 +192,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

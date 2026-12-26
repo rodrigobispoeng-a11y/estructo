@@ -358,6 +358,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+    daqui = {id(p) for p in barras}
+    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
     return _documento(f, nome, MONTAGEM, ordem)

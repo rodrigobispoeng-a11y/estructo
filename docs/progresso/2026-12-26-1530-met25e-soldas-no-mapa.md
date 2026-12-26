@@ -9,3 +9,5 @@
 Testes: `tests/test_mapa_aproveitamento_r12.py`. Capturas: `tools/bench/capturar_met25e.py`.
 
 AGUARDA VALIDAÇÃO: ok visual do critério «Soldas» no 3D.
+
+VALIDADO por Eng. Rodrigo em 26/12/2026.

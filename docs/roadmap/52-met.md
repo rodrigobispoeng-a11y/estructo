@@ -157,7 +157,17 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25g Chapa de reforço e enrijecedor diagonal na alma do pilar (NBR 8800, 5.7.7.2 e 5.7.7.3; D-3419) e resistência do próprio enrijecedor (5.7.9.1 a 5.7.9.4; D-3920). Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
-- [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)
+- [x] MET.22b Chapas de nó da treliça e pontas dos contraventamentos, com o comprimento de corte e o nome dos nós (D-3400 e D-3401)
+- [x] MET.22b2 Nó do meio do treliçado em K, cruzamento do X com calço e parafuso, e contraventamento em tubo com nome e solda de obra (D-3401 e D-3402)
+- [x] MET.22b4 Chapa de nó do contraventamento mais curta, com o nó no eixo da viga, e verificada: Whitmore, flambagem e soldas, com aviso na Central (D-3403 e D-3404)
+- [x] MET.22b5 Chapa de nó do contraventamento em tubo no pé do pilar, soldada também na chapa de base e livre dos chumbadores (D-3405)
+- [x] MET.22b6 Pé maior na chapa de nó soldada numa borda só, e força mínima de 45 kN nas chapas de nó (D-3406)
+- [x] MET.22b7 Dois tubos que se cruzam no mesmo plano: um inteiro e rasgado, o outro emendado pela chapa, com verificação (D-3407)
+- [x] MET.22b8 Emenda do X de tubos fora do plano, com os dois comprimidos ao mesmo tempo (D-3408)
+- [x] MET.22b9 Tubo com a parede no corte e as medidas dos rasgos na folha dos conjuntos
+- [x] MET.22b10 Rasgos dos tubos no 3D, no IFC e no CNC (D-3750)
+- [x] MET.22b11 Chapas de nó do contraventamento menores: ponto de trabalho junto da viga, solda e folgas menores, medidas de 5 em 5 mm e o pilar com a excentricidade (D-3751 e D-3752)
+- [ ] MET.22b3 Suporte de terça nas pranchas (D-3162)
 - [x] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)

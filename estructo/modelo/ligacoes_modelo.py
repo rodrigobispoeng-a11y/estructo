@@ -69,6 +69,7 @@ class LigacaoMetalica:
     cortes: list = field(default_factory=list)               # [(peça, A, B, n)]: o perfil não existe de A a B; n, a normal do corte em A
     recortes: list = field(default_factory=list)             # [(peça, A, B, v0, v1)]: de A a B, sem a seção entre v0 e v1 (m, do centro)
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]: a barra encostada na face da chapa
+    rasgos: list = field(default_factory=list)               # [(tubo, A, B, n, largura)]: um por parede, de A a B na face de fora; n, a normal da chapa; mm
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
@@ -228,6 +229,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _chapa(9.5), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR), grupo=CHAPA),
         _mm("largura", "Largura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Ao longo do perfil que recebe a chapa."),
         _mm("altura", "Altura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Para fora dele."),
+        _mm("medidas", "Medidas em múltiplos de", None, 1.0, 25.0, se=(("forma", (JUSTA,)),), ajuda="Os cantos da chapa vão para fora até a medida redonda. Vazio: exatas."),
         _mm("margem", "Da barra à borda da chapa", 15.0, 0.0, 500.0), _mm("folga", "Folga entre as peças", 15.0, 0.0, 200.0),
         Parametro("lado", "Posição das barras", AUTOMATICO, opcoes=(AUTOMATICO, FRENTE, ATRAS), grupo=CHAPA,
                   ajuda="Automático encosta a aba ou a alma da barra na face da chapa. O tubo fica no eixo dela, rasgado."),
@@ -305,6 +307,7 @@ class NoPerfil:
     cortes: list = field(default_factory=list)               # [(A, B, n)]
     recortes: list = field(default_factory=list)             # [(A, B, v0, v1)]
     desvios: dict = field(default_factory=dict)              # ponta → vetor
+    rasgos: list = field(default_factory=list)               # [(A, B, n, largura em mm)] do tubo (MET.22b10)
 
 
 def dos_perfis(edificio) -> dict[str, NoPerfil]:
@@ -317,7 +320,18 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
             saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d
+        for i, *rasgo in x.rasgos:
+            saida.setdefault(i, NoPerfil()).rasgos.append(tuple(rasgo))
     return saida
+
+
+def sem_os_rasgos(edificio, x: LigacaoMetalica) -> list[str]:
+    """Os tubos que esta ligação solda na chapa de nó sem dizer o rasgo deles: a de um arquivo de antes da MET.22b10, que ainda não se refez."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if x.tipo != NO or not x.criadas or x.parametros.get("prender") != SOLDADA:
+        return []
+    cortadas, com = {i for i, *_c in x.cortes}, {i for i, *_r in x.rasgos}
+    return [b.id for b in edificio.barras_metalicas if b.id in cortadas - com and b.perfil in catalogo() and catalogo()[b.perfil].forma in ("TR", "TC")]
 
 
 # --- consultas ----------------------------------------------------------------------------------------------------------
@@ -476,7 +490,7 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
                 t, k, o = antigas[i]
                 apagados.append(cm.Entrada(i, t, "", k, o))
         x.criadas = novas
-        x.cortes, x.recortes, x.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+        x.cortes, x.recortes, x.desvios, x.rasgos = map(list, (feito.cortes, feito.recortes, feito.desvios, feito.rasgos) if feito is not None else ([],) * 4)
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -604,6 +618,7 @@ def _nos_pontos(x: LigacaoMetalica, ponto, vetor) -> None:
     x.cortes = [(i, ponto(a), ponto(b), vetor(n)) for i, a, b, n in x.cortes]
     x.recortes = [(i, ponto(a), ponto(b), v0, v1) for i, a, b, v0, v1 in x.recortes]
     x.desvios = [(i, k, vetor(d)) for i, k, d in x.desvios]
+    x.rasgos = [(i, ponto(a), ponto(b), vetor(n), largura) for i, a, b, n, largura in x.rasgos]
 
 
 def transladar(x: LigacaoMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
@@ -623,7 +638,7 @@ def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la
-    for campo in ("cortes", "recortes", "desvios"):
+    for campo in ("cortes", "recortes", "desvios", "rasgos"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])
 
 
@@ -632,7 +647,7 @@ def _em_tuplas(v):
 
 
 def construir_ligacao(dados: dict, construir) -> LigacaoMetalica:
-    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios") if isinstance(dados.get(k), list)}}
+    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios", "rasgos") if isinstance(dados.get(k), list)}}
     return construir(LigacaoMetalica, dados, "ligação")
 
 

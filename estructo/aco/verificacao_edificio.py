@@ -108,13 +108,14 @@ class PerfilVerificado:
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    chapas: list[PerfilVerificado] = field(default_factory=list)         # MET.22b4: as de nó dos contraventamentos
     soldas: list = field(default_factory=list)       # MET.25c: `aplicacoes.soldas_do_modelo.SoldaVerificada`, das lançadas no modelo
     paineis: list = field(default_factory=list)      # MET.25f: `aplicacoes.alma_do_pilar.Painel`, da alma do pilar entre as mesas das vigas
 
     @property
     def pendente(self) -> bool:
-        """Há perfil, solda ou alma de pilar que não atende ou ficou sem verificação."""
-        return bool(self.reprovados or self.sem_verificacao) or any(s.pendente for s in (*self.soldas, *self.paineis))
+        """Há perfil, solda, alma de pilar ou chapa de nó que não atende ou ficou sem verificação."""
+        return bool(self.reprovados or self.sem_verificacao) or any(s.pendente for s in (*self.soldas, *self.paineis)) or any(not c.ok for c in getattr(self, "chapas", ()))
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -1207,6 +1208,7 @@ class Verificador:
     def __init__(self, projeto, edificio, portico, checar=None):
         """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
         self.snap, self.resultados = snap, resultados = portico[0], portico[1]
+        self._projeto, self._edificio = projeto, edificio
         self.checar = checar or (lambda: None)
         self._v = lambda chave: cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
         um = next(iter(resultados.values()))
@@ -1265,6 +1267,15 @@ class Verificador:
             self._fatores_locais[i, ordem[de_qual[n]]] = f
         self._raras_locais = [replace(c, nome=f"{c.nome}{LOCAL}", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
+
+    def alturas(self, k: int) -> tuple[float, float]:
+        """m, os níveis do começo e do fim da peça."""
+        bs, xyz = self.pecas[k].barras, self._juncoes.xyz
+        return xyz[bs[0].no_i][2], xyz[bs[-1].no_j][2]
+
+    def eixos_da_secao(self, k: int) -> np.ndarray:
+        """O y e o z locais da peça, no edifício: em torno deles giram o My e o Mz de `_esforcos`."""
+        return np.array(self._juncoes.eixos[self.pecas[k].barras[0].id][1:], float)
 
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
@@ -1563,8 +1574,14 @@ class Verificador:
                                 avisos=tuple(notas))
 
     def resultado(self) -> ResultadoMetalicas:
+        from estructo.aco import verificacao_chapas_de_no as vc
+        chapas, faltam = vc.verificar(self, self._projeto, self._edificio)
+        avisos = [*self.avisos]
+        if faltam:
+            avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
+                          f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], avisos, chapas)
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

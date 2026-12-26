@@ -1,0 +1,10 @@
+## 26/12/2026 — MET.22b a MET.22b11: chapas de nó dos contraventamentos juntas com a main
+
+- Junta a pilha das chapas de nó (MET.22b, 22b2, 22b4 a 22b10) e as chapas menores (MET.22b11), aprovadas pelo Eng. Rodrigo até 26/12, com a main até a MET.25g. O nó de treliça
+  (MET.29h a 29o) não vem junto: segue nos PRs dele. Só `geometria/medidas_redondas.py` (MET.29o) está aqui, igual ao de lá, porque as chapas em múltiplos de 5 mm a usam.
+- **Marcas fixas (AS.2):** a chapa de nó típica não está no modelo e nasce em cada montagem; a marca dela agora fica presa ao lugar (`Tipicos.onde`), e não muda quando a chapa muda
+  de forma. Teste em `test_marcas_fixas_as2b.py`.
+- **Central de avisos:** a chapa de nó que não atende passa de MET-04 para MET-08; MET-04 a MET-07 ficaram com as soldas e a alma do pilar.
+- Testes da main que contavam peças do galpão-exemplo sem chapa de nó foram refeitos: os quatro pilares de canto e as tesouras com contraventamento têm peças próprias, e os nós típicos
+  passam de 3 para 10.
+- **Pendências:** quem juntar o nó de treliça resolve `chapa_de_no.py` e `ligacoes_metalicas.py`; a solução já está no ramo `claude/juncao-no-de-trelica-e-chapas-de-no-2`.

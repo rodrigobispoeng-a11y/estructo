@@ -178,14 +178,13 @@ def no_mesmo_lugar(edificio, conjunto, face: fc.Face) -> list[str]:
 def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[tuple[str, str]]]:
     """(as cargas, [(id da macro, o que não chegou a apoio nenhum)]). Com elas, as das terças junto dos vãos da cobertura (AS.9d)."""
     from estructo.unidades import formatar_numero as num
-    cargas, falhas = [], []
+    cargas, falhas, todas = [], [], []
     for c, v, faces in horizontais(edificio, falhas):
+        todas += faces
         if not v["leva_carga"]:
-            cargas += [x for face in faces for x in _das_bordas(edificio, face, falhas)]
             continue
         q = por_area(v, gama)
         for face in faces:
-            cargas += _das_bordas(edificio, face, falhas)
             falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
             for f in faixas(face):
                 junto_do_vao = f.apoios and (f.s0 > 1e-6 or f.s1 < float(face.s[-1]) - 1e-6)                     # AS.9s: sobrou um apoio só entre o vão e a borda
@@ -200,16 +199,26 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
                     de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
                     fator = f.largura / (ate - de)
                     cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))
-    return cargas + ac.cargas_nas_tercas(edificio, falhas), falhas
+    return cargas + _das_bordas(edificio, todas, falhas) + ac.cargas_nas_tercas(edificio, falhas), falhas
 
 
-def _das_bordas(edificio, face, falhas: list) -> list[CargaDeApoio]:
-    """AS.9u5 (D-4043): a parede e o guarda-corpo em volta dos vãos da face."""
+def _das_bordas(edificio, faces, falhas: list) -> list[CargaDeApoio]:
+    """AS.9u5 (D-4043): a parede e o guarda-corpo em volta dos vãos do piso. O vão que duas áreas no mesmo lugar recortam conta uma vez só, na que tem o requadro."""
+    from estructo.modelo import aberturas_piso as ap
+    por_vao: dict = {}
+    for face in faces:
+        for x in face.domos:
+            if bv.tem(x.v):
+                por_vao.setdefault((x.id, x.nome), []).append((not x.abre, *bv.no_piso(edificio, face, x)))
     saida = []
-    for x in face.domos:
-        cargas, faltam = bv.no_piso(edificio, face, x)
+    for (dele, _nome), achadas in por_vao.items():
+        _sem_requadro, cargas, faltam = min(achadas, key=lambda q: (len(q[2]), q[0]))
         saida += cargas
-        falhas += [(x.id, texto) for texto in faltam]
+        falhas += [(dele, texto) for texto in faltam]
+    for c in edificio.conjuntos_metalicos:
+        if c.tipo == cj.VAZAR and bv.tem(c.parametros) and len(c.pontos) == 4:
+            nomes = [n for _r, n, _p in ap.cantos(c) if (c.id, n) not in por_vao]
+            falhas += [(c.id, f"{', '.join(nomes)} não vale mais.{bv.fora_da_conta(c.parametros)}")] if nomes else []
     return saida
 
 

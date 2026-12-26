@@ -50,13 +50,13 @@ def altura_ate_o_piso_de_cima(edificio, cota: float) -> float | None:
     return min(acima) - cota if acima else None
 
 
-def das_bordas(edificio, v: dict, onde: dict[str, str], cota: float, nome: str) -> list[Borda]:
-    """As bordas com alguma coisa em cima; `ConjuntoInvalido` se falta a altura da parede."""
+def das_bordas(v: dict, onde: dict[str, str], nome: str, ate_o_de_cima=None) -> list[Borda]:
+    """As bordas com alguma coisa em cima; `ConjuntoInvalido` se falta a altura da parede. `ate_o_de_cima`: dá a altura que o zero quer dizer, só no piso."""
     saida, altura = [], 0.0
     if any(v[k] == cj.PAREDE for k in cj.BORDAS):
-        altura = v["parede_altura"] or altura_ate_o_piso_de_cima(edificio, cota)
+        altura = v["parede_altura"] or (ate_o_de_cima() if ate_o_de_cima else None)
         if not altura:
-            raise cj.ConjuntoInvalido(f"{nome}: não há piso acima para dar a altura da parede da borda; digite a altura")
+            raise cj.ConjuntoInvalido(f"{nome}: {'não há piso acima para dar a altura da parede da borda' if ate_o_de_cima else 'falta a altura da parede da borda'}; digite a altura")
     for k in cj.BORDAS:
         if v[k] == cj.PAREDE:
             peso = v["parede_peso"] if v["parede"] == cj.OUTRA_PAREDE else next(a.peso for a in ALVENARIAS if a.descricao == v["parede"])
@@ -67,12 +67,17 @@ def das_bordas(edificio, v: dict, onde: dict[str, str], cota: float, nome: str) 
 
 
 def descricao(b: Borda, v: dict) -> tuple[str, str]:
-    """(o que é, quanto pesa)."""
+    """(o que é, quanto pesa, na unidade da tela)."""
+    from estructo.unidades import formatar_grandeza
     from estructo.unidades import formatar_numero as num
+
+    def por_metro(q: float) -> str:
+        return formatar_grandeza(q, "forca_por_comprimento", 2, com_unidade=True)
     if b.que == cj.PAREDE:
-        tipo = "parede" if v["parede"] == cj.OUTRA_PAREDE else f"parede de {v['parede'][0].lower()}{v['parede'][1:]}"
-        return f"{tipo} com {num(b.altura, 2)} m de altura", f"{num(b.permanente, 2)} kN/m"
-    return "guarda-corpo", f"{num(b.permanente, 2)} kN/m de peso e {num(b.variavel, 2)} kN/m de uso"
+        tipo = f"{v['parede'][0].lower()}{v['parede'][1:]}"
+        tipo = "parede" if v["parede"] == cj.OUTRA_PAREDE else tipo if tipo.startswith(("parapeito", "caixilho")) else f"parede de {tipo}"
+        return f"{tipo} com {num(b.altura, 2)} m de altura", por_metro(b.permanente)
+    return "guarda-corpo", f"{por_metro(b.permanente)} de peso e {por_metro(b.variavel)} de uso"
 
 
 def texto(bordas: list[Borda], v: dict) -> str:
@@ -102,7 +107,7 @@ def notas_do_piso(edificio, face) -> list[str]:
 
 
 def notas_da_cobertura(edificio, vaos) -> list[str]:
-    return [nota(x, _ou_nada(da_cobertura, edificio, x), na_cobertura(edificio, x)[0]) for x in vaos if _ou_nada(da_cobertura, edificio, x)]
+    return [nota(x, _ou_nada(da_cobertura, x), na_cobertura(edificio, x)[0]) for x in vaos if _ou_nada(da_cobertura, x)]
 
 
 def _ou_nada(ler, *args) -> list[Borda]:
@@ -152,7 +157,7 @@ def no_piso(edificio, face, x) -> tuple[list, list[str]]:
 
 
 def do_piso(edificio, face, x) -> list[Borda]:
-    return das_bordas(edificio, x.v, dict(x.lados), face.no_espaco(0.0, 0.0, -face.afastamento)[2], x.nome)
+    return das_bordas(x.v, dict(x.lados), x.nome, lambda: altura_ate_o_piso_de_cima(edificio, face.no_espaco(0.0, 0.0, -face.afastamento)[2]))
 
 
 def _na_peca(face, x, b: Borda) -> list:
@@ -219,24 +224,31 @@ def partes(apoios: list[float], de: float, ate: float) -> list[float]:
 
 
 # --- na cobertura ---------------------------------------------------------------------------------------------------
-def da_cobertura(edificio, x) -> list[Borda]:
-    return das_bordas(edificio, x.v, dict(x.lados), x.ponto(x.t0, x.s0)[2], x.nome)
+def da_cobertura(x) -> list[Borda]:
+    return das_bordas(x.v, dict(x.lados), x.nome)
 
 
 def na_cobertura(edificio, x) -> tuple[list, list[str]]:
-    """(as cargas das bordas do vão `x`, o que não chegou a peça nenhuma). A borda na inclinação é medida nela, por metro em planta."""
+    """(as cargas das bordas do vão `x`, o que não chegou a peça nenhuma). A borda na inclinação é medida nela, por metro em planta.
+    O barrote começa na terça e a travessa no pórtico: o vão que passa uns centímetros deles põe a carga do lado inteiro no trecho que a peça tem."""
     if not tem(x.v):
         return [], []
     try:
-        bordas = da_cobertura(edificio, x)
+        bordas = da_cobertura(x)
     except cj.ConjuntoInvalido as erro:
         return [], [f"{erro}. A carga dela não entra na análise"]
     cargas, faltam = [], []
     for b in bordas:
-        de, ate = (x.t0, x.t1) if b.onde[0] == "s" else (x.s0, x.s1)
-        novas = [_carga(x.nome, a, a.t0, a.t1, b, 1.0 if b.onde[0] == "s" else x.inclinado) for a in _pecas(edificio, x, b.onde)]
-        cargas += novas
-        if sum(c.x1 - c.x0 for c in novas) < ate - de - NA_LINHA:
+        pecas = _pecas(edificio, x, b.onde)
+        if b.onde[0] == "s":
+            lado, de, ate = x.t1 - x.t0, max(x.t0, x.a0), min(x.t1, x.a1)
+        else:
+            lado, de, ate = x.s1 - x.s0, max(x.s0, x.abaixo["s"]), min(x.s1, x.acima["s"])
+        coberto = sum(a.t1 - a.t0 for a in pecas)
+        inteiro = coberto >= ate - de - NA_LINHA
+        fator = lado / (coberto if inteiro else ate - de) * (1.0 if b.onde[0] == "s" else x.inclinado)
+        cargas += [_carga(x.nome, a, a.t0, a.t1, b, fator) for a in pecas]
+        if not inteiro:
             faltam.append(f"{x.nome}: a {'parede' if b.que == cj.PAREDE else 'carga do guarda-corpo'} da borda não tem peça embaixo em todo o comprimento; o que falta não entra na análise")
     return cargas, list(dict.fromkeys(faltam))
 
@@ -265,6 +277,23 @@ def _pecas(edificio, x, onde: str) -> list:
     for _h, de, ate, a in sorted(achadas, key=lambda q: q[:3]):          # de cima para baixo: o banzo superior antes do inferior
         if all(min(ate, y.t1) - max(de, y.t0) <= 1e-3 for y in saida):
             saida.append(a)
+    return saida
+
+
+def fora_da_conta(v: dict) -> str:
+    """O que se perde na abertura que não vale mais."""
+    return " A parede ou o guarda-corpo da borda dela também não entra na análise." if tem(v) else ""
+
+
+def em_dobro(edificio, aberturas) -> list[str]:
+    """A parede escolhida na macro e, na barra do mesmo vão, uma carga digitada à mão. A travessa da cobertura já nasce com a carga da telha."""
+    por_id, saida = {b.id: b for b in edificio.barras_metalicas}, []
+    for c in aberturas:
+        if not tem(c.parametros):
+            continue
+        nomes = [b.nome for b in (por_id.get(i) for i in c.barras.values()) if b is not None and (b.carga_permanente or b.carga_variavel) and (c.tipo == cj.VAZAR or b.funcao == bm.BARROTE)]
+        if nomes:
+            saida.append(f"{c.nome}: {', '.join(nomes)} {'têm' if len(nomes) > 1 else 'tem'} carga digitada além da parede ou do guarda-corpo da borda. Confira se não é a mesma, contada duas vezes.")
     return saida
 
 

@@ -369,17 +369,6 @@ def avisos_da_face(face, da_obra) -> list[str]:
     return saida + bv.avisos((x.nome, x.v, x.abre) for x in face.domos)
 
 
-def em_dobro(edificio, aberturas) -> list[str]:
-    """AS.9u5: a parede escolhida na macro e, na barra do mesmo vão, uma carga digitada à mão."""
-    por_id = {b.id: b for b in edificio.barras_metalicas}
-    saida = []
-    for c in aberturas:
-        nomes = [b.nome for b in (por_id.get(i) for i in c.barras.values()) if b is not None and (b.carga_permanente or b.carga_variavel)]
-        if nomes and bv.tem(c.parametros):
-            saida.append(f"{c.nome}: {', '.join(nomes)} {'têm' if len(nomes) > 1 else 'tem'} carga digitada além da parede ou do guarda-corpo da borda. Confira se não é a mesma, contada duas vezes.")
-    return saida
-
-
 def avisos(edificio) -> list[str]:
     """As aberturas que não valem mais, porque mudou a área ou a estrutura em volta, e os requadros fora do lugar."""
     aberturas = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.VAZAR]
@@ -404,6 +393,6 @@ def avisos(edificio) -> list[str]:
         faltam = [n for _r, n, _p in cantos(c) if n not in achados] if len(c.pontos) == 4 else [c.nome]
         if c.id in falhas or faltam:
             saida.append(f"{c.nome} não vale mais: {falhas.get(c.id, 'não há steel deck nem painel nesse lugar')}. O vão não é recortado na laje nem descontado da carga. "
-                         "Mude ou apague a abertura.")
-    saida += [texto for _nomes, texto in entre_areas(areas)] + em_dobro(edificio, aberturas)
+                         "Mude ou apague a abertura." + bv.fora_da_conta(c.parametros))
+    saida += [texto for _nomes, texto in entre_areas(areas)] + bv.em_dobro(edificio, aberturas)
     return list(dict.fromkeys(saida))

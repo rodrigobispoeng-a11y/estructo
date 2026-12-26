@@ -558,7 +558,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         edificio = copy.copy(self.edificio)
         edificio.conjuntos_metalicos = [*(c for c in edificio.conjuntos_metalicos if c.id != conjunto.id), conjunto]
         vaos = [x for x in ac.do_edificio(edificio) if x.id == conjunto.id]
-        return [t for x in vaos for t in bv.tracos(ac.cantos(x), x.v)], "\n" + bv.texto(bv.da_cobertura(edificio, vaos[0]), vaos[0].v) if vaos else ""
+        return [t for x in vaos for t in bv.tracos(ac.cantos(x), x.v)], "\n" + bv.texto(bv.da_cobertura(vaos[0]), vaos[0].v) if vaos else ""
 
     def _atualizar_previa(self) -> None:
         """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""

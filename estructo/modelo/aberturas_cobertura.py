@@ -179,7 +179,7 @@ def sem_lugar(edificio) -> list[str]:
     """As aberturas que já não cabem onde foram lançadas, porque mudou a estrutura em volta."""
     falhas: dict[str, str] = {}
     achados = {x.id for x in do_edificio(edificio, falhas)}
-    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura."
+    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura." + bv.fora_da_conta(c.parametros)
             for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR and c.id not in achados]
 
 
@@ -202,7 +202,11 @@ def cargas_nas_tercas(edificio, falhas: list | None = None) -> list:
     from estructo.modelo.fechamentos import Apoio
     saida, por_id = [], {b.id: b for b in edificio.barras_metalicas}
     macros = {c.id: c for c in edificio.conjuntos_metalicos}
-    for x in do_edificio(edificio):
+    vaos = do_edificio(edificio)
+    if falhas is not None:
+        falhas += [(c.id, f"{c.nome} não vale mais.{bv.fora_da_conta(c.parametros)}") for c in edificio.conjuntos_metalicos
+                   if c.tipo == cj.ABRIR and bv.tem(c.parametros) and all(x.id != c.id for x in vaos)]
+    for x in vaos:
         das_bordas, sem_peca = bv.na_cobertura(edificio, x)
         saida += das_bordas
         if falhas is not None:
@@ -253,6 +257,8 @@ def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
         vaos = das_tercas([c], macro, barras, pilares)
         da_terca = cj.conferir(cj.TERCAS, macro.parametros)
         for r, x in enumerate(vaos, 1):
+            if bv.tem(x.v):
+                bv.da_cobertura(x)                           # recusa a parede sem altura
             achou, prefixo = True, f"{r}|" if v["quantidade"] > 1 else ""
             normal = cj._normal_da_agua((x.ponto(0.0, 0.0), x.ponto(0.0, 1.0)), x.n)  # noqa: SLF001
             iguais = v["pecas"] == cj.IGUAIS
@@ -294,4 +300,4 @@ def avisos(edificio, vaos=None) -> list[str]:
                  and all(abs(x.local(p)[2]) <= 0.30 for p in (b.inicio, b.fim)) and x.passa(b.inicio, b.fim)]
         if nomes:
             saida.append(f"{x.nome}: {', '.join(nomes[:8])} {'passam' if len(nomes) > 1 else 'passa'} pelo vão da cobertura. Mude a abertura ou o contraventamento.")
-    return saida
+    return saida + bv.em_dobro(edificio, [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR])

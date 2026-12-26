@@ -174,7 +174,7 @@ def _na_borda(altura: float, ajuda: str) -> tuple[Parametro, ...]:
             Parametro("guarda_peso", "Peso do guarda-corpo", 0.30, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
                       ajuda="Por metro de borda. De vidro ou de alvenaria pesa mais: confira."),
             Parametro("guarda_uso", "Carga de uso na borda", 2.0, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
-                      ajuda="2 kN/m é a da NBR 6120:2019 para a borda de terraços com guarda-corpo. A força horizontal no corrimão não entra."))
+                      ajuda="0,2 tf/m (2 kN/m) é a da NBR 6120:2019 para a borda de terraços com guarda-corpo. A força horizontal no corrimão não entra."))
 
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {

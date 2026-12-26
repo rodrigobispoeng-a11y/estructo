@@ -80,7 +80,7 @@ def test_a_altura_vem_do_piso_de_cima():
     _por(e, cj.AREA, _cantos(0.0, 12.0, 0.0, 5.0, H - 3.0), normal=(0.0, 0.0, 1.0), laje=0.15)
     a = _por(e, cj.VAZAR, _cantos(2.0, 4.0, 1.5, 3.5, H - 3.0), normal=(0.0, 0.0, 1.0), borda_baixo=cj.PAREDE)
     assert _da_borda(e) == {_das(e, a)["B1"].nome: [(2.0, 4.0, 8.1, 0.0)]}
-    assert "3,00 m de altura embaixo (8,10 kN/m)" in ap.resumo(e, a)
+    assert "3,00 m de altura embaixo (0,83 tf/m)" in ap.resumo(e, a)
     antes = assinaturas(e)
     e.pavimentos[-1].cota = H + 0.5                          # sobe a cobertura: a parede cresce e o processamento fica velho
     if next(i.cota for i in e.instancias() if i.pavimento_id == e.pavimentos[-1].id) != H:
@@ -173,6 +173,30 @@ def test_avisa_da_carga_digitada_que_pode_ser_a_mesma():
     assert any("contada duas vezes" in x for x in ap.avisos(e))
 
 
+def test_duas_areas_no_mesmo_vao_contam_a_parede_uma_vez():
+    """8 m de parede de 1 m: 8 × 2,7 kN, também com o contrapiso noutra área por cima."""
+    from tests.test_laje_steel_deck_as9f import _deck
+    _p, e, _c, (a,) = _piso(GRANDE, **VOLTA, parede_altura=1.0)
+    _deck(e, leva_carga=False)
+    assert _soma(e) == pytest.approx((8 * 2.7, 0.0)) and len(_da_borda(e)) == 4
+
+
+def test_o_vao_que_deixou_de_valer_diz_que_a_parede_saiu():
+    _p, e, _c, (a,) = _piso(GRANDE, **VOLTA, parede_altura=1.0)
+    e.conjuntos_metalicos = [c for c in e.conjuntos_metalicos if c.tipo != cj.AREA]
+    _p, f, _t, c = _com_vao(VAO, **VOLTA)
+    c.pontos = [(x, y + 2.0, z) for x, y, z in c.pontos]     # o pórtico de y = 10 passa pelo meio
+    for obra, macro, avisos in ((e, a, ap.avisos(e)), (f, c, ac.avisos(f))):
+        assert _da_borda(obra) == {} and any("também não entra na análise" in x for x in avisos)
+        assert [i for i, texto in csd.do_edificio(obra)[1] if "também não entra na análise" in texto] == [macro.id]
+
+
+def test_o_nome_do_parapeito_e_do_caixilho():
+    b = bv.Borda("borda_baixo", "s0", cj.PAREDE, 3.4, 0.0, 1.0)
+    assert [bv.descricao(b, {"parede": x})[0].split(" com ")[0] for x in ("Parapeito, bloco de concreto 19 cm", "Caixilho de ferro", BLOCO, cj.OUTRA_PAREDE)] \
+        == ["parapeito, bloco de concreto 19 cm", "caixilho de ferro", "parede de bloco cerâmico 14 cm", "parede"]
+
+
 def test_painel_sem_concreto_e_area_que_nao_leva_carga():
     painel = {"linha": pr.WALL, "produto": "Painel Wall 1,20 × 2,50 m", "espessura": "55 mm", "leva_carga": False}
     _p, e, _c, _a = _piso(GRANDE, area=painel, **VOLTA, parede_altura=1.0)
@@ -212,6 +236,28 @@ def test_na_cobertura_a_terca_e_a_viga_do_portico_no_lugar_das_pecas():
     assert sum(x1 - x0 for x0, x1, *_r in trechos) == pytest.approx(2.0) and csd.do_edificio(e)[1] == []
 
 
+@pytest.mark.parametrize("d", [0.0, 0.02, 0.04, 0.09, 0.14])
+def test_na_cobertura_a_borda_alem_da_peca_nao_perde_carga(d):
+    """O vão que passa `d` do pórtico de y = 5 ou das terças de x = 1,5 e 4,5: o contorno inteiro a 1 kN/m, medido na inclinação, chega às peças."""
+    from tests.test_aberturas_cobertura_as9d import _cantos as cantos
+    parede = {"parede": cj.OUTRA_PAREDE, "parede_peso": 1.0, "parede_altura": 1.0}
+    casos = [(cantos(2.0, 4.0, 5.0 - d, 7.0 - d), 4.0 + 4.0 * R)]
+    if d < 0.10:
+        casos.append((cantos(1.5 - d, 4.5 + d, 6.5, 8.5), 4.0 + 2 * (3.0 + 2 * d) * R))
+    for pontos, total in casos:
+        _p, e, _t, _c = _com_vao(pontos, **VOLTA, **parede)
+        assert _soma(e) == pytest.approx((total, 0.0), abs=1e-4) and csd.do_edificio(e)[1] == []
+
+
+def test_na_cobertura_pede_a_altura_e_avisa_da_carga_em_dobro():
+    with pytest.raises(cm.ComandoRecusado, match="digite a altura"):
+        _com_vao(VAO, borda_baixo=cj.PAREDE, parede_altura=0.0)
+    _p, e, _t, c = _com_vao(VAO, **VOLTA)
+    assert not any("contada duas vezes" in x for x in ac.avisos(e))
+    cm.aplicar(e, cm.alterar(e, _das(e, c)["B1"].id, carga_permanente=1.0))
+    assert any("contada duas vezes" in x for x in ac.avisos(e))
+
+
 def test_a_parede_da_cobertura_chega_a_verificacao_das_tercas_e_das_ligacoes():
     """A mureta pesa nas travessas, que a passam aos barrotes e eles às terças inteiras de baixo e de cima."""
     def obra(**v):
@@ -229,7 +275,7 @@ def test_a_nota_da_folha_diz_as_pecas():
     from tests.test_prancha_steel_deck_as9j import _doc, _textos
     p, e, _c, (a,) = _piso(GRANDE, borda_baixo=cj.PAREDE, parede_altura=2.8)
     tudo = " ".join(" ".join(_textos(_doc(e, p, "Laje de steel deck - PN1"))).split())
-    assert f"AP1: calculado com parede de bloco cerâmico 14 cm com 2,80 m de altura sobre {_das(e, a)['B1'].nome} (7,56 kN/m)" in tudo
+    assert f"AP1: calculado com parede de bloco cerâmico 14 cm com 2,80 m de altura sobre {_das(e, a)['B1'].nome} (0,77 tf/m)" in tudo
 
 
 def test_pela_vista_de_trabalho(qtbot):
@@ -249,7 +295,7 @@ def test_pela_vista_de_trabalho(qtbot):
     campos["borda_baixo"].activated.emit(1)                 # como o clique na lista
     assert not campos["parede"].isHidden() and campos["parede_peso"].isHidden() and campos["guarda_uso"].isHidden()
     assert "digite a altura" in w.painel.resumo.text()
-    campos["parede_altura"].definir_valor(2.8)
-    w.painel._ao_mudar()  # noqa: SLF001
-    assert "Parede de bloco cerâmico 14 cm com 2,80 m de altura embaixo (7,56 kN/m)." in w.painel.resumo.text() and len(w.quadro.previa) > antes
+    campos["parede_altura"].editor.selectAll()
+    qtbot.keyClicks(campos["parede_altura"].editor, "2,80")
+    assert "Parede de bloco cerâmico 14 cm com 2,80 m de altura embaixo (0,77 tf/m)." in w.painel.resumo.text() and len(w.quadro.previa) > antes
     assert w.aplicar_macro() and len(_da_borda(e)) == 1

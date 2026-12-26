@@ -29,6 +29,7 @@ import numpy as np
 
 from estructo.concreto import ancoragem as anc
 from estructo.fundacoes.sapatas import contato as ct
+from estructo.normas import materiais_6118 as pm6118
 from estructo.vigas import parametros as pm
 
 ESPACAMENTO_MAX = 0.20          # m: 20.1 (s ≤ 2h e ≤ 20 cm)
@@ -47,6 +48,10 @@ class Materiais:
     gama_s: float = 1.15
 
     @property
+    def classe(self) -> float:  # MPa: o fck dos coeficientes (D-2431)
+        return pm6118.fck_da_classe(self.fck)
+
+    @property
     def fcd(self) -> float:     # kPa
         return self.fck / self.gama_c * 1000.0
 
@@ -56,18 +61,19 @@ class Materiais:
 
     @property
     def lam(self) -> float:     # 17.2.2
-        return 0.8 if self.fck <= 50 else 0.8 - (self.fck - 50) / 400
+        return 0.8 if self.classe <= 50 else 0.8 - (self.classe - 50) / 400
 
     @property
     def sigma_cd(self) -> float:
         """αc·ηc·fcd (kPa), 17.2.2 e 8.2.10.1 (ηc = (40/fck)^(1/3) acima de 40 MPa)."""
-        ac = 0.85 if self.fck <= 50 else 0.85 * (1 - (self.fck - 50) / 200)
-        eta = 1.0 if self.fck <= 40 else (40 / self.fck) ** (1 / 3)
+        fck = self.classe
+        ac = 0.85 if fck <= 50 else 0.85 * (1 - (fck - 50) / 200)
+        eta = 1.0 if fck <= 40 else (40 / fck) ** (1 / 3)
         return ac * eta * self.fcd
 
     @property
     def xd_lim(self) -> float:  # 14.6.4.3
-        return 0.45 if self.fck <= 50 else 0.35
+        return 0.45 if self.classe <= 50 else 0.35
 
     @property
     def fctm(self) -> float:    # MPa, 8.2.5

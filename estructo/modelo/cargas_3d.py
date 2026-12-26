@@ -391,6 +391,7 @@ class Trecho:
     b: Ponto3
     s0: float
     s1: float
+    perfil: str = ""                 # o do lance, no pilar; vazio na peça de concreto
 
     @property
     def eixo(self) -> Ponto3:
@@ -445,7 +446,7 @@ def caminhos(edificio, pecas=None) -> list[Caminho]:
         for x in partes:
             n = math.dist(x.a, x.b)
             if n > 1e-6:
-                ts.append(Trecho(x.a, x.b, s, s + n))
+                ts.append(Trecho(x.a, x.b, s, s + n, x.perfil))
                 s += n
         if ts:
             b = barras.get(ident)

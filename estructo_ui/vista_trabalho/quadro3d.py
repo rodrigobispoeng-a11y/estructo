@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes.cargas_em_3d import PESO_PROPRIO
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import nos_metalicos as nm
@@ -69,7 +70,7 @@ class Quadro3D(QWidget):
         self._linhas = {}
         self.figuras_de_carga: list = []                      # MET.35: `cargas_em_3d.Figura`
         self.alvos_de_carga: list = []                        # as da última pintura, para o clique
-        self.caso_mostrado, self.casos_do_usuario = "", ()
+        self.casos_ocultos, self.casos_do_usuario = frozenset(), ()
         self.carga_escolhida: tuple | None = None
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
@@ -259,6 +260,8 @@ class Quadro3D(QWidget):
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)
+        if self.mostrar_cargas:
+            self._pintor.escrever_pesos()
         self._traco(p)
         self._eixos(p)
         if self._botao == Qt.MouseButton.LeftButton and self._andou:
@@ -420,12 +423,14 @@ class Quadro3D(QWidget):
 
     def _cargas(self, p) -> None:
         """As forças de cada nó como setas na direção real; os momentos, no texto. O valor segue a regra dos outros rótulos."""
-        self.alvos_de_carga = cd.Pintor(self, p, self.figuras_de_carga, self.casos_do_usuario, self.carga_escolhida,          # MET.35
-                                        self._de_perto and not self._girando).pintar()
+        figuras = [f for f in self.figuras_de_carga if f.indice != PESO_PROPRIO] if self._girando else self.figuras_de_carga      # o peso de tudo espera parar
+        self._pintor = cd.Pintor(self, p, figuras, self.casos_do_usuario, self.carga_escolhida,                 # MET.35
+                                 self._de_perto and not self._girando)
+        self.alvos_de_carga = self._pintor.pintar()
         escolhidos = {_chave(q) for q in self.nos_escolhidos}
         p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
         for n in self.conteudo.nos:
-            cargas = [x for x in n.guardado.cargas if self.caso_mostrado in ("", f"{x.natureza}|{x.caso}")] if n.guardado is not None else ()
+            cargas = [x for x in n.guardado.cargas if f"{x.natureza}|{x.caso}" not in self.casos_ocultos] if n.guardado is not None else ()
             if not cargas:
                 continue
             casos = {f"{x.natureza}|{x.caso}" for x in cargas}                       # MET.35: na cor do caso, quando é um só

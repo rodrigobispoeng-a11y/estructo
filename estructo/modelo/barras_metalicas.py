@@ -44,6 +44,7 @@ class BarraMetalica:
     so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
+    sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
 
     @property
     def comprimento(self) -> float:
@@ -81,6 +82,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.so_tracao, bool):
         erro("so_tracao", "«só à tração» deve ser verdadeiro ou falso.")
+    if not isinstance(b.sem_peso_proprio, bool):
+        erro("sem_peso_proprio", "«sem peso próprio» deve ser verdadeiro ou falso.")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):

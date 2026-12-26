@@ -399,7 +399,7 @@ def _alargado(contorno, folga: float) -> list:
 def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil e as cargas por metro da barra."""
     n = barra.comprimento
-    return {"PP": aco.peso_por_metro(barra.perfil) * n, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+    return {"PP": 0.0 if barra.sem_peso_proprio else aco.peso_por_metro(barra.perfil) * n, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 
 
 def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:

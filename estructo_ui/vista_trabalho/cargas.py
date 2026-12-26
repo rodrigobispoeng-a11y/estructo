@@ -6,7 +6,7 @@ O modelo só muda pelos comandos de `modelo.cargas_3d` e `modelo.nos_metalicos`.
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QPolygonF
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolBar, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -16,6 +16,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import nos_metalicos as nm
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.janela_principal_util import MenuQueFicaAberto
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import cargas_desenho as cd
@@ -29,14 +30,85 @@ INSTRUCAO = {CARGA_NO: "Clique nos nós que recebem a carga do painel, ou arrast
              CARGA_BARRA: "Clique nas barras, vigas e pilares que recebem a carga do painel, ou arraste uma janela. Esc sai.",
              CARGA_PLANO: "Marque os cantos do plano. Clique de novo no primeiro, ou Enter, fecha. Esc larga o traço.",
              EDITAR_CARGA: "Clique numa carga, ou na peça ou no nó que a recebe. Delete apaga a escolhida."}
-TODOS = ""
 AO_FIM, AO_MEIO = "até o fim", "no meio"
 
 
-def _quadrado(cor: QColor) -> QIcon:
-    p = QPixmap(12, 12)
-    p.fill(cor)
-    return QIcon(p)
+def _caixa(cor: QColor, marca: str) -> QIcon:
+    """A caixa de marcar na cor do caso. `marca`: "sim", "nao" ou "parte". O menu do tema troca a marca pelo ícone quando a ação tem os dois."""
+    figura = QPixmap(32, 32)
+    figura.setDevicePixelRatio(2.0)
+    figura.fill(Qt.GlobalColor.transparent)
+    p = QPainter(figura)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(cor, 1.6))
+    p.setBrush(Qt.BrushStyle.NoBrush if marca == "nao" else cor)
+    p.drawRoundedRect(QRectF(1.5, 1.5, 13, 13), 2.5, 2.5)
+    p.setPen(QPen(QColor("white"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    if marca == "sim":
+        p.drawPolyline(QPolygonF([QPointF(4.4, 8.2), QPointF(7.0, 10.8), QPointF(11.6, 5.4)]))
+    elif marca == "parte":
+        p.drawLine(QPointF(4.8, 8.0), QPointF(11.2, 8.0))
+    p.end()
+    return QIcon(figura)
+
+
+class FiltroDeCasos(QToolButton):
+    """Os casos de carga à vista no 3D, um por caixa, com «Todas as cargas» em cima (pedido do Eng. Rodrigo de 26/12/2026). O menu fica aberto
+    enquanto se marca, e a cor ao lado do nome é a do desenho. Guarda os desligados: o caso criado depois já nasce à vista."""
+
+    mudou = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.casos: list[tuple[str, str, QColor]] = []
+        self.ocultos: frozenset[str] = frozenset()
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setIcon(icone("filtro_cargas"))
+        self.setToolTip("Marque os casos de carga que aparecem no 3D. Só o desenho muda: o cálculo leva todos.")
+        self.setMenu(MenuQueFicaAberto(self))
+        self.acoes: dict[str, QAction] = {}
+
+    def definir(self, casos) -> None:
+        """`casos`: [(nome, chave, cor)]. O menu só é refeito quando a lista muda, para não fechar na mão de quem marca."""
+        if casos != self.casos:
+            self.casos, menu = list(casos), self.menu()
+            menu.clear()
+            self.todas = menu.addAction("Todas as cargas")
+            self.todas.setCheckable(True)
+            self.todas.triggered.connect(self._todas)
+            menu.addSeparator()
+            self.acoes = {}
+            for nome, chave, _cor in self.casos:
+                acao = self.acoes[chave] = menu.addAction(nome)
+                acao.setCheckable(True)
+                acao.triggered.connect(lambda ligada, c=chave: self.mostrar(c, ligada))
+            self.ocultos &= frozenset(self.acoes)
+        self._escrever()
+
+    def _todas(self, ligada: bool) -> None:
+        self._trocar(frozenset() if ligada else frozenset(self.acoes))
+
+    def mostrar(self, chave: str, ligada: bool = True) -> None:
+        self._trocar(self.ocultos - {chave} if ligada else self.ocultos | {chave})
+
+    def _trocar(self, ocultos: frozenset) -> None:
+        mudou, self.ocultos = ocultos != self.ocultos, ocultos
+        self._escrever()
+        if mudou:
+            self.mudou.emit()
+
+    def _escrever(self) -> None:
+        if not self.casos:
+            return
+        self.todas.setChecked(not self.ocultos)
+        self.todas.setIcon(_caixa(QColor(CORES.petroleo), "sim" if not self.ocultos else "nao" if len(self.ocultos) == len(self.casos) else "parte"))
+        for _nome, chave, cor in self.casos:
+            self.acoes[chave].setChecked(chave not in self.ocultos)
+            self.acoes[chave].setIcon(_caixa(cor, "nao" if chave in self.ocultos else "sim"))
+        ligados = [nome for nome, chave, _cor in self.casos if chave not in self.ocultos]
+        self.setText("Cargas à vista: " + ("todas" if not self.ocultos else "nenhuma" if not ligados else ligados[0] if len(ligados) == 1 else
+                                           f"{len(ligados)} de {len(self.casos)} casos"))
 
 
 class DesenhoDaCarga(QWidget):
@@ -424,12 +496,10 @@ class ModoCargas:
         tabela.triggered.connect(lambda _=False: self.abrir_tabela_de_cargas())
         barra.addAction(tabela)
         self.acoes["tabela_de_cargas"] = tabela
-        barra.addWidget(QLabel("  Mostrar cargas de "))
-        self.caso_mostrado = CampoEscolha([("todos os casos", TODOS)], TODOS)
-        self.caso_mostrado.setMinimumWidth(150)
-        self.caso_mostrado.setToolTip("Só o desenho muda: o cálculo leva todas")
-        self.caso_mostrado.escolhaAlterada.connect(lambda _v: self._desenhar_cargas())
-        barra.addWidget(self.caso_mostrado)
+        self.filtro_de_casos = FiltroDeCasos()
+        self.filtro_de_casos.mudou.connect(self._desenhar_cargas)
+        barra.addSeparator()
+        barra.addWidget(self.filtro_de_casos)
         return barra
 
     def _montar_cargas(self) -> None:
@@ -501,16 +571,12 @@ class ModoCargas:
         """O que o quadro 3D pinta, pelo modelo, pelo caso mostrado e pela carga escolhida."""
         if not self.em_3d:
             return
-        casos = c3d.casos(self.edificio)
-        atual = self.caso_mostrado.valor()
-        self.caso_mostrado.trocar_opcoes([("todos os casos", TODOS), *casos], atual if any(v == atual for _n, v in casos) else TODOS)
         do_usuario = [f"{c.natureza}|{c.id}" for c in self.edificio.casos_carga]
-        for k, (_n, chave) in enumerate(casos, 1):           # a cor do caso no desenho: a lista serve de legenda
-            self.caso_mostrado.setItemIcon(k, _quadrado(cd.cor_do_caso(chave, do_usuario)))
-        caso, q = self.caso_mostrado.valor(), self.quadro_3d
+        self.filtro_de_casos.definir([(nome, chave, cd.cor_do_caso(chave, do_usuario)) for nome, chave in c3d.casos_da_vista(self.edificio)])
+        ocultos, q = self.filtro_de_casos.ocultos, self.quadro_3d
         caminhos = c3.caminhos(self.edificio, [x.peca for x in q.conteudo.pecas])
-        q.figuras_de_carga = c3d.figuras(self.edificio, caminhos, caso)
-        q.caso_mostrado, q.casos_do_usuario = caso, do_usuario
+        q.figuras_de_carga = c3d.figuras(self.edificio, caminhos, ocultos)
+        q.casos_ocultos, q.casos_do_usuario = ocultos, do_usuario
         q.carga_escolhida = self.carga_escolhida[:2] if self.carga_escolhida else None
         if self.carga_escolhida and self.carga_escolhida[0] == c3d.PLANO:           # o que cada peça recebe dela
             c = self._plano(self.carga_escolhida[1])
@@ -541,6 +607,7 @@ class ModoCargas:
             return False
         carga = self.painel_cargas.cartoes[0].carga()
         n = len(pontos)
+        self.filtro_de_casos.mostrar(c3d.chave_do_caso(carga))              # a que se lança aparece, mesmo com o caso desligado
         return self._fazer(lambda: c3.nos_nos(self.edificio, pontos, carga), "Carga lançada no nó." if n == 1 else f"Carga lançada em {n} nós.")
 
     def lancar_em_pecas(self, ids) -> bool:
@@ -550,6 +617,7 @@ class ModoCargas:
         if not ids:
             self.avisar("Escolha barras, vigas ou pilares: as chapas e os parafusos não recebem carga.")
             return False
+        self.filtro_de_casos.mostrar(c3d.chave_do_caso(carga))
         nomes = c3.objetos(self.edificio)
         onde = nomes[ids[0]].nome if len(ids) == 1 else f"{len(ids)} peças"
         return self._fazer(lambda: c3.acrescentar(self.edificio, ids, [carga]), f"{c3d.rotulo(carga)} em {onde}.")
@@ -560,6 +628,7 @@ class ModoCargas:
         campos = self.painel_cargas.cartoes[0].campos()
         campos["reparticao"] = self._lado_depois_de_orientar(pontos, campos["reparticao"])
         nome = c3.proximo_nome(self.edificio)
+        self.filtro_de_casos.mostrar(f"{campos['natureza']}|{campos['caso']}")
         if not self._fazer(lambda: c3.lancar_no_plano(self.edificio, pontos, **campos), f"{nome} lançada."):
             return False
         c = next(c for c in self.edificio.cargas_de_plano if c.nome == nome)
@@ -630,6 +699,9 @@ class ModoCargas:
             return
         if self.ferramenta_de_carga != EDITAR_CARGA:
             self.usar(EDITAR_CARGA)
+        for x in c3d.linhas(self.edificio, []):
+            if (x.de, x.id, x.indice) == (de, ident, indice):
+                self.filtro_de_casos.mostrar(x.chave)
         self._carga_clicada(de, ident, indice)
 
     def _editar_peca(self, ident: str, indice: int = 0) -> None:

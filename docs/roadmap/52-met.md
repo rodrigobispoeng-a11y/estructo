@@ -170,5 +170,5 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **K. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
 
 - [x] MET.35 Grupo «Cargas na estrutura»: carga em nó, em barra (uniforme, em faixa, triangular, trapezoidal, concentrada e momento, em qualquer
-  direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso e tabela com a soma (D-3590, D-3591). Espera o ok visual
+  direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso com caixas de marcar, peso próprio dos perfis à vista e tabela com a soma (D-3590 a D-3592). Espera o ok visual
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

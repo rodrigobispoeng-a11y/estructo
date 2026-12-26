@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath, QPolygonF
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF
 
 from estructo.aplicacoes import cargas_em_3d as c3d
 from estructo_ui.tema import CORES
@@ -13,9 +13,10 @@ from estructo_ui.vista_trabalho import quadro as qd
 ALTURA_PX = 34.0                 # do maior bloco à vista
 MENOR_PX = 9.0
 SETA_PX = 40.0
+MUITOS_PESOS = 120               # daí em diante o bloco do peso próprio só tem as setas das pontas, para a tela seguir a mão
 PASSO_PX = 24.0                  # entre as setas do bloco
 DE_TOPO = 0.15                   # a carga quase na linha de visada não tem seta: sai só o valor
-PERMANENTE, VARIAVEL = "#6A4C93", "#C62828"
+PESO_PROPRIO, PERMANENTE, VARIAVEL = "#546E7A", "#6A4C93", "#C62828"
 DO_USUARIO = ("#1565C0", "#B25E00", "#2E7D32", "#AD1457", "#00838F")
 
 
@@ -23,6 +24,8 @@ def cor_do_caso(chave: str, ordem) -> QColor:
     """`ordem`: as chaves dos casos do usuário, que tomam as cores na ordem em que foram criados."""
     if chave in ordem:
         return QColor(DO_USUARIO[ordem.index(chave) % len(DO_USUARIO)])
+    if chave == c3d.CASO_PP[1]:
+        return QColor(PESO_PROPRIO)
     return QColor(PERMANENTE if chave.startswith("Permanente") else VARIAVEL)
 
 
@@ -31,22 +34,32 @@ class Pintor:
 
     def __init__(self, quadro, p, figuras, casos_do_usuario=(), escolhida=None, rotulos: bool = True) -> None:
         self.quadro, self.p, self.figuras, self.ordem, self.escolhida, self.rotulos = quadro, p, figuras, tuple(casos_do_usuario), escolhida, rotulos
-        self.alvos, self.textos = [], []
+        self.alvos, self.textos, self.pesos = [], [], []
+        self.so_pesos = all(f.indice == c3d.PESO_PROPRIO for f in figuras)             # à vista sozinho, o valor ganha do nome da peça
+        self.leve = sum(f.indice == c3d.PESO_PROPRIO for f in figuras) > MUITOS_PESOS
+        self.pilha: dict[tuple, list] = {}                # reta e sentido → [(início, fim, altura em px)] dos blocos já postos
         self.direita, self.cima, _longe = quadro.camera.base()
         self.maior = max((abs(w) for f in figuras if f.forma == c3d.BLOCO for _q, w in f.linha), default=1.0) or 1.0
 
     def pintar(self) -> list:
         ordem = {c3d.PAINEL: 0, c3d.BLOCO: 1, c3d.SETA: 2, c3d.GIRO: 3}
-        for f in sorted(self.figuras, key=lambda f: ordem[f.forma]):
-            escolhida = (f.de, f.id) == self.escolhida
+        for f in sorted(self.figuras, key=lambda f: (ordem[f.forma], f.indice != c3d.PESO_PROPRIO)):         # o peso próprio, junto da peça
+            escolhida = (f.de, f.id) == self.escolhida and f.indice != c3d.PESO_PROPRIO
             cor = QColor(CORES.selecao_vista) if escolhida else cor_do_caso(f.caso, self.ordem)
             {c3d.PAINEL: self._painel, c3d.BLOCO: self._bloco, c3d.SETA: self._seta, c3d.GIRO: self._giro}[f.forma](f, cor, escolhida)
         self.p.setBrush(Qt.BrushStyle.NoBrush)
-        for lugares, texto, cor, sempre in sorted(self.textos, key=lambda x: not x[3]):            # por cima de todos os blocos
+        self._escrever(sorted(self.textos, key=lambda x: not x[3]))                                # por cima de todos os blocos
+        return self.alvos
+
+    def escrever_pesos(self) -> None:
+        """Depois dos nomes das peças: o valor do peso próprio só ocupa o lugar que sobra."""
+        self._escrever(self.pesos)
+
+    def _escrever(self, textos) -> None:
+        for lugares, texto, cor, sempre in textos:
             for k, onde in enumerate(lugares):
                 if self.quadro._texto(self.p, onde, texto, cor, True, sempre=sempre and k == len(lugares) - 1):  # noqa: SLF001
                     break
-        return self.alvos
 
     # --- peças do desenho ---------------------------------------------------------------------------------------------
     def _na_tela(self, direcao) -> tuple[float, float]:
@@ -83,31 +96,65 @@ class Pintor:
 
         def altura(w: float) -> float:
             return math.copysign(max(MENOR_PX, ALTURA_PX * abs(w) / self.maior), w) if abs(w) > 1e-9 else 0.0
+        sentido = math.copysign(1.0, f.linha[maior][1])
+        degrau = sentido * self._degrau(f, sentido, abs(altura(f.linha[maior][1])))
+        base = [QPointF(b.x() - degrau * ux, b.y() - degrau * uy) for b in base]
         topo = [QPointF(b.x() - altura(w) * ux, b.y() - altura(w) * uy) for b, (_q, w) in zip(base, f.linha)]
         contorno = QPolygonF([*base, *topo[::-1]])
         fundo = QColor(cor)
         fundo.setAlpha(60 if escolhida else 28)
-        self.p.setPen(qd._caneta(cor, 1.8 if escolhida else 1.2))  # noqa: SLF001
+        peso = f.indice == c3d.PESO_PROPRIO
+        leve = peso and self.leve
+        self.p.setRenderHint(QPainter.RenderHint.Antialiasing, not leve)
+        self.p.setPen(qd._caneta(cor, 1.0 if leve else 1.8 if escolhida else 1.2))  # noqa: SLF001
         self.p.setBrush(fundo)
         self.p.drawPolygon(contorno)
         self.p.setBrush(Qt.BrushStyle.NoBrush)
+        self.p.setRenderHint(QPainter.RenderHint.Antialiasing)
         caminho = QPainterPath()
         caminho.addPolygon(contorno)
         caminho.closeSubpath()
-        self.alvos.append((caminho.united(self._faixa(base)), f.de, f.id, f.indice))
+        self.alvos.append((caminho if peso else caminho.united(self._faixa(base)), f.de, f.id, f.indice))
+        hastes, pontas = [], QPainterPath()                # todas as setas do bloco numa pintura só
+        pontas.setFillRule(Qt.FillRule.WindingFill)
         for a, b, c, d in zip(base, base[1:], topo, topo[1:]):
             n = math.hypot(b.x() - a.x(), b.y() - a.y())
-            quantas = min(60, max(1, round(n / PASSO_PX)))
+            quantas = 1 if leve else min(60, max(1, round(n / PASSO_PX)))
             for i in range(quantas + 1):
                 t = i / quantas
                 pe, alto = a + (b - a) * t, c + (d - c) * t
                 h = math.hypot(alto.x() - pe.x(), alto.y() - pe.y())
                 if h > 5.0:
-                    self._ponta(alto, pe, cor, min(6.0, 0.6 * h))
+                    vx, vy, t, s = (pe.x() - alto.x()) / h, (pe.y() - alto.y()) / h, min(6.0, 0.6 * h), 0.42 * min(6.0, 0.6 * h)
+                    hastes.append(QLineF(alto, pe))
+                    pontas.addPolygon(QPolygonF([pe, QPointF(pe.x() - t * vx - s * vy, pe.y() - t * vy + s * vx),
+                                                 QPointF(pe.x() - t * vx + s * vy, pe.y() - t * vy - s * vx), pe]))
+        self.p.setPen(qd._caneta(cor, 1.4))  # noqa: SLF001
+        self.p.drawLines(hastes)
+        self.p.fillPath(pontas, cor)
         lado = math.copysign(11.0, f.linha[maior][1])
         uniforme = abs(f.linha[0][1] - f.linha[-1][1]) < 1e-9 and len(f.linha) == 2
         ondes = [topo[0] + (topo[-1] - topo[0]) * k for k in (0.5, 0.25, 0.75, 0.38, 0.62)] if uniforme else [topo[maior]]
-        self._texto([QPointF(q.x() - lado * ux, q.y() - lado * uy) for q in ondes], f.texto, cor, escolhida, escolhida and f.de == c3d.BARRA)
+        lugares = [QPointF(q.x() - lado * ux, q.y() - lado * uy) for q in ondes]
+        if peso and self.rotulos and not self.so_pesos:
+            self.pesos.append((lugares, f.texto, cor, False))
+        else:
+            self._texto(lugares, f.texto, cor, escolhida, escolhida and f.de == c3d.BARRA)
+
+    def _degrau(self, f, sentido: float, altura: float) -> float:
+        """Os blocos da mesma reta e do mesmo lado se empilham, em vez de um cobrir o outro: quanto este sobe, em px."""
+        a, b = f.linha[0][0], f.linha[-1][0]
+        n = math.dist(a, b) or 1.0
+        eixo = [(q - p) / n for p, q in zip(a, b)]
+        if next((c for c in eixo if abs(c) > 1e-6), 1.0) < 0.0:
+            eixo = [-c for c in eixo]
+        s0, s1 = sorted(sum(p * c for p, c in zip(q, eixo)) for q in (a, b))
+        pe = [p - s0 * c for p, c in zip(min((a, b), key=lambda q: sum(p * c for p, c in zip(q, eixo))), eixo)]
+        chave = tuple(round(v, 2) + 0.0 for v in (*pe, *eixo, *(sentido * c for c in f.direcao)))
+        postos = self.pilha.setdefault(chave, [])
+        subida = max((h for i, j, h in postos if i < s1 - 1e-6 and j > s0 + 1e-6), default=0.0)
+        postos.append((s0, s1, subida + altura))
+        return subida
 
     def _faixa(self, base) -> QPainterPath:
         """Uma tira em volta da linha, para o clique."""
@@ -177,11 +224,11 @@ class Pintor:
 
 
 def alvo_no_ponto(alvos, q: QPointF):
-    """(de, id, índice) da carga sob o cursor. A carga de peça ganha do painel, e entre painéis ganha o menor."""
+    """(de, id, índice) da carga sob o cursor. A carga de peça ganha do painel, o peso próprio só vale onde não há outra, e entre painéis ganha o menor."""
     achados = [(caminho.boundingRect(), a) for caminho, *a in alvos if caminho.contains(q)]
     if not achados:
         return None
 
     def tamanho(r: QRectF) -> float:
         return r.width() * r.height()
-    return tuple(min(achados, key=lambda x: (x[1][0] == c3d.PLANO, tamanho(x[0])))[1])
+    return tuple(min(achados, key=lambda x: (x[1][2] == c3d.PESO_PROPRIO, x[1][0] == c3d.PLANO, tamanho(x[0])))[1])

@@ -2302,6 +2302,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
+        Propriedade("sem_peso_proprio", "Desabilitar peso próprio", "Carga por metro da barra", ESCOLHA, opcoes=SIM_NAO,       # D-3592
+                    ajuda="O peso do perfil entra sozinho no caso Peso próprio. «Sim» tira o desta barra"),
         Propriedade("cargas_3d", "Outras cargas", "Carga por metro da barra", CALCULADO, calcular=lambda o: o.get("cargas_3d"),       # MET.35
                     ajuda="As lançadas com Carga em barra, em Modelo › Cargas na estrutura. Editar carga abre a lista delas"),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
@@ -2353,7 +2355,7 @@ class AtributosBarraMetalica:
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
-                                                                   "perfil", "carga_permanente", "carga_variavel")}
+                                                                   "perfil", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             for ponta in ("inicio", "fim"):

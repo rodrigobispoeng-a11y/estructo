@@ -56,7 +56,7 @@ class TabelaDeCargas(QDialog):
 
     def recarregar(self) -> None:
         edificio, atual = self.janela.edificio, self.caso.valor()
-        casos = c3d.casos(edificio)
+        casos = c3d.casos_da_vista(edificio)
         self.caso.trocar_opcoes([("Todos", TODAS), *casos], atual if any(v == atual for _n, v in casos) else TODAS)
         todas = c3d.linhas(edificio)
         self.linhas = [x for x in todas if not self.caso.valor() or x.chave == self.caso.valor()]
@@ -71,7 +71,7 @@ class TabelaDeCargas(QDialog):
         for x in self.linhas:
             somas[x.caso] = somas.get(x.caso, 0.0) + x.vertical
         unidade = unidade_de_apresentacao("forca")
-        self.soma.setText("Soma vertical, sem o peso próprio: " + "; ".join(f"{n} {_kn(v)} {unidade}" for n, v in somas.items()) + "." if somas else
+        self.soma.setText("Soma vertical: " + "; ".join(f"{n} {_kn(v)} {unidade}" for n, v in somas.items()) + "." if somas else
                           "Nenhuma carga lançada. Use Carga em nó, Carga em barra ou Carga em plano.")
         self._mudar_botoes()
 
@@ -80,19 +80,20 @@ class TabelaDeCargas(QDialog):
 
     def _mudar_botoes(self) -> None:
         n = len(self._escolhidas())
-        self.botao_editar.setEnabled(n == 1)
-        self.botao_apagar.setEnabled(n > 0)
+        so_peso = all(x.indice == c3d.PESO_PROPRIO for x in self._escolhidas())               # muda com o perfil, não aqui
+        self.botao_editar.setEnabled(n == 1 and not so_peso)
+        self.botao_apagar.setEnabled(not so_peso)
 
     def editar(self) -> None:
         escolhidas = self._escolhidas()
-        if len(escolhidas) == 1:
+        if len(escolhidas) == 1 and escolhidas[0].indice != c3d.PESO_PROPRIO:
             x = escolhidas[0]
             self.janela.editar_carga(x.de, x.id, x.indice)
             self.janela.activateWindow()
 
     def apagar(self) -> None:
         """Numa ação só do desfazer."""
-        escolhidas = self._escolhidas()
+        escolhidas = [x for x in self._escolhidas() if x.indice != c3d.PESO_PROPRIO]
         pronto = "Carga apagada." if len(escolhidas) == 1 else f"{len(escolhidas)} cargas apagadas."
         if escolhidas and self.janela._fazer(lambda: c3d.tirar(self.janela.edificio, [(x.de, x.id, x.indice) for x in escolhidas]), pronto):  # noqa: SLF001
             self.recarregar()

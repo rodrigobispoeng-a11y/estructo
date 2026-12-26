@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+from estructo.analitico import aco
 from estructo.analitico import cargas_em_planos as cp
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import casos_carga as cc
@@ -14,6 +15,8 @@ from estructo.unidades import casas_de_apresentacao, em_apresentacao, formatar_n
 
 NO, BARRA, PLANO = "Nó", "Barra", "Plano"
 DAS_PROPRIEDADES = ((-1, "carga_permanente", "Permanente"), (-2, "carga_variavel", "Variável"))
+PESO_PROPRIO, PP = -3, "PP"                                  # o índice e o caso do peso do perfil, que o pórtico já soma sozinho
+CASO_PP = ("Peso próprio", f"{cc.NATUREZAS_CARGA[0]}|{PP}")
 BLOCO, SETA, GIRO, PAINEL = "bloco", "seta", "giro", "painel"
 
 
@@ -24,6 +27,11 @@ def chave_do_caso(carga) -> str:
 
 def casos(edificio) -> list[tuple[str, str]]:
     return [(c.nome, f"{c.natureza}|{c.id}") for c in cc.casos_do_edificio(edificio)]
+
+
+def casos_da_vista(edificio) -> list[tuple[str, str]]:
+    """Os que o filtro liga e desliga: o peso próprio, que ninguém lança, e os casos das cargas."""
+    return [CASO_PP, *casos(edificio)]
 
 
 def casas(grandeza: str) -> int:
@@ -58,6 +66,15 @@ def das_propriedades(peca) -> list[tuple[int, c3.CargaNaBarra]]:
     return [(k, c3.CargaNaBarra(valor=v, natureza=n)) for k, campo, n in DAS_PROPRIEDADES if (v := getattr(peca, campo, 0.0))]
 
 
+def peso_dos_perfis(peca, caminho) -> list[tuple[int, c3.CargaNaBarra]]:
+    """O peso de cada trecho de aço, por metro da peça, como `analitico.aco` o leva ao pórtico: 77 kN/m³ × a área do catálogo.
+    A viga marcada «sem peso próprio» e a peça de concreto não têm. O pilar muda de perfil de um lance para o outro."""
+    if getattr(peca, "sem_peso_proprio", False):
+        return []
+    return [(i, c3.CargaNaBarra(valor=aco.peso_por_metro(t.perfil), natureza=cc.NATUREZAS_CARGA[0], caso=PP))
+            for i, t in enumerate(caminho.trechos) if t.perfil]
+
+
 # --- o desenho ------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Figura:
@@ -73,20 +90,24 @@ class Figura:
     pontos: tuple[c3.Ponto3, ...] = ()                       # PAINEL
 
 
-def _do_caso(carga, caso: str) -> bool:
-    return not carga.nula and (not caso or chave_do_caso(carga) == caso)
+def _a_vista(carga, ocultos) -> bool:
+    return not carga.nula and chave_do_caso(carga) not in ocultos
 
 
-def figuras(edificio, caminhos, caso: str = "") -> list[Figura]:
-    """`caminhos`: os das peças à vista. `caso`: a chave do caso mostrado; vazio mostra todos."""
+def figuras(edificio, caminhos, ocultos=()) -> list[Figura]:
+    """`caminhos`: os das peças à vista. `ocultos`: as chaves dos casos desligados no filtro."""
     pecas, saida = c3.objetos(edificio), []
     for c in caminhos:
         peca = pecas.get(c.id)
         for k, carga in (*das_propriedades(peca), *enumerate(peca.cargas_3d)) if peca is not None else ():
-            if _do_caso(carga, caso) and not c3.defeito(carga):
+            if _a_vista(carga, ocultos) and not c3.defeito(carga):
                 saida += _da_peca(c, k, carga)
+        for i, carga in peso_dos_perfis(peca, c) if peca is not None and CASO_PP[1] not in ocultos else ():
+            t = c.trechos[i]
+            saida.append(Figura(BLOCO, BARRA, c.id, PESO_PROPRIO, CASO_PP[1], rotulo(carga), c3.vetor(carga, c.eixos(i)),
+                                ((t.a, carga.valor), (t.b, carga.valor))))
     for carga in edificio.cargas_de_plano:
-        if _do_caso(carga, caso) and not c3.defeito_do_plano(carga):
+        if _a_vista(carga, ocultos) and not c3.defeito_do_plano(carga):
             saida.append(Figura(PAINEL, PLANO, carga.id, 0, chave_do_caso(carga), f"{carga.nome}  {rotulo(carga)}", _com_sinal(carga),
                                 pontos=tuple(carga.pontos)))
     return saida
@@ -167,7 +188,7 @@ def linhas(edificio, caminhos=None) -> list[Linha]:
         for k, c in enumerate(n.cargas):
             partes = [f"{q[0].upper()}{q[1]} {_valor(getattr(c, q), 'forca' if q[0] == 'f' else 'momento')}" for q in nm.COMPONENTES if getattr(c, q)]
             saida.append(Linha(n.nome, NO, nome_do_caso(c), "  ".join(partes), "", "", c.fz, NO, n.id, k, chave_do_caso(c)))
-    ordem = {NO: 0, BARRA: 1, PLANO: 2}
+    ordem = {NO: 0, BARRA: 1, PLANO: 2, PP: 3}
     for peca in c3.objetos(edificio).values():
         for k, c in (*das_propriedades(peca), *enumerate(peca.cargas_3d)):
             soma = sum(_vertical(c, x) for x in grupos.get(peca.id, ()))
@@ -176,6 +197,12 @@ def linhas(edificio, caminhos=None) -> list[Linha]:
                 f"{m(c.inicio)} a {m(comprimento if c.fim is None else c.fim)} m"
             direcao = c.direcao + (" (em volta)" if c.tipo == c3.MOMENTO else " (projetada)" if c.projetada else "")
             saida.append(Linha(peca.nome, c.tipo if k >= 0 else "Das propriedades", nome_do_caso(c), rotulo(c), direcao, trecho, soma, BARRA, peca.id, k, chave_do_caso(c)))
+    for peca in c3.objetos(edificio).values():
+        pesos = [(c, c.trechos[i], carga) for c in grupos.get(peca.id, ()) for i, carga in peso_dos_perfis(peca, c)]
+        for perfil in dict.fromkeys(t.perfil for _c, t, _q in pesos):                      # uma linha por perfil: o pilar pode ter dois
+            dele = [(t.s1 - t.s0, q) for _c, t, q in pesos if t.perfil == perfil]
+            saida.append(Linha(peca.nome, "Peso do perfil", CASO_PP[0], rotulo(dele[0][1]), c3.VERTICAL, perfil,
+                               sum(n * q.valor for n, q in dele), PP, peca.id, PESO_PROPRIO, CASO_PP[1]))
     for c in edificio.cargas_de_plano:
         v = -c3.vetor_do_plano(c)[2] * c.valor * c3.fator_do_plano(c) * c3.area(c.pontos)
         saida.append(Linha(c.nome, "Em plano", nome_do_caso(c), rotulo(c), c.direcao + (" (projetada)" if c.projetada else ""),
@@ -201,7 +228,8 @@ def tirar(edificio, cargas):
     from estructo.modelo import comandos as cm
     tirados, difs = defaultdict(set), []
     for de, ident, indice in cargas:
-        tirados[de, ident].add(indice)
+        if indice != PESO_PROPRIO:
+            tirados[de, ident].add(indice)
     nos = {n.id: n for n in edificio.nos_metalicos}
     for (de, ident), indices in tirados.items():
         if de == PLANO:
@@ -215,6 +243,6 @@ def tirar(edificio, cargas):
             n = nos[ident]
             difs.append(nm.definir(edificio, [n.ponto], n.vinculo, n.restricoes, [c for k, c in enumerate(n.cargas) if k not in indices]))
     if not difs:
-        raise cm.ComandoRecusado("escolha as cargas que vão sair")
+        raise cm.ComandoRecusado("o peso próprio vem do perfil: para mudar, troque o perfil da peça" if cargas else "escolha as cargas que vão sair")
     return cm.Diferenca(f"Apagar {sum(map(len, tirados.values()))} carga(s)", edificio.id,
                         *(tuple(x for d in difs for x in getattr(d, lista)) for lista in ("criados", "alterados", "apagados")))

@@ -329,7 +329,8 @@ def _nas_pecas(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> No
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
     v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
-    s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    if not barra.sem_peso_proprio:
+        s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:
             s.parcelas.append(Parcela(caso, barra.id, barra.nome, "carga por metro da barra", q, comp, q * comp))

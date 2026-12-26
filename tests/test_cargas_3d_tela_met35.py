@@ -8,7 +8,10 @@ from estructo.modelo import cargas_3d as c3
 from estructo.modelo import casos_carga as cc
 from estructo.modelo import nos_metalicos as nm
 from tests.test_cargas_3d_met35 import RETANGULO, _grade, _plano, _viga
-from tests.test_nos_e_barras_met20g import _b, _vazio
+from tests.test_nos_e_barras_met20g import _b, _reacao, _resolver, _vazio
+
+
+PP = c3d.CASO_PP[1]
 
 
 # --- o que o desenho e a tabela mostram -----------------------------------------------------------------------------
@@ -17,11 +20,11 @@ def test_figuras_seguem_o_caso_e_a_forma():
     b.cargas_3d[1].natureza = "Permanente"
     b.carga_permanente = 0.5
     caminhos = c3.caminhos(e)
-    todas = {f.indice: f for f in c3d.figuras(e, caminhos)}
+    todas = {f.indice: f for f in c3d.figuras(e, caminhos, {PP})}
     assert {k: f.forma for k, f in todas.items()} == {-1: c3d.BLOCO, 0: c3d.BLOCO, 1: c3d.SETA, 2: c3d.BLOCO}
     assert todas[1].linha == (((1.5, 0.0, 3.0), 5.0),)
     assert [(q[0], w) for q, w in todas[2].linha] == [(0.0, 0.0), (3.0, 4.0), (6.0, 0.0)]
-    assert {f.indice for f in c3d.figuras(e, caminhos, "Permanente|")} == {-1, 1}
+    assert {f.indice for f in c3d.figuras(e, caminhos, {PP, "Variável|"})} == {-1, 1}
     assert c3d.figuras(e, []) == []                               # peça em layer oculto some com a carga
 
 
@@ -39,15 +42,56 @@ def test_tabela_soma_na_vertical():
     _p, e, b = _viga([dict(valor=2.0), dict(valor=9.0, direcao=c3.X)])
     e.nos_metalicos[0].cargas = [nm.CargaNoNo("Variável", fz=5.0, fx=3.0)]
     _plano(e, RETANGULO, valor=3.0)
-    linhas = c3d.linhas(e)
+    linhas = [x for x in c3d.linhas(e) if x.chave != PP]
     assert [(x.de, round(x.vertical, 6)) for x in linhas] == [(c3d.NO, 5.0), (c3d.BARRA, 12.0), (c3d.BARRA, 0.0), (c3d.PLANO, 72.0)]
     from estructo.modelo import comandos as cm
     dif = c3d.tirar(e, [(x.de, x.id, x.indice) for x in linhas if x.vertical])
     cm.aplicar(e, dif)
-    assert [(x.direcao, x.de) for x in c3d.linhas(e)] == [(c3.X, c3d.BARRA)]
+    assert [(x.direcao, x.de) for x in c3d.linhas(e) if x.chave != PP] == [(c3.X, c3d.BARRA)]
     cm.reverter(e, dif)
-    assert len(c3d.linhas(e)) == 4
+    assert len(c3d.linhas(e)) == 4 + 1                            # com o peso próprio da barra
     del b
+
+
+def test_peso_proprio_do_perfil_no_desenho_na_tabela_e_no_portico():
+    """W 200 × 26,6: 34,2 cm² × 77 kN/m³ (NBR 6120:2019, tabela 1) = 0,26334 kN/m; em 6 m, 1,58004 kN, o mesmo que o pórtico soma no caso PP."""
+    from estructo.modelo import comandos as cm
+    p, e, b = _viga([])
+    b.perfil = "W 200 × 26,6"
+    f, = c3d.figuras(e, c3.caminhos(e))
+    assert (f.forma, f.indice, f.caso) == (c3d.BLOCO, c3d.PESO_PROPRIO, PP)
+    assert f.direcao == pytest.approx((0.0, 0.0, -1.0)) and [w for _q, w in f.linha] == pytest.approx([34.2e-4 * 77.0] * 2, rel=1e-3)
+    linha, = c3d.linhas(e)
+    assert linha.vertical == pytest.approx(34.2e-4 * 77.0 * 6.0, rel=1e-3) and linha.trecho == "W 200 × 26,6"
+    snap, casos = _resolver(p, e)
+    assert sum(_reacao(snap, casos, "PP", (x, 0.0, 3.0))[2] for x in (0.0, 6.0)) == pytest.approx(linha.vertical, rel=1e-6)
+    b.sem_peso_proprio = True
+    snap, casos = _resolver(p, e)
+    assert c3d.linhas(e) == [] == c3d.figuras(e, c3.caminhos(e))
+    assert "PP" not in casos or _reacao(snap, casos, "PP", (0.0, 0.0, 3.0))[2] == pytest.approx(0.0, abs=1e-9)
+    b.sem_peso_proprio = False
+    with pytest.raises(cm.ComandoRecusado, match="troque o perfil"):
+        c3d.tirar(e, [(c3d.BARRA, b.id, c3d.PESO_PROPRIO)])
+    b.cargas_3d.append(c3.CargaNaBarra(valor=2.0))                # junto com outra, só a outra sai
+    cm.aplicar(e, c3d.tirar(e, [(c3d.BARRA, b.id, c3d.PESO_PROPRIO), (c3d.BARRA, b.id, 0)]))
+    assert not b.cargas_3d and len(c3d.linhas(e)) == 1
+
+
+def test_blocos_da_mesma_peca_se_empilham():
+    """Mesma reta e mesmo sentido: o segundo sobe a altura do primeiro, onde os trechos se cruzam; o contrário fica do outro lado."""
+    from types import SimpleNamespace
+
+    from estructo_ui.vista_trabalho.cargas_desenho import Pintor
+    pintor = SimpleNamespace(pilha={})
+
+    def degrau(x0, x1, altura, sentido=1.0, y=0.0):
+        f = SimpleNamespace(linha=(((x0, y, 3.0), 1.0), ((x1, y, 3.0), 1.0)), direcao=(0.0, 0.0, -1.0))
+        return Pintor._degrau(pintor, f, sentido, altura)
+    assert degrau(0.0, 6.0, 9.0) == 0.0
+    assert degrau(4.0, 2.0, 20.0) == 9.0                          # no meio, ao contrário
+    assert degrau(0.0, 1.0, 5.0) == 9.0                           # fora do segundo
+    assert degrau(0.0, 6.0, 5.0) == 29.0
+    assert degrau(0.0, 6.0, 5.0, -1.0) == 0.0 == degrau(0.0, 6.0, 5.0, y=2.0)
 
 
 def test_carga_no_no_soma_e_nao_repete():
@@ -172,7 +216,7 @@ def test_plano_pelo_mouse_recusa_e_enter(tela, qtbot):
     w.usar("editar_carga")
     w.quadro_3d.grab()
     clicar((2.0, 3.0, 5.0))
-    assert w.carga_escolhida == (c3d.PLANO, c.id, 0) and len(w.quadro_3d.figuras_de_carga) == 4
+    assert w.carga_escolhida == (c3d.PLANO, c.id, 0) and len(w.quadro_3d.figuras_de_carga) == 4 + 4       # painel, 3 barras e o peso das 4 peças
     w.painel_cargas.cartoes[0].reparticao.definir_valor(0)
     w.painel_cargas.cartoes[0]._mudar()
     assert w.aplicar_carga() and e.cargas_de_plano[0].reparticao == 0
@@ -182,6 +226,8 @@ def test_plano_pelo_mouse_recusa_e_enter(tela, qtbot):
 
 
 def test_filtro_de_caso_e_tabela(tela, qtbot):
+    from PySide6.QtCore import Qt
+
     from estructo_ui.vista_trabalho import quadro as qd
     w, e, _clicar = tela
     neve = f"Variável|{e.casos_carga[0].id}"
@@ -189,18 +235,46 @@ def test_filtro_de_caso_e_tabela(tela, qtbot):
     assert w.executor(c3.acrescentar(e, ids[:1], [c3.CargaNaBarra(valor=2.0)]))
     assert w.executor(c3.acrescentar(e, ids[:1], [c3.CargaNaBarra(valor=3.0, natureza="Variável", caso=e.casos_carga[0].id)]))
     qtbot.wait(20)
-    assert len(w.quadro_3d.figuras_de_carga) == 2
-    w.caso_mostrado.definir_valor(neve)
+    f, q = w.filtro_de_casos, w.quadro_3d
+    vistos = lambda: sorted({x.caso for x in q.figuras_de_carga})                          # noqa: E731
+    assert [a.text() for a in f.menu().actions() if a.text()] == ["Todas as cargas", "Peso próprio", "Permanente", "Variável", "Neve"]
+    assert vistos() == sorted([PP, "Permanente|", neve]) and f.todas.isChecked() and f.text() == "Cargas à vista: todas"
+    assert sum(x.caso == PP for x in q.figuras_de_carga) == len(ids)
+    f.menu().popup(w.mapToGlobal(w.rect().center()))
+
+    def marcar(acao):
+        qtbot.mouseClick(f.menu(), Qt.MouseButton.LeftButton, pos=f.menu().actionGeometry(acao).center())
+    marcar(f.todas)                                                                        # desliga tudo
+    assert not vistos() and f.text() == "Cargas à vista: nenhuma" and f.menu().isVisible()
+    marcar(f.acoes[neve])
+    assert vistos() == [neve] and f.text() == "Cargas à vista: Neve" and q.casos_ocultos == f.ocultos
+    marcar(f.acoes[PP])
+    assert vistos() == sorted([PP, neve]) and f.text() == "Cargas à vista: 2 de 4 casos" and not f.todas.isChecked()
+    f.menu().close()
+    e.casos_carga.append(cc.CasoCarga("Ponte rolante", "Variável"))                        # o caso novo nasce à vista
     w._desenhar_cargas()
-    assert [f.caso for f in w.quadro_3d.figuras_de_carga] == [neve] and w.caso_mostrado.valor() == neve
+    assert len(f.acoes) == 5 and f"Variável|{e.casos_carga[1].id}" not in f.ocultos and "Permanente|" in f.ocultos
+    w.usar("carga_barra")                                                                  # lançar num caso desligado liga o caso
+    w.painel_cargas.cartoes[0].caso.definir_valor("Permanente|")
+    w.painel_cargas.cartoes[0].valor.definir_valor(1.0)
+    assert w.lancar_em_pecas(ids[1:2]) and "Permanente|" not in f.ocultos
+    assert w.executor(c3.definir(e, ids[1:2], []))
+    w.usar("editar_carga")
     t = w.abrir_tabela_de_cargas()
-    assert t.tabela.rowCount() == 2 and "Neve 1,84 tf" in t.soma.text()                    # 18 kN
-    t.tabela.selectRow(1)
+    t.caso.definir_valor(PP)
+    t.recarregar()
+    assert t.tabela.rowCount() == len(ids) and "Peso próprio" in t.soma.text()
+    t.tabela.selectRow(0)
+    assert not t.botao_editar.isEnabled() and not t.botao_apagar.isEnabled()              # muda com o perfil
+    t.caso.definir_valor("")
+    t.recarregar()
+    assert t.tabela.rowCount() == 2 + len(ids) and "Neve 1,84 tf" in t.soma.text()                    # 18 kN
+    t.tabela.selectRow([x.chave for x in t.linhas].index(neve))
     t.editar()
     assert w.carga_escolhida == (c3d.BARRA, ids[0], 1)
     t.apagar()
     qtbot.wait(20)
-    assert t.tabela.rowCount() == 1 and len(e.barras_metalicas[0].cargas_3d) == 1
+    assert t.tabela.rowCount() == 1 + len(ids) and len(e.barras_metalicas[0].cargas_3d) == 1
     w.usar(qd.SELECIONAR)
     assert w.painel_cargas.isHidden() and not w.painel_nos.isHidden()
     t.close()

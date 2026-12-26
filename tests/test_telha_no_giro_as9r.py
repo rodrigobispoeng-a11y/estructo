@@ -16,9 +16,12 @@ from estructo.aco.materiais import E, G, aco
 from estructo.aco.secoes import linha_media_u, secao
 from estructo.criterios.catalogo.metalicas import NAO, SIM
 from estructo.modelo import Criterio
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_carga_da_calha_as9p import TUBO, UE, W, _do_beiral, _galpao, _verificador
+from tests.test_calha_na_parede_as9q import _com_parede
+from tests.test_macros_metalicas_met20d import _por
 
 CF26 = "NBR 6649/6650 CF-26"
 
@@ -161,7 +164,8 @@ def test_sucao_sai_da_inclinacao_do_cortante(monkeypatch):
     esf[0, :, 2] = [1.2, 0.0, 0.5, -0.7]
     esf[1, :, 2] = [-1.0, 0.0, 0.5, 1.5]                     # para baixo
     monkeypatch.setattr(v, "_esforcos", lambda _k: esf)
-    assert v._succao(k, x)[:, 0] == pytest.approx([1.2, 0.0])
+    # mais o peso da terça, que não passa pelo parafuso: 1,25 · 77 · A
+    assert v._succao(k, v.pecas[k], x)[:, 0] == pytest.approx([1.2 + 1.25 * 77 * secao(UE).area, 0.0])
 
 
 def test_terca_continua_com_transpasse():
@@ -174,8 +178,41 @@ def test_terca_continua_com_transpasse():
     assert _linha(com, tdc.NOME).aproveitamento < _linha(sem, tdc.NOME).aproveitamento and _linha(com, tg.NOME) is not None
 
 
-def test_escorada_na_parede_nao_piora():
-    def maior(conta):
-        r = _peca(conta, apoio=cj.NA_PAREDE)[2]
-        return max(z.aproveitamento for z in r.verificacoes)
-    assert maior(SIM) <= maior(NAO) + 1e-9
+def test_escorada_na_parede_o_torque_em_torno_da_mesa_a_mao():
+    """Peso e empuxo no parafuso: o torque é o produto vetorial em torno do ponto da mesa de cima no prumo do centro de torção, na terça inclinada com a telha."""
+    p, e, _t = _com_parede(corrente=True)
+    _contar(p, e, SIM)
+    v = _verificador(p, e)
+    k = _do_beiral(v, e)
+    s, peca, c = secao(UE), v.pecas[k], v._calha
+    comeco, rumo, _L, _x = c._linha(k, peca.elemento.id, v._estacoes[k][1])
+    cargas = c._cargas[peca.elemento.id]
+    assert all(q.empuxo > 0 for q in cargas)
+    _u, largura, altura = map(np.array, bm.eixos_locais(*bm.eixo_montado(peca.elemento), peca.elemento.angulo))
+    assert abs(altura[0]) > 0.05                             # inclinada
+    for q, (_onde, (_perm, var)) in zip(cargas, c._torques(peca.elemento.id, s, comeco, rumo, na_mesa=True)):
+        a = np.array(bm.eixo_montado(q.barra)[0])
+        polo = a + tb.centro_de_torcao(s) * largura + s.h / 2 * altura
+        forca = q.variavel * (q.empuxo * np.array(q.fora) - np.array([0.0, 0.0, 1.0]))
+        momento = np.cross(np.array(q.ponto) - polo, forca) @ rumo
+        assert abs(var) == pytest.approx(abs(momento), rel=1e-6)
+    com, sem = v.peca(k), None
+    _contar(p, e, NAO)
+    sem = _verificador(p, e).peca(k)
+    assert _linha(com, tdc.NOME).aproveitamento <= _linha(sem, tdc.NOME).aproveitamento * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("espessura, conta", [("0,43 mm", True), ("0,80 mm", True)])
+def test_a_telha_conta_na_terca_inteira_ou_em_nenhum_vao(espessura, conta):
+    """Terça contínua de três vãos: a mola é a da barra toda, e a decisão também. Nesta, com a telha fina, o vão de ponta sozinho dispensaria a telha."""
+    p, e, t = _galpao(perfil="Ue 250 × 85 × 25 × 3,00", apoio=cj.CONTINUAS)
+    outra = copy.deepcopy(t)
+    outra.parametros.update(espessura=espessura)
+    cm.aplicar(e, cj.lancar(e, outra))
+    tercas = next(c for c in e.conjuntos_metalicos if c.tipo == cj.TERCAS)
+    _por(e, cj.CORRENTES, base=list(tercas.barras.values())[:1])
+    _contar(p, e, SIM)
+    v = _verificador(p, e)
+    ident = v.pecas[_do_beiral(v, e, meio=False)].elemento.id
+    ks = v._calha.pecas_da(ident)
+    assert len(ks) > 1 and [_linha(v.peca(k), tg.NOME) is not None for k in ks] == [conta] * len(ks)

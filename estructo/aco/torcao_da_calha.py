@@ -60,6 +60,8 @@ class DaCalha:
         saida = []
         for c in cargas:
             braco = c.braco - tb.centro_de_torcao(s) * float(np.dot(largura, c.fora))
+            if na_mesa:                                      # na terça inclinada o ponto da mesa também anda na horizontal
+                braco -= s.h / 2 * float(np.dot(altura, c.fora))
             if c.empuxo:                                     # AS.9q: o do suporte escorado na parede, para fora, na altura do parafuso
                 braco += c.empuxo * (c.altura - tb.centro_de_torcao(s) * float(largura[2]) - (s.h / 2 * float(altura[2]) if na_mesa else 0.0))
             saida.append((float(np.subtract(c.ponto, comeco) @ rumo), (c.permanente * braco, c.variavel * braco)))
@@ -110,6 +112,9 @@ class DaCalha:
                     saida.append(tb.empenamento(s, comprimento, dele, nos, aqui))
             self._feitas[k, peca.perfil] = np.array(saida)
         return self._feitas[k, peca.perfil]
+
+    def pecas_da(self, ident: str) -> list[int]:
+        return self._do_elemento[ident]
 
     def _linha(self, k: int, ident: str, x: np.ndarray):
         """(começo, direção, comprimento do elemento, as estações da peça `k` nele)."""

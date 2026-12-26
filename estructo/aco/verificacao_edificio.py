@@ -834,6 +834,8 @@ class _DaCalha:
     parafusos: tuple | None = None          # (tração, passos) de `telha_no_giro.nos_parafusos`
     na_terca: tg.NaTerca | None = None
     giro: float = 0.0
+    conta: bool | None = None               # se a telha entra; None: decide a peça sozinha
+    maiores: list = field(default_factory=list)       # o maior aproveitamento (sem a telha, com ela e os parafusos), para a decisão da terça inteira
 
 
 def _por_torcao(pior: _Pior, conta, calha: _DaCalha, s: SecaoAco, nomes: list[str], x) -> None:
@@ -841,7 +843,9 @@ def _por_torcao(pior: _Pior, conta, calha: _DaCalha, s: SecaoAco, nomes: list[st
     if calha.presa is not None:                                                   # a telha entra se com ela a terça e os parafusos ficam melhor do que a terça sozinha
         presa, da_presa = conta(calha.presa)
         forca, dos_parafusos = calha.parafusos
-        if max(presa.max(), forca.max() / calha.na_terca.rd) < soma.max():
+        maiores = float(soma.max()), max(float(presa.max()), float(forca.max()) / calha.na_terca.rd)
+        calha.maiores.append(maiores)
+        if maiores[1] < maiores[0] if calha.conta is None else calha.conta:
             soma, passos = presa, da_presa
             c, k = np.unravel_index(forca.argmax(), forca.shape)
             pior.por(tg.NOME, forca[c, k], calha.na_terca.rd, "kN", nomes[c], calha.na_terca.modo, float(x[k]), "14762, 10.5.3", dos_parafusos(c, k))
@@ -923,6 +927,7 @@ class Verificador:
             self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
                                "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
         self._calha = tdc.DaCalha(edificio, self._juncoes, self.pecas)             # AS.9p
+        self._telha_conta: dict[tuple, bool] = {}
         self._telha_no_giro = self._v("metalicas_telha_no_giro") == SIM            # AS.9r
         self._psi2 = cm.coeficientes_do_projeto(projeto, edificio)[1][2]
         self._tipos = {c.id: c.tipo or cm.TIPO_DO_CASO.get(c.id, cb.VARIAVEL) for c in snap.casos}
@@ -1407,7 +1412,26 @@ class Verificador:
         mais = self._de_travamento(k, p, aco)
         return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
 
-    def _da_calha(self, k: int, p: _Peca, aco: Aco) -> tuple[_DaCalha | None, list[str]]:
+    def _telha_melhora(self, p: _Peca, aco: Aco) -> bool | None:
+        """D-3903: a mola corre a terça toda, e por isso a telha conta em todos os vãos dela ou em nenhum, pelo pior deles. None na terça de uma peça só."""
+        ks, chave = self._calha.pecas_da(p.elemento.id), (p.elemento.id, p.perfil, aco.nome)
+        if len(ks) < 2:
+            return None
+        if chave not in self._telha_conta:
+            maiores = []
+            try:
+                for k in ks:
+                    q, x, esf = replace(self.pecas[k], perfil=p.perfil), self._estacoes[k][1], self._esforcos(k)
+                    calha, _notas = self._da_calha(k, q, aco, decidir=False)
+                    _verificar_peca(q, aco, self._nomes_da(k), x, esf, self._alem(q, x, esf[..., 4]), calha)
+                    maiores += calha.maiores
+                sem, com = (max(m) for m in zip(*maiores))
+                self._telha_conta[chave] = com < sem
+            except ba.NaoPrevisto:                                                # um vão sem verificação: fica como sem a telha
+                self._telha_conta[chave] = False
+        return self._telha_conta[chave]
+
+    def _da_calha(self, k: int, p: _Peca, aco: Aco, decidir: bool = True) -> tuple[_DaCalha | None, list[str]]:
         """A torção da calha cheia na peça e, pelo critério, com a telha segurando o giro; e a nota de quando a telha não conta."""
         x = self._estacoes[k][1]
         if (direta := self._calha.direta(k, p, x)) is None:
@@ -1424,15 +1448,16 @@ class Verificador:
             com, porque = None, "a seção está girada, e a mesa de cima não é a da telha"
         if com is None:
             return _DaCalha(livre), [f"A telha não conta como trava ao giro: {porque}."] if porque else []
-        parafusos = tg.nos_parafusos(com.na_terca, fatores @ com.momento, self._succao(k, x))
-        return _DaCalha(livre, np.einsum("ci,iqe->qce", fatores, com.direta), parafusos, com.na_terca, com.giro), []
+        parafusos = tg.nos_parafusos(com.na_terca, fatores @ com.momento, self._succao(k, p, x))
+        return _DaCalha(livre, np.einsum("ci,iqe->qce", fatores, com.direta), parafusos, com.na_terca, com.giro, self._telha_melhora(p, aco) if decidir else None), []
 
-    def _succao(self, k: int, x: np.ndarray) -> np.ndarray:
-        """Combinação × estação: a maior carga distribuída para cima na peça, kN/m, da inclinação do cortante."""
+    def _succao(self, k: int, p: _Peca, x: np.ndarray) -> np.ndarray:
+        """Combinação × estação: a maior carga distribuída para cima na peça, kN/m, da inclinação do cortante, e o peso da terça, que alivia o cortante mas não o parafuso."""
         dx = np.diff(x)
         usa = dx > 1e-3
         sobe = np.maximum(-np.diff(self._esforcos(k)[..., 2], axis=1)[:, usa] / dx[usa], 0.0).max(axis=1)
-        return np.repeat(sobe[:, None], len(x), axis=1)
+        peso = self._v("metalicas_gama_peso_proprio") * 77.0 * secao(p.perfil).area * (2.0 if p.continua else 1.0)      # no transpasse há dois perfis
+        return np.repeat(np.where(sobe > 1e-6, sobe + peso, 0.0)[:, None], len(x), axis=1)
 
     def _torcao_na_continua(self, k: int, p: _Peca, aco: Aco, calha: np.ndarray) -> dict[str, Verificacao]:
         """A terça com transpasse como se tivesse um perfil só, com a menor resistência à flexão da linha (Cb = 1), a favor da segurança."""

@@ -17,7 +17,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_NIVEL, MESMO_PAINEL, Lugar, aco_do_perfil
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_NIVEL, MESMO_PAINEL, Lugar, Medida, aco_do_perfil
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_modelo as lgm
@@ -132,8 +132,10 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
     ys, zs = _em_grade(p.furos.posicoes, "os parafusos")
     if len(ys) != 2 or abs(ys[0] + ys[1]) > MM:
         raise NaoVaiAo3D("a chapa de topo do 3D pede duas colunas de parafusos, uma de cada lado da alma")
+    # na altura variável, o topo da viga é o da seção em que ela encosta na chapa; na emenda, o da mais alta das duas
+    topo = 1000 * max(q.faces(p.t_chapa / 1000)[1] for q in ((p.viga.cunha, lt.cunha_de_la(p)) if p.tipo == lt.EMENDA_TOPO else (p.viga.cunha,)))
     return {"espessura": p.t_chapa, "largura": round(_mesas(s) + 2 * p.sobra_lat, 3), "sobra_cima": p.sobra_sup, "sobra_baixo": p.sobra_inf,
-            "aco": p.aco_chapa.nome, "linhas": len(zs), "colunas": "2", "borda": round(500 * s.h + p.sobra_sup - zs[-1], 3), "passos": _vaos(zs),
+            "aco": p.aco_chapa.nome, "linhas": len(zs), "colunas": "2", "borda": round(topo + p.sobra_sup - zs[-1], 3), "passos": _vaos(zs),
             "gabarito": round(ys[1] - ys[0], 3), "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.CONTORNO,
             "perna": _perna(p.solda_mesa, p.solda_alma)}
 
@@ -264,10 +266,17 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
+    if agora.medidas and (difere := agora.difere(_como_no_calculo(e, agora))):
+        return difere
     if agora.quadro is not None:
         p = gd.ler(x.entrada)
         return agora.quadro.medidas(p.portico.chapa).difere(gp.Medidas.de(p))
     return ""
+
+
+def _como_no_calculo(e: dict, agora: Lugar) -> Lugar:
+    """O lugar com as barras da entrada."""
+    return replace(agora, medidas=tuple(Medida.guardada(e[c]) if e.get(c) else agora.medida(k) for k, c in enumerate(("viga", "pilar"))), cone_outro=e.get("cone_outro"))
 
 
 def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:

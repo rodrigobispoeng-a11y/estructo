@@ -67,6 +67,42 @@ def main(saida: Path, qual: str) -> None:
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
         os._exit(0)
+    if qual == "cargas":                                    # MET.13e
+        def caso(tipo: str, *valores: str) -> None:
+            c.modos.setCurrentIndex(0)
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            for j, v in enumerate(valores, 1):
+                c.casos.item(0, j).setText(v)
+            c.atualizar_previa()
+            c.escolher_item(cj.ESFORCOS_ITEM)
+            c.vista.enquadrar()
+
+        caso(lt.TOPO, "4", "1", "-6", "0,2", "6", "0,8")
+        foto("met-13e-seis-esforcos")
+        caso(lt.TOPO, "-4", "0", "-6", "0", "6", "0")
+        foto("met-13e-viga")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        foto("met-13e-verificacao")
+        c.ver_cargas.setChecked(False)
+        foto("met-13e-ocultas")
+        c.ver_cargas.setChecked(True)
+        c.exportador.exportar_pdf(str(saida / "met-13e-memorial.pdf"))
+        c.ver(cj.VON_MISES)
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.AMPLIADA))
+        c.carga.setValue(600)
+        foto("met-13e-carga-parcial")
+        c.carga.setValue(1000)
+        c.deformada.setCurrentIndex(0)
+        caso(lt.BASE, "-30", "0", "-3", "0", "6", "0")
+        foto("met-13e-base")
+        caso(lt.TRELICA, "6", "-6")
+        foto("met-13e-trelica")
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
+        c.dois_lados.setChecked(True)
+        c.atualizar_previa()
+        c.vista.enquadrar()
+        foto("met-13e-dois-lados")
     if qual == "variavel":                                  # AS.4e: joelho, cumeeira e base com o I de altura variável
         from estructo_ui.janelas import perfil_variavel as pv
         viga, pilar = "IV 400/800 × 200 × 8 × 12,5", "IV 300/800 × 200 × 8 × 12,5"

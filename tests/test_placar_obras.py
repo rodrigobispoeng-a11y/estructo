@@ -166,3 +166,17 @@ def test_calcular_placar_por_grandeza():
     assert d["Aço necessário"].faixas == [1, 0, 1, 0] and d["Aço necessário"].dentro_meta == 2
     assert d["Esforços"].n == 0
     assert [(f.elemento, round(f.diferenca, 3)) for f in fora] == [("V1", 0.075)]
+
+
+def test_gama_z_com_dois_casos_no_mesmo_angulo_pareado_pelo_valor():
+    """VI.11i: com a excentricidade nos dois sentidos há dois casos por ângulo e o PORALF não dá o sinal de cada um: menor com menor. O caso
+    sozinho no ângulo segue como antes, e o que sobra no TQS fica sem par."""
+    tqs = [ce.GamaZTQS(6, 90.0, 1.036), ce.GamaZTQS(7, 90.0, 1.043), ce.GamaZTQS(8, 0.0, 1.031), ce.GamaZTQS(9, 180.0, 1.030)]
+    est = {"Vento 90° +e": (90.0, 1.0431), "Vento 90° −e": (90.0, 1.0362), "Vento 0°": (359.99, 1.0313)}
+    linhas = [c.linhas[0] for c in ce.comparar(tqs, est)]
+    assert [li.estructo for li in linhas] == [1.0362, 1.0431, 1.0313, None]
+
+
+def test_gama_z_com_mais_casos_no_tqs_que_no_estructo():
+    tqs = [ce.GamaZTQS(6, 90.0, 1.036), ce.GamaZTQS(7, 90.0, 1.043)]
+    assert [c.linhas[0].estructo for c in ce.comparar(tqs, {"Vento 90°": (90.0, 1.0396)})] == [1.0396, None]

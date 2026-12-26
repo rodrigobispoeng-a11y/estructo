@@ -439,9 +439,12 @@ class Folha:
         return r
 
 
+INCLINADA = math.sin(math.radians(16.0))                    # da mesa do perfil de altura variável com o eixo dele (`ligacao_tipos.CONE_MAXIMO`)
+
+
 def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     """A peça plana posta de pé: o eixo Z para cima, ou o eixo da barra quando ela é inclinada. A aba da cantoneira de ligação é vista por fora."""
-    n, eixos = p.normal, [e for e in g.extremos if e.barra == p.barra and abs(e.eixos[0] @ p.normal) < 0.01]
+    n, eixos = p.normal, [e for e in g.extremos if e.barra == p.barra and abs(e.eixos[0] @ p.normal) < INCLINADA]
     u = np.cross(Z, n) if abs(n @ Z) < 0.99 else X
     if eixos and abs(eixos[0].eixos[0] @ Z) < 0.99:
         u = eixos[0].eixos[0]
@@ -468,9 +471,9 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     abertas = set()
     for e in eixos:
         k, m = float(u @ e.eixos[0]), float(v @ e.eixos[0])
-        for lado, vale, onde in (("dir", k > 0.99, x1 - u @ e.origem), ("esq", k < -0.99, x0 - u @ e.origem), ("cima", m > 0.99, y1 - v @ e.origem),
-                                 ("baixo", m < -0.99, y0 - v @ e.origem)):
-            if vale and abs(onde) < 1e-3:
+        ate = max(float((x - e.origem) @ e.eixos[0]) for q in s.partes for x in q)          # até o plano do corte, onde a barra continua
+        for lado, vale in (("dir", k > 0.95), ("esq", k < -0.95), ("cima", m > 0.95), ("baixo", m < -0.95)):
+            if vale and abs(ate) < 1e-3 + p.t / 2 * abs(e.eixos[0] @ n):
                 abertas.add(lado)
     eixo_da_ligacao = None
     if len(abertas) == 2 and (aberturas or p.recortada):    # sem ponta de onde medir o corte, mede-se do meio da ligação
@@ -570,7 +573,7 @@ def _recortes(contorno, caixa) -> list[tuple[tuple[float, float], float]]:
     suave = [abs(v) <= math.radians(45) for v in vira]
     segue = lambda i, j: suave[j] and vira[i] * vira[j] > 0  # noqa: E731
     contorno = [q for i, q in enumerate(contorno) if not suave[i] or segue(i, i - 1) or segue(i, (i + 1) % n)]  # vira pouco e sozinho: a quebra de uma ponta inclinada, não um arco
-    dentro = [x0 + 1e-4 < x < x1 - 1e-4 and y0 + 1e-4 < y < y1 - 1e-4 for x, y in contorno]
+    dentro = [x0 + 1e-3 < x < x1 - 1e-3 and y0 + 1e-3 < y < y1 - 1e-3 for x, y in contorno]          # a espessura da mesa inclinada passa do corte menos que isto
     if all(dentro) or not any(dentro):
         return []
     k = dentro.index(False)                                 # a partir de um ponto da caixa, para não partir um arco

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMenu,
     QMessageBox,
@@ -56,11 +57,13 @@ class AbaDasMarcas(QWidget):
         self.tabela.itemSelectionChanged.connect(self._escolheu)
         coluna.addWidget(self.tabela, 1)
         linha = QHBoxLayout()
-        self.botao_numerar = QPushButton("Numerar", toolTip="Guarda no projeto as marcas desta lista; daqui em diante, mudar uma peça não renumera as outras")
+        self.botao_numerar = QPushButton("Numerar", toolTip="Guarda no projeto as marcas desta lista e os nomes dos detalhes típicos (DET., BASE); daqui em diante, "
+                                         "mudar uma peça não renumera as outras")
         self.botao_do_zero = QPushButton("Renumerar do zero…", toolTip="Esquece as marcas guardadas e recomeça cada função no número 1")
+        self.botao_marca = QPushButton("Trocar marca…", toolTip="Escreve à mão a marca da linha escolhida")
         self.botao_comparar = QPushButton("Comparar", toolTip="Escolha duas linhas (Ctrl+clique) para ver o que uma peça tem de diferente da outra")
         self.botao_principal = QPushButton("Peça principal…", toolTip="Escolhe a peça que dá a função, a marca e a posição do desenho do conjunto soldado")
-        for botao, funcao in ((self.botao_numerar, self.numerar), (self.botao_do_zero, self.renumerar), (self.botao_comparar, self.comparar),
+        for botao, funcao in ((self.botao_numerar, self.numerar), (self.botao_do_zero, self.renumerar), (self.botao_marca, self.pedir_marca), (self.botao_comparar, self.comparar),
                               (self.botao_principal, self.abrir_principal)):
             botao.clicked.connect(lambda _=False, f=funcao: f())
             linha.addWidget(botao)
@@ -90,8 +93,11 @@ class AbaDasMarcas(QWidget):
                     pintar_item(item, cores[x.situacao])
                 self.tabela.setItem(r, c, item)
         do_modelo = bool(f.numeracao.linhas)
+        do_arquivo = bool(self.linhas) and not do_modelo
         novas = self.pendentes - len(mudadas)
-        if not do_modelo:
+        if do_arquivo and not numerada:
+            texto = "As marcas vêm do arquivo IFC. Numere para fixar também os nomes dos detalhes típicos."
+        elif not self.linhas:
             texto = "Não há peças de aço do modelo para numerar."
         elif not numerada:
             texto = "As marcas ainda são provisórias: mudar uma peça pode renumerar as outras. Numere antes de emitir as pranchas."
@@ -102,9 +108,9 @@ class AbaDasMarcas(QWidget):
         else:
             texto = "Todas as marcas estão guardadas e em dia com o modelo."
         self.lembrete.setText(texto)
-        cor = "texto_secundario" if not do_modelo or (numerada and not self.pendentes) else "ambar"
+        cor = "texto_secundario" if not self.linhas or (numerada and not self.pendentes) else "ambar"
         pintar(self.lembrete, lambda: f"color:{getattr(CORES, cor)};font-weight:600;")
-        self.botao_numerar.setEnabled(do_modelo)
+        self.botao_numerar.setEnabled(bool(self.linhas))
         self.botao_do_zero.setEnabled(numerada)
         self._escolheu(avisar=False)
 
@@ -136,6 +142,7 @@ class AbaDasMarcas(QWidget):
     def _escolheu(self, avisar: bool = True) -> None:
         x = self.escolhidas()
         self.botao_comparar.setEnabled(len(x) == 2 and all(i.ficha for i in x))
+        self.botao_marca.setEnabled(len(x) == 1 and self.f.numeracao.numerada and x[0].situacao not in (np_.DO_ARQUIVO, np_.FORA))
         self.botao_principal.setEnabled(bool(self._do_conjunto()))
         if avisar and (ids := tuple(dict.fromkeys(i for y in x for i in y.ids))):
             self.janela.pecasEscolhidas.emit(ids)
@@ -160,6 +167,16 @@ class AbaDasMarcas(QWidget):
                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         return resposta == QMessageBox.StandardButton.Yes and self._executar(
             lambda: np_.numerar(self.janela.edificio, self.janela.projeto.criterios, do_zero=True))
+
+    def pedir_marca(self) -> bool:
+        x = self.escolhidas()
+        if len(x) != 1:
+            return False
+        nova, ok = QInputDialog.getText(self, "Trocar marca", f"Nova marca de {x[0].marca} ({x[0].descricao}):", text=x[0].marca)
+        return ok and self.trocar_marca(x[0], nova)
+
+    def trocar_marca(self, x: np_.LinhaDaMarca, nova: str) -> bool:
+        return self._executar(lambda: np_.trocar_marca(self.janela.edificio, x.classe, x.marca, nova, self.janela.projeto.criterios))
 
     def comparar(self):
         x = self.escolhidas()

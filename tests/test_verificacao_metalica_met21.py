@@ -959,8 +959,8 @@ def _pelos_nos(lancamentos, xs, apoios, vizinhas=(), y=0.0, **campos):
 def test_pecas_soltas_no_meio_nao_partem_o_vao_da_terca(funcao):
     """Vão de 8 m entre o pilar de x = 12 e a testeira de x = 20, com pilares nas pontas dela, e peças soltas no caminho: a flecha é a do vão, inteira ou emendada."""
     pilares = (((20.0, y, 0.0), (20.0, y, Z), dict(funcao="Pilar")) for y in (-1.0, 5.0))
-    vizinhas = [((20.0, -1.0), (20.0, 5.0)), *pilares, ((12.0, 5.0), (20.0, 5.0)), *(((x, 0.0), (x, 1.0)) for x in (13.5, 15.0, 17.0, 18.0))]
-    for v, (d, limite) in _pelos_nos([[(funcao, 6.0, 20.0)], [(funcao, 6.0, 17.0), (funcao, 17.0, 20.0)]], (13.5, 15.0, 17.0, 18.0), (6.0, 12.0, 20.0),
+    vizinhas = [((20.0, -1.0), (20.0, 5.0)), *pilares, ((12.0, 5.0), (20.0, 5.0)), *(((x, 0.0), (x, 1.0)) for x in (13.5, 15.0, 16.5, 18.0))]
+    for v, (d, limite) in _pelos_nos([[(funcao, 6.0, 20.0)], [(funcao, 6.0, 17.0), (funcao, 17.0, 20.0)]], (13.5, 15.0, 16.5, 18.0), (6.0, 12.0, 20.0),
                                      vizinhas, perfil="W 200 × 46,1", carga_variavel=16.0):
         assert v.resistente == pytest.approx(limite) == 32.0 and d > limite
         assert d <= v.solicitante * 1.001 <= 1.02 * d

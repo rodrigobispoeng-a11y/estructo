@@ -52,6 +52,7 @@ class Modelada:
             m.presos[self.chegada] = ("chegada", 0)
             m.de_lado = {self.chegada}
         self.areas: dict[int, list[tuple[int, float]]] = {}  # degrau → [(nó da nervura, m² de piso que ele leva)]
+        self.permanente: dict[int, float] = {}               # nó → kN, além do peso das peças
         self.pontas: dict[tuple[int, int], int] = {}         # (degrau, nervura) → nó da ponta
         self.meios: dict[int, int] = {}                      # degrau → nó do meio da primeira chapa de ponta
         for g in s.degraus:
@@ -88,9 +89,9 @@ class Modelada:
             m.barra(PONTA, meio, self.pontas[g.k, i + 1], chapa, (0.0, 0.0, 1.0))
             self.meios.setdefault(g.k, meio)
         self.areas[g.k] = areas
-        por_m2 = self.v["t_piso"] / 1000 * PESO_ESPECIFICO + self.v["permanente"]
         for n, area in areas:
-            m.peso[n] += por_m2 * area
+            m.peso[n] += self.v["t_piso"] / 1000 * PESO_ESPECIFICO * area
+            self.permanente[n] = self.permanente.get(n, 0.0) + self.v["permanente"] * area
 
     def _montante(self, g: mh.Degrau, i: int, a: float, r: float, z: float) -> int:
         base, topo = self.m.no(*_polar(r, a, z)), self.m.no(*_polar(r, a, g.z + self.v["altura_gc"] - secao(self.v["corrimao"]).h / 2))
@@ -134,7 +135,8 @@ class Modelada:
 
     def com_peso(self, rumo: float, variaveis: dict, gamas: dict) -> dict[int, tuple]:
         """As cargas de cálculo do caso, com a força nocional de tudo o que é vertical."""
-        total = {n: np.array([0.0, 0.0, -gamas["gama_peso_proprio"] * q, 0.0, 0.0, 0.0]) for n, q in self.m.peso.items()}
+        total = {n: np.array([0.0, 0.0, -gamas["gama_peso_proprio"] * q - gamas["gama_permanente"] * self.permanente.get(n, 0.0), 0.0, 0.0, 0.0])
+                 for n, q in self.m.peso.items()}
         for n, q in variaveis.items():
             total[n] = total.get(n, 0.0) + gamas["gama_variavel"] * q
         for q in total.values():
@@ -219,7 +221,7 @@ def do_piso(s: mh.Helicoidal, v: dict, aco: Aco, gamas: dict) -> list[Conferenci
     saida, t = [], v["t_piso"]
     g = max(s.degraus, key=lambda x: x.meia)
     L = 2 * (s.corda(g) - v["t_nervura"] / 1000) * math.tan(g.meia)
-    pp = gamas["gama_peso_proprio"] * (t / 1000 * PESO_ESPECIFICO + v["permanente"]) * L * L / 8
+    pp = (gamas["gama_peso_proprio"] * t / 1000 * PESO_ESPECIFICO + gamas["gama_permanente"] * v["permanente"]) * L * L / 8
     P, por_m = gamas["gama_variavel"] * CONCENTRADA, t * t / 4 * aco.fy / GAMA_A1 / 1000                                   # kN·m/m
     faixa = min(QUADRADO + L / 2, s.corda(g) - s.r0)
     for nome, m, passos in (("Flexão do piso com a força concentrada", pp + P * (L / 4 - QUADRADO / 8) / faixa, (ba.Passo("P", P, "kN"), ba.Passo("faixa", faixa, "m"))),
@@ -290,7 +292,10 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
     s = mh.resolver(c, v)
     x = Modelada(s, v)
     m, tipos, casos = x.m, np.array(x.m.tipos), x.casos()
-    esforcos, reacoes = resolver(m, [x.com_peso(rumo, q, gamas) for _nome, rumo, q in casos])
+    # o peso também com 1,0: no pé ele alivia os chumbadores (NBR 8681, permanentes favoráveis)
+    a_favor = {**gamas, "gama_peso_proprio": 1.0, "gama_permanente": 1.0}
+    todos = [(nome + fim, rumo, q, g) for fim, g in (("", gamas), (", com o peso a favor", a_favor)) for nome, rumo, q in casos]
+    esforcos, reacoes = resolver(m, [x.com_peso(rumo, q, g) for _nome, rumo, q, g in todos])
     poste, chapa, fw = x.secoes[POSTE], buscar_aco(v["aco"]), le.eletrodo("E70XX")
     aco = {k: aco_do_perfil(v[k]) for k in ("poste", "montante", "corrimao")}
     preso = v["topo"] == cj.PRESO
@@ -304,7 +309,7 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
     perna, h, t = lg.perna_minima(v["t_nervura"]), v["h_nervura"], v["t_nervura"]
     por: dict[str, list[Verificacao]] = {}
     piores = {"n": 0.0, "m": 0.0, "h": 0.0, "topo": 0.0}
-    for caso, (nome, _rumo, _q) in enumerate(casos):
+    for caso, (nome, *_resto) in enumerate(todos):
         f = esforcos[caso]
         pontas = {k: f[tipos == k].reshape(-1, 6) for k in set(m.tipos)}
         r = reacoes[x.pe][caso]
@@ -367,7 +372,7 @@ def _deslocamento(x: Modelada, casos) -> float:
     from estructo.analitico.solver import nucleo as nu
     if x.v["topo"] == cj.PRESO:
         return 0.0
-    um = {"gama_peso_proprio": 1.0, "gama_variavel": 1.0}
+    um = {"gama_peso_proprio": 1.0, "gama_permanente": 1.0, "gama_variavel": 1.0}
     cargas = [x.com_peso(rumo, q, um) for _n, rumo, q in casos]
     u = np.array(nu.deslocamentos_varios([nu.Problema(x.m.nos, x.m.elementos, {x.pe: (True,) * 6}, q) for q in cargas])).reshape(len(cargas), -1, 6)
     return 1000 * float(np.max(np.hypot(u[:, x.chegada, 0], u[:, x.chegada, 1])))

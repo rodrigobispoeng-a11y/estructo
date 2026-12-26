@@ -13,3 +13,7 @@ Pendência: AS.10d (ligação da chegada e forças da escada nos dois pisos).
 - 2ª rodada: reprovado pelo momento resistente do par de nervuras, alto demais (faltava o divisor 1 + 0,25·η da linha dos perfis I), e pela punção do par, que faltava. O
   valor de conferência do teste repetia o erro e foi refeito pela fórmula.
 - `test_faixa_botoes_r13`: a largura fixa de 4.000 já não cabia todos os botões; passou a ser a soma das larguras.
+- 3ª rodada: a correção do par foi aceita; reprovado por dois coeficientes. O «Além do peso próprio» passou de 1,25 para 1,50, como na escada reta, e cada caso roda também
+  com o peso a 1,0, que governa os chumbadores. Os dois têm teste.
+
+As três rodadas acabaram e a última correção só tem os testes: o item fica aberto no roadmap até o aceite.

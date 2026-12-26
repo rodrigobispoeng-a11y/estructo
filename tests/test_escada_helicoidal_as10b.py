@@ -24,7 +24,7 @@ from estructo.modelo import validar
 from tests.test_barras_no_portico_met20c2 import _snap
 from tests.test_macros_metalicas_met20d import _das, _galpao, _por
 
-GAMAS = {"gama_peso_proprio": 1.25, "gama_variavel": 1.50}
+GAMAS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50}
 P5000 = lambda _nome: aco("ASTM A500 Gr. B")  # noqa: E731
 
 
@@ -216,6 +216,28 @@ def test_area_dos_degraus_e_equilibrio():
     # o momento no pé é o das cargas em volta do poste
     mx = sum(-y[2] * x.m.nos[n][1] for n, y in q.items())
     assert abs(r[x.pe][0][3]) == pytest.approx(abs(mx), rel=1e-6)
+
+
+def test_coeficientes_do_peso_e_da_permanente():
+    """Peso das peças com 1,25 e o que vai além dele, 2,0 kN/m² nos degraus, com 1,50."""
+    _p, e = _galpao(2)
+    x = _resolvida(e, permanente=2.0, topo=cj.LIVRE)
+    _f, r = resolver(x.m, [x.com_peso(0.0, {}, GAMAS)])
+    area = sum(a for k in x.areas for _n, a in x.areas[k])
+    assert r[x.pe][0][2] == pytest.approx(1.25 * sum(x.m.peso.values()) + 1.50 * 2.0 * area, rel=1e-9)
+    s, v = x.s, x.v
+    c = ah.do_piso(s, v, aco("ASTM A36"), GAMAS)[1]
+    L = 2 * (s.corda(s.degraus[0]) - 0.0095) * math.tan(s.degraus[0].meia)
+    assert c.sd == pytest.approx((1.25 * 0.00635 * 77.0 + 1.50 * 2.0 + 1.50 * 3.0) * L * L / 8, rel=1e-6)
+
+
+def test_peso_a_favor_governa_os_chumbadores():
+    """O peso aperta a placa: com 1,0 no lugar de 1,25 e 1,50, a mesma força de lado puxa mais os chumbadores."""
+    _p, e = _galpao(2)
+    r = _verificar(e, _escada(e, permanente=2.0, chumbador='1/2"'))["EH1-pé"]
+    q = next(x for x in r.verificacoes if x.nome == "Chumbadores do pé: arrancamento")
+    assert q.combinacao.endswith("com o peso a favor")
+    assert max(x.aproveitamento for x in r.verificacoes) > 1.0
 
 
 def test_peso_do_modelo_perto_do_das_pecas():

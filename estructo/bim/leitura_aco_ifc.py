@@ -824,14 +824,15 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     for q in d.parafusos:
         q.lugares = [(*np.round(np.array(x[:3]) + subir, 2).tolist(), *x[3:]) for x in q.lugares]
     vigas = [(a, b, m, [p + subir for p in e]) for a, b, m, e in lida.vigas]
-    pilares = [(np.array(x.origem), _topo_do_pilar(d, x)) for x, _p, _m in lida.pilares]
-    do_nivel, chegadas = _alturas_dos_niveis([ev for *_x, ev in vigas], pilares)
+    pes_dos_pilares = np.array([x.origem for x, _p, _m in lida.pilares], float).reshape(-1, 3)
+    altos = np.array([_topo_do_pilar(d, x) for x, _p, _m in lida.pilares], float)
+    do_nivel, chegadas = _alturas_dos_niveis([ev for *_x, ev in vigas], pes_dos_pilares, altos)
     # os níveis: o topo das vigas, e o pé dos pilares
-    pes = _agrupar(_pes_da_base(pilares, [ev for *_x, ev in vigas]), 200.0)
+    pes = _agrupar(_pes_da_base(pes_dos_pilares, altos, [ev for *_x, ev in vigas]), 200.0)
     topos = _agrupar([round(z) for z in do_nivel], 60.0)
     topos.update({z: n for z, n in _agrupar([round(z) for z in chegadas], 60.0).items() if all(abs(z - t) > PE_NO_NIVEL for t in topos)})
     if not topos:                                            # só pilares: o nível é o topo deles
-        topos = _agrupar([round(alto) for _pe, alto in pilares], 200.0)
+        topos = _agrupar([round(z) for z in altos], 200.0)
     e = Edificio(nome or "Estrutura metálica", tipo_estrutura=pm.METALICA)
     # a base é o pé mais baixo de vários dos que não estão em cima de outra peça: um poço com poucos não a leva para baixo (D-3977)
     base = _pe_do_bloco(d, min((z for z, n in pes.items() if 4 * n >= max(pes.values())), default=0.0))
@@ -844,16 +845,17 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     n = 0
     for lugar, perfil, marca in sorted(lida.pilares, key=lambda x: (_natural(x[2]), x[0].origem)):
         n += 1
-        alto = _topo_do_pilar(d, lugar)
-        chega = [p for z, p in por_cota[1:] if z < alto + TOPO_NO_NIVEL] or [do_arquivo[-1]]
+        morre = _nivel_do_topo([z for z, _p in por_cota], _topo_do_pilar(d, lugar))
         if len(do_arquivo) < 2:
             break
-        # vai até o nível mais alto que alcança, passando pelos do meio, e sai do nível em que o pé está (D-3977)
-        folga = TOPO_NO_NIVEL if _emendado(np.array(lugar.origem), pilares) else PE_NO_NIVEL       # a emenda abaixo do piso é a do nível dele
-        nasce = max((k for k, (z, _p) in enumerate(por_cota) if k == 0 or z < lugar.origem[2] + folga), default=0)
-        nasce = min(nasce, do_arquivo.index(chega[-1]) - 1)
+        # vai até o nível do topo dele, passando pelos do meio, e sai do nível em que o pé está (D-3977)
+        if _emendado(lugar.origem, pes_dos_pilares, altos):              # nasce onde o de baixo morre
+            nasce = _nivel_do_topo([z for z, _p in por_cota], lugar.origem[2])
+        else:
+            nasce = max((k for k, (z, _p) in enumerate(por_cota) if k == 0 or z < lugar.origem[2] + PE_NO_NIVEL), default=0)
+        nasce = min(nasce, morre - 1)
         p = el.Pilar(nome=f"P{n}", x=round(lugar.origem[0] / 1000, 4), y=round(lugar.origem[1] / 1000, 4),
-                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=do_arquivo[nasce].id, morre_pavimento_id=chega[-1].id)
+                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=do_arquivo[nasce].id, morre_pavimento_id=do_arquivo[morre].id)
         p.lances = _lances(e, p, perfil)
         e.pilares.append(p)
         lugar.elemento_id = p.id
@@ -919,31 +921,37 @@ def _segura(cp, e, p, apoio: str) -> bool:
     return cp.apoio_do_pilar(e, p)
 
 
-def _emendado(pe: np.ndarray, pilares) -> bool:
+def _emendado(pe, pes: np.ndarray, altos: np.ndarray) -> bool:
     """O pé está no topo de outro pilar."""
-    return any(abs(alto - pe[2]) < 100.0 and math.dist(p[:2], pe[:2]) < 300.0 for p, alto in pilares)
+    return bool(((np.abs(altos - pe[2]) < 100.0) & (np.hypot(*(pes[:, :2] - pe[:2]).T) < 300.0)).any())
 
 
-def _pes_da_base(pilares, eixos) -> list[int]:
+def _pes_da_base(pes: np.ndarray, altos: np.ndarray, eixos) -> list[int]:
     """mm: os pés que não estão em cima de outro pilar nem do meio de uma viga; se todos estiverem, todos."""
+    trechos = np.array([q for e in eixos for q in pairwise(e)], float).reshape(-1, 2, 3)
+    a, v = trechos[:, 0], trechos[:, 1] - trechos[:, 0]
+    n = np.maximum(np.hypot(v[:, 0], v[:, 1]), 1e-9)
+
     def na_viga(pe) -> bool:
-        for a, b in (q for e in eixos for q in pairwise(e)):
-            v = (b - a)[:2]
-            n = float(np.hypot(*v))
-            if n > 100.0:
-                s = float((pe[:2] - a[:2]) @ v) / n
-                fora = abs(float((pe - a)[0] * v[1] - (pe - a)[1] * v[0])) / n
-                if 50.0 < s < n - 50.0 and fora < FORA_DO_NO and -50.0 < pe[2] - (a[2] + (b[2] - a[2]) * s / n) < 1000.0 * PE_ACIMA:
-                    return True
-        return False
-    return [round(p[2]) for p, _t in pilares if not _emendado(p, pilares) and not na_viga(p)] or [round(p[2]) for p, _t in pilares]
+        q = pe - a
+        s = (q[:, 0] * v[:, 0] + q[:, 1] * v[:, 1]) / n
+        fora = np.abs(q[:, 0] * v[:, 1] - q[:, 1] * v[:, 0]) / n
+        acima = q[:, 2] - v[:, 2] * s / n
+        return bool(((s > 50.0) & (s < n - 50.0) & (fora < FORA_DO_NO) & (acima > -50.0) & (acima < 1000.0 * PE_ACIMA)).any())
+    return [round(p[2]) for p in pes if not _emendado(p, pes, altos) and not na_viga(p)] or [round(p[2]) for p in pes]
 
 
-def _alturas_dos_niveis(eixos, pilares=()) -> tuple[list[float], list[float]]:
+def _nivel_do_topo(cotas, alto: float) -> int:
+    """O índice do nível a que chega o pilar com o topo em `alto` (mm): o mais alto junto do topo ou, sem nível ali, o mais alto que ele alcança."""
+    return max((k for k, z in enumerate(cotas) if abs(z - alto) <= PE_NO_NIVEL), default=None) or \
+        max((k for k, z in enumerate(cotas) if z < alto + TOPO_NO_NIVEL), default=0) or len(cotas) - 1
+
+
+def _alturas_dos_niveis(eixos, pes: np.ndarray, altos: np.ndarray) -> tuple[list[float], list[float]]:
     """mm: a altura que põe cada viga num nível, e as das pontas de cima das inclinadas que chegam a um pilar (o lado alto da água, que tem nível
     próprio). A inclinada fica no nível da ponta de baixo, e a horizontal que trava as pontas de cima fora dos pilares (a cumeeira) vai com ela."""
     def no_pilar(p) -> bool:
-        return any(math.dist(q[:2], p[:2]) < ALCANCE_DO_NO / 2 and q[2] < p[2] - TOPO_NO_NIVEL and alto > p[2] - TOPO_NO_NIVEL for q, alto in pilares)
+        return bool(((np.hypot(*(pes[:, :2] - p[:2]).T) < ALCANCE_DO_NO / 2) & (pes[:, 2] < p[2] - TOPO_NO_NIVEL) & (altos > p[2] - TOPO_NO_NIVEL)).any())
     saida = [float(min(e[0][2], e[-1][2])) for e in eixos]
     altas = [(max(e[0], e[-1], key=lambda p: p[2]), z) for e, z in zip(eixos, saida) if abs(e[-1][2] - e[0][2]) > INCLINADA]
     if altas:

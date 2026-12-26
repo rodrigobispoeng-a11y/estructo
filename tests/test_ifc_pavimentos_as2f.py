@@ -197,6 +197,14 @@ def test_o_pilar_alto_do_galpao_de_uma_agua_nao_encurta(tmp_path, trava):
     assert [_pilar(e, x, 0.0)[2] for x in (0.0, 12.0)] == ["Nível 1", "Nível 2"]
 
 
+@pytest.mark.parametrize("trava", [True, False])
+@pytest.mark.parametrize("sobe", [400.0, 500.0, 650.0])
+def test_agua_de_pouca_inclinacao_nao_estica_o_pilar_baixo(tmp_path, sobe, trava):
+    e = _montar(_uma_agua(sobe, trava), tmp_path)
+    assert [p.cota for p in e.pavimentos] == pytest.approx([0.0, 6.0, 6.0 + sobe / 1000.0], abs=0.0015)
+    assert [_pilar(e, x, 0.0)[2] for x in (0.0, 12.0)] == ["Nível 1", "Nível 2"]
+
+
 @pytest.mark.parametrize("d", [-600.0, -350.0, 0.0, 600.0, 1200.0])
 def test_emenda_perto_do_piso(tmp_path, d):
     """A emenda acima ou abaixo do piso de 3 m: o de baixo chega ao piso e o de cima nasce nele."""
@@ -260,6 +268,48 @@ def test_edificio_ja_importado_se_acerta(tmp_path, qtbot):
     _r, e = _revisar(e, _emendados(), tmp_path)
     assert _codigos(e) == [] and _pilar(e, 0.0, 0.0, "Nível 1")[0].nasce_em == NO_PILAR
     assert not ri.revisar(e, la.ler_sem_marcas(_gravar(_emendados(), tmp_path))).refazem      # a segunda vez já está como o arquivo
+
+
+def test_perfil_trocado_no_programa_fica_quando_so_a_leitura_mudou(tmp_path):
+    e = _como_antes(_montar(_emendados(), tmp_path))
+    p = next(p for p in e.pilares if len(p.lances) == 2)
+    for x in p.lances:
+        x.perfil = "W 250 × 73,0"
+    r, e = _revisar(e, _emendados(), tmp_path)
+    p, = [q for q in e.pilares if q.id == p.id]
+    assert [x.perfil for x in p.lances] == ["W 250 × 73,0"] and p.nasce_em == NO_PILAR and _codigos(e) == []
+    assert not any("também no arquivo" in a for a in r.avisos)
+    assert p.id in pd.vencidos(e, e.detalhamentos_metalicos[0])           # o detalhe do arquivo é o do perfil antigo
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_emendados(), tmp_path)))
+    assert p.id in r.mantidos and not r.refazem
+
+
+@pytest.mark.parametrize("altura", [False, True])
+def test_viga_inclinada_com_perfil_ou_altura_do_programa(tmp_path, altura):
+    e = _como_antes(_montar(_uma_agua(200.0, False), tmp_path))
+    v = e.pavimentos[-1].vigas[0]
+    v.perfil = "W 410 × 38,8"
+    if altura:
+        v.dfs += 0.15
+    dfs = v.dfs
+    _r, e = _revisar(e, _uma_agua(200.0, False), tmp_path)
+    v, = [x for p in e.pavimentos for x in p.vigas if x.id == v.id]
+    assert v.perfil == "W 410 × 38,8" and (v.dfs == dfs and v.dfs_fim is None if altura else v.dfs_fim == pytest.approx(v.dfs - 0.2, abs=0.002))
+
+
+def test_desfazer_volta_o_tipo_do_pavimento_renomeado(tmp_path):
+    a = _Advance()
+    for y in (0.0, 5000.0):
+        for x in (0.0, 6000.0):
+            a.pilar(3000.0, (x, y, 3000.0))
+        _viga(a, y, 6000.0)
+    e = _montar(a, tmp_path)
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_emendados(), tmp_path, "novo.ifc")))
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(r.diferenca())
+    e.pavimentos[1].nome = "Mezanino"
+    h.desfazer()
+    assert [(p.nome, p.tipo) for p in e.pavimentos] == [("Mezanino", "Fundação"), ("Nível 1", "Cobertura")]
 
 
 @pytest.mark.parametrize("de", ["horizontal", "outra altura"])

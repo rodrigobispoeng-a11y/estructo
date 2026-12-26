@@ -323,6 +323,7 @@ class Revisao:
     cotas_do_programa: bool = False                   # há pavimento com a cota mudada no programa
     tocadas: set[tuple[str, str]] = field(default_factory=set)         # (classe, marca) que mudaram de peças
     numerar: tuple = ()                               # as marcas a guardar antes, na obra com desenhos e sem numerar
+    acertam: set[str] = field(default_factory=set)    # iguais no arquivo, lidos agora de outra forma: só o nível, o apoio e as alturas mudam
     refazem: set[str] = field(default_factory=set)    # os que continuam e saem do comando diferentes do que estão
 
     @property
@@ -465,6 +466,14 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     for i in r.continuam & r.vencidos & set(aqui):
         if _mesmo_lugar(_sem_os_niveis(antes.assinaturas[i], cotas, aqui[i][0]), _sem_os_niveis(r.do_arquivo[i], no_arquivo, novos[i][0])):
             r.mantidos.add(i)
+    for k, q in pares.items():                           # mudado no programa e igual no arquivo: o que mudou foi só a leitura
+        i = novas.lugares[k].elemento_id
+        if i in aqui and i in r.vencidos and i in r.continuam - r.mantidos and _no_mesmo_lugar(velhas, q, novas, k):
+            r.acertam.add(i)
+            era, atual = (ast.literal_eval(_sem_os_niveis(t, cs, aqui[i][0])) for t, cs in (
+                (antes.assinaturas[i], cotas), (pd.assinatura(edificio, aqui[i][1]), {p.id: p.cota for p in edificio.pavimentos})))
+            if era[5:7] != atual[5:7] if len(era) == 8 else (era[3], *era[5:]) != (atual[3], *atual[5:]):
+                r.mantidos.add(i)                        # o nível ou a altura é o que o usuário mudou: fica o dele
     _cotas_do_programa(r, cotas)
     _apoios(r, dos_pilares)
     r.refazem = {i for i in r.continuam & set(aqui) - r.mantidos if aqui[i][0] != novos[i][0] or not _fica(r, aqui[i][1], novos[i][1])}
@@ -528,7 +537,7 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o programa agora lê o nível, o apoio ou a inclinação destas peças de outra forma, e atualizar as acerta: {nomes(r.refazem)}.")
     if r.mantidos:
         r.avisos.append(f"mudados no programa e iguais no arquivo, ficam como estão no programa: {nomes(r.mantidos)}.")
-    if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos:
+    if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos - r.acertam:
         r.avisos.append(f"mudados no programa e também no arquivo, voltam a ser os do arquivo: {nomes(trocados)}.")
     if fora := len(r.continuam - set(aqui)):
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
@@ -608,8 +617,14 @@ def _diferenca(r: Revisao, criterios):
         if i not in r.refazem:
             continue
         campos = _da_viga(era, novo) if pav else _do_pilar(era, novo)
+        if i in r.acertam:
+            campos = {k: v for k, v in campos.items() if k in ("dfs", "dfs_fim", "nasce_pavimento_id", "morre_pavimento_id", "nasce_em", "lances")}
+            tem = {x.pavimento_id: x for x in getattr(era, "lances", ())}
+            if tem:
+                campos["lances"] = [copy.deepcopy(tem[x.pavimento_id]) if x.pavimento_id in tem else replace(copy.deepcopy(era.lances[0]), pavimento_id=x.pavimento_id)
+                                    for x in novo.lances]
         perfis = {x.perfil for x in novo.lances} - {x.perfil for x in era.lances} if not pav else novo.perfil != era.perfil
-        if era.grupo_perfil and perfis:                  # a troca é só desta peça: ela sai do grupo e as outras não mudam
+        if era.grupo_perfil and perfis and i not in r.acertam:                  # a troca é só desta peça: ela sai do grupo e as outras não mudam
             campos["grupo_perfil"] = ""
         cm.aplicar(copia, cm.alterar(copia, i, **campos))
         if era_pav != pav:
@@ -627,7 +642,7 @@ def _diferenca(r: Revisao, criterios):
     assinaturas = {}
     for i in novos:
         if i in refeitos:                                # com a cota mudada no programa, o detalhe é da cota do arquivo e a peça segue como mudada
-            assinaturas[i] = r.do_arquivo[i] if r.cotas_do_programa else pd.assinatura(copia, agora[i][1])
+            assinaturas[i] = r.do_arquivo[i] if r.cotas_do_programa or i in r.acertam else pd.assinatura(copia, agora[i][1])
         else:
             assinaturas[i] = r.antes.assinaturas[i] if i in r.vencidos or i not in agora else pd.assinatura(copia, agora[i][1])
     d = replace(r.depois, assinaturas=assinaturas)

@@ -1,4 +1,4 @@
-"""MET.25d a MET.25g: mesa e alma de perfil I ou H sob força transversal localizada, sem enrijecedor (NBR 8800:2024, 5.7). Sem Qt.
+"""MET.25d a MET.25h: mesa e alma de perfil I ou H sob força transversal localizada, sem enrijecedor (NBR 8800:2024, 5.7). Sem Qt.
 
 A força atua na face de fora da mesa, perpendicular a ela e centrada na alma, como a que a mesa da viga leva ao pilar. O que passa da menor
 resistência é o que os enrijecedores e as soldas deles recebem (5.7.9.1 a 5.7.9.3). Aqui também o painel de alma entre as mesas da viga (5.7.7), com a
@@ -23,6 +23,10 @@ class Limite:
     item: str
     rd: float
     todos: tuple["Limite", ...] = field(default=(), compare=False, repr=False)      # no menor deles, todos os que valem ali
+
+    def sem(self, item: str) -> "Limite":
+        """O menor dos outros estados-limite."""
+        return _menor([x for x in self.todos or (self,) if x.item != item])
 
     def superados(self, forca: float) -> tuple[str, ...]:
         """Os itens dos estados-limite que `forca` (kN, sem sinal) passa."""
@@ -64,10 +68,14 @@ def flambagem_lateral_da_alma(s: SecaoAco, destravado: float) -> Limite | None:
     return Limite("flambagem lateral da alma", "5.7.5", 16 * E * s.tw ** 3 * s.tf / (GAMA_A1 * h ** 2) * (0.94 + 0.37 * r ** 3) * KN)
 
 
-def instabilidade_da_alma(s: SecaoAco, aco: Aco, ponta: float) -> Limite:
-    """5.7.6: duas forças de compressão, uma em cada mesa, na mesma seção."""
-    rd = 24 * s.tw ** 3 * math.sqrt(E * aco.fy) / (GAMA_A1 * altura_plana(s)) * KN
-    return Limite("instabilidade da alma por compressão", "5.7.6", rd / 2 if ponta < s.h / 2 else rd)
+def _instabilidade(t: float, h: float, aco: Aco, na_ponta: bool) -> float:
+    """5.7.6.2 e 5.7.6.3, kN, de uma placa de espessura `t` e altura `h`."""
+    return 24 * t ** 3 * math.sqrt(E * aco.fy) / (GAMA_A1 * h) * KN / (2 if na_ponta else 1)
+
+
+def instabilidade_da_alma(s: SecaoAco, aco: Aco, ponta: float, chapas: float = 0.0) -> Limite:
+    """5.7.6: duas forças de compressão, uma em cada mesa, na mesma seção. `chapas`: kN que as de reforço somam (5.7.6.4; D-3922)."""
+    return Limite("instabilidade da alma por compressão", "5.7.6", _instabilidade(s.tw, altura_plana(s), aco, ponta < s.h / 2) + chapas)
 
 
 def na_tracao(s: SecaoAco, aco: Aco, ln: float, ponta: float) -> Limite:
@@ -75,17 +83,18 @@ def na_tracao(s: SecaoAco, aco: Aco, ln: float, ponta: float) -> Limite:
     return _menor([flexao_da_mesa(s, aco, ponta), escoamento_da_alma(s, aco, ln, ponta)])
 
 
-def na_compressao(s: SecaoAco, aco: Aco, ln: float, ponta: float, destravado: float, par: bool = False) -> Limite:
-    """O menor dos estados-limite da força que empurra a mesa. `par`: a outra mesa também é empurrada na mesma seção."""
+def na_compressao(s: SecaoAco, aco: Aco, ln: float, ponta: float, destravado: float, par: bool = False, chapas: float = 0.0) -> Limite:
+    """O menor dos estados-limite da força que empurra a mesa. `par`: a outra mesa também é empurrada na mesma seção; `chapas`: kN das de
+    reforço."""
     todos = [escoamento_da_alma(s, aco, ln, ponta), enrugamento_da_alma(s, aco, ln, ponta), flambagem_lateral_da_alma(s, destravado)]
     if par:
-        todos.append(instabilidade_da_alma(s, aco, ponta))
+        todos.append(instabilidade_da_alma(s, aco, ponta, chapas))
     return _menor([x for x in todos if x is not None])
 
 
 @dataclass(frozen=True)
 class Reforco:
-    """O que uma chapa de reforço ou um enrijecedor diagonal leva do cortante no painel, kN, ou por que não conta."""
+    """O que uma chapa de reforço ou um enrijecedor diagonal leva do cortante no painel ou da força das mesas, kN, ou por que não conta."""
     nome: str
     vrd: float = 0.0
     motivo: str = ""
@@ -97,6 +106,14 @@ def chapa_de_reforco(h: float, t: float, aco: Aco, solda: float) -> tuple[float,
     cordão da mesa menos soldada; o fluxo V/h da chapa passa por ele."""
     v = _cortante(h * t, h / t, 5.34, aco.fy, "5.4.3.1")
     return min(v.rd, solda * h), (Passo("VRd da chapa", v.rd, "kN", "5.4.3.1"), *((Passo("Solda nas mesas", solda * h, "kN", "6.2.5"),) if math.isfinite(solda) else ()))
+
+
+def chapa_na_instabilidade(h: float, t: float, aco: Aco, faixa: float, solda: float, na_ponta: bool) -> tuple[float, tuple[Passo, ...]]:
+    """5.7.6.4 (D-3922): o que uma chapa de reforço de altura `h` leva do par de forças que empurra as mesas: a placa da 5.7.6.2, sem passar do escoamento dela nem do
+    cordão da mesa na `faixa`, m, em que a força se espalha. `solda`: kN/m."""
+    placa, escoa, cordao = _instabilidade(t, h, aco, na_ponta), faixa * t * aco.fy / GAMA_A1 * KN, faixa * solda
+    return min(placa, escoa, cordao), (Passo("Instabilidade da chapa", placa, "kN", "5.7.6.2"), Passo("Escoamento da chapa", escoa, "kN", "5.7.3"),
+                                       *((Passo("Solda na mesa", cordao, "kN", "6.2.5"),) if math.isfinite(solda) else ()))
 
 
 def _chapa_projetada(b: float, t: float, aco: Aco) -> Elemento:

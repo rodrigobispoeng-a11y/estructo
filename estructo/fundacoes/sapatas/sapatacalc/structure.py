@@ -408,7 +408,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 M_s1 = dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1]
                 if f.get('flexao_pressao_bruta'):    # D-2366: TQS não desconta o peso próprio da pressão
                     M_s1 += dz.momento_do_peso(campo, eixo, s, lado, B, L)
-                Ms.append((M_s1, cbal, s))
+                Ms.append((M_s1*float(f.get('gama_n') or 1.), cbal, s))    # D-2366: γn do TQS (GamaN do DIMSAP.LST)
             M, cbal, s = max(Ms, key=lambda t: t[0])
             if not h/2 <= cbal <= 2*h:
                 flex_nv.append(f"balanço c = {cbal:.3f} m fora de h/2 ≤ c ≤ 2h (CEB-70) na direção {'xy'[eixo]}"
@@ -416,14 +416,25 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             d_ef = min(dl[eixo], 1.5*cbal)
             # D-2499 (critério de projeto do TQS, DIMSAP.LST): a área sai do momento em tf·m × 10 kN; M listado não muda
             M_as = max(M, 0.)*(10./9.80665 if f.get('momento_10kn_tf') else 1.)
+            real = forma.perfil(eixo, s) if trap else (np.array([0., larg[eixo]]), np.array([h, h]))
             if trap:    # zona comprimida na seção real (plataforma e rampas); As,mín pela área real
-                a = dz.armadura_flexao_secao(M_as, *forma.perfil(eixo, s), d_ef, mat)
+                secao = _perfil_da_plataforma_y(forma) if eixo == 1 and f.get('plataforma_y_nas_duas') else real
+                a = dz.armadura_flexao_secao(M_as, *secao, d_ef, mat)
                 extra = (f'; compressão na seção real (largura média comprimida {a["b_c"]:.3f} m; '
                          f'plataforma {forma.plataforma[1-eixo]:.3f} m)' if a['b_c'] else '')
             else:
                 a = dz.armadura_flexao(M_as, larg[eixo], d_ef, h, mat)
                 extra = ''
+            if f.get('minima_md_min_fck'):
+                # D-3688 (DIMSAP.LST do TQS): mínima = a As do Md,mín da seção, com piso de 0,15 % da área real
+                Mmin = dz.momento_minimo_da_secao(*(secao if trap else real), float(f['minima_md_min_fck']))
+                a0_ = (dz.armadura_flexao_secao(Mmin, *secao, d_ef, mat) if trap else
+                       dz.armadura_flexao(Mmin, larg[eixo], d_ef, h, mat))
+                a['As_min'] = max(a0_['As'] or 0., rules.RHO_MIN_ABSOLUTO*float(np.trapezoid(real[1], real[0])))
+                extra += f'; Md,mín = {Mmin:.2f} kN·m e 0,15 % da seção (17.3.5.2.1; D-3688)'
             a['Md'] = max(M, 0.)
+            if (f.get('gama_n') or 1.) != 1.:
+                extra += f'; M com γn = {float(f["gama_n"]):.2f} (D-2366)'
             if f.get('momento_10kn_tf'):
                 extra += '; As pelo momento a 10 kN/tf (D-2499)'
             det['secoes'].append(dict(eixo='xy'[eixo], s=s, M=M, c=cbal, d=d_ef, ref='S1 (CEB-70)'))
@@ -601,7 +612,9 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
     ex, ix = 'xy'[mat.externa], 'yx'[mat.externa]
     nota_d = (f" d por camada (E8): barras em {ex} na camada externa, d_{ex} = {dl[mat.externa]:.4f} m; barras em {ix} "
               f"sobre elas, d_{ix} = d_{ex} − Ø = {dl[1-mat.externa]:.4f} m (punção com o d médio {d:.4f} m).")
-    rho_txt = (' ρmín: Tabela 17.3.' if rules.tabela_17_3_aplicavel(mat.fyk, mat.gamma_c, mat.gamma_s) else
+    rho_txt = (' As,mín: a do Md,mín = 0,8·W0·fctk,sup da seção S1, com piso de 0,15 % da área (17.3.5.2.1; D-3688).'
+               if isolada and modelo != 'placa' and f.get('minima_md_min_fck') else
+               ' ρmín: Tabela 17.3.' if rules.tabela_17_3_aplicavel(mat.fyk, mat.gamma_c, mat.gamma_s) else
                f' ρmín = {rules.rho_min_material(mat.fck, mat.fyk, mat.gamma_c, mat.gamma_s)*100:.3f} % pelo Md,mín = '
                '0,8·W0·fctk,sup (17.3.5.2.1): fyk, γc ou γs fora do domínio da Tabela 17.3.')
     nota_min = ' As,mín sobre b·h na largura toda (divergências: 0,67·ρmín da Tabela 19.1 e 0,0018·b·h do ACI; E12).'
@@ -1622,6 +1635,17 @@ def _malha_transversal_unica(faixas, S, h, cover, mat, h_borda=None, phi0=None, 
 
 S_MIN_TRANSVERSAL = .10     # m; espaçamento mínimo antes de passar à bitola seguinte
 ALONGADA = 2.              # A/B acima do qual a sapata é tratada como alongada (EST-05; decisão registrada)
+
+
+def _perfil_da_plataforma_y(forma, n=2001):
+    """D-3689 (DIMSAP.LST do TQS): (u, t) da S1 perpendicular a y como o TQS a monta, com a largura da plataforma em y
+    (Ypil + 2·colar) no lugar da em x, centrada na plataforma e limitada à base."""
+    u = np.linspace(-forma.B/2, forma.B/2, n)
+    centro, meia = (forma.px0+forma.px1)/2, forma.plataforma[1]/2
+    a0, a1 = max(centro-meia, -forma.B/2), min(centro+meia, forma.B/2)
+    esq = np.clip((u+forma.B/2)/max(a0+forma.B/2, 1e-12), 0., 1.) if a0 > -forma.B/2+1e-9 else np.ones(n)
+    dir_ = np.clip((forma.B/2-u)/max(forma.B/2-a1, 1e-12), 0., 1.) if a1 < forma.B/2-1e-9 else np.ones(n)
+    return u, forma.h0+(forma.h-forma.h0)*np.minimum(esq, dir_)
 
 
 def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=False):

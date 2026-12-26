@@ -18,8 +18,8 @@ from estructo.modelo.elementos import DesenhoPlanta
 
 EU, EV = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
 FACES = (("A", -EV), ("B", -EU), ("C", EV), ("D", EU))           # a letra e a normal da face, nos eixos da peça: A e C nas mesas, B e D na alma
-ESQUEMA_MM = (58.0, 42.0)                                        # mm no papel: o maior tamanho do esquema, entre os pilares das pontas
-SIMBOLO_MM, BOLHA_MM, JUNTO_MM = 4.4, 2.6, 9.0                   # a altura do pilar no esquema; o raio da bolha do eixo; menos que isso entre pilares, sem o nome
+ESQUEMA_MM = (38.0, 30.0)                                        # mm no papel: o maior tamanho do esquema, entre os pilares das pontas
+SIMBOLO_MM, BOLHA_MM, JUNTO_MM, ALEM_MM = 3.6, 2.4, 9.0, 7.0                   # a altura do pilar no esquema; o raio da bolha do eixo; menos que isso entre pilares, sem o nome
 
 
 def face_de(normal) -> str:
@@ -56,16 +56,28 @@ def _contorno(perfil: str) -> list:
     return c or [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
 
 
+def _escala(o) -> tuple:
+    """(pilares: (ponto em m, peça, marca), canto de baixo, canto de cima, mm do papel por metro da obra)."""
+    todos = [(em_planta(q), q, m) for m in o.f.pilares for q in m.pecas if hasattr(q, "origem")]
+    pts = np.array([p for p, _q, _m in todos])
+    a, b = pts.min(axis=0), pts.max(axis=0)
+    return todos, a, b, min(ESQUEMA_MM[0] / max(b[0] - a[0], 1e-6), ESQUEMA_MM[1] / max(b[1] - a[1], 1e-6), SIMBOLO_MM * 1.5)
+
+
+def altura(o) -> float:
+    """mm no papel que o esquema ocupa."""
+    _todos, a, b, k = _escala(o)
+    return 8.0 + 2 * BOLHA_MM + 1.7 * ALEM_MM + 5.0 + (b[1] - a[1]) * k
+
+
 def esquema(o, f: _Folha, marca, x: float, y: float) -> tuple[float, float]:
     """O esquema de localização com o canto de cima à esquerda dado: os pilares nos eixos, os da marca cheios, com o nome e a letra da face A.
     Devolve (borda direita, fundo)."""
     mm = f.mm
-    todos = [(em_planta(q), q, m is marca) for m in o.f.pilares for q in m.pecas if hasattr(q, "origem")]
-    pts = np.array([p for p, _q, _m in todos])
-    (ax, ay), (bx, by) = pts.min(axis=0), pts.max(axis=0)
-    k = min(ESQUEMA_MM[0] / max(bx - ax, 1e-6), ESQUEMA_MM[1] / max(by - ay, 1e-6), SIMBOLO_MM * 4.5 / 3.0) * mm          # m da folha por metro da obra
+    todos, (ax, ay), (bx, by), k = _escala(o)
+    todos, k = [(p, q, m is marca) for p, q, m in todos], k * mm
     f.texto(N_SUBTITULO, "LOCALIZAÇÃO", (x, y - 2.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
-    alem = 9.0 * mm
+    alem = ALEM_MM * mm
     x0, y1 = x + alem + 2 * BOLHA_MM * mm, y - 8.0 * mm - 2 * BOLHA_MM * mm - alem
     P = lambda q: (x0 + (q[0] - ax) * k, y1 + (q[1] - by) * k)                                                             # noqa: E731
     (dx, dy), (ex, ey) = P((ax, ay)), P((bx, by))
@@ -105,13 +117,13 @@ def esquema(o, f: _Folha, marca, x: float, y: float) -> tuple[float, float]:
     # o norte
     a = getattr(o, "norte", 0.0)
     d, g = np.array([math.sin(a), math.cos(a)]), np.array([math.cos(a), -math.sin(a)])
-    c = np.array([direita + 7.0 * mm, ey - 1.0 * mm])
-    f.prim(N_COTA, "Linha", [tuple(c - 5.0 * mm * d), tuple(c + 5.0 * mm * d)])
-    f.prim(N_COTA, "Polilinha", [tuple(c + 5.0 * mm * d), tuple(c + 2.0 * mm * d + 1.0 * mm * g), tuple(c + 2.0 * mm * d - 1.0 * mm * g)], fechada=True)
-    f.texto(N_COTA, "N", tuple(c + 7.2 * mm * d), altura_mm=2.5)
+    c = np.array([max(x + (_largura("LOCALIZAÇÃO", SUBTITULO_MM) + 7.0) * mm, direita - 3.0 * mm), y + 1.0 * mm])          # ao lado do título
+    f.prim(N_COTA, "Linha", [tuple(c - 4.0 * mm * d), tuple(c + 4.0 * mm * d)])
+    f.prim(N_COTA, "Polilinha", [tuple(c + 4.0 * mm * d), tuple(c + 1.4 * mm * d + 1.0 * mm * g), tuple(c + 1.4 * mm * d - 1.0 * mm * g)], fechada=True)
+    f.texto(N_COTA, "N", tuple(c + 6.0 * mm * d), altura_mm=2.5)
     fundo = dy - 0.7 * alem - 3.0 * mm
     nota = "O círculo com A fica do lado da face A."
     if juntos:
         nota = f"Os da marca {marca.marca} em traço cheio."
     f.texto(N_QUADRO, nota, (x, fundo), alinhar="esquerda")
-    return max(direita + 9.0 * mm, x + _largura(nota, sd.TEXTO_MM) * mm), fundo - 2.0 * mm
+    return max(direita, float(c[0]) + 3.0 * mm, x + _largura(nota, sd.TEXTO_MM) * mm), fundo - 2.0 * mm

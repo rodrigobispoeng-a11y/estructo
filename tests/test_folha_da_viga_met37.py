@@ -10,6 +10,7 @@ import pytest
 from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_apoios as ma
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_vistas as mv
 from tests.test_macros_metalicas_met20d import _completo
 
 
@@ -42,3 +43,13 @@ def test_folha_da_viga(obra):
     assert t.count("123") == 2 and t.count("5000") == 1 and t.count("DE EIXO A EIXO DOS APOIOS") == 1
     assert t.count("62,5") == 2 and t.count("22,5") == 2
     assert "TIP." in t and "3" in t                               # filete de 3 mm em todo o contorno
+
+
+def test_corte_na_altura_da_elevacao(obra):
+    """Rodrigo, 26/12/2026: «Alinhe a seção com a elevação». O furo da chapa de topo no corte e o traço dele na elevação ficam no mesmo y."""
+    p, e, _f = obra
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VG1")
+    no_corte = {round(o.primitiva.pontos[0][1], 4) for o in d.objetos if o.primitiva is not None and o.nivel == mv.N_FURO and o.primitiva.tipo == "Círculo"}
+    na_elevacao = {round(o.primitiva.pontos[0][1], 4) for o in d.objetos if o.primitiva is not None and o.nivel == mv.N_FURO and o.primitiva.tipo == "Linha"
+                   and o.primitiva.pontos[0][1] == pytest.approx(o.primitiva.pontos[1][1], abs=1e-6)}
+    assert len(no_corte) == 2 and no_corte <= na_elevacao

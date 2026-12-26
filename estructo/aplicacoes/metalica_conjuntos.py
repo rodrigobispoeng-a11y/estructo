@@ -597,9 +597,9 @@ def cortes(d: Desenho) -> list[Corte]:
     return saida
 
 
-def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict | None = None) -> tuple[float, float]:
+def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict | None = None, elevacao: float | None = None) -> tuple[float, float]:
     """Com o canto de cima à esquerda dado; devolve (borda direita, fundo). `pernas`: {marca da chapa: mm do filete em todo o contorno}, para o
-    símbolo de solda da chapa de topo."""
+    símbolo de solda da chapa de topo. `elevacao`: o y (m da folha) do eixo da viga na elevação; o corte fica na altura dela, e não em `y`."""
     if c.eixos is None:
         para = -c.sentido * ES
         direita, cima = (EU, EV) if c.sentido < 0 else (-EU, EV)
@@ -618,11 +618,13 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
         return x, y
     us, ws = zip(*(q for z in ls for q in (z.a, z.b)))
     caixa = min(us), min(ws), max(us), max(ws)
-    f.texto(N_SUBTITULO, titulo, (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
     mm = f.mm
     frente = [k for k in c.corpos if float(np.ptp(_projetado(k, para))) < 45 and any(q[3] == j and abs(q[1] @ para) > 0.9 for j, w in enumerate(d.corpos)
                                                                                     if w is k for q in d.furos)]
     filas = 2 if frente or c.furos else 1
+    if elevacao is not None:
+        y = elevacao + caixa[3] / 1000 + (filas * FILA_MM + 13.0) * mm
+    f.texto(N_SUBTITULO, titulo, (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
     x0 = x + (filas * FILA_MM + 5.0) * mm - caixa[0] / 1000
     y0 = y - 10.0 * mm - (filas * FILA_MM + 3.0) * mm - caixa[3] / 1000
     f.em(x0, y0)
@@ -800,13 +802,18 @@ def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=
     d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
     if escolhida := o.escala(nome_do_perfil(marca.marca) if simples else marca.marca, 0):
         return _na_escala(o, marca, d, ordem, cabecalho, escolhida, simples, True)[0]
-    esc = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
-    while True:
-        doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc, simples)
-        maiores = [x for x in ESCALAS if x > esc]
-        if not maiores or any(w <= a and h <= b for a, b in livre or LIVRE_NA_A1):
-            return doc
-        esc = maiores[0]
+    preferida = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
+    for onde_fica in (True, False) if d.vertical and livre else (True,):          # MET.37: na folha pequena, o pilar sai sem o esquema de localização, que
+        esc = preferida                                                          # também está na locação dos pilares, antes de pedir um formato maior
+        while True:
+            doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc, simples, localizar=onde_fica)
+            if any(w <= a and h <= b for a, b in livre or LIVRE_NA_A1):
+                return doc
+            maiores = [x for x in ESCALAS if x > esc]
+            if not maiores:
+                break
+            esc = maiores[0]
+    return doc
 
 
 def tem_pontas(d: Desenho) -> bool:
@@ -863,7 +870,7 @@ def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
     f.juntar(COTA, desde)
 
 
-def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, simples: bool = False, exata: bool = False):
+def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, simples: bool = False, exata: bool = False, localizar: bool = True):
     """(documento, largura, altura em mm do papel, escala usada)."""
     peca = marca.peca
     esc, tr = _escala_do(d, preferida, exata)
@@ -930,15 +937,23 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     x0, y0, x1, y1 = f.caixa()
     caixas = []
     pernas = {} if simples or d.vertical else {k: v for k, v in _filetes(o, peca).items() if v}
-    # os cortes, ao lado da vista curta ou do pilar, ou embaixo
+    # os cortes: à direita da elevação da viga e na altura dela; ao lado do pilar, de cima para baixo como nele; na viga comprida, embaixo
     if d.vertical or (x1 - x0) / mm < CORTES_AO_LADO_MM:
         x, y, borda = x1 + 12.0 * mm, y1, x1
-        for c in lista:
+        na_altura = [] if d.vertical else [c for c in lista if c.eixos is None]
+        eixo = next((v.y0 for v, qual in vistas if qual == "alma"), None)
+        for c in na_altura:
+            dir_, fundo = _corte(o, f, d, c, x, y, pernas, eixo)
+            caixas.append((x, fundo, dir_, y1))
+            x = dir_ + 8.0 * mm
+        soltos = [c for c in lista if not any(c is k for k in na_altura)]
+        soltos = sorted(soltos, key=lambda c: -c.plano) if d.vertical and all(c.eixos is None for c in soltos) else soltos
+        for c in soltos:
             dir_, fundo = _corte(o, f, d, c, x, y, pernas)
             caixas.append((x, fundo, dir_, y))
             borda = max(borda, dir_)
             y = fundo - 12.0 * mm
-            if y < y0 + 40.0 * mm and c is not lista[-1]:
+            if y < y0 + 40.0 * mm and c is not soltos[-1]:
                 x, y = borda + 6.0 * mm, y1
     else:
         x, y, fundo = x0, y0 - 9.0 * mm, y0
@@ -949,8 +964,12 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
-    if montagem and any(hasattr(q, "origem") for m in o.f.pilares for q in m.pecas):
-        mpl.esquema(o, f, marca, (max(c[2] for c in caixas) if caixas else x1) + 6.0 * mm, y1)
+    if montagem and localizar and any(hasattr(q, "origem") for m in o.f.pilares for q in m.pecas):
+        baixo = min(c[1] for c in caixas) - 10.0 * mm if caixas else y1
+        if baixo - mpl.altura(o) * mm >= y0 - 1.0 * mm:      # embaixo dos cortes, se couber sem passar do pé do pilar; se não, ao lado deles
+            mpl.esquema(o, f, marca, x1 + 12.0 * mm, baixo)
+        else:
+            mpl.esquema(o, f, marca, max(c[2] for c in caixas) + 6.0 * mm, y1)
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"

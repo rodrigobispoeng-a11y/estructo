@@ -97,3 +97,28 @@ def test_saida_do_roteiro_com_e_sem_achado(tmp_path, monkeypatch, capsys):
     _git(r, "merge", "-q", "-s", "ours", "main", "-m", "receita errada")
     assert sem_reversao.main(["--base", "main"]) == 1
     assert "b.py" in capsys.readouterr().out
+
+
+def test_conflito_resolvido_no_merge_com_conteudo_novo_nao_acusa(tmp_path):
+    """Caso real do #2597 (aco/numeracao.py): o merge da main junta o lado da main com o do PR numa versão nova."""
+    r = _repo(tmp_path)
+    _git(r, "checkout", "-q", "-b", "pr")
+    _commit(r, {"novo.py": "x = 1\n"}, "o PR")
+    _git(r, "checkout", "-q", "main")
+    _commit(r, {"b.py": "b = 2\n"}, "outro PR")
+    _git(r, "checkout", "-q", "pr")
+    _git(r, "merge", "-q", "--no-commit", "main")
+    (r / "b.py").write_text("b = 2\nb_escada = 3\n", encoding="utf-8")
+    _git(r, "add", "-A")
+    _git(r, "commit", "-q", "-m", "junta a main com o prefixo da escada")
+    assert sem_reversao.desfeitos("main", "HEAD", r) == []
+
+
+def test_arquivo_criado_na_main_e_apagado_pelo_merge_acusa(tmp_path):
+    r = _repo(tmp_path)
+    _git(r, "checkout", "-q", "-b", "pilha")
+    _git(r, "checkout", "-q", "main")
+    _commit(r, {"d.py": "d = 1\n"}, "PR já mesclado cria d")
+    _git(r, "checkout", "-q", "pilha")
+    _git(r, "merge", "-q", "-s", "ours", "main", "-m", "receita errada")
+    assert sem_reversao.desfeitos("main", "HEAD", r) == ["d.py"]

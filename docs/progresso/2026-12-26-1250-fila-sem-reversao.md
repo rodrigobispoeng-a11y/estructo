@@ -9,5 +9,7 @@ Item: infraestrutura da fila de lotes (sem item de roadmap).
   commit próprio do PR (não merge). Arquivo diferente que só um merge mudou é a main desfeita: o pré-teste falha e
   lista os arquivos. Chamado no começo de `tools/ci/afetados.py`, que o pré-teste já roda (sem mudar o workflow, para
   o PR poder entrar em lote).
-- Limite: não pega a main desfeita num arquivo que o próprio PR também mexe (conflito resolvido à mão).
+- Só acusa quando o arquivo volta a uma versão antiga da main (ou some depois de a main criá-lo): conflito resolvido
+  no merge com conteúdo novo (o #2597 em `aco/numeracao.py`) não acusa. Não pega a main desfeita num arquivo que o
+  próprio PR também mexe.
 - Testes: `tests/test_sem_reversao_ci.py`, repositório git sintético com a mesma história do caso real.

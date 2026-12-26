@@ -47,7 +47,7 @@ def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.CUMEEIRA, lt.CRUZAMENTO))
     assert (cj.PARAFUSOS in calc._itens) == (tipo not in (lt.SOLDADA, lt.BASE))
     assert (cj.CHUMBADORES in calc._itens) == (cj.BLOCO in calc._itens) == (tipo == lt.BASE)
-    assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CRUZAMENTO))
+    assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CRUZAMENTO, lt.ASSENTO))      # a cantoneira de assento é parafusada
 
 
 def test_esforcos_chegam_ao_calculo_em_kn(calc):

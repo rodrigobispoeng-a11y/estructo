@@ -12,6 +12,7 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco.ligacao_assento import Assento
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
@@ -20,7 +21,7 @@ from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "livres", "cortes",
-             "contra")
+             "contra", "assento")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
@@ -47,7 +48,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, pilar=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -63,6 +64,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         d["contra"] = {**{f.name: getattr(p.contra, f.name) for f in fields(cv.Contravento)}, "furos": dos(p.contra.furos)}
         d["diagonais"] = [{**das(x.barra), "angulo": x.angulo, "n": x.n, "gabarito": x.gabarito, "pecas": x.pecas, **({"redonda": asdict(x.redonda)} if x.redonda else {})}
                           for x in p.diagonais]
+    if p.assento is not None:
+        d["assento"] = asdict(p.assento)
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
@@ -102,6 +105,9 @@ def ler(d: dict) -> lt.Parametros:
         if m := d.get("mesas"):
             campos = {f.name for f in fields(Mesas)}
             v["mesas"] = Mesas(**{**{k: x for k, x in m.items() if k in campos}, "furos_tampa": dos(m.get("furos_tampa"))})
+        if q := d.get("assento"):
+            campos = {f.name for f in fields(Assento)}
+            v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
         if c := d.get("contra"):
             campos, da_ponta = {f.name for f in fields(cv.Contravento)}, {f.name for f in fields(cv.PontaDaRedonda)}
             v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos"))})

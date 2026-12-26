@@ -36,6 +36,8 @@ class Mesas:
 
 def alturas(p: lt.Parametros) -> list[tuple[str, float]]:
     """m, o meio da chapa ou da mesa que chega ao pilar: a altura dos enrijecedores. Com a tampa, a de cima é ela."""
+    if p.tipo == lt.ASSENTO:
+        return lt.ligacao_assento().altura_do_enrijecedor(p)
     (_, ts), (_, ti) = lt._mesas(p.viga.secao)
     h, t = p.viga.secao.h / 2, p.t_tala / 1000
     if p.tipo != lt.CHAPAS_DE_MESA or p.mesas.como == DIRETAS:

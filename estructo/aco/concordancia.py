@@ -47,6 +47,11 @@ def da_ligacao(p) -> dict[str, Curva]:
     r = pf.raio_da_cantoneira(p.largura_chapa) / 1000
     aba = Curva(r, ponta=r / 2)
     raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
+    if p.assento is not None:                                # as cantoneiras de assento e de trava (MET.14k)
+        from estructo.aco import ligacao_assento as ass
+        for nome, lado in ((ass.ASSENTO, min(p.assento.projecao, p.assento.altura)), (ass.TRAVA, p.assento.trava_aba)):
+            r = pf.raio_da_cantoneira(lado) / 1000
+            raios[nome] = Curva(r, ponta=r / 2)
     if p.outra is not None:                                  # a viga do outro lado do apoio (MET.29b)
         from estructo.aco.ligacao_tipos import OUTRO
         raios |= {nome + OUTRO: r for nome, r in da_ligacao(replace(p.outra, outra=None, pilar=None)).items()}

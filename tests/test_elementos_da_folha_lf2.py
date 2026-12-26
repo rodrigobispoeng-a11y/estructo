@@ -45,6 +45,14 @@ def test_so_a_sequencia_sem_falha_e_encurtada():
     lidos = _lidos(Edificio("E"), _met("PL1", "met_conjuntos", marca="PL1", quantidade=8,
                                        pecas=["P9", "P10", "P11", "P13", "P14", "T1-1.1", "T1-1.2", "T1-1.3", "P20A"]))
     assert lidos["Peças"] == ("P9 a P11", "P13", "P14", "P20A", "T1-1.1 a T1-1.3")
+    zeros = _lidos(Edificio("E"), _met("PL1", "met_conjuntos", marca="PL1", quantidade=6,
+                                       pecas=["P1", "P02", "P3", "V08", "V09", "V10"]))
+    assert zeros["Peças"] == ("P1", "P02", "P3", "V08 a V10")                 # não existe P2
+
+
+def test_peca_com_o_nome_do_conjunto_nao_some_no_meio_das_outras():
+    lidos = _lidos(Edificio("E"), _met("TS1", "met_conjuntos", marca="TS1", quantidade=4, pecas=["TS1", "TS2", "TS3", "TS4"]))
+    assert lidos["Peças"] == ("TS1 a TS4",)
 
 
 def test_vistas_criadas_pelo_tipo_e_ligacoes_e_bases():

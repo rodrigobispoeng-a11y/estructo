@@ -70,15 +70,14 @@ def _vezes(nome: str, ap: dict) -> str:
 def _em_sequencia(nomes: tuple[str, ...]) -> tuple[str, ...]:
     """Três ou mais seguidos viram «P1 a P24»: a folha de conjuntos tem dezenas de peças. `nomes` em ordem natural."""
     trechos: list[list[str]] = []
-    antes = None
+    seguinte = None
     for nome in nomes:
-        m = _FIM_EM_NUMERO.match(nome)
-        chave = (m[1], int(m[2])) if m else None
-        if chave and antes == (chave[0], chave[1] - 1):
+        if nome == seguinte:
             trechos[-1].append(nome)
         else:
             trechos.append([nome])
-        antes = chave
+        m = _FIM_EM_NUMERO.match(nome)
+        seguinte = m and m[1] + str(int(m[2]) + 1).zfill(len(m[2]))      # P9 → P10, P09 → P10
     return tuple(x for t in trechos for x in ([f"{t[0]} a {t[-1]}"] if len(t) > 2 else t))
 
 
@@ -198,7 +197,8 @@ class ElementosDasFolhas:
         if marca and folha == "met_conjuntos":
             if ap.get("peca_simples"):                       # MET.30: só o perfil do conjunto
                 return [(PERFIS, [_vezes(marca, ap)])]
-            return [(CONJUNTOS, [_vezes(marca, ap)]), (PECAS, [x for x in ap.get("pecas") or () if x != marca])]
+            pecas = ap.get("pecas") or ()                    # a escada ES1 é o conjunto e a peça: não se repete
+            return [(CONJUNTOS, [_vezes(marca, ap)]), (PECAS, [] if set(pecas) == {marca} else list(pecas))]
         if marca and folha == "met_chapas":
             return [(CHAPAS, [_vezes(marca, ap)])]
         return [] if nome == "Simbologia dos furos" else [(OUTROS_DESENHOS, [nome])]

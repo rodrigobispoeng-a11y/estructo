@@ -365,7 +365,6 @@ class _Gerador:
             # D-590: um lance por trecho físico, guardado na planta do topo; nós e origens com a planta e a ocorrência
             # do topo (a do lance), o nível da base no `pilares_no_nivel` da ocorrência de baixo
             niveis = [(por_id[t.topo.pavimento_id], t.topo, t.base) for t in trechos_do_pilar(self.ed, pilar)]
-            concreto = self.material(fck_do_pilar(self.ed, pilar, plantas[0])) if not all(lc.perfil for lc in pilar.lances) else ""
             anterior_topo = None         # nó do topo do lance de baixo
             anterior_corte = None        # e o corte dele nesse nível
             for k, (pav, inst, base_inst) in enumerate(niveis):
@@ -373,7 +372,8 @@ class _Gerador:
                 lance = p.lance(pav.id)
                 if lance is None:
                     continue
-                mat = self.material_do_aco() if lance.perfil else concreto
+                # D-3687: o concreto do lance é o dos pilares da planta a que ele chega (antes, o do 1º lance ia até o topo)
+                mat = self.material_do_aco() if lance.perfil else self.material(fck_do_pilar(self.ed, pilar, pav))
                 poligono = caixa_do_pilar(p, lance)
                 cx, cy = pg.centroide(poligono)
                 z0, z1 = base_inst.cota, inst.cota

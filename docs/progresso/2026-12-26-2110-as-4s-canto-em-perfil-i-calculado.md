@@ -10,4 +10,4 @@
   nervura na chapa de topo passam a ser recusadas; o teste que desenha todos os tipos passou a montar o canto.
 - Pendências: o canto nas «Ligações do projeto» (AS.4t); até lá o aviso «LIGAÇÃO SEM VERIFICAÇÃO» continua no projeto. Comparar com o CYPE Connect.
 
-AGUARDA VALIDAÇÃO: ok visual do canto na calculadora e do detalhe dele.
+Validação: aprovado pelo Eng. Rodrigo no cartão em 26/12/2026, 21h46 UTC.

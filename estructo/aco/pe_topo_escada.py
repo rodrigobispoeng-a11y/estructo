@@ -16,7 +16,6 @@ from estructo.aco.ligacoes_escada import PARABOLT, cordao, placa_rigida
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 
 CHUMBADORES = {**PARABOLT, '3/4"': 20.0}
-PSI0 = 0.7
 SEM_BORDA = 1000.0                       # mm: o piso de concreto do pé, além da placa (D-3639)
 
 
@@ -49,8 +48,8 @@ def placa_do_pe(f, furos, lados: tuple[float, float], t: float, corte: tuple[flo
     if baixo > 0.0:
         c = bp.pressao(base, e)
         saida.append(Conferencia("Pressão no concreto do pé", c.item, c.sd, c.rd, c.unidade, passos=c.passos))
-        # o maior balanço da placa: ao longo, de través ou entre as mesas, a partir da alma
-        m = max((lados[0] - corte[0]) / 2, (lados[1] - corte[1]) / 2, corte[1] - alma)
+        # o maior balanço da placa: ao longo, ou de través, da alma do U até a borda do lado aberto
+        m = max((lados[0] - corte[0]) / 2, corte[1] - alma + (lados[1] - corte[1]) / 2)
         saida.append(Conferencia("Flexão da placa do pé", "5.4.2", c.sd * m * m / 2 / 1e3, t * t / 4 * aco.fy / GAMA_A1 / 1e3, "kN·m/m", passos=(
             Passo("σ", c.sd, "MPa"), Passo("balanço", m, "mm"), Passo("t", t, "mm"))))
     if puxa > 0.0:
@@ -130,59 +129,36 @@ def alma_sob_a_mesa(m: float, largura: float, entre: float, apoio, aco: Aco) -> 
         Passo("Torção de cada lado da mesa", da_mesa, "kN·m"), Passo("alma por metro", 1000 * da_alma, "kN·m/m"), Passo("largura", largura, "mm"), Passo("tw", tw, "mm")))
 
 
-def torcao_no_i(q: float, braco: float, vao: float, s, aco: Aco, flexao: float, cortante: float) -> list[Conferencia]:
+def pior_trem(vao: float, passo: float, a: float = math.inf) -> float:
+    """O maior momento na viga biapoiada de `vao` m com 1 kN/m entregue por montantes a cada `passo` m, na pior posição deles. Com `a` finito, o
+    bimomento da torção, em que a parcela de Saint-Venant alivia o empenamento."""
+    x = np.linspace(0.0, vao, 201)
+    def linha(c):                                                                # em x, da força unitária em c
+        e, d = np.minimum(x, c), vao - np.maximum(x, c)
+        return e * d / vao if math.isinf(a) else a * np.sinh(e / a) * np.sinh(d / a) / math.sinh(vao / a)
+    return max(float(sum((linha(c) for c in np.arange(o, vao, passo)), np.zeros_like(x)).max()) * passo for o in np.linspace(0.0, passo, 41)[1:])
+
+
+def _na_ponta(vao: float, passo: float, a: float) -> float:
+    """A parte de Saint-Venant do torçor na ponta, com 1 kN·m/m entregue a cada `passo` m, na pior posição."""
+    def ponta(c):
+        return 1 - c / vao - math.sinh((vao - c) / a) / math.sinh(vao / a)
+    return max(sum(ponta(c) for c in np.arange(o, vao, passo)) for o in np.linspace(0.0, passo, 41)[1:]) * passo
+
+
+def torcao_no_i(q: float, braco: float, vao: float, passo: float, s, aco: Aco, flexao: float, cortante: float) -> list[Conferencia]:
     """5.5.2.3, pela teoria da elasticidade: a viga I de `vao` m entre seções que não giram, livre para empenar, com a força horizontal `q` (kN/m) a
-    `braco` m do eixo. `flexao`: o aproveitamento da viga à flexão no plano da alma; `cortante`: a força nele, kN."""
+    `braco` m do eixo, entregue por montantes a cada `passo` m. `flexao`: o aproveitamento da viga à flexão no plano da alma; `cortante`: a força nele, kN."""
     t = q * braco                                                                # kN·m/m
     a = math.sqrt(E * s.cw / (G * s.j))
-    bim = t * a * a * (1 - 1 / math.cosh(vao / 2 / a))                           # kN·m², no meio do vão
-    sv = t * (vao / 2 - a * math.tanh(vao / 2 / a))                              # kN·m, na ponta
+    bim = t * pior_trem(vao, passo, a)                                           # kN·m²
+    sv = t * _na_ponta(vao, passo, a)                                            # kN·m, na ponta
     empena = bim * s.b * (s.h - s.tf) / 4 / s.cw / 1000                          # MPa
-    lateral = q * vao ** 2 / 8 / s.wy / 1000
+    lateral = q * pior_trem(vao, passo) / s.wy / 1000
     tensao = aco.fy / GAMA_A1
-    passos = (Passo("força", q, "kN/m"), Passo("braço", braco, "m"), Passo("vão", vao, "m"), Passo("a", a, "m"), Passo("bimomento", bim, "kN·m²"),
+    passos = (Passo("força", q, "kN/m"), Passo("braço", braco, "m"), Passo("vão", vao, "m"), Passo("entre montantes", passo, "m"), Passo("a", a, "m"), Passo("bimomento", bim, "kN·m²"),
               Passo("σ do empenamento", empena, "MPa"), Passo("σ da flexão lateral", lateral, "MPa"), Passo("flexão no plano da alma", flexao))
     tau = max(sv * s.tf / s.j / 1000, sv * s.tw / s.j / 1000 + cortante / (s.h * s.tw) / 1000)
     return [Conferencia("Torção na viga de apoio", "5.5.2.3", flexao + (empena + lateral) / tensao, 1.0, "", passos=passos),
             Conferencia("Cortante com torção na viga de apoio", "5.5.2.3", tau, 0.6 * tensao, "MPa", passos=(
                 Passo("T de Saint-Venant", sv, "kN·m"), Passo("V", cortante, "kN")))]
-
-
-def degrau_segura(m: float, resto: float, perto: float, longe: float, da_ponta: float, comprimento: float, t: float, da_alma: float, d: float, vao_da_alma: float, tw: float,
-                  fu_da_alma: float, aco: Aco) -> list[Conferencia]:
-    """O momento `m` (kN·m) que o degrau parafusado devolve à longarina: os dois parafusos fazem binário com a borda mais próxima da chapa lateral, a
-    `perto` mm. `longe` e `da_ponta`: do parafuso ao piso e à chapa da frente ou de trás, os dois lados em que a chapa lateral engasta; `resto`: o cortante de cada parafuso; `da_alma`: do parafuso mais alto ou mais baixo à
-    mesa da longarina, na alma de `vao_da_alma`."""
-    ft, classe = 1000 * m / perto / 2, lg.classe("ASTM A325")
-    a = lg.combinados(ft, resto, d, classe)
-    return [Conferencia("Parafuso do degrau com o guarda-corpo", a.item, a.sd, a.rd, "", passos=(Passo("M", m, "kN·m"), Passo("z", perto, "mm"), *a.passos)),
-            _dois_lados(t, longe, da_ponta, perto, comprimento, d, ft, aco),
-            alma_no_degrau(m, max(da_alma, vao_da_alma - da_alma) / vao_da_alma, comprimento, tw, fu_da_alma)]
-
-
-def _dois_lados(t: float, longe: float, da_ponta: float, perto: float, comprimento: float, d: float, ft: float, aco: Aco) -> Conferencia:
-    """A chapa lateral presa em dois lados perpendiculares: pelo método das faixas, a força se reparte entre as duas direções, cada uma com a
-    resistência de 6.3.5.3 na largura dela."""
-    ao_piso = placa_rigida("", t, longe, min(1.75 * longe, da_ponta) + min(1.75 * longe, comprimento / 2 - da_ponta), d, ft, aco.fu)
-    a_ponta = placa_rigida("", t, da_ponta, min(1.75 * da_ponta, longe) + min(1.75 * da_ponta, perto), d, ft, aco.fu)
-    return Conferencia("Flexão da chapa lateral do degrau", "6.3.5.3", ft, ao_piso.rd + a_ponta.rd, passos=(
-        Passo("t", t, "mm"), Passo("ao piso", longe, "mm"), Passo("Rd nessa direção", ao_piso.rd, "kN"), Passo("à frente", da_ponta, "mm"),
-        Passo("Rd nessa direção", a_ponta.rd, "kN")))
-
-
-def longarina_com_corrimao(mx: float, m_variavel: float, dm: float, bimomento: float, n: float, s, aco: Aco) -> Conferencia:
-    """5.5.2.3, pela teoria da elasticidade, na longarina que os degraus seguram contra o giro. `mx`: do pórtico, com `m_variavel` da sobrecarga; `dm`: do
-    binário vertical com que os degraus seguram a força no corrimão; `bimomento` (kN·m²), do montante no meio de dois degraus; `n`: o axial da
-    flexão do conjunto de lado. A sobrecarga ou a força no corrimão, a que não for a principal, entra com ψ0 = 0,7 (NBR 8681)."""
-    empena = bimomento / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000             # cada mesa fletida de lado
-    axial, wx, tensao = n / s.area / 1000, s.wx * 1000, aco.fy / GAMA_A1
-    casos = [(mx + PSI0 * dm) / wx + PSI0 * (empena + axial), (mx - (1 - PSI0) * m_variavel + dm) / wx + empena + axial]
-    return Conferencia("Longarina com a força no corrimão", "5.5.2.3", max(casos), tensao, "MPa", passos=(
-        Passo("Mx do pórtico", mx, "kN·m"), Passo("Mx da sobrecarga", m_variavel, "kN·m"), Passo("Mx do corrimão", dm, "kN·m"), Passo("ψ0", PSI0),
-        Passo("σ do empenamento", empena, "MPa"), Passo("σ do axial", axial, "MPa")))
-
-
-def alma_no_degrau(m: float, parte: float, comprimento: float, tw: float, fu: float) -> Conferencia:
-    """A alma da longarina, uma faixa apoiada nas mesas com o momento aplicado no meio dela: a maior `parte` dele fica de um lado."""
-    return Conferencia("Flexão da alma da longarina no degrau", "6.3.5.3", m * parte, tw * tw * comprimento * fu / 4 / GAMA_A1 / 1e6, "kN·m", passos=(
-        Passo("M", m, "kN·m"), Passo("parte de um lado", parte), Passo("comprimento", comprimento, "mm"), Passo("tw", tw, "mm")))

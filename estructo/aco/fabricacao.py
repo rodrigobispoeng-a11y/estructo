@@ -66,8 +66,10 @@ class Chapa:
     furos: tuple = ()
     chanfros: tuple = ()         # cantos chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda
     grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
-    comprada: ClassVar[bool] = False                                     # AS.10: nem barra chata
+    barra: ClassVar[str] = ""       # AS.10: nem barra chata
+    comprada: ClassVar[bool] = False
     rotulo: ClassVar[str] = ""
+    texto = px.ChapaExata.texto
 
     @property
     def contorno(self) -> list[tuple[float, float]]:

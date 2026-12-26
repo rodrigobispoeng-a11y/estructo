@@ -160,5 +160,5 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.10 Escada marinheiro com gaiola, presa na parede, nas vigas e longarinas ou num pilar: modelo, listas, peso nos apoios e verificação (D-3710 a D-3713)
 - [ ] AS.10b Escada helicoidal metálica com poste central
 - [ ] AS.10c Escada marinheiro: força de quem sobe no perfil que a segura (flexão, alma e mesa) e solda da travessa no pilar
-- [ ] AS.5d Escada metálica: chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
+- [ ] AS.5d Escada metálica: a força do corrimão por dentro da escada, conferida por modelo de cascas (D-3639); torção na viga em balanço; chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

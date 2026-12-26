@@ -56,9 +56,9 @@ def test_placa_do_pe_a_mao():
     r = pt.placa_do_pe((3.0, 0.0, -40.0), furos, (460.0, 150.0), 12.5, (300.0, 57.4), 5.59, 5.0, 485.0, 12.0, 70.0, 25.0, 25.0, A36)
     # 40 kN em 460 × 150 mm: 0,580 MPa
     assert _uma(r, "Pressão no concreto do pé").sd == pytest.approx(40000 / 460 / 150)
-    # balanço ao longo: (460 − 300)/2 = 80 mm; m = 0,580 · 80²/2 = 1855 N·mm/mm; MRd = 12,5²/4 · 250/1,10 = 8878
+    # do lado aberto do U, da alma à borda: 57,4 − 5,59 + (150 − 57,4)/2 = 98,11 mm; m = 0,580 · 98,11²/2 = 2790 N·mm/mm; MRd = 12,5²/4 · 250/1,10 = 8878
     c = _uma(r, "Flexão da placa do pé")
-    assert c.sd == pytest.approx(0.57971 * 3.2, rel=1e-3) and c.rd == pytest.approx(8.878, rel=1e-3)
+    assert c.sd == pytest.approx(0.57971 * 98.11 ** 2 / 2000, rel=1e-3) and c.rd == pytest.approx(8.878, rel=1e-3)
     # solda: resultante de 40,11 kN em 2 · 57,4 + 300 mm
     assert _uma(r, "Solda do pé").sd == pytest.approx(math.hypot(3000, 40000) / 414.8)
     # chumbador fletido pelo graute: braço 6 + 25 + 6,25 = 37,25 mm, placa livre para girar: 78,6/37,25 = 2,11 kN; ÷ 1,25
@@ -123,11 +123,14 @@ def test_torcao_na_viga_i_por_diferencas_finitas():
     # com c = φ″, nula nas pontas: E·Cw·c″ − G·J·c = t
     curva = np.linalg.solve(ecw * d2 - gj * np.eye(n - 1), np.full(n - 1, q * braco))
     bimomento = ecw * abs(curva).max()
-    c = pt.torcao_no_i(q, braco, vao, s, aco("ASTM A572 Gr. 50"), 0.10, 0.0)[0]
+    c, corte = pt.torcao_no_i(q, braco, vao, 0.05, s, aco("ASTM A572 Gr. 50"), 0.10, 0.0)
     assert next(x.valor for x in c.passos if x.simbolo == "bimomento") == pytest.approx(bimomento, rel=2e-3)
     # σ do empenamento = B·ω/Cw, com ω = b·h0/4 na ponta da mesa; flexão lateral: 1,5 · 6²/8 = 6,75 kN·m em Wy
     sigma = bimomento * (0.165 * (0.310 - 0.0097) / 4) / s.cw / 1000 + 6.75 / s.wy / 1000
     assert c.sd == pytest.approx(0.10 + sigma / (345 / 1.10), rel=2e-3)
+    # na ponta, o torçor t·L/2 menos o do empenamento, E·Cw·dc/dx, é o de Saint-Venant
+    na_ponta = q * braco * vao / 2 - ecw * abs(4 * curva[0] - curva[1]) / (2 * h)
+    assert next(x.valor for x in corte.passos if x.simbolo == "T de Saint-Venant") == pytest.approx(na_ponta, rel=0.02)
 
 
 def test_alma_sob_a_mesa_a_mao():
@@ -137,19 +140,6 @@ def test_alma_sob_a_mesa_a_mao():
     assert c.rd == pytest.approx(2 * 0.3337 + 2.841 * 0.240, rel=3e-3)
     # com montantes juntos, só a alma que fica entre eles
     assert pt.alma_sob_a_mesa(1.2, 240.0, 300.0, u, A36).rd == pytest.approx(2.841 * 0.300, rel=3e-3)
-
-
-def test_degrau_que_segura_a_longarina_a_mao():
-    r = pt.degrau_segura(0.5, 1.0, 22.5, 27.5, 45.0, 280.0, 6.35, 40.0, 12.7, 184.0, 5.59, 400.0, A36)
-    ft = 500 / 22.5 / 2                                        # 11,11 kN
-    c = _uma(r, "Flexão da chapa lateral do degrau")
-    # ao piso: b = 27,5, p = 45 + 48,1; à frente: b = 45, p = 27,5 + 22,5
-    ao_piso = 6.35 ** 2 * (45 + 48.125) * 400 / (4 * 21.15 * 1.10) / 1000
-    a_frente = 6.35 ** 2 * 50 * 400 / (4 * 38.65 * 1.10) / 1000
-    assert c.sd == pytest.approx(ft) and c.rd == pytest.approx(ao_piso + a_frente)
-    # alma de 184 mm, parafuso a 40 da mesa: 144/184 do momento de um lado
-    c = _uma(r, "Flexão da alma da longarina no degrau")
-    assert c.sd == pytest.approx(0.5 * 144 / 184) and c.rd == pytest.approx(5.59 ** 2 * 280 * 400 / 4 / 1.10 / 1e6)
 
 
 def test_torcao_entra_no_resultado_e_o_piso_dispensa():
@@ -165,19 +155,6 @@ def test_torcao_entra_no_resultado_e_o_piso_dispensa():
     _v, r = _resolver(p, e)
     x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
     assert x.ok and not any("orção" in v.nome for v in x.verificacoes)
-
-
-@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
-def test_longarina_e_segura_pelos_degraus(prender):
-    p, e = _com_viga()
-    c = _escada(e, prender=prender, longarina='U 12" × 30,80')
-    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
-    _v, r = _resolver(p, e)
-    x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    nomes = {v.nome for v in x.verificacoes}
-    assert {"Flexão da alma do apoio", "Flexão do degrau com o guarda-corpo", "Flexão da travessa com o guarda-corpo", "Flexão da alma da longarina no degrau"} <= nomes
-    assert ("Flexão da chapa lateral do degrau" if prender == cj.PARAFUSADO else "Solda do degrau com o guarda-corpo") in nomes
-    assert x.ok, [(v.nome, v.aproveitamento) for v in x.verificacoes[:3]]
 
 
 def test_topo_em_viga_de_concreto_e_o_que_falta():
@@ -230,16 +207,6 @@ def test_torcao_na_viga_de_concreto_e_avisada_sem_peca_de_aco():
     assert v.pecas == [] and any("viga de concreto" in a for a in r.avisos)
 
 
-def test_longarina_com_a_forca_no_corrimao_a_mao():
-    s = secao('U 8" × 17,10')
-    c = pt.longarina_com_corrimao(16.0, 8.0, 8.0, 0.06, 9.0, s, A36)
-    # mesa: 0,06/0,1937 = 0,3098 kN·m em 9,5 · 57,4²/6 = 5217 mm³ → 59,4 MPa; axial: 9 kN na área
-    empena, axial = 60000 / 0.1937 / 5216.7, 9.0 / s.area / 1000
-    com_sobrecarga = (16.0 + 0.7 * 8.0) / s.wx / 1000 + 0.7 * (empena + axial)
-    com_corrimao = (16.0 - 0.3 * 8.0 + 8.0) / s.wx / 1000 + empena + axial
-    assert com_corrimao > com_sobrecarga and c.sd == pytest.approx(com_corrimao, rel=2e-3) and c.rd == pytest.approx(250 / 1.10)
-
-
 def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():
     from estructo.modelo.macros_escada import resolver
     p, e = _com_viga()
@@ -260,57 +227,57 @@ def _horizontal(v, c):
     return max(float((f[:, 0] ** 2 + f[:, 1] ** 2).max()) ** 0.5 for k in ("LE1", "LD1") for _n, f in [v.no_apoio(c.barras[k], False)])
 
 
-def test_a_solda_no_degrau_fora_do_eixo():
+def test_montantes_na_pior_posicao_a_mao():
+    # biapoiada de 5 m, 1 kN/m por montantes a cada 2,5 m: trem de duas forças, P·(2·L − s)²/(8·L) = 2,5 · 7,5²/40 = 3,516
+    assert pt.pior_trem(5.0, 2.5) == pytest.approx(3.516, rel=1e-3)
+    # vão menor que o espaço: um só, no meio: P·L/4 = 1,2 · 1,0/4, e não L²/8 = 0,125
+    assert pt.pior_trem(1.0, 1.2) == pytest.approx(0.30, rel=1e-3)
+    # três no vão de 3 m a cada 1 m: reação 1,5 · 1,5 − 1 · 1 = 1,25, mais que 9/8
+    assert pt.pior_trem(3.0, 1.0) == pytest.approx(1.25, rel=1e-3)
+    # um torçor concentrado no meio: T·a/2·tanh(L/2a)
+    assert pt.pior_trem(2.0, 2.0, 1.5) == pytest.approx(2.0 * 1.5 / 2 * math.tanh(2.0 / 3.0), rel=1e-3)
+
+
+def _vigas(pilares, vigas):
+    """Um pavimento com pilares e vigas de aço, e o guarda-corpo na primeira viga: [(aviso da torção), (vãos conferidos)]."""
+    from estructo.modelo import Edificio, Material, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    pavs = [Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Piso", 3.4, 3.4, "Cobertura")]
+    e = Edificio("Teste", "Residencial", pavimentos=pavs)
+    for n, (x, y) in enumerate(pilares, 1):
+        e.pilares.append(el.Pilar(nome=f"P{n}", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
+                                  lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
+    for n, pontos in enumerate(vigas, 1):
+        (x0, y0), (x1, y1) = pontos
+        nela = [p.id for p in e.pilares if min(x0, x1) - 1e-6 <= p.x <= max(x0, x1) + 1e-6 and min(y0, y1) - 1e-6 <= p.y <= max(y0, y1) + 1e-6]
+        pavs[1].vigas.append(el.Viga(nome=f"V{n}", pontos=list(pontos), perfil=VIGA, apoios=nela))
+    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[0].id])
+    _v, r = _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
+    montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
+    avisado = any("sem verificação da torção que ele causa na viga em balanço" in a for a in r.avisos)
+    assert avisado == any("em balanço" in a for a in montante.avisos)
+    return avisado, any(v.nome == "Torção na viga de apoio" for v in montante.verificacoes)
+
+
+@pytest.mark.parametrize("pilares, vigas, avisa, confere", [
+    ([(0, 0), (5, 0)], [((0, 0), (5, 0))], False, True),
+    ([(0, 0), (5, 0)], [((0, 0), (7.5, 0))], True, True),                                                            # balanço livre
+    ([(0, 0), (5, 0), (0, 4), (5, 4)], [((0, 0), (7.5, 0)), ((0, 4), (7.5, 4)), ((7.5, 0), (7.5, 4))], True, True),  # com viga de borda
+    ([(0, 0), (8, 0)], [((0, 0), (4, 0)), ((4, 0), (8, 0))], True, False),                                           # emendada no meio
+    ([(0, 0), (6, 0), (0, 5), (6, 5)], [((3, 0), (3, 5)), ((0, 0), (6, 0)), ((0, 5), (6, 5))], False, True),         # secundária entre duas principais
+])
+def test_torcao_so_com_as_pontas_em_apoio(pilares, vigas, avisa, confere):
+    assert _vigas(pilares, vigas) == (avisa, confere)
+
+
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+def test_a_forca_no_corrimao_dentro_da_escada_e_avisada(prender):
     p, e = _com_viga()
-    c = _escada(e, prender=cj.SOLDADO)
-    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
-    from estructo.aco.escadas import _fora_do_eixo
-    barras, chapas = {b.id: b for b in e.barras_metalicas}, {x.id: x for x in e.chapas_metalicas}
-    from estructo.modelo.macros_escada import resolver
-    s = resolver(c, cj.conferir(c.tipo, c.parametros), e)
-    # as frentes ficam a meio degrau, na horizontal, do eixo inclinado: (p + bocel − t)/2 · sen θ
-    pontos = [[x + y for x, y in zip(chapas[c.criadas[k]].origem, (0.0, 0.0, 0.025))] for k in ("DG2F", "DG2T")]
-    meia = (s.p + s.bocel - 0.00475) / 2
-    assert _fora_do_eixo(c, barras, pontos) == pytest.approx(1000 * meia * s.e / math.hypot(s.e, s.p), rel=0.03)
-
-
-def _pior_trem(passo: int, vaos: int = 9, n: int = 60) -> float:
-    """Pior momento, em módulo, na viga contínua de vãos de 1 m com forças de 1 kN a cada `passo`/`n` m, só as que pioram, em toda posição e em toda
-    seção do vão do meio. Três momentos: M₋ + 4·M + M₊ = −a·(1 − a)·(2 − a) no nó da esquerda da força e −a·(1 − a²) no da direita."""
-    nos = 4 * np.eye(vaos - 1) + np.eye(vaos - 1, k=1) + np.eye(vaos - 1, k=-1)
-    linha = np.zeros((n + 1, vaos * n + 1))
-    for j in range(vaos * n):
-        k, a = j // n, j % n / n
-        b = np.zeros(vaos + 1)
-        b[k], b[k + 1] = -a * (1 - a) * (2 - a), -a * (1 - a * a)
-        m = np.r_[0.0, np.linalg.solve(nos, b[1:-1]), 0.0]
-        for i in range(n + 1):
-            x, meio = i / n, vaos // 2
-            linha[i, j] = m[meio] * (1 - x) + m[meio + 1] * x + (min(x, a) * (1 - max(x, a)) if k == meio else 0.0)
-    return max(np.clip(sinal * linha, 0, None)[:, o::passo].sum(axis=1).max() for sinal in (1, -1) for o in range(passo))
-
-
-def test_torcao_da_longarina_no_patamar_usa_o_vao_das_travessas():
-    from estructo.aco.escadas import POR_METRO, POR_MONTANTE, _entre_travessas
-    # montantes de 0,15 a 2 vãos entre si: a regra cobre o pior momento da viga contínua e não passa dele mais de 20 %
-    for passo in (9, 15, 24, 30, 36, 42, 45, 54, 60, 78, 120):
-        pior, regra = _pior_trem(passo), max(POR_MONTANTE, POR_METRO / (passo / 60))
-        assert pior <= regra <= 1.2 * pior, passo
-    p, e = _com_viga()
-    c = _escada(e, longarina='U 12" × 30,80', patamar=1.6, vao_piso=2.0)
-    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
-    barras = {x.id: x for x in e.barras_metalicas}
-    travessas = [barras[i] for k, i in c.barras.items() if k[0] == "T"]
-    # a travessa da quina fica 76 mm mais baixa que a do patamar: a distância é a do espaço
-    vao = float(np.hypot(travessas[1].inicio[1] - travessas[0].inicio[1], travessas[1].inicio[2] - travessas[0].inicio[2]))
-    assert len(travessas) == 2 and vao > 1.2 and _entre_travessas(c, barras) == pytest.approx(vao)
+    c = _escada(e, prender=prender)
     _v, r = _resolver(p, e)
-    x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    v = next(v for v in x.verificacoes if v.nome == "Longarina com a força no corrimão")
-    s = secao('U 12" × 30,80')
-    poste = next(b for b in e.barras_metalicas if b.id == x.elemento_id)
-    braco = poste.fim[2] - poste.inicio[2]
-    # m é o da base do montante mais carregado, com 1,5 kN/m no corrimão; W de uma mesa = tf·b²/6
-    m = next(q.solicitante for q in x.verificacoes if q.nome == "Flexão da alma do apoio")
-    assert next(q.valor for q in v.passos if q.simbolo == "σ do empenamento") == pytest.approx(
-        max(POR_MONTANTE * m * vao, POR_METRO * 1.5 * braco * vao ** 2) / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000, rel=1e-3)
+    assert not any("sem verificação" in a for a in r.avisos)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    _v, r = _resolver(p, e)
+    assert [a for a in r.avisos if g.nome in a and "flexão de lado e torção das longarinas, degraus e travessas" in a]
+    nomes = {v.nome for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes}
+    assert "Flexão da alma do apoio" in nomes and not any("degrau" in n or "ongarina" in n for n in nomes)

@@ -329,7 +329,7 @@ def test_painel_monta_todas_as_macros(qtbot):
         painel.abrir(tipo)
         assert painel.valido() and painel.titulo.text() == tipo
         assert cj.conferir(tipo, painel.valores()) == cj.conferir(tipo, cj.padroes(tipo))
-    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO)
+    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO)
 
 
 def _todas(e) -> dict:
@@ -578,8 +578,8 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
     assert any(f"{g.nome}-M" in x and " %" in x for x in textos)
-    # o pé e o topo saem do pórtico: nada fica sem verificação
-    assert not any("sem verificação" in x for x in textos)
+    # o pé e o topo saem do pórtico: só a força do corrimão dentro da escada fica sem verificação
+    assert ["pela escada" in x for x in textos if "sem verificação" in x] == [True]
     pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
     assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
     # a chapa não tem comprimento de barra: um traço no quadro e nada na página dela
@@ -598,9 +598,7 @@ def test_ligacoes_na_verificacao_e_na_central():
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    # a longarina de U 8" não vence os 10 m, com ou sem guarda-corpo; as ligações atendem
-    fora = [v.nome for v in next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes if v.aproveitamento > 1.0]
-    assert fora == ["Longarina com a força no corrimão"]
+    assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
 
 
 def test_corrimao_a_92_cm_na_escada():

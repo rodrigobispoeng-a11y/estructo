@@ -118,17 +118,25 @@ def _secao(f, posicao, topo: float, k: float) -> None:
     for parte in posicao.secao_cortada():
         for anel, nivel in ((parte.exterior, N_SECAO), *((a, pd.N_AUXILIAR) for a in parte.interiors)):
             f.prim(nivel, "Polilinha", [(x * k, y0 + y * k) for x, y in list(anel.coords)[:-1]], fechada=True)
-    xs = [(0.0, h), (0.0, h + capa), (b, h + capa), (b, h)]
-    f.prim(pd.N_AUXILIAR, "Polilinha", [(x * k, y0 + y * k) for x, y in xs])
+    if capa > 0.0:
+        xs = [(0.0, h), (0.0, h + capa), (b, h + capa), (b, h)]
+        f.prim(pd.N_AUXILIAR, "Polilinha", [(x * k, y0 + y * k) for x, y in xs])
     f.cota((0.0, y0 + (h + capa) * k), (b * k, y0 + (h + capa) * k), (0.0, 1.0), pd.COTA_1 * t, b)
-    for v0, v1 in ((0.0, h), (h, h + capa)):
+    for v0, v1 in ((0.0, h), *(((h, h + capa),) if capa > 0.0 else ())):
         _cota_da_cadeia(f, (b * k, y0 + v0 * k), (b * k, y0 + v1 * k), (1.0, 0.0), v1 - v0, ponta=1 if v0 else 0)
-    f.cota((b * k, y0), (b * k, y0 + (h + capa) * k), (1.0, 0.0), pd.COTA_2 * t, h + capa)
+    if capa > 0.0:
+        f.cota((b * k, y0), (b * k, y0 + (h + capa) * k), (1.0, 0.0), pd.COTA_2 * t, h + capa)
+
+
+def nota_da_capa(capas) -> str:
+    com = " e ".join(f"{pd._cm(c)} cm" for c in sorted(capas) if c > 0.0)
+    if not com:
+        return "Painel sem capa: a face de cima é a da laje."
+    return f"Capa de {com} concretada no local, fora do volume e do peso do painel." + (" Em parte das lajes, sem capa." if min(capas) <= 0.0 else "")
 
 
 def _notas(posicao) -> list[str]:
-    capas = " e ".join(f"{pd._cm(c)} cm" for c in sorted(posicao.capas))
-    notas = [f"Capa de {capas} concretada no local, fora do volume e do peso do painel."]
+    notas = [nota_da_capa(posicao.capas)]
     corte = posicao.secao.largura - posicao.largura
     if corte > 1e-3:
         notas.append(f"Painel cortado no comprimento: {pd._cm(posicao.largura)} cm dos {pd._cm(posicao.secao.largura)} cm da seção.")

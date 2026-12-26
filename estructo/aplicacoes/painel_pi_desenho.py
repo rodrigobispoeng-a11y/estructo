@@ -247,7 +247,7 @@ def _secao(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, topo: float, k: float) 
 def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
     posicao = peca.posicao
     notas = [f"Nervuras de {pd._cm(secao.b_baixo)} cm embaixo e {pd._cm(secao.b_cima)} cm junto da mesa.",
-             f"Capa de {pd._cm(peca.capa)} cm concretada no local, fora do volume e do peso do painel."]
+             pad.nota_da_capa([peca.capa])]
     corte = posicao.secao.largura - posicao.largura
     if corte > 1e-3:
         notas.append(f"Fôrma de {pd._cm(posicao.secao.largura)} cm com a mesa fechada em {pd._cm(posicao.largura)} cm, igual dos dois lados.")

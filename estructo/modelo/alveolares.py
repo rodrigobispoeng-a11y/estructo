@@ -540,7 +540,7 @@ def transformar(nervura: NervuraLaje, ponto, angulo: float | None = None, espelh
 def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, angulo: float | None = None,
                          criterios: CriteriosPaineis = CriteriosPaineis(), tabela=None, armacao: str = "", lidas: dict | None = None):
     """Comandos «Laje alveolar» e «Laje π»: cada laje vira a do tipo da seção (`tipo_da_secao`), com a seção, a capa e os painéis distribuídos. `angulo` None: no
-    menor vão de cada laje. `tabela` (`TabelaPainel`): a do fabricante, que verifica os painéis; `armacao` vazia: a mais leve dela
+    menor vão de cada laje. `capa` 0: sem capa (PRE.23n, D-4109). `tabela` (`TabelaPainel`): a do fabricante, que verifica os painéis; `armacao` vazia: a mais leve dela
     que atende a laje (PRE.8b)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import enchimentos as en
@@ -552,8 +552,8 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
     nome = NOMES_DAS_LAJES[tipo]
     if not e_pre_moldado(edificio):
         raise cm.ComandoRecusado(f"a {nome} só entra no edifício pré-moldado (Dados do edifício › Tipo de estrutura)")
-    if not capa >= CAPA_MINIMA - 1e-9:
-        raise cm.ComandoRecusado(f"a capa da {nome} tem no mínimo 3 cm (NBR 9062:2017, 7.2.4.1.4.1)")
+    if not (capa == 0.0 or capa >= CAPA_MINIMA - 1e-9):
+        raise cm.ComandoRecusado(f"a capa da {nome} tem no mínimo 3 cm (NBR 9062:2017, 7.2.4.1.4.1); sem capa, use zero")
     if tipo == LAJE_PI and tabela is not None:
         raise cm.ComandoRecusado("o painel π se dimensiona aqui, sem tabela do fabricante")
     if tipo == LAJE_PI and criterios.ate == PASSA:

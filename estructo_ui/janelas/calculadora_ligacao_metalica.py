@@ -72,6 +72,7 @@ from estructo_ui.janelas import cargas_ligacao as cg
 from estructo_ui.janelas import vista_ligacao as vl
 from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
 from estructo_ui.janelas.diagrama_momento_rotacao import DiagramaMomentoRotacao
+from estructo_ui.janelas.editar_carga_ligacao import EditorDeCargas
 from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
 from estructo_ui.tema.qt import pintar
 
@@ -199,6 +200,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.pode_fechar = lambda: True                       # MET.29: a ligação do projeto pergunta pelo que não foi guardado
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
         self._preenchendo = self._enquadrar = True
+        self._previa_atrasada = False                         # a entrada não se lê, e o 3D é o de antes dela
         self._de_lado = False
         self._ultimo_portico = ""
         self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
@@ -750,7 +752,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.ver_cargas.setChecked(True)
         self.ver_cargas.setToolTip("Mostra no 3D os esforços do caso, no eixo de cada barra: normal, cortantes, fletores e torsor. "
                                    "Ficam na seção em que a barra foi cortada; o momento lá inclui o do cortante até a ligação, e o da tabela vai entre parênteses. "
-                                   "A seta aponta para onde a barra leva a ligação")
+                                   "A seta aponta para onde a barra leva a ligação. Clique na seta ou no valor para digitar outro")
         self.ver_cargas.toggled.connect(lambda sim: (self.ver_cargas.setText("Ocultar cargas" if sim else "Mostrar cargas"), self.redesenhar()))
         self.casos.currentCellChanged.connect(lambda i, _j, antes, _k: self.redesenhar() if i != antes and not self._preenchendo else None)
         self.texto_cargas = QLabel()
@@ -759,29 +761,49 @@ class CalculadoraLigacaoMetalica(QWidget):
         linha = QHBoxLayout(w)
         linha.setContentsMargins(0, 0, 0, 4)
         linha.setSpacing(12)
+        self.ver_reacoes = QPushButton("Ocultar reações")
+        self.ver_reacoes.setObjectName("botaoEsquema")
+        self.ver_reacoes.setCheckable(True)
+        self.ver_reacoes.setChecked(True)
+        self.ver_reacoes.setToolTip("Depois de calcular, mostra o que o resto da barra presa aplica na ligação, no corte dela e nos eixos dela, com os sinais dos esforços "
+                                    "(N positivo é tração). Na análise cada ponta presa é um engaste: no pilar, a parte que vai a cada ponta sai disso, e não do pórtico. "
+                                    f"As menores que {_pct(cg.DESPREZIVEL)} da maior carga ou reação ficam de fora")
+        self.ver_reacoes.toggled.connect(lambda sim: (self.ver_reacoes.setText("Ocultar reações" if sim else "Mostrar reações"), self.redesenhar()))
         linha.addWidget(self.ver_cargas)
+        linha.addWidget(self.ver_reacoes)
         linha.addWidget(self.texto_cargas, 1)
         pintar(w, _estilo_dos_botoes)
         return w
 
-    def _mostrar_cargas(self, c: lm.ResultadoCaso | None, parcela: float, u: np.ndarray | None, escala: float, cabem: bool) -> None:
+    def _mostrar_cargas(self, c: lm.ResultadoCaso | None, e: lm.EtapaDaCarga | None, u: np.ndarray | None, escala: float, cabem: bool) -> None:
         """Na modelagem, as do caso da linha escolhida na tabela de esforços; na verificação, as do caso à vista, com a parcela da carga."""
-        g, nos, *_ = self._malha
-        i = max(self.casos.currentRow(), 0)                                                 # pelo nome: a malha pode ser de antes da última mudança
-        caso = c.caso if c is not None else self._texto(self.casos, i, 0) or f"ELU {i + 1}"
+        g, nos, quads, peca = self._malha
+        parcela = 1.0 if e is None else e.fator
+        caso = self.caso_a_vista()
         medida = float((nos.max(axis=0) - nos.min(axis=0)).max())
         if g.base is not None:                                                              # o bloco é maior que o pedaço de pilar
             medida = max(medida, (g.base.altura + g.base.argamassa) / 1000)
-        lista = cg.cargas(g, nos, caso, parcela, u, escala, medida) if self.ver_cargas.isChecked() and cabem else []
-        titulo = f"Cargas do caso {caso} na seção de corte" + ("" if parcela > 0.9995 else f", {_pct(parcela)}")
+        com_reacao = e is not None and cabem and parcela > 0 and any(x.preso for x in g.extremos)
+        self.ver_reacoes.setVisible(com_reacao)
+        reacoes = [(x, lm.reacao(g, nos, quads, peca, x, e.reacoes)) for x in g.extremos if x.preso] if com_reacao and self.ver_reacoes.isChecked() else []
+        lista = [x for x in cg.cargas(g, nos, caso, parcela, u, escala, medida, reacoes) if self.ver_cargas.isChecked() or x.tipo == cg.REACAO] if cabem else []
+        partes = [t for t, sim in ((f"Cargas do caso {caso} na seção de corte", any(x.tipo != cg.REACAO for x in lista)), ("Reação nas barras presas, em marrom", bool(reacoes))) if sim]
+        titulo = ". ".join(partes) + ("" if parcela > 0.9995 else f", {_pct(parcela)}")
         trelica = self.tipo.currentData() == lt.TRELICA
         self.vista.mostrar_cargas(lista, lambda x: (f"{x.esforco} {x.barra}" if trelica else x.esforco) + " = " + self._valor_da_carga(x), titulo)
         cores = " &nbsp; ".join(f'<span style="color:rgb({",".join(str(round(255 * v)) for v in cg.CORES[t])})">■</span> {t}'
                                 for t in cg.TIPOS if any(x.tipo == t for x in lista))
-        self.texto_cargas.setText(cores)
+        self.texto_cargas.setText(cores + (" &nbsp; Clique numa carga para mudar o valor" if any(x.tipo != cg.REACAO for x in lista) else ""))
+
+    def caso_a_vista(self) -> str:
+        """O nome do caso cujas cargas estão no 3D; pelo nome, porque a malha pode ser de antes da última mudança."""
+        if self.resultado is not None and self.modos.currentIndex() == VERIFICACAO:
+            return self.resultado.casos[max(self.caso.currentIndex(), 0)].caso
+        i = max(self.casos.currentRow(), 0)
+        return self._texto(self.casos, i, 0) or f"ELU {i + 1}"
 
     def _valor_da_carga(self, x: cg.Carga) -> str:
-        grandeza, unidade = ("momento", self.u_m) if x.tipo == cg.MOMENTOS else ("forca", self.u_f)
+        grandeza, unidade = ("momento", self.u_m) if x.esforco[0] == "M" else ("forca", self.u_f)
         valor, dado = (un.formatar_numero(un.de_interna(v, grandeza, unidade), 2) for v in (x.valor, x.dado))
         return f"{valor} {unidade}" + ("" if valor == dado else f" ({dado} na ligação)")
 
@@ -971,6 +993,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         for w in (self.alturas, self.alturas_apoio, self.colunas, self.mesa_colunas, self.chumbador_x, self.chumbador_y):
             w.textChanged.connect(self._entrada_mudou)
         self.casos.itemChanged.connect(self._casos_mudaram)
+        self.editor_de_cargas = EditorDeCargas(self)
         self.barras.itemChanged.connect(self._barras_mudaram)
 
     # --- entrada -----------------------------------------------------------------------------------------------------
@@ -1551,6 +1574,16 @@ class CalculadoraLigacaoMetalica(QWidget):
                 item.setData(Qt.ItemDataRole.UserRole, (item.text(), float(exatos[j])))
             self.casos.setItem(i, j + 1, item)
 
+    def previa_em_dia(self) -> bool:
+        """O 3D é o da entrada de agora; refaz o que estiver esperando. False quando ela não se lê, e o motivo está avisado."""
+        return not (self._espera.isActive() or self._previa_atrasada) or self.atualizar_previa()
+
+    def escrever_esforco(self, linha: int, coluna: int, texto: str) -> None:
+        """Como quem digita na tabela."""
+        if self.casos.item(linha, coluna) is None:
+            self.casos.setItem(linha, coluna, QTableWidgetItem(""))
+        self.casos.item(linha, coluna).setText(texto)
+
     def acrescentar_caso(self) -> None:
         self._escrever_caso(f"ELU {self.casos.rowCount() + 1}", [0.0] * (self.casos.columnCount() - 1))
         self._casos_la.append((0.0,) * 6)
@@ -1755,6 +1788,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             _, _, malha, peca = lm.malhar(g)
         except lm.LigacaoInvalida as erro:
             self._avisar(f"⚠ {_frase(erro)}")
+            self._previa_atrasada = True
             self._limpar()
             self.redesenhar()
             self.redesenhada.emit()
@@ -1762,7 +1796,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._avisar("")
         if self.resultado is not None:
             self._limpar()
-        self._malha = (g, malha.nos, malha.quads, peca)
+        self._malha, self._previa_atrasada = (g, malha.nos, malha.quads, peca), False
         self.redesenhar()
         if self._enquadrar:
             self._enquadrar = False
@@ -1889,6 +1923,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         return f"{un.formatar_numero(v, 1 if unidade in ('mm', 'MPa', '°') else 2)} {unidade}".strip()
 
     def _mostrar(self, r: lm.Resultado) -> None:
+        cabiam = self.vista.cabem()
         self._avisar("")
         self.resultado = r
         self.abas.setTabVisible(self.abas.indexOf(self.mudancas), False)
@@ -1926,6 +1961,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.modos.setCurrentIndex(VERIFICACAO)
         self.escolher(pior[1].grupo, pior[1].elemento)
         self.redesenhar()
+        if cabiam:                                            # quem tinha aproximado a vista fica onde estava
+            QTimer.singleShot(0, self.vista, self.vista.caber)                              # depois que as barras de cima se arrumam
         a = pior[1].conferencia.aproveitamento
         reprovado = max((v for v in r.verificacoes if not v.conferencia.ok), key=lambda v: _peso(v.conferencia), default=None)
         if r.ok:
@@ -2293,7 +2330,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             nas_pecas = lambda q: vl.valores_nos_nos(len(nos), quads, peca, q)  # noqa: E731
             maximo = 100 * g.limite if qual == DEFORMACAO else max(float(x.max()) for x in nas_pecas(c.von_mises).values())
             campo = {g.pecas[i].nome: x for i, x in nas_pecas(v).items()}
-        self._mostrar_cargas(c, 1.0 if flamba or e is None else e.fator, None if flamba else u, escala, c is None or qual != PRESSAO)
+        self._mostrar_cargas(c, c.na_carga(1.0) if flamba else e, None if flamba else u, escala, c is None or qual != PRESSAO)
         self.vista.mostrar(lista, uso, campo, titulo, self.ver_malha.isChecked() and r is not None, maximo)
         forcas = {}
         if c is not None and self.ver_forcas.isChecked():

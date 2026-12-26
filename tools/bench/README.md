@@ -133,3 +133,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).
 - `rigidez_portico_tqs.py`: rigidez efetiva das vigas e dos pilares no pórtico do TQS, caso a caso, tirada dos deslocamentos e esforços do .RSX: mostra onde o MULAXI, o MULETR e o pilar de compatibilização entraram (VI.11f4i).
 - `medir_3d_apos_comando.py`: do comando de mover um pilar até o 3D do modelador em dia, num galpão metálico; o Render do VTK fica de fora (MT.2a).
+- `medir_pre_moldado.py`: comandos na laje alveolar e na laje π, com muitas lajes por pavimento (MT.2b).

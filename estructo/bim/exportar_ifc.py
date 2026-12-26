@@ -42,6 +42,8 @@ CLASSES = {
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Painel": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),     # PRE.8: painel alveolar
     "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
+    "Chapa metálica": ("IfcPlate", "SHEET", "Pset_PlateCommon"),        # MET.25
+    "Parafusos": ("IfcMechanicalFastener", "BOLT", None),
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
     "Tubulão": ("IfcFooting", "CAISSON_FOUNDATION", "Pset_FootingCommon"),
@@ -57,7 +59,9 @@ CLASSES = {
     "CabecaTirante": ("IfcTendonAnchor", "TENSIONING_END", None),
 }
 # CA3D: materiais que não são o concreto do elemento
-MATERIAL_DO_TIPO = {"Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("Aço do tirante", "steel"),
+ACO_ESTRUTURAL = ("Aço estrutural", "steel")
+MATERIAL_DO_TIPO = {"Chapa metálica": ACO_ESTRUTURAL, "Parafusos": ACO_ESTRUTURAL,
+                    "Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("Aço do tirante", "steel"),
                     "BulboTirante": ("Calda de cimento", "grout"), "PerfuracaoTirante": ("Calda de cimento", "grout"),
                     "BainhaTirante": ("Bainha de PEAD", "plastic")}
 PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
@@ -281,7 +285,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         classe, predef, pset_comum = classe_ifc(p.tipo)
         nome = nomes.get(p.elemento_id) or p.tipo
-        if p.tipo in MATERIAL_DO_TIPO:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
+        if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
@@ -298,6 +302,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif classe == "IfcTendonAnchor":
             el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
                                  ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
+        elif classe == "IfcMechanicalFastener":
+            el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
+                                 ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
         elif classe == "IfcBuildingElementProxy":
             el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id)
         elif classe == "IfcStair":
@@ -311,10 +318,10 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif p.tipo in MATERIAL_DO_TIPO:
             valor_fck = None
             nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
-            if nome_mat not in materiais:
-                materiais[nome_mat] = f.createIfcMaterial(nome_mat, None, cat)
-                por_material[materiais[nome_mat]] = []
-            por_material[materiais[nome_mat]].append(el)
+            chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
+            if chave_mat not in materiais:
+                materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)
+            por_material.setdefault(materiais[chave_mat], []).append(el)
         else:
             valor_fck = float(fck(p)) if fck else None
             por_material[material_de(valor_fck)].append(el)
@@ -450,20 +457,26 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import catalogo, contorno
+        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contorno, raios, vazio
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
+        r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
         if p is not None and p.forma == "I":
             secao = f.create_entity("IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=medidas[1],
-                                    OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3])
-        elif p is not None and p.forma == "U":
+                                    OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
+        elif p is not None and p.familia == U_LAMINADO:
             secao = f.create_entity("IfcUShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0],
-                                    FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3])
+                                    FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r,
+                                    EdgeRadius=r2, FlangeSlope=math.atan(INCLINACAO_DA_MESA_U))
         elif p is not None:
-            pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in contorno(p)]
-            secao = f.createIfcArbitraryClosedProfileDef("AREA", nome, f.createIfcPolyline([*pts, pts[0]]))
+            def anel(xy):
+                pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
+                return f.createIfcPolyline([*pts, pts[0]])
+            furo = vazio(p)
+            secao = f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(contorno(p)), [anel(furo)]) if furo else \
+                f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(contorno(p)))
         else:
             secao = f.create_entity("IfcProfileDef", ProfileType="AREA", ProfileName=nome)
         materiais[chave] = f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(

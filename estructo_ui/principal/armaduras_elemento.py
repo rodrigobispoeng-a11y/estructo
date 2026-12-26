@@ -1,5 +1,5 @@
-"""R.16 (Eng. Rodrigo, 25/12/2026): «Abrir editor de armaduras» no botão direito da planta e do 3D (na peça de aço, «Abrir
-detalhamento da peça»), e o botão Armaduras › Armaduras, que faz o mesmo com o elemento escolhido.
+"""R.16 (Eng. Rodrigo, 25/12/2026): «Abrir editor de armaduras» no botão direito da planta e do 3D (na peça de aço, MET.30, «Editar desenho do
+conjunto» e «Editar desenho da peça»), e o botão Armaduras › Armaduras, que faz o mesmo com o elemento escolhido.
 
 Métodos da `JanelaPrincipal`; `self` é sempre ela. O desenho do elemento é achado por `estructo.detalhe_do_elemento`. Sem ele, o
 Detalhar elementos daquele tipo roda antes (vigas e lajes, só no pavimento do elemento); pilar, sapata e bloco sem processamento são
@@ -33,15 +33,59 @@ class ArmadurasElementoMixin:
         achado = self._elemento_armado(ident)
         if achado is None:
             return None
-        aco = de.de_aco(achado[2])
-        acao = menu.addAction("Abrir detalhamento da peça" if aco else "Abrir editor de armaduras",
-                              lambda: self.abrir_armaduras_do_elemento(ident))
+        if de.de_aco(achado[2]):
+            return self._acoes_da_peca_metalica(menu, ident, achado[2], um_so)
+        acao = menu.addAction("Abrir editor de armaduras", lambda: self.abrir_armaduras_do_elemento(ident))
         acao.setObjectName("abrirArmaduras")
-        falta = aco and not self._ha_fabricacao()
-        acao.setToolTip(SEM_FABRICACAO if falta else "O desenho de fabricação da peça" if aco else
-                        "O detalhe do elemento no editor de armaduras; sem ele, é gerado antes")
-        acao.setEnabled(um_so and not falta)
+        acao.setToolTip("O detalhe do elemento no editor de armaduras; sem ele, é gerado antes")
+        acao.setEnabled(um_so)
         return acao
+
+    def _acoes_da_peca_metalica(self, menu: QMenu, ident: str, obj, um_so: bool):
+        """MET.30: o editor do desenho da peça metálica, direto no do conjunto ou no da peça simples. Devolve a primeira ação."""
+        from estructo import detalhe_do_elemento as de
+        falta, acoes = not self._ha_fabricacao(), []
+        for qual in de.opcoes_da_peca(self._edificio_de_trabalho(), obj):
+            conjunto = qual == de.CONJUNTO
+            a = menu.addAction("Editar desenho do conjunto" if conjunto else "Editar desenho da peça simples" if acoes else "Editar desenho da peça",
+                               lambda qual=qual: self.abrir_desenho_da_peca(ident, qual))
+            a.setObjectName("editarConjunto" if conjunto else "editarPecaSimples")
+            a.setToolTip(SEM_FABRICACAO if falta else "A peça com o que se solda nela na fábrica" if conjunto else "Só a peça, como sai do corte e da furação")
+            a.setEnabled(um_so and not falta)
+            acoes.append(a)
+        return acoes[0]
+
+    def abrir_desenho_da_peca(self, ident: str, qual: str) -> bool:
+        """Abre no editor o desenho do conjunto ou o da peça simples, gerando-o antes se preciso."""
+        from estructo import detalhe_do_elemento as de
+        e, achado = self._edificio_de_trabalho(), self._elemento_armado(ident)
+        if achado is None or not self._ha_fabricacao():
+            self.statusBar().showMessage(SEM_FABRICACAO if achado else "O escolhido não é uma peça metálica com desenho", 6000)
+            return False
+        obj, avisos = achado[2], []
+        if de.desenhos_da_peca(e, obj) == (None, None):
+            avisos = list(getattr(self.detalhar_elementos([de.METALICAS]), "avisos", ()))
+        conjunto, simples = de.desenhos_da_peca(e, obj)
+        doc = conjunto if qual == de.CONJUNTO else simples
+        if doc is None and qual == de.PECA and conjunto is not None and not de.e_chapa(obj):
+            doc = self._gerar_peca_simples(e, conjunto)
+        doc = doc or conjunto or simples
+        if doc is None:
+            self._avisar_sem_detalhe(obj.nome, avisos)
+            return False
+        self.abrir_detalhe(doc.id)
+        return True
+
+    def _gerar_peca_simples(self, e, conjunto):
+        """O desenho só do perfil do conjunto, criado com desfazer; None se a peça não tem perfil próprio (a barra da treliça)."""
+        from estructo.aplicacoes import metalica_desenho as md
+        from estructo.modelo import comandos as cm
+        doc = md.peca_simples(e, getattr(self.projeto, "criterios", ()) or (), conjunto.aplicacao.get("marca", ""))
+        if doc is None:
+            return None
+        dif = cm.Diferenca(f"Desenho da peça simples {doc.aplicacao['marca']}", e.id,
+                           criados=(cm.Entrada(doc.id, "DocumentoDesenho", "", len(e.documentos), doc),))
+        return next((d for d in e.documentos if d.id == doc.id), None) if self._executar_dominio(dif) else None
 
     @staticmethod
     def _ha_fabricacao() -> bool:
@@ -67,9 +111,8 @@ class ArmadurasElementoMixin:
             self.statusBar().showMessage("Armaduras: o escolhido não é um elemento armado", 5000)
             return False
         tipo, pav_id, obj = achado
-        if de.de_aco(obj) and not self._ha_fabricacao():
-            self.statusBar().showMessage(SEM_FABRICACAO, 6000)
-            return False
+        if de.de_aco(obj):
+            return self.abrir_desenho_da_peca(ident, de.CONJUNTO)
         aqui = pav_id or self.pavimento_atual or ""
         docs, avisos = de.documentos(e, tipo, obj, pav_id, aqui), []
         for t in () if docs else de.tipos_de_detalhe(tipo, obj):

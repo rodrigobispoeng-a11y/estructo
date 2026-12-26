@@ -12,6 +12,6 @@
 - Nove revisões independentes, a última aprovada. As oito primeiras reprovaram, e cada achado foi corrigido com teste: pilar girado; duas diagonais na mesma chapa; força digitada
   que se perdia ou ia para outra diagonal ao juntar, renomear, separar, atualizar, redesenhar e ajustar; calculadora que não abria depois de renomear a diagonal.
 - Ajuste visual pedido pelo Eng. Rodrigo: o 3D da calculadora mostra a chapa inteira, com a ponta da barra. É só desenho; a conta segue até o corte. A etiqueta de força
-  fica só no chumbador, mesmo quando a barra tem o nome dele (B1). Ligação guardada antes disso mostra a barra depois de atualizada pelo projeto.
+  fica só no chumbador, mesmo quando a barra tem o nome dele (B1). Duas revisões, a última aprovada. Ligação guardada antes disso mostra a barra depois de atualizada pelo projeto.
 
 Pendências: MET.20t. O pé espelhado (diagonal para o outro lado) fica em outro grupo, mesmo com o detalhe igual girado de 180°.

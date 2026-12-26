@@ -146,7 +146,11 @@ def comparar(plano, par: Par, parado: bool) -> None:
         ps = [p for p in ps if _difere(p, base[p.chave], la[p.chave])]
     vem = [p for p in ps if _difere(p, aqui[p.chave], la[p.chave])]
     fica = lm.valendo(meu.tipo, {**aqui, **{p.chave: la[p.chave] for p in vem}})
-    vem = [p for p in vem if p.chave in fica]                      # a perna mudada lá não conta na solda que aqui passou a ser de penetração
+    # a perna mudada lá não conta na solda que aqui passou a ser de penetração
+    if sem_efeito := [p for p in vem if p.chave not in fica]:
+        texto = "; ".join(f"{p.rotulo.lower()} {_valor(p, base[p.chave])} → {_valor(p, la[p.chave])}" for p in sem_efeito)
+        plano.linhas.append(("Não veio", f"ligação {meu.nome}: mudou no Tekla ({texto}), sem efeito na ligação como está aqui"))
+    vem = [p for p in vem if p.chave in fica]
     if not vem:
         par.igualada = True
         return

@@ -293,6 +293,9 @@ def test_projeto_de_antes_dos_parametros_novos_continua_no_3d():
         m.parametros.pop("inclinada", None)
     assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes and any("%" in v for v in antes.values())
     assert il.importar(g.e).diferenca is None
+    cm.aplicar(g.e, lgm.lancar(g.e, copy.deepcopy(g.e.ligacoes_metalicas[0])))      # uma refeita, com todos os parâmetros, entre as antigas
+    assert "solda" in g.e.ligacoes_metalicas[0].parametros and "solda" not in g.e.ligacoes_metalicas[1].parametros
+    assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes
 
 
 @pytest.mark.parametrize("tipo", (ps.FILETE, ps.TOTAL))

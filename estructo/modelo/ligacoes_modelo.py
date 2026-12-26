@@ -208,6 +208,11 @@ def padroes(tipo: str) -> dict:
     return {p.chave: p.padrao for p in PARAMETROS[tipo]}
 
 
+def completos(x: LigacaoMetalica) -> dict:
+    """Os parâmetros dela. O que ela não guarda, por ser de antes de o parâmetro existir, vale o padrão."""
+    return {**padroes(x.tipo), **x.parametros}
+
+
 def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
     return next(p.opcoes for p in PARAMETROS[tipo] if p.chave == chave)
 

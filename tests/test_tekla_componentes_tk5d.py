@@ -498,7 +498,7 @@ def test_chapa_inclinada_mudada_aqui_muda_o_componente(g, sentido):
 
 @pytest.mark.parametrize("aqui, la, diz, solda", (
     ({"perna": 8.0}, {"solda": ps.TOTAL}, "Conflito", ps.FILETE),          # a perna mudada aqui não se perde calada
-    ({"solda": ps.TOTAL}, {"perna": 9.0}, None, ps.TOTAL),                  # a de lá não conta aqui
+    ({"solda": ps.TOTAL}, {"perna": 9.0}, "Não veio", ps.TOTAL),                  # a de lá não conta aqui
     ({}, {"solda": ps.TOTAL}, "Muda", ps.TOTAL)))
 def test_tipo_da_solda_e_perna_mudados_dos_dois_lados(g, aqui, la, diz, solda):
     [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
@@ -507,7 +507,7 @@ def test_tipo_da_solda_e_perna_mudados_dos_dois_lados(g, aqui, la, diz, solda):
     de_la, z = com(g.e, x, **la)
     r = atualizar(novo, do_tekla(de_la, z))
     dela = [q for q in r.linhas if y.nome in str(q)]
-    assert [q[0] for q in dela] == ([diz] if diz else []), r.linhas
+    assert [q[0] for q in dela] == [diz], r.linhas
     assert novo.ligacoes_metalicas[0].parametros["solda"] == solda
 
 

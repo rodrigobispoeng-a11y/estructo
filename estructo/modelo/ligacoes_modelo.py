@@ -200,9 +200,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _por_barra("quantidades", "Por fila, em cada barra", FURACAO, "Vazio: a mesma quantidade em todas.", se=(("prender", (PARAFUSADA,)),)),
         _por_barra("gabaritos", "Linha dos furos", FURACAO, "Na cantoneira, da quina aos furos; no perfil U, entre as duas filas, e zero deixa uma só no meio. "
                    "Vazio: no meio da face que encosta na chapa.", se=(("prender", (PARAFUSADA,)),)),
-        _conta("n_banzo", "No banzo de duas cantoneiras", 0, 30, se=(("prender", (PARAFUSADA,)),), ajuda="A chapa fica entre as duas. Vazio: 1,5 vez os da barra que tem mais."),
-        _mm("gabarito_banzo", "Linha dos furos do banzo", None, 5.0, 500.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),),
-            ajuda="No banzo de duas cantoneiras, da quina aos furos. Vazio: no meio das costas."),
+        _conta("n_banzo", "Por fila no banzo duplo", 0, 30, se=(("prender", (PARAFUSADA,)),), ajuda="A chapa fica entre os dois perfis. Vazio: 1,5 vez os da barra que tem mais."),
+        _mm("gabarito_banzo", "Linha dos furos do banzo", None, 0.0, 500.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),),
+            ajuda="No banzo de duas cantoneiras, da quina aos furos; no de dois U, entre as duas filas, e zero deixa uma só no meio. Vazio: no meio das costas."),
         _mm("passo", "Entre furos", 60.0, 20.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
         _mm("borda", "Do furo à ponta da barra", None, 5.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
         *_parafusos((("prender", (PARAFUSADA,)),)), *_solda(ps.DOIS_LADOS, "Lados da chapa soldados")),

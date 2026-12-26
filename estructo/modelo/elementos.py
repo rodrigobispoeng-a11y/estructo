@@ -2816,13 +2816,13 @@ def validar_viga(viga: Viga, base: str) -> list:
 def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
-    from estructo.modelo.perfis_metalicos import catalogo
+    from estructo.modelo.perfis_metalicos import SO_DE_BARRA, catalogo
     if not barra.perfil:
         return []
     p = catalogo().get(barra.perfil)
     if p is not None:
-        return [] if p.forma != "2L" else [Problema(ERRO, f"{base}.perfil", f"{nome}: a dupla cantoneira só se lança como barra, não como viga "
-                                                    "nem pilar.")]
+        quem = SO_DE_BARRA.get(p.forma)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {quem} como barra, não como viga nem pilar.")] if quem else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 

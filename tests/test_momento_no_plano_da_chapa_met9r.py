@@ -14,6 +14,7 @@ from tests.test_suporte_da_terca_met9m import _resultado
 
 TUBO = ms.do_perfil("TQ 100 × 3,00", 0.0, 250.0)
 TUBO_LARGO, BAIXO = (ms.Apoio(0.150, 0.003, 0.003, (-0.0735, 0.0735), 250.0, h) for h in (0.147, 0.097))
+W28 = ms.do_perfil("W 310 × 28,3", 0.0, 345.0)
 W31 = ms.Apoio(0.165, 0.0097, 0.0058, (0.0,), 345.0)
 
 
@@ -87,6 +88,7 @@ L = pytest.mark.lento
     (W15, 0.195, 0.100, None, 1), (U75, 0.197, 0.075, None, 1), pytest.param(U75, 0.197, 0.075, None, -1, marks=L), (TUBO, 0.097, 0.100, None, 1),
     pytest.param(TUBO_LARGO, 0.147, 0.100, None, 1, marks=L), (BAIXO, 0.097, 0.135, None, 1), pytest.param(W26, 0.199, 0.130, None, 1, marks=L),
     (W15, 0.195, 0.100, 0.0125, 1), (W15, 0.195, 0.100, 0.1125, 1), (W26, 0.199, 0.130, 0.1375, 1), pytest.param(W31, 0.300, 0.160, 0.175, 1, marks=L),
+    (W28, 0.300, 0.100, 0.200, 1),
     pytest.param(U75, 0.197, 0.075, 0.0125, 1, marks=L), (U75, 0.197, 0.075, 0.0875, 1), (TUBO, 0.097, 0.100, 0.1125, 1)])
 def test_a_conta_fica_abaixo_do_colapso(apoio, h, larg, ponta, sinal):
     """Na linha média das chapas (frente zero) e sem o γa1, no meio da viga e a `ponta` metros da ponta livre."""

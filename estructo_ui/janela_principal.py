@@ -160,7 +160,7 @@ FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "V
                    "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
                    "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
-                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca", "Enchimento do cálice"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
 
 
@@ -2185,6 +2185,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.tabelas.selecionar(self._selecao_3d)
         for janela in self.vistas_de_trabalho:
             janela.definir_selecao(self._selecao_3d)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -4512,6 +4514,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):

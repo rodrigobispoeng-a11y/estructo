@@ -176,5 +176,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer (D-3883)
 - [x] PRE.23e Laje π: alça ao espaçamento mínimo das barras de baixo e conectores fora de recorte e furo com a carga conferida, na prancha, na montagem e no 3D (D-3883)
 - [x] PRE.23f Laje π: cantoneira do conector no IFC e no Viewer; em «Ferros em 3D», a tela da mesa só encosta nos estribos da nervura 20/24 com mesa de 5 cm e da 16/20 com mesa de 4 cm, que voltam a ter gancho (D-3883)
+- [x] PRE.23g Viga e pilar: alça de içamento em barra lisa A36, na memória, na prancha, em «Ferros em 3D», no IFC e no Viewer (D-4100)
+- [ ] PRE.23h «Ferros em 3D» da viga I de alma de 12 cm sem trecho maciço na ponta: o laço da ponta não cabe na alma e a janela não abre
 - [ ] PRE.23k Laje π: tela da mesa na nervura 20/24 com mesa de 4 cm (o fio entra até 3,5 mm no estribo) e com mesa de 6 cm e altura de 40, em «Ferros em 3D» (D-3883)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

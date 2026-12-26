@@ -13,13 +13,12 @@ from dataclasses import replace
 
 from shapely.geometry import LineString, Polygon, box
 
+from estructo.colisao import alca_3d as a3
 from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.colisao import viga_pre_3d as vp3
-from estructo.concreto import alca_icamento as ai
 from estructo.lajes import junta_pi as jp
 from estructo.lajes.nervurada import TELAS_Q
-from estructo.lajes.painel_pi import ALCA_ATE_A_PONTA
 
 PASSO = 0.0005                          # m, entre os níveis tentados para a tela
 ANDA = 0.03                             # m, o mais que um fio anda de lado
@@ -27,11 +26,9 @@ SOBE = 0.004                            # m, o mais que a tela sai do nível do 
 ENCOSTO = 1e-9                          # m, para o arredondamento não separar o que só se toca
 FIO_MINIMO = 0.10                       # m: pedaço menor, num recorte, não se põe
 MESA, CAPA = "TELA-MESA", "TELA-CAPA"
-ALCA, CONECTOR = "ALÇA", "CONECTOR"
+CONECTOR = "CONECTOR"
 CANTONEIRA = "cantoneira"               # o `uso` da quina da cantoneira, que vai ao IFC e ao Viewer no lugar dela (PRE.23f)
-FOLGA_DA_ALCA = 0.002                   # m, às barras que correm ao lado dela
 NA_VISTA = 0.0005                       # m
-ALCA_ANDA, FOLGA_DO_GANCHO = 0.04, 0.008      # m: o mais que a alça anda e o que o gancho do estribo toma ao lado dele
 
 
 def dados(prancha, nervuras: int, peca, secao, fora: float) -> dict:
@@ -131,47 +128,11 @@ def dentro_da_nervura(d: dict):
 
 # --- a alça e o conector das mesas ------------------------------------------------------------------------------------------
 def _alcas(d: dict, barras) -> list[b3.Barra3D]:
-    a = d.get("alca")
-    if not a:                                                           # sem alça ou desenho de antes da PRE.23d
+    """No eixo de cada nervura."""
+    if not d.get("alca"):                                               # sem alça ou desenho de antes da PRE.23d
         return []
-    phi, raio = a["phi"] / 1000.0, ai.pino(a["phi"]) / 2000.0
-    r, saida = raio + phi / 2, []                                       # no eixo; as duas pernas ficam a 2·r uma da outra
-    fundo, alto, ponta = d["altura"] - a["desce"], d["altura"] + ai.FORA, r + a["perna"]
-    lado = [(r, alto), (r, fundo), (ponta + r, fundo), (ponta + r, fundo + 2 * r), (ponta - 2 * phi, fundo + 2 * r)]
-    for y in d["eixos"]:
-        for ponta_do_painel, sentido in ((0.0, 1.0), (d["comprimento"], -1.0)):
-            para_fora = max(a["lugar"] - (ponta + r + phi / 2 + ALCA_ATE_A_PONTA), 0.0)
-            v = y + _ao_lado_das_barras(phi, ponta_do_painel + sentido * a["lugar"], y, fundo, barras)
-            x = ponta_do_painel + sentido * _entre_os_estribos(a["lugar"], r, phi, para_fora, _estribos(barras, y, ponta_do_painel))
-            pontos = [(x - u, v, z) for u, z in reversed(lado)] + [(x + u, v, z) for u, z in lado]
-            saida.append(b3.Barra3D(f"{ALCA}#{len(saida) + 1}", tuple(pontos), bitola=a["phi"], aco=b3.ACO_LISO, pino=ai.pino(a["phi"]),
-                                    envolvente=a["phi"], elemento=d["nome"], sai_por_cima=True))
-    return saida
-
-
-def _ao_lado_das_barras(phi: float, x: float, y: float, fundo: float, barras) -> float:
-    """m que a alça sai do eixo da nervura para não atravessar uma barra que corra nele: o menor, dentro dos estribos."""
-    ocupado = [(q, b.diametro() / 2000.0) for b in barras for q in
-               ((min(p[1] for p in b.pontos), max(p[1] for p in b.pontos)) if b.papel == "estribo" else {p[1] for p in b.pontos})
-               if b.papel == "estribo" or (max(p[2] for p in b.pontos[1:-1] or b.pontos) + b.bitola / 1000.0 > fundo and min(p[0] for p in b.pontos) < x < max(p[0] for p in b.pontos))]
-    tentativas = sorted((k * 0.001 for k in range(-round(ALCA_ANDA * 1000), round(ALCA_ANDA * 1000) + 1)), key=lambda v: (abs(v), -v))
-    return next((v for v in tentativas if all(abs(y + v - q) >= phi / 2 + r + FOLGA_DA_ALCA for q, r in ocupado)), 0.0)
-
-
-def _estribos(barras, y: float, ponta: float) -> set[tuple[float, float]]:
-    """(m até a ponta do painel, raio) dos estribos da nervura de eixo `y`."""
-    return {(round(abs(b.pontos[0][0] - ponta), 6), b.bitola / 2000.0) for b in barras
-            if b.papel == "estribo" and min(p[1] for p in b.pontos) < y < max(p[1] for p in b.pontos)}
-
-
-def _entre_os_estribos(x: float, r: float, phi: float, para_fora: float, estribos) -> float:
-    """O lugar mais perto de `x` (m da ponta) em que as duas pernas em pé passam ao lado dos estribos; `para_fora`: o que o gancho deixa ir
-    para a ponta."""
-    def falta(q: float) -> float:
-        return max((phi / 2 + re + FOLGA_DO_GANCHO - abs(q + lado * r - xe) for xe, re in estribos for lado in (-1.0, 1.0)), default=0.0)
-    passos = range(-int(min(para_fora, ALCA_ANDA) * 1000 + 1e-6), round(ALCA_ANDA * 1000) + 1)
-    tentativas = sorted((k * 0.001 for k in passos), key=lambda dx: (abs(dx), -dx))
-    return x + next((dx for dx in tentativas if falta(x + dx) <= 0.0), min(tentativas, key=lambda dx: falta(x + dx)))
+    lugares = [(y, no_fim, 1.0) for y in d["eixos"] for no_fim in (False, True)]
+    return a3.colocar(d["alca"], lugares, d["comprimento"], d["altura"], barras, d["nome"])
 
 
 def _lugares(d: dict) -> list:

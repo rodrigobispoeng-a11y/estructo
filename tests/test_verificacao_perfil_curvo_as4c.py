@@ -276,10 +276,25 @@ def test_semicirculo_em_duas_barras_tambem_gira_em_volta_da_corda():
     assert not q.verificado and "semicírculo" in q.motivo
 
 
-def test_marquise_com_a_ponta_reta_continua_sem_verificacao():
-    p, e, (arco, reta) = _entre_pilares(6.0, 40, 1, reta=1.0, pilares=1)
-    r = _verificar(p, e)
-    assert all(not _de(r, b)[0].verificado and "D-3505" in _de(r, b)[0].motivo for b in (arco, reta))
+def test_marquise_curva():
+    """Arco de 40° preso a um pilar, com e sem uma reta tangente na ponta: a linha inteira flamba com K = 2,1 e o dobro da curvatura."""
+    for reta in (0.0, 1.0):
+        p, e, bs = _entre_pilares(6.0, 40, 1, reta=reta, pilares=1)
+        r, linha = _verificar(p, e), 6.0 * math.radians(40) + reta
+        for b in bs:
+            q, = _de(r, b)
+            assert q.verificado, q.motivo
+            assert q.flambagem == pytest.approx((2.1 * linha, 2.1 * linha), rel=2e-3)
+    q, = _de(r, bs[0])
+    lb = next(x.valor for x in _v(q, "Flexão no plano da alma (Mx)").passos if x.simbolo == "Lb equivalente")
+    raio = linha / math.radians(40)
+    assert lb == pytest.approx(pc.comprimento_destravado(secao(TC), 2.1 * linha, raio), rel=2e-3)
+
+
+def test_marquise_de_um_quarto_de_volta_fica_sem_verificacao():
+    p, e, (b,) = _entre_pilares(3.0, 90, 1, pilares=1)
+    q, = _de(_verificar(p, e), b)
+    assert not q.verificado and "balanço" in q.motivo
 
 
 def test_a_reta_que_segue_num_arco_flamba_com_ele():
@@ -303,3 +318,64 @@ def test_mesa_do_i_com_momento_nos_dois_planos():
     m = ((sx + sy * y / c) * s.tf / raio * y).sum() * c / n
     achado = pc.tensao_transversal(s, True, raio, np.array([0.0]), np.array([sx]), np.array([sy]))[0]
     assert achado == pytest.approx(6 * m / s.tf ** 2, rel=1e-5)
+
+
+# --- o balanço curvo ------------------------------------------------------------------------------------------------------
+def _fator_critico_do_balanco(b_no, b_fora, c, comprimento, giro, carga, ponta):
+    """Multiplicador das cargas mortas que flamba a barra curva engastada numa ponta e livre na outra, sem supor plano nem forma: energia da barra
+    inextensível, R = exp(w)·R0, w(0) = 0, até a segunda ordem em w: Q = ½∫w′·K·w′ − ½∫m·(w × w′) − ½∫n·(w × (w × t)), com n′ + q = 0 e m′ + t × n = 0.
+    Rigidezes no plano da curva, fora dele e à torção; o arco começa na horizontal e sobe. Ritz com potências de s e quadratura de Gauss."""
+    g, pesos = np.polynomial.legendre.leggauss(40)
+    s, pesos = (g + 1) / 2 * comprimento, pesos / 2 * comprimento
+    a = giro * s / comprimento
+    zero, um = np.zeros_like(a), np.ones_like(a)
+    t, m_no, fora = (np.stack(v, 1) for v in ((np.cos(a), zero, np.sin(a)), (-np.sin(a), zero, np.cos(a)), (zero, um, zero)))
+    carga, ponta = np.array(carga, float), np.array(ponta, float)
+    n = ponta + carga * (comprimento - s)[:, None]
+
+    def linha(v):
+        k = giro / comprimento
+        return np.stack([np.sin(k * v) / k, 0 * v, (1 - np.cos(k * v)) / k], -1)
+    m = []
+    for si, p in zip(s, linha(s)):                                                # momento do que está além, em volta de s
+        u = si + (g + 1) / 2 * (comprimento - si)
+        m.append(np.cross(linha(np.array([comprimento]))[0] - p, ponta)
+                 + (np.cross(linha(u) - p, carga) * (np.polynomial.legendre.leggauss(40)[1] / 2 * (comprimento - si))[:, None]).sum(0))
+    graus, eixos = 9, np.eye(3)
+    w = np.stack([np.outer((s / comprimento) ** k, e) for k in range(1, graus + 1) for e in eixos])
+    d = np.stack([np.outer(k * (s / comprimento) ** (k - 1) / comprimento, e) for k in range(1, graus + 1) for e in eixos])
+    rigidez = sum(r * np.einsum("iq,jq,q->ij", np.einsum("iqx,qx->iq", d, e), np.einsum("iqx,qx->iq", d, e), pesos)
+                  for r, e in ((c, t), (b_fora, m_no), (b_no, fora)))
+    dos_m = np.einsum("qx,ijqx,q->ij", np.array(m), np.cross(w[:, None], d[None]), pesos)
+    dos_n = np.einsum("qx,ijqx,q->ij", n, np.cross(w[:, None], np.cross(w, t)[None]), pesos)
+    carga_ = (dos_m + dos_m.T) / 2 + (dos_n + dos_n.T) / 2
+    raiz = np.linalg.inv(np.linalg.cholesky(rigidez))
+    maior = np.linalg.eigvalsh(raiz @ carga_ @ raiz.T)[-1]
+    return 1 / maior, n, np.array(m), t
+
+
+def test_o_oraculo_do_balanco_da_as_solucoes_classicas():
+    """Timoshenko e Gere: coluna engastada e livre, π²·EI/(4·L²) (2.1); viga em balanço de seção estreita, 4,013·√(EIy·GJ)/L² com a carga na ponta
+    e 12,85·√(EIy·GJ)/L² no total da distribuída (6.3 e 6.4); com EIx muito maior."""
+    b, c, n = 3.0, 2.0, 5.0
+    assert _fator_critico_do_balanco(1e5, b, c, n, 1e-6, (0, 0, 0), (-1, 0, 0))[0] == pytest.approx(math.pi ** 2 * b / 4 / n ** 2, rel=1e-4)
+    assert _fator_critico_do_balanco(1e6, b, c, n, 1e-6, (0, 0, 0), (0, 0, -1))[0] == pytest.approx(4.013 * math.sqrt(b * c) / n ** 2, rel=1e-3)
+    assert _fator_critico_do_balanco(1e6, b, c, n, 1e-6, (0, 0, -1 / n), (0, 0, 0))[0] == pytest.approx(12.85 * math.sqrt(b * c) / n ** 2, rel=2e-3)
+
+
+@pytest.mark.parametrize("nome", [TR, TC, W, HP])
+@pytest.mark.parametrize("graus", [5, 20, 40, 60, 80])
+def test_o_balanco_curvo_fica_do_lado_seguro(nome, graus):
+    """Na carga que flamba a barra pelo oráculo, a conta do programa, N/Ncr + M/Mcr com a linha de 2,1·L e a mesma curvatura, já passou de 1."""
+    s, a, comprimento = secao(nome), math.radians(graus), 4.0
+    raio, kl = comprimento / a, 2.1 * comprimento
+    b, c = pc.rigidezes(s, True, kl)
+    ncr = min(pc.forca_critica(b, c, s.r0, kl, raio), math.pi ** 2 * E * s.ix / kl ** 2)
+    mcr = pc.momento_critico(b, c, kl, raio)
+    baixo, nada = (0, 0, -1), (0, 0, 0)
+    for carga, ponta in ((baixo, nada), ((0, 0, 1), nada), (nada, baixo), (nada, (0, 0, 1)), (nada, (-1, 0, 0)), (nada, (1, 0, 0)),
+                         (nada, (-math.cos(a), 0, -math.sin(a)))):
+        fator, n, m, t = _fator_critico_do_balanco(E * s.ix, E * s.iy, G * s.j, comprimento, a, carga, ponta)
+        if fator > 0.0:
+            comprime = max(0.0, -(n * t).sum(1).min())
+            assert fator * (comprime / ncr + np.abs(m[:, 1]).max() / mcr) >= 1.0

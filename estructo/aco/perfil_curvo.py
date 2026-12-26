@@ -138,20 +138,24 @@ def exigir_previsto(s: SecaoAco, no_alma: bool, raio: float) -> None:
 
 
 def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray, *, raio: float, no_alma: bool, desenvolvimento: float, lx: float,
-              ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0) -> list[str]:
+              ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0,
+              balanco: float = 1.0) -> list[str]:
     """Como `verificacao_edificio._verificar_peca`, com a curva. `raio`: do eixo do perfil; `no_alma`: a curva no plano da alma; `lx`, `ly` e
-    `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda. Devolve os avisos."""
+    `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda;
+    `balanco`: o K da linha com a ponta livre, que já está em `lx` e `ly`. Devolve os avisos."""
     exigir_previsto(s, no_alma, raio)
     n, vx, vy, mx, my, t = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5], np.abs(esf[..., 3])
     dentro, fora = (lx, ly) if no_alma else (max(lx, ly), lx)
 
     def curva(comprimento: float) -> float:
         """O raio do trecho; no que segue além do arco, reto ou noutros arcos, a curvatura se distribui no comprimento."""
-        angulo = min(comprimento, desenvolvimento) / raio + (giro if comprimento > desenvolvimento * (1 + 1e-6) else 0.0)
+        fisico = comprimento / balanco                                            # no balanço, K vezes o arco: a metade do arco espelhado no engaste
+        angulo = balanco * (min(fisico, desenvolvimento) / raio + (giro if fisico > desenvolvimento * (1 + 1e-6) else 0.0))
         if angulo > CURVA_FORTE:
-            raise ba.NaoPrevisto("trecho em semicírculo sem contenção lateral no meio: ele gira em volta da corda (D-3505)")
+            raise ba.NaoPrevisto("trecho em semicírculo sem contenção lateral no meio: ele gira em volta da corda (D-3505)" if balanco == 1.0 else
+                                 "balanço curvo de quase um quarto de volta ou mais sem contenção lateral (D-3505)")
         return comprimento / angulo
-    lado = ly if ly > desenvolvimento * (1 + 1e-6) else 0.0                       # a emenda não segura de lado: vale a linha inteira
+    lado = ly if ly > balanco * desenvolvimento * (1 + 1e-6) else 0.0                       # a emenda não segura de lado: vale a linha inteira
     equivalente = comprimento_de_flambagem(s, no_alma, fora, curva(fora))
     lex, ley = (dentro, equivalente) if no_alma else (equivalente, dentro)
     avisos = []
@@ -171,7 +175,7 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
         return avisos
     b1x, b1y = (1.0 / (1.0 - nc / v) for v in ne)                                 # C.2.2, com a carga no vão (Cm = 1)
     mxa, mya = np.abs(mx) * b1x[:, None], np.abs(my) * b1y[:, None]
-    lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos, lado) if s.forma == "I" else np.zeros_like(t)
+    lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos, lado, balanco) if s.forma == "I" else np.zeros_like(t)
     sn, sx, sy = np.abs(n) / s.area / ba.KN, mxa / s.wx / ba.KN, (mya + 2 * np.minimum(lateral, 1e6)) / s.wy / ba.KN
     paredes = reducao_das_paredes(s, aco, no_alma, raio, sn, sx, sy)
     axial = np.zeros_like(n)
@@ -196,7 +200,7 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
             aqui = (x >= a - 1e-9) & (x <= b + 1e-9)
             if not aqui.any() or mxa[:, aqui].max() <= _TOL:
                 continue
-            livre = lado or b - a
+            livre = lado or balanco * (b - a)
             lb = comprimento_destravado(s, livre, curva(livre)) if no_alma else livre
             rd = ba.flexao_x(s, aco, lb)                                         # Cb = 1: o do trecho reto não vale na curva
             resiste = rd.rd * paredes * (face if no_alma else 1.0)
@@ -237,13 +241,14 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
     return avisos
 
 
-def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos, lado: float) -> np.ndarray:
+def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos, lado: float,
+                       balanco: float) -> np.ndarray:
     """kN·m em cada mesa do I, entre contenções a Lb: a torção inteira vira um par de cortantes T/h0 nas mesas, com momento até T·Lb/(2·h0). Na
     curva em planta, também a força M/h0 da mesa que se desvia, M/(h0·R) por metro, numa viga biapoiada: M·Lb²/(8·R·h0), com o acréscimo
     1/(1 − M/Mcr) da mesa comprimida que se afasta."""
     h0, saida = s.h - s.tf, np.zeros_like(t)
     for a, b in trechos:
-        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), lado or b - a
+        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), lado or balanco * (b - a)
         if not aqui.any():
             continue
         lateral = t[:, aqui].max(axis=1) * lb / (2 * h0)

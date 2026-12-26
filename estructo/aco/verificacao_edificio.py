@@ -586,19 +586,19 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA)
         return pior, []
     if getattr(p.elemento, "flecha", 0.0):                                        # AS.4c
-        if p.livre or p.linha_livre:
-            raise ba.NaoPrevisto("perfil curvo com uma ponta livre (D-3505)")
         pior = _Pior()
         return pior, pc.verificar(pior, secao(p.perfil), aco, nomes, x, esf, raio=bm.arco_montado(p.elemento).raio, no_alma=bm.na_altura_da_secao(p.elemento),
                                   desenvolvimento=p.L, lx=round(p.lx, 4), ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga",
-                                  axial_de_viga=AXIAL_DE_VIGA, giro=p.giro)
+                                  axial_de_viga=AXIAL_DE_VIGA, giro=p.giro,
+                                  balanco=K_FLAMBAGEM[BALANCO] if p.livre or p.linha_livre else 1.0)
     if p.giro:                                                                    # a reta que segue num arco flamba junto com ele
         fora, curvada = p.ly if p.giro_na_alma else p.lx, secao(p.perfil)
-        if p.linha_livre or curvada.forma not in ("I", "TR", "TC") or curvada.mesas:
+        k = K_FLAMBAGEM[BALANCO] if p.linha_livre else 1.0
+        if curvada.forma not in ("I", "TR", "TC") or curvada.mesas:
             raise ba.NaoPrevisto("segue num perfil curvo que não se verifica (D-3505)")
-        if p.giro > pc.CURVA_FORTE:
+        if k * p.giro > pc.CURVA_FORTE:
             raise ba.NaoPrevisto("segue num perfil curvo sem contenção lateral, que gira em volta da corda (D-3505)")
-        maior = pc.comprimento_de_flambagem(curvada, p.giro_na_alma, fora, fora / p.giro)
+        maior = pc.comprimento_de_flambagem(curvada, p.giro_na_alma, fora, fora / (k * p.giro))
         p = replace(p, **{"ly" if p.giro_na_alma else "lx": maior})
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]

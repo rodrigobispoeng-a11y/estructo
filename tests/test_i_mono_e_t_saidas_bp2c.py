@@ -236,3 +236,33 @@ def test_tqs_manda_pela_caixa_com_aviso():
     d = pacote(edificio(viga=MONO))
     v = next(p for p in d["plantas"] if p["nome"] == "Cobertura")["vigas"][0]
     assert "perfil" not in v and any(MONO in a and "mesas iguais" in a for a in d["avisos"])
+
+
+def test_o_que_cabe_na_alma_segue_a_biblioteca(biblioteca):  # noqa: F811
+    """O mesmo nome com outras medidas no escritório: a resposta guardada do perfil antigo não vale."""
+    from estructo.aco import biblioteca as bb
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    from estructo.modelo import ligacoes_projeto as lgp
+    antes = lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0)
+    assert antes[0], antes[1]                                                # o T de 200 × 150 entra entre as mesas do pilar
+    outra = bb.Biblioteca()
+    bb.guardar_perfil(outra, bb.PerfilProprio(TS, bb.T_SOLDADO, h=40, b=30, tw=3, tf=3))
+    bb.usar(outra)
+    assert lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0) != antes
+
+
+@pytest.mark.parametrize("tipo", [lt.JOELHO, lt.CUMEEIRA])
+def test_joelho_e_cumeeira_ainda_nao_levam_mesas_diferentes(tipo):
+    """A força axial do pórtico no centroide (D-3574) ainda não está na conta deles: recusar é melhor que dar resultado errado."""
+    p = lt.sugerir(tipo, barra(MONO), barra("W 310 × 38,7", "P1"))
+    p.casos = {"A": (0, 0, -10, 0, 20, 0)}
+    with pytest.raises(lm.LigacaoInvalida, match="mesas iguais"):
+        lt.montar(p)
+
+
+def test_joelho_no_3d_diz_por_que_nao_leva_mesas_diferentes():
+    from estructo.modelo import comandos as cm
+    from test_joelho_e_cumeeira_as4h import portico
+    g = portico(coluna=MONO)
+    with pytest.raises(cm.ComandoRecusado, match="mesas iguais"):
+        g.h.executar(lgm.lancar(g.e, lgm.LigacaoMetalica("JO1", lgm.JOELHO, [g.V1.id, g.C1.id])))

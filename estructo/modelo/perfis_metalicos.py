@@ -29,10 +29,14 @@ fábrica e levam a `categoria` do usuário. `oferecidos` são os que as listas e
 
 BP.2c: o I soldado de mesas diferentes e o T, laminado ou soldado, só existem como perfil próprio (`SO_PROPRIAS`): sem nenhum cadastrado, a
 série não aparece (`com_perfis`). A mesa do T fica em cima.
+
+AS.4b: o I soldado de altura variável não tem tabela: o nome traz as medidas (`nome_variavel`) e o catálogo o reconhece sem listá-lo. `h` é a
+maior altura e `alturas`, a do início e a do fim da barra; `na_altura` dá a seção num ponto dela.
 """
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
@@ -50,12 +54,13 @@ def _mm(v: float) -> str:
 
 DUPLA_CANTONEIRA = {t: f"Dupla cantoneira, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}        # uma série por chapa: trocar o perfil não a muda
 CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
+VARIAVEL = "I soldado de altura variável"
 I_MONO, T_LAMINADO, T_SOLDADO = "I soldado de mesas diferentes", "T laminado", "T soldado"
 SO_PROPRIAS = (I_MONO, T_LAMINADO, T_SOLDADO)
-SOLDADOS = (*SOLDADO.values(), I_MONO, T_SOLDADO)                          # de chapas
+SOLDADOS = (*SOLDADO.values(), I_MONO, T_SOLDADO, VARIAVEL)                          # de chapas
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
 FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), CAIXAO_U, CAIXAO_UE,
-                   *SO_PROPRIAS)
+                   VARIAVEL, *SO_PROPRIAS)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
 
 # bitola, massa (kg/m), d, bf, tw, tf (mm), área (cm²)
@@ -256,6 +261,7 @@ class Perfil:
     raio: float = 0.0
     mesa: str = ""
     mesas: tuple[tuple[float, float], ...] = ()
+    alturas: tuple[float, float] | tuple[()] = ()       # mm, no início e no fim da barra; só na altura variável
 
 
 def _n(texto: str) -> float:
@@ -294,6 +300,93 @@ def _soldados() -> list[Perfil]:
         lista += [Perfil(n if nomes.count(n) == 1 else f"{n} (bf {b:g})", SOLDADO[serie], "I", d, b, tw, tf, round(massa, 1))
                   for n, d, b, tw, tf, massa in achados]
     return lista
+
+
+# --- altura variável (AS.4b) ---------------------------------------------------------------------------------------------
+_NUMERO = r"(\d+(?:,\d+)?)"
+_VARIAVEL = re.compile(rf"IV {_NUMERO}/{_NUMERO} × {_NUMERO} × {_NUMERO} × {_NUMERO}")
+MEDIDAS_VARIAVEL = {"altura no início": (100.0, 3000.0), "altura no fim": (100.0, 3000.0), "largura da mesa": (50.0, 1000.0),
+                    "espessura da alma": (3.0, 100.0), "espessura da mesa": (3.0, 100.0)}
+
+
+def nome_variavel(inicio: float, fim: float, mesa: float, tw: float, tf: float) -> str:
+    """O nome do I soldado (mm) que vai da altura `inicio` à altura `fim`; ValueError quando as medidas não fazem um perfil."""
+    medidas = tuple(round(float(v), 2) for v in (inicio, fim, mesa, tw, tf))
+    for v, (campo, (de, ate)) in zip(medidas, MEDIDAS_VARIAVEL.items()):
+        if not de <= v <= ate:
+            raise ValueError(f"{campo} fora de {_mm(de)} a {_mm(ate)} mm")
+    if medidas[0] == medidas[1]:
+        raise ValueError("as duas alturas são iguais: use um perfil soldado do catálogo")
+    if min(medidas[:2]) <= 3 * medidas[4]:
+        raise ValueError("a menor altura não deixa alma entre as mesas")
+    if medidas[2] <= 3 * medidas[3]:
+        raise ValueError("a mesa é estreita demais para a alma")
+    a, b, c, d, e = map(_mm, medidas)
+    return f"IV {a}/{b} × {c} × {d} × {e}"
+
+
+@lru_cache(maxsize=4096)
+def _variavel(nome: str) -> Perfil | None:
+    achado = _VARIAVEL.fullmatch(nome) if isinstance(nome, str) else None
+    if achado is None:
+        return None
+    h0, h1, b, tw, tf = map(_n, achado.groups())
+    try:
+        if nome_variavel(h0, h1, b, tw, tf) != nome:
+            return None
+    except ValueError:
+        return None
+    return Perfil(nome, VARIAVEL, "I", max(h0, h1), b, tw, tf, 0.00785 * (2 * b * tf + ((h0 + h1) / 2 - 2 * tf) * tw), alturas=(h0, h1))
+
+
+def na_altura(p: Perfil, t: float) -> Perfil:
+    """A seção na fração `t` da barra, de 0 no início a 1 no fim; o próprio perfil quando a altura não varia."""
+    if not p.alturas:
+        return p
+    h = p.alturas[0] + (p.alturas[1] - p.alturas[0]) * t
+    return replace(p, h=h, massa=0.00785 * (2 * p.b * p.tf + (h - 2 * p.tf) * p.tw), alturas=())
+
+
+def invertido(nome: str) -> str:
+    """O nome do perfil da mesma barra lançada ao contrário."""
+    p = _variavel(nome)
+    return nome if p is None else nome_variavel(*reversed(p.alturas), p.b, p.tw, p.tf)
+
+
+def medidas_do_variavel(nome: str) -> tuple[float, ...]:
+    """As cinco medidas, em mm e na ordem de `nome_variavel`; vazio nos perfis de tabela."""
+    p = _variavel(nome)
+    return () if p is None else (*p.alturas, p.b, p.tw, p.tf)
+
+
+def mesmas_alturas(p: Perfil) -> list[Perfil]:
+    """Os de altura variável com as alturas e a mesa de `p`, nas chapas comerciais: entre eles se escolhe o mais leve."""
+    saida = [p]
+    for tw in (4.75, 6.3, 8.0, 9.5, 12.5):
+        for tf in (6.3, 8.0, 9.5, 12.5, 16.0, 19.0, 22.4, 25.0):
+            try:
+                nome = nome_variavel(*p.alturas, p.b, tw, tf)
+            except ValueError:
+                continue
+            if tw <= tf and nome != p.nome:
+                saida.append(_variavel(nome))
+    return saida
+
+
+class _Catalogo(dict):
+    """Os perfis de tabela, que são os que se listam, e os de altura variável, que se acham pelo nome."""
+
+    def __missing__(self, nome) -> Perfil:
+        p = _variavel(nome)
+        if p is None:
+            raise KeyError(nome)
+        return p
+
+    def __contains__(self, nome) -> bool:
+        return super().__contains__(nome) or _variavel(nome) is not None
+
+    def get(self, nome, padrao=None):
+        return super().get(nome) or _variavel(nome) or padrao
 
 
 @lru_cache(maxsize=1)
@@ -371,7 +464,7 @@ def definir_proprios(proprios, fora_de_uso=()) -> None:
     global _ATUAL, _FORA_DE_USO
     proprios = list(proprios)
     antes, fabrica = _ATUAL, de_fabrica()
-    _ATUAL = fabrica | {p.nome: p for p in (*compostos(proprios), *proprios) if p.nome not in fabrica}
+    _ATUAL = _Catalogo(fabrica | {p.nome: p for p in (*compostos(proprios), *proprios) if p.nome not in fabrica})
     _FORA_DE_USO = frozenset(fora_de_uso)
     if antes is not None:
         opcoes.cache_clear()

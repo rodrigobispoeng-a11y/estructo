@@ -98,6 +98,26 @@ def test_os_lugares_do_projeto_separam_as_duas_mesas(g):
             assert {next(q for q in achados if q.pecas == tuple(y.pecas)).mesa_de_baixo for y in x.lugares} == {x.entrada.get("mesa_de_baixo", False)}
 
 
+def test_vigas_nas_duas_mesas_ficam_de_fora_com_o_motivo():
+    """Duas vigas separadas, uma em cada mesa do mesmo pilar: a conta de uma sem a outra erraria o painel da alma."""
+    from test_ligacoes_do_projeto_met29d import com_opostas
+    x = com_opostas(True)
+    antes = {q.pecas for par in lp.opostas(lp.lugares(x.e), lp.MESMO_PAINEL) for q, _k in par if q.no == lgp.MESA}
+    assert antes
+    for p in x.e.pilares:
+        for lance in p.lances:
+            lance.perfil = MONO
+    achados = {q.pecas: q for q in lp.lugares(x.e)}
+    assert all(not achados[i].calculavel and "duas mesas" in achados[i].motivo for i in antes)
+
+
+def test_a_calculadora_recusa_a_viga_na_outra_mesa_do_pilar():
+    p = lt.sugerir(lt.TOPO, gd.barra("Viga", VIGA, ACO), gd.barra("Pilar", MONO, ACO))
+    p.casos = {"A": (0, 0, -10, 0, 5, 0)}
+    with pytest.raises(lm.LigacaoInvalida, match="mesas do pilar são diferentes"):
+        lt.montar(lt.sugerir_outra(p))
+
+
 def test_vai_ao_3d_e_pilar_virado_desatualiza(g):
     baixo = next(x for x in lp.lugares(g.e) if x.mesa_de_baixo)
     x = dimensionada(g, _montadas_uma(), [baixo.pecas])

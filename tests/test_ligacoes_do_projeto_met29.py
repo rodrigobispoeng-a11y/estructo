@@ -115,10 +115,12 @@ def test_lugares_do_galpao(g):
 
 
 def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
-    g = galpao(girado=False)                                             # as vigas chegam à alma dos pilares
-    g.e.pavimentos[1].vigas.append(el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="W 200 × 15,0"))
+    """A viga na alma do pilar e a viga em viga entraram na MET.29d; o U e a viga que não cabe continuam fora."""
+    g = galpao(girado=False)
+    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil='U 6" × 12,20'),
+                                el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert motivos == {"chega à alma do pilar", "apoio em outra viga ou barra"}
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H ou T" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -665,7 +667,11 @@ def test_trocar_o_aco_nos_criterios_desatualiza(g):
 def test_viga_dos_dois_lados_do_pilar(g):
     lida = leitura(g)
     ponta, meio = (next(q for q in lida.lugares if q.pecas == (g.e.pavimentos[1].vigas[0].id, g.e.pilares[k].id)) for k in (0, 1))
-    assert not lj.dos_dois_lados(lida, lj.nova(lida, [ponta])) and lj.dos_dois_lados(lida, lj.nova(lida, [ponta, meio]))
+    so_um, dois = lj.nova(lida, [ponta]), lj.nova(lida, [meio])
+    assert "outra" not in so_um.entrada and set(gd.casos_da_outra(dois.entrada)) == set(dois.entrada["casos"])
+    assert not lj.falta_o_outro_lado(lida, so_um) and not lj.falta_o_outro_lado(lida, dois)
+    del dois.entrada["outra"]
+    assert lj.falta_o_outro_lado(lida, dois)
 
 
 def test_parecidos_de_uma_ligacao_so(g):
@@ -700,11 +706,6 @@ def test_calcular_guarda_o_resumo(g):
     y = lj.calcular(x)
     assert y.resultado["ok"] and 0 < y.resultado["aproveitamento"] < 1 and y.resultado["caso"] == "ELU 1"
     assert y.resultado["assinatura"] == lgp.assinatura(x.entrada) and not x.resultado
-
-
-def test_ligacao_na_alma_do_pilar_nao_vai_ao_3d():
-    with pytest.raises(il.NaoVaiAo3D, match="alma do pilar"):
-        il.parametros(entrada(lt.TOPO, apoio=lt.ALMA))
 
 
 def test_chapa_simples_fora_do_meio_da_viga():

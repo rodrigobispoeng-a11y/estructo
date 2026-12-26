@@ -12,6 +12,9 @@ Estudada e conferida no Tekla Structures 2025 SP4, ambiente Brasil, em 25/12/202
 
 O Tekla precisa estar aberto, com a conta da pessoa e um modelo carregado; a janela pode ficar minimizada. A ponte não salva o modelo.
 
+Pela IA (TK.6), os mesmos comandos estão em `estructo/aplicacao/catalogo_tekla.py`; o que muda algo passa pela janela da ponte, com a pessoa
+(D-3332).
+
 ## Identificação das peças (propriedades do usuário)
 
 | Propriedade | Conteúdo |

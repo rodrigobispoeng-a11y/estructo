@@ -11,4 +11,4 @@
 - Testes: `tests/test_perfis_compostos_as4a.py`, com Steiner e estática à mão e a calculadora como segundo caminho.
 - Pendências: ligações da dupla cantoneira e espaçadoras como peças (AS.4d).
 
-AGUARDA VALIDAÇÃO: ok visual das capturas do PR.
+VALIDADO por Eng. Rodrigo em 25/12/2026, 20h03 (Cuiabá): telas e folha aprovadas no cartão do PR 2461.

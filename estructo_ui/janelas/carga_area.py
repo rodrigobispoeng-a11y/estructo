@@ -45,8 +45,10 @@ class JanelaCargaArea(QDialog):
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
+        self._exibido: tuple[str, float] | None = None   # (texto mostrado, valor exato): sem edição, vale o exato
         if anterior is not None:                         # a última escolha volta (valor, natureza, caso)
             self.valor.setText(formatar_numero(de_interna(anterior.valor, "pressao", self.unidade), 3))
+            self._exibido = (self.valor.text(), float(anterior.valor))
             self.natureza.setCurrentText(anterior.natureza)
         self._encher_casos(getattr(anterior, "caso", "") if anterior is not None else "")
         if editando and anterior is not None:            # 23/11/2026: edição da carga lançada: a descrição dela
@@ -68,8 +70,10 @@ class JanelaCargaArea(QDialog):
 
     def carga(self) -> tuple[str, float, str, str]:
         """(natureza, valor kN/m², descrição, caso); ValueError se o valor é ilegível."""
+        texto = self.valor.text()
         try:
-            q = para_interna(ler_numero(self.valor.text()), "pressao", self.unidade)
+            q = self._exibido[1] if self._exibido and texto == self._exibido[0] else para_interna(
+                ler_numero(texto), "pressao", self.unidade)
         except ValueError:
             raise ValueError("valor") from None
         return self.natureza.currentText(), q, self.descricao.text().strip(), self.caso.currentData() or ""

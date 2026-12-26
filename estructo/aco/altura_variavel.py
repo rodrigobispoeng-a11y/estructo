@@ -14,7 +14,8 @@ from functools import lru_cache
 import numpy as np
 
 from estructo.aco import barras as ba
-from estructo.aco.materiais import Aco, E, G
+from estructo.aco import torcao_do_portico as tp
+from estructo.aco.materiais import GAMA_A1, Aco, E, G
 from estructo.aco.secoes import SecaoAco, na_altura
 
 TERMOS = 12                                 # senos da série: o erro na força crítica fica abaixo de 0,1 % com alturas de 1 para 5
@@ -115,7 +116,7 @@ def cortante_das_mesas(x: np.ndarray, m: np.ndarray, h: np.ndarray) -> np.ndarra
 
 
 def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, *, fracao, comprimento: float, lx: float, ly: float,
-              trechos, viga: bool, axial_de_viga: float, destravados=None) -> None:
+              trechos, viga: bool, axial_de_viga: float, destravados=None, do_portico=None) -> None:
     """As verificações da peça em `pior` (`verificacao_edificio._Pior`). `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais, com a tração
     positiva; `fracao(x)`: a da barra na abscissa da peça; `trechos`: entre contenções laterais (m); `destravados`: trecho → Lb (m), quando
     passa do próprio trecho (D-3509). O Cb é sempre 1."""
@@ -150,7 +151,7 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
             pior.por("Esbeltez", esbeltez(nome, t0, t1, comprimento, lx, ly), 200.0, "", "—", "", None, "5.3.7")
         elif r_t is not None:
             pior.por("Esbeltez", comprimento / _extremas(nome, t0, t1)[0].rmin, 300.0, "", "—", "", None, "5.2.8")
-    if not tem_mx and r_my is None:
+    if not tem_mx and r_my is None and do_portico is None:
         return
     nex, ney = (v * 1e3 for _modo, v in flambagem(nome, t0, t1, comprimento, lx, ly)[:2])
     nc = np.maximum(n, 0.0).max(axis=1)                                           # C.2.2, com a carga no vão (Cm = 1)
@@ -179,9 +180,17 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
             onde = int(dentro[k])
             passos = (*r.passos, ba.Passo("h onde governa", na_altura(nome, ts[onde]).h * 1000, "mm"), ba.Passo("Mrd aqui/Mrd da maior", float(f[k])))
             pior.por("Flexão no plano da alma (Mx)", mxa[c, onde], r.rd * f[k], "kN·m", nomes[c], r.modo, float(x[onde]), "5.4.2 e G.4", passos)
+    momentos = razao_x + razao_y
+    soma_sem_torcao = np.where(axial >= 0.2, axial + 8 / 9 * momentos, axial / 2 + momentos)            # 5.5.1.2
+    if do_portico is not None:                                                    # D-4240: a seção de cada estação
+        secoes = [na_altura(nome, t) for t in ts]
+        sigma = np.array([min(aco.fy / GAMA_A1, ba.flexao_y(s, aco).rd / s.wy / 1e3) for s in secoes])
+        teto = 1e3 * aco.fy / GAMA_A1
+        elasticas = axial + np.maximum(razao_x, mxa / (np.array([s.wx for s in secoes]) * teto)) + np.maximum(razao_y, mya / (np.array([s.wy for s in secoes]) * teto))
+        corte = total / np.array([cortante_y(nome, aco, t).rd for t in ts]) + np.abs(vx) / ba.cortante_x(_extremas(nome, t0, t1)[0], aco).rd
+        tp.verificar(pior, "Torção com flexão", tp.Tensoes.de(secoes), aco, sigma, do_portico, nomes, x, esf[..., 3], soma_sem_torcao, elasticas, corte)
     if axial.max() > 1e-6 or tem_mx and r_my is not None:
-        momentos = razao_x + razao_y
-        total = np.where(axial >= 0.2, axial + 8 / 9 * momentos, axial / 2 + momentos)                  # 5.5.1.2
+        total = soma_sem_torcao
         c, k = np.unravel_index(total.argmax(), total.shape)
         pior.por("Axial com flexão" if axial.max() > 1e-6 else "Flexão nos dois planos", total[c, k], 1.0, "", nomes[c], "", float(x[k]), "5.5.1.2",
                  (ba.Passo("h da seção", na_altura(nome, ts[k]).h * 1000, "mm"), ba.Passo("Nsd/Nrd", float(axial[c, k])),

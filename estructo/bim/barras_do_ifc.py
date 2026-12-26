@@ -25,6 +25,7 @@ ALCANCE = 400.0                  # mm: da ponta do perfil ao eixo da peça em qu
 FOLGA = 30.0                     # mm: chapa de nó ou solda entre os dois perfis, de lado
 EMENDA = 150.0                   # mm: entre as pontas de duas peças na mesma reta
 NO = 60.0                        # mm: dois encontros mais perto que isto são o mesmo nó (o pórtico não parte barra em pedaço menor que 5 cm)
+NA_RETA = 15.0                   # mm: a ponta de duas peças que chegam ao mesmo nó, fora da reta de uma delas
 TORTA = math.sin(math.radians(5.0))      # a linha da barra, em relação ao perfil dela, no máximo
 DESVIO = 100.0                   # mm: idem, de uma ponta à outra
 SOLTA = 1500.0                   # o custo de deixar uma ponta sem apoio, em mm
@@ -117,11 +118,27 @@ class _Linha:
 
     def dobrar(self, i: int, ponto: np.ndarray) -> None:
         """Mais um ponto na linha, no trecho `i`; o perfil se parte no mesmo lugar."""
+        self.linha = np.insert(self.linha, i + 1, ponto, axis=0)
+        self.partir(i, ponto)
+
+    def partir(self, i: int, ponto: np.ndarray) -> None:
         a, b = self.real[i], self.real[i + 1]
         u = b - a
-        self.linha = np.insert(self.linha, i + 1, ponto, axis=0)
         self.real = np.insert(self.real, i + 1, a + u * min(0.99, max(0.01, float((ponto - a) @ u / (u @ u)))), axis=0)
         self.trechos = [*self.trechos[:i + 1], *self.trechos[i:]]
+
+    def inverter(self) -> None:
+        self.real, self.trechos = self.real[::-1].copy(), self.trechos[::-1]
+
+    def aparar(self, fim: int) -> None:
+        """A curva que passa do apoio: saem os pontos dela que ficaram para lá dele, ou perto demais."""
+        while len(self.linha) > 2:
+            p, q, r = self.linha[::-1][:3] if fim else self.linha[:3]
+            if np.linalg.norm(q - p) >= NO and (q - p) @ (r - q) > 0:
+                return
+            sai = -2 if fim else 1
+            self.linha, self.real = np.delete(self.linha, sai, axis=0), np.delete(self.real, sai, axis=0)
+            self.trechos = self.trechos[:-1] if fim else self.trechos[1:]
 
     @property
     def comprimento(self) -> float:
@@ -192,6 +209,8 @@ class _Ligador:
             x = self.linhas[k]
             if x.par >= 0:
                 x.linha, x.presa = self.linhas[x.par].linha, self.linhas[x.par].presa
+                for i, ponto in enumerate(x.linha[1:-1]):
+                    x.partir(i, ponto)
                 continue
             self._ligar(x)
             self._pegar_as_soltas(k, x)
@@ -227,11 +246,15 @@ class _Ligador:
                     melhor = longe, j, (x.real + outra) / 2
             if melhor is not None:
                 usadas |= {k, melhor[1]}
+                y = self.linhas[melhor[1]]
+                if _direcao(y.real, 1) @ _direcao(x.real, 1) < 0:
+                    y.inverter()
                 x.linha, self.linhas[melhor[1]].par = melhor[2], k
 
     def _pegar_as_soltas(self, k: int, x: _Linha) -> None:
         """A peça que passa inteira pela ponta livre de uma maior, como o banzo do anel na ponta do balanço, ganha um nó ali."""
         a, b = x.linha.min(0) - ALCANCE, x.linha.max(0) + ALCANCE
+        com_apoio: list[np.ndarray] = []                          # os pontos de `x` em que já chega uma maior
         for m in np.flatnonzero(self.soltas & (self.pontas >= a).all(1) & (self.pontas <= b).all(1)):
             j, fim = divmod(int(m), 2)
             y = self.linhas[j]
@@ -239,20 +262,39 @@ class _Ligador:
             melhor = None
             for i, (a0, a1) in enumerate(zip(x.linha, x.linha[1:])):
                 q = self._encontro(_Apoio(a0, a1, x.meia, "barra", k), a0, a1 - a0, p, d, y.meia, y.comprimento)
-                if q is not None and not (q[3] is None or q[3] in (0.0, float(np.linalg.norm(a1 - a0)))) and (melhor is None or q[0] < melhor[0]):
-                    melhor = q[0], i, q[1]
+                if q is None or q[3] is None or melhor is not None and q[0] >= melhor[0]:
+                    continue
+                ponta = i if q[3] == 0.0 else i + 1 if q[3] == float(np.linalg.norm(a1 - a0)) else None
+                if ponta not in (0, len(x.linha) - 1):               # na ponta da peça inteira é ela que chega na outra
+                    melhor = q[0], i, q[1], ponta
             if melhor is None:
                 continue
-            _custo, i, alvo = melhor
+            _custo, i, alvo, ponta = melhor
             novo = p + d * float((alvo - p) @ d)                      # a maior só cresce na reta dela, onde já chegam outras
-            if np.linalg.norm(alvo - novo) > DESVIO / 2 or np.linalg.norm(novo - y.linha[fim - 1]) < NO:
+            if np.linalg.norm(alvo - novo) > (DESVIO / 2 if ponta is None else NO) or np.linalg.norm(novo - y.linha[fim - 1]) < NO:
                 continue
+            if ponta is None:
+                x.dobrar(i, novo)
+            elif not any(np.linalg.norm(alvo - q) < 1.0 for q in com_apoio):
+                x.linha[ponta] = novo
+            elif np.linalg.norm(alvo - novo) < NA_RETA:
+                novo = alvo
+            else:
+                continue
+            com_apoio.append(novo)
             self._esticar(j, fim, novo)
-            x.dobrar(i, novo)
             y.presa[fim] = _Preso("barra", k, False)
             self.soltas[m] = False
 
     def _esticar(self, j: int, fim: int, novo: np.ndarray) -> None:
+        """Leva a ponta da peça ao ponto novo, com as que já se emendaram nela ali."""
+        for m in np.flatnonzero(np.linalg.norm(self.pontas - self.linhas[j].linha[-fim], axis=1) < 1.0):
+            k, f = divmod(int(m), 2)
+            if self.linhas[k].primeiro >= 0:
+                self._mover_ponta(k, f, novo)
+                self.pontas[m] = novo
+
+    def _mover_ponta(self, j: int, fim: int, novo: np.ndarray) -> None:
         y = self.linhas[j]
         m = y.primeiro + (len(y.linha) - 2 if fim else 0)
         apoio = self.apoios[m]
@@ -276,7 +318,11 @@ class _Ligador:
                 _custo, _q, apoio, s = achado
                 if s is not None and not any(abs(s - t) < 1.0 for t in apoio.nos):
                     apoio.nos.append(s)
-        x.linha, x.presa = linha, [a and _Preso(a[2].tipo, a[2].dono, a[3] is None and a[2].tipo == "barra") for a in achados]
+        x.linha = linha
+        for fim, achado in enumerate(achados):
+            if achado is not None:
+                x.aparar(fim)
+        x.presa = [a and _Preso(a[2].tipo, a[2].dono, a[3] is None and a[2].tipo == "barra") for a in achados]
 
     @staticmethod
     def _custo(eixo, par) -> float:
@@ -363,8 +409,9 @@ def _firmes(linhas: list[_Linha]) -> set[int]:
     return firmes
 
 
-def _giro(inicio, fim, p: pf.Perfil, alto, fora) -> float:
-    """O giro (rad) que põe a altura da seção na direção do arquivo e a alma do U ou o canto da cantoneira no lado em que estão."""
+def _giro(inicio, fim, p: pf.Perfil, alto, fora) -> tuple[float, float]:
+    """(o quanto o centro da área fica longe do do arquivo, em m; o giro em rad) com a altura da seção na direção do arquivo e a alma do U ou o canto
+    da cantoneira no lado em que estão."""
     c = np.array(pf.contorno(p))
     q = np.roll(c, -1, 0)
     cruz = c[:, 0] * q[:, 1] - q[:, 0] * c[:, 1]
@@ -375,7 +422,7 @@ def _giro(inicio, fim, p: pf.Perfil, alto, fora) -> float:
         _x, largura, altura = (np.array(e) for e in bm.eixos_locais(inicio, fim, base + k * math.pi / 2))
         return float(np.linalg.norm(centro[0] * largura + centro[1] * altura - fora / 1000.0))
     melhor = min(range(4) if abs(p.h - p.b) < 1.0 else (0, 2), key=lambda k: (round(erro(k), 4), k))
-    return round(math.remainder(base + melhor * math.pi / 2, 2 * math.pi), 6) + 0.0
+    return erro(melhor), round(math.remainder(base + melhor * math.pi / 2, 2 * math.pi), 6) + 0.0
 
 
 def _barras(x: _Linha) -> list[bm.BarraMetalica]:
@@ -383,11 +430,14 @@ def _barras(x: _Linha) -> list[bm.BarraMetalica]:
     saida, linha = [], x.linha / 1000.0
     for k, (a, b) in enumerate(zip(linha, linha[1:])):
         inicio, fim = (tuple((np.round(p, 4) + 0.0).tolist()) for p in (a, b))
-        barra = bm.BarraMetalica(inicio=inicio, fim=fim, perfil=x.p.nome, funcao=x.lida.funcao)
-        barra.angulo = _giro(inicio, fim, x.p, *x.trechos[k])
-        _posicao(barra, x.real[k:k + 2] / 1000.0)
+        real, livres = x.real[k:k + 2] / 1000.0, (False, False)
         if x.lida.funcao == TERCA and all(x.presa):          # apoiada nas duas pontas; na emenda ela segue inteira
-            barra.articulada_inicio, barra.articulada_fim = k == 0 and not x.presa[0].emenda, k == len(linha) - 2 and not x.presa[1].emenda
+            livres = k == 0 and not x.presa[0].emenda, k == len(linha) - 2 and not x.presa[1].emenda
+        (longe, giro), (ao_contrario, outro) = _giro(inicio, fim, x.p, *x.trechos[k]), _giro(fim, inicio, x.p, *x.trechos[k])
+        if ao_contrario < longe - 0.001:                     # a cantoneira de abas desiguais espelhada só cabe dando a barra da outra ponta
+            inicio, fim, real, livres, giro = fim, inicio, real[::-1], livres[::-1], outro
+        barra = bm.BarraMetalica(inicio=inicio, fim=fim, perfil=x.p.nome, funcao=x.lida.funcao, angulo=giro, articulada_inicio=livres[0], articulada_fim=livres[1])
+        _posicao(barra, real)
         saida.append(barra)
     return saida
 
@@ -399,6 +449,9 @@ def criar(edificio, lidas: list[BarraLida]) -> list[str]:
     for x in sorted(lidas, key=lambda x: (_natural(x.marca), x.lugar.origem)):
         R, T = x.lugar.R, np.array(x.lugar.origem, float)
         linhas.append(_Linha(x, np.array(x.eixo, float) @ R.T + T, [tuple(R @ np.array(v, float) for v in t) for t in x.trechos], pf.perfil(x.perfil)))
+    for x in linhas:                                         # o ruído do arquivo não muda o sentido de uma revisão para a outra
+        if tuple(np.round((x.real[-1] - x.real[0]) / x.comprimento, 3) + 0.0) < (0.0, 0.0, 0.0):
+            x.inverter()
     if not linhas:
         return []
     _Ligador(edificio, linhas).ligar()

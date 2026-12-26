@@ -479,13 +479,15 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     for i in r.continuam & r.vencidos & set(aqui):
         if _mesmo_lugar(_sem_os_niveis(antes.assinaturas[i], cotas, aqui[i][0]), _sem_os_niveis(r.do_arquivo[i], no_arquivo, novos[i][0])):
             r.mantidos.add(i)
-    for k, q in pares.items():                           # mudado no programa e igual no arquivo: o que mudou foi só a leitura
-        i = novas.lugares[k].elemento_id
+    for k, q, i in ((k, q, i) for k, q in pares.items() for i in novas.lugares[k].elementos):       # mudado no programa e igual no arquivo: só a leitura mudou
         if i in aqui and i in r.vencidos and i in r.continuam - r.mantidos and _no_mesmo_lugar(velhas, q, novas, k):
             r.acertam.add(i)
             era, atual = (ast.literal_eval(_sem_os_niveis(t, cs, aqui[i][0])) for t, cs in (
                 (antes.assinaturas[i], cotas), (pd.assinatura(edificio, aqui[i][1]), {p.id: p.cota for p in edificio.pavimentos})))
-            if era[5:7] != atual[5:7] if len(era) == 8 else (era[3], *era[5:]) != (atual[3], *atual[5:]):
+            if era[0] == pd.BARRA:                       # a linha e a posição são dele; só o perfil ou o giro, a barra segue a linha nova com eles
+                if (*era[2:4], era[5]) != (*atual[2:4], atual[5]):
+                    r.mantidos.add(i)
+            elif era[5:7] != atual[5:7] if len(era) == 8 else (era[3], *era[5:]) != (atual[3], *atual[5:]):
                 r.mantidos.add(i)                        # o nível ou a altura é o que o usuário mudou: fica o dele
     for k, q in pares.items():
         ids, era = set(novas.lugares[k].elementos), velhas.lugares[q].elementos
@@ -559,6 +561,8 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o programa agora lê o nível, o apoio ou a inclinação destas peças de outra forma, e atualizar as acerta: {nomes(r.refazem)}.")
     if r.trocam:
         r.avisos.append(f"{r.trocam} peça(s) que não mudaram no arquivo entram na análise como barras, e atualizar as cria no edifício.")
+    if repetidas := _no_lugar_das_novas(r):
+        r.avisos.append(f"barras lançadas no programa onde o arquivo também traz uma; apague a que sobrar: {_lista(repetidas)}.")
     if r.mantidos:
         r.avisos.append(f"mudados no programa e iguais no arquivo, ficam como estão no programa: {nomes(r.mantidos)}.")
     if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos - r.acertam:
@@ -566,7 +570,7 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
     if fora := len(r.continuam - set(aqui)):
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
-    if perdem := {i for i in saem if i in r.vencidos or getattr(aqui[i][1], "cargas", None)}:
+    if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -629,6 +633,18 @@ def _da_viga(_era, novo) -> dict:
     return {"perfil": novo.perfil, "pontos": novo.pontos, "dfs": novo.dfs, "dfs_fim": novo.dfs_fim, "alinhamento": novo.alinhamento}
 
 
+def _no_lugar_das_novas(r: Revisao) -> list[str]:
+    """Os nomes das barras lançadas à mão com as duas pontas onde uma das que a revisão cria tem as dela."""
+    daqui = [b for b in r.edificio.barras_metalicas if b.id not in r.antes.assinaturas]
+    novas = [b for b in r.lida.barras_metalicas if b.id not in r.continuam]
+    if not daqui or not novas:
+        return []
+    from scipy.spatial import cKDTree
+    pontas = np.array([(*p, *q) for b in novas for p, q in (bm.eixo_montado(b), bm.eixo_montado(b)[::-1])])
+    longe = cKDTree(pontas).query(np.array([(*p, *q) for b in daqui for p, q in (bm.eixo_montado(b),)]))[0]
+    return sorted((b.nome for b, d in zip(daqui, longe) if d < math.sqrt(2) * NO_LUGAR / 1000), key=la._natural)
+
+
 DA_BARRA = ("perfil", "inicio", "fim", "angulo", "pos_plano", "pos_altura", "desloc_lateral", "desloc_altura", "ponta_inicio", "ponta_fim")
 
 
@@ -642,9 +658,13 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))
         elif novo.id in aqui and novo.id in r.refazem:
             era = daqui[novo.id]
-            if era.grupo_perfil and era.perfil != novo.perfil:
+            if era.grupo_perfil and era.perfil != novo.perfil and novo.id not in r.acertam:
                 era.grupo_perfil = ""
-            for campo in DA_BARRA:
+            campos = DA_BARRA
+            if novo.id in r.acertam:                     # o perfil trocado no programa fica, e o giro, se foi ele que mudou
+                girou = ast.literal_eval(r.antes.assinaturas[novo.id])[4] != round(era.angulo, 4)
+                campos = [c for c in DA_BARRA if c != "perfil" and not (girou and c == "angulo")]
+            for campo in campos:
                 setattr(era, campo, getattr(novo, campo))
         else:
             continue

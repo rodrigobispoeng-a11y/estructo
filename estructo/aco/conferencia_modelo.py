@@ -208,7 +208,7 @@ def _prisma(s):
     return planta.extrude(s.z1 - s.z0).translate((0.0, 0.0, s.z0))
 
 
-MESMO_CANTO = 0.2                 # mm
+MESMO_CANTO, ARREDONDADO = 0.2, 0.03          # mm
 
 
 def _corpo(i: str, s) -> _Corpo:
@@ -216,17 +216,23 @@ def _corpo(i: str, s) -> _Corpo:
 
 
 def _soldados(pontos: np.ndarray) -> np.ndarray:
-    """Os cantos a menos de `MESMO_CANTO` um do outro passam a ser o mesmo: o arredondamento do arquivo e o plano da face inclinada os separam."""
+    """Os cantos a menos de `MESMO_CANTO` um do outro passam a ser o mesmo: o arredondamento do arquivo e o plano da face inclinada os separam. Os lados
+    miúdos de um arco, em fila, não são um canto só: neles vale só o arredondamento."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
     unicos, de = np.unique(np.round(pontos, 2), axis=0, return_inverse=True)
-    pares = cKDTree(unicos).query_pairs(MESMO_CANTO, output_type="ndarray")
-    if len(pares):
-        n = len(unicos)
+    n, saida, falta = len(unicos), unicos.copy(), np.ones(len(unicos), bool)
+    for limite in (MESMO_CANTO, ARREDONDADO):
+        pares = cKDTree(unicos).query_pairs(limite, output_type="ndarray")
         grupo = connected_components(coo_matrix((np.ones(len(pares)), pares.T), shape=(n, n)), directed=False)[1]
-        unicos = unicos[np.unique(grupo, return_index=True)[1]][grupo]
-    return unicos[de.reshape(-1)]
+        lo, hi = np.full((n, 3), np.inf), np.full((n, 3), -np.inf)
+        np.minimum.at(lo, grupo, unicos)
+        np.maximum.at(hi, grupo, unicos)
+        junta = falta & ((hi - lo).max(1)[grupo] <= MESMO_CANTO)
+        saida[junta] = unicos[np.unique(grupo, return_index=True)[1]][grupo][junta]
+        falta &= ~junta
+    return saida[de.reshape(-1)]
 
 
 def _das_faces(faces, vazios):

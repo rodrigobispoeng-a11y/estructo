@@ -80,11 +80,16 @@ def _do_diafragma(lista, tabela) -> list[str]:
     n = pc._numero
     linhas = [[escape(d.nome), d.direcao, *(["—"] * 7 if d.motivo else [
         n(d.forca / KN_POR_TF), n(d.vd / KN_POR_TF), f"{n(d.junta / KN_POR_TF)} / {n(d.dispensa / KN_POR_TF)}", n(d.tela) if d.tela else "—",
-        n(d.md / KN_POR_TF), n(d.borda), f"{escape(d.pilar)}: {n(d.ligacao)}"]), escape(dgp.situacao(d)[:1].upper() + dgp.situacao(d)[1:])] for d in lista]
+        n(d.md / KN_POR_TF), n(d.borda), f"{escape(d.pilar)}: {n(d.ligacao)}" if d.pilar else "—"]), escape(dgp.situacao(d)[:1].upper() + dgp.situacao(d)[1:])] for d in lista]
     return [*corpo, tabela(["Pavimento", "Vento", "Força no piso (tf)", "Vd (tf)", "Junta / dispensa (tf/m)", "Tela nas juntas (cm²/m)", "Md (tf·m)",
                             "Aço em cada borda (cm²)", "Aço do piso ao pilar (cm²)", "Situação"], linhas, ["left", *["center"] * 8, "left"]),
-            "<p>A laje com a capa leva o vento da fachada aos pilares como viga deitada, com o piso rígido no plano. A tela das juntas soma-se à que a capa já tem; "
-            "o aço das bordas é corrido de ponta a ponta, na capa ou nas vigas de contorno ligadas de vão a vão, dos dois lados; o do pilar liga a capa a ele. "
+            *(["<p>Vigas entre os pedaços da laje:</p><ul>", *(f"<li>{escape(d.nome)}, vento a {d.direcao}: {escape(dgp.da_viga(d))}.</li>" for d in lista if d.viga), "</ul>"]
+              if any(d.viga for d in lista) else []),
+            *(["<p>Sem capa, o graute das juntas da laje alveolar ou os conectores das mesas da π levam a força, com as juntas fechadas por aço corrido em volta "
+               "do piso: o das bordas e o dos pilares vai na viga de contorno ou numa cinta concretada no local, com barras também na ponta dos painéis, "
+               "sobre as vigas do meio, para a força da junta. Esses detalhes não estão nas pranchas.</p>"] if any(d.tem_sem_capa for d in lista) else []),
+            "<p>A laje leva o vento da fachada aos pilares como viga deitada, com o piso rígido no plano. A tela das juntas soma-se à que a capa já tem; "
+            "o aço das bordas é corrido de ponta a ponta, na capa ou nas vigas de contorno ligadas de vão a vão, dos dois lados; o do pilar liga a laje a ele. "
             "Aço CA-50.</p>"]
 
 

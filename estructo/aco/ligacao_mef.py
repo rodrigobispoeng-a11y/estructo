@@ -18,6 +18,7 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacoes as lig
+from estructo.aco import parede_do_tubo as pt
 from estructo.aco import rasgamento
 from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import GAMA_A1
@@ -131,6 +132,26 @@ class TuboRasgado:
 
 
 @dataclass
+class ApoioEmTubo:
+    """A parede do tubo que recebe a chapa de nó, para o que a norma dá e a malha não representa (D-3522). `normal` sai do tubo e `ao_longo` segue o eixo dele."""
+    barra: str
+    face: str                                               # a peça do tubo em que a chapa se solda
+    parede: pt.Parede
+    centro: np.ndarray                                      # m, do trecho soldado, na face
+    normal: np.ndarray
+    ao_longo: np.ndarray
+
+    def forcas(self, g: Ligacao, caso: str) -> tuple[float, float, float]:
+        """(perpendicular à parede, ao longo do tubo, momento no plano da chapa), em kN e kN·m, da soma das barras carregadas."""
+        f, m = np.zeros(3), np.zeros(3)
+        for x in g.extremos:
+            if not x.preso:
+                q = np.asarray(x.esforcos[caso][:3], float) @ np.asarray(x.eixos, float)
+                f, m = f + q, m + np.cross(np.asarray(x.aplicacao, float) - self.centro, q)
+        return float(f @ self.normal), float(f @ self.ao_longo), float(m @ np.cross(self.ao_longo, self.normal))
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -147,6 +168,12 @@ class Ligacao:
     raios: dict[str, tuple[float, bool]] = field(default_factory=dict)      # barra → (raio entre alma e mesa, m; se é dobra), só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
+    apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+
+    @property
+    def redondos(self) -> set[str]:
+        """As barras em tubo redondo, que na malha são faces planas e no desenho, um corpo só."""
+        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set())
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:
@@ -841,6 +868,8 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
         r += _verificar_tubos(g, c.caso)
+        if g.apoio:
+            r += [Verificacao("Perfis", g.apoio.face, c.caso, x) for x in pt.verificar(g.apoio.parede, *g.apoio.forcas(g, c.caso))]
         if g.base:
             r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
@@ -891,6 +920,8 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
         r += [Verificacao("Parafusos", b.nome, "", x) for x in confs]
     for s in g.soldas:
         r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.garganta * math.sqrt(2), 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
+    if g.apoio:
+        r += [Verificacao("Perfis", g.apoio.face, "", x) for x in pt.disposicoes(g.apoio.parede)]
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

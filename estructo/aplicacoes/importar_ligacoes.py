@@ -212,7 +212,7 @@ def _base(p: lt.Parametros) -> dict:
 def _trelica(p: lt.Parametros) -> dict:
     """A chapa vai até a borda das barras e se solda no comprimento calculado; cada barra começa onde a conta a pôs (MET.29h)."""
     banzo = lt.banzo_parafusado(p)
-    if abs(p.no_x - 1000 * (p.pilar.secao.h if p.apoio == lt.MESA else p.pilar.secao.tw) / 2) > 1000 * NO_MESMO_PONTO:
+    if abs(p.no_x - (500 * p.pilar.secao.h if banzo else 1000 * lt._face(p))) > 1000 * NO_MESMO_PONTO:
         raise NaoVaiAo3D("no 3D as linhas das barras se encontram no eixo do apoio, e o cálculo pôs o nó fora dele")
     if any(d.n > 30 for d in p.diagonais) or banzo and p.n_banzo > 30:
         raise NaoVaiAo3D("o 3D vai até 30 parafusos por fila")

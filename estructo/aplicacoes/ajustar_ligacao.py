@@ -17,6 +17,7 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
+from estructo.aco import parede_do_tubo as pt
 from estructo.mef.nao_linear import SEM_EQUILIBRIO
 
 RODADAS = 12                                                # análises; cada uma sobe tudo o que reprovou nela
@@ -38,7 +39,7 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
          "bloco_y": "Bloco na direção das mesas", "bloco_h": "Altura do bloco", "embutimento": "Embutimento", "argamassa": "Argamassa", "cortante": "Cortante na base",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
-         "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "ponta": "Do furo à ponta", "folga": "Folga"}
+         "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "altura_chapa": "Comprimento soldado da chapa de nó", "ponta": "Do furo à ponta", "folga": "Folga"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples"}
 
 
@@ -420,6 +421,8 @@ class _Ajustador:
                     p.ancoragem = replace(p.ancoragem, hef=p.embutimento)
             elif c.titulo == "fck mínimo do bloco":
                 return f"o chumbador de {bitola(p.furos.d)} pede bloco com fck de {c.rd:g} MPa, e o dele é de {c.sd:g} MPa"
+            elif c.titulo in (pt.ESBELTEZ, pt.PROPORCAO):
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo do banzo ou pilar"
             else:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Mude a posição ou o tamanho no detalhe"
         return "as medidas mínimas da norma não fecham com este detalhe"
@@ -454,6 +457,8 @@ class _Ajustador:
             elif v.grupo == "Placa de cisalhamento":
                 feito = self._por("chave_altura", self.p.chave_altura + 20, motivo) if c.titulo == "Cortante no concreto" else \
                     self._chapa("chave_t", motivo, c.aproveitamento)
+            elif c.titulo in (pt.FLEXAO, pt.PUNCAO):
+                feito = self._pe_mais_comprido(c, motivo)
             elif c.titulo in (lm.PAREDE_DO_TUBO, lm.SECAO_RASGADA):
                 feito = self._mais_soldado(v, motivo)
             elif v.elemento in pecas:
@@ -470,6 +475,16 @@ class _Ajustador:
         if not any(self._feitos) or do_bloco:
             return self._sem_saida(do_bloco, r) if do_bloco else self._sem_saida(presos, r)
         return self._construtivas("medida mínima com o que cresceu")
+
+    def _pe_mais_comprido(self, c: lig.Conferencia, motivo: str) -> bool:
+        """A chapa mais comprida ao longo do banzo ou pilar em tubo espalha a força na parede dele, até quatro vezes a largura do tubo (D-3522)."""
+        if "altura_chapa" in self.feitos:
+            return True
+        novo = 10.0 * math.ceil(self.p.altura_chapa * min(1.5, max(1.05, c.aproveitamento ** 0.6)) / 10 - 1e-9)
+        s = self.p.pilar.secao
+        if novo > pt.MAIS_LONGA * 1000 * max(s.h, s.b) or not self._cabe(replace(self.p, altura_chapa=novo)):
+            return False
+        return self._por("altura_chapa", novo, motivo)
 
     def _mais_soldado(self, v: lm.Verificacao, motivo: str) -> bool:
         """O tubo entra mais na chapa: o cordão mais comprido alivia a parede, e o Ct da seção rasgada sobe até perto de 1, sem passar da área líquida."""

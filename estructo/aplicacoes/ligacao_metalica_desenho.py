@@ -217,7 +217,7 @@ def solidos(g: lm.Ligacao) -> list[Solido]:
             redondos[x.barra].partes += x.partes
             continue
         s.append(x)
-        if any(q.barra == x.barra and q.redondo for q in g.tubos):
+        if x.barra in g.redondos:
             redondos[x.barra] = x
     for b in g.parafusos:
         cabeca, porca = lm.pontas_do_parafuso(g, b)

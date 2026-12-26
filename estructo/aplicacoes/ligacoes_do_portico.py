@@ -20,11 +20,13 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
+from estructo.aplicacoes import concreto_da_base as cb
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.conjuntos_metalicos import prumos_da_fundacao
 from estructo.modelo.elementos import APOIOS_PILAR
 
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
@@ -61,6 +63,7 @@ class Lugar:
     pontas: tuple[Ponta, ...] = ()
     motivo: str = ""                                 # por que a calculadora não trata
     desnivel: float = 0.0                            # mm, do topo da viga ao da que a apoia, para cima
+    concreto: cb.Concreto | None = None              # a fundação lançada sob a base (MET.20k)
 
     @property
     def calculavel(self) -> bool:
@@ -74,13 +77,14 @@ def lugares(edificio) -> list[Lugar]:
     saida: list[Lugar] = []
     if not todas:
         return saida
+    prumos = {i for q in prumos_da_fundacao(edificio) for i in [q.id]}        # a barra «Pilar» e o montante também têm base
     with gl.muitas(edificio, gl.MUITAS + 1):
         lidas = gl._LIDAS.por_id  # noqa: SLF001
         ids = [i for i in todas if lidas.get(i)]
         caixas = {i: (np.min([q.caixa[0] for q in lidas[i]], axis=0), np.max([q.caixa[1] for q in lidas[i]], axis=0)) for i in ids}
         baixo, alto = (np.array([caixas[i][k] for i in ids]).reshape(-1, 3) for k in (0, 1))
         for i in ids:
-            if todas[i][0] == ps.PILAR:
+            if todas[i][0] == ps.PILAR or i in prumos:
                 saida.append(_pe(edificio, i, todas))
         apoiados: list[tuple[str, np.ndarray]] = []
         no_pilar: list[Ponta] = []
@@ -128,12 +132,14 @@ def _pe(edificio, i: str, todas) -> Lugar:
     motivo = "" if _de_i(q.nome) and fora[2] < -0.9999 else f"base de {q.nome}: a calculadora só tem perfil I ou H a prumo"
     motivo = _sem_bloco(todas[i][1], pe, todas) or motivo
     ponta = _ponta(i, pe, np.array([0.0, 0.0, 1.0]), q.R[:, 2])                      # N, Vy e Vz da base: para cima, nas mesas e na alma
-    return Lugar((i,), "" if motivo else lgp.BASE, _t(pe), ("", q.nome), (ponta,), motivo)
+    concreto, falta = cb.sob_o_pe(edificio, i, pe, q.R[:, 2]) if not motivo else (None, "")
+    motivo = motivo or falta
+    return Lugar((i,), "" if motivo else lgp.BASE, _t(pe), ("", q.nome), (ponta,), motivo, concreto=concreto)
 
 
 def _sem_bloco(pilar, pe, todas) -> str:
     """Por que o pé não é placa de base sobre concreto no solo; vazio quando é."""
-    nasce = pilar.nasce_em
+    nasce = getattr(pilar, "nasce_em", "")            # a barra que chega à fundação não tem
     if nasce in ("Viga", "Laje"):
         return f"nasce em {nasce.lower()}: a calculadora só tem base sobre bloco de concreto"
     if nasce == APOIOS_PILAR[3] and any(t == ps.PILAR and p is not pilar and _termina_em(gl._LIDAS.por_id.get(i) or (), pe)  # noqa: SLF001
@@ -552,9 +558,9 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].perfis[1], dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
-        familias[(um.no, tipo, um.perfis, um.desnivel, dif, any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.perfis, um.desnivel, dif, um.concreto and (um.concreto.altura, um.concreto.fck), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
-    for (no, tipo, perfis, _nivel, dif, _sem), blocos in familias.items():
+    for (no, tipo, perfis, _nivel, dif, _concreto, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
             meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
             deles = [q for pecas, q in itens.items() if pecas in meus]

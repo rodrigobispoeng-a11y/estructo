@@ -15,6 +15,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
+from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes.ligacoes_do_portico import MESMO_NIVEL, MESMO_PAINEL, Lugar, aco_do_perfil
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
@@ -232,7 +233,7 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
-    return ""
+    return cb.mudou(e, agora.concreto) if agora.concreto is not None else ""
 
 
 def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:

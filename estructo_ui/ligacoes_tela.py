@@ -201,7 +201,11 @@ class ControleLigacoes(QObject):
         """MET.29c: engrossa o detalhe das que não atendem, e das ainda sem resultado, até passar; devolve quantas passaram."""
         from estructo.aplicacoes import importar_ligacoes as il
         from estructo.aplicacoes import ligacoes_do_projeto as lj
-        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), lj.ajustar, "Ajustando as ligações por elementos finitos…", pai)
+        lida = self.leitura(com_esforcos=False)
+
+        def uma(x, avanco):
+            return lj.ajustar(x, avanco, lj.concreto(lida, x))
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), uma, "Ajustando as ligações por elementos finitos…", pai)
         if feitas is None:
             self.avisar("Não há ligação com esforços que precise de ajuste.")
             return 0

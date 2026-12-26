@@ -110,6 +110,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20i Fundação da barra «Pilar» e do montante, reações dos nós na planta de cargas, tabela de nós com colar e nome da peça no erro do pórtico
   (D-3430, D-3431)
 - [x] MET.20j Molas da fundação no pé das barras de aço: sapata, bloco e tubulão sob a barra «Pilar», o montante e o pilar treliçado (D-3550)
+- [x] MET.20k Placa de base com chumbadores ligada à fundação lançada: faces, altura e fck da sapata, do bloco ou do tubulão, com o pilar fora do centro (D-3551)
+- [ ] MET.20l Placa de base e chumbadores na prancha da sapata e do bloco sob pilar metálico
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)

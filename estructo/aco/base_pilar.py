@@ -18,6 +18,7 @@ from estructo.aco.materiais import GAMA_A1, GAMA_A2
 
 GAMA_C = 1.4
 FORCA_NULA = 0.01                                           # kN
+ALEM_DA_PLACA = 500.0                                        # mm: no desenho, a fundação grande aparece até aqui
 MU = 0.45                                                   # placa sobre a argamassa, 6.7.2.2
 A36 = ClasseParafuso("ASTM A36", 250, 400, 50.8)
 ATRITO, ARRUELAS, CHAVE = "atrito", "arruelas", "chave"
@@ -97,7 +98,7 @@ class Base:
     lx: float                                               # placa, na direção da alma (x) e das mesas (y)
     ly: float
     t: float
-    bx: float                                               # bloco, com a placa no centro
+    bx: float                                               # bloco
     by: float
     altura: float
     fck: float
@@ -108,11 +109,25 @@ class Base:
     pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
     ancoragem: anc.Ancoragem | None = None                  # a de todos os chumbadores
     mesa: tuple[float, float] | None = None                 # mm, largura e espessura da mesa do pilar
+    dx: float = 0.0                                         # mm, do centro da placa ao do bloco
+    dy: float = 0.0
 
     @property
     def razao_areas(self) -> float:
         """A2/A1 da Figura 20: contorno homotético à placa que cabe no bloco, com a inclinação de 2 para 1."""
-        return max(1.0, min(self.bx / self.lx, self.by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly))) ** 2
+        bx, by = self.bx - 2 * abs(self.dx), self.by - 2 * abs(self.dy)                    # o contorno tem o mesmo centro da placa
+        return max(1.0, min(bx / self.lx, by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly))) ** 2
+
+    def faces(self, alem: float | None = None) -> tuple[float, float, float, float]:
+        """mm, as faces do bloco (x0, x1, y0, y1) a partir do centro da placa; com `alem`, só até essa distância da borda dela, para desenhar."""
+        r = [c + s * m / 2 for c, m in ((self.dx, self.bx), (self.dy, self.by)) for s in (-1, 1)]
+        if alem is not None:
+            r = [s * min(s * v, m / 2 + alem) for v, m, s in zip(r, (self.lx, self.lx, self.ly, self.ly), (-1, 1, -1, 1))]
+        return tuple(r)
+
+    def do_bloco(self, pos: np.ndarray) -> np.ndarray:
+        """mm, do centro do bloco, de posições a partir do centro da placa."""
+        return pos - np.array([self.dx, self.dy])
 
     def rigidez_do_concreto(self, fy: float) -> float:
         """kN/m³: k13 da EN 1993-1-8 (Tabela 6.11), Ecm·√A/1,275, por unidade de área. A é a área efetiva do T de uma mesa comprimida (6.2.5),
@@ -214,12 +229,13 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
         return anc.disposicoes(b)
     r = []
     pos = np.array([1000 * np.asarray(c.centro, float)[:2] for c in b.chumbadores])
+    no_bloco = np.abs(b.do_bloco(pos))
     minimo = lambda t, v, lim: Conferencia(t, "Tabela 18", v, lim, "mm", False)  # noqa: E731
     for i, c in enumerate(b.chumbadores):
         q, (x, y) = TABELA_18[c.d], np.abs(pos[i])
         borda = min(b.lx / 2 - x, b.ly / 2 - y)
         dist = [float(np.linalg.norm(pos[i] - pos[j])) for j in range(len(pos)) if j != i]
-        r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - x, b.by / 2 - y), q.a3)),
+        r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - no_bloco[i][0], b.by / 2 - no_bloco[i][1]), q.a3)),
               (c.nome, minimo("Embutimento no concreto", c.embutimento, q.h1))]
         if x > b.pilar / 2 > 0:                              # chumbador externo, base tipo 1 da Figura 21
             r.append((c.nome, minimo("Distância à mesa do pilar", x - b.pilar / 2, q.a1)))

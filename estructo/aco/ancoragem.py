@@ -142,7 +142,7 @@ class Ancoragem:
 # ------------------------------------------------------------------------------------------------ geometria do grupo
 @dataclass(frozen=True)
 class Grupo:
-    """Posições em mm, do eixo da placa, no bloco de bx × by centrado nela."""
+    """Posições em mm, do centro do bloco de bx × by."""
     pts: np.ndarray
     bx: float
     by: float
@@ -329,10 +329,10 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
             if not com_braco(a, b.argamassa):                                             # fletido, a tração já entrou no momento resistente
                 r.append(("Chumbadores", c.nome, Conferencia("Tração com cortante no aço", "EN 1992-4, 7.2.3", (n[i] / a.nrd_s) ** 2 + x.aproveitamento ** 2,
                                                             1.0, "")))
-    puxados = n > NULA
+    puxados, no_bloco = n > NULA, b.do_bloco(pos)
     tracao, corte = [], []
     if puxados.any():
-        g, total = Grupo(pos[puxados], b.bx, b.by), float(n[puxados].sum())
+        g, total = Grupo(no_bloco[puxados], b.bx, b.by), float(n[puxados].sum())
         ex = n[puxados] @ pos[puxados] / total - pos[puxados].mean(axis=0)
         tracao.append(cone(a, g, b.fck, ex, total))
         if a.tipo == QUIMICO:
@@ -342,7 +342,7 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
         if (a.fendilhamento or not a.fissurado) and min(g.bordas) < 1.2 * ccr_sp:
             tracao.append(cone(a, g, b.fck, ex, total, ccr_sp, limite))
     if leva_corte and np.abs(v).sum() > NULA:
-        g, soma = Grupo(pos, b.bx, b.by), v.sum(axis=0)
+        g, soma = Grupo(no_bloco, b.bx, b.by), v.sum(axis=0)
         q, braco = pos - pos.mean(axis=0), 0.0
         fv = float(np.linalg.norm(soma))
         torcao = abs(float((q[:, 0] * v[:, 1] - q[:, 1] * v[:, 0]).sum()))
@@ -368,9 +368,10 @@ def disposicoes(b) -> list[tuple[str, Conferencia]]:
     pos = np.array([1000 * np.asarray(c.centro, float)[:2] for c in b.chumbadores])
     fonte = {GANCHO: "EN 1992-4, 7.2.2.5", PARABOLT: "avaliação técnica", QUIMICO: "avaliação técnica"}[a.tipo]
     smin = a.catalogo.smin if a.catalogo else 6 * a.d if a.tipo == QUIMICO else 4 * a.d
+    no_bloco = np.abs(b.do_bloco(pos))
     for i, c in enumerate(b.chumbadores):
         x, y = np.abs(pos[i])
-        cb = min(b.bx / 2 - x, b.by / 2 - y)
+        cb = min(b.bx / 2 - no_bloco[i][0], b.by / 2 - no_bloco[i][1])
         r.append((c.nome, lig.distancia_a_borda(min(b.lx / 2 - x, b.ly / 2 - y), a.d)))
         r.append((c.nome, minimo("Cobrimento lateral", "NBR 6118, 7.4", cb - a.d / 2, 30.0) if a.tipo == GANCHO else
                   minimo("Distância à face do bloco", fonte, cb, a.catalogo.cmin if a.catalogo else 4 * a.d)))

@@ -366,6 +366,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.chave_altura, self.chave_largura, self.chave_t = mm(20, 1000, 120, 0), mm(50, 2000, 150, 0), mm(6, 100, 19)
         self.chave_altura.setToolTip("Da face de baixo da placa de base à ponta, com a argamassa")
         self.bloco_x, self.bloco_y, self.bloco_h = mm(100, 10000, 800, 0), mm(100, 10000, 800, 0), mm(100, 10000, 800, 0)
+        self.bloco_dx, self.bloco_dy = mm(-5000, 5000, 0), mm(-5000, 5000, 0)
+        for w, onde in ((self.bloco_dx, "da alma"), (self.bloco_dy, "das mesas")):
+            w.setToolTip(f"Do centro da placa ao centro do bloco na direção {onde}, com sinal: diferente de zero com o pilar fora do centro do bloco")
+        self.do_modelo: tuple[str, ...] = ()                  # as fundações lançadas de que o bloco vem (`ligacao_vinculada`)
         self.fck, self.argamassa = campo_numero(20, 90, 25, 0, "MPa"), mm(10, 200, 40, 0)
 
         self.perna_mesa, self.perna_alma = mm(3, 40, 7), mm(3, 40, 5)
@@ -466,7 +470,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                 ("Passa por", self.cortante), ("Altura da placa de cisalhamento", self.chave_altura), ("Largura", self.chave_largura),
                 ("Espessura", self.chave_t))),
             BLOCO: secao_formulario("Bloco de concreto", "▣", (
-                ("Na direção da alma", self.bloco_x), ("Na direção das mesas", self.bloco_y), ("Altura", self.bloco_h), ("fck", self.fck),
+                ("Na direção da alma", self.bloco_x), ("Na direção das mesas", self.bloco_y), ("Altura", self.bloco_h),
+                ("Centro do bloco na direção da alma", self.bloco_dx), ("Centro do bloco na direção das mesas", self.bloco_dy), ("fck", self.fck),
                 ("Argamassa sob a placa", self.argamassa))),
             ANALISE: secao_formulario("Análise", "⚙", (("Tamanho do elemento", self.elemento), ("Limite de deformação", self.limite), ("Vão da barra", self.vao)))}
         self.erro = QLabel()
@@ -858,7 +863,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._listar_chumbadores(tipo)
         self.d_chumbador.setCurrentIndex(self.d_chumbador.findData(p.furos.d))
         self.embutimento.setValue(p.embutimento)
-        self.bloco_h.setValue(p.bloco_h)
+        if not self.do_modelo:
+            self.bloco_h.setValue(p.bloco_h)
         self.cortante.setItemText(self.cortante.findData(bp.ARRUELAS), "Chumbadores, sem folga no furo" if tipo in (anc.PARABOLT, anc.QUIMICO) else
                                   bp.CORTANTE[bp.ARRUELAS])
         if a:
@@ -1080,7 +1086,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         furos = p.furos
         if p.tipo == lt.BASE:
             for w, v in ((self.placa_x, p.placa_x), (self.placa_y, p.placa_y), (self.embutimento, p.embutimento), (self.bloco_x, p.bloco_x),
-                         (self.bloco_y, p.bloco_y), (self.bloco_h, p.bloco_h), (self.fck, p.fck), (self.argamassa, p.argamassa),
+                         (self.bloco_y, p.bloco_y), (self.bloco_h, p.bloco_h), (self.bloco_dx, p.bloco_dx), (self.bloco_dy, p.bloco_dy), (self.fck, p.fck), (self.argamassa, p.argamassa),
                          (self.chave_altura, p.chave_altura), (self.chave_largura, p.chave_largura), (self.chave_t, p.chave_t)):
                 w.setValue(v)
             self._escrever_chumbador(p)
@@ -1382,7 +1388,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             solda_mesa=self.perna_mesa.value() / RAIZ2, solda_alma=self.perna_alma.value() / RAIZ2, fw=self.eletrodo.currentData(), furos=furos,
             furos_mesa=mesa, enrijecedores=self.enrijecedores.value(),
             placa_x=self.placa_x.value(), placa_y=self.placa_y.value(), embutimento=self.embutimento.value(), bloco_x=self.bloco_x.value(),
-            bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
+            bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), bloco_dx=self.bloco_dx.value(), bloco_dy=self.bloco_dy.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
             cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
@@ -1467,7 +1473,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                 if aviso.cancelar():
                     raise _Cancelado
                 aviso(int(100 * (n - 1 + parte)), 100 * aj.RODADAS, f"Análise {n}, {caso}: {100 * parte:.0f} % da carga")
-            return aj.ajustar(p, limite, vao, avanco, pronto)
+            return aj.ajustar(p, limite, vao, avanco, pronto, self.do_modelo)
         try:
             p, limite, vao = self.dados(), self.limite.value(), self.vao.value()
             a = em_segundo_plano.executar(rodar, "Ajustando a ligação por elementos finitos…", self, titulo="Ligação metálica", com_aviso=True, cancelavel=True)

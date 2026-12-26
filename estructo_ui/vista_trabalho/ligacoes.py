@@ -43,6 +43,22 @@ COPIAS = {COPIAR: ("Copiar ligação", "A cópia tem o detalhe da ligação esco
           COPIAR_VARIAS: ("Copiar com vínculo", "As cópias são escravas da ligação escolhida, a mestre: o que muda nela vale em todas. "
                                                 "O comando continua até o Esc.")}
 
+DO_GRUPO = {**COPIAS,
+            "mestre": ("Ir para a mestre", "Mostra a ligação que esta segue, para mudar todas."),
+            "escolher": ("Escolher o grupo", "Escolhe as chapas da mestre e das escravas."),
+            "tornar": ("Tornar mestre", "Esta passa a mandar, e as outras do grupo a segui-la."),
+            "soltar": ("Soltar da mestre", "Esta fica como está e deixa de seguir a mestre."),
+            "por": ("Pôr no grupo", "Clique depois na ligação que esta passa a seguir, ou em outra do grupo dela.")}
+
+
+def comandos_do_grupo(ligacao, grupo, dona) -> list[str]:
+    """Os de `DO_GRUPO` que valem para a ligação, no painel e no botão direito. `grupo`: o dela, se há; `dona`: a ligação do projeto de que ela é o
+    detalhe calculado."""
+    mestre = grupo is None or grupo.mestre.id == ligacao.id
+    vale = {"mestre": not mestre, "escolher": grupo is not None, "tornar": not mestre and dona is None, "soltar": not mestre and dona is None,
+            "por": dona is None}
+    return [n for n in DO_GRUPO if vale.get(n, True)]
+
 
 class DesenhoDaChapa(QWidget):
     """A chapa principal de frente, em escala, com os furos e o perfil atrás."""
@@ -111,7 +127,7 @@ class PainelLigacao(mc.PainelMacro):
     fonte, COMO = lgm, COMO
     AO_MUDAR = "Mude os valores e aplique. A ligação se refaz sozinha quando uma das peças muda."
     tipoEscolhido = Signal(str)                         # MET.36: na lista de «Ligar peças»
-    vinculo = Signal(str)                               # MET.29e: COPIAR, COPIAR_VARIAS, "mestre", "escolher", "tornar" ou "soltar"
+    vinculo = Signal(str)                               # MET.29e: uma chave de DO_GRUPO
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -141,12 +157,7 @@ class PainelLigacao(mc.PainelMacro):
         self.texto_do_grupo = QLabel(wordWrap=True)
         grade.addWidget(self.texto_do_grupo, 0, 0, 1, 2)
         self.do_grupo: dict[str, QPushButton] = {}
-        for nome, texto, dica in (
-                (COPIAR, *COPIAS[COPIAR]), (COPIAR_VARIAS, *COPIAS[COPIAR_VARIAS]),
-                ("mestre", "Ir para a mestre", "Mostra a ligação que esta segue, para mudar todas."),
-                ("escolher", "Escolher o grupo", "Escolhe as chapas da mestre e das escravas."),
-                ("tornar", "Tornar mestre", "Esta passa a mandar, e as outras do grupo a segui-la."),
-                ("soltar", "Soltar da mestre", "Esta fica como está e deixa de seguir a mestre.")):
+        for nome, (texto, dica) in DO_GRUPO.items():
             botao = self.do_grupo[nome] = QPushButton(texto, self.faixa, toolTip=dica)
             botao.clicked.connect(lambda _=False, n=nome: self.vinculo.emit(n))
         return self.faixa
@@ -184,10 +195,9 @@ class PainelLigacao(mc.PainelMacro):
         for chave, campo in self.campos.items():
             campo.setEnabled(not so_do_lugar or chave in lgi.DO_LUGAR)
 
-    def mostrar_grupo(self, ligacao, grupo, calculo: str = "") -> None:
-        """`grupo`: o dela, se há; `calculo`: o `texto_do_calculo`, quando ela é de uma ligação do projeto."""
+    def mostrar_grupo(self, ligacao, grupo, dona, calculo: str = "") -> None:
+        """`grupo` e `dona`: como em `comandos_do_grupo`. `calculo`: o `texto_do_calculo`, quando há `dona`."""
         mestre = grupo is None or grupo.mestre.id == ligacao.id
-        escrava_solta = not mestre and not calculo
         if grupo is None:
             texto = calculo
         elif mestre:
@@ -202,8 +212,9 @@ class PainelLigacao(mc.PainelMacro):
                 texto += " O resultado do cálculo da mestre não vale para esta."
         self.texto_do_grupo.setText(texto)
         self.texto_do_grupo.setVisible(bool(texto))
-        for nome, ha in (("mestre", not mestre), ("escolher", grupo is not None), ("tornar", escrava_solta), ("soltar", escrava_solta)):
-            self.do_grupo[nome].setVisible(ha)
+        valem = comandos_do_grupo(ligacao, grupo, dona)
+        for nome, botao in self.do_grupo.items():
+            botao.setVisible(nome in valem)
         for k, botao in enumerate(b for b in self.do_grupo.values() if not b.isHidden()):
             self.faixa.layout().addWidget(botao, 1 + k // 2, k % 2)
         self._travar(not mestre)
@@ -301,6 +312,7 @@ class ModoLigacoes:
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
         self.painel_ligacao.vinculo.connect(self._do_grupo)
         self.copia: tuple[str, bool] | None = None          # MET.29e: a ligação que se copia e se as cópias a seguem
+        self.vai_ao_grupo = ""                               # MET.29f: a ligação que espera o clique na que vai seguir
         self.painel_ligacao.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel_ligacao.hide()
         self._montar_ligar()                                # MET.36
@@ -356,6 +368,10 @@ class ModoLigacoes:
         if comando in COPIAS:
             self.copiar_ligacao(comando == COPIAR_VARIAS)
             return
+        if comando == "por":
+            self.vai_ao_grupo = self.ligacao.id
+            self.avisar(f"Clique na ligação que {self.ligacao.nome} passa a seguir. Esc desiste.")
+            return
         x, grupo = self.ligacao, lgi.grupo_de(self.edificio, self.ligacao.id)
         if grupo is None:
             return
@@ -372,7 +388,51 @@ class ModoLigacoes:
                 self.avisar(f"Não feito: {recusa}.")
             self._mostrar_ligacao(next((q for q in self.edificio.ligacoes_metalicas if q.id == x.id), None))
 
+    def _por_no_grupo(self, ident: str) -> None:
+        """O clique depois de «Pôr no grupo»; fora de uma ligação, o comando espera outro clique, e o Esc ou o vazio desiste."""
+        x = next((q for q in self.edificio.ligacoes_metalicas if q.id == self.vai_ao_grupo), None)
+        alvo = lgm.da_peca(self.edificio, ident) if ident else None
+        if x is not None and ident and alvo is None:
+            self.avisar(f"Clique numa chapa da ligação que {x.nome} passa a seguir. Esc desiste.")
+            return
+        self.vai_ao_grupo = ""
+        if x is None or alvo is None:
+            self.avisar("Nada mudou.")
+            return
+        try:
+            feito = self._executar_e_avisar(lgi.por_no_grupo(self.edificio, x.id, alvo.id))
+        except (cm.ComandoRecusado, lgm.LigacaoInvalida) as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return
+        self.recarregar()
+        x = next((q for q in self.edificio.ligacoes_metalicas if q.id == x.id), None)
+        self._mostrar_ligacao(x, escolher=True)
+        if feito is not False and x is not None and (mestre := lgi.mestre_de(self.edificio, x.id)) is not None:
+            self.avisar(f"{x.nome} segue {mestre.nome}.")
+
+    def menu_da_ligacao(self, menu, ident: str) -> None:
+        """MET.29f: no botão direito de uma chapa, os mesmos comandos da faixa do painel."""
+        x = lgm.da_peca(self.edificio, ident)
+        if x is None:
+            return
+        sub = menu.addMenu(f"Ligação {x.nome}")
+        sub.setObjectName("menuLigacao")
+        sub.setToolTipsVisible(True)
+        for nome in comandos_do_grupo(x, lgi.grupo_de(self.edificio, x.id), lgi.donas(self.edificio).get(x.id)):
+            texto, dica = DO_GRUPO[nome]
+            acao = sub.addAction(icone(nome), texto) if nome in COPIAS else sub.addAction(texto)
+            acao.setObjectName(nome)
+            acao.setToolTip(dica)
+            acao.triggered.connect(lambda _=False, n=nome, i=x.id: self._do_menu(i, n))
+
+    def _do_menu(self, ident: str, comando: str) -> None:
+        self.usar(qd.SELECIONAR)
+        self._mostrar_ligacao(next((x for x in self.edificio.ligacoes_metalicas if x.id == ident), None), escolher=True)
+        if self.ligacao is not None:
+            self._do_grupo(comando)
+
     def _largar_ligacao(self) -> None:
+        self.vai_ao_grupo = ""
         if self.tipo_da_ligacao and self.copia is None:
             self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
         if self.tipo_da_ligacao or self.ligacao is not None:
@@ -551,7 +611,8 @@ class ModoLigacoes:
     def _mostrar_grupo(self) -> None:
         x = self.ligacao
         dona = lgi.donas(self.edificio).get(x.id)
-        self.painel_ligacao.mostrar_grupo(x, lgi.grupo_de(self.edificio, x.id), texto_do_calculo(self.edificio, x, dona) if dona is not None else "")
+        calculo = texto_do_calculo(self.edificio, x, dona) if dona is not None else ""
+        self.painel_ligacao.mostrar_grupo(x, lgi.grupo_de(self.edificio, x.id), dona, calculo)
 
     def _reler_ligacao(self) -> None:
         """Desfeita, refeita ou mudada noutra tela."""

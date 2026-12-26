@@ -940,6 +940,9 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
             return False
 
     def _peca_clicada(self, ident: str, somando: bool) -> None:
+        if self.vai_ao_grupo:
+            self._por_no_grupo(ident)
+            return
         if self.tipo_da_ligacao:
             if somando or not ident or not self._por_no_ponto(ident):        # MET.36b: o enrijecedor vai onde se clicou
                 self._pecas_da_ligacao({ident} if ident else (), True)

@@ -227,8 +227,8 @@ def _caixa_guardada(p: Prisma) -> tuple[float, float, float, float]:
 
 def ganha(q: Prisma, p: Prisma) -> bool:
     """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
-    # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto
-    if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo):
+    # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto; AS.9a: nem a telha
+    if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo) or "Fechamento" in (q.tipo, p.tipo):
         return False
     if q.tipo in TIPOS_TIRANTE or p.tipo in TIPOS_TIRANTE:   # CA3D: malhas inclinadas do tirante (cortina_3d)
         return False

@@ -775,7 +775,7 @@ class _Gerador:
                            f"no {outro.nome} (D-1844)", pilar.id)
 
     def _ler_pilares(self, nascem_aqui: set[str]) -> None:
-        for pilar in sorted(pilares_da_fundacao(self.ed), key=ordem_estavel):       # D-3146: com o pilar treliçado metálico
+        for pilar in sorted(pilares_da_fundacao(self.ed, True), key=ordem_estavel):       # D-3146 e D-3430: com os pilares metálicos
             trechos = trechos_do_pilar(self.ed, pilar)
             if getattr(pilar, "apoio_na_planta", False):
                 # IP.1 (D-1370): apoio elástico na planta, sem lance (fundação fictícia do TQS): apoia só ela

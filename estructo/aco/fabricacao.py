@@ -599,6 +599,15 @@ def _no_eixo(p, t) -> tuple:
     return tuple(a + k * c for a, c in zip(t.a, d))
 
 
+def _no_suporte(b, x, t, k: int, p) -> bool:
+    """MET.9m: a ponta que o suporte da terça ou da longarina já pôs no lugar, ou a do transpasse, que é a do perfil do vão."""
+    from estructo.modelo.ligacoes_modelo import INTEIRA
+    if INTEIRA not in x.desvios:
+        return False
+    longe = [math.dist(p, [a + c for a, c in zip(q, x.desvio(j))]) for j, q in enumerate(bm.eixo_montado(b))]
+    return k in x.desvios if longe[k] < 0.02 else bool(t.perfil)
+
+
 def _reto(dx: float) -> bool:
     return abs(dx) >= math.cos(RETO)
 
@@ -1154,7 +1163,8 @@ class _Montador:
         """Um trecho reto em qualquer posição, com as pontas no esquadro do corte de cada uma."""
         from estructo.geometria.solidos_metalicos import eixos_do_trecho
         es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo + t.giro) if elemento != BARRA else eixos_do_trecho(peca, t)
-        p, reta = pf.perfil(peca.perfil), [1000 * (q - r) for q, r in zip(t.b, t.a)]
+        nome = getattr(t, "perfil", "") or peca.perfil             # MET.9i: na terça com transpasse, um por vão
+        p, reta = pf.perfil(nome), [1000 * (q - r) for q, r in zip(t.b, t.a)]
         comprimento = _esc(reta, es)                         # na altura variável `s` corre na linha lançada, e o meio da seção se afasta dela (AS.4b)
         # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
         normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
@@ -1166,6 +1176,9 @@ class _Montador:
         alturas = ()
         if p.alturas:
             alturas = tuple((h0 + (h1 - h0) * s / comprimento, sobe * s / comprimento) for s in (s0, s1))
+        soltas = self._pontas_soltas(peca.id, t)
+        if x is not None and elemento == BARRA:
+            soltas = tuple(solta and not _no_suporte(peca, x, t, k, q) for k, (solta, q) in enumerate(zip(soltas, (t.a, t.b))))
         recortes = []
         for r in x.recortes if x else ():
             p0, p1 = ([1000 * _esc([p - q for p, q in zip(c, t.a)], e) for e in R] for c in r[:2])
@@ -1175,8 +1188,8 @@ class _Montador:
                 # o que começa no corte pega a sobra oblíqua toda
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
-        return Conjunto(elemento, peca.id, peca.nome, peca.perfil, self.aco(peca.perfil), s0, s1, recortes=tuple(recortes), funcao=funcao,
-                        eixo_a_eixo=any(self._pontas_soltas(peca.id, t)), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+        return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,
+                        eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
                         pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas, rasgos=_rasgos_no_trecho(x, t, R))
 
     # -- marcas

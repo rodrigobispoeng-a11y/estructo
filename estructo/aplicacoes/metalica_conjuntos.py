@@ -696,6 +696,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
             if (r := (round(q[0]), round(q[1]))) not in feitos:
                 feitos.add(r)
                 furo(f, f.p(q), ø)
+                oc.caixa(*f.p((q[0] - ø / 2, q[1] - ø / 2)), *f.p((q[0] + ø / 2, q[1] + ø / 2)))
                 if any(dono is k for k in frente):
                     hs.append(q[0])
                     vs_.append(q[1])
@@ -1156,7 +1157,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     def fila(valores, onde, pe, em_pe, acumular):
         vs_ = _unicos(valores)
         pos = {f.p((v, v))[1 if em_pe else 0]: v for v in vs_}
-        mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: pe for q in pos}, oc=oc, medidas=pos)
+        mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: pe for q in pos}, oc=oc, medidas=pos, alem=not acumular)
         if not acumular:
             return
         s, desde = -1.0 if em_pe else 1.0, len(f.objetos)

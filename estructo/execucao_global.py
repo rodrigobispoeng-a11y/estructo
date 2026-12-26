@@ -317,7 +317,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             futuro.cancel()
             raise
         except Exception as erro:                    # noqa: BLE001 (o pórtico que não monta vira erro do passo)
-            r.erros[PORTICO] = str(erro)
+            from estructo.analitico import barras_soltas
+            r.erros[PORTICO] = barras_soltas.erro_com_nomes(edificio, erro)
         if paralelo_portico is not None:              # PG.55: o processo do pórtico fecha assim que ele volta
             paralelo_portico.shutdown(wait=True)
             paralelo_portico = None
@@ -420,7 +421,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     portico = pm.portico_resolvido(projeto, edificio, "processamento global")
                     r.avisos_portico = list(portico[3])
                 except Exception as erro:            # noqa: BLE001 (o pórtico que não monta vira erro do passo)
-                    r.erros[passo] = str(erro)
+                    from estructo.analitico import barras_soltas
+                    r.erros[passo] = barras_soltas.erro_com_nomes(edificio, erro)
             elif passo == VIGAS:
                 grelhas_prontas = getattr(portico_futuro, "grelhas", None) or {}     # PG.23
                 if processos <= 1:

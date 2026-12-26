@@ -165,7 +165,8 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
                     pontas = [tuple((u, v + d) for u, v in contorno(na_altura(cat[b.perfil], f))) for f, d in ((t.t0, 0.0), (t.t1, fim[2]))]
                     saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, pontas[0], 0.0, float(fim[0]), (), b.perfil, n0, n1, pontas[1]))
                     continue
-                saida += [do_trecho(b.id, t, b.angulo, cs, vz, b.perfil) for cs, vz in corpos(b.perfil)]
+                nome = t.perfil or b.perfil
+                saida += [do_trecho(b.id, t, b.angulo, cs, vz, nome) for cs, vz in corpos(nome)]
     saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
     if perto is not None:
         saida = [x for x in saida if np.all(x.caixa[0] <= perto[1]) and np.all(x.caixa[1] >= perto[0])]

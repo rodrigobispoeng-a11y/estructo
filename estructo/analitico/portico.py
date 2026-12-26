@@ -650,7 +650,7 @@ class _Gerador:
             self.elo(base, alvo, [(p.id, p.revisao, chave[1]), outro], "pilar_sobre_pilar")
             self.aviso("K2-SOBRE-PILAR", f"{p.nome}: nasce ao lado do {baixo.nome}; base {texto}", p.id)
 
-    def blocos_com_varios_pilares(self) -> None:
+    def blocos_com_varios_pilares(self, metalicos: dict | None = None) -> None:
         """D-1964 (hipótese conferida no pórtico do TQS V26, OBRA-4 FOR0001.POR, 00-TOPO-FUND: blocos 0013 = P5 + P6,
         0014 = P8 + P9, B13 = P13 + P803, 0016 = P15 + P16): o bloco com dois ou mais pilares é UM nó de apoio, no centro
         do bloco e na cota da base dos pilares, com um jogo só de molas (RESTRICOES do .POR: nó 5 no centro do 0013 com
@@ -662,18 +662,15 @@ class _Gerador:
         primeiro pilar (pelo nome) movido para lá, com as origens de todos (motivo «base_bloco»; a ação de cada pilar
         no bloco sai do equilíbrio do nó da base dele, `combinacoes.acoes_na_fundacao`). Só bloco cujos pilares têm
         apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta).
-        SE.3f3 (D-2881): o bloco flexível da fundação discretizada fica com um apoio por pilar (`blocos_flexiveis`), que a malha dele liga."""
+        SE.3f3 (D-2881): o bloco flexível da fundação discretizada fica com um apoio por pilar (`blocos_flexiveis`), que a malha dele liga.
+        `metalicos`: o de `molas_blocos.aplicar` (D-3550)."""
         unico = self.p("portico_bloco_no_unico") >= 0.5
-        pilares = {p.id: p for p in self.ed.pilares}
-        por_pilar: dict[str, list[int]] = defaultdict(list)
-        for k, v in enumerate(self.vinculos):
-            for o in v.origem:
-                if o.motivo == "base_pilar":
-                    por_pilar[o.elemento_id].append(k)
+        pilares = {**{p.id: p for p in self.ed.pilares}, **(metalicos or {})}
+        por_pilar = {i: sorted(ks) for i, ks in molas_blocos.apoios_por_pilar(self, ("base_pilar", ct.BASE_TRELICADO)).items()}
         trocas: dict[int, ct.Vinculo | None] = {}
         for pav in self.ed.pavimentos:
             # SE.6b2: o tubulão com dois ou mais pilares, do mesmo jeito, com o nó no eixo do fuste
-            for bloco in sorted([*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "tubuloes", ()) or ())], key=lambda b: (b.nome, b.id)):
+            for bloco in molas_blocos.da_vez(self, [*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "tubuloes", ()) or ())], metalicos):
                 quem = f"bloco {bloco.nome}" if hasattr(bloco, "contorno") else f"tubulão {bloco.nome}"
                 membros = sorted((pilares[i] for i in bloco.pilares if i in pilares), key=lambda p: (p.nome, p.id))
                 if len(membros) < 2:
@@ -3520,6 +3517,8 @@ class _Gerador:
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
         self.blocos_flexiveis: set[str] = set()          # SE.3f3: com um nó de apoio por pilar
         self.memoria_das_molas: dict = {}                # de `molas_blocos`, no edifício
+        # D-3550: as fundações com pilar metálico esperam as barras de aço (`barras_soltas`)
+        self.fundacoes_metalicas = molas_blocos.com_pilar_metalico(self.ed) if round(self.p("portico_molas_dos_blocos")) else set()
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
         molas_blocos.aplicar(self)       # P.12e6: molas dos blocos pela sondagem, no apoio de cada um
         self.muros()                     # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro

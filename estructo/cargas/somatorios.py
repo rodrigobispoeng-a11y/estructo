@@ -29,6 +29,7 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
@@ -37,7 +38,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
+from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota, pecas_da_linha
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.nos_metalicos import NoMetalico
@@ -297,9 +298,12 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
     from estructo.modelo.barras_metalicas import desenvolvimento
-    comp = desenvolvimento(barra)
-    v = secao(barra.perfil).area * comp
-    s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    comp, metros = desenvolvimento(barra), defaultdict(float)
+    for a, b, nome in pecas_da_linha(barra):
+        metros[nome] += b - a
+    for nome in sorted(metros, key=lambda n: n != barra.perfil):                 # MET.9k: na terça, o dos vãos extremos à parte
+        v = secao(nome).area * metros[nome]
+        s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {nome}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:
             s.parcelas.append(Parcela(caso, barra.id, barra.nome, "carga por metro da barra", q, comp, q * comp))

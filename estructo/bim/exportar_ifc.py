@@ -45,6 +45,7 @@ CLASSES = {
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Painel": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),     # PRE.8: painel alveolar
     "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
+    "Fechamento": ("IfcCovering", "CLADDING", "Pset_CoveringCommon"),   # AS.9a: telhas e painéis
     "Chapa metálica": ("IfcPlate", "SHEET", "Pset_PlateCommon"),        # MET.25
     "Parafusos": ("IfcMechanicalFastener", "BOLT", None),
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
@@ -302,8 +303,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} capa"
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
             nome = f"{nome} enchimento do cálice"
-        elif p.tipo == "Painel":
-            nome = f"{nome} painel {p.id.split(':')[-1]}"
+        elif p.tipo in ("Painel", "Fechamento"):
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
@@ -326,9 +327,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         if nome_perfil:
             valor_fck = None
             por_material[_perfil_do_catalogo(f, nome_perfil, materiais, por_material)].append(el)
-        elif p.tipo in MATERIAL_DO_TIPO:
+        elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
-            nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
+            nome_mat, cat = MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)            # AS.9a: o produto da telha ou do painel
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)
@@ -345,7 +346,11 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             props.append(f.createIfcPropertySingleValue("Perfil", None, f.createIfcLabel(nome_perfil), None))
         if valor_fck:
             props.append(f.createIfcPropertySingleValue("fck (MPa)", None, f.createIfcReal(valor_fck), None))
-        if caa and not nome_perfil:
+        if p.tipo == "Fechamento":
+            props += [f.createIfcPropertySingleValue("Produto", None, f.createIfcLabel(p.produto), None),
+                      f.createIfcPropertySingleValue("Área", None, f.createIfcAreaMeasure(p.area), None),
+                      f.createIfcPropertySingleValue("Massa (kg)", None, f.createIfcReal(p.massa), None)]
+        if caa and not nome_perfil and p.tipo != "Fechamento":
             props.append(f.createIfcPropertySingleValue("Classe de agressividade", None, f.createIfcLabel(caa), None))
         # quantidades (IFC4 Qto_*BaseQuantities): volume de concreto, para o quantitativo na coordenação
         f.createIfcRelDefinesByProperties(guid("rdq:" + p.id), dono, None, None, [el], f.createIfcElementQuantity(
@@ -354,7 +359,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelDefinesByProperties(guid("rdp:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
             guid("pset:" + p.id), dono, "Estructo", None, props))
         if pset_comum:
-            comuns = [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None),
+            comuns = [*([] if p.tipo == "Fechamento" else [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None)]),
                       f.createIfcPropertySingleValue("Reference", None, f.createIfcIdentifier(nome), None)]
             f.createIfcRelDefinesByProperties(guid("rdc:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
                 guid("psc:" + p.id), dono, pset_comum, None, comuns))
@@ -697,7 +702,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
         lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
-        return getattr(lance, "perfil", "")
+        return p.tipo == "Barra metálica" and getattr(p, "perfil", "") or getattr(lance, "perfil", "")      # MET.9k: na terça, o do vão
 
     solidos = [p for p in cena.exibidos.values()
                if (pavimentos is None or p.pavimento_id in set(pavimentos))

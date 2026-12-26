@@ -2316,6 +2316,9 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
           for p in _propriedades_do_perfil(edificio, objetos, em_barra=True)),
+        *((Propriedade("vaos_extremos", "Vãos extremos", "Seção", CALCULADO, calcular=lambda o: o.get("vaos_extremos"),     # MET.9k
+                       ajuda="O primeiro e o último perfil da terça com transpasse, em chapa mais grossa. Muda na macro de terças"),)
+          if any(getattr(o.obj, "chapa_extremo", 0.0) for o in objetos) else ()),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
                     ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
@@ -2375,6 +2378,9 @@ class AtributosBarraMetalica:
             return "—" if arco is None else f"{formatar_numero(arco.raio, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
+        if chave == "vaos_extremos":
+            from estructo.modelo.barras_metalicas import pecas_da_linha
+            return pecas_da_linha(self.obj)[0][2]
         if chave == "conjunto":
             return _conjunto_da_peca(self.edificio, self.obj.id)
         if chave == "macro":

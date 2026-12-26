@@ -10,6 +10,6 @@
   o Cb saía da envoltória; a ponta rotulada da viga deixava de contar como rotulada.
 - 2ª revisão independente: reprovada, e corrigido o que ela achou. A solda e a mesa saíam aprovadas no pilar mais alto que a travessa, que não encosta nele; no X só à tração, a
   compressão que some não chegava à borda do painel.
-- 3ª revisão independente: aprovada.
+- 3ª revisão independente: aprovada. Depois dela, a escada fora do eixo do pilar passou a sair em aviso: a conta da solda e da mesa supõe o pilar no meio da travessa.
 
 Pendências: travessa mais comprida no pilar de mais de 60 cm; flecha e pilar treliçado inteiro com quem sobe, torção do perfil, parede dos tubos usados como pilar, solda do braço direto no perfil e flexão local da alma da travessa seguem em aviso.

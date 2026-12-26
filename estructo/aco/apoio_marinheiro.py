@@ -22,6 +22,7 @@ from estructo.modelo import macros_marinheiro as mm
 from estructo.modelo import perfis_metalicos as pf
 
 ALINHADO = 0.9998                        # cosseno: a face do perfil está de frente para a escada
+FORA_DO_EIXO = 0.005                    # m
 EMENDA = 0.02                            # m entre dois trechos do mesmo perfil que se continuam
 SEM_FORCA, SEM_MOMENTO = 0.02, 0.01       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
 SOMA = " com quem sobe na escada"        # no nome da combinação
@@ -300,6 +301,9 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     de_mesa = abs(para_v) >= ALINHADO                        # a normal da escada segue a altura do perfil
     if not f.travessa:
         return _na_viga(x, f, p, aco, de_mesa, pontas, comprimento, q.nome, falta) or sem
+    if abs(float((q.origem - s.O) @ s.w)) > FORA_DO_EIXO:    # os filetes, os parafusos e a mesa contam o pilar no meio da travessa
+        falta(f"mesa do pilar ({q.nome}) e da {'ligação parafusada' if f.parafusos else 'solda'} da travessa nele, com a escada fora do eixo do pilar")
+        return sem
     trav = secao(v["travessa"])
     alto = 1000 * trav.h
     larga = 2000 * (s.y + mm.sobra_da_travessa(pf.perfil(v["braco"])))

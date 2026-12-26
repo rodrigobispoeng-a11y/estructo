@@ -285,6 +285,17 @@ def test_travessa_curta_no_pilar_alto():
     assert {t.split(" (")[0] for _k, t in faltas} >= {"solda da travessa no pilar", "mesa do pilar"}
 
 
+@pytest.mark.parametrize("lado, ponto, texto", [(cj.A_DIREITA, (0.0, 0.08), "solda da travessa"), (cj.ATRAS, (0.08, 0.0), "ligação parafusada")])
+def test_escada_fora_do_eixo_do_pilar(lado, ponto, texto):
+    """A 80 mm do eixo do pilar, a solda e a mesa não se conferem e saem em aviso."""
+    _p, e = _galpao(2)
+    c = _por(e, cj.MARINHEIRO, [(*ponto, 0.0), (*ponto, 6.0)], lado=lado, fixacao=cj.NO_PERFIL)
+    faltas: dict = {}
+    r = am.verificar(e, c, lambda _n: A572, GAMAS, faltas)
+    assert any(texto in t and "fora do eixo" in t for _k, t in faltas)
+    assert not any("-apoio " in x.nome or q.nome == "Solda da travessa no pilar" for x in r for q in x.verificacoes)
+
+
 def test_solda_da_travessa_com_as_duas_forcas():
     """2 kN para baixo em cada nó, a 25 mm da face: M = 4 · 0,025 = 0,10 kN·m. Dois filetes de 256 a 100 mm: 0,10e6/(100 · 256) = 3,91 N/mm para fora e
     4000/512 = 7,81 para baixo: 8,73 N/mm."""

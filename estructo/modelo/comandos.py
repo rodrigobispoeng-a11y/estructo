@@ -152,6 +152,8 @@ def _por_niveis(edificio, dif: "Diferenca") -> None:
             aqui[n.id] = Pavimento(n.nome, n.cota, n.pe_direito, n.tipo, n.repeticoes, n.id)
         elif n.id in de and (p.cota, p.pe_direito) == (de[n.id].cota, de[n.id].pe_direito):
             p.cota, p.pe_direito = n.cota, n.pe_direito
+        if p is not None and n.id in de and (p.nome, p.tipo) == (de[n.id].nome, de[n.id].tipo):
+            p.nome, p.tipo = n.nome, n.tipo
     ordem = {n.id for n in dif.niveis[1]}
     edificio.pavimentos[:] = [aqui[n.id] for n in dif.niveis[1]] + [p for p in edificio.pavimentos if p.id not in ordem]
 

@@ -11,7 +11,9 @@ from estructo import avisos as av
 from estructo.aplicacoes import revisar_ifc as ri
 from estructo.bim import leitura_aco_ifc as la
 from estructo.modelo import Obra, Projeto
+from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
+from estructo.modelo import pecas_detalhadas as pd
 
 SOLO, NA_VIGA, _NA_LAJE, NO_PILAR = el.APOIOS_PILAR
 MEIA = 155.0                                                            # mm: do eixo da viga de 310 mm ao topo dela
@@ -140,9 +142,18 @@ def test_nomes_que_se_repetem(tmp_path):
 
 
 @pytest.mark.parametrize("lido, nome", [("T?rreo", "Térreo"), ("t?rreo", "térreo"), ("FUNDA??O", "FUNDAÇÃO"), ("N?VEL 3", "NÍVEL 3"), ("2? PISO", "2º PISO"),
-                                        ("O QU? É", "O QU? É"), ("SUBSOLO", "SUBSOLO"), ("?", "?")])
+                                        ("O QU? É", "O QU? É"), ("SUBSOLO", "SUBSOLO"), ("?", "?"), ("T?RREO (N?VEL 0)", "TÉRREO (NÍVEL 0)"), ("+N?VEL [1", "+NÍVEL [1")])
 def test_letra_com_acento(lido, nome):
     assert la._com_acento(lido) == nome
+
+
+def test_topo_dos_blocos_no_arquivo_e_nome_pedido_igual_ao_dele(tmp_path):
+    a = _Advance()
+    _dois_andares(a)
+    _pavimento(a, "Topo dos blocos", 3000.0), _pavimento(a, "Superior", 6000.0)
+    e = _montar(a, tmp_path, nomes_dos_niveis={0.0: "Superior"})
+    assert [p.nome for p in e.pavimentos] == ["Superior", "Topo dos blocos", "Nível 2"]
+    assert len({p.nome for p in _montar(a, tmp_path).pavimentos}) == 3
 
 
 def test_revisao_traz_o_nome_do_nivel_novo_e_guarda_os_outros(tmp_path):
@@ -158,9 +169,178 @@ def test_revisao_traz_o_nome_do_nivel_novo_e_guarda_os_outros(tmp_path):
     assert [p.nome for p in r.lida.pavimentos] == ["Topo dos blocos", "Escritórios", "INTERMEDIÁRIO", "Nível 2"]
 
 
-def test_revisao_muda_o_apoio_so_com_o_nivel(tmp_path):
-    """O arquivo antigo, lido com o pilar na base, passa a nascer na viga; onde o nível não muda, o apoio que o usuário escolheu fica."""
-    era, novo = el.Pilar(nasce_pavimento_id="a", nasce_em=SOLO), el.Pilar(nasce_pavimento_id="b", nasce_em=NA_VIGA)
-    assert ri._do_pilar(era, novo)["nasce_em"] == NA_VIGA
-    era = el.Pilar(nasce_pavimento_id="b", nasce_em=NO_PILAR)
-    assert ri._do_pilar(era, novo)["nasce_em"] == NO_PILAR
+def _inclinada(a, p, q):
+    """Viga com o topo de p a q."""
+    d = [y - x for x, y in zip(p, q)]
+    n = math.hypot(*d)
+    u, h = [x / n for x in d], math.hypot(*d[:2]) / n
+    cima = (-u[2] * u[0] / h, -u[2] * u[1] / h, h)
+    s = a.extrudar(a.secao_i(VIGA, 310.0, 165.0, 5.8, 9.7), n)
+    a.produto("IfcBeam", "Viga", [s], tuple(x - MEIA * c for x, c in zip(p, cima)), tuple(u), (-u[1] / h, u[0] / h, 0.0), VIGA, material="A572-GR 50")
+
+
+def _uma_agua(sobe=1000.0, trava=True):
+    a = _Advance()
+    for y in (0.0, 5000.0):
+        a.pilar(6000.0, (0.0, y, 0.0)), a.pilar(6000.0 + sobe, (12000.0, y, 0.0))
+        _inclinada(a, (0.0, y, 6000.0), (12000.0, y, 6000.0 + sobe))
+    if trava:
+        for x, z in ((0.0, 6000.0), (12000.0, 6000.0 + sobe)):
+            a.viga(5000.0, (x, 0.0, z - MEIA), z=Y, x=X, furos=False)
+    return a
+
+
+@pytest.mark.parametrize("trava", [True, False])
+def test_o_pilar_alto_do_galpao_de_uma_agua_nao_encurta(tmp_path, trava):
+    e = _montar(_uma_agua(trava=trava), tmp_path)
+    assert [p.cota for p in e.pavimentos] == pytest.approx([0.0, 6.0, 7.0], abs=0.0015)
+    assert [_pilar(e, x, 0.0)[2] for x in (0.0, 12.0)] == ["Nível 1", "Nível 2"]
+
+
+@pytest.mark.parametrize("d", [-600.0, -350.0, 0.0, 600.0, 1200.0])
+def test_emenda_perto_do_piso(tmp_path, d):
+    """A emenda acima ou abaixo do piso de 3 m: o de baixo chega ao piso e o de cima nasce nele."""
+    a = _Advance()
+    for y in (0.0, 5000.0):
+        for x in (0.0, 6000.0):
+            a.pilar(3000.0 + d, (x, y, 0.0)), a.pilar(3000.0 - d, (x, y, 3000.0 + d))
+        _viga(a, y, 3000.0), _viga(a, y, 6000.0)
+    e = _montar(a, tmp_path)
+    assert _pilar(e, 0.0, 0.0, "Topo dos blocos")[2] == "Nível 1" and _pilar(e, 0.0, 0.0, "Nível 1")[0].nasce_em == NO_PILAR
+    assert _codigos(e) == []
+
+
+def test_muitos_montantes_nao_sobem_a_base(tmp_path):
+    a = _Advance()
+    _dois_andares(a)
+    for k in range(20):
+        a.pilar(2980.0, (300.0 + 250.0 * k, 0.0, 3020.0))
+    e = _montar(a, tmp_path)
+    assert [p.cota for p in e.pavimentos] == [0.0, 3.0, 6.0] and _pilar(e, 0.0, 0.0)[1] == "Topo dos blocos"
+
+
+def _revisar(e, a, pasta):
+    """(revisão, edifício depois do comando)."""
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(a, pasta, "novo.ifc")))
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(r.diferenca())
+    return r, e
+
+
+def _como_antes(e, base=0):
+    """O edifício como a versão anterior o deixava: os pilares todos na base e a viga inclinada horizontal."""
+    for p in e.pilares:
+        p.nasce_pavimento_id, p.nasce_em = e.pavimentos[base].id, SOLO
+        ids = [x.id for x in e.pavimentos]
+        p.lances = [el.LancePilar(i, perfil=p.lances[0].perfil) for i in ids[base + 1:ids.index(p.morre_pavimento_id) + 1]]
+    for v in (v for p in e.pavimentos for v in p.vigas):
+        v.dfs_fim = None
+    d = e.detalhamentos_metalicos[0]
+    d.assinaturas = {i: pd.assinatura(e, x) for i, (_p, x) in ri._elementos(e).items()}
+    return e
+
+
+def _emendados():
+    a = _Advance()
+    for y in (0.0, 5000.0):
+        for x in (0.0, 6000.0):
+            a.pilar(3000.0, (x, y, 0.0)), a.pilar(3000.0, (x, y, 3000.0))
+        _viga(a, y, 3000.0), _viga(a, y, 6000.0)
+    return a
+
+
+def test_edificio_ja_importado_se_acerta(tmp_path, qtbot):
+    from estructo_ui.janelas.revisao_ifc import JanelaRevisaoIFC
+    e = _como_antes(_montar(_emendados(), tmp_path))
+    assert "C-01" in _codigos(e)
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_emendados(), tmp_path)))
+    janela = JanelaRevisaoIFC("x.ifc", r)
+    qtbot.addWidget(janela)
+    assert not r.mudancas and len(r.refazem) == 4 and janela.barra.botao_aplicar.isEnabled() and "acerta" in janela.avisos.text()
+    _r, e = _revisar(e, _emendados(), tmp_path)
+    assert _codigos(e) == [] and _pilar(e, 0.0, 0.0, "Nível 1")[0].nasce_em == NO_PILAR
+    assert not ri.revisar(e, la.ler_sem_marcas(_gravar(_emendados(), tmp_path))).refazem      # a segunda vez já está como o arquivo
+
+
+@pytest.mark.parametrize("de", ["horizontal", "outra altura"])
+def test_revisao_leva_a_ponta_de_cima(tmp_path, de):
+    e = _montar(_uma_agua(200.0 if de == "horizontal" else 500.0, False), tmp_path)
+    if de == "horizontal":
+        _como_antes(e)
+    alto = 200.0 if de == "horizontal" else 900.0
+    _r, e = _revisar(e, _uma_agua(alto, False), tmp_path)
+    for p in e.pavimentos:
+        for v in p.vigas:
+            assert sorted((p.cota - v.dfs, p.cota - v.dfs_fim)) == pytest.approx([6.0, 6.0 + alto / 1000.0], abs=0.002)
+
+
+def test_viga_inclinada_dada_pela_outra_ponta(tmp_path):
+    e = _montar(_uma_agua(), tmp_path)
+    for v in (v for p in e.pavimentos for v in p.vigas if v.dfs_fim is not None):
+        v.pontos, v.dfs, v.dfs_fim = v.pontos[::-1], v.dfs_fim, v.dfs
+    r, e = _revisar(e, _uma_agua(), tmp_path)
+    vistas = 0
+    for p in e.pavimentos:
+        for v in p.vigas:
+            if v.dfs_fim is not None:
+                vistas += 1
+                assert {round(q[0]): round(p.cota - d, 2) for q, d in zip(v.pontos, (v.dfs, v.dfs_fim))} == {0: 6.0, 12: 7.0}
+    assert vistas == 2
+
+
+def test_apoio_que_deixa_de_valer_na_revisao(tmp_path):
+    def obra(viga):
+        a = _Advance()
+        _dois_andares(a)
+        a.pilar(3000.0, (3000.0, 2500.0, 3000.0))
+        if viga:
+            a.viga(4760.0, (3000.0, 120.0, 3000.0 - MEIA), z=Y, x=X, furos=False)
+        else:
+            a.pilar(3000.0, (3000.0, 2500.0, 0.0))
+        return a
+    e = _montar(obra(True), tmp_path)
+    assert _pilar(e, 3.0, 2.5)[0].nasce_em == NA_VIGA
+    _r, e = _revisar(e, obra(False), tmp_path)
+    assert _pilar(e, 3.0, 2.5, "Nível 1")[0].nasce_em == NO_PILAR and _codigos(e) == []
+
+
+def test_apoio_escolhido_no_programa_fica(tmp_path):
+    """O pilar sem apoio no arquivo a que o usuário deu a altura da fundação, e o que ele pôs na laje."""
+    a = _Advance()
+    _dois_andares(a)
+    a.pilar(3000.0, (2000.0, 2500.0, 3000.0)), a.pilar(3000.0, (4000.0, 2500.0, 3000.0))
+    e = _montar(a, tmp_path)
+    solo, laje = _pilar(e, 2.0, 2.5)[0], _pilar(e, 4.0, 2.5)[0]
+    solo.altura_fundacao, laje.nasce_em = 0.6, _NA_LAJE
+    e.pavimentos[1].lajes.append(el.Laje(nome="L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)]))
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(a, tmp_path)))
+    assert not r.refazem and {p.nasce_em for p in r.lida.pilares if p.id in (solo.id, laje.id)} == {SOLO, _NA_LAJE}
+
+
+def test_viga_vai_para_o_nivel_dela_quando_a_base_desce(tmp_path):
+    """A versão anterior deixava as vigas de 3 m no nível de 6 m, porque lia a base em 3 m."""
+    a = _Advance()
+    _dois_andares(a)
+    e = _montar(a, tmp_path)
+    _terreo, meio, topo = e.pavimentos
+    for v in meio.vigas:
+        v.dfs, v.nome = 3.0, v.nome + "b"
+    topo.vigas += meio.vigas
+    meio.vigas = []
+    e = _como_antes(e)
+    _r, e = _revisar(e, a, tmp_path)
+    assert [[p.cota - v.dfs for v in p.vigas] for p in e.pavimentos] == [[], [3.0, 3.0], [6.0, 6.0]] and _codigos(e) == []
+
+
+def test_a_base_que_desce_leva_o_nome_e_o_tipo(tmp_path):
+    """A versão anterior podia pôr a base no pé dos pilares de cima."""
+    a = _Advance()
+    for y in (0.0, 5000.0):
+        for x in (0.0, 6000.0):
+            a.pilar(3000.0, (x, y, 3000.0))
+        _viga(a, y, 6000.0)
+    e = _montar(a, tmp_path)
+    assert [(p.nome, p.cota, p.tipo) for p in e.pavimentos] == [("Topo dos blocos", 3.0, "Fundação"), ("Nível 1", 6.0, "Cobertura")]
+    r, e = _revisar(e, _emendados(), tmp_path)
+    assert [(p.nome, p.cota, p.tipo) for p in e.pavimentos] == [("Topo dos blocos", 0.0, "Fundação"), ("Nível 2", 3.0, "Tipo"), ("Nível 1", 6.0, "Cobertura")]
+    assert _pilar(e, 0.0, 0.0, "Nível 2")[0].nasce_em == NO_PILAR and _codigos(e) == []

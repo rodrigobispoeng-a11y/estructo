@@ -310,7 +310,8 @@ def test_parafuso_no_meio_da_mesa_e_a_60_mm_da_ponta(monkeypatch):
     B = np.column_stack([c.direita, c.cima])
     vs = np.vstack([np.vstack(x.faces) for x in tudo if x.tipo == pd.PERFIL])
     na = (vs - c.centro) @ B
-    na = na[(np.abs(na @ fora) < 1.0) & (np.abs(na @ ao_longo + 100.0) < 80.0)] @ ao_longo
+    # os cantos dobrados descem até 2t = 5,3 mm antes de a mesa chegar aos 75 mm
+    na = na[(np.abs(na @ fora) < 5.4) & (np.abs(na @ ao_longo + 100.0) < 80.0)] @ ao_longo
     assert na.max() - na.min() == pytest.approx(75.0, abs=0.5) and q @ ao_longo == pytest.approx((na.max() + na.min()) / 2, abs=0.5)
     assert sentido == pytest.approx(fora)
     _c, _tudo, da_cumeeira = do_corte("CUMEEIRA")

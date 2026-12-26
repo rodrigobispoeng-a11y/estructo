@@ -43,6 +43,7 @@ FIM_DO_PARAFUSO = 60.0       # mm, do parafuso de costura à ponta do arremate
 BALANCO, FITA = 0.300, 0.08  # m, o maior balanço usual no beiral; a inclinação abaixo da qual o transpasse leva fita
 DA_BORDA = 8.0               # mm, o menos que a costura fica da ponta da aba
 ENCOSTA = 4.0                # mm: a mesa a menos disto da telha é apoio dela
+PARALELA = 0.03              # desvio entre a mesa e a telha, por mm de mesa
 ESCALAS_DA_DISPOSICAO = (10, 20, 25, 30, 40, 50, 75, 100)
 DISPOSICAO_MM = (330.0, 170.0)              # no papel
 LARGURA_DA_COSTURA = 115.0                  # mm no papel
@@ -111,13 +112,14 @@ def quebras(f: _Folha, ls, meia, mapa) -> list:
 
 
 def _encostada(ls, p, u, n) -> float | None:
-    """O meio da mesa cortada que encosta na face de baixo da telha em `p`, medido ao longo de `u`."""
+    """O meio da mesa cortada que encosta na face de baixo da telha em `p`, medido ao longo de `u`. A mesa é paralela à telha: a da terça da cumeeira, que
+    acompanha a outra água ou fica de nível, só a toca de quina."""
     achados = []
     for x in ls:
         if x.corpo.tipo == pd.PERFIL and not x.oculta:
             a, b = (np.array(q) - p for q in (x.a, x.b))
             s = sorted((float(a @ u), float(b @ u)))
-            if max(abs(a @ n), abs(b @ n)) < ENCOSTA and s[1] - s[0] > 15.0 and s[0] < 60.0 and s[1] > -60.0:
+            if max(abs(a @ n), abs(b @ n)) < ENCOSTA and s[1] - s[0] > 15.0 and abs((b - a) @ n) < PARALELA * (s[1] - s[0]) and s[0] < 60.0 and s[1] > -60.0:
                 achados.append(s)
     return sum(max(achados, key=lambda s: s[1] - s[0])) / 2 if achados else None
 

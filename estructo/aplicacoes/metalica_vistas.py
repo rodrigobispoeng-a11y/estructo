@@ -487,11 +487,6 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def peso_da_chamada(f: _Folha, oc: Ocupado, textos, alvo) -> float:
-    """O que a `chamada_livre` encontraria no melhor lugar em volta do alvo; 0 = livre."""
-    return _lugar_livre(f, oc, textos, alvo, 0.0, sd.TEXTO_MM, (3.5, 5.0, 7.0, 9.5, 12.0, 15.0), (1.0, -1.0))[0]
-
-
 def vao_na_planta(f: _Folha, oc: Ocupado, nivel: int, nivel_do_texto: int, nome: str, pontas) -> str:
     """As diagonais do vão (`pontas`: a–b e c–d, na folha) e, no meio, o nome e as medidas. Devolve o texto quando ele não cabe ali."""
     a, b, c, d = (np.asarray(p, float) for p in pontas)

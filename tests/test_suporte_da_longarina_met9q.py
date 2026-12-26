@@ -13,6 +13,7 @@ import pytest
 from estructo.aco import chapa_entre_mesas as em
 from estructo.aco import fabricacao as fb
 from estructo.aco import suporte_terca as st
+from estructo.aco import suportes_do_edificio as sd
 from estructo.aco.barras import NaoPrevisto
 from estructo.analitico import aco as aan
 from estructo.aplicacoes import importar_suportes as sp
@@ -27,11 +28,13 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import elementos as el
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import ligacoes_modelo as lgm
+from tests.test_aberturas_met20h import JANELA
 from tests.test_aco_suporte_terca_met9j import DUPLA, FLAT, _um
 from tests.test_macros_metalicas_met20d import _das, _galpao, _por
 from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas, _vento
 from tests.test_suporte_da_terca_met9m import _de, _resultado
 from tests.test_suporte_no_edificio_met9l import _nos
+from tests.test_terca_continua_edificio_met9g import _criterio
 
 UE = "Ue 200 × 75 × 25 × 2,65"
 E = em.EntreMesas(0.200, 0.080)                  # 60 mm de solda em cada mesa
@@ -264,6 +267,35 @@ def test_outra_folga_num_suporte_leva_a_parede_e_os_outros_suportes():
     assert furos() == {-278, -198}
 
 
+def _eixo_x(e, chave):
+    return round(bm.eixo_montado(next(b for b in e.barras_metalicas if b.nome == chave))[0][0], 6)
+
+
+def test_paredes_opostas_da_mesma_macro_tem_cada_uma_a_sua_folga():
+    """Duas laterais numa macro: 128 + 100 = 228 sem suporte; com folga de 20 só na de x = 0, ela vai a 248 e a de x = 12 fica em 12,228."""
+    p, e = _galpao()
+    c = _por(e, cj.FECHAMENTO, **LATERAL, quantidade=2, afastamento=12.0)
+    uma, outra = (_das(e, c)[k] for k in ("1|L2.1", "2|L2.1"))
+    h, _m = _lancar(p, e, [b for b in _longarinas(e) if b.inicio[0] == 0.0], folga=20.0)
+    assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.228))
+    _lancar(p, e, [b for b in _longarinas(e) if b.inicio[0] > 0.0])
+    assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.238))
+    h.executar(cj.lancar(e, c))                                   # a macro refeita não desfaz a posição
+    assert (_eixo_x(e, uma.nome), _eixo_x(e, outra.nome)) == pytest.approx((-0.248, 12.238))
+
+
+def test_verga_leva_a_parede():
+    p, e = _galpao()
+    _por(e, cj.FECHAMENTO, **LATERAL)
+    _por(e, cj.ABERTURA, **JANELA)
+    b = next(b for b in _longarinas(e) if b.nome.startswith("AB"))
+    pilar = _pilar(e, 0.0, 5.0)
+    x = lgm.LigacaoMetalica("SL1", lgm.SUPORTE_DA_LONGARINA, [pilar.id, b.id], {**lgm.padroes(lgm.SUPORTE_DA_LONGARINA), "folga": 30.0})
+    e.ligacoes_metalicas.append(x)
+    cm.Historico(p).executar(cm.alterar(e, pilar.id, nome="P3x"))
+    assert {round(bm.eixo_montado(q)[0][0], 6) for q in _longarinas(e)} == {-0.258}
+
+
 def test_recusas():
     p, e = _galpao()
     _por(e, cj.FECHAMENTO, **LATERAL, encosto=cj.NO_EIXO)
@@ -319,6 +351,31 @@ def test_peso_e_vento_de_meia_longarina():
         elif not ventos:
             assert np.abs(n.forcas[i, :, 0]).max() < 0.02
     assert vistos
+
+
+def test_no_pilar_mais_estreito_o_braco_do_peso_cresce():
+    """P3 em HP 310 × 79,0 (b = 306): a parede fica 153 − 128 = 25 mm longe dos outros, e 35 com a folga. O peso na chapa desses passa de
+    10 + 200 = 210 para 235 mm da solda, e a altura da chapa, de 180 para 205. Lançar os suportes não muda a conta."""
+    p, e = _galpao()
+    _por(e, cj.FECHAMENTO, **LATERAL)
+    pilar = _pilar(e, 0.0, 5.0)
+    pilar.lances[0].perfil = "HP 310 × 79,0"
+    el.sincronizar_perfil(pilar.lances[0])
+    h = cm.Historico(p)
+    h.executar(cm.alterar(e, pilar.id, nome="P3x"))
+    _criterio(p, "metalicas_suporte_chapa", "12,50 mm")
+    v, nos = _nos(p, e)
+    assert {(n.apoio == pilar.id, round(n.afastada, 6)) for n in nos} == {(True, 0.0), (False, 0.025)}
+    n = next(n for n in nos if n.apoio != pilar.id and [t.nome for t in n.tercas] == ["FE1-L3.1"])
+    n.forcas = n.forcas * np.array([0.0, 1.0, 0.0])               # só o peso, para a razão ser a dos braços
+    com, sem = (sd._verificar(replace(n, afastada=a), 0.0125, 0.010)[st.CHAPA] for a in (0.025, 0.0))
+    assert com.aproveitamento / sem.aproveitamento == pytest.approx(235 / 210, rel=1e-6)
+    r = _resultado(p, e)
+    assert sorted({round(q.detalhe.chapa.altura, 6) for q in r.suportes}) == [0.180, 0.205]
+    i = sp.importar(e, r)
+    assert not i.fora
+    h.executar(i.diferenca)
+    assert sp.importar(e, _resultado(p, e)).diferenca is None
 
 
 def test_do_calculo_ao_3d_e_de_novo():

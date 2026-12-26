@@ -84,7 +84,7 @@ def de_perto(app, saida: Path) -> None:
         time.sleep(0.02)
     alturas = sorted({round(b.inicio[2], 3) for b in e.barras_metalicas if b.funcao == "Longarina"})
     z = alturas[len(alturas) // 2]
-    for nome, alvo, direcao, longe in (("lateral", (0.0, 5.0, z), (0.75, 0.55, -0.35), 1.6), ("oitao", (6.0, 0.0, z), (0.55, 0.75, -0.35), 1.6),
+    for nome, alvo, direcao, longe in (("lateral", (0.0, 5.0, z), (0.75, 0.40, 0.55), 1.3), ("oitao", (6.0, 0.0, z), (0.55, 0.75, -0.35), 1.6),
                                        ("canto", (0.0, 0.0, z), (0.6, 0.7, -0.4), 1.8), ("por-dentro", (0.0, 0.0, z), (-0.7, -0.6, -0.4), 1.8),
                                        ("geral", (6.0, 7.0, 3.0), (0.6, 0.7, -0.35), 24.0)):
         cam = vista.renderer.ren.GetActiveCamera()

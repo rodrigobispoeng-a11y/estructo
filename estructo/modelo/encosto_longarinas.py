@@ -60,11 +60,16 @@ def manda(c, paredes=()) -> bool:
     return any(ma.na_macro(p, vao) for vao in ma.vaos([c]) for p in fora)
 
 
-def pilares_do(edificio) -> list[Apoio]:
+def em_planta(edificio, ident: str) -> list[Apoio]:
+    """As seções em planta de um pilar ou de uma barra de pé."""
+    return pilares_do(edificio, [p for p in edificio.pilares if p.id == ident]) or _das_barras(b for b in edificio.barras_metalicas if b.id == ident)
+
+
+def pilares_do(edificio, quais=None) -> list[Apoio]:
     """Os pilares do edifício, de qualquer material, com a seção em planta."""
     from estructo.geometria.solidos import solidos_do_pilar
     saida = []
-    for p in edificio.pilares:
+    for p in edificio.pilares if quais is None else quais:
         for x in solidos_do_pilar(edificio, p):
             if contorno := getattr(x, "contorno", None):    # o pilar inclinado não tem face de prumo
                 saida.append(Apoio((p.x, p.y), tuple(tuple(q[:2]) for q in contorno), x.z0, x.z1))
@@ -120,6 +125,7 @@ def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
     if not paredes:
         return []
     por_id = {b.id: b for b in barras}
+    dos_fechamentos = {i for c in paredes for i in c.barras.values()}
     apoios = [*pilares, *_das_barras(por_id.values())]
     saida = []
     for c in paredes:
@@ -148,8 +154,12 @@ def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
             alturas = [2 * bm.meias_medidas(por_id[i].perfil, 0)[1] for k, i in c.barras.items()
                        if k.startswith(r) and i in por_id and por_id[i].funcao == bm.LONGARINA] or [2 * bm.meias_medidas(v["perfil"], 0)[1]]
             # a parede que segue além do canto divide o pilar com a vizinha
-            saida.append(Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1),
-                               max((folgas[i] for i in c.barras.values() if i in folgas), default=0.0) if folgas else 0.0))
+            plano = Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1))
+            if folgas:                                     # cada repetição é uma parede; a verga e o peitoril nela também contam
+                minhas = {i for k, i in c.barras.items() if k.startswith(r)}
+                plano = replace(plano, folga=max((f for i, f in folgas.items() if i in minhas or i in por_id and i not in dos_fechamentos
+                                                  and _na_parede(por_id[i], plano)), default=0.0))
+            saida.append(plano)
     return saida
 
 
@@ -173,17 +183,31 @@ def _campos(b, plano: Plano, lado: int) -> dict:
     return campos
 
 
+def _plano_da(c, chave: str, b, lista: list[Plano]) -> Plano | None:
+    r = chave.rpartition("|")[0]
+    if c.tipo == cj.FECHAMENTO:
+        return next((p for p in lista if p.macro == c.id and p.r == (f"{r}|" if r else "")), None)
+    # das paredes uma em cima da outra, a que começa mais perto, abaixo da barra
+    pe = min(b.inicio[2], b.fim[2]) + NA_LINHA
+    return max((p for p in lista if _na_parede(b, p) and p.pe[2] <= pe), key=lambda p: p.pe[2], default=None)
+
+
+def folga_das_barras(edificio) -> dict[str, float]:
+    """Id → a folga da parede em que a barra está; só as das paredes com a longarina por fora."""
+    lista, por_id, saida = do_edificio(edificio), {b.id: b for b in edificio.barras_metalicas}, {}
+    for c in edificio.conjuntos_metalicos if lista else ():
+        if c.tipo in (cj.FECHAMENTO, cj.ABERTURA):
+            for chave, i in c.barras.items():
+                if i in por_id and (p := _plano_da(c, chave, por_id[i], lista)) is not None:
+                    saida[i] = p.folga
+    return saida
+
+
 def posicoes(c, minhas: dict, lista: list[Plano]) -> dict[str, dict]:
     """Chave da barra → os campos da posição que a macro dá a ela. `minhas`: chave → barra; `lista`: os `planos` do edifício."""
     saida = {}
     for chave, b in minhas.items():
-        r, _barra, resto = chave.rpartition("|")
-        if c.tipo == cj.FECHAMENTO:
-            plano = next((p for p in lista if p.macro == c.id and p.r == (f"{r}|" if r else "")), None)
-        else:
-            # das paredes uma em cima da outra, a que começa mais perto, abaixo da barra
-            pe = min(b.inicio[2], b.fim[2]) + NA_LINHA
-            plano = max((p for p in lista if _na_parede(b, p) and p.pe[2] <= pe), key=lambda p: p.pe[2], default=None)
+        plano = _plano_da(c, chave, b, lista)
         if plano is None:
             continue
         inteira = b.funcao == bm.MONTANTE
@@ -207,7 +231,13 @@ def aplicar(c, minhas: dict, paredes, barras, pilares, folgas=None) -> None:
         # as barras desta macro são as de agora, que ainda não estão em `barras`
         # a prévia da macro em edição não traz o lado que a gravada já tem
         gravada = next((p for p in paredes if p.id == c.id), None)
-        folgas = dict.fromkeys((b.id for b in minhas.values()), max((folgas[i] for i in (gravada or c).barras.values() if i in folgas), default=0.0)) if folgas else None
+        if folgas:
+            velhas = (gravada or c).barras
+            por_parede = {}
+            for k, i in velhas.items():
+                r = k.rpartition("|")[0]
+                por_parede[r] = max(por_parede.get(r, 0.0), folgas.get(i, 0.0))
+            folgas = {**{i: f for i, f in folgas.items() if i not in velhas.values()}, **{b.id: por_parede.get(k.rpartition("|")[0], 0.0) for k, b in minhas.items()}}
         c = replace(c, barras={k: b.id for k, b in minhas.items()}, fora=c.fora or (gravada.fora if gravada else ""))
         paredes, novas = [c], {b.id for b in minhas.values()}
         barras = [*(b for b in barras if b.id not in novas), *minhas.values()]
@@ -223,7 +253,7 @@ def saliencia(lista: list[Plano], ponto, direcao, por_dentro: bool = False) -> f
         d = (p.pe[0] - ponto[0], p.pe[1] - ponto[1], 0.0)
         longe, t = _escalar(d, direcao), -_escalar(d, p.u)
         if _escalar(p.fora, direcao) > 0.7 and abs(longe) <= DO_BEIRAL and -NA_LINHA <= t <= p.largura + NA_LINHA:
-            achadas.append(longe + p.face + (0.0 if por_dentro else p.altura + p.folga))
+            achadas.append(longe + p.face + p.folga + (0.0 if por_dentro else p.altura))
     return max(achadas, default=None)
 
 

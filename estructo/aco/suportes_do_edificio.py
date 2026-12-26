@@ -29,6 +29,7 @@ from estructo.aco.secoes import SecaoAco, secao
 from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, SEM_NERVURA, SEM_PARAFUSO
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import encosto_longarinas as enc
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import perfis_metalicos as pf
 
@@ -59,6 +60,7 @@ class _NoDeApoio:
     ate_a_ponta: tuple[float, float] = (math.inf, math.inf)      # m, do nó às pontas livres da viga: para as costas da alma e para o outro lado
     chanfros: tuple[float, float, float] = (0.0, 0.0, 0.0)       # m, da nervura que já está no 3D: os dois do alto e o do canto das soldas
     entre: em.EntreMesas | None = None           # o pilar de lado para a parede, com a chapa soldada entre as mesas dele
+    afastada: float = 0.0                        # m que a longarina fica do pilar além da folga do critério: a parede reta segue o pilar mais saliente
     rampa: tuple[float, float] = (0.0, 0.0)      # quanto quem apoia cai (m/m) na largura da terça: para as costas da alma e para o outro lado
 
     @property
@@ -104,6 +106,8 @@ class _Leitor:
         self.parafusos, self.folga = d, f("metalicas_suporte_folga") / 1000
         self.nervura = f("metalicas_suporte_nervura") != SEM_NERVURA
         self.nomes = [*v._nomes, *v._nomes_locais]
+        self._plantas: dict[str, list] = {}
+        self.folga_da_parede = enc.folga_das_barras(self.j.ed)
 
     def esforcos(self, k: int) -> np.ndarray:
         """Todas as combinações da peça e, no fim, as da sucção local, na mesma ordem em todas as peças."""
@@ -176,7 +180,9 @@ class _Leitor:
             altura = -altura if altura[2] < 0 else altura            # a terça girada 180° para virar a alma continua em cima da viga
         viga = apoios[0]
         avisos, entre = self._na_face(viga, altura) if parede else (self._de_pe(apoios, altura), None)
-        correntes = sum((self.no_no(b, no) for b in self.j.chegam[no] if self.j.funcao(b) == bm.CORRENTE and b.id in self.onde),
+        # no canto chegam também as correntes da outra parede
+        correntes = sum((self.no_no(b, no) for b in self.j.chegam[no] if self.j.funcao(b) == bm.CORRENTE and b.id in self.onde
+                         and not (parede and abs(float(np.dot(self.j.direcao(b), altura))) > 0.1)),
                         np.zeros((len(self.nomes), 3)))
         tercas, pontas, forcas = [], [], []
         for (ident, bs), peca in zip(por_terca.items(), pecas, strict=True):
@@ -196,7 +202,26 @@ class _Leitor:
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
                           (x, largura, altura), avisos, viga.origem[0].elemento_id, min((m for m in mesas if m), default=0.0), faces,
                           tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)),
-                          self._chanfros(tercas, mesmas), entre, (0.0, 0.0) if parede else self._rampa(apoios, no, largura, altura))
+                          self._chanfros(tercas, mesmas), entre, max(self._afastada(t, viga, altura) for t in tercas) if parede else 0.0,
+                          (0.0, 0.0) if parede else self._rampa(apoios, no, largura, altura))
+
+    def _em_planta(self, ident: str) -> list:
+        """As seções em planta do pilar ou montante."""
+        if ident not in self._plantas:
+            self._plantas[ident] = enc.em_planta(self.j.ed, ident)
+        return self._plantas[ident]
+
+    def _afastada(self, longarina, b, altura) -> float:
+        """m, da face do pilar à longarina, com os suportes no lugar, menos a folga do critério."""
+        ident, eixo = b.origem[0].elemento_id, np.array(longarina.inicio) + np.array(bm.deslocamento(longarina))
+        lados = [max(float(np.dot(c, altura[:2])) for c in x.cantos) for x in self._em_planta(ident) if x.z0 - 1e-6 <= eixo[2] <= x.z1 + 1e-6]
+        if not lados:
+            return 0.0
+        vao = float(eixo[:2] @ altura[:2]) - bm.meias_medidas(longarina.perfil, 0)[1] - max(lados)
+        if longarina.id not in self.folga_da_parede:                    # fora das macros, só a longarina que tem suporte se afasta
+            return max(0.0, vao - self.folga)
+        posta = self.folga_da_parede[longarina.id]
+        return max(0.0, vao - posta + max(0.0, posta - self.folga))
 
     def _giro(self, b, altura) -> float | None:
         """O giro do perfil de quem apoia, visto da terça ou da longarina; None quando elas se apoiam na ponta dele."""
@@ -362,7 +387,7 @@ def _opcoes(lista: list[float], nervura: bool) -> list[tuple[float, float]]:
 
 def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> st.Suporte:
     """`nervura`: o comprimento dela; no meio da chapa que recebe duas terças e dos dois lados da que tem uma linha só de parafusos."""
-    perna, folga = max(PERNA, lg.perna_minima(espessura * 1000) / 1000), folga + n.mais_alta(espessura)
+    perna, folga = max(PERNA, lg.perna_minima(espessura * 1000) / 1000), folga + n.afastada + n.mais_alta(espessura)
     altura = max(st.altura_automatica(q, folga) for q in n.pontas)
     reforco = None
     if nervura:
@@ -499,7 +524,7 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
     mm = " × ".join(f"{1000 * x:.0f}" for x in (s.largura, s.altura)) + f" × {1000 * t:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     parafuso = next(nome for nome, x in DIAMETROS if abs(x - d.diametro) < 1e-9)
     por_terca = f"{d.no_suporte} parafuso{'s' if d.no_suporte > 1 else ''} {d.classe} de {parafuso}" + (" em cada terça" if len(nos[0].pontas) > 1 else "")
-    avisos = [f"Chapa de pé soldada na viga, com {1000 * leitor.folga:.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
+    avisos = [f"Chapa de pé soldada na viga, com {1000 * (leitor.folga + max(x.afastada for x in nos)):.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
               f"Suporte mais solicitado: {' e '.join(e.nome for e in n.tercas)}."]
     if any(0 < x.mesa < s.largura - 1e-6 for x in nos):
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")

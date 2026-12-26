@@ -8,12 +8,32 @@ DICAS = {
     # --- Modelo › Modelo ------------------------------------------------------------------------------------------
     "metalica.vista_trabalho": "Abre um plano do edifício (pavimento, eixo, alinhamento, por 2 ou 3 pontos) para lançar nele "
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
+    "metalica.nos_e_barras": "Lança a estrutura de aço em 3D, de nó a nó, com o vínculo externo e as cargas de cada nó. Copia pórticos já ligados. "
+                             + CTRL_Z,
     "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
     "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
                        + CTRL_Z,
     "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
     "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
+    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: placa de base, chapa de topo, chapa simples, emendas, nó e "
+                         "enrijecedores. " + CTRL_Z,
+    "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
+                                 "para um detalhe só.",
+    "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
+    "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
+    "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
+    "metalica.selecionar_conjunto": "Marca em vermelho todas as peças soldadas na fábrica à peça escolhida, com os parafusos delas. Na tesoura e no "
+                                    "pilar treliçado, a treliça inteira.",
+    "metalica.isolar_conjunto": "Deixa só o conjunto da peça escolhida à vista, com os eixos, na planta, no 3D e nas vistas de trabalho.",
+    "metalica.ocultar_conjunto": "Oculta o conjunto da peça escolhida em todas as vistas do modelador. As pranchas saem completas.",
+    "metalica.reexibir_pecas": "Traz de volta as peças ocultas ou isoladas.",
+    "metalica.vistas_desenho": "Cria vistas 3D, elevações, cortes e detalhes de ligação para a folha, de um grupo, eixo, região ou seleção.",
+    "metalica.detalhar_selecao": "Abre o «Gerar detalhamento» com os desenhos das peças escolhidas já marcados.",
+    "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
+    "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
+    "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
+                             "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
@@ -38,6 +58,7 @@ DICAS = {
                                 "elemento.",
     "modelo.capturas": "Liga e desliga os modos de captura (extremidade, meio, interseção, perpendicular...) usados "
                        "nos cliques da planta.",
+    "modelo.layers": "Abre a caixa de layers: oculta, isola, congela ou bloqueia por tipo de elemento.",
     "modelo.parametros_visualizacao": "O que a planta mostra e como: títulos, dimensões, hachuras, cargas, cores.",
     "modelagem.consistencia": "Refaz a lista de ocorrências da planta: erros que impedem o processamento e "
                               "observações para conferir.",

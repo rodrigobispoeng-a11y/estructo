@@ -47,6 +47,16 @@ def main(pasta: Path) -> None:
     v.vista.renderer.ren.ResetCameraClippingRange()
     espera()
     v.screen().grabWindow(v.winId()).save(str(pasta / "pre-12-ferros-3d.png"))
+    # de perto: os ganchos e a defasagem dos estribos do dente
+    ren, d = v.vista.renderer.ren, j.resultado.dados
+    camera = ren.GetActiveCamera()
+    camera.SetFocalPoint(0.12, 0.0, d.h - 0.06)
+    camera.SetPosition(-0.55, -0.55, d.h + 0.50)
+    camera.SetViewUp(0.0, 0.0, 1.0)
+    ren.ResetCameraClippingRange()
+    ren.GetRenderWindow().Render()
+    espera()
+    v.screen().grabWindow(v.winId()).save(str(pasta / "pre-12-ganchos.png"))
     print(len(v.sessao.itens), "avisos no 3D")
     v.close()
     (doc,) = j.documentos_do_detalhe()

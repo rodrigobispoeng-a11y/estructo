@@ -6,4 +6,8 @@
 - A força no corrimão entra na longarina, no pé e no topo. Revisão independente: a torção passou a ser conferida em todas as vigas de apoio.
 - Painel do guarda-corpo: «O piso segura a viga», desligado de partida.
 
+- Terceira rodada da revisão: reprovado porque a torção da longarina no patamar contava um montante por vão. Agora conta todos, na pior posição, com teste
+  por viga contínua. Também voltou ao teste a conferência do pé e do topo; na escada de 10 m do teste a chapa do topo não atende (117 %).
+
+Bloqueio: as três rodadas da revisão acabaram e a última correção só tem os testes. O item fica aberto no roadmap até o aceite.
 Pendências: fila AS.5d.

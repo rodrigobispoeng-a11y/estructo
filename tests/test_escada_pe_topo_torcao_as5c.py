@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 
+import numpy as np
 import pytest
 
 from estructo.aco import pe_topo_escada as pt
@@ -114,7 +115,6 @@ def test_topo_no_concreto_a_mao():
 
 def test_torcao_na_viga_i_por_diferencas_finitas():
     """Oráculo independente: G·J·φ″ − E·Cw·φ⁗ = −t integrada por diferenças finitas, com φ = φ″ = 0 nas pontas."""
-    import numpy as np
     s, q, braco, vao = secao(VIGA), 1.5, 1.2, 6.0
     n = 1200
     h = vao / n
@@ -274,15 +274,28 @@ def test_a_solda_no_degrau_fora_do_eixo():
     assert _fora_do_eixo(c, barras, pontos) == pytest.approx(1000 * meia * s.e / math.hypot(s.e, s.p), rel=0.03)
 
 
-def test_torcao_da_longarina_no_patamar_usa_o_vao_das_travessas():
-    import numpy as np
+def _pior_trem(passo: int, vaos: int = 9, n: int = 60) -> float:
+    """Pior momento, em módulo, na viga contínua de vãos de 1 m com forças de 1 kN a cada `passo`/`n` m, só as que pioram, em toda posição e em toda
+    seção do vão do meio. Três momentos: M₋ + 4·M + M₊ = −a·(1 − a)·(2 − a) no nó da esquerda da força e −a·(1 − a²) no da direita."""
+    nos = 4 * np.eye(vaos - 1) + np.eye(vaos - 1, k=1) + np.eye(vaos - 1, k=-1)
+    linha = np.zeros((n + 1, vaos * n + 1))
+    for j in range(vaos * n):
+        k, a = j // n, j % n / n
+        b = np.zeros(vaos + 1)
+        b[k], b[k + 1] = -a * (1 - a) * (2 - a), -a * (1 - a * a)
+        m = np.r_[0.0, np.linalg.solve(nos, b[1:-1]), 0.0]
+        for i in range(n + 1):
+            x, meio = i / n, vaos // 2
+            linha[i, j] = m[meio] * (1 - x) + m[meio + 1] * x + (min(x, a) * (1 - max(x, a)) if k == meio else 0.0)
+    return max(np.clip(sinal * linha, 0, None)[:, o::passo].sum(axis=1).max() for sinal in (1, -1) for o in range(passo))
 
-    from estructo.aco.escadas import NO_MEIO_DO_VAO, _entre_travessas
-    # viga contínua de 9 vãos de 1 m com 1 kN no meio do quinto, pelos três momentos: M₋ + 4·M + M₊ = −P·a·(L² − a²)/L
-    A, b = 4 * np.eye(8) + np.eye(8, k=1) + np.eye(8, k=-1), np.zeros(8)
-    b[3] = b[4] = -0.5 * (1 - 0.25)
-    apoio = np.linalg.solve(A, b)
-    assert 0.25 + (apoio[3] + apoio[4]) / 2 == pytest.approx(NO_MEIO_DO_VAO, abs=1e-3)
+
+def test_torcao_da_longarina_no_patamar_usa_o_vao_das_travessas():
+    from estructo.aco.escadas import POR_METRO, POR_MONTANTE, _entre_travessas
+    # montantes de 0,15 a 2 vãos entre si: a regra cobre o pior momento da viga contínua e não passa dele mais de 20 %
+    for passo in (9, 15, 24, 30, 36, 42, 45, 54, 60, 78, 120):
+        pior, regra = _pior_trem(passo), max(POR_MONTANTE, POR_METRO / (passo / 60))
+        assert pior <= regra <= 1.2 * pior, passo
     p, e = _com_viga()
     c = _escada(e, longarina='U 12" × 30,80', patamar=1.6, vao_piso=2.0)
     _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
@@ -295,7 +308,9 @@ def test_torcao_da_longarina_no_patamar_usa_o_vao_das_travessas():
     x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
     v = next(v for v in x.verificacoes if v.nome == "Longarina com a força no corrimão")
     s = secao('U 12" × 30,80')
-    # o momento é o da base do montante mais carregado; W de uma mesa = tf·b²/6
+    poste = next(b for b in e.barras_metalicas if b.id == x.elemento_id)
+    braco = poste.fim[2] - poste.inicio[2]
+    # m é o da base do montante mais carregado, com 1,5 kN/m no corrimão; W de uma mesa = tf·b²/6
     m = next(q.solicitante for q in x.verificacoes if q.nome == "Flexão da alma do apoio")
     assert next(q.valor for q in v.passos if q.simbolo == "σ do empenamento") == pytest.approx(
-        NO_MEIO_DO_VAO * m * vao / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000, rel=1e-3)
+        max(POR_MONTANTE * m * vao, POR_METRO * 1.5 * braco * vao ** 2) / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000, rel=1e-3)

@@ -580,6 +580,8 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert not any("sem verificação" in x for x in textos)
     pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
     assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
+    # nesta escada de 10 m a força do corrimão de lado passa da chapa do topo; o resto do pé e do topo atende
+    assert [(n, v.nome) for n, x in pontas.items() for v in x.verificacoes if v.aproveitamento > 1.0] == [(f"{c.nome}-topo", "Flexão da chapa do topo")]
     # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA

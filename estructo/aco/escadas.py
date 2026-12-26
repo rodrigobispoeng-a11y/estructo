@@ -24,7 +24,8 @@ from estructo.modelo.macros_escada import peso
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
 DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para trás, que ajuda a frente com a força concentrada (D-3632)
-NO_MEIO_DO_VAO = 0.171                   # momento da viga contínua de vãos iguais com uma carga no meio de um deles, sobre P·L
+# torção da longarina entre travessas: viga contínua de vãos iguais com os montantes na pior posição, M ≤ máx(0,19·P·L; 0,135·p·L²)
+POR_MONTANTE, POR_METRO = 0.19, 0.135
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
 
 
@@ -416,8 +417,9 @@ def _longarina(c, q, braco, m, passo, barras, s, aco, portico, gama: float):
     entre = _entre_longarinas(c, barras)
     mx = max((float(abs(portico._esforcos(n)[..., 4]).max()) for k, i in c.barras.items() if k[0] == "L" for n in portico.da_peca(i)), default=0.0)  # noqa: SLF001
     inclina = max((b.comprimento / max(math.dist(b.inicio[:2], b.fim[:2]), 1e-6) for b in minhas), default=1.0)
+    vao = _entre_travessas(c, barras)
     return pt.longarina_com_corrimao(mx, gama * v["variavel"] * v["largura"] / 2 * plano ** 2 / 8, q * braco / entre * comp * plano / 8,
-                                     m * max(passo * inclina / 8, NO_MEIO_DO_VAO * _entre_travessas(c, barras)),
+                                     max(m * passo * inclina / 8, POR_MONTANTE * m * vao, POR_METRO * q * braco * vao ** 2),
                                      q * comp ** 2 / 8 / entre, s, aco)
 
 

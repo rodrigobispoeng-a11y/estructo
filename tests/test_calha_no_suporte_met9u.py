@@ -221,8 +221,8 @@ def test_o_empuxo_do_apoio_na_parede():
 def test_o_beiral_ganha_chapa_propria_e_as_outras_nao_mudam():
     _v, _e, sem = _suportes(cj.SEM_CALHA)
     v, _e, com = _suportes()
-    do_beiral = [s for s in com if "beiral com calha" in s.nome and s.verificacoes]
-    outros = [s for s in com if "beiral com calha" not in s.nome and s.verificacoes]
+    do_beiral = [s for s in com if "terças com calha" in s.nome and s.verificacoes]
+    outros = [s for s in com if "terças com calha" not in s.nome and s.verificacoes]
     assert do_beiral and {s.perfil for s in outros} == {s.perfil for s in sem if s.verificacoes}
     assert not any("calha" in a for s in (*sem, *outros) for a in s.avisos) and not any(st.ALMA_DA_TERCA in [q.nome for q in s.verificacoes] for s in (*sem, *outros))
     for s in do_beiral:

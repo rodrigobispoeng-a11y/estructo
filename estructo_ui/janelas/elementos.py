@@ -2381,6 +2381,9 @@ class AtributosBarraMetalica:
             if campos:
                 alterados += cm.alterar(edificio, o.obj.id, **campos).alterados
         nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} barras"
+        if alterados and any(c in alteracoes for c in CURVA):                    # AS.4f: o que as macros apoiam nela segue a curva
+            from estructo.modelo.conjuntos_metalicos import com_as_barras
+            return com_as_barras(edificio, [x.depois for x in alterados], f"Alterar {nome}")
         return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
 
 

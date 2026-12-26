@@ -73,6 +73,13 @@ class Arco:
         a = math.atan2(_escalar(d, self.x), _escalar(d, self.n))
         return min(self.comprimento, max(0.0, (a - self.a0) * self.raio))
 
+    def no_prumo(self, p, d) -> float:
+        """A abscissa do ponto do arco na vertical de `p`, com `d` a direção horizontal do plano dele; a ponta mais perto, se ela não o encontra."""
+        dx, dn = _escalar(self.x, d), _escalar(self.n, d)
+        quanto = _escalar([u - v for u, v in zip(p, self.centro)], d) / (self.raio * math.hypot(dx, dn))
+        a = math.asin(min(1.0, max(-1.0, quanto))) - math.atan2(dn, dx)               # sen a · dx + cos a · dn = quanto
+        return min(self.comprimento, max(0.0, (a - self.a0) * self.raio))
+
     def pontos(self, n: int) -> list[Ponto3]:
         """Os vértices da linha de `n` trechos iguais sobre o arco."""
         return [self.ponto(self.a0 + (self.a1 - self.a0) * k / n) for k in range(n + 1)]

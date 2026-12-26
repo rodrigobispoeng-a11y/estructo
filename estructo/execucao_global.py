@@ -698,11 +698,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == METALICAS:
-                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço")
+                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço e das soldas")
                 voltar_portico()
                 try:
-                    from estructo.aco import verificacao_edificio as ve
-                    r.metalicas = ve.verificar(projeto, edificio, portico, checar=checar)
+                    from estructo.aplicacoes import soldas_do_modelo as sdm
+                    r.metalicas = sdm.com_os_perfis(projeto, edificio, portico, checar=checar)
                 except Cancelado:
                     raise
                 except Exception as erro:            # noqa: BLE001

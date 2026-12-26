@@ -175,7 +175,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2e IFC exportado do Advance Steel: perfis extrudados com cortes e aberturas, marca do campo `Reference`, e leitura em menos de um minuto (D-3974 a D-3976)
 - [x] AS.2f Edifício lido do IFC: pilar no nível em que nasce, com o apoio dele, viga inclinada com as duas alturas e nome dos pavimentos do arquivo (D-3977 e D-3978)
 - [ ] AS.2g Treliças, terças, U e cantoneiras do IFC no 3D do programa
-- [ ] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
+- [x] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
 - [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
 **H. Segunda entrega**

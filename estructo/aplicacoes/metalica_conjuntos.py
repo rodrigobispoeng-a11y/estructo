@@ -44,6 +44,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas_metalica import ACUMULADAS, COTA
 from estructo.desenho import folha as fl
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import DesenhoPlanta
@@ -279,6 +280,7 @@ class Vista:
         pts += [(x + t, y - 0.4 * z / 1000) if not self.em_pe else (x - 0.4 * z / 1000, y + t),
                 (x - t, y + 0.4 * z / 1000) if not self.em_pe else (x + 0.4 * z / 1000, y - t), self.p(s, m + z), self.p(s, w1 + fora)]
         f.prim(N_OCULTA, "Polilinha", pts)
+        self.oc.reta(pts[0], pts[-1])
 
     def _furos(self) -> None:
         """De frente, o círculo com o símbolo do diâmetro; de lado, as duas geratrizes e o eixo que atravessa a chapa."""
@@ -476,6 +478,20 @@ def _marcas(v: Vista, lados: bool) -> None:
         mv.chamada_livre(f, v.oc, [texto], alvo)
 
 
+def _dos_recortes(v: Vista, peca) -> None:
+    """MET.29g: as medidas de cada recorte da viga, uma vez as iguais: da ponta do perfil para dentro, a altura e o raio do canto."""
+    ditos = set()
+    meio = (peca.s0 + peca.s1) / 2
+    for a, b, v0, v1, raio in sorted(getattr(peca, "recortes", ()), key=lambda r: (r[0], -r[2])):
+        texto = f"{_mm(b - a)}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
+        if texto not in ditos:
+            ditos.add(texto)
+            dentro, para = (b, 1.0) if (a + b) / 2 < meio else (a, -1.0)
+            nivel, sobe = (v0, 1.0) if v1 > 0 else (v1, -1.0)
+            canto = arco(dentro, nivel, para, sobe, raio)
+            mv.chamada_livre(v.f, v.oc, ["RECORTE", texto], v.p(*canto[len(canto) // 2]), preferir=(-para, sobe))
+
+
 def _dos_perfis(v: Vista) -> None:
     """Na viga em ângulo vista de cima, o comprimento de cada perfil ao longo dele."""
     for c in v.d.perfis:
@@ -510,6 +526,9 @@ def _marca_do_corte(v: Vista, s: float, sentido: float, nome: str, w0: float, w1
         a, h = 4.5 * f.mm * sentido, fora * 3.0 * f.mm
         f.prim(N_CORTE, "Linha", [p(0, 0), p(0, h)])
         mv.seta_cheia(f, N_CORTE, p(0, h), p(a, h), 1.8)
+        v.oc.reta(p(0, 0), p(0, h))
+        (xa, ya), (xb, yb) = p(0, h - fora * f.mm), p(a, h + fora * 4.0 * f.mm)
+        v.oc.caixa(min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))
         f.texto(N_CORTE, nome, p(a / 2, h + fora * 2.2 * f.mm), altura_mm=sd.LETRA_CORTE_MM)
 
 
@@ -850,6 +869,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     for (v, qual), feitas in zip(vistas, faixas):
         desde = len(f.objetos)
         _marcas(v, qual == "alma")
+        if qual == "alma":
+            _dos_recortes(v, peca)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []

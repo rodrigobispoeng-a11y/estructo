@@ -31,6 +31,11 @@ def _casos_de(entrada: dict) -> tuple[dict, dict]:
     return entrada.get("casos", {}), gd.casos_da_outra(entrada)
 
 
+def _esforcos_de(entrada: dict) -> tuple[dict, dict, float]:
+    """E a compressão do tubo que recebe a chapa de nó (D-3522), que vem do pórtico com eles."""
+    return *_casos_de(entrada), entrada.get("uso_do_apoio", 0.0)
+
+
 class LigacaoVinculada(QObject):
     def __init__(self, controle, x: lgp.LigacaoDeProjeto) -> None:
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
@@ -51,7 +56,7 @@ class LigacaoVinculada(QObject):
         c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
+        for w in (c.viga, c.pilar, c.banzo, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
                   *((c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar) if x.no in lgp.DE_PORTICO else ())):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
@@ -94,6 +99,8 @@ class LigacaoVinculada(QObject):
         self.calc.nome.setText(self.x.nome)
         try:
             self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
+            if self.x.no == lgp.TRELICA:
+                self.calc.travar_barras(DO_PROJETO)
             self.ilegivel = ""
         except LigacaoInvalida as erro:
             self.ilegivel = str(erro)
@@ -107,12 +114,15 @@ class LigacaoVinculada(QObject):
 
     def _trocar_casos(self, digitados: bool = False) -> None:
         """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
-        if self._partida is None or not digitados and self._casos_da_tela() != _casos_de(self._partida):
+        if self._partida is None or not digitados and (*(self._casos_da_tela() or ()), self.calc.uso_do_apoio.value()) != _esforcos_de(self._partida):
             return
         self.calc.escrever_casos_dos_lados(*({k: tuple(v) for k, v in c.items()} for c in _casos_de(self.x.entrada)))
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
         casos, dela = self._casos_da_tela()
         self._partida["casos"] = casos
+        if self.calc._apoio_em_tubo():  # noqa: SLF001
+            self.calc.uso_do_apoio.setValue(self.x.entrada.get("uso_do_apoio", 0.0))
+            self._partida["uso_do_apoio"] = self.calc.uso_do_apoio.value()
         gd.por_a_outra(self._partida, dela, self.x.dois_detalhes)
         self.calc._entrada_mudou()  # noqa: SLF001
 
@@ -142,7 +152,7 @@ class LigacaoVinculada(QObject):
             return None
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
-            if _casos_de(e) != _casos_de(self.x.entrada):
+            if _esforcos_de(e) != _esforcos_de(self.x.entrada):
                 if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"]:      # só os da oposta: os desta ainda são de exemplo
                     y.origem = lgp.DIGITADOS
                 y.modelo = ""
@@ -299,7 +309,8 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else []),
+                                                               *([d[c] for c in ("perfil", "aco", "angulo", "vira", "atras")] for d in e.get("diagonais", ()))]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais
@@ -311,7 +322,7 @@ class LigacaoVinculada(QObject):
                     self.mensagem = "As vigas do pilar mudaram no projeto: os esforços são os de lá, e o detalhe continua como estava aqui."
                 except LigacaoInvalida:                     # um campo que não se lê: valem os do projeto
                     self._carregar()
-            elif _casos_de(atual.entrada) != _casos_de(antes):
+            elif _esforcos_de(atual.entrada) != _esforcos_de(antes):
                 self._trocar_casos()
 
     def perguntar(self) -> str:

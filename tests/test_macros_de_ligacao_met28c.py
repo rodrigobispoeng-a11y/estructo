@@ -165,7 +165,7 @@ def test_viga_inclinada_apoiada_em_viga(g):
     pontos = np.array([p.ponto(*q) for face in cs.faces_do_perfil(p) for q in face])
     assert pontos[:, 1].min() == pytest.approx(12.9, abs=0.1)
     locais = np.vstack(cs.faces_do_perfil(p))
-    assert locais[locais[:, 0] < r[1] - 1.0][:, 2].max() <= r[2] + 0.1
+    assert locais[locais[:, 0] < r[1] - 10.0 - 1.0][:, 2].max() <= r[2] + 0.1
 
 
 def test_viga_no_apoio_inclinado_recorta_pela_altura_dele_ali(g):
@@ -261,8 +261,8 @@ def test_o_peso_da_trelica_desconta_o_pedaco_cortado(tesoura):
     ao_corte = float(np.subtract(c[1], d.inicio) @ eixo)
     fica = max(ao_corte, d.comprimento - ao_corte)                                  # o lado que não vai para o nó
     assert 0.02 < d.comprimento - fica < 0.6
-    # encostada na chapa, a ponta anda 23 mm para o lado: 1216,14 mm no eixo viram √(1216,14² + 23²) = 1216,36, e a ponta oblíqua soma menos de 0,5
-    assert fica < t.comprimento_da(d) < math.hypot(fica, 0.0232) + 0.0005
+    # encostada na chapa, a barra anda 23 mm para o lado inteira, sem entortar (MET.29h): o comprimento de corte é o medido no eixo
+    assert t.comprimento_da(d) == pytest.approx(fica, abs=1e-6)
     das_chapas = sum(q.chapa.peso for q in t.chapas)
     massa = pf.perfil(d.perfil).massa
     assert t.peso == pytest.approx(g.antes.peso - massa * (d.comprimento - fica) + das_chapas, abs=0.005)

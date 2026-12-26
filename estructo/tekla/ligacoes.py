@@ -80,7 +80,7 @@ def recortes(envio) -> None:
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         v = _altura(d, u)
-        for p, q, v0, v1 in x.recortes:
+        for p, q, v0, v1, _raio in x.recortes:             # no Tekla o canto ainda vai vivo
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
             s = sorted(float((k - a) @ u) for k in (p, q))
             meio = a + (s[0] + s[1]) / 2 * u

@@ -116,12 +116,12 @@ def test_lugares_do_galpao(g):
 
 
 def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
-    """A viga na alma do pilar e a viga em viga entraram na MET.29d; o U e a viga que não cabe continuam fora."""
+    """A viga na alma do pilar e a viga em viga entraram na MET.29d, e o U, na MET.29i; o Ue e a viga que não cabe continuam fora."""
     g = galpao(girado=False)
-    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil='U 6" × 12,20'),
+    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="Ue 150 × 60 × 20 × 2,00"),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I ou H" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H ou U" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):

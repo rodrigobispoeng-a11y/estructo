@@ -233,10 +233,10 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.calcular()
 
     # --- montagem ----------------------------------------------------------------------------------------------------
-    def _perfis(self, atual: str) -> QComboBox:
+    def _perfis(self, atual: str, forma: str = "I") -> QComboBox:
         c = QComboBox()
         c.setMaxVisibleItems(18)
-        c.addItems(_nomes_dos_perfis("I"))
+        c.addItems(_nomes_dos_perfis(forma))
         c.setCurrentText(atual)
         return c
 
@@ -252,7 +252,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.tipo = QComboBox()
         for chave, rotulo in lt.TIPOS.items():
             self.tipo.addItem(rotulo, chave)
-        self.viga, self.pilar = self._perfis("W 310 × 38,7"), self._perfis("W 250 × 73,0")
+        self.viga, self.pilar = self._perfis("W 310 × 38,7", VIGA_I_OU_T), self._perfis("W 250 × 73,0")
         self.aco_viga, self.aco_pilar, self.aco_chapa = self._acos(), self._acos(), self._acos()
         self.banzo = QComboBox()
         for forma, (rotulo, _) in BANZOS.items():
@@ -1731,8 +1731,11 @@ def _peso(c: lig.Conferencia) -> float:
     return -1.0 if c.disposicao and c.ok else c.aproveitamento
 
 
+VIGA_I_OU_T = "I ou T"
+
+
 def _nomes_dos_perfis(forma: str) -> list[str]:
-    familias = {"I": (pf.W_HP, *pf.SOLDADO.values()), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}[forma]
+    familias = {"I": (i := (pf.W_HP, *pf.SOLDADO.values(), pf.I_MONO)), VIGA_I_OU_T: (*i, pf.T_LAMINADO, pf.T_SOLDADO), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}[forma]
     return [p.nome for p in pf.oferecidos(familias)]
 
 

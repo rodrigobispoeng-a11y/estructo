@@ -343,7 +343,7 @@ def _vista(f: _Folha, c: fb.Conjunto, projetar) -> None:
             s, w = projetar((x.s, x.u, x.v))                       # de perfil: a linha de centro atravessa a chapa furada
             p = pf.perfil(c.perfil)
             borda = p.h / 2 if normal == "u" else p.tw / 2
-            t = p.tf if normal == "u" else p.tw
+            t = pf.mesa_do_lado(p, x.v)[1] if normal == "u" else p.tw
             lados = [math.copysign(borda, w if normal == "u" else 1.0)] if normal == "u" else [0.0]
             for lado in lados:
                 f.reta(N_FURO, (s, lado - 1.6 * t), (s, lado + 1.6 * t))

@@ -54,7 +54,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
-                   **{f: "metalicas_perfil_soldado" for f in pf.SOLDADO.values()}}
+                   **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -503,7 +503,7 @@ class _Pior(dict):
 
 @lru_cache(maxsize=20000)
 def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima: bool = True) -> ba.Resistencia:
-    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira."""
+    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira, o T e o I de mesas diferentes."""
     return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_, comprime_em_cima=em_cima)
 
 
@@ -541,11 +541,11 @@ def _exigir(r):
     return r
 
 
-def _cb(x, m, a, b) -> float:
+def _cb(s: SecaoAco, x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
+    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m[dentro]))), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -618,14 +618,15 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         pior.por(MY, mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", r_my.passos)
     razao_x = np.zeros_like(n)
     if tem_mx:
+        um_eixo = s.forma in ("2L", "T") or bool(s.mesas)                         # a resistência muda com o lado comprimido
         for a, b in p.trechos:
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
-                aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
+            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if um_eixo else (True,)):
+                aqui = dentro & ((mx[c] < 0) == em_cima) if um_eixo else dentro          # My positivo traciona em cima
                 pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b), em_cima)
+                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(s, x, mx[c], a, b), em_cima)
                 razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
                     k = int(np.where(aqui, mxa[c], -1.0).argmax())

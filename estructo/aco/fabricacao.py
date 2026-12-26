@@ -408,7 +408,20 @@ def _p(nome: str):
 def _raio(nome: str) -> float:
     """mm, da mesa ao começo da parte plana da alma."""
     p = _p(nome)
-    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO) else lg.perna_minima(p.tw)
+    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO, pf.T_LAMINADO) else lg.perna_minima(p.tw)
+
+
+def niveis_das_mesas(p) -> tuple[float, ...]:
+    """mm, do meio da altura ao meio de cada mesa, a de cima primeiro; no T, só ela."""
+    (_, ts), (_, ti) = pf.mesas_do_i(p)
+    return (p.h / 2 - ts / 2, -p.h / 2 + ti / 2)[:2 if ti else 1]
+
+
+def entre_as_mesas(p) -> tuple[float, float]:
+    """mm, do meio da altura: a face de dentro da mesa de baixo e a da de cima. Com mesas iguais, a chapa fica em milímetros inteiros."""
+    (_, ts), (_, ti) = pf.mesas_do_i(p)
+    folga = (p.h - ts - ti - math.floor(p.h - ts - ti)) / 2
+    return -p.h / 2 + ti + folga, p.h / 2 - ts - folga
 
 
 def _aco_do_perfil(edificio, criterios, nome: str) -> str:
@@ -712,7 +725,7 @@ class _Montador:
         k = p.tf + _raio(viga.perfil)
         alto, baixo = p.h / 2 - max(em_cima, k), -p.h / 2 + max(embaixo, k)
         n, passo, borda = linhas_de_parafusos(alto - baixo, r.passo, r.borda, r.d)
-        if not n or p.forma not in ("I", "U", "Ue"):
+        if not n or p.forma not in ("I", "T", "U", "Ue"):
             self.sem_ligacao.append(viga.nome)
             return fora + r.folga
         if n == 1:
@@ -743,7 +756,8 @@ class _Montador:
             return False
         largura = 5.0 * math.ceil(max(p.b, p.tw + 2 * r.d + 2 * r.borda + 20) / 5.0 - 1e-9)
         # na mesa do pilar a chapa pode sobrar dos lados: quem manda é a furação; na alma, ela entra entre as mesas
-        cabe = min(w.b, largura) if onde == "mesa" else w.h - 2 * (w.tf + _raio(pilar[1]))
+        estreita = min(b for b, _t in pf.mesas_do_i(w))               # a chapa pode chegar por qualquer das duas mesas
+        cabe = min(estreita, largura) if onde == "mesa" else w.h - 2 * (w.tf + _raio(pilar[1]))
         if onde == "alma" and largura > cabe + 0.5:
             largura = 5.0 * math.floor(p.b / 5.0 + 1e-9)
         gabarito = 5.0 * math.floor((largura - 2 * lg.borda_minima(r.d)) / 5.0 + 1e-9)
@@ -762,7 +776,7 @@ class _Montador:
         g.dono.receber(g, (0.0, r.t_topo, -largura / 2, largura / 2, -meia, meia), furos, prefixo=DE_TOPO, aco=r.aco_chapas)
         novos = apoio.receber(g, None, furos)
         if onde == "mesa":
-            self._enrijecer(apoio, pilar[1], [apoio.local(g.mundo(0, 0, y))[0] for y in (p.h / 2 - p.tf / 2, -p.h / 2 + p.tf / 2)], p.tf, self.lances[pilar[0]][-1][1] - apoio.origem[2])
+            self._enrijecer(apoio, pilar[1], [apoio.local(g.mundo(0, 0, y))[0] for y in niveis_das_mesas(p)], p.tf, self.lances[pilar[0]][-1][1] - apoio.origem[2])
         self._registrar(TOPO, onde, viga, g, pilar[0], pilar[1], len(furos), r.t_topo + (w.tf if onde == "mesa" else w.tw),
                         (0.0, lg.perna_minima(min(r.t_topo, p.tf))), passante=onde == "alma" and not novos)
         return True
@@ -783,13 +797,13 @@ class _Montador:
         """Um par na altura de cada mesa da viga, sem passar da ponta do pilar."""
         w = _p(perfil)
         t = next((c for c in CHAPAS_COMERCIAIS if c >= tf - 0.4), CHAPAS_COMERCIAIS[-1])
-        largura, meia = math.floor((w.b - w.tw) / 2), math.floor(w.h - 2 * w.tf) / 2
+        largura, (baixo, cima) = math.floor((min(b for b, _t in pf.mesas_do_i(w)) - w.tw) / 2), entre_as_mesas(w)
         for s in (min(s, topo - t / 2) for s in niveis):
             if any(x.prefixo == ENRIJECEDOR and abs((x.caixa[0] + x.caixa[1]) / 2 - s) < 40 for x in apoio.partes):
                 continue                                         # já há um da viga do outro lado, à mesma altura
             for lado in (-1, 1):
                 u = sorted((lado * w.tw / 2, lado * (w.tw / 2 + largura)))
-                apoio.partes.append(Parte(ENRIJECEDOR, (s - t / 2, s + t / 2, *u, -meia, meia), (), self.r.aco_chapas,
+                apoio.partes.append(Parte(ENRIJECEDOR, (s - t / 2, s + t / 2, *u, baixo, cima), (), self.r.aco_chapas,
                                           (1, 2) if lado < 0 else (0, 3)))
 
     def _registrar(self, tipo: str, onde: str, viga, g: _Quadro, apoio_id, perfil_apoio, n: int, pega: float, pernas,
@@ -869,7 +883,7 @@ class _Montador:
     def _emenda(self, q: _Quadro, s: float, de: str, para: str) -> None:
         r, a, b = self.r, _p(de), _p(para)
         larg, alt = max(a.b, b.b), max(a.h, b.h) + 30
-        g = 5.0 * math.floor((min(a.b, b.b) - 2 * lg.borda_minima(r.d)) / 5.0)
+        g = 5.0 * math.floor((min(x for p in (a, b) for x, t in pf.mesas_do_i(p) if t) - 2 * lg.borda_minima(r.d)) / 5.0)
         v = 5.0 * math.floor((min(a.h - 2 * a.tf, b.h - 2 * b.tf) / 2 - r.borda) / 5.0)
         furos = tuple(Furo("s", s, lado * g / 2, w * v, r.furo) for w in (-1, 1) for lado in (-1, 1))
         for x0 in (s - r.t_topo, s):

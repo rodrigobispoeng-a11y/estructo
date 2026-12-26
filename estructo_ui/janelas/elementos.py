@@ -62,7 +62,7 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
         return ()
     familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
     return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.familias(*familias, de_barra=em_barra)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f, *(n for n in nomes if ba.familia_de(n) == f)))),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))

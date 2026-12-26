@@ -268,10 +268,16 @@ class _Leitura:
                 self.fora["barras redondas de concreto deitadas"] += 1
             else:
                 self.vigas.append(p)
-        elif p.tipo == "Viga" or (not p.tipo and abs(a[2] - b[2]) < 0.01 and abs(self._altura_do_aco(p, a, b)[2]) > 0.999):
+        elif not self._de_cabeca_para_baixo(p, a, b) and (
+                p.tipo == "Viga" or (not p.tipo and abs(a[2] - b[2]) < 0.01 and abs(self._altura_do_aco(p, a, b)[2]) > 0.999)):
             self.vigas.append(p)
         else:
             self.barras.append(p)
+
+    def _de_cabeca_para_baixo(self, p: Peca, a, b) -> bool:
+        """O T ou o I de mesas diferentes com a mesa de cima para baixo: a viga do Estructo não gira, a barra sim."""
+        from estructo.modelo.perfis_metalicos import perfil
+        return p.secao[0] == "Aço" and ((q := perfil(p.secao[1])).forma == "T" or bool(q.mesas)) and self._altura_do_aco(p, a, b)[2] < 0
 
     def _abas_trocadas(self, p: Peca) -> None:
         """O pilar do Estructo sempre sobe. Lançado de cima para baixo no Tekla, a cantoneira de abas desiguais fica espelhada, o que giro nenhum

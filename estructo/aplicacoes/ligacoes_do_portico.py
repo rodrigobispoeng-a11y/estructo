@@ -143,12 +143,14 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     na_mesa = all(gl._extensao(x.w, x, x.X)[1] <= 1.0 for x in es)  # noqa: SLF001
     if not all(x.em_pe for x in es):
         motivo = "apoio em outra viga ou barra"
-    elif not _de_i(viga):
-        motivo = f"{viga}: a calculadora só tem viga de perfil I ou H"
+    elif not _de_i(viga) and pf.perfil(viga).forma != "T":
+        motivo = f"{viga}: a calculadora só tem viga de perfil I, H ou T"
     elif not _de_i(apoio):
         motivo = f"pilar {apoio}: a calculadora só tem pilar I ou H"
     elif not na_mesa:
         motivo = "chega à alma do pilar"
+    elif pf.perfil(apoio).mesas and any(float(x.X @ x.w.R[:, 2]) < 0 for x in es):
+        motivo = f"chega à mesa de baixo do pilar {apoio}: a calculadora liga na de cima. Vire o pilar ou cadastre o perfil com as mesas trocadas"
     elif any(abs(x.tan) > TORTA for x in es):
         motivo = "chega inclinada ao pilar"
     else:

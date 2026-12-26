@@ -228,7 +228,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         barra = QToolBar("Perfil")
         barra.setMovable(False)
         padrao = ba.PADRAO["modelagem.viga"]
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], ba.familia_de(padrao)),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.familias(de_barra=True)], ba.familia_de(padrao)),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao), padrao)], padrao),
                        "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
                        "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
@@ -865,7 +865,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         perfil = obj.lances[0].perfil if tipo == "Pilar" and obj.lances else getattr(obj, "perfil", "")
         if perfil:
             familia = ba.familia_de(perfil)
-            self.campos["familia"].definir_valor(familia)
+            self.campos["familia"].trocar_opcoes([(f, f) for f in ba.familias(familia, de_barra=True)], familia)
             self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia, perfil)], perfil)
         if tipo == "BarraMetalica":
             self.campos["funcao"].definir_valor(obj.funcao)

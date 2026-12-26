@@ -10,6 +10,8 @@ Como cada família é calculada (D-3043):
 - U laminado: a mesa é inclinada de fábrica e a chapa de espessura constante daria até 25 % a mais de inércia no eixo fraco;
   valem a área, ix, iy e wy publicados. A torção e o empenamento seguem a chapa constante, a favor da segurança.
 - U e Ue dobrados: linha média com os cantos arredondados (raio interno igual à espessura).
+- I de mesas diferentes: três chapas, com o centro de cisalhamento na proporção das inércias das mesas. T soldado: duas chapas. T laminado: o
+  contorno com os raios. A torção do T laminado leva o encontro da alma com a mesa, como nos W.
 - Tubos quadrados e retangulares: cantos com raio externo 2t e interno t.
 """
 from __future__ import annotations
@@ -275,7 +277,14 @@ def de_perfil(p: Perfil) -> SecaoAco:
     if p.forma == "2L":
         folga = p.folga / 1000
         return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
-    if p.forma == "I":
+    if p.forma == "I" and p.mesas:
+        (bs, ts), (bi, ti) = ((b / 1000, t / 1000) for b, t in p.mesas)
+        s = secao_i(h, bs, tw, ts, b_inf=bi, tf_inf=ti)
+    elif p.forma == "T":
+        s = secao_t(h, b, tw, tf)
+        if p.raio:
+            s = _t_com_raio(p, s)
+    elif p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":
         s = secao_tubo_retangular(h, b, tw)
@@ -291,7 +300,7 @@ def de_perfil(p: Perfil) -> SecaoAco:
         s = _u_laminado(p.nome, secao_u(h, b, tw, tf))
     if area:
         s = replace(s, area=area)
-    return replace(s, nome=p.nome, soldado=p.familia in pf.SOLDADO.values())
+    return replace(s, nome=p.nome, soldado=p.familia in pf.SOLDADOS)
 
 
 def _u_laminado(nome: str, s: SecaoAco) -> SecaoAco:
@@ -329,6 +338,17 @@ def _l_desigual(p: Perfil, s: SecaoAco) -> SecaoAco:
     xg, yg = xg + s.b / 2, yg + s.h / 2                                 # o contorno tem a origem no centro da caixa
     return replace(s, ix=ix, iy=iy, ixy=ixy, i2=principais(ix, iy, ixy)[1], wx=ix / max(yg, s.h - yg), wy=iy / max(xg, s.b - xg),
                    zx=s.zx * ix / s.ix, zy=s.zy * iy / s.iy, xg=xg, yg=yg, x0=s.tw / 2 - xg, y0=s.tw / 2 - yg)
+
+
+def _t_com_raio(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.2c: o T laminado, que não tem tabela de fábrica, sai do contorno com os raios. `raio` fica na seção: a alma dele conta inteira
+    (NBR 8800:2024, 5.1.2.2)."""
+    pontos, raio = pf.contorno(p), p.raio / 1000
+    area, ix, iy, _xg, yg = do_contorno(pontos)
+    yg += s.h / 2                                                       # o contorno tem a origem no centro da caixa
+    return replace(s, raio=raio, area=area, ix=ix, iy=iy, i2=min(ix, iy), wx=ix / max(yg, s.h - yg), wy=2 * iy / s.b,
+                   zx=_plastico_do_contorno([(y, -x) for x, y in pontos]), zy=_plastico_do_contorno(pontos), yg=yg, y0=s.h - s.tf / 2 - yg,
+                   j=_mesa(s.b, s.tf) + (s.h - s.tf) * s.tw ** 3 / 3 + _encontro_t(s.tw, s.tf, raio))
 
 
 def _u_europeu(p: Perfil, s: SecaoAco) -> SecaoAco:

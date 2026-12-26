@@ -33,7 +33,10 @@ ENCONTRO = 0.03                  # mm entre os vértices de duas faces no mesmo 
 FACETA = math.radians(23.0)      # o arco desenhado em lados gira menos que isto em cada um; o polígono de até 15 lados sai como polígono
 CANTO = math.radians(20.0)       # giro a partir do qual o vértice reentrante é um canto
 NA_PAREDE = 1.5                  # mm: o furo é da parede em que está
-CODIGO = {"I": "I", "U": "U", "Ue": "C", "L": "L", "TR": "M", "TC": "RO"}
+# o T com a mesa em cima, na face «o»; o I de mesas diferentes vai como perfil especial, porque o cabeçalho só tem uma mesa (D-3575)
+CODIGO = {"I": "I", "T": "T", "U": "U", "Ue": "C", "L": "L", "TR": "M", "TC": "RO"}
+
+ESPECIAL = "SO"
 
 
 class SemNC(ValueError):
@@ -243,7 +246,10 @@ def _paredes(p: pf.Perfil, secao) -> list[_Parede]:
     def alma(face: str, y: float, k: int) -> _Parede:
         return _Parede(face, 2, *_faixas(secao, 2, y)[k], face == "v")
     if p.forma == "I":
-        return [alma("v", h / 2, 0), mesa("o", 0.1 * b, -1), mesa("u", 0.1 * b, 0)]
+        z = b / 2 - 0.4 * min(larg for larg, _t in pf.mesas_do_i(p))
+        return [alma("v", h / 2, 0), mesa("o", z, -1), mesa("u", z, 0)]
+    if p.forma == "T":
+        return [alma("v", h / 2, 0), mesa("o", 0.1 * b, -1)]
     if p.forma == "U":
         return [alma("v", h / 2, 0), mesa("o", 0.8 * b, -1), mesa("u", 0.8 * b, 0)]
     if p.forma == "L":
@@ -421,6 +427,8 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     corpo = [[a @ R - origem for a in f] for f in corpo]
     comprimento = max(float(f[0][:, 0].max()) for f in corpo)
     p = PecaCNC(marca, aco, nome, CODIGO[q.forma], comprimento, _medidas(q), q.massa, _perimetro(q))
+    if q.mesas:
+        p.codigo = ESPECIAL
     paredes = _paredes(q, secao)
     _assentar(corpo, paredes, q)
     from shapely.ops import unary_union
@@ -429,9 +437,11 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     angulos = {}
     for w in paredes:
         # (x, y) para as almas e (x, z) para as mesas
-        largura = q.h if w.eixo == 2 else q.b
+        largura = q.h if w.eixo == 2 else pf.mesa_do_lado(q, 1 if w.face == "o" else -1)[0] if q.mesas else q.b
         niveis = _niveis(np.concatenate([f[0][:, w.eixo] for f in corpo]), w.a, w.b)
-        cortes = [_na_largura(cortar(corpo, w.eixo, v), secao, w.eixo, v, largura) for v in niveis]
+        cortes = [cortar(corpo, w.eixo, v) for v in niveis]
+        if not q.mesas:                              # nas mesas diferentes a borda de cada uma é a dela, e as chapas não têm canto arredondado
+            cortes = [_na_largura(g, secao, w.eixo, v, largura) for g, v in zip(cortes, niveis)]
         alturas = [v - w.a for v in niveis]
         if not w.alto:
             cortes, alturas = cortes[::-1], [w.b - v for v in reversed(niveis)]
@@ -448,7 +458,7 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
         # ao longo da peça a borda é a do perfil: sem chanfro
         _da_face(p, w.face, junto, redondos, RAIO_DO_CANTO, lambda a, b, m=medir: m(a, b) if abs(a[1] - b[1]) > 1.0 else (0.0, 0.0))
         angulos[w.face] = [_angulo_da_ponta(_poligonos(junto), largura, f) for f in (False, True)]
-    alma, mesa = angulos.get("v" if q.forma != "Ue" else "h", [0.0, 0.0]), angulos.get("u", [0.0, 0.0])
+    alma, mesa = angulos.get("v" if q.forma != "Ue" else "h", [0.0, 0.0]), angulos.get("u") or angulos.get("o", [0.0, 0.0])
     p.angulos = (*alma, *mesa)
     if len(usados) < len(livres):
         avisos.append("furo fora do esquadro ou fora das faces do perfil, que não vai no arquivo")
@@ -469,7 +479,7 @@ def _na_parede(c, d, onde, w: _Parede, irmas) -> bool:
 def _medidas(q: pf.Perfil) -> tuple:
     if q.forma == "Ue":
         return q.h, q.b, q.enrijecedor, q.tw, 0.0
-    if q.familia == pf.W_HP:
+    if q.familia in (pf.W_HP, pf.T_LAMINADO):
         from estructo.aco.secoes import secao
         return q.h, q.b, q.tf, q.tw, round(1000.0 * secao(q.nome).raio, 2)
     return q.h, q.b, q.tf, q.tw, 0.0

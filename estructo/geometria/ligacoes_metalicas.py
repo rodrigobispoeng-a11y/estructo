@@ -380,7 +380,9 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         em_cima = embaixo = 0.0
         if na_alma and not e.em_pe:
             em_cima, embaixo = _recortes_na_viga(e, p, w)
-        contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, w.b if e.em_pe and not na_alma and w.forma != "TC" else math.inf,
+        # a mesa do pilar em que a chapa encosta
+        ligada = pf.mesa_do_lado(w, float(e.X @ e.w.R[:, 2]))[0]
+        contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, ligada if e.em_pe and not na_alma and w.forma != "TC" else math.inf,
                                          _raio(e.w.nome) if w.forma == "I" and e.em_pe and not na_alma else 0.0,
                                          w.tw if w.forma == "I" and e.em_pe and not na_alma else 0.0)
         t, z = v["espessura"], v["espessura"] * e.tan
@@ -426,15 +428,15 @@ def _ja_furado(obra: _Obra, f: Feito, lugares, direcao) -> bool:
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float) -> None:
     """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar."""
-    from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
+    from estructo.aco.fabricacao import CHAPAS_COMERCIAIS, entre_as_mesas, niveis_das_mesas
     t = v["t_enrijecedor"] or next((c for c in CHAPAS_COMERCIAIS if c >= p.tf - 0.4), CHAPAS_COMERCIAIS[-1])
     f.auto["t_enrijecedor"] = t
     a, u, h = e.w.R[:, 0], e.w.R[:, 1], e.w.R[:, 2]
-    largura, meia = math.floor((w.b - w.tw) / 2), math.floor(w.h - 2 * w.tf) / 2
+    largura, (baixo, cima) = math.floor((min(b for b, _t in pf.mesas_do_i(w)) - w.tw) / 2), entre_as_mesas(w)
     minhas = set(obra.x.criadas.values())
     outras = [c for c in (*obra.e.chapas_metalicas, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
     feitas = []
-    for nome, nivel in (("C", p.h / 2 - p.tf / 2), ("B", -p.h / 2 + p.tf / 2)):
+    for nome, nivel in zip("CB", niveis_das_mesas(p)):
         ponto = e.p(0.0, 0.0, nivel / e.cos)
         sa = float((ponto - e.w.origem) @ a)
         topo = max(x.s1 for x in obra.de[apoio]) if a[2] > 0 else math.inf
@@ -444,7 +446,7 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
             continue                                     # já há o da viga do outro lado, à mesma altura
         for letra, lado in (("1", 1.0), ("2", -1.0)):
             c = 20.0
-            f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, -meia, meia, c, (0, 3)), t, v["aco"])
+            f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, baixo, cima, c, (0, 3)), t, v["aco"])
             feitas.append(f"EN{nome}{letra}{s}")
     if feitas:
         f.soldar(f"SE{s}", apoio, feitas, {**v, "perna": None}, lados=ps.CONTORNO)
@@ -488,8 +490,8 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     d, furo = _d(v)
     for k, e in enumerate(_encontros(obra, viga, apoio)):
         s, p, w = _numero(k), pf.perfil(e.q.nome), pf.perfil(e.w.nome)
-        if p.forma not in ("I", "U", "Ue"):
-            raise LigacaoInvalida(f"{obra.nome(viga)}: a chapa simples pede um perfil com alma (I, U ou Ue)")
+        if p.forma not in ("I", "T", "U", "Ue"):
+            raise LigacaoInvalida(f"{obra.nome(viga)}: a chapa simples pede um perfil com alma (I, T, U ou Ue)")
         x1 = max(0.0, _extensao(e.w, e, e.X)[1])
         aba = x1 if x1 > 1.0 else 0.0
         fora = aba if e.em_pe else 0.0                         # no pilar a viga para antes das mesas; na viga, as dela se recortam
@@ -506,7 +508,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         ate = f.auto["recorte_comprimento"] if ate is None else ate
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
-        alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
+        alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, 0.0 if p.forma == "T" else kk)
         borda = v["borda"] if v["borda"] is not None else _borda(d)
         padrao = lm.passos(v["passos"], 1)[0] if v["passos"] and ";" not in v["passos"] and "*" not in v["passos"] else 75.0
         altura = v["altura"]
@@ -552,7 +554,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         # as chapas encostam na alma; no perfil U, «de um lado» é pelas costas dele
         a, b = _alma(e.q)
         lados = {lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,), lm.DOIS_LADOS: (1, -1)}[v["lado"]]
-        if p.forma != "I":
+        if p.forma not in ("I", "T"):
             lados = tuple(-x for x in lados)
         chapas, t = [], v["espessura"]
         for i, lado in enumerate(lados):
@@ -692,7 +694,8 @@ def _talas(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida("as talas pedem perfis I ou H; nos outros use a emenda com chapa de topo")
         if abs(p.h - p2.h) > 3.0 or abs(p.tw - p2.tw) > 3.0:
             raise LigacaoInvalida("os dois perfis têm alturas diferentes: use a emenda com chapa de topo")
-        r, b = max(_raio(m.a.nome), _raio(m.b.nome)), min(p.b, p2.b)
+        espessuras = [max(t for _b, t in ts) for ts in zip(pf.mesas_do_i(p), pf.mesas_do_i(p2))]
+        r, b = max(_raio(m.a.nome), _raio(m.b.nome)), min(b for q in (p, p2) for b, _t in pf.mesas_do_i(q))
 
         def ao_longo(n):
             xs = [folga / 2 + borda + j * passo for j in range(n)]
@@ -711,14 +714,14 @@ def _talas(obra: _Obra, v: dict, f: Feito) -> None:
             furos = [(x, y, furo) for x in xs for y in (-gabarito / 2, gabarito / 2)]
             _conferir_furos(f, contorno, furos, d)
             dentro = _abaixo((b - p.tw) / 2 - r, 1.0)
-            for nome, lado in (("C", 1.0), ("B", -1.0)):
+            for nome, lado, tf in zip("CB", (1.0, -1.0), espessuras):
                 f.chapa(f"TM{nome}{s}", m.p(0, 0, lado * (h + t / 2)), m.X, m.Y, contorno, t, v["aco"])
                 if v["internas"]:
                     if dentro < 2 * minima - 0.5 or gabarito / 2 - minima < b / 2 - dentro - 0.5:
                         raise LigacaoInvalida("as talas por dentro não cabem entre a alma e a ponta da mesa")
                     for letra, y in (("1", 1.0), ("2", -1.0)):
                         ys = sorted((y * b / 2, y * (b / 2 - dentro)))
-                        f.chapa(f"TI{nome}{letra}{s}", m.p(0, 0, lado * (h - max(p.tf, p2.tf) - t / 2)), m.X, m.Y, _retangulo(-meia, meia, *ys), t, v["aco"])
+                        f.chapa(f"TI{nome}{letra}{s}", m.p(0, 0, lado * (h - tf - t / 2)), m.X, m.Y, _retangulo(-meia, meia, *ys), t, v["aco"])
                 f.parafusar(f"PM{nome}{s}", [m.p(x, y, lado * (h + t)) for x, y, _o in furos], -lado * m.Z, v)
             if f.vista is None:
                 f.vista = Vista(contorno, furos, [_retangulo(x0, x1, -b / 2, b / 2) for x0, x1 in ((-meia - 60, -folga / 2), (folga / 2, meia + 60))],
@@ -1078,14 +1081,17 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
                 raise LigacaoInvalida("o enrijecedor pede perfil I ou U")
             a, b = _alma(q)
             us = [u for u, _v in _secao_mm(q)]
-            cabe = p.h - 2 * p.tf
+            (_bs, ts), (_bi, ti) = pf.mesas_do_i(p)
+            cabe, centro = p.h - ts - ti, (ti - ts) / 2
             altura = v["altura"] or math.floor(cabe)
             if altura > cabe + 0.5:
                 raise LigacaoInvalida(f"entre as mesas cabem {cabe:.0f} mm de enrijecedor")
-            topo = altura / 2 if v["altura"] is None else cabe / 2
+            topo = centro + (altura / 2 if v["altura"] is None else cabe / 2)
             lados = {lm.DOIS_LADOS: (1, -1), lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,)}[v["lado"]] if p.forma == "I" else (1,)
             for lado in lados:
                 aba = (max(us) - b) if lado > 0 else (a - min(us))
+                if p.mesas:                                  # não passa da mesa mais estreita
+                    aba = (min(larg for larg, _t in p.mesas) - p.tw) / 2
                 largura = v["largura"] or math.floor(aba)
                 f.auto.update(largura=float(math.floor(aba)), altura=float(math.floor(cabe)))
                 chave = f"EN{j + 1}{'A' if lado > 0 else 'B'}{_numero(k)}"

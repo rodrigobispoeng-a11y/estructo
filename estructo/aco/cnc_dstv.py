@@ -63,7 +63,7 @@ class PecaCNC:
     marca: str
     aco: str
     perfil: str
-    codigo: str                                      # I, U, C, L, M (tubo retangular), RO (tubo redondo) ou B (chapa)
+    codigo: str                                      # I, T, U, C, L, M (tubo retangular), SO (especial), RO (tubo redondo) ou B (chapa)
     comprimento: float
     medidas: tuple[float, float, float, float, float]         # altura, largura da mesa, t da mesa, t da alma e raio
     massa: float                                     # kg/m; da chapa, kg/m²

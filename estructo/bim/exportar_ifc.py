@@ -451,8 +451,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
 
 
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
-    """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o U como
-    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
+    """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o de mesas
+    diferentes como IfcAsymmetricIShapeProfileDef, o T como IfcTShapeProfileDef e o U como IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
     chave = "perfil:" + nome
     if chave not in materiais:
         from estructo.modelo.perfis_metalicos import U_LAMINADO, catalogo, contornos, inclinacao_da_mesa, raios
@@ -461,7 +461,14 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
         p = catalogo().get(nome)
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
         r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
-        if p is not None and p.forma == "I":
+        if p is not None and p.mesas:
+            (bs, ts), (bi, ti) = ((b / 1000.0, t / 1000.0) for b, t in p.mesas)
+            secao = f.create_entity("IfcAsymmetricIShapeProfileDef", ProfileType="AREA", ProfileName=nome, BottomFlangeWidth=bi, OverallDepth=medidas[0],
+                                    WebThickness=medidas[2], BottomFlangeThickness=ti, TopFlangeWidth=bs, TopFlangeThickness=ts)
+        elif p is not None and p.forma == "T":
+            secao = f.create_entity("IfcTShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0], FlangeWidth=medidas[1],
+                                    WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
+        elif p is not None and p.forma == "I":
             secao = f.create_entity("IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=medidas[1],
                                     OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
         elif p is not None and p.familia == U_LAMINADO:

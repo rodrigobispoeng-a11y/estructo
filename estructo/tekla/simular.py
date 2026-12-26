@@ -8,14 +8,14 @@ import re
 
 from estructo.tekla.marca import _normal
 
-CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "D": "RU", "": "B"}
+CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "T": "T", "D": "RU", "": "B"}
 
 
 def _secao(perfil):
     prefixo = re.match(r"[A-Z]*", perfil).group(0)
     n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", perfil)]
     codigo = CODIGO[prefixo]
-    h, b = {"HI": lambda: (n[0], n[3]), "CC": lambda: (n[0], n[3]), "PD": lambda: (n[0], n[0]), "D": lambda: (n[0], n[0])}.get(
+    h, b = {"HI": lambda: (n[0], max(n[3::2])), "T": lambda: (n[0], n[3]), "CC": lambda: (n[0], n[3]), "PD": lambda: (n[0], n[0]), "D": lambda: (n[0], n[0])}.get(
         prefixo, lambda: (n[0], n[1] if len(n) > 1 else 0.0))()
     return codigo, h, b
 

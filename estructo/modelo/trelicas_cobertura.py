@@ -329,12 +329,12 @@ def _perfis(medidas) -> tuple[pf.Perfil, dict[str, pf.Perfil], float]:
     if faltam:
         raise ValueError(f"faltam os perfis {', '.join(faltam)}")
     banzo = pf.perfil(medidas["perfil_banzo"])
-    if banzo.forma == "L":
+    if banzo.forma in ("L", "T"):
         raise ValueError("o banzo é um perfil U, Ue, W ou HP")
     livre = banzo.h - 2 * (banzo.enrijecedor or banzo.tf)
     alma = {k: pf.perfil(medidas[f"perfil_{k}"]) for k in ("diagonal", "montante", "extremo")}
     for posicao, p in alma.items():
-        if p.forma == "I":
+        if p.forma in ("I", "T"):
             raise ValueError(f"{posicao}: use cantoneira, U ou Ue")
         if 2 * p.b > livre + TOL:
             raise ValueError(f"{posicao}: o par de {p.nome} ocupa {2 * p.b:.0f} mm e o banzo só tem {livre:.0f} mm livres "

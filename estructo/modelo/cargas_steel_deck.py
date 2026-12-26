@@ -218,7 +218,7 @@ def _das_bordas(edificio, faces, falhas: list) -> list[CargaDeApoio]:
     for c in edificio.conjuntos_metalicos:
         if c.tipo == cj.VAZAR and bv.tem(c.parametros) and len(c.pontos) == 4:
             nomes = [n for _r, n, _p in ap.cantos(c) if (c.id, n) not in por_vao]
-            falhas += [(c.id, f"{', '.join(nomes)} não vale mais.{bv.fora_da_conta(c.parametros)}")] if nomes else []
+            falhas += [(c.id, f"{', '.join(nomes)} não vale mais.{bv.fora_da_conta(c.parametros, nomes)}")] if nomes else []
     return saida
 
 

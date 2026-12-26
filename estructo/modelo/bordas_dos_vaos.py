@@ -280,9 +280,9 @@ def _pecas(edificio, x, onde: str) -> list:
     return saida
 
 
-def fora_da_conta(v: dict) -> str:
-    """O que se perde na abertura que não vale mais."""
-    return " A parede ou o guarda-corpo da borda dela também não entra na análise." if tem(v) else ""
+def fora_da_conta(v: dict, nomes) -> str:
+    """O que se perde nos vãos que não valem mais em área nenhuma."""
+    return f" A parede ou o guarda-corpo da borda de {', '.join(nomes)} também não entra na análise." if nomes and tem(v) else ""
 
 
 def em_dobro(edificio, aberturas) -> list[str]:

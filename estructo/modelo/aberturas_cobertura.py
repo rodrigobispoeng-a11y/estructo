@@ -179,7 +179,7 @@ def sem_lugar(edificio) -> list[str]:
     """As aberturas que já não cabem onde foram lançadas, porque mudou a estrutura em volta."""
     falhas: dict[str, str] = {}
     achados = {x.id for x in do_edificio(edificio, falhas)}
-    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura." + bv.fora_da_conta(c.parametros)
+    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura." + bv.fora_da_conta(c.parametros, [c.nome])
             for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR and c.id not in achados]
 
 
@@ -204,7 +204,7 @@ def cargas_nas_tercas(edificio, falhas: list | None = None) -> list:
     macros = {c.id: c for c in edificio.conjuntos_metalicos}
     vaos = do_edificio(edificio)
     if falhas is not None:
-        falhas += [(c.id, f"{c.nome} não vale mais.{bv.fora_da_conta(c.parametros)}") for c in edificio.conjuntos_metalicos
+        falhas += [(c.id, f"{c.nome} não vale mais.{bv.fora_da_conta(c.parametros, [c.nome])}") for c in edificio.conjuntos_metalicos
                    if c.tipo == cj.ABRIR and bv.tem(c.parametros) and all(x.id != c.id for x in vaos)]
     for x in vaos:
         das_bordas, sem_peca = bv.na_cobertura(edificio, x)

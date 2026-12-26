@@ -393,6 +393,6 @@ def avisos(edificio) -> list[str]:
         faltam = [n for _r, n, _p in cantos(c) if n not in achados] if len(c.pontos) == 4 else [c.nome]
         if c.id in falhas or faltam:
             saida.append(f"{c.nome} não vale mais: {falhas.get(c.id, 'não há steel deck nem painel nesse lugar')}. O vão não é recortado na laje nem descontado da carga. "
-                         "Mude ou apague a abertura." + bv.fora_da_conta(c.parametros))
+                         "Mude ou apague a abertura." + bv.fora_da_conta(c.parametros, faltam))
     saida += [texto for _nomes, texto in entre_areas(areas)] + bv.em_dobro(edificio, aberturas)
     return list(dict.fromkeys(saida))

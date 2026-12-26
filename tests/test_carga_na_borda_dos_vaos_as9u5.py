@@ -191,6 +191,17 @@ def test_o_vao_que_deixou_de_valer_diz_que_a_parede_saiu():
         assert [i for i, texto in csd.do_edificio(obra)[1] if "também não entra na análise" in texto] == [macro.id]
 
 
+def test_o_vao_que_vale_numa_area_nao_diz_que_a_parede_saiu():
+    """Uma segunda área, de x = 0 a 3, corta o vão; na primeira ele vale, com os 8 m de parede."""
+    from tests.test_laje_steel_deck_as9f import _deck
+    _p, e, _c, _a = _piso(GRANDE, **VOLTA, parede_altura=1.0)
+    d = _deck(e, leva_carga=False)
+    d = next(x for x in e.conjuntos_metalicos if x.id == d.id)
+    d.pontos = [(min(x, 3.0), y, z) for x, y, z in d.pontos]
+    assert _soma(e) == pytest.approx((8 * 2.7, 0.0)) and any("não vale mais" in x for x in ap.avisos(e))
+    assert not any("também não entra na análise" in x for x in ap.avisos(e))
+
+
 def test_o_nome_do_parapeito_e_do_caixilho():
     b = bv.Borda("borda_baixo", "s0", cj.PAREDE, 3.4, 0.0, 1.0)
     assert [bv.descricao(b, {"parede": x})[0].split(" com ")[0] for x in ("Parapeito, bloco de concreto 19 cm", "Caixilho de ferro", BLOCO, cj.OUTRA_PAREDE)] \

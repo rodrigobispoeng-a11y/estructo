@@ -220,7 +220,8 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     else:
         r, metodo = _calcular_retangular(d, lance, esf), d.metodo
     try:
-        esb = esbeltez_do_lance(lance)
+        # PRE.10: com combinações em lances de outras medidas, o maior λ de cada direção
+        esb = tuple(max(x) for x in zip(*(esbeltez_do_lance(lance.da_combinacao(m)) for m in {e.do_lance for e in esf})))
     except (AttributeError, ValueError, ZeroDivisionError):
         esb = ()
     if d.forma == "retangular" and esb and max(esb) > LAMBDA_MAX_APROXIMADOS:         # D-3510: o que o lance esbelto usou

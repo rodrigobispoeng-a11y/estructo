@@ -115,6 +115,7 @@ class VistaMEF(QWidget):
         self._cursor: np.ndarray | None = None
         self._escritos: dict[str, tuple[np.ndarray, list[str]]] = {}      # todos os textos de cada camada
         self._saem_de: dict[str, np.ndarray] = {}             # por camada de textos fixos, o ponto de que cada um se afasta
+        self._ficaram: dict[str, list[int]] = {}              # por camada, quais dos escritos estão na tela, na ordem do ator
         self._arrumado: np.ndarray | None = None              # câmera da última escolha dos textos que cabem
         self._descanso = QTimer(self)
         self._descanso.setSingleShot(True)
@@ -184,7 +185,8 @@ class VistaMEF(QWidget):
             p, t = self._escritos[nome]
             x = (self.na_janela(p) / q).astype(int)
             alto = math.ceil(a.GetMapper().GetLabelTextProperty().GetFontSize() / q)
-            fica, p = [], p.copy()
+            self._ficaram[nome] = fica = []
+            p = p.copy()
             for k in sorted(range(len(t)), key=lambda k: -_grandeza(t[k])):
                 i, j = x[k, 1], x[k, 0]
                 if i < 0 or j < 0 or i >= mapa.shape[0] or j >= mapa.shape[1]:
@@ -281,6 +283,7 @@ class VistaMEF(QWidget):
         a.GetMapper().SetInputData(pd)
         a.SetVisibility(pd.GetNumberOfPoints() > 0)
         self._escritos[nome] = (np.asarray(p, float).reshape(-1, 3), list(t))
+        self._ficaram[nome] = []                              # até a próxima arrumação
         self._arrumado = None
         return a
 

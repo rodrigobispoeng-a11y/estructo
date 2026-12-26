@@ -112,3 +112,91 @@ def test_janela_liga_pinta_filtra_e_desliga(qtbot):
     assert not planta.legenda_mapa.mudou.isHidden()
     planta.botao_mapa.click()
     assert (pincel(viga), pincel(laje)) == antes and planta.legenda_mapa.isHidden() and not j.mapa_ligado
+
+
+# --- MET.25e: as soldas no 3D ---------------------------------------------------------------------------------------------
+def _solda(solda, peca, situacao, linhas=(((0.0, 0.0, 1.0), (0.0, 0.2, 1.0)),)):
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    return sm.SoldaVerificada(solda, ("principal", peca), situacao, linhas=linhas, perna=6.0)
+
+
+def test_mapa_das_soldas():
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    c = _contexto("p", "v")
+    c.resultado = NS(metalicas=NS(perfis=[], soldas=[_solda("s1", "a", sm.ATENDE), _solda("s1", "b", sm.NAO_ATENDE), _solda("s2", "a", sm.SEM_ESFORCO),
+                                                     _solda("s3", "a", sm.SEM_CONTA), _solda("s4", "a", sm.ATENDE, linhas=())]))
+    m = ma.montar(c)
+    notas = m.das_soldas()
+    assert {k: ma.classe(n, ma.SOLDAS) for k, n in notas.items()} == {
+        "s1:a": ma.PASSA, "s1:b": ma.ACIMA, "s2:a": ma.SEM_ESFORCO, "s3:a": rgp.SEM_DIMENSIONAMENTO}
+    assert not set(notas) & set(m.das_pecas(NS(instancias=list)))            # só no critério delas
+    assert {i: ma.classe(n, ma.SOLDAS) for i, n in m.pecas_soldadas().items()} == {
+        "principal": ma.ACIMA, "a": rgp.SEM_DIMENSIONAMENTO, "b": ma.ACIMA}
+    assert m.criterios()[-1][0] == ma.SOLDAS and ma.montar(_contexto("p", "v")).criterios() == ma.CRITERIOS
+    assert set(ma.cores(notas, ma.SOLDAS)) == set(notas) and set(ma.cores(notas, ma.SOLDAS, {ma.PASSA})) == set(notas) - {"s1:a"}
+
+
+def test_solido_da_solda_segue_os_cordoes():
+    from estructo.geometria.pecas_de_aco import solido_da_solda
+    e = NS(pavimentos=[NS(id="base", cota=0.0), NS(id="tipo", cota=3.0)])
+    s = solido_da_solda(e, "s:a", (((0.0, 0.0, 1.0), (0.0, 0.2, 1.0)), ((0.0, 0.0, 1.0), (0.0, 0.0, 1.3))), 6.0)
+    x0, y0, z0, x1, y1, z1 = s.caixa
+    assert (s.elemento_id, s.pavimento_id) == ("s:a", "tipo") and len(s.vertices) == 24
+    # duas barras de seis lados e 6 mm de raio: 200 mm na horizontal e 300 mm em pé
+    assert (z1, y1) == pytest.approx((1.3, 0.2)) and 0.005 < 1.0 - z0 <= 0.006 and 0.005 < x1 <= 0.006 and -0.006 <= x0 < -0.005 and y0 >= -0.006
+    assert solido_da_solda(e, "s:a", (), 6.0) is None
+
+
+def test_soldas_entram_na_cena_so_com_o_mapa_e_somem_com_a_peca():
+    from estructo.cena3d import RendererNulo
+    from estructo.geometria.pecas_de_aco import solido_da_solda
+    from tools.exemplo_3d import edificio_exemplo
+    e = edificio_exemplo()
+    cena = Cena3D(RendererNulo())
+    cena.carregar(e)
+    a, b, outra = sorted(cena.por_elemento)[:3]
+    s = solido_da_solda(e, "s:b", (((0.0, 0.0, 1.0), (0.0, 0.2, 1.0)),), 6.0)
+    escondidos = []
+    cena.renderer.definir_visibilidade = lambda fora, *_r: escondidos.append(fora)
+    verde = (0.0, 1.0, 0.0)
+    antes = set(cena.renderer.prismas)
+    cena.definir_mapa({a: verde, "s:b": verde}, {"s:b": (s, (a, b)), "s:c": (s, (a, outra))})      # a sem cor não entra
+    assert set(cena.renderer.prismas) - antes == {s.id} and cena.chave_escolhida("s:b") == b
+    cena.ocultar({outra})
+    assert "s:b" not in escondidos[-1]
+    cena.ocultar({b})
+    assert "s:b" in escondidos[-1]
+    cena.definir_mapa(None)
+    assert set(cena.renderer.prismas) == antes and not cena.soldas_do_mapa
+
+
+def test_criterio_soldas_na_janela(qtbot):
+    from PySide6.QtWidgets import QApplication
+
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    from tests.test_cortes_edicao import _janela
+    j, planta, e, pav = _janela(qtbot)
+    QApplication.processEvents()                            # a janela liga o botão da planta quando fica pronta
+    viga, pilar, outra = pav.vigas[0].id, e.pilares[0].id, pav.vigas[1].id
+
+    def processado(soldas):
+        resultado, c = object(), _contexto(pilar, viga)
+        c.resultado = NS(metalicas=NS(perfis=[], soldas=soldas))
+        j.resultado_global = (e.id, resultado, "", 0.0)
+        j._contexto_do_painel = (resultado, c, j._marca_do_calculo())
+    pincel = lambda i: planta.itens[i][0].brush().color().name()
+    linhas = (((0.0, 0.0, 1.0), (0.0, 0.2, 1.0)),)
+    processado([sm.SoldaVerificada("s", (pilar, viga), sm.NAO_ATENDE, linhas=linhas, perna=6.0)])
+    antes = pincel(outra)
+    planta.botao_mapa.click()
+    combo = planta.legenda_mapa.criterio
+    assert [combo.itemText(k) for k in range(combo.count())] == ["Aproveitamento", "Situação", "Soldas"]
+    j.escolher_criterio_do_mapa(ma.SOLDAS)
+    # a viga sai no vermelho mais escuro que a planta usa nela; a outra, sem solda, fica sem cor
+    assert planta.mapa(pav.id) == {viga: VERMELHO, pilar: VERMELHO} and pincel(viga) != pincel(outra) and combo.currentText() == "Soldas"
+    assert planta.legenda_mapa.linhas[ma.ACIMA][2].text() == "2"             # o pilar e a viga da solda
+    processado([])                                                           # sem soldas no processamento seguinte, volta ao aproveitamento
+    j.atualizar_mapa()
+    assert j.mapa_criterio == ma.APROVEITAMENTO and combo.count() == 2
+    planta.botao_mapa.click()
+    assert pincel(outra) == antes

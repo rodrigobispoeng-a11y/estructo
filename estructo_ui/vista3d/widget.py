@@ -677,10 +677,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.botao_mapa.setVisible(True)
         self._posicionar_barra_flutuante()
 
-    def definir_mapa(self, cores: dict | None) -> None:
-        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga."""
+    def definir_mapa(self, cores: dict | None, soldas: dict | None = None) -> None:
+        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga. `soldas`: MET.25e, as da cena."""
         if cores is not self.cena.mapa_cores:
-            self.cena.definir_mapa(cores)
+            self.cena.definir_mapa(cores, soldas)
             self.desenhar()
 
     def barra_expandida(self) -> bool:

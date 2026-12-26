@@ -15,7 +15,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from estructo.bim.solidos_ifc import Solidos, ligar_aneis, nome_da_secao
+from estructo.bim.solidos_ifc import Solidos, ligar_aneis, lugar_no_arquivo, nome_da_secao
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
@@ -80,7 +80,6 @@ class _Corpo:
 
 def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = None) -> list[_Corpo]:
     import ifcopenshell
-    import ifcopenshell.util.placement as up
     import ifcopenshell.util.unit as uu
     try:
         f = ifcopenshell.open(caminho)
@@ -106,7 +105,7 @@ def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = No
         for e in lista:
             if e.Representation is None:
                 continue
-            m = np.array(up.get_local_placement(e.ObjectPlacement), float)
+            m = lugar_no_arquivo(e.ObjectPlacement)
             m[:3, 3] *= escala
             faces = None if getattr(e, "HasOpenings", ()) else _faces_planas(e, escala)
             if faces is None:
@@ -144,11 +143,10 @@ def _com_acento(nome: str) -> str:
 
 def _niveis_do_arquivo(f, escala: float) -> list[tuple[str, float]]:
     """[(nome, cota em mm)] dos pavimentos do arquivo, de baixo para cima; o sem nome não entra."""
-    import ifcopenshell.util.placement as up
     saida = []
     for s in f.by_type("IfcBuildingStorey"):
         nome = _com_acento(" ".join((s.Name or "").split()))
-        z = up.get_local_placement(s.ObjectPlacement)[2, 3] if s.ObjectPlacement else s.Elevation
+        z = lugar_no_arquivo(s.ObjectPlacement)[2, 3] if s.ObjectPlacement else s.Elevation
         if nome and z is not None:
             saida.append((nome, float(z) * escala))
     return sorted(saida, key=lambda x: x[1])

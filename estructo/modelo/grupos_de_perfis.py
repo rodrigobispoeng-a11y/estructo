@@ -17,13 +17,15 @@ from estructo.modelo.elementos import sincronizar_perfil
 
 CAMPO = "grupo_perfil"
 # do pilar também o perfil dos lances de cada planta
+DA_POSICAO_DO_PERFIL = ("pos_plano", "pos_altura", "desloc_lateral", "desloc_altura")           # MET.32: as pontas são de cada peça
 COMUNS = {"Viga": ("perfil", "engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim"),
           "Pilar": ("vinculo", "base_articulada_portico"),
-          "BarraMetalica": ("perfil", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao")}
+          "BarraMetalica": ("perfil", "funcao", "angulo", *DA_POSICAO_DO_PERFIL, "articulada_inicio", "articulada_fim", "so_tracao")}
 
 # mudam sozinhas quando a peça gira, espelha, inverte o sentido, é dividida ou cortada (a ponta nova não é
 # articulada): com a posição mudada na mesma ação, não passam às que ficaram paradas
-DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo", "articulada_inicio", "articulada_fim"}
+DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo", *DA_POSICAO_DO_PERFIL, "articulada_inicio",
+              "articulada_fim"}
 
 
 def pecas(edificio):

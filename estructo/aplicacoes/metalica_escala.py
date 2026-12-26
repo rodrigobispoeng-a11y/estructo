@@ -14,10 +14,12 @@ from dataclasses import replace
 
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import ligacoes_verificadas as lv
 from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, TIPO
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
+from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
@@ -55,6 +57,12 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
     return saida
 
 
+def escolher(o, doc, nome: str) -> None:
+    """A escala escolhida de `doc`, para o desenho que sai agora com o nome `nome` (a marca pode ter mudado)."""
+    n = (doc.aplicacao or {}).get(ESCOLHIDA)
+    o.escalas = {nome: int(n)} if n else {}
+
+
 def marcar(docs, o, ligacoes, bases) -> None:
     """Grava a escolha nos desenhos feitos com ela."""
     tipicos = _tipicos(ligacoes, bases) if o.escalas else {}
@@ -81,7 +89,7 @@ def tem_escala(doc) -> bool:
     return doc.nome != QUADRO
 
 
-def na_escala(edificio, criterios, doc, n: int):
+def na_escala(edificio, criterios, doc, n: int, modelo: str = lv.SEM_CHAVE):
     """O documento novo, do modelo de agora, em 1:n; None se o modelo não dá esse desenho (a cópia de «Salvar como», o nó que saiu)."""
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.desenho.etapas_detalhamento import INTEIRA
@@ -97,7 +105,7 @@ def na_escala(edificio, criterios, doc, n: int):
         d.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != LUGAR} | {ESCOLHIDA: int(n)}
         e.documentos = [*(x for x in edificio.documentos if x.id != doc.id), d]          # por último: vale sobre as outras escolhas
         escolha = md.Escolha(desenhos=frozenset({_item(doc)}))
-    docs, _avisos = md.documentos(e, criterios, escolha)
+    docs, _avisos = md.documentos(e, criterios, escolha, modelo=modelo)
     novo = next((x for x in docs if (x.aplicacao.get("vista_id") == vista if vista else x.nome == doc.nome)), None)
     if novo is not None and INTEIRA in doc.aplicacao:
         novo.aplicacao[INTEIRA] = doc.aplicacao[INTEIRA]
@@ -120,11 +128,11 @@ def _da_vista_criada(edificio, doc, n: int) -> tuple:
     return cm.alterar(edificio, vista, escala=int(n)).alterados
 
 
-def editada(edificio, criterios, doc, campos: dict, pranchas=None) -> cm.Diferenca:
+def editada(edificio, criterios, doc, campos: dict, pranchas=None, modelo: str = lv.SEM_CHAVE) -> cm.Diferenca:
     """O desenho editado (ou a cópia) noutra escala, com a escolha guardada para quando ele for refeito. `campos`: os do documento."""
     n = int(campos.get("escala", doc.escala))
     mudou_escala = n != doc.escala                      # só outra escala é uma escolha: cotar ou marcar não prende o desenho na de agora
-    novo = na_escala(edificio, criterios, doc, n) if mudou_escala else doc
+    novo = na_escala(edificio, criterios, doc, n, modelo) if mudou_escala else doc
     dados = {k: v for k, v in campos.get("aplicacao", doc.aplicacao).items() if k not in (ESCOLHIDA, LUGAR)}
     if novo is not None:
         dados |= {k: novo.aplicacao[k] for k in (ESCOLHIDA, LUGAR) if k in novo.aplicacao}
@@ -182,22 +190,22 @@ def _vista_na_folha(edificio, v, doc, novo, criterios) -> cm.Diferenca:
     return fl.alterar_vista(edificio, v.id, escala=n, posicao=posicao(onde))
 
 
-def trocar(edificio, criterios, documento_id: str, n: int, pranchas=None) -> cm.Diferenca:
+def trocar(edificio, criterios, documento_id: str, n: int, pranchas=None, modelo: str = lv.SEM_CHAVE) -> cm.Diferenca:
     """A escala do desenho na folha. O que foi editado ou verificado mantém a edição: a peça muda de tamanho e os textos acompanham."""
     doc = next(d for d in edificio.documentos if d.id == documento_id)
-    if doc.verificacao == vf.GERADA and (feito := na_escala(edificio, criterios, doc, n)) is not None:
+    if doc.verificacao == vf.GERADA and (feito := na_escala(edificio, criterios, doc, n, modelo)) is not None:
         return diferenca(edificio, doc, feito, pranchas)
     novo = copy.deepcopy(doc)
     try:
         cd.aplicar(novo, com_a_edicao(novo, n))
     except cd.ComandoRecusado as recusa:
         raise cm.ComandoRecusado(str(recusa)) from recusa
-    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos}, pranchas)
+    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos, "aplicacao": novo.aplicacao}, pranchas, modelo)
 
 
 def com_a_edicao(doc, n: int) -> cd.DiferencaDocumento:
-    """O desenho editado em 1:n: `definir_escala`, com o número certo onde o desenho diz a escala dele."""
-    dif = cd.definir_escala(doc, n)
+    """O desenho editado em 1:n: `projecao_metalica.definir_escala`, com o número certo onde o desenho diz a escala dele."""
+    dif = pj.definir_escala(doc, n)
     velha, nova = int(doc.escala), round(float(n))
     movidos = {a.id: a for a in dif.alterados}
     for o in doc.objetos:

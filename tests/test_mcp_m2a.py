@@ -341,6 +341,7 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "numerar_pecas", "trocar_marca", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
                          "definir_lote_fase", "salvar_busca_de_aco", "apagar_busca_de_aco",      # idem, em test_listas_lotes_aco_as8
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
+                         "atribuir_regiao_de_montagem",  # pede edifício pré-moldado com regiões: em test_etapas_montagem_tela_pre9b
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
                          "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
@@ -365,6 +366,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis",
+                              "desagrupar_perfis", "atribuir_regiao_de_montagem",
                               "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
                               "numerar_pecas", "trocar_marca", "escolher_peca_principal",
                               "definir_lote_fase", "salvar_busca_de_aco", "apagar_busca_de_aco",

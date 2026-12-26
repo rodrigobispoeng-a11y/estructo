@@ -884,7 +884,11 @@ class Vista3DCampo(QWidget):
         lado = float(np.prod(np.ptp(c.pontos, axis=0)) / max(len(c.centros), 1)) ** (1 / 3)
         pts, lin = vtkPoints(), vtkCellArray()
         cores = []
-        for k in np.where(val > 0.15 * fim)[0]:
+        mostrar = val > 0.15 * fim
+        if self.opcoes["corte"] is not None:                    # só a parte que o corte deixa no sólido
+            eixo, pos = self.opcoes["corte"]
+            mostrar &= c.centros[:, 0 if eixo == "x" else 1] <= pos + 1e-9
+        for k in np.where(mostrar)[0]:
             meio = c.centros[k]
             dv = dirs[k] * lado * 0.35
             lin.InsertNextCell(2, [pts.InsertNextPoint(*(meio - dv)), pts.InsertNextPoint(*(meio + dv))])

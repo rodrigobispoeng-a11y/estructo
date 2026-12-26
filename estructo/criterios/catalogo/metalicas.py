@@ -87,6 +87,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _medida("barra_maxima", "maior barra sem emenda (mm)", 12000.0, 3000.0, 24000.0),
     _medida("emenda", "altura da emenda do pilar acima do piso (mm)", 500.0, 0.0, 1500.0),
     *(_prefixo(chave, quais, padrao) for chave, (quais, padrao) in PREFIXOS.items()),
+    # MET.22b (D-3400 e D-3401)
+    _escolha("no_trelica", "nós das tesouras e dos pilares treliçados", "Barras soldadas nos banzos",
+             ("Barras soldadas nos banzos", "Chapa de nó em todos os nós")),
+    _escolha("ponto_de_trabalho", "ponto de trabalho do contraventamento sob a viga", "Junto da viga, com a chapa menor",
+             ("Junto da viga, com a chapa menor", "No eixo da viga")),                       # MET.22b11 (D-3751)
+    _escolha("parafusos_contraventamento", "parafusos em cada ponta do contraventamento", "2", ("2", "3", "4", "5", "6")),
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

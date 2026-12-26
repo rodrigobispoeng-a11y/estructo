@@ -47,6 +47,7 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
+from estructo.aco import parede_do_tubo as pt
 from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import acos
 from estructo.aco.materiais import aco as buscar_aco
@@ -102,8 +103,16 @@ NOTA_TRELICA = ("Treliça (D-3057): cada barra tem força só no eixo dela, e as
                 "plano: sem esse travamento, a chapa com barra comprimida flamba antes do fator dado. A flambagem das barras não é conferida aqui.")
 NOTA_UMA_PECA = ("Barra de uma peça só (D-3235): a força corre no centro de gravidade dela, ao lado da chapa. A análise supõe que a barra não gira para fora do plano logo além "
                  "da chapa; a excentricidade no resto do comprimento é conferida no dimensionamento da barra.")
+NOTA_TUBO = ("Tubo rasgado (D-3520): a parede junto da solda, a seção rasgada com o Ct da norma e o rasgamento da chapa são conferidos pela NBR 8800; a malha dá as tensões, os "
+             "cordões e a flambagem. O tubo redondo entra na malha com 12 faces planas de mesma área, e o retangular, com os cantos vivos.")
+NOTA_APOIO_EM_TUBO = ("Banzo ou pilar em tubo (D-3522): a flexão da parede sob a chapa segue a EN 1993-1-8, com o γa1 da NBR 8800, que não traz estas ligações. A conta usa {uso} de "
+                      "compressão no tubo junto do nó. Chapa do outro lado do tubo no mesmo ponto não entra.")
+NOTA_U = ("Viga em perfil U (D-3521): a chapa fica nas costas dela e a força corre no centro de gravidade do perfil, fora da alma. {torcao}")
+NOTA_U_LIVRE = ("Sem travamento, essa excentricidade torce a ponta da viga, e a chapa e os parafusos resistem sozinhos. Se a laje, a telha ou as terças impedem a torção, marque "
+                "«Travada contra a torção».")
+NOTA_U_TRAVADA = "A viga foi dada como travada: a torção vai para a laje, a telha ou as terças, que têm de estar presas nela e não são conferidas aqui."
 NOTA_RECORTE = ("Viga em viga (D-3234): o cortante chega na face da alma da viga de apoio, que fica presa nas duas pontas do trecho. A torção e a flexão que ela leva no vão, e a "
-                "flambagem lateral da viga recortada, são conferidas no dimensionamento das barras. Na obra, arredonde os cantos do recorte.")
+                "flambagem lateral da viga recortada, são conferidas no dimensionamento das barras. Com raio zero, arredonde os cantos do recorte na fabricação.")
 NOTA_DOIS_LADOS = ("Vigas dos dois lados (D-3236): os esforços das duas têm de ser da mesma combinação, cada uma nos eixos dela. Momentos de sinais contrários somam no painel da "
                    "alma do pilar; confira também o caso em que só um lado está carregado.")
 NOTA_PORTICO = ("Pórtico (D-3350): os esforços são os da viga na chapa de ligação, nos eixos inclinados dela. A flambagem lateral da viga, com o travamento da mesa de baixo "
@@ -152,13 +161,18 @@ ABA_DO_GRUPO = {vl.PERFIS: vl.CHAPAS, vl.CHAVE: vl.CONCRETO}
 NENHUMA, REAL, AMPLIADA = "nenhuma", "real", "ampliada"
 ESFORCOS = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 RAIZ2 = math.sqrt(2)
-BANZOS = {"I": ("Perfil I, chapa soldada na mesa", "W 250 × 73,0"), "L": ("Duas cantoneiras, chapa parafusada", 'L 3" × 5/16"'),
-          "U": ("Dois perfis U, chapa parafusada", 'U 6" × 12,20')}               # forma: (rótulo, perfil de partida)
+VIGA_DE_PARTIDA = "W 310 × 38,7"
+BANZOS = {"I": ("Perfil I, chapa soldada nele", "W 250 × 73,0"), "L": ("Duas cantoneiras, chapa parafusada", 'L 3" × 5/16"'),
+          "U": ("Dois perfis U, chapa parafusada", 'U 6" × 12,20'), "TR": ("Tubo quadrado ou retangular, chapa soldada nele", "TQ 100 × 4,75"),
+          "TC": ("Tubo redondo, chapa soldada nele", "TC 114,30 × 6,30")}               # forma: (rótulo, perfil de partida)
+FACES_DO_TUBO = {lt.MESA: "Face da largura do tubo", lt.ALMA: "Face da altura do tubo"}
 IGUAL_A_VIGA = "O mesmo da barra dela"
 PERFIL_DE_APOIO = "W 410 × 60,0"                            # viga em viga, de partida
 PECAS = {"2 L": "Duas cantoneiras, uma de cada lado da chapa", "1 L": "Uma cantoneira só, na frente da chapa",
-         "2 U": "Dois perfis U, um de cada lado da chapa", "1 U": "Um perfil U só, na frente da chapa"}
-PERFIL_DA_BARRA = {"L": 'L 2.1/2" × 1/4"', "U": 'U 4" × 8,04'}
+         "2 U": "Dois perfis U, um de cada lado da chapa", "1 U": "Um perfil U só, na frente da chapa",
+         "1 TC": "Um tubo redondo, rasgado e soldado na chapa", "1 TR": "Um tubo quadrado ou retangular, rasgado e soldado na chapa, com a altura no plano dela",
+         "1 TR deitado": "Um tubo retangular, rasgado e soldado na chapa, com a altura perpendicular a ela"}
+PERFIL_DA_BARRA = {"L": 'L 2.1/2" × 1/4"', "U": 'U 4" × 8,04', "TC": "TC 73,00 × 3,75", "TR": "TQ 70 × 3,00"}
 DIAGONAIS = (("D1", 'L 2.1/2" × 1/4"', "45", "2"), ("D2", 'L 2.1/2" × 1/4"', "-45", "2"))      # barra, perfil, ângulo e parafusos de partida
 
 
@@ -209,8 +223,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._itens = {}
         self._notas: list[tuple[str, str]] = []
         self._casos_por_barra = False
+        self._abertas: dict[str, lt.Diagonal] = {}            # MET.29h: as barras da treliça como vieram do projeto, com o que a tabela não mostra
         self._perfil_da_forma = {f: perfil for f, (_, perfil) in BANZOS.items()} | {lt.VIGA: PERFIL_DE_APOIO}
-        self._forma_do_apoio = "I"
+        self._forma_do_apoio, self._vigas_em_u = "I", False
         self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
         self.pode_fechar = lambda: True                       # MET.29: a ligação do projeto pergunta pelo que não foi guardado
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
@@ -304,7 +319,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.tipo = QComboBox()
         for chave, rotulo in lt.TIPOS.items():
             self.tipo.addItem(rotulo, chave)
-        self.viga, self.pilar = self._perfis("W 310 × 38,7"), self._perfis("W 250 × 73,0")
+        self.viga, self.pilar = self._perfis(VIGA_DE_PARTIDA), self._perfis("W 250 × 73,0")
         self.aco_viga, self.aco_pilar, self.aco_chapa = self._acos(), self._acos(), self._acos()
         self.variavel_viga, self.variavel_pilar = QPushButton("Altura variável…"), QPushButton("Altura variável…")
         self.ponta_viga, self.ponta_pilar = QComboBox(), QComboBox()
@@ -327,7 +342,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.banzo = QComboBox()
         for forma, (rotulo, _) in BANZOS.items():
             self.banzo.addItem(rotulo, forma)
-        self.banzo.setToolTip("As duas cantoneiras ou os dois U ficam um de cada lado da chapa de nó")
+        self.banzo.setToolTip("As duas cantoneiras ou os dois U ficam um de cada lado da chapa de nó; no perfil I e no tubo ela é soldada na face")
+        self.uso_do_apoio = campo_numero(0, 100, 0, 0, "%")
+        self.uso_do_apoio.setToolTip("Maior tensão de compressão no tubo junto do nó, de N com M, em relação a fy/γa1. Ela diminui a resistência da parede; tração não conta")
 
         self.apoio = QComboBox()
         self.dois_lados = QCheckBox("Vigas dos dois lados do apoio")
@@ -336,6 +353,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.lado.addItem("Viga deste lado", False)
         self.lado.addItem("Viga do outro lado", True)
         self.lado.setToolTip("De qual das vigas são os campos abaixo; a árvore e o clique no 3D também trocam")
+        self.travada = QCheckBox("Travada contra a torção")
+        self.travada.setToolTip("Laje, telha ou terças presas na viga U impedem que ela torça. Desmarcado, a ligação resiste sozinha à excentricidade do perfil")
         self.rebaixo = campo_numero(-1000, 1000, 0, 0, "mm")
         self.rebaixo.setToolTip("Quanto o topo desta viga fica abaixo do topo da primeira; negativo quando fica acima. Muda os furos e os enrijecedores sugeridos")
         self.apoio.setToolTip("Onde a ligação encosta: na mesa do pilar, na alma dele, entre as mesas, ou na alma de outra viga")
@@ -455,7 +474,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.barras.setHorizontalHeaderLabels(["Barra", "Perfil", "Ângulo\n(°)", "Parafusos\npor fila", "Peças"])
         self.barras.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.barras.horizontalHeader().moveSection(4, 1)                                    # «Peças» ao lado do nome; os índices das colunas não mudam
-        for j, larg in ((2, 80), (3, 90), (4, 90)):                                        # sobra mais para o nome do perfil
+        for j, larg in ((2, 70), (3, 80), (4, 112)):                                        # sobra mais para o nome do perfil
             self.barras.horizontalHeader().setSectionResizeMode(j, QHeaderView.ResizeMode.Fixed)
             self.barras.setColumnWidth(j, larg)
         self.barras.verticalHeader().setVisible(False)
@@ -473,12 +492,17 @@ class CalculadoraLigacaoMetalica(QWidget):
         lb.addWidget(self.menos_barra)
         lb.addStretch(1)
         self.aco_barras = self._acos("ASTM A36")
-        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, na frente dela.")
+        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela. O tubo é rasgado e soldado, e vai em todas as barras do nó.")
         nota_barras.setWordWrap(True)
         nota_barras.setObjectName("textoSecundario")
-        self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125, 0)
+        self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)
         self.ponta.setToolTip("Do último furo à ponta da cantoneira e à borda da chapa")
+        self.passo_chapa = mm(0, 25, 0, 0)
+        self.passo_chapa.setSpecialValueText("exatas")
+        self.passo_chapa.setToolTip("Os cantos da chapa de nó, os rasgos e o começo das barras vão para a medida redonda, sempre para mais, e a conta usa a chapa já arredondada")
         self.no_x.setToolTip("Da face do pilar ou banzo ao ponto em que os eixos das barras se encontram, para dentro dele; «Sugerir medidas» põe esse ponto no eixo")
+        self.cobre = mm(40, 2000, 100, 0)
+        self.cobre.setToolTip("Quanto cada tubo entra na chapa, que é o comprimento dos quatro cordões dele")
         self.n_banzo = QSpinBox()
         self.n_banzo.setRange(2, 30)
         self.gabarito_banzo = mm(0, 400, 40, 0)
@@ -495,15 +519,15 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.secoes = {
             VIGA: secao_formulario("Viga", "I", (("Perfil", self.viga), (None, self.variavel_viga), ("Altura na ligação", self.ponta_viga), ("Comprimento", self.comprimento_viga),
                                                    ("Mesa reta", self.reta_viga), ("Outro lado da emenda", self.outro_lado), ("Variação da altura", self.abre_outro),
-                                                   ("Aço", self.aco_viga), ("Rebaixo do topo", self.rebaixo))),
+                                                   ("Aço", self.aco_viga), ("Rebaixo do topo", self.rebaixo), (None, self.travada))),
             PILAR: secao_formulario("Pilar", "I", (("Ligação na", self.apoio), ("Seção", self.banzo), ("Perfil", self.pilar), (None, self.variavel_pilar), ("Altura na ligação", self.ponta_pilar),
-                                                      ("Comprimento", self.comprimento_pilar), ("Mesa reta", self.reta_pilar), ("Aço", self.aco_pilar))),
+                                                      ("Comprimento", self.comprimento_pilar), ("Mesa reta", self.reta_pilar), ("Aço", self.aco_pilar), ("Compressão no tubo", self.uso_do_apoio))),
             BARRAS: secao_formulario("Barras da treliça", "╱", ((None, self.barras), (None, botoes_barra), ("Aço", self.aco_barras), (None, nota_barras))),
             ESFORCOS_ITEM: secao_formulario("Esforços", "↧", ((None, self.casos), (None, botoes), (None, nota))),
             CHAPA: secao_formulario("Chapa", "▭", (
                 ("Aço das chapas", self.aco_chapa), ("Espessura", self.t_chapa), ("Na direção da alma", self.placa_x), ("Na direção das mesas", self.placa_y), ("Sobra em cima", self.sobra_sup), ("Sobra embaixo", self.sobra_inf),
                 ("Sobra dos lados", self.sobra_lat), ("Altura", self.altura_chapa), ("Largura", self.largura_chapa), (None, self.solda_na_viga), (None, self.solda_no_apoio),
-                ("Meio da chapa", self.chapa_z), ("Nervura na sobra", self.nervura), ("Folga", self.folga), (None, self.dentro), ("Encontro dos eixos", self.no_x), ("Espessura das talas das mesas", self.t_tala))),
+                ("Meio da chapa", self.chapa_z), ("Nervura na sobra", self.nervura), ("Folga", self.folga), ("Tubo soldado na chapa", self.cobre), (None, self.dentro), ("Encontro dos eixos", self.no_x), ("Medidas múltiplas de", self.passo_chapa), ("Espessura das talas das mesas", self.t_tala))),
             RECORTE: secao_formulario("Recorte da viga", "⌐", (
                 ("Altura em cima", self.recorte_cima), ("Altura embaixo", self.recorte_baixo), ("Comprimento", self.recorte_comprimento),
                 ("Raio do canto", self.recorte_raio),
@@ -846,6 +870,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.resumo.setFixedHeight(5 * 32 + 44)
         self.chapas = _tabela("tabelaChapasLigacao", ("Chapa", "t (mm)", "fyd (MPa)", "Tensão", "Deformação", "Rasgamento", "Caso", "Situação"))
         self.parafusos = _tabela("tabelaParafusosLigacao", ("Parafuso", "Tração", "Corte", "Ut", "Uv", "Ut+v", "Uc", "Caso", "Situação"))
+        self.parafusos.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.parafusos.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)                       # caso de nome longo não encolhe o parafuso
         self.soldas = _tabela("tabelaSoldasLigacao", ("Cordão", "a (mm)", "Força", "Ângulo", "Uso", "Caso", "Situação"))
         self.chumbadores = _tabela("tabelaChumbadoresLigacao", ("Chumbador", "Tração", "Corte", "Ut", "Uv", "Caso", "Situação"))
         self.concreto = _tabela("tabelaConcretoLigacao", ("Peça", "Verificação", "Solicitante", "Resistente", "Uso", "Caso", "Situação"), larga=1)
@@ -987,7 +1013,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.n_banzo.valueChanged.connect(self._entrada_mudou)
         self.dois_lados.toggled.connect(self._ligar_dois_lados)
         self.lado.currentIndexChanged.connect(lambda *_: self.trocar_lado(self.lado.currentData()))
-        self.tipo.currentIndexChanged.connect(lambda *_: self._listar_apoios())
+        for w in (self.tipo, self.banzo):
+            w.currentIndexChanged.connect(lambda *_: self._listar_apoios())
         for w in (self.tipo, self.banzo, self.apoio):
             w.currentIndexChanged.connect(lambda *_: self._listar_perfis())
         for w in (self.tipo, self.banzo, self.apoio, self.viga, self.pilar):
@@ -1005,6 +1032,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         for w in (self.solda_na_viga, self.solda_no_apoio):
             w.toggled.connect(self._mostrar_campos_do_tipo)
             w.toggled.connect(self._entrada_mudou)
+        self.travada.toggled.connect(self._entrada_mudou)
         self.cortante.currentIndexChanged.connect(lambda *_: self._mostrar_chave())
         self.tipo_chumbador.currentIndexChanged.connect(lambda *_: self._trocar_chumbador())
         self.d_chumbador.currentIndexChanged.connect(lambda *_: self._parabolt_do_catalogo(True))
@@ -1020,11 +1048,20 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     # --- entrada -----------------------------------------------------------------------------------------------------
     def _banzo_parafusado(self) -> bool:
-        return self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() != "I"
+        return self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() in ("L", "U")
+
+    def _apoio_em_tubo(self) -> str:
+        """A forma do tubo que recebe a chapa de nó; vazio nos outros apoios."""
+        return self.banzo.currentData() if self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() in lt.TUBOS else ""
+
+    def _faces_iguais(self) -> bool:
+        """O tubo redondo ou quadrado: tanto faz a face em que a chapa chega."""
+        s = pf.catalogo().get(self.pilar.currentText())
+        return bool(self._apoio_em_tubo()) and s is not None and s.forma in lt.TUBOS and s.h == s.b
 
     def _apoio(self) -> str:
         """Mesa do pilar, alma do pilar ou alma de outra viga; só conta nos tipos que podem escolher."""
-        return self.apoio.currentData() if self.tipo.currentData() in lt.APOIOS_DO_TIPO and not self._banzo_parafusado() else lt.MESA
+        return self.apoio.currentData() if self.tipo.currentData() in lt.APOIOS_DO_TIPO and not self._banzo_parafusado() and not self._faces_iguais() else lt.MESA
 
     def _listar_apoios(self) -> None:
         """Os apoios que o tipo aceita; o de agora fica, quando serve."""
@@ -1032,13 +1069,31 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.apoio.blockSignals(True)
         self.apoio.clear()
         for chave in lt.APOIOS_DO_TIPO.get(self.tipo.currentData(), (lt.MESA,)):
-            self.apoio.addItem(lt.APOIOS[chave], chave)
+            self.apoio.addItem((FACES_DO_TUBO if self._apoio_em_tubo() == "TR" else lt.APOIOS)[chave], chave)
         self.apoio.setCurrentIndex(max(self.apoio.findData(antes), 0))
         self.apoio.blockSignals(False)
         self._listar_posicoes()
 
+    def _viga_em_u(self) -> bool:
+        return self.tipo.currentData() == lt.CHAPA_SIMPLES and pf.catalogo()[self.viga.currentText()].forma == "U"
+
+    def _listar_vigas(self) -> None:
+        """A viga em perfil U só entra na chapa simples."""
+        com_u, atual = self.tipo.currentData() == lt.CHAPA_SIMPLES, self.viga.currentText()
+        if com_u == self._vigas_em_u:
+            return
+        self._vigas_em_u = com_u
+        self.viga.blockSignals(True)
+        self.viga.clear()
+        self.viga.addItems([*_nomes_dos_perfis("I"), *(_nomes_dos_perfis("U") if com_u else ())])
+        self.viga.setCurrentText(atual if self.viga.findText(atual) >= 0 else VIGA_DE_PARTIDA)
+        self.viga.blockSignals(False)
+        if not com_u and self._la is not None and self._la.viga.secao.forma == "U":            # a do lado que não está nos campos
+            self._la = replace(self._la, viga=replace(self._la.viga, secao=secao(VIGA_DE_PARTIDA)), travada=False)
+
     def _listar_perfis(self) -> None:
         """Os perfis do pilar ou da viga de apoio ou, no nó de treliça, os da seção escolhida para o banzo. Cada um guarda o perfil dele para quando voltar."""
+        self._listar_vigas()
         forma = self.banzo.currentData() if self.tipo.currentData() == lt.TRELICA else "I"
         chave = lt.VIGA if self._apoio() == lt.VIGA else forma
         self._perfil_da_forma[self._forma_do_apoio] = self.pilar.currentText()
@@ -1057,7 +1112,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         return {"solda_na_viga": cant and self.solda_na_viga.isChecked(), "solda_no_apoio": cant and self.solda_no_apoio.isChecked()}
 
     def _tem_parafusos(self) -> bool:
-        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and not all(self._soldadas().values())
+        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and not self._com_tubos() and not all(self._soldadas().values())
 
     def _tem_soldas(self) -> bool:
         t = self.tipo.currentData()
@@ -1095,7 +1150,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._listar_misulas()
 
     def _mostrar_campos_do_tipo(self, *_args) -> None:
-        t, duplo = self.tipo.currentData(), self._banzo_parafusado()
+        t, duplo, tubos = self.tipo.currentData(), self._banzo_parafusado(), self._com_tubos()
         cant, base, trelica, apoio = t == lt.CANTONEIRAS, t == lt.BASE, t == lt.TRELICA, self._apoio()
         q, solda, chapa = self._e_portico(), self._solda_direta(), self.posicao_chapa.currentData()
         canto, m = t == lt.JOELHO and chapa == po.DIAGONAL, self.misula.currentData()
@@ -1113,15 +1168,16 @@ class CalculadoraLigacaoMetalica(QWidget):
             MISULA: {self.misula_lado: m != po.NENHUMA and chapa != po.HORIZONTAL, self.misula_perfil: m == po.CORTADA, self.misula_h: m != po.NENHUMA, self.misula_l: m != po.NENHUMA,
                      self.misula_b: m == po.SOLDADA, self.misula_tf: m == po.SOLDADA, self.misula_tw: m == po.SOLDADA, self.enrijecedor_viga: m != po.NENHUMA},
             ENRIJECEDORES: {self.diagonal: t == lt.JOELHO},
-            VIGA: {self.rebaixo: self._no_outro and apoio != lt.VIGA and not self.mesmo_detalhe, self.variavel_viga: t not in lt.SEM_ALTURA_VARIAVEL, self.ponta_viga: var, self.comprimento_viga: var,
+            VIGA: {self.rebaixo: self._no_outro and apoio != lt.VIGA and not self.mesmo_detalhe, self.travada: self._viga_em_u(), self.variavel_viga: t not in lt.SEM_ALTURA_VARIAVEL, self.ponta_viga: var, self.comprimento_viga: var,
                    self.reta_viga: var and not q, self.outro_lado: var and t in lt.EMENDAS, self.abre_outro: var and t in lt.EMENDAS and self.outro_lado.currentData() == OUTRA_ABERTURA},
-            CHAPA: {self.sobra_sup: topo, self.sobra_inf: topo, self.sobra_lat: topo, self.altura_chapa: alma or (trelica and not duplo), self.no_x: trelica,
-                    self.largura_chapa: cant or t == lt.CHAPA_SIMPLES, self.folga: alma or trelica, self.t_tala: talas, self.placa_x: base, self.placa_y: base, self.nervura: q and not solda,
+            CHAPA: {self.sobra_sup: topo, self.sobra_inf: topo, self.sobra_lat: topo, self.altura_chapa: alma or (trelica and not duplo), self.no_x: trelica, self.passo_chapa: trelica,
+                    self.largura_chapa: cant or t == lt.CHAPA_SIMPLES, self.folga: alma or trelica, self.cobre: tubos, self.t_tala: talas, self.placa_x: base, self.placa_y: base, self.nervura: q and not solda,
                     self.chapa_z: cant or t == lt.CHAPA_SIMPLES, self.dentro: t == lt.CHAPA_SIMPLES and apoio == lt.ALMA,
                     self.solda_na_viga: cant, self.solda_no_apoio: cant},
             PARAFUSOS: {self.alturas: not trelica, self.alturas_apoio: cant and not no_apoio, self.entre_furos: trelica, self.ponta: trelica, self.gabarito: topo or cant and not no_apoio, self.colunas: alma and not na_viga, self.mesa_colunas: talas, self.gabarito_mesa: talas,
                         self.n_banzo: duplo, self.gabarito_banzo: duplo},
-            PILAR: {self.variavel_pilar: t not in lt.SEM_ALTURA_VARIAVEL and not na_mesa, self.ponta_pilar: self.ponta_pilar.count() > 0, self.comprimento_pilar: self.ponta_pilar.count() > 0, self.reta_pilar: base and self.ponta_pilar.count() > 0, self.banzo: trelica, self.apoio: self.apoio.count() > 1 and not duplo},
+            PILAR: {self.variavel_pilar: t not in lt.SEM_ALTURA_VARIAVEL and not na_mesa, self.ponta_pilar: self.ponta_pilar.count() > 0, self.comprimento_pilar: self.ponta_pilar.count() > 0, self.reta_pilar: base and self.ponta_pilar.count() > 0, self.banzo: trelica, self.apoio: self.apoio.count() > 1 and not duplo and not self._faces_iguais(),
+                    self.uso_do_apoio: bool(self._apoio_em_tubo())},
             SOLDAS: {self.perna_mesa: q or t in (lt.TOPO, lt.SOLDADA, lt.EMENDA_TOPO, lt.BASE)}}
         for nome, campos in visiveis.items():
             form = self.secoes[nome].layout_conteudo.itemAt(0).layout()
@@ -1155,6 +1211,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
         self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not trelica)
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
+        self.ver_forcas.setVisible(not tubos)
         for g, sim in ((vl.PARAFUSOS, self._tem_parafusos()), (vl.SOLDAS, self._tem_soldas()), (vl.CHUMBADORES, base), (vl.CONCRETO, base)):
             self.abas.setTabVisible(self.abas.indexOf(self._tabelas[g]), sim)
         if self.qual == PRESSAO and not base:
@@ -1374,7 +1431,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
-        for w, sim in ((self.dentro, p.dentro), (self.solda_na_viga, p.solda_na_viga), (self.solda_no_apoio, p.solda_no_apoio)):
+        for w, sim in ((self.dentro, p.dentro), (self.travada, p.travada), (self.solda_na_viga, p.solda_na_viga), (self.solda_no_apoio, p.solda_no_apoio)):
             w.blockSignals(True)
             w.setChecked(sim)
             w.blockSignals(False)
@@ -1434,6 +1491,10 @@ class CalculadoraLigacaoMetalica(QWidget):
     def sugerir(self, manter: bool = True) -> None:
         """As medidas usuais para o tipo e os perfis escolhidos, nos campos. `manter`: o que se digitou na viga do outro lado."""
         t = self.tipo.currentData()
+        if not self._viga_em_u():                                   # o travamento é escolhido para cada viga U
+            self.travada.blockSignals(True)
+            self.travada.setChecked(False)
+            self.travada.blockSignals(False)
         if self._la is not None and t not in lt.DOS_DOIS_LADOS:                              # o tipo novo não recebe a outra viga
             self._la, self._casos_la, self._no_outro = None, [], False
             self._marcar_lado(False)
@@ -1479,7 +1540,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.chumbador_y.setText(_lista(sorted({y for _, y in p.furos.posicoes})))
             furos = lt.Furacao(self.diametro.currentData(), self.classe.currentText())          # os campos de parafuso ficam como estavam
         if p.tipo == lt.TRELICA:
-            for w, v in ((self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x), (self.n_banzo, p.n_banzo),
+            for w, v in ((self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x), (self.passo_chapa, p.passo_chapa), (self.cobre, p.cobre), (self.n_banzo, p.n_banzo),
                          (self.gabarito_banzo, p.gabarito_banzo or 0.0)):
                 w.setValue(v)
         self.diametro.setCurrentIndex(max(self.diametro.findData(furos.d), 0))
@@ -1511,9 +1572,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)
         _escolher(self.tipo, p.tipo)
+        if p.tipo == lt.TRELICA:
+            _escolher(self.banzo, p.pilar.secao.forma)
         self._listar_apoios()
         _escolher(self.apoio, p.apoio)
         self._listar_perfis()
+        if p.tipo == lt.TRELICA:
+            self._abrir_barras(p)
         pares = []
         for perfil, aco, b in ((self.viga, self.aco_viga, p.viga), (self.pilar, self.aco_pilar, p.pilar)):
             if b is not None:
@@ -1548,12 +1613,14 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.embutimento.setValue(p.embutimento)
             self.nrk_p.setValue(a.nrk_p)
             self.gama_inst.setValue(a.gama_inst)
-        for w, v in ((self.elemento, p.elemento), (self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x)):
+        for w, v in ((self.elemento, p.elemento), (self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x), (self.passo_chapa, p.passo_chapa), (self.cobre, p.cobre),
+                     (self.uso_do_apoio, p.uso_do_apoio)):
             w.setValue(v)
         self.limite.setValue(limite)
         self.vao.setValue(vao)
+        self._casos_por_barra, self.casos_de_exemplo = p.tipo == lt.TRELICA, exemplo
+        self._colunas_dos_casos()
         self.escrever_casos(p.casos)
-        self._casos_por_barra, self.casos_de_exemplo = False, exemplo
         self._preenchendo = False
         self._entrada_mudou()
 
@@ -1562,9 +1629,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         antes, self._preenchendo = self._preenchendo, True
         linha = self.casos.currentRow()
         self.casos.setRowCount(0)
+        colunas = "N" * (self.casos.columnCount() - 1) if self._casos_por_barra else ESFORCOS
         for nome, v in casos.items():
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
-                                       for e, x in zip(ESFORCOS, v)], v)
+                                       for e, x in zip(colunas, v)], v)
         if 0 <= linha < self.casos.rowCount():                                              # o caso à vista no 3D continua o mesmo
             self.casos.setCurrentCell(linha, 0)
         self._preenchendo = antes
@@ -1636,6 +1704,39 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.casos.blockSignals(False)
 
     # --- barras da treliça -------------------------------------------------------------------------------------------
+    def _abrir_barras(self, p: lt.Parametros) -> None:
+        self.barras.setRowCount(0)
+        self._abertas = {d.barra.nome: d for d in p.diagonais}
+        for d in p.diagonais:
+            deitado = " deitado" if d.vira and d.barra.secao.forma == "TR" else ""
+            self._escrever_barra(d.barra.nome, d.barra.secao.nome, f"{d.angulo:g}".replace(".", ","), str(d.n), f"{d.pecas} {d.barra.secao.forma}{deitado}")
+        if p.diagonais:
+            self.aco_barras.blockSignals(True)
+            self.aco_barras.setCurrentIndex(max(self.aco_barras.findData(p.diagonais[0].barra.aco.nome), 0))
+            self.aco_barras.blockSignals(False)
+
+    def travar_barras(self, dica: str) -> None:
+        """MET.29h: na ligação do projeto, da tabela só se muda a quantidade de parafusos."""
+        antes = self.barras.blockSignals(True)                # travar a célula conta como mudança, e a mudança sugere outras medidas
+        for i in range(self.barras.rowCount()):
+            for j in range(self.barras.columnCount()):
+                if j != 3:
+                    item = self.barras.item(i, j)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    item.setToolTip(dica)
+                    if w := self.barras.cellWidget(i, j):
+                        w.setEnabled(False)
+                        w.setToolTip(dica)
+        self.barras.blockSignals(antes)
+        for w in (self.mais_barra, self.menos_barra):
+            w.hide()
+        for w in (self.aco_barras, self.banzo, self.no_x):
+            w.setEnabled(False)
+            w.setToolTip(dica)
+
+    def _com_tubos(self) -> bool:
+        return self.tipo.currentData() == lt.TRELICA and any(_forma(self._texto(self.barras, i, 4)) in lt.TUBOS for i in range(self.barras.rowCount()))
+
     @staticmethod
     def _texto(t: QTableWidget, i: int, j: int) -> str:
         return t.item(i, j).text().strip() if t.item(i, j) else ""
@@ -1649,39 +1750,58 @@ class CalculadoraLigacaoMetalica(QWidget):
             if j in (2, 3):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.barras.setItem(i, j, item)
+        self._sem_parafusos(i)
         c, q = QComboBox(), QComboBox()
         c.setMaxVisibleItems(18)
-        c.addItems(_nomes_dos_perfis(pecas[-1]))
+        c.addItems(_nomes_dos_perfis(_forma(pecas)))
         c.setCurrentText(perfil)
         c.currentTextChanged.connect(lambda t, item=self.barras.item(i, 1): item.setText(t))
         for k, (texto, dica) in enumerate(PECAS.items()):
             q.addItem(texto)
             q.setItemData(k, dica, Qt.ItemDataRole.ToolTipRole)
         q.setCurrentText(pecas)
-        q.setToolTip("Quantas peças a barra tem e a forma delas: cantoneira (L) ou perfil U")
+        q.setToolTip("Quantas peças a barra tem e a forma delas: cantoneira (L), perfil U, tubo redondo (TC) ou retangular (TR)")
         q.currentTextChanged.connect(lambda t, item=self.barras.item(i, 4), perfis=c: self._trocar_pecas(t, item, perfis))
         self.barras.setCellWidget(i, 1, c)
         self.barras.setCellWidget(i, 4, q)
         self.barras.blockSignals(False)
 
+    def _sem_parafusos(self, i: int) -> None:
+        """A célula dos parafusos da barra `i`: a do tubo, que é soldado, fica com um traço."""
+        item, tubo = self.barras.item(i, 3), _forma(self._texto(self.barras, i, 4)) in lt.TUBOS
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable if tubo else item.flags() | Qt.ItemFlag.ItemIsEditable)
+        if tubo or not item.text().strip("—"):
+            item.setText("—" if tubo else "2")
+
     def _trocar_pecas(self, pecas: str, item: QTableWidgetItem, perfis: QComboBox) -> None:
-        """Da cantoneira para o U, ou o contrário, a lista de perfis é outra."""
-        if pecas[-1] != item.text()[-1]:
+        """De uma forma para outra, a lista de perfis muda. Tubo e barra parafusada não se misturam no nó: as outras acompanham."""
+        if (tubo := _forma(pecas) in lt.TUBOS) != (_forma(item.text()) in lt.TUBOS) and not self._preenchendo:
+            self._preenchendo = True
+            for i in range(self.barras.rowCount()):
+                if i != item.row() and (_forma(self._texto(self.barras, i, 4)) in lt.TUBOS) != tubo:
+                    self.barras.cellWidget(i, 4).setCurrentText(pecas)
+            self._preenchendo = False
+        if _forma(pecas) != _forma(item.text()):
             perfis.blockSignals(True)
             perfis.clear()
-            perfis.addItems(_nomes_dos_perfis(pecas[-1]))
-            perfis.setCurrentText(PERFIL_DA_BARRA[pecas[-1]])
+            perfis.addItems(_nomes_dos_perfis(_forma(pecas)))
+            perfis.setCurrentText(PERFIL_DA_BARRA[_forma(pecas)])
             perfis.blockSignals(False)
             self.barras.blockSignals(True)
             self.barras.item(item.row(), 1).setText(perfis.currentText())
             self.barras.blockSignals(False)
+        self.barras.blockSignals(True)
         item.setText(pecas)
+        self._sem_parafusos(item.row())
+        self.barras.blockSignals(False)
+        self._barras_mudaram(item)
 
     def _barras_mudaram(self, item: QTableWidgetItem | None = None) -> None:
         if self._preenchendo:
             return
         self._colunas_dos_casos()
         if item is None or item.column() in (1, 4):                                           # perfil novo: diâmetro, furos e chapa de novo
+            self._mostrar_campos_do_tipo()
             self.sugerir()
         else:
             self._enquadrar = True
@@ -1704,13 +1824,22 @@ class CalculadoraLigacaoMetalica(QWidget):
         a, r = buscar_aco(self.aco_barras.currentData()), []
         for i in range(self.barras.rowCount()):
             nome, perfil, ang, n, pecas = (self._texto(self.barras, i, j) for j in range(5))
+            tubo, antes = _forma(pecas) in lt.TUBOS, self._abertas.get(nome or f"D{i + 1}")
             try:
-                graus, quantos = un.ler_numero(ang), un.ler_numero(n)
+                graus, quantos = un.ler_numero(ang), (antes.n if antes else 2) if tubo else un.ler_numero(n)
                 if quantos != int(quantos):
                     raise ValueError
             except ValueError:
                 raise lm.LigacaoInvalida(f"barra {nome or i + 1}: o ângulo tem de ser um número, e os parafusos, um número inteiro") from None
-            r.append(lt.Diagonal(lt.Barra(nome or f"D{i + 1}", secao(perfil), lm.Aco(a.nome, a.fy, a.fu)), graus, int(quantos), pecas=int(pecas[0])))
+            d = lt.Diagonal(lt.Barra(nome or f"D{i + 1}", secao(perfil), lm.Aco(a.nome, a.fy, a.fu)), graus, int(quantos), pecas=int(pecas[0]))
+            if antes:
+                mesma = antes.barra.secao.nome == perfil and antes.pecas == d.pecas
+                d.vira, d.atras, d.gabarito = antes.vira, antes.atras and d.pecas == 1, antes.gabarito if mesma else None
+                if mesma and a.nome == next(iter(self._abertas.values())).barra.aco.nome:
+                    d.barra.aco = antes.barra.aco             # a tela tem um aço só para todas
+            if tubo or antes and antes.barra.secao.forma in lt.TUBOS:
+                d.vira = "deitado" in pecas
+            r.append(d)
         return r
 
     def tirar_caso(self) -> None:
@@ -1785,7 +1914,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         apoio, na_alma = self._apoio(), t in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS)
         recorte = lambda w: w.value() if apoio == lt.VIGA else 0.0  # noqa: E731
         return lt.Parametros(
-            portico=self._portico() if self._e_portico() else None, apoio=apoio, dentro=self._entra(), chapa_z=self.chapa_z.value() if na_alma else 0.0, desnivel=self._desnivel(),
+            portico=self._portico() if self._e_portico() else None, apoio=apoio, dentro=self._entra(), travada=self.travada.isChecked() and self._viga_em_u(), chapa_z=self.chapa_z.value() if na_alma else 0.0, desnivel=self._desnivel(),
             recorte_cima=recorte(self.recorte_cima), recorte_baixo=recorte(self.recorte_baixo), recorte_comprimento=recorte(self.recorte_comprimento),
             recorte_raio=recorte(self.recorte_raio), chanfro=self.chanfro.value(), tipo=t, viga=viga, pilar=pilar, aco_chapa=lm.Aco(a.nome, a.fy, a.fu), t_chapa=self.t_chapa.value(), sobra_sup=self.sobra_sup.value(),
             sobra_inf=self.sobra_inf.value(), sobra_lat=self.sobra_lat.value(), altura_chapa=self.altura_chapa.value(),
@@ -1796,7 +1925,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
             cortante=self.cortante.currentData(), ancoragem=ancoragem, cone_outro=self._cone_outro(), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
-            ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
+            ponta=self.ponta.value(), no_x=self.no_x.value(), passo_chapa=self.passo_chapa.value() if t == lt.TRELICA else 0.0, cobre=self.cobre.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
+            uso_do_apoio=self.uso_do_apoio.value() if self._apoio_em_tubo() else 0.0,
             distancia=self.do_no(self.posicao_chapa.currentData()).distancia if self.do_no is not None and self._e_portico() else None,
             **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))
 
@@ -1957,6 +2087,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             return "—"
         if unidade == "kN":
             return f"{un.formatar_numero(un.de_interna(v, 'forca', self.u_f), 2)} {self.u_f}"
+        if unidade == "kN·m":
+            return f"{un.formatar_numero(un.de_interna(v, 'momento', self.u_m), 2)} {self.u_m}"
         return f"{un.formatar_numero(v, 1 if unidade in ('mm', 'MPa', '°') else 2)} {unidade}".strip()
 
     def _mostrar(self, r: lm.Resultado) -> None:
@@ -2023,7 +2155,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         for k in self._linhas[vl.CHAPAS]:
             v = next((v for v in self._por_elemento[k] if v.conferencia.titulo == "Deformação da chapa"), self._por_elemento[k][0])
             ras = next((_pct(x.conferencia.aproveitamento) + ("" if x.caso == v.caso else f" ({x.caso})") for x in self._por_elemento[k]
-                        if x.conferencia.titulo == RASGAMENTO), "não solta" if k[1] in furadas else "")
+                        if x.conferencia.titulo in (RASGAMENTO, lm.RASGAMENTO)), "não solta" if k[1] in furadas else "")
             q = {p.simbolo: p.valor for p in v.conferencia.passos}
             linhas.append((k[1], self._valor(q["t"], "mm")[:-3], self._valor(q["fyd"], "MPa")[:-4], self._valor(q["σvM"], "MPa"),
                            self._valor(v.conferencia.sd, "%"), ras, v.caso, self._situacao(k)) if q else
@@ -2120,6 +2252,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             nome = t.item(i, 0).text()
             t.item(i, 0).setText(nome[:1].upper() + nome[1:])
             t.item(i, 0).setToolTip(t.item(i, 0).text())
+            item = t.item(i, t.columnCount() - 2)
+            item.setToolTip(item.text())
             item = t.item(i, t.columnCount() - 1)
             item.setForeground(bom if item.text().startswith("✓") else ruim)
         t.blockSignals(False)
@@ -2137,6 +2271,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         ras = max((v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == RASGAMENTO), default=0.0)
         if ras:
             linhas.append(("Rasgamento das chapas", f"{n(100 * ras, 1)} %", "100 %", "✓" if ras <= 1 else "✕"))
+        if parede := [v.conferencia for v in r.verificacoes if v.conferencia.titulo in (pt.FLEXAO, pt.PUNCAO, pt.ESBELTEZ, pt.MAIS_GROSSO, pt.PROPORCAO, pt.CHAPA_GROSSA)]:
+            uso = max(c.aproveitamento for c in parede if not c.disposicao)
+            linhas.append(("Parede do banzo ou pilar em tubo", f"{n(100 * uso, 1)} %" if uso < 10 else "> 999 %", "100 %", "✓" if all(c.ok for c in parede) else "✕"))
         for g in (vl.PARAFUSOS, vl.SOLDAS, vl.CHUMBADORES, vl.CONCRETO):
             ks = self._linhas[g]
             if ks:
@@ -2177,12 +2314,18 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append((ABA_RIGIDEZ, NOTA_RIGIDEZ))
         if self.tipo.currentData() == lt.TRELICA:
             notas.append(("", NOTA_TRELICA))
-            if any(self._texto(self.barras, i, 4).startswith("1") for i in range(self.barras.rowCount())):
+            if self._com_tubos():
+                notas.append(("", NOTA_TUBO))
+            elif any(self._texto(self.barras, i, 4).startswith("1") for i in range(self.barras.rowCount())):
                 notas.append(("", NOTA_UMA_PECA))
         if self._dois() and not self.mesmo_detalhe:              # na do projeto os esforços já vêm juntos do pórtico
             notas.append(("", NOTA_DOIS_LADOS))
+        if self._viga_em_u():
+            notas.append(("", NOTA_U.format(torcao=NOTA_U_TRAVADA if self.travada.isChecked() else NOTA_U_LIVRE)))
         if self._apoio() == lt.VIGA:
             notas.append(("", NOTA_RECORTE))
+        if self._apoio_em_tubo():
+            notas.append(("", NOTA_APOIO_EM_TUBO.format(uso=f"{self.uso_do_apoio.value():.0f} %")))
         t = self.tipo.currentData()
         if not self._e_portico() and (self.ponta_viga.count() and t not in lt.SEM_VIGA or self.ponta_pilar.count() and t in COM_PILAR):
             notas.append(("", NOTA_NA_BASE if t == lt.BASE else NOTA_FORA_DO_PORTICO))
@@ -2514,7 +2657,14 @@ def _peso(c: lig.Conferencia) -> float:
     return -1.0 if c.disposicao and c.ok else c.aproveitamento
 
 
+def _forma(pecas: str) -> str:
+    """De «2 L» ou «1 TR deitado», a forma do perfil."""
+    return pecas.split()[1] if " " in pecas else ""
+
+
 def _nomes_dos_perfis(forma: str) -> list[str]:
+    if forma in lt.TUBOS:
+        return [p.nome for p in pf.catalogo().values() if p.forma == forma]
     familias = {"I": (pf.W_HP, *pf.SOLDADO.values()), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}[forma]
     return [p.nome for p in pf.oferecidos(familias)]
 

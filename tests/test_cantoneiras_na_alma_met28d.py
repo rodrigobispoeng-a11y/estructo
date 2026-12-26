@@ -207,7 +207,7 @@ def test_importar_na_viga_com_o_recorte():
     x = dimensionada_no(g, lgp.VIGA, p, [na_v1(g)[0].pecas])
     assert not importar(g).fora and il.situacao(g.e, x := do_projeto(g, x.id)).nome == il.NO_3D
     v = macro(g, x).parametros
-    assert (v["recorte_cima"], v["recorte_baixo"], v["recorte_comprimento"]) == (p.recorte_cima, p.recorte_baixo, p.recorte_comprimento) == (20.0, 0.0, 90.0)
+    assert (v["recorte_cima"], v["recorte_baixo"], v["recorte_comprimento"], v["recorte_raio"]) == (p.recorte_cima, p.recorte_baixo, p.recorte_comprimento, p.recorte_raio) == (20.0, 0.0, 90.0, 10.0)
 
 
 def test_o_que_a_macro_nao_repete():

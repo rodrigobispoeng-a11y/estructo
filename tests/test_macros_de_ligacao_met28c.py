@@ -254,7 +254,7 @@ def test_o_peso_da_trelica_desconta_o_pedaco_cortado(tesoura):
     ao_corte = float(np.subtract(c[1], d.inicio) @ eixo)
     fica = max(ao_corte, d.comprimento - ao_corte)                                  # o lado que não vai para o nó
     assert 0.02 < d.comprimento - fica < 0.6
-    # encostada na chapa, a barra anda 23 mm para o lado inteira, sem entortar (MET.29h): a ponta dela é a do corte da macro, medida no eixo
+    # encostada na chapa, a barra anda 23 mm para o lado: a ponta dela é a do corte da macro, medida no eixo
     def pontas(x):
         [p] = x.cortadas[d.id]
         return sorted(float((np.array(p.ponto(s, 0.0, 0.0)) / 1000 - d.inicio) @ eixo) for s in (p.s0, p.s1))

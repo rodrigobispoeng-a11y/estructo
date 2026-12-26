@@ -1,5 +1,6 @@
-// Gera pelo Tekla aberto os arquivos NC das peças pedidas (BP.2e), uma pasta por peça, sem mudar o modelo.
-//   TeklaNC PASTA MODELO_NC GUID [GUID...]
+// Gera pelo Tekla aberto os arquivos NC das peças pedidas (BP.2e), uma pasta por peça, sem mudar o modelo. Espera que se
+// numere o modelo no Tekla, porque ele só exporta com a numeração em dia.
+//   TeklaNC MODELO SEGUNDOS PASTA MODELO_NC GUID [GUID...]
 using System;
 using System.IO;
 using System.Text;
@@ -25,15 +26,21 @@ static class TeklaNC
     static int Gerar(string[] a)
     {
         Model m = new Model();
-        if (!m.GetConnectionStatus() || !m.GetInfo().ModelName.StartsWith("EST-")) { Console.Error.WriteLine("Abra um modelo EST-."); return 2; }
-        for (int k = 2; k < a.Length; k++)
+        if (!m.GetConnectionStatus() || m.GetInfo().ModelName != a[0]) { Console.Error.WriteLine("Abra o modelo " + a[0] + "."); return 2; }
+        DateTime fim = DateTime.Now.AddSeconds(int.Parse(a[1]));
+        while (!Operation.IsNumberingUpToDateAll())
         {
-            string pasta = Path.Combine(a[0], (k - 1).ToString()) + Path.DirectorySeparatorChar;
+            if (DateTime.Now > fim) { Console.Error.WriteLine("O modelo não foi numerado a tempo."); return 3; }
+            System.Threading.Thread.Sleep(2000);
+        }
+        if (m.GetInfo().ModelName != a[0]) { Console.Error.WriteLine("O modelo aberto mudou."); return 2; }
+        for (int k = 4; k < a.Length; k++)
+        {
+            string pasta = Path.Combine(a[2], (k - 3).ToString()) + Path.DirectorySeparatorChar;
             Directory.CreateDirectory(pasta);
             string dstv;
-            bool ok = Operation.CreateNCFilesByPartId(a[1], pasta, m.GetIdentifierByGUID(a[k]), out dstv, false, "", false, "");
-            // o Tekla recusa a peça fora da numeração; aqui não se numera, porque isso muda as marcas do modelo todo
-            Console.WriteLine((k - 1) + " " + a[k] + " " + (ok ? "gerado" : "recusado") + "\n" + dstv);
+            bool ok = Operation.CreateNCFilesByPartId(a[3], pasta, m.GetIdentifierByGUID(a[k]), out dstv, false, "", false, "");
+            Console.WriteLine((k - 3) + " " + a[k] + " " + (ok ? "gerado" : "recusado") + "\n" + dstv);
         }
         return 0;
     }

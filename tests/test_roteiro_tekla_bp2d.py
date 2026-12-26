@@ -54,6 +54,33 @@ def test_vao_todas_as_pecas_e_a_virada_aparece(roteiro):
     assert [x for x in roteiro.comparar(e, lido) if x.startswith("DIFERENTE")] == [x for x in roteiro.comparar(e, lido) if "PERF-V2" in x] != []
 
 
+def test_nc_so_no_modelo_vazio_feito_para_isso(roteiro, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["x", "--nc", "pasta"])
+    monkeypatch.setattr(roteiro.ponte, "gravar", lambda _d: pytest.fail("gravou no modelo errado"))
+    for modelo, pecas in (("EST-TEKLA-01", []), ("TESTE", []), ("EST-TEKLA-NC", [{"id": "", "guid": "g"}])):
+        monkeypatch.setattr(roteiro.ponte, "ler", lambda m=modelo, q=pecas: {"tekla": {"modelo": m}, "pecas": q})
+        with pytest.raises(SystemExit, match="EST-TEKLA-NC, vazio"):
+            roteiro.main()
+
+
+def test_nc_das_tres_vigas_e_a_comparacao(roteiro):
+    """Oráculo: as medidas dadas aos perfis. A peça do Tekla com uma mesa mais curta tem de aparecer."""
+    from dataclasses import replace
+
+    from estructo.aco import cnc_dstv as nc
+    vigas = roteiro.so_as_vigas(roteiro.edificio()).pavimentos[1].vigas
+    pecas = [roteiro.nc_do_estructo(v.perfil) for v in vigas]
+    assert [(p.codigo, p.comprimento) for p in pecas] == [("T", 3000.0), ("SO", 3000.0), ("L", 3000.0)]
+    larguras = {c.face: max(q.y for q in c.pontos) - min(q.y for q in c.pontos) for c in pecas[1].contornos}
+    assert larguras == pytest.approx({"v": 400, "o": 250, "u": 150}, abs=0.1)
+    for p in pecas:
+        volta = nc.ler(nc.escrever(p))
+        assert roteiro.comparar_nc(p, volta) == []
+        c = volta.contornos[0]
+        volta.contornos[0] = replace(c, pontos=tuple(replace(q, x=min(q.x, 2990.0)) for q in c.pontos))
+        assert [x[:6] for x in roteiro.comparar_nc(p, volta)] == [f"face {c.face}"]
+
+
 def test_so_leva_o_que_e_dele(roteiro):
     assert all(p["id"].startswith(roteiro.MEU) for p in edificio_para_tekla(roteiro.edificio())["pecas"])
     assert np.unique([p["perfil"] for p in edificio_para_tekla(roteiro.edificio())["pecas"]]).size == 3

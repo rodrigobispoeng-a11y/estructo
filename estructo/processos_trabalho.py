@@ -353,16 +353,22 @@ def soltando_memorias(tarefa):
 def encerrar_processos(executor) -> None:
     """Fecha o `ProcessPoolExecutor` sem esperar o trabalho em curso (ES.6, 28/11/2026: no Cancelar do processamento
     global, o `shutdown(wait=True)` esperava o pórtico ou a flecha que já rodava num processo, e a janela de andamento
-    ficava em «Cancelando…» por minutos). Cancela o que está na fila, termina os processos de trabalho e espera só a
-    linha de controle do executor, que vê os processos terminados e se encerra. O resultado do que foi interrompido é
+    ficava em «Cancelando…» por minutos). Cancela o que está na fila, termina os processos de trabalho e fecha a
+    fila de resultados, para a linha de controle do executor se encerrar. O resultado do que foi interrompido é
     descartado (quem cancela não usa). `_processes` é interno do `concurrent.futures` (o Python 3.14 traz
     `terminate_workers`, que este usa quando existe)."""
     pendentes = dict(getattr(executor, "_pending_work_items", None) or {})
+    resultados = getattr(executor, "_result_queue", None)       # o `shutdown` solta a referência
     terminar = getattr(executor, "terminate_workers", None)
     if terminar is not None:
         terminar()
     else:
         _terminar_processos(executor)
+    # CN.3 (26/12/2026): o processo terminado no meio da escrita de um resultado deixa a linha de controle lendo o resto,
+    # que não vem; o pipe só dá fim de arquivo quando ninguém mais pode escrever, e este processo também tem a ponta de
+    # escrita. Sem fechá-la, a linha ficava presa e o Python, que a espera ao sair, não encerrava.
+    if resultados is not None:
+        resultados._writer.close()
     # No Windows a linha de controle pode sair sem marcar o futuro da tarefa interrompida (falha no Predator,
     # 28/11/2026): quem espera um futuro depois do Cancelar não pode ficar preso, então todo futuro termina aqui.
     for item in pendentes.values():
@@ -384,7 +390,6 @@ def _terminar_processos(executor) -> None:
             p.terminate()
     for p in processos:
         p.join(5.0)
-    executor.shutdown(wait=True)
 
 
 def maiores_primeiro(ids, grelha_de) -> list:

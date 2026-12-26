@@ -123,6 +123,7 @@ class _Parte:
     espessura: float = 0.0
     dono: str = ""                                   # id da peça do modelo
     vazios: list = field(default_factory=list)       # [(índice da face, contorno)], da peça lida
+    rasgos: list = field(default_factory=list)       # [(A, B, normal da chapa, largura)] do tubo
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -139,7 +140,8 @@ def _do_conjunto(c) -> list[_Parte]:
 
     def furo(f):
         return R @ np.array([f.s, f.u, f.v]) + T, R[:, "suv".index(f.eixo)], f.d
-    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces_do_perfil(c)], [furo(f) for f in c.furos], dono=c.elemento_id)]
+    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces_do_perfil(c)], [furo(f) for f in c.furos], dono=c.elemento_id,
+                    rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos])]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))
@@ -152,7 +154,8 @@ def _da_exata(x: px.Exata) -> list[_Parte]:
     chapas = {id(p): c for p, c in x.geometria.chapas}
     return [_Parte(p.tipo, p.nome, p.aco, [np.asarray(f, float) @ R.T + T for f in p.faces],
                    [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), *f[6:]) for f in p.furos], chapas.get(id(p)), p.espessura, x.elemento_id,
-                   [(k, np.asarray(v, float) @ R.T + T) for k, v in p.vazios])
+                   [(k, np.asarray(v, float) @ R.T + T) for k, v in p.vazios],
+                   [(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in p.rasgos])
             for p in x.geometria.peca.partes if p.faces]
 
 
@@ -206,7 +209,8 @@ class Soldado:
         for x in self.partes:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
-            chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
+            rasgos = tuple(sorted((*sorted((r(a), r(b))), w) for a, b, _n, w in x.rasgos))
+            chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos, *((rasgos,) if rasgos else ())))
         soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
 
@@ -219,7 +223,9 @@ class Soldado:
         for x in self.partes:
             q = pd.ParteDetalhada(x.tipo, x.nome, "", x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
                                   [(*((p - self.origem) @ self.R).tolist(), *(d @ self.R).tolist(), *n) for p, d, *n in x.furos], [], x.espessura,
-                                  vazios=[(k, [tuple(p) for p in ((v - self.origem) @ self.R).tolist()]) for k, v in x.vazios])
+                                  vazios=[(k, [tuple(p) for p in ((v - self.origem) @ self.R).tolist()]) for k, v in x.vazios],
+                                  rasgos=[(*(tuple(((p - self.origem) @ self.R).tolist()) for p in (a, b)), tuple((n @ self.R).tolist()), w)
+                                          for a, b, n, w in x.rasgos])
             partes.append(q)
             if x.chapa is not None:
                 chapas.append((q, x.chapa))

@@ -23,13 +23,17 @@ PAVPLUS = FormaNervura("Teste PavPlus", "teste", "bidirecional", 0.25, 0.61, 0.4
 UNI = FormaNervura("Teste uni", "teste", "unidirecional", 0.25, 0.61, 0.485, 0.455, 0.0, 0.0, 0.0)
 
 
-def _caso(forma=PAVPLUS, angulo=0.0, criterio=None):
+def _caso(forma=PAVPLUS, angulo=0.0, criterio=None, sem_vao=None, flexao_sem_meio_vazio=None):
     proj, ed, _p1, _p2, v1 = _portico_simples()
     laje = el.Laje("L1", tipo="Nervurada", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)],
                    espessura=0.35, nervura=el.NervuraLaje(forma, 0.10, angulo, 0.0))
     ed.pavimentos[1].lajes.append(laje)
     if criterio is not None:
         proj.criterios.append(Criterio("portico_mesa_nervura_meio_vazio", criterio, "edifício", ed.id))
+    if sem_vao is not None:
+        proj.criterios.append(Criterio("portico_mesa_nervurada_sem_vao", sem_vao, "edifício", ed.id))
+    if flexao_sem_meio_vazio is not None:
+        proj.criterios.append(Criterio("portico_mesa_flexao_sem_meio_vazio", flexao_sem_meio_vazio, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     return _secao(s, bv)
@@ -55,3 +59,21 @@ def test_sem_nervura_paralela_a_viga_fica_o_decimo_do_vao():
 def test_criterio_desligado_volta_ao_decimo_do_vao():
     dims = dict(_caso(criterio=0.0).dimensoes)
     assert sorted((dims["b_esq"], dims["b_dir"])) == pytest.approx([0.0, 0.50])
+
+
+@pytest.mark.parametrize("sem_vao, b", [(None, 0.675), (0.0, 0.50)])
+def test_mesa_da_nervurada_nao_se_reduz_no_vao_curto(sem_vao, b):
+    """D-3910 (FOR0001.POR da OBRA-6, TQS V25: V107, V111, V112, V204, V207 e V209, vãos de 1,2 a 2,2 m, 0,1·a de 0,12 a 0,17 m e bf de
+    0,235 por lado, o meio vazio). Aqui, meio vazio de 0,5·(1,40 + 1,30)/2 = 0,675 m contra 0,1·a = 0,50 m."""
+    larga = FormaNervura("Teste larga", "teste", "bidirecional", 0.25, 1.60, 1.40, 1.30, 1.60, 1.40, 1.30)
+    dims = dict(_caso(larga, sem_vao=sem_vao).dimensoes)
+    assert sorted((dims["b_esq"], dims["b_dir"])) == pytest.approx([0.0, b])
+
+
+@pytest.mark.parametrize("sem_vao", [1.0, 0.0])
+def test_mesa_da_flexao_nao_passa_do_decimo_do_vao(sem_vao):
+    """D-3910: a mesa maior é só da rigidez. No dimensionamento a aba não passa de 0,1·a = 0,50 m (NBR 6118, 14.6.2.2), nem de meio vazio
+    = 0,675 m com `portico_mesa_flexao_sem_meio_vazio` em 0: vale a menor, 0,50 m."""
+    larga = FormaNervura("Teste larga", "teste", "bidirecional", 0.25, 1.60, 1.40, 1.30, 1.60, 1.40, 1.30)
+    dims = dict(_caso(larga, sem_vao=sem_vao, flexao_sem_meio_vazio=0.0).dimensoes)
+    assert max(dims.get("b_esq_flexao", dims["b_esq"]), dims.get("b_dir_flexao", dims["b_dir"])) == pytest.approx(0.50)

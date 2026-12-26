@@ -235,13 +235,14 @@ def do_edificio(edificio) -> list[Plano]:
 
 def do_fechamento(edificio, dif) -> list:
     """As barras que `completar_diferenca` pode mexer, para o histórico guardar os valores delas antes."""
-    if not _mexe(edificio, dif):
+    if not mexe(edificio, dif):
         return []
     meus = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.FECHAMENTO, cj.ABERTURA) for i in c.barras.values()}
     return [b for b in edificio.barras_metalicas if b.id in meus]
 
 
-def _mexe(edificio, dif) -> bool:
+def mexe(edificio, dif) -> bool:
+    """Se o comando pode mudar a posição de uma parede."""
     return any(por_fora(c) for c in edificio.conjuntos_metalicos) and \
         any(e.tipo in ("Pilar", "BarraMetalica", "ConjuntoMetalico", "Pavimento", "LigacaoMetalica") for e in (*dif.criados, *dif.alterados, *dif.apagados))
 
@@ -260,17 +261,17 @@ def _fora_do_lugar(edificio):
                 yield b, novos
 
 
-def prever(edificio, dif, depois) -> dict:
-    """Id → a barra que `completar_diferenca` vai mudar, já no lugar novo, para quem refaz os suportes antes de o comando ser executado. `depois`: o
-    edifício com `dif`, que não muda aqui."""
-    return {b.id: replace(copy.deepcopy(b), **novos) for b, novos in _fora_do_lugar(depois)} if _mexe(edificio, dif) else {}
+def prever(edificio) -> dict:
+    """Id → a barra que `completar_diferenca` vai mudar, já no lugar novo, para quem gera os suportes antes de o comando ser executado. `edificio`: como
+    fica com o comando; não muda aqui."""
+    return {b.id: replace(copy.deepcopy(b), **novos) for b, novos in _fora_do_lugar(edificio)}
 
 
 def completar_diferenca(edificio, dif):
     """O edifício já está com `dif` aplicada (`Historico.executar`, dentro do bloco com volta). Trocado o perfil ou o lugar de um pilar ou de uma
     longarina, as peças dos fechamentos encostam de novo, na mesma ação que se desfaz."""
     from estructo.modelo.comandos import Entrada
-    if not _mexe(edificio, dif):
+    if not mexe(edificio, dif):
         return dif
     criadas = {e.id for e in dif.criados}
     alterados = {e.id: e for e in dif.alterados}

@@ -392,8 +392,8 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
         raise cm.ComandoRecusado("nenhuma ligação a criar")
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
-        pares, aqui = [], _acumulador(edificio, ligacoes)
-        with muitas(edificio, len(ligacoes)):
+        pares, aqui = [], _encostado(_acumulador(edificio, ligacoes))
+        with muitas(aqui, len(ligacoes), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in ligacoes)):
             for x in ligacoes:
                 x.parametros = conferir(x.tipo, x.parametros)
                 try:
@@ -425,6 +425,15 @@ def _acumulador(edificio, ligacoes=()):
     for campo in ps.CAMPOS:
         setattr(novo, campo, list(getattr(edificio, campo)))
     return novo
+
+
+def _encostado(depois):
+    """O edifício com a parede onde o histórico vai deixá-la, a folga dos suportes para fora do pilar (MET.9q): a chapa nasce para esse lugar."""
+    if any(x.tipo == SUPORTE_DA_LONGARINA for x in depois.ligacoes_metalicas):
+        from estructo.modelo import encosto_longarinas as el
+        novas = el.prever(depois)
+        depois.barras_metalicas = [novas.get(b.id, b) for b in depois.barras_metalicas]
+    return depois
 
 
 def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
@@ -502,13 +511,17 @@ def ajustar_ligacoes(edificio, dif):
     pecas = {e.id for e in (*dif.criados, *dif.alterados) if e.tipo != "LigacaoMetalica"}
     levados = {x.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo in SUPORTES
                and pecas.intersection(x.pecas)}
+    from estructo.modelo import encosto_longarinas as el
+    na_parede_ = [x for x in edificio.ligacoes_metalicas if x.tipo == SUPORTE_DA_LONGARINA] if el.mexe(edificio, dif) else []
+    if not alvo and not levados and not na_parede_:
+        return dif
+    antes = _depois(edificio, dif)
+    depois = _encostado(copy.copy(antes))
+    # a parede anda inteira: refazem-se também os suportes das longarinas que o comando não tocou
+    andaram = {b.id for b, c in zip(depois.barras_metalicas, antes.barras_metalicas) if b is not c}
+    alvo += [x for x in na_parede_ if x.id not in do_comando and not apagadas.intersection(x.pecas) and andaram.intersection(x.pecas)]
     if not alvo and not levados:
         return dif
-    depois = _depois(edificio, dif)
-    if any(x.tipo == SUPORTE_DA_LONGARINA for x in depois.ligacoes_metalicas):
-        from estructo.modelo import encosto_longarinas as el
-        novas = el.prever(edificio, dif, depois)             # o histórico ainda vai encostar a parede no pilar
-        depois.barras_metalicas = [novas.get(b.id, b) for b in depois.barras_metalicas]
     ids = {x.id for x in alvo} | levados
     alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(depois, alvo)

@@ -110,11 +110,13 @@ MUITAS = 4                       # ligações: daí em diante compensa ler o edi
 
 
 @contextmanager
-def muitas(edificio, quantas: int):
-    """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só."""
+def muitas(edificio, quantas: int, de_novo: bool = False):
+    """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só. `de_novo`: os perfis não estão onde quem chamou os leu."""
     from estructo.geometria.pecas_de_aco import prismas
     antes = getattr(_LIDAS, "por_id", None)
-    if antes is None and quantas > MUITAS:
+    if de_novo:
+        _LIDAS.por_id = None
+    if (antes is None or de_novo) and quantas > MUITAS:
         chapas, _LIDAS.por_id = {c.id for c in edificio.chapas_metalicas}, {}
         for q in prismas(edificio, inteiras=True):
             if q.id not in chapas:
@@ -1325,13 +1327,13 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
             return [t.O + (t.dentro * N + x * t.X + (sobe + z) * Y) / 1000.0 for z in zs]
         x = 1000 * conta.x * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)
         f.parafusar(f"PF{s}", na_alma(x, [y - 1000 * float((t.O - O) @ Y) - sobe for x0, y, _d0 in furos if abs(x0 - 1000 * conta.x) < 1e-6]), N, v)
-        if sobe:
+        if sobe or da_longarina:                                # a longarina já está no lugar: o zero diz que a ponta dela está pronta
             f.desvios.append((t.ident, lm.INTEIRA, _t(sobe / 1000.0 * Y)))
         if t.ponta is not None:                                 # acaba na distância do furo à ponta ou, com a vizinha, junto dela
             passa = (t.s + t.barra.ponta_inicio if t.ponta == 0 else t.barra.comprimento - t.s + t.barra.ponta_fim) * 1000
             ate = v["borda"] if len(pontas) == 1 else -ENTRE_AS_DUAS
-            if len(pontas) == 2 or passa < ate:
-                f.desvios.append((t.ident, t.ponta, _t((ate - passa) / 1000.0 * (t.X if t.ponta else -t.X))))
+            avanca = ate - passa if len(pontas) == 2 else max(0.0, ate - passa)
+            f.desvios.append((t.ident, t.ponta, _t(avanca / 1000.0 * (t.X if t.ponta else -t.X))))
         if "no_transpasse" in v and len(t.perfis) > 1 and (quem := next((c for c in t.barra.transpasses if abs(c[0] - t.s) < NA_PONTA), None)):
             n = v["no_transpasse"]
             passo = 1000 * pt.distancia_automatica(d / 1000.0, n, min(do.alma_plana(secao(q.nome)) for q in t.perfis)) if n > 1 else 0.0

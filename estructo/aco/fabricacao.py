@@ -430,11 +430,11 @@ def _no_eixo(p, t) -> tuple:
 
 
 def _no_suporte(b, x, t, k: int, p) -> bool:
-    """MET.9m: a ponta que o suporte da terça já pôs no lugar, ou a do transpasse, que é a do perfil do vão."""
+    """MET.9m: a ponta que o suporte da terça ou da longarina já pôs no lugar, ou a do transpasse, que é a do perfil do vão."""
     from estructo.modelo.ligacoes_modelo import INTEIRA
     if INTEIRA not in x.desvios:
         return False
-    longe = [math.dist(p, [a + c for a, c in zip(q, x.desvio(j))]) for j, q in enumerate((b.inicio, b.fim))]
+    longe = [math.dist(p, [a + c for a, c in zip(q, x.desvio(j))]) for j, q in enumerate(bm.eixo_montado(b))]
     return k in x.desvios if longe[k] < 0.02 else bool(t.perfil)
 
 

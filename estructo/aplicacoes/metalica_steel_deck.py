@@ -116,7 +116,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     if dela:
         mv.eixos(f, dela, caixa, (24.0 * f.mm,) * 4, oc)
     # as barras sobre os apoios: uma de cada grupo, com o trecho em que se repetem
-    _marcas_dos_cortes(f, oc, x, q, lt, ls)
+    _marcas_dos_cortes(f, oc, x, q, lt, ls, [a.s for a in face.donos] + [_s_da_marca(face, c) for c in chapas])
     mesas = {(a.nome, round(a.s, 3)): meia for a, meia, *_r in da_viga.values()}
     for k, a in enumerate(x.apoios):
         meio = a.t0 + (a.t1 - a.t0) * (0.30 if k % 2 else 0.42)
@@ -140,11 +140,9 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), q(t0, a.s), q(t1, a.s), meia)
     # a marca da chapa no vão mais largo entre os apoios que ela atravessa
     for c in chapas:
-        ts, ss = zip(*c.contorno)
+        ts = [k[0] for k in c.contorno]
         marca = marca_da(c, marcas)
-        livres = sorted({min(ss), max(ss), *(a.s for a in face.donos if min(ss) < a.s < max(ss))})
-        s0, s1 = max(zip(livres, livres[1:]), key=lambda k: round(k[1] - k[0], 3))
-        onde = (q((min(ts) + max(ts)) / 2, s0 + 0.62 * (s1 - s0)))
+        onde = q((min(ts) + max(ts)) / 2, _s_da_marca(face, c))
         if max(ts) - min(ts) > 1.3 * sd.TEXTO_MM * f.mm:
             w = _largura(marca, sd.TEXTO_MM) * f.mm / 2 + 0.6 * f.mm
             f.texto(N_MARCA, marca, onde, angulo=0.0 if em_x else math.pi / 2)
@@ -198,6 +196,14 @@ def _toca(p, d, caixa) -> bool:
     n = 1e4
     from shapely.geometry import box
     return LineString([(p[0] - n * d[0], p[1] - n * d[1]), (p[0] + n * d[0], p[1] + n * d[1])]).distance(box(*caixa)) < DENTRO
+
+
+def _s_da_marca(face, c) -> float:
+    """A marca da chapa fica no vão mais largo entre os apoios que ela atravessa."""
+    ss = [k[1] for k in c.contorno]
+    livres = sorted({min(ss), max(ss), *(a.s for a in face.donos if min(ss) < a.s < max(ss))})
+    s0, s1 = max(zip(livres, livres[1:]), key=lambda k: round(k[1] - k[0], 3))
+    return s0 + 0.62 * (s1 - s0)
 
 
 def _depois_da_viga(f: _Folha, q, texto: str, t: float, s: float):
@@ -265,7 +271,7 @@ def _viga_da_borda(o, x: al.DaArea):
     return None
 
 
-def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls: float) -> None:
+def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls: float, evitar: list[float]) -> None:
     """A no apoio de dentro, B na ponta das chapas e C na borda ao longo delas; nos dois últimos a borda sai à direita, como no desenho do corte."""
     def corte(letra: str, a, b) -> None:
         a, b = np.array(q(*a)), np.array(q(*b))
@@ -283,7 +289,9 @@ def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls
     if ponta := ponta_livre(x):
         corte("B", *(((lt * 0.16, ls - meio), (lt * 0.16, ls + fora)) if ponta == "fim" else ((lt * 0.16, meio), (lt * 0.16, -fora))))
     if lado := lado_livre(x):
-        corte("C", *(((lt - meio, ls * 0.90), (lt + fora, ls * 0.90)) if lado == "fim" else ((meio, ls * 0.90), (-fora, ls * 0.90))))
+        t = lt if lado == "fim" else 0.0
+        s = max((s for s in np.linspace(0.05, 0.95, 37) * ls if _livre(x, t, s)), key=lambda s: (round(min(min(abs(s - k) for k in evitar), 14.0 * f.mm), 3), s), default=0.9 * ls)
+        corte("C", *(((lt - meio, s), (lt + fora, s)) if lado == "fim" else ((meio, s), (-fora, s))))
 
 
 def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: float) -> None:

@@ -8,6 +8,7 @@ from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.geometria.pecas_de_aco import lendo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo.perfis_metalicos import linhas_do_lance
 
 Ponto2 = tuple[float, float]
 Ponto3 = tuple[float, float, float]
@@ -161,9 +162,10 @@ def _arestas(edificio, peca, guardados) -> tuple:
             saida += [(tuple(s.vertices[i]), tuple(s.vertices[j])) for i, j in s.arestas]
         else:
             n = len(s.contorno)
+            de_pe = linhas_do_lance(getattr(s, "perfil", ""), n)
             for i, (x, y) in enumerate(s.contorno):
                 u, v = s.contorno[(i + 1) % n]
-                saida += [((x, y, s.z0), (u, v, s.z0)), ((x, y, s.z1), (u, v, s.z1)), ((x, y, s.z0), (x, y, s.z1))]
+                saida += [((x, y, s.z0), (u, v, s.z0)), ((x, y, s.z1), (u, v, s.z1)), *([((x, y, s.z0), (x, y, s.z1))] if i in de_pe else [])]
     return tuple(saida)
 
 

@@ -12,5 +12,7 @@
   das mãos perto do topo e o peso da escada copiada para outro pilar. O montante de partida passou a TQ 60 × 3,75.
 - 2ª rodada: os cinco pontos conferidos; faltava a mesma regra da solda no degrau em tubo quadrado, corrigida com teste. O peso das escadas passou a ser lido uma vez
   por processamento.
+- 3ª rodada: reprovado pelo degrau redondo que passa da face plana do montante, com solda contada a mais. A macro passou a recusar essa combinação, com teste.
 
+As três rodadas acabaram e a última correção só tem o teste: o item fica aberto no roadmap até o aceite.
 Pendências: AS.10b (helicoidal) e AS.10c (força de quem sobe no perfil que segura a escada).

@@ -370,3 +370,14 @@ def test_degrau_quadrado_mais_largo_que_a_face_perde_solda():
     q = next(q for x in am.verificar(e, c, P5000, GAMAS, {}) if x.nome == "EM1-degrau" for q in x.verificacoes if q.nome == "Solda do degrau")
     assert q.aproveitamento > 1.0
     assert next(p.valor for p in q.passos if p.simbolo == "comprimento") == pytest.approx(82.0)
+
+
+@pytest.mark.parametrize("degrau, montante, cabe", [("TC 33,70 × 3,00", "TQ 60 × 3,75", True),      # 33,7 + 2 · 3 = 39,7 em 60 − 15 = 45
+                                                    ("TC 42,20 × 3,00", "TQ 50 × 4,75", False)])    # 48,2 em 50 − 19 = 31
+def test_degrau_redondo_tem_de_caber_na_face_plana(degrau, montante, cabe):
+    _p, e = _galpao(2)
+    if cabe:
+        _escada(e, degrau=degrau, montante=montante)
+        return
+    with pytest.raises(cm.ComandoRecusado, match="não cabe na parte plana"):
+        _escada(e, degrau=degrau, montante=montante)

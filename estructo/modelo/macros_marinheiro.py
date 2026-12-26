@@ -91,12 +91,16 @@ def _pontos(c, v: dict) -> tuple[np.ndarray, np.ndarray, float]:
 
 
 def resolver(c, v: dict, edificio=None) -> Marinheiro:
+    from estructo.aco.ligacoes import perna_minima
     O, n, H = _pontos(c, v)
     poste, degrau = perfil(v["montante"]), perfil(v["degrau"])
     if poste.forma != "TR":
         raise ConjuntoInvalido("Montantes: use um tubo quadrado ou retangular")
     if degrau.forma not in ("TC", "TR"):
         raise ConjuntoInvalido("Degraus: use um tubo")
+    # o filete em volta do tubo redondo cabe na parte plana da face, com raio de fora de 2t em cada canto do montante (D-3712)
+    if degrau.forma == "TC" and degrau.h + 2 * perna_minima(min(degrau.tw, poste.tw)) > poste.h - 4 * poste.tw + 1e-6:
+        raise ConjuntoInvalido("a solda do degrau não cabe na parte plana do montante: use um tubo mais fino no degrau ou um montante mais fundo")
     if H > LANCE_MAXIMO + 1e-6:
         raise ConjuntoInvalido(f"um lance de escada marinheiro vai até {LANCE_MAXIMO:.0f} m (NR-12, Anexo III): divida a altura com uma plataforma")
     if H < 1.0:

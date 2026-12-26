@@ -81,7 +81,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14k3 Assento no 3D: macros da viga em assento e da viga sobre o apoio, e o assento calculado importado do nó do projeto (D-4032)
 - [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28), cumeeira em cima do pilar; «Assento» e «Sobre o apoio» entre as ligações que «Ligar peças» oferece
 - [ ] MET.14k5 Viga sobre o apoio como nó das ligações do projeto (esforços, cálculo e importação) e viga inclinada em console a partir do nó; desenho próprio da cantoneira de assento soldada, com os furos
-- [ ] MET.14l Emendas de pilar, cantoneira e viga caixão: contínuas ou de topo (15 componentes)
+- [x] MET.14l Emendas de pilar (talas por fora, por dentro ou dos dois lados, com calços, ou chapas de topo; contato entre as pontas) e de cantoneira (cobrejunta, chapas nas abas, traspasse) (D-4270, D-4271, D-4272)
+- [ ] MET.14l2 Emendas, o que ficou: viga caixão (45, 137), duas cantoneiras com chapa no meio (152), chapa divisória entre pilares (132), travessas (S85, 1046), macro no 3D e nó do projeto, comparação com o CYPE Connect
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)

@@ -2,9 +2,6 @@
 parafusos, corte duplo, redução do calço (NBR 8800:2024, 6.5.7.2) e contato usinado (6.6.2)."""
 from __future__ import annotations
 
-import math
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
@@ -238,7 +235,22 @@ def test_a_cobrejunta_tem_a_curva_da_cantoneira():
     assert raios["Barra"].raio == raios["Barra" + lt.OUTRO].raio > 0 and em.COBREJUNTA in raios
 
 
-def test_o_ajuste_mexe_nas_talas_da_emenda():
-    p = _pilar(mesas=em.DUPLAS)
-    assert "emenda.t_dentro" in aj.ESPESSURAS
-    assert math.isclose(replace(p).emenda.t_dentro, p.emenda.t_dentro)
+def test_o_ajuste_engrossa_a_cobrejunta_que_reprova():
+    """150 kN numa cobrejunta de 3,2 mm: ela tem (73 + 73 − 3) · 3,2 = 456 mm², menos dois furos, e não leva 150 kN (250/1,1 MPa · 456 = 104 kN). O ajuste muda a chapa, não a barra."""
+    p = _barra(em.L_FORA, 150.0)
+    p.t_chapa, p.aco_chapa = 3.2, A36
+    a = aj.ajustar(p, 5.0, 5.0)
+    assert a.ok, a.motivo
+    assert "Chapa da emenda" in {m.o_que for m in a.mudancas} and a.parametros.t_chapa > 3.2
+    assert a.parametros.viga == p.viga
+
+
+def test_parafuso_maior_na_emenda_continua_cumprindo_as_distancias():
+    """3/4 → 7/8 pol nas talas: a fila afasta-se da ponta do pilar, e a tala acompanha. Quando o passo não chega para o maior, `_cabe` recusa e o ajuste muda a classe."""
+    p = _pilar("W 250 × 73,0")
+    q = aj._Ajustador(p)
+    novo = q._com_furos(22.2, p.furos.classe)
+    g = lt.montar(novo)
+    lm.malhar(g)
+    assert {b.d for b in g.parafusos} == {22.2}
+    assert [v.conferencia.titulo for v in lm._disposicao(g) if not v.conferencia.ok] == []

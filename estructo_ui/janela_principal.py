@@ -58,6 +58,7 @@ from estructo_ui.grupos_tela import ControleGrupos
 from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
+from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -412,6 +413,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao_par.setCheckable(True)
             botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
+        self.padroes_ligacao = PadroesDeLigacao(                               # MET.38c
+            self.configuracoes, lambda: self.preferencias.pasta_bibliotecas or self.preferencias.pasta_recuperacao_efetiva(), self)
         self.caminho_detalhes_tipicos()        # P.6h3b: a biblioteca do escritório fica conhecida do detalhamento
         from estructo_ui.tema.qt import registrar_fontes
         # pedido de 11/11/2026 21h22: as GOST que vão com o programa e as TrueType da pasta de fontes do usuário
@@ -6419,6 +6422,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.categorias.usar_padroes(self.padroes_ligacao)                   # MET.38c
         janela.calculadoraPedida.connect(self.abrir_calculadora_ligacao_metalica)                  # MET.38
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
@@ -6533,7 +6537,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """MET.38: a estrutura em 3D com a biblioteca de ligações ao lado."""
         janela = self.abrir_nos_e_barras()
         if janela is not None:
-            janela.abrir_biblioteca()
+            janela.abrir_categorias()
         return janela
 
     def abrir_macro_metalica(self, tipo: str):

@@ -1,19 +1,16 @@
 """MET.38: a biblioteca de ligações por categoria, como o cofre do Advance Steel. Escolhida a figura, os perfis se clicam na ordem pedida na linha de
 comando e o último clique cria. Cada modelo se confere no mesmo exemplo que a figura dele mostra."""
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from figuras_das_ligacoes import exemplo  # noqa: E402
-
-from estructo.aco import ligacao_tipos as lt  # noqa: E402
-from estructo.aplicacoes import catalogo_ligacoes as ct  # noqa: E402
-from estructo.modelo import comandos as cm  # noqa: E402
-from estructo.modelo import ligacoes_modelo as lgm  # noqa: E402
-from test_ligar_por_cliques_met36 import enter, vista  # noqa: E402, F401 — fixture
-from test_macros_de_ligacao_met28 import g, tela  # noqa: E402, F401 — fixtures
+from estructo.aco import ligacao_tipos as lt
+from estructo.aplicacoes import catalogo_ligacoes as ct
+from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_modelo as lgm
+from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo
+from test_ligar_por_cliques_met36 import enter, vista  # noqa: F401 — fixture
+from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 
 COM_MACRO = [m for m in ct.MODELOS if m.tipo]
 
@@ -70,14 +67,14 @@ def test_os_cliques_na_ordem_criam_a_ligacao(qtbot, m):
     [x] = e.ligacoes_metalicas
     assert x.tipo == m.tipo and not x.problema and v.ligacao.id == x.id
     assert {c: x.parametros[c] for c in m.valores} == m.valores
-    assert v.modelo is None and not v.biblioteca.cartoes.selectedItems()
+    assert v.modelo is None and not v.categorias.cartoes.selectedItems()
 
 
 def test_a_peca_errada_nao_entra_e_o_passo_se_repete(vista):  # noqa: F811
     e, v = vista
     p1, (v1, v2, _v3) = e.pilares[0], e.pavimentos[1].vigas[:3]
     v.usar("topo-pilar")
-    assert v.rotulo_instrucao.text() == "Chapa de topo com enrijecedores (1 de 2): Clique no pilar. Depois, clique na viga que chega. Esc sai."
+    assert v.rotulo_instrucao.text() == "201 Chapa de topo com enrijecedores (1 de 2): Clique no pilar. Depois, clique na viga que chega. Esc sai."
     v._peca_clicada(v1.id, False)
     assert v.ordem == [] and "(1 de 2): V1 é uma viga. Clique no pilar." in v.rotulo_instrucao.text()
     v._peca_clicada(p1.id, False)
@@ -103,7 +100,7 @@ def test_os_valores_da_figura_voltam_e_os_outros_ficam(vista):  # noqa: F811
     v.usar("topo-pilar-estendida")
     v.painel_ligacao.campos["espessura"].definir_valor(25.0)
     v.usar("topo-pilar")
-    assert v.painel_ligacao.titulo.text() == "Chapa de topo com enrijecedores"
+    assert v.painel_ligacao.titulo.text() == "201 Chapa de topo com enrijecedores"
     valores = v.painel_ligacao.valores()
     assert valores["espessura"] == 25.0 and valores["sobra_cima"] == lgm.padroes(lgm.TOPO)["sobra_cima"]
     v.usar("topo-pilar-estendida")
@@ -112,9 +109,9 @@ def test_os_valores_da_figura_voltam_e_os_outros_ficam(vista):  # noqa: F811
 
 def test_categorias_procura_e_cartao(vista):  # noqa: F811
     _e, v = vista
-    b = v.biblioteca
+    b = v.categorias
     assert b.mostrados() == [m.id for m in ct.MODELOS if m.categoria == ct.BASES]
-    b.categorias.setCurrentRow(list(ct.CATEGORIAS).index(ct.CANTONEIRAS))
+    b.abrir_categoria(ct.CANTONEIRAS)
     assert len(b.mostrados()) == 5
     b.procura.setText("cumeeira")
     assert b.mostrados()[:3] == ["cumeeira", "cumeeira-misula", "cumeeira-soldada"]
@@ -148,5 +145,5 @@ def test_o_comando_da_ribbon_abre_a_biblioteca_no_3d(tela):  # noqa: F811
     from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
     j, _e, v = tela
     j.registro.executar("metalica.ligacoes_categoria")
-    assert v.em_3d and v.abas.currentWidget() is v.biblioteca
+    assert v.em_3d and v.abas.currentWidget() is v.categorias
     assert "metalica.ligacoes_categoria" in SO_NO_METALICO

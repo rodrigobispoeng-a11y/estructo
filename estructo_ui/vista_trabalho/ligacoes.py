@@ -9,7 +9,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QPainter, QPolygonF
-from PySide6.QtWidgets import QLabel, QLineEdit, QSizePolicy, QSpinBox, QToolBar, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QToolBar, QWidget
 
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
@@ -30,6 +30,7 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
         lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
         lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher."}
+SEM_CHANFRO = {"chanfro_x": 0.0, "chanfro_y": None, "canto": 0.0}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 
@@ -109,6 +110,9 @@ class PainelLigacao(mc.PainelMacro):
         self.avisos.setStyleSheet("font-weight: 600")
         self.coluna.insertWidget(2, self.desenho)
         self.coluna.insertWidget(self.coluna.count() - 1, self.avisos)
+        self.botao_chanfros = QPushButton("Levar os chanfros aos outros suportes", toolTip="Aplica este suporte e põe os mesmos chanfros nas nervuras dos outros")
+        self.botao_chanfros.hide()
+        self.coluna.insertWidget(self.coluna.count() - 1, self.botao_chanfros)
         self.botao_apagar.setToolTip("Apaga as chapas, os parafusos e as soldas da ligação. O perfil volta a ficar inteiro.")
 
     def abrir(self, tipo: str, conjunto=None) -> None:
@@ -137,6 +141,8 @@ class PainelLigacao(mc.PainelMacro):
                 campo.setPlaceholderText(f"auto: {valor}" if valor else "auto")
             elif isinstance(campo, CampoNumerico):
                 campo.editor.setPlaceholderText(f"auto: {formatar_numero(valor, 0 if abs(valor - round(valor)) < 0.05 else 1)}" if valor is not None else "auto")
+        self.botao_chanfros.setVisible(feito is not None and self.tipo == lgm.SUPORTE and not self.botao_apagar.isHidden()
+                                       and self.valores()["nervura"] == lgm.COM_NERVURA)
         self.desenho.definir(feito.vista if feito is not None else None)
         self.avisos.setText("\n".join(feito.avisos) if feito is not None else "")
         self.avisos.setVisible(bool(self.avisos.text()))
@@ -176,6 +182,7 @@ class ModoLigacoes:
         self.painel_ligacao.mudou.connect(self._atualizar_ligacao)
         self.painel_ligacao.aplicar.connect(self.aplicar_ligacao)
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
+        self.painel_ligacao.botao_chanfros.clicked.connect(self.levar_chanfros)
         self.painel_ligacao.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel_ligacao.hide()
 
@@ -318,6 +325,31 @@ class ModoLigacoes:
             else:
                 self.ligacao = atual
                 self._atualizar_ligacao()
+
+    def levar_chanfros(self) -> bool:
+        """Os chanfros do painel nas nervuras de todos os suportes de terça, num passo só."""
+        v = self.painel_ligacao.valores()
+        novos = {k: v[k] for k in ("chanfro_x", "chanfro_y", "canto")}
+        fora: list[str] = []
+        try:
+            if not self.painel_ligacao.valido():
+                raise cm.ComandoRecusado("corrija os valores marcados")
+            outros = [replace(x, parametros={**x.parametros, **novos}) for x in self.edificio.ligacoes_metalicas
+                      if x.id != self.ligacao.id and x.tipo == lgm.SUPORTE and x.parametros.get("nervura") == lgm.COM_NERVURA
+                      and {k: x.parametros.get(k, p) for k, p in SEM_CHANFRO.items()} != novos]
+            dif = lgm.lancar(self.edificio, [replace(self.ligacao, parametros=v), *outros], "Chanfrar as nervuras dos suportes", puladas=fora)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return False
+        if not self.executor(dif):
+            self.avisar(self.recusa() or "Não feito: o modelo recusou.")
+            return False
+        self.recarregar()
+        self._mostrar_ligacao(next(x for x in self.edificio.ligacoes_metalicas if x.id == self.ligacao.id))
+        n = len(outros) - len(fora)
+        self.avisar(("Os outros suportes já tinham estes chanfros." if not outros else f"Chanfros levados a {n} suporte{'s' if n != 1 else ''}.")
+                    + (f" {len(fora)} não couberam: {fora[0]}." if fora else ""))
+        return True
 
     def apagar_ligacao(self) -> None:
         if self.ligacao is not None and self.executor(cm.apagar(self.edificio, [self.ligacao.id])):

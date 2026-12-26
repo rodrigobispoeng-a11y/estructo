@@ -1309,6 +1309,9 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
                                                        tuple(sorted((lado * ENTRE_AS_DUAS, lado * (largura / 2 + 60))))])], "Chapa do suporte, vista de lado")
 
 
+SOBRA_DO_CHANFRO = 10.0          # mm que ficam retos em cada lado da nervura
+
+
 def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, altura: float, topo: float, furos, duas: bool) -> list:
     """Do lado oposto ao da terça, da mesa ao alto da chapa: uma no meio, entre as duas terças, ou uma de cada lado dos parafusos (D-3327). `atras`: o ponto
     do eixo na face de trás da chapa; o pé acompanha a mesa, que na cumeeira desce. Devolve o contorno de cada uma na vista da chapa, em mm."""
@@ -1320,6 +1323,10 @@ def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, a
     porca = t / 2 + (v["perna"] or f.auto["perna"]) + _d(v)[0]
     if duas and fora <= 0 or any(abs(abs(x) - fora) < porca - 1e-3 for x, _y, _d0 in furos):
         raise LigacaoInvalida("a nervura não deixa lugar para a porca: alargue a chapa ou tire a nervura")
+    f.auto["chanfro_y"] = cx = v["chanfro_x"]
+    cy, canto = cx if v["chanfro_y"] is None else v["chanfro_y"], v["canto"]
+    if (cx > 0) != (cy > 0):
+        raise LigacaoInvalida("o chanfro no alto da nervura pede as duas medidas")
     chaves = []
     for k, x in enumerate((-fora, fora) if duas else (0.0,)):
         o = atras + x / 1000.0 * X
@@ -1329,7 +1336,11 @@ def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, a
         if not w.s0 - 1e-3 <= w.local(o + (c * N + pes[1] * Y) / 1000.0)[0] <= w.s1 + 1e-3:
             f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)} com a nervura: prolongue-a ou vire a alma da terça para o outro lado.")
         chaves.append(f"NE{_numero(k)}")
-        f.chapa(chaves[-1], o, N, Y, [(0.0, pes[0]), (c, pes[1]), (c, topo), (0.0, topo)], t, v["aco"])
+        if cx > c - SOBRA_DO_CHANFRO or canto > c - SOBRA_DO_CHANFRO or max(pes) + canto + cy > topo - SOBRA_DO_CHANFRO:
+            raise LigacaoInvalida("o chanfro é maior que a nervura")
+        no_pe = [(0.0, pes[0] + canto), (canto, pes[0] + canto / c * (pes[1] - pes[0]))] if canto else [(0.0, pes[0])]
+        no_alto = [(c, topo - cy), (c - cx, topo)] if cx else [(c, topo)]
+        f.chapa(chaves[-1], o, N, Y, [*no_pe, (c, pes[1]), *no_alto, (0.0, topo)], t, v["aco"])
     solda = {**v, "perna": v["perna"] or f.auto["perna"]}
     f.soldas["S"].secundarias.extend(chaves)
     f.soldar("SN", "CH", chaves, solda)

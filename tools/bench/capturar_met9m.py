@@ -1,15 +1,16 @@
 """MET.9m e MET.9n: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação. Com `nervura` no fim, as terças
-levam mais carga e os suportes ganham a nervura do cálculo.
+levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p.
 
-QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura]"""
+QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro]"""
 import os
 import sys
 import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-NERVURA = sys.argv[-1] == "nervura"
-NOME = "met-9n" if NERVURA else "met-9m"
+CHANFRO = {"chanfro_x": 30.0, "chanfro_y": 60.0, "canto": 15.0} if sys.argv[-1] == "chanfro" else {}
+NERVURA = sys.argv[-1] == "nervura" or bool(CHANFRO)
+NOME = "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
 
 
 def montar(continua: bool, importar: bool = True):
@@ -25,6 +26,11 @@ def montar(continua: bool, importar: bool = True):
         r = sp.importar(e, _resultado(p, e))
         print(r.lugares, r.fora)
         cm.Historico(p).executar(r.diferenca)
+        if CHANFRO:
+            from dataclasses import replace
+
+            from estructo.modelo import ligacoes_modelo as lgm
+            cm.Historico(p).executar(lgm.lancar(e, [replace(x, parametros={**x.parametros, **CHANFRO}) for x in e.ligacoes_metalicas]))
     return p, e
 
 
@@ -70,7 +76,7 @@ def main(saida: Path, qual: str) -> None:
         v.acao_rotulos.setChecked(False)
         v.abrir_3d()
         if NERVURA:
-            v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.COM_NERVURA}
+            v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.COM_NERVURA, **CHANFRO}
         v.usar(lgm.SUPORTE)
         v._pecas_da_ligacao({b.id for b in j.projeto.edificios[0].barras_metalicas if b.funcao == "Terça"}, True)
         if qual == "pronta":

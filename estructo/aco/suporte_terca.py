@@ -32,8 +32,10 @@ from estructo.modelo import perfis_metalicos as pf
 K_BALANCO = 2.1                             # a chapa solta em cima, a favor da segurança
 GARGANTA = math.sqrt(0.5)
 LARGURA_MINIMA = 0.10                       # m, da chapa
+SOBRA = 0.010                               # m que ficam retos em cada lado da nervura chanfrada
 DA_BORDA = 0.010                            # m, da borda da chapa à nervura do lado: o lugar do filete de fora
 CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafusos"
+NO_CHANFRO = "Chapa e nervura no chanfro"
 SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura do suporte"
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
 MESA, ALMA = "Mesa da viga no suporte", "Alma da viga no suporte"
@@ -46,6 +48,8 @@ class Nervura:
     comprimento: float                      # da face da chapa para trás, na solda
     altura: float
     x: float = 0.0                          # do meio da chapa ao meio de cada uma das duas; zero: uma só, no meio
+    chanfro: tuple[float, float] = (0.0, 0.0)            # no canto de cima, do lado de fora: na horizontal e na vertical
+    canto: float = 0.0                      # no pé, junto da chapa, para as soldas não se cruzarem
 
     @property
     def quantas(self) -> int:
@@ -156,6 +160,9 @@ def conferir(s: Suporte, pontas: Sequence[Ponta]) -> None:
     if n is not None:
         if min(n.espessura, n.comprimento) <= 0 or not 0 < n.altura <= s.altura + 1e-9:
             raise NaoPrevisto("a nervura do suporte tem medida inválida")
+        if min(*n.chanfro, n.canto) < 0 or (n.chanfro[0] > 0) != (n.chanfro[1] > 0) \
+                or max(n.chanfro[0], n.canto) > n.comprimento - SOBRA + 1e-9 or n.chanfro[1] + n.canto > n.altura - SOBRA + 1e-9:
+            raise NaoPrevisto("o chanfro da nervura do suporte não cabe nela")
         limite = 0.56 * math.sqrt(E / s.aco.fy)                                    # borda livre, Tabela F.1
         if min(n.comprimento, n.altura) / n.espessura > limite:
             raise NaoPrevisto(f"a nervura do suporte é esbelta demais: até {limite:.1f} vezes a espessura".replace(".", ","))
@@ -180,15 +187,18 @@ class _Base:
     y: tuple[float, float]                  # as fibras extremas
 
 
-def _base(s: Suporte) -> _Base:
+def _base(s: Suporte, de: float = 0.0, ate: float | None = None) -> _Base:
+    """`de` e `ate`: o trecho da nervura que existe na altura da seção, da face da chapa para trás; vazio: no pé, sem o canto das soldas."""
     t, b, n = s.espessura, s.largura, s.nervura
     if n is None:
         return _Base(b * t, 0.0, b * t ** 3 / 12, t * b ** 3 / 12, (-t / 2, t / 2))
-    a1, a2, y2 = b * t, n.quantas * n.espessura * n.comprimento, (t + n.comprimento) / 2
+    de, ate = (n.canto, n.comprimento) if ate is None else (de, ate)
+    c = ate - de
+    a1, a2, y2 = b * t, n.quantas * n.espessura * c, t / 2 + (de + ate) / 2
     yg = a2 * y2 / (a1 + a2)
-    ix = b * t ** 3 / 12 + a1 * yg ** 2 + n.quantas * n.espessura * n.comprimento ** 3 / 12 + a2 * (y2 - yg) ** 2
-    iy = t * b ** 3 / 12 + n.quantas * n.comprimento * n.espessura ** 3 / 12 + a2 * n.x ** 2
-    return _Base(a1 + a2, yg, ix, iy, (-t / 2, t / 2 + n.comprimento))
+    ix = b * t ** 3 / 12 + a1 * yg ** 2 + n.quantas * n.espessura * c ** 3 / 12 + a2 * (y2 - yg) ** 2
+    iy = t * b ** 3 / 12 + n.quantas * c * n.espessura ** 3 / 12 + a2 * n.x ** 2
+    return _Base(a1 + a2, yg, ix, iy, (-t / 2, t / 2 + ate))
 
 
 def _filetes(s: Suporte) -> list[tuple[float, float, float, float]]:
@@ -199,7 +209,7 @@ def _filetes(s: Suporte) -> list[tuple[float, float, float, float]]:
     e = n.espessura / 2
     faces = [x + lado * e for x in n.lugares for lado in (-1, 1)]
     atras = [-b, *faces, b]                                                                  # entre as nervuras a chapa tem o filete dela
-    return [(-b, -t, b, -t), *((x0, t, x1, t) for x0, x1 in zip(atras[::2], atras[1::2], strict=True)), *((x, t, x, t + n.comprimento) for x in faces)]
+    return [(-b, -t, b, -t), *((x0, t, x1, t) for x0, x1 in zip(atras[::2], atras[1::2], strict=True)), *((x, t + n.canto, x, t + n.comprimento) for x in faces)]
 
 
 def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
@@ -283,9 +293,10 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
             Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(m[k]), "kN·m"),
             Passo("M no plano", float(my[k]), "kN·m"), Passo("Área", g.area * 1e4, "cm²"), Passo("Ix", g.ix * 1e8, "cm⁴")))
         # a nervura equilibra o momento com uma força a dois terços do comprimento, que chega a ela pela solda na chapa
-        na_nervura = mx / (2 * n.comprimento / 3) / n.altura / n.quantas                     # kN/m, em cada uma
+        na_nervura = mx / (2 * n.comprimento / 3) / (n.altura - n.canto) / n.quantas                     # kN/m, em cada uma
         anotar(SOLDA_NERVURA, na_nervura / 2, solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda")
         anotar(NERVURA, na_nervura, 0.6 * n.espessura * fy / GAMA_A1 * KN, "kN/m", "8800, 5.4.3", "Cisalhamento junto da solda")
+        _no_chanfro(s, pontas, t, normal, excentrico, my, anotar)
         for j, q in enumerate(pontas):
             _ate_o_parafuso(s, q, t[:, j], anotar)
     anotar("Cortante na chapa do suporte", np.hypot(vt, va), 0.6 * s.largura * s.espessura * fy / GAMA_A1 * KN, "kN", "8800, 5.4.3")
@@ -306,6 +317,21 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
             Passo("M fora do plano", float(mx[k]), "kN·m"), Passo("Mrd da mesa", mrd, "kN·m"),
             Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
     return pior.itens
+
+
+def _no_chanfro(s: Suporte, pontas: Sequence[Ponta], t, normal, excentrico, my, anotar) -> None:
+    """A chapa com o que resta da nervura em cada altura do chanfro de cima, até o último parafuso: acima dele a força da terça já saiu da chapa."""
+    n = s.nervura
+    de, ate = n.altura - n.chanfro[1], min(n.altura, max(float(_alturas(s, q)[-1]) for q in pontas))
+    if not n.chanfro[1] or ate <= de:
+        return
+    for z in np.linspace(de, ate, 9)[1:]:
+        g = _base(s, 0.0, n.comprimento - n.chanfro[0] * (z - de) / n.chanfro[1])
+        braco = np.array([s.folga + q.h - z for q in pontas])
+        m = np.abs((t * braco).sum(axis=1)) + excentrico + np.abs(normal) * g.yg
+        tensao = (np.abs(normal) / g.area + m * max(abs(v - g.yg) for v in g.y) / g.ix + my * s.largura / 2 / g.iy) / KN
+        anotar(NO_CHANFRO, tensao, s.aco.fy / GAMA_A1, "MPa", "8800, 5.5.2.3", "Tensão normal na chapa com a nervura chanfrada", lambda k, z=z, m=m: (
+            Passo("Altura acima da solda", float(z) * 1000, "mm"), Passo("M fora do plano", float(m[k]), "kN·m")))
 
 
 def _tracao_liquida(s: Suporte, pontas: Sequence[Ponta], normal, anotar) -> None:

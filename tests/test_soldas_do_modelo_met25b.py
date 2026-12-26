@@ -521,7 +521,7 @@ def test_solda_direta_se_le_em_cada_ponta():
     v = _verificador_falso(g, {})
     pilar = v.prismas[g.e.pilares[0].id][0]
     assert len(v.prismas[b.id]) == 2
-    assert {round(float(m.prisma.R[0, 0])): m.soldada for m in v._mesas_no(pilar, 3.5 + 0.150)} == {1: True, -1: False}
+    assert {round(float(m.prisma.R[0, 0])): m.soldada for m in v.mesas_no(pilar, 3.5 + 0.150)} == {1: True, -1: False}
 
 
 def test_enrijecedor_de_meia_altura_nao_esconde_a_forca():

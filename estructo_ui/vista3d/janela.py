@@ -52,7 +52,8 @@ PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapa
            "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Cubeta": "Cubetas", "Enchimento": "Enchimentos",
            "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local", "Painel": "Painéis alveolares",
            "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
-           "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos"}
+           "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
+           "Fechamento": "Telhas e painéis"}
 
 MODOS_CAMERA = (
     ("rotacionar", "Rotacionar", "Ctrl+U", "Arrastar com o botão esquerdo orbita em volta do modelo"),

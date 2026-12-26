@@ -1,0 +1,132 @@
+"""O desenho das vigas mistas (AS.9g): o corte na viga e o corte ao longo dela, um par por combinação de laje, pino e perfil, e o quadro dos conectores.
+Sem Qt. Medidas em mm, com o zero na face de cima da mesa."""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+from estructo.aplicacoes import metalica_vistas as mv
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.metalica_folha import (
+    COTA_1,
+    COTA_2,
+    LIGACOES,
+    N_CHAPA,
+    N_CHUMBADOR,
+    N_FURO,
+    N_MARCA,
+    N_PERFIL,
+    N_QUADRO,
+    SUBTITULO_MM,
+    _documento,
+    _Folha,
+    _mm,
+)
+from estructo.aplicacoes.sapata_desenho import N_TITULO
+from estructo.desenho.titulos import TITULO_DETALHE_MM
+from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo import vigas_mistas as mistas
+
+NOME = "Vigas mistas"
+ESCALA = 10
+MEIA_LAJE = 450.0            # mm mostrados de cada lado da viga
+NOTAS = ("Pinos com cabeça de aço com ruptura de 415 MPa ou mais, soldados por arco elétrico à mesa através da fôrma; qualificar a solda antes (AWS D1.1).",
+         "Prender a fôrma à mesa a cada 45 cm ou menos.",
+         "Vigas calculadas sem escoramento durante a concretagem.",
+         "Armadura de costura (CA-50) em cima da fôrma, atravessando a viga, com a área do relatório Perfis de aço.",
+         "Com a borda da laje a menos de 30 cm, armadura em laço em volta dos pinos, com a área do mesmo relatório.")
+
+
+def _perfil(edificio, t) -> str:
+    return t.apoio.peca(edificio)[0].perfil
+
+
+def documento(edificio, tabela):
+    """None quando nenhuma viga tem pinos. `tabela`: a que desenha os quadros da lista de material."""
+    trechos = [t for t in mistas.trechos(edificio)[0] if t.linhas]
+    if not trechos:
+        return None
+    f = _Folha(ESCALA)
+    perfis = {t.apoio.id: _perfil(edificio, t) for t in trechos}
+    tipos = [k for k, _n in Counter((t.igual, perfis[t.apoio.id]) for t in trechos).most_common()]
+    y, direita = 0.0, 0.0
+    for n, chave in enumerate(tipos, 1):
+        t = next(t for t in trechos if (t.igual, perfis[t.apoio.id]) == chave)
+        fundo = _detalhe(f, t, pf.perfil(chave[1]), n, y)
+        direita = max(direita, f.caixa()[2])
+        y = fundo - 22.0 * f.mm
+    f.em(0.0, 0.0)
+    por: dict[tuple, int] = {}
+    for t in sorted(trechos, key=lambda t: [int(q) if q.isdigit() else q for q in re.split(r"(\d+)", t.apoio.nome)]):
+        chave = (t.apoio.nome, perfis[t.apoio.id], str(tipos.index((t.igual, perfis[t.apoio.id])) + 1), t.pino.removeprefix("Pino com cabeça "),
+                 f"{t.linha} a cada {_mm(t.passo * 1000)} mm")
+        por[chave] = por.get(chave, 0) + t.quantos
+    x = direita + 14.0 * f.mm
+    total = sum(por.values())
+    colunas = (("VIGA", 18), ("PERFIL", 42), ("TIPO", 12), ("PINO", 32), ("DISTRIBUIÇÃO", 38), ("QUANT.", 16))
+    _d, yq = tabela(f, x, 0.0, "CONECTORES DE CISALHAMENTO", colunas, [[*k, str(q)] for k, q in por.items()],
+                    f"TOTAL {total} PINOS, {sum(t.quantos * mistas.massa_do_pino(t.d, t.hcs) for t in trechos):.1f} kg".replace(".", ","))
+    yq -= 8.0 * f.mm
+    f.texto(N_QUADRO, "NOTAS", (x, yq), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+    linhas = [("    " if j else f"{k}. ") + q for k, nota in enumerate(NOTAS, 1) for j, q in enumerate(sd.quebrar(nota, 74))]
+    for k, q in enumerate(linhas):
+        f.texto(N_QUADRO, q, (x, yq - (5.0 + 3.8 * k) * f.mm), alinhar="esquerda")
+    return _documento(f, NOME, LIGACOES, 998)
+
+
+def _pino(f: _Folha, x: float, t) -> None:
+    d, h = t.d * 1000, t.hcs * 1000
+    cabeca, alta = (v * 1000 for v in mistas.CABECAS[t.d])
+    f.anel(N_CHUMBADOR, [(x - d / 2, 0), (x + d / 2, 0), (x + d / 2, h - alta), (x + cabeca / 2, h - alta), (x + cabeca / 2, h), (x - cabeca / 2, h),
+                         (x - cabeca / 2, h - alta), (x - d / 2, h - alta)])
+
+
+def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
+    """O corte na viga, à esquerda, e o corte ao longo dela. Devolve o fundo (m)."""
+    produto = pr.PRODUTOS[t.produto]
+    ht, hf, mm = t.altura * 1000, produto.altura * 1000, f.mm
+    topo = y - 30.0 * mm - ht / 1000
+    laje = f"LAJE {_mm(ht / 10)} cm, C{t.fck:g}, FÔRMA {t.produto.upper()}"
+    f.em(MEIA_LAJE / 1000 + 14.0 * mm, topo)
+    f.sublinhado(f"VIGA MISTA TÍPICA {n}", (0.0, y), f"1:{ESCALA}", TITULO_DETALHE_MM, N_TITULO)
+    # corte na viga: a chapa corre no plano do desenho, com a nervura embaixo e a crista ao fundo
+    b = perfil.b / 2
+    mv.hachura(f, [(-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0), (MEIA_LAJE, ht), (-MEIA_LAJE, ht)], "Concreto", 0.6)
+    f.reta(N_CHAPA, (-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0))
+    f.reta(N_CHAPA, (-MEIA_LAJE, hf), (MEIA_LAJE, hf), False)
+    f.anel(N_PERFIL, [(u * 1000, v * 1000 - perfil.h / 2) for u, v in pf.contorno(perfil)])
+    xs = [v * 1000 for v in mistas.na_linha(t.d, t.linha)]
+    for x in xs:
+        _pino(f, x, t)
+    costura = hf + 15.0
+    f.reta(N_FURO, (-MEIA_LAJE + 40, costura), (MEIA_LAJE - 40, costura))
+    f.medida((MEIA_LAJE, 0.0), (MEIA_LAJE, ht), (1.0, 0.0), COTA_2)
+    f.cadeia([0.0, hf, ht], lambda v: (MEIA_LAJE, v), (1.0, 0.0), COTA_1)
+    f.medida((-MEIA_LAJE, 0.0), (-MEIA_LAJE, t.hcs * 1000), (-1.0, 0.0), COTA_1)
+    if len(xs) > 1:
+        f.cadeia(xs, lambda v: (v, ht), (0.0, 1.0), COTA_1)
+    f.rotulos([(t.pino.upper() if t.linha == 1 else f"{t.linha} × {t.pino.upper()}", (xs[-1], t.hcs * 1000)), ("COSTURA", (-MEIA_LAJE * 0.75, costura))], ht, COTA_2)
+    f.texto(N_MARCA, perfil.nome, f.p((b + 30, -perfil.h / 2)), alinhar="esquerda")
+    f.texto(N_QUADRO, laje, f.p((-MEIA_LAJE, -perfil.h - 60)), alinhar="esquerda")
+    fundo = f.caixa()[1]
+    # corte ao longo da viga: três linhas de pinos, com as nervuras cortadas
+    nervura = mistas.passo_da_nervura(produto) * 1000
+    cada = round(t.passo * 1000 / nervura)
+    vaos = 2 * cada + 1
+    x0, x1 = -nervura / 2, (vaos - 0.5) * nervura
+    f.em(f.x0 + MEIA_LAJE / 1000 + 36.0 * mm + nervura / 2000, topo)
+    f.sublinhado("CORTE AO LONGO DA VIGA", (f.x0 + x0 / 1000, y), f"1:{ESCALA}")
+    baixo, rampa = (nervura - (produto.crista + 2 * produto.rampa) * 1000) / 2, produto.rampa * 1000
+    onda = [q for k in range(vaos) for q in ((k * nervura - baixo - rampa, hf), (k * nervura - baixo, 0.0), (k * nervura + baixo, 0.0), (k * nervura + baixo + rampa, hf))]
+    onda = [(x0, hf), *onda, (x1, hf)]
+    mv.hachura(f, [*onda, (x1, ht), (x0, ht)], "Concreto", 0.6)
+    f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda])
+    for v in (0.0, -perfil.tf, -perfil.h + perfil.tf, -perfil.h):
+        f.reta(N_PERFIL, (x0, v), (x1, v))
+    linhas = [k * cada * nervura for k in range(3)]
+    for x in linhas:
+        _pino(f, x, t)
+        f.prim(N_FURO, "Círculo", [f.p((x + 30, costura))], raio=0.5 * mm)
+    f.cadeia(linhas, lambda v: (v, ht), (0.0, 1.0), COTA_1)
+    return min(fundo, f.caixa()[1])

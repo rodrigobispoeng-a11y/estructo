@@ -6,10 +6,12 @@ O fechamento são as longarinas de pilar a pilar, os montantes que dividem o vã
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, replace
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
-from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _entre, _escalar, _partes, _soma, _unitario
+from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
+from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia
 VIZINHA = 4.0                # m: terças ou longarinas mais afastadas que isto não formam painel de corrente
@@ -128,7 +130,7 @@ def _sem_repetir(ts) -> list[float]:
 
 
 # --- fechamento -----------------------------------------------------------------------------------------------------
-def fechamento(c, v: dict, barras, pilares, vigas, base: float) -> _Barras:
+def fechamento(c, v: dict, barras, pilares, vigas, base: float, vaos=()) -> _Barras:
     a, b, _topo_b, topo_a = c.pontos
     if min(math.dist(a, b), math.dist(a, topo_a)) < 0.5 or abs(a[2] - b[2]) > NA_LINHA or math.dist(a[:2], topo_a[:2]) > NA_LINHA:
         raise ConjuntoInvalido("marque dois cantos opostos da parede, numa vista de pé")
@@ -139,11 +141,11 @@ def fechamento(c, v: dict, barras, pilares, vigas, base: float) -> _Barras:
     n = n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
     saida = _Barras()
     for r, desvio in cj._repeticoes(v, c.normal):  # noqa: SLF001
-        _parede(saida, r, v, _soma(a, (1.0, desvio)), math.dist(a, b), topo_a[2], u, n, barras, pilares, vigas, base)
+        _parede(saida, r, v, _soma(a, (1.0, desvio)), math.dist(a, b), topo_a[2], u, n, barras, pilares, vigas, base, vaos)
     return saida
 
 
-def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u, n, barras, pilares, vigas, base: float) -> None:
+def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u, n, barras, pilares, vigas, base: float, aberturas=()) -> None:
     def local(p):
         """(ao longo da parede, cota, afastamento dela)."""
         d = [x - y for x, y in zip(p, pe)]
@@ -182,19 +184,24 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         p = ponto(x, z)
         if any(x0 - NA_LINHA <= x <= x1 + NA_LINHA and abs(z0 + (z1 - z0) * (x - x0) / (x1 - x0) - z) <= NA_LINHA for x0, z0, x1, z1 in travessas):
             return True
-        for i, j, cota, h in vigas:
-            comp = math.dist(i, j)
-            if comp > PERTO and -h - NA_LINHA <= z - cota <= h / 2:
-                t = min(1.0, max(0.0, ((p[0] - i[0]) * (j[0] - i[0]) + (p[1] - i[1]) * (j[1] - i[1])) / comp ** 2))
-                if math.dist(p[:2], _entre(i, j, t)) <= NA_LINHA:
-                    return True
-        return False
+        return na_viga((p[0], p[1], z), vigas)
+    abertos = _abertos(aberturas, pe, u, largura, dos_pilares, max([topo, *(z for q in cobertura if v["oitao"] for z in (q[1], q[3]))]))
     montantes: dict[float, float] = {}                       # x → cota do topo
+    ombreiras: dict[float, str] = {}                         # x → perfil das que vão do pé ao alto da parede
     vaos = [vaos[k] for k in cj._vaos_escolhidos(v, len(vaos))]  # noqa: SLF001
     trechos = []                                             # vãos de longarina
     for x0, x1 in vaos:
-        m = _partes(x1 - x0, v["vao_maximo"])
-        xs = [x0 + (x1 - x0) * k / m for k in range(m + 1)]
+        dentro = [q for q in abertos if x0 < (q.x0 + q.x1) / 2 < x1 and q.inteira]
+        lados = {x: q.perfil for q in dentro for x in (q.x0, q.x1) if x0 + PERTO < x < x1 - PERTO}
+        ombreiras |= lados
+        xs = [x0]
+        for a, b in zip([x0, *sorted(lados)], [*sorted(lados), x1]):
+            m = 1 if any(q.x0 <= (a + b) / 2 <= q.x1 for q in dentro) else _partes(b - a, v["vao_maximo"])
+            xs += [a + (b - a) * k / m for k in range(1, m + 1)]
+        abertos = [q if q.inteira else replace(q, x0=_encostado(q.x0, xs[1:-1]), x1=_encostado(q.x1, xs[1:-1])) for q in abertos]
+        if cai := next(((x, q) for x in xs[1:-1] for q in abertos if not q.inteira and q.x0 + PERTO < x < q.x1 - PERTO), None):
+            raise ConjuntoInvalido(f"{cai[1].nome} passa por um montante de fechamento; escolha ombreiras do pé ao alto da parede, mude a abertura ou "
+                                   "aumente o vão da longarina")
         trechos += zip(xs, xs[1:])
         for x in xs[1:-1]:
             cota = alto(x)
@@ -204,8 +211,10 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
             if pe[2] > base + NA_LINHA and not tem_apoio(x, pe[2]):
                 raise ConjuntoInvalido("o montante de fechamento precisa de uma viga embaixo quando o painel não começa no nível mais baixo")
             montantes[x] = topo if cota is None else cota
-    for k, (x, cota) in enumerate(sorted(montantes.items()), 1):
-        saida.por(f"{r}M{k}", ponto(x, pe[2]), ponto(x, cota), v["perfil_montante"], bm.MONTANTE, (v["pe"] == "Articulado", True), n)
+    for letra, xs in (("M", [x for x in montantes if x not in ombreiras]), ("O", ombreiras)):
+        for k, x in enumerate(sorted(xs), 1):
+            saida.por(f"{r}{letra}{k}", ponto(x, pe[2]), ponto(x, montantes[x]), ombreiras.get(x, v["perfil_montante"]), bm.MONTANTE,
+                      (v["pe"] == "Articulado", True), n)
 
     def ate_onde(x: float) -> float:
         """Até que cota há onde prender a longarina em `x`."""
@@ -232,10 +241,67 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         for i, z in enumerate(filas):
             de = pe[2] if i == 0 else (filas[i - 1] + z) / 2
             ate = de_cobrir if i + 1 == len(filas) else (z + filas[i + 1]) / 2
-            saida.por(f"{r}L{i + 1}.{t}", ponto(x0, z), ponto(x1, z), v["perfil"], bm.LONGARINA, (True, True), n,
-                      carga_permanente=round(v["permanente"] * (ate - de), 6))
-        if v["linhas"] and len(filas) > 1:
+            aqui = [q for q in abertos if q.x1 > x0 and q.x0 < x1]
+            for sufixo, (a, b) in zip(("", *"bcdefghijk"), _fora(x0, x1, [q for q in aqui if q.z0 - JUNTO <= z <= q.z1 + JUNTO])):
+                vazio = sum(max(0.0, min(b, q.x1) - max(a, q.x0)) * max(0.0, min(ate, q.z1) - max(de, q.z0)) for q in aqui)
+                saida.por(f"{r}L{i + 1}.{t}{sufixo}", ponto(a, z), ponto(b, z), v["perfil"], bm.LONGARINA, (True, True), n,
+                          carga_permanente=round(v["permanente"] * (ate - de - vazio / (b - a)), 6))
+        if v["linhas"] and len(filas) > 1 and x1 - x0 >= VAO_MINIMO:
+            antes = set(saida)
             _linhas(saida, str(t), [(lambda x, z=z: ponto(x, z)) for z in filas], x0, x1, v["linhas"], perfis, True, r=r)
+            for chave in [k for k in saida if k not in antes and any(_passa(*(local(p)[:2] for p in (saida[k].inicio, saida[k].fim)), q) for q in abertos)]:
+                del saida[chave]
+
+
+@dataclass(frozen=True)
+class _Aberto:
+    """Uma abertura nas coordenadas da parede."""
+    nome: str
+    x0: float
+    x1: float
+    z0: float
+    z1: float
+    inteira: bool
+    perfil: str
+
+
+def _encostado(x: float, apoios) -> float:
+    """O apoio a até 15 cm de `x`, ou o próprio."""
+    return min((a for a in apoios if abs(a - x) <= NO_APOIO), key=lambda a: abs(a - x), default=x)
+
+
+def _abertos(vaos, pe, u, largura: float, dos_pilares, maximo: float) -> list[_Aberto]:
+    saida: list[_Aberto] = []
+    for vao in vaos:
+        trecho = na_parede(vao, pe, u, largura)
+        if trecho is None or vao.z1 <= pe[2] or vao.z0 >= maximo:
+            continue
+        x0, x1 = (_encostado(x, dos_pilares) for x in trecho)
+        if x0 < -NA_LINHA or x1 > largura + NA_LINHA or vao.z1 > maximo + NA_LINHA:
+            raise ConjuntoInvalido(f"{vao.nome} passa da parede do fechamento")
+        if any(x0 + NA_LINHA < p < x1 - NA_LINHA for p in dos_pilares):
+            raise ConjuntoInvalido(f"{vao.nome} passa por um pilar")
+        novo = _Aberto(vao.nome, x0, x1, vao.z0, vao.z1, vao.inteira, vao.v["perfil_inteira"])
+        if outro := next((q for q in saida if min(q.x1, x1) - max(q.x0, x0) > PERTO and (min(q.z1, novo.z1) - max(q.z0, novo.z0) > -JUNTO
+                                                                                    or q.inteira or novo.inteira)), None):
+            raise ConjuntoInvalido(f"{vao.nome} e {outro.nome} ocupam o mesmo lugar da parede")
+        saida.append(novo)
+    return saida
+
+
+def _fora(x0: float, x1: float, abertos) -> list[tuple[float, float]]:
+    """Os pedaços de [x0, x1] que sobram entre as aberturas."""
+    saida, x = [], x0
+    for q in sorted(abertos, key=lambda q: q.x0):
+        if q.x0 - x > PERTO:
+            saida.append((x, q.x0))
+        x = max(x, q.x1)
+    return [*saida, (x, x1)] if x1 - x > PERTO else saida
+
+
+def _passa(p, q, a: _Aberto) -> bool:
+    """Se o segmento p–q entra na abertura ou acaba numa longarina que deu lugar à verga ou ao peitoril."""
+    return passa(p, q, (a.x0 - PERTO, a.x1 + PERTO), (a.z0 - JUNTO, a.z1 + JUNTO))
 
 
 # --- mão-francesa ---------------------------------------------------------------------------------------------------

@@ -1,0 +1,185 @@
+"""Carga do steel deck e dos painéis de piso nas vigas e barras em que se apoiam (AS.9f, D-3675). Sem Qt.
+
+As cargas saem do modelo de agora e não ficam gravadas nas vigas: mudou a área, a laje ou a viga, elas mudam junto. Só a área horizontal leva
+carga. Nas pontas dos apoios a largura se divide em faixas, e em cada faixa a laje é uma sequência de vãos simplesmente apoiados (NBR 8800:2024,
+N.3.2.1.2), com o balanço das bordas equilibrado pelo primeiro vão. A soma das reações é a carga por área vezes a área, em qualquer arranjo.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fechamentos as fc
+from estructo.modelo import produtos_fechamento as pr
+
+LASCA = 0.30                 # m: faixa sem apoio mais estreita que isto vai com a vizinha (a chapa e a borda passam do fim da viga)
+GAMA = 25.0                  # kN/m³, concreto armado (NBR 6118:2023, 8.2.2)
+HORIZONTAL = 1e-3
+
+
+@dataclass(frozen=True)
+class Faixa:
+    """Um trecho da largura com os mesmos apoios em toda ela."""
+    t0: float
+    t1: float
+    apoios: tuple[fc.Apoio, ...]              # em ordem de s, um por linha
+    largura: float                            # m de laje que ela carrega: a sua e a das lascas vizinhas
+
+
+@dataclass(frozen=True)
+class PorArea:
+    """kN/m² da laje pronta."""
+    concreto: float
+    chapa: float
+    revestimento: float
+    sobrecarga: float
+
+    @property
+    def permanente(self) -> float:
+        return self.concreto + self.chapa + self.revestimento
+
+
+@dataclass(frozen=True)
+class CargaDeApoio:
+    """O que a área põe numa viga ou barra: kN/m entre x0 e x1 do eixo dela."""
+    macro: str
+    apoio: fc.Apoio
+    x0: float
+    x1: float
+    permanente: float
+    variavel: float
+
+
+def por_area(v: dict, gama: float = GAMA) -> PorArea:
+    produto, variante = pr.do_painel(v)
+    concreto = gama * max(0.0, v["laje"] - produto.concreto) if produto.linha == pr.DECK else 0.0
+    return PorArea(concreto, variante.peso * pr.KN, v["revestimento"], v["sobrecarga"])
+
+
+def horizontal(face: fc.Face) -> bool:
+    n = face.normais[0]
+    return abs(n[2]) > (1 - HORIZONTAL) * sum(x * x for x in n) ** 0.5
+
+
+def _um_por_linha(apoios) -> tuple[fc.Apoio, ...]:
+    """Duas peças na mesma linha: vale a viga, que é a do pavimento."""
+    saida: list[fc.Apoio] = []
+    for a in sorted(apoios, key=lambda a: (a.s, a.tipo != "Viga", a.nome)):
+        if saida and a.s - saida[-1].s <= fc.NA_LINHA:
+            if saida[-1].tipo != "Viga" and a.tipo == "Viga":
+                saida[-1] = a
+            continue
+        saida.append(a)
+    return tuple(saida)
+
+
+def faixas(face: fc.Face) -> list[Faixa]:
+    _t0, _s0, lt, _ls = face.regiao.bounds
+    cortes = [0.0]
+    for t in sorted({t for a in face.donos for t in (a.t0, a.t1)}):
+        if cortes[-1] + fc.NA_LINHA < t < lt - fc.NA_LINHA:
+            cortes.append(t)
+    cortes.append(lt)
+    saida: list[Faixa] = []
+    for a, b in zip(cortes, cortes[1:]):
+        apoios = _um_por_linha(x for x in face.donos if x.t0 < (a + b) / 2 < x.t1)
+        antes = saida[-1] if saida else None
+        if antes and antes.apoios == apoios:
+            saida[-1] = Faixa(antes.t0, b, apoios, antes.largura + b - a)
+        else:
+            saida.append(Faixa(a, b, apoios, b - a))
+    for k, f in enumerate(saida):                            # as lascas
+        if len(f.apoios) < 2 and f.t1 - f.t0 < LASCA:
+            vizinhas = [j for j in (k - 1, k + 1) if 0 <= j < len(saida) and len(saida[j].apoios) > 1]
+            for j in vizinhas:
+                saida[j] = Faixa(saida[j].t0, saida[j].t1, saida[j].apoios, saida[j].largura + (f.t1 - f.t0) / len(vizinhas))
+            if vizinhas:
+                saida[k] = Faixa(f.t0, f.t1, f.apoios, 0.0)
+    return [f for f in saida if f.largura > 0.0]
+
+
+def reacoes(posicoes, comprimento: float) -> list[float]:
+    """m de laje que cada apoio recebe de uma faixa de 1 m com carga uniforme em [0, comprimento]: vãos simplesmente apoiados, e o balanço
+    de cada ponta em equilíbrio com o vão vizinho."""
+    r = [0.0] * len(posicoes)
+    for i, (a, b) in enumerate(zip(posicoes, posicoes[1:])):
+        r[i] += (b - a) / 2
+        r[i + 1] += (b - a) / 2
+    for i, vizinho, c in ((0, 1, posicoes[0]), (-1, -2, comprimento - posicoes[-1])):
+        alivio = c * c / (2 * abs(posicoes[vizinho] - posicoes[i]))
+        r[i] += c + alivio
+        r[vizinho] -= alivio
+    return r
+
+
+def horizontais(edificio, falhas: list | None = None):
+    """(macro, parâmetros, faces na horizontal) de cada área; em `falhas`, as que não se montam."""
+    for c in edificio.conjuntos_metalicos:
+        if c.tipo != cj.AREA:
+            continue
+        try:
+            v = cj.conferir(c.tipo, c.parametros)
+            faces = [f for f in fc.areas(edificio, c, v) if horizontal(f)]
+        except cj.ConjuntoInvalido as erro:
+            if falhas is not None:
+                falhas.append((c.id, f"{c.nome}: {erro}; a carga dela não entra na análise"))
+            continue
+        if faces:
+            yield c, v, faces
+
+
+def no_mesmo_lugar(edificio, conjunto, face: fc.Face) -> list[str]:
+    """As lajes e as outras áreas no mesmo nível que a área pega: a carga delas se soma à dela."""
+    from shapely.geometry import Polygon
+
+    from estructo.modelo import pavimento_tipo as pt
+
+    def planta(f) -> Polygon:
+        x0, y0, x1, y1 = f.regiao.bounds
+        return Polygon([tuple(f.no_espaco(t, s, 0.0))[:2] for t, s in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+
+    def cota(f) -> float:
+        return f.pontos[0][2] - f.afastamento
+    area, por_id, z = planta(face), {p.id: p for p in edificio.pavimentos}, cota(face)
+    outras = [c.nome for c, v, faces in horizontais(edificio) if v["leva_carga"] and c.id != conjunto.id
+              for f in faces if abs(cota(f) - z) < 0.30 and planta(f).intersection(area).area > 0.05]
+    return outras + [r.nome for i in edificio.instancias() if abs(i.cota - z) < 0.30 for laje in por_id[i.pavimento_id].lajes
+            for r in [pt.ler(laje, i.pavimento_id, i.indice)] if len(r.contorno) > 2 and Polygon(r.contorno).buffer(0).intersection(area).area > 0.05]
+
+
+def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[tuple[str, str]]]:
+    """(as cargas, [(id da macro, o que não chegou a apoio nenhum)])."""
+    from estructo.unidades import formatar_numero as num
+    cargas, falhas = [], []
+    for c, v, faces in horizontais(edificio, falhas):
+        if not v["leva_carga"]:
+            continue
+        q = por_area(v, gama)
+        for face in faces:
+            comprimento = float(face.s[-1])
+            falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
+            for f in faixas(face):
+                if len(f.apoios) < 2:
+                    falhas.append((c.id, f"{c.nome}: {num(f.largura * comprimento, 1)} m² sem duas vigas ou barras de apoio; a carga dessa parte "
+                                         "não entra na análise"))
+                    continue
+                posicoes = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
+                for a, m in zip(f.apoios, reacoes(posicoes, comprimento)):
+                    de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
+                    fator = f.largura / (ate - de)
+                    cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))
+    return cargas, falhas
+
+
+def nas_vigas(edificio, pavimento_id: str, ocorrencia: int, gama: float = GAMA) -> list[CargaDeApoio]:
+    return [c for c in do_edificio(edificio, gama)[0] if c.apoio.tipo == "Viga" and (c.apoio.pavimento_id, c.apoio.ocorrencia) == (pavimento_id, ocorrencia)]
+
+
+def nas_barras(edificio, gama: float = GAMA) -> list[CargaDeApoio]:
+    return [c for c in do_edificio(edificio, gama)[0] if c.apoio.tipo == "Barra"]
+
+
+def assinatura(edificio, pavimento_id: str | None = None) -> list:
+    """Os números das cargas, para as assinaturas do processamento: as das vigas do pavimento ou, sem ele, as das barras."""
+    return sorted([c.apoio.id, c.apoio.ocorrencia, *(round(x, 6) for x in (c.x0, c.x1, c.permanente, c.variavel))]
+                  for c in do_edificio(edificio)[0] if c.apoio.pavimento_id == (pavimento_id or ""))

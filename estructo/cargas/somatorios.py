@@ -34,10 +34,11 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.aco.materiais import PESO_ESPECIFICO as PESO_DO_ACO
 from estructo.geometria import poligonos as pg
+from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
+from estructo.modelo.barras_metalicas import comprimento_de_perfil, pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.nos_metalicos import NoMetalico
@@ -167,6 +168,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         for barra in edificio.barras_metalicas:
             if pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
+        _steel_deck((c for c in csd.nas_barras(edificio, gama) if pavimento_da_barra(edificio, _da_barra(edificio, c)) == pavimento_id), s)
         for no in edificio.nos_metalicos:                                                # MET.20g
             if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
                 for c in no.cargas:
@@ -276,6 +278,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                 s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
+    _steel_deck(csd.nas_vigas(edificio, pavimento_id, ocorrencia, gama), s)
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
@@ -294,9 +297,24 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     return s
 
 
+def _da_barra(edificio, carga):
+    return next(b for b in edificio.barras_metalicas if b.id == carga.apoio.id)
+
+
+def _steel_deck(cargas, s: Somatorio) -> None:
+    """AS.9f (D-3675): a laje de steel deck nos apoios; vai às barras pela posição, que fica em `parte`: a grelha de um
+    andar só serve a outro com a carga no mesmo lugar (`grelha_repetida`)."""
+    for k, c in enumerate(cargas):
+        comp = c.x1 - c.x0
+        for caso, texto, q in (("Permanente", "peso da laje e do revestimento", c.permanente), ("Variável", "sobrecarga", c.variavel)):
+            if q:
+                s.parcelas.append(Parcela(caso, c.apoio.id, c.apoio.nome, f"{c.macro}: {texto} (trecho {c.x0:.2f}–{c.x1:.2f} m)".replace(".", ","), q, comp,
+                                          q * comp, f"steel_deck:{k}:{c.x0:.4f}:{c.x1:.4f}"))
+
+
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
-    v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
+    v, comp = secao(barra.perfil).area * comprimento_de_perfil(barra), barra.comprimento
     s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:

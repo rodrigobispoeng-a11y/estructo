@@ -823,8 +823,11 @@ def _rasgos(rs, meio: float) -> list[str]:
         notas.append(f"RASGO NAS DUAS PONTAS, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: {medidas[0]}")
     else:
         notas += [f"RASGO NA PONTA {'ESQUERDA' if r.s0 < meio else 'DIREITA'}, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: {m}" for r, m in zip(das_pontas, medidas)]
-    notas += [f"RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO, NO MESMO PLANO: {_mm(r.largura)} × {_mm(round(r.s1 - r.s0))} mm, DE {_mm(round(r.s0))} A {_mm(round(r.s1))} mm"
-              for r in rs if r.passante]
+    for r in (r for r in rs if r.passante):
+        comp = r.s1 - r.s0
+        notas.append(f"RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO: {_mm(r.largura)} × {_mm(round(comp))} mm")
+        de = [f"DE {_mm(round(x))} A {_mm(round(x + comp))} mm" for x in (r.s0, r.outro)]
+        notas.append(f"POSIÇÃO DELE: {de[0]} NUM LADO DO TUBO E {de[1]} NO OUTRO" if abs(r.outro - r.s0) > 0.5 else f"POSIÇÃO DELE: {de[0]}, NOS DOIS LADOS DO TUBO")
     return notas
 
 

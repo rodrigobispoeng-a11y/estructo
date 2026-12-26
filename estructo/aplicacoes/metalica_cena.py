@@ -540,11 +540,13 @@ def _soldar_tubos(cena: Cena, edificio) -> None:
 
 @dataclass(frozen=True)
 class Rasgo:
-    """O corte na parede do tubo por onde entra a chapa: de `s0` a `s1` mm no eixo da peça, com `largura` (a chapa e a folga de `chapa_de_no.RASGO`)."""
+    """O corte na parede do tubo por onde entra a chapa: de `s0` a `s1` mm no eixo da peça, com `largura` (a chapa e a folga de `chapa_de_no.RASGO`).
+    `outro`: o começo dele na parede oposta, que a chapa inclinada desloca."""
     s0: float
     s1: float
     largura: float
     passante: bool = False
+    outro: float = 0.0
 
 
 def rasgos_da_peca(cena: Cena, peca) -> list[Rasgo]:
@@ -561,12 +563,15 @@ def rasgos_da_peca(cena: Cena, peca) -> list[Rasgo]:
                 saida.add(Rasgo(v.s0, round(v.s0 + b.cobre, 1), round(b.espessura + RASGO, 1)))
             elif abs(s - v.s1) < 1.0:
                 saida.add(Rasgo(round(v.s1 - b.cobre, 1), v.s1, round(b.espessura + RASGO, 1)))
-        elif b.pecas[0] is v:
+        elif b.pecas[0] is v and v.elemento == fb.BARRA:             # no pilar e na viga a chapa de nó encosta, não atravessa
             f = max(b.chapa.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
-            meio = float((np.mean(f, 0) - v.T) @ eixo)
-            c = v.T + meio * eixo
-            saida.add(Rasgo(round(meio - _dentro_da_chapa(f, vs.normal(f), c, -eixo), 1), round(meio + _dentro_da_chapa(f, vs.normal(f), c, eixo), 1),
-                            round(b.espessura + RASGO, 1), True))
+            n = vs.normal(f)
+            meio, lado = float((np.mean(f, 0) - v.T) @ eixo), np.cross(n, eixo)
+            tubo = next(c for c in v.corpos if c.tipo == pd.PERFIL)
+            raio = max(abs(float((q - v.T) @ lado)) for fa in tubo.faces for q in fa)
+            paredes = [[meio + k * _dentro_da_chapa(f, n, v.T + meio * eixo + x * raio * lado, k * eixo) for k in (-1, 1)] for x in (-1, 1)]
+            (s0, s1), (outro, _fim) = sorted(paredes)
+            saida.add(Rasgo(round(s0, 1), round(s1, 1), round(b.espessura + RASGO, 1), True, round(outro, 1)))
     return sorted(saida, key=lambda r: r.s0)
 
 

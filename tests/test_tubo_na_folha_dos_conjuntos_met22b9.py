@@ -57,12 +57,16 @@ def test_rasgo_passante(obra):
     r, = (r for r in mc.rasgos_da_peca(o.cena, m.pecas[0]) if r.passante)
     assert r.s1 - r.s0 == pytest.approx(118.9 * (36 + 3.845 ** 2) / (2 * 6 * 3.845), abs=0.2)
     q = m.pecas[0]
-    assert math.dist(q.ponto((r.s0 + r.s1) / 2, 0, 0), (3000, q.ponto(0, 0, 0)[1], 1922.5)) < 0.2
+    # a chapa entra inclinada: em cada parede, a 44,45 mm do eixo, o rasgo anda 44,45·cot θ para um lado, 20,45 mm
+    cot = (36 - 3.845 ** 2) / (2 * 6 * 3.845)
+    assert r.outro - r.s0 == pytest.approx(2 * 44.45 * cot, abs=0.3) and cot * 44.45 == pytest.approx(20.45, abs=0.05)
+    assert math.dist(q.ponto((r.outro + r.s1) / 2, 0, 0), (3000, q.ponto(0, 0, 0)[1], 1922.5)) < 0.2
 
 
-def test_perfil_aberto_nao_tem_rasgo(obra):
+def test_so_os_contraventamentos_em_tubo_tem_rasgo(obra):
+    """As chapas de nó encostam nos pilares e nas vigas, sem rasgo neles."""
     _e, o = obra
-    assert not mc.rasgos_da_peca(o.cena, _marca(o, "TR1").pecas[0])
+    assert {m.marca for m in o.f.marcas if hasattr(m.peca, "elemento_id") and mc.rasgos_da_peca(o.cena, m.pecas[0])} == {f"CV{k}" for k in range(1, 7)}
 
 
 def test_a_folha_traz_as_notas(obra):
@@ -71,4 +75,7 @@ def test_a_folha_traz_as_notas(obra):
     docs = {d.nome: d for d in md.documentos(e, p.criterios)[0]}
     for d in (next(d for n, d in docs.items() if "CV5" in n), md.peca_simples(e, p.criterios, "CV5")):
         textos = " ".join(x.anotacao.texto for x in d.objetos if x.anotacao is not None and x.anotacao.texto)
-        assert "RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO, NO MESMO PLANO: 12,5 × 131 mm" in textos and "RASGO NAS DUAS PONTAS" in textos
+        textos = " ".join(textos.split())
+        assert "RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO: 12,5 × 131 mm" in textos
+        assert "POSIÇÃO DELE: DE 3092 A 3223 mm NUM LADO DO TUBO E DE 3133 A 3264 mm NO OUTRO" in textos
+        assert "RASGO NAS DUAS PONTAS" in textos

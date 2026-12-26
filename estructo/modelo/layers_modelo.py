@@ -63,7 +63,6 @@ LAYERS = (
     Layer("montantes_fechamento", "Montantes de fechamento", ACO, "#A1887F"),
     Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("maos_francesas", "Mãos-francesas", ACO, "#C0CA33"),
-    Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),

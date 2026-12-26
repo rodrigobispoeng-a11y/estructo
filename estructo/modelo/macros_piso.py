@@ -655,17 +655,26 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
     embaixo = _EmbaixoDoPiso(s, edificio, z)
     melhor = None
     for nome, n in zip(nomes, secoes):
-        for passo in (v["passo_nervura"],) if v["passo_nervura"] else PASSOS:
-            postas = {p.chave: embaixo.nervuras(p.faixas, n, passo) for p in pecas}
-            if not any(postas.values()):
-                break
-            pior = max(ap.pior_com_nervuras(p.faixas, postas[p.chave], v, CRITERIOS) for p in pecas)
-            peso = sum((x.s1 - x.s0) * n.area for xs in postas.values() for x in xs)
-            nota = (0, peso, pior) if pior <= 1.0 + 1e-6 else (1, pior, peso)
-            if melhor is None or nota < melhor[0]:
-                melhor = (nota, nome, n, postas)
-            if nota[0] == 0:
-                break
+        postas, piores = {}, []
+        for p in pecas:                                            # cada peça com o espaçamento dela: a da abertura não adensa as outras
+            da_peca = None
+            for passo in (v["passo_nervura"],) if v["passo_nervura"] else PASSOS:
+                xs = embaixo.nervuras(p.faixas, n, passo)
+                if not xs:
+                    break
+                pior = ap.pior_com_nervuras(p.faixas, xs, v, CRITERIOS)
+                if da_peca is None or pior < da_peca[0]:
+                    da_peca = (pior, xs)
+                if pior <= 1.0 + 1e-6:
+                    break
+            postas[p.chave] = da_peca[1] if da_peca else []
+            piores.append(da_peca[0] if da_peca else ap.pior_com_nervuras(p.faixas, (), v, CRITERIOS))
+        if not any(postas.values()):
+            continue
+        pior, peso = max(piores), sum((x.s1 - x.s0) * n.area for xs in postas.values() for x in xs)
+        nota = (0, peso, pior) if pior <= 1.0 + 1e-6 else (1, pior, peso)
+        if melhor is None or nota < melhor[0]:
+            melhor = (nota, nome, n, postas)
     if melhor is None:
         if embaixo.cruzam:
             s.avisos.append("a nervura esbarra numa peça logo abaixo do piso: use uma mais baixa ou desça essa peça.")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections import Counter
 
 import pytest
 
@@ -842,3 +843,17 @@ def test_peca_baixa_num_canto_tira_so_a_nervura_dali():
     e.barras_metalicas.append(bm.BarraMetalica("BX", inicio=(0.0, 2.0, COTA - 0.03), fim=(1.0, 2.5, COTA - 0.03), perfil='L 2" × 1/8"', funcao="Contraventamento"))
     c = _por(e, cj.PISO, CANTOS, piso=cj.DE_XADREZ, nervura=cj.BARRA_CHATA)
     assert len(_das_nervuras(e, c)) > 60
+
+
+def test_espacamento_das_nervuras_e_o_de_cada_peca():
+    """O pilar que para no piso, no meio de um vão, encurta as nervuras dali; as outras peças ficam com o espaçamento delas."""
+    _p, e = _mezanino(UM_METRO)
+    livre = _por(e, cj.PISO, CANTOS, piso=cj.DE_XADREZ, nervura=cj.BARRA_CHATA)
+    por_peca = lambda ed, c: Counter(k.split("N")[0] for k in _das_nervuras(ed, c))
+    antes = por_peca(e, livre)
+    _p, e = _mezanino(UM_METRO)
+    f, m = e.pavimentos[0], e.pavimentos[1]
+    e.pilares.append(el.Pilar(nome="PX", x=2.5, y=1.5, nasce_pavimento_id=f.id, morre_pavimento_id=m.id, lances=[el.LancePilar(m.id, perfil="HP 250 × 62,0")]))
+    c = _por(e, cj.PISO, CANTOS, piso=cj.DE_XADREZ, nervura=cj.BARRA_CHATA)
+    mudou = {k for k, n in por_peca(e, c).items() if n != antes[k]}
+    assert mudou and mudou <= {p.chave for p in _resolvido(e, c).pecas if p.forma.bounds[0] < 2.5 < p.forma.bounds[2] and p.forma.bounds[1] < 1.65 and p.forma.bounds[3] > 1.35}

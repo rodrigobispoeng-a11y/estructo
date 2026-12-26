@@ -20,6 +20,7 @@ CORES_TIPO: dict[str, Cor] = {"Pilar": (0.765, 0.749, 0.718), "Viga": (0.784, 0.
 # quase branco e opaco; a cubeta recuperável (vazio sem material) transparente, para as nervuras aparecerem por baixo
 CORES_EXTRA: dict[str, Cor] = {"Enchimento": (0.97, 0.94, 0.80), "Cubeta": (0.36, 0.55, 0.80),
                               "Painel": (0.72, 0.74, 0.76),       # PRE.8: painel alveolar
+                              "Enchimento do cálice": (0.86, 0.64, 0.38),       # PRE.14b
                               "Capa": (0.86, 0.64, 0.38)}      # PRE.4c: concreto moldado no local sobre a pré-moldada
 OPACIDADES_EXTRA: dict[str, float] = {"Enchimento": 1.0, "Cubeta": 0.30}
 HACHURAS = ("Sem hachura", "Diagonal", "Diagonal cruzada", "Horizontal", "Vertical", "Concreto")

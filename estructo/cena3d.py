@@ -598,7 +598,10 @@ class Cena3D:
         rampas = {x.id for pav in self.edificio.pavimentos for x in pav.lajes if tem_rampa(x)
                   and any(y.id in afetados for y in pav.lajes)}
         from estructo.modelo.consolos import hospedados
+        from estructo.modelo.pre_moldado import e_pre_moldado
         afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
+        if e_pre_moldado(self.edificio):                   # PRE.14b: o cálice da fundação acompanha o pilar
+            afetados |= {f.id for pav in self.edificio.pavimentos for f in (*pav.blocos, *pav.sapatas) if not afetados.isdisjoint(f.pilares)}
         antes = {ident: self.por_elemento.get(ident, []) for ident in afetados}
         cantos, indice = self._cantos, self._indice_vizinhos
         if cantos is None or indice is None:

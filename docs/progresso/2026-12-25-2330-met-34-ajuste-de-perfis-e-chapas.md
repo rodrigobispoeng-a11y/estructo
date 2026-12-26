@@ -17,3 +17,5 @@ UCS, copiar com ajuste, copiar e espelhar. A cópia de ligações com mestre e e
 **Testes:** `tests/test_ajuste_de_pecas_met34.py` e `tests/test_recorte_no_encontro_met34.py` (geometria à mão com as medidas do catálogo) e `tests/test_ajuste_na_tela_met34.py`.
 
 **Pendências:** boca de lobo do tubo (D-3460); cópia polar e girar em 3D das peças de aço.
+
+- VALIDADO por Eng. Rodrigo em 25/12/2026 (20h00, Cuiabá): ok visual nas seis capturas da barra «Ajuste».

@@ -19,11 +19,12 @@ from estructo.modelo import Criterio
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import elementos as el
 from estructo.modelo import posicao_perfis as pp
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from estructo.modelo.revisoes import calcular_hash
 from tests.test_barras_no_portico_met20c2 import _barra, _da, _snap
-from tests.test_vistas_de_trabalho_met20c import HP, _galpao
+from tests.test_vistas_de_trabalho_met20c import HP, W, _galpao
 
 H, B = 0.310, 0.165
 
@@ -201,8 +202,231 @@ def test_encostar_ao_lado_do_pilar_e_recusas():
     longe = _barra(e, (30.0, 0.0, 2.0), (36.0, 0.0, 2.0))
     with pytest.raises(cm.ComandoRecusado, match="não passa perto"):
         pp.encostar(e, [longe.id], q.id, pp.A_DIREITA)
-    with pytest.raises(cm.ComandoRecusado, match="não encostam"):
-        pp.encostar(e, [e.pavimentos[1].vigas[0].id], q.id)
+    with pytest.raises(cm.ComandoRecusado, match="pilar do pavimento não encosta"):
+        pp.encostar(e, [e.pilares[1].id], q.id)
+
+
+def _viga(e, pontos, pav: int = 1, **campos):
+    v = el.Viga(nome=f"V{len(e.pavimentos[pav].vigas) + 1}", pontos=pontos, perfil=HP, **campos)
+    e.pavimentos[pav].vigas.append(v)
+    return v
+
+
+def test_encostar_a_viga_do_pavimento_em_cima_e_embaixo_de_outra():
+    """V1 é W 310 × 38,7 com o topo a 4,00 m: o fundo fica a 3,69 m. A viga HP 250 (246 mm) atravessa em cima, de 4,00 a 4,246, ou embaixo, até 3,69."""
+    p, e = _galpao()
+    apoio, outra = e.pavimentos[1].vigas[:2]
+    v = _viga(e, [(3.0, -1.0), (3.0, 6.0)])
+    linha = list(v.pontos)
+    h = _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA))
+    assert v.dfs == pytest.approx(-0.246) and v.excentricidade == 0.0 and v.alinhamento == "Eixo" and v.pontos == linha
+    lo, hi = _caixa(e, v.id)
+    assert (lo[2], hi[2]) == pytest.approx((4.0, 4.246)) and (lo[1], hi[1]) == pytest.approx((-1.0, 6.0))
+    assert len(pa.prismas(e, {v.id}, inteiras=True)) == 1                                          # passa inteira por cima das duas
+    assert not pp.encostar(e, [v.id], outra.id, pp.EM_CIMA).alterados                              # já está encostada
+    h.desfazer()
+    assert v.dfs == 0.0
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EMBAIXO, 0.01))
+    assert _caixa(e, v.id)[1][2] == pytest.approx(3.69 - 0.01)
+
+
+def test_encostar_a_viga_ao_lado_do_pilar():
+    """V1 passa pelo eixo dos pilares e vai para fora deles: a face dela fica na face do pilar, sem mudar o nível."""
+    p, e = _galpao()
+    v, q = e.pavimentos[1].vigas[0], e.pilares[1]
+    face = _caixa(e, q.id)
+    _aplicar(p, pp.encostar(e, [v.id], q.id, pp.A_DIREITA))                                        # a viga vai para +X: a direita é −Y
+    lo, hi = _caixa(e, v.id)
+    assert (lo[1], hi[1]) == pytest.approx((face[0][1] - B, face[0][1])) and (lo[2], hi[2]) == pytest.approx((4 - H, 4.0))
+    assert v.alinhamento == "Face superior" and v.dfs == 0.0 and v.pontos == [(0.0, 0.0), (6.0, 0.0), (12.0, 0.0)]
+    _aplicar(p, pp.encostar(e, [v.id], q.id, pp.A_ESQUERDA, 0.02))
+    assert _caixa(e, v.id)[0][1] == pytest.approx(face[1][1] + 0.02)
+    with pytest.raises(cm.ComandoRecusado, match="corre na direção"):
+        pp.encostar(e, [v.id], q.id, pp.EM_CIMA)
+    longe = _viga(e, [(30.0, 0.0), (36.0, 0.0)])
+    with pytest.raises(cm.ComandoRecusado, match="não passa perto"):
+        pp.encostar(e, [longe.id], q.id, pp.A_DIREITA)
+
+
+@pytest.mark.parametrize("lado", [pp.EM_CIMA, pp.EMBAIXO])
+def test_encostar_a_viga_inclinada_do_pavimento(lado):
+    """Rampa 3-4-5 (sobe 3 em 4) sobre uma barra: a face da viga, na normal dela, toca a face da barra, e as duas pontas andam o mesmo a prumo."""
+    p, e = _galpao()
+    barra = _barra(e, (2.0, -1.0, 4.2), (2.0, 1.0, 4.2))
+    v = _viga(e, [(0.0, 0.0), (4.0, 0.0)], dfs=1.0, dfs_fim=-2.0)
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, lado))
+    assert v.dfs_fim - v.dfs == pytest.approx(-3.0)
+    normal = np.array((-0.6, 0.0, 0.8))
+    da_viga, da_barra = (np.concatenate([f @ normal for x in pa.prismas(e, {i}, inteiras=True) for f in x.faces[:2]]) for i in (v.id, barra.id))
+    assert da_viga.max() - da_viga.min() == pytest.approx(0.246, abs=1e-6)
+    if lado == pp.EM_CIMA:
+        assert da_viga.min() == pytest.approx(da_barra.max(), abs=2e-6)
+    else:
+        assert da_viga.max() == pytest.approx(da_barra.min(), abs=2e-6)
+
+
+@pytest.mark.parametrize("volta", [False, True])
+@pytest.mark.parametrize(("lado", "folga"), [(pp.EM_CIMA, 0.0), (pp.EMBAIXO, 0.01)])
+def test_encostar_a_viga_inclinada_em_apoio_obliquo(lado, folga, volta):
+    """Rampa 3-4-5 sobre uma barra a 45° em planta, com o topo a 4,355 e o fundo a 4,045 m. O meio da mesa da viga corta a borda da mesa da barra a
+    (B/2)·√2 do cruzamento, na horizontal, e ali tem a cota dela: a mais alta em cima, a mais baixa embaixo. O sentido da viga não importa."""
+    p, e = _galpao()
+    barra = _barra(e, (1.0, -1.0, 4.2), (3.0, 1.0, 4.2))
+    pontos, niveis = [(0.0, 0.0), (4.0, 0.0)], (1.0, -2.0)
+    v = _viga(e, pontos[::-1] if volta else pontos, dfs=niveis[volta], dfs_fim=niveis[not volta])
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, lado, folga))
+    sinal = 1 if lado == pp.EM_CIMA else -1
+    borda = 4.2 + sinal * H / 2                                    # em cima, a borda que a rampa toca é a de trás, onde ela está mais baixa
+    na_borda = 2.0 - sinal * B / 2 * math.sqrt(2)
+    topo = 4.0 - (v.dfs_fim if volta else v.dfs) + 0.75 * na_borda
+    face = topo - (0.246 * 1.25 if lado == pp.EM_CIMA else 0.0)
+    assert face == pytest.approx(borda + sinal * folga * 1.25, abs=2e-6)
+    assert not pp.encostar(e, [v.id], barra.id, lado, folga).alterados
+
+
+def test_encostar_no_lance_certo_do_pilar_e_na_face_da_chapa():
+    from estructo.modelo import pecas_soldadas as ps
+    p, e = _galpao()
+    q = e.pilares[1]
+    q.lances[1].perfil = W                                         # 310 mm acima do mezanino, 246 ou 256 abaixo
+    v = e.pavimentos[1].vigas[0]
+    v.dfs = -0.4                                                   # de 4,09 a 4,40 m: ao lado do lance de cima
+    _aplicar(p, pp.encostar(e, [v.id], q.id, pp.A_DIREITA))
+    lance = next(x for x in pa.prismas(e, {q.id}, inteiras=True) if x.s0 >= 4.0 - 1e-6)
+    assert _caixa(e, v.id)[1][1] == pytest.approx(lance.caixa[0][1], abs=1e-6)
+    chapa = ps.ChapaMetalica(origem=(3.0, 5.0, 4.5), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0),
+                             contorno=[(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)])
+    e.chapas_metalicas.append(chapa)
+    outra, barra = e.pavimentos[1].vigas[1], _barra(e, (0.0, 5.0, 4.5), (6.0, 5.0, 4.5))
+    _aplicar(p, pp.encostar(e, [outra.id, barra.id], chapa.id, pp.EM_CIMA))
+    topo = _caixa(e, chapa.id)[1][2]
+    assert _caixa(e, outra.id)[0][2] == pytest.approx(topo) and _caixa(e, barra.id)[0][2] == pytest.approx(topo)
+
+
+@pytest.mark.parametrize("graus", [0.0, 6.0, 12.0])
+def test_encostar_a_viga_inclinada_em_apoio_quase_paralelo(graus):
+    """Rampa 3-4-5 com o apoio de 1 m, de topo a 4,355 m, quase no eixo dela em planta: em cima, quem toca é o começo do apoio, onde a rampa está
+    mais baixa. O começo é a ponta dele ou, com giro maior, a borda da mesa, o que vier depois."""
+    p, e = _galpao()
+    a = math.radians(graus)
+    c, s = 0.5 * math.cos(a), 0.5 * math.sin(a)
+    barra = _barra(e, (1.5 - c, -s, 4.2), (1.5 + c, s, 4.2))
+    v = _viga(e, [(0.0, 0.0), (4.0, 0.0)], dfs=1.0, dfs_fim=-2.0)
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, pp.EM_CIMA))
+    x = 1.5 - (min(0.5 / math.cos(a), B / 2 / math.sin(a)) if graus else 0.5)
+    assert 4.0 - v.dfs + 0.75 * x - 0.246 * 1.25 == pytest.approx(4.2 + H / 2, abs=2e-6)
+    assert not pp.encostar(e, [v.id], barra.id, pp.EM_CIMA).alterados
+
+
+@pytest.mark.parametrize("repeticoes", [1, 2])
+@pytest.mark.parametrize("volta", [False, True])
+def test_encostar_a_viga_inclinada_em_apoio_de_varias_partes(repeticoes, volta):
+    """V1 é partida pelo P2 e o topo dela está a 4,00 m. A viga ao longo dela cai 0,40 m em 12 m: a ponta mais baixa é a que toca, na borda da
+    parte de lá, a uma distância `x` da ponta."""
+    p, e = _galpao()
+    e.pavimentos[1].repeticoes, e.pavimentos[2].cota = repeticoes, 7.0 + 4.0 * (repeticoes - 1)
+    v1 = e.pavimentos[1].vigas[0]
+    partes = pa.prismas(e, {v1.id}, inteiras=True)
+    assert len(partes) == 2 * repeticoes
+    x = min(q.caixa[0][0] for q in partes)
+    v = _viga(e, [(0.0, 0.0), (12.0, 0.0)], dfs=0.2 if volta else -0.2, dfs_fim=-0.2 if volta else 0.2)
+    _aplicar(p, pp.encostar(e, [v.id], v1.id, pp.EM_CIMA))
+    cai = 0.4 / 12.0
+    assert -max(v.dfs, v.dfs_fim) + cai * x - 0.246 * math.hypot(1.0, cai) == pytest.approx(0.0, abs=2e-6)
+    assert not pp.encostar(e, [v.id], v1.id, pp.EM_CIMA).alterados
+
+
+def test_encostar_a_viga_inclinada_na_dupla_cantoneira():
+    """Os dois perfis da dupla cantoneira contam: a face da viga fica acima dos dois e toca um deles, nos dois sentidos do caimento."""
+    from estructo.modelo.perfis_metalicos import catalogo, contornos
+    nome = next(n for n, q in catalogo().items() if len(contornos(q)) == 2)
+    for quedas in ((-0.2, 0.2), (0.2, -0.2)):
+        p, e = _galpao()
+        barra = _barra(e, (2.0, -1.0, 4.0), (2.0, 1.0, 4.0), perfil=nome)
+        v = _viga(e, [(0.0, 0.0), (4.0, 0.0)], dfs=quedas[0], dfs_fim=quedas[1])
+        _aplicar(p, pp.encostar(e, [v.id], barra.id, pp.EM_CIMA))
+        cai = (v.dfs_fim - v.dfs) / 4.0
+        cantos = np.concatenate([np.concatenate(q.faces[:2]) for q in pa.prismas(e, {barra.id}, inteiras=True)])
+        fundo = 4.0 - v.dfs - cai * cantos[:, 0] - 0.246 * math.hypot(1.0, cai)
+        assert np.min(fundo - cantos[:, 2]) == pytest.approx(0.0, abs=2e-6)
+        assert not pp.encostar(e, [v.id], barra.id, pp.EM_CIMA).alterados
+
+
+def test_encostar_a_viga_em_apoio_paralelo_curto():
+    """A viga de 12 m sobre um apoio de 1,5 m na ponta; a inclinada que não passa por ele é recusada."""
+    p, e = _galpao()
+    barra = _barra(e, (0.0, 2.0, 3.5), (1.5, 2.0, 3.5))
+    v = _viga(e, [(0.0, 2.0), (12.0, 2.0)])
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, pp.EM_CIMA))
+    assert _caixa(e, v.id)[0][2] == pytest.approx(3.5 + H / 2)
+    longe = _viga(e, [(2.0, 2.0), (12.0, 2.0)], dfs=0.0, dfs_fim=1.0)
+    with pytest.raises(cm.ComandoRecusado, match="não passa por cima"):
+        pp.encostar(e, [longe.id], barra.id, pp.EM_CIMA)
+
+
+@pytest.mark.parametrize(("da_viga", "da_repeticao"), [({"dfs": 0.5, "dfs_fim": -0.5}, {"dfs": 0.3}), ({}, {"dfs_fim": -0.5})])
+def test_encostar_a_viga_nao_entorta_a_repeticao(da_viga, da_repeticao):
+    _p, e = _galpao()
+    e.pavimentos[1].repeticoes, e.pavimentos[2].cota = 2, 11.0
+    barra = _barra(e, (2.0, -1.0, 4.2), (2.0, 1.0, 4.2))
+    v = _viga(e, [(0.0, 0.0), (4.0, 0.0)], excecoes={f"{e.pavimentos[1].id}#2": da_repeticao}, **da_viga)
+    with pytest.raises(cm.ComandoRecusado, match="inclinação"):
+        pp.encostar(e, [v.id], barra.id, pp.EM_CIMA)
+    v.excecoes = {f"{e.pavimentos[1].id}#3": da_repeticao}                                         # não há terceira repetição
+    assert pp.encostar(e, [v.id], barra.id, pp.EM_CIMA).alterados
+
+
+def test_encostar_a_viga_rebaixada_que_repete():
+    """Mezanino em duas repetições, a 4 e a 8 m: a viga, 1,80 m abaixo do piso, encosta na barra que passa junto da segunda."""
+    p, e = _galpao()
+    e.pavimentos[1].repeticoes, e.pavimentos[2].cota = 2, 11.0
+    assert [i.cota for i in e.instancias_de(e.pavimentos[1].id)] == [4.0, 8.0]
+    barra = _barra(e, (2.0, 1.0, 6.0), (4.0, 1.0, 6.0))
+    v = _viga(e, [(3.0, 0.0), (3.0, 5.0)], dfs=1.8)
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, pp.EM_CIMA))
+    assert 8.0 - v.dfs - v.h == pytest.approx(6.0 + H / 2)
+    v.excecoes = {f"{e.pavimentos[1].id}#{k}": {"dfs": 0.5} for k in (1, 2)}
+    with pytest.raises(cm.ComandoRecusado, match="posição própria"):
+        pp.encostar(e, [v.id], barra.id, pp.EM_CIMA)
+
+
+def test_encostar_a_viga_de_eixo_quebrado_no_trecho_que_passa_pelo_apoio():
+    """O segundo trecho vai para +Y: a direita dele é +X."""
+    p, e = _galpao()
+    barra = _barra(e, (4.0, 3.0, 3.5), (4.0, 3.0, 4.5), perfil=HP)
+    v = _viga(e, [(1.0, 1.0), (4.0, 1.0), (4.0, 4.0)])
+    _aplicar(p, pp.encostar(e, [v.id], barra.id, pp.A_DIREITA))
+    face = _caixa(e, barra.id)[1][0]
+    assert v.alinhamento == "Face superior" and v.excentricidade == pytest.approx(-(face - 4.0), abs=1e-6)
+
+
+def test_viga_encostada_continua_apoiada_no_portico():
+    """Em cima de V1 e V2, cada pilar recebe o mesmo do peso próprio. Ao lado dos pilares, V1 chega a eles com o braço de meia mesa mais a face."""
+    p, e = _galpao()
+    v, v1 = _viga(e, [(3.0, 0.0), (3.0, 5.0)]), e.pavimentos[1].vigas[0]
+
+    def cargas_nos_pilares():
+        return sorted(r[2] for r in ss.resolver_snapshot(_snap(p, e), "PP").reacoes.values())
+    antes = cargas_nos_pilares()
+    _aplicar(p, pp.encostar(e, [v.id], v1.id, pp.EM_CIMA))
+    assert v.dfs < 0.0 and cargas_nos_pilares() == pytest.approx(antes, rel=1e-6)
+    p, e = _galpao()
+    v1, q = e.pavimentos[1].vigas[0], e.pilares[1]
+    meia = _caixa(e, q.id)[1][1]
+    _aplicar(p, pp.encostar(e, [v1.id], q.id, pp.A_DIREITA))
+    s = _snap(p, e)
+    barras = _da(s, v1.id, "trecho_viga")
+    assert len(barras) == 2 and all(o.vetor == pytest.approx((0.0, -meia - B / 2, 0.0)) for b in barras for o in map(s.offset, (b.offset_i, b.offset_j)))
+
+
+def test_encostar_barra_e_viga_juntas():
+    p, e = _galpao()
+    apoio = e.pavimentos[1].vigas[0]
+    v, b = _viga(e, [(3.0, -1.0), (3.0, 2.0)]), _barra(e, (4.0, -1.0, 4.0), (4.0, 2.0, 4.0))
+    h = _aplicar(p, pp.encostar(e, [v.id, b.id], apoio.id, pp.EM_CIMA))
+    assert _caixa(e, v.id)[0][2] == pytest.approx(4.0) and _caixa(e, b.id)[0][2] == pytest.approx(4.0)
+    h.desfazer()
+    assert v.dfs == b.desloc_altura == 0.0
 
 
 # --- o pórtico (D-3390) ----------------------------------------------------------------------------------------------------

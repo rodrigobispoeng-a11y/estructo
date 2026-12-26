@@ -7,3 +7,4 @@
 - Os balanços de uma marquise ligados por uma testeira, que passavam sem medida de balanço, também entraram (`seguros`).
 - O braço inclinado contava como escora de si mesmo; agora nenhuma escora vale como apoio certo, e a ponta se mede pela descida real.
 - Entra junto com o MET.20q, que sozinho aprovaria uma barra emendada por cima de vigas que a main reprova.
+- A mesma medida vale para a terça com escora, os braços em quina e o console treliçado. Revisor independente: APROVADO, sem regressão.

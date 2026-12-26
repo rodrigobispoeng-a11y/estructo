@@ -526,7 +526,7 @@ class _Pecas:
                     seguros |= {i, j}
             for nos in trelicas:
                 onde = [self.xyz[no][:2] for no in nos if no in seguros]
-                if any(math.dist(onde[0], q) > 0.1 for q in onde):
+                if onde and math.dist(np.min(onde, axis=0), np.max(onde, axis=0)) > 0.1:
                     seguros |= nos
             for nos in retas:
                 k = [q for q, no in enumerate(nos) if no in seguros]

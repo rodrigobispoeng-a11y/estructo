@@ -26,6 +26,7 @@ TOL = 0.0015              # m: duas chapas ou dois furos no mesmo lugar
 NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a chapa e o apoio
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
+FOLGA_DO_RAIO = 0.05      # mm: no gancho os dois arcos tomam o trecho todo; sem folga, o arredondamento do contorno deixa a peça sem sólido no Tekla
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 
@@ -124,7 +125,7 @@ def chumbadores(envio) -> None:
                 r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1.0 else _perpendicular(w)
                 raio = raio_do_gancho(g)
                 pontos += [pontos[1] + 2 * raio * r, pontos[1] + 2 * raio * r + (raio + 2 * d) * w]
-                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(raio, 2)}
+                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(raio - FOLGA_DO_RAIO, 2)}
             envio.pecas.append({"id": f"{g.id}:{pav}:1:{k}", "tipo": CHUMBADOR, "nome": g.nome, "pavimento": envio.niveis.get((pav, 1), ""),
                                 "cor": COR_CHUMBADOR, "perfil": f"D{d:g}", "material": tp.aco_no_tekla(g.classe, envio.catalogo), **dados})
 

@@ -630,7 +630,8 @@ static class Executor
             foreach (Dictionary<string, object> d in L(entrada, "armaduras"))
             {
                 Part p;
-                if (!pelaGuid.TryGetValue(S(d, "guid"), out p) && !existentes.TryGetValue(S(d, "id"), out p) && !novas.TryGetValue(S(d, "id"), out p))
+                // a deste envio na frente: a que mudou de forma foi feita de novo, e em `existentes` ainda está a antiga
+                if (!novas.TryGetValue(S(d, "id"), out p) && !pelaGuid.TryGetValue(S(d, "guid"), out p) && !existentes.TryGetValue(S(d, "id"), out p))
                     avisos.Add(S(d, "nome") + ": as armaduras não foram, porque a peça não está no Tekla.");
                 else Armar(p, d, barras, avisos);
             }

@@ -90,26 +90,36 @@ def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
     laje = f"LAJE {_mm(ht / 10)} cm, C{t.fck:g}, FÔRMA {t.produto.upper()}"
     f.em(MEIA_LAJE / 1000 + 14.0 * mm, topo)
     f.sublinhado(f"VIGA MISTA TÍPICA {n}", (0.0, y), f"1:{ESCALA}", TITULO_DETALHE_MM, N_TITULO)
-    # corte na viga: a chapa corre no plano do desenho, com a nervura embaixo e a crista ao fundo
+    # corte na viga: a chapa que a atravessa corre no plano do desenho, com a nervura embaixo e a crista ao fundo
     b = perfil.b / 2
-    mv.hachura(f, [(-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0), (MEIA_LAJE, ht), (-MEIA_LAJE, ht)], "Concreto", 0.6)
-    f.reta(N_CHAPA, (-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0))
-    f.reta(N_CHAPA, (-MEIA_LAJE, hf), (MEIA_LAJE, hf), False)
+    if t.ao_longo:                                                           # AS.9h: a onda cortada de través, no lugar dela em relação à viga
+        from estructo.aplicacoes.metalica_deck_detalhes import ondas_no_corte
+        corte = ondas_no_corte(produto, t.chapas, t.apoio.s, -MEIA_LAJE, MEIA_LAJE)
+        mv.hachura(f, [*(q for linha in corte for q in linha), (corte[-1][-1][0], ht), (corte[0][0][0], ht)], "Concreto", 0.6)
+        for linha in corte:
+            f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in linha])
+    else:
+        mv.hachura(f, [(-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0), (MEIA_LAJE, ht), (-MEIA_LAJE, ht)], "Concreto", 0.6)
+        f.reta(N_CHAPA, (-MEIA_LAJE, 0.0), (MEIA_LAJE, 0.0))
+        f.reta(N_CHAPA, (-MEIA_LAJE, hf), (MEIA_LAJE, hf), False)
     f.anel(N_PERFIL, [(u * 1000, v * 1000 - perfil.h / 2) for u, v in pf.contorno(perfil)])
-    xs = [v * 1000 for v in mistas.na_linha(t.d, t.linha)]
+    xs = [v * 1000 for v in t.na_secao]
     for x in xs:
         _pino(f, x, t)
     costura = hf + 15.0
-    f.reta(N_FURO, (-MEIA_LAJE + 40, costura), (MEIA_LAJE - 40, costura))
+    pontas = (corte[0][0][0], corte[-1][-1][0]) if t.ao_longo else (-MEIA_LAJE, MEIA_LAJE)
+    f.reta(N_FURO, (pontas[0] + 40, costura), (pontas[1] - 40, costura))
     f.medida((MEIA_LAJE, 0.0), (MEIA_LAJE, ht), (1.0, 0.0), COTA_2)
     f.cadeia([0.0, hf, ht], lambda v: (MEIA_LAJE, v), (1.0, 0.0), COTA_1)
     f.medida((-MEIA_LAJE, 0.0), (-MEIA_LAJE, t.hcs * 1000), (-1.0, 0.0), COTA_1)
     if len(xs) > 1:
         f.cadeia(xs, lambda v: (v, ht), (0.0, 1.0), COTA_1)
-    f.rotulos([(t.pino.upper() if t.linha == 1 else f"{t.linha} × {t.pino.upper()}", (xs[-1], t.hcs * 1000)), ("COSTURA", (-MEIA_LAJE * 0.75, costura))], ht, COTA_2)
+    f.rotulos([(t.pino.upper() if t.linha == 1 else f"{t.linha} × {t.pino.upper()}", (xs[-1], t.hcs * 1000)), ("COSTURA", (max(-MEIA_LAJE * 0.75, pontas[0] + 60), costura))], ht, COTA_2)
     f.texto(N_MARCA, perfil.nome, f.p((b + 30, -perfil.h / 2)), alinhar="esquerda")
     f.texto(N_QUADRO, laje, f.p((-MEIA_LAJE, -perfil.h - 60)), alinhar="esquerda")
     fundo = f.caixa()[1]
+    if t.ao_longo:
+        return min(fundo, _de_lado(f, t, perfil, y, topo, costura))
     # corte ao longo da viga: três linhas de pinos, com as nervuras cortadas
     nervura = mistas.passo_da_nervura(produto) * 1000
     cada = round(t.passo * 1000 / nervura)
@@ -130,3 +140,22 @@ def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
         f.prim(N_FURO, "Círculo", [f.p((x + 30, costura))], raio=0.5 * mm)
     f.cadeia(linhas, lambda v: (v, ht), (0.0, 1.0), COTA_1)
     return min(fundo, f.caixa()[1])
+
+
+def _de_lado(f: _Folha, t, perfil, y: float, topo: float, costura: float) -> float:
+    """O corte ao longo da viga com as nervuras no mesmo sentido: três linhas de pinos. Devolve o fundo (m)."""
+    passo, ht, hf = t.passo * 1000, t.altura * 1000, pr.PRODUTOS[t.produto].altura * 1000
+    x0, x1 = -passo / 2, 2.5 * passo
+    f.em(f.x0 + (MEIA_LAJE + passo / 2) / 1000 + 36.0 * f.mm, topo)
+    f.sublinhado("CORTE AO LONGO DA VIGA", (f.x0 + x0 / 1000, y), f"1:{ESCALA}")
+    mv.hachura(f, [(x0, 0.0), (x1, 0.0), (x1, ht), (x0, ht)], "Concreto", 0.6)
+    f.reta(N_CHAPA, (x0, 0.0), (x1, 0.0))
+    f.reta(N_CHAPA, (x0, hf), (x1, hf), False)
+    for v in (0.0, -perfil.tf, -perfil.h + perfil.tf, -perfil.h):
+        f.reta(N_PERFIL, (x0, v), (x1, v))
+    linhas = [k * passo for k in range(3)]
+    for x in linhas:
+        _pino(f, x, t)
+        f.prim(N_FURO, "Círculo", [f.p((x + 30, costura))], raio=0.5 * f.mm)
+    f.cadeia(linhas, lambda v: (v, ht), (0.0, 1.0), COTA_1)
+    return f.caixa()[1]

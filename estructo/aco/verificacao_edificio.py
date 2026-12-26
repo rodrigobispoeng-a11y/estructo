@@ -54,6 +54,8 @@ REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilid
 CB_MAXIMO = 3.0
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 MOMENTO_NA_PONTA = 0.02                      # AS.9g: do maior momento do vão; acima disto a ponta não conta como articulada na viga mista
+DE_PISO = ("Viga", "Barra")                  # AS.9h: as peças que descarregam laje numa viga mista
+PESO_DO_ACO = 77.0                           # kN/m³
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
@@ -803,6 +805,15 @@ def _sem_vento(combs) -> dict[int, float]:
             for n, f in c.parcelas if n == te.VARIAVEL and f > 0.0}
 
 
+class _NaoSeSepara(Exception):
+    """AS.9h: por que a carga de concretagem de quem chega na viga não se conhece."""
+
+
+def _ao_contrario(obra, comprimento: float) -> tuple:
+    """As cargas de obra vistas da outra ponta: a peça corre ao contrário do eixo do elemento."""
+    return tuple(replace(q, x0=comprimento - q.x1, x1=comprimento - q.x0) for q in obra)
+
+
 class Verificador:
     """As peças de aço do pórtico com os esforços das combinações prontos. `peca(k)` verifica a peça com o perfil dela; `peca(k, nome)`, com
     outro perfil e os mesmos esforços, para a escolha do mais leve (MET.21b)."""
@@ -818,6 +829,8 @@ class Verificador:
         self._telha_nas_tercas(self._v("metalicas_telha_nas_tercas"))
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
+        self._de_obra: dict[int, tuple] = {}                     # AS.9h
+        self._peca_da_barra: dict[str, int] = {}
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
@@ -1140,8 +1153,8 @@ class Verificador:
         vao = mistas.do_vao(da_peca, min(onde), max(onde))
         if vao.laje is None:
             return None, vao.motivo
-        if onde[0] > onde[1]:                                                     # a peça corre ao contrário do eixo do elemento
-            vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=tuple(replace(q, x0=p.L - q.x1, x1=p.L - q.x0) for q in vao.obra))
+        if onde[0] > onde[1]:
+            vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=_ao_contrario(vao.obra, p.L))
         s, esf = secao(p.perfil), self._esforcos(k)
         if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return None, "o perfil é dobrado"
@@ -1151,15 +1164,56 @@ class Verificador:
             return None, porque
         if self._juncoes.eixos[p.barras[0].id][2][2] < 0.99:
             return None, "a alma do perfil não está de pé"
-        ids = {p.elemento.id}
-        if any(self._juncoes.outras(b.no_i, *ids) for b in p.barras[1:]):
-            return None, "a viga recebe outra peça no vão, e a parte dela na concretagem não se separa"
-        positivo = np.maximum(-esf[..., 4], 0.0).max()
-        if p.livre or positivo < 1e-3 or np.abs(esf[:, [0, -1], 4]).max() > MOMENTO_NA_PONTA * positivo:
+        if not self._biapoiada(k):
             return None, "as pontas não estão articuladas"
         if np.abs(esf[..., 0]).max() > AXIAL_DE_VIGA * s.area * aco.fy / ba.GAMA_A1 * 1e3:
             return None, "a viga tem força axial"
-        return vao, ""
+        try:
+            return replace(vao, obra=(*vao.obra, *self._chegadas(k))), ""
+        except _NaoSeSepara as erro:
+            return None, str(erro)
+
+    def _biapoiada(self, k: int) -> bool:
+        m = self._esforcos(k)[..., 4]
+        positivo = np.maximum(-m, 0.0).max()
+        return not self.pecas[k].livre and positivo >= 1e-3 and np.abs(m[:, [0, -1]]).max() <= MOMENTO_NA_PONTA * positivo
+
+    def _chegadas(self, k: int, acima: tuple[int, ...] = ()) -> tuple:
+        """AS.9h: as reações, na concretagem, das vigas que chegam no vão da peça `k`, com o peso do perfil de agora de cada uma."""
+        if k in self._de_obra:
+            return self._de_obra[k]
+        p, saida = self.pecas[k], []
+        self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
+        for x, b in zip(p.x[1:], p.barras[1:]):
+            for j in dict.fromkeys(self._peca_da_barra.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
+                saida.append(self._reacao_de_obra(j, x, b.no_i, (*acima, k)))
+        self._de_obra[k] = tuple(saida)
+        return self._de_obra[k]
+
+    def _reacao_de_obra(self, j: int | None, x: float, no: str, acima: tuple[int, ...]):
+        """O que a peça `j` descarrega no nó na concretagem, como viga biapoiada: o peso dela, a laje e as vigas que chegam nela."""
+        q = self.pecas[j] if j is not None else None
+        nome = q.rotulo if q is not None else "outra peça"
+        pontas = [self._juncoes.raiz(n) for n in (q.barras[0].no_i, q.barras[-1].no_j)] if q is not None else []
+        raiz = self._juncoes.raiz(no)
+        if q is None or j in acima or q.motivo or q.tipo not in DE_PISO or raiz not in pontas or abs(self._juncoes.direcao(q.barras[0])[2]) > 0.01:
+            raise _NaoSeSepara(f"a viga recebe {nome} no vão, e a parte dela na concretagem não se separa")
+        if not self._biapoiada(j):
+            raise _NaoSeSepara(f"{nome} chega no vão sem estar articulada nas duas pontas, e a parte dela na concretagem não se separa")
+        da_peca = self._sob_laje.get((q.elemento.id, q.barras[0].origem[0].ocorrencia), [])
+        laje = ()
+        if da_peca:
+            if mistas.laje_de_concreto(self.edificio, da_peca[0]):
+                raise _NaoSeSepara(f"há laje de concreto apoiada em {nome}, que chega no vão, e o peso dela na concretagem não se separa")
+            onde = [self._no_eixo(q, da_peca[0], n) for n in (q.barras[0].no_i, q.barras[-1].no_j)]
+            laje = mistas.da_obra(da_peca, min(onde), max(onde))
+            laje = _ao_contrario(laje, q.L) if onde[0] > onde[1] else laje
+        soma = [0.0, 0.0, 0.0]
+        for c in (*laje, vmi.Obra(0.0, q.L, PESO_DO_ACO * secao(q.perfil).area, 0.0, 0.0), *self._chegadas(j, acima)):
+            meio = (c.x0 + c.x1) / 2 / q.L
+            parte = (c.x1 - c.x0) * (1 - meio if pontas[0] == raiz else meio)
+            soma = [a + parte * v for a, v in zip(soma, (c.aco, c.concreto, c.sobrecarga))]
+        return vmi.Chegada.em(x, *soma)
 
     def _no_eixo(self, p: _Peca, t, no: str) -> float:
         """A abscissa do nó no eixo do elemento, pelo trecho reto sob a laje."""
@@ -1176,7 +1230,10 @@ class Verificador:
 
     def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str], float]:
         s, x = secao(p.perfil), self._estacoes[k][1]
-        obra = [*vao.obra, vmi.Obra(0.0, p.L, 77.0 * s.area, 0.0, 0.0)]
+        obra = [*vao.obra, vmi.Obra(0.0, p.L, PESO_DO_ACO * s.area, 0.0, 0.0)]
+        ao_longo = vao.laje.ao_longo
+        # a chapa ao longo da viga não a prende de lado como a que a atravessa: só as vigas que chegam (D-3802)
+        travas = [(q.x0 + q.x1) / 2 for q in vao.obra if isinstance(q, vmi.Chegada)] if ao_longo else None
         w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), {})
         blocos = dict(zip(self.resultados, self._estacoes[k][2]))
         raras = []
@@ -1189,7 +1246,7 @@ class Verificador:
                            (desce - (desce[0] + (desce[-1] - desce[0]) * x / p.L)) * fator]
             raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
         r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in self.raras], raras,
-                          self._psi2, self._limite_da_flecha(p))
+                          self._psi2, self._limite_da_flecha(p), travas)
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
         borda = []
@@ -1200,7 +1257,8 @@ class Verificador:
         return {v.nome: v for v in r.verificacoes}, [*borda,
             f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, sem escora. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
             "da fôrma (L.1.3.4 e L.1.3.6).",
-            "Prenda a fôrma à mesa a cada 45 cm ou menos (L.2.6.2 b). A vibração do piso (Anexo I) não entra na conta."], r.costura
+            *(["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
+            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) não entra na conta."], r.costura
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""

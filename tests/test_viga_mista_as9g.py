@@ -254,13 +254,22 @@ def test_a_viga_biapoiada_sai_mista_e_as_outras_dizem_por_que():
     assert _de(sem["V6"], "Flexão no plano da alma (Mx)").aproveitamento > m.aproveitamento
 
 
-def test_viga_que_recebe_outra_nao_sai_mista():
+def test_viga_que_recebe_outra_so_sai_mista_se_ela_for_biapoiada():
+    """Desde a AS.9h a parte de quem chega na concretagem sai pela reação dela, se for biapoiada; engastada, não se separa (D-3802)."""
     from estructo.modelo import elementos as el
+
+    def v6(articulada):
+        p, e, _a = _piso()
+        e.pavimentos[-1].vigas.append(el.Viga(nome="V8", pontos=[(3.0, 2.5), (6.0, 2.5)], perfil="W 200 × 15,0", articulacoes=[
+            {"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": 3.0, "lado": "fim", "flexao": 0.0}] if articulada else []))
+        return _perfis(p, e)["V6"]
+    preso = v6(False)
+    assert any("a parte dela na concretagem não se separa" in a for a in preso.avisos) and not any("mista" in v.nome for v in preso.verificacoes)
     p, e, _a = _piso()
-    e.pavimentos[-1].vigas.append(el.Viga(nome="V8", pontos=[(3.0, 2.5), (6.0, 2.5)], perfil="W 200 × 15,0",
-                                          articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": 3.0, "lado": "fim", "flexao": 0.0}]))
-    com = _perfis(p, e)
-    assert any("recebe outra peça" in a for a in com["V6"].avisos) and not any("mista" in v.nome for v in com["V6"].verificacoes)
+    # o peso da V8 (1,5 m para cada lado) no meio do vão de 5 m
+    from estructo.aco.secoes import secao
+    mais = 1.15 * 77 * secao("W 200 × 15,0").area * 1.5 * 5 / 4
+    assert _de(v6(True), vm.OBRA).solicitante == pytest.approx(_de(_perfis(p, e)["V6"], vm.OBRA).solicitante + mais, rel=1e-3)
 
 
 def test_trocar_o_perfil_refaz_a_viga_mista():

@@ -112,9 +112,9 @@ def test_cantos_do_enrijecedor_e_do_recorte():
         lt.montar(v)
 
 
-def _chapas_de_mesa(mesas):
-    """IPE 300 num HE 200 B com enrijecedores, 40 kN e 40 kN·m na face do pilar, chapas de mesa de 12 mm (D-3352)."""
-    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, t_tala=12,
+def _chapas_de_mesa(mesas, casos=None):
+    """IPE 300 num HE 200 B com enrijecedores, 40 kN e 40 kN·m na face do pilar se nada for dito, chapas de mesa de 12 mm (D-3352)."""
+    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": casos or {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, t_tala=12,
                       pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), furos=_furos(),
                       furos_mesa=lt.Furacao(16, "8.8", 2, [(x, y) for x in (45, 95, 145) for y in (-40, 40)]))
     p.mesas = mesas
@@ -130,8 +130,17 @@ def test_chapas_de_mesa_parafusadas():
     assert corte[3:] == pytest.approx([41.30, 41.37, 41.40, 41.44, 41.53, 41.54, 41.62, 41.66, 41.66, 41.68, 41.85, 41.88], rel=0.03)
 
 
-def test_chapas_de_mesa_soldadas():
-    """A chapa de cima, mais estreita que a mesa, no cordão do pilar: 37,23 %. Os cordões na viga ficam na D-3352."""
-    r = _chapas_de_mesa(ms.Mesas("soldadas", 120, 180, 200, 4.0))
+def _cordoes(r):
     solda = {v.elemento: 100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
-    assert solda["Chapa de mesa superior, no pilar, por fora"] == pytest.approx(37.23, rel=0.03)
+    lados = lambda k: np.mean([solda[f"Chapa de mesa {k}, na viga, {x}"] for x in ("esquerda", "direita")])  # noqa: E731
+    return solda["Chapa de mesa superior, no pilar, por fora"], lados("superior"), solda["Chapa de mesa superior, na viga, na ponta"], lados("inferior")
+
+
+@pytest.mark.parametrize("sup, comprimento, v, m, cype", [(120, 200, 40, 40, (37.23, 52.86, 28.77, 46.08)), (100, 250, 60, 30, (33.44, 58.25, 13.88, 34.74))])
+def test_chapas_de_mesa_soldadas(sup, comprimento, v, m, cype):
+    """Cordão da chapa de cima no pilar; na viga, a média dos dois lados e a ponta; e os lados da de baixo. O CYPE não conta o apoio da chapa na mesa: com ele, os
+    lados de cima do segundo caso dariam 44 % (D-3352)."""
+    r = _chapas_de_mesa(ms.Mesas("soldadas", sup, 180, comprimento, 4.0), {"LC1": (0, 0, -v, 0, m, 0)})
+    pilar, lados, ponta, baixo = _cordoes(r)
+    assert (pilar, lados, baixo) == (pytest.approx(cype[0], rel=0.03), pytest.approx(cype[1], rel=0.08), pytest.approx(cype[3], rel=0.05))
+    assert ponta == pytest.approx(cype[2], abs=1.5)

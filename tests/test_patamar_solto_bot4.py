@@ -174,3 +174,14 @@ def test_lance_com_vertice_de_nivel_intermediario_importa():
     assert e.pontos[1] == pytest.approx((30.39777778, 53.43441452))
     assert e.largura == pytest.approx(math.hypot(1.22, 0.095), rel=1e-9)
     assert (e.desnivel_inicio, e.desnivel_fim) == pytest.approx((3.42, 1.71))
+
+
+def test_a_consistencia_aceita_o_patamar_sustentado_pelos_lances():
+    """VI.11k: o C-03 parava o processamento com o patamar que a análise aceita; sem os lances ele segue sem apoio."""
+    from estructo.modelo import consistencia_planta as cp
+    _proj, ed, tipo = _caso()
+    assert not cp.lajes_sem_apoio(ed, tipo)
+    assert not [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]
+    tipo.escadas.clear()
+    assert cp.lajes_sem_apoio(ed, tipo) == ["L1"]
+    assert [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]         # a memória não guarda a resposta antiga

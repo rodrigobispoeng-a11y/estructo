@@ -133,12 +133,21 @@ def formas(pasta_tqs, plantas: list[str], completar, programas: Path, rodar=_rod
              [*((p, _extrair) for p in plantas), (None, None), *((p, _processar_formas) for p in plantas)])
     for planta, passo in ordem:
         try:
-            erro = depois_da_extracao() if passo is None else passo(Path(pasta_tqs) / planta, completar, programas, rodar)
+            erro = _sem_perder_os_ldf(pasta_tqs, plantas, depois_da_extracao) if passo is None else passo(Path(pasta_tqs) / planta, completar, programas, rodar)
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as falha:
             erro = str(falha)
         if erro:
             return f"{planta}: {erro}" if planta else erro
     return None
+
+
+def _sem_perder_os_ldf(pasta_tqs, plantas: list[str], passo) -> str | None:
+    """Gravar o edifício pela API apaga o LDF das plantas (EST-OP-ESCADA, V26.8.42, 26/12/2026): os textos voltam depois do passo."""
+    textos = {ldf: ldf.read_bytes() for p in plantas if (ldf := Path(pasta_tqs) / p / f"{p}.LDF").is_file()}
+    erro = passo()
+    for ldf, texto in textos.items():
+        ldf.write_bytes(texto)
+    return erro
 
 
 def _extrair(pasta: Path, completar, programas: Path, rodar) -> str | None:

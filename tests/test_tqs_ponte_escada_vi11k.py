@@ -156,7 +156,12 @@ def test_pisos_auxiliares_entram_depois_da_extracao_de_todas(tmp_path):
         return 0
     for n in ("A", "B"):
         (tmp_path / n).mkdir()
-    assert aq.formas(tmp_path, ["A", "B"], lambda p, t: t + p, tmp_path, rodar, lambda: passos.append("pisos")) is None
+
+    def pisos():                                   # gravar o edifício pela API apaga o LDF das plantas (rodada EST-OP-ESCADA)
+        passos.append("pisos")
+        for n in ("A", "B"):
+            (tmp_path / n / f"{n}.LDF").unlink()
+    assert aq.formas(tmp_path, ["A", "B"], lambda p, t: t + p, tmp_path, rodar, pisos) is None
     assert passos == [("FXEXTME", "A"), ("FXEXTME", "B"), "pisos", ("FXFORMAS", "A"), ("FXFORMAS", "B")]
 
 

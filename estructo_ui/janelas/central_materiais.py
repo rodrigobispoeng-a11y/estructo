@@ -249,7 +249,6 @@ class PainelMateriais(QWidget):
 
         def fazer(b: bb.Biblioteca) -> None:
             b.acos = [a for a in b.acos if a.nome != nome]
-        self.central._assumir_projeto()
         feito = self.central.mudar(fazer)
         self.recarregar()
         return feito

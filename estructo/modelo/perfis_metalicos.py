@@ -361,7 +361,7 @@ def definir_proprios(proprios, fora_de_uso=()) -> None:
     global _ATUAL, _FORA_DE_USO
     proprios = list(proprios)
     antes, fabrica = _ATUAL, de_fabrica()
-    _ATUAL = fabrica | {p.nome: p for p in (*proprios, *compostos(proprios)) if p.nome not in fabrica}
+    _ATUAL = fabrica | {p.nome: p for p in (*compostos(proprios), *proprios) if p.nome not in fabrica}
     _FORA_DE_USO = frozenset(fora_de_uso)
     if antes is not None:
         opcoes.cache_clear()

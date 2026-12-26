@@ -830,7 +830,7 @@ class Projeto:
         self.__dict__.update(estado)
         if estado.get("perfis_proprios") or estado.get("acos_proprios"):
             from estructo.aco import biblioteca
-            biblioteca.receber(self)
+            biblioteca.completar(self)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1

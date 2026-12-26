@@ -110,8 +110,12 @@ class ModeloPerfis(QAbstractTableModel):
         if c < 0 or not self.perfis:
             return
         self.layoutAboutToBeChanged.emit()
+        antes = self.persistentIndexList()
+        nomes = [self.perfis[i.row()].nome for i in antes]
         chave = (lambda p: pf.fora_de_uso(p)) if c == _USO else (lambda p: p.nome) if c == _NOME else (lambda p: self.valor(p, c)[0])
         self.perfis.sort(key=chave, reverse=ordem == Qt.SortOrder.DescendingOrder)
+        linha = {p.nome: r for r, p in enumerate(self.perfis)}
+        self.changePersistentIndexList(antes, [self.index(linha[n], i.column()) for n, i in zip(nomes, antes)])
         self.layoutChanged.emit()
 
     def repintar(self) -> None:
@@ -201,7 +205,7 @@ class JanelaPerfil(QDialog):
             c.setDecimals(2)
             c.setSuffix(f" {unidade}")
             c.setValue(getattr(d, campo))
-            c.valueChanged.connect(self._mudou)
+            c.valueChanged.connect(self._mudou if campo in ("area", "massa") else self._mudou_a_medida)
             form.addRow(QLabel(), c)
         self.uso = QLabel("O perfil está em uso no projeto aberto. As medidas novas entram com outro nome, para o que já foi calculado "
                           "não trocar de seção." if em_uso else "")
@@ -261,6 +265,14 @@ class JanelaPerfil(QDialog):
         valem = {c: round(v.value(), 2) if c in t.medidas or c in t.opcionais else 0.0 for c, v in self.medidas.items()}
         return bb.PerfilProprio(self.nome.text().strip(), self.tipo.currentText(), self.categoria.currentText().strip(), **valem)
 
+    def _mudou_a_medida(self) -> None:
+        """A área e a massa publicadas eram da seção de antes: voltam a ser calculadas."""
+        for campo in ("area", "massa"):
+            self.medidas[campo].blockSignals(True)
+            self.medidas[campo].setValue(0)
+            self.medidas[campo].blockSignals(False)
+        self._mudou()
+
     def _mudou(self) -> None:
         d = self.definicao()
         motivo = ""
@@ -277,13 +289,13 @@ class JanelaPerfil(QDialog):
 
 
 class CentralDePerfis(QDialog):
-    def __init__(self, caminho: str | Path, projeto=None, trocar=None, abrir_materiais=None, pai: QWidget | None = None) -> None:
+    def __init__(self, caminho: str | Path, trocar=None, abrir_materiais=None, pai: QWidget | None = None) -> None:
         """`trocar(antigo, novo)`: troca o perfil das peças do edifício de trabalho; True se mudou. `abrir_materiais()`: os do projeto."""
         super().__init__(pai)
         self.setObjectName("centralDePerfis")
         self.setWindowTitle("Perfis e materiais")
         self.resize(1440, 800)
-        self.caminho, self.projeto, self._trocar = Path(caminho), projeto, trocar
+        self.caminho, self._trocar = Path(caminho), trocar
         self.mudou = False
         coluna = QVBoxLayout(self)
         self.abas = QTabWidget()
@@ -309,7 +321,6 @@ class CentralDePerfis(QDialog):
         rodape.addWidget(self.aviso, 1)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
-        self._assumir_projeto()
         self.aviso.setText(self._ler())
         self.recarregar()
 
@@ -403,12 +414,6 @@ class CentralDePerfis(QDialog):
         return aba
 
     # --- biblioteca -----------------------------------------------------------------------------------------------
-    def _assumir_projeto(self) -> None:
-        """Antes de mexer: o projeto aberto guarda as definições do que usa, e a edição não muda nada nele."""
-        if self.projeto is not None:
-            bb.sincronizar(self.projeto)
-            bb.assumir(self.projeto)
-
     def _ler(self) -> str:
         """Relê o arquivo; o motivo, se não abrir."""
         try:
@@ -416,6 +421,7 @@ class CentralDePerfis(QDialog):
         except bb.ArquivoInvalido as erro:
             return f"A biblioteca do escritório não abriu: {erro}"
         if b != bb.do_escritorio():
+            bb.fixar()
             bb.usar(b)
         return ""
 
@@ -428,13 +434,14 @@ class CentralDePerfis(QDialog):
         except (ValueError, OSError) as erro:
             QMessageBox.warning(self, "Perfis e materiais", f"Não foi possível gravar a biblioteca do escritório:\n{erro}")
             return False
+        bb.fixar()
         bb.usar(b)
         self.mudou = True
         self.aviso.setText("")
         return True
 
     def em_uso(self) -> set[str]:
-        return bb.usados(self.projeto)
+        return bb.fixados()
 
     # --- lista ----------------------------------------------------------------------------------------------------
     def recarregar(self, escolher: tuple | None = None, perfil: str = "") -> None:
@@ -635,7 +642,6 @@ class CentralDePerfis(QDialog):
 
         def fazer(b: bb.Biblioteca) -> None:
             b.perfis = [p for p in b.perfis if p.nome not in nomes]
-        self._assumir_projeto()
         feito = self.mudar(fazer)
         self.recarregar()
         return feito

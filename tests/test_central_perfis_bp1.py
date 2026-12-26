@@ -1,12 +1,15 @@
 """BP.1: a central de perfis e materiais, sem abrir as caixas de mensagem."""
 from __future__ import annotations
 
+import math
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from estructo.aco import biblioteca as bb
 from estructo.aco import materiais as mt
+from estructo.aco.secoes import secao
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.barras_metalicas import BarraMetalica
@@ -81,12 +84,13 @@ def test_copiar_um_de_fabrica_para_editar(arquivo, monkeypatch):
     def ajustar(j):
         assert j.definicao().nome == "W 310 × 38,7 2"
         j.nome.setText("W 310 reforçado")
-        j.medidas["area"].setValue(0)
-        j.medidas["massa"].setValue(0)
-        j.medidas["tf"].setValue(12.7)
+        assert j.medidas["area"].value() == 49.7
+        j.medidas["tf"].setValue(6)                          # a área publicada era da mesa de 9,7: não pode continuar valendo
     _responder(monkeypatch, cp.JanelaPerfil, ajustar)
     assert c.copiar_para_editar()
-    assert bb.abrir(arquivo).perfis[-1].tf == 12.7 and c.selecionados()[0].nome == "W 310 reforçado"
+    assert bb.abrir(arquivo).perfis[-1].tf == 6 and c.selecionados()[0].nome == "W 310 reforçado"
+    s = secao("W 310 reforçado")                             # à mão: duas mesas de 165 × 6, alma de 298 × 5,8 e o raio de 9,86
+    assert s.area * 1e4 == pytest.approx(2 * 16.5 * 0.6 + 29.8 * 0.58 + (4 - math.pi) * 0.986 ** 2, rel=2e-3)
 
 
 def test_medida_errada_nao_salva_e_diz_por_que(arquivo):
@@ -106,8 +110,9 @@ def test_medida_errada_nao_salva_e_diz_por_que(arquivo):
 
 def test_em_uso_no_projeto_entra_com_outro_nome_e_troca_as_pecas(arquivo, monkeypatch):
     bb.usar(bb.abrir(arquivo))
-    projeto, trocas = _projeto("VE 410"), []
-    c = cp.CentralDePerfis(arquivo, projeto, lambda *x: trocas.append(x) or True)
+    trocas = []
+    bb.assumir(_projeto("VE 410"))
+    c = cp.CentralDePerfis(arquivo, lambda *x: trocas.append(x) or True)
     c.recarregar((cp.ESCRITORIO, "Vigas"), "VE 410")
 
     def ajustar(j):
@@ -123,7 +128,8 @@ def test_em_uso_no_projeto_entra_com_outro_nome_e_troca_as_pecas(arquivo, monkey
 
 def test_apagar_o_que_o_projeto_usa_deixa_a_medida_no_projeto(arquivo, monkeypatch):
     bb.usar(bb.abrir(arquivo))
-    c = cp.CentralDePerfis(arquivo, _projeto("VE 410"))
+    bb.assumir(_projeto("VE 410"))
+    c = cp.CentralDePerfis(arquivo)
     c.recarregar((cp.ESCRITORIO, "Vigas"), "VE 410")
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
     assert c.apagar_proprios()
@@ -189,3 +195,35 @@ def test_na_janela_principal(arquivo, monkeypatch):
     monkeypatch.setattr(cp.CentralDePerfis, "exec", lambda c: abertas.append(c.caminho))
     j.registro.executar("projeto.perfis_e_materiais")
     assert abertas == [arquivo]
+
+
+def test_ordenar_mantem_o_perfil_escolhido(arquivo):
+    c = cp.CentralDePerfis(arquivo)
+    c.selecionar("W 310 × 38,7")
+    c.tabela.sortByColumn(2, Qt.SortOrder.DescendingOrder)
+    assert [p.nome for p in c.selecionados()] == ["W 310 × 38,7"] == [c.titulo.text()]
+
+
+def test_mudar_a_biblioteca_com_o_projeto_aberto_nao_mexe_nele(arquivo, tmp_path, monkeypatch):
+    """O arquivo mudou noutra máquina, ou a pasta das Configurações é outra; e o desfazer traz de volta o que saiu."""
+    from types import SimpleNamespace
+
+    from estructo_ui.principal import perfis_e_materiais as pm
+    bb.usar(bb.abrir(arquivo))
+    p = _projeto("VE 410")
+    bb.assumir(p)
+    b = bb.abrir(arquivo)
+    b.perfis[0].tf = 8.0
+    bb.gravar(b, arquivo)
+    onde = [arquivo]
+    monkeypatch.setattr(pm, "caminho_da_biblioteca", lambda _p: onde[0])
+    pm.carregar(SimpleNamespace(preferencias=None))
+    assert secao("VE 410").tf == pytest.approx(0.0125)
+    p.edificios[0].barras_metalicas[0].perfil = "VS 400 × 28"
+    c = cp.CentralDePerfis(arquivo)
+    assert "VE 410" in c.em_uso()
+    onde[0] = tmp_path / "outra" / bb.NOME_ARQUIVO
+    pm.carregar(SimpleNamespace(preferencias=None))
+    p.edificios[0].barras_metalicas[0].perfil = "VE 410"
+    bb.sincronizar(p)
+    assert secao("VE 410").tf == pytest.approx(0.0125) and [d["tf"] for d in p.perfis_proprios] == [12.5]

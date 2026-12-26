@@ -92,6 +92,7 @@ def test_u_laminado_proprio_contra_a_tabela_publicada():
     (bb.PerfilProprio("X", bb.I_SOLDADO, h=20, b=150, tw=6.3, tf=12.5), "não cabem"),
     (bb.PerfilProprio("X", bb.I_LAMINADO, h=300, b=150, tw=6.3, tf=10, raio=90), "raio"),
     (bb.PerfilProprio("X", bb.I_LAMINADO, h=300, b=150, tw=6.3, tf=10, area=40), "área publicada"),
+    (bb.PerfilProprio("X", bb.I_LAMINADO, h=310, b=165, tw=5.8, tf=6, raio=9.86, area=49.7), "área publicada"),
     (bb.PerfilProprio("X", bb.UE_DOBRADO, h=200, b=75, tw=2.65, enrijecedor=4), "enrijecedor"),
     (bb.PerfilProprio("X", bb.TUBO_CIRCULAR, h=100, tw=60), "tubo"),
     (bb.PerfilProprio("X", bb.TUBO_CIRCULAR, h=100, tw=5, massa=30), "massa"),
@@ -267,3 +268,39 @@ def test_dobrado_proprio_nas_faixas_finitas():
     _com(bb.de_catalogo(pf.perfil("Ue 200 × 75 × 25 × 2,65"), "Terça"))
     r = [bc.calcular(bc.DadosBarra(perfil=n, vao=5.0)) for n in ("Terça", "Ue 200 × 75 × 25 × 2,65")]
     assert r[0].critica.nome == r[1].critica.nome and r[0].critica.aproveitamento == pytest.approx(r[1].critica.aproveitamento, rel=2e-3)
+
+
+def test_nome_que_e_o_do_caixao_de_outro_e_recusado():
+    b = bb.Biblioteca()
+    bb.guardar_perfil(b, bb.PerfilProprio("50x25x2", bb.U_DOBRADO, h=50, b=25, tw=2))
+    with pytest.raises(ValueError, match="já existe"):
+        bb.guardar_perfil(b, bb.PerfilProprio("250x25x2", bb.U_DOBRADO, h=250, b=25, tw=2))
+    b = bb.Biblioteca()
+    bb.guardar_perfil(b, bb.PerfilProprio("250x25x2", bb.U_DOBRADO, h=250, b=25, tw=2))
+    with pytest.raises(ValueError, match="já existe"):
+        bb.guardar_perfil(b, bb.PerfilProprio("50x25x2", bb.U_DOBRADO, h=50, b=25, tw=2))
+
+
+def _com_projeto(_projeto):
+    return "VE 500" in pf.catalogo(), sc.secao("VE 410").tf, pf.fora_de_uso(pf.perfil("W 150 × 13,0"))
+
+
+def test_processo_que_recebe_o_projeto_tem_a_biblioteca_inteira():
+    _com(bb.PerfilProprio("VE 410", **VS_410), bb.PerfilProprio("VE 500", **VS_410 | {"h": 500.0}), fora=["W 150 × 13,0"])
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        assert pool.apply(_com_projeto, (_projeto("VE 410"),)) == (True, pytest.approx(0.0125), True)
+
+
+def test_dois_projetos_lidos_sem_tela(tmp_path):
+    """Vale o último lido; copiar o projeto não troca a medida que ele traz."""
+    import copy
+    for nome, tf in (("a", 12.5), ("b", 19.0)):
+        _com(bb.PerfilProprio("VE 410", **VS_410 | {"tf": tf}))
+        arquivo_provisorio.salvar(_projeto("VE 410"), tmp_path / f"{nome}.json")
+    bb.usar(bb.Biblioteca())
+    a = arquivo_provisorio.abrir(tmp_path / "a.json")
+    b = arquivo_provisorio.abrir(tmp_path / "b.json")
+    assert sc.secao("VE 410").tf == pytest.approx(0.019)
+    bb.assumir(a)
+    assert sc.secao("VE 410").tf == pytest.approx(0.0125)
+    assert copy.deepcopy(b).perfis_proprios[0]["tf"] == 19.0 and sc.secao("VE 410").tf == pytest.approx(0.0125)

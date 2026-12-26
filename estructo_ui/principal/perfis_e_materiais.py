@@ -19,6 +19,7 @@ def carregar(janela) -> None:
         b = bb.Biblioteca()
         janela.lista_comandos.addItem(f"A biblioteca de perfis e materiais do escritório não abriu: {erro}")
     if b != bb.do_escritorio():
+        bb.fixar()
         bb.usar(b)
 
 
@@ -33,7 +34,7 @@ def trocar_no_edificio(janela, antigo: str, novo: str) -> bool:
 def abrir_central(janela) -> None:
     from estructo_ui.janelas.central_perfis import CentralDePerfis
     com_projeto = janela.projeto is not None
-    central = CentralDePerfis(caminho_da_biblioteca(janela.preferencias), janela.projeto,
+    central = CentralDePerfis(caminho_da_biblioteca(janela.preferencias),
                               (lambda antigo, novo: trocar_no_edificio(janela, antigo, novo)) if com_projeto else None,
                               janela.editar_materiais if com_projeto else None, janela)
     central.exec()

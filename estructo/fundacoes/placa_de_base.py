@@ -6,6 +6,9 @@ import math
 from dataclasses import asdict, dataclass, replace
 
 
+ARRUELA = 0.0095                              # m, a espessura da arruela e da chapa da ponta, como no 3D (`geometria.pecas_de_aco`)
+
+
 @dataclass(frozen=True)
 class Placa:
     """Na planta, em m; as outras medidas em mm."""

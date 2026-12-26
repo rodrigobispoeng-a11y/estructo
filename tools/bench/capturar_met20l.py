@@ -8,6 +8,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
+PREFIXO = "MET.20l"
 
 
 def detalhes() -> dict:
@@ -27,12 +28,12 @@ def main(pasta: str) -> None:
     saida = Path(pasta)
     saida.mkdir(parents=True, exist_ok=True)
     for nome, doc in detalhes().items():
-        dxf, _rel = dxd.exportar(doc, saida / f"MET.20l-{nome}.dxf")
+        dxf, _rel = dxd.exportar(doc, saida / f"{PREFIXO}-{nome}.dxf")
         fig = plt.figure(figsize=(10, 10), dpi=200)
         ax = fig.add_axes([0, 0, 1, 1])
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK)
         Frontend(RenderContext(dxf), MatplotlibBackend(ax), config=cfg).draw_layout(dxf.modelspace(), finalize=True)
-        fig.savefig(saida / f"MET.20l-{nome}.png", facecolor="white")
+        fig.savefig(saida / f"{PREFIXO}-{nome}.png", facecolor="white")
         plt.close(fig)
 
 

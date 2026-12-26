@@ -32,6 +32,7 @@ from contextlib import contextmanager
 
 from estructo.aplicacoes import pilar_de_aco_desenho as pda
 from estructo.aplicacoes import sapata as sp
+from estructo.colisao import chumbadores
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho.detalhes_tipicos import Primitiva
@@ -807,7 +808,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
         pda.no_corte(f, N_PILAR_CORTE, cs, eixo, pda.pe_do_perfil(placas, h), h + toco, 0.6 * t)
         pda.placas_no_corte(f, N_PILAR_CORTE, placas, eixo, h)
     if eixo == "x":
-        pda.chamar_placas(f, N_COTA, [p for nome in d.perfis for p in d.placas.get(nome, ())], eixo, h, t)
+        todas = [p for nome in d.perfis for p in d.placas.get(nome, ())]
+        pda.chamar_placas(f, N_COTA, todas, eixo, h, t, chumbadores.na_sapata(arm, todas))
     for k, (u0, u1) in enumerate(trechos):
         topo = h + toco
         m = u1 - u0

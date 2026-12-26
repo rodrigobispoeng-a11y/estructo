@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 
+from estructo.fundacoes.placa_de_base import ARRUELA
 from estructo.modelo.pecas_soldadas import COM_PLACA
 
 SUAVE = math.cos(math.radians(20.0))          # vértice de círculo aproximado: não é aresta
@@ -59,9 +60,6 @@ def no_corte(f, nivel: int, contornos, eixo: str, z: float, topo: float, quebra:
 
 
 # --- a placa de base (MET.20l, D-3552) ----------------------------------------------------------------------------------
-ARRUELA = 0.0095                              # m, como no 3D (`geometria.pecas_de_aco`)
-
-
 def placas_na_planta(f, nivel: int, placas) -> None:
     for p in placas:
         f.prim(nivel, "Polilinha", list(p.contorno), fechada=True)
@@ -122,23 +120,26 @@ def textos_da_placa(p) -> list[str]:
     return [f"PLACA {n(a)} × {n(b)} × {n(p.espessura)} mm", f"{len(p.chumbadores)} CHUMB. ø{p.bitola}, EMBUT. {n(p.embutimento)} mm"]
 
 
-def chamar_placas(f, nivel: int, placas, eixo: str, z: float, t: float) -> None:
+def chamar_placas(f, nivel: int, placas, eixo: str, z: float, t: float, choques=()) -> None:
     """A placa e os chumbadores escritos ao lado do pilar, com a seta na ponta do chumbador; placas iguais, uma vez. A mais à esquerda de várias
-    chama para a esquerda."""
+    chama para a esquerda. `choques`: o `colisao.chumbadores.Choque` de cada placa, que entra embaixo do texto dela."""
     from estructo.aplicacoes.sapata_desenho import LARGURA_LETRA, TEXTO_MM
     dos: dict = {}
-    for p in sorted(placas, key=lambda p: _no_corte(p, eixo)[0]):
-        dos[tuple(textos_da_placa(p))] = p                       # das iguais, a mais à direita
-    for i, (linhas, p) in enumerate(dos.items()):
+    com = [(p, c.na_prancha) for p, c in zip(placas, choques)] if choques else [(p, []) for p in placas]
+    for p, aviso in sorted(com, key=lambda q: _no_corte(q[0], eixo)[0]):
+        dos[(tuple(textos_da_placa(p)), tuple(aviso))] = p                       # das iguais, a mais à direita
+    for i, ((linhas, aviso), p) in enumerate(dos.items()):
         u0, u1, us = _no_corte(p, eixo)
         esq = len(dos) > 1 and i == 0
         s, u = (-1.0, us[0]) if esq else (1.0, us[-1])
-        largura = max(map(len, linhas)) * LARGURA_LETRA * TEXTO_MM * f.mm
+        largura = max(map(len, linhas + aviso)) * LARGURA_LETRA * TEXTO_MM * f.mm
         zc = z + p.ponta / 1000
         zl = zc + 1.0 * t
         ui = (u0 if esq else u1) + s * 1.2 * t
         for j, texto in enumerate(reversed(linhas)):
             f.texto(nivel, texto, (ui - largura if esq else ui, zl + 0.4 * t + TEXTO_MM * f.mm / 2 + j * 1.7 * t), alinhar="esquerda")
+        for j, texto in enumerate(aviso):
+            f.texto(nivel, texto, (ui - largura if esq else ui, zl - 0.4 * t - TEXTO_MM * f.mm / 2 - j * 1.7 * t), alinhar="esquerda")
         f.prim(nivel, "Polilinha", [(u, zc), (ui, zl), (ui + s * largura, zl)])
         g = math.atan2(zl - zc, ui - u)
         for a in (g + math.radians(25), g - math.radians(25)):

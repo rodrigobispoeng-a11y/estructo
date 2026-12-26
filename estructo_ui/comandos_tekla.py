@@ -170,6 +170,7 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     from estructo.tekla import armaduras as arm
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
+    from estructo.tekla.receber_armaduras import sem_as_mudadas
     from estructo.tekla.vinculo import depois_do_envio, nova_marca, pecas_do_modelo
     e = edificio or _edificio(j, "Enviar ao Tekla")
     if e is None:
@@ -188,13 +189,15 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
         if ia is not None:
             ia.conferir_gravacao(lido.get("tekla") or {})
         sem_catalogo = edificio_para_tekla(e)
-        dados = casar(dados, sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
+        conhecidas = pecas_do_modelo(e.ponte_tekla, lido)
+        dados = casar(dados, sem_catalogo, lido, pedido[2], conhecidas)
         if pedido[3]:
             aviso(0, 0, "Preparando as armaduras…")
             barras, avisos = arm.armaduras_do_edificio(e)
             armaduras, mais = arm.armaduras_para_tekla(barras, sem_catalogo, catalogo)
+            armaduras, mudadas = sem_as_mudadas(armaduras, lido, conhecidas, pedido[2])
             armaduras, ficam = arm.nas_pecas_do_envio(armaduras, dados)
-            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *ficam]}
+            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *mudadas, *ficam]}
         com = f" e {arm.quantas(dados['armaduras'])} barras" if dados.get("armaduras") else ""
         aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
         esperado = {"esperado": ia.esperado} if ia is not None else {}

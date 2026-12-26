@@ -7,6 +7,7 @@ Estructo. Assim, o que a passagem pelo Tekla não guarda (cargas, tipo da laje, 
 - Elemento feito no Tekla: reconhecido pela peça (`vinculo`), mesmo movida, e na primeira vez pelo lugar; vale o que está no Tekla.
 - Elemento novo no Tekla entra. O apagado no Tekla é listado, e só sai daqui se a pessoa marcar (D-3214).
 - Pavimento repetido: a mudança vem se estiver em todas as repetições.
+- Armaduras enviadas: a mudança entra no detalhe (`receber_armaduras`).
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
+from estructo.tekla import receber_armaduras
 from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
@@ -38,7 +40,7 @@ PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapat
 FUNDACOES = {"Sapata": "sapatas", "BlocoEstacas": "blocos", "Tubulao": "tubuloes", "VigaAlavanca": "vigas_alavanca"}     # nesta ordem ao criar
 POR_PAVIMENTO = ("Viga", "Laje", "Escada")                    # os que se comparam em cada ocorrência do pavimento
 SEM_MARCA = ["", ""]                                # difere de qualquer peça: a mudança que não veio aparece de novo da próxima vez
-ORDEM = ("Resultado", "Muda", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
+ORDEM = ("Resultado", "Muda", "Confira", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
 ROTULO = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "BarraMetalica": "barra", "Sapata": "sapata", "BlocoEstacas": "bloco",
           "Tubulao": "tubulão", "VigaAlavanca": "viga-alavanca", "Escada": "escada"}
 
@@ -110,7 +112,8 @@ class _Plano:
         self.no_modelo = {p.get("guid") for p in lido["pecas"]}
         self.tekla = ler_modelo(lido, pecas=self.conhecidas, fundacoes={
             x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)})
-        self.simulado = leitura(edificio_para_tekla(edificio))
+        self.sem_catalogo = edificio_para_tekla(edificio)
+        self.simulado = leitura(self.sem_catalogo)
         self.daqui = ler_modelo(self.simulado)
         self.agora = agora
         self.niveis = {round(i.cota, 3): i for i in edificio.instancias()}
@@ -859,14 +862,20 @@ def planejar(edificio, lido: dict, catalogo: dict | None = None, criterios=None)
         for x in alterados:
             if x.tipo == "Sapata" and x.antes.pilares and not x.depois.pilares:
                 p.linhas.append(("Muda", f"{x.depois.nome}: não fica mais sob o pilar e se solta dele"))
-    alterados = tuple(alterados)
+    armaduras = receber_armaduras.receber(edificio, lido, p.sem_catalogo, catalogo, p.conhecidas)
+    p.linhas += armaduras.linhas
+    p.conflitos += armaduras.conflitos
+    elementos, alterados = len(alterados), (*alterados, *armaduras.documentos)
     dif = cmd.Diferenca("Atualizar pelo Tekla", edificio.id, criados=tuple(p.criados), alterados=alterados)
-    resumo = f"{len(alterados)} elemento(s) alterado(s), {len(p.criados)} criado(s), {p.conflitos} conflito(s)"
+    resumo = f"{elementos} elemento(s) alterado(s), {len(p.criados)} criado(s), {p.conflitos} conflito(s)"
+    if armaduras.documentos:
+        resumo += f", {len(armaduras.documentos)} detalhe(s) com a armadura do Tekla"
     curto = resumo
     if p.apagados:
         resumo += f", {len(p.apagados)} apagado(s) no Tekla: marque na lista os que saem daqui também"
     elif dif.vazia and not p.conflitos:
-        resumo = "nada mudou no Tekla"
+        ficou = any(r == "Não veio" for r, _t in armaduras.linhas)
+        resumo = "nada do que mudou no Tekla pode vir" if ficou else "nada mudou no Tekla"
     linhas = [("Resultado", resumo, ""), *((*q, "") for q in p.linhas), *(("Apagado no Tekla", texto, i) for i, texto in p.apagados)]
     linhas.sort(key=lambda q: ORDEM.index(q[0]))
     return Atualizacao(dif, [q[:2] for q in linhas], p.conflitos, {k: q[2] for k, q in enumerate(linhas) if q[2]}, p, curto)

@@ -160,6 +160,9 @@ class DocumentoDesenho:
     # As posições conferidas viram ferros livres do editor (origem "tqs"); as divergentes (T.6b) continuam travadas
     # (`editaveis` não as entrega). Vazio = detalhe do cálculo do Estructo ou do TQS ainda travado inteiro
     tqs_editor: dict = field(default_factory=dict)
+    # TK.4c (D-3650): as posições que vieram mudadas do Tekla, para o 3D, o IFC e o reenvio (`colisao.armadura_tekla`); o detalhe refeito pelo
+    # cálculo nasce sem elas
+    armadura_tekla: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:

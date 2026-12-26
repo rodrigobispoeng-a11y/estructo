@@ -70,6 +70,15 @@ A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
+### De volta (TK.4c)
+
+`ler` devolve cada `SingleRebar` e `RebarGroup` com o eixo de cada barra (`GetRebarGeometries`), a peça, a posição, o aço e a bitola. Malhas e conjuntos
+de barras do Tekla não são lidos. `ESTRUCTO_GEO` de cada armadura guarda como ela foi enviada: grupos da peça, posição, aço, bitola, quantidade, centro e
+comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
+
+`estructo/tekla/receber_armaduras.py` liga cada barra à posição do detalhe de onde saiu e a muda no desenho (D-3650). O que veio fica em
+`DocumentoDesenho.armadura_tekla`, que o 3D do detalhe usa enquanto a posição não for editada.
+
 ## Conferência
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O

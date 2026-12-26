@@ -1300,6 +1300,7 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
+    depois.armadura_tekla = {}                  # TK.4c: idem, das barras que vieram do Tekla
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
                                               depois=depois),))

@@ -348,9 +348,9 @@ def chamada_livre(f: _Folha, oc: Ocupado, textos, alvo, raio: float = 0.0, altur
     return c
 
 
-def peso_da_chamada(f: _Folha, oc: Ocupado, textos, alvo, preferir=(1.0, -1.0)) -> float:
+def peso_da_chamada(f: _Folha, oc: Ocupado, textos, alvo, preferir=(1.0, -1.0), distancias=(3.5, 5.0, 7.0, 9.5, 12.0, 15.0)) -> float:
     """O do melhor lugar da `chamada_livre` neste alvo; abaixo de 1, o lugar está livre."""
-    return _lugar_livre(f, oc, textos, alvo, 0.0, sd.TEXTO_MM, (3.5, 5.0, 7.0, 9.5, 12.0, 15.0), preferir)[0]
+    return _lugar_livre(f, oc, textos, alvo, 0.0, sd.TEXTO_MM, distancias, preferir)[0]
 
 
 def _lugar_livre(f: _Folha, oc: Ocupado, textos, alvo, raio, altura, distancias, preferir) -> tuple:

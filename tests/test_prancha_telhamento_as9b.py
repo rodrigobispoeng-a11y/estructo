@@ -6,9 +6,11 @@ import numpy as np
 import pytest
 
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_telha_detalhes as td
 from estructo.aplicacoes import metalica_telhamento as mt
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
+from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import produtos_fechamento as pr
 from tests.test_aberturas_met20h import JANELA, PORTAO
 from tests.test_fechamentos_as9a import LATERAL, OITAO, PLANTA, _parede, _produto, _telhado
@@ -249,6 +251,100 @@ def test_canto_dividido_na_altura():
     t = _textos(_docs(p, e)["Detalhes do telhamento - TP2"])
     canto = t[next(k for k, y in enumerate(t) if y.endswith("- CANTO")):]
     assert any(y.startswith("TP2-A") and y.endswith("CANTO") for y in canto) and canto.count("150") >= 2
+
+
+# --- detalhes típicos -----------------------------------------------------------------------------------------------
+def _parafusos(monkeypatch) -> list:
+    """[(cabeça em mm do corte, comprimento)] de todos os parafusos desenhados; cada corte sai duas vezes, a primeira para medir."""
+    feitos, de_antes = [], td.parafuso
+
+    def anotar(f, p, n, compr, d=5.5):
+        feitos.append((np.array(p, float), compr, f.k))
+        de_antes(f, p, n, compr, d)
+    monkeypatch.setattr(td, "parafuso", anotar)
+    return feitos
+
+
+def test_secao_da_telha_40_980():
+    """Crista de 40 e rampa de 40 mm num passo de 196: em x = 0 a onda alta, em 60 a baixa. A telha de 1040 passa 30 mm de cada lado da útil, e ali
+    já desceu 10 dos 40 mm da rampa."""
+    p = pr.PRODUTOS["Trapezoidal 40/980"]
+    pontos = td.onda(p, -30.0, 1010.0)
+    assert pontos[0] == pytest.approx((-30.0, 30.0)) and pontos[-1] == pytest.approx((1010.0, 30.0))
+    assert np.array([q for q in pontos if 0 < q[0] < 196]) == pytest.approx(np.array([(20.0, 40.0), (60.0, 0.0), (136.0, 0.0), (176.0, 40.0)]))
+    # 980/196 = 5 ondas baixas por telha: ficam as das pontas e duas das do meio
+    assert td.nas_ondas(5) == [0, 1, 3, 4] and td.nas_ondas(4) == [0, 1, 2, 3] and td.nas_ondas(13) == [0, 4, 8, 12] and td.nas_ondas(2) == [0, 1]
+    p, e, _t, _telha = _telhado()
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TL1"])
+    assert {"LARGURA ÚTIL 980", "LARGURA TOTAL 1040", "40", "60", "RECOBRIMENTO LATERAL"} <= set(t) and t.count("196") == 5
+    assert t.count('PFS 12-14x3/4" COM ARRUELA E NEOPRENE') == 1 and t.count("04x POR TELHA EM CADA TERÇA") == 3          # na seção, no beiral e na lateral
+
+
+def test_disposicao_com_emenda():
+    """Terças a cada 1507,48 mm e emenda na 3ª, com 75 mm para cada lado: 100 + 3014,97 + 75 = 3190 e 3014,97 + 75 = 3090 mm."""
+    p, e, _t, _telha = _telhado(comprimento=4.0)
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TL1"])
+    assert t.count("R=150") == 2 and t.count("1507") == 8 and t.count("75") == 2
+    assert sum(x.endswith("L=3190") for x in t) == 2 and sum(x.endswith("L=3090") for x in t) == 2
+
+
+def test_parafuso_no_meio_da_mesa_e_a_60_mm_da_ponta(monkeypatch):
+    """No beiral a telha passa 100 mm do eixo da terça e o parafuso vai ao meio da mesa de 75 mm. Na cumeeira, com abas de 300 mm, a costura fica a
+    240 mm da dobra, na inclinação de 10 %."""
+    p, e, _t, _telha = _telhado()
+    feitos = _parafusos(monkeypatch)
+    d, = mt.das_macros(e)
+    o = md.montar(e, p.criterios).o
+    corpos = mt.corpos(e, [d])
+    tudo = corpos + [c for x in o.cena.pecas for c in x.corpos]
+
+    def do_corte(titulo):
+        feitos.clear()
+        c = next(c for c in d.cortes if c.titulo == titulo)
+        mt._um_corte(mt._Folha(mt.ESCALA_DOS_CORTES), o, d, c, tudo, "TERÇA")
+        return c, [(q, compr) for q, compr, _k in feitos]
+    c, do_beiral = do_corte("BEIRAL")
+    (q, compr), = do_beiral
+    assert compr == 19.0
+    # as duas quinas da mesa de cima da terça do beiral, medidas na direção da água
+    ao_longo, fora = np.array([math.cos(math.atan(0.1)), -math.sin(math.atan(0.1))]), np.array([math.sin(math.atan(0.1)), math.cos(math.atan(0.1))])
+    B = np.column_stack([c.direita, c.cima])
+    vs = np.vstack([np.vstack(x.faces) for x in tudo if x.tipo == pd.PERFIL])
+    na = (vs - c.centro) @ B
+    na = na[(np.abs(na @ fora) < 1.0) & (np.abs(na @ ao_longo + 100.0) < 80.0)] @ ao_longo
+    assert na.max() - na.min() == pytest.approx(75.0, abs=0.5) and q @ ao_longo == pytest.approx((na.max() + na.min()) / 2, abs=0.5)
+    c, da_cumeeira = do_corte("CUMEEIRA")
+    assert [compr for _q, compr in da_cumeeira] == [22.0, 22.0]                                # a terça fica no fim das telhas: ali não há onde prender
+    (x1, y1), (x2, y2) = sorted(tuple(q) for q, _c in da_cumeeira)
+    # duas vezes 240 mm na inclinação; na horizontal, 240/√1,01
+    assert x2 - x1 == pytest.approx(2 * 240 / math.sqrt(1.01), abs=0.5) and y1 == pytest.approx(y2, abs=0.5)
+
+
+def test_o_que_passa_do_usual_sai_em_nota():
+    p, e, _t, _telha = _telhado()
+    t = " ".join(_textos(_docs(p, e)["Detalhes do telhamento - TL1"]))
+    assert "a telha acaba a 0 mm do eixo da terça" in t and "no beiral" not in t and "fita de" not in t
+    p, e, _t, _telha = _telhado(inferior=0.35)
+    assert "a telha passa 350 mm da última terça no beiral" in " ".join(_textos(_docs(p, e)["Detalhes do telhamento - TL1"]))
+
+
+def test_corte_interrompido():
+    """De 260 a 1040 mm não se desenha: ficam 30 mm no lugar de 780, e a longarina a 1200 vai para 450. No topo, para o outro lado."""
+    x = mt.Corte("A", "PÉ", np.zeros(3), np.zeros(3), np.zeros(3), ((-300.0, 160.0), (-150.0, 1360.0)), 0, (), salto=(260.0, 1040.0))
+    assert [tuple(x.mapa((5.0, y))) for y in (0.0, 260.0, 1040.0, 1200.0)] == [(5.0, 0.0), (5.0, 260.0), (5.0, 290.0), (5.0, 450.0)]
+    assert x.partes == [((-300.0, 160.0), (-150.0, 260.0)), ((-300.0, 160.0), (1040.0, 1360.0))]
+    x.salto = (-1040.0, -260.0)
+    assert [x.mapa((0.0, y))[1] for y in (0.0, -260.0, -1040.0, -1200.0)] == [0.0, -260.0, -290.0, -450.0]
+    p, e, _f, _telha = _parede()
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TP1"])
+    # a primeira longarina está a 1200 mm do pé: a cota é a da peça, e não a do papel
+    assert t.count("1200") == 2 and "04x POR TELHA EM CADA LONGARINA" in t
+
+
+def test_painel_isotermico_nao_ganha_parafuso_de_telha():
+    p, e, _f, _telha = _parede(produto={"linha": pr.ISOTERMICO, "produto": "Isofachada 1100", "espessura": "50 mm"})
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TP1"])
+    assert "DISPOSIÇÃO DOS PAINÉIS" in t and not any("PFS" in x or x.startswith("SEÇÃO") for x in t) and any("pelo fabricante" in x for x in t)
 
 
 # --- emissão --------------------------------------------------------------------------------------------------------

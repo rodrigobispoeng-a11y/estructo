@@ -10,6 +10,7 @@ from itertools import groupby, pairwise
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_telha_detalhes as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -47,12 +48,14 @@ from estructo.modelo import produtos_fechamento as pr
 
 COBERTURA, PAREDE, PAINEIS = "Planta de telhamento", "Fechamento da parede", "Paginação dos painéis"
 CORTES, RECORTADAS, LISTA = "Detalhes do telhamento", "Chapas recortadas", "Lista de telhas e painéis"
-ESCALA_DOS_CORTES = 10
+ESCALA_DOS_CORTES = 5
+DISTANCIAS = (3.5, 5.0, 7.0, 9.5, 12.0, 15.0, 19.0, 24.0)               # mm de papel, da seta ao texto
+FICA, EMENDA_DO_CORTE = 260.0, 30.0       # mm: o que se vê da ponta da chapa antes da interrupção, e o vão dela
 ESCALAS_DAS_RECORTADAS = (20, 25, 30, 40, 50, 75, 100)
 RECORTADA_MM, LINHA_DE_RECORTADAS_MM, ALTURA_DAS_RECORTADAS_MM = 150.0, 620.0, 440.0       # no papel
 DENTRO = 0.30                # m: um eixo a menos disto da parede ainda é dela
 NO_VALE = 0.012              # m, da borda da chapa: o corte ao longo dela passa pelo vale da onda
-ATRAS = 70.0                 # mm do que se vê atrás do plano do corte
+ATRAS = 95.0                 # mm do que se vê atrás do plano do corte; na onda larga, até a crista
 
 
 @dataclass
@@ -99,7 +102,27 @@ class Corte:
     face: int
     pontas: tuple                             # as duas pontas da marca na vista, em (t, s)
     olha: tuple | None = None                 # na folha; sem ele, à esquerda de quem vai da primeira para a segunda
-    medidas: list = field(default_factory=list)             # [(ponto, ponto, para fora)] em mm no edifício
+    medidas: list = field(default_factory=list)             # [(ponto, ponto, lado)] em mm no edifício; lado ±0,5: na linha de dentro
+    salto: tuple | None = None                # (y0, y1) que não se desenha, em mm do centro: a longarina longe da ponta da parede
+
+    def mapa(self, q) -> np.ndarray:
+        """De mm do centro para mm da folha, com o trecho do salto encolhido."""
+        q = np.array(q, float)[:2]
+        if self.salto is not None:
+            y0, y1 = self.salto
+            encolhe = y1 - y0 - EMENDA_DO_CORTE
+            meio = (y0 + y1) / 2
+            if y0 > 0 and q[1] > meio:
+                q[1] -= encolhe
+            elif y1 < 0 and q[1] < meio:
+                q[1] += encolhe
+        return q
+
+    @property
+    def partes(self) -> list[tuple]:
+        """As janelas que se desenham, em mm do centro."""
+        x, (a, b) = self.meia
+        return [(x, (a, b))] if self.salto is None else [(x, (a, self.salto[0])), (x, (self.salto[1], b))]
 
 
 # --- o que há para desenhar -----------------------------------------------------------------------------------------------
@@ -545,7 +568,7 @@ def _notas(v: Vista) -> list[str]:
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
             *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
-            "Fixadores: tipo, posição e quantidade pelo fabricante, com a sucção do vento do projeto. Não estão nos quadros.",
+            "Fixadores: os típicos estão nos detalhes do telhamento; confirmar com o fabricante e com a sucção do vento do projeto. Não estão nos quadros.",
             *([f"Planta girada {_dec(v.giro, 1)}° para as terças saírem na horizontal."] if v.giro else []),
             *(f"VERIFICAR: {a}" for a in d.p.avisos)]
 
@@ -659,15 +682,15 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
     baixo = next((b for b in face.bordas if b[0] == ar.LATERAIS), None)
     s_baixo, s_alto = baixo[3] if baixo else face.regiao.bounds[1], face.regiao.bounds[3]
     if "Beiral" in face.arremates:
-        ao_longo("BEIRAL", s_baixo, 0.40, -1.0, ((-480.0, 200.0), (-260.0, 240.0)), [(ap[0], s_baixo, alto, 1.0)] if ap[0] - s_baixo > 0.03 else ())
+        ao_longo("BEIRAL", s_baixo, 0.40, -1.0, ((-(max(0.0, ap[0] - s_baixo) * 1000 + 180.0), 120.0), (-260.0, 120.0)), [(ap[0], s_baixo, alto, 1.0)] if ap[0] - s_baixo > 0.03 else ())
     else:
         ao_longo("CALHA", s_baixo, 0.40, -1.0, ((-480.0, 480.0), (-260.0, 260.0)))
     if any(b[0] == ar.CUMEEIRA for b in face.bordas):
-        ao_longo("CUMEEIRA", s_alto, 0.40, 1.0, ((-480.0, 480.0), (-330.0, 200.0)))
+        ao_longo("CUMEEIRA", s_alto, 0.40, 1.0, ((-480.0, 480.0), (-330.0, 120.0)), [(ap[-1], s_alto, 0.0, -1.0)] if s_alto - ap[-1] > 0.03 else ())
     elif any(b[0] == ar.ALTO for b in face.bordas):
         ao_longo("TOPO DA ÁGUA", s_alto, 0.40, 1.0, ((-480.0, 200.0), (-330.0, 200.0)), [(ap[-1], s_alto, alto, 1.0)] if s_alto - ap[-1] > 0.03 else ())
     if (e := _emenda(d, k)) is not None:
-        ao_longo("EMENDA DAS TELHAS", sum(e) / 2, 0.40, 1.0, ((-350.0, 350.0), (-260.0, 200.0)), [(*e, alto, 1.0)])
+        ao_longo("EMENDA DAS TELHAS", sum(e) / 2, 0.40, 1.0, ((-300.0, 300.0), (-260.0, 120.0)), [(*e, alto, 1.0), *_ao_apoio(ap, e, alto)])
     if baixo is not None and ap:                             # de través, rente à terça
         _tipo, t, sinal, s0, s1 = baixo
         s = min((a for a in ap if s0 < a < s1), key=lambda a: abs(a - (s0 + s1) / 2), default=None)
@@ -676,7 +699,7 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
             n = np.array(face.no_espaco(t, s, 1.0) - face.no_espaco(t, s, 0.0))
             olha = np.cross(n, sinal * np.array(face.t))
             s -= 0.05 * float(np.sign(olha @ (face.no_espaco(t, s + 0.1, 0.0) - face.no_espaco(t, s, 0.0))))              # a terça fica atrás do plano
-            saida.append(Corte("", "LATERAL", _mm_em(face, t, s), sinal * np.array(face.t), n / np.linalg.norm(n), ((-min(900.0, 1000 * fim + 350.0), 180.0), (-330.0, 200.0)), k,
+            saida.append(Corte("", "LATERAL", _mm_em(face, t, s), sinal * np.array(face.t), n / np.linalg.norm(n), ((-min(700.0, 1000 * fim + 350.0), 180.0), (-330.0, 200.0)), k,
                                ((t - sinal * 0.35, s), (t + sinal * 0.35, s))))
     return saida
 
@@ -699,33 +722,52 @@ def _emenda(d: DaMacro, k: int) -> tuple[float, float] | None:
     return None
 
 
+def _ao_apoio(apoios, e, alto: float) -> list[tuple]:
+    """Do apoio às pontas das duas chapas da emenda: as cotas (s, s, altura, lado), na linha de dentro."""
+    a = next((a for a in apoios if e[0] + 0.01 < a < e[1] - 0.01), None)
+    return [] if a is None else [(e[0], a, alto, 0.5), (a, e[1], alto, 0.5)]
+
+
 def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
     n, direita = _da_parede(face)
     t0, s0, t1, s1 = face.regiao.bounds
     saida = []
 
-    def em_pe(titulo: str, s: float, dentro: tuple[float, float], perto: float, meia, medidas=()) -> None:
+    def em_pe(titulo: str, s: float, dentro: tuple[float, float], perto: float, meia, medidas=(), salto=None) -> None:
         """O de fora à direita; olha para a direita da vista."""
         t = _vale(d, k, *dentro, perto)
         if t is not None:
             saida.append(Corte("", titulo, _mm_em(face, t, s), n, mv.Z, meia, k, ((t, s - 0.3), (t, s + 0.3)), (1.0, 0.0),
-                               [(_mm_em(face, t, a, h), _mm_em(face, t, b, h), fora) for a, b, h, fora in medidas]))
+                               [(_mm_em(face, t, a, h), _mm_em(face, t, b, h), fora) for a, b, h, fora in medidas], salto))
+
+    def ate_a_longarina(s: float, para_dentro: float, curta: float):
+        """A janela, as cotas e a interrupção do corte que vai da ponta da chapa em s à primeira longarina."""
+        a = next((a for a in (face.apoios if para_dentro > 0 else face.apoios[::-1]) if 0.03 < para_dentro * (a - s)), None)
+        if a is None:
+            return (-150.0, curta), (), None
+        v = 1000 * abs(a - s)
+        salto = (FICA, v - 160.0) if v - 160.0 - FICA > 4 * EMENDA_DO_CORTE else None
+        medidas = [(*sorted((a, s)), alto, 1.0)]
+        return (-150.0, v + 160.0), medidas, salto
+    alto = d.p.produto.alto(d.p.variante)
 
     def deitado(titulo: str, t: float, s: float, meia) -> None:
         """Visto do alto, com o de fora embaixo."""
         saida.append(Corte("", titulo, _mm_em(face, t, s), direita, -n, meia, k, tuple((t + u * float(np.dot(face.t, direita)), s) for u in (-0.3, 0.3)), (0.0, -1.0)))
     ao_meio = t0 + 0.37 * (t1 - t0)
-    em_pe("PÉ DA PAREDE", s0, (s0 + 1e-3, s0 + 0.3), ao_meio, ((-420.0, 220.0), (-200.0, 380.0)))
+    altura, medidas, salto = ate_a_longarina(s0, 1.0, 380.0)
+    em_pe("PÉ DA PAREDE", s0, (s0 + 1e-3, s0 + 0.3), ao_meio, ((-300.0, 160.0), altura), medidas, salto)
     t = _vale(d, k, s0 + 1e-3, s0 + 0.3, ao_meio)
     if t is not None:
         topo = _livre_na_chapa(max((c for c in d.p.chapas if c.face == k and c.t0 <= t < c.t0 + d.p.produto.util), key=lambda c: max(q[1] for q in c.contorno)), t)[1]
-        em_pe("TOPO DA PAREDE", topo, (topo - 0.3, topo - 1e-3), t, ((-480.0, 420.0), (-380.0, 300.0)))
+        (_y0, y1), medidas, salto = ate_a_longarina(topo, -1.0, 380.0)
+        em_pe("TOPO DA PAREDE", topo, (topo - 0.3, topo - 1e-3), t, ((-480.0, 300.0), (-y1, 260.0)), medidas, (-salto[1], -salto[0]) if salto else None)
     # os arremates da outra parede saem nos cortes dela; o desta vai até a face da outra, perto do fim das chapas
     proprios = [[_na_face(face, p)[:2] for p in x.abas[0][:2]] for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS]
     canto = next(((c, p, q) for c in face.cantos for p, q in proprios if abs(c[0] - p[0]) < ar.MESMO_CANTO), None)
     if canto is not None:
         (t, sinal, *_c), (_t0, z0), (_t1, z1) = canto
-        s = next((a + 0.15 for a in face.apoios if z0 < a + 0.15 < z1), (z0 + z1) / 2)
+        s = next((a + 0.06 for a in face.apoios if z0 < a + 0.06 < z1), (z0 + z1) / 2)
         lado = sinal * float(np.dot(face.t, direita))
         meia = (-180.0, 620.0) if lado < 0 else (-620.0, 180.0)
         deitado("CANTO", t, s, (meia, (-160.0, 560.0)))
@@ -737,7 +779,7 @@ def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
         no_lado = float(np.dot(face.t, direita)) > 0
         deitado("OMBREIRA", x1, (z0 + z1) / 2, (((-150.0, 420.0) if no_lado else (-420.0, 150.0)), (-160.0, 380.0)))
     if (e := _emenda(d, k)) is not None:
-        em_pe("EMENDA DAS CHAPAS", sum(e) / 2, (e[0] - 0.2, e[1] + 0.2), ao_meio, ((-380.0, 220.0), (-300.0, 300.0)), [(*e, d.p.produto.alto(d.p.variante), 1.0)])
+        em_pe("EMENDA DAS CHAPAS", sum(e) / 2, (e[0] - 0.2, e[1] + 0.2), ao_meio, ((-300.0, 160.0), (-260.0, 260.0)), [(*e, alto, 1.0), *_ao_apoio(face.apoios, e, alto)])
     return saida
 
 
@@ -769,51 +811,97 @@ def _dobras(d: DaMacro, c) -> np.ndarray:
 
 
 def detalhes(o, d: DaMacro, das_telhas: list, ordem: int):
-    """Os cortes da macro, lado a lado, na escala 1:10."""
+    """Os detalhes típicos da telha e os cortes da macro, na escala 1:5, e a disposição das telhas na escala em que cabe."""
     if not d.cortes:
         return None
     f = _Folha(ESCALA_DOS_CORTES)
     tudo = das_telhas + [c for p in o.cena.pecas for c in p.corpos] + list(o.cena.blocos) + list(o.cena.lajes)
     f.sublinhado(f"DETALHES DO TELHAMENTO - {d.nome}", (0.0, 0.0), "", TITULO_DETALHE_MM, sd.N_TITULO)
-    x, y, fundo = 0.0, -12.0 * f.mm, 0.0
+    x, y, apoio = 0.0, -12.0 * f.mm, "TERÇA" if d.macro.tipo == cj.COBRIR else "LONGARINA"
+    if (inteira := mt.disposicao(d)) is not None:
+        x = mt.desenhar_disposicao(f, d, inteira, tudo, x, y, inclinacao)
+    coluna = x if d.macro.tipo == cj.REVESTIR else 0.0       # o corte da parede inteira fica em pé, à esquerda dos outros
+    desde = len(f.objetos)
+    solta = False
+    if mt.tem_onda(d):
+        x = mt.secao(f, d, x, y, apoio)
+        solta = x + mt.LARGURA_DA_COSTURA * f.mm > PLANTA_MM[0] * f.mm                # não cabe ao lado: abre a fila dos cortes
+        if not solta:
+            x = mt.costura(f, d, x, y)
+    if x > coluna:
+        y = (f.caixa(f.objetos[desde:]) if coluna else f.caixa())[1] - 14.0 * f.mm
+    x = coluna
+    fundo = y
+    if solta:
+        antes = len(f.objetos)
+        x = mt.costura(f, d, x, y)
+        fundo = f.caixa(f.objetos[antes:])[1]
     for c in d.cortes:
-        (a, b), (_p, q) = c.meia
-        largo = (b - a) / 1000 + 58.0 * f.mm
-        if x > 0 and x + largo > PLANTA_MM[0] * f.mm:
-            x, y = 0.0, fundo - 16.0 * f.mm
-        f.em(x + 29.0 * f.mm - a / 1000, y - 14.0 * f.mm - q / 1000)
-        f.sublinhado(f"CORTE {c.letra} - {c.titulo}", (x, y), f"1:{ESCALA_DOS_CORTES}")
-        fundo = min(fundo, _um_corte(f, o, d, c, tudo))
-        x += largo
+        titulo, q = f"CORTE {c.letra} - {c.titulo}", c.mapa((0.0, c.meia[1][1]))[1]
+        antes = len(f.objetos)
+
+        def desenhar(x, y, c=c, titulo=titulo, q=q, antes=antes) -> tuple:
+            """Com a origem do corte em x. Devolve a caixa."""
+            del f.objetos[antes:]
+            f.em(x, y - 14.0 * f.mm - q / 1000)
+            fim = _um_corte(f, o, d, c, tudo, apoio)
+            meio = len(f.objetos)
+            f.sublinhado(titulo, (fim[0], y), f"1:{ESCALA_DOS_CORTES}")
+            f.objetos[antes:] = f.objetos[meio:] + f.objetos[antes:meio]                 # o título antes das peças
+            return fim[0], fim[1], max(fim[2], fim[0] + _largura(titulo, SUBTITULO_MM) * f.mm), fim[3]
+        x0, y0, x1, y1 = desenhar(0.0, 0.0)                  # primeiro para medir, com as chamadas
+        if x > coluna and x + x1 - x0 > PLANTA_MM[0] * f.mm:
+            x, y = coluna, fundo - 14.0 * f.mm
+        x0, y0, x1, y1 = desenhar(x - x0, y - max(0.0, y1 + 10.0 * f.mm))
+        fundo = min(fundo, y0)
+        x = x1 + 14.0 * f.mm
+    f.em(0.0, 0.0)
+    if notas := mt.notas(d):
+        escrever_notas(f, notas, 0.0, f.caixa()[1] - 10.0 * f.mm)
     return _documento(f, f"{CORTES} - {d.nome}", LIGACOES, ordem)
 
 
-def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo) -> float:
-    """O corte em volta da origem da folha. Devolve o fundo dele (m)."""
-    desde = len(f.objetos)
-    planos = mv.janela(c.centro, c.direita, c.cima, c.meia, 0.0, ATRAS)
-    dela = mv.na_caixa(tudo, *mv.caixa_da_janela(c.centro, c.direita, c.cima, c.meia, 0.0, ATRAS))
-    ls = mv.linhas(f, dela, c.centro, c.direita, c.cima, planos)
-    borda = [v for m in c.meia for v in m]
-    ls = [x for x in ls if not _na_janela(x, borda)]          # o contorno da janela não é peça
+def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
+    """O corte em volta da origem da folha. Devolve a caixa dele (m)."""
+    desde, ls, oc = len(f.objetos), [], mv.Ocupado()
+    atras = max(ATRAS, 500 * d.p.produto.passo + 10.0)
+    for meia in c.partes:
+        planos = mv.janela(c.centro, c.direita, c.cima, meia, 0.0, atras)
+        dela = mv.na_caixa(tudo, *mv.caixa_da_janela(c.centro, c.direita, c.cima, meia, 0.0, atras))
+        borda = [v for m in meia for v in m]
+        nela = [x for x in mv.linhas(f, dela, c.centro, c.direita, c.cima, planos) if not mt.na_janela(x, borda)]          # o contorno da janela não é peça
+        for a, b in mt.quebras(f, nela, meia, c.mapa):
+            oc.reta(a, b)
+        ls += [vs.Linha(tuple(c.mapa(x.a)), tuple(c.mapa(x.b)), x.oculta, x.cortada, x.corpo) for x in nela]
     mv.desenhar(f, ls)
-    oc = mv.Ocupado()
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
     B = np.column_stack([c.direita, c.cima, np.cross(c.direita, c.cima)])
 
-    def na_folha(p) -> np.ndarray:
+    def no_corte(p) -> np.ndarray:
         return (np.asarray(p, float) - c.centro) @ B
+
+    def visivel(q) -> bool:
+        return any(x0 <= q[0] <= x1 and min(c.mapa((0, y0))[1], c.mapa((0, y1))[1]) <= q[1] <= max(c.mapa((0, y0))[1], c.mapa((0, y1))[1])
+                   for (x0, x1), (y0, y1) in c.partes)
     for a, b, fora in c.medidas:
-        a, b = na_folha(a)[:2], na_folha(b)[:2]
-        _cotar(f, oc, a, b, fora * _para_cima(b - a), COTA_2)
+        v = np.linalg.norm(no_corte(a) - no_corte(b))
+        a, b = c.mapa(no_corte(a)), c.mapa(no_corte(b))
+        _cotar(f, oc, a, b, math.copysign(1.0, fora) * _para_cima(b - a), COTA_2 if abs(fora) == 1.0 else COTA_1, f"{v:.0f}")
+    abas = []
     for x, _marca in d.arremates:
-        trechos = [t for aba in x.abas if (t := _no_plano([na_folha(1000 * np.array(p)) for p in aba], c.meia)) is not None]
+        trechos = [tuple(map(c.mapa, t)) for aba in x.abas if (t := _no_plano([no_corte(1000 * np.array(p)) for p in aba], c.meia)) is not None]
         if len(trechos) > 1:
             m = np.mean([p for t in trechos for p in t], axis=0)
+            dobra = min((p for p in trechos[0]), key=lambda p: min(math.dist(p, q) for q in trechos[1]))
             for a, b in trechos[:2]:
+                abas.append((a, b) if math.dist(b, dobra) < math.dist(a, dobra) else (b, a))
                 n = _para_cima(b - a)
                 _cotar(f, oc, a, b, n if n @ ((a + b) / 2 - m) >= 0 else -n, COTA_1)
+    da_telha = f"{d.p.produto.nome.upper()}, {d.p.variante.nome}"
+    fixacoes = mt.fixar(f, oc, d, c, ls, lambda p: c.mapa(no_corte(p)), visivel, abas, da_telha, apoio) if mt.tem_onda(d) else []
+    for textos, p in fixacoes:
+        _chamar(f, oc, textos, [p], c.meia)
     # uma chamada por peça que o plano corta ou que se vê bem
     alvos: dict[str, list] = {}
     for x in ls:
@@ -825,22 +913,26 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo) -> float:
         trechos.sort(key=lambda t: (-t[0], t[1], t[2]))
         alvos[texto] = [tuple(np.add(a, np.subtract(b, a) * u)) for u in (0.5, 0.25, 0.75) for n, a, b in trechos[:3] if n >= 0.5 * trechos[0][0]]
     for texto, pontos in sorted(alvos.items(), key=lambda i: i[1][0]):
-        def lugar(p, texto=texto):
-            prefere = 1.0 if p[0] >= sum(c.meia[0]) / 2 else -1.0, 1.0 if p[1] >= sum(c.meia[1]) / 2 else -1.0
-            return mv.peso_da_chamada(f, oc, [texto], f.p(p), prefere), prefere
-        p = next((p for p in pontos if lugar(p)[0] < 1.0), None) or min(pontos, key=lambda p: lugar(p)[0])
-        mv.chamada_livre(f, oc, [texto], f.p(p), preferir=lugar(p)[1])
-    return f.caixa(f.objetos[desde:])[1]
+        _chamar(f, oc, [texto], pontos, c.meia)
+    return f.caixa(f.objetos[desde:])
+
+
+def _chamar(f: _Folha, oc: mv.Ocupado, textos, pontos, meia) -> None:
+    """A chamada no lugar livre mais perto de um dos pontos (mm), de preferência para fora do corte."""
+    opcoes = []
+    for dist in DISTANCIAS:
+        for p in pontos:
+            lado, alto = 1.0 if p[0] >= sum(meia[0]) / 2 else -1.0, 1.0 if p[1] >= sum(meia[1]) / 2 else -1.0
+            opcoes += [(mv.peso_da_chamada(f, oc, textos, f.p(p), (lado, v), (dist,)), dist, p, (lado, v)) for v in (alto, -alto)]
+        if min(opcoes, key=lambda x: x[0])[0] < 1.0:
+            break
+    _v, dist, p, prefere = min(opcoes, key=lambda x: x[0])
+    mv.chamada_livre(f, oc, textos, f.p(p), preferir=prefere, distancias=(dist,))
 
 
 def _nome_da_barra(o, corpo) -> str:
     peca = corpo.dono
     return f"{o.cena.nome(peca.marca)}  {peca.perfil}" if getattr(peca, "perfil", "") and corpo.tipo == pd.PERFIL else ""
-
-
-def _na_janela(x, borda) -> bool:
-    x0, x1, y0, y1 = borda
-    return any(abs(x.a[0] - v) < 0.6 and abs(x.b[0] - v) < 0.6 for v in (x0, x1)) or any(abs(x.a[1] - v) < 0.6 and abs(x.b[1] - v) < 0.6 for v in (y0, y1))
 
 
 def _para_cima(d) -> np.ndarray:
@@ -860,8 +952,8 @@ def _no_plano(q, meia) -> tuple | None:
     return tuple(ps) if all(x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for p in ps) else None
 
 
-def _cotar(f: _Folha, oc: mv.Ocupado, a, b, lado, afastamento: float) -> None:
-    f.medida(tuple(a), tuple(b), tuple(lado), afastamento)
+def _cotar(f: _Folha, oc: mv.Ocupado, a, b, lado, afastamento: float, texto: str | None = None) -> None:
+    f.medida(tuple(a), tuple(b), tuple(lado), afastamento, texto)
     p, q = (np.array(f.p(x)) + np.array(lado) * afastamento * f.t for x in (a, b))
     alem = 1.5 * f.mm                                        # com os traços das pontas
     ao_longo, fora = (q - p) / np.linalg.norm(q - p) * alem, np.array(lado) / np.linalg.norm(lado) * alem

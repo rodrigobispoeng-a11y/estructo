@@ -138,7 +138,7 @@ def _origem(n: mc.No) -> np.ndarray:
 def _forma(n: mc.No) -> _Forma:
     pontos: dict[tuple, list] = defaultdict(list)
     meio = _origem(n)
-    for b in n.parafusos:
+    for b in n.todos:
         q = b.p - float((b.p - meio) @ b.d) * b.d            # o parafuso pelo eixo dele: o ponto mais perto da origem
         pontos["parafuso", b.nome, b.comprimento, b.classe].append(q)
         pontos["eixo do parafuso",] += [q + 50.0 * b.d, q - 50.0 * b.d]
@@ -314,7 +314,7 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
     saida = []
     for t in lista:
         n = t.nos[0]
-        bs = Counter((b.nome, b.comprimento) for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra))
+        bs = Counter((b.nome, b.comprimento) for b in n.todos if not isinstance(b, mc.SoldaDaBarra))
         presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
         saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
                       presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])

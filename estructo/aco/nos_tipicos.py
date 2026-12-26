@@ -48,6 +48,7 @@ ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interfe
 PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
+DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
 
@@ -555,8 +556,8 @@ class _Montagem:
             if na_chapa:
                 meia = [_contato(q, lado * n)[0] / 2000.0 for q, lado in ((a, 1), (b, -1))]
                 f = self._calco(a, b, n, max(0.02, meia[1]), max(0.02, meia[0]))
-                f.soldar("S1", a.id, ["CH1"], {"perna": None, "lados": ps.CONTORNO})
-                f.soldar("S2", "CH1", [b.id], {"perna": None, "lados": ps.CONTORNO})
+                f.soldar("S1", a.id, ["CH1"], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
+                f.soldar("S2", "CH1", [b.id], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
                 self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
 
     def da_trelica(self, barras) -> None:
@@ -663,16 +664,21 @@ class _Montagem:
         return menores[-1] if menores else self.r.parafuso
 
     def juntar(self) -> None:
+        from estructo.aco.ligacoes_tipicas import ids_fixos
+        quantas: Counter = Counter()
         for x, _f in self.pares:
             x.nome = f"NT{len(self.e.ligacoes_metalicas) + 1}"
+            quantas[lugar := f"{x.pecas[0]}/{'/'.join(sorted(x.pecas[1:]))}"] += 1
+            x.id = f"{DO_NO}{lugar}" + (f"/{quantas[lugar]}" if quantas[lugar] > 1 else "")
         self.saida.chapas = sum(len(f.chapas) for _x, f in self.pares)
         criados, _alterados, _apagados = lm._diferenca(self.e, self.pares)
+        ids_fixos([e.objeto for e in criados])
         for e in criados:
             if e.tipo == "LigacaoMetalica":
                 self.e.ligacoes_metalicas.append(e.objeto)
             else:
                 getattr(self.e, lm._LISTA_DO_TIPO[e.tipo]).append(e.objeto)
-                self.saida.ids.add(e.id)
+                self.saida.ids.add(e.objeto.id)
         for x, _f in self.pares:
             self.saida.onde.update({i: f"{x.pecas[0]}/{chave}/{'/'.join(sorted(x.pecas[1:]))}" for chave, i in x.criadas.items()})
 

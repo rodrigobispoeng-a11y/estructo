@@ -42,7 +42,7 @@ _U_LAMINADO = {
 
 @dataclass(frozen=True)
 class SecaoAco:
-    forma: str                  # "I", "U", "Ue", "L", "2L", "T", "TR" ou "TC"
+    forma: str                  # "I", "U", "Ue", "L", "2L", "2UC" (dois U pelas costas), "T", "TR" ou "TC"
     h: float
     b: float
     tw: float
@@ -69,8 +69,9 @@ class SecaoAco:
     nome: str = ""
     soldado: bool = False
     mesas: tuple[tuple[float, float], ...] = ()         # I monossimétrico: (largura, espessura) de cima e de baixo
-    rmin_componente: float = 0.0                        # 2L: menor raio de giração de uma cantoneira
-    folga: float = 0.0                                  # 2L: distância entre as costas das cantoneiras
+    rmin_componente: float = 0.0                        # 2L e 2UC: menor raio de giração de um dos dois
+    folga: float = 0.0                                  # 2L e 2UC: distância entre as costas
+    componente: SecaoAco | None = None                  # 2UC: um dos dois U
 
     @property
     def rx(self) -> float:
@@ -199,6 +200,14 @@ def secao_2l(h: float, b: float, t: float, folga: float = 0.0, area: float | Non
     return replace(s, y0=h - t / 2 - s.yg, area=2 * (area or um.area), rmin_componente=um.rmin, folga=folga)
 
 
+def secao_2u(um: SecaoAco, folga: float) -> SecaoAco:
+    """Dois U iguais em forma de I, com a chapa entre as costas (`folga`). J e Cw são a soma dos dois soltos, a favor da segurança (D-3269)."""
+    d = folga / 2 + um.xg
+    iy, b = 2 * (um.iy + um.area * d ** 2), 2 * um.b + folga
+    return SecaoAco("2UC", um.h, b, um.tw, um.tf, 0.0, 2 * um.area, 2 * um.ix, iy, 0.0, 2 * um.wx, 2 * iy / b, 2 * um.zx, 2 * um.area * d, 2 * um.j, 2 * um.cw,
+                    b / 2, um.h / 2, 0.0, 0.0, 2 * um.avx, 2 * um.avy, min(2 * um.ix, iy), rmin_componente=um.rmin, folga=folga, componente=um)
+
+
 def _cheio(b: float, h: float, r: float) -> tuple[float, float, float, float, float]:
     """Área, ix, iy, zx, zy do retângulo cheio de cantos arredondados."""
     a, c, i = A_FILETE * r ** 2, C_FILETE * r, I_FILETE * r ** 4
@@ -275,6 +284,8 @@ def de_perfil(p: Perfil) -> SecaoAco:
     if p.forma == "2L":
         folga = p.folga / 1000
         return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
+    if p.forma == "2UC":
+        return replace(secao_2u(de_perfil(pf.componente(p)), p.folga / 1000), nome=p.nome)
     if p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":

@@ -184,8 +184,9 @@ def test_viga_apoiada_em_viga_recorta_as_mesas(com_apoios):
     assert x.comprimento == pytest.approx(12000 - 4.3 - 20)
     # em cada ponta, 5,2 da mesa + 10 = 15,2 → 20 mm em cima e embaixo, até 10 mm além da mesa: 10 + (100 − 4,3)/2 da alma, menos a folga
     assert len(x.recortes) == 4
-    for s0, s1, v0, v1 in x.recortes:
-        assert (v1 - v0, s1 - s0) == pytest.approx((20.0, 95.7 / 2))
+    # o canto: 20 − 5,2 da mesa = 14,8 de alma, onde cabe um raio de 10
+    for s0, s1, v0, v1, raio in x.recortes:
+        assert (v1 - v0, s1 - s0, raio) == pytest.approx((20.0, 95.7 / 2, 10.0))
     # sobram 160 mm de alma: 40 + 75 + 40, dois parafusos por ponta; 9,5 + 4,3 + 29,5 = 43,3 → 1 3/4"
     assert len(x.furos) == 4 and f.parafusos[('3/4"', '1 3/4"', "ASTM A325")] == 4
 

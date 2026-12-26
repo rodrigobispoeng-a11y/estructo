@@ -1,9 +1,10 @@
 """MET.13b: o detalhe da ligação metálica de cada tipo, com medidas sugeridas, em DXF e em PNG com as cores da folha. Não calcula: serve para ver o desenho.
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
-«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
+«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
 os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j);
-com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
+com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
+com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
 from __future__ import annotations
 
@@ -35,7 +36,10 @@ ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 
 APOIOS = {f"{t}_{a}": (t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t != lt.TRELICA}       # MET.14f
-UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA)}
+UMA_PECA = {"trelica_1l": ('L 2.1/2" × 1/4"', 1, lt.MESA), "trelica_1u": ('U 6" × 12,20', 1, lt.MESA), "trelica_2u": ('U 4" × 8,04', 2, lt.ALMA),
+            "trelica_tc": ("TC 73,00 × 3,75", 1, lt.MESA), "trelica_tr": ("TR 100 × 50 × 3,00", 1, lt.MESA),              # MET.29l
+            "trelica_no_tq": ("TC 48,30 × 3,00", 1, lt.MESA), "trelica_no_tc": ('L 2" × 3/16"', 2, lt.MESA)}
+EM_TUBO = {"trelica_no_tq": "TQ 100 × 4,75", "trelica_no_tc": "TC 114,30 × 6,30"}                                 # MET.29m
 PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": po.INCLINADO, "misula": po.SOLDADA, "diagonal": 9.5, "enrijecedor_viga": 8.0}),
             "joelho_nervura": (lt.JOELHO, {"nervura": 8.0}), "joelho_deitada": (lt.JOELHO, {"chapa": po.HORIZONTAL}),
             "joelho_diagonal": (lt.JOELHO, {"chapa": po.DIAGONAL, "misula": po.NENHUMA}), "joelho_soldado": (lt.JOELHO, {"parafusada": False, "misula": po.NENHUMA}),
@@ -67,6 +71,11 @@ def variavel(qual: str) -> lt.Parametros:
 
 
 def parametros(tipo: str) -> lt.Parametros:
+    if tipo.endswith("_soldadas"):                          # MET.28e: cantoneiras soldadas nas duas abas
+        p = parametros(tipo[:-9])
+        for q in filter(None, (p, p.outra)):
+            q.solda_na_viga = q.solda_no_apoio = True
+        return p
     if tipo.startswith("variavel_"):
         return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro
@@ -85,9 +94,13 @@ def parametros(tipo: str) -> lt.Parametros:
         p = lt.sugerir(t, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), ACO) if apoio == lt.VIGA else PILAR, apoio=apoio)
         p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}
         return p
+    if tipo == "simples_u":                                 # MET.29i: viga U na alma de outra viga
+        p = lt.sugerir(lt.CHAPA_SIMPLES, lt.Barra("Viga", se.secao('U 8" × 17,10'), ACO), lt.Barra("Viga de apoio", se.secao("W 310 × 38,7"), ACO), apoio=lt.VIGA)
+        p.casos = {"ELU 1": (0.0, 0.0, -15.0, 0.0, 0.0, 0.0)}
+        return p
     if tipo in UMA_PECA:
         perfil, pecas, apoio = UMA_PECA[tipo]
-        p = lt.sugerir(lt.TRELICA, None, PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
+        p = lt.sugerir(lt.TRELICA, None, lt.Barra("Pilar", se.secao(EM_TUBO[tipo]), ACO) if tipo in EM_TUBO else PILAR, apoio=apoio, diagonais=[lt.Diagonal(lt.Barra(n, se.secao(perfil), ACO), a, pecas=pecas) for n, a in (("Diagonal", 45), ("Diagonal de baixo", -45))])
         p.casos = {"ELU 1": (30.0, -30.0)}
         return p
     if tipo.startswith(lt.TRELICA):
@@ -106,7 +119,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in lt.DE_PORTICO), *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in lt.DE_PORTICO), *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

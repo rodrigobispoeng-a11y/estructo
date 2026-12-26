@@ -48,6 +48,7 @@ from estructo.desenho.cotas_metalica import ACUMULADAS, COTA
 from estructo.desenho import folha as fl
 from estructo.desenho import furos_metalica as sf
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import DesenhoPlanta
@@ -306,6 +307,7 @@ class Vista:
         pts += [(x + t, y - 0.4 * z / 1000) if not self.em_pe else (x - 0.4 * z / 1000, y + t),
                 (x - t, y + 0.4 * z / 1000) if not self.em_pe else (x + 0.4 * z / 1000, y - t), self.p(s, m + z), self.p(s, w1 + fora)]
         f.prim(N_OCULTA, "Polilinha", pts)
+        self.oc.reta(pts[0], pts[-1])
 
     def _furos(self) -> None:
         """De frente, o círculo com o símbolo do diâmetro; de lado, as duas geratrizes e o eixo que atravessa a chapa."""
@@ -411,6 +413,9 @@ def _folgadas(qs: list[float], minimo: float) -> list[float]:
     return [*saida, qs[-1]]
 
 
+ACABADO = "COMPRIMENTO ACABADO DA PEÇA"
+
+
 def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas: bool = False, sentido: float = -1.0) -> None:
     """Uma corrente ao longo da peça em `onde` (m da folha, na outra direção), com as linhas de chamada saindo de `pe`."""
     f, k = v.f, 1 if v.em_pe else 0
@@ -429,6 +434,8 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
         mv.corrente(f, list(pos), onde, em_pe=v.em_pe, pes={q: pe for q in pos}, oc=v.oc, medidas=pos)
     if texto:
         a, b = min(pos), max(pos)
+        if texto == ACABADO and b - a < _largura(texto, sd.TEXTO_MM) * f.mm:          # na peça curta, a frase passaria por cima das linhas de chamada
+            texto = "ACABADO"
         m, w = (a + b) / 2, onde + (1.6 if v.em_pe else -1.6) * f.mm
         f.texto(N_COTA, texto, (w, m) if v.em_pe else (m, w), angulo=math.pi / 2 if v.em_pe else 0.0)
     if acumuladas:
@@ -492,6 +499,20 @@ def _marcas(v: Vista, lados: bool) -> None:
         mv.chamada_livre(f, v.oc, [texto], alvo)
 
 
+def _dos_recortes(v: Vista, peca) -> None:
+    """MET.29g: as medidas de cada recorte da viga, uma vez as iguais: da ponta do perfil para dentro, a altura e o raio do canto."""
+    ditos = set()
+    meio = (peca.s0 + peca.s1) / 2
+    for a, b, v0, v1, raio in sorted(getattr(peca, "recortes", ()), key=lambda r: (r[0], -r[2])):
+        texto = f"{_mm(b - a)}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
+        if texto not in ditos:
+            ditos.add(texto)
+            dentro, para = (b, 1.0) if (a + b) / 2 < meio else (a, -1.0)
+            nivel, sobe = (v0, 1.0) if v1 > 0 else (v1, -1.0)
+            canto = arco(dentro, nivel, para, sobe, raio)
+            mv.chamada_livre(v.f, v.oc, ["RECORTE", texto], v.p(*canto[len(canto) // 2]), preferir=(-para, sobe))
+
+
 def _dos_perfis(v: Vista) -> None:
     """Na viga em ângulo vista de cima, o comprimento de cada perfil ao longo dele."""
     for c in v.d.perfis:
@@ -526,6 +547,9 @@ def _marca_do_corte(v: Vista, s: float, sentido: float, nome: str, w0: float, w1
         a, h = 4.5 * f.mm * sentido, fora * 3.0 * f.mm
         f.prim(N_CORTE, "Linha", [p(0, 0), p(0, h)])
         mv.seta_cheia(f, N_CORTE, p(0, h), p(a, h), 1.8)
+        v.oc.reta(p(0, 0), p(0, h))
+        (xa, ya), (xb, yb) = p(0, h - fora * f.mm), p(a, h + fora * 4.0 * f.mm)
+        v.oc.caixa(min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))
         f.texto(N_CORTE, nome, p(a / 2, h + fora * 2.2 * f.mm), altura_mm=sd.LETRA_CORTE_MM)
 
 
@@ -804,7 +828,7 @@ def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.
     f, d, mm = v.f, v.d, v.f.mm
     s = -1.0 if d.vertical else 1.0                           # para que lado ficam as cotas totais
     k = FOLGA_MARCAS_MM * mm
-    texto = "" if not inteira else "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
+    texto = "" if not inteira else "DE EIXO A EIXO" if d.simples else ACABADO
     if tem_pontas(d):
         _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), pe0, texto)
         _fila(v, d.do_perfil, pe0 + s * k, pe0)
@@ -869,6 +893,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     for (v, qual), feitas in zip(vistas, faixas):
         desde = len(f.objetos)
         _marcas(v, qual == "alma")
+        if qual == "alma":
+            _dos_recortes(v, peca)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []

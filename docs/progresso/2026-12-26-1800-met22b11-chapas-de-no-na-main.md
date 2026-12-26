@@ -8,3 +8,7 @@
 - Testes da main que contavam peças do galpão-exemplo sem chapa de nó foram refeitos: os quatro pilares de canto e as tesouras com contraventamento têm peças próprias, e os nós típicos
   passam de 3 para 10.
 - **Pendências:** quem juntar o nó de treliça resolve `chapa_de_no.py` e `ligacoes_metalicas.py`; a solução já está no ramo `claude/juncao-no-de-trelica-e-chapas-de-no-2`.
+- Juntos também o #2622 (MET.28h, com o nó de treliça da MET.29m), o #2593 (MET.29n) e o #2598 (MET.29o), estes dois aprovados em 26/12/2026. A chapa de nó do 3D
+  tem as duas regras de medidas redondas: a que acompanha as barras (MET.22b11) e a que as cobre (MET.29o).
+- As chapas de nó típicas têm agora a mesma identificação em toda montagem (`tipica:no:…`), como as ligações típicas da MET.28d: a lista de desenhos não as toma por
+  chapas do modelo.

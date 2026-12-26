@@ -260,7 +260,7 @@ def test_enrijecedor_alivia_a_alma_do_pilar():
                       pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), casos={"A": (30, 5, -20, 0.2, 60, 5)}, elemento=50)
     eps = []
     for p.enrijecedores in (0.0, 9.5):
-        r = lm.calcular(lt.montar(p))
+        r = lm.calcular(lt.montar(p, cantos_vivos=True))
         c = r.casos[0]
         assert np.abs(c.reacoes[:, :3].sum(axis=0) + [30, 5, -20]).max() < 1e-3
         face = np.array([0.1, 0, 0])

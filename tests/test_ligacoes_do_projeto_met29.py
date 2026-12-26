@@ -716,3 +716,16 @@ def test_chapa_simples_fora_do_meio_da_viga():
     v = il.parametros(p)
     alta = il.parametros(replace(p, chapa_z=20.0, furos=replace(p.furos, posicoes=[(x, z + 20) for x, z in p.furos.posicoes])))
     assert (v["do_topo"], v["borda"]) == (65.0, 30.0) and (alta["do_topo"], alta["borda"]) == (45.0, 30.0)
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

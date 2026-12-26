@@ -57,7 +57,7 @@ def _joelho_dos_dois_lados(m1, m2, classe="6.8", chanfro=0.0):
                       casos={"LC1": (0, 0, -10, 0, m1, 0)}, furos=furos(1), portico=portico(10.0))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
                       desnivel=200 * np.tan(np.radians(10)))
-    return lt.montar(p)
+    return lt.montar(p, cantos_vivos=not chanfro)
 
 
 def _filetes(r):
@@ -120,6 +120,36 @@ def test_uma_cantoneira_so():
     corte = sorted(float(np.linalg.norm(b.corte)) if np.ndim(b.corte) else float(b.corte) for b in r.casos[0].parafusos.values())
     assert corte == pytest.approx([31.26, 31.79], rel=0.02)
     assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([71.10, 69.89], rel=0.02)
+
+
+def test_enrijecedor_de_cantos_vivos_nao_se_calcula():
+    """D-3697: com cantos vivos a solda na alma sai até 45 % abaixo da do CYPE. No HE 200 B vale o chanfro de 25 mm; numa mesa de 80 mm com alma de 6 cabem
+    (80 − 6)/2 − 20 = 17 mm, e servem 15."""
+    viga = lt.Barra("V1", IPE300, S275)
+    p = lt.sugerir(lt.TOPO, viga, lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275))
+    p.casos = {"LC1": (0, 0, -10, 0, 20, 0)}
+    for chanfro in (0.0, 20.0):
+        p.chanfro = chanfro
+        with pytest.raises(lm.LigacaoInvalida, match="25 mm"):
+            lt.montar(p)
+    assert lt.montar(p, cantos_vivos=True).pecas
+    p.enrijecedores = 0.0                                   # sem a chapa, o chanfro não importa
+    assert lt.montar(p).pecas
+    estreito = replace(p, tipo=lt.SOLDADA, enrijecedores=8.0, chanfro=0.0, pilar=lt.Barra("P2", se.secao_i(0.300, 0.080, 0.006, 0.010, 0.0), S275))
+    with pytest.raises(lm.LigacaoInvalida, match="15 mm"):
+        lt.montar(estreito)
+    assert lt.montar(replace(estreito, chanfro=15.0)).pecas
+
+
+def test_so_a_viga_com_enrijecedor_conta_no_chanfro():
+    p = lt.sugerir(lt.TOPO, lt.Barra("V1", IPE300, S275), lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275))
+    p.casos = {"LC1": (0, 0, -10, 0, 20, 0)}
+    p = lt.sugerir_outra(p)
+    p.outra.enrijecedores, p.outra.chanfro = 0.0, 0.0
+    assert lt.montar(p).pecas
+    p.chanfro, p.outra.chanfro = 0.0, 25.0
+    with pytest.raises(lm.LigacaoInvalida, match="cantos"):
+        lt.montar(p)
 
 
 def test_cantos_do_enrijecedor_e_do_recorte():

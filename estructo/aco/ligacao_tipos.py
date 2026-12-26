@@ -782,7 +782,19 @@ def _media_da_solda(b: Barra) -> float:
     return min(0.060, max(0.050, b.secao.h / 5))
 
 
-def montar(p: Parametros) -> Ligacao:
+def _conferir_os_cantos(p: Parametros) -> None:
+    """O enrijecedor pede 25 mm de chanfro, ou o que couber num pilar estreito: com cantos vivos a solda dele na alma sai até 45 % abaixo da do CYPE (D-3697)."""
+    s = p.pilar.secao
+    (bs, ts), (bi, ti) = _mesas(s)
+    cabe = 1000 * min((min(bs, bi) - s.tw) / 2, (s.h - ts - ti) / 2) - 20
+    minimo = min(CHANFRO, 5.0 * math.floor(cabe / 5 + 1e-6))
+    if minimo <= 0:
+        raise LigacaoInvalida("o pilar é estreito demais para um enrijecedor de cantos chanfrados: tire o enrijecedor ou troque o perfil")
+    if p.chanfro < minimo - 1e-6:
+        raise LigacaoInvalida(f"o enrijecedor precisa de cantos chanfrados: use ao menos {minimo:.0f} mm de chanfro")
+
+
+def montar(p: Parametros, cantos_vivos: bool = False) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     if p.mesa_de_baixo and p.pilar is not None and p.apoio == MESA and p.tipo != BASE:
         p = replace(p, pilar=_virado(p.pilar), mesa_de_baixo=False)
@@ -810,6 +822,8 @@ def montar(p: Parametros) -> Ligacao:
         _outro_lado(p, g, montador)
     if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
+    if not cantos_vivos and any("Enrijecedor " in q.nome for q in g.pecas):
+        _conferir_os_cantos(p)
     lm.acertar_gargantas(g)
     return g
 
@@ -906,9 +920,9 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
 
 
 def _chanfro_comum(p: Parametros) -> Parametros:
-    """As duas vigas com o maior dos dois chanfros, quando as duas vigas pedem enrijecedor: os que caem no mesmo lugar são uma chapa só."""
-    q = max(p.chanfro, p.outra.chanfro)
-    return replace(p, chanfro=q, outra=replace(p.outra, chanfro=q)) if p.enrijecedores > 0 and p.outra.enrijecedores > 0 else p
+    """As duas vigas com o maior chanfro entre as que pedem enrijecedor: os que caem no mesmo lugar são uma chapa só."""
+    q = max((x.chanfro for x in (p, p.outra) if x.enrijecedores > 0), default=p.chanfro)
+    return replace(p, chanfro=q, outra=replace(p.outra, chanfro=q))
 
 
 def _enrijecedores_em_comum(p: Parametros, g: Ligacao, b: Ligacao, dz: float) -> set[str]:

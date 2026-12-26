@@ -2,7 +2,7 @@
 
 Levantamento de 25/12/2026 (pedido do Eng. Rodrigo: «Veja outras ferramentas que existem no advance steel»). Compara o Advance Steel com a
 metálica do Estructo, contando os PRs ainda na fila (até o #2445). «Falta» quer dizer que a busca no código do ramo da metálica
-(`claude/met30c-tags-e-solda`, que contém o #2401) não achou o recurso. O que ainda depende de teste no programa está marcado **[testar]**.
+(`claude/met30c-tags-e-solda`, que contém o #2401) não achou o recurso. As ferramentas principais foram testadas no Advance Steel 2025 em português, num desenho novo descartado sem gravar **[T]**.
 
 Material de estudo do Eng. Rodrigo, usado aqui e fora do repositório (`privado/REF-ADVANCE-STEEL`, na pasta do projeto): guia do usuário 2015 [G],
 guia de ligações da Graitec [L] e manual de treinamento 2013 [M]. A versão atual foi conferida na ajuda da Autodesk e na página da Graitec [W].
@@ -30,8 +30,8 @@ A ordem vale para o uso do escritório: primeiro o que evita erro em qualquer ob
 
 | Fatia | O que é | Hoje no Estructo |
 |---|---|---|
-| **AS.1 Conferir o modelo de aço** | Choque de perfil, chapa e parafuso entre si; peça repetida no mesmo lugar; peça solta, sem ligação; parafuso perto da borda ou de outro, sem espaço para a chave ou sem pega. Lista com zoom em cada caso e opção de ignorar [G, cap. 6; M, 18.1 e 18.3] | «Interferências» só compara a estrutura com IFC de outras disciplinas |
-| **AS.2 Marcas fixas** | Numerar por comando e guardar a marca; prefixo por função; peça principal escolhida; avisos de peça mudada depois de numerada e de peça sem marca; comparar duas peças e mostrar a diferença [G, cap. 5 e 6; M, 19] | A marca sai da geometria a cada geração: mudar uma peça pode renumerar as outras depois da prancha emitida |
+| **AS.1 Conferir o modelo de aço** | Choque de perfil, chapa e parafuso entre si; peça repetida no mesmo lugar; peça solta, sem ligação; parafuso fora da peça, perto da borda ou de outro, sem espaço para a chave ou sem pega. Lista com zoom em cada caso e opção de ignorar [G, cap. 6; M, 18.1 e 18.3; T] | «Interferências» só compara a estrutura com IFC de outras disciplinas |
+| **AS.2 Marcas fixas** | Numerar por comando e guardar a marca; prefixo por função; peça principal escolhida; avisos de peça mudada depois de numerada e de peça sem marca; comparar duas peças e mostrar a diferença [G, cap. 5 e 6; M, 19; T] | A marca sai da geometria a cada geração: mudar uma peça pode renumerar as outras depois da prancha emitida |
 | **AS.3 Biblioteca de ligações** | Tabela do escritório por tipo de ligação e par de perfis; ao criar a ligação, os valores guardados entram sozinhos [M, 9.4]. Também a ligação montada à mão guardada como modelo [M, 14] | O detalhe se reaproveita dentro do projeto, não entre obras |
 | **AS.4 Perfis que faltam no lançamento** | Altura variável, composto (dupla cantoneira, caixão, dois U) e curvo [G, cap. 4; W] | Dupla cantoneira e caixão existem só na calculadora; altura variável e curvo não existem |
 | **AS.5 Escada metálica e guarda-corpo** | Escada reta com patamares, longarinas, degraus de chapa ou grade, pé e topo ligados; guarda-corpo sobre vigas e longarinas [L, p. 391 a 437; M, 15.2 e 15.3] | Escada só de concreto; o guarda-corpo é volume sem perfil, peso ou prancha |
@@ -53,12 +53,43 @@ nuvem de pontos, exportação STEP e peça especial importada como sólido [G; W
 - Ligação com o Revit, o Navisworks e o Plant 3D: o Estructo troca por IFC.
 - Plano de corte de barras: não achei como recurso próprio do Advance Steel. Se interessar, é uma ideia nova e entra na AS.8.
 
-## A testar no Advance Steel **[testar]**
+## O que o teste no Advance Steel 2025 mostrou [T]
 
-- AS.1: o que a conferência de choque acusa numa ligação com erro proposital, e as distâncias que a conferência técnica usa.
-- AS.2: o que acontece com a marca de uma peça mudada depois de numerada.
-- AS.3: como a biblioteca escolhe quando há mais de uma linha para o mesmo par de perfis; pelo manual de 2013, usa a primeira.
-- AS.5 e AS.6: os campos das janelas de escada, guarda-corpo e grade.
+**Conferir o modelo (AS.1).** São três comandos separados, com o resultado num painel comum:
+
+- «Verificar o modelo» só olha a integridade dos objetos: deu 0 erros com uma viga atravessando o pilar.
+- «Verificação de interferência» lista os dois objetos (marca, perfil e função), a coordenada e o volume. A coordenada é o centro do primeiro objeto, não a do
+  choque, e o volume pequeno sai como 0,00 m³. Seis montantes contra a mesma longarina saíram em seis linhas iguais. No Estructo: dar o ponto do choque, o volume em
+  cm³ e juntar as linhas do mesmo par de peças.
+- «Verificação técnica» separa «fora do objeto conectado» de «perto demais da borda», mas não diz a distância medida nem a exigida, e repete a linha por parafuso.
+  Ela também acusou os degraus de catálogo da própria escada. No Estructo: mostrar medida, limite e item da norma, com uma linha por peça.
+- O painel tem achar o objeto marcado, limpar as marcas, ignorar o objeto e voltar a mostrar os ignorados.
+
+**Marcas (AS.2).** Quatro perfis iguais receberam a marca 1. Depois:
+
+- Uma das quatro foi alongada e renumerada: ela passou para a 4, as outras ficaram com a 1, e o painel mostrou «Marca da peça» e «Marca da peça antiga».
+- A mesma peça, agora única com a marca 4, foi alongada de novo e renumerada: ficou com a 4, **sem aviso** de que mudou. É o caso perigoso, com a prancha já emitida.
+  No Estructo a peça mudada depois da emissão tem de ser avisada mesmo quando guarda a marca.
+- Nada muda sozinho: a marca antiga fica na peça até o usuário rodar a numeração. As opções incluem reaproveitar posições livres e excluir parafusos, chumbadores e concreto.
+- Peça solta e conjunto dividem a mesma contagem (1 para a peça, 2 e 3 para os conjuntos). Chapa e chumbador levam prefixo (B.1 e BR.1).
+
+**Biblioteca de ligações (AS.3).** Cada linha guarda comentário, seção e todos os valores da ligação. Sem linha para a seção, o programa avisa que o caso não existe no
+catálogo e usa o padrão; na placa de base esse padrão pôs chumbadores fora da chapa. No Estructo o padrão sem linha tem de nascer válido. Toda ligação tem ainda uma
+situação de aprovação.
+
+**Escada (AS.5).** Entra por ponto inicial e final, comprimento e ângulo, ou altura e ângulo, com alinhamento à esquerda, no meio ou à direita. O número de degraus sai da
+regra 2 espelhos + piso: em 4000 × 3000 mm deu espelho de 187,5, piso de 250 e soma de 625. São 24 tipos de degrau, soldados ou parafusados na longarina; o primeiro e o
+último degrau e os patamares superior e inferior têm ajuste próprio.
+
+**Guarda-corpo (AS.5).** Pede as vigas de apoio e os pontos inicial e final. Campos: perfil e alinhamento do montante, distância das pontas (200), distância máxima entre montantes
+(1000, com a quantidade calculada), altura do corrimão (1100), travessa intermediária (600 abaixo do corrimão), rodapé (chapa 100 × 10), ligação do montante e corrimão de mão
+preso ao montante. São os padrões do programa, não valores de norma.
+
+**Piso de grade (AS.6).** São três comandos: grade de medida padrão, por barras (espaçamento, barras de apoio e transversais, extensão nas bordas) e retangular variável, pela diagonal
+(classe, tipo, comprimento, largura). As duas últimas foram testadas e trazem o tipo e a quantidade de fixadores.
+
+**Não testado.** A escolha entre duas linhas da biblioteca para a mesma seção, porque exigiria gravar na biblioteca do escritório (pelo manual de 2013, vale a primeira), e a
+distância mínima à borda que a verificação técnica usa, que o painel não informa.
 
 ## Achado ao lado: perfis da NBR 6355
 

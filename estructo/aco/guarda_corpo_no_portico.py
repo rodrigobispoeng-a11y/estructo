@@ -18,6 +18,11 @@ RETA = 0.9999                            # cosseno entre dois trechos da mesma v
 ABAIXO = 0.05                            # m: o pilar segura a viga quando desce mais que isto do nó
 
 
+def _no_guarda_corpo(peca) -> bool:
+    """No pavimento que se repete, a macro lança o guarda-corpo na primeira repetição (`macros_guarda_corpo._apoios`): nas outras a viga não o tem."""
+    return peca.barras[0].origem[0].ocorrencia == 1
+
+
 class DoCorrimao(NoPortico):
     """O efeito dos guarda-corpos nas peças do pórtico. Falso sem guarda-corpo em viga de aço que possa girar."""
 
@@ -33,7 +38,8 @@ class DoCorrimao(NoPortico):
         from estructo.modelo.ligacoes_modelo import dos_perfis
         self._do_elemento: dict[str, list[int]] = defaultdict(list)
         for k, p in enumerate(pecas):
-            self._do_elemento[p.elemento.id].append(k)
+            if _no_guarda_corpo(p):
+                self._do_elemento[p.elemento.id].append(k)
         # a viga em polilinha: a torção de um trecho é flexão do outro, e a conta da barra reta não vale
         rumos = {i: [juncoes.eixos[b.id][0] for k in ks for b in pecas[k].barras] for i, ks in self._do_elemento.items()}
         self._tortas = {i for i, q in rumos.items() if any(abs(float(np.dot(q[0], r))) < RETA for r in q)}
@@ -88,7 +94,7 @@ class DoCorrimao(NoPortico):
             self._pecas[ks[0]].elemento.nome not in self._juncoes.emendadas and bool(self._vinculos(ident)[1])
 
     def _a_parte(self, n: int, peca) -> bool:
-        return self._partes[n] == peca.elemento.id and self._tem_conta(peca.elemento.id)
+        return self._partes[n] == peca.elemento.id and _no_guarda_corpo(peca) and self._tem_conta(peca.elemento.id)
 
     def envoltorias(self, pecas, grupos, linhas, emendadas):
         return super().envoltorias(pecas, grupos, linhas, set(emendadas) | {pecas[self._do_elemento[i][0]].elemento.nome for i in self._tortas & self.elementos})
@@ -113,7 +119,7 @@ class DoCorrimao(NoPortico):
     def direta(self, k: int, peca, x: np.ndarray):
         """(bimomento, T livre, T do empenamento) em cada estação da peça `k`, a soma dos guarda-corpos dela; None sem eles. `peca`: com o perfil que se verifica."""
         ident = peca.elemento.id
-        if ident not in self.elementos or not self._tem_conta(ident):
+        if ident not in self.elementos or not _no_guarda_corpo(peca) or not self._tem_conta(ident):
             return None
         s = secao(peca.perfil)
         if s.forma not in tb.ABERTAS or not tb.tem_conta(s):

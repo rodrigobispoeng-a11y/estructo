@@ -161,7 +161,7 @@ FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "V
                    "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
                    "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
-                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca", "Enchimento do cálice"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
 
 
@@ -2187,6 +2187,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.tabelas.selecionar(self._selecao_3d)
         for janela in self.vistas_de_trabalho:
             janela.definir_selecao(self._selecao_3d)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2402,7 +2404,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui import enchimentos_planta as ench          # P.14
         from estructo_ui import paineis_planta as pap               # PRE.8
         planta.enchimentoConcluido.connect(lambda lajes, p=planta: (
-            pap if p.rotulo_enchimento == pap.ROTULO else ench).distribuir(self, p, lajes))
+            pap if p.rotulo_enchimento in pap.ROTULOS else ench).distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
         planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
@@ -3033,6 +3035,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 pavs = [self._pavimento_do_objeto(o) for o in objetos]
                 adaptadores = [atributos(o, pav, self._edificio_do_pavimento(pav)) if alveolar else atributos(o, pav)
                                for o, pav in zip(objetos, pavs, strict=True)]
+                if alveolar and classe is Laje:
+                    for a in adaptadores:
+                        a.criterios = tuple(getattr(self.projeto, "criterios", ()) or ())
                 if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
@@ -4511,6 +4516,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6401,6 +6408,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
+        janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
@@ -6453,14 +6461,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
 
-    def abrir_pecas_e_conjuntos(self):
-        """MET.25: o que sai da fábrica, com marcas e pesos."""
+    def _marca_do_modelo(self):
+        return self.historico.marca_do_modelo() if self.historico is not None else None
+
+    def abrir_pecas_e_conjuntos(self, marcas: bool = False):
+        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self)
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self, self._selecao_3d, marcas)
+        janela.acompanhar(self._marca_do_modelo)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
@@ -6694,6 +6706,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         from estructo_ui import paineis_planta as pap                # PRE.8
         r.definir_acao("lajes.alveolar", lambda: pap.abrir(self))
+        r.definir_acao("lajes.pi", lambda: pap.abrir(self, pi=True))
         from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
         r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

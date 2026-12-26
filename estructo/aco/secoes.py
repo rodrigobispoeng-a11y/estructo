@@ -19,7 +19,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
 
 from estructo.aco.parede_fina import principais, propriedades_linha_media
 from estructo.modelo import perfis_metalicos as pf
@@ -393,8 +393,15 @@ def _com_publicadas(s: SecaoAco, ix: float, iy: float, wy: float, xg: float) -> 
 
 @cache
 def secao(nome: str) -> SecaoAco:
-    """Seção do catálogo (`perfis_metalicos.catalogo()`) pelo nome."""
-    return de_perfil(pf.perfil(nome))
+    """Seção do catálogo (`perfis_metalicos.catalogo()`) pelo nome; na altura variável, a do meio da barra, que tem a área média."""
+    return na_altura(nome, 0.5)
+
+
+@lru_cache(maxsize=20000)
+def na_altura(nome: str, t: float) -> SecaoAco:
+    """A seção na fração `t` da barra, de 0 no início a 1 no fim."""
+    return de_perfil(pf.na_altura(pf.perfil(nome), t))
 
 
 pf.ao_mudar(secao.cache_clear)
+pf.ao_mudar(na_altura.cache_clear)

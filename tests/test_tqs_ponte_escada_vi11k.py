@@ -170,3 +170,19 @@ def test_o_plano_nao_repete_os_pisos_auxiliares(dados):
     ops, _ = mt.plano(dados)
     assert not [op for op in ops if op[0] in ("pisos_auxiliares", "pax")]
     assert mt.nome_do_edificio(dados).startswith("EST-") and dados["edificio"]["nome"] == NOME
+
+
+def test_o_modelpavx_ganha_os_pisos_so_na_planta_da_escada():
+    """Formato do arquivo que o Modelador grava numa planta com piso auxiliar (conferido no TQS V26)."""
+    en = _modulo("escadas_no_tqs")
+
+    def pav(nome, inclinado, rebaixos):
+        itens = "".join(f"      <CEdifPax>\n       <m_dfspiso>{r}</m_dfspiso>\n       <m_idrevit>0</m_idrevit>\n      </CEdifPax>\n" for r in rebaixos)
+        return (f"   <CModelPavDad>\n    <m_nompav>{nome}</m_nompav>\n    <m_edifpaxlis>\n     <m_inclinado>{inclinado}</m_inclinado>\n"
+                f"     <m_numdfspiso>{len(rebaixos)}</m_numdfspiso>\n     <m_dfspiso>\n{itens}     </m_dfspiso>\n    </m_edifpaxlis>\n"
+                "    <m_itipolaj>0</m_itipolaj>\n   </CModelPavDad>\n")
+    zero = "0.00000000000000e+000"
+    antes = pav("Piso 1", 0, [zero]) + pav("Tipo", 0, [zero])
+    assert en.pisos_no_modelpavx(antes, {"Tipo": [1.7]}) == pav("Piso 1", 0, [zero]) + pav("Tipo", 1, [zero, "1.70000000000000e+000"])
+    with pytest.raises(ValueError, match="sem a planta Ático"):
+        en.pisos_no_modelpavx(antes, {"Ático": [1.7]})

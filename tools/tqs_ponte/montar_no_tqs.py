@@ -2688,7 +2688,7 @@ def main(argv=None) -> int:
             with _vigia(pasta_tqs):
                 erro = _aco().formas(pasta_tqs, [p["nome"] for p in dados["plantas"]], _completar_ldf(dados, perfis, com_escada),
                                      _aco().pasta_dos_programas(sys.executable, TQSExec.__file__),
-                                     **({"depois_da_extracao": lambda: _escada().gravar_pisos(TQSBuild, nome, dados)} if com_escada else {}))
+                                     **({"depois_da_extracao": lambda: _escada().gravar_pisos(TQSBuild, nome, dados, pasta_tqs)} if com_escada else {}))
         opcoes = {k: True for k, v in (("vigas_grelha", args.vigas_grelha), ("plantas_prontas", perfis or com_escada)) if v}
         erro = erro or processar(TQSExec, nome, pasta_tqs, **opcoes)
         for aviso in conferir_estacas(pasta_tqs, ests) if ests else ():

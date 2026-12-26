@@ -8,6 +8,7 @@ Quem calcula os vértices é o `estructo.tqs.ida_escadas`. Só a biblioteca padr
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 TOL = 1.0                      # cm: o nó do LDF no ponto do pacote
 LARGURA_DA_LINHA = 78
@@ -197,7 +198,30 @@ def _soma(elemento: dict, casos: tuple[str, ...]) -> float:
     return sum(elemento["cargas"].get(c, 0.0) for c in casos)
 
 
-def gravar_pisos(TQSBuild, nome: str, dados: dict, log=print) -> None:
+PAVIMENTOS_DO_MODELADOR = "MODELPAVX.DAT"
+
+
+def pisos_no_modelpavx(texto: str, pisos: dict[str, list[float]]) -> str:
+    """O MODELPAVX.DAT com os pisos auxiliares: «inclinado» e a lista de rebaixos (m), com o 0 do piso da planta na frente. A API grava os
+    pisos no edifício e não refaz este arquivo; no edifício feito no Modelador os dois concordam."""
+    for planta, rebaixos in pisos.items():
+        itens = "".join(f"      <CEdifPax>\n       <m_dfspiso>{_exponencial(d)}</m_dfspiso>\n       <m_idrevit>0</m_idrevit>\n      </CEdifPax>\n"
+                        for d in (0.0, *rebaixos))
+        novo = (f"<m_edifpaxlis>\n     <m_inclinado>1</m_inclinado>\n     <m_numdfspiso>{len(rebaixos) + 1}</m_numdfspiso>\n     <m_dfspiso>\n{itens}"
+                "     </m_dfspiso>\n    </m_edifpaxlis>")
+        padrao = rf"(<m_nompav>{re.escape(planta)}</m_nompav>(?:(?!</CModelPavDad>).)*?)<m_edifpaxlis>.*?</m_edifpaxlis>"
+        texto, n = re.subn(padrao, lambda m, novo=novo: m[1] + novo, texto, count=1, flags=re.S)
+        if not n:
+            raise ValueError(f"{PAVIMENTOS_DO_MODELADOR} sem a planta {planta}")
+    return texto
+
+
+def _exponencial(v: float) -> str:
+    mantissa, expoente = f"{v:.14e}".split("e")
+    return f"{mantissa}e{int(expoente):+04d}"
+
+
+def gravar_pisos(TQSBuild, nome: str, dados: dict, pasta_tqs=None, log=print) -> None:
     """Os pisos auxiliares no edifício já montado, depois do FXEXTME: ele para numa planta que já os tenha (D-1174)."""
     ed = TQSBuild.Building()
     ed.file.SuppressMessages(1)
@@ -223,3 +247,8 @@ def gravar_pisos(TQSBuild, nome: str, dados: dict, log=print) -> None:
         log(f"{dados['plantas'][i]['nome']}: pisos auxiliares gravados {lidos} m")
         if len(lidos) < len(esperados) or any(abs(a - b) > 1e-4 for a, b in zip(esperados, lidos)):
             raise RuntimeError(f"pisos auxiliares {lidos} m no edifício, esperados {esperados}")
+    if pasta_tqs:
+        arquivo = Path(pasta_tqs) / PAVIMENTOS_DO_MODELADOR
+        texto = arquivo.read_bytes().decode("cp1252").replace("\r\n", "\n")
+        novo = pisos_no_modelpavx(texto, {dados["plantas"][i]["nome"]: v for i, v in pedidos.items()})
+        arquivo.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))

@@ -145,7 +145,7 @@ class No:
 
 def largura(d: lt.Diagonal) -> tuple[float, float]:
     """m, do eixo da barra às bordas dela na chapa; na redonda, as da chapa de ponta."""
-    return (-d.redonda.largura / 2000, d.redonda.largura / 2000) if d.redonda else lt._altura_na_chapa(d.barra.secao)
+    return (-d.redonda.largura / 2000, d.redonda.largura / 2000) if d.redonda else lt._altura_na_chapa(d)
 
 
 def _conferir_barra(d: lt.Diagonal, minimo: int = 2) -> None:
@@ -202,7 +202,9 @@ def nos(p: lt.Parametros) -> list[No]:
         raise LigacaoInvalida("o contraventamento pede o apoio num pilar, não noutra viga")
     if not p.diagonais:
         raise LigacaoInvalida("o contraventamento não tem diagonais")
-    if p.tipo == lt.BASE and p.pilar.cone and apoio(p) == lt.MESA:
+    if p.viga and p.viga.comprimento and not base:
+        raise LigacaoInvalida("a viga de altura variável ainda não recebe a chapa do contraventamento: a mesa dela é inclinada")
+    if p.pilar.cone and apoio(p) == lt.MESA:
         raise LigacaoInvalida("a mesa do pilar de altura variável é inclinada, e a chapa do contraventamento ainda não a acompanha: ponha a chapa na alma do pilar")
     if len({d.barra.nome for d in p.diagonais} | {b.nome for b in (p.viga, p.pilar) if b}) < len(p.diagonais) + sum(b is not None for b in (p.viga, p.pilar)):
         raise LigacaoInvalida("há duas barras com o mesmo nome na ligação")
@@ -399,9 +401,9 @@ def montar_cruzamento(p: lt.Parametros, g: Ligacao) -> None:
     fora = max(np.linalg.norm(x) for x in contorno.exterior.coords) + max(1.25 * a.barra.secao.h, 0.05)
     lados = ((lt.COSTAS[0][0], ""),) if a.pecas == 1 else lt.COSTAS
     abas = lt._encostar(a.barra, g, -fora * passa.u, fora * passa.u, passa.n, q.t_chapa / 1000, lados)
-    furos = replace(q.furos, posicoes=[((i - (a.n - 1) / 2) * q.entre_furos, 1000 * v) for i in range(a.n) for v in lt._filas(a.barra.secao, a.gabarito)])
+    furos = replace(q.furos, posicoes=[((i - (a.n - 1) / 2) * q.entre_furos, 1000 * v) for i in range(a.n) for v in lt.filas_da_barra(a.barra.secao, a.gabarito)])
     lt._parafusos(furos, g, np.zeros(3), passa.u, passa.n, Y, (abas[0], lt.CHAPA_DE_NO, *abas[1:]), f"{a.barra.nome}-", 0)
-    _pontas(p, g, a, fora * passa.u, passa, 0, lt._fora_da_chapa(a, q.t_chapa / 1000, lados))
+    _pontas(p, g, a, fora * passa.u, passa, 0, lt.excentrica(a, q.t_chapa / 1000, lados))
     for m in metades:
         lt._barras_da_trelica(replace(q, casos={k: _da_diagonal(v, 1) for k, v in p.casos.items()}), g, [m])
 
@@ -416,14 +418,14 @@ def _pontas(p: lt.Parametros, g: Ligacao, d: lt.Diagonal, ponta: np.ndarray, b: 
 def _um_parafuso(p: lt.Parametros, q: lt.Parametros, g: Ligacao) -> None:
     """As duas costas com costas, com um parafuso no cruzamento das linhas de furo; cada uma presa numa ponta."""
     barras, abas = [_na_chapa(q, d, np.zeros(3), d.angulo) for d in p.diagonais], []
-    linhas = [lt._filas(d.barra.secao, 0.0 if d.barra.secao.forma == "U" else d.gabarito)[0] for d in p.diagonais]
+    linhas = [lt.filas_da_barra(d.barra.secao, 0.0 if d.barra.secao.forma == "U" else d.gabarito)[0] for d in p.diagonais]
     # as linhas dos furos se cruzam na origem
     for i, (d, b, (lado, _)) in enumerate(zip(p.diagonais, barras, lt.COSTAS)):
         outra = p.diagonais[1 - i].barra.secao
         meia = (outra.h + d.barra.secao.h) / abs(math.sin(math.radians(p.diagonais[0].angulo - p.diagonais[1].angulo))) / 2 + max(d.barra.secao.h, 0.08)
         eixo = -linhas[i] * b.n
         abas += lt._encostar(d.barra, g, eixo - meia * b.u, eixo + meia * b.u, b.n, 0.0, ((lado, ""),), chapa="")
-        _pontas(p, g, d, meia * b.u, b, i, eixo + lt._fora_da_chapa(d, 0.0, ((lado, ""),)))
+        _pontas(p, g, d, meia * b.u, b, i, eixo + lt.excentrica(d, 0.0, ((lado, ""),)))
     g.contatos.append((abas[0], abas[1]))
     lt._parafusos(replace(q.furos, posicoes=[(0.0, 0.0)]), g, np.zeros(3), X, Z, Y, tuple(abas), "P")
 

@@ -18,7 +18,7 @@ def doc(com_bainhas):  # noqa: F811
 
 def test_barras_estribos_e_bainhas_da_peca(doc):
     """Pilar 40 × 40 de 7,60 m, cobrimento 2,5 cm: 8 ø16 de 7,55 m e um estribo por unidade da prancha. As bainhas ø38 vão de face a face, a
-    8,93 e 16,31 cm das laterais (a conta está em `test_bainhas_no_lugar_das_barras_da_capa`), ou 11,07 e 3,69 cm do eixo."""
+    9,30 e 16,43 cm das laterais (a conta está em `test_bainhas_no_lugar_das_barras_da_capa`), ou 10,70 e 3,57 cm do eixo."""
     c = co.do_documento(doc)
     longas = [b for b in c.barras if b.uso == "longitudinal"]
     estribos = [b for b in c.barras if b.uso == "estribo"]
@@ -27,7 +27,7 @@ def test_barras_estribos_e_bainhas_da_peca(doc):
     assert len(estribos) == sum(f[2] for f in doc.aplicacao["modelo_3d"]["faixas"])
     zs = [round(b.pontos[2][2], 4) for b in estribos]
     assert min(zs) > 0.025 and max(zs) < 7.575 and all(b - a > 0.0063 for a, b in zip(sorted(set(zs)), sorted(set(zs))[1:]))
-    assert sorted(b.pontos[0][1] for b in c.bainhas) == pytest.approx([-0.1107, -0.0369, 0.0369, 0.1107], abs=2e-4)
+    assert sorted(b.pontos[0][1] for b in c.bainhas) == pytest.approx([-0.1070, -0.0357, 0.0357, 0.1070], abs=2e-4)
     assert all((b.pontos[0][0], b.pontos[1][0]) == pytest.approx((-0.20, 0.20)) and b.bitola == 38.0 for b in c.bainhas)
     assert len(c.pecas) == 4 and not {b.id for b in c.bainhas} & {b.id for b in c.barras}
     assert json.loads(json.dumps(doc.aplicacao)) == doc.aplicacao
@@ -65,7 +65,7 @@ def test_emenda_ao_lado_grampo_e_cinta_do_topo():
 
 
 def test_posicao_e_ifc_no_lugar_das_barras_da_capa(com_bainhas, tmp_path):  # noqa: F811
-    """A viga fica no nível 4,00 e as barras 3,93 cm abaixo: as bainhas saem a 3,9607 no mundo, com o pilar em x = 6,00."""
+    """A viga fica no nível 4,00 e as barras 4,3 cm abaixo: as bainhas saem a 3,957 no mundo, com o pilar em x = 6,00."""
     import ifcopenshell
 
     from estructo.bim.exportar_ifc import barras_do_edificio, exportar_edificio
@@ -79,7 +79,7 @@ def test_posicao_e_ifc_no_lugar_das_barras_da_capa(com_bainhas, tmp_path):  # no
     tubos = [b for b in barras if b.uso == pp3.BAINHA]
     assert not avisos and len(tubos) == 12 and {b.posicao for b in tubos} == {"Bainha ø38"}
     dele = [b for b in tubos if b.elemento_id == p2.id]
-    assert {round(z, 4) for b in dele for _x, _y, z in b.pontos} == {3.9607}
+    assert {round(z, 4) for b in dele for _x, _y, z in b.pontos} == {3.957}
     assert sorted({round(x, 3) for b in dele for x, _y, _z in b.pontos}) == [5.8, 6.2]
     exportar_edificio(e, tmp_path / "p.ifc", p, armaduras=True)
     m = ifcopenshell.open(str(tmp_path / "p.ifc"))

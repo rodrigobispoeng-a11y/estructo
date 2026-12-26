@@ -312,8 +312,8 @@ def test_lista_da_obra_fecha_com_a_fabricacao(obra, tmp_path):
     assert massa == pytest.approx(f.peso - de_eixo_a_eixo, rel=1e-4)
     quantas = {m: sum(int(a[2]) * int(h[a[3]][5]) for a in lig if a[1] == m) + (int(h[m][5]) if m in h else 0) for m in f.chapas.values()}
     assert quantas == {m: f.quantas[c] for c, m in f.chapas.items()}
-    # o pilar pronto: do chão ao topo, com a chapa de base de 25 mm
-    assert [float(v) for v in h["PL1"][-3:]] == [6.95, 0.39, 0.43] and int(h["PL1"][5]) == 4 and int(h["PL1"][22]) == 12
+    # o pilar pronto: do chão ao topo, com a chapa de base de 25 mm; dos seis, os dois do meio não levam chapa de nó de contraventamento (MET.22b)
+    assert [float(v) for v in h["PL1"][-3:]] == [6.95, 0.39, 0.43] and int(h["PL1"][5]) == 2 and int(h["PL1"][22]) == 12
     gravados = {a.name for a in r.arquivos}
     assert {x[1] for x in regs if x[0] == "N"} == gravados - {"Galpao.xsr"}
 

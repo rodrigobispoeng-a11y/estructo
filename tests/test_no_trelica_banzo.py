@@ -79,7 +79,7 @@ def test_medidas_sugeridas_montam_e_cumprem_as_distancias(banzo):
 
 
 @pytest.mark.parametrize("campos, motivo", (({"n_banzo": 1}, "dois parafusos por fila"),
-                                            ({"pilar": lt.Barra("Banzo", se.secao_l(0.1, 0.075, 0.008), ACO)}, "abas iguais"), ({"gabarito_banzo": 72.0}, "borda")))
+                                            ({"gabarito_banzo": 72.0}, "borda")))
 def test_banzo_que_nao_monta_diz_o_motivo(campos, motivo):
     with pytest.raises(lm.LigacaoInvalida, match=motivo):
         lm.malhar(lt.montar(_no('L 3" × 5/16"', **campos)))

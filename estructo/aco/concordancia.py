@@ -37,7 +37,7 @@ def da_secao(s: SecaoAco) -> Curva:
         return Curva(s.raio)
     r, fora = pf.raios(p)
     dobra = p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-    return Curva(r, dobra, pf.INCLINACAO_DA_MESA_U if p.familia == pf.U_LAMINADO else 0.0,
+    return Curva(r, dobra, pf.inclinacao_da_mesa(p) if p.familia == pf.U_LAMINADO else 0.0,
                  fora if p.familia in (pf.U_LAMINADO, pf.CANTONEIRA) else 0.0)
 
 

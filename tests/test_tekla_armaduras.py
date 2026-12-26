@@ -121,3 +121,12 @@ def test_estribo_plano_na_barra_inclinada(inclinada):
     (a,), _ = armaduras_para_tekla(barras, VIGA)
     (g,) = a["barras"]
     assert g["espacos"] == pytest.approx([100.0, 100.0], abs=0.02) and g["direcao"] == pytest.approx([c, 0.0, s], abs=1e-4)
+
+
+def test_barra_lisa_da_alca():
+    """PRE.23d: a alça é A36; não pode virar CA-36 nem pegar a CA-50 da mesma bitola."""
+    from estructo.tekla.armaduras import _Aco
+    assert _Aco(None).nome("A36", 20.0) == ("A36", "20")
+    catalogo = _Aco({"barras": [{"aco": "CA-50", "bitola": "20.0"}, {"aco": "A36", "bitola": "16"}]})
+    assert catalogo.nome("A36", 16.0) == ("A36", "16")
+    assert catalogo.nome("A36", 20.0) is None and catalogo.faltam == {"A36 Ø20"}

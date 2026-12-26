@@ -225,3 +225,12 @@ def test_o_nome_de_uma_diagonal_pode_ser_o_comeco_do_da_outra():
     assert donos == {"Diagonal", "Diagonal 2", "Diagonal" + LA, "Diagonal 2" + LA} == set(g.contraventos)
     assert all(x.nome.startswith(f"{x.barra} ") for x in g.pecas if x.barra in donos)
     assert {f"Diagonal 2 {cv.PONTA}", f"Diagonal{LA} {cv.PONTA}"} <= {x.nome for x in g.pecas}
+
+
+def test_a_mesa_inclinada_nao_recebe_a_chapa_do_contraventamento():
+    """A chapa de nó se monta no esquadro da viga e do pilar: na mesa inclinada da altura variável ela ficaria fora do lugar."""
+    p = replace(_dos_dois([_diagonal(45)], []), outra=None)
+    cone = "IV 300/800 × 200 × 8 × 12,5"
+    for barra in ({"viga": lt.barra_do_perfil("Viga", cone, p.viga.aco, 0, 6.0)}, {"pilar": lt.barra_do_perfil("Pilar", cone, p.pilar.aco, 0, 6.0)}):
+        with pytest.raises(lm.LigacaoInvalida, match="altura variável"):
+            cv.nos(replace(p, **barra))

@@ -54,6 +54,15 @@ def _criterio(projeto, edificio, chave: str) -> float:
     return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
 
 
+def coeficientes_g11(tx: float, ty: float, b: float, d: float, altura: float, g_rot: float, g_z: float) -> tuple:
+    """Os coeficientes da mola G11 (D-186) a partir das medidas do pilar fictício (`MolaLigacao.medidas_g11`), × E: giros 4·I / (altura · divisor),
+    translação b·d / (altura · divisor em Z), com o braço d/2 da face ao meio."""
+    k_t, k_n = (4.0 * i / (altura * g_rot) for i in (d * b ** 3 / 12.0, b * d ** 3 / 12.0))
+    kz, rx, ry = b * d / altura / g_z, d / 2 * tx, d / 2 * ty
+    return (("UZ", "UZ", kz), ("RX", "RX", k_t * tx * tx + k_n * ty * ty + kz * ry * ry), ("RY", "RY", k_t * ty * ty + k_n * tx * tx + kz * rx * rx),
+            ("RX", "RY", (k_t - k_n) * tx * ty - kz * rx * ry), ("UZ", "RX", kz * ry), ("UZ", "RY", -kz * rx))
+
+
 class _Montagem:
     def __init__(self, snap: ct.AnalysisSnapshot, f_laje: float) -> None:
         self.snap = snap
@@ -176,8 +185,12 @@ class _Montagem:
         P1 só, e a perpendicular é a da barra que chega pela face de coordenada MAIOR (a última que o TQS monta), qualquer
         que seja a face que ficou com a mola. O lado muda o braço até o nó do pilar. Medido numa corda em x; em y, por
         analogia (hipótese).
+        No canto reentrante, com duas linhas rentes às faces (D-2232), a mola é a soma de duas, e cada uma tem a sua ligação (D-3875).
         Devolve False quando a mola do vínculo não tem a forma da G11 (fica o elo rígido)."""
         regra = v.mola_regra
+        if regra is not None and len(regra.medidas_g11) > 1:
+            partes = [replace(v, mola_regra=replace(regra, coeficientes=coeficientes_g11(*x), medidas_g11=(x,))) for x in regra.medidas_g11]
+            return all([self.ligacao_g11(pilar_no, face, parte, (*chave, "canto", i), fator) for i, parte in enumerate(partes)])
         k = {(a, b): c for a, b, c in (regra.coeficientes if regra else ())}
         kz = k.get(("UZ", "UZ"), 0.0)
         if kz <= 0.0 or not regra.material_id:

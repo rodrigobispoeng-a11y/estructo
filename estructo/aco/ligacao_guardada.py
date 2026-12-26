@@ -56,13 +56,15 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=da_barra(p.viga), pilar=da_barra(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    if not p.mesa_de_baixo:                          # as entradas já guardadas não têm o campo, e a assinatura delas não muda
+        d.pop("mesa_de_baixo")
     if p.cone_outro is not None:
         d["cone_outro"] = p.cone_outro
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
     if p.outra is not None:
-        d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
+        d["outra"] = guardar(replace(p.outra, mesa_de_baixo=False), limite, p.outra.vao or vao)          # a mesa dela sai da desta (`lt.na_outra_mesa`)
     return d
 
 
@@ -111,6 +113,7 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
         d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
+        d["outra"].pop("mesa_de_baixo", None)
 
 
 def montar(d: dict):

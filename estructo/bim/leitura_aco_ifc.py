@@ -861,7 +861,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             R, T = _eixos_da_peca(principal)
             deitado = abs(R[2, 0])
             nome = perfil_do_catalogo(principal.secao)
-            forma_i = nome and pf.perfil(nome).forma == "I"
+            forma_i = nome and pf.perfil(nome).forma in ("I", "T")
             em_pe = abs(R[2, 2]) > LIMITE_DO_MODELO         # a viga do modelo tem a alma de prumo; a deitada é barra (AS.2i)
             elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and em_pe and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA

@@ -238,6 +238,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
 - [x] AS.4j [validação] Emenda, chapa de topo, viga soldada e chapa simples no I de altura variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3694 a D-3696). Pronto com ok visual
-- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4k [validação] Joelho com viga dos dois lados do pilar, de altura constante ou variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
+  projeto» (D-3697). Pronto com ok visual
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
+- [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
+  barra só (D-3737)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

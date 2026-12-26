@@ -66,15 +66,16 @@ def _resumo(dados) -> str:
 
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
-FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
+FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
                       "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
-                      "estilos_plotagem", "hachuras"}   # só documentação e desenho (D-16)
+                      "estilos_plotagem", "hachuras", "ponte_tekla"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
 # assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
 CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos",
                      "deslocamento_titulo_nascimento",     # 21/11/2026 23h37: título junto do rótulo da fundação
                      "chamada",
                      "sigla",        # EO.5: a sigla do pavimento no código da folha
+                     "grupo_perfil",  # MET.21h: só organiza a edição; o que o grupo muda está nas próprias peças
                      "volumetria"}   # volumetria (N.1, PLANEJAMENTO 15.4): sólidos sem caráter estrutural, fora do cálculo
 # chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
 

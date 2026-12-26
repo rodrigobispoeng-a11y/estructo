@@ -160,7 +160,7 @@ FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "V
                    "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
                    "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
-                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca", "Enchimento do cálice"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
 
 
@@ -566,6 +566,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
         self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
+        self.inspector.cartao.abrirPerfis.connect(self.abrir_lista_de_perfis)      # MET.21g
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -2184,6 +2185,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.tabelas.selecionar(self._selecao_3d)
         for janela in self.vistas_de_trabalho:
             janela.definir_selecao(self._selecao_3d)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2397,7 +2400,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         from estructo_ui import enchimentos_planta as ench          # P.14
-        planta.enchimentoConcluido.connect(lambda lajes, p=planta: ench.distribuir(self, p, lajes))
+        from estructo_ui import paineis_planta as pap               # PRE.8
+        planta.enchimentoConcluido.connect(lambda lajes, p=planta: (
+            pap if p.rotulo_enchimento in pap.ROTULOS else ench).distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
         planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
@@ -3018,12 +3023,19 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    objetos[0].nome)
             return
         laje_com_forma = bool(objetos) and all(isinstance(o, Laje) and o.nervura is not None for o in objetos)
-        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
+        alveolar = laje_com_forma and all(o.nervura.painel is not None for o in objetos)                 # PRE.8
+        for classe, descricao, atributos in ((Laje, jel.descricao_alveolar(objetos) if alveolar
+                                              else jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
                                               else jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
-                adaptadores = [atributos(o, self._pavimento_do_objeto(o)) for o in objetos]
+                pavs = [self._pavimento_do_objeto(o) for o in objetos]
+                adaptadores = [atributos(o, pav, self._edificio_do_pavimento(pav)) if alveolar else atributos(o, pav)
+                               for o, pav in zip(objetos, pavs, strict=True)]
+                if alveolar and classe is Laje:
+                    for a in adaptadores:
+                        a.criterios = tuple(getattr(self.projeto, "criterios", ()) or ())
                 if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
@@ -4418,6 +4430,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.grupos_de_perfis import espalhar
         from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
@@ -4425,7 +4438,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))          # MET.28: e as ligações das peças mudadas
+            diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4447,6 +4460,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
         na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.grupos_de_perfis import espalhar
         from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
@@ -4456,7 +4470,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
-            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))
+            diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()
@@ -4500,6 +4514,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6389,6 +6405,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
+        janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
@@ -6441,14 +6458,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
 
-    def abrir_pecas_e_conjuntos(self):
-        """MET.25: o que sai da fábrica, com marcas e pesos."""
+    def _marca_do_modelo(self):
+        return self.historico.marca_do_modelo() if self.historico is not None else None
+
+    def abrir_pecas_e_conjuntos(self, marcas: bool = False):
+        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self)
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self, self._selecao_3d, marcas)
+        janela.acompanhar(self._marca_do_modelo)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
@@ -6680,6 +6701,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.ribbon.botoes["modelagem.marcadores"].setChecked(True)
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
+        from estructo_ui import paineis_planta as pap                # PRE.8
+        r.definir_acao("lajes.alveolar", lambda: pap.abrir(self))
+        r.definir_acao("lajes.pi", lambda: pap.abrir(self, pi=True))
         from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
         r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

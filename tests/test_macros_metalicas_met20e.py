@@ -339,6 +339,20 @@ def test_as_tres_acompanham_a_tesoura_e_o_desfazer():
     assert e == antes
 
 
+def test_refazer_a_macro_nao_desfaz_o_grupo_de_perfis():
+    """MET.21h: os banzos agrupados seguem no grupo quando a tesoura muda, e a troca do perfil na macro vale para o grupo inteiro."""
+    from estructo.modelo import grupos_de_perfis as gp
+    p, e, t, _tr = _com_tercas()
+    h = cm.Historico(p)
+    banzos = [i for k, i in t.barras.items() if k[2:4] == "BS"]
+    h.executar(gp.agrupar(e, banzos))
+    for valores in ({"painel": 1.0}, {"painel": 1.0, "banzo_superior": "U 200 × 75 × 4,75"}):
+        atual = next(c for c in e.conjuntos_metalicos if c.id == t.id)
+        h.executar(gp.espalhar(e, cj.lancar(e, replace(atual, parametros={**atual.parametros, **valores}))))
+        (grupo,) = gp.membros(e).values()
+        assert {b.id for b in grupo} == set(banzos) and {b.perfil for b in grupo} == {valores.get("banzo_superior", "U 150 × 60 × 3,00")}
+
+
 # --- na tela --------------------------------------------------------------------------------------------------------
 def test_pela_vista_de_trabalho(qtbot):
     from PySide6.QtCore import QPoint, Qt
@@ -413,3 +427,11 @@ def test_terca_emendada_no_meio_do_vao():
         kl[com_corrente] = (r[alvo.id], r["emenda"])
     assert kl[False] == (pytest.approx((PASSO, PASSO)),) * 2
     assert kl[True] == (pytest.approx((PASSO, PASSO / 2)),) * 2
+
+
+def test_terca_inteira_partida_num_no_dela_nao_e_emenda():
+    """D-3730: com as mãos-francesas, a terça do beiral sobre a viga tem nós no meio, mas é uma barra só."""
+    p, e, base, _ = _de_aco_cheio()
+    _por(e, cj.COBERTURA, base=base)
+    _por(e, cj.MAOS, base=base, cada=2)
+    assert not [q.nome for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if q.motivo == ve.EMENDADA]

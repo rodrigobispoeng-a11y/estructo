@@ -294,12 +294,13 @@ class CalculadoraCalice(QWidget):
         if self.resultado is None or self.estado.estado != ATUALIZADO:
             self.erro.setText("⚠ Clique em Calcular antes de abrir os ferros em 3D.")
             return None
-        from estructo.colisao import calice_3d
+        from estructo.colisao import calice_3d, realista
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
         if self.janela_3d is not None:
             self.janela_3d.close()
         r = self.resultado
         barras, hospedeiros, contatos = calice_3d.barras_calice(r)
+        barras = realista.da_peca(barras, hospedeiros, contatos)
         j = JanelaArmaduras3D(barras, hospedeiros, titulo=r.dados.nome, parent=self, contatos=contatos, pecas=calice_3d.pilar(r))
         j.motivo_sem_aceitar = "As barras vêm do cálculo: corrija nos dados da calculadora"
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

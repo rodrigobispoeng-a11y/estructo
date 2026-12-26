@@ -96,6 +96,7 @@ class Figura:
     arestas_ocultas: tuple[tuple[Ponto, Ponto], ...] = ()
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
     #                                         estacas do bloco
+    linhas_calice: tuple[tuple[Ponto, Ponto], ...] = ()     # PRE.14b: o colarinho e o furo do pilar, com a caneta do contorno
     # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
     # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
@@ -1849,7 +1850,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
             saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
-                                dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                                dimensao=dimensao_da_laje(lj), nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                                 desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                                 else None,
                                 posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True,
@@ -1880,7 +1881,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             inclinadas = tuple(inclinadas)
         rampa = _rampa_guardada(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
-                            dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                            dimensao=dimensao_da_laje(lj), nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                             else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
@@ -2156,6 +2157,52 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
     return saida
 
 
+def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
+    """PRE.8: os painéis pré-moldados de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
+    painel, sobre a viga (PRE.8d), e param na face dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
+    from estructo.modelo import alveolares as al
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import pecas_alveolares as pa
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
+    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_de_paineis(x)]
+    if not lajes:
+        return []
+    nomes, saida = pa.nomes(edificio, pavimento_id), []
+    for laje in lajes:
+        n = pt.ler(laje, pavimento_id, 1).nervura
+        pilares = al.obstaculos(edificio, pavimento_id, laje)[1]
+        linhas = _linhas_dos_paineis(tuple(tuple(map(tuple, c)) for q in n.paineis for c in (q.contorno, *q.furos)),
+                                     tuple(tuple(map(tuple, c)) for c in pilares))
+        rotulos = []
+        giro = math.remainder(n.angulo, 180.0)              # de −90 a 90: o texto nunca fica de cabeça para baixo
+        for q, nome in zip(n.paineis, nomes[laje.id]):
+            a, b = al.medidas(q, n.angulo).eixo
+            rotulos.append((nome, (a[0] + (b[0] - a[0]) / 4, a[1] + (b[1] - a[1]) / 4), giro if giro > -90.0 + 1e-9 else 90.0))
+        saida.append((laje.id, linhas, tuple(rotulos)))
+    return saida
+
+
+@functools.lru_cache(maxsize=4096)
+def _linhas_dos_paineis(contornos, apoios) -> tuple[tuple[Ponto, ...], ...]:
+    """Guardada: a planta as pede a cada comando. O lado comum de dois painéis sai uma vez só."""
+    from shapely.geometry import Polygon
+    from shapely.ops import linemerge, unary_union
+    linhas = unary_union([Polygon(c).exterior for c in contornos])
+    if apoios:
+        linhas = linhas.difference(unary_union([Polygon(c).buffer(0) for c in apoios]).buffer(1e-4))
+    linhas = linemerge(linhas) if linhas.geom_type == "MultiLineString" else linhas
+    return tuple(tuple(q.coords) for q in getattr(linhas, "geoms", [linhas]) if q.length > 1e-3)
+
+
+def dimensao_da_laje(laje) -> str:
+    """«h=12»; na laje de painéis, o painel mais a capa: «h=20+5»."""
+    from estructo.modelo.elementos import LAJES_DE_PAINEIS
+    n = getattr(laje, "nervura", None)
+    if laje.tipo in LAJES_DE_PAINEIS and n is not None and n.painel is not None:
+        return f"h={_cm(n.painel.altura)}+{_cm(n.capa)}"
+    return f"h={_cm(laje.espessura)}"
+
+
 def _ponto_do_rotulo_do_capitel(contorno) -> Ponto:
     """L.10n6 (D-505): o centroide do capitel em L cai no canto de dentro (o texto ficava sobre o contorno); no capitel
     não retangular, o meio da maior faixa dele. Retangular ou de lado inclinado: o centroide."""
@@ -2241,7 +2288,20 @@ def _segmentos_da_estaca(cx: float, cy: float, r: float, variante: int) -> list[
     return saida
 
 
-def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
+def _calices(edificio, pavimento, fundacao) -> tuple:
+    """PRE.14b: os cálices do bloco ou da sapata, como no 3D."""
+    from estructo.geometria import solidos_pecas
+    from estructo.modelo import calices
+    return calices.da_fundacao(edificio, pavimento.id, fundacao, solidos_pecas.criterios_do_projeto)
+
+
+def _linhas_do_calice(calices) -> tuple:
+    """O contorno de fora do colarinho (o furo na fundação sem colarinho não o tem) e o do furo."""
+    aneis = [a for c in calices for a in ((c.colarinho, c.furo) if c.dados.colarinho > 0 else (c.furo,))]
+    return tuple((a[k], a[(k + 1) % len(a)]) for a in aneis for k in range(len(a)))
+
+
+def _figuras_blocos(edificio, pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
     """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
     arestas. Rótulo (pedido de 21/11/2026 23h) por fora, na face lateral direita: título, dimensão em planta "B/L" (cm, no
     sistema do bloco) e, embaixo, "HF=80" (altura) e "NE=4 Ø=40" (número e diâmetro das estacas, cm). Bloco com
@@ -2279,7 +2339,7 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             # D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação,
                             # igual a hachura de sapata»): na plotagem, o topo do bloco cinza claro com a hachura de
                             # concreto, como a plataforma da sapata
-                            faces=((contorno, "clara"),)))
+                            faces=((contorno, "clara"),), linhas_calice=_linhas_do_calice(_calices(edificio, pavimento, bloco))))
     return saida
 
 
@@ -2319,6 +2379,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
     divisa ao equilíbrio (`sapatas.eixo_da_viga_alavanca`), com "25x60". Geometria inválida não desenha (a validação
     acusa). Cotas, hachura e o chanfro ficam para o P.6i3."""
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.calices import plataforma
     saida = []
     for s in getattr(pavimento, "sapatas", []):
         try:
@@ -2333,8 +2394,9 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         desnivel = float(s.desnivel_topo)
         arestas = []
         faces: tuple = ()
+        calices = _calices(edificio, pavimento, s)
         try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
-            plat = sp.plataforma(edificio, pavimento.id, s)
+            plat = plataforma(edificio, pavimento.id, s, calices)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             plat = None
         if plat is not None:
@@ -2365,7 +2427,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
                             posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
-                            arestas_continuas=True, faces=faces))
+                            arestas_continuas=True, faces=faces, linhas_calice=_linhas_do_calice(calices)))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):
@@ -2427,7 +2489,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_paredes(pavimento, "ativo")       # PS.3b
     saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
     saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
-    saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
+    saida += _figuras_blocos(edificio, pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     saida += _figuras_tubuloes(pavimento, "ativo")      # SE.6b1
     pilares = _figuras_pilares(edificio, pavimento)
@@ -3618,7 +3680,7 @@ def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
 
 
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0, "furo_viga": 2.0,
-                    "consolo": 2.0}
+                    "consolo": 2.4}                       # a da seção do pilar (Eng. Rodrigo, 26/12/2026)
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 
 

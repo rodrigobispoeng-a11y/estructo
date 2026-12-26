@@ -76,6 +76,10 @@ def sem_dados_inativos(dados: dict) -> dict:
         dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
     if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
+    else:                                            # MET.21h: o nome do grupo só organiza a edição; MET.32: idem à posição de fábrica
+        from estructo.modelo.barras_metalicas import POSICAO
+        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (k not in POSICAO or v != POSICAO[k])}
+                                               for b in dados["barras_metalicas"]]}
     if not dados.get("nos_metalicos"):               # MET.20g
         dados = {k: v for k, v in dados.items() if k != "nos_metalicos"}
     if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
@@ -225,13 +229,15 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
+    from estructo.avisos import AVISO, ERRO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
     from estructo.modelo import ligacao_calculada as ligacao
+    from estructo.modelo import pecas_alveolares as alveolares
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
+        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
-    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]
+    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else ERRO if codigo in alveolares.NAO_ATENDEM else AVISO, mensagem, None,
+                  PRE_MOLDADOS) for codigo, mensagem in linhas]

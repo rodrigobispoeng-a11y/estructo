@@ -45,6 +45,7 @@ class Colocacao:
     origem: str = "plano"                             # "plano" ou o tipo da aplicação
     plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
     pecas: list = field(default_factory=list)          # W.8: sólidos só de vista (ancoragens), fora da colisão
+    bainhas: list = field(default_factory=list)        # PRE.13d: as do pilar pré-moldado (`Barra3D`), para o IFC e o Viewer
     nos: list = field(default_factory=list)            # (nome, mínimo, máximo) m: caixas dos nós para o modo «Nós»
     janela: dict | None = None                         # P.6h8e: cortina vista num pedaço (total, comprimento, passo, início)
 
@@ -1007,15 +1008,15 @@ def _estribos_do_lance(lo: float, hi: float, q: int, s: float, pe=None, topo=Non
     return z
 
 
-def _grampos_da_camada(la, cobrimento: float) -> tuple[list, list]:
+def _grampos_da_camada(la, cobrimento: float, recuo_mm: float | None = None) -> tuple[list, list]:
     """(abscissas dos grampos em pé, ordenadas dos deitados), m, do eixo das barras sem proteção (18.2.4), pela mesma
-    regra de `pilares.armacao.grampos_por_camada`."""
+    regra de `pilares.armacao.grampos_por_camada`. `recuo_mm`: a bitola que recua as barras, se for maior que a do estribo."""
     from estructo.pilares.arranjos import ArranjoRetangular
     from estructo.pilares.transversal import barras_sem_protecao
     nx, ny = la.arranjo
     canto = la.bitola_canto_mm if getattr(la, "mista", False) else None     # U.13e3d: os cantos com a bitola deles
     bs = ArranjoRetangular(nx, ny, la.bitola_mm, canto).barras(la.b, la.h, cobrimento=cobrimento,
-                                                               estribo_mm=la.estribo_mm)
+                                                               estribo_mm=recuo_mm or la.estribo_mm)
     sem = barras_sem_protecao(bs, phi_t_mm=la.estribo_mm)
     # ordem de `ArranjoRetangular.barras`: 4 cantos, as intermediárias das faces paralelas a x, as das paralelas a y
     n_x = 2 * max(nx - 2, 0)
@@ -1277,7 +1278,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                                              [(q[0], q[1]) for j, q in enumerate(pos_l) if j != k], fundacoes,
                                              postos)
                 postos.append(((x, y), (x + gx, y + gy), phis_l[k] / 1000.0))
-                pts = [(x + gx, y + gy, pe)] + corpo
+                pts = ([(x + gx, y + gy, pe)] if math.hypot(gx, gy) > 1e-9 else []) + corpo     # arranque sem gancho: reto
             else:
                 pts = corpo
             b_l = nova(pos, pts, ACO_FERRO[aco], hid)
@@ -1425,7 +1426,14 @@ def _pilar(doc) -> Colocacao:
 
 def _pilar_lance(doc) -> Colocacao:
     """Lance isolado do modelo de pilares (`aplicacoes.pilar_detalhe`): a colocação 3D do pilar inteiro fica no
-    documento do 1º lance; os outros lances não repetem as barras."""
+    documento do 1º lance; os outros lances não repetem as barras. O pilar pré-moldado (PRE.13d) tem um documento só, com a peça inteira."""
+    da_peca = (doc.aplicacao or {}).get("modelo_3d")
+    if da_peca:
+        from estructo.colisao import pilar_pre_3d as pp3
+        barras, hosp, contatos, pecas, bainhas = pp3.colocar(da_peca)
+        marcas = _objetos_por_marca(doc)
+        return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="pilar",
+                         pecas=pecas, bainhas=bainhas)
     return Colocacao([], editavel=False, origem="pilar")
 
 

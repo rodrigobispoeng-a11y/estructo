@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import shapely
 
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -43,7 +44,7 @@ def test_botao_abre_na_modelagem_sem_calcular(qtbot):
 def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     _tipo(calc, tipo)
     assert calc.atualizar_previa(), calc.erro.text()
-    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
+    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.CUMEEIRA))
     assert (cj.PARAFUSOS in calc._itens) == (tipo not in (lt.SOLDADA, lt.BASE))
     assert (cj.CHUMBADORES in calc._itens) == (cj.BLOCO in calc._itens) == (tipo == lt.BASE)
     assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS))
@@ -211,6 +212,28 @@ def test_trelica_calcula_e_o_clique_acha_a_barra(calc):
     assert {calc.parafusos.item(i, 0).text() for i in range(4)} == {"D1-1", "D1-2", "D2-1", "D2-2"} and "D-3057" in calc.nota.text()
 
 
+def test_banzo_parafusado_troca_os_perfis_e_os_campos(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.pilar.setCurrentText("W 200 × 46,1")
+    calc.banzo.setCurrentIndex(calc.banzo.findData("L"))
+    p, visivel = calc.dados(), lambda s, w: calc.secoes[s].layout_conteudo.itemAt(0).layout().isRowVisible(w)
+    assert (p.pilar.nome, p.pilar.secao.forma, p.gabarito_banzo, p.n_banzo) == ("Banzo", "L", 40.0, 3) and calc.pilar.findText("W 250 × 73,0") < 0
+    assert cj.SOLDAS not in calc._itens and not visivel(cj.CHAPA, calc.altura_chapa) and visivel(cj.PARAFUSOS, calc.n_banzo)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.escolher(vl.PERFIS, "Banzo aba livre, esq.")
+    assert calc.item == cj.PILAR
+    calc.casos.item(0, 1).setText("3")
+    assert calc.calcular(), calc.erro.text()
+    assert "Força mínima: D1 com 3,00 tf abaixo dos 4,59 tf (45 kN)" in calc.nota.text() and "D2 com" not in calc.nota.text() and "D-3233" in calc.nota.text()
+    assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas))
+    calc.banzo.setCurrentIndex(calc.banzo.findData("U"))
+    assert calc.dados().pilar.secao.forma == "U" and calc.atualizar_previa(), calc.erro.text()
+    _tipo(calc, lt.TOPO)
+    assert calc.pilar.currentText() == "W 200 × 46,1" and calc.dados().pilar.nome == "Pilar" and calc.atualizar_previa(), calc.erro.text()
+    assert calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas)) and not visivel(cj.PARAFUSOS, calc.n_banzo) and not visivel(cj.PILAR, calc.banzo)
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()
@@ -352,3 +375,314 @@ def test_animacao_vai_de_zero_a_carga_que_a_ligacao_leva(calc, tmp_path):
 def test_trelica_nao_tem_vao_nem_rigidez(calc):
     _tipo(calc, lt.TRELICA)
     assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()
+
+
+# --- MET.29c: ajustar até passar ------------------------------------------------------------------------------------------
+def _preparar(calc, tipo, caso, **campos):
+    calc.tipo.setCurrentIndex(calc.tipo.findData(tipo))
+    calc.escrever_casos({"ELU 1": caso})
+    calc.elemento.setValue(80.0)
+    for nome, v in campos.items():
+        getattr(calc, nome).setValue(v)
+    assert calc.atualizar_previa()
+
+
+def test_ajustar_ate_passar_escreve_o_detalhe_e_mostra_o_que_mudou(calc):
+    _preparar(calc, lt.SOLDADA, (0.0, 0.0, -60.0, 0.0, 150.0, 0.0))
+    antes, feitos = calc.dados(), []
+    calc.calculada.connect(feitos.append)
+    calc.ajustar_bt.click()
+    assert calc.resultado is not None and calc.resultado.ok and feitos == [calc.resultado] and not calc._espera.isActive()
+    assert calc.dados().solda_mesa > antes.solda_mesa and calc.dados().solda_alma == antes.solda_alma
+    # o resultado é o do que está nos campos
+    assert {s.garganta for s in calc.ligacao().soldas} == {s.garganta for s in calc.resultado.ligacao.soldas}
+    i = calc.abas.indexOf(calc.mudancas)
+    assert calc.abas.isTabVisible(i) and calc.abas.currentIndex() == i
+    assert [calc.mudancas.item(0, k).text() for k in range(2)] == ["Perna da solda das mesas", "7 mm"]
+    # editar outra vez tira o resultado e a aba dele
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    calc.atualizar_previa()
+    assert calc.resultado is None and not calc.abas.isTabVisible(i)
+
+
+@pytest.mark.parametrize("tipo", ["nbr8800", "gancho", "parabolt", "quimico"])
+def test_os_campos_guardam_o_chumbador_ajustado(calc, tipo):
+    """Diâmetro, embutimento, placa, bloco e cortante voltam dos campos iguais aos do ajuste."""
+    from dataclasses import replace
+
+    from estructo.aco import ancoragem as anc
+    from estructo.aco import base_pilar as bp
+    from estructo.aco import ligacao_guardada as gd
+    from estructo.aplicacoes import ajustar_ligacao as aj
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.BASE))
+    calc.tipo_chumbador.setCurrentIndex(calc.tipo_chumbador.findData(tipo))
+    a = aj._Ajustador(calc.dados())
+    assert a._chumbador("teste")
+    p = replace(a.p, cortante=bp.ARRUELAS)
+    if tipo == anc.PARABOLT:                                  # mais fundo que o do catálogo
+        p = replace(p, embutimento=p.embutimento + 20, ancoragem=replace(p.ancoragem, hef=p.embutimento + 20))
+    calc._escrever_ajuste(p)
+    assert gd.guardar(calc.dados()) == gd.guardar(p)
+
+
+def test_ajuste_sem_solucao_nao_mexe_no_detalhe(calc, monkeypatch):
+    from estructo.aplicacoes import ajustar_ligacao as aj
+    _preparar(calc, lt.SOLDADA, (0.0, 0.0, -60.0, 0.0, 60.0, 0.0))
+    antes = calc.dados()
+    monkeypatch.setattr(aj, "ajustar", lambda p, *a: aj.Ajuste(p, None, False, [], "a alma da viga não resiste"))
+    assert not calc.ajustar() and calc.dados() == antes
+    assert "A alma da viga não resiste." in calc.erro.text() and not calc.erro.isHidden() and ".." not in calc.erro.text()
+
+
+def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
+    """MET.13b: sem Calcular, ou com uma entrada mudada depois, o botão recusa; com o resultado, grava a ligação calculada."""
+    import ezdxf
+    recados = []
+    monkeypatch.setattr(calc.exportador, "_aviso", recados.append)
+    assert not calc.exportador.botao_dxf.isHidden()
+    assert calc.exportador.exportar_dxf(str(tmp_path / "a.dxf")) is None and len(recados) == 1
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.nome.setText("LM-07")
+    assert calc.calcular(), calc.erro.text()
+    (arquivo,) = calc.exportador.exportar_dxf(str(tmp_path / "a.dxf"))
+    escrito = [e.dxf.text for e in ezdxf.readfile(arquivo).modelspace().query("TEXT")]
+    assert "LM-07" in escrito and any("W 310x38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
+    calc.nome.setText("LM-08")
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()
+
+
+def _apoio(calc, apoio: str) -> None:
+    calc.apoio.setCurrentIndex(calc.apoio.findData(apoio))
+
+
+def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert [calc.apoio.itemData(i) for i in range(calc.apoio.count())] == [lt.MESA, lt.ALMA, lt.VIGA]
+    pilar = calc.pilar.currentText()
+    _apoio(calc, lt.VIGA)
+    assert calc.pilar.currentText() == cj.PERFIL_DE_APOIO and cj.RECORTE in calc._itens and cj.ENRIJECEDORES not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.pilar.nome, p.recorte_cima, p.recorte_comprimento) == (lt.VIGA, "Viga de apoio", 25.0, 100.0)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.desnivel.setValue(60)
+    assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
+    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)
+
+
+def test_viga_que_entra_entre_as_mesas_encurta_a_chapa(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert not calc.dentro.isVisibleTo(calc)
+    _apoio(calc, lt.ALMA)
+    comprida = calc.dados().largura_chapa
+    calc.dentro.setChecked(True)
+    p = calc.dados()
+    assert p.dentro and p.largura_chapa < comprida - 100 and calc.atualizar_previa()
+
+
+def test_barra_de_uma_peca_ou_de_u(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.barras.cellWidget(0, 4).setCurrentText("1 U")
+    d = calc.dados().diagonais[0]
+    assert (d.pecas, d.barra.secao.nome, calc.barras.item(0, 1).text()) == (1, cj.PERFIL_DA_BARRA["U"], cj.PERFIL_DA_BARRA["U"])
+    while calc.barras.rowCount() > 1:
+        calc.barras.setCurrentCell(calc.barras.rowCount() - 1, 0)
+        calc.tirar_barra()
+    calc.acrescentar_barra()                                                                # a nova copia a última
+    assert calc.barras.item(1, 4).text() == "1 U"
+    calc.barras.item(1, 2).setText("-45")
+    calc.sugerir()
+    assert calc.atualizar_previa(), calc.erro.text()
+    assert calc.calcular(), calc.erro.text()
+    calc.abas.setCurrentWidget(calc.parafusos)
+    calc._lados_do_memorial()
+    assert "D-3235" in calc.nota.text()
+
+
+def test_vigas_dos_dois_lados_vao_e_voltam_nos_campos(calc):
+    """MET.14g: a outra começa igual à primeira; cada lado guarda perfil, medidas e esforços, e a conta recebe os dois, seja qual for o lado nos campos."""
+    _tipo(calc, lt.TOPO)
+    assert not calc.lado.isVisibleTo(calc)
+    calc.dois_lados.setChecked(True)
+    p = calc.dados()
+    assert p.outra.viga == p.viga and p.outra.casos == p.casos and cj.OUTRA_VIGA in calc._itens
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    calc.casos.item(0, 5).setText("-3")
+    de_la = calc.dados()
+    assert de_la.viga.secao.nome != "W 250 × 32,7" and de_la.outra.viga.secao.nome == "W 250 × 32,7"
+    assert de_la.outra.casos["ELU 1"][4] == pytest.approx(-3 * 9.80665) and de_la.casos == p.casos
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.trocar_lado(False)
+    assert calc.dados() == de_la and calc.viga.currentText() == p.viga.secao.nome
+    calc.dois_lados.setChecked(False)
+    assert calc.dados().outra is None and cj.OUTRA_VIGA not in calc._itens
+
+
+def test_trocar_so_o_lado_nos_campos_guarda_o_resultado(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.dois_lados.setChecked(True)
+    calc.elemento.setValue(60)
+    assert calc.calcular(), calc.erro.text()
+    r, estado = calc.resultado, calc.estado.estado
+    for outro in (True, False):
+        calc.trocar_lado(outro)
+        assert not calc._espera.isActive() and calc.resultado is r and calc.estado.estado == estado
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)         # agora mudou
+    calc.trocar_lado(True)
+    assert calc._espera.isActive() and calc.estado.estado != estado
+
+
+def test_campo_que_nao_se_le_segura_a_troca_de_lado(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.casos.item(0, 3).setText("abc")
+    calc.trocar_lado(True)
+    assert not calc._no_outro and calc.lado.currentData() is False and "abc" in calc.erro.text()
+
+
+def test_tipo_sem_outro_lado_tira_a_outra_viga(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    _tipo(calc, lt.BASE)
+    assert calc.dados().outra is None and not calc.dois_lados.isVisibleTo(calc) and not calc.dois_lados.isChecked()
+
+
+def test_memorial_e_verificacao_dizem_as_duas_vigas(calc):
+    _tipo(calc, lt.CANTONEIRAS)
+    _apoio(calc, lt.VIGA)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    assert calc.calcular(), calc.erro.text()
+    calc._lados_do_memorial()
+    assert calc.nota_outra.text().startswith("Viga deste lado: ") and "Vz = " in calc.nota_outra.text()
+    assert {b.barra for b in calc.resultado.ligacao.extremos if not b.preso} == {"Viga", f"Viga{lt.OUTRO}"}
+
+
+def test_filas_do_apoio_diferentes_das_da_viga(calc):
+    """Com uma viga mais baixa do outro lado, a aba do apoio pode ter menos filas do que a da viga."""
+    _tipo(calc, lt.CANTONEIRAS)
+    calc.alturas.setText("90; 30; -30; -90")
+    calc.alturas_apoio.setText("90; 30; -30")
+    p = calc.dados()
+    assert sorted({z for _, z in p.furos.posicoes}) == [-90, -30, 30, 90] and sorted({z for _, z in p.furos_mesa.posicoes}) == [-30, 30, 90]
+    calc.alturas_apoio.clear()
+    assert len(calc.dados().furos_mesa.posicoes) == 8
+
+
+def test_desligar_a_outra_viga_com_campo_que_nao_se_le_nao_perde_nada(calc):
+    _tipo(calc, lt.TOPO)
+    calc.t_chapa.setValue(31.5)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    vz = calc.casos.item(0, 3).text()
+    calc.casos.item(0, 3).setText("abc")
+    calc.dois_lados.setChecked(False)
+    assert calc.dois_lados.isChecked() and calc._no_outro and calc.lado.currentData() is True and "abc" in calc.erro.text()
+    calc.casos.item(0, 3).setText(vz)
+    calc.dois_lados.setChecked(False)
+    p = calc.dados()
+    assert p.outra is None and p.viga.secao.nome == "W 310 × 38,7" and p.t_chapa == 31.5
+
+
+def test_trocar_o_perfil_de_um_lado_guarda_o_que_se_digitou_no_outro(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.t_chapa.setValue(31.5)
+    calc.vao.setValue(3)
+    calc.aperto.setCurrentIndex(1)
+    de_la = calc.dados().outra
+    calc.trocar_lado(False)
+    calc.viga.setCurrentText("W 310 × 52,0")
+    p = calc.dados()
+    assert p.viga.secao.nome == "W 310 × 52,0" and p.outra == de_la and (p.vao, p.outra.vao, p.outra.t_chapa) == (5, 3, 31.5) and p.outra.furos.atrito > 0
+    calc.sugerir_bt.click()                                 # o botão refaz as medidas dos dois lados; o aperto e o vão ficam
+    q = calc.dados().outra
+    assert q.t_chapa != 31.5 and q.vao == 3 and q.furos.atrito == de_la.furos.atrito
+
+
+def test_cancelar_o_ajuste_guarda_o_resultado_que_estava_na_tela(calc, monkeypatch):
+    from estructo_ui.janelas import calculadora_ligacao_metalica as tela
+    from estructo_ui.janelas import em_segundo_plano
+    assert calc.calcular()
+    antes, r = calc.dados(), calc.resultado
+
+    def cancelado(*a, **k):
+        raise tela._Cancelado
+    monkeypatch.setattr(em_segundo_plano, "executar", cancelado)
+    assert not calc.ajustar() and calc.dados() == antes and calc.resultado is r
+
+
+def _entra(g, corpos) -> dict[tuple[str, str], float]:
+    """mm que uma peça entra na outra, por pontos de dentro de cada elemento com a espessura: a conta não usa nada do desenho além dos corpos."""
+    u = np.array([0.02, 0.25, 0.5, 0.75, 0.98])
+    a, b = (x.ravel() for x in np.meshgrid(u, u))
+    peso = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1)
+    d, r = [], {}
+    for c in (c for c in corpos if c.grupo in (vl.PERFIS, vl.CHAPAS)):
+        p, n = g.peca(c.nome), len(np.unique(c.no))               # os nós da malha; os pontos das curvas vêm depois
+        q = c.faces[(c.faces < n).all(axis=1)]
+        plano = np.linalg.svd(p.normal[None])[2][1:]
+        # o que as duas faces cobrem: a alma do U acaba inclinada, junto da mesa que engrossa
+        regiao = shapely.intersection(*(shapely.union_all(shapely.polygons(c.p[f] @ plano.T)) for f in (q, q + n))).buffer(-3e-4)
+        dentro = np.concatenate([np.einsum("wk,qkd->qwd", peso, (1 - s) * c.p[q] + s * c.p[q + n]).reshape(-1, 3) for s in (0.03, 0.5, 0.97)])
+        d.append((p, regiao, plano, p.poligonos[0][0], dentro))
+    for p, *_, pontos in d:
+        for o, regiao, plano, x0, _ in d:
+            fundo = o.t / 2 - np.abs((pontos - x0) @ o.normal)
+            m = fundo > 3e-4
+            if o is not p and m.any():
+                m[m] = shapely.contains_xy(regiao, *(pontos[m] @ plano.T).T)
+                if m.any():
+                    r[p.nome, o.nome] = round(1000 * fundo[m].max(), 1)
+    return r
+
+
+@pytest.mark.parametrize(("tipo", "apoio", "dois"), [(lt.TOPO, lt.MESA, True), (lt.CHAPA_SIMPLES, lt.VIGA, False), (lt.CANTONEIRAS, lt.VIGA, True),
+                                                     (lt.CHAPA_SIMPLES, lt.ALMA, False), (lt.EMENDA_TALAS, lt.MESA, False), (lt.BASE, lt.MESA, False),
+                                                     (lt.TRELICA, "L", False), (lt.TRELICA, "U", False)])
+def test_nenhuma_peca_do_3d_entra_na_outra(tipo, apoio, dois):
+    """Pedido do Eng. Rodrigo (25/12/2026): a alma parava no meio da mesa, e as duas abas da cantoneira ocupavam o mesmo canto."""
+    if tipo == lt.TRELICA:
+        s = se.secao('L 2.1/2" × 1/4"' if apoio == "L" else 'U 4" × 8,04')
+        p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra("Diagonal", s, VIGA.aco), 45, 3)])
+    else:
+        p = lt.sugerir(tipo, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), VIGA.aco) if apoio == lt.VIGA else PILAR, apoio=apoio)
+    p.enrijecedores, p.casos = 10 if tipo == lt.TOPO else 0, {"A": (10.0,) if tipo == lt.TRELICA else (0, 0, -60, 0, 0, 0)}
+    if dois:
+        p = lt.sugerir_outra(p)
+        p.outra.casos = dict(p.casos)
+    g = lt.montar(p)
+    _, _, malha, peca = lm.malhar(g)
+    corpos = vl.corpos(g, malha.nos, malha.quads, peca)
+    assert _entra(g, corpos) == {}
+    if tipo == lt.TOPO:                                     # a alma para na face da mesa, sem fresta
+        alma, mesa = (next(c.p for c in corpos if c.nome == f"Viga {n}") for n in ("alma", "mesa superior"))
+        assert alma[:, 2].max() == pytest.approx(VIGA.secao.h / 2 - VIGA.secao.tf) == pytest.approx(mesa[:, 2].min())
+    if tipo == lt.CANTONEIRAS:                              # as duas abas juntas têm a largura inteira da cantoneira, com o canto fechado
+        aba = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga, esq."])
+        assert aba[:, 0].min() == pytest.approx(se.secao("W 410 × 60,0").tw / 2 + p.t_chapa / 1000)
+        do_apoio = np.concatenate([c.p for c in corpos if c.nome == "Aba na viga de apoio, esq."])
+        assert np.ptp(do_apoio[:, 1]) == pytest.approx(p.largura_chapa / 1000)
+
+
+def test_linhas_do_3d_nao_avancam(qtbot):
+    """O avanço proporcional à inclinação punha a aresta de trás de uma chapa fina, e o fuste do parafuso, por cima da face da frente."""
+    from vtkmodules.vtkCommonCore import reference
+    v = vl.VistaLigacao()
+    qtbot.addWidget(v)
+    p = lt.sugerir(lt.SOLDADA, VIGA, PILAR)
+    p.casos = {"A": (0, 0, -60, 0, 0, 0)}
+    g = lt.montar(p)
+    _, _, malha, peca = lm.malhar(g)
+    v.mostrar(vl.corpos(g, malha.nos, malha.quads, peca), malha=True)
+    for nome in ("contornos", "malha"):
+        fator, unidades = reference(0.0), reference(0.0)
+        v._atores[nome].GetMapper().GetCoincidentTopologyLineOffsetParameters(fator, unidades)
+        assert float(fator) == float(unidades) == 0.0

@@ -40,6 +40,7 @@ class Curva:
     tipo: str                         # ELU, ELS-QP, ELS-FREQ, ELS-RARA (vigas.esforcos)
     s: tuple[float, ...]              # m, ao longo do eixo (pontos repetidos marcam um salto)
     valores: tuple[float, ...]
+    cargas: tuple[int, ...] = ()      # `DiagramaViga.cargas` (D-3125)
 
     def valor(self, s: float) -> float:
         """Interpolação linear; num salto, o valor da esquerda."""
@@ -154,7 +155,7 @@ class DiagramasViga:
                 if combinacoes is not None and c.combinacao not in combinacoes:
                     continue
                 # VI.10b7 (C1b): a soma dos saltos dentro do apoio (pórtico com a transversal pela face do pilar)
-                r = reacao_dentro_do_apoio(c.s, c.valores, a.s0, a.s1)
+                r = reacao_dentro_do_apoio(c.s, c.valores, a.s0, a.s1, cargas=c.cargas)
                 if r is None:
                     dir_ = c.valor(a.centro + eps) if a.centro + eps <= self.comprimento else 0.0
                     esq = c.valor(a.centro - eps) if a.centro - eps >= 0.0 else 0.0
@@ -181,7 +182,7 @@ def montar(proc, viga_id: str, divisoes: int = 10) -> DiagramasViga:
     g = {k: Grandeza(k) for k in ORDEM}
     for d in vp.esforco.diagramas:
         for k, serie in (("M", d.m), ("V", d.v), ("T", d.t)):
-            g[k].curvas.append(Curva(d.nome, d.tipo, tuple(d.x), tuple(serie) if serie else (0.0,) * len(d.x)))
+            g[k].curvas.append(Curva(d.nome, d.tipo, tuple(d.x), tuple(serie) if serie else (0.0,) * len(d.x), d.cargas))
         # N: a grelha do pavimento não tem esforço normal (barras só com flexão e torção); zero até a viga vir do pórtico
         g["N"].curvas.append(Curva(d.nome, d.tipo, tuple(d.x), (0.0,) * len(d.x)))
     # w: o deslocamento elástico da grelha nas mesmas estações (para baixo positivo)

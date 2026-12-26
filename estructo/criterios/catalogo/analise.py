@@ -594,6 +594,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2406: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, nó 1503 "
                       "da V5 no P8, RIGID 33/34/2991 e ligação 5728)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_face_no_apoio_da_viga",
+                      "Pórtico (Modelo VI): a linha da laje que chega ao lado comprido do pilar, junto do apoio de uma viga, liga por "
+                      "elo rígido ao nó central da viga (1 = sim, como o TQS; 0 = ao centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11b2c11, D-3018: FOR0011MSE.GRE da OBRA-7, P1, RIGID ao nó 30)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_atravessa_no_central",
                       "Pórtico (Modelo VI): a vigota ou transversal que atravessa o pilar com viga liga por elo rígido ao nó "
                       "central da viga (1 = sim, como o TQS; 0 = a um nó no vão dela, 1 cm além da ligação P1)",
@@ -620,6 +626,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
                       "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
+    # D-3516 (VI.11g6, 26/12/2026): I3 das barras de laje nos FOR<n>MSE.GRE do TQS V26 = h·b³/12, em todas as seções
+    DefinicaoCriterio("portico_vi_laje_inercia_no_plano",
+                      "Pórtico (Modelo VI): barras de laje com a inércia inteira no plano do piso, sem a redução da flexão "
+                      "(1 sim, como o TQS; 0 a mesma redução da flexão)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3516: seções dos FOR000xMSE.GRE do EST-OP-NUCLEO, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2930 (VI.11f2, 24/12/2026): no Modelo VI o TQS troca a barra única do pilar «DSC 1» pelas faixas dele
     DefinicaoCriterio("portico_vi_pilar_em_faixas",
                       "Pórtico (Modelo VI): pilar-parede com inércia à torção aproximada dividido nas faixas dele, com a viga e "
@@ -641,6 +654,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2407: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, P18 do "
                       "Ático, RIGID 5766 ao nó 746)", ("escritório", "edifício"), _GLOBAL),
+    # D-3012 (VI.11b2c11, 25/12/2026): linha da laje que cruza a viga junto do pilar, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_laje_na_viga_junto_da_p1",
+                      "Pórtico (Modelo VI): a linha da laje que cruza a viga a menos de 0,10 m do nó do pilar (dentro do "
+                      "trecho da ligação P1) liga à viga, que segue contínua sobre o pilar (1 sim; 0 ao nó do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3012: FOR0006MSE.GRE do TQS, LAZER da OBRA-7, P518, nós 2994 e 2996)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2936 (VI.11f6, 25/12/2026): os lances e os patamares da escada dentro do pórtico, como o superelemento do TQS
     DefinicaoCriterio("portico_vi_escadas",
                       "Pórtico (Modelo VI): lances lisos e patamares sem outro apoio como lajes inclinadas no pórtico (1 sim, "
@@ -1190,6 +1210,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linha de bordo no furo)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11g4 (25/12/2026; D-3513): poço rente à V5 no FOR0004M.GRE do EST-OP-NUCLEO (TQS V26.8)
+    DefinicaoCriterio("grelha_laje_ate_o_furo_encostado",
+                      "Grelha: trecho da laje maciça do eixo da viga ao furo encostado nela (1, como o TQS; 0 = sem barra)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE do EST-OP-NUCLEO; D-3513)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # VI.11e6c (24/12/2026; D-192, D-1070 e D-2337): laje lisa maciça com bordo livre no .GRE do TQS V25 (EST-OP-LAJES-PUN)
     DefinicaoCriterio("grelha_bordo_livre_tqs",
                       "Grelha: malha da maciça junto do bordo livre como o TQS (1, padrão): sem barra sobre o próprio bordo, "
@@ -1349,6 +1375,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "rampa; as duas se ligam só onde as alturas se encontram (1 = sim, como o TQS; 0 = nós comuns no eixo)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11h5, D-2998: FOR0005M.GRE da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_base_elastica_volta_as_vigas",
+                      "Pórtico (Modelo IV): a reação do solo sob a laje em base elástica cercada de vigas volta às vigas, na mais perto de "
+                      "cada nó da malha (1 = sim, como o TQS; 0 = fica no solo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3124: FOR0003M.GRE e FOR0001.POR da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_cruzamento_junto_viga_sem_no",
+                      "Grelha: a linha da laje que termina numa viga passa sem nó pelas linhas a até 5 cm do eixo dela (a distância mínima "
+                      "do contorno; 1 = sim, como o TQS; 0 = com nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3126: CRITGRE.DAT e .GRE das OBRA-7 e OBRA-8)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_transversal_ate_a_vigota",
                       "Grelha: transversal da treliçada limitada de vigota a vigota chega à vigota mesmo quando a faixa de uma viga "
@@ -2180,13 +2218,16 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_face_no_apoio_da_viga": ("Análise", "Lajes", "Pilares"),
     "portico_vi_atravessa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_pilar_em_faixas": ("Análise", "Vigas", "Lajes", "Pilares"),
+    "portico_vi_laje_inercia_no_plano": ("Análise", "Lajes", "Pilares"),
     "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_modulo_tangente": ("Análise", "Vigas", "Lajes", "Pilares"),
+    "portico_vi_laje_na_viga_junto_da_p1": ("Análise", "Lajes", "Vigas", "Pilares"),
     "portico_vi_escadas": ("Análise", "Lajes"),
     "portico_vi_escadas_divisor_axial": ("Análise", "Lajes"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
@@ -2278,6 +2319,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_na_viga_do_contorno": ("Análise", "Vigas", "Lajes"),
     "grelha_vigas_no_mesmo_eixo_nos_comuns": ("Análise", "Vigas", "Lajes"),
     "grelha_rampa_separada_da_viga": ("Análise", "Vigas", "Lajes"),
+    "grelha_base_elastica_volta_as_vigas": ("Análise", "Vigas", "Lajes"),
+    "grelha_cruzamento_junto_viga_sem_no": ("Análise", "Vigas", "Lajes"),
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
     "grelha_vigota_solta_na_faixa_da_viga": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),
@@ -2363,6 +2406,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
     "grelha_bordo_livre_tqs": ("Análise", "Lajes"),
+    "grelha_laje_ate_o_furo_encostado": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

@@ -297,7 +297,7 @@ def test_no_processamento_e_na_assinatura():
     c = _por(e, cj.MARINHEIRO, [(0.0, 0.0, 0.0), (0.0, 0.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     minhas = [x for x in r.perfis if x.tipo == am.TIPO]
-    assert len(minhas) == 4 and all(x.verificado for x in minhas)
+    assert len(minhas) == 5 and all(x.verificado for x in minhas)
     assert any("Escada marinheiro (EM1)" in a for a in r.avisos)
     antes = copy.deepcopy(gcs.lidas_pelo_calculo(e))
     c.parametros["pessoa"] = 3.0

@@ -103,7 +103,7 @@ def montar(s: mm.Marinheiro, v: dict) -> tuple[Modelo, dict]:
         x = f.face
         if f.travessa:
             x += secoes[TRAVESSA].b / 2
-            q = min(f.parafusos / 1000 or 0.05, s.y - 0.01)
+            q = _na_travessa(s, f)
             m.linha(TRAVESSA, [(x, y, f.z) for y in (s.y, q, -q, -s.y)], secoes[TRAVESSA], para_cima)
             m.presos.update({m.no(x, q, f.z): (k, 1), m.no(x, -q, f.z): (k, -1)})
             if f.parafusos:
@@ -349,41 +349,97 @@ def _parafusos(onde: str, ft: float, fv: float, d: float, furo: float, paredes, 
 
 
 # --- no edifício -------------------------------------------------------------------------------------------------------
-def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
-    """`PerfilVerificado` do montante, dos degraus, da gaiola e das fixações da macro `c`. `faltas` como em `aco.escadas`."""
-    from estructo.aco.escadas import _conferidas, _piores
-    from estructo.aco.verificacao_edificio import PerfilVerificado
-    v = cj.conferir(cj.MARINHEIRO, c.parametros)
-    por_id = {x.id: x for x in (*edificio.barras_metalicas, *edificio.chapas_metalicas)}
+class SemConta(Exception):
+    """Por que a escada não tem resistência nem forças nos apoios."""
 
-    def falta(texto):
-        faltas.setdefault((TIPO, texto), []).append(c.nome)
+
+@dataclass
+class Resolvida:
+    """A escada de uma macro com as forças de todos os casos: primeiro com as fixações firmes e, nos perfis, de novo com elas girando (D-3811)."""
+    s: mm.Marinheiro
+    v: dict
+    m: Modelo
+    secoes: dict
+    nomes: list[str]
+    esforcos: np.ndarray                                     # como em `resolver`
+    reacoes: dict[int, np.ndarray]
+    apoios: dict[int, object]                                # fixação → o prisma do perfil que a segura
+    com_giro: bool
+
+    def parafuso(self, k: int) -> float:
+        """m do meio da travessa a cada ponto em que ela se prende."""
+        return _na_travessa(self.s, self.s.fixacoes[k])
+
+    def tracao_da_travessa(self, F, M) -> float:
+        """kN num parafuso dela, com a ação da escada no nó: o binário entre ele e a borda do U, e a força vertical na meia largura do U."""
+        trav = self.secoes[TRAVESSA]
+        return abs(float(F[0])) + 1000 * (abs(float(M[1])) + abs(float(F[2])) * trav.b / 2 + abs(float(M[2]))) / (500 * trav.h)
+
+
+def _na_travessa(s: mm.Marinheiro, f: mm.Fixacao) -> float:
+    return min(f.parafusos / 1000 or 0.05, s.y - 0.01)
+
+
+def resolvida(edificio, c, gamas: dict) -> Resolvida:
+    """A macro `c` resolvida; `SemConta` quando ela não serve mais no edifício."""
+    from estructo.aco.apoio_marinheiro import prisma_da_fixacao
+    from estructo.geometria.pecas_de_aco import prismas
+    v = cj.conferir(cj.MARINHEIRO, c.parametros)
     try:
         s = mm.resolver(c, v, edificio)
         feitas = mm.escada_marinheiro(c, v, edificio)
     except cj.ConjuntoInvalido:                              # o perfil que a segurava saiu do lugar
-        falta("resistência; aplique a macro de novo")
-        return []
-    if not _como_na_macro(c, feitas, por_id):
-        falta("resistência, porque as peças não estão como a macro as faz; aplique a macro de novo")
-        return []
+        raise SemConta("resistência; aplique a macro de novo") from None
+    if not _como_na_macro(c, feitas, {x.id: x for x in (*edificio.barras_metalicas, *edificio.chapas_metalicas)}):
+        raise SemConta("resistência, porque as peças não estão como a macro as faz; aplique a macro de novo")
     m, secoes = montar(s, v)
-    peso, casos_ = {n: (0.0, 0.0, -gamas["gama_peso_proprio"] * q, 0.0, 0.0, 0.0) for n, q in m.peso.items()}, casos(s, v, m)
+    peso = {n: (0.0, 0.0, -gamas["gama_peso_proprio"] * q, 0.0, 0.0, 0.0) for n, q in m.peso.items()}
+    nomes, cargas = [], []
+    for nome, gama, forcas in casos(s, v, m):
+        total = dict(peso)
+        for n, q in forcas.items():
+            total[n] = tuple((gamas["gama_variavel"] if gama is None else gama) * a + b for a, b in zip(q, total.get(n, (0.0,) * 6)))
+        nomes.append(nome)
+        cargas.append(total)
+    esforcos, reacoes = resolver(m, cargas)
+    com_giro = v["fixacao"] != cj.NA_PAREDE and len(s.fixacoes) > 1
+    if com_giro:                                             # a parede fina do perfil cede com o momento, e a força fica (D-3811)
+        m.rotulas = set(m.presos)
+        outros, dos_apoios = resolver(m, cargas)
+        m.rotulas = set()
+        nomes += [f"{n}, fixações girando" for n in nomes]
+        esforcos, reacoes = np.concatenate([esforcos, outros]), {n: np.concatenate([r, dos_apoios[n]]) for n, r in reacoes.items()}
+    ids = {f.id for f in s.fixacoes if f.id}
+    pecas = prismas(edificio, ids) if ids else []
+    apoios = {k: q for k, f in enumerate(s.fixacoes) if f.id and (q := prisma_da_fixacao(s, f, pecas)) is not None}
+    return Resolvida(s, v, m, secoes, nomes, esforcos, reacoes, apoios, com_giro)
+
+
+def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=None) -> list:
+    """`PerfilVerificado` do montante, dos degraus, da gaiola, das fixações e do perfil junto delas, da macro `c`. `faltas` como em `aco.escadas`; `portico`: o
+    `Verificador`, que soma as forças da escada nas vigas e nos pilares que a seguram (AS.10c)."""
+    from estructo.aco.escadas import _conferidas, _piores
+    from estructo.aco.verificacao_edificio import PerfilVerificado
+
+    def falta(texto):
+        faltas.setdefault((TIPO, texto), []).append(c.nome)
+    try:
+        x = (portico.marinheiros.resolvidas.get(c.id) if portico is not None else None) or resolvida(edificio, c, gamas)
+    except SemConta as erro:
+        falta(str(erro))
+        return []
+    s, v, m, secoes, esforcos, reacoes = x.s, x.v, x.m, x.secoes, x.esforcos, x.reacoes
+    por_id = {q.id: q for q in (*edificio.barras_metalicas, *edificio.chapas_metalicas)}
     tipos = np.array(m.tipos)
     aco = {k: aco_do_perfil(v[k]) for k in ("montante", "degrau", "braco", "travessa")}
     chapa = buscar_aco(v["aco"])
     zs = [f.z for f in s.fixacoes]
     solto = max([b - a for a, b in zip(zs, zs[1:])] + [2.1 * (s.topo - zs[-1]), zs[0]])
     perna_do_arco = lg.perna_minima(min(v["t_arco"], 1000 * secoes[MONTANTE].tw))
-    das_fixacoes = _dados_das_fixacoes(edificio, s, v, secoes, aco_do_perfil, falta)
+    das_fixacoes = _dados_das_fixacoes(x, aco_do_perfil, falta)
+    nos_apoios = _nos_apoios(edificio, c, x, aco_do_perfil, falta, portico)
     por: dict[str, list[Verificacao]] = {}
-    cargas = []
-    for _nome, gama, forcas in casos_:
-        total = dict(peso)
-        for n, q in forcas.items():
-            total[n] = tuple((gamas["gama_variavel"] if gama is None else gama) * a + b for a, b in zip(q, total.get(n, (0.0,) * 6)))
-        cargas.append(total)
-    esforcos, reacoes = resolver(m, cargas)
+    do_apoio: dict[int, list[Verificacao]] = {}
     fw = le.eletrodo("E70XX")
     braco = secoes[BRACO]
     poste = secoes[MONTANTE]
@@ -391,7 +447,7 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
     # as pontas dos degraus e dos braços que chegam nos montantes
     chegam = {k: np.array([[t == k and m.nos[n][0] == round(s.x, 5) and abs(m.nos[n][1]) == round(s.y, 5) for n in (el.i, el.j)] for t, el in zip(m.tipos, m.elementos)])
               for k in (DEGRAU, BRACO)}
-    for caso, (nome, _gama, _forcas) in enumerate(casos_):
+    for caso, nome in enumerate(x.nomes):
         f = esforcos[caso]
         pontas = {k: f[tipos == k].reshape(-1, 6) for k in set(m.tipos)}
 
@@ -416,15 +472,56 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
                          _solda_do_arco(pontas[RIGIDA], v, _plana(poste.h, poste.tw), perna_do_arco, fw)])
         for n, (k, lado) in m.presos.items():
             somar(BRACO, das_fixacoes(k, lado, -reacoes[n][caso]))
+        for k, conferir in nos_apoios.items():
+            no_perfil_, na_solda = conferir({lado: (-reacoes[n][caso, :3], -reacoes[n][caso, 3:]) for n, (i, lado) in m.presos.items() if i == k})
+            do_apoio.setdefault(k, []).extend(_conferidas(no_perfil_, nome))
+            somar(BRACO, na_solda)
     saida, primeiro = [], {MONTANTE: "ME", DEGRAU: "DG1", BRACO: "BE1"}
     for chave, comp in ((MONTANTE, s.topo), (DEGRAU, v["largura"]), (BRACO, s.x)):
         b = por_id[c.barras[primeiro[chave]]]
         saida.append(PerfilVerificado(b.id, f"{c.nome}-{'fixação' if chave == BRACO else chave}", TIPO, b.perfil, aco_do_perfil(b.perfil).nome, comp, (solto, solto) if chave == MONTANTE else (comp, comp),
                                       solto if chave == MONTANTE else comp, (), verificacoes=_piores(por[chave])))
     if s.arcos:
-        x = por_id[c.criadas["AR1"]]
-        saida.append(PerfilVerificado(x.id, f"{c.nome}-gaiola", TIPO, x.descricao.partition(", L")[0], chapa.nome, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(por[ARCO])))
+        arco = por_id[c.criadas["AR1"]]
+        saida.append(PerfilVerificado(arco.id, f"{c.nome}-gaiola", TIPO, arco.descricao.partition(", L")[0], chapa.nome, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(por[ARCO])))
+    pior: dict[tuple, tuple] = {}                            # de cada perfil, a fixação que mais o solicita
+    for k, casos_ in do_apoio.items():
+        if casos_:
+            f, piores = s.fixacoes[k], _piores(casos_)
+            chave = (f.id, x.apoios[k].nome)
+            if chave not in pior or piores[0].aproveitamento > pior[chave][1][0].aproveitamento:
+                pior[chave] = (k, piores)
+    for (ident, perfil), (k, piores) in pior.items():
+        q = x.apoios[k]
+        saida.append(PerfilVerificado(ident, f"{c.nome}-apoio {_nome_do_apoio(edificio, ident)}", TIPO, perfil, aco_do_perfil(perfil).nome, q.s1 - q.s0, (0.0, 0.0), 0.0, (), verificacoes=piores))
     return so_reprova(saida, "montante", falta)
+
+
+def _nome_do_apoio(edificio, ident: str) -> str:
+    return next(q.nome for q in (*edificio.barras_metalicas, *edificio.pilares, *(w for p in edificio.pavimentos for w in p.vigas)) if q.id == ident)
+
+
+def _nos_apoios(edificio, c, x: Resolvida, aco_do_perfil, falta, portico) -> dict:
+    """{fixação: a função de `apoio_marinheiro.conferencias`}, com os avisos do que fica fora."""
+    from estructo.aco import apoio_marinheiro as ap
+    from estructo.aco.escadas import _solda
+    if not x.apoios:
+        return {}
+    if not x.com_giro:
+        falta("alma e da mesa do perfil sob o momento da escada, que só tem uma altura de fixação")
+    do_portico = portico.marinheiros if portico is not None else None
+    fora = sorted({_nome_do_apoio(edificio, x.s.fixacoes[k].id) for k in x.apoios
+                   if do_portico is None or x.s.fixacoes[k].id not in do_portico.somados or secao(x.apoios[k].nome).forma == "L"})
+    if fora:
+        falta(f"flexão de {', '.join(fora)} com quem sobe na escada")
+    if do_portico:
+        falta("flecha dos perfis com quem sobe na escada")
+        if do_portico.torcao > 0.01:
+            falta(f"torção que ela causa nos perfis do pórtico, de até {do_portico.torcao:.2f} kN·m".replace(".", ",", 1))
+        if do_portico.somados & portico.nos_trelicados:
+            falta("flambagem do pilar treliçado inteiro com quem sobe na escada")
+    soldas = {q.id: q for q in edificio.soldas_metalicas}
+    return {k: ap.conferencias(x, k, aco_do_perfil, falta, _solda(edificio, soldas, c.criadas.get(f"ST{k + 1}"))) for k in x.apoios}
 
 
 def _como_na_macro(c, feitas, por_id) -> bool:
@@ -460,11 +557,11 @@ def _solda_do_arco(f: np.ndarray, v: dict, L: float, perna: float, fw: float) ->
     return le.cordao("Solda do arco no montante", float(q[k]), perna, fw, ba.Passo("comprimento", 2 * L, "mm"), ba.Passo("T", t[k], "kN·m"))
 
 
-def _dados_das_fixacoes(edificio, s: mm.Marinheiro, v: dict, secoes: dict, aco_do_perfil, falta):
+def _dados_das_fixacoes(x: Resolvida, aco_do_perfil, falta):
     """Devolve a função (fixação, lado, ação na placa) → conferências, e avisa o que fica de fora."""
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.aco.pe_topo_escada import CHUMBADORES
-    from estructo.geometria.pecas_de_aco import prismas
+    s, v, secoes = x.s, x.v, x.secoes
     braco, aco, d = secoes[BRACO], buscar_aco(v["aco"]), PARAFUSOS[v["diametro"]][0]
     borda = max(25.0, mm._acima(1.75 * d))  # noqa: SLF001
     larg = 2 * mm._acima(max(500 * braco.b + 20.0, 2.5 * d))  # noqa: SLF001
@@ -478,11 +575,7 @@ def _dados_das_fixacoes(edificio, s: mm.Marinheiro, v: dict, secoes: dict, aco_d
             falta(f"fixação na parede; não há dado de catálogo para chumbadores de {v['diametro']}")
             sem = True
         falta("parede em que ela se prende, que recebe o peso dela e o de quem sobe")
-    else:
-        falta("força da escada no perfil em que ela se prende: a flexão dele com quem sobe, a da alma e a da mesa")
-    perfis = {q.id: (secao(q.nome), aco_do_perfil(q.nome).fu) for q in prismas(edificio, {f.id for f in s.fixacoes if f.id})} if any(f.id for f in s.fixacoes) else {}
-    if any(f.travessa and not f.parafusos for f in s.fixacoes):
-        falta("solda da travessa no pilar")
+    perfis = {k: (secao(q.nome), aco_do_perfil(q.nome).fu) for k, q in x.apoios.items()}
     if any(f.travessa for f in s.fixacoes):
         falta("flexão local da alma da travessa onde o braço se solda")
     if any(f.id and not f.travessa and not f.parafusos for f in s.fixacoes):
@@ -496,13 +589,13 @@ def _dados_das_fixacoes(edificio, s: mm.Marinheiro, v: dict, secoes: dict, aco_d
                 return []
             ate_o_topo = min(1000 * (s.H - f.z), 1000.0)
             return na_parede(r, v, braco, na_vertical, larg, 2 * (na_vertical + borda), (2 * ate_o_topo, 2000.0, 1000 * v["t_parede"]), aco)
-        p, fu = perfis.get(f.id, (None, 0.0))
+        p, fu = perfis.get(k, (None, 0.0))
         if not f.parafusos or p is None:
             return []                                        # soldada: `falta`, acima
         if not f.travessa:
             return no_perfil(r, v, braco, f.parafusos, f.placa, (1000 * min(p.tw, p.tf), fu), aco)
-        fx, fy, fz, _mx, my, mz = (abs(float(q)) for q in r)  # sem giro no plano da face: ele já é binário vertical entre os dois parafusos
-        ft = fx + (1000 * (my + fz * trav.b / 2) + 1000 * mz) / (500 * trav.h)
+        # sem giro no plano da face: ele já é binário vertical entre os dois parafusos
+        ft = x.tracao_da_travessa(r[:3], r[3:])
         dd, furo, _p = PARAFUSOS[v["diametro"]]
-        return _parafusos("da travessa", ft, math.hypot(fy, fz), dd, furo, ((1000 * trav.tw, aco_do_perfil(v["travessa"]).fu), (1000 * p.tf, fu)), [])
+        return _parafusos("da travessa", ft, math.hypot(r[1], r[2]), dd, furo, ((1000 * trav.tw, aco_do_perfil(v["travessa"]).fu), (1000 * p.tf, fu)), [])
     return conferir

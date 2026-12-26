@@ -360,12 +360,17 @@ def _fixar(s: Marinheiro, v: dict, saida: _Barras, poste) -> None:
         f.soldar(f"SM{letra}", f"M{letra}", bracos, todo)
 
 
+def sobra_da_travessa(braco) -> float:
+    """m, do eixo do montante à ponta dela."""
+    return _acima(braco.b / 2 + 15.0) / 1000
+
+
 def _travessa(s: Marinheiro, v: dict, saida: _Barras, q: Fixacao, k: int, braco) -> float:
     """O U deitado na frente do pilar, com a alma nele e as abas para a escada. Devolve x da face da alma em que os braços encostam."""
     f, p = saida.feito, _do_perfil(v["travessa"])
     if p.h - 2 * p.tf < braco.h + 6.0:
         raise ConjuntoInvalido("Travessa no pilar: o braço não cabe entre as abas dela")
-    sobra = _acima(braco.b / 2 + 15.0) / 1000
+    sobra = sobra_da_travessa(braco)
     if p.forma == "Ue" and p.b / 1000 > s.x:
         raise ConjuntoInvalido("Travessa no pilar: a aba é larga demais para este afastamento")
     x = q.face + p.b / 2000

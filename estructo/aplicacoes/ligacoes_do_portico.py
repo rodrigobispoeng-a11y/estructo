@@ -278,14 +278,16 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
                 grupos.append((j, w, p, X, [(i, q, dentro)]))
             elif all(i != b[0] for b in meu[4]):     # no encontro de dois lances do pilar o nó está nos dois
                 meu[4].append((i, q, dentro))
-    return [_no_de_trelica(edificio, todas, lidas, pontas, *g) for g in grupos]
+    dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < 0 for h in grupos)  # noqa: E731
+    return [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
 
 
 def _dupla(nome: str) -> bool:
     return pf.perfil(nome).forma in pf.DE_COSTAS
 
 
-def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> Lugar:
+def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos_dois_lados: bool = False) -> Lugar:
+    """`dos_dois_lados`: chegam barras também do outro lado do banzo duplo, e a chapa entre os perfis dele seria a mesma."""
     subir = w.R[:, 0] if tuple(np.round(w.R[:, 0][::-1], 6)) > (0.0, 0.0, 0.0) else -w.R[:, 0]
     lados = [_visto_do_no(X, Z, barras) for Z in (subir, -subir)]                 # de cabeça para baixo é o mesmo nó: vale um dos dois, sempre o mesmo
     Z, deles = max(zip((subir, -subir), lados), key=lambda x: [round(b.angulo) for _i, b, *_ in x[1]])
@@ -300,6 +302,8 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> 
         motivo = f"{w.nome}: as barras não chegam no plano das costas {pf.DO_PAR[pf.perfil(w.nome).forma][1]}"
     elif pf.perfil(w.nome).forma == "2L" and X @ w.R[:, 2] > 0:
         motivo = f"{w.nome}: as barras chegam pelo lado das mesas do banzo, e a calculadora as espera do outro lado"
+    elif dos_dois_lados:
+        motivo = f"{w.nome}: chegam barras dos dois lados do banzo, e a calculadora só tem a chapa de nó de um lado"
     elif not (na_mesa or na_alma):
         motivo = "as barras chegam inclinadas em relação à alma do apoio"
     elif no_canto:

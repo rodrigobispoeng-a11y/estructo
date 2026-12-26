@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 from shapely.geometry import Polygon
 from test_ligacoes_do_projeto_met29 import importar
-from test_no_de_trelica_duas_pecas_met29j import ALMA_OU_ABA, DUPLA, L2, U6, conferir, em_banzo, em_no, leitura, solto, tesoura
-from test_no_de_trelica_no_3d_met29h import aprovada, trocar
+from test_no_de_trelica_duas_pecas_met29j import ALMA_OU_ABA, BANZO, DUPLA, L2, U6, conferir, em_banzo, em_no, leitura, solto, tesoura
+from test_no_de_trelica_no_3d_met29h import aprovada, nos, trocar
 
 from estructo.aco import barras as ba
 from estructo.aco import monossimetricas as mono
@@ -20,9 +20,11 @@ from estructo.aco import secoes as sc
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco
 from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_de_aco as bda
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import perfis_metalicos as pf
@@ -77,6 +79,10 @@ def test_compressao_a_mao():
     chi = 0.658 ** lam ** 2 if lam <= 1.5 else 0.877 / lam ** 2
     assert dict(r.modos)["Flexão em y"] == pytest.approx(chi * s.area * 250 / 1.10 * 1e3)            # as chapas do U 6" não flambam localmente
     assert r.modo == "Flexão em y" and {n for n, _v in r.modos} == {"Flexão em x", "Flexão em y", "Torção"}
+    # torção com J e Cw dos dois soltos: Ne = (π²·E·Cw/L² + G·J)/r0²
+    nez = (math.pi ** 2 * 200e3 * 2 * um.cw / 9.0 + 77e3 * 2 * um.j) / (um.ix / um.area + ry ** 2)
+    chi = 0.658 ** (s.area * 250 / nez)
+    assert dict(r.modos)["Torção"] == pytest.approx(chi * s.area * 250 / 1.10 * 1e3, rel=1e-6)
 
 
 def test_flexao_e_cortante_sao_o_dobro_de_um():
@@ -135,6 +141,18 @@ def test_linha_dos_furos_do_banzo_mudada():
     assert not importar(g).fora
     m = conferir(g, g.e.ligacoes_projeto[0])
     assert m.parametros["gabarito_banzo"] == 0.0 and len(next(x for x in g.e.parafusos_metalicos if x.id == m.criadas["PB"]).lugares) == 4
+
+
+@pytest.mark.parametrize("banzo", (BANZO_U, BANZO_U8, BANZO))
+def test_barras_dos_dois_lados_do_banzo_duplo(banzo):
+    """As duas chapas ficariam no mesmo lugar, com os mesmos parafusos no banzo: nem a lista nem a macro aceitam."""
+    g = solto(2.0, (DUPLO, DUPLO), 0.0, banzo)
+    no = np.array([22.0, 0.0, 6.0])
+    for k, x in ((3, 1.2), (4, -1.2)):
+        g.e.barras_metalicas.append(bm.BarraMetalica(f"D{k}", inicio=tuple(no), fim=tuple(no + (x, 0.0, -1.2)), perfil=DUPLO))
+    assert not nos(g) and any("dos dois lados do banzo" in x.motivo for x in lp.lugares(g.e))
+    with pytest.raises(lgm.LigacaoInvalida, match="dos dois lados de BI"):
+        gl.gerar(g.e, lgm.LigacaoMetalica("CN1", lgm.NO, [b.id for b in g.e.barras_metalicas[-5:]], {**lgm.padroes(lgm.NO), "espessura": 8.0}))
 
 
 def test_as_outras_macros_recusam():

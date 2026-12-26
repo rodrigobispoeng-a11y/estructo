@@ -611,6 +611,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         c = int(nc.argmax())
         pior.por("Axial com flexão", nc[c], min(nex, ney), "kN", nomes[c], "Flambagem elástica da barra", None, "C.2.2", razao=math.inf)
         return pior, avisos
+    if s.forma == "2UC":
+        avisos.append("Na flexão, os dois U contam soltos, cada um com metade do momento (D-3269).")
     b1x, b1y = (1.0 / (1.0 - nc / ne) for ne in (nex, ney))
     mxa, mya = np.abs(mx) * b1x[:, None], np.abs(my) * b1y[:, None]
     razao_y = mya / r_my.rd if tem_my else np.zeros_like(n)

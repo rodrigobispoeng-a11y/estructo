@@ -148,7 +148,7 @@ class _Obra:
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
             if x.tipo != lm.NO and not so_ler and _dupla(self.de[i][0]):
-                raise LigacaoInvalida(f"{self.nome(i)} é {_do_par(self.de[i][0])[0]}: para ele só existe a chapa de nó (D-3268)")
+                raise LigacaoInvalida(f"{self.nome(i)} é {_do_par(self.de[i][0])[0]}: desse perfil só existe a chapa de nó (D-3268)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -999,6 +999,8 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
         dos_outros.append((i, _uni(np.cross(N, q.R[:, 0]))))
     for b in pontas:
         grupos.setdefault((float(b[4] @ M) > 0, *(float(b[4] @ g) > 0 for _i, g in dos_outros)), []).append(b)
+    if _dupla(w) and len({sinais[0] for sinais in grupos}) > 1:
+        raise LigacaoInvalida(f"as barras chegam dos dois lados de {obra.nome(principal)}, e a chapa entre os dois perfis dele seria a mesma: isso ainda não é tratado")
     for k, (sinais, minhas) in enumerate(grupos.items()):
         Gs = [M if sinais[0] else -M]
         apoios = [_Apoio(principal, w, Gs[0], a, _borda_da_dupla(obra, principal, w, centro, Gs[0], N, v) if _dupla(w) else

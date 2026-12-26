@@ -291,7 +291,7 @@ def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0, comprime_em_cima
 
 
 def _dobro(r: Resistencia) -> Resistencia:
-    return Resistencia(2 * r.rd, r.modo, tuple((n, 2 * v) for n, v in r.modos), (Passo("Perfis", 2.0), *r.passos))
+    return Resistencia(2 * r.rd, r.modo, tuple((n, 2 * v) for n, v in r.modos), (Passo("Perfis soltos", 2.0), *r.passos))
 
 
 def _momentos(modos: list[tuple[str, float]], passos: list[Passo]) -> Resistencia:

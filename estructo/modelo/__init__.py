@@ -816,6 +816,21 @@ class Projeto:
     # N.4e (D-105): objetos paramétricos guardados no projeto (viajam no arquivo dele): {"categoria", "definicao"}, na
     # forma de `biblioteca_parametrica.dados_dos_itens`; muda por `SubstituirObjetosDoProjeto` (tela)
     objetos_parametricos: list[dict] = field(default_factory=list)
+    # BP.1: as definições dos perfis e aços próprios que o projeto usa (`aco.biblioteca.sincronizar`), para abrir igual em outra máquina
+    perfis_proprios: list[dict] = field(default_factory=list)
+    acos_proprios: list[dict] = field(default_factory=list)
+
+    def __getstate__(self) -> dict:
+        """O projeto que vai a um processo de trabalho leva os próprios que usa."""
+        from estructo.aco import biblioteca
+        biblioteca.sincronizar(self)
+        return self.__dict__.copy()
+
+    def __setstate__(self, estado: dict) -> None:
+        self.__dict__.update(estado)
+        if estado.get("perfis_proprios") or estado.get("acos_proprios"):
+            from estructo.aco import biblioteca
+            biblioteca.receber(self)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1

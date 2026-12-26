@@ -229,7 +229,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         barra.setMovable(False)
         padrao = ba.PADRAO["modelagem.viga"]
         self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], ba.familia_de(padrao)),
-                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao))], padrao),
+                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao), padrao)], padrao),
                        "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
                        "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
                        "extremos": CampoEscolha([("Engastados", 0), ("Articulados", 1), ("Só à tração (em X)", SO_TRACAO)], 0),
@@ -866,7 +866,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if perfil:
             familia = ba.familia_de(perfil)
             self.campos["familia"].definir_valor(familia)
-            self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], perfil)
+            self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia, perfil)], perfil)
         if tipo == "BarraMetalica":
             self.campos["funcao"].definir_valor(obj.funcao)
             self.campos["extremos"].definir_valor(SO_TRACAO if obj.so_tracao else int(obj.articulada_inicio and obj.articulada_fim))

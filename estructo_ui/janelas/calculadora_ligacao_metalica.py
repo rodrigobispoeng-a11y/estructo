@@ -45,7 +45,7 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco import rigidez_ligacao as rl
-from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import acos
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.modelo import perfis_metalicos as pf
@@ -242,7 +242,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _acos(self, atual: str = "ASTM A572 Gr. 50") -> QComboBox:
         c = QComboBox()
-        for a in ACOS:
+        for a in acos():
             c.addItem(f"{a.nome} (fy {a.fy:g})", a.nome)
         c.setCurrentIndex(c.findData(atual))
         return c
@@ -1733,7 +1733,7 @@ def _peso(c: lig.Conferencia) -> float:
 
 def _nomes_dos_perfis(forma: str) -> list[str]:
     familias = {"I": (pf.W_HP, *pf.SOLDADO.values()), "L": (pf.CANTONEIRA,), "U": (pf.U_LAMINADO, pf.U_DOBRADO)}[forma]
-    return [p.nome for p in pf.catalogo().values() if p.familia in familias]
+    return [p.nome for p in pf.oferecidos(familias)]
 
 
 def _frase(erro: Exception) -> str:

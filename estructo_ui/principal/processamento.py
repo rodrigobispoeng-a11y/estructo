@@ -1000,6 +1000,8 @@ class ProcessamentoMixin:
             self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo.aco import biblioteca as perfis_proprios
+        perfis_proprios.assumir(projeto)   # BP.1: valem as medidas que vieram no arquivo
         from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
         leitura_ifc.esquecer()
         from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto

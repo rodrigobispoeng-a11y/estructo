@@ -92,7 +92,7 @@ def ligar_familia(campos: dict) -> None:
 
     def trocar(_valor=None) -> None:
         novo = barras_de_aco.parecido(perfil.valor() if isinstance(perfil.valor(), str) else "", familia.valor())
-        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.da_familia(familia.valor())], novo)
+        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.da_familia(familia.valor(), novo)], novo)
         perfil.escolhaAlterada.emit(novo)
     familia.escolhaAlterada.connect(trocar)
 
@@ -164,7 +164,7 @@ class BarraOpcoes(QFrame):
                 opcoes = (((("Pelas dimensões (b × h)", PELAS_DIMENSOES),) + tuple(secoes))
                           if opcao.fonte == FONTE_SECOES else opcao.opcoes)
                 if opcao.chave == "perfil":
-                    opcoes = [(n, n) for n in barras_de_aco.da_familia(guardados["familia"])]
+                    opcoes = [(n, n) for n in barras_de_aco.da_familia(guardados["familia"], guardados.get("perfil", ""))]
                 valor = guardados.get(opcao.chave, opcoes[0][1])
                 campo = CampoEscolha(opcoes, valor if any(v == valor for _, v in opcoes) else opcoes[0][1])
                 campo.setMinimumWidth({"trabalho": 160, "forma": 100, "insercao": 100}.get(opcao.chave, 120))

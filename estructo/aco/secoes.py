@@ -267,6 +267,8 @@ def _dividir(a, b, n: int):
 
 def de_perfil(p: Perfil) -> SecaoAco:
     h, b, tw, tf, area = p.h / 1000, p.b / 1000, p.tw / 1000, p.tf / 1000, p.area / 1e4
+    if p.familia == pf.U_LAMINADO and p.categoria:
+        return _u_proprio(p, secao_u(h, b, tw, tf))
     if p.familia in (pf.CAIXAO_U, pf.CAIXAO_UE):
         from estructo.aco.dobrados import secao_dobrada as caixao          # que importa este módulo
         return replace(caixao(p.forma, h, b / 2, tw, p.enrijecedor / 1000), nome=p.nome)
@@ -291,7 +293,29 @@ def de_perfil(p: Perfil) -> SecaoAco:
 
 
 def _u_laminado(nome: str, s: SecaoAco) -> SecaoAco:
-    ix, iy, wy, xg = (v * e for v, e in zip(_U_LAMINADO[nome[2:]], (1e-8, 1e-8, 1e-6, 1e-2)))
+    return _com_publicadas(s, *(v * e for v, e in zip(_U_LAMINADO[nome[2:]], (1e-8, 1e-8, 1e-6, 1e-2))))
+
+
+def do_contorno(pontos) -> tuple[float, float, float, float, float]:
+    """Área, ix, iy e o centroide (x, y) do polígono anti-horário, nos eixos do centroide (fórmulas do trapézio)."""
+    a = sx = sy = ixx = iyy = 0.0
+    for (x0, y0), (x1, y1) in itertools.pairwise([*pontos, pontos[0]]):
+        c = x0 * y1 - x1 * y0
+        a, sx, sy = a + c / 2, sx + (y0 + y1) * c / 6, sy + (x0 + x1) * c / 6
+        ixx, iyy = ixx + (y0 * y0 + y0 * y1 + y1 * y1) * c / 12, iyy + (x0 * x0 + x0 * x1 + x1 * x1) * c / 12
+    xg, yg = sy / a, sx / a
+    return a, ixx - a * yg * yg, iyy - a * xg * xg, xg, yg
+
+
+def _u_proprio(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.1 (D-3570): o U laminado próprio não tem as propriedades publicadas; elas saem da seção com a mesa inclinada e os raios."""
+    area, ix, iy, xg, _yg = do_contorno(pf.contorno(p))
+    xg += s.b / 2                                                       # o contorno tem a origem no centro da caixa
+    s = _com_publicadas(s, ix, iy, iy / max(xg, s.b - xg), xg)
+    return replace(s, area=p.area / 1e4 or area, nome=p.nome)
+
+
+def _com_publicadas(s: SecaoAco, ix: float, iy: float, wy: float, xg: float) -> SecaoAco:
     return replace(s, ix=ix, iy=iy, i2=iy, wx=2 * ix / s.h, wy=wy, xg=xg, x0=s.x0 + s.xg - xg, zx=min(s.zx, s.zx * ix / s.ix),
                    zy=s.zy * iy / s.iy)
 
@@ -300,3 +324,6 @@ def _u_laminado(nome: str, s: SecaoAco) -> SecaoAco:
 def secao(nome: str) -> SecaoAco:
     """Seção do catálogo (`perfis_metalicos.catalogo()`) pelo nome."""
     return de_perfil(pf.perfil(nome))
+
+
+pf.ao_mudar(secao.cache_clear)

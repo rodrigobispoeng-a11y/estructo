@@ -17,8 +17,9 @@ PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
-def da_familia(familia: str) -> tuple[str, ...]:
-    return tuple(p.nome for p in pf.catalogo().values() if p.familia == familia)
+def da_familia(familia: str, *atuais: str) -> tuple[str, ...]:
+    """Os que as listas mostram. `atuais`: os perfis das peças, que aparecem mesmo fora de uso (BP.1)."""
+    return tuple(p.nome for p in pf.oferecidos((familia,), *atuais))
 
 
 def familia_de(nome: str) -> str:
@@ -35,7 +36,7 @@ def parecido(nome: str, familia: str) -> str:
         return PADRAO["modelagem.viga"] if familia == pf.W_HP else da_familia(familia)[0]
     if atual.familia == familia:
         return nome
-    return min((p for p in pf.catalogo().values() if p.familia == familia),
+    return min(pf.oferecidos((familia,)),
                key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa))).nome
 
 
@@ -81,6 +82,18 @@ def trocar_perfis(edificio, trocas):
     if not difs:
         raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")
     return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
+
+
+def trocas_de(edificio, antigo: str, novo: str) -> list[dict]:
+    """O argumento de `trocar_perfis` que põe `novo` onde está `antigo`."""
+    saida = []
+    for x in barras_do_edificio(edificio):
+        if not hasattr(x, "lances"):
+            if x.perfil == antigo:
+                saida.append({"id": x.id, "perfil": novo})
+        elif pavimentos := [lc.pavimento_id for lc in x.lances if lc.perfil == antigo]:
+            saida.append({"id": x.id, "perfil": novo, "pavimentos": pavimentos})
+    return saida
 
 
 def _nomes(elementos) -> str:

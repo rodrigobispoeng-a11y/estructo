@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from estructo.aco import biblioteca
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
 from estructo.modelo import json_em_pedacos
@@ -71,6 +72,7 @@ class ArquivoInvalido(ValueError):
 
 
 def para_dicionario(projeto: Projeto, memo_documentos: dict | None = None) -> dict[str, Any]:
+    biblioteca.sincronizar(projeto)
     return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "aviso": AVISO,
             "incompleto": projeto.incompleto(memo_documentos), "projeto": asdict(projeto)}
 
@@ -371,6 +373,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
             if isinstance(c.valor, list):
                 c.valor = tuple(c.valor)
         projeto = _construir(Projeto, bruto, "projeto")
+        try:
+            biblioteca.completar(projeto)      # BP.1: antes de validar, os perfis e aços próprios dele já existem
+        except biblioteca.ArquivoInvalido as erro:
+            raise ArquivoInvalido(str(erro)) from erro
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)
             e.uso = uso_da_lista(e.uso)
         from estructo.modelo.niveis import sincronizar_niveis
@@ -431,6 +437,7 @@ def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_text
     sabido (a validação do último comando, `Historico.problemas`); None = valida aqui."""
     if incompleto is None:
         incompleto = projeto.incompleto(memo_documentos)
+    biblioteca.sincronizar(projeto)                          # BP.1
     import gc
     ligado = gc.isenabled()
     gc.disable()

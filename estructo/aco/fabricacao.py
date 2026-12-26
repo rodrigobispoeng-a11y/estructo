@@ -400,7 +400,9 @@ def comprimento_do_parafuso(nome: str, pega: float) -> str:
 
 
 def polegadas(texto: str) -> float:
-    """mm de «3 1/2"»."""
+    """mm de «3 1/2"»; o chumbador já vem em «180 mm»."""
+    if texto.endswith(" mm"):
+        return float(texto[:-3].replace(",", "."))
     v = 0.0
     for t in texto.replace('"', " ").replace(".", " ").split():
         a, _s, b = t.partition("/")

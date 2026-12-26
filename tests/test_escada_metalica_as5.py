@@ -534,7 +534,11 @@ def test_solda_das_frentes_so_onde_encostam(topo, ultimo, prender, pe):
     lisos = [g.k for g in _resolvida(e, c).degraus if not g.patamar]
     todas = {f"DG{k}{x}" for k in lisos for x in "FT"}
     ultima = f"DG{lisos[-1]}T"
-    assert all(presas.count(x) == vezes for x in todas - {ultima}) and presas.count(ultima) in ((vezes,) if topo == "livre" else (0, vezes))
+    assert all(presas.count(x) == vezes for x in todas - {ultima})
+    # no aço, a traseira recua com o canto recortado do piso; no concreto, a longarina para na chapa do topo, antes dela, e a lateral não
+    piso = next(x for x in e.chapas_metalicas if x.id == c.criadas[ultima[:-1]])
+    solta = len(piso.contorno) > 4 if topo == "aço" else topo == "concreto" and prender == cj.SOLDADO
+    assert presas.count(ultima) == (0 if solta else vezes)
     if topo != "livre" and not pe[2]:                         # a curta não tem piso no pé: só a geometria
         assert not [a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos if "frentes da grade" in a]
 
@@ -914,3 +918,15 @@ def test_braco_do_suporte_acompanha_a_inclinacao():
     # o L fica a d/2 · √(1 + (e/p)²) do eixo do tubo, na vertical; 45 mm de altura até o eixo da haste de 25
     braco = 21.1 * math.hypot(s.p, s.e) / s.p + 45 - 12.5
     assert v.solicitante == pytest.approx(1.5 * _leva(r) * braco / 1000, rel=2e-3)
+
+
+def test_fabricacao_da_escada_com_chumbador_no_pe():
+    """O chumbador do pé traz o comprimento em mm, e não em polegadas: a cena da fabricação lê os dois."""
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.aplicacoes import metalica_desenho as md
+    assert fb.polegadas("180 mm") == 180.0 and fb.polegadas('3 1/2"') == pytest.approx(88.9)
+    assert mc.em_polegadas("180 mm") == "180 mm" and mc.em_polegadas('3 1/2"') == '3.1/2"'
+    _p, e = _com_viga()
+    _escada(e, degrau=cj.DE_GRADE)
+    cena = md.montar(e).cena
+    assert any(b.comprimento.endswith(" mm") and b.mm > 50.0 for b in cena.parafusos)

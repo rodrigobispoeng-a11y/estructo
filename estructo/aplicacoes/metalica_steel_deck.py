@@ -10,6 +10,7 @@ import numpy as np
 from shapely.geometry import LineString, Point
 
 from estructo.aco import armadura_laje_mista as al
+from estructo.aco import carga_concentrada_deck as cc
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -539,6 +540,8 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
         k = (posicao(x, a), a.phi, a.comprimento)
         por[k] = por.get(k, 0) + a.quantos * x.vezes
     linhas = [[n, f"ø{_bitola(phi)} CA-50", str(k), _mm(c * 100), _dec(k * c, 1), _dec(k * c * math.pi / 4e6 * phi ** 2 * al.ACO, 1)] for (n, phi, c), k in por.items()]
+    if (b := x.distribuicao) is not None:                                      # AS.9i
+        linhas.append(["DISTRIBUIÇÃO", f"ø{_bitola(b.phi)} CA-50", "-", "-", _dec(x.area / b.passo * x.vezes, 1), _dec(x.massa_distribuicao * x.vezes, 1)])
     linhas.append([f"TELA {x.tela}", "CA-60", "-", "-", f"{_dec(x.area * x.vezes, 1)} m²", _dec(x.massa_tela * x.vezes, 1)])
     _d, y = tabela(f, x0, y - 9.0 * mm, "ARMADURA DA LAJE", (("POSIÇÃO", 24), ("AÇO", 24), ("QUANT.", 16), ("C (cm)", 16), ("TOTAL (m)", 22), ("kg", 18)), linhas,
                    f"TOTAL {_dec((x.massa_tela + x.massa_barras) * x.vezes, 1)} kg")
@@ -551,9 +554,11 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
     f.texto(N_QUADRO, "NOTAS", (x0, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
     fissura = list(dict.fromkeys(posicao(x, a) for a in x.apoios if not a.balanco))
     notas = [f"TELA {x.tela} em toda a laje, em cima, com traspasse de duas malhas ou mais; o peso não conta os traspasses.",
+             *([f"DISTRIBUIÇÃO: {cc.texto_das_barras(x.distribuicao)}, em toda a laje, para a carga concentrada de {_dec(v['carga_concentrada'], 1)} kN; o peso não "
+                "conta os traspasses."] if x.distribuicao is not None else []),
              *(["Barras N em cima, junto da tela, atravessando as vigas."] if x.apoios else []),
              *([f"{', '.join(fissura)}: controle da fissura, sem contar na resistência."] if fissura else []),
-             *(["A armadura do balanço é resistente e conta só a carga por área; parede ou guarda-corpo na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
+             *(["A armadura do balanço é resistente e conta só a carga por área; parede, guarda-corpo ou carga concentrada na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
              *([GIRADA.format(_dec(giro, 1))] if giro else []),
              *(f"VERIFICAR: {a}." for a in x.avisos),
              "Fixar as chapas em todos os apoios antes da concretagem e não acumular concreto.",

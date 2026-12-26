@@ -94,6 +94,7 @@ class DaArea:
     livres: object = None                     # as linhas do contorno livre, em (t, s)
     avisos: list[str] = field(default_factory=list)
     tela_fraca: str = ""                      # o aviso da tela, que também vai à lista de material
+    distribuicao: object = None               # as barras da carga concentrada (AS.9i)
     vezes: int = 1                            # quantas iguais a planta representa
 
     @property
@@ -103,7 +104,12 @@ class DaArea:
 
     @property
     def massa_barras(self) -> float:
-        return sum(a.quantos * a.comprimento * a.phi ** 2 for a in self.apoios) * math.pi / 4e6 * ACO
+        return sum(a.quantos * a.comprimento * a.phi ** 2 for a in self.apoios) * math.pi / 4e6 * ACO + self.massa_distribuicao
+
+    @property
+    def massa_distribuicao(self) -> float:
+        """kg, sem os traspasses."""
+        return self.area * self.distribuicao.area * 1e-4 * ACO if self.distribuicao is not None else 0.0
 
 
 def _no_plano(face, regiao):
@@ -123,12 +129,16 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
     cota = [float(f.no_espaco(0.0, 0.0, 0.0)[2]) for *_x, f in faces]
     caa = edificio.caa_projeto
     saida, ao_lado = [], []
+    da_carga = {}
+    if any(v["carga_concentrada"] for _c, v, *_x in faces):
+        from estructo.aco.laje_mista import do_edificio as lajes
+        da_carga = {r.id: r.distribuicao for r in lajes(edificio, gama)}
     for i, (c, v, n, face) in enumerate(faces):
         produto, _variante = pr.do_painel(v)
         tc, fck = v["laje"] - produto.altura, v["fck"]
         tela = escolher_tela(tc) if v["tela"] == AUTOMATICA else v["tela"]
         x = DaArea(c, v, face, n, produto, tela, cobrimento_nominal(caa, "laje", edificio.norma, controle_rigoroso=edificio.controle_rigoroso).valor / 1000)
-        x.area = face.regiao.area
+        x.area, x.distribuicao = face.regiao.area, da_carga.get(c.id)
         x.concreto = x.area * max(0.0, v["laje"] - produto.concreto)
         if area_tela(tela) < tela_minima(tc) - 1e-9:
             x.tela_fraca = (f"a tela {tela} tem {num(area_tela(tela), 2)} cm²/m e a retração pede {num(tela_minima(tc), 2)} cm²/m (N.3.2.1.2)")
@@ -144,7 +154,17 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
     for i, x in enumerate(saida):
         _barras(edificio, saida, plano, ao_lado[i], i, gama)
     _nas_paralelas(saida, plano, ao_lado)
+    for x in saida:
+        if x.distribuicao is not None and _sobra(x) < 0:
+            x.avisos.append(f"a armadura de distribuição encosta na armadura de cima: a laje precisa de mais {num(math.ceil(-_sobra(x) / 5) * 0.5, 1)} cm")
     return saida
+
+
+def _sobra(x: DaArea) -> float:
+    """mm livres entre as barras de distribuição e as de cima (tela e, por baixo dela, as barras N)."""
+    from estructo.aco.carga_concentrada_deck import SOBRE_A_FORMA
+    em_cima = 1000 * x.cobrimento + 2 * TELAS_Q[x.tela][0] + max((a.phi for a in x.apoios), default=0.0)
+    return 1000 * (x.valores["laje"] - x.produto.altura - SOBRE_A_FORMA) - em_cima - x.distribuicao.phi
 
 
 def _aco(x: DaArea) -> float:

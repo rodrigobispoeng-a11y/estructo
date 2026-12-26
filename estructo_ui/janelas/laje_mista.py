@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
+from estructo.aco import carga_concentrada_deck as cc
 from estructo.aco import laje_mista as lm
 from estructo.modelo import catalogo_steel_deck as ct
 from estructo.modelo import produtos_fechamento as pr
@@ -149,11 +150,11 @@ class JanelaLajeMista(QDialog):
         self.resumo.setText("NBR 8800:2024, Anexo N; a fôrma na concretagem pela NBR 14762:2010. "
                             f"{sum(r.situacao == 'Atende' for r in self.resultados)} de {n} áreas atendem." if n else SEM_AREA)
 
-        def pior(r, fase):
-            return max((x for x in r.itens if x.fase == fase), key=lambda x: x.aproveitamento, default=None)
+        def pior(r, obra: bool):
+            return max((x for x in r.itens if (x.fase == lm.CONCRETAGEM) == obra), key=lambda x: x.aproveitamento, default=None)
         linhas, cores = [], {}
         for i, r in enumerate(self.resultados):
-            duas = [pior(r, f) for f in (lm.CONCRETAGEM, lm.SERVICO)]
+            duas = [pior(r, f) for f in (True, False)]
             linhas.append((r.nome, f"{r.produto}, {r.espessura}", f"{num(100 * r.altura, 1)} cm", f"{num(r.maior_vao, 2)} m", str(r.escoras),
                            *(x.quanto if x else "—" for x in duas), r.situacao))
             cores |= {(i, 5 + k): _cor(x.ok) for k, x in enumerate(duas) if x}
@@ -179,7 +180,7 @@ class JanelaLajeMista(QDialog):
         self.secao.mostrar(produto, produto.variante(r.espessura), r.altura)
         self.recados.setText("".join(f"<p><span style='color:{CORES.ambar}'><b>Não verificado:</b></span> {t}.</p>" for t in r.sem_verificar)
                              + "".join(f"<p>{t}</p>" for t in r.notas)
-                             + "<p>Carga concentrada e punção não entram na conta.</p>")
+                             + ("" if any(x.fase == cc.FASE for x in xs) else "<p>Sem carga concentrada: ela e a punção se pedem nas propriedades da área.</p>"))
 
     # --- vigas mistas (AS.9g) ---------------------------------------------------------------------------------------
     def _montar_vigas(self) -> QWidget:

@@ -268,7 +268,7 @@ def test_o_vao_que_recebe_a_reacao_da_faixa_cortada_pela_estatica(r, x):
     assert calculado <= 1 + r + 1e-9
 
 
-def _xadrez_com_placas(xs, **v):
+def _xadrez_com_placas(xs, pilar=None, perfil="W 200 × 46,1", **v):
     """(piso, critérios, [(chave, forma, faixas, nervuras, casos)], q de cálculo): sem viga nas bordas ao longo do vão, para o equilíbrio ser só das vigas."""
     from estructo.aco import pisos
     from estructo.aco.escadas import CRITERIOS
@@ -276,7 +276,11 @@ def _xadrez_com_placas(xs, **v):
     from estructo.modelo import macros_piso as mp
     _p, e = _mezanino(xs)
     for x in e.pavimentos[1].vigas:
-        x.perfil = "W 200 × 46,1"
+        x.perfil = perfil
+        if pilar is not None:                                # um que para no piso, em cima de cada viga
+            pavs = e.pavimentos
+            e.pilares.append(el.Pilar(nome=f"P{len(e.pilares) + 1}", x=x.pontos[0][0], y=pilar, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
+                                      lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
     c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((xs[0], 0.0), (xs[-1], 0.0), (xs[-1], 4.0), (xs[0], 4.0))], piso=cj.DE_XADREZ, **v)
     _por(e, cj.GUARDA_CORPO, base=[c.id], fixacao=cj.COM_PLACA)
     c = _atual(e, c)
@@ -329,6 +333,44 @@ def test_a_reacao_do_vao_cabe_nas_nervuras_que_chegam_a_viga(xs, largura, variav
                 assert da_conta >= 0.999 * q * B * (b - a) / 2 / len(chegam), (chave, a)
                 cortadas += len(no_vao) - len(chegam)
     assert cortadas or largura > 0.4
+
+
+@pytest.mark.parametrize("xs, meia, v", [
+    ((0.0, 2.5, 5.0), 0.1015, dict(largura=0.70, variavel=7.5)), ((0.0, 1.0, 2.0, 3.0), 0.05, dict(largura=1.0, variavel=15.0, perfil="W 200 × 15,0")),
+    ((0.0, 1.5, 3.0, 4.5, 6.0), 0.05, dict(largura=1.0, variavel=10.0, nervura="Cantoneira", chapa="8 mm", perfil="W 200 × 15,0", pilar=3.54))])
+def test_a_vizinha_da_nervura_cortada_leva_a_parte_dela(xs, meia, v):
+    """Oráculo: a viga biapoiada, ponto a ponto. Cada nervura leva a faixa até o meio da distância às vizinhas; a que não tem chapa até a mesa passa a reação
+    dessa ponta às duas mais próximas que têm, pela regra da alavanca, ou à única. V e M da mais carregada não passam dos da conta."""
+    pecas, q = _xadrez_com_placas(xs, concentrada=0.0, **v)
+    cortadas = 0
+    for chave, forma, fs, nervuras, casos in pecas:
+        V = max(p.valor for x in casos if x.nome == "Solda da nervura" for p in x.passos if p.simbolo == "V")
+        M = max(x.solicitante for x in casos if x.nome == "Flexão da nervura" and x.combinacao == "Distribuída") / 100
+        for a, b in {v for f in fs for v in f.vaos}:
+            ns, L = sorted((n for n in nervuras if a < n.s0 < b), key=lambda n: n.t), b - a
+            cortes = [forma.bounds[1], *((m.t + n.t) / 2 for m, n in zip(ns, ns[1:])), forma.bounds[3]]
+            faixa = [y - x for x, y in zip(cortes, cortes[1:])]
+            forcas = {k: [] for k in range(len(ns))}
+            for lado in (0, 1):
+                recuo = [n.s0 - a if lado == 0 else b - n.s1 for n in ns]
+                junto = (a + meia, a + meia + 0.009) if lado == 0 else (b - meia - 0.009, b - meia)
+                tem = [r > meia + 0.03 or forma.buffer(1e-6).contains(box(junto[0], n.t - 1e-4, junto[1], n.t + 1e-4)) for r, n in zip(recuo, ns)]    # ou desvia do pilar
+                soma = [q * w * L / 2 if ok else 0.0 for w, ok in zip(faixa, tem)]
+                for k, n in enumerate(ns):
+                    if tem[k]:
+                        continue
+                    antes, depois = [j for j in range(k) if tem[j]][-1:], [j for j in range(k + 1, len(ns)) if tem[j]][:1]
+                    d = [abs(ns[j].t - n.t) for j in (*antes, *depois)]
+                    partes = [1.0] if len(d) == 1 else [d[1] / sum(d), d[0] / sum(d)]
+                    for j, parte in zip((*antes, *depois), partes):
+                        soma[j] += parte * q * faixa[k] * L / 2
+                        forcas[j].append((recuo[k] if lado == 0 else L - recuo[k], parte * q * faixa[k] * L / 2))
+                assert max(soma) <= 1.001 * V, (chave, a, lado)
+                cortadas += len(ns) - sum(tem)
+            for k, w in enumerate(faixa):
+                m = max(q * w * s * (L - s) / 2 + sum(P * (s * (L - x) if s <= x else x * (L - s)) / L for x, P in forcas[k]) for s in (L * i / 200 for i in range(201)))
+                assert m <= 1.001 * M, (chave, a, k)
+    assert cortadas
 
 
 @pytest.mark.parametrize("cantoneira", ['L 2" × 1/8"', 'L 3" × 1/4"'])

@@ -804,15 +804,15 @@ def trechos(fs: list[Faixa], nervuras: list[NoPiso], guardados: dict | None = No
             f = fator_do_recorte(fs if recortes else [replace(f, recortes=[]) for f in fs], (a, b), na_ponta)[0]
             guardados[chave] = f if math.isfinite(f) else 1.0
         return guardados[chave]
-    for _x, _y, a, b, t0, t1 in celulas(fs):
+    for de, ate, a, b, t0, t1 in celulas(fs):
         minhas = sorted((n for n in nervuras if t0 < n.t < t1 and max(n.s0 - a, b - n.s1) <= 0.25 * (b - a) and n.s0 < b and n.s1 > a), key=lambda n: n.t)
         if minhas:
             recuo = max(max(n.s0 - a, b - n.s1) for n in minhas)
             f = vezes(a, b)
             x = Trecho(round(b - a, 4), round(t0, 5), round(t1, 5), tuple(round(n.t, 5) for n in minhas), round(recuo, 5), *[round(f, 6)] * 4)
             if recortes:
-                ate = (max(n.s0 for n in minhas), min(n.s1 for n in minhas))
-                sem = [{k for k, n in enumerate(minhas) for la, _s, ta, tb in _sem_chapa(recortes, a, b, *ate) if la == lado and _cortada(n.t, n.secao, ta, tb)} for lado in (0, 1)]
+                sem_chapa = _sem_chapa(recortes, a, b, *_entre_mesas(de, ate, a, b))
+                sem = [{k for k, n in enumerate(minhas) for la, _s, ta, tb in sem_chapa if la == lado and _cortada(n.t, n.secao, ta, tb)} for lado in (0, 1)]
                 meio, ponta = _com_as_cortadas(x, sem)
                 inteira, da_abertura = vezes(a, b, na_ponta=True), vezes(a, b, recortes=False) - 1.0
                 x = replace(x, meio=round(max(meio + da_abertura, f), 6), ponta=round(max(ponta + da_abertura, inteira), 6), junto=round(inteira, 6))
@@ -862,8 +862,13 @@ def _posicoes(t0: float, t1: float, passo: float, vigas_ao_longo, largura: float
     return saida
 
 
+def _entre_mesas(x: Apoio, y: Apoio, a: float, b: float) -> tuple[float, float]:
+    """De onde até onde a nervura vai entre dois apoios quando não esbarra em nada."""
+    return max(a, x.s + x.viga.meia + DA_MESA), min(b, y.s - y.viga.meia - DA_MESA)
+
+
 def _sem_chapa(recortes, a: float, b: float, s0: float, s1: float) -> list[tuple[int, float, float, float]]:
-    """[(ponta, até onde, t0, t1)] dos recortes que, entre a viga em `a` ou em `b` e a nervura de `s0` a `s1`, tiram a chapa que levaria a ponta dela à mesa."""
+    """[(ponta, até onde, t0, t1)] dos recortes que tiram a chapa entre a mesa da viga, em `a` ou em `b`, e a nervura de `s0` a `s1` (`_entre_mesas`)."""
     return [(0, m1, ta, tb) for m0, m1, ta, tb in recortes if m0 < s0 - 1e-4 and m1 > s0 - DA_MESA + 0.001 and m0 < a + 0.25 * (b - a)] + [
         (1, m0, ta, tb) for m0, m1, ta, tb in recortes if m1 > s1 + 1e-4 and m0 < s1 + DA_MESA - 0.001 and m1 > b - 0.25 * (b - a)]
 
@@ -914,7 +919,7 @@ class _EmbaixoDoPiso:
         from shapely.geometry import box
         saida, recortes = [], sorted({r for f in fs for r in f.recortes})
         for x, y, a, b, t0, t1 in celulas(fs):
-            s0, s1 = max(a, x.s + x.viga.meia + DA_MESA), min(b, y.s - y.viga.meia - DA_MESA)
+            s0, s1 = _entre_mesas(x, y, a, b)
             if s1 - s0 < CURTA:
                 continue
             zonas = [(ta, tb) for m0, m1, ta, tb, baixo in self.ao_longo if m0 < s1 and m1 > s0 and baixo < n.h]

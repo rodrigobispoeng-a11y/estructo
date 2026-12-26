@@ -138,12 +138,13 @@ def test_os_esforcos_fecham_o_no(g):
 
 
 def test_o_caso_que_traciona_a_linha_de_parafusos_nao_se_perde():
-    """Banzo com N e M, diagonal com D: na linha de cima, metade da horizontal e M/z. O caso C não é o maior em nenhum esforço, e é o que mais traciona ali."""
+    """Banzo com N e M, diagonal com D: na linha de cima, metade da horizontal e M/z. Só o D a traciona, com 28,5 + 13,8 = 42 kN, e ele não é o maior em N, em M nem na força da diagonal."""
     rd = lp.resistencias("W 150 × 22,5", 345.0)
-    v = np.array([[-90.0, 0, 0, 0, 0, 0, 100.0], [0, 0, 0, 0, 8.0, 0, -60.0], [-10.0, 0, 0, 0, 7.0, 0, 70.0], [0, 0, 0, 0, -8.0, 0, 0]])
-    casos = lp.casos_do_canto({"a": lp.Demanda(["A", "B", "C", "D"], v)}, np.append(rd, 200.0), ANGULO, [-18.43])
+    v = np.zeros((6, 7))
+    v[:, 0], v[:, 4], v[:, 6] = [-100.0, -100.0, -60.0, 0.0, -10.0, -80.0], [6.0, -4.0, 6.0, 2.0, -10.0, -4.0], [-60.0, 60.0, -70.0, 60.0, 80.0, 40.0]
+    casos = lp.casos_do_canto({"a": lp.Demanda(list("ABCDEF"), v)}, np.append(rd, 200.0), ANGULO, [-18.43])
     linha = v[:, 0] * math.cos(math.radians(ANGULO)) / 2 + v[:, 6] * math.cos(math.radians(18.43)) / 2 + v[:, 4] / 0.145
-    assert linha.argmax() == 2 and "C" in casos
+    assert linha.argmax() == 3 and "D" in casos
 
 
 def test_a_ligacao_nasce_com_os_esforcos_do_portico(g):

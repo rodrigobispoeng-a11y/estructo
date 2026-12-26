@@ -18,6 +18,8 @@ from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import nos_metalicos as nm
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
+from estructo_ui.vista_trabalho import alcas as al
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 
 NO, MOVER = "no", "mover_no"
@@ -59,6 +61,9 @@ class Quadro3D(QWidget):
         self.mostrar_nomes = True                             # dos nós
         self.mostrar_rotulos = True                           # MET.27: dos perfis
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
+        self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
+        self.ultimo_clique = None
+        self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
 
@@ -127,6 +132,10 @@ class Quadro3D(QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
+        self._camera()
+        if self.editor.apertar(ev):
+            self._botao = None
+            return
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
         if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
             self._botao = None
@@ -136,6 +145,8 @@ class Quadro3D(QWidget):
 
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._botao is None:
+            if self.editor.mover(ev):
+                return
             self.apontar(ev.position(), ev.modifiers())
             return
         d = ev.position() - self._ate
@@ -152,11 +163,13 @@ class Quadro3D(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
+        if self.editor.soltar(ev):
+            return
         botao, self._botao = self._botao, None
         soma = bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if botao == Qt.MouseButton.RightButton and not self._andou:
             if not self.largar_traco():
-                peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo)
+                peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo, linhas=self._linhas)
                 if peca is not None:
                     self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
@@ -168,12 +181,13 @@ class Quadro3D(QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
-        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
+        self.ultimo_clique = QPointF(*q)
+        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos and self.ferramenta != qd.LIGACAO else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
             return
-        peca = e3.peca_na_tela(self.conteudo, camera, q, detalhes=self._com_corpo)
+        peca = e3.peca_na_tela(self.conteudo, camera, q, detalhes=self._com_corpo, linhas=self._linhas)
         self.pecaClicada.emit(peca.id if peca else "", soma)
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
@@ -221,6 +235,8 @@ class Quadro3D(QWidget):
             self._cargas(p)
         self._nomes(p)
         self._traco(p)
+        self.editor.pintar(p)
+        lgr.pintar_ordem(self, p, self._t)
         self._eixos(p)
         if self._botao == Qt.MouseButton.LeftButton and self._andou:
             corta = self._ate.x() < self._de.x()
@@ -336,7 +352,7 @@ class Quadro3D(QWidget):
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
             p.drawLines(self._na_tela_em_bloco(np.array([(*x.peca.a, *x.peca.b) for x in pecas], dtype=float)))
         for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
-            if id(x) in self._linhas and (corpo or x.peca.id in self.selecao):
+            if id(x) in self._linhas and x.peca.id not in self.editor.esconde and (corpo or x.peca.id in self.selecao):
                 p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
                 p.drawLines(self._na_tela_em_bloco(self._linhas[id(x)]))
 

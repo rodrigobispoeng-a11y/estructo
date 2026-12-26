@@ -146,7 +146,7 @@ def _nos_do_plano(cena: mc.Cena, pl: Plano) -> list:
     meus = {id(p) for p in pl.pecas}
     fora = np.cross(pl.direita, mv.Z)
     return [(n, float((n.lugar - pl.origem) @ pl.direita), float(n.lugar[2])) for n in mc.nos(cena)
-            if (id(n.apoio) in meus and (n.tipo != mc.DE_BARRA or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
+            if (id(n.apoio) in meus and (n.tipo not in mc.DAS_BARRAS or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
 
 
 def _sob(b, p: mc.Peca) -> bool:

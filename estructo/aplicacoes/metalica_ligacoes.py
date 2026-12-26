@@ -33,7 +33,7 @@ def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
         if np.cross(x, y)[2] < 0:
             x = -x
         return x, y
-    if n.tipo == mc.DE_BARRA:                                # de frente para a chapa
+    if n.tipo in mc.DAS_BARRAS:                              # de frente para a chapa
         para = n.parafusos[0].d.copy()
         if abs(para[2]) > 0.7:                               # a da cobertura, vista por cima, com o banzo na horizontal
             para *= math.copysign(1.0, para[2])
@@ -98,6 +98,8 @@ def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     oc = mv.Ocupado()
     if n.tipo == mc.DE_BARRA:
         _contraventamento(o, f, oc, n)
+    elif n.tipo == mc.CRUZAMENTO:
+        _cruzamento(o, f, oc, n)
     else:
         {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
@@ -163,6 +165,8 @@ def _cobrir(f, oc, corpos, n, x, y, passo: float = 30.0) -> None:
 def _parafusos_da_vista(f, n, bs, x, y) -> None:
     vistos = set()
     for b in bs:
+        if isinstance(b, mc.SoldaDaBarra):
+            continue
         p = b.p - n.ponto
         q = b.p + b.d * b.mm - n.ponto
         k = tuple(round(float(v) / 4) for v in (p @ x, p @ y, q @ x, q @ y))
@@ -172,8 +176,10 @@ def _parafusos_da_vista(f, n, bs, x, y) -> None:
 
 
 def _textos(bs) -> list:
+    if soldas := [b for b in bs if isinstance(b, mc.SoldaDaBarra)]:
+        return ["TUBO RASGADO", "SOLDA DE OBRA" if soldas[0].de_obra else "SOLDA DE FÁBRICA", f"{_mm(soldas[0].perna)} mm, 4 CORDÕES DE {_mm(round(soldas[0].cobre))}"]
     c = Counter((b.nome, b.comprimento) for b in bs)
-    return [t for (nome, comp), q in sorted(c.items()) for t in (f"{q:02d}x PARAFUSOS", f"ø{mc.em_polegadas(nome)}x{mc.em_polegadas(comp)}")]
+    return [t for (nome, comp), q in sorted(c.items()) for t in (f"{q:02d}x PARAFUSO{'S' if q > 1 else ''}", f"ø{mc.em_polegadas(nome)}x{mc.em_polegadas(comp)}")]
 
 
 def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
@@ -368,6 +374,38 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     _chamar(f, oc, chamadas)
     if com_corte:
         _ao_longo(f, n, corpos, para, a)
+
+
+def _cruzamento(o, f: _Folha, oc, n: mc.No) -> None:
+    """MET.22b2: o meio do X, de frente: as duas barras interrompidas dos dois lados, o calço entre elas e o parafuso que atravessa os três."""
+    x, y = eixos_do_no(n)
+    corpos = list(n.chapas)
+    barras = []
+    for v in n.vigas:
+        d = v.R[:, 0] if v.R[:, 0] @ y >= 0 else -v.R[:, 0]
+        perfil = [c for c in v.corpos if c.tipo == pd.PERFIL]
+        corpos += cortado(perfil, [(n.ponto - BARRA_ALEM * d, d), (n.ponto + BARRA_ALEM * d, -d)])
+        barras.append((v, d, perfil))
+    _linhas(f, oc, corpos, n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
+    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    chamadas = []
+    for v, d, perfil in barras:
+        e = np.array([d @ x, d @ y])
+        g = np.array([-e[1], e[0]])
+        w = [float((q @ x) * g[0] + (q @ y) * g[1]) for c in perfil for fa in c.faces for q in fa - n.ponto]
+        for t in (-BARRA_ALEM, BARRA_ALEM):
+            _quebra(f, oc, e * t + g * min(w), e * t + g * max(w))
+        fora = min(w) if g[0] > 0 else max(w)                # a borda da esquerda
+        alvo = e * 0.75 * BARRA_ALEM + g * fora
+        chamadas.append((["CONTRAVENTAMENTO", v.perfil], alvo, (alvo[0] / BARRA_ALEM, 0.6)))
+    for c in n.chapas:
+        q = np.vstack(c.faces) - n.ponto
+        baixo = min(((p @ x, p @ y) for p in q), key=lambda p: p[1])
+        chamadas.append((["CALÇO", *_texto_da_chapa(o, n, c)], np.array(baixo), (-0.6, -1.0)))
+    b = n.parafusos[0]
+    q = b.p - n.ponto
+    chamadas.append((_textos(n.parafusos), np.array([q @ x + 0.7 * b.ø, q @ y]), (1.0, -0.2)))
+    _chamar(f, oc, chamadas)
 
 
 def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:

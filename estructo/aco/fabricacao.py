@@ -245,6 +245,7 @@ class Trelica:
     elemento: str = TRELICA
     chapas: list = field(default_factory=list)               # as do modelo soldadas nela (`conjuntos_soldados._Parte`)
     cortadas: dict = field(default_factory=dict)             # MET.22b: id da barra → [Conjunto], ela como sai do corte
+    cruzadas: bool = False                                   # com diagonais em X, uma de cada lado do plano
 
     @property
     def perfis(self) -> list:
@@ -913,7 +914,8 @@ class _Montador:
         nas_trelicas: set[str] = set()
         for nome, tipo, barras in das_trelicas(self.e):
             nas_trelicas |= {b.id for _k, b in barras}
-            self.trelicas.append(Trelica(nome, tipo, barras, cortadas={b.id: self._cortada(b) for _k, b in barras if b.perfil in pf.catalogo()}))
+            self.trelicas.append(Trelica(nome, tipo, barras, cortadas={b.id: self._cortada(b) for _k, b in barras if b.perfil in pf.catalogo()},
+                                         cruzadas=self.tipicos is not None and any(b.id in self.tipicos.cruzadas for _k, b in barras)))
         for b in self.e.barras_metalicas:
             if b.id not in nas_trelicas and b.perfil in pf.catalogo():
                 self.prontos += self._cortada(b)
@@ -991,6 +993,9 @@ class _Montador:
         for motivo, nomes in por_motivo.items():
             quais = ", ".join(sorted(nomes)[:6]) + (f" e mais {len(nomes) - 6}" if len(nomes) > 6 else "")
             self.f.avisos.append(f"sem a chapa de nó típica, com a ponta no eixo do nó: {quais} ({motivo}).")
+        if cruzam := sorted(set(self.tipicos.sem_cruzamento)) if self.tipicos is not None else []:
+            self.f.avisos.append("barras que se cruzam, com o cruzamento a detalhar à parte: " + ", ".join(cruzam[:6])
+                                 + (f" e mais {len(cruzam) - 6}" if len(cruzam) > 6 else "") + ".")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")

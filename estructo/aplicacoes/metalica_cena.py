@@ -92,6 +92,29 @@ class Parafuso:
         return self.p + self.d * (self.mm - 1.1 * self.ø) / 2
 
 
+@dataclass(eq=False)
+class SoldaDaBarra(Parafuso):
+    """MET.22b2: a ponta do tubo rasgado e soldado na chapa de nó. Faz as vezes do parafuso no nó; `p`: no eixo do tubo, onde a chapa entra e
+    onde ela acaba; `d`: a normal da chapa."""
+    espessura: float = 0.0                    # mm, da chapa
+    cobre: float = 0.0                        # mm, de cada cordão
+    perna: float = 0.0
+    chapa: object = None                      # o corpo dela
+    de_obra: bool = True
+
+    @property
+    def ø(self) -> float:
+        return 0.0
+
+    @property
+    def mm(self) -> float:
+        return self.espessura
+
+    @property
+    def meio(self) -> np.ndarray:
+        return self.p
+
+
 @dataclass(frozen=True)
 class DaBase:
     """O que a placa de base do modelo tem e o desenho das linhas não mostra."""
@@ -115,6 +138,7 @@ class Chumbador:
 class Cena:
     pecas: list = field(default_factory=list)
     parafusos: list = field(default_factory=list)
+    soldas: list = field(default_factory=list)               # MET.22b2: as pontas dos tubos soldadas na chapa de nó, `SoldaDaBarra`
     chumbadores: list = field(default_factory=list)
     ancoras: list = field(default_factory=list)              # a porca e a placa no fundo do chumbador reto
     bases_do_modelo: dict = field(default_factory=dict)      # id do pilar → DaBase, das placas de base do modelo
@@ -417,15 +441,22 @@ def _no_corpo(c: vs.Corpo, p) -> bool:
 def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
     """Um parafuso por linha de furos alinhados, com a cabeça na face de fora e o comprimento da pega. `exatas`: as peças que já têm os furos no lugar e
     podem receber uma ligação típica na outra ponta; os furos delas com parafuso do modelo ficam de fora."""
-    itens = [(p, d, 0.0, q) for q in exatas for p, d in q.furos
-             if not any(np.linalg.norm((w := p - b.p) - (w @ b.d) * b.d) < NO_FURO and -10.0 < w @ b.d < b.mm for b in cena.parafusos)]
+    P, D, mm = (np.array(v, float).reshape(len(cena.parafusos), *k) for v, k in (([b.p for b in cena.parafusos], (3,)), ([b.d for b in cena.parafusos], (3,)),
+                                                                                 ([b.mm for b in cena.parafusos], ())))
+
+    def ja_tem(p) -> bool:
+        w = p - P
+        ao = (w * D).sum(1)
+        return bool(((np.linalg.norm(w - ao[:, None] * D, axis=1) < NO_FURO) & (-10.0 < ao) & (ao < mm)).any())
+    itens = [(p, d, 0.0, q) for q in exatas for p, d in q.furos if not ja_tem(p)]
     for q, x, t, base in furos:
         if base:
             continue
         d = q.R[:, "suv".index(x.eixo)]
         p = q.ponto(x.s, x.u, x.v)
         q.furos.append((p, d))
-        itens.append((p, d, t, q))
+        if not ja_tem(p):                                    # o parafuso do cruzamento do X prende duas barras dos critérios
+            itens.append((p, d, t, q))
     grade = defaultdict(list)
     for k, (p, d, _t, _q) in enumerate(itens):
         grade[tuple(np.round(p / 150.0).astype(int))].append(k)
@@ -468,7 +499,51 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
     if r is not None:
         _blocos_que_faltam(cena, r)
     _ligar(cena)
+    _soldar_tubos(cena, edificio)
     return cena
+
+
+def _soldar_tubos(cena: Cena, edificio) -> None:
+    """Os contraventamentos em tubo que entram numa chapa soldada num pilar, numa viga ou num banzo. A solda lançada pelo projetista vale no
+    lugar da típica: a perna, se ele a escolheu, e se é de obra."""
+    tubos = [p for p in cena.pecas if p.elemento == fb.BARRA and p.perfil in pf.catalogo() and pf.perfil(p.perfil).forma in ("TR", "TC")]
+    if not tubos:
+        return
+    das_chapas = {c.id: c for c in edificio.chapas_metalicas}
+    lancadas = {}                             # id do tubo → [(solda, ponto da chapa dela, mm)]
+    for s in edificio.soldas_metalicas:
+        for i, j in ((s.principal, k) for k in s.secundarias):
+            for chapa, tubo in ((i, j), (j, i)):
+                if chapa in das_chapas:
+                    lancadas.setdefault(tubo, []).append((s, 1000 * np.array(das_chapas[chapa].origem, float)))
+    chapas = [(p, c) for p in cena.pecas if p.elemento in (pd.PILAR, pd.VIGA, fb.TRELICA) for c in p.corpos if c.tipo == pd.CHAPA]
+    for v in tubos:
+        for ponta, para in ((v.ponto(v.s0), v.R[:, 0]), (v.ponto(v.s1), -v.R[:, 0])):
+            for apoio, c in chapas:
+                if (ponta < c.caixa[0] - 60.0).any() or (ponta > c.caixa[1] + 60.0).any():
+                    continue
+                f = max(c.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
+                n = vs.normal(f)
+                fundo = [float(x @ n) for fa in c.faces for x in fa]
+                if abs(float(n @ para)) > 0.02 or not min(fundo) - 1.0 < float(ponta @ n) < max(fundo) + 1.0:
+                    continue
+                cobre = _dentro_da_chapa(f, n, ponta, para)
+                if cobre > 20.0:
+                    t = max(fundo) - min(fundo)
+                    # a da ponta de cá: a chapa mais perto dela do que da outra ponta
+                    s = next((s for s, q in lancadas.get(v.elemento_id, ()) if np.linalg.norm(q - ponta) < (v.s1 - v.s0) / 2), None)
+                    perna = s is not None and s.perna or fb.lg.perna_minima(min(t, pf.perfil(v.perfil).tw))
+                    de_obra = s is None or s.uniao == ps.OBRA
+                    cena.soldas += [SoldaDaBarra(ponta + s * para, n.copy(), "", "", "", [apoio, v], espessura=t, cobre=cobre, perna=perna, chapa=c, de_obra=de_obra)
+                                   for s in (0.0, cobre)]
+
+
+def _dentro_da_chapa(face, n, p, d) -> float:
+    """mm da reta que sai de `p` no sentido `d` até deixar a face."""
+    from shapely.geometry import LineString, Polygon
+    e = np.cross(n, d)
+    corte = Polygon([((q - p) @ d, (q - p) @ e) for q in face]).intersection(LineString([(0.0, 0.0), (5000.0, 0.0)]))
+    return 0.0 if corte.is_empty else float(corte.bounds[2])
 
 
 def _ligar(cena: Cena) -> None:
@@ -489,7 +564,8 @@ def _ligar(cena: Cena) -> None:
         b.pecas = vistos
 
 
-NO_PILAR, NA_VIGA, NO_POSTE, EMENDA, DE_BARRA = "pilar", "viga", "poste", "emenda", "barra"
+NO_PILAR, NA_VIGA, NO_POSTE, EMENDA, DE_BARRA, CRUZAMENTO = "pilar", "viga", "poste", "emenda", "barra", "cruzamento"
+DAS_BARRAS = (DE_BARRA, CRUZAMENTO)          # os nós dos contraventamentos: na chapa de nó e no calço do meio do X
 
 
 @dataclass(eq=False)
@@ -504,7 +580,7 @@ class No:
     @property
     def do_apoio(self) -> list[vs.Corpo]:
         """Os corpos do apoio que são deste nó: na tesoura, o banzo e a chapa; no nó das vigas, sem as chapas dos contraventamentos."""
-        if self.tipo == DE_BARRA:
+        if self.tipo in DAS_BARRAS:
             return [self.perfil_do_apoio, *self.chapas] if self.apoio.elemento == fb.TRELICA else self.apoio.corpos
         return [c for c in self.apoio.corpos if c.tipo != pd.CHAPA or getattr(c.dados, "marca", "") not in self.de_outros]
 
@@ -516,7 +592,7 @@ class No:
     @property
     def lugar(self) -> np.ndarray:
         """Onde o nome dele vai: o do contraventamento, na chapa, longe do nó da viga."""
-        return np.mean([b.meio for b in self.parafusos], 0) if self.tipo == DE_BARRA else self.ponto
+        return np.mean([b.meio for b in self.parafusos], 0) if self.tipo in DAS_BARRAS else self.ponto
 
     @property
     def perfil_do_apoio(self) -> vs.Corpo:
@@ -526,7 +602,9 @@ class No:
 
     @property
     def chapas(self) -> list[vs.Corpo]:
-        """As chapas do apoio furadas por estes parafusos."""
+        """As chapas do apoio furadas por estes parafusos ou soldadas nos tubos."""
+        if soldadas := {id(b.chapa): b.chapa for b in self.parafusos if isinstance(b, SoldaDaBarra)}:
+            return list(soldadas.values())
         return list({id(c): c for c, p, _d, *_r in self.apoio.furados if c.tipo == pd.CHAPA
                      and any(float(np.linalg.norm(np.cross(p - b.p, b.d))) < NO_FURO and abs(float((p - b.meio) @ b.d)) < b.mm for b in self.parafusos)}.values())
 
@@ -551,10 +629,10 @@ def _banzos(p: Peca, normal) -> list:
 def _nos_de_barra(cena: Cena) -> list[No]:
     """MET.22b: as barras parafusadas na chapa de nó soldada num pilar, numa viga ou num banzo."""
     soltos: dict[int, list] = defaultdict(list)
-    for b in cena.parafusos:
+    for b in (*cena.parafusos, *cena.soldas):
         barras = [p for p in b.pecas if p.elemento == fb.BARRA]
         # quem recebe é a peça que tem a chapa
-        apoio = next((p for p in b.pecas if any(c.tipo == pd.CHAPA and float(np.linalg.norm(np.cross(q - b.p, b.d))) < NO_FURO for c, q, *_r in p.furados)), None)
+        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if any(c.tipo == pd.CHAPA and float(np.linalg.norm(np.cross(q - b.p, b.d))) < NO_FURO for c, q, *_r in p.furados)), None)
         for v in barras:
             if apoio is not None and v is not apoio:
                 soltos[id(apoio)].append((b, apoio, v))
@@ -571,7 +649,8 @@ def _nos_de_barra(cena: Cena) -> list[No]:
             perto = next((j for j in juntos if np.linalg.norm(j[0][0] - x[0]) < MESMO_NO_NA_VIGA and abs(float(j[0][2][0].d @ x[2][0].d)) > 0.99), None)
             juntos.append([x]) if perto is None else perto.append(x)
         for j in juntos:
-            saida.append(No(DE_BARRA, apoio, [x[1] for x in j], list({id(b): b for x in j for b in x[2]}.values()), np.mean([x[0] for x in j], 0)))
+            tipo = CRUZAMENTO if len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
+            saida.append(No(tipo, apoio, [x[1] for x in j], list({id(b): b for x in j for b in x[2]}.values()), np.mean([x[0] for x in j], 0)))
     return saida
 
 

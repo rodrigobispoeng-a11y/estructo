@@ -14,6 +14,7 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
 from estructo.aco.secoes import SecaoAco
+from estructo.geometria import canto_do_recorte
 
 X, Y, Z = np.eye(3)
 MESAS_DO_PILAR = "mesa ligada", "mesa de trás"
@@ -28,7 +29,7 @@ APOIOS_DO_TIPO = {TOPO: (MESA, ALMA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MES
 DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)  # os que aceitam outra viga do outro lado do apoio (MET.14g, D-3236)
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
-CHANFRO, RAIO_DO_RECORTE = 25.0, 20.0                       # mm, do enrijecedor e do canto do recorte: os que o CYPE Connect propõe
+CHANFRO = 25.0                                              # mm, do enrijecedor: o que o CYPE Connect propõe
 FOLGA_DO_RECORTE = 10.0                                     # mm, entre a viga recortada e a mesa da que a apoia
 CHAPA_DE_NO = "Chapa de nó"
 COSTAS = (-1, "esq."), (1, "dir.")                          # as duas peças de uma barra composta, uma de cada lado da chapa
@@ -553,8 +554,7 @@ def _sugerir_recortes(p: Parametros) -> None:
     p.recorte_cima = acima(max(h - cima, 1000 * tvs)) if h > cima and -h < m + ha else 0.0
     p.recorte_baixo = acima(max(h + baixo, 1000 * tvi)) if -h < baixo and h > m - ha else 0.0
     p.recorte_comprimento = acima(1000 * _aba(p) + FOLGA_DO_RECORTE) if p.recorte_cima or p.recorte_baixo else 0.0
-    cabe = min((q - 1000 * t for q, t in ((p.recorte_cima, tvs), (p.recorte_baixo, tvi)) if q), default=0.0)
-    p.recorte_raio = min(RAIO_DO_RECORTE, 5.0 * math.floor(cabe / 5 + 1e-9))
+    p.recorte_raio = canto_do_recorte.raio_que_cabe(((p.recorte_cima, 1000 * tvs), (p.recorte_baixo, 1000 * tvi)))
     if p.recorte_cima + p.recorte_baixo > 2 * h - 60:
         raise LigacaoInvalida("a viga de apoio é baixa demais: os recortes tirariam quase toda a alma da viga")
 

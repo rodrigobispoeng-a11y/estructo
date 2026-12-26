@@ -59,7 +59,7 @@ class LigacaoMetalica:
     parametros: dict = field(default_factory=dict)
     criadas: dict[str, str] = field(default_factory=dict)    # chave na macro → id da chapa, do grupo de parafusos ou da solda
     cortes: list = field(default_factory=list)               # [(peça, A, B, n)]: o perfil não existe de A a B; n, a normal do corte em A
-    recortes: list = field(default_factory=list)             # [(peça, A, B, v0, v1)]: de A a B, sem a seção entre v0 e v1 (m, do centro)
+    recortes: list = field(default_factory=list)             # [(peça, A, B, v0, v1, raio)]: de A a B, sem a seção entre v0 e v1 (m, do centro); raio em B
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]: a barra encostada na face da chapa
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
@@ -155,7 +155,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         *_parafusos(), *_solda(ps.DOIS_LADOS),
         _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
-        _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte.")),
+        _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte."),
+        _mm("recorte_raio", "Raio do canto", None, 0.0, 200.0, grupo=RECORTE, ajuda="Do canto de dentro. Vazio: 20 mm ou o que couber até a mesa. Zero: canto vivo.")),
     TALAS: (
         Parametro("talas", "Talas", MESAS_E_ALMA, opcoes=(MESAS_E_ALMA, SO_MESAS, SO_ALMA), grupo=CHAPA),
         _mm("folga", "Folga entre os perfis", 10.0, 0.0, 200.0), _ACO,
@@ -253,7 +254,7 @@ def conferir(tipo: str, parametros: dict) -> dict:
 @dataclass
 class NoPerfil:
     cortes: list = field(default_factory=list)               # [(A, B, n)]
-    recortes: list = field(default_factory=list)             # [(A, B, v0, v1)]
+    recortes: list = field(default_factory=list)             # [(A, B, v0, v1, raio)]
     desvios: dict = field(default_factory=dict)              # ponta → vetor
 
 
@@ -263,8 +264,8 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         for i, a, b, n in x.cortes:
             saida.setdefault(i, NoPerfil()).cortes.append((a, b, n))
-        for i, a, b, v0, v1 in x.recortes:
-            saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1))
+        for i, a, b, v0, v1, *raio in x.recortes:             # sem raio no projeto gravado antes da MET.29g
+            saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1, *(raio or (0.0,))))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d
     return saida
@@ -535,7 +536,7 @@ def _somar(edificio, dif, criados, alterados, apagados) -> tuple[tuple, tuple, t
 # --- mover, girar, espelhar e arquivo -----------------------------------------------------------------------------------
 def _nos_pontos(x: LigacaoMetalica, ponto, vetor) -> None:
     x.cortes = [(i, ponto(a), ponto(b), vetor(n)) for i, a, b, n in x.cortes]
-    x.recortes = [(i, ponto(a), ponto(b), v0, v1) for i, a, b, v0, v1 in x.recortes]
+    x.recortes = [(i, ponto(a), ponto(b), *resto) for i, a, b, *resto in x.recortes]
     x.desvios = [(i, k, vetor(d)) for i, k, d in x.desvios]
 
 

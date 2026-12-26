@@ -33,7 +33,7 @@ def faces_do_perfil(c) -> list[np.ndarray]:
     faces = []
     for a, b in zip(ss, ss[1:]):
         baixo, alto = -p.h / 2, p.h / 2
-        for r0, r1, v0, v1 in c.recortes:
+        for r0, r1, v0, v1, _raio in c.recortes:
             if r0 <= a + 0.1 and r1 >= b - 0.1:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
@@ -41,7 +41,24 @@ def faces_do_perfil(c) -> list[np.ndarray]:
         for f in novas if any(c.pontas) else ():
             f[:, 0] = [no_corte(c, secao, *q) for q in f]
         faces += novas
+    for canto, us in cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
+        contorno = [(canto[-1][0], canto[0][1]), *canto]
+        faces += [np.array([(s, u, v) for s, v, u in f]) for f in vs.prisma(contorno, *us).faces]
     return faces
+
+
+def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
+    """[([(s, v)] do arco, (u, u) da alma)] de cada recorte com raio."""
+    from estructo.geometria.canto_do_recorte import arco
+    saida, h = [], max(v for _u, v in secao)
+    for a, b, v0, v1, raio in c.recortes:
+        if raio:
+            em_cima = v1 >= h - 0.1
+            nivel = v0 if em_cima else v1
+            us = [u for u, v in _entre(secao, *((-h, nivel) if em_cima else (nivel, h))) if abs(v - nivel) < 0.01]
+            dentro, para = (b, 1) if a <= c.s0 + 0.1 else (a, -1)
+            saida.append((arco(dentro, nivel, para, 1 if em_cima else -1, raio), (min(us), max(us))))
+    return saida
 
 
 def no_corte(c, secao, s: float, u: float, v: float) -> float:

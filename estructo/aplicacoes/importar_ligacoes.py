@@ -146,7 +146,8 @@ def _simples(p: lt.Parametros) -> dict:
     passo = _passo(xs, "as colunas de parafusos")
     na_alma = p.apoio == lt.ALMA
     ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if na_alma and not p.dentro else 0.0)          # a viga para antes das mesas do pilar
-    recortes = {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento} if p.apoio == lt.VIGA else {}
+    recortes = {"recorte_cima": p.recorte_cima, "recorte_baixo": p.recorte_baixo, "recorte_comprimento": p.recorte_comprimento,
+                "recorte_raio": p.recorte_raio} if p.apoio == lt.VIGA else {}
     return {**recortes, "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
             "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
             "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - ate_a_viga, 3),

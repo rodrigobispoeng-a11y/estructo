@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.aco import ligacoes as lg
+from estructo.geometria import canto_do_recorte as cr
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -525,6 +526,20 @@ def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     return cima, baixo
 
 
+def _raio_do_recorte(v: dict, f: Feito, cortes, comprimento: float) -> float:
+    """mm, do canto de dentro; o que não cabe entre a borda cortada da alma e a mesa se recusa."""
+    if comprimento <= 0.5 or not any(q for q, _t in cortes):
+        f.auto["recorte_raio"] = 0.0
+        return 0.0
+    f.auto["recorte_raio"] = cr.raio_que_cabe(cortes, comprimento)
+    if v["recorte_raio"] is None:
+        return f.auto["recorte_raio"]
+    cabe = max(0.0, min(cr.limite(cortes), comprimento - cr.SOBRA_RETA))
+    if v["recorte_raio"] > cabe + 1e-6:
+        raise LigacaoInvalida(f"o raio de {v['recorte_raio']:.0f} mm não cabe no canto do recorte; o maior é {math.floor(cabe):.0f} mm")
+    return v["recorte_raio"]
+
+
 def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.aco.fabricacao import linhas_de_parafusos
     viga, apoio = obra.x.pecas[:2]
@@ -549,6 +564,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         ate = v["recorte_comprimento"]
         f.auto["recorte_comprimento"] = aba + FOLGA_DO_RECORTE if cima or baixo else 0.0
         ate = f.auto["recorte_comprimento"] if ate is None else ate
+        raio = _raio_do_recorte(v, f, ((cima, p.tf), (baixo, p.tf)), ate - fora - v["folga"])
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
         alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
@@ -613,11 +629,11 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         f.cortar(viga, *e.corte(recuo), -e.X)
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
             if tira and ate > recuo + 0.5:
-                f.recortes.append((viga, _t(e.no_eixo(recuo)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000))
+                f.recortes.append((viga, _t(e.no_eixo(recuo)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000, raio / 1000))
         if f.vista is None:
             fim, h = largura + 60.0, p.h / 2
-            perfil = [(recuo, -h + baixo), *([(ate, -h + baixo), (ate, -h)] if baixo else []), (fim, -h), (fim, h),
-                      *([(ate, h), (ate, h - cima)] if cima else []), (recuo, h - cima)]
+            perfil = [(recuo, -h + baixo), *([*cr.arco(ate, -h + baixo, 1, -1, raio), (ate, -h)] if baixo else []), (fim, -h), (fim, h),
+                      *([(ate, h), *cr.arco(ate, h - cima, 1, 1, raio)[::-1]] if cima else []), (recuo, h - cima)]
             f.vista = Vista(contorno, furos, [perfil, [(-40.0, -h - 30), (0.0, -h - 30), (0.0, h + 30), (-40.0, h + 30)]], "Chapa na alma, vista de lado")
 
 

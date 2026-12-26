@@ -117,7 +117,7 @@ def _com_arcos(p: np.ndarray) -> list[tuple[float, float, float]]:
 
     def segue(k: int) -> bool:
         """O lado k continua o arco do lado k − 1."""
-        a, b = comp[k - 1], comp[k % n]
+        a, b = comp[(k - 1) % n], comp[k % n]
         return 1e-3 < abs(giro[k % n]) < FACETA and abs(a - b) < 0.05 * max(a, b) + 0.05
     inicio = next((k for k in range(n) if not segue(k)), None)
     if inicio is None:                                           # a volta inteira

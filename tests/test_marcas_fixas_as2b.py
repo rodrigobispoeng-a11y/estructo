@@ -11,6 +11,7 @@ from estructo import avisos as av
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import numerar_pecas as np_
 from estructo.desenho import etapas_detalhamento as etapas
@@ -103,6 +104,37 @@ def test_torre_nova_nao_toma_o_numero_de_um_no(numerado):
     assert torre.numero == 4 and [t.numero for t in ligacoes] == [1, 2, 3]
 
 
+def test_torre_que_ganha_um_pilar_fica_com_o_numero():
+    guardada = [mf.MarcaFixa("DETALHE 01", mf.TORRE, "", ["a", "b", "c", "d"])]
+    g = [nm.Grupo(mf.TORRE, None, ["a", "b", "c", "e", "f"], "")]
+    nm._resolver(g, guardada, {1})
+    assert g[0].numero == 1 and not g[0].mudou
+
+
+def test_obra_numerada_antes_dos_nomes_dos_nos_avisa(numerado):
+    p, e, h = numerado
+    n = e.numeracao_metalica[0]
+    n.marcas = [m for m in n.marcas if m.classe in (mf.PECA, mf.CHAPA)]
+    obra = md.montar(e, p.criterios)
+    assert obra.nomes.faltam and "provisórios" in obra.nomes.avisos()[0]
+    h.executar(np_.numerar(e, p.criterios))
+    assert not md.montar(e, p.criterios).nomes.faltam
+
+
+def test_escala_escolhida_segue_o_nome(numerado):
+    """O detalhe 03 em 1:7; em cada mudança de viga ele continua com quem ficou com o nome."""
+    p, e, h = numerado
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    doc = next(d for d in e.documentos if d.nome == "Detalhe 03")
+    h.executar(ms.diferenca(e, doc, ms.na_escala(e, p.criterios, doc, 7)))
+    for pav in e.pavimentos[1:]:
+        for v in pav.vigas[:4]:
+            h.executar(cm.alterar(e, v.id, perfil="W 310 × 52,0" if v.perfil != "W 310 × 52,0" else "W 310 × 38,7"))
+            obra = md.montar(e, p.criterios)
+            assert "DET. 03" not in {t.nome for t in obra.ligacoes} or obra.o.escalas == {"Detalhe 03": 7}
+            h.desfazer()
+
+
 def test_grupo_dividido_ao_meio_fica_com_a_parte_que_nao_mudou():
     """Quatro nós; dois mudam de forma: o número fica com os dois de forma guardada, mesmo vindo depois na lista."""
     guardada = [mf.MarcaFixa("DET. 01", mf.NO, "a", ["1", "2", "3", "4"])]
@@ -138,6 +170,56 @@ def test_a_marca_a_mao_continua_depois_de_mudar_e_numerar(numerado):
     h.executar(np_.numerar(e, p.criterios))
     marcas = {x.marca: x.situacao for x in np_.linhas(e, p.criterios)}
     assert marcas["V-10A"] == nu.FIXA and marcas["VG1"] == np_.FORA
+
+
+def test_trocar_marca_leva_a_peca_simples_e_recusa_nome_de_outro_desenho(numerado):
+    p, e, h = numerado
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    simples = md.peca_simples(e, p.criterios, "VG1")
+    h.executar(cm.criar(e, simples))
+    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    achado = next(d for d in e.documentos if d.id == simples.id)
+    assert achado.nome == simples.nome.replace("VG1", "V-10A") != "V-10A" and achado.aplicacao["marca"] == "V-10A" and "VG1" not in repr(achado.objetos)
+    copia = copy.deepcopy(next(d for d in e.documentos if d.nome == "VG2"))
+    copia.id, copia.nome = "copia", "V-20"
+    e.documentos.append(copia)
+    with pytest.raises(cm.ComandoRecusado, match="já existe um desenho"):
+        np_.trocar_marca(e, mf.PECA, "VG2", "V-20", p.criterios)
+
+
+def test_peca_unica_que_muda_e_guarda_a_marca_nao_passa_em_silencio(numerado):
+    """A marca é só dela: avisa na Central e, depois de numerar de novo, o desenho antigo fica com ⚠ até ser refeito."""
+    p, e, h = numerado
+    v = e.pavimentos[1].vigas[0]
+    h.executar(cm.alterar(e, v.id, perfil="W 410 × 38,8"))
+    h.executar(np_.numerar(e, p.criterios))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    h.executar(cm.alterar(e, v.id, perfil="W 410 × 46,1"))
+    mudou = [a.mensagem.split()[0] for a in np_.avisos_da_central(p, e) if a.codigo == "ACO-04"]
+    assert "VG3" in mudou
+    h.executar(np_.numerar(e, p.criterios))
+    velhos = {d.nome for d in e.documentos if d.desatualizado}
+    assert "VG3" in velhos and "VG1" not in velhos
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert not any(d.desatualizado for d in e.documentos)
+
+
+def test_desenho_ja_refeito_perde_o_sinal_na_geracao_seguinte(numerado):
+    p, e, h = numerado
+    for v in (v for pav in e.pavimentos for v in pav.vigas if v.perfil == "W 310 × 38,7"):
+        h.executar(cm.alterar(e, v.id, perfil="W 310 × 52,0"))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    h.executar(np_.numerar(e, p.criterios))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert not any(d.desatualizado for d in e.documentos)
+
+
+def test_so_a_caixa_das_letras(numerado):
+    p, e, h = numerado
+    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "Vg1", p.criterios))
+    marcas = [x.marca for x in np_.linhas(e, p.criterios)]
+    assert "Vg1" in marcas and "VG1" not in marcas
 
 
 @pytest.mark.parametrize(("classe", "marca", "nova", "motivo"), [

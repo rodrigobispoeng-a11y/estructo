@@ -87,6 +87,8 @@ class EscolhaMetalica(QGroupBox):
         n = obra.o.f.numeracao
         if not n.numerada:
             return "As marcas ainda são provisórias: mudar uma peça pode renumerar as outras depois da prancha emitida."
+        if obra.nomes.faltam:
+            return "Os nomes dos detalhes típicos (DET., BASE) ainda são provisórios."
         a_rever = len(n.mudadas) + len(n.sem_marca) + sum(g.novo or g.mudou for g in obra.nomes.grupos)
         return f"{a_rever} marcas ou detalhes mudaram ou são novos desde a última numeração. Veja em «Numerar peças»." if a_rever else ""
 

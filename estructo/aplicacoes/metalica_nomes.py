@@ -53,9 +53,12 @@ class Grupo:
 class Nomes:
     grupos: list[Grupo] = field(default_factory=list)
     numerada: bool = False
+    faltam: bool = False             # as peças têm marca guardada, os detalhes típicos ainda não
 
     def avisos(self) -> list[str]:
         novos, mudados = [g.nome for g in self.grupos if g.novo], [g.nome for g in self.grupos if g.mudou]
+        if self.faltam:
+            return ["os nomes dos detalhes típicos (DET., BASE) ainda são provisórios: numere de novo para guardar."]
         return [*([f"detalhes típicos que mudaram e continuam com o mesmo nome; reveja as pranchas já emitidas: {nu._lista(mudados)}."] if mudados else []),
                 *([f"detalhes típicos novos, com nome provisório até numerar de novo: {nu._lista(novos)}."] if novos else [])]
 
@@ -94,7 +97,7 @@ def fixar(edificio, torres: list, ligacoes: list[mn.Tipo], bases: list, do_zero:
     for t in ligacoes:
         dos_nos.append(Grupo(mf.NO, t, lugares[k:k + len(t.nos)], nu.assinatura(mn.chave(t.nos[0])), t.numero))
         k += len(t.nos)
-    das_torres = [Grupo(mf.TORRE, t, ["+".join(sorted(_das_pecas([p]) for p in t.pilares))], "", t.numero) for t in torres]
+    das_torres = [Grupo(mf.TORRE, t, [_das_pecas([p]) for p in t.pilares], "", t.numero) for t in torres]
     por_numero: dict[int, list] = {}
     for b in bases:
         por_numero.setdefault(b.numero, []).append(b)
@@ -104,6 +107,7 @@ def fixar(edificio, torres: list, ligacoes: list[mn.Tipo], bases: list, do_zero:
     n = None if do_zero else mf.da(edificio)
     guardadas = [m for m in n.marcas if m.classe in NOMES] if n is not None else []
     if not guardadas:
+        saida.faltam = n is not None and bool(n.marcas and saida.grupos)
         return saida
     saida.numerada = True
     for g in saida.grupos:

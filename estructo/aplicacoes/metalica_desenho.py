@@ -109,7 +109,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, do_zero: bool
     bases = mb.bases(cena)
     nomes = nm.fixar(edificio, torres, ligacoes, bases, do_zero)                     # AS.2b
     mn.nomear(cena, ligacoes)
-    o.escalas = ms.escolhidas(edificio, ligacoes, bases)
+    o.escalas = ms.escolhidas(edificio, ligacoes, bases, nomes.numerada)
     return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), nomes)
 
 

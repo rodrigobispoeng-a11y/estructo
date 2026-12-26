@@ -49,13 +49,13 @@ def _maior(proj, ed, piso, pilar):
 @pytest.mark.parametrize("caso", sorted(TQS))
 def test_forca_e_momentos_como_o_tqs(resolvido, caso):
     """Característicos do pilar mais carregado (todas permanentes e variáveis): força a 2,5 % (34 dos 36 a 2 %); o vetor momento a 5 % ou a
-    0,25 tf·m, o que for maior (com a grelha do pavimento faltavam até 60 %). O P3, circular com a linha da malha tangente ao
-    círculo, fica a até 0,65 tf·m, quase tudo no momento menor (resto conhecido, D-2739)."""
+    0,25 tf·m, o que for maior (com a grelha do pavimento faltavam até 60 %). Os circulares P3 e P11 ficam a 0,09 tf·m
+    com o polígono da D-4083 (antes o P3 chegava a 0,65)."""
     proj, ed, _portico = resolvido
     f, mx, my = _maior(proj, ed, *caso)
     ft, mxt, myt = TQS[caso][:3]
     assert f == pytest.approx(ft, rel=0.025)
-    tolerancia = 0.70 if caso[1] == "P3" else max(0.25, 0.05 * math.hypot(mxt, myt))
+    tolerancia = max(0.25, 0.05 * math.hypot(mxt, myt))
     assert math.hypot(mx - mxt, my - myt) <= tolerancia
 
 
@@ -197,15 +197,52 @@ def test_a_face_no_canto_exato_do_pilar_liga_ao_no_da_laje(resolvido):
     assert cantos and cantos <= ligados
 
 
-def test_pilar_circular_tem_a_ligacao_da_laje_lisa_com_a_inercia_do_circulo(resolvido):
-    """P3 e P11, ø 50, C30, lances de 3 m: k = 4·E·I·Σ(1/L), I = π·0,50⁴/64, com E·I/L = k/2 na barra de 0,10 m."""
+def _mola_da_laje_no_p3(portico) -> float:
     from estructo.analitico.solver import snapshot as ss
-    _proj, _ed, portico = resolvido
     snap = portico[0]
     nos = {n.id: n for n in snap.nos}
     b = next(b for b in snap.barras if b.origem and b.origem[0].motivo == "vi_laje_lisa_p1"
              and abs(nos[b.no_i].x - 12.0) < 1e-6 and nos[b.no_i].y < 1.0 and abs(nos[b.no_i].z - 3.0) < 1e-6)
     s, mat = next(x for x in snap.secoes if x.id == b.secao_id), next(m for m in snap.materiais if m.id == b.material_id)
+    return 2.0 * mat.fator_e * ss.modulos(mat.fck)[0] * s.iy / 0.10           # E·I/0,10 = k/2 na barra
+
+
+def test_ligacao_da_laje_no_pilar_circular_como_o_tqs(resolvido):
+    """FOR0003MSE.GRE do Piso 1 (TQS V26), ligações 3059 (P3) e 3067 (P11), ø 50: 0,2294·10⁵ tf·m/rad nos dois giros (1 tf = 10 kN). À mão,
+    4·E·I·Σ(1/L) com a inércia do polígono de 16 lados inscrito (D-4083), 0,9498 da do círculo: 22 940."""
+    assert _mola_da_laje_no_p3(resolvido[2]) == pytest.approx(22940.0 * 10.0, rel=1e-3)
+
+
+def test_criterio_do_poligono_em_zero_volta_a_inercia_do_circulo():
+    """P3, ø 50, C30, lances de 3 m: k = 4·E·I·Σ(1/L), I = π·0,50⁴/64 (a hipótese da D-2739, antes de ler a ligação no TQS)."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    proj.criterios.append(Criterio("grelha_pilar_circular_poligono", 0.0, "edifício", ed.id))
     ecs = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1e3
     k = 4.0 * 1.1 * ecs * math.pi * 0.50 ** 4 / 64.0 * (2.0 / 3.0)
-    assert mat.fator_e * ss.modulos(mat.fck)[0] * s.iy / 0.10 == pytest.approx(k / 2.0, rel=1e-3)
+    assert _mola_da_laje_no_p3(pm.portico_resolvido(proj, ed, "teste")) == pytest.approx(k, rel=1e-3)
+
+
+def test_linha_que_toca_o_vertice_do_circulo_tem_as_duas_pontas_plastificadas(resolvido):
+    """FOR0003M.GRE do Piso 1, linha x = 12,25, tangente ao P3 e ao P11 (ø 50): barras de 1 cm dos dois lados do toque com a inércia
+    0,2329·10⁻⁵ m⁴, 1/40 dos 0,9317·10⁻⁴ das outras (D-4083)."""
+    proj, ed, _portico = resolvido
+    _snap, barras = _barras_da_laje(proj, ed, "Piso 1")
+    curtas = {tuple(sorted((round(i.y, 4), round(j.y, 4)))): b.modificadores[0][1][1] for b, i, j in barras
+              if abs(i.x - 12.25) < 1e-6 and abs(j.x - 12.25) < 1e-6 and abs(i.y - j.y) < 0.0101}
+    assert sorted(curtas) == [(0.24, 0.25), (0.25, 0.26), (9.44, 9.45), (9.45, 9.46)]
+    assert list(curtas.values()) == pytest.approx([1 / 40] * 4)
+
+
+def test_linha_a_dois_centimetros_do_bordo_atravessa_o_pilar(resolvido):
+    """FOR0003M.GRE do Piso 1, linha x = 11,90 no P3: barra 2508 de y = 0 a 0,0219 e RIGID 2509 e 2510 das duas faces (0,0219 e 0,4781) ao centro."""
+    proj, ed, _portico = resolvido
+    snap, barras = _barras_da_laje(proj, ed, "Piso 1")
+    # no Estructo a barra leva a ponta de 1 cm do G13 (no TQS não); no balanço de 2 cm ela não muda nada
+    assert sorted({round(n.y, 4) for _b, i, j in barras for n in (i, j) if abs(i.x - 11.9) < 1e-6 and abs(j.x - 11.9) < 1e-6 and n.y < 0.03}) \
+        == [0.0, 0.0119, 0.0219]
+    nos = {n.id: n for n in snap.nos}
+    elos = {round(a.y, 4) for b in snap.barras if b.tipo == "elo_rigido" for a, c in ((nos[b.no_i], nos[b.no_j]), (nos[b.no_j], nos[b.no_i]))
+            if abs(a.x - 11.9) < 1e-6 and a.y < 1.0 and math.dist((c.x, c.y), (12.0, 0.25)) < 1e-6}
+    assert elos == {0.0219, 0.4781}

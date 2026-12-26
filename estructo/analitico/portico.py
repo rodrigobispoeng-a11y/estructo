@@ -1159,7 +1159,10 @@ class _Gerador:
                     # solta e o canto com a V209 descia 76 a 80 mm. A viga cuja largura entra pelo menos
                     # `_SOBREPOSICAO_MINIMA` na seção do pilar ganha a estação na projeção do centro, ligada pelo
                     # mesmo trecho rígido da D-1523
-                    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    no_lado = preso_no_lado(poli, viga, self._perfil_que_nasce(pilar, no))                       # D-4165
+                    if no_lado:
+                        perto = (0.0, _abscissa(eixo, c))
+                    for i, (a, b) in enumerate(zip(eixo, eixo[1:]) if not no_lado else ()):
                         if math.dist(a, b) <= pg.TOL:
                             continue
                         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -1181,7 +1184,7 @@ class _Gerador:
                         quanto = (f"cobre {cobre * 100:.0f} cm da seção" if cobre >= 0.005
                                   else "encosta na face")                                    # D-1845
                         self.aviso("K2-PILAR-NA-LARGURA", f"{pilar.nome}: nasce preso no lado da {viga.nome}, ligado a ela por trecho "
-                                   "rígido (D-4165)" if preso_no_lado(poli, eixo, viga, self._perfil_que_nasce(pilar, no)) else
+                                   "rígido (D-4165)" if no_lado else
                                    f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
                                    "(eixo fora dela); apoiada nele por trecho rígido (como o TQS, D-1525/D-1845)",
                                    pilar.id)

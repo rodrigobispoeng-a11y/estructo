@@ -22,6 +22,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.apoio_no_lado import topo_da_viga
 
 CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementProxy", "IfcMechanicalFastener", "IfcFastener",
            "IfcDiscreteAccessory", "IfcFooting", "IfcSlab")
@@ -1148,7 +1149,7 @@ def _na_viga(cp, e, p, pav, pe: float, acima: bool) -> bool:
     p.nasce_em, c = el.APOIOS_PILAR[1], (p.x, p.y)
     for v in cp.base_do_pilar(e, p, pav):
         embaixo = min(pg.distancia_ponto_segmento(c, a, b) for a, b in pairwise(v.pontos)) <= v.b / 2 + cp.TOL_CONTATO
-        if embaixo and not acima or not embaixo and -PE_ABAIXO <= pe - (pav.cota - v.dfs - v.h) <= v.h + cp.TOL_CONTATO:
+        if embaixo and not acima or not embaixo and -PE_ABAIXO <= pe - (topo_da_viga(v, pav.cota, c) - v.h) <= v.h + cp.TOL_CONTATO:
             return True
     return False
 

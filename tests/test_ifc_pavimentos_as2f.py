@@ -448,3 +448,16 @@ def test_reler_poe_o_pilar_na_viga_que_o_segura(tmp_path):
     _r, e = _revisar(e, a, tmp_path)
     p, nasce, _morre, lances = _pilar(e, 3.0, AO_LADO / 1000)
     assert (p.id, nasce, p.nasce_em, lances) == (ident, "Nível 2", NA_VIGA, ["Nível 3"]) and _codigos(e) == []
+
+
+@pytest.mark.parametrize("abaixo, apoio", [(150.0, NA_VIGA), (-200.0, NA_VIGA), (600.0, SOLO)])
+def test_pilar_no_lado_da_viga_inclinada(tmp_path, abaixo, apoio):
+    """A viga de 6 a 7 m em 12 m tem o topo a 6,75 m em x = 9 e o fundo a 6,75 − 0,31 m."""
+    a = _uma_agua()
+    pe = 6750.0 - 310.0 - abaixo
+    a.pilar(10000.0 - pe, (9000.0, AO_LADO, pe))
+    for x in (0.0, 12000.0):
+        a.pilar(4000.0, (x, 2500.0, 6000.0 + x / 12.0))
+    a.viga(11760.0, (120.0, 2500.0, 10000.0 - MEIA), furos=False)
+    p = _pilar(_montar(a, tmp_path), 9.0, AO_LADO / 1000)[0]
+    assert p.nasce_em == apoio

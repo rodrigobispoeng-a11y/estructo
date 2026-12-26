@@ -238,7 +238,7 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         perto = []
         em_laje = pilar.nasce_em == "Laje"
         no_lado = set() if em_laje or pilar in tirantes else \
-            {i for i, r in lidas.items() if preso_no_lado(_secao_da_base(edificio, pilar), r.pontos, r, pilar.lances[0].perfil)}          # D-4165
+            {i for i, r in lidas.items() if preso_no_lado(_secao_da_base(edificio, pilar), r, pilar.lances[0].perfil)}          # D-4165
         for b in (barras_laje if em_laje else vigas):
             t, p3, d = cg._projecao(geo, b.id, c)
             # IP.2 (D-1371): na laje, a barra mais perto do centro, a até meia malha da grelha (ALCANCE_LAJE)
@@ -368,7 +368,7 @@ def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[f
         for v in (pav.vigas if pav is not None else ()):
             r = pt.ler(v, base.pavimento_id, base.indice)
             pontos = [tuple(map(float, q)) for q in r.pontos]
-            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3 and not preso_no_lado(secao, pontos, r, pilar.lances[0].perfil):
+            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3 and not preso_no_lado(secao, r, pilar.lances[0].perfil):
                 continue
             sob_o_pilar.append(((v.id, base.indice), *_vao_que_recebe(edificio, pav, v, pontos, pilar, c, entradas)))
         # a que só apoia ali sai quando outra recebe o pilar; sem outra (a viga de apoio não passa sob o centro do

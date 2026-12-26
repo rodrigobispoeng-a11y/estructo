@@ -464,7 +464,7 @@ def _que_recebem(edificio, pilar, pav, centro) -> list:
         from estructo.modelo.apoio_no_lado import preso_no_lado
         secao, perfil = _secoes(edificio, pav)[pilar.id], pilar.lances[0].perfil if pilar.lances else ""
         return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))
-                or preso_no_lado(secao, v.pontos, v, perfil)]
+                or preso_no_lado(secao, v, perfil)]
     return [lj for lj in pav.lajes if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA]
 
 

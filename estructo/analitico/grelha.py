@@ -1392,7 +1392,7 @@ class _Gerador:
             c = pg.centroide(contorno)
             for v, r, eixo in self.vigas:
                 s = _abscissa(eixo, c)
-                if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3 or preso_no_lado(contorno, eixo, r, lance.perfil):         # D-4165
+                if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3 or preso_no_lado(contorno, r, lance.perfil):         # D-4165
                     self.estacoes[v.id].append((self._no_da_viga_no_pilar(v, eixo, s, contorno), "pilar_nascendo",
                                                 False))
 

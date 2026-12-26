@@ -3,6 +3,8 @@
 Oráculo de estática à mão, que não depende da rigidez: o pilar sobe do mezanino com o topo solto, e o peso dele G desce pelo pé. No nó da viga o cortante
 salta G, e o momento torçor salta G · e, com e = 0,205 m (Beer e Johnston, *Estática*, 9.ª ed., 3.16: a força levada a um ponto paralelo pede o binário).
 As faces se encostam: 0,165 / 2 da mesa da viga + 0,246 / 2 do pilar = 0,2055 m."""
+import math
+
 import pytest
 
 from estructo.analitico import cargas, pilares_nascendo as pn, portico
@@ -24,6 +26,50 @@ def _caso(y=E, com_pilar=True):
     if com_pilar:
         e.pilares.append(q)
     return p, e, q, m.vigas[0]
+
+
+def _confere(p, e, q, v, braco):
+    """A consistência, a transição, o pórtico e a grelha dizem o mesmo; `braco`: do eixo da viga ao centro do pilar."""
+    assert cp.apoio_do_pilar(e, q) and any(i == v.id for i, _k in pn.vigas_de_transicao(e))
+    s, r, erros = _portico(p, e)
+    assert erros == []
+    pe, = [b for b in s.barras if b.origem[0].elemento_id == q.id]
+    G = 62.0 * 9.81 / 1000.0 * 3.0
+    assert r.esforcos[pe.id][0] == pytest.approx(G, rel=0.02)
+    c, = [c for c in pv.resolver_grelha(p, e, e.pavimentos[1].id, 1).snapshot.cargas_concentradas if c.origem[0].elemento_id == q.id and c.caso == "PP"]
+    assert -c.forca[2] == pytest.approx(G, rel=0.02)
+    assert math.hypot(*c.momento) == pytest.approx(-c.forca[2] * braco, rel=1e-6)
+
+
+@pytest.mark.parametrize("campos, y", [({"excentricidade": 0.05}, 0.05 + E), ({"alinhamento": "Face superior"}, -0.0825 - E),
+                                       ({"alinhamento": "Face inferior"}, 0.0825 + E), ({"excentricidade": -0.05}, -0.05 + E)])
+def test_mede_do_eixo_da_secao_da_viga(campos, y):
+    """A viga de 0,165 m lançada pela face tem o eixo da seção a 0,0825 m da linha desenhada."""
+    p, e, q, v = _caso(y)
+    for k, x in campos.items():
+        setattr(v, k, x)
+    _confere(p, e, q, v, E)
+
+
+def test_a_linha_desenhada_perto_nao_basta():
+    """Lançada pela face superior, a viga fica toda para baixo da linha: sobram 8 cm entre as faces."""
+    p, e, q, v = _caso(E)
+    v.alinhamento = "Face superior"
+    assert not cp.apoio_do_pilar(e, q) and pn.vigas_de_transicao(e) == set() and "K2-NASCE-VIGA" in _portico(p, e)[2]
+
+
+@pytest.mark.parametrize("x", [13.1, 13.3, 13.7, 14.3, 15.1])
+def test_na_ponta_do_balanco(x):
+    p, e, q, v = _caso()
+    v.pontos, q.x = [(0.0, 0.0), (6.0, 0.0), (12.0, 0.0), (x, 0.0)], x
+    _confere(p, e, q, v, E)
+
+
+def test_do_lado_de_fora_do_vertice_da_viga_poligonal():
+    """O centro não se projeta em nenhum dos dois trechos: o ponto da viga mais perto dele é o vértice, a 0,205 m."""
+    p, e, q, v = _caso(-0.5 - E)
+    v.pontos = [(0.0, 0.0), (3.0, -0.5), (6.0, 0.0), (12.0, 0.0)]
+    _confere(p, e, q, v, E)
 
 
 def _portico(p, e):

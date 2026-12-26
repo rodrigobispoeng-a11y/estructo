@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
@@ -21,12 +21,14 @@ BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
 JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+REFORCO = "Chapa de reforço da alma"                       # MET.25j
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, REFORCO)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV",
-            JOELHO: "JO", CUMEEIRA: "CM"}
+            JOELHO: "JO", CUMEEIRA: "CM", REFORCO: "RA"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
+CORTAM_O_PILAR = (BASE, *DE_EMENDA, *DE_PORTICO)          # mudam até onde vai a chapa de reforço da alma
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
@@ -245,6 +247,13 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+    REFORCO: (                                                              # MET.25j: as duas chapas, uma de cada lado da alma
+        _mm("espessura", "Espessura", None, 3.0, 100.0, ajuda="De cada uma das duas chapas. Vazio: a comercial a partir da alma do pilar."), _ACO,
+        _mm("alem_cima", "Além da viga, em cima", 150.0, 150.0, 3000.0, ajuda="Da mesa da viga à ponta da chapa; a NBR 8800 pede 150 mm. No topo do pilar, a chapa para nele."),
+        _mm("alem_baixo", "Além da viga, embaixo", 150.0, 150.0, 3000.0, ajuda="Com mísula, some a altura dela."),
+        _mm("afastamento", "Distância à alma", None, 5.0, 200.0, ajuda="Vazio: o raio do canto do pilar, para a chapa encostar nas mesas."),
+        Parametro("solda", "Tipo", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, ajuda="Nas duas mesas do pilar, pelo lado de fora da chapa."),
+        _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, se=(("solda", (ps.FILETE,)),), ajuda="Vazio: a que transmite tudo o que a chapa resiste ao cortante.")),
 }
 
 
@@ -432,6 +441,8 @@ def _acumulador(edificio, refeitas=()):
 def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     """A ligação seguinte da mesma ação enxerga o que esta pôs: a viga do outro lado da alma usa os mesmos parafusos e enrijecedores."""
     minhas = set(x.criadas.values())
+    for chave, o in feito.objetos().items():
+        o.id = x.criadas.get(chave, o.id)                    # a ligação vizinha que se solda nela a acha pelo id que fica
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
 
@@ -495,10 +506,17 @@ def ajustar_ligacoes(edificio, dif):
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
+    # MET.25j: a chapa de reforço encurta os enrijecedores do pilar, e a ligação que corta o pilar muda até onde ela vai
+    novas = [e.objeto for e in dif.criados if e.tipo == "LigacaoMetalica"]
+    com_reforco = {x.pecas[0] for x in (*edificio.ligacoes_metalicas, *novas) if x.tipo == REFORCO and x.pecas}
+    mudaram |= {i for x in novas if x.tipo in (REFORCO, *CORTAM_O_PILAR) for i in x.pecas if i in com_reforco}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
+    # a chapa de reforço que já estava muda com o corte desta, que então nasce de novo na face dela
+    do_reforco = [*novas, *(e.depois for e in dif.alterados if e.tipo == "LigacaoMetalica" and e.depois.parametros != e.antes.parametros)]
+    alvo += [x for x in do_reforco if x.tipo in CORTAM_O_PILAR and com_reforco.intersection(x.pecas)]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)
@@ -523,9 +541,24 @@ def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
     pares, edificio_ = [], _acumulador(edificio, alvo)
     with muitas(edificio, len(alvo)):
+        if any(x.tipo == REFORCO for x in alvo):             # ela vai até o corte do pilar, e o enrijecedor das outras nasce na face dela
+            _com_os_cortes(edificio_, [x for x in alvo if x.tipo in CORTAM_O_PILAR])
+            alvo = sorted(alvo, key=lambda x: x.tipo != REFORCO)
         for x in alvo:
             pares.append(_refeita(edificio_, copy.deepcopy(x)))
     return _diferenca(edificio, pares)
+
+
+def _com_os_cortes(edificio_, alvo) -> None:
+    """Põe no edifício os cortes que estas ligações vão fazer, antes de gerá-las de vez."""
+    from estructo.geometria.ligacoes_metalicas import gerar
+    novos = {}
+    for x in alvo:
+        try:
+            novos[x.id] = gerar(edificio_, copy.deepcopy(x)).cortes
+        except LigacaoInvalida:
+            novos[x.id] = []
+    edificio_.ligacoes_metalicas = [replace(x, cortes=novos[x.id]) if x.id in novos else x for x in edificio_.ligacoes_metalicas]
 
 
 def _refeita(edificio_, x: LigacaoMetalica) -> tuple:

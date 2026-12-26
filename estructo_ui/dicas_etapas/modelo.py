@@ -16,8 +16,8 @@ DICAS = {
     "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
     "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
-    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: placa de base, chapa de topo, chapa simples, emendas, nó e "
-                         "enrijecedores. " + CTRL_Z,
+    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: placa de base, chapa de topo, chapa simples, emendas, nó, "
+                         "enrijecedores e reforço da alma do pilar. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,

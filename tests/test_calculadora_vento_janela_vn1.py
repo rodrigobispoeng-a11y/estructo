@@ -49,6 +49,7 @@ def test_so_abre_no_edificio_metalico_com_o_vento_dele(qtbot):
 @pytest.mark.parametrize("tipo", cv.TIPOS)
 def test_todo_tipo_mostra_casos_e_desenha(calc, tipo):
     calc.largura.setValue(12.0)
+    calc.flecha.setValue(2.0)
     escolher(calc.tipo, tipo)
     assert calc.estado.estado == "desatualizado" and calc.croqui.incidencia is None
     assert calc.calcular()

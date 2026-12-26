@@ -161,7 +161,7 @@ def test_vedacao_usa_a_classe_a():
 
 @pytest.mark.parametrize("tipo", cv.TIPOS)
 def test_todo_tipo_calcula(tipo):
-    d = cv.DadosVento(tipo=tipo, largura=12.0)
+    d = cv.DadosVento(tipo=tipo, largura=12.0, flecha=2.0)
     r = cv.calcular(d)
     assert r.incidencias and all(i.forcas and i.velocidade.q > 0 for i in r.incidencias)
 
@@ -196,3 +196,58 @@ def test_telhas_fora_das_bordas():
     assert p["Paredes, fora das bordas, pressão"] == (0.7, -0.3, pytest.approx(0.939, abs=1e-3))
     uma = cv.calcular(cv.DadosVento(tipo=cv.UMA_AGUA, inclinacao=30.0)).locais
     assert max(l.cpe - l.cpi for l in uma if "beirais" in l.nome) <= -0.8
+
+
+# --- VN.3 -------------------------------------------------------------------------------------------------------------
+def test_calha_central_a_mao():
+    # Tabela 9, h/b = 0,5, a/b = 1,5 (meio entre 1 e 2) e sem platibanda: a 90°, (−0,6 − 0,8)/2 = −0,7 e (−0,2 − 0,3)/2 = −0,25;
+    # a 0°, (−0,7 − 0,4)/2 = −0,55 e (−0,1 + 0,2)/2 = +0,05
+    d = cv.DadosVento(tipo=cv.CALHA, comprimento=30.0, largura=20.0, altura=10.0)
+    i = caso(d, "Vento a 90°")
+    assert (ce(i, "Água esquerda"), ce(i, "Água direita")) == (pytest.approx(-0.7), pytest.approx(-0.25))
+    i = caso(d, "Vento a 270°")
+    assert (ce(i, "Água esquerda"), ce(i, "Água direita")) == (pytest.approx(-0.25), pytest.approx(-0.7))
+    assert [z.ce for z in caso(d, "Vento a 0°").zonas if z.face == cv.TELHADO] == [pytest.approx(-0.55), pytest.approx(0.05)]
+    # platibanda de 0,075·h: meio entre as linhas de 0,05 e de 0,1; com a/b = 1: (−0,65; −0,3; −0,7; −0,2)
+    assert vo.calha_central(12.0, 20.0, 20.0, 10.0, 0.75) == pytest.approx((-0.65, -0.3, -0.7, -0.2))
+    assert vo.calha_central(12.0, 20.0, 20.0, 10.0, 1.5) == pytest.approx((-0.7, -0.4, -0.7, -0.3))
+    for errado in (dict(altura=11.0), dict(inclinacao=20.0), dict(platibanda=2.5), dict(comprimento=15.0)):
+        with pytest.raises(ForaDaTabela):
+            cv.calcular(replace(d, **errado))
+
+
+def test_arco_a_mao():
+    # vão de 20 m, flecha de 4 m (1/5), h = 5 m (h/ℓ2 = 0,25): Tabela 15: −0,9 −0,6 −0,8 −0,8 −0,4 −0,2
+    d = cv.DadosVento(tipo=cv.ARCO, largura=20.0, flecha=4.0, altura=5.0, comprimento=40.0)
+    i, volta = caso(d, "Vento a 90°"), caso(d, "Vento a 270°")
+    ces = [z.ce for z in i.zonas if z.face == cv.TELHADO]
+    assert ces == pytest.approx([-0.9, -0.6, -0.8, -0.8, -0.4, -0.2])
+    assert [z.ce for z in volta.zonas if z.face == cv.TELHADO] == pytest.approx(ces[::-1])
+    # raio (10² + 4²)/8 = 14,5 m; meio ângulo asen(10/14,5) = 43,603°; as divisas a 14,534° e 29,069°: y = 10 ± 3,639 e 10 ± 7,045
+    assert vo.raio_do_arco(20.0, 4.0) == pytest.approx(14.5)
+    assert cv.divisas(d) == pytest.approx([0.0, 2.955, 6.361, 10.0, 13.639, 17.045, 20.0], abs=2e-3)
+    # arrancamento com cpi 0: 40·q·[2,955·(0,9 + 0,2) + 3,406·(0,6 + 0,4) + 3,639·(0,8 + 0,8)] = 40·q·12,479
+    assert i.forcas[-1].valor == pytest.approx(499.2 * i.velocidade.q, rel=1e-3)
+    # segmento circular: 14,5²·(0,76101 − sen·cos = 0,49941) = 55,00 m²
+    assert vo.area_do_arco(20.0, 4.0) == pytest.approx(55.0, abs=0.05)
+    # Tabela 16: quartos de 10 m
+    assert [(z.caixa[1], z.ce) for z in caso(d, "Vento a 0°").zonas if z.face == cv.TELHADO] == [(10, -0.8), (20, -0.6), (30, -0.3), (40, -0.2)]
+    with pytest.raises(ForaDaTabela):
+        cv.calcular(replace(d, flecha=5.0))
+
+
+def test_arco_abatido_nunca_fica_abaixo_do_telhado_plano():
+    # flecha de 1/20 do vão, 20 × 40, h = 5: telhado plano da Tabela 7 ao longo: −0,8 até 10 m, −0,4 até 20 m e −0,2; o arco manda em −0,6 e −0,3
+    faixas = vo.arco_longitudinal(20.0, 1.0, 40.0, 5.0)
+    assert faixas == ((10.0, -0.8), (20.0, -0.6), (30.0, -0.3), (40.0, -0.2))
+    r = cv.calcular(cv.DadosVento(tipo=cv.ARCO, largura=20.0, flecha=1.0, altura=5.0))
+    assert any("1/10" in a for a in r.avisos) and min(l.cpe for l in r.locais if l.nome.startswith("Telhado")) == -2.0
+
+
+def test_arco_abatido_mais_curto_que_o_vao_e_semicirculo():
+    # vão 20, comprimento 12, h = 8: h/b = 0,667 na Tabela 7, com −0,6 a sotavento no telhado plano
+    d = cv.DadosVento(tipo=cv.ARCO, largura=20.0, comprimento=12.0, altura=8.0, flecha=1.0)
+    assert [z.ce for z in caso(d, "Vento a 90°").zonas if z.face == cv.TELHADO][3:] == pytest.approx([-0.6] * 3)
+    # flecha de meio vão, em que o arredondamento passava de seno 1: área de meio círculo
+    assert vo.divisas_do_arco(12.9, 6.45)[3] == pytest.approx((6.45, 6.45))
+    assert vo.area_do_arco(12.9, 6.45) == pytest.approx(3.14159265 * 6.45 ** 2 / 2, rel=1e-6)

@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPen, QPolygonF
 
 from estructo.cargas import calculadora_vento as cv
+from estructo.cargas import vento_outras_formas as vo
 from estructo_ui.janelas.croqui_calculadora import Croqui
 
 PRESSAO, SUCCAO = "#C0392B", "#1F6FB2"
@@ -28,6 +29,10 @@ def perfil(d: cv.DadosVento) -> list[tuple[float, float]]:
     h, topo, b = d.altura, d.altura_total, d.largura
     if d.tipo in (cv.DUAS_AGUAS, cv.ISOLADA_DUAS):
         return [(0.0, h), (b / 2, topo), (b, h)]
+    if d.tipo == cv.CALHA:
+        return [(0.0, h), (b / 2, h - b / 2 * d.tg), (b, h)]
+    if d.tipo == cv.ARCO:
+        return [(y, h + z) for y, z in vo.divisas_do_arco(b, d.flecha)]
     if d.tipo == cv.ISOLADA_CALHA:
         return [(0.0, topo), (b / 2, h), (b, topo)]
     if d.tipo == cv.UMA_AGUA:                      # as metades alta e baixa têm coeficientes próprios
@@ -142,6 +147,8 @@ class CroquiVento(Croqui):
                 self._seta(p, fim, base, cor)
             else:
                 self._seta(p, base, fim, cor)
+        if self._rotulos and c0 == c1 and self._rotulos[-1][1] == _c(c0) and self.dados.tipo == cv.ARCO and fora[1] != 0.0:
+            return                                             # partes vizinhas do arco com o mesmo valor
         if c0 == c1:
             _b, fim, _x = ponta(0.5)
             self._rotulos.append((fim + QPointF(fora[0] * 20, fora[1] * 13), _c(c0), cor))
@@ -179,7 +186,8 @@ class CroquiVento(Croqui):
         p.setPen(QPen(self.cor("texto_secundario"), 1))
         chao0, chao1 = self.tela(0, 0), self.tela(d.largura_total, 0)
         p.drawLine(chao0 - QPointF(30, 0), chao1 + QPointF(30, 0))
-        contorno = QPolygonF([self.tela(0, 0)] + [self.tela(*q) for q in linha] + [self.tela(d.largura_total, 0)])
+        curva = [(y, d.altura + z) for y, z in vo.divisas_do_arco(d.largura, d.flecha, 48)] if d.tipo == cv.ARCO else linha
+        contorno = QPolygonF([self.tela(0, 0)] + [self.tela(*q) for q in curva] + [self.tela(d.largura_total, 0)])
         if not aberta:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(self.cor("bloco_concreto"))
@@ -193,6 +201,9 @@ class CroquiVento(Croqui):
             p.drawPolyline(QPolygonF([self.tela(*q) for q in linha]))
         else:
             p.drawPolyline(contorno)
+            if d.tipo == cv.CALHA and d.platibanda > 0:
+                for x in (0.0, d.largura):
+                    p.drawLine(self.tela(x, d.altura), self.tela(x, d.altura_total))
         self._rotulos: list = []
         coef = self._coeficientes()
         if coef is not None:

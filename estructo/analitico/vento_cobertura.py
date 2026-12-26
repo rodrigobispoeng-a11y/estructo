@@ -205,7 +205,7 @@ class Coeficientes:
     def _faixas_do_arco(self, s: float, meia: float) -> tuple[tuple[float, float, float], ...]:
         c = self.cobertura
         if not self.ao_longo:
-            ces = vc.arco_transversal(c.flecha / c.vao, c.h / c.vao)[::self.sentido]
+            ces = vc.arco_transversal(c.flecha / c.vao, c.h / c.vao, c.h_b)[::self.sentido]
             return ((-math.inf, math.inf, sum(k * ce for k, ce in zip(c.nas_partes(s, meia), ces))),)
         total = c.t1 - c.t0
         faixas = [((k + 1) * total / 4, ce) for k, ce in enumerate(vc.TABELA_16)]
@@ -253,7 +253,7 @@ class Coeficientes:
             return f"ao longo da {'geratriz' if c.forma == vc.EM_ARCO else 'cumeeira'}: " + "; ".join(partes)
         if c.forma == vc.EM_ARCO:
             return ("perpendicular à geratriz, nas seis partes iguais do arco a partir de barlavento: "
-                    + "; ".join(_c(ce) for ce in vc.arco_transversal(c.flecha / c.vao, c.h / c.vao)))
+                    + "; ".join(_c(ce) for ce in vc.arco_transversal(c.flecha / c.vao, c.h / c.vao, c.h_b)))
         lados = [self.faixas(c.s_meio + d)[0][2] for d in ((-1e-6, 1e-6) if self.sentido > 0 else (1e-6, -1e-6))]
         return f"{'a 45° da' if self.a_45 else 'perpendicular à'} cumeeira: {_c(lados[0])} a barlavento e {_c(lados[1])} a sotavento"
 

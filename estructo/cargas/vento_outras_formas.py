@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 
+from estructo.cargas import vento_cobertura as vc
 from estructo.cargas.vento_cobertura import ForaDaTabela
 
 SIMETRICO, SERRA_60, SERRA_VERTICAL = "simétrico", "água menor a 60°", "face vertical"
@@ -24,6 +25,9 @@ TABELA_12 = {False: {10: (0.6, -0.6, -0.5, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2
 # θ → Ce das faixas b1, b2 e b3 com o vento ao longo das cumeeiras
 AO_LONGO = {SIMETRICO: {0: (-0.8, -0.6, -0.2)}, SERRA_60: {0: (-0.8, -0.6, -0.2)},
             SERRA_VERTICAL: {10: (-0.8, -0.6, -0.2), 15: (-0.8, -0.6, -0.2), 30: (-0.9, -0.6, -0.3)}}
+# a/b → platibanda ÷ h → Ce (barlavento, sotavento) no vento perpendicular à calha e (metade de barlavento, a outra) no vento ao longo dela
+TABELA_9 = {1.0: {0.05: (-0.6, -0.2, -0.7, -0.1), 0.1: (-0.7, -0.4, -0.7, -0.3)},
+            2.0: {0.05: (-0.8, -0.3, -0.4, 0.2), 0.1: (-0.8, -0.5, -0.5, 0.2)}}
 CPE_MEDIO_BORDA, CPE_MEDIO_INTERNO = -2.0, -1.5             # hachuras das Tabelas 10 a 12
 CP_VEDACAO_ISOLADA = 2.0                                    # 7.2.6, com os dois sinais
 ATRITO_ISOLADA = 0.5                                        # 7.2.2, como está no texto da edição de 2023 (D-4011)
@@ -94,6 +98,57 @@ def multiplo_longitudinal(tipo: str, theta: float, h: float) -> tuple[tuple[floa
 def atrito_serra_vertical(theta: float, volta: bool) -> float:
     """Ct sobre a planta inteira do telhado de face vertical, vento perpendicular às cumeeiras (Tabela 12, nota 2)."""
     return 0.001 * theta + 0.02 if volta else 0.1
+
+
+# --- duas águas com calha central e arco -----------------------------------------------------------------------------
+def calha_central(theta: float, a: float, b: float, h: float, platibanda: float) -> tuple[float, float, float, float]:
+    """Ce da Tabela 9: vento perpendicular à calha (água de barlavento, de sotavento); vento ao longo dela (metade de barlavento, a outra)."""
+    _faixa(theta, 10, 15)
+    if a < b - 1e-9:
+        raise ForaDaTabela("calha na menor dimensão da planta; a Tabela 9 tem a calha na maior")
+    if h > 0.5 * b + 1e-9:
+        raise ForaDaTabela("altura maior que a metade do vão; a Tabela 9 só tem h/b = 0,5")
+    if platibanda > 0.2 * h + 1e-9:
+        raise ForaDaTabela("platibanda maior que 1/5 da altura")
+    return _linha({razao: _linha(t, platibanda / h) for razao, t in TABELA_9.items()}, a / b)
+
+
+def bordas_da_calha(platibanda: float, h: float) -> tuple[float, float, float]:
+    """cpe médio (cantos, beirais ao longo da calha, frente e fundos): o mais nocivo dos esquemas da Tabela 9."""
+    return (-1.2, -1.2, -1.2) if platibanda >= 0.2 * h - 1e-9 else (-1.8, -1.5, -1.2)
+
+
+def raio_do_arco(vao: float, flecha: float) -> float:
+    return (vao ** 2 / 4 + flecha ** 2) / (2 * flecha)
+
+
+def divisas_do_arco(vao: float, flecha: float, partes: int = 6) -> list[tuple[float, float]]:
+    """(y, altura acima da nascente) dos pontos que dividem o arco em partes de mesmo comprimento."""
+    r = raio_do_arco(vao, flecha)
+    meio = math.asin(min(1.0, vao / 2 / r))
+    angulos = [meio * (2 * k / partes - 1) for k in range(partes + 1)]
+    return [(vao / 2 + r * math.sin(t), r * math.cos(t) - (r - flecha)) for t in angulos]
+
+
+def area_do_arco(vao: float, flecha: float) -> float:
+    """Entre o arco e a corda."""
+    r = raio_do_arco(vao, flecha)
+    meio = math.asin(min(1.0, vao / 2 / r))
+    return r ** 2 * (meio - math.sin(meio) * math.cos(meio))
+
+
+def abatido(vao: float, flecha: float) -> bool:
+    return flecha / vao < min(vc.TABELA_15) - 1e-6
+
+
+def arco_longitudinal(vao: float, flecha: float, l1: float, h: float) -> tuple[tuple[float, float], ...]:
+    """Tabela 16, em quatro partes iguais; no arco abatido, o pior entre ela e o telhado plano da Tabela 7 (D-3980)."""
+    faixas = [((k + 1) * l1 / 4, ce) for k, ce in enumerate(vc.TABELA_16)]
+    if not abatido(vao, flecha):
+        return tuple(faixas)
+    plano = vc.longitudinal(vc.DUAS_AGUAS, 0.0, l1, vao, h, h / min(l1, vao))
+    fins = sorted({min(x, l1) for x, _ce in (*faixas, *plano)})
+    return tuple((x, min(next(ce for ate, ce in f if x <= ate + 1e-9) for f in (faixas, plano))) for x in fins)
 
 
 # --- coberturas isoladas ---------------------------------------------------------------------------------------------

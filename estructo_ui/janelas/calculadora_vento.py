@@ -152,6 +152,8 @@ class CalculadoraVento(QWidget):
         self.tramos.setValue(d.tramos)
         self.altura = campo_numero(0.5, 300.0, d.altura, 2, "m")
         self.inclinacao = campo_numero(0.0, 60.0, d.inclinacao, 1, "°")
+        self.flecha = campo_numero(0.1, 100.0, d.flecha, 2, "m")
+        self.platibanda = campo_numero(0.0, 20.0, d.platibanda, 2, "m")
         self.inclinacao_pct = QLabel()
         self.inclinacao_pct.setObjectName("textoSecundario")
         self.entre_porticos = campo_numero(0.5, 50.0, d.entre_porticos, 2, "m")
@@ -192,7 +194,8 @@ class CalculadoraVento(QWidget):
         self.secoes = {
             "Edificação": secao_formulario("Edificação", "⌂", (
                 ("Nome", self.nome), ("Tipo", self.tipo), ("Comprimento", self.comprimento), ("Vão", self.largura), ("Tramos", self.tramos),
-                ("Altura até o beiral", self.altura), ("Inclinação", self.inclinacao), (None, self.inclinacao_pct),
+                ("Altura até o beiral", self.altura), ("Inclinação", self.inclinacao), ("Flecha", self.flecha), ("Platibanda", self.platibanda),
+                (None, self.inclinacao_pct),
                 ("Entre pórticos", self.entre_porticos), ("Superfície", self.ct), ("Afastamento do solo", self.afastamento), (None, self.placas))),
             "Vento": secao_formulario("Vento", "≋", (
                 ("V0", self.v0), (None, self.mapa_bt), ("Terreno", self.categoria), ("Classe", self.classe), ("Uso, S3", self.grupo_s3), ("S3", self.s3),
@@ -318,7 +321,8 @@ class CalculadoraVento(QWidget):
         fechada = tipo in cv.FECHADAS
         relevo = self.relevo.currentData() in (cv.TALUDE, cv.MORRO)
         ab = self.aberturas.currentData()
-        for campo, visivel in ((self.largura, not muro), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not muro), (self.inclinacao_pct, not muro),
+        for campo, visivel in ((self.largura, not muro), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not muro and tipo != cv.ARCO),
+                               (self.flecha, tipo == cv.ARCO), (self.platibanda, tipo == cv.CALHA), (self.inclinacao_pct, not muro),
                                (self.entre_porticos, not muro), (self.ct, fechada), (self.afastamento, muro), (self.placas, muro),
                                (self.reduz_vedacao, not muro), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
                                (self.face, ab == cv.DOMINANTE), (self.posicao, ab == cv.DOMINANTE), (self.proporcao, ab == cv.DOMINANTE),
@@ -334,7 +338,9 @@ class CalculadoraVento(QWidget):
             self.s3.setValue(cv.S3_GRUPOS[grupo])
             self.s3.blockSignals(False)
         d = self.dados()
-        self.inclinacao_pct.setText(f"{un.formatar_numero(100 * d.tg, 1)} % · topo a {un.formatar_numero(d.altura_total, 2)} m do terreno")
+        forma = (f"raio de {un.formatar_numero(vo.raio_do_arco(d.largura, d.flecha), 2)} m" if d.tipo == cv.ARCO else
+                 f"{un.formatar_numero(100 * d.tg, 1)} %")
+        self.inclinacao_pct.setText(f"{forma} · topo a {un.formatar_numero(d.altura_total, 2)} m do terreno")
         self.croqui.definir(d)
         marcar_desatualizado(self.estado)
 
@@ -346,7 +352,8 @@ class CalculadoraVento(QWidget):
     def dados(self) -> cv.DadosVento:
         return cv.DadosVento(
             nome=self.nome.text().strip() or "Vento", tipo=self.tipo.currentData(), comprimento=self.comprimento.value(), largura=self.largura.value(),
-            altura=self.altura.value(), inclinacao=self.inclinacao.value(), tramos=self.tramos.value(), entre_porticos=self.entre_porticos.value(),
+            altura=self.altura.value(), inclinacao=self.inclinacao.value(), flecha=self.flecha.value(),
+            platibanda=self.platibanda.value(), tramos=self.tramos.value(), entre_porticos=self.entre_porticos.value(),
             afastamento=self.afastamento.value(), placas_nas_pontas=self.placas.isChecked(), v0=self.v0.value(), relevo=self.relevo.currentData(),
             encosta_graus=self.encosta.value(), desnivel=self.desnivel.value(), distancia_topo=self.distancia_topo.value(),
             categoria=self.categoria.currentData(), classe=self.classe.currentData(), s3=self.s3.value(), reduz_vedacao=self.reduz_vedacao.isChecked(),

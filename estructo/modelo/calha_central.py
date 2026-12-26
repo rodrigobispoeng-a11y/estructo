@@ -164,7 +164,6 @@ class CalhaCentral(Calha):
         return saida
 
     def nota(self) -> str:
-        from estructo.unidades import formatar_numero as num
         return (super().nota().replace("Calha com", "Calha entre águas com", 1)
                 + " Suportes com um parafuso em cada terça, o de um lado em furo oblongo na horizontal."
                 + " A água que transborda desta calha cai dentro do prédio: usar a chuva de 25 anos de retorno e prever ladrão nas duas pontas.")

@@ -182,6 +182,9 @@ class _Pecas:
         self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
         self.macro_do_banzo = {i: set(c.barras.values()) for c in edificio.conjuntos_metalicos for i in c.barras.values() if i in self.banzos_de_pilar}
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
+        self._a_mais_nas_tercas = defaultdict(tuple)              # AS.9d: junto de um vão da cobertura
+        for a in aberturas_cobertura.cargas_nas_tercas(edificio):
+            self._a_mais_nas_tercas[a.apoio.id] += ((a.x0, a.x1, a.variavel),) if a.variavel else ()
         self.emendadas: list[str] = []
         self._soltas: dict[tuple, list] = defaultdict(list)       # AS.9n: (nó, tipo) → as peças que se encontram sem apoio de lado
         self.contidas: list[tv.Contida] = []                      # os pontos travados que contam na flambagem (D-3360)
@@ -341,7 +344,7 @@ class _Pecas:
         apoios = tuple(x for x, no in zip(p.x, nos) if self.raiz(no) in self.apoiados or self._apoio_da_terca(no, e.id, atravessada=self.direcao(bs[0])))
         travados = tuple(p.x[k] for k, b in enumerate(bs[1:], 1) if p.x[k] not in apoios and self._trava_a_terca(b, e.id))
         _x, largura, altura = self.eixos[bs[0].id]
-        p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel)
+        p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel, self._a_mais_nas_tercas.get(e.id, ()))
         cortes = sorted({*p.continua.cortes, *travados})
         p.trechos = list(zip(cortes, cortes[1:]))
         self._contida(p, largura, sorted({0.0, p.L, *apoios, *travados}), [(x, no, self._como(p, no)) for x, no in zip(p.x, nos) if x in travados])

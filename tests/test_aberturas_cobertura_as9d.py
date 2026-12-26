@@ -9,6 +9,7 @@ from collections import defaultdict
 import numpy as np
 import pytest
 
+from estructo.aco import terca_do_edificio as te
 from estructo.aco import verificacao_edificio as ve
 from estructo.analitico import vento_cobertura as vcb
 from estructo.analitico import vento_paredes as vpa
@@ -209,6 +210,17 @@ def test_a_carga_a_mais_chega_ao_portico_e_ao_somatorio():
     antes = assinaturas(e)
     next(x for x in e.conjuntos_metalicos if x.tipo == cj.ABRIR).parametros["peso"] = 0.5
     assert assinaturas(e) != antes
+
+
+def test_alternancia_de_vaos_tira_tambem_a_carga_do_trecho():
+    """Dois vãos de 5 m, 1 kN/m só de 1,5 a 3,5 m do primeiro. Carga P em a, num dos vãos: M no apoio do meio = −P·a·(L² − a²)/(4·L²); no trecho, −∫x·(25 − x²)dx/100 = −0,8875 kN·m.
+    Tirada a carga, o apoio ganha isso de volta."""
+    c = te.Continua(10.0, (0.0, 5.0, 10.0), (), (), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), 0.0, ((1.5, 3.5, 1.0),))
+    x = np.array([0.0, 5.0, 5.0, 10.0])
+    achados = te.acrescimos(c, c.linha(), x)
+    assert achados["Q(pares)"].mx[1] == pytest.approx(0.8875, rel=1e-3) and achados["Q(ímpares)"].mx[1] == pytest.approx(0.0, abs=1e-9)
+    # no balanço de 2 m com 1 kN/m na metade de fora: 1 × 1,5 = q·2²/2
+    assert te.Continua(12.0, (0.0, 5.0, 10.0), (), (), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), 0.0, ((11.0, 12.0, 1.0),)).dos_trechos() == pytest.approx({2: 0.75})
 
 
 def test_a_carga_posta_a_mao_fica():

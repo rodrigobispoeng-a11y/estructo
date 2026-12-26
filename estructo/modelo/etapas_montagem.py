@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import math
 import uuid
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 
 from estructo.modelo.niveis import repeticoes
 
@@ -117,13 +117,16 @@ def validar(edificio) -> list[tuple[str, str]]:
     anterior = None
     for k, e in enumerate(dados.etapas):
         for r, nome in por_id.items():
+            if any(type(d.get(r, NENHUM)) is not int for d in (e.montada, e.solidarizada)):
+                erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: piso que não é um número inteiro."))
+                continue
             m, s = e.montada_ate(r), e.solidarizada_ate(r)
             if not NENHUM <= m <= ultimo or not NENHUM <= s <= ultimo:
                 erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: piso fora do edifício."))
             elif s > m:
                 erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: solidarizada até {nome_do_piso(edificio, s)}, acima do que está montado "
                               f"({nome_do_piso(edificio, m)})."))
-            if anterior is not None and (m < anterior.montada_ate(r) or s < anterior.solidarizada_ate(r)):
+            if anterior is not None and all(type(d.get(r, NENHUM)) is int for d in (anterior.montada, anterior.solidarizada)) and (m < anterior.montada_ate(r) or s < anterior.solidarizada_ate(r)):
                 erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: a etapa volta atrás do que a {anterior.nome} já tinha."))
         for campo, texto in FRACOES.items():
             v = getattr(e, campo)
@@ -158,29 +161,56 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
 
 
 def _sem_apoio(edificio, criterios) -> list[tuple[str, str]]:
-    """PRE-25: a viga montada numa etapa em que o pilar ou a viga que a recebe ainda não está."""
-    from estructo.modelo import ligacoes_pre_moldadas as lig
-    from estructo.vigas.entrada import PILAR
-    dados = edificio.pre_moldado
-    numero = {(p.pavimento_id, p.indice): p.numero for p in pisos(edificio)}
-    pilares = {q.nome: q for q in edificio.pilares}
+    """PRE-25: a peça montada numa etapa em que o que a recebe ainda não está: a viga no pilar ou em outra viga, a laje nas vigas do contorno
+    e o pilar que nasce em viga ou laje."""
+    dados, ultimo = edificio.pre_moldado, len(pisos(edificio)) - 1
     achadas: dict[tuple[str, str], list[str]] = {}
-    def de(x):
-        return regiao_de(edificio, x)
+
+    def ate(etapa, x) -> int:
+        r = regiao_de(edificio, x)
+        return etapa.montada_ate(r) if r else ultimo
+    primeiro = {}
+    for p in pisos(edificio):
+        primeiro.setdefault(p.pavimento_id, p.numero)
     for pav in edificio.pavimentos:
-        vigas = {v.nome: v for v in pav.vigas}
-        for x in lig.pecas_apoiadas(edificio, pav.id, 1, criterios) if len(dados.regioes) > 1 else ():
-            for apoio in (p.apoio for p in (x.p, x.q) if p.apoio is not None):
-                recebe = (pilares if apoio.tipo == PILAR else vigas).get(apoio.nome)
-                if recebe is None or de(recebe) in ("", de(x.viga)):
-                    continue
-                for e in dados.etapas:
-                    ate = min(e.montada_ate(de(x.viga)) if de(x.viga) else len(numero) - 1, numero[pav.id, 1] + repeticoes(pav) - 1)
-                    if ate >= numero[pav.id, 1] and e.montada_ate(de(recebe)) < ate:
-                        nomes = achadas.setdefault((e.nome, apoio.nome), [])
-                        if x.viga.nome not in nomes:
-                            nomes.append(x.viga.nome)
+        k0 = primeiro[pav.id]
+        for x, recebe in _recebem(edificio, pav, criterios):
+            for e in dados.etapas:
+                # o pilar que nasce na planta existe quando o primeiro lance dele está montado
+                de_pe = ate(e, x) > k0 if x in edificio.pilares else ate(e, x) >= k0
+                alto = k0 if x in edificio.pilares else min(ate(e, x), k0 + repeticoes(pav) - 1)
+                if de_pe and ate(e, recebe) < alto:
+                    nomes = achadas.setdefault((e.nome, recebe.nome), [])
+                    if x.nome not in nomes:
+                        nomes.append(x.nome)
     return [(SEM_APOIO, f"{etapa}: {apoio} ainda não está montado e recebe {_alguns(sorted(nomes))}.") for (etapa, apoio), nomes in achadas.items()]
+
+
+def _recebem(edificio, pav, criterios):
+    """(peça, o que a recebe) da planta, só com regiões diferentes: na mesma região as duas sobem juntas."""
+    from estructo.modelo import consistencia_planta as cp
+    from estructo.modelo import ligacoes_pre_moldadas as lig
+    from estructo.vigas.entrada import PILAR, ErroEntradaViga, entrada_da_viga
+    if len({regiao_de(edificio, x) for x, _t, p in elementos(edificio) if p is None or p is pav}) < 2:
+        return
+    pilares, vigas, por_id = {q.nome: q for q in edificio.pilares}, {v.nome: v for v in pav.vigas}, {v.id: v for v in pav.vigas}
+    pares = []
+    for x in lig.pecas_apoiadas(edificio, pav.id, 1, criterios):
+        pares += [(x.viga, (pilares if a.tipo == PILAR else vigas).get(a.nome)) for a in (p.apoio for p in (x.p, x.q)) if a is not None]
+    for v in pav.vigas:
+        if v.moldada_no_local:
+            try:
+                apoios = entrada_da_viga(edificio, pav.id, v.id).apoios
+            except (ErroEntradaViga, ZeroDivisionError):                 # a consistência da planta já acusa
+                continue
+            pares += [(v, pilares.get(a.nome)) for a in apoios if a.tipo == PILAR]
+    pares += [(x, por_id.get(i)) for x in pav.lajes for i in x.vigas_contorno]
+    for q in edificio.pilares:
+        if q.nasce_pavimento_id == pav.id and q.nasce_em in ("Viga", "Laje"):
+            pares += [(q, x) for x in cp.base_do_pilar(edificio, q, pav)]
+    for x, recebe in pares:
+        if recebe is not None and regiao_de(edificio, recebe) not in ("", regiao_de(edificio, x)):
+            yield x, recebe
 
 
 # --- o edifício da etapa -----------------------------------------------------------------------------------------------------------------
@@ -213,81 +243,142 @@ def _grupos(pav, primeiro: int, etapa: EtapaMontagem, regioes) -> list[tuple[int
     return grupos
 
 
-def _excecoes(elemento, pav_id: str, novo_id: str, a: int, b: int) -> dict:
+def _excecoes(excecoes, pav_id: str, novo_id: str, a: int, b: int) -> dict:
     """As exceções do pavimento-tipo que valem nas repetições `a` a `b`, renumeradas na planta nova."""
     from estructo.modelo.pavimento_tipo import chave
-    return {chave(novo_id, k - a + 1): valores for k in range(a, b + 1) if (valores := (elemento.excecoes or {}).get(chave(pav_id, k)))}
+    return {chave(novo_id, k - a + 1): valores for k in range(a, b + 1) if (valores := (excecoes or {}).get(chave(pav_id, k)))}
 
 
-LIGADOS = ("vigas", "lajes", "aberturas", "furos_viga", "consolos", "bordos")
+SO_DESENHO = ("desenhos", "cortes")
+FUNDACOES = ("blocos", "sapatas", "tubuloes")
 
 
-def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: dict[str, str], regiao):
-    """A planta com as repetições `a` a `b`, sem o que não está montado no piso `numero` (o da repetição `a`)."""
+def _trocar_ids(valor, mapa: dict[str, str]):
+    """Os ids de `mapa` trocados em todos os campos do objeto, em profundidade. O objeto muda; textos e tuplas voltam novos."""
+    if isinstance(valor, str):
+        return mapa.get(valor, valor)
+    if isinstance(valor, list):
+        valor[:] = [_trocar_ids(x, mapa) for x in valor]
+    elif isinstance(valor, tuple):
+        return tuple(_trocar_ids(x, mapa) for x in valor) if any(not isinstance(x, (int, float)) for x in valor) else valor
+    elif isinstance(valor, dict):
+        for k in list(valor):
+            v = _trocar_ids(valor.pop(k), mapa)
+            valor[mapa.get(k, k) if isinstance(k, str) else k] = v
+    elif is_dataclass(valor):
+        if valor.__dataclass_params__.frozen:
+            return replace(valor, **{f.name: _trocar_ids(getattr(valor, f.name), mapa) for f in fields(valor) if f.init})
+        for f in fields(valor):
+            setattr(valor, f.name, _trocar_ids(getattr(valor, f.name), mapa))
+    return valor
+
+
+def _soltar(viga, pav_id: str, repeticoes_: int) -> None:
+    """A viga ainda não solidarizada, articulada em todas as cargas. A que se liga já na montagem e a moldada no local ficam como estão, em
+    cada repetição."""
     from estructo.modelo.elementos import NA_MONTAGEM, SOLTA
+    from estructo.modelo.pavimento_tipo import chave
+    def ligada(valores) -> bool:
+        return valores.get("capa_ligacao", viga.capa_ligacao) == NA_MONTAGEM or bool(valores.get("moldada_no_local", viga.moldada_no_local))
+    todas = {chave(pav_id, k): dict((viga.excecoes or {}).get(chave(pav_id, k), {})) for k in range(1, repeticoes_ + 1)}
+    base = viga.capa_ligacao if ligada({}) else SOLTA
+    for valores in todas.values():
+        certa = valores.get("capa_ligacao", viga.capa_ligacao) if ligada(valores) else SOLTA
+        valores.pop("capa_ligacao", None)
+        if certa != base:
+            valores["capa_ligacao"] = certa
+    viga.capa_ligacao, viga.excecoes = base, {k: v for k, v in todas.items() if v}
+
+
+def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: dict[str, str], regiao, de_pe):
+    """A planta com as repetições `a` a `b`, sem o que não está montado no piso `numero` (o da repetição `a`). `de_pe(id do pilar)`: o
+    último piso a que o pilar chega na etapa."""
     nova = copy.copy(pav)
+    for lista in SO_DESENHO:
+        setattr(nova, lista, [])
+    nova = copy.deepcopy(nova)
     nova.repeticoes, nova.cota = b - a + 1, pav.cota + (a - 1) * pav.pe_direito
     nova.id = pav.id if a == 1 else f"{pav.id}@{a}"
     if a > 1:
         nova.nome = f"{pav.nome} ({a} em diante)"
-    for lista in LIGADOS:
-        setattr(nova, lista, [copy.copy(x) for x in getattr(pav, lista)])
-    fica = {x.id for x in (*nova.vigas, *nova.lajes) if not regiao(x) or numero <= etapa.montada_ate(regiao(x))}
-    todos = {x.id for x in (*nova.vigas, *nova.lajes)}
-    nova.vigas = [x for x in nova.vigas if x.id in fica]
-    nova.lajes = [x for x in nova.lajes if x.id in fica]
-    nova.aberturas = [x for x in nova.aberturas if x.laje_id not in todos or x.laje_id in fica]
-    nova.furos_viga = [x for x in nova.furos_viga if x.viga_id in fica]
-    nova.consolos = [x for x in nova.consolos if x.hospedeiro_id not in todos or x.hospedeiro_id in fica]
-    novos = {x.id: x.id if a == 1 else f"{x.id}@{a}" for lista in LIGADOS for x in getattr(nova, lista)}
-    elementos_.update({n: v for v, n in novos.items() if n != v})
-    for lista in LIGADOS:
-        for x in getattr(nova, lista):
-            x.id = novos[x.id]
-            if isinstance(getattr(x, "excecoes", None), dict) and x.excecoes:
-                x.excecoes = _excecoes(x, pav.id, nova.id, a, b)
-    for v in nova.vigas:
-        v.apoios = [novos.get(i, i) for i in v.apoios if i not in todos or i in fica]
-        if regiao(v) and numero > etapa.solidarizada_ate(regiao(v)) and v.capa_ligacao != NA_MONTAGEM and not v.moldada_no_local:
-            v.capa_ligacao = SOLTA
-            v.excecoes = {k: {c: x for c, x in e.items() if c != "capa_ligacao"} for k, e in (v.excecoes or {}).items()}
+
+    def saiu(ident: str) -> bool:
+        return ident in fora or de_pe(ident) < numero
+    fora = {x.id for x in (*nova.vigas, *nova.lajes) if regiao(x) and numero > etapa.montada_ate(regiao(x))}
+    nova.vigas = [x for x in nova.vigas if x.id not in fora]
+    nova.lajes = [x for x in nova.lajes if x.id not in fora]
+    nova.aberturas = [x for x in nova.aberturas if x.laje_id not in fora]
+    nova.furos_viga = [x for x in nova.furos_viga if x.viga_id not in fora]
+    nova.consolos = [x for x in nova.consolos if not saiu(x.hospedeiro_id)]
+    nova.impactos_pilar = [x for x in nova.impactos_pilar if not saiu(x.pilar_id)]
+    nova.escadas = [x for x in nova.escadas if not any(saiu(y.elemento_id) for y in x.apoios)]
+    for lista in FUNDACOES:
+        todas = getattr(nova, lista)
+        ficam = [x for x in todas if not x.pilares or any(de_pe(i) > NENHUM for i in x.pilares)]
+        fora |= {x.id for x in todas} - {x.id for x in ficam}
+        for x in ficam:
+            x.pilares = [i for i in x.pilares if de_pe(i) > NENHUM]
+        setattr(nova, lista, ficam)
+    nova.vigas_alavanca = [x for x in nova.vigas_alavanca if x.sapata_divisa not in fora and x.equilibrio not in fora]
+    for x in nova.vigas:
+        x.apoios = [i for i in x.apoios if not saiu(i)]
     for x in nova.lajes:
-        x.vigas_contorno = [novos.get(i, i) for i in x.vigas_contorno if i not in todos or i in fica]
-    for lista, campo in (("aberturas", "laje_id"), ("furos_viga", "viga_id"), ("consolos", "hospedeiro_id")):
-        for x in getattr(nova, lista):
-            setattr(x, campo, novos.get(getattr(x, campo), getattr(x, campo)))
+        x.vigas_contorno = [i for i in x.vigas_contorno if i not in fora]
+    objetos = [x for f in fields(nova) if isinstance(getattr(nova, f.name), list) for x in getattr(nova, f.name) if is_dataclass(x)]
+    for x in objetos:
+        if isinstance(getattr(x, "excecoes", None), dict) and x.excecoes:
+            x.excecoes = _excecoes(x.excecoes, pav.id, nova.id, a, b)
+    if a > 1:
+        novos = {x.id: f"{x.id}@{a}" for x in objetos if getattr(x, "id", "")}
+        elementos_.update({n: v for v, n in novos.items()})
+        for x in objetos:
+            _trocar_ids(x, novos | {pav.id: nova.id})
+    for v in nova.vigas:
+        if regiao(v) and numero > etapa.solidarizada_ate(regiao(v)):
+            _soltar(v, nova.id, nova.repeticoes)
     return nova
 
 
 def do_edificio(projeto, edificio, etapa: EtapaMontagem) -> EdificioDaEtapa:
     """O edifício como está na etapa, deduzido do modelo: sem o que não foi montado e com as vigas acima do piso solidarizado
-    articuladas em todas as cargas. O modelo não muda; os objetos sem alteração são os mesmos dele."""
+    articuladas em todas as cargas. O modelo não muda. As escadas entram com os elementos em que se apoiam, e as fundações, com os pilares
+    delas."""
     regioes = [r.id for r in edificio.pre_moldado.regioes]
     def regiao(x):
         return x.regiao if x.regiao in regioes else ""
     novo = copy.copy(edificio)
     novo.id, novo.nome = f"{edificio.id}@{etapa.id}", f"{edificio.nome} - {etapa.nome}"
-    novo.documentos, novo.folhas, novo.vistas_folha = [], [], []
+    novo.documentos, novo.folhas, novo.vistas_folha, novo.cortes, novo.cotagens = [], [], [], [], []
     novo.pre_moldado = replace(edificio.pre_moldado, etapas=[])
-    novo.pavimentos, origem, trocados, pisos_da_planta, numero = [], {}, {}, {}, 0
-    dos_antigos: dict[str, list] = {}                                   # id do pavimento no modelo → plantas da etapa
-    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        for a, b in _grupos(pav, numero, etapa, regioes):
-            nova = _planta(pav, a, b, etapa, numero + a - 1, trocados, regiao)
+    ordem, numeros, numero = sorted(edificio.pavimentos, key=lambda p: p.cota), {}, 0
+    for pav in ordem:
+        numeros[pav.id] = (numero, numero + repeticoes(pav) - 1)
+        numero += repeticoes(pav)
+    chegam = {p.id: _ultimo_piso(p, regiao(p), etapa, numeros) for p in edificio.pilares}
+
+    def de_pe(ident: str) -> int:
+        return chegam.get(ident, numero)                                 # o que não é pilar do modelo não sai
+    novo.pavimentos, origem, trocados, pisos_da_planta = [], {}, {}, {}
+    dos_antigos: dict[str, list] = {}                                    # id do pavimento no modelo → plantas da etapa
+    for pav in ordem:
+        k0 = numeros[pav.id][0]
+        for a, b in _grupos(pav, k0, etapa, regioes):
+            nova = _planta(pav, a, b, etapa, k0 + a - 1, trocados, regiao, de_pe)
             novo.pavimentos.append(nova)
             origem[nova.id] = (pav.id, a)
-            pisos_da_planta[nova.id] = (numero + a - 1, numero + b - 1)
+            pisos_da_planta[nova.id] = (k0 + a - 1, k0 + b - 1)
             dos_antigos.setdefault(pav.id, []).append((nova, a, b))
-        numero += repeticoes(pav)
-    novo.pilares = [q for p in edificio.pilares if (q := _pilar(novo, p, regiao(p), etapa, dos_antigos, pisos_da_planta)) is not None]
-    vivos = {p.id for p in edificio.pilares} - {q.id for q in novo.pilares}
-    for pav in novo.pavimentos:
-        pav.consolos = [c for c in pav.consolos if c.hospedeiro_id not in vivos]
+    novo.pilares = []
+    for p in edificio.pilares:
+        if chegam[p.id] > NENHUM:
+            novo.pilares += _pilar(novo, edificio, p, chegam[p.id], dos_antigos, pisos_da_planta, trocados)
     # os pisos de cima sem nada montado saem
-    topo = max((pisos_da_planta[q.morre_pavimento_id][1] for q in novo.pilares), default=0)
+    topo = max((min(chegam[q.id], numero - 1) for q in edificio.pilares), default=0)
     while len(novo.pavimentos) > 1 and pisos_da_planta[(alto := novo.pavimentos[-1]).id][0] > topo and not alto.vigas and not alto.lajes:
         novo.pavimentos.pop()
         origem.pop(alto.id)
+    if len(novo.pavimentos) < sum(len(x) for x in dos_antigos.values()):
+        _sem_aco_acima(novo)
     criterios = []
     for c in projeto.criterios:
         if c.escopo == "edifício":
@@ -303,37 +394,62 @@ def do_edificio(projeto, edificio, etapa: EtapaMontagem) -> EdificioDaEtapa:
     return EdificioDaEtapa(da_etapa, novo, etapa, origem, trocados)
 
 
-def _pilar(novo, pilar, regiao, etapa, dos_antigos, pisos_da_planta):
-    """O pilar até o último piso montado da região dele; None se ainda não saiu da base."""
+def _sem_aco_acima(novo) -> None:
+    """As barras de aço que passam do último piso da etapa ainda não estão montadas."""
+    topo = novo.instancias()[-1].cota
+    ficam = [x for x in novo.barras_metalicas if max(x.inicio[2], x.fim[2]) <= topo + TOL]
+    if len(ficam) < len(novo.barras_metalicas):
+        ids = {x.id for x in ficam}
+        novo.barras_metalicas = ficam
+        novo.conjuntos_metalicos = [c for c in novo.conjuntos_metalicos if ids.issuperset((*c.base, *c.barras.values()))]
+
+
+def _ultimo_piso(pilar, regiao: str, etapa: EtapaMontagem, numeros) -> int:
+    """O número do piso a que o pilar chega na etapa; NENHUM se ele ainda não saiu da base."""
+    nasce, morre = numeros.get(pilar.nasce_pavimento_id), numeros.get(pilar.morre_pavimento_id)
+    if nasce is None or morre is None:
+        return max((b for _a, b in numeros.values()), default=0)         # nasce ou morre inválido: a validação do modelo acusa
+    ate = min(etapa.montada_ate(regiao), morre[1]) if regiao else morre[1]
+    return ate if ate > nasce[0] or (pilar.apoio_na_planta and ate == nasce[0]) else NENHUM
+
+
+def _pilar(novo, edificio, pilar, ate: int, dos_antigos, pisos_da_planta, trocados) -> list:
+    """O pilar da etapa, até o piso `ate`. O apoio na planta, que não tem lance, fica um em cada planta do pavimento dele."""
+    from estructo.modelo import pilar_inclinado
     from estructo.modelo.elementos import sincronizar_lances
     nasce, morre = dos_antigos.get(pilar.nasce_pavimento_id), dos_antigos.get(pilar.morre_pavimento_id)
     if not nasce or not morre:
-        return pilar                                                     # nasce ou morre inválido: a validação do modelo acusa
-    base, topo = nasce[0][0].id, morre[-1][0].id
-    ate = etapa.montada_ate(regiao) if regiao else pisos_da_planta[topo][1]
-    if ate < pisos_da_planta[topo][1]:
-        inteiras = [p.id for p in novo.pavimentos if pisos_da_planta[p.id][1] <= ate]
-        if not inteiras or pisos_da_planta[inteiras[-1]][1] <= pisos_da_planta[base][0]:
-            return None
-        topo = inteiras[-1]
+        return [pilar]
+    if pilar.apoio_na_planta:
+        saida = []
+        for p, a, b in nasce:
+            if pisos_da_planta[p.id][0] <= ate:
+                q = copy.copy(pilar)
+                q.id = pilar.id if a == 1 else f"{pilar.id}@{a}"
+                if a > 1:
+                    trocados[q.id] = pilar.id
+                q.nasce_pavimento_id = q.morre_pavimento_id = p.id
+                q.excecoes = _excecoes(pilar.excecoes, pilar.nasce_pavimento_id, p.id, a, b)
+                saida.append(q)
+        return saida
+    base = nasce[0][0].id
+    topo = next(p for p in novo.pavimentos if pisos_da_planta[p.id][0] <= ate <= pisos_da_planta[p.id][1])
     q = copy.copy(pilar)
-    if topo != morre[-1][0].id and q.desnivel_topo:
+    cortado = topo.id != morre[-1][0].id
+    if cortado and q.desnivel_topo:
         q.desnivel_topo = 0.0
-    q.nasce_pavimento_id, q.morre_pavimento_id = base, topo
+    q.nasce_pavimento_id, q.morre_pavimento_id = base, topo.id
     q.lances = [replace(lc, pavimento_id=p.id) for lc in pilar.lances for p, _a, _b in dos_antigos.get(lc.pavimento_id, ())]
-    q.excecoes = {k: v for pav_id, plantas in dos_antigos.items() for p, a, b in plantas for k, v in _excecoes(pilar, pav_id, p.id, a, b).items()}
-    if topo != morre[-1][0].id and q.inclinado:
-        return _inclinado(novo, pilar, q)
+    q.excecoes = {k: v for pav_id, plantas in dos_antigos.items() for p, a, b in plantas for k, v in _excecoes(pilar.excecoes, pav_id, p.id, a, b).items()}
+    if pilar_inclinado.eh_inclinado(pilar):
+        # o eixo é o do pilar inteiro: o topo de cada planta da etapa no ponto em que ele passa por ela
+        def em(planta) -> tuple[float, float]:
+            return pilar_inclinado.deslocamento_em(edificio, pilar, planta.cota + (planta.repeticoes - 1) * planta.pe_direito)
+        if cortado:
+            q.topo_dx, q.topo_dy = em(topo)
+        if pilar.eixo_por_lance:
+            por_id = {p.id: p for p in novo.pavimentos}
+            for lc in q.lances:
+                lc.dx_topo, lc.dy_topo = em(por_id[lc.pavimento_id])
     sincronizar_lances(novo, q)
-    return q
-
-
-def _inclinado(novo, pilar, q):
-    """O pilar inclinado cortado na etapa: o topo dele fica no ponto do eixo em que a parte montada termina."""
-    from estructo.modelo.elementos import plantas_do_pilar, sincronizar_lances
-    ultimo = plantas_do_pilar(novo, q)[-1].id
-    lance = next((lc for lc in q.lances if lc.pavimento_id == ultimo), None)
-    if lance is not None:
-        q.topo_dx, q.topo_dy = lance.dx_topo, lance.dy_topo
-    sincronizar_lances(novo, q)
-    return q
+    return [q]

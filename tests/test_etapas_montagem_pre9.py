@@ -176,3 +176,143 @@ def test_grava_le_e_nao_muda_a_assinatura_sem_etapas(tmp_path):
     e.pre_moldado.regioes, e.pre_moldado.etapas = [], []
     sem = assinaturas(e, p.criterios)
     assert set(com) == set(sem) and all(com[k] != sem[k] for k in com if k == "edificio" or k != e.pavimentos[0].id)
+
+
+def _novos_erros(p, x):
+    antes = {m.mensagem for m in validar(p) if m.severidade == ERRO}
+    return [m.mensagem for m in validar(x.projeto) if m.severidade == ERRO and m.mensagem not in antes]
+
+
+@pytest.mark.parametrize("ate, dx", [(1, 1.0), (2, 2.0), (3, 3.0), (4, 4.0)])
+def test_pilar_inclinado_cortado_guarda_o_eixo(ate, dx):
+    """Topo 5 m para o lado em 20 m: a 4 m por piso, 1 m por piso. Cortado, o eixo é o mesmo."""
+    p, e = predio()
+    q = e.pilares[2]
+    q.inclinado, q.topo_dx = True, 5.0
+    el.sincronizar_lances(e, q)
+    x = em.do_edificio(p, e, _etapa(ate, 0))
+    r = next(c for c in x.edificio.pilares if c.id == q.id)
+    assert (r.topo_dx, r.topo_dy) == (pytest.approx(dx), 0.0)
+    assert r.lances[-1].dx_topo - r.lances[-1].dx == pytest.approx(1.0)
+    assert q.topo_dx == 5.0
+
+
+@pytest.mark.parametrize("base, excecao, no_2, no_3", [
+    (el.NA_MONTAGEM, el.PELA_CAPA, el.NA_MONTAGEM, el.SOLTA), (el.PELA_CAPA, el.NA_MONTAGEM, el.SOLTA, el.NA_MONTAGEM)])
+def test_ligacao_de_uma_repeticao_so(base, excecao, no_2, no_3):
+    """Solidarizada até o piso 1: nos pisos 2 a 4 solta quem se liga pela capa e fica quem se liga na montagem, repetição a repetição."""
+    from estructo.modelo.pavimento_tipo import resolver
+    p, e = predio()
+    tipo = e.pavimentos[1]
+    v = tipo.vigas[0]
+    v.capa_ligacao, v.excecoes = base, {f"{tipo.id}#3": {"capa_ligacao": excecao}}
+    alto = em.do_edificio(p, e, _etapa(4, 1)).edificio.pavimentos[2]
+    assert [resolver(alto.vigas[0], alto.id, k).capa_ligacao for k in (1, 2, 3)] == [no_2, no_3, no_2]
+
+
+def test_viga_moldada_no_local_em_uma_repeticao():
+    from estructo.modelo.pavimento_tipo import resolver
+    p, e = predio()
+    tipo = e.pavimentos[1]
+    tipo.vigas[0].excecoes = {f"{tipo.id}#3": {"moldada_no_local": True}}
+    alto = em.do_edificio(p, e, _etapa(4, 1)).edificio.pavimentos[2]
+    assert [resolver(alto.vigas[0], alto.id, k).capa_ligacao for k in (1, 2, 3)] == [el.SOLTA, el.PELA_CAPA, el.SOLTA]
+
+
+def test_regiao_nao_varia_por_repeticao_e_nao_une_vigas_de_regioes_diferentes():
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import pavimento_tipo as pt_
+    _p, e = predio(("A", "B"))
+    tipo = e.pavimentos[1]
+    with pytest.raises(cmd.ComandoRecusado, match="não variam"):
+        pt_.alterar_ocorrencia(e, tipo.vigas[0].id, tipo.id, 3, regiao="B")
+    with pytest.raises(cmd.ComandoRecusado, match="regiões de montagem"):
+        cmd.unir_vigas(e, tipo.vigas[0].id, tipo.vigas[1].id)
+
+
+def test_o_que_depende_do_pilar_sai_com_ele():
+    """B até o piso 1: o consolo e o impacto do P3 no Tipo só ficam na planta do piso 1. Sem a B, a sapata do P3 sai e a comum fica com o P2."""
+    from estructo.modelo.consolos import Consolo, FamiliaConsolo
+    p, e = predio(("A", "B"))
+    fund, tipo, _cob = e.pavimentos
+    p1, p2, p3 = e.pilares
+    e.familias_consolo = [FamiliaConsolo()]
+    tipo.consolos = [Consolo("C1", familia_id=e.familias_consolo[0].id, hospedeiro_id=p3.id)]
+    tipo.impactos_pilar = [el.ImpactoPilar(pilar_id=p3.id)]
+    fund.sapatas = [el.Sapata("S1", pilares=[p1.id]), el.Sapata("S2", pilares=[p2.id, p3.id]), el.Sapata("S3", pilares=[p3.id])]
+    x = em.do_edificio(p, e, _etapa({"A": 3, "B": 1}, {"A": 0, "B": 0}))
+    assert [(len(q.consolos), len(q.impactos_pilar)) for q in x.edificio.pavimentos] == [(0, 0), (1, 1), (0, 0)]
+    assert _novos_erros(p, x) == []
+    x = em.do_edificio(p, e, _etapa({"A": 3, "B": 0}, {"A": 0, "B": 0}))
+    assert [(s.nome, s.pilares) for s in x.edificio.pavimentos[0].sapatas] == [("S1", [p1.id]), ("S2", [p2.id])]
+    assert not any(q.consolos or q.impactos_pilar for q in x.edificio.pavimentos)
+
+
+def test_escada_e_cargas_do_tipo_dividido():
+    """A escada e a carga do Tipo entram nas duas plantas com ids diferentes, e a escada aponta para a viga da planta dela."""
+    p, e = predio()
+    tipo = e.pavimentos[1]
+    escada = el.Escada("E1", "esc", [(4.0, -5.6), (4.0, -0.1)], espelho=0.20, desnivel_inicio=4.0, largura=1.2)
+    escada.apoios = [el.ApoioEscada(tipo.vigas[0].id, "Viga", "Fim")]
+    escada.excecoes = {f"{tipo.id}#3": {"largura": 1.5}}
+    tipo.escadas, tipo.cargas_pontuais = [escada], [el.CargaPontual()]
+    x = em.do_edificio(p, e, _etapa(4, 1))
+    baixo, alto = x.edificio.pavimentos[1:3]
+    assert alto.escadas[0].apoios[0].elemento_id == alto.vigas[0].id != baixo.vigas[0].id == baixo.escadas[0].apoios[0].elemento_id
+    assert alto.escadas[0].excecoes == {f"{alto.id}#2": {"largura": 1.5}} and baixo.escadas[0].excecoes == {}
+    ids = [y.id for q in (baixo, alto) for y in (*q.vigas, *q.escadas, *q.cargas_pontuais)]
+    assert len(set(ids)) == len(ids) == 8
+    assert escada.apoios[0].elemento_id == tipo.vigas[0].id
+    assert _novos_erros(p, x) == []
+
+
+def test_apoio_na_planta_do_tipo_dividido():
+    p, e = predio()
+    tipo = e.pavimentos[1]
+    q = copy.deepcopy(e.pilares[0])
+    q.id, q.nome, q.apoio_na_planta, q.lances = "AP", "P9", True, []
+    q.x, q.nasce_pavimento_id, q.morre_pavimento_id = 4.0, tipo.id, tipo.id
+    e.pilares.append(q)
+    x = em.do_edificio(p, e, _etapa(3, 1))
+    apoios = [(r.id, r.nasce_pavimento_id, r.morre_pavimento_id) for r in x.edificio.pilares if r.apoio_na_planta]
+    a, b = (y.id for y in x.edificio.pavimentos[1:3])
+    assert apoios == [("AP", a, a), ("AP@2", b, b)] and x.no_modelo("AP@2") == "AP"
+
+
+def test_pilar_com_planta_que_nao_existe_nao_quebra():
+    p, e = predio()
+    e.pilares[2].morre_pavimento_id = ""
+    x = em.do_edificio(p, e, _etapa(3, 1))
+    assert e.pilares[2] in x.edificio.pilares
+
+
+def test_aviso_das_outras_pecas_sem_apoio():
+    """Vigas moldadas no local sem região (em todos os pisos) sobre pilares montados até o 1; pilar que nasce na viga da outra região; laje
+    montada antes da viga."""
+    p, e = predio()
+    tipo, cob = e.pavimentos[1:]
+    for v in (*tipo.vigas, *cob.vigas):
+        v.moldada_no_local, v.regiao = True, ""
+    e.pre_moldado.etapas = [_etapa(1, 0, desaprumo=True)]
+    linhas = [t for c, t in em.avisos(e, p.criterios) if c == em.SEM_APOIO]
+    assert linhas == [f"Etapa 1: {q} ainda não está montado e recebe {v}." for q, v in (("P1", "V1"), ("P2", "V1, V2"), ("P3", "V2"))]
+
+    p, e = predio(("A", "B"))
+    tipo, cob = e.pavimentos[1:]
+    q = copy.deepcopy(e.pilares[0])
+    q.id, q.nome, q.nasce_em, q.x, q.regiao = "Q", "P9", "Viga", 12.0, "A"
+    q.nasce_pavimento_id = tipo.id
+    e.pilares.append(q)
+    el.sincronizar_lances(e, q)
+    e.pre_moldado.etapas = [_etapa({"A": 2, "B": 0}, {"A": 0, "B": 0}, desaprumo=True)]
+    assert "Etapa 1: V2 ainda não está montado e recebe P9." in [t for _c, t in em.avisos(e, p.criterios)]
+    e.pilares.pop()
+    tipo.lajes = [el.Laje("L1", contorno=[(8.0, 0.0), (16.0, 0.0), (16.0, 4.0), (8.0, 4.0)], vigas_contorno=[tipo.vigas[1].id], regiao="A")]
+    assert "Etapa 1: V2 ainda não está montado e recebe L1." in [t for _c, t in em.avisos(e, p.criterios)]
+
+
+def test_piso_que_nao_e_numero_da_mensagem():
+    _p, e = predio()
+    for valor in ("x", None, 2.7, True):
+        e.pre_moldado.etapas = [_etapa(valor, 0), em.EtapaMontagem("Etapa 2", montada={"A": 3}, solidarizada={"A": 0})]
+        assert any("número inteiro" in t for _c, t in pm.validar(e))

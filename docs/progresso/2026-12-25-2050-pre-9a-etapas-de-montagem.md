@@ -8,3 +8,4 @@
 - Avisos PRE-24 (etapa sem vento nem desaprumo), PRE-25 (viga sem o apoio montado), PRE-26 (altura sem solidarizar) e PRE-27 (sem região).
 - Nenhum cálculo usa as etapas ainda (PRE.10) e a tela vem na PRE.9b. Projetos sem etapas gravam o mesmo arquivo de antes.
 - Hipóteses em D-3614. Testes em `tests/test_etapas_montagem_pre9.py`, com contagem à mão.
+- Revisão independente: achou o eixo do pilar inclinado cortado, a ligação que muda numa repetição só, e consolos, fundações, escadas e cargas com ids quebrados na etapa. Corrigido, com testes.

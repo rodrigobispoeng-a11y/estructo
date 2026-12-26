@@ -89,7 +89,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_area_pilar_compatibilizacao", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_inferior", "portico_mesa_ponta_curta", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular", "portico_mesa_nervurada_vi",
-                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
+                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "portico_vi_mesa_do_lance", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -179,6 +179,7 @@ class _Gerador:
         self.pavs = {p.id: p for p in edificio.pavimentos}
         # (pav_id, ocorrência) → [(pilar, id do nó, polígono, centroide)] dos pilares que têm nó nesse nível
         self.pilares_no_nivel: dict[tuple[str, int], list] = defaultdict(list)
+        self._lances = None                                 # D-3878: {(planta, ocorrência): lances}, na primeira viga que pede
         # K.9a2 (D-112): (planta, ocorrência, nível) → pilares com nó na cota do nível auxiliar
         self.pilares_no_auxiliar: dict[tuple[str, int, int], list] = defaultdict(list)
         # D-1967 (OBRA-4, FOR0001.POR do TQS V26): Σ(1/Lᵢ) da mola P1 com o lance inteiro entre plantas. Barra do pilar
@@ -2005,7 +2006,7 @@ class _Gerador:
         repetição com a caixa dela, quando `r` tem a do trecho (PRE.6d, D-2920: a peça pré-moldada tem seção própria)."""
         self._mesa_so_dimensionamento = False
         self._abas_flexao = None
-        abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
+        abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes or self.lances_da_planta(pav) else [(0.0, 0.0), (0.0, 0.0)]
         so_alma = self._mesa_so_dimensionamento
         flexao = self._abas_flexao
         limite = self.mesa_maxima_do_trecho(r, (sa + sb) / 2)
@@ -2147,6 +2148,7 @@ class _Gerador:
         furo_na_viga = False
         lados = []
         lajes_lados = []
+        do_lance = []                                       # D-3878: lados com a mesa do lance da escada, só na rigidez
         so_flexao_vi, fina_vi = [], False                   # D-2985: lados com a mesa da capa só na flexão (Modelo VI)
         for n in ((-d[1], d[0]), (d[1], -d[0])):            # esquerda, direita
             ts = r.b / 2 + 0.01
@@ -2162,7 +2164,12 @@ class _Gerador:
             if achada is None and ate_o_furo:              # não há outra laje dentro do furo: o lado é o da laje furada
                 achada = no_furo
             if achada is None:
-                lados.append(None)
+                lance = self.lance_que_chega(pav, r, q, n, d, L)
+                if lance is not None:
+                    do_lance.append(len(lados))
+                    lados.append((lance.s[1] - lance.s[0], False, lance.h, math.inf, math.inf))
+                else:
+                    lados.append(None)
                 continue
             laje, rl, contorno, vazios = achada
             livre = math.inf
@@ -2350,8 +2357,41 @@ class _Gerador:
         # viga usa a mesa até 0,1·a, como o «BCs» do RELGER do TQS V26 (obra-padrão, Piso 2: V8 vão 1 0,88 = 0,15 +
         # 2·0,364 com bf 0,599 no .GRE; V5 vão 5 0,90; V1 vão 4 0,51; V4 vão 1 0,52. OBRA-4: vigas da torre ao lado
         # da PavPlus com BCs de 0,50 a 0,81 pelo vão, bf 0,425 fixo no .POR). Vai para `secao_da_barra` à parte
-        self._abas_flexao = flexao
+        self._abas_flexao = [(0.0, 0.0) if i in do_lance else x for i, x in enumerate(flexao)]
         return saida
+
+    def lances_da_planta(self, pav) -> list:
+        """Os lances que entram no pórtico do Modelo VI lançados nesta ocorrência da planta (D-3878); vazio com o critério em 0."""
+        if self._nivel or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or self.p("portico_vi_mesa_do_lance") < 0.5:
+            return []
+        if self._lances is None:
+            from estructo.analitico import escadas_no_portico as ep
+            self._lances = defaultdict(list)
+            for g in ep.grupos(self.ed):
+                for p in g.pecas:
+                    if p.lance and not g.motivo:
+                        self._lances[(p.planta, p.ocorrencia)].append(p)
+        return self._lances.get((pav.id, self._ocorrencia), [])
+
+    def lance_que_chega(self, pav, r, q, n, d, L):
+        """D-3878 (FOR0004MSE.GRE do EST-OP-ESCADA e FOR0008MSE.GRE da OBRA-4, TQS V26 em Modelo VI): o lance de escada lançado na planta que chega
+        à viga pela ponta é mesa dela na rigidez, qualquer que seja a cota da ponta. O TQS muda a seção a cada pedaço da viga; aqui o trecho entre
+        apoios tem uma seção só, e conta quando os lances encostam em mais de metade dele. `q`: ponto a 1 cm da face da viga, no lado `n`, no
+        meio do trecho, de direção `d` e comprimento `L`. O lance que corre ao longo da viga não conta. Critério `portico_vi_mesa_do_lance`."""
+        if abs(r.dfs) > pg.TOL:
+            return None
+        encostados, soma = [], 0.0
+        for p in self.lances_da_planta(pav):
+            (ux, uy), (x, y) = p.u, q
+            s, t = x * ux + y * uy, -x * uy + y * ux
+            if (abs(n[0] * ux + n[1] * uy) < math.cos(math.radians(5.0)) or not p.s[0] <= s <= p.s[1]
+                    or min(s - p.s[0], p.s[1] - s) > r.b):
+                continue
+            comum = min(p.t[1], t + L / 2) - max(p.t[0], t - L / 2)
+            if comum > pg.TOL:
+                encostados.append(p)
+                soma += comum
+        return min(encostados, key=lambda p: p.h) if soma > L / 2 else None
 
     def compatibiliza_e_morre(self, est) -> bool:
         """D-3133: a estação é de um pilar de compatibilização que morre nesta ocorrência da planta. No nível auxiliar ele só passa, e

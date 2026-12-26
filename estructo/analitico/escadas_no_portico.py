@@ -298,6 +298,10 @@ class _Malha:
 
     def __init__(self, m, apoios: _Apoios, criterio, e: float, achados: dict, coordenadas: dict) -> None:
         self.coordenadas = coordenadas                            # (x, y, z) → nó, de todas as escadas
+        # D-3877: a faixa da borda livre só existe na planta que tem laje nervurada ou treliçada (1, como o TQS); 0 nunca, 2 sempre
+        regra = criterio("portico_vi_escadas_faixa_da_borda")
+        self.plantas_com_faixa = {p.id for p in apoios.edificio.pavimentos if regra >= 1.5 or (
+            regra >= 0.5 and any(x.tipo in ("Nervurada", "Treliçada") for x in p.lajes))}
         self.pes_soltos: dict[str, tuple] = {}                    # borda sem nó no pé → (lance, grelha)
         self.m, self.apoios, self.e, self.achados = m, apoios, e, achados
         self.fa = 1.0 / criterio("portico_vi_escadas_divisor_axial")
@@ -451,8 +455,9 @@ class _Malha:
         (s0, s1), (t0, t1) = p.s, p.t
         ss, ts = _linhas(s0, s1, self.e) or [(s0 + s1) / 2], _linhas(t0, t1, self.e) or [(t0 + t1) / 2]
         faixa = self.e / FRACAO_DA_BORDA
-        bordas_t = [t for t, lado in ((t0, "t0"), (t1, "t1")) if lado not in p.lados_com_lance]
-        bordas_s = [] if p.lance else [s for s, lado in ((s0, "s0"), (s1, "s1")) if lado not in p.lados_com_lance]
+        com_faixa = p.planta in self.plantas_com_faixa               # D-3877
+        bordas_t = [t for t, lado in ((t0, "t0"), (t1, "t1")) if com_faixa and lado not in p.lados_com_lance]
+        bordas_s = [] if p.lance or not com_faixa else [s for s, lado in ((s0, "s0"), (s1, "s1")) if lado not in p.lados_com_lance]
         todos_s, todos_t = [s0, *ss, s1], [t0, *ts, t1]
         nos: dict[tuple, str] = {}
         faces = self._faces(p, ss, ts)

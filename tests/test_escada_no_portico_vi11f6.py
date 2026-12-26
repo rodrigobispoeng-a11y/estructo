@@ -33,7 +33,9 @@ def _transferir(ligado=1, mudar=lambda ed, tipo: None, *criterios):
     ed.modelo_estrutural = "VI"
     mudar(ed, tipo)
     proj.criterios.append(Criterio("portico_vi_escadas", ligado, "edifício", ed.id))
-    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in criterios]
+    # a faixa da borda, que o TQS só põe na planta com nervurada ou treliçada (D-3877), fica ligada para ser conferida
+    criterios = {"portico_vi_escadas_faixa_da_borda": 2, **dict(criterios)}
+    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in criterios.items()]
     return tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
 
 
@@ -189,7 +191,7 @@ def test_grupo_que_nao_entra_fica_como_antes_com_aviso(caso):
     assert [(c.barra_id, c.caso, c.q) for c in um.cargas] == [(c.barra_id, c.caso, c.q) for c in zero.cargas]
 
 
-def _lance_entre_lajes(y=2.0, fck=(30.0, 30.0)):
+def _lance_entre_lajes(y=2.0, fck=(30.0, 30.0), mudar=lambda pisos: None, faixa=1):
     """Um lance só, de (0; y; 3,00) a (4; y; 6,00), largura 1,20, entre dois pisos com laje maciça de y = 0 a 3,50 e x de −3,50 a 0 e de 4 a 7,50."""
     ed = Edificio("Lance", "Residencial", modelo_estrutural="VI", pavimentos=[
         Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Piso 1", 3.0, 3.0, "Tipo"), Pavimento("Piso 2", 6.0, 3.0, "Cobertura")])
@@ -211,6 +213,8 @@ def _lance_entre_lajes(y=2.0, fck=(30.0, 30.0)):
                            for i, (p, q) in enumerate(zip(canto, canto[1:] + canto[:1]))]
     pisos[1].escadas.append(el.Escada("E1", id="E1", pontos=[(0.0, y), (4.0, y)], largura=1.20, espessura=0.12, espelho=3 / 17, piso=0.25,
                                       desnivel_inicio=3.0, desnivel_fim=0.0))
+    mudar(pisos)
+    proj.criterios.append(Criterio("portico_vi_escadas_faixa_da_borda", faixa, "edifício", ed.id))
     return tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
 
 
@@ -218,7 +222,7 @@ def _lance_entre_lajes(y=2.0, fck=(30.0, 30.0)):
 def test_borda_do_lance_sobre_a_linha_da_laje(y):
     """Com y = 2,0 a borda (y − 0,60 = 1,40 = 4 × 0,35) cai no nó da laje nas duas pontas e fica nele; com 1,85 é a outra (2,45); com 1,9 nenhuma cai.
     Em nenhum caso sobram dois nós no mesmo ponto."""
-    s = _lance_entre_lajes(y)
+    s = _lance_entre_lajes(y, faixa=2)
     assert s.erros == [] and not [d for d in s.diagnosticos if d.codigo == "VI-ESCADA-FORA"]
     p = _xyz(s)
     da_escada = {n for m in (ep.MOTIVO, ep.MOTIVO_BORDA) for b in _barras(s, "E1", m) for n in (b.no_i, b.no_j)}
@@ -270,3 +274,41 @@ def test_linha_que_entra_no_pilar_apoia_nele():
     assert not [b for b in sem.barras if b.origem and b.origem[0].motivo == "vi_laje_pilar_p1" and b.origem[0].elemento_id == "E1"]
     for caso in CASOS:
         assert _total(com, caso)[1] == pytest.approx(_total(sem, caso)[1], rel=1e-6)
+
+
+def _secoes(s, viga):
+    """{(largura da mesa, espessura) de cada barra da viga}; (0, 0) na retangular."""
+    secoes = {x.id: dict(x.dimensoes) for x in s.secoes}
+    return {(round(d.get("b_esq", 0.0) + d.get("b_dir", 0.0), 4), max(d.get("hf_esq", 0.0), d.get("hf_dir", 0.0)))
+            for b in s.barras if b.origem and b.origem[0].elemento_id == viga and b.origem[0].motivo == "trecho_viga" for d in (secoes[b.secao_id],)}
+
+
+def test_lance_que_chega_pela_ponta_e_mesa_da_viga():
+    """D-3878: na V4 (0 a 3,00 em x = 0) o pé do E1 encosta de y = 0 a 1,20 e o topo do E2 de 1,30 a 2,50: 2,40 m, mais de metade. Vão único,
+    a = 3,00 e aba de 0,10 · a = 0,30 (NBR 6118:2023, 14.6.2.2), com os 0,10 m do lance. Com o critério em 0, ou só com o E1 (1,20 m), fica retangular. A
+    VE2, no nível auxiliar, também. Na flexão da viga a aba não conta."""
+    com = _transferir()
+    assert _secoes(com, "V4") == {(0.30, 0.10)}
+    assert _secoes(com, "VE2") == {(0.0, 0.0)}
+    assert all(dict(x.dimensoes)["b_esq_flexao"] == dict(x.dimensoes)["b_dir_flexao"] == 0.0 for x in com.secoes if x.forma == "T")
+    assert _secoes(_transferir(1, lambda ed, tipo: None, ("portico_vi_mesa_do_lance", 0)), "V4") == {(0.0, 0.0)}
+
+
+def test_viga_ao_longo_do_lance_nao_ganha_mesa():
+    """D-3878: uma viga de (0; 0) a (4; 0), rente à lateral do E1, fica retangular, como a V3 do EST-OP-ESCADA."""
+    def ao_longo(ed, tipo):
+        tipo.vigas.append(el.Viga("V9", id="V9", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+        p = el.Pilar("P9", id="P9", x=4.0, y=0.0, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id)
+        el.converter_pilar_antigo(ed, p)
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b = lc.h = 0.20
+        ed.pilares.append(p)
+    assert _secoes(_transferir(1, ao_longo), "V9") == {(0.0, 0.0)}
+
+
+def test_faixa_da_borda_so_na_planta_com_nervurada_ou_trelicada():
+    """D-3877: na planta só com maciças os lances não têm a faixa de 1/20 da malha na borda; com uma laje treliçada na planta, têm."""
+    for tipo_da_laje, tem in (("Maciça", False), ("Treliçada", True)):
+        s = _lance_entre_lajes(1.9, mudar=lambda pisos: setattr(pisos[1].lajes[0], "tipo", tipo_da_laje))
+        assert bool(_barras(s, "E1", ep.MOTIVO_BORDA)) == tem

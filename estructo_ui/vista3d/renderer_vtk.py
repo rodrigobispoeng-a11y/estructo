@@ -58,6 +58,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+PECA_SOLTA = "Peça do IFC"                                       # `metalica_soltas.TIPO`
 AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
 PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
@@ -912,6 +913,8 @@ class RendererVTK:
             celula = int(lista.GetValue(0))
             if 0 <= celula < len(lote.celulas):
                 k = int(lote.celulas[celula])
+                if lote.chave[1] == PECA_SOLTA:              # AS.2g: não é elemento; o clique passa ao que estiver perto
+                    continue
                 return lote.pecas[k] if peca and k < len(lote.pecas) else lote.elementos[k]
         return None
 
@@ -1708,7 +1711,8 @@ class RendererVTK:
         if not planos:
             return
         # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
-        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
+        # as peças do IFC (AS.2g) são cortadas sem a face cheia: a parede delas tem poucos milímetros
+        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL and lote.chave[1] != PECA_SOLTA
                    and self.estilo.opacidade(lote.chave[1]) >= 1.0 and pintura(self.exibicao, lote.chave[1])[0] >= 1.0
                    for p in self._desenhados(lote)]
         est = self.estilo.corte

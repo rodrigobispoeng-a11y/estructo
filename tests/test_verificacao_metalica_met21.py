@@ -1002,3 +1002,34 @@ def test_secundaria_curta_sobre_viga_apoiada_em_vigas_nao_e_balanco(pontas):
     _barra(e, (1.0, pontas[0], Z), (1.0, pontas[1], Z), carga_variavel=15.0)
     b = _barra(e, (0.0, 2.5, Z), (1.0, 2.5, Z), perfil="W 200 × 46,1", carga_variavel=2.0)
     assert _flecha_de(_verificar(p, e), b).aproveitamento < 0.1
+
+
+@pytest.mark.parametrize("barras, xs, apoios, vizinhas, perfil, carga, reprova", [
+    ([("Terça", 6.0, 7.5), ("Viga de cobertura", 8.5, 7.5), ("Viga de cobertura", 9.0, 8.5), ("Terça", 10.0, 9.0)], (7.5, 8.5, 9.0, 10.0), (6.0,),
+     [((10.0, 5.0), (6.0, 5.0), dict(funcao="Terça", perfil="W 200 × 46,1")), ((10.0, 5.0), (10.0, 0.0), dict(funcao="Viga de cobertura", perfil="W 200 × 46,1"))],
+     "W 200 × 46,1", 10.0, True),
+    ([("Viga de cobertura", 7.0, 6.0), ("Viga de cobertura", 7.0, 9.0), ("Terça", 9.0, 10.0)], (7.0, 9.0, 10.0), (6.0,), [], "W 310 × 38,7", 6.0, False)],
+    ids=["ligada na ponta", "solta"])
+def test_o_sentido_das_barras_da_linha_nao_muda_o_apoio(barras, xs, apoios, vizinhas, perfil, carga, reprova):
+    """Balanço de 4 m do pilar de x = 6, com funções misturadas: lançadas num sentido ou no outro, a mesma flecha, e a barra que continua a linha
+    não vale de apoio."""
+    direto = [(f, min(a, b), max(a, b)) for f, a, b in barras]
+    medidas = _pelos_nos([barras, direto, [(f, b, a) for f, a, b in direto]], xs, apoios, vizinhas, perfil=perfil, carga_variavel=carga)
+    assert len({round(v.aproveitamento, 6) for v, _nos in medidas}) == 1
+    v, (d, limite) = medidas[0]
+    assert (v.aproveitamento > 1.0) is reprova and (reprova or v.aproveitamento == pytest.approx(d / limite, rel=0.01))
+
+
+@pytest.mark.parametrize("sobra", [0.0, 0.5])
+@pytest.mark.parametrize("ys", [(0.0, 5.0), (0.0, 2.5, 5.0)], ids=["dois", "três"])
+@pytest.mark.parametrize("funcao", ["Barra", "Viga de cobertura", "Terça"])
+def test_marquise_de_balancos_ligados_pela_testeira(funcao, ys, sobra):
+    """Balanços de 2 m a partir de pilares ou de uma viga entre eles, com testeira nas pontas: ela pende deles, e cada um se mede como balanço."""
+    p, e = _galpao()
+    if len(ys) > 2:
+        _barra(e, (0.0, 0.0, Z), (0.0, 5.0, Z), perfil="W 610 × 155,0", funcao="Viga de cobertura")
+    bs = [_barra(e, (0.0, y, Z), (-2.0, y, Z), perfil="W 200 × 46,1", funcao=funcao, carga_variavel=15.0) for y in ys]
+    _barra(e, (-2.0, -sobra, Z), (-2.0, 5.0 + sobra, Z), perfil="W 200 × 46,1", carga_variavel=4.0)
+    r = _verificar(p, e)
+    limite = 4000 / (350 if funcao == "Barra" else 250)
+    assert all(_flecha_de(r, b).resistente == pytest.approx(limite) and _flecha_de(r, b).aproveitamento > 1.0 for b in bs)

@@ -381,15 +381,15 @@ class _Pecas:
         solta, fator = (b.liberacoes_i, b.articulacao_i) if self.raiz(b.no_i) == self.raiz(no) else (b.liberacoes_j, b.articulacao_j)
         return any(solta[4:]) or bool(fator) and fator[0] <= 0.0
 
-    def _sustenta(self, no: str, ident: str) -> bool:
+    def _sustenta(self, no: str, ident: str, nas_telhas: bool | None = None, segue: str = "") -> bool:
         """D-3731: se o nó da barra `ident` está em pé. A terça e a longarina, em qualquer peça de onde se chega a um pilar sem passar por outra
         terça; a testeira que só liga as pontas delas é carga. A viga do pavimento, no pilar, na escora que leva a ele ou na viga que vai em linha
         de um pilar a outro."""
         fracas, no = (bm.CORRENTE, bm.MAO, *SEM_TRAVAR), self.raiz(no)
         if no in self.em_pe:
             return True
-        chegam = [b for b in self.outras(no, ident) if self.funcao(b) not in fracas]
-        if getattr(self.elementos.get(ident), "funcao", "") in NAS_TELHAS:
+        chegam = [b for b in self.outras(no, ident) if self.funcao(b) not in fracas and b.origem[0].elemento_id != segue]
+        if getattr(self.elementos.get(ident), "funcao", "") in NAS_TELHAS if nas_telhas is None else nas_telhas:
             vistos, fila = {no}, [self._na_outra_ponta(b, no) for b in chegam if self.funcao(b) not in NAS_TELHAS]
             while fila:
                 n = fila.pop()
@@ -428,8 +428,9 @@ class _Pecas:
     def _apoia_a_linha(self, no: str, b, segue, nas_telhas: bool, rigida: float) -> bool:
         """Se o nó é apoio da linha das barras `b` e `segue`. A que tem terça, longarina ou viga do pavimento segue `_sustenta`; a das outras, o
         pilar, a escora até um nó firme ou a viga de um nó firme a outro com `rigida` vezes a rigidez dela ou mais (D-3508)."""
-        if nas_telhas or b.origem[0].motivo == "trecho_viga":
-            return self._sustenta(no, b.origem[0].elemento_id)
+        donos = [x.origem[0] for x in (b, segue or b)]
+        if nas_telhas or any(d.motivo == "trecho_viga" for d in donos):
+            return self._sustenta(no, donos[0].elemento_id, nas_telhas, donos[1].elemento_id)      # nenhuma das duas apoia a outra
         if self.raiz(no) in self.em_pe:
             return True
         fora = {b.id} | ({segue.id} if segue else set())
@@ -448,25 +449,53 @@ class _Pecas:
         return self._apoiam[chave]
 
     def _e_balanco(self, linha, nos, apoio: int, ponta: int) -> bool:
-        """Se a linha é um balanço do último apoio à ponta: ela segue por cima dele sem rótula ou, se começa nele, nada mais a pode apoiar."""
-        no, ids = nos[apoio], {b.id for b in linha}
+        """Se a linha é um balanço do último apoio à ponta: ela segue por cima dele sem rótula ou, se começa nele, não chega a outro nó seguro."""
+        no = nos[apoio]
         if 0 < apoio < len(linha):
             return not (self._gira(linha[apoio - 1], no) or self._gira(linha[apoio], no))
-        return not self._gira(linha[0 if ponta else -1], no) and not self._chega_a_pilar(nos[apoio + 1:] if ponta else nos[:apoio], ids, no)
+        return not self._gira(linha[0 if ponta else -1], no) and self.seguros.isdisjoint(nos[apoio + 1:] if ponta else nos[:apoio])
 
-    def _chega_a_pilar(self, nos, fora, menos: str) -> bool:
-        """Se de um dos `nos` se chega a um nó em pé pelas outras peças, sem as barras de `fora` e sem passar pelo nó `menos`."""
-        vistos, fila = {menos}, list(nos)
-        while fila:
-            n = fila.pop()
-            if n in vistos:
+    @cached_property
+    def seguros(self) -> set[str]:
+        """D-3731: os nós em pé, os que ficam entre dois deles numa reta (vista de cima, para valer a viga em arco e a de duas águas), os das treliças
+        que chegam a um e a outra ponta das escoras. A testeira que só liga as pontas de balanços fica de fora."""
+        fracas = (bm.CORRENTE, bm.MAO, *SEM_TRAVAR)
+        barras = {b.id: b for bs in self.chegam.values() for b in bs if self.funcao(b) not in fracas}
+        ligam, retas, vistas = [], [], set()                     # o que leva o apoio de uma ponta à outra, e as retas em ordem
+
+        def de_cima(b, no):
+            v = np.array(self.direcao(b)[:2]) * (1.0 if self.raiz(b.no_i) == no else -1.0)
+            return v / max(float(np.linalg.norm(v)), 1e-9)
+        for b in barras.values():
+            if self.funcao(b) in (*ALMA, *BANZOS) or abs(self.direcao(b)[2]) > 0.5:
+                ligam.append((self.raiz(b.no_i), self.raiz(b.no_j)))
+                vistas.add(b.id)
+        for b in barras.values():
+            if b.id in vistas:
                 continue
-            vistos.add(n)
-            passam = [o for o in self.chegam[n] if o.id not in fora and self.funcao(o) not in (bm.CORRENTE, bm.MAO)]
-            if passam and n in self.em_pe:
-                return True
-            fila += [self._na_outra_ponta(o, n) for o in passam]
-        return False
+            vistas.add(b.id)
+            nos = [self.raiz(b.no_i), self.raiz(b.no_j)]
+            for frente in (True, False):
+                atual, no = b, nos[-1 if frente else 0]
+                while atual is not None:
+                    chega = de_cima(atual, no)
+                    atual = next((o for o in self.chegam[no] if o.id in barras and o.id not in vistas and float(np.dot(de_cima(o, no), chega)) < -RETA), None)
+                    if atual is not None:
+                        vistas.add(atual.id)
+                        no = self._na_outra_ponta(atual, no)
+                        nos.insert(len(nos) if frente else 0, no)
+            retas.append(nos)
+        seguros, antes = set(self.em_pe), -1
+        while len(seguros) > antes:
+            antes = len(seguros)
+            for i, j in ligam:
+                if i in seguros or j in seguros:
+                    seguros |= {i, j}
+            for nos in retas:
+                k = [q for q, no in enumerate(nos) if no in seguros]
+                if k:
+                    seguros.update(nos[k[0]:k[-1] + 1])
+        return seguros
 
     def _medir_linha(self, pecas: list[_Peca]) -> None:
         """D-3731: na barra inteira ou emendada (D-3508), o vão entre dois apoios certos se mede entre eles, mesmo com peças soltas no caminho, e a

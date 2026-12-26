@@ -4,4 +4,5 @@
   tem o balanço medido, também quando troca de função no beiral. Hipóteses e limites na D-3731.
 - Testes em `tests/test_verificacao_metalica_met21.py`, contra a descida dos nós do pórtico. `tools/bench/flecha_pelos_nos.py` faz o mesmo em casos sorteados.
 - Em 39 galpões das macros, 4.419 flechas: dez mudaram, todas abaixo de 0,06, e nenhuma passou a reprovar.
+- Os balanços de uma marquise ligados por uma testeira, que passavam sem medida de balanço, também entraram (`seguros`).
 - Entra junto com o MET.20q, que sozinho aprovaria uma barra emendada por cima de vigas que a main reprova.

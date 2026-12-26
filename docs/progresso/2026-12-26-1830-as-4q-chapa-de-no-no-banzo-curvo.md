@@ -1,4 +1,4 @@
-# AS.4q: chapa de nó no banzo curvo (26/12/2026)
+## 26/12/2026 — AS.4q: chapa de nó no banzo curvo
 
 - A macro «Chapa de nó» passa a aceitar o banzo curvo, por dentro e por fora do arco, em perfil I ou tubo (D-3738).
 - Os nós da tesoura de banzo curvo entram nas ligações do projeto com o ângulo da tangente, e o detalhe calculado vai ao 3D.

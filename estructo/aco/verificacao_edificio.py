@@ -26,7 +26,7 @@ from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import combinacoes as cm
-from estructo.analitico.aco import MEIA_AREA
+from estructo.analitico.aco import MEIA_AREA, peso_por_metro
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.analitico.solver.snapshot import modulos_do_material
@@ -62,6 +62,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
                    **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
+SEM_FLEXAO_DE_L = "flexão de cantoneira: a barra recebe carga entre as pontas, e a NBR 8800 não traz a flexão da cantoneira simples; troque o perfil"
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -1545,6 +1546,40 @@ class Verificador:
         teto = aco.fy / do.GAMA * 1e3
         return max(esf[4] / (s.wx * teto), esf[5] / (s.wy * teto)) > limite + 1e-6
 
+    def _flete(self, k: int) -> bool:
+        """D-4125: se a peça leva à flexão mais do que o peso próprio. Vale a carga de qualquer origem posta de través entre as pontas da barra e, nos
+        nós por onde ela segue, o momento acima do que o peso próprio dá. No banzo, o nó com barra da alma é nó de treliça e fica fora."""
+        p, snap, ident = self.pecas[k], self.snap, self.pecas[k].elemento.id
+        if k in self._acrescimo:
+            return True
+        minhas, eixo = {b.id: b for b in p.barras}, np.asarray(self._juncoes.direcao(p.barras[0]))
+
+        def segue(no: str) -> bool:
+            return sum(b.origem[0].elemento_id == ident for b in self._juncoes.chegam[self._juncoes.raiz(no)]) > 1
+
+        def de_traves(f) -> bool:
+            f = np.asarray(f, dtype=float)
+            return float(np.linalg.norm(f - np.dot(f, eixo) * eixo)) > 1e-6
+        if any(c.barra_id in minhas and de_traves(c.q) and (c.origem[0].elemento_id, c.origem[0].motivo) != (ident, "peso_proprio")
+               for c in snap.cargas):
+            return True
+        for c in snap.cargas_concentradas:
+            b = minhas.get(c.barra_id)
+            if b is None:
+                continue
+            na_ponta = c.posicao < 1e-3 and not segue(b.no_i) or c.posicao > cm._comprimento(snap, b) - 1e-3 and not segue(b.no_j)  # noqa: SLF001
+            if any(abs(m) > 1e-6 for m in c.momento) or de_traves(c.forca) and not na_ponta:
+                return True
+        nos = [p.barras[0].no_i, *(b.no_j for b in p.barras)]
+        da_alma = [q for q, no in enumerate(nos) if p.tipo in BANZOS and any(self._juncoes.funcao(o) in ALMA for o in self._juncoes.outras(no, ident))]
+        if not any(segue(no) and q not in da_alma for q, no in enumerate(nos)):
+            return False
+        cortes = [0.0, *(p.x[q] for q in da_alma), p.L]
+        vao = max(b - a for a, b in zip(cortes, cortes[1:])) if da_alma else max(q.L for q in self.pecas if q.elemento.id == ident)
+        esf = self._esforcos(k)
+        do_peso = peso_por_metro(p.perfil) * vao ** 2 / 8
+        return float(np.hypot(esf[..., 4], esf[..., 5]).max()) > max(1.5 * do_peso, 1e-3)       # 1,5: acima do coeficiente do peso próprio
+
     def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
         """A peça com o perfil dela ou com outro, sob os mesmos esforços; a flecha acompanha a inércia."""
         self.checar()
@@ -1555,6 +1590,8 @@ class Verificador:
         if p.motivo:
             return PerfilVerificado(**dados, motivo=p.motivo)
         try:
+            if pf.perfil(p.perfil).forma == "L" and self._flete(k):
+                raise ba.NaoPrevisto(SEM_FLEXAO_DE_L)
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:

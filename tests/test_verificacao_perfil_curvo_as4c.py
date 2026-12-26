@@ -1,0 +1,236 @@
+"""AS.4c: verificação do perfil curvo (D-3505). Oráculos: soluções fechadas de Timoshenko e Gere refeitas aqui, integrais feitas à mão e o limite reto."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from estructo.aco import barras as ba
+from estructo.aco import perfil_curvo as pc
+from estructo.aco import verificacao_edificio as ve
+from estructo.aco.materiais import E, G, aco
+from estructo.aco.secoes import secao
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import elementos as el
+from estructo.modelo.perfis_metalicos import catalogo
+from tests.test_barras_no_portico_met20c2 import _barra
+from tests.test_vistas_de_trabalho_met20c import HP, W, _galpao
+from tests.test_verificacao_metalica_met21 import _de, _v, _verificar
+
+GR50 = aco("ASTM A572 Gr. 50")
+TR, TC = "TR 150 × 50 × 3,75", "TC 168,30 × 6,30"
+
+
+# --- as forças críticas -------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("graus", [10, 60, 90, 150])
+@pytest.mark.parametrize("razao", [0.05, 1.0, 20.0])
+def test_flambagem_do_anel_para_fora_do_plano(graus, razao):
+    """Timoshenko e Gere, 7.9: segmento de anel comprimido por pressão uniforme, pontas simplesmente apoiadas e seguras à torção:
+    q·R³/B = (π² − α²)²/(α²·(π² + α²·B/C)), com N = q·R. O giro sem inércia (r0 → 0) é a hipótese dela."""
+    a, r, c = math.radians(graus), 7.0, 3.0
+    b = razao * c
+    livro = b / r ** 2 * (math.pi ** 2 - a * a) ** 2 / (a * a * (math.pi ** 2 + a * a * b / c))
+    assert pc.forca_critica(b, c, 1e-6, a * r, r) == pytest.approx(livro, rel=1e-6)
+
+
+@pytest.mark.parametrize("graus", [10, 60, 90, 150])
+def test_flambagem_lateral_do_anel_em_flexao(graus):
+    """Timoshenko e Gere, 7.8: M = (B + C)/(2R) ± √(((B − C)/(2R))² + B·C·π²/(R²·α²)); aqui, a raiz de menor módulo."""
+    a, r, b, c = math.radians(graus), 7.0, 5.0, 2.0
+    raizes = [(b + c) / (2 * r) + k * math.sqrt(((b - c) / (2 * r)) ** 2 + b * c * math.pi ** 2 / (r * a) ** 2) for k in (1, -1)]
+    assert pc.momento_critico(b, c, a * r, r) == pytest.approx(min(map(abs, raizes)), rel=1e-9)
+    assert pc.momento_critico(b, c, math.pi * r, r) == pytest.approx(0.0, abs=1e-12)          # na semicircunferência gira solto em volta da corda
+
+
+def test_a_curva_suave_tende_a_barra_reta():
+    s, lb = secao(W), 4.0
+    k = math.pi / lb
+    b, c = pc.rigidezes(s, True, lb)
+    assert pc.forca_critica(b, c, s.r0, lb, 1e6) == pytest.approx(min(b * k * k, (G * s.j + k * k * E * s.cw) / s.r0 ** 2), rel=1e-4)
+    assert pc.momento_critico(b, c, lb, 1e6) == pytest.approx(k * math.sqrt(E * s.iy * (G * s.j + k * k * E * s.cw)), rel=1e-4)
+    assert pc.comprimento_destravado(s, lb, 1e6) == pytest.approx(lb, rel=1e-4)
+    for nome in (W, TR, TC):
+        s = secao(nome)
+        for no_alma in (True, False):
+            for raio in (5.0, 20.0):
+                assert pc.comprimento_de_flambagem(s, no_alma, lb, raio) >= lb - 1e-9
+            assert pc.comprimento_destravado(s, lb, 20.0) > lb
+
+
+# --- a seção --------------------------------------------------------------------------------------------------------------
+def test_mesa_em_balanco_a_mao():
+    """W 310 × 38,7, R = 10 m, 200 MPa na mesa de 165 × 9,7: p = 200·0,0097/10 = 0,194 MPa, m = p·c²/2 com c = (165 − 5,8)/2 = 79,6 mm,
+    σt = 6·m/t² = 39,2 MPa."""
+    s = secao(W)
+    c, p = (s.b - s.tw) / 2, 200 * s.tf / 10
+    achado = pc.tensao_transversal(s, True, 10.0, np.array([50.0]), np.array([150.0]), np.array([0.0]))[0]
+    assert achado == pytest.approx(6 * p * c * c / 2 / s.tf ** 2) == pytest.approx(39.2, abs=0.1)
+
+
+def test_anel_do_tubo_circular():
+    """Anel com a força p·sen φ para baixo em cima e para cima embaixo: a integral à mão, M(φ) = p·r²·(sen²φ/2 − 1/4), dá p·r²/4 no máximo.
+    Aqui, por somas finitas do equilíbrio, com a constante do giro nulo nas simetrias."""
+    s, raio = secao(TC), 8.0
+    r = (s.h - s.tw) / 2
+    p = 150.0 * s.tw / raio
+    f = np.linspace(0, math.pi / 2, 4001)
+    d = f[1] - f[0]
+    forca = np.cumsum(p * np.sin(f) * r * d) - p * np.sin(f) * r * d / 2
+    momento_da_carga = np.cumsum(p * np.sin(f) * r * d * r * np.cos(f)) - np.cos(f) * r * forca
+    m = p * r * r * (1 - np.cos(f)) - momento_da_carga
+    m -= np.trapezoid(m, f) / (math.pi / 2)
+    achado = pc.tensao_transversal(s, True, raio, np.array([0.0]), np.array([150.0]), np.array([0.0]))[0]
+    assert achado == pytest.approx(6 * np.abs(m).max() / s.tw ** 2, rel=2e-3)
+
+
+def test_placa_da_alma_na_curva_em_planta():
+    """Alma apoiada nas mesas com a carga que varia de +q a −q: cada metade é uma viga de h/2 com carga triangular, M = q·(h/2)²/(9·√3)."""
+    s, raio, zero = secao(W), 10.0, np.array([0.0])
+    h = s.h - 2 * s.tf
+    q = 100 * s.tw / raio
+    assert pc.tensao_transversal(s, False, raio, zero, np.array([100.0]), zero)[0] == pytest.approx(6 * q * (h / 2) ** 2 / (9 * math.sqrt(3)) / s.tw ** 2)
+    assert pc.tensao_transversal(s, False, raio, np.array([100.0]), zero, zero)[0] == pytest.approx(6 * q * h * h / 8 / s.tw ** 2)
+
+
+@pytest.mark.parametrize("st", [0.0, 0.2, 0.7, 0.95])
+def test_o_que_sobra_fica_na_curva_de_von_mises(st):
+    s, fyd = secao(W), GR50.fy / 1.1
+    raio = 3 * fyd * ((s.b - s.tw) / 2) ** 2 / (max(st, 1e-9) * fyd * s.tf)
+    f = pc.reducao_das_paredes(s, GR50, True, raio, np.array([fyd]), np.array([0.0]), np.array([0.0]))[0]
+    assert f * f + f * st + st * st == pytest.approx(1.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("nome", [W, HP, TR, TC])
+@pytest.mark.parametrize("no_alma", [True, False])
+@pytest.mark.parametrize("razao", [5.0, 10.0, 30.0])
+def test_a_reducao_cobre_a_tensao_da_barra_curva(nome, no_alma, razao):
+    """Winkler e Bach: σ = M·(rn − r)/(A·e·r), com rn = A/∫dA/r e e = rc − rn. A tensão de dentro sobre M/W não passa de 1/(1 − h/2R)."""
+    from shapely.geometry import Polygon, box
+
+    from estructo.modelo.perfis_metalicos import contorno, perfil, vazio
+    s = secao(nome)
+    h = pc.altura_na_curva(s, no_alma)
+    raio = razao * h
+    corpo = Polygon(contorno(perfil(nome)), [vazio(perfil(nome))] if vazio(perfil(nome)) else [])
+    k = 1 if no_alma else 0
+    ys = np.linspace(-h / 2, h / 2, 401)
+    meio = (ys[1:] + ys[:-1]) / 2
+    faixas = [corpo.intersection(box(-1, a, 1, b) if k else box(a, -1, b, 1)).area for a, b in zip(ys, ys[1:])]
+    area, soma = sum(faixas), sum(f / (raio + y) for f, y in zip(faixas, meio))
+    rn, ri = area / soma, raio - h / 2
+    inercia = sum(f * y * y for f, y in zip(faixas, meio))
+    dentro = (rn - ri) / (area * (raio - rn) * ri)
+    assert dentro / (h / 2 / inercia) <= 1.02 / pc.reducao_da_curvatura(s, no_alma, raio)
+
+
+def test_torcao_dos_tubos_a_mao():
+    s = secao(TR)
+    wt = 2 * (s.b - s.tw) * (s.h - s.tw) * s.tw - 4.5 * (4 - math.pi) * s.tw ** 3
+    assert (s.h - 2 * s.raio) / s.tw < 2.45 * math.sqrt(E / 250)
+    assert pc.torcao_do_tubo(s, aco("ASTM A36"), 6.0).rd == pytest.approx(0.6 * 250 * wt / 1.1 * 1e3)
+    c = secao(TC)
+    assert pc.torcao_do_tubo(c, aco("ASTM A36"), 6.0).rd <= 0.6 * 250 * math.pi * (c.h - c.tw) ** 2 * c.tw / 2 / 1.1 * 1e3 + 1e-9
+
+
+# --- a barra ---------------------------------------------------------------------------------------------------------------
+def _verificada(nome, esf_, raio, no_alma=True, S=5.0, lx=None, ly=None):
+    x = np.linspace(0, S, 9)
+    esf = np.zeros((1, 9, 6))
+    for k, v in esf_.items():
+        esf[0, :, k] = v
+    pior = ve._Pior()                                                                           # noqa: SLF001
+    pc.verificar(pior, secao(nome), GR50, ["C1"], x, esf, raio=raio, no_alma=no_alma, desenvolvimento=S, lx=lx or S, ly=ly or S, trechos=[(0.0, S)],
+                 viga=False, axial_de_viga=0.05)
+    return pior
+
+
+@pytest.mark.parametrize("no_alma", [True, False])
+@pytest.mark.parametrize("nome", [W, TR, TC])
+def test_raio_enorme_da_o_da_barra_reta(nome, no_alma):
+    from tests.test_verificacao_metalica_met21 import _peca
+    esf = {0: -15.0, 4: 6.0, 5: 1.0, 2: 10.0}
+    curvo = _verificada(nome, esf, 1e7, no_alma)
+    x, m = np.linspace(0, 5, 9), np.zeros((1, 9, 6))
+    for k, v in esf.items():
+        m[0, :, k] = v
+    reto, _a = ve._verificar_peca(_peca(nome, 5.0), GR50, ["C1"], x, m)                          # noqa: SLF001
+    for n in reto:
+        if nome == W and not no_alma:                    # fora do plano governa a torção: a curva suave herda a menor das duas forças críticas
+            assert curvo[n].aproveitamento >= reto[n].aproveitamento * 0.998, n
+        else:
+            assert curvo[n].aproveitamento == pytest.approx(reto[n].aproveitamento, rel=2e-3), n
+
+
+def test_quanto_mais_curvo_menos_resiste():
+    esf = {0: -60.0, 4: 20.0}
+    ultimo = 0.0
+    for raio in (1e6, 40.0, 15.0, 6.0, 3.0):
+        r = _verificada(W, esf, raio, S=4.0)["Axial com flexão"].aproveitamento
+        assert r > ultimo
+        ultimo = r
+
+
+def test_curva_em_planta_flete_as_mesas():
+    """M = 30 kN·m, Lb = 4 m, R = 20 m: mesa com M/h0 desviada, M·Lb²/(8·R·h0)/(1 − M/Mcr)."""
+    s = secao(W)
+    v = _verificada(W, {4: 30.0}, 20.0, no_alma=False, S=4.0)["Flexão lateral das mesas com a torção"]
+    k = math.pi / 4
+    mcr = k * math.sqrt(E * s.iy * (G * s.j + k * k * E * s.cw)) * 1e3
+    assert v.solicitante == pytest.approx(30 * 16 / (8 * 20 * (s.h - s.tf)) / (1 - 30 / mcr), rel=5e-3)
+
+
+def test_o_que_nao_se_verifica():
+    with pytest.raises(ba.NaoPrevisto, match="5 vezes"):
+        _verificada(W, {4: 10.0}, 1.2, S=1.0)
+    with pytest.raises(ba.NaoPrevisto, match="semicírculo"):
+        _verificada(W, {4: 10.0}, 3.0, S=3 * math.pi)
+    u = next(n for n, p in catalogo().items() if p.forma == "U" and not secao(n).raio)
+    with pytest.raises(ba.NaoPrevisto, match="simetria"):
+        _verificada(u, {4: 10.0}, 10.0)
+
+
+def _arco(**k):
+    """Viga curva biapoiada entre dois pilares, flecha 1 m em 6 m, 2 kN/m de variável."""
+    p, e = _galpao()
+    return p, e, _barra(e, (0.0, 0.0, 2.0), (6.0, 0.0, 2.0), articulada_inicio=True, articulada_fim=True, carga_variavel=2.0,
+                        perfil=k.pop("perfil", HP), flecha=1.0, **k)
+
+
+def test_no_edificio():
+    p, e, b = _arco()
+    q, = _de(_verificar(p, e), b)
+    S = 10 * math.asin(0.6)
+    assert q.verificado and q.comprimento == pytest.approx(S, rel=1e-3)
+    assert _v(q, "Flecha").resistente == pytest.approx(6000 / 350)                       # o vão é a corda
+    # na ponta a tangente sobe com seno 3/5: o normal é 0,6·V mais 0,8 do empuxo, que comprime; V é metade da carga, pelo desenvolvimento
+    v = (1.25 * 77.0 * secao(HP).area + 1.5 * 2.0) * S / 2
+    assert _v(q, "Compressão").solicitante > 0.6 * v * 0.98
+    assert q.flambagem == pytest.approx((S, S), rel=1e-3)
+    s, raio = secao(HP), 5.0
+    assert _v(q, "Compressão").resistente <= ba.compressao(s, GR50, S, pc.comprimento_de_flambagem(s, True, S, raio)).rd * 1.001
+    assert any("a frio" in a for a in q.avisos) == (s.h / 2 / raio > 0.02)
+
+
+def test_viga_curva_em_planta_entre_pilares():
+    p, e, b = _arco(curva_para=bm.DIREITA, perfil=W)
+    q, = _de(_verificar(p, e), b)
+    assert q.verificado and _v(q, "Flexão lateral das mesas com a torção").solicitante > 0
+
+
+def test_a_curva_que_segue_reta_flamba_com_ela():
+    """O trecho reto que sai tangente do arco, sem nada mais no nó, não é apoio dele (D-3181)."""
+    p, e = _galpao()
+    f, _m, c = e.pavimentos
+    for k, x in enumerate((30.0, 40.0)):
+        q = el.Pilar(nome=f"P{7 + k}", x=x, y=0.0, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+        q.lances = [el.LancePilar(z.id, perfil=HP) for z in e.pavimentos[1:]]
+        e.pilares.append(q)
+    # arco de 30° com R = 10: corda 10·2·sen 15°; a tangente no topo é horizontal
+    L, h = 10 * math.sin(math.radians(30)), 10 * (1 - math.cos(math.radians(30)))
+    arco = _barra(e, (30.0, 0.0, 2.0), (30.0 + L, 0.0, 2.0 + h), flecha=10 * (1 - math.cos(math.radians(15))), carga_variavel=2.0)
+    reta = _barra(e, (30.0 + L, 0.0, 2.0 + h), (40.0, 0.0, 2.0 + h), carga_variavel=2.0)
+    assert bm.eixos_em(arco, bm.desenvolvimento(arco))[0] == pytest.approx((1.0, 0.0, 0.0), abs=1e-9)
+    r = _verificar(p, e)
+    total = 10 * math.radians(30) + 5.0
+    assert _de(r, arco)[0].flambagem[0] == pytest.approx(total, rel=2e-3) and _de(r, reta)[0].flambagem[0] == pytest.approx(total, rel=2e-3)

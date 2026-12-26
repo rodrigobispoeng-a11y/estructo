@@ -20,6 +20,7 @@ from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import monossimetricas as mono
+from estructo.aco import perfil_curvo as pc
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
@@ -175,6 +176,13 @@ class _Pecas:
     def direcao(self, b):
         return self.eixos[b.id][0]
 
+    def direcao_na_ponta(self, b, no: str):
+        """Como `direcao`, com a tangente do arco no nó em vez da reta do trecho (AS.4c)."""
+        e, o = self.elementos.get(b.origem[0].elemento_id), b.origem[0]
+        if not getattr(e, "flecha", 0.0):
+            return self.direcao(b)
+        return np.array(bm.eixos_em(e, o.intervalo[0 if self.raiz(b.no_i) == self.raiz(no) else 1])[0])
+
     def funcao(self, b) -> str:
         return getattr(self.elementos.get(b.origem[0].elemento_id), "funcao", "") if b.origem[0].motivo == "barra_metalica" else ""
 
@@ -221,7 +229,8 @@ class _Pecas:
             if e is None:
                 continue
             eixo = self.direcao(bs[0])
-            bs.sort(key=lambda b: float(np.dot(self.xyz[b.no_i], eixo)) + float(np.dot(self.xyz[b.no_j], eixo)))
+            bs.sort(key=lambda b: b.origem[0].intervalo if getattr(e, "flecha", 0.0) else              # no arco a tangente gira (AS.4c)
+                    float(np.dot(self.xyz[b.no_i], eixo)) + float(np.dot(self.xyz[b.no_j], eixo)))
             if motivo == "lance_pilar" or ident in self.linhas:
                 continue
             corta = self._apoio_da_viga if motivo == "trecho_viga" else self._apoio_da_terca if e.funcao in NAS_TELHAS else lambda *_: False
@@ -354,7 +363,7 @@ class _Pecas:
                 if not seguem:
                     livre = True
                     break
-                if len(seguem) > 1 or abs(float(np.dot(self.direcao(seguem[0]), self.direcao(b)))) < 0.9995:
+                if len(seguem) > 1 or abs(float(np.dot(self.direcao_na_ponta(seguem[0], no), self.direcao_na_ponta(b, no)))) < 0.9995:
                     break
                 if self.corrente_segura(no, self.direcao(b)) if p.tipo in NAS_TELHAS else any(
                         self.funcao(o) == bm.MAO and self.mao_segura(o, no) for o in de_lado):
@@ -568,6 +577,13 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA)
         return pior, []
+    if getattr(p.elemento, "flecha", 0.0):                                        # AS.4c
+        if p.livre:
+            raise ba.NaoPrevisto("perfil curvo com uma ponta livre (D-3505)")
+        pior = _Pior()
+        return pior, pc.verificar(pior, secao(p.perfil), aco, nomes, x, esf, raio=bm.arco_montado(p.elemento).raio, no_alma=bm.na_altura_da_secao(p.elemento),
+                                  desenvolvimento=p.L, lx=round(p.lx, 4), ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga",
+                                  axial_de_viga=AXIAL_DE_VIGA)
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -661,6 +677,8 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
     if not casos:
         return None
     eixo = resultados[next(iter(casos))].eixos[p.barras[0].id][0]
+    if getattr(p.elemento, "flecha", 0.0):
+        eixo = bm.arco(p.elemento).x
     if abs(float(np.dot(eixo, para))) > 0.985:
         return None
     w = {}
@@ -671,12 +689,24 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
     return w
 
 
+def _na_corda(p: _Peca, x) -> tuple[float, np.ndarray]:
+    """(vão, posição das estações na reta entre as pontas da peça)."""
+    if not getattr(p.elemento, "flecha", 0.0):
+        return p.L, x
+    s0, s1 = p.barras[0].origem[0].intervalo[0], p.barras[-1].origem[0].intervalo[1]
+    pontos = np.array([bm.ponto_em(p.elemento, s0 + (s1 - s0) * v / p.L) for v in x])
+    reta = pontos[-1] - pontos[0]
+    vao = float(np.linalg.norm(reta))
+    return vao, (pontos - pontos[0]) @ reta / vao
+
+
 def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha") -> None:
-    """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
-    L = p.L * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
+    """`fator`: inércia do perfil do pórtico sobre a do perfil verificado. No perfil curvo o vão é a corda (AS.4c)."""
+    vao, na_corda = _na_corda(p, x)
+    L = vao * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
-        reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * x / p.L
+        reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * na_corda / vao
         rel = np.abs(total - reta) * fator
         k = int(rel.argmax())
         if rel[k] > 1e-7:

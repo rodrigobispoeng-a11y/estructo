@@ -42,6 +42,9 @@ class JanelaReservatorio(QDialog):
         form.addRow("Diâmetro da base (m)", self.diametro)
         self.altura = QLineEdit(formatar_numero(carga.altura, 2))
         form.addRow("Altura com tampa (m)", self.altura)
+        # (texto mostrado, valor exato): a medida que não foi editada não é relida arredondada
+        self._exibidos = [(c.text(), float(v)) for c, v in ((self.capacidade, carga.capacidade), (self.diametro, carga.diametro),
+                                                            (self.altura, carga.altura))]
         self.natureza = QComboBox()
         self.natureza.addItems(el.NATUREZAS_CARGA)
         self.natureza.setCurrentText(carga.natureza)
@@ -98,9 +101,8 @@ class JanelaReservatorio(QDialog):
         c = copy.deepcopy(self._carga)
         codigo = self.modelo.currentData() or ""
         try:
-            cap = ler_numero(self.capacidade.text())
-            d = ler_numero(self.diametro.text())
-            h = ler_numero(self.altura.text() or "0")
+            cap, d, h = (exato if campo.text() == mostrado else ler_numero(campo.text() or "0") for campo, (mostrado, exato) in
+                         zip((self.capacidade, self.diametro, self.altura), self._exibidos, strict=True))
         except ValueError:
             raise ValueError("dimensões") from None
         if not (cap > 0 and d > 0 and h >= 0):

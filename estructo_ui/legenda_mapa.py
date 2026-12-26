@@ -25,6 +25,8 @@ DICAS = {
                        "torção e flecha na viga; tensão no solo na sapata; carga na estaca no bloco; o perfil de aço fica verde se passa em "
                        "todas as verificações e vermelho se não passa. No 3D, cada lance de pilar conta um. Lajes e os outros "
                        "elementos não têm uma razão única e ficam em «Sem aproveitamento».",
+    ma.SOLDAS: "As soldas lançadas no modelo, na cor da verificação de cada peça soldada. O 3D mostra os cordões; a planta, a pior solda de "
+               "cada peça. Clique num cordão para escolher a peça que ele solda.",
     ma.SITUACAO: "A situação de cada elemento no último processamento, a mesma dos Relatórios.",
 }
 
@@ -77,6 +79,13 @@ class LegendaMapa(QFrame):
         self._classes = None
         area.installEventFilter(self)
         self.hide()
+
+    def oferecer(self, criterios: tuple) -> None:
+        """Os critérios da lista: o das soldas só aparece quando há soldas verificadas."""
+        if self.criterio.count() != len(criterios):
+            self.criterio.clear()
+            for chave, rotulo in criterios:
+                self.criterio.addItem(rotulo, chave)
 
     def _montar(self, classes: tuple) -> None:
         for widgets in self.linhas.values():

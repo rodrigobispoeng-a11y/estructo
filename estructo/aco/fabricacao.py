@@ -30,6 +30,7 @@ PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
 PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo"
 LIGACOES = (PELA_VINCULACAO, SIMPLES, TOPO)
 BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"       # prefixos das chapas
+CANTONEIRA = "Cantoneira de ligação"        # MET.28d: a função do pedaço de perfil das ligações
 EM_TRELICA = (cj.TESOURA, cj.PILAR)
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
@@ -401,6 +402,7 @@ class Fabricacao:
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
+    edificio: object = None                           # MET.28d: o edifício com as ligações típicas que as macros montam (`ligacoes_tipicas`)
     numeracao: nu.Numerador | None = None             # AS.2: de onde veio cada marca
 
     @property
@@ -496,7 +498,9 @@ def comprimento_do_parafuso(nome: str, pega: float) -> str:
 
 
 def polegadas(texto: str) -> float:
-    """mm de «3 1/2"»."""
+    """mm de «3 1/2"»; o corte do chumbador já vem em mm («430 mm»)."""
+    if texto.endswith("mm"):
+        return float(texto.removesuffix("mm").replace(",", "."))
     v = 0.0
     for t in texto.replace('"', " ").replace(".", " ").split():
         a, _s, b = t.partition("/")
@@ -512,7 +516,20 @@ def _p(nome: str):
 def _raio(nome: str) -> float:
     """mm, da mesa ao começo da parte plana da alma."""
     p = _p(nome)
-    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO) else lg.perna_minima(p.tw)
+    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO, pf.T_LAMINADO) else lg.perna_minima(p.tw)
+
+
+def niveis_das_mesas(p) -> tuple[float, ...]:
+    """mm, do meio da altura ao meio de cada mesa, a de cima primeiro; no T, só ela."""
+    (_, ts), (_, ti) = pf.mesas_do_i(p)
+    return (p.h / 2 - ts / 2, -p.h / 2 + ti / 2)[:2 if ti else 1]
+
+
+def entre_as_mesas(p) -> tuple[float, float]:
+    """mm, do meio da altura: a face de dentro da mesa de baixo e a da de cima. Com mesas iguais, a chapa fica em milímetros inteiros."""
+    (_, ts), (_, ti) = pf.mesas_do_i(p)
+    folga = (p.h - ts - ti - math.floor(p.h - ts - ti)) / 2
+    return -p.h / 2 + ti + folga, p.h / 2 - ts - folga
 
 
 def _aco_do_perfil(edificio, criterios, nome: str) -> str:
@@ -630,19 +647,23 @@ def _articulada(viga, ponto, lado: str) -> bool:
 # --- montagem ---------------------------------------------------------------------------------------------------------
 class _Montador:
     def __init__(self, edificio, criterios=(), do_zero: bool = False) -> None:
+        from estructo.aco import ligacoes_tipicas as lt
         self.num = nu.numerador(edificio, criterios, do_zero)                             # AS.2
-        self.e, self.criterios, self.r = edificio, criterios, regras(edificio, criterios)
-        self.f = Fabricacao()
+        self.criterios, self.r = criterios, regras(edificio, criterios)
+        self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
+        self.tipicas = lt.montar(edificio, self.r, self.cobertos)                         # MET.28d: as da viga inclinada e do pilar U
+        self.e = self.tipicas.edificio
+        self.f = Fabricacao(edificio=self.e)
         self.pilares: dict[str, _Quadro] = {}
         self.lances: dict[str, list[tuple[float, float, str]]] = {}          # pilar → (z0, z1, perfil) em mm
         self.vigas: dict[str, list[tuple[_Quadro, float, object]]] = {}       # viga → [(quadro, comprimento entre faces, prisma)]
         self.inclinadas: list = []                                            # MET.28c: (viga, trecho do eixo) das inclinadas e retas
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
-        self.sem_topo: list[str] = []
-        self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
+        self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
+        self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
-        self.ligadas = dos_perfis(edificio)                                               # MET.28: o que as macros de ligação cortam
+        self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -755,16 +776,29 @@ class _Montador:
                     sem_macro += [viga.nome] if viga.id not in self.cobertos else []
             self.prontos.append(x)
         if sem_macro:
-            self.f.avisos.append("vigas inclinadas que chegam ao apoio sem a ligação: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
-                                 "crie a ligação pelas macros: " + ", ".join(dict.fromkeys(sem_macro)) + ".")
+            self.f.avisos.append("vigas inclinadas sem lugar para a ligação típica: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
+                                 "crie a ligação pelas macros: " + self._com_motivo(sem_macro) + ".")
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
-            self.f.avisos.append("vigas engastadas no modelo que saíram com chapa simples, que não transmite momento, porque a chapa de topo não cabe na "
-                                 "alma do pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
+            self.f.avisos.append("vigas engastadas no modelo que saíram com chapa simples, que não transmite momento, porque a chapa de topo não cabe no "
+                                 "pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
                                  + ", ".join(dict.fromkeys(self.sem_topo)) + ".")
         if self.sem_ligacao:
-            self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + ", ".join(dict.fromkeys(self.sem_ligacao)) + ".")
+            self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + self._com_motivo(self.sem_ligacao) + ".")
+
+    def _com_motivo(self, vigas: list[str]) -> str:
+        """Os nomes, cada um com o motivo quando a ligação típica foi tentada e não coube."""
+        saida = []
+        for n in dict.fromkeys(vigas):
+            m = dict.fromkeys([*self.tipicas.porque.get(n, ()), *self.porque.get(n, ())])
+            saida.append(f"{n} ({'; '.join(m)})" if m else n)
+        return "; ".join(saida)
+
+    def _sem(self, viga, motivo: str = "") -> None:
+        self.sem_ligacao.append(viga.nome)
+        if motivo:
+            self.porque.setdefault(viga.nome, []).append(motivo)
 
     def _na_alma_do_pilar(self, viga, q: _Quadro, L: float, ponta: int) -> bool:
         meia = _p(viga.perfil).h / 2
@@ -788,6 +822,9 @@ class _Montador:
             apoio = self.pilares[pilar[0]]
             na_mesa, na_alma = _reto(_esc(d, apoio.ev)), _reto(_esc(d, apoio.eu))
             p = _p(pilar[1])
+            if (viga.id, pilar[0]) in self.tipicas.sem_lugar:
+                self._sem(viga)
+                return self.r.folga
             if not (na_mesa or na_alma) or p.forma not in ("I", "TR"):
                 self.oblicuas.append(viga.nome)
                 return self.r.folga
@@ -804,7 +841,7 @@ class _Montador:
         outra = self._viga_em(face, viga.id, z0, z1)
         if outra is None:
             if self._na_inclinada(face, viga.id, z0, z1):
-                self.sem_ligacao.append(viga.nome)
+                self._sem(viga)
             return 0.0
         i, apoio = outra
         if not _reto(_esc(d, apoio.eu)) or _p(apoio.perfil).forma != "I":
@@ -837,7 +874,7 @@ class _Montador:
         embaixo = 5.0 * math.ceil(((topo - w.h + w.tf) - z0 + FOLGA_DO_RECORTE) / 5.0 - 1e-9) if z0 < topo - w.h + w.tf + FOLGA_DO_RECORTE else 0.0
         comprimento = fora + FOLGA_DO_RECORTE
         if em_cima + embaixo > p.h - 100:
-            self.sem_ligacao.append(viga.nome)
+            self._sem(viga, "os recortes tiram quase toda a alma")
             return self.r.folga
         recuo = 0.0 if self.soldadas.juntas(viga.id, i) else self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
         q = g.dono
@@ -854,8 +891,8 @@ class _Montador:
         k = p.tf + _raio(viga.perfil)
         alto, baixo = p.h / 2 - max(em_cima, k), -p.h / 2 + max(embaixo, k)
         n, passo, borda = linhas_de_parafusos(alto - baixo, r.passo, r.borda, r.d)
-        if not n or p.forma not in ("I", "U", "Ue"):
-            self.sem_ligacao.append(viga.nome)
+        if not n or p.forma not in ("I", "T", "U", "Ue"):
+            self._sem(viga, "não cabe parafuso na alma" if p.forma in ("I", "T", "U", "Ue") else "a chapa simples pede um perfil com alma: I, T, U ou Ue")
             return fora + r.folga
         if n == 1:
             self.f.avisos.append(f"{viga.nome}: só cabe um parafuso de {r.parafuso} na alma; use um diâmetro menor ou um perfil mais alto.")
@@ -885,7 +922,8 @@ class _Montador:
             return False
         largura = 5.0 * math.ceil(max(p.b, p.tw + 2 * r.d + 2 * r.borda + 20) / 5.0 - 1e-9)
         # na mesa do pilar a chapa pode sobrar dos lados: quem manda é a furação; na alma, ela entra entre as mesas
-        cabe = min(w.b, largura) if onde == "mesa" else w.h - 2 * (w.tf + _raio(pilar[1]))
+        estreita = min(b for b, _t in pf.mesas_do_i(w))               # a chapa pode chegar por qualquer das duas mesas
+        cabe = min(estreita, largura) if onde == "mesa" else w.h - 2 * (w.tf + _raio(pilar[1]))
         if onde == "alma" and largura > cabe + 0.5:
             largura = 5.0 * math.floor(p.b / 5.0 + 1e-9)
         gabarito = 5.0 * math.floor((largura - 2 * lg.borda_minima(r.d)) / 5.0 + 1e-9)
@@ -904,7 +942,7 @@ class _Montador:
         g.dono.receber(g, (0.0, r.t_topo, -largura / 2, largura / 2, -meia, meia), furos, prefixo=DE_TOPO, aco=r.aco_chapas)
         novos = apoio.receber(g, None, furos)
         if onde == "mesa":
-            self._enrijecer(apoio, pilar[1], [apoio.local(g.mundo(0, 0, y))[0] for y in (p.h / 2 - p.tf / 2, -p.h / 2 + p.tf / 2)], p.tf, self.lances[pilar[0]][-1][1] - apoio.origem[2])
+            self._enrijecer(apoio, pilar[1], [apoio.local(g.mundo(0, 0, y))[0] for y in niveis_das_mesas(p)], p.tf, self.lances[pilar[0]][-1][1] - apoio.origem[2])
         self._registrar(TOPO, onde, viga, g, pilar[0], pilar[1], len(furos), r.t_topo + (w.tf if onde == "mesa" else w.tw),
                         (0.0, lg.perna_minima(min(r.t_topo, p.tf))), passante=onde == "alma" and not novos)
         return True
@@ -925,13 +963,13 @@ class _Montador:
         """Um par na altura de cada mesa da viga, sem passar da ponta do pilar."""
         w = _p(perfil)
         t = next((c for c in CHAPAS_COMERCIAIS if c >= tf - 0.4), CHAPAS_COMERCIAIS[-1])
-        largura, meia = math.floor((w.b - w.tw) / 2), math.floor(w.h - 2 * w.tf) / 2
+        largura, (baixo, cima) = math.floor((min(b for b, _t in pf.mesas_do_i(w)) - w.tw) / 2), entre_as_mesas(w)
         for s in (min(s, topo - t / 2) for s in niveis):
             if any(x.prefixo == ENRIJECEDOR and abs((x.caixa[0] + x.caixa[1]) / 2 - s) < 40 for x in apoio.partes):
                 continue                                         # já há um da viga do outro lado, à mesma altura
             for lado in (-1, 1):
                 u = sorted((lado * w.tw / 2, lado * (w.tw / 2 + largura)))
-                apoio.partes.append(Parte(ENRIJECEDOR, (s - t / 2, s + t / 2, *u, -meia, meia), (), self.r.aco_chapas,
+                apoio.partes.append(Parte(ENRIJECEDOR, (s - t / 2, s + t / 2, *u, baixo, cima), (), self.r.aco_chapas,
                                           (1, 2) if lado < 0 else (0, 3)))
 
     def _registrar(self, tipo: str, onde: str, viga, g: _Quadro, apoio_id, perfil_apoio, n: int, pega: float, pernas,
@@ -1015,7 +1053,7 @@ class _Montador:
     def _emenda(self, q: _Quadro, s: float, de: str, para: str) -> None:
         r, a, b = self.r, _p(de), _p(para)
         larg, alt = max(a.b, b.b), max(a.h, b.h) + 30
-        g = 5.0 * math.floor((min(a.b, b.b) - 2 * lg.borda_minima(r.d)) / 5.0)
+        g = 5.0 * math.floor((min(x for p in (a, b) for x, t in pf.mesas_do_i(p) if t) - 2 * lg.borda_minima(r.d)) / 5.0)
         v = 5.0 * math.floor((min(a.h - 2 * a.tf, b.h - 2 * b.tf) / 2 - r.borda) / 5.0)
         furos = tuple(Furo("s", s, lado * g / 2, w * v, r.furo) for w in (-1, 1) for lado in (-1, 1))
         for x0 in (s - r.t_topo, s):
@@ -1097,6 +1135,7 @@ class _Montador:
             self.montar_pilares()
         self.prontos = [x for x in self.prontos if x.elemento_id not in self.cobertos]
         self.montar_barras()
+        self.prontos += [_pedaco_de_perfil(c) for c in self.e.chapas_metalicas if c.perfil in pf.catalogo()]
         trechos: Counter = Counter()
         for k, x in enumerate(self.prontos):
             trechos[x.elemento_id] += 1
@@ -1109,9 +1148,13 @@ class _Montador:
         self.num.reservar(mf.PECA, (g[0] for g in self.grupos))
         formas = [(x, nu.assinatura(x.forma)) for x in (*self.prontos, *self.trelicas)]
         dos_soldados = [(x, nu.assinatura(x.chave)) for x in self.soldadas.soldados]
-        self.num.preparar(mf.PECA, [(forma, funcao(x), x.onde, x) for x, forma in (*formas, *dos_soldados)])
+        cantoneiras = [(p, nu.assinatura(p.solta.forma)) for p in self.soldadas.cantoneiras()]
+        self.num.preparar(mf.PECA, [*((forma, funcao(x), x.onde, x) for x, forma in (*formas, *dos_soldados)),
+                                    *((forma, CANTONEIRA, p.dono, p.solta) for p, forma in cantoneiras)])
         for alvo, elemento in ((f.pilares, PILAR), (f.vigas, VIGA), (f.barras, BARRA), (f.trelicas, TRELICA)):
             alvo += self._marcar([x for x in formas if x[0].elemento == elemento])
+        for p, forma in cantoneiras:
+            p.marca = self.num.marca(mf.PECA, forma, self.num.prefixo(mf.PECA, CANTONEIRA))
         ordem = {p: k for k, p in enumerate((BASE, DE_TOPO, DE_LIGACAO, ENRIJECEDOR, ARRUELA))}
         for m, pecas in (*((m, m.pecas) for m in (*f.pilares, *f.vigas)), (None, self.soldadas.absorvidos)):
             for x in pecas:
@@ -1137,7 +1180,7 @@ class _Montador:
         if f.trelicas or any(m.peca.eixo_a_eixo for m in f.barras):
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
                             "suportes das terças.")
-        if f.ligacoes or f.bases:
+        if f.ligacoes or f.bases or any(x.id.startswith("tipica:") for x in self.e.ligacoes_metalicas):
             f.avisos.append(SEM_RESISTENCIA)
         return f
 
@@ -1241,6 +1284,12 @@ class _Montador:
 
 
 CHUMBADOR = "ASTM A36"
+
+
+def _pedaco_de_perfil(c) -> Conjunto:
+    """A cantoneira de ligação lançada no modelo (`pecas_soldadas.ChapaMetalica.perfil`), como barra."""
+    return Conjunto(BARRA, c.id, c.nome, c.perfil, c.aco, 0.0, c.espessura, funcao=CANTONEIRA,
+                    origem=(tuple(1000 * x for x in c.ponto(0.0, 0.0, c.faixa[0])), c.normal, c.u, c.v))
 
 
 def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:

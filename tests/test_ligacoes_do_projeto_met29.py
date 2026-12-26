@@ -6,6 +6,7 @@ Perfis do catálogo Gerdau, em mm: HP 250 × 62,0 (d 246, bf 256) e W 310 × 38,
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 from types import SimpleNamespace
@@ -120,7 +121,7 @@ def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
     g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil='U 6" × 12,20'),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I ou H" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H ou T" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -350,7 +351,7 @@ def test_viga_soldada_corta_na_face_e_solda(g):
     assert sorted(m.criadas) == ["ENB1", "ENB2", "ENC1", "ENC2", "S", "SE"]
 
 
-@pytest.mark.parametrize("tipo", [lt.TOPO, lt.CHAPA_SIMPLES, lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.BASE])
+@pytest.mark.parametrize("tipo", [lt.TOPO, lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.BASE])
 @pytest.mark.parametrize("viga, pilar", [(W, HP), ("W 200 × 15,0", "W 250 × 73,0"), ("W 530 × 66,0", "W 360 × 91,0")])
 def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
     """As sugeridas pela calculadora têm macro com as mesmas medidas, sem mexer em nada."""
@@ -360,7 +361,7 @@ def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
 
 def test_o_que_a_macro_nao_repete_nao_vai(g):
     casos = [
-        (entrada(lt.CANTONEIRAS), "ainda não tem macro"),
+        (dataclasses.replace(entrada(lt.TOPO), tipo=lt.TRELICA), "ainda não tem macro"),
         (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),

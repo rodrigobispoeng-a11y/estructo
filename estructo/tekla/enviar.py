@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import SolidoMalha
+from estructo.tekla import ligacoes
 from estructo.tekla import perfis as tp
 from estructo.tekla.marca import marca
 
@@ -101,6 +102,8 @@ def _aco_do_perfil(nome: str, criterios) -> str:
 
 
 class _Envio:
+    FURO = FURO
+
     def __init__(self, edificio, catalogo, criterios):
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
@@ -382,9 +385,12 @@ class _Envio:
                 n = (n0 + n1) / 2
                 ini, fim = (*_de_volta(u, s0, n), cota(s0)), (*_de_volta(u, s1, n), cota(s1))
                 from estructo.modelo.barras_metalicas import eixos_locais
+                from estructo.modelo import perfis_metalicos as pm
                 _x, largura, altura = eixos_locais(ini, fim)
+                # a cantoneira vai pela linha do meio: o Y dela no Tekla corre na largura, e lá o lançamento pela de cima a tira do lugar
+                pelo_topo = abs(ini[2] - fim[2]) < 1e-6 and pm.perfil(viga.perfil).forma != "L"
                 self.por(p, p.id, "Viga", {"classe": "Viga", **_aco(viga.perfil, ini, fim, altura, largura, self.catalogo, self.criterios),
-                                           **({"meia_altura": _pelo_topo(viga.h)} if abs(ini[2] - fim[2]) < 1e-6 else {})})
+                                           **({"meia_altura": _pelo_topo(viga.h)} if pelo_topo else {})})
 
     def _nivel(self, p, viga) -> float:
         from estructo.geometria.solidos import _desnivel_auxiliar
@@ -392,16 +398,27 @@ class _Envio:
         return cota - _desnivel_auxiliar(self.e, p.pavimento_id, viga)
 
     def barras(self) -> None:
+        from estructo.geometria.solidos_metalicos import trechos_da_barra
         from estructo.modelo import barras_metalicas as bm
+        from estructo.modelo.ligacoes_modelo import dos_perfis
+        from estructo.modelo.perfis_metalicos import catalogo
+        ligadas, cat = dos_perfis(self.e), catalogo()
         for b in self.e.barras_metalicas:
             if self.composto(b, b.perfil):
                 continue
-            pav = bm.pavimento_da_barra(self.e, b)
-            a, z = bm.eixo_montado(b)                    # MET.32: onde o perfil fica, não a linha
-            _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
-            self.pecas.append({"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
-                               "pavimento": self.niveis.get((pav, 1), ""),
-                               **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios)})
+            pav, diagonal = bm.pavimento_da_barra(self.e, b), math.hypot(cat[b.perfil].b, cat[b.perfil].h) / 1000.0
+            for k, t in enumerate(trechos_da_barra(b, ligadas.get(b.id)), start=1):      # TK.5: sem o que as ligações cortam
+                x, largura, altura = bm.eixos_locais(t.a, t.b, b.angulo)
+                pontas, planos = [t.a, t.b], []
+                for i, (p, n, fora) in enumerate(((t.a, t.na, -1.0), (t.b, t.nb, 1.0))):
+                    cos = sum(q * r for q, r in zip(n, x))
+                    if cos < 0.99999:                                    # a ponta esquadrejada: a barra passa do plano, e ele a corta
+                        sobra = fora * (diagonal / 2 * math.sqrt(max(0.0, 1 - cos * cos)) / cos + FOLGA)
+                        pontas[i] = tuple(q + sobra * r for q, r in zip(p, x))
+                        planos.append([_p3(*p), [round(fora * q, 9) + 0.0 for q in n]])
+                self.pecas.append({"id": f"{b.id}:{pav}:1" + (f":{k}" if k > 1 else ""), "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
+                                   "pavimento": self.niveis.get((pav, 1), ""), **({"planos": planos} if planos else {}),
+                                   **_aco(b.perfil, *pontas, altura, largura, self.catalogo, self.criterios)})
 
 
 def _distancia(q, a, b) -> float:
@@ -428,8 +445,8 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     from estructo.geometria.solidos_calice import ENCHIMENTO, EmFaixas
     envio = _Envio(edificio, catalogo, criterios)
     de_aco = {v.id for pav in edificio.pavimentos for v in pav.vigas if v.perfil}
-    barras = {b.id for b in edificio.barras_metalicas}
-    todos = [p for i, lista in solidos_do_edificio(edificio).items() if i not in de_aco and i not in barras for p in lista
+    fora = {b.id for lista in (edificio.barras_metalicas, edificio.chapas_metalicas, edificio.parafusos_metalicos) for b in lista}
+    todos = [p for i, lista in solidos_do_edificio(edificio).items() if i not in de_aco and i not in fora for p in lista
              if not p.tipo.startswith(FORA) or p.tipo == ENCHIMENTO]
     inteiras = {p.id: p for p in todos}
     for pedacos in recortar_encontros(todos).values():
@@ -453,6 +470,10 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
                 envio.prisma(p)
     envio.vigas_de_aco()
     envio.barras()
+    ligacoes.recortes(envio)
+    ligacoes.chapas(envio)
+    ligacoes.chumbadores(envio)
+    prendem = {"parafusos": ligacoes.parafusos(envio), "soldas": ligacoes.soldas(envio)}
     if envio.fora:
         envio.avisos.append("Não foram ao Tekla (a forma não se faz com placas): "
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.fora.items())) + ".")
@@ -465,7 +486,7 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.inteiras.items())) + ".")
     for p in envio.pecas:
         p["base"] = marca(p)
-    return {"formato": FORMATO, "versao": VERSAO, "pecas": envio.pecas, "malha": _malha(edificio), "avisos": envio.avisos}
+    return {"formato": FORMATO, "versao": VERSAO, "pecas": envio.pecas, "malha": _malha(edificio), "avisos": envio.avisos, **prendem}
 
 
 def _identificacao(ident: str) -> str:

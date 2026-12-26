@@ -61,7 +61,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
-                   **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
+                   **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -108,6 +108,13 @@ class PerfilVerificado:
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    soldas: list = field(default_factory=list)       # MET.25c: `aplicacoes.soldas_do_modelo.SoldaVerificada`, das lançadas no modelo
+    paineis: list = field(default_factory=list)      # MET.25f: `aplicacoes.alma_do_pilar.Painel`, da alma do pilar entre as mesas das vigas
+
+    @property
+    def pendente(self) -> bool:
+        """Há perfil, solda ou alma de pilar que não atende ou ficou sem verificação."""
+        return bool(self.reprovados or self.sem_verificacao) or any(s.pendente for s in (*self.soldas, *self.paineis))
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -343,30 +350,58 @@ class _Pecas:
                 return True
         return False
 
+    def _segura_o_banzo(self, no: str, ident: str, eixo) -> bool:
+        """Se ao nó chega uma peça que segura o banzo `ident` na direção `eixo` (D-3141)."""
+        # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
+        return any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
+                   and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(no, self.direcao(o)) or self.funcao(o) == bm.MAO and self.mao_segura(o, no))
+                   for o in self.outras(no, ident)) or ident in self.banzos_de_pilar and self.segura_pilar(no, {ident}, eixo)
+
+    def _alem_do_banzo(self, p: _Peca, b, no: str, eixo) -> tuple[float, bool]:
+        """D-3737: (quanto o banzo segue solto na direção `eixo` depois da ponta `no` da peça, nas barras que o continuam, retas ou em quina, até o
+        primeiro nó preso; se acaba numa ponta livre). A ponta que nenhum banzo continua, ou que está em pilar ou vínculo, conta como presa."""
+        alem, vistas = 0.0, {x.id for x in p.barras}
+        while True:
+            raiz = self.raiz(no)
+            if raiz in self.apoiados or raiz in self.em_pe or self._segura_o_banzo(no, b.origem[0].elemento_id, eixo):
+                return alem, False
+            def saindo(x, de=raiz):
+                return np.asarray(self.direcao(x)) * (1.0 if self.raiz(x.no_i) == de else -1.0)
+            fora = -saindo(b)
+            seguem = [(float(np.dot(saindo(o), fora)), o) for o in self.chegam[raiz] if o.id not in vistas and self.funcao(o) in BANZOS]
+            de_lado = np.cross(self.direcao(b), (0.0, 0.0, 1.0))                     # em planta: vale também com a alma deitada
+            # na quina de mais de 90° só segue o banzo de mesma função: no encontro do superior com o inferior, a treliça acaba
+            seguem = [(c, o) for c, o in seguem if (c > 0.0 or c > -0.9 and self.funcao(o) == self.funcao(b))
+                      and abs(float(np.dot(self.direcao(o), de_lado))) < SEGURA * float(np.linalg.norm(de_lado)) + 1e-9]
+            if not seguem:
+                return alem, not any(o.id != b.id for o in self.chegam[raiz])
+            b = max(seguem, key=lambda x: x[0])[1]
+            vistas.add(b.id)
+            alem += cm._comprimento(self.snap, b)  # noqa: SLF001
+            eixo = max(self.eixos[b.id][1:], key=lambda e, de=eixo: abs(float(np.dot(e, de))))        # o banzo em quina tem os eixos dele
+            no = self._na_outra_ponta(b, no)
+
     def _do_banzo(self, p: _Peca, ident: str) -> None:
         """D-3141: o banzo contínuo flamba entre os nós da alma no plano da treliça e, fora dele, entre as linhas de terças ou escoras que chegam
-        a um nó de contraventamento; com o critério de travamento nas peças, entre todas as que chegam a ele."""
+        a um nó de contraventamento; com o critério de travamento nas peças, entre todas as que chegam a ele. O banzo partido nos nós, como o do
+        telhado em arco, conta o comprimento como se fosse uma barra só (D-3737)."""
         _x, largura, altura = self.eixos[p.barras[0].id]
         nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
-        comprimentos, livres = {}, []
-        for k in (0, len(nos) - 1):
-            segue = [b for b in self.chegam[self.raiz(nos[k])] if b.id not in {x.id for x in p.barras}]
-            livres.append(not segue and self.raiz(nos[k]) not in self.apoiados)
         for nome, eixo in (("x", altura), ("y", largura)):
-            presos = [0.0, p.L]
-            for k in range(1, len(nos) - 1):
-                # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
-                if any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
-                       and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o))
-                            or self.funcao(o) == bm.MAO and self.mao_segura(o, nos[k]))
-                       for o in self.outras(nos[k], ident)) or ident in self.banzos_de_pilar and self.segura_pilar(nos[k], {ident}, eixo):
-                    presos.append(p.x[k])
-            presos.sort()
+            presos = [0.0, *(p.x[k] for k in range(1, len(nos) - 1) if self._segura_o_banzo(nos[k], ident, eixo)), p.L]
             trechos = list(zip(presos, presos[1:]))
-            balanco = {q for q, livre in ((0, livres[0]), (len(trechos) - 1, livres[1])) if livre}
-            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 1.0) for q, (a, b) in enumerate(trechos))
-        p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
-        p.lb = {q: trechos[q][1] - trechos[q][0] for q in balanco}
+            soltos = [b - a for a, b in trechos]
+            livres, passam = set(), set()
+            for q, no, barra in ((0, nos[0], p.barras[0]), (len(trechos) - 1, nos[-1], p.barras[-1])):
+                alem, livre = self._alem_do_banzo(p, barra, no, eixo)
+                soltos[q] += alem
+                livres |= {q} if livre else set()
+                passam |= {q} if livre or alem else set()
+            comprimento = max(v * (K_FLAMBAGEM[BALANCO] if q in livres else 1.0) for q, v in enumerate(soltos))
+            if nome == "x":
+                p.lx = comprimento
+            else:
+                p.ly, p.trechos, p.lb = comprimento, trechos, {q: soltos[q] for q in passam}
 
     @cached_property
     def em_pe(self) -> set[str]:
@@ -968,7 +1003,7 @@ class _Pior(dict):
 
 @lru_cache(maxsize=20000)
 def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima: bool = True) -> ba.Resistencia:
-    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira."""
+    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira, o T e o I de mesas diferentes."""
     return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_, comprime_em_cima=em_cima)
 
 
@@ -1006,11 +1041,11 @@ def _exigir(r):
     return r
 
 
-def _cb(x, m, a, b) -> float:
+def _cb(s: SecaoAco, x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
+    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m[dentro]))), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -1088,14 +1123,15 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         pior.por(MY, mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", r_my.passos)
     razao_x = np.zeros_like(n)
     if tem_mx:
+        um_eixo = s.forma in ("2L", "T") or bool(s.mesas)                         # a resistência muda com o lado comprimido
         for q, (a, b) in enumerate(p.trechos):
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
-                aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
+            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if um_eixo else (True,)):
+                aqui = dentro & ((mx[c] < 0) == em_cima) if um_eixo else dentro          # My positivo traciona em cima
                 pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(x, mx[c], a, b), em_cima)
+                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(s, x, mx[c], a, b), em_cima)
                 razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
                     k = int(np.where(aqui, mxa[c], -1.0).argmax())

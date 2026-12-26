@@ -234,6 +234,11 @@ class CalculadoraEscada(QWidget):
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
+            self.resultado = None                       # a tela não mostra o resultado de outros dados
+            self.resumo.setText("")
+            self.tabela.setRowCount(0)
+            self.avisos.clear()
+            self._atualizar_croqui()
             return False
         self.erro.setText("")
         self.resultado = r

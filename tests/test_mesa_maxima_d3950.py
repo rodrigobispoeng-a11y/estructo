@@ -78,3 +78,20 @@ def test_maxima_entre_macica_e_nervurada(modelo):
     for b in s.barras_de(v6.id):
         d = dict(_secao(s, b).dimensoes)
         assert [d[n] for n in ("b_esq", "b_dir", "b_esq_flexao", "b_dir_flexao")] == pytest.approx([0.23, 0.23, 0.80, 0.80])
+
+
+@pytest.mark.parametrize("mesa", ["Padrão da norma", "Máxima"])
+def test_maxima_no_vao_curto_ao_lado_da_nervurada(mesa):
+    """D-3910: com o meio vazio de 1,00 (vazio médio 2,00) acima de 0,1·a = 0,80, a rigidez leva o meio vazio e a flexão 0,80, iguais nas duas mesas."""
+    proj, ed = _edificio("IV")
+    piso = ed.pavimentos[1]
+    piso.lajes = [x for x in piso.lajes if x.nome == "L2"]
+    (laje,) = piso.lajes
+    laje.tipo, laje.espessura = "Nervurada", 0.22
+    laje.nervura = el.NervuraLaje(FormaNervura("F220", "Teste", "bidirecional", 0.15, 2.20, 2.00, 2.00, 2.20, 2.00, 2.00), 0.07, 0.0, 0.0)
+    v6 = next(v for v in piso.vigas if v.nome == "V6")
+    v6.mesa = mesa
+    s = portico.gerar(proj, ed)
+    for b in s.barras_de(v6.id):
+        d = dict(_secao(s, b).dimensoes)
+        assert (max(d["b_esq"], d["b_dir"]), max(d["b_esq_flexao"], d["b_dir_flexao"])) == pytest.approx((1.0, 0.80))

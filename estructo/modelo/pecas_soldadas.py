@@ -35,6 +35,7 @@ SIMPLES = "Simples"                                  # a classe da peça; a outr
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
+PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
@@ -54,6 +55,7 @@ class ChapaMetalica:
     furos: list = field(default_factory=list)        # [(x m, y m, ø mm)], além dos que os parafusos abrem
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
     revisao: int = 0
+    perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
 
     @property
     def normal(self) -> Ponto3:
@@ -86,6 +88,8 @@ class ChapaMetalica:
     @property
     def descricao(self) -> str:
         from estructo.unidades import formatar_numero
+        if self.perfil:
+            return f"{self.perfil}, {formatar_numero(self.espessura, 0)} mm"
         a, b = self.medidas
         return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
@@ -165,8 +169,13 @@ def _erros_da_chapa(c: ChapaMetalica):
     from shapely.geometry import Polygon
     if not (_numeros(c.origem, 3) and _unitario(c.u) and _unitario(c.v) and abs(escalar(c.u, c.v)) < 1e-6):
         yield "origem", "plano inválido."
-    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= ESPESSURA_MAXIMA:
-        yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
+    maxima = PEDACO_MAXIMO if c.perfil else ESPESSURA_MAXIMA
+    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= maxima:
+        yield "espessura", f"{'comprimento' if c.perfil else 'espessura'} fora do intervalo de 0 a {maxima:.0f} mm."
+    if c.perfil:
+        from estructo.modelo.perfis_metalicos import catalogo
+        if c.perfil not in catalogo():
+            yield "perfil", f"perfil fora do catálogo ({c.perfil})."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
@@ -264,9 +273,9 @@ def descricao(tipo: str, obj) -> str:
 
 
 def perfil_composto(nome: str) -> bool:
-    """O perfil é soldado de chapas (CS, CVS ou VS)?"""
-    from estructo.modelo.perfis_metalicos import SOLDADO, catalogo
-    return getattr(catalogo().get(nome), "familia", "") in SOLDADO.values()
+    """O perfil é soldado de chapas (CS, CVS, VS, I de mesas diferentes ou T)?"""
+    from estructo.modelo.perfis_metalicos import SOLDADOS, catalogo
+    return getattr(catalogo().get(nome), "familia", "") in SOLDADOS
 
 
 def classe(edificio, ident: str, todas=None) -> str:
@@ -281,7 +290,7 @@ def massa(edificio, tipo: str, obj) -> float:
     """kg, pelo eixo da peça: escolhe a principal e serve à tela. O peso de fabricação é o de `aco.fabricacao`."""
     from estructo.modelo.perfis_metalicos import catalogo
     if tipo == CHAPA:
-        return obj.area * obj.espessura / 1000.0 * DENSIDADE
+        return catalogo()[obj.perfil].massa * obj.espessura / 1000.0 if obj.perfil in catalogo() else obj.area * obj.espessura / 1000.0 * DENSIDADE
     if tipo == PILAR:
         from estructo.geometria.solidos import solidos_do_pilar
         por_pavimento = {lc.pavimento_id: lc.perfil for lc in obj.lances}

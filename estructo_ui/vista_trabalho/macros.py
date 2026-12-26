@@ -16,7 +16,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo"}
+            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.PISO: "macro_piso"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
@@ -27,9 +27,10 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.PISO: "Na planta, marque dois cantos opostos, nos eixos das vigas em que o piso se apoia.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
-SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO)          # os cortes, as chapas e as cargas delas vivem na macro
+SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
 
 class _CampoPerfil(QWidget):
@@ -65,6 +66,8 @@ class PainelMacro(QFrame):
     soltar = Signal()
     apagar = Signal()
     fechar = Signal()
+    abrir_abertura = Signal()        # AS.6: marcar uma abertura no piso
+    tirar_abertura = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
     AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
 
@@ -101,6 +104,13 @@ class PainelMacro(QFrame):
         coluna.addWidget(self.como)
         self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
+        das_aberturas = QHBoxLayout()                      # AS.6
+        self.botao_abertura = QPushButton("Marcar abertura", toolTip="Marque dois cantos opostos na planta. As peças se recortam e a borda ganha o rodapé.")
+        self.botao_sem_abertura = QPushButton("Tirar a última", toolTip="Fecha a última abertura marcada")
+        for botao, sinal in ((self.botao_abertura, self.abrir_abertura), (self.botao_sem_abertura, self.tirar_abertura)):
+            botao.clicked.connect(sinal)
+            das_aberturas.addWidget(botao)
+        coluna.addLayout(das_aberturas)
         coluna.addWidget(self.resumo)
         coluna.addLayout(botoes)
 
@@ -117,6 +127,9 @@ class PainelMacro(QFrame):
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None and tipo not in SEM_SOLTAR)
         self.botao_apagar.setVisible(conjunto is not None)
+        do_piso = conjunto is not None and tipo == cj.PISO
+        self.botao_abertura.setVisible(do_piso)
+        self.botao_sem_abertura.setVisible(do_piso and len(conjunto.pontos) > 4)
         self._mostrar_os_que_valem()
 
     def _montar(self, tipo: str) -> None:

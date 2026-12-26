@@ -1,0 +1,590 @@
+"""Macro do piso de grade ou de chapa xadrez sobre as vigas (AS.6, D-3660 a D-3663): painel dividido em peças, aberturas, fixação e peso.
+Sem Qt.
+
+O painel é o retângulo marcado na planta. Ele assenta nas vigas e nas barras que têm a face de cima no mesmo nível e atravessam a direção em
+que ele vence o vão, com emenda só em cima delas. Os pontos além dos quatro primeiros são as aberturas, de quatro em quatro cantos. A macro não
+cria barra: tudo dela é chapa, parafuso e solda. A carga chega às vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
+
+Z = np.array([0.0, 0.0, 1.0])
+NIVEL = 0.003                    # m entre as faces de cima das vigas em que o mesmo painel assenta
+PERTO_DO_NIVEL = 0.60            # m entre o plano marcado e a face de cima das vigas
+PARALELA = 0.02                  # seno
+ASSENTO = 0.020                  # m de peça em cima da mesa para contar como apoio
+FALTA = 0.15                     # m: a viga que para na face da outra ainda apoia a peça até o eixo dela
+FAIXA = 0.10                     # m: a largura das faixas em que se partem as bordas inclinadas
+SOBRA_MINIMA = 0.15              # m: a sobra mais estreita que isto se reparte com a peça vizinha
+RETALHO = 0.05                   # m: pedaço mais estreito que isto não vira peça
+RECORTE = 0.30                   # m de largura do recorte que a peça vence pendurando-se em igual largura de cada lado (D-3662)
+CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
+DA_BORDA = 0.060                 # m, do lado da peça à primeira fixação
+
+
+# --- as vigas e as barras em que ele pode assentar --------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Viga:
+    """Um trecho reto de viga ou de barra em nível, pela linha do meio da face de cima."""
+    id: str
+    ocorrencia: int
+    a: tuple[float, float]
+    b: tuple[float, float]
+    topo: float
+    meia: float                  # m, meia mesa
+    perfil: str = ""             # vazio: concreto
+
+
+@dataclass(frozen=True)
+class Apoio:
+    """A viga no plano da peça: `s` ao longo do vão, `t` atravessado."""
+    viga: Viga
+    s: float
+    t0: float
+    t1: float
+
+    def cobre(self, t: float) -> bool:
+        return self.t0 - FALTA <= t <= self.t1 + FALTA
+
+
+def vigas(edificio) -> list[Viga]:
+    from estructo.geometria.solidos import solidos_da_viga
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo.perfis_metalicos import catalogo
+    cat, saida = catalogo(), []
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            for q in solidos_da_viga(edificio, v, pav.id):
+                p = np.array(q.contorno, float)
+                if len(p) == 4:
+                    a, b = ((p[i] + p[j]) / 2 for i, j in ((0, 3), (1, 2)))
+                    aco = v.perfil in cat
+                    saida.append(Viga(v.id, q.ocorrencia, tuple(a), tuple(b), q.z1, cat[v.perfil].b / 2000 if aco else float(np.linalg.norm(p[0] - p[3])) / 2,
+                                      v.perfil if aco else ""))
+    for b in edificio.barras_metalicas:
+        if b.funcao != bm.GUARDA_CORPO and b.perfil in cat and b.comprimento > 0.05 and abs(b.inicio[2] - b.fim[2]) <= NIVEL and abs(math.sin(b.angulo)) < PARALELA:
+            saida.append(Viga(b.id, 1, b.inicio[:2], b.fim[:2], (b.inicio[2] + b.fim[2]) / 2 + cat[b.perfil].h / 2000, cat[b.perfil].b / 2000, b.perfil))
+    return saida
+
+
+def apoios(todas, O, d, w, z: float, forma=None) -> list[Apoio]:
+    """As que passam por baixo do plano `z`, atravessadas em relação a `d`, nos eixos (O, d, w); com `forma`, só as que ela pisa."""
+    from shapely.geometry import box
+    saida = []
+    for v in todas:
+        if abs(v.topo - z) > NIVEL:
+            continue
+        a, b = (np.array(p) - O[:2] for p in (v.a, v.b))
+        (s0, t0), (s1, t1) = ((float(p @ d[:2]), float(p @ w[:2])) for p in (a, b))
+        if abs(s1 - s0) > PARALELA * math.dist(v.a, v.b):
+            continue
+        x = Apoio(v, (s0 + s1) / 2, min(t0, t1), max(t0, t1))
+        if forma is None or forma.intersection(box(x.s - v.meia, x.t0, x.s + v.meia, x.t1)).area > 1e-6:
+            saida.append(x)
+    return sorted(saida, key=lambda x: (x.s, x.t0, x.viga.id))
+
+
+# --- a peça em faixas, para o vão e para a carga ----------------------------------------------------------------------------------
+@dataclass
+class Faixa:
+    """Um pedaço reto da peça, de `a` a `b` ao longo do vão, com os apoios que pisa em ordem."""
+    t0: float
+    t1: float
+    a: float
+    b: float
+    apoios: list[Apoio] = field(default_factory=list)
+    pende: list[bool] = field(default_factory=lambda: [False, False])         # em cada ponta: um recorte estreito a tirou do apoio
+
+    @property
+    def largura(self) -> float:
+        return self.t1 - self.t0
+
+    @property
+    def firme(self) -> bool:
+        """Assenta em dois apoios ou mais."""
+        return len(self.apoios) > 1
+
+    @property
+    def vaos(self) -> list[tuple[float, float]]:
+        s = [min(max(x.s, self.a), self.b) for x in self.apoios]
+        return list(zip(s, s[1:]))
+
+    @property
+    def balancos(self) -> list[tuple[float, float]]:
+        """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura."""
+        v = self.vaos
+        pontas = [(v[0][0] - self.a, v[0][1] - v[0][0]), (self.b - v[-1][1], v[-1][1] - v[-1][0])] if v else []
+        return [x for x, pende in zip(pontas, self.pende) if not pende]
+
+
+def faixas(forma, os_apoios) -> list[Faixa]:
+    from shapely.geometry import LineString
+    x0, y0, x1, y1 = forma.bounds
+    pontos = [p for anel in (forma.exterior, *forma.interiors) for p in anel.coords]
+    # a viga que acaba no meio da largura só apoia o que está em cima dela
+    ts = sorted({round(t, 6) for t in (*(p[1] for p in pontos), *(t for x in os_apoios for t in (x.t0, x.t1) if y0 + 1e-5 < t < y1 - 1e-5))})
+    retas = all(min(abs(p[0] - q[0]), abs(p[1] - q[1])) < 1e-6 for anel in (forma.exterior, *forma.interiors) for p, q in zip(anel.coords, anel.coords[1:]))
+    if not retas:
+        ts = sorted({*ts, *(t0 + (t1 - t0) * k / n for t0, t1 in zip(ts, ts[1:]) for n in [math.ceil((t1 - t0) / FAIXA)] for k in range(n))})
+    saida = []
+    for t0, t1 in zip(ts, ts[1:]):
+        if t1 - t0 < 1e-5:
+            continue
+        t = (t0 + t1) / 2
+        corte = forma.intersection(LineString([(x0 - 1, t), (x1 + 1, t)]))
+        for g in getattr(corte, "geoms", [corte]):
+            if g.geom_type != "LineString" or g.length < 1e-5:
+                continue
+            a, b = sorted(p[0] for p in (g.coords[0], g.coords[-1]))
+            pisa = [x for x in os_apoios if x.cobre(t0) and x.cobre(t1) and min(b, x.s + x.viga.meia) - max(a, x.s - x.viga.meia) >= min(ASSENTO, x.viga.meia) - 1e-6]
+            juntos: list[Apoio] = []
+            for x in pisa:                                   # duas vigas ponta com ponta são o mesmo apoio
+                if juntos and x.s - juntos[-1].s < 0.01:
+                    if not juntos[-1].t0 <= t <= juntos[-1].t1:
+                        juntos[-1] = x
+                else:
+                    juntos.append(x)
+            saida.append(Faixa(t0, t1, a, b, juntos))
+    if saida:
+        _pendurar(saida)
+    return saida
+
+
+def _pendurar(fs: list[Faixa]) -> None:
+    """Marca as pontas em que um recorte de até `RECORTE` de largura tirou a faixa do apoio: ali ela se pendura nas vizinhas da mesma peça, pelas
+    barras de ligação ou pela própria chapa (D-3662). No recorte mais largo a faixa vai em balanço, se tiver com quê."""
+    inicio, fim = min(f.a for f in fs), max(f.b for f in fs)
+    for lado in (0, 1):
+        moles = [f for f in fs if not f.firme or (f.a > inicio + 1e-6 and f.apoios[0].s > f.a + 0.001 if lado == 0 else
+                                                  f.b < fim - 1e-6 and f.apoios[-1].s < f.b - 0.001)]
+        for grupo in _seguidas(moles):
+            if grupo[-1].t1 - grupo[0].t0 <= RECORTE + 1e-6:
+                for f in grupo:
+                    f.pende[lado] = True
+
+
+def _seguidas(fs: list[Faixa]) -> list[list[Faixa]]:
+    """As faixas encostadas umas nas outras, de lado."""
+    grupos: list[list[Faixa]] = []
+    for f in sorted(fs, key=lambda f: (f.t0, f.a)):
+        g = next((g for g in grupos if abs(g[-1].t1 - f.t0) < 1e-5 and min(g[-1].b, f.b) > max(g[-1].a, f.a)), None)
+        if g is None:
+            grupos.append([f])
+        else:
+            g.append(f)
+    return grupos
+
+
+def fator_do_recorte(fs: list[Faixa]) -> tuple[float, float]:
+    """(quanto a carga cresce na faixa vizinha do recorte, a maior borda seguida sem apoio em m). A carga da faixa pendurada vai para até 30 cm de
+    cada lado dela que assentem; infinito quando não há nenhum."""
+    fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme])), default=0.0)
+    if not any(f.firme for f in fs):
+        return math.inf, borda
+    for lado in (0, 1):
+        a_mais: list[tuple[int, float, float, float]] = []                # (faixa que ajuda, de, até, quanto a mais): dois recortes podem dividir a mesma
+        for g in _seguidas([f for f in fs if f.pende[lado]]):
+            t0, t1, a, b = g[0].t0, g[-1].t1, min(f.a for f in g), max(f.b for f in g)
+            ajudam = [(k, max(f.t0, de), min(f.t1, para)) for de, para in ((t0 - RECORTE, t0), (t1, t1 + RECORTE)) for k, f in enumerate(fs)
+                      if f.firme and not f.pende[lado] and min(f.b, b) > max(f.a, a) and min(f.t1, para) - max(f.t0, de) > 1e-6]
+            if not ajudam:
+                return math.inf, borda
+            a_mais += [(k, m, n, (t1 - t0) / sum(y - x for _k, x, y in ajudam)) for k, m, n in ajudam]
+        for k, m, n, _q in a_mais:                                         # o máximo está logo depois do começo de algum trecho
+            fator = max(fator, 1.0 + sum(q for j, x, y, q in a_mais if j == k and x <= m + 1e-9 and y > m + 1e-6))
+    return fator, borda
+
+
+# --- o painel -----------------------------------------------------------------------------------------------------------------------
+@dataclass
+class Peca:
+    chave: str
+    forma: object                # shapely, em (s, t)
+    faixas: list[Faixa]
+
+
+@dataclass
+class Piso:
+    O: np.ndarray                # o canto, na face de cima das vigas
+    d: np.ndarray                # ao longo do vão da peça
+    w: np.ndarray
+    S: float
+    T: float
+    t: float                     # m, a altura da grade ou da chapa
+    aberturas: list = field(default_factory=list)
+    apoios: list[Apoio] = field(default_factory=list)
+    pecas: list[Peca] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
+
+    def ponto(self, s: float, t: float, z: float = 0.0) -> np.ndarray:
+        return self.O + s * self.d + t * self.w + z * Z
+
+    def local(self, p) -> tuple[float, float]:
+        q = np.array(p[:2], float) - self.O[:2]
+        return float(q @ self.d[:2]), float(q @ self.w[:2])
+
+
+def espessura(v: dict) -> float:
+    """mm."""
+    return ps.altura_da_grade(v["grade"]) if v["piso"] == cj.DE_GRADE else float(v["chapa"].split(" ")[0].replace(",", "."))
+
+
+def _retangulo(c) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """(canto, primeiro lado unitário, comprimento dos dois lados)."""
+    if len(c.pontos) < 4 or len(c.pontos) % 4:
+        raise ConjuntoInvalido("faltam pontos")
+    p = np.array(c.pontos[:4], float)
+    if np.ptp(p[:, 2]) > 0.01:
+        raise ConjuntoInvalido("marque os dois cantos do piso numa planta")
+    a, b = p[1] - p[0], p[3] - p[0]
+    A, B = float(np.linalg.norm(a)), float(np.linalg.norm(b))
+    if min(A, B) < 0.20:
+        raise ConjuntoInvalido("o piso tem de ter 20 cm ou mais de cada lado")
+    return p[0], a / A, A, B
+
+
+def _eixos(c, d: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """O canto e o eixo atravessado para `d`, com a normal para cima; o canto é o de menor s e t."""
+    w, p = np.cross(Z, d), np.array(c.pontos[:4], float)
+    s, t = (p[:, :2] @ d[:2]).min(), (p[:, :2] @ w[:2]).min()
+    return s * d + t * w, w
+
+
+def _nivel(todas, O, u, A: float, B: float, z: float) -> float:
+    """A face de cima em que o painel assenta: a que tem mais metros de viga dentro dele, perto do plano marcado."""
+    from shapely.geometry import LineString, box
+    n, dentro = np.cross(Z, u), box(-0.02, -0.02, A + 0.02, B + 0.02)
+    soma: dict[float, float] = {}
+    for v in todas:
+        if abs(v.topo - z) <= PERTO_DO_NIVEL:
+            pts = [(float((np.array(p) - O[:2]) @ u[:2]), float((np.array(p) - O[:2]) @ n[:2])) for p in (v.a, v.b)]
+            metros = LineString(pts).intersection(dentro).length
+            if metros > 0.05:
+                nivel = next((k for k in soma if abs(k - v.topo) <= NIVEL), v.topo)
+                soma[nivel] = soma.get(nivel, 0.0) + metros
+    if not soma:
+        raise ConjuntoInvalido("nenhuma viga em nível embaixo do piso: marque dois cantos sobre as vigas em que ele se apoia")
+    return max(soma, key=lambda k: (round(soma[k], 3), k))
+
+
+def _maior_vao(os_apoios: list[Apoio], S: float, T: float) -> float:
+    """m entre as linhas de apoio que atravessam a maior parte do painel; o balanço da ponta conta em dobro. Infinito sem duas linhas."""
+    linhas: dict[float, float] = {}
+    for x in os_apoios:
+        k = next((k for k in linhas if abs(k - x.s) < 0.01), x.s)
+        linhas[k] = linhas.get(k, 0.0) + max(0.0, min(x.t1, T) - max(x.t0, 0.0))
+    s = sorted(k for k, m in linhas.items() if m >= 0.5 * T - FALTA and -0.10 <= k <= S + 0.10)
+    return max(2 * max(0.0, s[0]), 2 * max(0.0, S - s[-1]), *(b - a for a, b in zip(s, s[1:]))) if len(s) > 1 else math.inf
+
+
+def _partir(total: float, maior: float, folga: float, iguais: bool) -> list[tuple[float, float]]:
+    """As tiras na largura do painel."""
+    n = max(1, math.ceil((total + folga) / (maior + folga) - 1e-6))
+    if iguais or n == 1:
+        larguras = [(total - (n - 1) * folga) / n] * n
+    else:
+        larguras = [maior] * (n - 1)
+        resta = total - (n - 1) * (maior + folga)
+        if resta < SOBRA_MINIMA:
+            larguras[-1] = resta = (maior + resta) / 2
+        larguras.append(resta)
+    saida, t = [], 0.0
+    for x in larguras:
+        saida.append((t, t + x))
+        t += x + folga
+    return saida
+
+
+def _emendas(os_apoios, S: float, faixa: tuple[float, float], maior: float) -> list[float]:
+    """Onde a tira se emenda: a viga mais longe que a peça de até `maior` alcança, sempre atravessando a tira toda."""
+    ss = sorted({round(x.s, 4) for x in os_apoios if x.cobre(faixa[0]) and x.cobre(faixa[1]) and 0.05 < x.s < S - 0.05})
+    saida, de = [], 0.0
+    while S - de > maior + 1e-6:
+        ate = [s for s in ss if de + 0.05 < s <= de + maior + 1e-6]
+        if not ate:
+            raise ConjuntoInvalido(f"a peça de até {maior:.2f} m não alcança viga em que se emendar: aumente o comprimento ou ponha uma viga".replace(".", ","))
+        de = ate[-1]
+        saida.append(de)
+    return saida
+
+
+def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, object]]:
+    """[(nome, contorno em planta)] dos pilares, das vigas mais altas, das barras e das chapas que atravessam a espessura do piso."""
+    from shapely.geometry import MultiPoint, Polygon
+
+    from estructo.geometria.pecas_de_aco import prismas
+    from estructo.geometria.solidos import PilarDeAco, solidos_da_viga, solidos_do_pilar
+    from estructo.modelo.perfis_metalicos import catalogo
+    pisos = {i for x in edificio.conjuntos_metalicos if x.tipo == cj.PISO for i in x.criadas.values()} | minhas
+    saida = []
+    for p in edificio.pilares:
+        for q in solidos_do_pilar(edificio, p):
+            if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2:
+                forma = Polygon(q.contorno)
+                saida.append((p.nome, forma.minimum_rotated_rectangle if isinstance(q, PilarDeAco) else forma))
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            saida += [(v.nome, Polygon(q.contorno)) for q in solidos_da_viga(edificio, v, pav.id) if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2]
+    cat = catalogo()
+    meia = lambda b: cat[b.perfil].h / 2000 if b.perfil in cat else 0.0
+    ids = {b.id: b for b in edificio.barras_metalicas if max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
+    chapas = {c.id: c for c in edificio.chapas_metalicas if c.id not in pisos and max(c.ponto(x, y)[2] for x, y in c.contorno) > z0 - 0.05}
+    for q in prismas(edificio, {*ids, *chapas}) if ids or chapas else ():
+        dentro = [p for f in q.faces for a, b in zip(f, np.roll(f, -1, 0)) for p in _na_espessura(a, b, z0 + 0.002, z1 - 0.002)]
+        if len(dentro) > 2:
+            forma = MultiPoint([p[:2] for p in dentro]).minimum_rotated_rectangle
+            if forma.geom_type == "Polygon":
+                saida.append(((ids.get(q.id) or chapas[q.id]).nome, forma))
+    return saida
+
+
+def _na_espessura(a, b, z0: float, z1: float) -> list:
+    """O pedaço da aresta entre as duas cotas."""
+    dz = float(b[2] - a[2])
+    if abs(dz) < 1e-9:
+        return [a, b] if z0 <= a[2] <= z1 else []
+    k0, k1 = sorted(((z0 - a[2]) / dz, (z1 - a[2]) / dz))
+    k0, k1 = max(k0, 0.0), min(k1, 1.0)
+    return [a + k0 * (b - a), a + k1 * (b - a)] if k1 >= k0 else []
+
+
+def resolver(c, v: dict, edificio) -> Piso:
+    from shapely.geometry import Polygon, box
+    from shapely.ops import unary_union
+    if edificio is None:
+        raise ConjuntoInvalido("o piso precisa das vigas do edifício")
+    canto, u, A, B = _retangulo(c)
+    todas = vigas(edificio)
+    z = _nivel(todas, _eixos(c, u)[0], u, A, B, float(canto[2]))
+    outro = np.cross(Z, u)
+    escolhas = []
+    for nome, d, S, T in ((cj.NA_HORIZONTAL, u, A, B), (cj.NA_VERTICAL, outro, B, A)):
+        O, w = _eixos(c, d)
+        O = np.array([O[0], O[1], z])
+        ap = apoios(todas, O, d, w, z, box(0.0, 0.0, S, T))
+        escolhas.append((nome, O, d, w, S, T, ap, _maior_vao(ap, S, T)))
+    if v["direcao"] == cj.AUTOMATICO:
+        _nome, O, d, w, S, T, ap, vao = min(escolhas, key=lambda x: round(x[-1], 3))
+    else:
+        _nome, O, d, w, S, T, ap, vao = next(x for x in escolhas if x[0] == v["direcao"])
+    if vao == math.inf:
+        raise ConjuntoInvalido("o piso precisa de duas vigas que o atravessem no mesmo nível" + ("" if v["direcao"] == cj.AUTOMATICO else " nesta direção"))
+    s = Piso(O, d, w, S, T, espessura(v) / 1000.0, apoios=ap)
+    folga = v["folga"] / 1000.0
+    s.aberturas = []
+    for k in range(4, len(c.pontos), 4):
+        q = Polygon([s.local(p) for p in c.pontos[k:k + 4]])
+        if q.area > 1e-6:
+            s.aberturas.append(q)
+    furos = list(s.aberturas)
+    minhas = set(c.criadas.values())
+    for _nome, forma in _obstaculos(edificio, minhas, z, z + s.t):
+        q = Polygon([s.local(p) for p in forma.exterior.coords]).buffer(v["folga_pilar"] / 1000.0, join_style=2)
+        if q.intersects(box(0.0, 0.0, S, T)):
+            furos.append(q)
+    fora = unary_union(furos) if furos else None
+    retalhos = 0
+    for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
+        cortes = _emendas(ap, S, tira, v["comprimento"])
+        limites, n = [0.0, *cortes, S], 0
+        for a, b in zip(limites, limites[1:]):
+            forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
+            for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga):
+                x0, y0, x1, y1 = g.bounds
+                if min(x1 - x0, y1 - y0) < RETALHO or g.buffer(-RETALHO / 2).is_empty:
+                    retalhos += 1
+                    continue
+                n += 1
+                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap)))
+    if not s.pecas:
+        raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
+    _avisar(s, edificio, z, retalhos)
+    return s
+
+
+def _sem_miolo(forma, folga: float) -> list:
+    """Os pedaços, cada um com um contorno só: o que ficaria com um vazio no meio se divide em dois ao longo do vão, pelo meio do vazio."""
+    from shapely.geometry import box
+    saida = []
+    for g in getattr(forma, "geoms", [forma]):
+        if g.geom_type != "Polygon" or g.area < 1e-6:
+            continue
+        g = g.simplify(1e-5)
+        if g.interiors:
+            x0, y0, x1, y1 = g.bounds
+            meio = (min(p[1] for p in g.interiors[0].coords) + max(p[1] for p in g.interiors[0].coords)) / 2
+            for parte in (box(x0 - 1, y0 - 1, x1 + 1, meio - folga / 2), box(x0 - 1, meio + folga / 2, x1 + 1, y1 + 1)):
+                saida += _sem_miolo(g.intersection(parte), folga)
+        else:
+            saida.append(g)
+    return sorted(saida, key=lambda g: (round(g.bounds[0], 3), round(g.bounds[1], 3)))
+
+
+def _avisar(s: Piso, edificio, z: float, retalhos: int) -> None:
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.unidades import formatar_numero
+    from shapely.geometry import Polygon
+    sem, soltas = [], []
+    for p in s.pecas:
+        fator, borda = fator_do_recorte(p.faixas)
+        if fator == math.inf:
+            soltas.append(p.chave)
+        elif borda > RECORTE:
+            sem.append((borda, p.chave))
+    if soltas:
+        s.avisos.append(f"sem dois apoios: {', '.join(soltas)}. Ponha uma viga ou uma barra na borda.")
+    if sem:
+        s.avisos.append(f"borda sem apoio de até {formatar_numero(max(sem)[0], 2)} m em {', '.join(k for _b, k in sem)}. Ponha uma viga ou uma barra junto da abertura.")
+    if retalhos:
+        s.avisos.append(f"{retalhos} retalhos com menos de {1000 * RETALHO:.0f} mm ficaram de fora.")
+    piso = Polygon([tuple(s.ponto(x, y)[:2]) for x, y in ((0, 0), (s.S, 0), (s.S, s.T), (0, s.T))])
+    cobrem = []
+    for inst in edificio.instancias():
+        if abs(inst.cota - z) <= PERTO_DO_NIVEL:
+            pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+            for laje in pav.lajes:
+                q = pt.ler(laje, pav.id, inst.indice).contorno
+                if len(q) > 2 and Polygon(q).buffer(0).intersection(piso).area > 0.05:
+                    cobrem.append(laje.nome)
+    if cobrem:
+        s.avisos.append(f"a laje {', '.join(dict.fromkeys(cobrem))} cobre a mesma área: as cargas das duas se somam nas vigas.")
+
+
+# --- a macro -----------------------------------------------------------------------------------------------------------------------
+def piso(c, v: dict, edificio) -> _Barras:
+    from estructo.geometria.ligacoes_metalicas import Feito
+    from estructo.modelo.ligacoes_modelo import LigacaoInvalida
+    s, saida = resolver(c, v, edificio), _Barras()
+    saida.feito = f = Feito()
+    f.de_fora = set()
+    grade = v["piso"] == cj.DE_GRADE
+    try:
+        for p in s.pecas:
+            x0, y0, _x1, _y1 = p.forma.bounds
+            f.chapa(p.chave, s.ponto(x0, y0, s.t / 2), s.d, s.w, [(1000 * (x - x0), 1000 * (y - y0)) for x, y in _aberto(p.forma)], 1000 * s.t, v["aco"])
+            f.chapas[p.chave].grade = v["grade"] if grade else ""
+            f.chapas[p.chave].xadrez = not grade
+            if v["rodape"]:
+                _rodapes(s, v, f, p)
+        fixacoes = _fixar(s, v, f, saida)
+    except LigacaoInvalida as erro:
+        raise ConjuntoInvalido(str(erro)) from None
+    saida.avisos = s.avisos
+    from estructo.unidades import formatar_numero
+    vaos = [b - a for p in s.pecas for q in p.faixas for a, b in q.vaos]
+    n = len({(x.viga.id, x.viga.ocorrencia) for x in s.apoios})
+    saida.resumo = (f"{len(s.pecas)} {'painéis' if len(s.pecas) > 1 else 'painel'}, {formatar_numero(sum(p.forma.area for p in s.pecas), 2)} m². " +
+                    (f"Maior vão {formatar_numero(max(vaos), 2)} m, em {n} apoios. " if vaos else "") + fixacoes)
+    return saida
+
+
+def _aberto(forma) -> list:
+    pts = list(forma.exterior.coords)[:-1]
+    return pts if forma.exterior.is_ccw else pts[::-1]
+
+
+def _rodapes(s: Piso, v: dict, f, p: Peca) -> None:
+    """Uma chapa em pé em cada lado da peça que dá para uma abertura, da face de baixo do piso até a altura pedida acima dele."""
+    from shapely.geometry import Point
+    t, pts = v["t_rodape"] / 1000.0, _aberto(p.forma)
+    lados = list(zip(pts, (*pts[1:], pts[0])))
+
+    def na_abertura(a, b) -> bool:
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        return any(all(q.exterior.distance(Point(x)) < 1e-4 for x in (a, b, meio)) for q in s.aberturas)
+    marcas, feitas = [na_abertura(a, b) for a, b in lados], []
+    for k, ((a, b), sim) in enumerate(zip(lados, marcas)):
+        L = math.dist(a, b)
+        if not sim or L < 0.03:
+            continue
+        e = np.array([(b[0] - a[0]) / L, (b[1] - a[1]) / L])
+        de = t if marcas[k - 1] and L > 3 * t else 0.0             # no canto, a de antes passa e esta encosta nela
+        fora = (e[1] * t / 2, -e[0] * t / 2)
+        chave = f"{p.chave}R{len(feitas) + 1}"
+        f.chapa(chave, s.ponto(a[0] + de * e[0] + fora[0], a[1] + de * e[1] + fora[1]), e[0] * s.d + e[1] * s.w, Z,
+                [(0.0, 0.0), (1000 * (L - de), 0.0), (1000 * (L - de), 1000 * s.t + v["rodape"]), (0.0, 1000 * s.t + v["rodape"])], v["t_rodape"], v["aco"])
+        feitas.append(chave)
+    if feitas:
+        f.soldar(f"S{p.chave}", p.chave, feitas, {"perna": 0.0, "lados": ps.UM_LADO})
+
+
+def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
+    """Grampo, parafuso, chumbador ou solda em cada apoio de cada peça; devolve a conta para o painel."""
+    from shapely.geometry import LineString
+
+    from estructo.modelo.macros_escada import _chumbar
+    from estructo.modelo.perfis_metalicos import perfil
+    grade = v["piso"] == cj.DE_GRADE
+    pede = (cj.PARAFUSADO if grade else cj.SOLDADO) if v["fixacao"] == cj.AUTOMATICO else v["fixacao"]
+    parafusos = chumbadores = 0
+    soldadas: dict[str, list[str]] = {}
+    sem_mesa = set()
+    for p in s.pecas:
+        lugares: dict[bool, list] = {}
+        x0, y0, x1, y1 = p.forma.bounds
+        for x in s.apoios:
+            aco, meia = bool(x.viga.perfil), x.viga.meia
+            if min(x1, x.s + meia) - max(x0, x.s - meia) < min(ASSENTO, meia) - 1e-6 or min(y1, x.t1) - max(y0, x.t0) < RETALHO:
+                continue
+            parafusa = pede == cj.PARAFUSADO
+            if aco and parafusa and perfil(x.viga.perfil).forma != "I":
+                parafusa = False
+                sem_mesa.add(x.viga.perfil)
+            if aco and not parafusa:
+                soldadas.setdefault(x.viga.id, []).append(p.chave)
+                continue
+            lado = 1.0 if x1 - x.s >= x.s - x0 else -1.0          # para dentro da peça, na meia mesa em que ela assenta
+            linha = x.s + lado * meia / 2
+            corte = p.forma.intersection(LineString([(linha, max(y0, x.t0)), (linha, min(y1, x.t1))]))
+            for g in getattr(corte, "geoms", [corte]):
+                if g.geom_type != "LineString" or g.length < RETALHO:
+                    continue
+                a, b = sorted(q[1] for q in (g.coords[0], g.coords[-1]))
+                da_borda = min(DA_BORDA, (b - a) / 2)
+                n = max(2, math.ceil((b - a - 2 * da_borda) / v["passo_fixacao"] - 1e-6) + 1) if b - a > 3 * DA_BORDA else 1
+                ts = [a + da_borda + (b - a - 2 * da_borda) * k / (n - 1) for k in range(n)] if n > 1 else [(a + b) / 2]
+                for t in ts:
+                    lugares.setdefault(aco, []).append((linha, _entre_barras(v["grade"], y0, y1, t) if grade else t))
+        n = 0
+        alto = s.t
+        for (sx, t) in [q for qs in lugares.values() for q in qs] if grade else ():
+            n += 1
+            larg, alt, e = CLIPE
+            f.chapa(f"{p.chave}G{n}", s.ponto(sx, t, s.t + e / 2000), s.w, -s.d, [(1000 * i * larg / 2, 1000 * j * alt / 2) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+                    e, v["aco"])
+            alto = s.t + e / 1000
+        for aco, qs in lugares.items():
+            pontos = [s.ponto(sx, t, alto) for sx, t in qs]
+            if aco:
+                f.parafusar(f"{p.chave}PF", pontos, -Z, {"diametro": v["diametro"], "classe": "ASTM A325"})
+                parafusos += len(qs)
+            else:
+                _chumbar(f, f"{p.chave}CB", pontos, -Z, {"chumbador": v["diametro"]})
+                chumbadores += len(qs)
+    for k, (ident, chaves) in enumerate(soldadas.items(), 1):
+        f.de_fora.add(ident)
+        f.soldar(f"SV{k}", ident, list(dict.fromkeys(chaves)), {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)
+    if sem_mesa:
+        s.avisos.append(f"no {', '.join(sorted(sem_mesa))} não há mesa dos dois lados para parafusar: ali o piso vai soldado.")
+    nome = "grampos com parafuso" if grade else "parafusos"
+    partes = [f"{parafusos} {nome}" if parafusos else "", f"{chumbadores} {'grampos com chumbador' if grade else 'chumbadores'}" if chumbadores else "",
+              f"solda na obra em {len(soldadas)} apoios" if soldadas else ""]
+    texto = ", ".join(x for x in partes if x)
+    return texto[:1].upper() + texto[1:] + "." if texto else ""
+
+
+def _entre_barras(grade: str, y0: float, y1: float, t: float) -> float:
+    """O meio do vão entre duas portantes mais perto de `t`, com as barras onde `pecas_de_aco` as desenha."""
+    passo = ps.medidas_da_grade(grade)[2] / 1000.0
+    n = max(1, math.floor((y1 - y0) / passo + 1e-6))
+    primeira = y0 + (y1 - y0 - n * passo) / 2
+    k = min(max(math.floor((t - primeira) / passo), 0), n - 1)
+    return primeira + (k + 0.5) * passo

@@ -131,15 +131,18 @@ def _flexao(perfil: str, aco: Aco, md: float, lb: float, nome: str, x: float, pa
 
 
 def verificar(edificio, aco_do_perfil, criterios: dict | None = None) -> list:
-    """`PerfilVerificado` do degrau de cada escada e do pior montante e do corrimão de cada guarda-corpo."""
+    """`PerfilVerificado` do degrau de cada escada e do pior montante e do corrimão de cada guarda-corpo, e da peça mais solicitada
+    de cada piso."""
     from estructo.aco.verificacao_edificio import PerfilVerificado
     from estructo.modelo.ligacoes_modelo import dos_perfis
+    from estructo.aco import pisos
+    v_ = {**CRITERIOS, **(criterios or {})}
+    saida = pisos.verificar(edificio, v_)                                                   # AS.6
     macros = [c for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO)]
     if not macros:
-        return []
+        return saida
     chapas, barras = {c.id: c for c in edificio.chapas_metalicas}, {b.id: b for b in edificio.barras_metalicas}
-    v_ = {**CRITERIOS, **(criterios or {})}
-    cortes, saida = dos_perfis(edificio), []
+    cortes = dos_perfis(edificio)
     for c in macros:
         if c.tipo == cj.ESCADA:
             feito = _do_degrau(c, chapas, v_)

@@ -41,6 +41,8 @@ LADO_MINIMO = 0.010              # m
 # AS.5: a grade de piso eletrofundida: barra portante (altura × espessura) / passo das portantes × passo das de ligação, em mm (D-3632)
 GRADES = tuple(f"{h} × {t} / 30 × 100" for h, t in ((20, 3), (25, 3), (25, 5), (30, 3), (30, 5), (40, 5)))
 LIGACAO_DA_GRADE = 6.0           # mm: o lado da barra de ligação, faceada em cima
+# AS.6: a chapa xadrez pela espessura da base, em mm, com o peso de tabela, que já traz o relevo, em kg/m² (D-3661)
+XADREZ = {3.0: 27.0, 4.75: 41.0, 6.3: 54.0, 8.0: 68.0, 9.5: 81.0}
 
 
 def medidas_da_grade(grade: str) -> tuple[float, float, float, float]:
@@ -74,6 +76,7 @@ class ChapaMetalica:
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
     revisao: int = 0
     grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
+    xadrez: bool = False                             # AS.6: o piso com relevo na face da frente; a espessura, uma de `XADREZ`, é a da base
 
     @property
     def normal(self) -> Ponto3:
@@ -99,7 +102,9 @@ class ChapaMetalica:
 
     @property
     def cheio(self) -> float:
-        """Quanto do volume da caixa é aço: 1 na chapa."""
+        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso."""
+        if self.xadrez:
+            return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
         return cheio_da_grade(self.grade) if self.grade else 1.0
 
     @property
@@ -114,7 +119,7 @@ class ChapaMetalica:
         a, b = self.medidas
         if self.grade:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
-        return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
+        return ("Xadrez " if self.xadrez else "") + " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
 @dataclass
@@ -195,6 +200,8 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
     if c.grade and (c.grade not in GRADES or abs(c.espessura - altura_da_grade(c.grade)) > 0.01):
         yield "grade", f"grade desconhecida ou com altura trocada ({c.grade})."
+    if c.xadrez and (c.grade or c.espessura not in XADREZ):
+        yield "xadrez", f"chapa xadrez fora das espessuras de tabela ({c.espessura:g} mm)."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):

@@ -52,12 +52,12 @@ def soltos(edificio) -> list:
 
 
 def lidas_pelo_calculo(edificio) -> list:
-    """O que o cálculo lê das macros de escada e de guarda-corpo (o travamento da longarina, a força no corrimão, os degraus e o peso das chapas), para
+    """O que o cálculo lê das macros de escada, de guarda-corpo e de piso (o travamento da longarina, a força no corrimão, os degraus e o peso das chapas), para
     as assinaturas e os hashes: as macros são desenho nas outras (`processamento.FORA_DA_ASSINATURA`). Vazia no edifício sem elas, que fica com as
     assinaturas já gravadas."""
     from dataclasses import asdict
-    from estructo.modelo.conjuntos_metalicos import ESCADA, GUARDA_CORPO
-    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, GUARDA_CORPO)]
+    from estructo.modelo.conjuntos_metalicos import ESCADA, GUARDA_CORPO, PISO
+    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, GUARDA_CORPO, PISO)]
     if not macros:
         return []
     chapas = {c.id: c for c in edificio.chapas_metalicas}

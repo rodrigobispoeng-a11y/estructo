@@ -49,7 +49,7 @@ from estructo.analitico import aco
 from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct, rampas, temperatura
-from estructo.cargas import guarda_corpos
+from estructo.cargas import guarda_corpos, pisos_metalicos
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
@@ -163,6 +163,9 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), tot, viga.nome, diag,
                               _eixo_sem_carga_no_rigido(projeto, edificio, barras,
                                                         som.comprimento_da_viga(pt.ler(viga, pavimento_id, ocorrencia))))
+    for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel) if (dos_pisos := pisos_metalicos.cargas(edificio)) else ():      # AS.6 (D-3663)
+        cargas += pisos_metalicos.nas_barras(geo, viga, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id],
+                                             dos_pisos, diag)
     concentradas: list[ct.CargaConcentrada] = []
     cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
                                   diag, concentradas)
@@ -786,6 +789,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             elif o.motivo == "lance_pilar":          # o lance se acha pela cota do meio da barra (os nós entre lances
                 lances[o.elemento_id].append((b, (z[b.no_i] + z[b.no_j]) / 2))   # são comuns às duas plantas)
     pp_secao = _pp_do_portico_pela_secao(projeto, edificio, snap)
+    dos_pisos = pisos_metalicos.cargas(edificio)
+    for c, peso, sobrecarga in pisos_metalicos.sem_apoio(edificio):
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{c.nome}: peças do piso sem viga embaixo; {peso:.2f} kN de permanente e {sobrecarga:.2f} kN de sobrecarga ficam fora do pórtico", c.id))
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice))
@@ -797,6 +803,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                 cargas += pp_secao.viga(pav.id, viga, barras, inst.indice)
             cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), tot, viga.nome, diag,
                                   _eixo_sem_carga_no_rigido(projeto, edificio, barras))
+            cargas += pisos_metalicos.nas_barras(geo, viga, inst.indice, barras, dos_pisos, diag)          # AS.6 (D-3663)
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
@@ -820,6 +827,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
         totais[(barra.id, "Permanente")] += dos_guarda_corpos.get(barra.id, 0.0)
         cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
+        cargas += pisos_metalicos.nas_barras(geo, barra, 1, soltas[barra.id], dos_pisos, diag)              # AS.6
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461

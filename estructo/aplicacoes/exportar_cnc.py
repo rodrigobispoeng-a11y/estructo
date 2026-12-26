@@ -91,7 +91,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         if c.grade:                                          # AS.5: a grade de piso vem pronta, não sai do corte de chapa
             continue
         nome = marca if marca not in usadas else f"{marca}-CH"
-        nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=donos.get(c, []))
+        nova = Linha(nome, True, f"{c.rotulo}{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=donos.get(c, []))
         try:
             iguais = partes.get(id(c)) or _das_avulsas(edificio, c)
             nova.peca, nova.avisos = cp.da_chapa(nome, c, iguais[0] if iguais else None)

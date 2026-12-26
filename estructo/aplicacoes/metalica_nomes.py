@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from estructo.aco import numeracao as nu
+from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.modelo import marcas_fixas as mf
 
@@ -32,7 +33,9 @@ def _lugares(itens) -> list[str]:
 
 
 def _do_no(n) -> str:
-    return "+".join(sorted(_das_pecas([p]) for p in (n.apoio, *n.vigas)))
+    # o calço do meio do X nasce em cada montagem, com outro id: o lugar é o das barras que ele une (MET.22b2)
+    solto = n.tipo == mc.CRUZAMENTO and not n.em_tubo
+    return "+".join(sorted(_das_pecas([p]) for p in (*(() if solto else (n.apoio,)), *n.vigas)))
 
 
 @dataclass

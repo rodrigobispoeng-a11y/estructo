@@ -23,12 +23,16 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import lista_mis as lm
 from estructo.aco import pecas_exatas as px
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
 NC, DXF, LISTA = "nc", "dxf", "lista"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+SEM_RASGO = "falta o rasgo da chapa de nó: abra a ligação deste tubo no modelo e confirme, para ela ser refeita"
+TRELICA = "as barras da treliça ainda não têm marca própria; o corte de cada uma está no quadro de posições da prancha dela"
+CALANDRAR = "barra reta, cortada e furada antes de calandrar: raio de {} mm no eixo do perfil; some a sobra que a calandra pede nas pontas (D-3506)"
 
 
 @dataclass(frozen=True)
@@ -64,21 +68,39 @@ def _mm(v: float) -> str:
     return formatar_numero(v, 1 if abs(v - round(v)) > 0.05 else 0)
 
 
+def _antes_da_calandra(curva, faces, furos, vazios, M=None, t=(0.0, 0.0, 0.0)) -> tuple:
+    """AS.4f: o corpo e os furos do perfil curvo na barra reta. `M` e `t` levam os pontos da peça aos eixos da curva."""
+    M = np.eye(3) if M is None else M
+
+    def reta(f):
+        return curva.na_reta(np.asarray(f, float) @ M.T + t)
+    novos = []
+    for p, d, *resto in furos:
+        q, e = curva.na_reta(M @ np.asarray(p, float) + t, M @ np.asarray(d, float))
+        novos.append((tuple(q[0].tolist()), tuple(e[0].tolist()), *resto))
+    return [reta(f) for f in faces], novos, [(k, reta(a)) for k, a in vazios]
+
+
 def _perfis_da(m: fb.Marca) -> list[tuple]:
-    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m))] de uma peça da marca."""
+    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m, rasgos), raio do perfil curvo)] de uma peça da marca."""
     x = m.peca
     if isinstance(x, fb.Conjunto):
         furos = [((f.s, f.u, f.v), x.direcao_do_furo(f), f.d) for f in x.furos]
         soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
         if soltos:
-            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0])) for nome, faces, lado in soltos]
+            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0]), 0.0) for nome, faces, lado in soltos]
         faces, vazios = cs.corpo_do_perfil(x)
-        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios))]
+        if x.curva is not None:
+            return [(m.marca, x.perfil, x.aco, x.comprimento, _antes_da_calandra(x.curva, faces, furos, vazios), x.curva.raio)]
+        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios, 0.0, x.rasgos), 0.0)]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
-        saida.append((nome, p.nome, p.aco, p.comprimento,
-                      (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios, p.massa)))
+        corpo, raio = (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios), 0.0
+        if id(parte) in x.geometria.curvas:
+            curva, *eixos = x.geometria.curvas[id(parte)]
+            corpo, raio = _antes_da_calandra(curva, *corpo, *eixos), curva.raio
+        saida.append((nome, p.nome, p.aco, p.comprimento, (*corpo, p.massa, () if raio else parte.rasgos), raio))
     return saida
 
 
@@ -100,9 +122,10 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     perfis: dict[str, list[Linha]] = {}
     partes: dict[int, list] = {}
     donos: dict[object, list[NoConjunto]] = {}
+    faltam = {i for x in edificio.ligacoes_metalicas for i in lgm.sem_os_rasgos(edificio, x)}
     for numero, m in enumerate(f.marcas):
         if isinstance(m.peca, fb.Trelica):
-            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [EIXO_A_EIXO], [m.marca]))
+            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [TRELICA], [m.marca]))
             continue
         chapas = [p.chapa.forma for p in m.peca.partes] if isinstance(m.peca, fb.Conjunto) else []
         for parte, c in () if isinstance(m.peca, fb.Conjunto) else m.peca.geometria.chapas:
@@ -113,10 +136,12 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         maior = None if barras else max(chapas, key=lambda c: c.peso, default=None)
         for c, n in Counter(chapas).items():
             donos.setdefault(c, []).append(replace(conjunto, n=n, principal=c is maior or c == maior))
-        for k, (marca, nome, aco, comprimento, corpo) in enumerate(barras):
+        for k, (marca, nome, aco, comprimento, corpo, raio) in enumerate(barras):
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)])
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
+            elif not faltam.isdisjoint(m.elementos):
+                nova.avisos.append(SEM_RASGO)
             else:
                 try:
                     if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam
@@ -126,6 +151,8 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
                                                                          aco, m.quantidade, p, avisos, [m.marca]))
                         continue
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)
+                    if raio:
+                        nova.avisos.append(CALANDRAR.format(_mm(raio)))
                 except cp.SemNC as e:
                     nova.avisos.append(str(e))
             _juntar(perfis.setdefault(marca, []), nova)

@@ -124,8 +124,8 @@ def nova_etapa(edificio, etapas) -> EtapaMontagem:
     """A etapa seguinte à última da tabela: o que estava montado fica solidarizado e cada região sobe até dois pavimentos."""
     regioes, ultimo = [r.id for r in edificio.pre_moldado.regioes], len(pisos(edificio)) - 1
     antes = etapas[-1] if etapas else EtapaMontagem()
-    usados = {e.nome for e in etapas}
-    nome = next(f"Etapa {k}" for k in range(len(etapas) + 1, 2 * len(etapas) + 2) if f"Etapa {k}" not in usados)
+    usados = {e.nome.strip().casefold() for e in etapas}
+    nome = next(f"Etapa {k}" for k in range(len(etapas) + 1, 2 * len(etapas) + 2) if f"etapa {k}" not in usados)
     base = {r: max(antes.montada_ate(r), 0) for r in regioes}
     return replace(antes, nome=nome, id=str(uuid.uuid4()), montada={r: min(k + SEM_SOLIDARIZAR, ultimo) for r, k in base.items()}, solidarizada=base)
 

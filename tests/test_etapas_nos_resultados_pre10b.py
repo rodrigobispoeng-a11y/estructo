@@ -291,6 +291,19 @@ def test_flecha_final_com_a_peca_ja_fissurada_na_etapa():
         assert pesada.fases[-1].flecha > 1.05 * leve.fases[-1].flecha
 
 
+def test_fissura_antes_da_capa_vale_na_secao_com_a_capa():
+    """160 kN·m na peça sozinha tracionam a borda como 160·Wc/Ws na seção com a capa. A etapa já solidarizada que chega a esse mesmo momento, com os
+    40 kN·m da montagem (5 kN/m) levados do mesmo jeito, tem de dar a mesma rigidez final."""
+    t, pf, antes = _flecha(("Etapa 1", True, 20.0))
+    yg = (0.3 * 0.5 * 0.35 + 0.5 * 0.3 * 0.1 * 0.05) / 0.165        # capa de 30 × 10 com n = 0,5 sobre a peça de 30 × 50, do topo da capa
+    inercia = 0.3 * 0.5 ** 3 / 12 + 0.15 * (0.35 - yg) ** 2 + 0.15 * 0.1 ** 3 / 12 + 0.015 * (yg - 0.05) ** 2
+    razao = inercia / (0.6 - yg) / (0.3 * 0.5 ** 2 / 6)              # Wc/Ws na fibra de baixo
+    _t, _pf, depois = _flecha(("Etapa 1", False, 5.0 + (20.0 - 5.0) * razao))
+    _t, _pf, leve = _flecha(("Etapa 1", True, 6.0))
+    assert antes.ei_final == pytest.approx(depois.ei_final, rel=1e-6) and antes.ei_final < 0.8 * leve.ei_final
+    assert antes.permanentes == pytest.approx(depois.permanentes, rel=1e-6)
+
+
 # --- o que a revisão achou ----------------------------------------------------------------------------------------------------------------
 def test_modelo_sem_as_etapas_nao_serve_a_janela_da_interacao():
     """O da bacia fica guardado com a mesma chave: só vale para a janela no edifício sem etapas."""
@@ -323,11 +336,13 @@ def test_etapa_que_nao_fecha_nao_derruba_a_interacao(monkeypatch):
         mc.calcular(projeto, ed)
 
 
-def _sapata(etapas=(), q=60.0):
+def _sapata(etapas=(), q=60.0, pela_altura=False, **outros):
     """Sapata flexível de 4,80 × 1,60 m com viga de rigidez, dois pilares e uma viga de `q` kN/m entre eles."""
+    from estructo.analitico import molas_sapatas as ms
     from tests import test_sapata_portico_se3f as t
     from tests.test_detalhe_vigas_rigidez_se3f2b import FLEXIVEL, VIGAS
-    ed, projeto = t.modelo(lx=4.8, ly=1.6, pilares=(-1.5, 1.5), altura=0.30, criterios=FLEXIVEL, vigas_rigidez=list(VIGAS))
+    ed, projeto = t.modelo(lx=4.8, ly=1.6, pilares=(-1.5, 1.5), criterios=[("portico_sapatas_no_solo", ms.PELA_ALTURA), FLEXIVEL[1]] if pela_altura else FLEXIVEL,
+                          **({"altura": 0.30, "vigas_rigidez": list(VIGAS)} | outros | ({"vigas_rigidez": []} if pela_altura else {})))
     viga, = ed.pavimentos[1].vigas
     viga.moldada_no_local = True
     viga.cargas.append(el.CargaAplicada(valor=q, natureza="Permanente"))
@@ -355,6 +370,36 @@ def test_sapata_com_viga_de_rigidez_pela_etapa_que_governa():
         for campo in ("inferior", "superior"):
             x, y = getattr(v, campo), getattr(w, campo)
             assert (x.valor, x.armadura) == pytest.approx((y.valor, y.armadura), rel=1e-6) and (not y.combinacao or x.combinacao.endswith("(Etapa 1)"))
+
+
+@pytest.mark.parametrize("troca", ({"altura": 1.5, "altura_borda": 1.5}, {"altura": 0.30}))
+def test_mapa_da_sapata_com_um_pilar_ainda_nao_montado(troca):
+    """Só o P1 de pé na etapa: a malha dela pode ser outra. O mapa sai na malha final e o maior valor é o da tabela."""
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
+    projeto, ed = _sapata([_etapa({"A": 1, "B": -1}, {"A": 0, "B": -1})], pela_altura=troca["altura"] > 1.0, **troca)
+    ed.pre_moldado.regioes.append(em.RegiaoMontagem("B", "B"))
+    ed.pilares[1].regiao = ed.pavimentos[1].vigas[0].regiao = "B"
+    for lance in ed.pilares[1].lances:
+        lance.b = lance.h = 0.15
+    m = mc.calcular(projeto, ed, sapatas=True)
+    (e,), (_nome, da_etapa), = m.sapatas_no_solo, *m.etapas
+    final, outra = m.malha_da_sapata(e.id), da_etapa.malha_da_sapata(e.id)
+    assert final.divisoes != outra.divisoes
+    minimas, maximas = sac.envoltoria_dos_nos(m, e.id)
+    assert len(minimas) == len(maximas) == len(final.locais)
+    assert (maximas.max(), minimas.min()) == pytest.approx((max(c.maxima for c in e.casos), min(c.minima for c in e.casos)))
+    c = next(c for c in e.casos if c.combinacao.endswith("(Etapa 1)"))
+    menor, maior = sac.envoltoria_dos_nos(m, e.id, c.combinacao, c.modelo)
+    assert (menor.min(), maior.max()) == pytest.approx((c.minima, c.maxima))                       # nada some na passagem de uma malha para a outra
+    assert menor @ final.areas <= c.n * 1.01 and maior @ final.areas >= c.n * 0.99                # e a resultante fica entre as duas
+
+
+def test_etapa_nova_nao_repete_nome_com_outra_caixa():
+    _projeto, ed = _sobre_o_solo("tubulão", [_tudo()])
+    ed.pre_moldado.etapas[0].nome = "etapa 2"
+    ed.pre_moldado.etapas.append(em.nova_etapa(ed, ed.pre_moldado.etapas))
+    assert not any("nome repetido" in m for _c, m in em.validar(ed))
 
 
 def test_etapas_com_nome_repetido_sao_recusadas():

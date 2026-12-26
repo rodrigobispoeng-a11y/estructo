@@ -197,27 +197,32 @@ def calcular(d, baixo, cima) -> FlechaDaPeca | None:
 
     vao, m_montagem = d.vao, _maximo(f.montagem)
     # o que cada etapa já fissurou não volta: a rigidez da peça e a da seção com a capa são as do maior momento que passou por elas
-    ei_montagem = sozinha.ei(max(m_montagem, *(_maximo(d) for _n, sem_a_capa, d in f.etapas if sem_a_capa), 0.0))
-    m_etapas = max(0.0, *(_maximo(d) - m_montagem for _n, sem_a_capa, d in f.etapas if not sem_a_capa), 0.0)
+    m_sozinha = max([m_montagem, *(_maximo(d) for _n, sem_a_capa, d in f.etapas if sem_a_capa)])
+    ei_montagem = sozinha.ei(m_sozinha)
     na_montagem = flecha_ei(f.montagem) / ei_montagem
     q_peca = d.peso * f.fator
     # a peça já montada, sem a laje e a capa: a rigidez é a do momento desse peso
     so_a_peca = 5.0 * q_peca * vao ** 4 / 384.0 / sozinha.ei(q_peca * vao ** 2 / 8.0)
     ficou = m_montagem * composta.w / sozinha.w                             # a tração da montagem, como momento na seção composta
+    passou = max([m_sozinha * composta.w / sozinha.w, *(ficou + _maximo(d) - m_montagem for _n, sem_a_capa, d in f.etapas if not sem_a_capa)])
+
+    def ei_composta(m: float) -> float:
+        """Com `m` (kN·m) além do da montagem, ou com o que alguma etapa já impôs."""
+        return composta.ei(max(ficou + m, passou if f.etapas else 0.0))
 
     def da_etapa(sem_a_capa, diagrama) -> float:
         """Antes da capa, tudo na peça; depois, o peso da montagem na peça e o que passa dele na seção com a capa."""
         if sem_a_capa:
             return flecha_ei(diagrama) / sozinha.ei(_maximo(diagrama))
         a_mais = max(flecha_ei(diagrama) - flecha_ei(f.montagem), 0.0)
-        return na_montagem + a_mais / composta.ei(ficou + max(_maximo(diagrama) - m_montagem, 0.0))
+        return na_montagem + a_mais / ei_composta(max(_maximo(diagrama) - m_montagem, 0.0))
     das_etapas: dict[str, float] = {}
     for nome, sem_a_capa, diagrama in f.etapas:
         das_etapas[nome] = max(das_etapas.get(nome, 0.0), da_etapa(sem_a_capa, diagrama))
 
     def resultado(permanentes, tudo) -> FlechaDaPeca:
-        perm = flecha_ei(permanentes) / composta.ei(ficou + max(_maximo(permanentes), m_etapas))
-        ei_final = composta.ei(ficou + max(_maximo(permanentes), _maximo(tudo), m_etapas))
+        perm = flecha_ei(permanentes) / ei_composta(_maximo(permanentes))
+        ei_final = ei_composta(max(_maximo(permanentes), _maximo(tudo)))
         var = max(flecha_ei(tudo) / ei_final - perm, 0.0)
         alfas = (f.alfa_montagem, f.alfa_permanentes, f.alfa_variaveis)
         final = sum(w * (1.0 + a) for w, a in zip((na_montagem, perm, var), alfas))

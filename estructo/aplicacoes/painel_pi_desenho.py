@@ -7,6 +7,7 @@ cobre sai só com a fôrma e o motivo.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -17,9 +18,11 @@ from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import viga_pre_moldada_desenho as vpd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO
 from estructo.colisao import painel_pi_3d as p3
+from estructo.concreto import alca_icamento as ai
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS
 from estructo.geometria import secao_pi
+from estructo.lajes import junta_pi as jp
 from estructo.lajes import painel_pi as pp
 from estructo.lajes import paineis_pi as lpi
 from estructo.modelo import pecas_alveolares as pal
@@ -29,9 +32,14 @@ from estructo.normas import pre_moldados_9062 as nb
 APLICACAO = "painel_pi"
 TIPO_ARMADO = "armadura_laje"
 NERVURAS = 2
+ALCAS = pp.ALCAS
 N_TELA = pdt.N_FERRO
+N_CONECTOR = pd.N_PINO
+JUNTA = 0.01                         # m, entre as mesas, no detalhe do conector
+ENTRE_DETALHES = 8.0                 # (t)
+ESCALA_CONECTOR = 10
 FORA_DA_TELA = 0.02                  # m, da ponta da tela à borda do painel
-NIVEIS = ((N_SECAO, "Peça"), (pd.N_AUXILIAR, "Nervuras encobertas e capa"), (pd.N_ALCA, "Alças"), (N_COTA, "Cotas e níveis"),
+NIVEIS = ((N_SECAO, "Peça"), (pd.N_AUXILIAR, "Nervuras encobertas e capa"), (pd.N_ALCA, "Alças"), (N_CONECTOR, "Conectores das mesas"), (N_COTA, "Cotas e níveis"),
           (N_TELA, "Telas"), (pd.N_DADOS, "Quadro da peça"), (pd.N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
 
 
@@ -92,6 +100,11 @@ def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
         for x in (alca, c - alca):
             f.prim(pd.N_ALCA, "Círculo", [(x, eixo)], raio=pd.ALCA_MM * f.mm)
     _secao(f, peca, secao, base - 5.0 * f.t, escala / da_secao)
+    if peca.armado is not None:
+        for y, para_dentro in ((0.0, 1.0), (posicao.largura, -1.0)):
+            for x in _conectores(peca):
+                _conector_em_planta(f, x, y, para_dentro, 1.0, peca.armado.conector.ancoragem)
+        _detalhes(f, peca, secao, escala / da_secao)
     pd._quadro(f, pad._grupo(posicao), pavimentos, _notas_da_forma(peca, secao), x0=0.0)
     nome = posicao.secao.nome.replace("π", "DUPLO T")                       # a letra dos desenhos não tem π
     if peca.armado is None:
@@ -101,6 +114,89 @@ def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
         f.texto(N_COTA, f"(ESCALA 1:{escala}, SEÇÃO 1:{da_secao})", (x0, y1 + 1.8 * f.t), alinhar="esquerda")
         f.texto(N_COTA, f"FÔRMA DO PAINEL {nome} {posicao.secao.fabricante}".strip(), (x0, y1 + 4.1 * f.t), altura_mm=pd.SUBTITULO_MM, alinhar="esquerda")
     return f
+
+
+def _conectores(peca: lpi.PecaPi) -> list[float]:
+    x = peca.armado.conector if peca.armado is not None else None
+    return x.posicoes(peca.posicao.comprimento) if x is not None else []
+
+
+def _conector_em_planta(f, x: float, y: float, para_dentro: float, k: float, perna: float) -> None:
+    """A chapa na borda da mesa em `y` e as duas pernas a 45°; `k` amplia o conector em volta de (`x`, `y`)."""
+    meia, espessura = jp.CHAPA[0] / 2, jp.CHAPA[2]
+    f.prim(N_CONECTOR, "Polilinha", [(x - meia * k, y), (x + meia * k, y), (x + meia * k, y + para_dentro * espessura * k),
+                                     (x - meia * k, y + para_dentro * espessura * k)], fechada=True)
+    alcance, dx = perna * math.sqrt(0.5), meia - 0.03
+    for lado in (-1.0, 1.0):
+        f.prim(N_CONECTOR, "Linha", [(x + lado * dx * k, y + para_dentro * espessura * k),
+                                     (x + lado * (dx + alcance) * k, y + para_dentro * (espessura + alcance) * k)])
+
+
+def _detalhes(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, k: float) -> None:
+    """Embaixo da seção, a alça na nervura, de lado, e o conector na junta, visto de cima; `k` leva à escala da seção."""
+    a, t = peca.armado, f.t
+    topo, x0 = f.caixa()[1] - 5.0 * t, 0.0
+    if a.alca is not None:
+        x0 = _detalhe_da_alca(f, a.alca, secao, a.dados.capa, x0, topo, k) + ENTRE_DETALHES * t
+    if a.conector is not None and a.conector.espacamento > 0.0:
+        _detalhe_do_conector(f, a.conector, x0, topo, f.escala / ESCALA_CONECTOR)
+
+
+def _titulo(f, texto: str, meio: float, topo: float) -> None:
+    f.texto(pd.N_SUBTITULO, texto, (meio, topo), altura_mm=pd.SUBTITULO_MM)
+
+
+def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: float, topo: float, k: float) -> float:
+    """Devolve a direita dele."""
+    t, h, r, meia = f.t, secao.altura, a.raio + a.phi / 2000.0, a.abertura / 2
+    alem = 0.10
+    largura = 2 * (meia + a.perna + alem)
+    x0 += (pd.COTA_1 + 2.0) * t
+    meio, y0 = x0 + largura * k / 2, topo - 4.0 * t - (h + ai.FORA) * k
+
+    def p(x, y):
+        return meio + x * k, y0 + y * k
+    for y in (0.0, h - secao.mesa, h, *((h + capa,) if capa > 0.0 else ())):
+        f.prim(pd.N_AUXILIAR if y in (h - secao.mesa, h + capa) and y != h else N_SECAO, "Linha", [p(-largura / 2, y), p(largura / 2, y)])
+    fundo, alto = h - a.desce, h + ai.FORA
+    for s in (-1.0, 1.0):                                          # do alto do laço ao gancho
+        arco = [(s * meia * math.cos(q), alto - meia + meia * math.sin(q)) for q in _angulos(math.pi / 2, 0.0)]
+        dobra = [(s * (meia + r - r * math.cos(q)), fundo + r - r * math.sin(q)) for q in _angulos(0.0, math.pi / 2)]
+        fim = meia + a.perna
+        gancho = [(s * (fim + r * math.sin(q)), fundo + r - r * math.cos(q)) for q in _angulos(0.0, math.pi)]
+        ponta = (s * (fim - 0.002 * a.phi), fundo + 2 * r)
+        f.prim(pd.N_ALCA, "Polilinha", [p(*q) for q in (*arco, *dobra, *gancho, ponta)])
+    f.cota(p(-largura / 2, fundo), p(-largura / 2, h), (-1.0, 0.0), pd.COTA_1 * t, a.desce)
+    f.cota(p(-largura / 2, h), p(-largura / 2, alto), (-1.0, 0.0), pd.COTA_1 * t, ai.FORA)
+    for s in (-1.0, 1.0):
+        f.cota(p(s * meia, 0.0), p(s * (meia + a.perna), 0.0), (0.0, -1.0), pd.COTA_1 * t, a.perna)
+    _titulo(f, f"ALÇA {ALCAS}X", meio, topo)
+    f.texto(N_COTA, f"ø{lpi._n(a.phi, 1)} A36 C={math.ceil(a.comprimento * 100 - 1e-6)}", p(0.0, 0.0)[:1] + (y0 - (pd.COTA_1 + 2.4) * t,))
+    return x0 + largura * k
+
+
+def _angulos(de: float, ate: float, n: int = 12) -> list[float]:
+    return [de + (ate - de) * i / n for i in range(n + 1)]
+
+
+def _detalhe_do_conector(f, c: jp.Conector, x0: float, topo: float, k: float) -> None:
+    t = f.t
+    alcance = c.ancoragem * math.sqrt(0.5)
+    meia = jp.CHAPA[0] / 2 + alcance + 0.05
+    meio, y0 = x0 + meia * k, topo - 4.0 * t - (alcance + 0.05) * k
+    folga = JUNTA / 2 * k
+    for lado in (-1.0, 1.0):
+        f.prim(N_SECAO, "Linha", [(meio - meia * k, y0 + lado * folga), (meio + meia * k, y0 + lado * folga)])
+        _conector_em_planta(f, meio, y0 + lado * folga, lado, k, c.ancoragem)
+    b, e = jp.CHAPINHA[0] / 2 * k, jp.CHAPINHA[1] / 2 * k
+    f.prim(N_CONECTOR, "Polilinha", [(meio - b, y0 - e), (meio + b, y0 - e), (meio + b, y0 + e), (meio - b, y0 + e)], fechada=True)
+    fundo = y0 - (alcance + 0.05) * k
+    f.cota((meio - jp.CHAPA[0] / 2 * k, fundo), (meio + jp.CHAPA[0] / 2 * k, fundo), (0.0, -1.0), pd.COTA_1 * t, jp.CHAPA[0])
+    dx = jp.CHAPA[0] / 2 - 0.03
+    p0, p1 = (meio + dx * k, y0 + folga), (meio + (dx + alcance) * k, y0 + folga + alcance * k)
+    f.cota(p0, p1, (math.sqrt(0.5), -math.sqrt(0.5)), 3.0 * t, math.ceil(c.ancoragem * 100 - 1e-6) / 100)
+    _titulo(f, f"LIGAÇÃO DAS MESAS (PLANTA, 1:{ESCALA_CONECTOR})", meio, topo)
+    f.texto(N_COTA, f"2 ø{lpi._n(jp.PHI, 1)} CA-50 A 45°", (meio, y0 + (alcance + 0.02) * k))
 
 
 def _alca(peca: lpi.PecaPi) -> float:
@@ -142,6 +238,7 @@ def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
     a, m = peca.armado, peca.armado.mesa
     comprimento, largura = posicao.comprimento - 2 * FORA_DA_TELA, posicao.largura - 2 * FORA_DA_TELA
     notas += [f"Quatro alças, a {pd._cm(_alca(peca))} cm das pontas, sobre as nervuras; {pal.kgf(a.alca_kn)} kgf em cada uma.",
+              *_notas_do_icamento(a), *_notas_do_conector(peca),
               f"Tela da mesa: {m.tela}, {pd._cm(largura)} × {pd._cm(comprimento)} cm, no meio dos {pd._cm(secao.mesa)} cm da mesa."]
     if m.tela_capa:
         notas.append(f"Tela da capa, no local: {m.tela_capa}, em cima, com cobrimento de {pd._cm(a.dados.cobrimento_capa)} cm.")
@@ -153,6 +250,29 @@ def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
     if fora:
         notas.append(f"ATENÇÃO: NÃO VERIFICADO na {'; na '.join(fora)}.")
     return notas
+
+
+def _notas_do_icamento(a: pp.PainelArmado) -> list[str]:
+    if a.alca is None:
+        return [f"ALÇA {lpi.texto_da_alca(a)}."]
+    return [f"Alça: {lpi.texto_da_alca(a)}. Não usar CA-25, CA-50 ou CA-60 na alça.",
+            f"Içar com os quatro cabos a {lpi._n(a.alca.angulo, 0)}° ou mais do painel e com a mesma força (balancim ou polia).",
+            "Calços de estoque e transporte embaixo das alças. Cortar as alças depois da montagem" + (", antes da capa." if a.dados.capa > 0.0 else ".")]
+
+
+def _notas_do_conector(peca: lpi.PecaPi) -> list[str]:
+    c = peca.armado.conector
+    if c is None:
+        return []
+    if c.espacamento <= 0.0:
+        return [f"CONECTOR DAS MESAS {lpi.texto_do_conector(peca.armado)}."]
+    xs = _conectores(peca)
+
+    def chapa(medidas):
+        return " × ".join(lpi._n(m * 1000, 0) for m in medidas)
+    return [f"Conectores das mesas: {lpi.texto_do_conector(peca.armado)}, soldados na chapa A36 de {chapa(jp.CHAPA)} mm;",
+            f"o primeiro a {pd._cm(jp.DA_PONTA)} cm da ponta e os outros a cada {lpi._n((xs[1] - xs[0]) * 100, 1)} cm.",
+            f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas mesas."]
 
 
 def _a_esquerda(d, objetos, f, k: float) -> None:

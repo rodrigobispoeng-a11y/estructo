@@ -9,13 +9,16 @@ Unidades: m, kN e MPa.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from types import SimpleNamespace
 
 from shapely.geometry import Point, Polygon, box
 
+from estructo.concreto import alca_icamento as ai
 from estructo.geometria import secao_pi
+from estructo.lajes import junta_pi as jp
 from estructo.lajes import painel_pi as pp
 from estructo.lajes import paineis_alveolares as lpa
 from estructo.modelo import alveolares as al
@@ -34,6 +37,7 @@ class PainelNaLaje:
     vao: float = 0.0
     apoio: float = 0.0                       # o menor dos dois
     caso: pp.Caso = field(default_factory=pp.Caso)
+    vizinho: bool = False                    # encostado em outro painel, com a junta entre eles
     peca: object = None                      # `PecaPi`
 
     @property
@@ -147,8 +151,13 @@ def solicitacoes(edificio, pavimento_id: str, laje, ocorrencia: int = 1) -> list
     for x in medidos:
         m = x.medidas
         caso = pp.Caso(por_area[0], por_area[1], tuple(pp.Forca(s, y, g, q) for (s, y), (g, q) in sorted(forcas[x.indice].items()) if g + q > 0.0))
-        saida.append(PainelNaLaje(x.v.motivo, m.comprimento - sum(m.apoios) / 2, min(m.apoios), caso))
+        saida.append(PainelNaLaje(x.v.motivo, m.comprimento - sum(m.apoios) / 2, min(m.apoios), caso, _tem_vizinho(x.indice, plantas)))
     return saida
+
+
+def _tem_vizinho(k: int, plantas) -> bool:
+    perto = plantas[k].buffer(lpa.ENCOSTA, join_style=2)
+    return any(i != k and perto.intersection(p).length > 1.0 for i, p in enumerate(plantas))
 
 
 def _no_painel(x, angulo: float, px: float, py: float) -> tuple[float, float]:
@@ -199,7 +208,20 @@ def pecas(edificio, criterios=()) -> list[PecaPi]:
         if verificados:
             peca.armado, peca.falha = _armar(_dados(edificio, criterios, posicao, peca.capa, min(fcks), verificados))
         saida.append(peca)
+    _casar_conectores(saida)
     return saida
+
+
+def _casar_conectores(lista: list[PecaPi]) -> None:
+    """As peças de mesmo comprimento ficam com o menor dos espaçamentos: o conector de uma cai em frente ao da outra."""
+    por_comprimento: dict[float, list[PecaPi]] = {}
+    for p in lista:
+        if p.armado is not None and p.armado.conector is not None and p.armado.conector.espacamento > 0.0:
+            por_comprimento.setdefault(round(p.posicao.comprimento, 2), []).append(p)
+    for iguais in por_comprimento.values():
+        passo = min(p.armado.conector.espacamento for p in iguais)
+        for p in iguais:                                                # o armado é guardado: não muda no lugar
+            p.armado = replace(p.armado, conector=replace(p.armado.conector, espacamento=passo))
 
 
 def verificar(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict[str, VerificacaoPi]:
@@ -245,6 +267,7 @@ def _dados(edificio, criterios, posicao, capa: float, fck_capa: float, paineis: 
         pm.fck_da_fase(edificio, "laje", pm.LEVANTAMENTO, criterios), pm.cobrimento_da_peca(edificio, "laje") / 1000.0,
         casos[0].g, casos[0].q, casos[0].forcas, GAMA * sum(p.area for p in posicao.secao_cortada()), psis[1], psis[2],
         c("vigota_carga_construcao"), 0.0, c("dinamico"), c("gama_f"), c("gama_f_montagem"), c("ponta_gama_n"), c("hd_apoio"), els.CAA[caa],
+        angulo_do_cabo=c("pi_angulo_do_cabo"), passo_do_conector=c("pi_conector"), vizinho=any(p.vizinho for p in paineis),
         alfas=alfas, fator_modulo=fator_modulo_servico(projeto, edificio), outros=tuple(casos[1:]))
 
 
@@ -259,7 +282,7 @@ def _nas_duas_posicoes(p: PainelNaLaje, vao: float, largura: float) -> list[pp.C
 # --- avisos e textos -----------------------------------------------------------------------------------------------------
 def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     from estructo.modelo.pecas_pre_moldadas import _nomes
-    fora, passam, da_flecha = {}, {}, {}
+    fora, passam, da_flecha, sem_alca, sem_conector = {}, {}, {}, {}, {}
     for peca in pecas(edificio, criterios):
         for laje, p in peca.paineis:
             if p.motivo:
@@ -268,6 +291,10 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
             passam[f"{peca.nome} ({peca.texto_da_falta})"] = None
         if peca.ok and peca.contraflecha > 0.0:
             da_flecha[f"{peca.nome} ({_n(peca.contraflecha * 100, 1)} cm)"] = None
+        if peca.armado and peca.armado.sem_alca:
+            sem_alca[f"{peca.nome} ({peca.armado.sem_alca})"] = None
+        if peca.armado and peca.armado.conector and peca.armado.conector.espacamento <= 0.0:
+            sem_conector[peca.nome] = None
     saida = []
     if fora:
         saida.append(("PRE-40", f"painéis π NÃO VERIFICADOS: {_nomes(list(fora))}."))
@@ -275,6 +302,11 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
         saida.append(("PRE-41", f"painéis π que não atendem: {_nomes(list(passam))}."))
     if da_flecha:
         saida.append(("PRE-42", f"painéis π que precisam de contraflecha na fôrma: {_nomes(list(da_flecha))}."))
+    if sem_alca:
+        saida.append(("PRE-43", f"painéis π sem alça de barra lisa: {_nomes(list(sem_alca))}."))
+    if sem_conector:
+        saida.append(("PRE-44", f"painéis π em que o conector das mesas não leva a carga da montagem: {_nomes(list(sem_conector))}. "
+                                "Aumente a mesa ou concrete a capa por igual nos painéis vizinhos."))
     return saida
 
 
@@ -289,6 +321,23 @@ def armadura(armado: pp.PainelArmado) -> list[tuple[str, str]]:
     return saida + ([("Tela da capa, no local", m.tela_capa)] if m.tela_capa else [])
 
 
+def texto_da_alca(armado: pp.PainelArmado) -> str:
+    a = armado.alca
+    return (f"ø{_n(a.phi, 1)} em aço liso A36, pernas de {_n(a.desce * 100, 0)} + {_n(a.perna * 100, 0)} cm com gancho" if a is not None
+            else f"NÃO DIMENSIONADA: {armado.sem_alca}")
+
+
+def texto_do_conector(armado: pp.PainelArmado) -> str:
+    """Vazio quando o painel não tem."""
+    x = armado.conector
+    if x is None:
+        return ""
+    if x.espacamento <= 0.0:
+        return "NÃO DIMENSIONADO: a mesa não leva a carga da montagem"
+    n = len(x.posicoes(armado.dados.comprimento))
+    return f"{n} em cada borda, com 2 ø{_n(jp.PHI, 1)} de {math.ceil(x.ancoragem * 100 - 1e-6)} cm a 45°"
+
+
 def linhas_da_memoria(peca: PecaPi) -> list[str]:
     a = peca.armado
     d, reacao = a.dados, pp.reacao_em_servico(a.dados)
@@ -301,7 +350,27 @@ def linhas_da_memoria(peca: PecaPi) -> list[str]:
                if c.ok else f"{c.nome}: {_n(c.solicitante)} > {_n(c.resistente)} {c.unidade} NÃO ATENDE" for c in a.conferencias]
     return [*linhas, f"reação em serviço de {_n(reacao, 1)} kN em cada nervura; {_n(a.alca_kn, 1)} kN em cada uma das quatro alças, a "
                      f"{_n(d.distancia_da_alca)} m das pontas",
+            *_da_alca(a), *_do_conector(a),
             f"contraflecha na fôrma: {_n(peca.contraflecha * 100, 1)} cm" if peca.contraflecha > 0.0 else "sem contraflecha na fôrma"]
+
+
+def _da_alca(a: pp.PainelArmado) -> list[str]:
+    x = a.alca
+    if x is None:
+        return [f"alça: {texto_da_alca(a)}"]
+    return [f"alça: {texto_da_alca(a)}; cabo a {_n(x.angulo, 0)}° ou mais; {_n(ai.GAMA_F, 1)} × {_n(ai.BETA, 1)} × {_n(x.carga, 1)} / sen {_n(x.angulo, 0)}° = "
+            f"{_n(x.fd, 1)} ≤ {_n(x.frd, 1)} kN nas duas pernas; ancoragem de {_n(x.ancoragem * 100, 0)} cm em cada uma, no concreto do saque"]
+
+
+def _do_conector(a: pp.PainelArmado) -> list[str]:
+    x = a.conector
+    if x is None:
+        return []
+    antes = "antes da capa" if a.dados.capa > 0.0 else "sem capa"
+    if x.espacamento <= 0.0:
+        return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e a mesa leva {_n(x.rd_vertical)} kN em cada um: não serve"]
+    return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes} = {_n(x.vd)} ≤ "
+            f"{_n(x.rd_vertical)} kN em cada um; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
 
 
 def _n(v: float, casas: int = 2) -> str:

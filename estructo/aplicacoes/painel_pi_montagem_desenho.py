@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from shapely.geometry import LineString, Polygon
+
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import sapata_desenho as sd
@@ -16,6 +18,8 @@ from estructo.aplicacoes import trelicada_desenho as td
 from estructo import criterios as cr
 from estructo.desenho import documento as dd
 from estructo.geometria import secao_pi
+from estructo.lajes import junta_pi as jp
+from estructo.lajes import paineis_alveolares as lpa
 from estructo.lajes import paineis_pi as lpi
 from estructo.modelo import alveolares as al
 from estructo.modelo import pavimento_tipo as pt
@@ -24,10 +28,11 @@ from estructo.unidades import KN_POR_TF
 APLICACAO = "montagem_paineis_pi"
 N_PAINEL, N_MARCA = td.N_VIGOTA, td.N_TIPO_VIGOTA
 NIVEIS = (*(x for x in ld.NIVEIS if x[0] not in (ld.N_FERRO, ld.N_NUMERO, ld.N_NOME)), (ld.N_NOME, "Nomes das lajes"),
-          (N_PAINEL, "Painéis"), (N_MARCA, "Marcas e pesos"), (pd.N_AUXILIAR, "Nervuras e faixas no local"), (pd.N_ALCA, "Alças"),
+          (N_PAINEL, "Painéis"), (N_MARCA, "Marcas e pesos"), (pd.N_AUXILIAR, "Nervuras e faixas no local"), (pd.N_ALCA, "Alças"), (pd.N_PINO, "Conectores das mesas"),
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 MARCA_MM, PESO_MM, ALCA_MM = 3.0, 2.0, 0.8
 TEXTO_MM, NOTA_MM = 2.0, 3.6
+CONECTOR_MM = 0.8
 TRACO_MM, VAZIO_MM, HACHURA_MM = 2.5, 1.2, 2.0
 # (cabeçalho, segunda linha, largura mm)
 COLUNAS = (("Painel", "", 14.0), ("Peças", "", 12.0), ("Compr.", "cm", 14.0), ("Largura", "cm", 14.0), ("Altura", "cm", 13.0), ("Peso", "tf", 13.0),
@@ -108,6 +113,14 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
         td._tracejado(f.objetos, pd.N_AUXILIAR, ponto(0.0, t), ponto(c, t), TRACO_MM * mm, VAZIO_MM * mm)
         for s in (alca, c - alca):
             f.prim(pd.N_ALCA, "Círculo", [ponto(s, t)], raio=ALCA_MM * mm)
+    conector = peca.armado.conector if peca.armado is not None else None
+    vizinhos = [Polygon(x.contorno).buffer(lpa.ENCOSTA, join_style=2) for x in n.paineis if x is not q]
+    for s in conector.posicoes(c) if conector is not None else ():
+        for t in (-m.largura / 2.0, m.largura / 2.0):
+            a, b = ponto(s - jp.CHAPA[0] / 2, t), ponto(s + jp.CHAPA[0] / 2, t)
+            if any(x.contains(LineString([a, b])) for x in vizinhos):
+                dentro = math.copysign(CONECTOR_MM * mm, -t)
+                f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + jp.CHAPA[0] / 2, t + dentro), ponto(s - jp.CHAPA[0] / 2, t + dentro)], fechada=True)
     giro = math.remainder(n.angulo, 180.0)
     giro = giro if giro > -90.0 + 1e-9 else 90.0
     a = math.radians(giro)
@@ -119,14 +132,13 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
 
 def _limpar_textos(objetos, mm: float) -> None:
     """O traço de nervura ou de hachura que cruza um texto da planta sai."""
-    from shapely.geometry import LineString, box
+    from shapely.geometry import box
     caixas = [box(*td._caixa(o.anotacao, mm)).buffer(0.4 * mm) for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     objetos[:] = [o for o in objetos if o.nivel != pd.N_AUXILIAR or not any(LineString(o.primitiva.pontos).intersects(c) for c in caixas)]
 
 
 def _faixa(f, contorno) -> None:
     """A faixa concretada no local, hachurada a 45°."""
-    from shapely.geometry import LineString, Polygon
     p = Polygon(contorno).buffer(0)
     f.prim(N_PAINEL, "Polilinha", list(contorno), fechada=True)
     x0, y0, x1, y1 = p.bounds
@@ -181,6 +193,11 @@ def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm:
     capas = " e ".join(dict.fromkeys(lpi._n(x.nervura.capa * 100, 1) for x in lajes))
     telas = " e ".join(dict.fromkeys(a.mesa.tela_capa for a in armados if a.mesa.tela_capa))
     notas = ["O peso é o de cada peça, sem a capa. Içar pelas quatro alças ao mesmo tempo."]
+    alcas = [a.alca for a in armados if a.alca is not None]
+    if alcas:
+        notas.append(f"Cabos a {lpi._n(max(x.angulo for x in alcas), 0)}° ou mais do painel, com a mesma força nos quatro (balancim ou polia).")
+    if any(a.conector is not None and a.conector.espacamento > 0.0 for a in armados):
+        notas.append("Nivelar os painéis e soldar os conectores das mesas, dois a dois, antes da capa. Se um cair fora do vizinho, levar a chapa até ele.")
     if armados:
         notas += [f"Montagem sem escoras: os painéis levam sozinhos a capa fresca e {kgf(construcao)} kgf/m² de sobrecarga de construção.",
                   f"fck mínimo do painel no içamento e na montagem: {math.ceil(max(a.dados.fck_levantamento for a in armados) - 1e-9)} MPa."]

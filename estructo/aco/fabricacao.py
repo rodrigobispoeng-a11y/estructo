@@ -147,6 +147,7 @@ class Conjunto:
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
+    rasgos: tuple = ()           # MET.22b10: do tubo, um por parede: (A, B, normal da chapa, largura), nos eixos da peça
 
     @property
     def comprimento(self) -> float:
@@ -220,7 +221,23 @@ class Conjunto:
         return (self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
-                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)))
+                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
+                self._chave_dos_rasgos())
+
+    def _chave_dos_rasgos(self) -> tuple:
+        """O tubo com os mesmos rasgos é a mesma peça, girado em torno do eixo ou lido da outra ponta."""
+        if not self.rasgos:
+            return ()
+        a, b = self.acabado
+        volta = [(p[0] - a, q[0] - a, math.degrees(math.atan2(p[2], p[1])), largura) for p, q, _n, largura in self.rasgos]
+        p = _p(self.perfil)
+        passo = 0.0 if p.forma == "TC" else 90.0 if abs(p.b - p.h) < 0.1 else 180.0
+        chaves = []
+        for lado in (1, -1):
+            lida = volta if lado > 0 else [(b - a - s1, b - a - s0, -g, w) for s0, s1, g, w in volta]
+            for giro in [x[2] for x in lida] if not passo else [k * passo for k in range(round(360 / passo))]:
+                chaves.append(tuple(sorted((round(s0), round(s1), round(g - giro) % 360, w) for s0, s1, g, w in lida)))
+        return min(chaves)
 
     @property
     def forma(self) -> tuple:
@@ -228,6 +245,16 @@ class Conjunto:
         if self.elemento == BARRA:
             return min([self._chave(), *(self._na_barra(k) if k > 2 else self._virado(k)._chave() for k in self._giros())])
         return min(self._virado(k)._chave() for k in (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0)))
+
+
+def _rasgos_no_trecho(x, t, R) -> tuple:
+    """Os rasgos da barra que estão neste trecho dela, em mm nos eixos dele."""
+    L, saida = 1000 * math.dist(t.a, t.b), []
+    for a, b, n, largura in x.rasgos if x else ():
+        p, q = sorted(tuple(1000 * _esc([i - j for i, j in zip(c, t.a)], e) for e in R) for c in (a, b))
+        if q[0] > 1.0 and p[0] < L - 1.0:
+            saida.append((p, q, tuple(_esc(n, e) for e in R), largura))
+    return tuple(saida)
 
 
 def perimetro(nome: str) -> float:
@@ -929,7 +956,7 @@ class _Montador:
                                   recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                   1000 * r[3]) for r in (x.recortes if x else ())),
                                   funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                                  pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
+                                  pontas=tuple(n if s else () for n, s in zip(normais, sobras)), rasgos=_rasgos_no_trecho(x, t, R)))
         return saida
 
     # -- marcas

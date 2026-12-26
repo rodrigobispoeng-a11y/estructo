@@ -140,7 +140,7 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo, sem o que as ligações cortam (MET.28). `ligadas`: o
     `dos_perfis` já lido."""
     from estructo.geometria.solidos import SolidoMalha
-    from estructo.geometria.solidos_pecas import _na_grade
+    from estructo.geometria.solidos_pecas import _na_grade, _volume
     from estructo.geometria.triangulacao import triangular
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo.ligacoes_modelo import dos_perfis
@@ -153,7 +153,8 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     oco = pg.area(vazio(p)) if vazio(p) else 0.0
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
-    for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
+    da_ligacao = (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)
+    for k, t in enumerate(trechos_da_barra(barra, da_ligacao), 1):
         x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo)
 
         def ponto(ponta, normal, u, w, x=x, largura=largura, altura=altura):
@@ -162,6 +163,14 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
             return tuple(o + f + s * c for o, f, c in zip(ponta, fora, x))
         vertices = tuple(ponto(*lado, u, w) for lado in ((t.a, t.na), (t.b, t.nb)) for u, w in secao)
         direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
+        if da_ligacao is not None and da_ligacao.rasgos and oco:
+            rasgado = _com_rasgos(p, t, (x, largura, altura), da_ligacao.rasgos, ponto, direto)
+            if rasgado is not None:
+                vertices, faces, arestas = rasgado
+                zs = [v[2] for v in vertices]
+                saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=vertices,
+                                         triangulos=faces, arestas=arestas, cor=COR_ACO, volume_exato=_volume((vertices, faces)), nome=barra.nome))
+                continue
         tampa = [tuple(q) for q in triangular(secao)[1]]
         faces = [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
         for i in range(n):
@@ -176,6 +185,27 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
                                  vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
                                  volume_exato=(pg.area(secao) - oco) * math.dist(t.a, t.b), nome=barra.nome))
     return saida
+
+
+def _com_rasgos(p, t: Trecho, eixos, rasgos, ponto, direto: bool) -> tuple[tuple, tuple, tuple] | None:
+    """MET.22b10: (vértices, triângulos, arestas) do tubo aberto nas pontas, com os rasgos deste trecho; None se não há nenhum nele."""
+    from estructo.geometria.tubo_rasgado import malha
+    from estructo.modelo.perfis_metalicos import contorno, vazio
+    L, meus = math.dist(t.a, t.b), []
+    for a, b, n, largura in rasgos:
+        (s0, u, v), (s1, _u, _v) = (tuple(sum((i - j) * e for i, j, e in zip(c, t.a, d)) for d in eixos) for c in (a, b))
+        if max(s0, s1) > 0.001 and min(s0, s1) < L - 0.001:
+            meus.append((s0, s1, (u, v), tuple(sum(i * e for i, e in zip(n, d)) for d in eixos[1:]), largura / 1000.0))
+    if not meus:
+        return None
+    locais, faces, arestas = malha(contorno(p), vazio(p), L, meus)
+
+    def no_espaco(q) -> tuple:
+        s, u, v = q
+        if s in (0.0, L):                                    # na ponta, até o plano do corte
+            return ponto(*((t.a, t.na) if s == 0.0 else (t.b, t.nb)), u, v)
+        return tuple(o + s * i + u * j + v * k for o, i, j, k in zip(t.a, *eixos))
+    return tuple(map(no_espaco, locais)), tuple(f if direto else f[::-1] for f in faces), tuple(arestas)
 
 
 def do_pilar(edificio, pilar, prismas, ligadas=None) -> list[Prisma]:

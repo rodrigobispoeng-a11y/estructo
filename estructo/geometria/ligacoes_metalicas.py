@@ -26,6 +26,7 @@ FORA_DO_PLANO = 0.02             # seno: as barras da chapa de nó estão no pla
 ESQUADRO = 0.02
 TOCO = 0.10                      # m: a sobra da viga além do apoio não é ponta que se ligue
 ABERTURA_MINIMA = math.radians(12.0)
+RASGO = 3.0                      # mm: quanto o rasgo do tubo passa da espessura da chapa
 CONTATO_MINIMO = 15.0            # mm, da face plana da barra que encosta na chapa
 
 
@@ -89,6 +90,7 @@ class Feito:
     cortes: list = field(default_factory=list)
     recortes: list = field(default_factory=list)
     desvios: list = field(default_factory=list)
+    rasgos: list = field(default_factory=list)
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
@@ -120,6 +122,10 @@ class Feito:
 
     def cortar(self, ident: str, a, b, n) -> None:
         self.cortes.append((ident, _t(a), _t(b), _t(n)))
+
+    def rasgar(self, ident: str, a, b, n, espessura: float) -> None:
+        """O rasgo de uma parede do tubo, de `a` a `b` na face de fora dela, para a chapa de normal `n` e `espessura` (mm)."""
+        self.rasgos.append((ident, _t(a), _t(b), _t(n), round(espessura + RASGO, 2)))
 
 
 def _t(p) -> tuple[float, float, float]:
@@ -1095,6 +1101,10 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ponta3 = b.q.origem + (b.q.s1 if b.ponta else b.q.s0) * b.q.R[:, 0]
         f.cortar(b.ident, ponta3 + b.t / 1000 * dentro3, ponta3 - PARA_FORA * dentro3, -dentro3)
         f.desvios.append((b.ident, b.ponta, _t(b.desvio / 1000.0 * N)))
+        if soldada:                                          # o tubo abraça a chapa: as duas paredes se abrem até onde ela entra
+            for w in b.ws:
+                parede = ponta3 + b.t / 1000 * dentro3 + (b.desvio * N + w * (b.W[0] * X + b.W[1] * Y)) / 1000.0
+                f.rasgar(b.ident, parede, parede + cobre / 1000 * dentro3, N, t)
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]
         pontos.append(np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face])))

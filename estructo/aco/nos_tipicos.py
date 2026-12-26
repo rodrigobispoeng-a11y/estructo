@@ -244,6 +244,16 @@ class _Montagem:
         f, lado = gl.Feito(), np.cross(n, db)
         f.chapa("CH1", centro, db, lado, [(-longo, -largo), (longo, -largo), (longo, largo), (-longo, largo)], v["espessura"], v["aco"])
         f.cortar(b.id, centro - para / 1000 * db, centro + para / 1000 * db, db)
+        # no tubo que passa inteiro a chapa entra inclinada: em cada parede o rasgo cobre o caminho dela da face de fora à de dentro
+        cot, parede = float(g @ lado) / float(da @ lado), min(pf.perfil(a.perfil).tw, pf.perfil(a.perfil).tf)
+        for k in (1, -1):
+            meia = largo / abs(float(da @ lado)) + (parede * abs(cot) + gl.RASGO) / 2
+            meio = centro + (k * ha * g - k * cot * (ha - parede / 2) * da) / 1000
+            f.rasgar(a.id, meio - meia / 1000 * da, meio + meia / 1000 * da, n, v["espessura"])
+        for z in (1, -1):
+            for w in (hb, -hb):
+                ponta = centro + (z * para * db + w * lado) / 1000
+                f.rasgar(b.id, ponta, ponta + z * cobre / 1000 * db, n, v["espessura"])
         f.soldar("S1", a.id, ["CH1"], v, lados=ps.DOIS_LADOS)
         f.soldar("SB1", "CH1", [b.id], v, v["onde"], ps.DOIS_LADOS)
         fora = (float(g @ db), float(g @ lado))

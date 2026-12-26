@@ -19,11 +19,13 @@ from estructo.aco import cnc_pecas as cp
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
+from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_detalhadas as pd
 
 NC, DXF = "nc", "dxf"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+SEM_RASGO = "falta o rasgo da chapa de nó: abra a ligação deste tubo no modelo e confirme, para ela ser refeita"
 TRELICA = "as barras da treliça ainda não têm marca própria; o corte de cada uma está no quadro de posições da prancha dela"
 
 
@@ -46,17 +48,17 @@ def _mm(v: float) -> str:
 
 
 def _perfis_da(m: fb.Marca) -> list[tuple]:
-    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m))] de uma peça da marca."""
+    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m, rasgos))] de uma peça da marca."""
     x = m.peca
     if isinstance(x, fb.Conjunto):
         eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
         return [(m.marca, x.perfil, x.aco, x.comprimento,
-                 (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]))]
+                 (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos], (), 0.0, x.rasgos))]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
         saida.append((nome, p.nome, p.aco, p.comprimento,
-                      (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios, p.massa)))
+                      (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios, p.massa, parte.rasgos)))
     return saida
 
 
@@ -66,6 +68,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     perfis: dict[str, list[Linha]] = {}
     partes: dict[int, list] = {}
     donos: dict[object, list[str]] = {}
+    faltam = {i for x in edificio.ligacoes_metalicas for i in lm.sem_os_rasgos(edificio, x)}
     for m in f.marcas:
         if isinstance(m.peca, fb.Trelica):
             perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [TRELICA], [m.marca]))
@@ -80,6 +83,8 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca])
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
+            elif not faltam.isdisjoint(m.elementos):
+                nova.avisos.append(SEM_RASGO)
             else:
                 try:
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)

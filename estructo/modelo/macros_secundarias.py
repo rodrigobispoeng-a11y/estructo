@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
-from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _entre, _escalar, _partes, _soma, _unitario
+from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
 from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia

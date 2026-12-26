@@ -723,7 +723,8 @@ def recortar_solido(p, cortadores: list, memo: dict | None = None):
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo.muros import volume_da_malha
     malha = malha_do_solido(p)
-    r = subtrair(*malha, [_cortador_guardado(q, memo) for q in cortadores])
+    # PRE.14b: a fundação com cálice não é convexa; corta pelo maciço e pelos colarinhos
+    r = subtrair(*malha, [_cortador_guardado(parte, memo) for q in cortadores for parte in getattr(q, "cheios", ()) or (q,)])
     if r is None:
         return p
     malha = r

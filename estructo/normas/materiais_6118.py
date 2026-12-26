@@ -56,6 +56,12 @@ def fck_kgf_tqs(fck: float) -> float:
     return _classe_em_kgf_tqs(fck, 1.0)
 
 
+def classe_do_fck_kgf_tqs(fck: float) -> float:
+    """MPa: a classe de que `fck_kgf_tqs` saiu (68,64655 → 70); 0 se o valor não é uma classe convertida."""
+    n = round(fck / FATOR_KGF_TQS)
+    return float(n) if abs(fck - n * FATOR_KGF_TQS) < 1e-9 else 0.0
+
+
 def fyk_kgf_tqs(fyk: float) -> float:
     """MPa: o fyk de categoria como o TQS o usa (CA-50 → 5000 kgf/cm² → 490,3 MPa)."""
     return _classe_em_kgf_tqs(fyk, 10.0)

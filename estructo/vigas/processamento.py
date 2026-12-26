@@ -312,16 +312,15 @@ def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
 
 
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
-                    hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
+                    hiperestatico: bool = True, automatico: bool = True, normais: dict | None = None) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
-    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido; `normais`: ela já lida.
     `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). As RPUs sem
     o «Calcular hiperestático» (LP.4) entram com o cálculo do processamento (`hiperestatico.pavimento_efetivo`), o
     mesmo do pórtico (D-2103, critério `lajes_prot_hiperestatico_grelha`); `automatico` False, só as calculadas (o
     editor de lajes protendidas, em que o «Calcular hiperestático» parte da grelha sem o caso, como o EAGLPRO)."""
-    normais = None
-    if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
+    if normais is None and portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         from estructo.analitico import pilares_nascendo as pn
         normais = pn.normais_do_portico(edificio, portico)
     snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia, normais)

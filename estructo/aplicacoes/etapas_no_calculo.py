@@ -9,7 +9,7 @@ O pórtico da etapa não fica na memória: dele só saem os esforços, já com o
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import etapas_montagem as em
@@ -31,6 +31,10 @@ class CalculoDaEtapa:
     acoes: dict                       # {combinação: {pilar: Esforcos}} na base
     gama_z: tuple = ()                # ((combinação, γz ou None), ...) das que têm horizontal
     avisos: tuple = ()
+    # PRE.10b (D-3616)
+    radiers: dict = field(default_factory=dict)          # laje → `radier.Leitura`
+    puncao: dict = field(default_factory=dict)           # (pavimento, pilar) → [`EsforcoPilar` de ELU da punção]
+    planta: object = None                                # `planta_cargas.DaEtapa`
 
 
 def marcada(nome: str, etapa: str) -> str:
@@ -228,6 +232,73 @@ def _gama_z(x, portico) -> tuple:
     return tuple((g.combinacao, None if g.valor is None else float(g.valor)) for g in gamas)
 
 
+def grelha_da_etapa(x, portico):
+    """A função que dá a grelha resolvida de uma planta da etapa, com as cargas na fração dela. A grelha é linear: a fração entra no fator do
+    caso nas combinações. A normal dos pilares que nascem em viga ou laje vem do pórtico, já na fração, e é dividida por ela."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import pilares_nascendo as pn
+    from estructo.vigas import processamento as pv
+    prontas: dict = {}
+    fracao = {c.id: fracao_do_caso(c.id, c.tipo or cm.TIPO_DO_CASO.get(c.id, ""), x.etapa) for c in portico[0].casos}
+    normais = {p: {c: n / fracao[c] for c, n in casos.items() if fracao.get(c)} for p, casos in pn.normais_do_portico(x.edificio, portico).items()}
+
+    def da_planta(pavimento_id: str):
+        if pavimento_id not in prontas:
+            proc = pv.resolver_grelha(x.projeto, x.edificio, pavimento_id, normais=normais)
+            na_grelha = {c.id: fracao_do_caso(c.id, c.tipo or cm.TIPO_DO_CASO.get(c.id, ""), x.etapa) for c in proc.snapshot.casos}
+            proc.combinacoes = [replace(c, parcelas=tuple((k, f * na_grelha[k]) for k, f in c.parcelas)) for c in proc.combinacoes
+                                if c.finalidade in (cb.ELU, cb.CARACTERISTICA, cb.FREQUENTE)]
+            prontas[pavimento_id] = proc
+        return prontas[pavimento_id]
+    return da_planta
+
+
+def _radiers(x, portico, grelha, avisos: list) -> dict:
+    from estructo.fundacoes import radier, radier_etapas
+    alvos = radier.lajes_radier(x.edificio)
+    if not alvos:
+        return {}
+    leituras, _av = radier.ler_do_portico(x.projeto, x.edificio, portico, alvos, grelha)
+    saida = {}
+    for _pav, laje in alvos:
+        lida = leituras[laje.id]
+        if isinstance(lida, ValueError):
+            avisos.append(f"{laje.nome} {SEM_A_ETAPA} ({lida})")
+        else:
+            saida[x.no_modelo(laje.id)] = radier_etapas.com_o_nome(lida, lambda c: marcada(c, x.etapa.nome), x.no_modelo)
+    return saida
+
+
+def _puncao(x, edificio, portico, grelha, avisos: list) -> dict:
+    """{(pavimento, pilar) do modelo: [`EsforcoPilar` de ELU]} dos pilares que a punção do modelo verifica, de onde ela os tira: o pórtico no
+    Modelo VI, com o pilar sem viga, e a grelha nos outros."""
+    from estructo.puncao import do_modelo as dm
+    from estructo.puncao import do_portico as dp
+    verificados = {(pav.id, p.id) for pav in edificio.pavimentos if pav.lajes for p in dm.pilares_candidatos(edificio, pav)}
+    if not verificados:
+        return {}
+    do_portico = dp.calcular(x.projeto, x.edificio, portico)
+    saida: dict = {}
+    for pav in x.edificio.pavimentos:
+        origem, primeira = x.pavimentos[pav.id]
+        onde = x.etapa.nome if primeira == 1 else f"{x.etapa.nome}, da {primeira}ª repetição"
+        for p in dm.pilares_candidatos(x.edificio, pav) if pav.lajes else ():
+            alvo = (origem, x.no_modelo(p.id))
+            if alvo not in verificados:
+                continue
+            poli, lance = dm.secao_do_pilar(x.edificio, pav, p)
+            try:
+                centro = dm.pilar_calcpunc(p, poli, lance)[1]
+                vigas = frozenset(v.id for v in dm.vigas_no_pilar(pav, poli))
+                lidos = [] if vigas else dm.do_portico_ao_pilar(do_portico.get(pav.id, {}).get(p.id, ()))
+                es = lidos or dm.esforcos_do_pilar(grelha(pav.id), p.id, centro, vigas)
+            except ValueError as erro:                                     # ErroPuncao é ValueError
+                avisos.append(f"{p.nome}: punção {SEM_A_ETAPA} ({erro})")
+                continue
+            saida.setdefault(alvo, []).extend(replace(e, combinacao=marcada(e.combinacao, onde)) for e in es)
+    return saida
+
+
 # --- cálculo ---------------------------------------------------------------------------------------------------------------------------
 def tem_etapas(edificio) -> bool:
     from estructo.modelo.pre_moldado import e_pre_moldado
@@ -238,6 +309,7 @@ def calcular(projeto, edificio, etapa, snap_modelo) -> CalculoDaEtapa:
     """Uma etapa: o pórtico dela resolvido e os esforços levados ao modelo (`snap_modelo`: o pórtico da estrutura acabada)."""
     from estructo.analitico import grelha
     from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.fundacoes import planta_cargas
     x = projeto_da_etapa(projeto, edificio, etapa)
     with grelha.mesas_da_etapa():                                          # as grelhas dela, soltas no fim; as do modelo ficam
         portico = pm.portico_resolvido(x.projeto, x.edificio, etapa.nome, etapa=etapa)
@@ -246,7 +318,12 @@ def calcular(projeto, edificio, etapa, snap_modelo) -> CalculoDaEtapa:
     vigas = _vigas(x, edificio, portico, avisos)
     pilares = _pilares(x, snap_modelo, portico, avisos)
     combinacoes, acoes = _na_base(x, edificio, portico, avisos)
-    return CalculoDaEtapa(etapa.nome, vigas, pilares, combinacoes, acoes, gama_z, tuple(avisos))
+    with grelha.mesas_da_etapa():
+        da_planta = grelha_da_etapa(x, portico)
+        radiers = _radiers(x, portico, da_planta, avisos)
+        puncao = _puncao(x, edificio, portico, da_planta, avisos)
+    planta = planta_cargas.da_etapa(x.projeto, x.edificio, portico, etapa.nome)
+    return CalculoDaEtapa(etapa.nome, vigas, pilares, combinacoes, acoes, gama_z, tuple(avisos), radiers, puncao, planta)
 
 
 def com_etapas(projeto, edificio, portico):
@@ -286,6 +363,19 @@ def diagramas_da_viga(portico, pavimento_id: str, viga_id: str) -> tuple:
 
 def esforcos_dos_pilares(portico) -> list:
     return [e for r in getattr(portico, "etapas", ()) for e in r.pilares]
+
+
+def na_planta_de_cargas(portico) -> list:
+    return [r.planta for r in getattr(portico, "etapas", ())]
+
+
+def na_puncao(portico) -> dict:
+    """{pavimento: {pilar: [`EsforcoPilar`]}} de todas as etapas."""
+    saida: dict = {}
+    for r in getattr(portico, "etapas", ()):
+        for (pav, pilar), es in r.puncao.items():
+            saida.setdefault(pav, {}).setdefault(pilar, []).extend(es)
+    return saida
 
 
 def nas_fundacoes(portico, finalidades) -> tuple[list, dict]:

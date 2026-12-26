@@ -15,6 +15,7 @@ vermelho = não atende); área gráfica preta; escalas de diagrama e de texto em
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -411,7 +412,7 @@ class AreaGrafica(ComEsquema3D, QWidget):
         if it in ("ELS-D", "ELS-F", "ELU-ATO"):
             res = "ELS-ATO" if it == "ELU-ATO" else it
             casos = r.tensoes_caso[res]
-            topo, fundo = casos[min(self.caso if self.estado == "ELS" else 0, len(casos) - 1)]
+            topo, fundo = casos[0]            # a lista «Caso» é só a dos Esforços
             li, ls, lc, _c = r.limites[res]
 
             def lims(t):
@@ -907,19 +908,22 @@ class DialogoCabos(QDialog):
                 self.tab_planta.setItem(i, j, QTableWidgetItem(val))
         self.tab_elev.blockSignals(False)
 
-    def _tabela_editada(self, _it):
-        pts = []
+    def _tabela_editada(self, it):
+        """Só o valor editado muda (os outros ficam sem o arredondamento da tabela); o que não serve volta ao do cabo."""
+        i, j, c = it.row(), it.column(), self._cabo
+        campo = {1: "x", 2: "z", 3: "theta"}[j]
         try:
-            for i in range(self.tab_elev.rowCount()):
-                x, z, th = (float(self.tab_elev.item(i, j).text().replace(",", ".")) for j in (1, 2, 3))
-                pts.append(vpro.Ponto(x, z, th))
-            c = vpro.Cabo(self._cabo.nome, self._cabo.n, self._cabo.cordoalha, self._cabo.protensao,
-                          self._cabo.placas, pts)
-            c.validar(self.viga.secao.h)
-        except (ValueError, AttributeError, vpro.ErroVPro):
+            pts = list(c.elevacao)
+            pts[i] = replace(pts[i], **{campo: float(it.text().replace(",", "."))})
+            novo = vpro.Cabo(c.nome, c.n, c.cordoalha, c.protensao, c.placas, pts)
+            novo.validar(self.viga.secao.h)
+        except (ValueError, vpro.ErroVPro):
+            self.tab_elev.blockSignals(True)
+            it.setText(_n(getattr(c.elevacao[i], campo), 2 if campo == "theta" else 1))
+            self.tab_elev.blockSignals(False)
             return
-        self.cabos[self.elev.atual] = c
-        self.secao.mostrar(c, self.elev.x_secao)
+        self.cabos[self.elev.atual] = novo
+        self.secao.mostrar(novo, self.elev.x_secao)
         self.elev.update()
 
     def _do_desenho(self):
@@ -1026,6 +1030,18 @@ class DialogoEtapas(QDialog):
             marcado = c.nome in et.cabos or (primeira and not et.cabos)
             it.setCheckState(Qt.CheckState.Checked if marcado else Qt.CheckState.Unchecked)
             self.tab.setItem(i, 3 + k, it)
+
+    def accept(self):
+        """O cálculo entende a 1ª etapa sem cabo como «todos», e põe nela o cabo sem etapa: nenhum dos dois passa como está na tabela."""
+        linhas = range(self.tab.rowCount())
+        marcados = [{k for k in range(len(self.viga.cabos)) if self.tab.item(i, 3 + k).checkState() == Qt.CheckState.Checked}
+                    for i in linhas]
+        soltos = [c.nome for k, c in enumerate(self.viga.cabos) if not any(k in m for m in marcados)]
+        if self.viga.cabos and (soltos or not marcados[0]):
+            QMessageBox.warning(self, "Etapas", f"Marque a etapa em que se protende: {', '.join(soltos)}." if soltos else
+                                "A 1ª etapa precisa de pelo menos um cabo.")
+            return
+        super().accept()
 
     def etapas(self) -> list[vpro.Etapa]:
         sai = []
@@ -1635,13 +1651,25 @@ class JanelaCalculadoraVPro(QMainWindow):
     def editar_cabos(self):
         d = DialogoCabos(self.viga, self.r_min, self.cobrimento, self)
         if d.exec():
+            nomes = {c.nome for c in d.cabos}
+            self.ajustes_cabos = {n: a for n, a in self.ajustes_cabos.items() if n in nomes}
             self.aplicar_cabos(d.cabos)
+            self._refazer_detalhe()
 
     def aplicar_cabos(self, cabos):
         self.viga.cabos = [vpro.copiar_cabo(c, c.nome) for c in cabos]
-        nomes = {c.nome for c in cabos}
-        self.viga.etapas = [vpro.Etapa(e.pp, e.fck, tuple(n for n in e.cabos if n in nomes)) for e in self.viga.etapas]
+        nomes = [c.nome for c in cabos]
+        etapas = [vpro.Etapa(e.pp, e.fck, tuple(n for n in e.cabos if n in nomes)) for e in self.viga.etapas]
+        if etapas and etapas[0].cabos:            # o cabo novo entra na 1ª etapa, como no cálculo
+            sem = tuple(n for n in nomes if not any(n in e.cabos for e in etapas))
+            etapas[0] = vpro.Etapa(etapas[0].pp, etapas[0].fck, etapas[0].cabos + sem)
+        self.viga.etapas = etapas
         self.recalcular()
+
+    def _refazer_detalhe(self):
+        """O detalhe aberto acompanha o que mudou aqui."""
+        if self.detalhe is not None and self.detalhe.isVisible():
+            self.detalhe.calculadora_mudou()
 
     def editar_etapas(self):
         d = DialogoEtapas(self.viga, self)
@@ -1652,6 +1680,7 @@ class JanelaCalculadoraVPro(QMainWindow):
                 QMessageBox.warning(self, "Etapas", "Valores inválidos na tabela de etapas.")
                 return
             self.recalcular()
+            self._refazer_detalhe()
 
     def editar_secoes(self):
         d = DialogoSecoes(self.viga, self)

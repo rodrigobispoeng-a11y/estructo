@@ -209,16 +209,23 @@ def posicao_de(b: BarraMetalica) -> tuple:
     return () if valores == tuple(POSICAO.values()) else valores
 
 
-def posicao_no_sentido(b: BarraMetalica, outra: BarraMetalica) -> dict:
-    """Os campos da posição de `b` para valerem em `outra`, que pode ser paralela em sentido contrário: a direita vira esquerda e o começo, fim."""
-    p = {c: getattr(b, c) for c in POSICAO}
-    if sum((f - i) * (g - h) for i, f, h, g in zip(b.inicio, b.fim, outra.inicio, outra.fim)) >= -0.9 * b.comprimento * outra.comprimento:
-        return p
-    p["ponta_inicio"], p["ponta_fim"] = p["ponta_fim"], p["ponta_inicio"]
-    antes, agora = (quadro_da_posicao(x.inicio, x.fim, x.angulo)[0] for x in (b, outra))
-    if sum(u * v for u, v in zip(antes, agora)) < 0:
-        p["pos_plano"], p["desloc_lateral"] = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(p["pos_plano"], p["pos_plano"]), -p["desloc_lateral"] + 0.0
-    return p
+def ao_contrario(b: BarraMetalica, outra: BarraMetalica) -> bool | None:
+    """Se em planta, onde se lê o lado da seção, as duas vão em sentidos contrários; None quando não são paralelas (mais de uns 25° entre elas)."""
+    p, q = ([f - i for i, f in zip(x.inicio[:2], x.fim[:2])] for x in (b, outra))
+    n = math.hypot(*p) * math.hypot(*q)
+    cos = (p[0] * q[0] + p[1] * q[1]) / n if n > 1e-9 else 0.0
+    return None if abs(cos) < 0.9 else cos < 0
+
+
+def inverter(b: BarraMetalica) -> None:
+    """Troca as pontas da linha e deixa em cima o que estava em cima: a seção se reflete, e a abertura do U passa para o outro lado. Vale para a
+    barra com o perfil no meio da linha, como a que a macro gera."""
+    b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo + 0.0
+    b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+
+
+def de_prumo(b: BarraMetalica) -> bool:
+    return math.dist(b.inicio[:2], b.fim[:2]) < 1e-9 * b.comprimento
 
 
 def _manter_lugar(b: BarraMetalica, d) -> None:

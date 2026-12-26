@@ -286,10 +286,6 @@ def reducao_borda(b: float, h: float, livres: frozenset[str], d: float) -> dict[
 
 # orientação do L pela posição da reentrância (o canto vazio do retângulo envolvente)
 ORIENTACOES = ("NE", "NO", "SO", "SE")
-NOME_ORIENTACAO = {"NE": "reentrância a nordeste (acima, à direita)",
-                   "NO": "reentrância a noroeste (acima, à esquerda)",
-                   "SO": "reentrância a sudoeste (abaixo, à esquerda)",
-                   "SE": "reentrância a sudeste (abaixo, à direita)"}
 # espelhamentos (em x, em y) que levam o L de reentrância NE a cada orientação
 _ESPELHO = {"NE": (1.0, 1.0), "NO": (-1.0, 1.0), "SO": (-1.0, -1.0), "SE": (1.0, -1.0)}
 

@@ -7,12 +7,13 @@ pela mesma `contorno_local`) e entra no modelo pelo comando `criar`, com desfaze
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout,
     QWidget)
 
+from estructo import unidades as un
 from estructo.modelo import sapatas as sp
 from estructo.modelo.elementos import TIPOS_SAPATA
 from estructo_ui.tema import CORES
@@ -32,6 +33,7 @@ class CampoMedida(QDoubleSpinBox):
 
     def __init__(self, minimo: float, maximo: float, valor: float, sufixo: str, passo: float) -> None:
         super().__init__()
+        self.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))       # vírgula decimal
         self.setDecimals(2)
         self.setRange(min(minimo, valor), max(maximo, valor))
         self.setSingleStep(passo)
@@ -46,6 +48,26 @@ class CampoMedida(QDoubleSpinBox):
 
 def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> CampoMedida:
     return CampoMedida(minimo, maximo, valor, sufixo, passo)
+
+
+class CampoGrandeza(CampoMedida):
+    """Força, pressão ou carga linear na unidade da tela (a do projeto aberto). Limites e valor de abertura chegam e
+    `interna()` sai na unidade interna (kN, kPa, kN/m); como em `CampoMedida`, o valor que ninguém muda volta inteiro."""
+
+    def __init__(self, grandeza: str, minimo: float, maximo: float, valor: float, passo: float) -> None:
+        self.grandeza, self.unidade = grandeza, un.unidade_de_apresentacao(grandeza)
+        super().__init__(*(un.de_interna(v, grandeza, self.unidade) for v in (minimo, maximo, valor)),
+                         f" {self.unidade}", passo)
+        self._abertura = float(valor)
+
+    def interna(self) -> float:
+        valor = self.value()
+        if valor == self._inicial[1]:
+            return self._abertura
+        return un.para_interna(valor, self.grandeza, self.unidade)
+
+    def definir_interna(self, valor: float) -> None:
+        self.setValue(un.de_interna(valor, self.grandeza, self.unidade))
 
 
 class PreviaSapata(QWidget):
@@ -285,10 +307,11 @@ class DialogoCorrida(QDialog):
         self.das_paredes.setChecked(bool(v.get("das_paredes", True)))
         self.das_paredes.setToolTip("A carga linear sai das paredes lançadas nas lajes da planta de cima, sobre o eixo "
                                     "da corrida (Eng. Rodrigo, 27/11/2026); desmarcada, vale a carga informada")
-        self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
+        self.q = CampoGrandeza("forca_por_comprimento", 1.0, 2000.0,
+                               v.get("carga_linear", 10 * un.KN_POR_TF), 0.5)
         self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
                           "pórtico na fundação)")
-        self.sigma = _campo(10.0, 5000.0, v.get("tensao_admissivel", 200.0), " kPa", 10.0)
+        self.sigma = CampoGrandeza("pressao", 10.0, 5000.0, v.get("tensao_admissivel", 20 * un.KN_POR_TF), 1.0)
         self.df = _campo(0.20, 10.0, v.get("profundidade", 1.00))
         self.df.setToolTip("Do terreno ao fundo da sapata (reaterro sobre as abas, NBR 6122:2022)")
         self.h = _campo(0.20, 2.0, v.get("altura", 0.40))
@@ -359,8 +382,8 @@ class DialogoCorrida(QDialog):
 
     def valores(self) -> dict:
         return {"sob": self.sob.currentData(), "das_paredes": self.das_paredes.isChecked(),
-                "largura_parede": self.bw.value(), "carga_linear": self.q.value(),
-                "tensao_admissivel": self.sigma.value(), "profundidade": self.df.value(), "altura": self.h.value(),
+                "largura_parede": self.bw.value(), "carga_linear": self.q.interna(),
+                "tensao_admissivel": self.sigma.interna(), "profundidade": self.df.value(), "altura": self.h.value(),
                 "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
 
 

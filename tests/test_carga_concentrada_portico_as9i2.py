@@ -205,3 +205,29 @@ def test_ponta_curta_desce_direto_ou_fica_sem_verificar():
                             meias_mesas=(mesa, mesa))
     assert not any("na ponta" in t for t in laje(0.20).sem_verificar)           # 20 − 5 − 5 = 10 cm < 11,2 cm
     assert any("ponta de 28 cm" in t for t in laje(0.28).sem_verificar)
+
+
+def test_o_processamento_avisa_quem_nao_recebe():
+    """Pilar de concreto, fundação e terça contínua: o aviso traz os nomes e o valor e vai à Central."""
+    from estructo.analitico import central
+    from estructo.modelo import barras_metalicas as bm
+    from tests.test_macros_metalicas_met20d import H
+
+    def avisos(carga, preparar=lambda e: None):
+        p, e, a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=carga)
+        preparar(e)
+        s = cg.carregar_portico(p, e, po.gerar(p, e))
+        return e, a, [d for d in s.diagnosticos if d.codigo == "K4-CARGA-CONCENTRADA-FORA"]
+
+    def de_concreto(e):
+        for lance in e.pilares[0].lances:
+            lance.perfil = ""
+
+    def com_terca(e):
+        e.barras_metalicas.append(bm.BarraMetalica(nome="T1", inicio=(4.5, 0.0, H), fim=(4.5, 5.0, H), perfil="W 200 × 15,0", transpasses=((2.5, 0.3, 0.3),)))
+    assert avisos(0.0)[2] == []
+    _e, a, (d,) = avisos(40.0)
+    assert d.elemento_id == a.id and "40,0 kN não entra na fundação." in d.mensagem and d.codigo in central.DO_GLOBAL
+    e, _a, (d,) = avisos(40.0, de_concreto)
+    assert f"nas peças de concreto ({e.pilares[0].nome}) nem na fundação" in d.mensagem
+    assert "na fundação nem nas terças contínuas (T1)" in avisos(40.0, com_terca)[2][0].mensagem

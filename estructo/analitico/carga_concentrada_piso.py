@@ -123,6 +123,24 @@ def no_portico(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot
                    deformacoes_impostas=(), hash=""), nomes, avisos
 
 
+def quem_nao_recebe(edificio) -> list[tuple[str, str]]:
+    """[(id da macro, aviso)]: as peças que se dimensionam sem a carga concentrada. Ela só está na verificação dos perfis de aço, fora dos casos do pórtico."""
+    from estructo.modelo import barras_de_aco as ba
+    from estructo.unidades import formatar_numero as num
+    por_macro: dict[str, tuple] = {}
+    for c, v, face in _com_a_carga(edificio):
+        por_macro.setdefault(c.id, (c.nome, v["carga_concentrada"], []))[2].extend(face.donos)
+    concreto = [x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas)) if not ba.de_aco(x)]
+    saida = []
+    for ident, (nome, forca, apoios) in por_macro.items():
+        tercas = [a for a in apoios if getattr(a.peca(edificio)[0], "transpasses", ())]
+        pecas = ([f"nas peças de concreto ({ba._nomes(concreto)})"] if concreto else []) + ["na fundação"] + \
+            ([f"nas terças contínuas ({ba._nomes(tercas)})"] if tercas else [])
+        onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
+        saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
+    return saida
+
+
 def assinatura(edificio, pavimento_id: str | None = None) -> list:
     """Os números da carga nas peças do pavimento ou, sem ele, nas barras soltas. Vazia sem carga concentrada."""
     por_id = {v.id for p in edificio.pavimentos if p.id == pavimento_id for v in p.vigas}

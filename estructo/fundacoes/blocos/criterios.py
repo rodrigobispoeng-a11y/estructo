@@ -50,6 +50,8 @@ class ParametrosBlocos:
     tirante_principal: str = "MBT do TQS"   # D-2365: «MBT do TQS» ou «treliça do Estructo»
     largura_no: float = 0.85           # D-2446: fração da largura do bloco que limita o espraiamento sob o pilar (0 = sem)
     coef_altura_util: float = 0.9       # D-2365: COEFRED do TQS, z = coef·(h − estaca no bloco − x/2); 0 = d − x/2
+    mbt_varios: float = 1.0             # D-3786: o MBT também com vários pilares, pelo pilar envolvente do TQS
+    mbt_triangular: float = 1.0         # D-3787: o MBT do TQS no bloco de três estacas em triângulo
     mbt_excentrico: float = 1.0         # D-3122: o MBT também com o pilar fora do centro das estacas, como o TQS
     quadrado_tolerancia: float = 0.09   # m, D-2365: bloco «quadrado» (x e y igualados pela maior, com o MBT do TQS)
 
@@ -120,10 +122,15 @@ class ParametrosBlocos:
                 return ceb
         if not self.tirante_principal.startswith("MBT"):
             return nec
-        fx = mb.faixas(bloco, combinacoes, self.gama_n, self.coef_altura_util, bloco.altura - self.d_linha(bloco),
-                       self.largura_no, self.mbt_excentrico >= 0.5)
+        d = bloco.altura - self.d_linha(bloco)
+        fx = mb.faixas(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no, self.mbt_excentrico >= 0.5,
+                       self.mbt_varios >= 0.5)
         if fx is None:
-            return nec
+            a_s = mb.tirante_triangular(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no) \
+                if self.mbt_triangular >= 0.5 else None
+            return nec if a_s is None else mb.nos_tres_lados(bloco, nec, a_s)
+        if len(bloco.pilares) > 1:                                       # D-3786: a treliça com cada pilar no lugar fica como piso
+            fx = mb.com_piso(fx, nec.faixas)
         # D-2446: a malha uniforme que substitui as faixas que não cabem (D-2077) não fica abaixo do MBT
         soma = {d: sum(f.as_cm2 for f in fx if f.direcao == d) for d in ("x", "y")}
         nec = replace(nec, faixas=fx, as_uniforme_x=max(nec.as_uniforme_x, soma["x"]),
@@ -155,7 +162,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas",
            "no_pilar": "blocos_no_pilar", "gama_n_no_estaca": "blocos_gama_n_no_estaca",
            "tirante_principal": "blocos_tirante_principal", "coef_altura_util": "blocos_coef_altura_util",
-           "mbt_excentrico": "blocos_mbt_pilar_excentrico",
+           "mbt_excentrico": "blocos_mbt_pilar_excentrico", "mbt_varios": "blocos_mbt_varios_pilares",
+           "mbt_triangular": "blocos_mbt_triangular",
            "largura_no": "blocos_largura_no_superior",
            "quadrado_tolerancia": "blocos_quadrado_tolerancia",
            "tirante_7_24": "blocos_tirante_7_24", "ceb_mult": "blocos_ceb_mult",

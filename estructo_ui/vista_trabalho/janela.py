@@ -953,6 +953,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return False
 
     def _peca_clicada(self, ident: str, somando: bool) -> None:
+        if self.vai_ao_grupo:
+            self._por_no_grupo(ident)
+            return
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao({ident} if ident else (), True)
             return

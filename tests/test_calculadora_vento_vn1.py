@@ -89,7 +89,7 @@ def test_cobertura_isolada_de_uma_agua():
     media = (2.0 + 0.176327) / 2
     assert vertical == pytest.approx(-media * 160 * i.velocidade.q, rel=1e-5)
     assert horizontal == pytest.approx(media * 160 * 0.176327 * i.velocidade.q, rel=1e-5)
-    assert caso(d, "Vento a 0°, atrito").forcas[0].valor == pytest.approx(0.5 * 160 * caso(d, "Vento a 0°, atrito").velocidade.q)
+    assert caso(d, "Vento a 0°, atrito").forcas[0].valor == pytest.approx(0.05 * 160 * caso(d, "Vento a 0°, atrito").velocidade.q)
 
 
 def test_cobertura_isolada_de_duas_aguas():

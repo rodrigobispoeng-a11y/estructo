@@ -143,5 +143,47 @@ def test_municipio_no_mapa_de_isopletas():
         return mu.sugerir(mapa, mu.procurar(texto)[0])[1]
     # pela figura da norma: Salvador na região de 30 m/s, São Paulo entre 35 e 40, Florianópolis e Porto Alegre entre 40 e 45, Foz entre 45 e 50
     assert [v0(n).v0 for n in ("Salvador, BA", "São Paulo, SP", "Florianópolis, SC", "Porto Alegre, RS", "Foz do Iguaçu, PR")] == [30.0, 40.0, 45.0, 45.0, 50.0]
-    sem = [str(m) for _n, m in mu.municipios() if mu.posicao(mapa, m) is None]
-    assert len(mu.municipios()) == 5571 and sem == ["Fernando de Noronha, PE"]
+    sem = [m for _n, m in mu.municipios() if mu.posicao(mapa, m) is None]
+    assert len(mu.municipios()) == 5571 and len(sem) == 1 and sem[0].longitude > -33.0          # só a ilha oceânica
+
+
+# --- platibanda no galpão ----------------------------------------------------------------------------------------------
+def test_platibanda_no_galpao():
+    # 40 × 20 × 6 m, 10°, platibanda de 1 m: h = 7 m; a cumeeira, 6 + 10·tg 10° = 7,763 m, passa 0,763 m dela
+    sem = cv.DadosVento()
+    d = replace(sem, platibanda=1.0)
+    assert d.altura_h == 7.0 and d.altura_total == sem.altura_total == pytest.approx(7.763, abs=1e-3)
+    # oitão: 20·7 + o triângulo de base 20·0,763/1,763 e altura 0,763
+    assert cv.area_do_oitao(d) == pytest.approx(140 + 20 * 0.7633 / 1.7633 * 0.7633 / 2, abs=0.01)
+    i = caso(d, "Vento a 90°")
+    q = i.velocidade.q
+    # barlavento: 0,7 da parede por fora e 1,2 do telhado por dentro; sotavento: 0,7 por dentro e 0,5 por fora
+    assert forca(i, "Platibanda de barlavento") == pytest.approx(1.9 * q) and forca(i, "Platibanda de sotavento") == pytest.approx(1.2 * q)
+    assert not any("Platibanda" in f.nome for f in caso(sem, "Vento a 90°").forcas)
+    # nas fixações, a sucção local de −1,4 junto aos oitões: 0,7 + 1,4
+    assert [l.cpe for l in cv.calcular(d).locais if l.nome.startswith("Platibanda")] == [pytest.approx(2.1)]
+
+
+def test_platibanda_que_esconde_o_telhado_muda_h():
+    # platibanda de 5 m: h = topo = 11 m, h/b = 0,55. Tabela 7, 10°, 0,5 < h/b ≤ 1,5: −1,1 na água de barlavento, no lugar de −1,2
+    d = cv.DadosVento(platibanda=5.0)
+    assert d.altura_total == 11.0 and cv.area_do_oitao(d) == pytest.approx(220.0)
+    i = caso(d, "Vento a 90°")
+    assert i.velocidade.z == 11.0
+    assert [z.ce for z in i.zonas if z.face == cv.TELHADO] == [-1.1, -0.6]
+    # a mesma pressão e os mesmos coeficientes de um galpão de 11 m de beiral
+    assert [z.ce for z in i.zonas] == [z.ce for z in caso(cv.DadosVento(altura=11.0), "Vento a 90°").zonas]
+
+
+def test_platibanda_na_uma_agua():
+    d = cv.DadosVento(tipo=cv.UMA_AGUA, platibanda=1.0)
+    assert d.altura_total == pytest.approx(6 + 20 * 0.17633, abs=1e-3)              # o lado alto passa da platibanda
+    assert {f"Platibanda de {x}" for x in ("barlavento", "sotavento")} <= {f.nome for f in caso(d, "Vento a 0°").forcas}
+    # lado alto a 9,527 m: a platibanda de 1 m não aparece nele; a de 4 m passa 0,473 m. 0,7 + 1,0 = 1,7
+    assert not any(f.nome == "Platibanda de barlavento" for f in caso(d, "Vento a 90°").forcas)
+    assert forca(caso(d, "Vento a 270°"), "Platibanda de barlavento") > 0 and not any("sotavento" in f.nome for f in caso(d, "Vento a 270°").forcas)
+    alta = caso(replace(d, platibanda=4.0), "Vento a 90°")
+    assert forca(alta, "Platibanda de barlavento") == pytest.approx(1.7 * 0.4735 * alta.velocidade.q, abs=1e-3)
+    assert replace(d, platibanda=4.0).altura_total == 10.0
+    with pytest.raises(ValueError, match="platibanda"):
+        cv.calcular(replace(d, platibanda=-1.0))

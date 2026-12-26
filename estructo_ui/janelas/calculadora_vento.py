@@ -200,6 +200,7 @@ class CalculadoraVento(QWidget):
         self.inclinacao = campo_numero(0.0, 60.0, d.inclinacao, 1, "°")
         self.flecha = campo_numero(0.0, 150.0, d.flecha, 2, "m")
         self.platibanda = campo_numero(0.0, 20.0, d.platibanda, 2, "m")
+        self.platibanda.setToolTip("Altura acima do beiral, nas quatro fachadas; a altura h da norma vai até o topo dela")
         self.inclinacao_pct = QLabel()
         self.inclinacao_pct.setObjectName("textoSecundario")
         self.entre_porticos = campo_numero(0.5, 50.0, d.entre_porticos, 2, "m")
@@ -485,7 +486,7 @@ class CalculadoraVento(QWidget):
         relevo = self.relevo.currentData() in (cv.TALUDE, cv.MORRO)
         ab = self.aberturas.currentData()
         for campo, visivel in ((self.largura, not muro), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not muro and tipo != cv.ARCO and not redonda),
-                               (self.flecha, tipo == cv.ARCO or cupula or com_cobertura), (self.platibanda, tipo == cv.CALHA), (self.inclinacao_pct, not muro),
+                               (self.flecha, tipo == cv.ARCO or cupula or com_cobertura), (self.platibanda, tipo in cv.COM_PLATIBANDA), (self.inclinacao_pct, not muro),
                                (self.comprimento, not redonda or deitado), (self.altura, not cupula and not deitado), (self.deitado, cilindro or corpo),
                                (self.secao, corpo), (self.extremos, deitado), (self.cobertura, cilindro and em_pe), (self.superficie, cilindro),
                                (self.trechos, em_pe),

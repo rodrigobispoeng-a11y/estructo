@@ -25,7 +25,7 @@ def main() -> None:
     regioes, total = ndimage.label(np.array(imagem) == 0)
     tamanho = ndimage.sum(np.ones_like(regioes), regioes, range(1, total + 1))
 
-    sedes = [m for _nome, m in municipios() if m.longitude < -34.5]        # sem Fernando de Noronha
+    sedes = [m for _nome, m in municipios() if m.longitude < -34.5]        # sem a ilha oceânica
     estado = np.array([m.uf for m in sedes])
     u, v = (np.array([m.longitude for m in sedes]) + 54) / 20, (np.array([m.latitude for m in sedes]) + 14) / 20
     termos = np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], 1)

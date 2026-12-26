@@ -173,3 +173,11 @@ def test_exporta_o_memorial_do_cilindro(calc, tmp_path):
     assert calc.calcular()
     pdf = calc.exportador.exportar_pdf(str(tmp_path / "silo"))
     assert open(pdf, "rb").read(5) == b"%PDF-"
+
+
+def test_platibanda_nao_muda_a_inclinacao_desenhada():
+    from estructo_ui.janelas.croqui_vento import perfil
+    for tipo, topo in ((cv.DUAS_AGUAS, 7.763), (cv.UMA_AGUA, 9.527)):
+        d = cv.DadosVento(tipo=tipo, platibanda=5.0)
+        assert max(z for _y, z in perfil(d)) == pytest.approx(topo, abs=1e-3)
+        assert perfil(d) == perfil(cv.DadosVento(tipo=tipo))

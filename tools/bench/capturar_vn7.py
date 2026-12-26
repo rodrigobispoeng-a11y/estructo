@@ -25,7 +25,8 @@ if __name__ == "__main__":
     for nome, dados, caso in (("marquise", marquise, "Vento a 270°, edifício a sotavento"),
                               ("uma-agua-45", cv.DadosVento(tipo=cv.UMA_AGUA, inclinacao=12.0, s3_por_vida=True, vida_util=100.0), "Vento a 45°, pelo lado alto"),
                               ("isolada-obstrucao", cv.DadosVento(tipo=cv.ISOLADA_DUAS, comprimento=30.0, largura=12.0, altura=6.0, obstrucao=True, aba=0.6),
-                               "Vento a 90°, obstrução a sotavento")):
+                               "Vento a 90°, obstrução a sotavento"),
+                              ("platibanda", cv.DadosVento(nome="Galpão com platibanda", platibanda=2.2), "Vento a 90°")):
         c.definir_dados(dados)
         assert c.calcular(), c.erro.text()
         c.caso.setCurrentIndex(c.caso.findText(caso))

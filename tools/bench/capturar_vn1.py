@@ -52,7 +52,7 @@ if __name__ == "__main__":
     for tipo in cv.TIPOS:
         c.largura.setValue(12.0 if tipo in cv.ISOLADAS else 20.0)
         c.altura.setValue(10.0 if tipo == cv.CALHA else 6.0)
-        c.platibanda.setValue(0.8)
+        c.platibanda.setValue(0.8 if tipo == cv.CALHA else 0.0)
         escolher(c.tipo, tipo)
         assert c.calcular(), c.erro.text()
         foto(tipo, 1200)

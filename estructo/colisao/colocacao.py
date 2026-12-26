@@ -3195,7 +3195,7 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar:
             # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
             pb = c.origem in ("pilar", "bloco", "viga_peca", "painel_pi")
-            serve, vizinhas = None, ()
+            serve, vizinhas, abraco = None, (), None
             if tipo == "pilar_lance":                          # o gancho do ferro do consolo não desce no cobrimento da mísula
                 from estructo.colisao.consolo_no_pilar import fora_da_misula
                 serve = fora_da_misula(c.hospedeiros)
@@ -3205,8 +3205,10 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar:
             elif tipo == "viga_peca":                          # os ganchos passam ao largo das barras da capa (D-3882)
                 from estructo.colisao.capa_3d import sobre_a_peca
                 vizinhas = sobre_a_peca(doc.aplicacao["modelo_3d"])
+                abraco = rl.com_o_cobrimento(c.barras, c.hospedeiros) if vizinhas else None
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
-                                     so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve, vizinhas=vizinhas)
+                                     so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve, vizinhas=vizinhas,
+                                     serve_abraco=abraco)
         elif realista and tipo == "consolo":                    # como na calculadora de consolo (PRE.12)
             from estructo.colisao import realista as rl
             c.barras = rl.da_peca(c.barras, c.hospedeiros, c.contatos)

@@ -2176,10 +2176,12 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         pecas[antigo] = s.id
         s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
+        s.manda = pecas.get(s.manda, s.manda)
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
         pecas[antigo] = x.id
+    for x in getattr(edificio, "ligacoes_metalicas", ()):                # a mestre pode vir depois da escrava
         trocar_ids(x, pecas)
     from estructo.modelo.ligacoes_projeto import trocar_ids as trocar_lugares           # MET.29
     for x in getattr(edificio, "ligacoes_projeto", ()):
@@ -2187,6 +2189,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         trocar_lugares(x, pecas)
     for x in getattr(edificio, "casos_ignorados", ()):                   # AS.1
         x.id, x.pecas = _novo_id(), [pecas.get(i, i) for i in x.pecas]
+    from estructo.modelo.marcas_fixas import trocar_ids as trocar_pecas                  # AS.2
+    for x in getattr(edificio, "numeracao_metalica", ()):
+        x.id = _novo_id()
+        trocar_pecas(x, pecas)
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
@@ -2858,8 +2864,12 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
         return []
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
@@ -3705,9 +3715,9 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     if aponta_para is None:                             # MET.20c
-        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        from estructo.modelo.barras_metalicas import pavimento_da_barra, posicao_de
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
-                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+                                 (None,), (b.perfil, b.angulo, *posicao_de(b)), (), b) for b in getattr(edificio, "barras_metalicas", ())]
         from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
         saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
                                  (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]

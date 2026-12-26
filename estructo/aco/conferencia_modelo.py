@@ -494,9 +494,14 @@ class _Conferencia:
     # --- choques e repetidas --------------------------------------------------------------------------------------------
     def _barras_repetidas(self) -> set[frozenset]:
         """As lançadas nos mesmos pontos, com o mesmo perfil e o mesmo giro. A ligação criada numa delas já não deixa os sólidos iguais."""
+        from estructo.modelo import barras_metalicas as bm
         vistas, pares = {}, set()
         for b in self.e.barras_metalicas:
-            chave = (b.perfil, round(b.angulo, 1), *sorted(tuple(round(c, 2) + 0.0 for c in p) for p in (b.inicio, b.fim)))
+            pontas = [tuple(round(c, 2) + 0.0 for c in p) for p in (b.inicio, b.fim)]
+            posicao = (b.pos_plano, b.pos_altura, round(b.desloc_lateral, 3), round(b.desloc_altura, 3))          # MET.32: ao lado da linha
+            if posicao == (bm.MEIO, bm.MEIO, 0.0, 0.0):                  # fora dela, o lado depende do sentido da barra
+                pontas.sort()
+            chave = (b.perfil, round(b.angulo, 1), posicao, *pontas)
             if outra := vistas.setdefault(chave, b.id) if b.id in self.por_id else None:
                 if outra != b.id:
                     pares.add(frozenset((outra, b.id)))

@@ -76,6 +76,13 @@ def test_barra_lancada_duas_vezes_mesmo_com_a_ligacao_em_uma_so():
     assert [c.nomes for c in cf.conferir(g.e) if c.tipo == cf.REPETIDA] == [("D1", "D2")]
 
 
+@pytest.mark.parametrize("lado, tipos", [(0.20, []), (0.0, [cf.REPETIDA])])
+def test_barras_na_mesma_linha_uma_ao_lado_da_outra(lado, tipos):
+    # o tubo de 80 mm deslocado 200 mm da linha não toca no que está sobre ela
+    e = edificio(*(bm.BarraMetalica(n, inicio=(0, 0, 3), fim=(4, 0, 3), perfil="TQ 80 × 3,00", desloc_lateral=d) for n, d in (("B1", 0.0), ("B2", lado))))
+    assert [c.tipo for c in achados(e, cf.SEM_LIGACAO)] == tipos
+
+
 def test_chapa_menor_dentro_de_outra_e_choque_e_nao_repetida():
     e = edificio(chapa("C1", 0, 0, 0, 200, 200, 10), chapa("C2", 50, 50, 0, 100, 100, 10))
     assert [c.tipo for c in achados(e)] == [cf.CHOQUE]

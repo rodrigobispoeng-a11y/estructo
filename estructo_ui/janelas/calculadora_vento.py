@@ -5,6 +5,7 @@ escolhido, as pressões, as forças e as sucções locais. A tela não calcula: 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import unidades as un
+from estructo.aplicacoes import vento_do_edificio as ve
 from estructo.cargas import calculadora_vento as cv
 from estructo.cargas import vento_outras_formas as vo
 from estructo.cargas import vento_redondas as vr
@@ -174,14 +176,41 @@ class DialogoMapa(QDialog):
                            f"{onde}Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s. Adotada a maior, {s.v0:.0f} m/s.")
 
 
+class DialogoLevar(QDialog):
+    """VN.6: o que muda no vento do edifício, antes de gravar."""
+
+    def __init__(self, nome: str, mudancas, avisos, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Levar o vento para {nome}")
+        self.setMinimumWidth(560)
+        self.tabela = _tabela(("Dado", "No edifício", "Da calculadora"), "tabelaLevarVento")
+        _preencher(self.tabela, [(m.campo, m.antes, m.depois) for m in mudancas])
+        self.tabela.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.tabela.setFixedHeight(self.tabela.horizontalHeader().sizeHint().height() + 8 + sum(self.tabela.rowHeight(k) for k in range(len(mudancas))))
+        texto = QLabel("\n".join(("O edifício recalcula as pressões com a geometria dele, das terças e paredes aos pórticos.", *avisos)))
+        texto.setWordWrap(True)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Levar ao edifício")
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        for botao in botoes.buttons():
+            botao.setIcon(QIcon())
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        col = QVBoxLayout(self)
+        for w in (self.tabela, texto, botoes):
+            col.addWidget(w)
+
+
 class CalculadoraVento(QWidget):
-    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True, vento=None) -> None:
-        """`vento`: os dados de vento do edifício aberto, de partida."""
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True, edificio=None, levar=None) -> None:
+        """`edificio`: função que devolve o edifício metálico aberto; `levar(vento) -> bool`: grava nele os dados de vento (VN.6)."""
         super().__init__(parent)
         self.setWindowTitle("Calculadora de vento")
         self.resize(1500, 940)
         aplicar_estilo(self, so_folha=True)
         self.resultado: cv.ResultadoVento | None = None
+        self._edificio, self._levar, self._leu = edificio, levar, False     # `_leu`: só leva depois de uma leitura boa
         self.u_forca = un.unidade_de_apresentacao("forca")
         self.u_momento = un.unidade_de_apresentacao("momento")
         self.u_pressao = un.unidade_de_apresentacao("pressao")
@@ -260,7 +289,7 @@ class CalculadoraVento(QWidget):
         self.categoria.setCurrentIndex(self.categoria.findData(d.categoria))
         self.classe = _caixa(((cv.AUTOMATICA, "Pela dimensão da fachada"), *((k, f"{k}: {t}") for k, t in DESCRICAO_CLASSE.items())))
         self.grupo_s3 = _caixa((*GRUPOS_S3, (0, "Digitar o S3")))
-        self.s3 = campo_numero(0.5, 1.5, d.s3, 2)
+        self.s3 = campo_numero(0.5, 2.0, d.s3, 2)
         self.s3_por_vida = QCheckBox("S3 pela vida útil e probabilidade")
         self.s3_por_vida.setToolTip("Anexo B da NBR 6123:2023; nunca fica abaixo do S3 do grupo")
         self.vida_util = campo_numero(1.0, 1000.0, d.vida_util, 0, "anos")
@@ -314,6 +343,11 @@ class CalculadoraVento(QWidget):
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        self.lido = QLabel()                                       # o que veio do edifício aberto, ou o que foi para ele
+        self.lido.setObjectName("textoSecundario")
+        self.lido.setWordWrap(True)
+        self.lido.setVisible(edificio is not None)
+        col.addWidget(self.lido)
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)
@@ -370,12 +404,20 @@ class CalculadoraVento(QWidget):
             botao.setToolTip(dica)
             botao.clicked.connect(lambda _marcado=False, funcao=funcao: funcao())
             cabecalho.adicionar_acao(botao)
+        if edificio is not None:                                   # VN.6
+            for texto, dica, funcao in (("Ler do edifício", "Traz o telhado, os pórticos e o vento do edifício aberto", self.ler_do_edificio),
+                                        ("Levar ao edifício…", "Grava V0, S1, terreno, S3, classe e pressão interna no edifício aberto", self.levar_ao_edificio)):
+                botao = QPushButton(texto)
+                botao.setToolTip(dica)
+                botao.clicked.connect(lambda _marcado=False, funcao=funcao: funcao())
+                cabecalho.adicionar_acao(botao)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de vento", nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Cálculo isolado, não vinculado ao modelo · pressões e forças pela NBR 6123:2023",
+        cc.addWidget(FaixaInfo("Cálculo isolado, não vinculado ao modelo · pressões e forças pela NBR 6123:2023" if edificio is None else
+                               "Só entra no edifício com «Levar ao edifício» · pressões e forças pela NBR 6123:2023",
                                f"m · {self.u_forca} · {self.u_pressao}"))
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
@@ -384,8 +426,6 @@ class CalculadoraVento(QWidget):
         raiz.addWidget(cabecalho)
         raiz.addWidget(corpo, 1)
 
-        if vento is not None:
-            self._do_edificio(vento)
         for w in entrada.findChildren(QDoubleSpinBox) + entrada.findChildren(QSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
         for w in entrada.findChildren(QComboBox):
@@ -396,15 +436,55 @@ class CalculadoraVento(QWidget):
         self.caso.currentIndexChanged.connect(self._mostrar_caso)
         self.cpi.currentIndexChanged.connect(self._mostrar_cpi)
         self._entrada_mudou()
+        if edificio is not None:
+            self.ler_do_edificio(calcular=False)
         if calcular_ao_abrir:
             self.calcular()
 
     # --- entrada -----------------------------------------------------------------------------------------------------
-    def _do_edificio(self, v) -> None:
-        if v.v0 > 0:
-            self.v0.setValue(v.v0)
-        self.categoria.setCurrentIndex(max(self.categoria.findData(v.categoria), 0))
-        self._por_s3(v.s3)
+    def ler_do_edificio(self, calcular: bool = True) -> bool:
+        e = self._edificio()
+        if e is None:
+            self.lido.setText("⚠ Não há edifício metálico aberto.")
+            return False
+        dados, telhado, avisos = ve.dados_do_edificio(e)
+        try:
+            self.definir_dados(dados)
+        except ValueError as erro:
+            self._leu = False
+            self.lido.setText(f"⚠ O edifício {e.nome} não foi lido: {erro}. Os valores abaixo não são os dele.")
+            return False
+        self._leu = True
+        self.lido.setText("\n".join([f"{e.nome}: {telhado or 'só os dados de vento'}.", *avisos]))
+        if calcular:
+            self.calcular()
+        return True
+
+    def levar_ao_edificio(self) -> bool:
+        e = self._edificio()
+        if e is None:
+            self.lido.setText("⚠ Não há edifício metálico aberto.")
+            return False
+        if not self._leu:
+            self.lido.setText(f"⚠ Nada foi levado: o edifício {e.nome} não foi lido. Corrija o valor em Dados do edifício e use «Ler do edifício».")
+            return False
+        if not self.calcular():
+            return False
+        try:
+            novo, mudancas, avisos = ve.vento_novo(e.vento, self.resultado)
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {erro}.")
+            return False
+        if not mudancas:
+            self.lido.setText(f"{e.nome} já está com estes dados de vento.")
+            return False
+        if DialogoLevar(e.nome, mudancas, avisos, self).exec() != QDialog.DialogCode.Accepted:
+            return False
+        if not self._levar(novo):
+            self.lido.setText(f"⚠ {e.nome} não mudou: o projeto não aceita edição agora.")
+            return False
+        self.lido.setText(f"{e.nome} recebeu os dados de vento. Processe de novo para atualizar os esforços.")
+        return True
 
     def _por_s3(self, s3: float) -> None:
         grupo = next((g for g, s in cv.S3_GRUPOS.items() if abs(s - s3) < 1e-6), 0)
@@ -469,7 +549,7 @@ class CalculadoraVento(QWidget):
         ruins = [n for n, w in campos.items() if isinstance(w, QComboBox) and w.findData(getattr(d, n)) < 0]
         ruins += [n for n, w, valor in com_faixa if not w.minimum() - 1e-6 <= valor <= w.maximum() + 1e-6]
         if ruins:                                               # antes de mudar a tela
-            raise ValueError(f"o arquivo tem um valor fora da faixa em {', '.join(ruins)}")
+            raise ValueError(f"valor fora da faixa em {', '.join(ruins)}")
         for nome, w in campos.items():
             valor = getattr(d, nome)
             if isinstance(w, QComboBox):

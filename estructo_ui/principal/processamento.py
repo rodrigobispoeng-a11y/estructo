@@ -2236,11 +2236,24 @@ class ProcessamentoMixin:
         return self._calculadora_furo_viga
 
     def abrir_calculadora_vento(self):
-        """VN.1: calculadora de vento em edificações (NBR 6123:2023), com o V0, o terreno e o S3 do edifício aberto. Nada entra no projeto."""
+        """VN.1: calculadora de vento em edificações (NBR 6123:2023), com o telhado e o vento do edifício aberto. Só «Levar ao edifício»
+        muda o projeto (VN.6): V0, S1, terreno, S3, classe e pressão interna."""
+        from estructo.modelo import pre_moldado as pm
         from estructo_ui.janelas.calculadora_vento import CalculadoraVento
-        e = self._edificio_de_trabalho() if self.projeto else None
+        from estructo_ui.janelas.edificio import SubstituirEdificio
+        aberto = self._edificio_de_trabalho() if self.projeto else None
+
+        def edificio():
+            """O edifício em que a calculadora abriu, enquanto o projeto dele estiver aberto."""
+            return next((e for e in self.projeto.edificios if e is aberto and e.tipo_estrutura == pm.METALICA), None) if self.projeto else None
+
+        def levar(vento) -> bool:
+            novo = copy.copy(aberto)
+            novo.vento = vento
+            self._configurar(SubstituirEdificio(self.projeto, aberto, novo))
+            return aberto.vento == vento
         self._calculadora_vento = _mostrar_e_calcular(vigiar_verificacao(
-            CalculadoraVento(calcular_ao_abrir=False, vento=e.vento if e is not None else None)))
+            CalculadoraVento(calcular_ao_abrir=False, edificio=edificio if aberto is not None else None, levar=levar)))
         return self._calculadora_vento
 
     def abrir_calculadora_perfil_metalico(self):

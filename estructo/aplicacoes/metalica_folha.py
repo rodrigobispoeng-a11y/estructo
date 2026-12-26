@@ -37,6 +37,12 @@ MESMO_GRUPO = 300.0                  # mm: chapas e furos do mesmo corte
 QUEBRA = 0.65                        # do trecho de viga mostrado na ligação, em alturas do perfil
 
 
+def _chapa(c) -> str:
+    """«Ch 217,6 × 140 × 4,75»: na dobrada (AS.9u4), a espessura sem arredondar."""
+    t = _mm(c.t) if not getattr(c, "dobra", ()) else f"{c.t:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"Ch {_mm(c.largura)} × {_mm(c.altura)} × {t}"
+
+
 def _mm(v: float) -> str:
     v = round(v, 1)
     return f"{v:.0f}" if abs(v - round(v)) < 0.05 else f"{v:.1f}".replace(".", ",")

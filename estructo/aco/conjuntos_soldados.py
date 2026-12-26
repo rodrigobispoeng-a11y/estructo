@@ -76,13 +76,17 @@ def faces_da_parte(q) -> list[np.ndarray]:
 
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
-    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
-    pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
+    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma. A dobrada sai aberta, vista por dentro da
+    dobra, e a espelhada é outra peça."""
+    k = c.lado if c.aba else 1
+    pontos = [(1000 * k * x, 1000 * y) for x, y in c.aberta]
     if ps._area(pontos) < 0:
         pontos.reverse()
-    furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    furos = [(1000 * k * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    if c.aba:                                                # o comprimento aberto é o do meio da espessura, com a dobra em canto vivo
+        furos += [(k * (c.espessura - 1000 * x), 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c.outra_aba)]
     melhor = None
-    for espelho in (1.0, -1.0):
+    for espelho in (1.0,) if c.aba else (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
         ps_ = ps_ if espelho > 0 else ps_[::-1]
         for p, q in zip(ps_, (*ps_[1:], ps_[0])):
@@ -103,7 +107,14 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             if melhor is None or chave < melhor[0]:
                 melhor = (chave, a, b)
     (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, dobra=_secao_da_dobra(c), prefixo=PREFIXO_DA_CHAPA)
+
+
+def _secao_da_dobra(c: ps.ChapaMetalica) -> tuple:
+    if not c.aba:
+        return ()
+    a, b = sorted((1000 * max(x for x, _y in c.contorno), 1000 * c.aba), reverse=True)
+    return tuple(_dec(*p) for p in ((0.0, 0.0), (a, 0.0), (a, c.espessura), (c.espessura, c.espessura), (c.espessura, b), (0.0, b)))
 
 
 def _dec(*v) -> tuple:
@@ -129,6 +140,9 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    if c.aba:
+        q = c.outra_aba
+        furos += [(1000 * np.array(q.ponto(x, y, sum(q.faixa) / 2)), np.array(q.normal, float), d) for x, y, d in pa.furos_da_chapa(edificio, q)]
     return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.espessura, c.id)
 
 

@@ -50,11 +50,17 @@ def _mm(v: float) -> str:
     return formatar_numero(v, 1 if abs(v - round(v)) > 0.05 else 0)
 
 
+def _chapa(c) -> str:
+    from estructo.unidades import formatar_numero
+    t = formatar_numero(c.t, 2) if getattr(c, "dobra", ()) else _mm(c.t)          # na dobrada (AS.9u4), sem arredondar
+    return f"{_mm(c.largura)} × {_mm(c.altura)} × {t}"
+
+
 def _das_chapas(f: fb.Fabricacao, chapas) -> list[Item]:
     contagem: dict[str, list] = {}
     for c in chapas:
         contagem.setdefault(f.chapas[c], [c, 0])[1] += 1
-    return [Item(marca, ps.CHAPA, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", ps.SIMPLES, n, c.peso) for marca, (c, n) in contagem.items()]
+    return [Item(marca, ps.CHAPA, _chapa(c), ps.SIMPLES, n, c.peso) for marca, (c, n) in contagem.items()]
 
 
 def _partes(f: fb.Fabricacao, x) -> list[Item]:
@@ -97,7 +103,7 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
     for c, n in f.avulsas.items():
         donos = [i for i in por_forma.get(c, []) if not _tem_conjunto(edificio, i)]
-        grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", ps.SIMPLES, n, c.peso, tuple(donos),
+        grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, _chapa(c), ps.SIMPLES, n, c.peso, tuple(donos),
                                         ", ".join(todas[i][1].nome for i in donos)))
     for (d, comprimento, aco), n in sorted(f.parafusos.items(), key=lambda i: ("mm" in i[0][1], i[0])):
         if n > 0:

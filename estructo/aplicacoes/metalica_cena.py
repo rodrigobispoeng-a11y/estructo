@@ -17,6 +17,7 @@ from estructo.aco import pecas_exatas as px
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 polegadas = fb.polegadas
@@ -111,6 +112,7 @@ class Cena:
     grouts: list = field(default_factory=list)
     prefixo: str = ""
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
+    do_vao: dict = field(default_factory=dict)           # {id: função} das terças e dos barrotes, com vão na cobertura (AS.9u4)
 
     @property
     def pilares(self) -> list:
@@ -385,6 +387,8 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
             _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos])
     if r is not None:
         _blocos_que_faltam(cena, r)
+    if any(b.funcao == bm.BARROTE for b in edificio.barras_metalicas):
+        cena.do_vao = {b.id: b.funcao for b in edificio.barras_metalicas if b.funcao in (bm.BARROTE, "Terça")}
     _ligar(cena)
     return cena
 
@@ -417,11 +421,19 @@ class No:
     vigas: list                               # as que chegam
     parafusos: list
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
+    chapas: list = field(default_factory=list)           # as soltas, que os parafusos prendem nas duas peças
+    funcoes: dict = field(default_factory=dict)          # {id: função}, no contorno do vão da cobertura
 
     @property
     def chave(self) -> int:
         """O mesmo nó, também quando `nos` é chamado de novo para a mesma cena."""
         return id(self.parafusos[0])
+
+    @property
+    def no_apoio(self) -> np.ndarray:
+        """Os eixos do contorno do vão, em colunas: ao longo do apoio, para o lado e na altura dele. A cobertura é inclinada, e a ligação acompanha."""
+        s, h = self.apoio.R[:, 0], self.apoio.R[:, 2] * (1.0 if self.apoio.R[2, 2] > 0 else -1.0)
+        return np.column_stack([s, np.cross(h, s), h])
 
     def dos(self, viga: Peca) -> list:
         return [b for b in self.parafusos if any(x is viga for x in b.pecas)]
@@ -479,6 +491,27 @@ def nos(cena: Cena) -> list[No]:
                 tipo = EMENDA if len(vigas) == 1 and max(_da_ponta(apoio, ponto), _da_ponta(vigas[0], ponto)) < PERTO_DA_PONTA and \
                     abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
             saida.append(No(tipo, apoio, vigas, parafusos, ponto))
+    return saida + _do_vao(cena)
+
+
+def _do_vao(cena: Cena) -> list[No]:
+    """AS.9u4: a ponta da peça do contorno do vão na alma da que a apoia, pela cantoneira solta que os parafusos prendem nas duas."""
+    if not cena.do_vao:
+        return []
+    por_chapa: dict[int, tuple] = {}
+    for b in cena.parafusos:
+        barras = [p for p in b.pecas if p.elemento_id in cena.do_vao]
+        for c in b.pecas if len(barras) == 1 else ():
+            if c.elemento == ps.CHAPA:
+                por_chapa.setdefault(id(c), (c, []))[1].append((barras[0], b))
+    saida = []
+    for c, pares in por_chapa.values():
+        juntas = sorted({id(p): p for p, _b in pares}.values(), key=lambda p: _de_apoio(p, next(b.meio for q, b in pares if q is p)))
+        if len(juntas) != 2 or all(cena.do_vao[p.elemento_id] != bm.BARROTE for p in juntas):
+            continue
+        apoio, peca = juntas
+        ponto = apoio.ponto(float(apoio.local(sum(peca.pontas) / 2)[0]))              # onde o eixo da que chega cruza o do apoio
+        saida.append(No(NA_VIGA, apoio, [peca], [b for _p, b in pares], ponto, [c], {p.elemento_id: cena.do_vao[p.elemento_id] for p in juntas}))
     return saida
 
 

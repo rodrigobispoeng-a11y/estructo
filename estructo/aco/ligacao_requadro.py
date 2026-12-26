@@ -63,15 +63,20 @@ class Cantoneira:
         return mm + f" × {1000 * self.espessura:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
+def faixa_comum(peca: SecaoAco, apoio: SecaoAco, aberto: bool, desnivel: float = 0.0) -> tuple[float, float]:
+    """(embaixo, em cima), do meio da altura do apoio, em que as duas almas são planas."""
+    no_apoio, na_peca = do.alma_plana(apoio) / 2, do.alma_plana(peca) / 2
+    if aberto:                                                                             # entre os enrijecedores das mesas
+        no_apoio = min(no_apoio, apoio.h / 2 - max(apoio.enrijecedor, apoio.raio) - SOBRA)
+    return max(-no_apoio, desnivel - na_peca), min(no_apoio, desnivel + na_peca)
+
+
 def cantoneira(peca: SecaoAco, apoio: SecaoAco, aberto: bool, d: float, borda_da_peca: float, aco: Aco, espessura: float,
                desnivel: float = 0.0) -> Cantoneira:
     """A do encontro. `aberto`: a peça chega pelo lado aberto do apoio, e não pelas costas da alma; `borda_da_peca`: do furo à ponta da peça; `desnivel`: quanto o
     meio da altura da peça está acima do meio do apoio. A chapa fica no meio da altura em que as duas almas são planas."""
     pt.conferir_furos(d, 1, 0.0, borda_da_peca, do.alma_plana(peca))
-    no_apoio, na_peca = do.alma_plana(apoio) / 2, do.alma_plana(peca) / 2
-    if aberto:                                                                             # entre os enrijecedores das mesas
-        no_apoio = min(no_apoio, apoio.h / 2 - max(apoio.enrijecedor, apoio.raio) - SOBRA)
-    baixo, alto = max(-no_apoio, desnivel - na_peca), min(no_apoio, desnivel + na_peca)
+    baixo, alto = faixa_comum(peca, apoio, aberto, desnivel)
     cabe, meio = alto - baixo, (alto + baixo) / 2
     minima = max(lg.borda_minima(d * 1000) / 1000, d + pt.furo_padrao(d) / 2)
     menor = max(2 * d + pt.furo_padrao(d), 2.7 * d)

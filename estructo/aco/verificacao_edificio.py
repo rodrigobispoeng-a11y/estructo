@@ -115,6 +115,8 @@ class PerfilVerificado:
 class LigacaoVerificada(PerfilVerificado):
     """AS.9u2: as ligações iguais do contorno de um vão da cobertura; `perfil` é a cantoneira e `banzos`, as outras peças ligadas."""
     quantos: int = 0
+    lugares: tuple = ()                              # [(id da peça, id do apoio, `ligacao_requadro.Cantoneira`)], para o 3D (AS.9u4)
+    parafuso: tuple = ()                             # (ø em m, classe, m do furo à ponta da peça)
 
 
 @dataclass

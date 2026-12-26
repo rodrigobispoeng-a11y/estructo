@@ -274,6 +274,8 @@ from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2026)
 
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
+SO_LONGITUDINAL = ("Na viga, só as barras longitudinais se duplicam ou se juntam assim; estribos e armadura lateral mudam nos "
+                   "comandos deles")
 PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
                      "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido", "bitolas_pedido")
@@ -1156,6 +1158,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             if b is not None:
                 pedidos.append(juncao.especificacao_duplicar(*b))
         if not pedidos:
+            self.mensagem.setText(SO_LONGITUDINAL)
             return False
         self.juntar_pedido = pedidos
         self.pedir_ao_modelo()
@@ -1167,19 +1170,18 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
         igual) e o detalhe se refaz pelo cálculo, com a cópia na fila de cima ou de baixo e na seção transversal; nos
         outros detalhes, a cópia vai uma fila para fora (0,9 cm de papel), com a posição nova."""
-        from estructo.vigas import armacao as am
         from estructo.vigas import juncao
-        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
         o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
         if o is None:
             return False
         _pav, viga = self._viga_do_detalhe()
         if viga is not None:
             f = o.ferro
-            xs = [float(p[0]) for p in f.pontos]
-            negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
-            face = am.SUPERIOR if negativo else am.INFERIOR
-            a = (min(xs), max(xs), float(f.bitola))
+            barra = self._barra_longitudinal(o)
+            if barra is None:                    # o estribo e a pele não são barra de cima nem de baixo
+                self.mensagem.setText(SO_LONGITUDINAL)
+                return False
+            face, a = barra
             if not self.duplicar_na_camada:                  # o duplicar imediato (menu com vários ferros)
                 self.juntar_pedido = juncao.especificacao_duplicar(face, a)
                 self.pedir_ao_modelo()
@@ -1197,7 +1199,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 return True
             self.vista.setFocus()
             return bool(self.vista.iniciar_ferramenta("Duplicar na camada", ao_concluir=gravar,
-                                                      trecho=(min(xs), max(xs), y), passo=passo))
+                                                      trecho=(a[0], a[1], y), passo=passo))
         pts = [tuple(map(float, q)) for q in o.ferro.pontos]
         i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
         (x0, y0), (x1, y1) = pts[i], pts[i + 1]
@@ -1210,17 +1212,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         """«Juntar ferros»/«Agrupar» num detalhe de viga (pedido do Eng. Rodrigo, 23/11/2026): a edição vai para a
         viga (face, trecho e bitola das duas barras) e quem abriu o editor refaz a armação e o desenho pelo cálculo
         (elevação, croquis e cortes com o arranjo pelas regras)."""
-        from estructo.vigas import armacao as am
         from estructo.vigas import juncao
-        _pav, viga = self._viga_do_detalhe()
-        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
-        barras = []
-        for i in ids[:2]:
-            f = next(o for o in self.vista.doc.objetos if o.id == i).ferro
-            xs = [float(p[0]) for p in f.pontos]
-            # a face pelo trecho reto mais longo: a perna do negativo pode descer abaixo do topo (23/11/2026)
-            face = am.SUPERIOR if categoria_do_ferro(self.vista.doc, f).endswith("negativo") else am.INFERIOR
-            barras.append((face, (min(xs), max(xs), float(f.bitola))))
+        # a face pelo trecho reto mais longo: a perna do negativo pode descer abaixo do topo (23/11/2026)
+        barras = [self._barra_longitudinal(next(o for o in self.vista.doc.objetos if o.id == i)) for i in ids[:2]]
+        if None in barras:
+            self.mensagem.setText(SO_LONGITUDINAL)
+            return False
         if barras[0][0] != barras[1][0]:
             self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")
             return False

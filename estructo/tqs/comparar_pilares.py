@@ -570,6 +570,8 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                 lin(k, "Aço necessário", rot, "cm²", nec_t, nec_e, INFO,
                     "informativo: a bitola escolhida pelo Estructo é outra (D-2445)")
                 nec_e, rot = igual, rot + ", na bitola do TQS"
+            else:
+                rot += " (sem arranjo do Estructo na bitola do TQS)"
         if nec_t is not None and nec_e is not None:
             lin(k, "Aço necessário", rot, "cm²", nec_t,
                 nec_e, avaliar(nec_e, nec_t, TOL_AS, 0.0),

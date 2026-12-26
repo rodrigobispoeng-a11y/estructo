@@ -2285,7 +2285,7 @@ class _Gerador:
                         face = ext + sentido * r_v.b / 2
                         ponto = lambda t: (p0[0] + t * d[0], p0[1] + t * d[1])      # noqa: E731, B023
                         meio, alem = ponto((ext + face) / 2), ponto(face + sentido * FURO_ENCOSTADO)
-                        chave = (direcao, round(c, 6), round(ext, 4), sentido)
+                        chave = (direcao, round(c, 6), round(face, 4), sentido)
                         if chave in feitas or \
                                 any(t0 - pg.TOL <= face + sentido * pg.TOL <= t1 + pg.TOL for t0, t1 in trechos[direcao].get(c, ())) or \
                                 pg.ponto_no_poligono(meio, contorno) != pg.DENTRO or \

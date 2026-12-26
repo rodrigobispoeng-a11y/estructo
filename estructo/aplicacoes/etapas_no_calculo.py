@@ -17,6 +17,7 @@ from estructo.modelo import etapas_montagem as em
 CRITERIO_GAMA = "pre_moldados_etapas_gama_f"
 SEM_A_ETAPA = "sem a etapa de montagem"         # o começo do aviso de etapa que não fecha (`relatorio_global`)
 FINALIDADES = (cb.ELU, cb.CARACTERISTICA, cb.FREQUENTE)
+MOMENTO_NA_LIGACAO = 1.0                         # kN·m: abaixo disso a ligação da viga ainda sem a capa não tem momento a conferir
 LISTAS_DE_CARGA = ("cargas", "cargas_concentradas", "cargas_nodais", "cargas_de_superficie", "engastamentos", "deformacoes_impostas")
 VALORES_DA_CARGA = ("q", "forca", "momento", "momento_j", "pressao", "eps", "curvatura")
 
@@ -69,7 +70,8 @@ def projeto_da_etapa(projeto, edificio, etapa) -> em.EdificioDaEtapa:
     from estructo.modelo import Criterio
     x = em.do_edificio(projeto, edificio, etapa)
     gama = float(valor_efetivo(CRITERIO_GAMA, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
-    proprios = {"gama_f": gama, "analise_acoes_horizontais": 1.0 if etapa.vento > 0.0 or etapa.desaprumo else 0.0,
+    proprios = {"gama_f": gama, "gama_temperatura": gama, "gama_retracao": gama,
+                "analise_acoes_horizontais": 1.0 if etapa.vento > 0.0 or etapa.desaprumo else 0.0,
                 "desaprumo_no_portico": 1.0 if etapa.desaprumo else 0.0}
     x.projeto.criterios = [c for c in x.projeto.criterios if not (c.chave in proprios and c.escopo == "edifício" and c.alvo == x.edificio.id)] \
         + [Criterio(k, v, "edifício", x.edificio.id) for k, v in proprios.items()]
@@ -85,14 +87,47 @@ def _ocorrencias_dos_lances(snap) -> dict:
     return {(p, snap.no(bs[0].no_j).planta_id, bs[0].origem[0].ocorrencia): lance for (p, lance), bs in cm._barras_de_pilar(snap).items()}
 
 
-def _pilares(x, projeto_modelo, snap_modelo, portico, avisos: list) -> list:
+def _cotas_dos_lances(snap) -> dict:
+    """{(pilar, lance): (cota da base, cota do topo)} pelo pórtico."""
+    from estructo.analitico import combinacoes as cm
+    return {k: (cm._ponta(snap, bs[0], "i")[2], cm._ponta(snap, bs[-1], "j")[2]) for k, bs in cm._barras_de_pilar(snap).items()}
+
+
+def _medidas(x, esforcos, avisos: list) -> dict:
+    """{(pilar, lance): (comprimento, ℓe,x, ℓe,y)} dos lances da etapa, como o dimensionamento os tira do modelo, com as vigas e as lajes que
+    já estão montadas."""
+    from estructo.pilares.dimensionamento import entrada_do_lance
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    pilares = {p.id: p for p in x.edificio.pilares}
+    por, medidas = {}, {}
+    for e in esforcos:
+        por.setdefault((e.pilar, e.lance), []).append(e)
+    for (pid, lance), es in por.items():
+        p = pilares[pid]
+        try:
+            la = entrada_do_lance(x.edificio, p, lance, es, opcoes=opcoes_dos_criterios(
+                x.projeto.criterios, x.edificio.norma, edificio=x.edificio.id, pavimento=lance.partition("#")[0], elemento=pid)).lance
+        except ValueError as erro:
+            avisos.append(f"{p.nome}: comprimento de flambagem {SEM_A_ETAPA} ({erro})")
+            continue
+        medidas[(pid, lance)] = la.comprimento, la.le_x, la.le_y
+    return medidas
+
+
+def _no_lance(e, da_etapa, do_modelo):
+    """A cota da estação de um lance da etapa (base, topo) na mesma fração do lance do modelo."""
+    (b0, t0), (b1, t1) = da_etapa, do_modelo
+    return b1 + (e.cota - b0) / (t0 - b0) * (t1 - b1)
+
+
+def _pilares(x, snap_modelo, portico, avisos: list) -> list:
     """Os esforços dos lances da etapa nos lances do modelo. O lance contínuo na etapa e dividido no modelo (o nível ainda sem viga) vale
-    para todos os lances do trecho, com o comprimento inteiro."""
+    para todos os lances do trecho, com o comprimento inteiro só nas combinações da etapa (`EsforcoPilar.do_lance`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.modelo import travamento_pilar as tp
     esforcos, av, _p_delta = pm.esforcos_do_dimensionamento(x.projeto, x.edificio, portico)
     avisos += [a for a in av if a not in avisos]
-    do_modelo = _ocorrencias_dos_lances(snap_modelo)
+    do_modelo, cotas = _ocorrencias_dos_lances(snap_modelo), _cotas_dos_lances(snap_modelo)
     alvo = {}
     for (p, planta, k), lance in _ocorrencias_dos_lances(portico[0]).items():
         pav, k = x.ocorrencia(planta, k)
@@ -101,17 +136,26 @@ def _pilares(x, projeto_modelo, snap_modelo, portico, avisos: list) -> list:
     for p in x.edificio.pilares:
         for de, para in tp.mapa_de_lances(x.edificio, p, tp.unir_ligado(x.projeto, x.edificio, p)).items():
             juntos.setdefault((p.id, para), [para]).append(de)
-    saida = []
+    por: dict = {}                                                         # (pilar, lance) → (cota da base, cota do topo), na etapa
+    for e in esforcos:
+        b, t = por.get((e.pilar, e.lance), (e.cota, e.cota))
+        por[(e.pilar, e.lance)] = min(b, e.cota), max(t, e.cota)
+    medidas = _medidas(x, esforcos, avisos)
+    saida, sem = [], set()
     for e in esforcos:
         nome = marcada(e.combinacao, x.etapa.nome)
         for lance in juntos.get((e.pilar, e.lance), (e.lance,)):
-            if (no_modelo := alvo.get((e.pilar, lance))) is not None:
-                saida.append(replace(e, pilar=x.no_modelo(e.pilar), lance=no_modelo, combinacao=nome))
+            pilar, no_modelo = x.no_modelo(e.pilar), alvo.get((e.pilar, lance))
+            if no_modelo is None:
+                sem.add(e.pilar)
+                continue
+            saida.append(replace(e, pilar=pilar, lance=no_modelo, combinacao=nome, do_lance=medidas.get((e.pilar, e.lance)),
+                                 cota=_no_lance(e, por[(e.pilar, e.lance)], cotas[(pilar, no_modelo)])))
+    avisos += [f"{p.nome}: lance {SEM_A_ETAPA}, porque não foi achado no pórtico da estrutura acabada" for p in x.edificio.pilares if p.id in sem]
     return saida
 
 
 def _vigas(x, edificio, portico, avisos: list) -> dict:
-    from estructo.modelo.elementos import SOLTA
     from estructo.vigas import entrada as en
     from estructo.vigas import leitura as lt
     from estructo.vigas import processamento as pv
@@ -135,29 +179,33 @@ def _vigas(x, edificio, portico, avisos: list) -> dict:
                 esforco = pv.esforco_do_portico(x.edificio, pav.id, v.id, portico, eixo=eixo, segunda_ordem=segunda, elastico=elastico,
                                                 auxiliares=auxiliares)
             except (en.ErroEntradaViga, lt.ErroLeitura) as erro:
-                avisos.append(f"{v.nome} fora da etapa ({erro})")
+                avisos.append(f"{v.nome} {SEM_A_ETAPA} ({erro})")
                 continue
             # em cada planta em que o pavimento-tipo se divide, a repetição recomeça de 1: o nome leva a primeira do modelo
-            solta = v.capa_ligacao == SOLTA
+            sem_a_capa = x.sem_solidarizar(v, pav.id)
+            if sem_a_capa and v.capa_h > 0.0 and min(min(d.m) for d in esforco.diagramas) < -MOMENTO_NA_LIGACAO:
+                avisos.append(f"{v.nome} ligada na montagem: na etapa, a peça sem a capa é verificada como biapoiada; confira o momento negativo "
+                              "na ligação")
             onde = x.etapa.nome if primeira == 1 else f"{x.etapa.nome}, da {primeira}ª repetição"
             saida.setdefault((origem, ident), []).extend(replace(d, nome=marcada(d.nome, onde), etapa=x.etapa.nome,
-                                                                        sem_a_capa=solta) for d in esforco.diagramas)
+                                                                        sem_a_capa=sem_a_capa) for d in esforco.diagramas)
     return saida
 
 
 def _na_base(x, edificio, portico, avisos: list) -> tuple[list, dict]:
-    """As ações na base dos pilares, com os ids do modelo. O pilar que ainda não está de pé entra com zero quando divide a fundação com um
-    que já está; a fundação ainda sem pilar fica sem a combinação."""
+    """As ações na base dos pilares, com os ids do modelo. O pilar que ainda não está de pé entra com zero quando divide a sapata ou o bloco
+    com um que já está; a fundação ainda sem pilar fica sem a combinação. A viga alavanca pede compressão nos dois pilares: com um só de
+    pé, a etapa não entra nela, com aviso se for o da divisa."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos.contrato import Esforcos
     lidas = pm.acoes_nas_fundacoes(x.projeto, x.edificio, portico, (FINALIDADES,))
     avisos += [a for a in lidas.avisos if a not in avisos]
-    juntos = []
+    juntos, de_pe = [], {x.no_modelo(p.id) for p in x.edificio.pilares}
     for pav in edificio.pavimentos:
         de = {f.id: set(f.pilares) for f in (*pav.blocos, *pav.sapatas)}
         for va in pav.vigas_alavanca:
-            par = de.get(va.sapata_divisa, set()) | de.get(va.equilibrio, {va.equilibrio})
-            de[va.sapata_divisa] = de[va.equilibrio] = par
+            if de.get(va.sapata_divisa, set()) & de_pe and not de.get(va.equilibrio, {va.equilibrio}) & de_pe:
+                avisos.append(f"{va.nome} {SEM_A_ETAPA}: o pilar da divisa está de pé sem o do equilíbrio; escore-o ou monte os dois juntos")
         juntos += list(de.values())
     combinacoes, acoes = [], {}
     for c in lidas.combinacoes:
@@ -196,7 +244,7 @@ def calcular(projeto, edificio, etapa, snap_modelo) -> CalculoDaEtapa:
     avisos: list[str] = list(portico[3])
     gama_z = _gama_z(x, portico) if etapa.vento > 0.0 or etapa.desaprumo else ()
     vigas = _vigas(x, edificio, portico, avisos)
-    pilares = _pilares(x, projeto, snap_modelo, portico, avisos)
+    pilares = _pilares(x, snap_modelo, portico, avisos)
     combinacoes, acoes = _na_base(x, edificio, portico, avisos)
     return CalculoDaEtapa(etapa.nome, vigas, pilares, combinacoes, acoes, gama_z, tuple(avisos))
 

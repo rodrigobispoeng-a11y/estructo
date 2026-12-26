@@ -303,9 +303,15 @@ class EdificioDaEtapa:
     etapa: EtapaMontagem
     pavimentos: dict[str, tuple[str, int]]       # id do pavimento da etapa → (id no modelo, repetição da primeira ocorrência dele)
     elementos: dict[str, str]                    # id do elemento da etapa → id no modelo, dos que mudaram de id
+    numeros: dict[str, int]                      # id do pavimento da etapa → número do piso da primeira repetição dele
 
     def no_modelo(self, ident: str) -> str:
         return self.elementos.get(ident, ident)
+
+    def sem_solidarizar(self, elemento, pavimento_id: str) -> bool:
+        """A peça da planta da etapa está montada acima do piso solidarizado da região dela: a capa ainda não resiste."""
+        regiao = regiao_de(self.edificio, elemento)
+        return bool(regiao) and self.numeros[pavimento_id] > self.etapa.solidarizada_ate(regiao)
 
     def ocorrencia(self, pavimento_id: str, indice: int = 1) -> tuple[str, int]:
         """(pavimento, repetição) no modelo da repetição `indice` da planta da etapa."""
@@ -476,7 +482,7 @@ def do_edificio(projeto, edificio, etapa: EtapaMontagem) -> EdificioDaEtapa:
             criterios += [replace(c, alvo=n) for n, v in trocados.items() if v == c.alvo]
     da_etapa = copy.copy(projeto)
     da_etapa.edificios, da_etapa.criterios = [novo], criterios
-    return EdificioDaEtapa(da_etapa, novo, etapa, origem, trocados)
+    return EdificioDaEtapa(da_etapa, novo, etapa, origem, trocados, {k: a for k, (a, _b) in pisos_da_planta.items()})
 
 
 def _sem_aco_acima(novo) -> None:

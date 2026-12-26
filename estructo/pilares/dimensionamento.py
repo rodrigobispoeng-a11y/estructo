@@ -177,7 +177,7 @@ def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar
     fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     if fck_final_da_peca(edificio, pilar, "Pilar") is not None:
-        opcoes = com_o_desaprumo_da_peca(opcoes, comprimento, min(b, h))
+        opcoes = com_o_desaprumo_da_peca(opcoes, max([comprimento, *(e.do_lance[0] for e in es if e.do_lance)]), min(b, h))
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
@@ -251,7 +251,7 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
         for nome in ("topo", "base"):
             n, mx, my = est[nome].no_nucleo(rot)
             faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
-        for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
+        for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, est["topo"].do_lance[0] if est["topo"].do_lance else comprimento,
                                           m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
                                           altera_mb_tqs=opcoes.altera_mb_tqs,
                                           cargas_transversais="intermediaria" in est):

@@ -33,9 +33,10 @@ Unidades: kN, m, kN·m; fcd em kPa.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
@@ -284,6 +285,28 @@ def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
     return abs(m_v - lin) > 1e-6 * max(1.0, abs(m_t), abs(m_b), abs(m_v))
 
 
+def por_comprimento(analise):
+    """PRE.10 (D-3615): as combinações que agem num lance com outras medidas (`EsforcoPilar.do_lance`) são analisadas com ele, à parte das
+    outras; as seções saem juntas. Sem nenhuma, é a chamada de sempre."""
+    @functools.wraps(analise)
+    def com_grupos(lance, esforcos, rotacao, *, verificar: bool = True, **kw):
+        if all(e.do_lance is None for e in esforcos):
+            return analise(lance, esforcos, rotacao, verificar=verificar, **kw)
+        grupos: dict = {}
+        for e in esforcos:
+            if e.estado_limite == "ELU" and e.lance == lance.id:
+                grupos.setdefault(e.do_lance, []).append(e)
+        secoes: tuple = ()
+        for medidas, es in grupos.items():
+            la = lance.da_combinacao(medidas)
+            k = la.comprimento / lance.comprimento                       # a estação do vão fica na mesma fração do lance
+            es = [replace(e, do_lance=None, cota=lance.cota_base + k * (e.cota - lance.cota_base)) for e in es]
+            secoes += tuple(analise(la, es, rotacao, verificar=False, **kw)[0])
+        return secoes, (verificar_secoes_lance(lance.secao, secoes) if verificar else None)
+    return com_grupos
+
+
+@por_comprimento
 def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
                                 n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,

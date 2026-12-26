@@ -87,18 +87,72 @@ def test_esforcos_nos_lances_do_modelo():
     assert acabada == pm.esforcos_do_dimensionamento(p, e, pm.portico_resolvido(p, e))[0]              # a estrutura acabada não muda
 
 
+def _vigas_na_regiao_b(_p, e):
+    """Pilares de 80 × 80 na região A e vigas na B: com A até o piso 3 e B até o 1, não há viga entre 4 e 12 m."""
+    for v in (*e.pavimentos[1].vigas, *e.pavimentos[2].vigas):
+        v.regiao = "B"
+    for q in e.pilares:
+        q.regiao = "A"
+        for lance in q.lances:
+            lance.b = lance.h = 0.80
+
+
+@pytest.mark.norma("NBR 6118", "15.8.2")
 def test_nivel_sem_viga_na_etapa_alonga_o_lance():
-    """Pilares na região A até o piso 3 e vigas na B até o 1: de 4 a 12 m não há viga, e os lances 2 e 3 levam o comprimento de 8 m."""
-    def regioes(_p, e):
-        for v in (*e.pavimentos[1].vigas, *e.pavimentos[2].vigas):
-            v.regiao = "B"
-        for q in e.pilares:
-            q.regiao = "A"
-    _p, e, r = _resolver(_etapa({"A": 3, "B": 1}), antes=regioes)
+    """Os lances 2 e 3, de 4 m, seguem com as cotas deles, e só as combinações da etapa levam 8 m, no comprimento e no ℓe."""
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo, entrada_do_lance
+    from estructo.pilares.secoes_lance import analisar_lance_pilar_padrao
+    p, e, r = _resolver(_etapa({"A": 3, "B": 1}), antes=_vigas_na_regiao_b)
     tipo, p1 = e.pavimentos[1], _pilar(e, "P1")
-    for k in (2, 3):
-        cotas = {x.estacao: x.cota for x in r.etapas[0].pilares if (x.pilar, x.lance) == (p1.id, f"{tipo.id}#{k}")}
-        assert (cotas["base"], cotas["topo"]) == (4.0, 12.0)
+    esforcos, _a, _pd = pm.esforcos_do_dimensionamento(p, e, r)
+    for k, (base, topo) in {2: (4.0, 8.0), 3: (8.0, 12.0)}.items():
+        es = [x for x in esforcos if (x.pilar, x.lance) == (p1.id, f"{tipo.id}#{k}")]
+        da_etapa = [x for x in es if "Etapa 1" in x.combinacao]
+        assert da_etapa and {(x.estacao, x.cota) for x in es} == {("base", base), ("topo", topo)}
+        assert {x.do_lance[0] for x in da_etapa} == {8.0} and {x.do_lance for x in es if x not in da_etapa} == {None}
+        ent = entrada_do_lance(e, p1, f"{tipo.id}#{k}", es)
+        assert ent.lance.comprimento == 4.0
+        de8 = ent.lance.da_combinacao(da_etapa[0].do_lance)
+        assert ent.lance.le_y == pytest.approx(4.0) and 8.0 <= de8.le_y <= 8.4        # My, no plano das vigas (8,30: entre os eixos delas)
+        assert dimensionar_lance_do_modelo(e, p1, f"{tipo.id}#{k}", es).escolha.arranjo.area > 0.0
+    # as seções da etapa são as de um lance de 8 m analisado sozinho; as da estrutura acabada, as de 4 m
+    from estructo.pilares.obliqua import METODO_KAPPA_ITERATIVO as metodo
+    juntas, _v = analisar_lance_pilar_padrao(ent.lance, ent.esforcos, 0.0, metodo=metodo, verificar=False)
+    from dataclasses import replace
+    sozinhas, _v = analisar_lance_pilar_padrao(de8, [replace(x, do_lance=None) for x in ent.esforcos if x.do_lance], 0.0,
+                                               metodo=metodo, verificar=False)
+    assert [s for s in juntas if "Etapa 1" in s.combinacao] == list(sozinhas)
+
+
+def test_nivel_sem_viga_na_etapa_nao_derruba_a_armadura_da_peca():
+    """A peça sai com a armadura calculada, e não com a de partida."""
+    from estructo.aplicacoes import peca_pre_moldada_armadura as pa
+    from estructo.modelo import pecas_pre_moldadas as pc
+    p, e, r = _resolver(_etapa({"A": 3, "B": 1}), antes=_vigas_na_regiao_b)
+    p1 = _pilar(e, "P1")
+    peca, = (x for x in pc.pecas(e, p.criterios) if x.elemento_id == p1.id)
+    esforcos, _a, _pd = pm.esforcos_do_dimensionamento(p, e, r)
+    assert pa.armar_dimensionado(e, p1, peca, esforcos, p.criterios)
+
+
+@pytest.mark.parametrize("ligacao", (el.SOLTA, el.NA_MONTAGEM, "Conforme a capa"))
+def test_peca_ainda_sem_a_capa_resiste_a_carga_da_etapa(ligacao):
+    """20 kN/m de permanente na viga montada e não solidarizada: a peça sozinha leva 1,2·(g + 20)·L²/8, seja qual for a ligação, com g entre
+    a peça de 0,20 × 0,60 (3 kN/m) e a peça com a capa (3,25 kN/m) e L entre os eixos dos apoios."""
+    from estructo.aplicacoes import viga_pre_moldada_armadura as va
+    from estructo.vigas import processamento as pv
+
+    def cargas(_p, e):
+        for v in e.pavimentos[1].vigas:
+            v.capa_ligacao = ligacao
+            v.cargas.append(el.CargaAplicada(valor=20.0, natureza="Permanente"))
+    p, e, r = _resolver(_etapa({"A": 2}, permanente=1.0), regioes=("A",), antes=cargas)
+    proc = pv.processar_pavimento(p, e, e.pavimentos[1].id, portico=r)
+    pecas, _av, falhas = va.armar_vigas(p, e, {i: (proc, x) for i, x in proc.vigas.items()})
+    assert pecas and not any(falhas.values())
+    dados = pecas[0].armada.dados
+    maior = dados.gama_montagem * max(max(m) for _x, m, _v in dados.montagem)
+    assert 1.2 * 23.0 * dados.vao ** 2 / 8 * 0.99 <= maior <= 1.2 * 23.25 * dados.vao ** 2 / 8 * 1.01
 
 
 @pytest.mark.norma("NBR 6123", "4.2")
@@ -158,6 +212,39 @@ def test_fundacao_dividida_leva_zero_do_pilar_que_falta():
     x, = r.etapas
     acoes = x.acoes["ELU1 (Etapa 1)"]
     assert acoes[_pilar(e, "P3").id].N == 0.0 and acoes[_pilar(e, "P2").id].N > 10.0
+
+
+def _sapata(e, nome, pilares, x):
+    sapata = el.Sapata(nome=nome, origem=(x, 0.0), pilares=[_pilar(e, q).id for q in pilares],
+                       contorno=[(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+    sapata.tensao_admissivel, sapata.profundidade, sapata.altura = 300.0, 1.5, 0.8
+    e.pavimentos[0].sapatas.append(sapata)
+    return sapata
+
+
+def test_viga_alavanca_sem_o_pilar_do_equilibrio():
+    """P3 na divisa (região A) e P2 no equilíbrio (B, ainda não montado): a alavanca segue dimensionada pela estrutura acabada, com aviso
+    grave, e a sapata do P2 não recebe a combinação da etapa."""
+    from estructo.fundacoes.sapatas import processamento as ps
+    from estructo.relatorio_global import _CARGA_A_MENOS
+
+    def fundacoes(_p, e):
+        for q in e.pilares:
+            q.regiao = "A" if q.nome == "P3" else "B"
+        divisa, equilibrio = _sapata(e, "S3", ("P3",), 15.2), _sapata(e, "S2", ("P2",), 8.0)
+        e.pavimentos[0].vigas_alavanca.append(el.VigaAlavanca(sapata_divisa=divisa.id, equilibrio=equilibrio.id, b=0.40, h=0.80))
+        for v in (*e.pavimentos[1].vigas, *e.pavimentos[2].vigas):
+            v.regiao = "B"
+    p, e, r = _resolver(_etapa({"A": 2, "B": 0}), antes=fundacoes)
+    assert len(r.etapas) == 1
+    s = ps.processar(p, e, portico=r)
+    alavanca, = s.alavancas.values()
+    assert alavanca.erro is None or "não positivo" not in alavanca.erro
+    assert any("VA" in a and "sem a etapa de montagem" in a for a in r[3]) and "sem a etapa de montagem" in _CARGA_A_MENOS
+    acoes = ps.acoes_do_portico(p, e, r)
+    por = ps._por_sapata(e, acoes.combinacoes, acoes.acoes, acoes.tipos)
+    s3, s2 = e.pavimentos[0].sapatas
+    assert any("Etapa 1" in c.nome for c in por[s3.id]) and not any("Etapa 1" in c.nome for c in por[s2.id])
 
 
 def test_etapa_que_nao_fecha_avisa_e_nao_para():

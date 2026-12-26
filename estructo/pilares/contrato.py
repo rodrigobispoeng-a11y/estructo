@@ -58,6 +58,9 @@ class EsforcoPilar:
     # × fator_global: 1 em nós fixos, 0,95·γz até 1,3, 15.7.2) e o γz usado; False = não incluída (padrão)
     segunda_ordem_global: bool = False
     gama_z: float | None = None
+    # PRE.10: (comprimento, ℓe,x, ℓe,y), em m, do lance em que a combinação age, quando não é o do modelo (na etapa de montagem um nível
+    # ainda sem viga alonga o lance); ℓe nos eixos da seção, como no `LancePilar`
+    do_lance: tuple[float, float, float] | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:
@@ -87,6 +90,10 @@ class LancePilar:
     secao: object                  # SecaoConcreto nos eixos locais (u, v), origem no centroide
     mola_base: float = 0.0         # kN·m/rad (método geral, U.7c1)
     mola_topo: float = 0.0
+
+    def da_combinacao(self, medidas: tuple[float, float, float] | None) -> "LancePilar":
+        """PRE.10: o lance com as medidas de `EsforcoPilar.do_lance`."""
+        return self if medidas is None else replace(self, comprimento=medidas[0], le_x=medidas[1], le_y=medidas[2])
 
 
 @dataclass(frozen=True)

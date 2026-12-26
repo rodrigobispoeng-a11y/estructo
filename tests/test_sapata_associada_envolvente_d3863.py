@@ -121,3 +121,18 @@ def test_a_memoria_diz_de_onde_vem_a_minima():
         return str(r["checks"])
     assert "D-3863" in texto(_projeto("C50", associada_envolvente=True))
     assert "D-3863" not in texto(_projeto("C50"))
+
+
+@pytest.mark.parametrize("curto, longo", [(0.30, 0.40), (0.25, 0.45), (0.05, 0.55)])
+def test_lado_curto_nao_entra_na_s1(curto, longo):
+    """Balanços desiguais: só o lado com c ≥ h/2 entra; o curto, o mais comprimido, não reduz o d a 1,5·c nem reprova a sapata."""
+    def desigual(**opcoes):
+        p = _projeto("C50", vao=3.90 - 0.40 - curto - longo, **opcoes)
+        for c in p["columns"]:
+            c["x"] += (longo - curto) / 2
+        return p
+    com, _ = _malhas(desigual(associada_envolvente=True))
+    assert com["inferior_x"]["req"] is not None and com["inferior_x"]["ok_xd"]
+    sem, _ = _malhas(desigual())
+    # d = 1,5·c com c ≥ h/2 dá no máximo 0,76/0,60 = 1,27 vez a armadura da mínima; pelo lado curto passava de 1,6 vez
+    assert com["inferior_x"]["req"] <= 1.27 * sem["inferior_x"]["req"]

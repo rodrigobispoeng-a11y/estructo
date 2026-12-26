@@ -262,7 +262,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o TQS; não, a largura em x, a da seção)", "Sapatas", True, 0.0, 0.0,
                       "adimensional", "DIMSAP.LST do TQS: Mdmin de 12 sapatas (D-3689)", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
-    # D-3863 (26/12/2026, DIMSAP.LST de três associadas): embaixo, também a S1 do pilar único que envolve todos, com γn e a mínima dela
+    # D-3863 (26/12/2026, DIMSAP.LST de duas associadas): embaixo, também a S1 do pilar único que envolve todos, com γn e a mínima dela
     DefinicaoCriterio("sapatas_associada_envolvente_tqs", "Sapatas: associada também armada embaixo pela seção S1 do pilar que envolve "
                       "todos, com a mínima pelo Md,mín (sim, como o TQS; não, só os cortes com os pilares no lugar e a Tabela 17.3)",
                       "Sapatas", True, 0.0, 0.0, "adimensional", "DIMSAP.LST do TQS: pilar fictício da associada (D-3863)", _B_ESC,

@@ -251,9 +251,10 @@ def _fora_do_dominio(motivo):
     return [check(n, NAO_VERIFICADO, motivo) for n in ITENS_ESTRUTURAIS]
 
 
-def _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, d_camada):
+def _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, d_camada, c_min=0.):
     """(a, M, c, s, d, texto) da flexão embaixo na S1 do CEB-70 (0,15 do pilar para dentro da face), com as escolhas do TQS da
-    `footing` (D-2366, D-2499, D-3688, D-3689); `caixa` do pilar (x0, x1, y0, y1): o da isolada ou a envolvente dos da associada (D-3863)."""
+    `footing` (D-2366, D-2499, D-3688, D-3689); `caixa` do pilar (x0, x1, y0, y1): o da isolada ou a envolvente dos da associada (D-3863),
+    que só olha os lados com balanço ≥ `c_min`."""
     x0, x1, y0, y1 = caixa
     balancos = ((B/2-x1, x0+B/2), (L/2-y1, y0+L/2))
     larg = (L, B)
@@ -263,7 +264,7 @@ def _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, d_camada):
     for lado, cbal in zip((1, -1), balancos[eixo]):
         # Estructo (sapata de divisa sem alavanca, 20/11/2026): face do pilar rente à borda não tem balanço, e
         # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
-        if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
+        if cbal < c_min or cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
             continue
         # D-2366 (critério de projeto do TQS, DIMSAP.LST): `s1_recuo` recua a S1 para dentro do pilar (o
         # colar da sapata); 0 = a S1 do CEB-70 a 0,15·ap da face
@@ -481,9 +482,9 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             cx = [p.caixa for p in pilares]
             caixa = (min(c[0] for c in cx), max(c[1] for c in cx), min(c[2] for c in cx), max(c[3] for c in cx))
             for eixo in (0, 1):
-                # só com o maior balanço ≥ h/2, o domínio da S1: com menos, o d reduzido a 1,5c não serve ao braço do pilar envolvente
+                # só os lados com balanço ≥ h/2, o domínio da S1: com menos, o d reduzido a 1,5c não serve ao braço do pilar envolvente
                 if max((B, L)[eixo]/2-caixa[2*eixo+1], caixa[2*eixo]+(B, L)[eixo]/2) >= h/2:
-                    envolve[eixo] = _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, dl[eixo])
+                    envolve[eixo] = _flexao_s1(f, forma, trap, campo, mat, eixo, caixa, B, L, h, dl[eixo], h/2)
         # cortes em toda a largura nas duas direções: na longitudinal, momento positivo e negativo;
         # na transversal, o negativo entre linhas de pilares (reação do solo entre eles, tração no
         # topo), que as faixas em balanço sob cada pilar não enxergam (auditoria independente, 0.7.28)

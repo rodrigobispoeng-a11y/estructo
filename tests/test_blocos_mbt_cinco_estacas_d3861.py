@@ -79,6 +79,9 @@ def test_quadrado_com_uma_no_centro_como_o_tqs(h, emb, feq, z, a_s):
     fx = mb.faixas(b, [Combinacao("ELU", ELU, (), carga, False)], 1.2, 0.9, h - emb, 0.85, cinco=True)
     for d in "xy":
         assert sum(f.as_cm2 for f in fx if f.direcao == d) == pytest.approx(a_s / 1.25 * FYD_TQS, rel=0.012)
+    nec = replace(parametros(), gama_n=1.2).mbt_tqs(b, Necessidades(1.0, 1.0, (), 0.5, 4.0, 5.0), [Combinacao("ELU", ELU, (), carga, False)])
+    if emb == 0.01:                               # a malha inteira, com o 1,25 (o d' do critério é o da estaca 1 cm no bloco)
+        assert nec.as_uniforme_x == pytest.approx(a_s * FYD_TQS, rel=0.03)
     assert mb.faixas(b, [_elu(feq)], 1.2, 0.9, h - emb, 0.85) is None                     # sem o critério, a treliça
 
 

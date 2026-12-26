@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_ligacoes as ml
@@ -34,6 +35,7 @@ from estructo.modelo import pecas_detalhadas as pd
 ESCALAS_DE_ELEVACAO = (50, 75, 100, 125, 150, 200, 250, 500)
 ESCALAS_DE_CORTE = (30, 40, 50, 60, 75, 100, 125, 150, 200)
 ESCALAS_DA_TORRE = (40, 50, 60, 75, 80, 100, 125, 150, 200)
+NIVEL_MM = 9.0                             # de papel, entre dois níveis com nome
 ELEVACAO_MM, CORTE_MM, TORRE_MM = (740.0, 230.0), (300.0, 200.0), (300.0, 270.0)
 PARTE_DO_EIXO = 0.40                       # do comprimento da elevação com vigas, para o eixo ganhar o desenho
 MESMO_QUADRO = 1200.0                      # mm entre pilares do mesmo quadro da torre
@@ -41,6 +43,7 @@ EM_VOLTA = 1.7                             # m em volta das peças da torre
 
 
 # --- a vista de lado --------------------------------------------------------------------------------------------------------
+JUNTO_DO_PLANO = 150.0                    # mm, para cada lado: o que se vê da peça que atravessa
 NO_PLANO_MM = 200.0                       # do nó ao plano, quando o apoio dele não está desenhado
 
 
@@ -55,6 +58,7 @@ class Plano:
     lajes: list = field(default_factory=list)
     escadas: list = field(default_factory=list)            # as que chegam no plano, só com a locação
     atravessam: list = field(default_factory=list)         # as vigas que passam pelo plano: só o pedaço junto dele
+    tesouras: list = field(default_factory=list)           # as que passam pelo plano, em que as terças dele se apoiam: só o pedaço junto dele
     niveis: list = field(default_factory=list)             # mm: os que se marcam mesmo sem viga
     prolongar: list = field(default_factory=list)          # x (mm) das linhas de pilar que se veem só como eixo
     terreno: bool = True                                   # a linha do pé dos pilares
@@ -97,8 +101,10 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
     oc.caixa(esq - 60 * f.mm, f.p((0, -500))[1], esq - 5.5 * f.mm, f.p((0, zt - zp))[1])
     corpos = [c for p in pl.pecas for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala]
     for v in pl.atravessam:
-        corpos += ml.cortado(v.corpos, [(org + 150.0 * pl.para, -pl.para), (org - 150.0 * pl.para, pl.para)])
+        corpos += ml.cortado(v.corpos, [(org + JUNTO_DO_PLANO * pl.para, -pl.para), (org - JUNTO_DO_PLANO * pl.para, pl.para)])
         zt = max(zt, v.topo)
+    for v in pl.tesouras:
+        corpos += ml.cortado(v.corpos, [(org + JUNTO_DO_PLANO * pl.para, -pl.para), (org - JUNTO_DO_PLANO * pl.para, pl.para)])
     centro = org + mv.Z * (zp - org[2])
     pil = {id(p) for p in pilares}
     ls = mv.linhas(f, corpos, centro, d, mv.Z, ocultas=lambda c: c.tipo == pd.PERFIL and id(c.dono) in pil)
@@ -234,6 +240,20 @@ def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float) 
     return _locacao_das_escadas(f, cena, pl, vigas, pilares, oc, zp)
 
 
+def marcas_das_deitadas(f: _Folha, oc, cena: mc.Cena, pecas, direita, centro, zp: float) -> None:
+    """As terças, correntes e escoras ao longo da vista, que `vista` deixa sem marca."""
+    vistos = set()
+    for p in pecas:
+        if p.elemento in (pd.PILAR, pd.VIGA) or np.ptp(np.array(p.caixa), 0)[2] >= 500:
+            continue
+        a, b = (((q - centro) @ direita, q[2] - zp) for q in p.pontas)
+        k = (nome := cena.nome(p.marca), round(float(a[0]) / 300), round(float(b[0]) / 300), round(float(a[1]) / 100))
+        if abs(float(b[0] - a[0])) / 1000 < _largura(nome, 2.0) * f.mm or k in vistos:
+            continue
+        vistos.add(k)
+        mp.marca_ao_longo(f, oc, nome, f.p(a), f.p(b), _meia_altura(p) / 1000)
+
+
 def _da_escada(p: mc.Peca, d):
     """A longarina mais comprida: (ponta, ponta, meia altura), se ela não está de topo."""
     achou = None
@@ -337,8 +357,8 @@ def _niveis(f: _Folha, pl: Plano, edificio, u0: float, zp: float) -> None:
     zs = _unicos([round(v.topo) for v in pl.pecas if v.elemento == pd.VIGA and abs(float(v.R[2, 0])) < 0.05 and abs(float(v.R[:, 0] @ pl.direita)) > 0.5], 150.0)
     if not zs:
         zs = _unicos([round(v.topo) for v in pl.pecas if v.elemento == pd.VIGA], 150.0)
-    if not zs:
-        zs = [max(p.topo for p in pl.pecas)]
+    if not zs:                                              # só tesoura: o topo dos pilares e a cumeeira
+        zs = _unicos([*(round(p.topo) for p in pl.pecas if p.elemento == pd.PILAR), round(max(p.topo for p in pl.pecas))], 150.0)
     zs = _unicos([*zs, *(round(v.topo) for v in pl.atravessam), *pl.niveis], 150.0)
     y = {z: f.p((0, z - zp))[1] for z in (zp, *zs)}
     dentro, fora = x - 7.0 * f.mm, x - 14.0 * f.mm
@@ -348,7 +368,11 @@ def _niveis(f: _Folha, pl: Plano, edificio, u0: float, zp: float) -> None:
     else:
         fora = dentro
         mv.corrente(f, [y[zp], y[zs[-1]]], fora, True)
-    for z in (zp, zs[-1]):
+    marcados = [zp]
+    for z in zs[:-1]:                                       # os do meio com lugar para o nome entre os vizinhos
+        if min(y[z] - y[marcados[-1]], y[zs[-1]] - y[z]) > NIVEL_MM * f.mm:
+            marcados.append(z)
+    for z in (*marcados, zs[-1]):
         pav = min(edificio.pavimentos, key=lambda p: abs(1000 * p.cota - z), default=None)
         nome = pav.nome if pav is not None and (abs(1000 * pav.cota - z) < 700 or z == zp and z < 1000 * pav.cota) else ""
         mv.nivel_el(f, (fora - 3.0 * f.mm, y[z]), z, nome.upper(), -1.0)
@@ -462,12 +486,12 @@ def _do_eixo(o, cena, nome, p, d) -> Plano | None:
     org = np.array([p[0], p[1], 0.0]) * 1000
     normal = np.cross(dire, mv.Z)
     perto = 1000 * PERTO_DO_EIXO
-    pecas = [q for q in cena.pecas if all(abs(float((x - org) @ normal)) < perto for x in q.pontas)]
+    pecas = [q for q in cena.pecas if all(abs(float((x - org) @ normal)) < perto for x in _extremos(q))]
     pilares = [q for q in pecas if q.elemento == pd.PILAR]
     vigas = [q for q in pecas if q.elemento != pd.PILAR and abs(float(q.R[:, 0] @ dire)) > 0.9]
     if len(pilares) < 2 or not vigas:
         return None
-    todos = [float((x - org) @ dire) for q in pecas for x in q.pontas]
+    todos = [float((x - org) @ dire) for q in pecas for x in _extremos(q)]
     cobre = _uniao([sorted(float((x - org) @ dire) for x in v.pontas) for v in vigas])
     if cobre < PARTE_DO_EIXO * _comprimento(o, cena, org, dire, todos):
         return None
@@ -480,7 +504,17 @@ def _do_eixo(o, cena, nome, p, d) -> Plano | None:
         u = float((np.array([q[0], q[1], 0]) * 1000 + t * np.array([e[0], e[1], 0]) - org) @ dire)
         if min(todos) - 600 < u < max(todos) + 600:
             cruzam.append((u, outro))
-    return Plano(org, dire, pecas, sorted(cruzam))
+    tesouras = []
+    for q in cena.pecas:
+        h = sorted(float((x - org) @ normal) for x in q.pontas)
+        if q.elemento == fb.TRELICA and h[1] - h[0] > 1000 and h[0] < JUNTO_DO_PLANO and h[1] > -JUNTO_DO_PLANO:
+            tesouras.append(q)
+    return Plano(org, dire, pecas, sorted(cruzam), tesouras=tesouras)
+
+
+def _extremos(q: mc.Peca) -> tuple:
+    """As pontas da peça; a chapa solta não tem comprimento nem origem própria, e vale a caixa dela."""
+    return q.pontas if q.s1 > q.s0 else tuple(q.caixa)
 
 
 def _comprimento(o, cena, org, dire, todos) -> float:
@@ -500,12 +534,13 @@ def _uniao(trechos) -> float:
 
 
 def _elevacao(o, cena, nomes, pl: Plano, ordem: int):
-    us = [float((p - pl.origem) @ pl.direita) for q in pl.pecas for p in q.pontas]
-    zs = [float(p[2]) for q in pl.pecas for p in q.pontas]
+    us = [float((p - pl.origem) @ pl.direita) for q in pl.pecas for p in _extremos(q)]
+    zs = [float(p[2]) for q in pl.pecas for p in _extremos(q)]
     nome = f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
     do_doc = "Elevação do" + nome.removeprefix("ELEVAÇÃO DO").replace("S EIXOS", "s eixos").replace(" EIXO ", " eixo ")
     f = _Folha(o.escala(do_doc, _escala(ESCALAS_DE_ELEVACAO, (max(us) - min(us), ELEVACAO_MM[0] - 40), (max(zs) - min(zs), ELEVACAO_MM[1] - 60))))
     u0, u1, zp, zt, fundo, oc = vista(f, o, cena, pl, (0.0, 0.0))
+    marcas_das_deitadas(f, oc, cena, pl.pecas, pl.direita, pl.origem, zp)
     _cotas_de_cima(f, cena, pl, zt, zp)
     _niveis(f, pl, o.edificio, u0, zp)
     _nomes_dos_nos(f, cena, pl, oc, (u0, zp, zt))

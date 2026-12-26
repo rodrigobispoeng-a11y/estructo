@@ -25,6 +25,8 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import vistas_desenho as vd
 
 VISTA_MM = (700.0, 430.0)                   # o que a vista pode ocupar no papel
+EM_PE_MM = 1500.0                          # a barra que sobe mais do que isto fica em pé, fora da planta
+DE_PERTO = 20                              # escala: daí para baixo a planta é um detalhe, com o perfil do contraventamento
 ESCALAS = tuple(e for e in vd.ESCALAS if e >= 10)
 ORDEM_DA_VISTA, ORDEM_DA_LIGACAO = 700, 800
 MESMO_LUGAR = 300.0                         # mm: a ligação da vista é o nó mais perto do lugar guardado
@@ -198,26 +200,12 @@ def _de_lado(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     pl = me.Plano(centro, direita, parte.pecas, _eixos_que_passam(o, parte, vista), terreno=bool(parte.blocos),
                   ligacoes=f.escala <= 20, lajes=parte.lajes if vista.tipo == vd.CORTE else [])
     u0, _u1, zp, zt, _fundo, oc = me.vista(f, o, parte, pl, (0.0, 0.0))
-    _marcas_das_deitadas(f, oc, parte, direita, centro, zp)
+    me.marcas_das_deitadas(f, oc, parte, parte.pecas, direita, centro, zp)
     me._cotas_de_cima(f, parte, pl, zt, zp)
     me._niveis(f, pl, o.edificio, u0, zp)
     me._nomes_dos_nos(f, parte, pl, oc, (u0, zp, zt))
     _titulo(f, titulo, f.p((u0, 0))[0], f.caixa()[1] - 7.0 * f.mm, parte)
     return f
-
-
-def _marcas_das_deitadas(f: _Folha, oc, parte: mc.Cena, direita, centro, zp: float) -> None:
-    """As terças, correntes e escoras ao longo da vista, que `me.vista` deixa sem marca."""
-    vistos = set()
-    for p in parte.pecas:
-        if p.elemento in (pd.PILAR, pd.VIGA) or np.ptp(np.array(p.caixa), 0)[2] >= 500:
-            continue
-        a, b = (((q - centro) @ direita, q[2] - zp) for q in p.pontas)
-        k = (cena_nome := parte.nome(p.marca), round(float(a[0]) / 300), round(float(b[0]) / 300), round(float(a[1]) / 100))
-        if abs(float(b[0] - a[0])) / 1000 < _largura(cena_nome, 2.0) * f.mm or k in vistos:
-            continue
-        vistos.add(k)
-        mp.marca_ao_longo(f, oc, cena_nome, f.p(a), f.p(b), me._meia_altura(p) / 1000)
 
 
 def _eixos_que_passam(o, parte: mc.Cena, vista) -> list:
@@ -245,18 +233,25 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     f = _Folha(vista.escala or _escala(ESCALAS, (largura, VISTA_MM[0] - 60), (altura, VISTA_MM[1] - 90)))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    corpos = [c for p in parte.pecas for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala]
+    contra = mp.contraventamentos(o.edificio) if f.escala > DE_PERTO else {}
+    so_eixo = [c for p in parte.pecas if p.elemento_id in contra and np.ptp(np.array(p.caixa), 0)[2] < EM_PE_MM for c in p.corpos if c.tipo == pd.PERFIL]
+    deles = {id(c) for c in so_eixo}
+    corpos = [c for p in parte.pecas for c in p.corpos if max(c.caixa[1] - c.caixa[0]) > 0.7 * f.escala and id(c) not in deles]
     ls = mv.sem_coladas(mv.linhas(f, corpos, centro, u, v), 0.3 * f.escala, True)
     mv.desenhar(f, ls)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
+    for c in so_eixo:                                       # no comprimento que a caixa da vista deixou
+        q, e = c.dono.T, c.dono.R[:, 0]
+        s = (np.vstack(c.faces) - q) @ e
+        mp.eixo_tracejado(f, oc, *(((q + e * t - centro) @ u, (q + e * t - centro) @ v) for t in (s.min(), s.max())))
     vistos = set()
     for b in parte.parafusos:
         w = b.meio - centro
         if len(b.pecas) > 1 and (k := (round(float(w @ u) / 10), round(float(w @ v) / 10))) not in vistos:
             vistos.add(k)
             mv.parafuso(f, b, centro, u, v, simples=True)
-    lo, hi = mp.extensao(corpos, u, v)
+    lo, hi = mp.extensao([*corpos, *so_eixo], u, v)
     d = np.array([centro @ u, centro @ v])
     x0, y0, x1, y1 = (float(q) / 1000 for q in (*(lo - d), *(hi - d)))
     eixos = [(nome, _no_plano(p, centro, u, v), (float(np.dot((e[0], e[1], 0.0), u)), float(np.dot((e[0], e[1], 0.0), v)))) for nome, p, e in o.eixos]
@@ -270,7 +265,7 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     for p in sorted(parte.pecas, key=lambda p: abs(p.s1 - p.s0)):
         a, b = (((q - centro) @ u, (q - centro) @ v) for q in p.pontas)
         a, b = np.array(a, float) / 1000, np.array(b, float) / 1000
-        deitada = np.ptp(np.array(p.caixa), 0)[2] < 1500    # o contraventamento em pé fica sob a viga
+        deitada = np.ptp(np.array(p.caixa), 0)[2] < EM_PE_MM    # o contraventamento em pé fica sob a viga
         if p.elemento == pd.PILAR or not deitada or np.linalg.norm(b - a) < _largura(parte.nome(p.marca), 2.0) * f.mm:
             continue
         k = (parte.nome(p.marca), *np.round((a + b) / 2, 1))

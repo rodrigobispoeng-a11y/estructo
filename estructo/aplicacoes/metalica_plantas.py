@@ -335,6 +335,17 @@ def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
         mv.etiqueta(f, oc, mn.juntos(nomes), p, raio)
 
 
+def contraventamentos(edificio) -> dict:
+    """{id: a barra} dos contraventamentos lançados: em planta sai só o eixo deles, tracejado (Rodrigo, 26/12/2026)."""
+    return {b.id: b for b in edificio.barras_metalicas if b.funcao == "Contraventamento"}
+
+
+def eixo_tracejado(f: _Folha, oc: mv.Ocupado, a, b) -> None:
+    """`a` e `b` em mm da vista."""
+    mv.reta_tracejada(f, N_PERFIL, tuple(map(float, a)), tuple(map(float, b)), mv.TRACO_LONGO)
+    oc.reta(f.p(a), f.p(b))
+
+
 def _tercas(edificio, barras) -> tuple[list, list]:
     """(x, y) em m das terças de cada direção, medidas em planta no eixo: as posições que a montagem precisa."""
     xs, ys, sao = [], [], {b.id for b in edificio.barras_metalicas if b.funcao == "Terça"}
@@ -360,11 +371,15 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     f = _Folha(o.escala(nome, _escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65))))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    ls = mv.linhas(f, [*(c for p in barras for c in p.corpos), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
+    contra = contraventamentos(o.edificio)
+    # sem as chapas de nó, que saem nos detalhes
+    ls = mv.linhas(f, [*(c for p in barras if p.elemento_id not in contra for c in p.corpos if c.tipo == pd.PERFIL), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
     ls = mv.sem_coladas(ls, 0.3 * f.escala, True)
     mv.desenhar(f, ls)
     for a in ls:
         oc.reta(f.p(a.a), f.p(a.b))
+    for b in (contra[p.elemento_id] for p in barras if p.elemento_id in contra):
+        eixo_tracejado(f, oc, *(np.array(q[:2]) * 1000 for q in (b.inicio, b.fim)))
     exs, eys = mv.ortogonais(o.eixos)
     caixa = (float(x0), float(y0), float(x1), float(y1))
     tercas = _tercas(o.edificio, barras)
@@ -375,6 +390,9 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
         a, b = (q[:2] / 1000 for q in p.pontas)
+        if p.elemento_id in contra:
+            marca_ao_longo(f, oc, cena.nome(p.marca), a, b, 0.0)
+            continue
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)

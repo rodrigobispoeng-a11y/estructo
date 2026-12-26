@@ -119,6 +119,7 @@ class Faixa:
     b: float
     apoios: list[Apoio] = field(default_factory=list)
     pende: list[bool] = field(default_factory=lambda: [False, False])         # em cada ponta: um recorte estreito a tirou do apoio
+    deitada: list[tuple[float, float]] = field(default_factory=list)          # de onde até onde ela está inteira sobre a mesa de uma viga ao longo do vão
 
     @property
     def largura(self) -> float:
@@ -135,6 +136,11 @@ class Faixa:
         return list(zip(s, s[1:]))
 
     @property
+    def vaos_livres(self) -> list[tuple[float, float]]:
+        """Sem os que a faixa vence deitada na mesa de uma viga."""
+        return [(a, b) for a, b in self.vaos if not any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)]
+
+    @property
     def balancos(self) -> list[tuple[float, float]]:
         """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura."""
         v = self.vaos
@@ -142,7 +148,18 @@ class Faixa:
         return [x for x, pende in zip(pontas, self.pende) if not pende]
 
 
-def faixas(forma, os_apoios) -> list[Faixa]:
+def ao_longo(todas, O, d, w, z: float) -> list[tuple[float, float, float, float]]:
+    """[(s0, s1, t0, t1)]: as mesas das que correm ao longo do vão, no plano `z`."""
+    saida = []
+    for v in todas:
+        (s0, t0), (s1, t1) = ((float(p @ d[:2]), float(p @ w[:2])) for p in (np.array(v.a) - O[:2], np.array(v.b) - O[:2]))
+        if abs(v.topo - z) <= NIVEL and abs(t1 - t0) <= PARALELA * math.dist(v.a, v.b):
+            saida.append((min(s0, s1), max(s0, s1), max(t0, t1) - v.meia, min(t0, t1) + v.meia))
+    return saida
+
+
+def faixas(forma, os_apoios, deitam=()) -> list[Faixa]:
+    """`deitam`: as mesas de `ao_longo`."""
     from shapely.geometry import LineString
     x0, y0, x1, y1 = forma.bounds
     pontos = [p for anel in (forma.exterior, *forma.interiors) for p in anel.coords]
@@ -169,7 +186,7 @@ def faixas(forma, os_apoios) -> list[Faixa]:
                         juntos[-1] = x
                 else:
                     juntos.append(x)
-            saida.append(Faixa(t0, t1, a, b, juntos))
+            saida.append(Faixa(t0, t1, a, b, juntos, deitada=[(s0, s1) for s0, s1, m0, m1 in deitam if m0 <= t0 + 1e-4 and t1 <= m1 + 1e-4]))
     if saida:
         _pendurar(saida)
     return saida
@@ -354,7 +371,7 @@ def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, 
             saida += [(v.nome, Polygon(q.contorno)) for q in solidos_da_viga(edificio, v, pav.id) if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2]
     cat = catalogo()
     meia = lambda b: cat[b.perfil].h / 2000 if b.perfil in cat else 0.0
-    ids = {b.id: b for b in edificio.barras_metalicas if max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
+    ids = {b.id: b for b in edificio.barras_metalicas if b.id not in minhas and max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
     chapas = {c.id: c for c in edificio.chapas_metalicas if c.id not in pisos and max(c.ponto(x, y)[2] for x, y in c.contorno) > z0 - 0.05}
     for q in prismas(edificio, {*ids, *chapas}) if ids or chapas else ():
         dentro = [p for f in q.faces for a, b in zip(f, np.roll(f, -1, 0)) for p in _na_espessura(a, b, z0 + 0.002, z1 - 0.002)]
@@ -404,15 +421,16 @@ def resolver(c, v: dict, edificio) -> Piso:
         if q.area > 1e-6:
             s.aberturas.append(q)
     furos = list(s.aberturas)
-    minhas = set(c.criadas.values())
-    obstaculos = []
-    for nome, forma in _obstaculos(edificio, minhas, z, z + s.t):
-        obstaculos.append((nome, Polygon([s.local(p) for p in forma.exterior.coords])))
-        q = obstaculos[-1][1].buffer(v["folga_pilar"] / 1000.0, join_style=2)
+    minhas = {*c.criadas.values(), *c.barras.values()}
+
+    def obstaculos(embaixo: float = 0.0) -> list[tuple[str, object]]:
+        return [(nome, Polygon([s.local(p) for p in q.exterior.coords])) for nome, q in _obstaculos(edificio, minhas, z - embaixo, z + s.t)]
+    for _nome, forma in obstaculos():
+        q = forma.buffer(v["folga_pilar"] / 1000.0, join_style=2)
         if q.intersects(box(0.0, 0.0, S, T)):
             furos.append(q)
     fora = unary_union(furos) if furos else None
-    retalhos = 0
+    retalhos, deitam = 0, ao_longo(todas, O, d, w, z)
     for i, tira in enumerate(_partir(T, v["largura"], folga, v["divisao"] == cj.PECAS_IGUAIS), 1):
         cortes = _emendas(ap, S, tira, v["comprimento"])
         limites, n = [0.0, *cortes, S], 0
@@ -424,7 +442,7 @@ def resolver(c, v: dict, edificio) -> Piso:
                     retalhos += 1
                     continue
                 n += 1
-                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap)))
+                s.pecas.append(Peca(f"PL{i}.{n}", g, faixas(g, ap, deitam)))
     if not s.pecas:
         raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
     from estructo.modelo import requadro_piso

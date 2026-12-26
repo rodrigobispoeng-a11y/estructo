@@ -1,4 +1,4 @@
-"""O requadro da abertura larga do piso metálico (AS.6c, D-3740 a D-3743): barras ao longo do vão, de viga a viga, e travessas nas bordas que a
+"""O requadro da abertura larga do piso metálico (AS.6c, D-3740 a D-3742): barras ao longo do vão, de viga a viga, e travessas nas bordas que a
 abertura cortou, com a chapa da ligação em cada ponta. Sem Qt.
 
 Tudo se resolve no plano do painel (s ao longo do vão da peça, t atravessado), como em `macros_piso`. As barras são do pórtico como qualquer outra;
@@ -63,8 +63,9 @@ def _pede(s, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool:
     return False
 
 
-def por(s, v: dict, todas: list, obstaculos: list) -> None:
-    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube."""
+def por(s, v: dict, todas: list, obstaculos) -> None:
+    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `obstaculos(m)`: [(nome, contorno em (s, t))] do que
+    passa entre o piso e `m` embaixo da face de cima das vigas."""
     from estructo.modelo.perfis_metalicos import perfil
     if v["requadro"] == cj.SEM_REQUADRO or not s.aberturas:
         return
@@ -96,11 +97,12 @@ def por(s, v: dict, todas: list, obstaculos: list) -> None:
     for nome in nomes:
         barras, recusas = _montar(s, bordas, nome, todas, obstaculos)
         pior = max((x for b in barras for x in _aproveitamentos(b, barras, v)), default=0.0)
-        if melhor is None or pior < melhor[0]:
-            melhor = (pior, nome, barras, recusas)
-        if pior <= 1.0 + 1e-6:
+        nota = (len(recusas), max(pior, 1.0 + 1e-6))                 # menos bordas sem requadro primeiro; entre os que passam, o mais leve
+        if melhor is None or nota < melhor[0]:
+            melhor = (nota, pior, nome, barras, recusas)
+        if not recusas and pior <= 1.0 + 1e-6:
             break
-    pior, nome, barras, recusas = melhor
+    _nota, pior, nome, barras, recusas = melhor
     s.avisos += recusas
     if pior > 1.0 + 1e-6:
         s.avisos.append(f"com {nome} o requadro fica a {100 * pior:.0f} % do que resiste ou do limite de flecha. "
@@ -110,8 +112,9 @@ def por(s, v: dict, todas: list, obstaculos: list) -> None:
     s.requadro = barras
     minhas = [viga(s, b) for b in barras]
     s.apoios = sorted([*s.apoios, *mp.apoios(minhas, s.O, s.d, s.w, float(s.O[2]), outras=[*todas, *minhas])], key=lambda x: (x.s, x.t0, x.viga.id))
+    deitam = mp.ao_longo([*todas, *minhas], s.O, s.d, s.w, float(s.O[2]))
     for p in s.pecas:
-        p.faixas = mp.faixas(p.forma, _embaixo(p.forma, s.apoios))
+        p.faixas = mp.faixas(p.forma, _embaixo(p.forma, s.apoios), deitam)
 
 
 def _embaixo(forma, apoios) -> list:
@@ -126,9 +129,13 @@ def viga(s, b: BarraDoRequadro):
 
 # --- as barras ---------------------------------------------------------------------------------------------------------------------
 def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequadro], list[str]]:
+    from shapely.geometry import box
+
     from estructo.modelo.perfis_metalicos import perfil
     from estructo.modelo.trelicas_cobertura import TOL
-    larg = perfil(nome).b / 1000
+    larg, alt = perfil(nome).b / 1000, perfil(nome).h
+    painel, embaixo = box(0.0, 0.0, s.S, s.T), obstaculos(alt / 1000)
+    ocupado: list[tuple[int, object]] = []                           # (abertura, contorno) das barras já postas
     ao_longo = []                                                    # [(t, s0, s1, meia, Viga ou BarraDoRequadro)]
     for x in todas:
         (s0, t0), (s1, t1) = s.local(x.a), s.local(x.b)
@@ -143,11 +150,13 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         return f"A{k}{letra}{conta[(k, letra)]}"
 
     def vaga(k: int, s0, s1, t0, t1) -> None:
-        from shapely.geometry import box
         caixa = box(s0, t0, s1, t1).buffer(-0.001)
-        if any(q.intersects(caixa) for n, q in enumerate(s.aberturas, 1)):
+        if any(q.intersection(painel).intersects(caixa) for q in s.aberturas):
             raise _NaoCabe("ele passaria por dentro de uma abertura")
-        choque = next((n for n, q in obstaculos if q.intersects(caixa)), None)
+        outra = next((n for n, q in ocupado if q.intersects(caixa)), None)
+        if outra:
+            raise _NaoCabe(f"ele esbarra no da abertura {outra}; junte as duas ou afaste-as")
+        choque = next((n for n, q in embaixo if q.intersects(caixa)), None)
         if choque:
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:
@@ -171,13 +180,16 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
                         perto.append((fora, tb, quem))
                 if perto:
                     _fora, tb, quem = min(perto, key=lambda x: x[0])
+                    if isinstance(quem, mp.Viga) and quem.perfil and alt > perfil(quem.perfil).h + 5.0:
+                        raise _NaoCabe("a viga ao lado dela é mais baixa que as barras; escolha um perfil mais baixo")
                     lados.append((tb, quem))
                     continue
                 vaga(k, m.s + m.viga.meia, n.s - n.viga.meia, t - larg / 2, t + larg / 2)
                 nova = BarraDoRequadro("", nome, (m.s, t), (n.s, t), (m.viga, n.viga))
                 novas.append((t, m.s, n.s, larg / 2, nova))
                 lados.append((t, nova))
-            vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + larg / 2, lados[1][0] - larg / 2)
+            meias = [larg / 2 if isinstance(quem, BarraDoRequadro) else quem.meia for _t, quem in lados]
+            vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + meias[0], lados[1][0] - meias[1])
         except _NaoCabe as erro:
             recusas.append(f"o requadro não coube na borda da abertura {k}: {erro}.")
             continue
@@ -185,11 +197,13 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
             x[-1].chave = chave(k, "L")
             ao_longo.append(x)
             barras.append(x[-1])
+            ocupado.append((k, box(x[1], x[0] - x[3], x[2], x[0] + x[3])))
         travessa = BarraDoRequadro(chave(k, "T"), nome, (eixo, lados[0][0]), (eixo, lados[1][0]), tuple(quem for _t, quem in lados))
         vizinhos = [x.s for x in s.apoios if (x.s > eixo if lado else x.s < eixo) and x.cobre((y0 + y1) / 2)]
         vizinho = (min if lado else max)(vizinhos, default=eixo)
         travessa.faixa = abs(borda - (vizinho + eixo) / 2)
         barras.append(travessa)
+        ocupado.append((k, box(eixo - larg / 2, lados[0][0] + meias[0], eixo + larg / 2, lados[1][0] - meias[1])))
         for _t, quem in lados:
             if isinstance(quem, BarraDoRequadro):
                 quem.cargas.append((eixo - quem.a[0], travessa))

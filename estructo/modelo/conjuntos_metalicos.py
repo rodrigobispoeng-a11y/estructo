@@ -997,6 +997,10 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
     def refazer(c: ConjuntoMetalico) -> None:
         do_edificio["conjuntos"] = [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos]
         do_edificio["grupos"] = [set(trocados.get(x.id, x).barras.values()) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
+        do_edificio["edificio"] = edificio
+        if c.tipo == PISO and c.id != conjunto.id:           # o que se refaz por causa de outro lê as barras de depois da mudança
+            do_edificio["edificio"] = copy.copy(edificio)
+            do_edificio["edificio"].barras_metalicas = list(agora.values())
         feitas = gerar(c, agora.values(), **do_edificio)
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}
@@ -1028,8 +1032,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM):
             if outro.id == conjunto.id:
                 continue
-            if outro.tipo in ENCOSTAM:
-                minhas = set(outro.barras.values())
+            if outro.tipo in (*ENCOSTAM, PISO):              # do piso, o requadro que chega ao de outro (D-3742)
+                minhas = {i for i in outro.barras.values() if outro.tipo != PISO or i in antigas and antigas[i].funcao == bm.REQUADRO}
                 sairam = [b for i, b in antigas.items() if i not in minhas and (i not in agora or _lugar(agora[i]) != _lugar(b))]
                 mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
             else:

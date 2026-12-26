@@ -23,13 +23,14 @@ from estructo.modelo.perfis_metalicos import catalogo, perfil
 LIGACAO = "Ligação do requadro"
 FURO_A_MAIS = 2.0                # mm somados ao furo na área líquida (NBR 8800:2024, 5.2.4.1)
 FOLGA = 10.0                     # mm da ponta da barra ao apoio, quando ela não tem recorte
+NAS_COSTAS = 0.10                # m entre as origens das duas chapas
 DE_LADO = 0.10                   # da maior cortante: além disso, a força fora do plano da alma vira aviso
 
 
 class Ponta:
     """As medidas de uma ligação, em mm, com x da alma do apoio para a barra e z para cima, a partir do eixo dela."""
 
-    def __init__(self, nome_do_perfil: str, aco_da_barra, chapa, parafusos, solda, recortes, alma_do_apoio: float, aco_do_apoio, comprimento: float) -> None:
+    def __init__(self, nome_do_perfil: str, aco_da_barra, chapa, parafusos, solda, recortes, alma_do_apoio: float, aco_do_apoio, comprimento: float, dos_dois_lados: bool = False) -> None:
         p, O, u, v = perfil(nome_do_perfil), np.array(chapa.origem), np.array(chapa.u), np.array(chapa.v)
         local = lambda q: (1000 * float((np.array(q) - O) @ u), 1000 * float((np.array(q) - O) @ v))
         xs, zs = zip(*((1000 * x, 1000 * z) for x, z in chapa.contorno))
@@ -38,6 +39,7 @@ class Ponta:
         self.classe, self.lugares = lg.classe(parafusos.classe), sorted(local(q) for q in parafusos.lugares)
         self.aco, self.aco_da_barra, self.tw = buscar_aco(chapa.aco), aco_da_barra, p.tw
         self.alma_do_apoio, self.aco_do_apoio = alma_do_apoio, aco_do_apoio
+        self.dos_dois_lados = dos_dois_lados                         # outra chapa do requadro nas costas da mesma alma
         self.perna = solda.perna or lg.perna_minima(min(chapa.espessura, alma_do_apoio))
         self.fw, self.lados = lg.ELETRODOS[solda.eletrodo[:3]], 2
         self.cima, self.baixo, self.recorte, self.recuo = p.h / 2, -p.h / 2, 0.0, FOLGA
@@ -103,8 +105,9 @@ class Ponta:
         por_mm = math.hypot(V / (self.lados * self.altura), N / (self.lados * self.altura) + M / (self.lados * self.altura ** 2 / 6))
         s = lg.filete(1000 * por_mm, 1000.0, self.perna * math.sqrt(0.5), 0.0, self.fw)
         c.append(lg.Conferencia("Solda da chapa", s.item, s.sd, s.rd, "kN/m", passos=(*passos, Passo("perna", self.perna, "mm"), *s.passos)))
-        simples("Alma do apoio junto da solda", "6.5.5", 1000 * por_mm, 0.6 * self.aco_do_apoio.fu * self.alma_do_apoio / GAMA_A2, "kN/m",
-                Passo("t", self.alma_do_apoio, "mm"), Passo("fu", self.aco_do_apoio.fu, "MPa"))
+        alma = self.alma_do_apoio / (2 if self.dos_dois_lados else 1)              # cada lado com a metade
+        simples("Alma do apoio junto da solda", "6.5.5", 1000 * por_mm, 0.6 * self.aco_do_apoio.fu * alma / GAMA_A2, "kN/m",
+                Passo("t", alma, "mm"), Passo("fu", self.aco_do_apoio.fu, "MPa"))
         return c
 
 
@@ -130,6 +133,11 @@ def verificar(verificador, aco_do_perfil) -> tuple[list, list[str]]:
     perfis = {**{b.id: b.perfil for b in e.barras_metalicas}, **{v.id: v.perfil for p in e.pavimentos for v in p.vigas}}
     pecas = {p.elemento.id: k for k, p in enumerate(verificador.pecas)}
     saida, avisos = [], []
+    chapas: dict[str, list] = {}                                     # apoio → chapas do requadro soldadas nele, de todos os pisos
+    for c in macros:
+        for k, i in c.criadas.items():
+            if k.startswith("A") and k.endswith("S") and i in por_id:
+                chapas.setdefault(por_id[i].principal, []).extend(por_id[j] for j in por_id[i].secundarias if j in por_id)
     for c in macros:
         pior: tuple | None = None
         sem, de_lado = [], []
@@ -149,7 +157,8 @@ def verificar(verificador, aco_do_perfil) -> tuple[list, list[str]]:
                     sem.append(nome)
                     continue
                 recortes = [r[1:] for r in c.recortes if r[0] == i]
-                p = Ponta(b.perfil, aco_do_perfil(b.perfil), chapa, grupo, solda, recortes, perfil(apoio).tw, aco_do_perfil(apoio), b.comprimento)
+                p = Ponta(b.perfil, aco_do_perfil(b.perfil), chapa, grupo, solda, recortes, perfil(apoio).tw, aco_do_perfil(apoio), b.comprimento,
+                          any(x is not chapa and math.dist(x.origem, chapa.origem) < NAS_COSTAS for x in chapas[solda.principal]))
                 na_ponta = esf[:, -1 if ponta else 0]
                 pares = [(abs(float(x[2])), abs(float(x[0]))) for x in na_ponta]
                 lateral, V = float(np.abs(na_ponta[:, 1]).max()), max(v for v, _n in pares)

@@ -46,7 +46,8 @@ def pecas(c, chapas: dict, vigas) -> list[tuple[str, object, object, list]]:
         if i in chapas and E_PECA.fullmatch(k):
             q = chapas[i]
             forma, O = Polygon(q.contorno), np.array(q.origem) - (0.0, 0.0, q.espessura / 2000.0)
-            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, O, np.array(q.u), np.array(q.v), float(O[2]), forma))))
+            eixos = O, np.array(q.u), np.array(q.v), float(O[2])
+            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos))))
     return saida
 
 

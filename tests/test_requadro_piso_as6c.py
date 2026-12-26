@@ -19,6 +19,7 @@ from estructo.modelo import arquivo_provisorio as arq
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import elementos as el
 from tests.test_barras_no_portico_met20c2 import _snap
 from tests.test_macros_metalicas_met20d import _por
 from tests.test_piso_metalico_as6 import CANTOS, COTA, PERFIL, _abertura, _mezanino, _resolvido
@@ -348,3 +349,77 @@ def test_os_parafusos_do_piso_nao_caem_no_recorte_da_travessa():
     # na mesa da travessa de 0,95, de 0,90 a 1,00: a mesa dela só existe depois do recorte, de 1,05 + 0,06 a 1,95 − 0,06
     na_travessa = [q for q in lugares if 0.90 < q[0] < 1.0 and 1.1 < q[1] < 1.9]
     assert len(na_travessa) >= 2 and all(1.11 <= q[1] <= 1.89 for q in na_travessa)
+
+
+# --- o que esbarra ----------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("g", [0.10, 0.12, 0.19])
+def test_duas_aberturas_perto_demais_nao_poem_uma_travessa_na_outra(g):
+    _p, e = _mezanino((0.0, 3.0, 6.0))
+    c = _por(e, cj.PISO, [*CANTOS, *_abertura(0.6, 0.5, 1.2, 1.5), *_abertura(1.2 + g, 0.5, 2.3, 1.5)], requadro=cj.SEMPRE)
+    xs = sorted(round(float(b.inicio[0]), 3) for k, b in _barras(e, c).items() if "T" in k)
+    # entre as duas mesas de 10 cm não há lugar: fica só a primeira, em 1,2 + 0,05
+    assert xs == [0.55, 1.25, 2.35]
+    assert any("esbarra no da abertura 1" in a for a in _resolvido(e, c).avisos)
+
+
+@pytest.mark.parametrize("x, y", [(0.75, 2.0), (1.5, 1.2), (1.5, 1.05)])
+def test_o_pilar_que_acaba_no_piso_tambem_barra(x, y):
+    _p, e = _mezanino()
+    pavs = e.pavimentos
+    e.pilares.append(el.Pilar(nome="PX", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
+                              lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+    assert {k for k, b in _barras(e, c).items() if b.inicio[0] < 1.4} == set()
+    assert any("abertura 1: ele esbarra em PX" in a for a in _resolvido(e, c).avisos)
+
+
+def test_abertura_marcada_alem_do_piso():
+    _p, e = _mezanino()
+    c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, -0.01, 3.2, 1.0)])
+    assert len(_barras(e, c)) == 6 and not _resolvido(e, c).avisos
+
+
+def test_tira_deitada_na_barra_nao_vence_vao():
+    """A tira de 1,9 a 1,9975 está inteira na mesa da barra de 1,95, de 1,90 a 2,00; sem abertura o mesmo piso passa, e com ela também."""
+    p, e = _mezanino()
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA], piso=cj.DE_XADREZ)
+    s = _resolvido(e, c)
+    (f,) = [f for x in s.pecas for f in x.faixas if 1.85 < f.t0 < f.t1 < 1.9976]
+    # vãos 0–0,95–1,5 e 3–3,25–4,5 em cima das duas barras; os livres são 1,5–3 e 4,5–6
+    assert [tuple(round(float(v), 3) for v in x) for x in f.vaos_livres] == [(1.5, 3.0), (4.5, 6.0)]
+    assert not s.avisos and not [a for a in _resolvido_com_criar(e, c) if "chapa" in a]
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    assert all(x.ok for x in r.perfis if x.tipo == "Peça de piso")
+
+
+def test_chapa_dos_dois_lados_da_mesma_alma():
+    _p, e = _mezanino((0.0, 3.0, 6.0))
+    por = lambda c: {o.id: o for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas") for o in getattr(e, campo)}
+    c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, 1.1, 5.0, 1.9)], requadro=cj.SEMPRE)
+    q, o, a572 = _barras(e, c), por(c), buscar_aco("ASTM A572 Gr. 50")
+    # A1L1 vai de 0 a 3 e A1L3 de 3 a 6: duas chapas nas costas uma da outra na alma da viga de 3
+    fim, comeco = (o[c.criadas[k]] for k in ("A1L1fCH", "A1L3iCH"))
+    assert math.dist(fim.origem, comeco.origem) == pytest.approx(math.hypot(0.0043, 0.0), abs=0.02)
+    rd = [{x.titulo: x.rd for x in requadros.Ponta(q["A1L1"].perfil, a572, fim, o[c.criadas["A1L1fPF"]], o[c.criadas["A1L1fS"]], [], 4.3, a572, 3.0, dois)
+           .conferir(10.0, 0.0)}["Alma do apoio junto da solda"] for dois in (False, True)]
+    assert rd == pytest.approx([0.6 * 450 * 4.3 / 1.35, 0.6 * 450 * 4.3 / 1.35 / 2])
+
+
+def test_o_piso_vizinho_se_refaz_quando_o_requadro_sai():
+    p, e = _mezanino()
+    canto = lambda y0, y1: _abertura(0.0, y0, 6.0, y1)
+    um = _por(e, cj.PISO, [*canto(0.0, 2.0), *_abertura(1.0, 1.0, 3.2, 2.0)])
+    dois = _por(e, cj.PISO, [*canto(2.0, 4.0), *_abertura(1.0, 2.0, 3.2, 3.0)])
+    antes = len(_barras(e, dois))
+    um = next(x for x in e.conjuntos_metalicos if x.id == um.id)
+    cm.aplicar(e, cj.lancar(e, _com(um, requadro=cj.SEM_REQUADRO)))
+    dois = next(x for x in e.conjuntos_metalicos if x.id == dois.id)
+    assert antes < 6 and len(_barras(e, dois)) == 6                  # as que eram do outro agora são dele
+    assert ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis
+
+
+def test_viga_ao_lado_mais_baixa_que_o_perfil_escolhido():
+    _p, e = _mezanino()
+    cm.aplicar(e, cm.criar(e, bm.BarraMetalica("B1", inicio=(0.0, 1.0, COTA - 0.074), fim=(1.5, 1.0, COTA - 0.074), perfil="W 150 × 13,0")))
+    c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, 1.1, 2.8, 1.9)], perfil_requadro="W 200 × 19,3")
+    assert not _barras(e, c) and any("mais baixa que as barras" in a for a in _resolvido(e, c).avisos)

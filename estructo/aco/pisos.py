@@ -92,7 +92,7 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     com = mp.trechos(fs, list(nervuras)) if nervuras else []
     # o vão da faixa conta com a chapa sozinha só onde não há nervura de viga a viga
     vencidos = [(x.t0 - 1e-5, x.t1 + 1e-5, x.vao) for x, _n in com]
-    vaos = {(round(b - a, 4), ajuda(f, (a + b) / 2)) for f in fs for a, b in f.vaos
+    vaos = {(round(b - a, 4), ajuda(f, (a + b) / 2)) for f in fs for a, b in f.vaos_livres
             if not any(t0 <= f.t0 and f.t1 <= t1 and abs(b - a - L) < 2e-4 for t0, t1, L in vencidos)}
     balancos = {(round(c, 4), round(L, 4), min(ajuda(f, f.a), ajuda(f, f.b))) for f in fs for c, L in f.balancos if c > 0.001}
     base = (ba.Passo("I por metro", i * 1e8, "cm⁴/m"), ba.Passo("W por metro", w * 1e6, "cm³/m"), ba.Passo("fy", aco.fy, "MPa"),

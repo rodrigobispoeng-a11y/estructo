@@ -25,14 +25,17 @@ from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
-            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
+            lgm.REFORCO: "ligacao_reforco"}
+CURTOS = {lgm.REFORCO: "Reforço da alma"}      # o nome no botão
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 COPIAR, COPIAR_VARIAS = "copiar_ligacao", "copiar_varias"          # MET.29e
@@ -229,7 +232,7 @@ class ModoLigacoes:
         barra.setMovable(False)
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for tipo in lgm.TIPOS:
-            acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), tipo, self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
+            acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
             self.acoes[tipo] = acao

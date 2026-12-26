@@ -148,8 +148,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
             if pf.perfil(self.de[i][0].nome).forma == "2L":
                 raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
-            if pf.perfil(self.de[i][0].nome).alturas and x.tipo not in (lm.BASE, *lm.DE_PORTICO):
-                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, já existem no modelo a placa de base, o joelho e a cumeeira (D-3504)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo not in (lm.BASE, lm.REFORCO, *lm.DE_PORTICO):
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, já existem no modelo a placa de base, o joelho, a cumeeira e a chapa de reforço da alma (D-3504)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -1157,8 +1157,13 @@ def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
     fazer(obra, v, f)
 
 
+def _reforco(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.reforco_da_alma import fazer
+    fazer(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico}
+            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico, lm.REFORCO: _reforco}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
@@ -1167,9 +1172,11 @@ def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
     minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
     if len(x.pecas) < minimas:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
-                              "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
+                              "escolha o pilar e as vigas que chegam às mesas dele" if x.tipo == lm.REFORCO else "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
     f = Feito()
     _DO_TIPO[x.tipo](_Obra(edificio, x), v, f)
+    from estructo.geometria.reforco_da_alma import apoiar_nas_chapas
+    apoiar_nas_chapas(edificio, x, f)
     return f
 
 
@@ -1190,6 +1197,9 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return []
     if tipo == lm.ENRIJECEDORES:
         return [nova([i]) for i in ids]
+    if tipo == lm.REFORCO:
+        from estructo.geometria import reforco_da_alma as ra
+        return [nova(p) for p in ra.candidatas(edificio, ids, v)]
     if tipo == lm.BASE:
         ja = {x.pecas[0] for x in edificio.ligacoes_metalicas if x.tipo == lm.BASE}
         return [nova([i]) for i in ids if i not in ja]

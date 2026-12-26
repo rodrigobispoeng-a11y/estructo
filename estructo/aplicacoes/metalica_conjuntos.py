@@ -494,11 +494,21 @@ def _marcas(v: Vista, lados: bool) -> None:
             zs = {float((x.caixa[0] + x.caixa[1]) @ v.para) > 0 for x in cs}
             lado = " (L.A. E L.P.)" if len(zs) == 2 else " (L.A.)" if zs == {True} else " (L.P.)"
         texto = (f"{len(cs)}x " if len(cs) > 1 and not d.escada else "") + nome + lado
-        alvo = v.p(float(lo[0] + hi[0]) / 2, w0 + 0.75 * (w1 - w0))
+        alvo = v.p(_fora_dos_furos(v, c, float(lo[0]), float(hi[0]), w0 + 0.75 * (w1 - w0)), w0 + 0.75 * (w1 - w0))
         if c.tipo == pd.PERFIL:                              # em ângulo, o meio da caixa cai fora dele
             x, y = max(c.arestas, key=lambda q: abs(float((q[1] - q[0])[0])) + 0.01 * float((q[0] + q[1]) @ v.outro))
             alvo = v.p(*(0.4 * np.array([x[0], x @ v.outro]) + 0.6 * np.array([y[0], y @ v.outro])))
         mv.chamada_livre(f, v.oc, [texto], alvo)
+
+
+def _fora_dos_furos(v: Vista, c, s0: float, s1: float, w: float) -> float:
+    """MET.37: onde a seta da marca toca a chapa, o mais perto do meio sem cair num furo dela."""
+    furos = [(float(p[0]), float(p @ v.outro), ø) for p, _dire, ø, k in v.d.furos if v.d.corpos[k] is c]
+    for t in (0.5, 0.35, 0.65, 0.25, 0.75):
+        s = s0 + t * (s1 - s0)
+        if all(math.hypot(s - a, w - b) > ø for a, b, ø in furos):
+            return s
+    return (s0 + s1) / 2
 
 
 def _dos_recortes(v: Vista, peca) -> None:

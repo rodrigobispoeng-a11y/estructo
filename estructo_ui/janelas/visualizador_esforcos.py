@@ -50,6 +50,7 @@ from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
 
 NAO_EXISTE = " (não existe mais)"          # PRE.10d: o modelo da tela que saiu do edifício
+SEM_ELEMENTO = "Dados do elemento: clique numa barra ou na árvore"
 CONTEUDO_LEVE_S = 0.05                         # PRE.10e: acima disto, o conteúdo só é conferido com a janela em uso
 ETAPA = "@etapa:"                          # PRE.10b2: a chave do pórtico de uma etapa de montagem, `ETAPA` + id dela
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
@@ -1723,6 +1724,7 @@ class VisualizadorEsforcos(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de esforços e deslocamentos • {edificio.nome}")
         self._cache: dict[str, tuple] = {}
         self._das_etapas: dict[str, object] = {}   # PRE.10b2: chave → filtro das peças de pé
+        self._titulo_do_erro = ""                  # PRE.10e: o motivo na tela, até um cálculo dar certo
         self._conteudos: dict[str, str] = {}       # PRE.10e: chave → conteúdo do modelo (`_conteudo`) no cálculo
         self._atores: dict[str, list] = {}
         self._na_placa = DadosNaPlaca()         # VE.28: as camadas dos diagramas guardadas entre combinações
@@ -1771,10 +1773,8 @@ class VisualizadorEsforcos(QWidget):
         self.piso_inicial, self.piso_final = QComboBox(), QComboBox()
         self.piso_inicial.setObjectName("pisoInicialEsforcos")
         self.piso_final.setObjectName("pisoFinalEsforcos")
-        for piso in edificio.instancias():                  # o pavimento-tipo, uma vez por repetição
-            for c in (self.piso_inicial, self.piso_final):
-                c.addItem(piso.nome, float(piso.cota))
-        self.piso_final.setCurrentIndex(self.piso_final.count() - 1)
+        self._pisos: list[tuple[str, int]] = []             # (pavimento, repetição) de cada linha das duas listas
+        self._refazer_pisos()
         # o resultado é escolhido pelos botões do grupo «Resultado»; a lista fica como o estado (não aparece)
         self.resultado = QComboBox(self)
         self.resultado.setObjectName("resultadoEsforcos")
@@ -1835,7 +1835,7 @@ class VisualizadorEsforcos(QWidget):
         dados = QWidget()
         dl = QVBoxLayout(dados)
         dl.setContentsMargins(4, 4, 4, 4)
-        self.titulo_dados = QLabel("Dados do elemento: clique numa barra ou na árvore")
+        self.titulo_dados = QLabel(SEM_ELEMENTO)
         self.titulo_dados.setObjectName("tituloDadosEsforcos")
         self.titulo_dados.setWordWrap(True)
         self.titulo_dados.setStyleSheet("font-weight: 600;")
@@ -2579,14 +2579,16 @@ class VisualizadorEsforcos(QWidget):
                 filtro = self._so_o_montado(chave) if chave.startswith(ETAPA) else None
                 dados = self._calcular(chave)
             except Exception as erro:
-                if self.dados is None or not (refazer or ef.e_da_fundacao(chave) or chave.startswith(ETAPA) or revisao != self._revisao_da_cena):
+                if self.dados is None:
                     raise
                 # SE.7c: sem a fundação (falta a sondagem, por exemplo): a lista volta ao modelo que está na tela
                 self.modelo.blockSignals(True)
                 self.modelo.setCurrentIndex(max(0, self.modelo.findData(self._chave_aberta)))
                 self.modelo.blockSignals(False)
                 nome = "Pórtico com a fundação" if ef.e_da_fundacao(chave) else "Pórtico da etapa" if chave.startswith(ETAPA) else "Modelo"
-                self.titulo_dados.setText(f"{nome} não calculado: {erro}")
+                motivo = str(erro) if any(c == chave for _r, c in self._modelos()) else "não existe mais no edifício"
+                self._titulo_do_erro = f"{nome} não calculado: {motivo or type(erro).__name__}"
+                self.titulo_dados.setText(self._titulo_do_erro)
                 return
             self._cache[chave], self._conteudos[chave], self._das_etapas[chave] = dados, conteudo, filtro
             self._avaliadores.pop(chave, None)
@@ -2597,7 +2599,15 @@ class VisualizadorEsforcos(QWidget):
             self._revisao_da_cena = revisao
             self.vista.cena.carga_sob_demanda = True
             self.vista.carregar(self.edificio, None, modo="edificio", enquadrar=False)
-            self.vista.nomes_elementos = self._nomes()
+            antigos, self.vista.nomes_elementos = self.vista.nomes_elementos, self._nomes()
+            self._refazer_pisos()
+            if self.selecionado in antigos and self.selecionado not in self.vista.nomes_elementos:      # apagado do modelo
+                self.selecionado = ""
+                self.tabela.setRowCount(0)
+                self.titulo_dados.setText(SEM_ELEMENTO)
+        if self._titulo_do_erro and self.titulo_dados.text() == self._titulo_do_erro:      # agora calculou
+            self.titulo_dados.setText(SEM_ELEMENTO)
+        self._titulo_do_erro = ""
         de_novo = self.dados is not None and self._chave_aberta == chave       # PRE.10d: a etapa recalculada fica na mesma combinação
         self.dados, self._chave_aberta = self._cache[chave], chave
         self._refazer_lista()                          # sem o modelo apagado que estava na tela
@@ -2673,14 +2683,33 @@ class VisualizadorEsforcos(QWidget):
         elif refazer and self.acao_recalques.isChecked():
             self._refazer_mapa(self._recalques_mudou, self.combinacao_bacia, self.molas_bacia)
 
+    def _refazer_pisos(self) -> None:
+        """PRE.10e: «Piso inicial» e «Piso final» com os pisos e as cotas de agora (o pavimento-tipo, uma vez por repetição). Fica o piso escolhido;
+        quem estava no último continua no último, e o que não existe mais dá lugar ao primeiro ou ao último."""
+        instancias, antes = self.edificio.instancias(), self._pisos
+        self._pisos = [(p.pavimento_id, p.indice) for p in instancias]
+        ultimo = len(self._pisos) - 1
+        for c, padrao in ((self.piso_inicial, 0), (self.piso_final, ultimo)):
+            i, novo = c.currentIndex(), padrao
+            if 0 <= i < len(antes) and not (i == len(antes) - 1 and c is self.piso_final) and antes[i] in self._pisos:
+                novo = self._pisos.index(antes[i])
+            c.blockSignals(True)
+            c.clear()
+            for p in instancias:
+                c.addItem(p.nome, float(p.cota))
+            c.setCurrentIndex(novo)
+            c.blockSignals(False)
+
     def _refazer_mapa(self, mudou, *listas) -> None:
         """O mapa do solo do modelo de agora, nas mesmas escolhas."""
-        antes = [lista.currentData() for lista in listas]
+        antes, folga = [lista.currentData() for lista in listas], self.folga_recalques.value()
         mudou(True)
         for lista, escolha in zip(listas, antes):
             i = lista.findData(escolha)
             if i >= 0:
                 lista.setCurrentIndex(i)
+        if self.recalques is not None:
+            self.folga_recalques.setValue(folga)
 
     def _esforcos_em_dia(self, acao) -> bool:
         """PRE.10e: as flechas, as tensões e os recalques nunca se ligam sobre os esforços de outro conteúdo do modelo. Se eles estão velhos,
@@ -3242,7 +3271,7 @@ class VisualizadorEsforcos(QWidget):
             self._tabela_da_estaca(elemento_id)
             return
         if not elemento_id or self.dados is None:
-            self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
+            self.titulo_dados.setText(SEM_ELEMENTO)
             self.tabela.setRowCount(0)
             return
         snap, res, _c, _a = self.dados

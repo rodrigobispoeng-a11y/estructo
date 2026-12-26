@@ -6,6 +6,8 @@
   também o recalcula: pórtico e grelha não ficam de modelos diferentes. Se o cálculo falha, a tela, a lista e o aviso ficam como estavam.
 - Achados da revisão, corrigidos com teste: flechas, tensões ou recalques ligados sobre esforços velhos ficavam na tela depois de desfazer (agora os esforços se recalculam
   antes); o modelo guardado voltava sobre as peças e os nomes de outra versão; a parede indicada e desfeita acendia o aviso; sem sapatas, o botão das tensões ficava preso.
+- Segunda revisão: «Piso inicial» e «Piso final» se refazem ao recalcular (os pisos novos ficavam sem diagrama), a mensagem de erro sai quando o cálculo dá certo e
+  a grelha que falha nunca troca a lista.
 - Custo: o conteúdo só é conferido quando os comandos param por uma volta do relógio e, se levar mais de 50 ms, só com o visualizador em uso. 15 ms num edifício de 8 × 6 vãos;
   não medido na OBRA-7.
 - Testes em `tests/test_visualizador_desatualizado_pre10e.py`: recalculado = janela aberta de novo sobre o modelo mudado. Capturas e GIF no PR, pelo `tools/bench/capturar_pre10e.py`.

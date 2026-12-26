@@ -125,7 +125,55 @@ def test_erro_ao_recalcular_deixa_a_tela_e_o_aviso(nova):
     assert j.dados is antes and j.modelo.currentIndex() == 0
     j._resolver = resolver
     j.botao_recalcular.click()
-    assert j.dados is not antes and j.botao_recalcular.isHidden()
+    assert j.dados is not antes and j.botao_recalcular.isHidden() and j.titulo_dados.text() == jv.SEM_ELEMENTO
+    j._resolver = falha                                        # sem mudança nenhuma, a grelha que não calcula também não troca a lista
+    j.modelo.setCurrentIndex(_grelha(j))
+    assert j.modelo.currentIndex() == 0 and j.modelo.currentData() == j._chave_aberta
+
+
+def _pisos(j):
+    return [[(c.itemText(i), c.itemData(i)) for i in range(c.count())] for c in (j.piso_inicial, j.piso_final)]
+
+
+@pytest.mark.parametrize("campo, valor", [("pe_direito", 5.0), ("repeticoes", 6), ("repeticoes", 2)])
+def test_pisos_de_agora_ao_recalcular(nova, campo, valor):
+    """Edifício mais alto, com mais ou com menos repetições: os mesmos pisos e as mesmas barras de uma janela aberta de novo."""
+    j = nova()
+    tipo = next(p for p in j.edificio.pavimentos if p.repeticoes > 1)
+    antes = len(j._barras_visiveis())
+    setattr(tipo, campo, valor)
+    j.edificio.encadear_cotas()
+    j.projeto.registrar_alteracao()
+    _conferir(j)
+    j.botao_recalcular.click()
+    outra = nova()
+    assert _pisos(j) == _pisos(outra) and j.piso_final.currentIndex() == outra.piso_final.currentIndex()
+    assert len(j._barras_visiveis()) == len(outra._barras_visiveis())
+    assert (len(j._barras_visiveis()) == antes) == (campo == "pe_direito")
+
+
+def test_piso_escolhido_fica_ao_recalcular(nova):
+    j = nova()
+    tipo = next(p for p in j.edificio.pavimentos if p.repeticoes > 1)
+    j.piso_final.setCurrentIndex(2)
+    nome = j.piso_final.currentText()
+    tipo.pe_direito += 1.0
+    j.edificio.encadear_cotas()
+    j.projeto.registrar_alteracao()
+    j.carregar()
+    assert j.piso_final.currentText() == nome and j.piso_final.currentData() == pytest.approx(j.edificio.instancias()[2].cota)
+
+
+def test_elemento_apagado_sai_da_selecao(nova):
+    j = nova()
+    pav = next(p for p in j.edificio.pavimentos if p.vigas)
+    viga = pav.vigas[0]
+    j.escolher(viga.id)
+    pav.vigas.remove(viga)
+    j._resolver = lambda *_a, dados=j.dados: dados             # só a seleção interessa aqui
+    j.projeto.registrar_alteracao()
+    j.carregar()
+    assert j.selecionado == "" and j.titulo_dados.text() == jv.SEM_ELEMENTO
 
 
 def test_conteudo_pesado_espera_a_janela_em_uso(nova, monkeypatch):
@@ -237,6 +285,29 @@ def test_tensoes_no_solo_recalculadas_na_mesma_combinacao(nova):
         return [t.maximo(combinacao)[0] for t in tensoes[0]]
     assert maximos(j.tensoes_solo) == pytest.approx(maximos(outra.tensoes_solo), rel=1e-9)
     assert max(maximos(j.tensoes_solo)) > max(maximos(velhas))
+
+
+def test_recalques_recalculados_nas_mesmas_escolhas(nova):
+    from tests.test_portico_blocos_vizinhos_se3d import furo
+    fund = nova().edificio.pavimentos[0]
+    fund.sondagens.append(furo("SP-01", 0.0, 10, fund.cota))
+    j = _com_sapatas(nova)
+    j.acao_recalques.setChecked(True)
+    assert j.recalques is not None, j.titulo_dados.text()
+    j.combinacao_bacia.setCurrentIndex(j.combinacao_bacia.count() - 1)
+    j.folga_recalques.setValue(3)
+    velhos, combinacao = j.recalques, j.combinacao_bacia.currentData()
+    _altear(j)
+    _conferir(j)
+    j.botao_recalcular.click()
+    assert j.recalques is not velhos and j.combinacao_bacia.currentData() == combinacao and j.folga_recalques.value() == 3
+    outra = nova()
+    outra.acao_recalques.setChecked(True)
+    outra.combinacao_bacia.setCurrentIndex(outra.combinacao_bacia.findData(combinacao))
+
+    def recalques(janela):
+        return [p.ponto.w for p in janela.recalques.bacia.pilares]
+    assert recalques(j) == pytest.approx(recalques(outra), rel=1e-9) and max(recalques(j)) > max(p.ponto.w for p in velhos.bacia.pilares)
 
 
 @pytest.mark.parametrize("mapa", ["acao_tensoes_solo", "acao_recalques"])

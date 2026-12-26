@@ -192,3 +192,100 @@ def test_a_emissao_pergunta(qtbot, escolha, segue):
     assert j._conferir_aco_antes_de_emitir(e, {folha.id}) is segue
     assert "1 choque" in perguntas[0] and len(abertas) == (escolha == "conferir")
     assert j._conferir_aco_antes_de_emitir(e, set()) and len(perguntas) == 1                  # sem folha da metálica, não pergunta
+
+
+# --- o que o modelo sobrepõe sem ser erro, e o que não fecha -------------------------------------------------------------
+def com_laje(*furos, contorno=((0, 0), (6, 0), (6, 5), (0, 5))):
+    g = galpao()
+    g.e.pavimentos[1].lajes.append(Laje("L1", contorno=list(contorno), furos=[list(f) for f in furos]))
+    return g
+
+
+def test_piso_com_laje_e_vigas_ligadas_nao_tem_choque():
+    g = com_laje()
+    fazer(g, lgm.TOPO, g.v1, *g.e.pilares)
+    fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    assert not dos_choques(g.e)
+
+
+def test_diagonal_que_chega_ao_no_do_piso_nao_se_choca_com_a_laje():
+    assert not dos_choques(com_laje().e)                                       # a D1 vai do pé do P1 ao topo do P2, no mezanino
+    g = com_laje()
+    g.e.barras_metalicas.append(bm.BarraMetalica("B9", inicio=(1.0, 2.5, 3.95), fim=(2.5, 2.5, 3.95), perfil="TQ 80 × 3,00"))
+    assert not dos_choques(g.e)                                                # deitada, faz de viga de piso
+
+
+@pytest.mark.parametrize("furos, contorno", [
+    ([[(4, 4), (6, 4), (6, 5), (4, 5)]], ((0, 0), (6, 0), (6, 5), (0, 5))),                       # encostado na borda
+    ([[(5, 4), (8, 4), (8, 8), (5, 8)]], ((0, 0), (6, 0), (6, 5), (0, 5))),                       # sai do contorno
+    ([[(1, 1), (3, 1), (3, 3), (1, 3)], [(2, 2), (4, 2), (4, 4), (2, 4)]], ((0, 0), (6, 0), (6, 5), (0, 5))),         # um sobre o outro
+    ([], ((0, 0), (6, 0), (6, 5), (0, 5), (0, 0))), ([], ((0, 0), (6, 5), (6, 0), (0, 5)))])
+def test_laje_fora_do_comum_nao_para_a_central(furos, contorno):
+    g = com_laje(*furos, contorno=contorno)
+    assert cf.conferir_tudo(g.e)[1] == ()
+    assert not [a for a in _da_central(g.projeto, g.e) if a.codigo == "ACO-10"]
+
+
+def test_erro_da_conferencia_vira_aviso_e_nao_para_o_processamento(monkeypatch):
+    def quebra(_e):
+        raise ZeroDivisionError("teste")
+    monkeypatch.setattr(cf, "conferir", quebra)
+    e = com_choque()
+    [a] = cf.avisos_da_central(None, e)
+    assert "não terminou" in a.mensagem
+
+
+def test_a_central_nao_confere_de_novo_o_mesmo_modelo(monkeypatch):
+    e, vezes, original = com_choque(), [], cf.conferir
+    monkeypatch.setattr(cf, "conferir", lambda x: vezes.append(1) or original(x))
+    assert cf.avisos_da_central(None, e) == cf.avisos_da_central(None, e) and len(vezes) == 1
+    e.chapas_metalicas.pop()
+    cf.avisos_da_central(None, e)
+    assert len(vezes) == 2
+
+
+def _pilar_de_aco(*vigas) -> Edificio:
+    e = com_concreto()
+    p = Pilar("P1", nasce_pavimento_id=e.pavimentos[0].id, morre_pavimento_id=e.pavimentos[1].id, lances=[LancePilar(e.pavimentos[1].id, perfil="HP 250 × 62,0")])
+    e.pilares.append(p)
+    e.pavimentos[1].vigas += vigas
+    return e
+
+
+def test_viga_de_concreto_que_chega_ao_pilar_de_aco_e_encontro_e_a_que_o_atravessa_e_choque():
+    e = _pilar_de_aco(Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    assert not dos_choques(e) and [c for c in cf.conferir(e) if c.tipo == cf.SEM_LIGACAO and set(c.nomes) == {"P1", "V1"}]
+    e = _pilar_de_aco(Viga("V1", b=0.20, h=0.50, pontos=[(-4.0, 0.0), (4.0, 0.0)]))
+    assert [set(c.nomes) for c in dos_choques(e)] == [{"P1", "V1"}]
+
+
+def test_viga_de_aco_no_lance_de_concreto_do_pilar_misto():
+    e = _pilar_de_aco()
+    alto = Pavimento("Cobertura", cota=6.0, pe_direito=3.0)
+    e.pavimentos.append(alto)
+    [p] = e.pilares
+    p.morre_pavimento_id = alto.id
+    p.lances = [LancePilar(e.pavimentos[1].id, 0.40, 0.40), LancePilar(alto.id, perfil="HP 250 × 62,0")]
+    e.barras_metalicas.append(bm.BarraMetalica("B1", inicio=(-2.0, 0.0, 1.5), fim=(2.0, 0.0, 1.5), perfil="TQ 80 × 3,00"))
+    assert [set(c.nomes) for c in dos_choques(e)] == [{"B1", "P1 (concreto)"}]
+
+
+def test_pilar_lido_sobre_a_sapata_nao_e_choque(lido):
+    from estructo.aplicacao import catalogo as cat
+    cm.aplicar(lido, cat.criar_sapata(lido, lido.pavimentos[0].id, [lido.pilares[0].id], b=150.0, l=150.0))
+    assert not dos_choques(lido)
+
+
+def test_barra_que_chega_a_peca_lida_sai_uma_vez(lido):
+    p = lido.pilares[0]
+    lido.barras_metalicas.append(bm.BarraMetalica("B9", inicio=(p.x, p.y, 1.5), fim=(p.x, p.y + 3.0, 1.5), perfil="TQ 80 × 3,00"))
+    assert [c.tipo for c in cf.conferir(lido) if set(c.nomes) == {"B9", p.nome}] == [cf.SEM_LIGACAO]
+
+
+def test_peca_lida_com_o_solido_aberto_fica_de_fora_com_o_nome(lido):
+    from estructo.modelo import pecas_detalhadas as pd
+    peca = lido.detalhamentos_metalicos[0].pecas[0]
+    parte = next(x for x in peca.partes if x.tipo == pd.CHAPA)
+    parte.faces = parte.faces[:-1]
+    casos, abertas = cf.conferir_tudo(lido)
+    assert casos == [] and len(abertas) == 1 and (peca.marca or "") in abertas[0]

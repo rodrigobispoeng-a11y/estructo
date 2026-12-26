@@ -40,6 +40,9 @@ TOLERANCIA = 1.0                 # mm, espessura média do que duas peças têm 
 DA_CHAPA_FINA = 0.45             # ou esta parte da espessura média da mais fina, quando dá menos
 IGUAL = 0.90                     # parte do volume em comum a partir da qual as peças são a mesma
 FOLGA_DO_ENCONTRO = 0.05         # m, da ponta do perfil à peça em que ele chega
+LAJE = "Laje"
+INCLINADA = (0.17, 0.95)          # seno do ângulo com a horizontal, de 10° a 72°: a barra que cruza a laje (D-3482)
+PE_DO_PILAR = 0.10               # m, a placa e o graute do pilar lido de um arquivo, dentro da fundação (D-3482)
 ENCOSTA = 0.005                  # m
 ALCANCE = 0.35                   # m, da ponta do perfil às chapas e parafusos da ligação dela (ou 1,5 vez a altura do perfil)
 MESMO_FURO = 0.002               # m
@@ -113,14 +116,33 @@ def abertos(casos: Iterable[Caso]) -> str:
     return " e ".join([", ".join(partes[:-1]), partes[-1]] if len(partes) > 1 else partes)
 
 
+_FALHAS = (ValueError, RuntimeError, LookupError, ArithmeticError, TypeError)      # de um elemento com a geometria incompleta
+
+
+_da_central: dict[str, tuple[bytes, list]] = {}       # edifício → (o modelo conferido, os avisos): a Central se refaz sem o modelo mudar
+_FORA_DO_MODELO = {"folhas", "documentos", "processamento", "desenhos", "anotacoes"}
+
+
 def avisos_da_central(_projeto, edificio) -> list:
-    """AS.1b: uma linha na Central com os casos abertos."""
+    """AS.1b: uma linha na Central com os casos abertos. Um erro da conferência vira aviso: ela não pode parar o processamento."""
+    import hashlib
+    import pickle
+
     from estructo.avisos import AVISO, CONFERENCIA_DO_ACO, Aviso
     if not (edificio.barras_metalicas or edificio.chapas_metalicas or edificio.parafusos_metalicos or edificio.detalhamentos_metalicos
             or any(lc.perfil for p in edificio.pilares for lc in p.lances) or any(v.perfil for pv in edificio.pavimentos for v in pv.vigas)):
         return []
-    texto = abertos(conferir(edificio))
-    return [Aviso("ACO-10", AVISO, f"{texto} no modelo de aço. Veja cada caso em «Conferir modelo».", None, CONFERENCIA_DO_ACO)] if texto else []
+    modelo = hashlib.sha256(pickle.dumps({k: v for k, v in vars(edificio).items() if k not in _FORA_DO_MODELO})).digest()
+    if (guardado := _da_central.get(edificio.id)) and guardado[0] == modelo:
+        return list(guardado[1])
+    try:
+        texto = abertos(conferir(edificio))
+        texto = f"{texto} no modelo de aço. Veja cada caso em «Conferir modelo»." if texto else ""
+    except Exception as erro:  # noqa: BLE001
+        texto = f"A conferência do modelo de aço não terminou ({type(erro).__name__}: {erro})."
+    saida = [Aviso("ACO-10", AVISO, texto, None, CONFERENCIA_DO_ACO)] if texto else []
+    _da_central[edificio.id] = modelo, saida
+    return list(saida)
 
 
 def marcar(edificio, casos: Iterable[Caso]) -> list[Caso]:
@@ -163,6 +185,25 @@ def reconsiderar(edificio, casos: Iterable[Caso]):
 def _varrido(contorno, ponto, z0: float, z1: float, furos=()):
     from estructo.geometria.booleanas import solido_da_malha
     return solido_da_malha(*pa._malha([(list(contorno), [list(f) for f in furos], ponto, z0, z1)])[:2])  # noqa: SLF001
+
+
+def _prisma(s):
+    """O prisma de concreto. Furo na borda, fora do contorno ou sobre outro furo, e contorno que se cruza, continuam dando um sólido."""
+    import manifold3d as m3
+
+    from estructo.geometria.booleanas import solido_da_malha
+    if hasattr(s, "vertices"):
+        return solido_da_malha(s.vertices, s.triangulos)
+
+    def cheia(contorno):
+        p = np.array(contorno, float).reshape(-1, 2)                 # o kernel só enche a volta anti-horária; o contorno que se cruza tem as duas
+        return m3.CrossSection(p) + m3.CrossSection(p[::-1])
+    if s.z1 - s.z0 <= 0.0:
+        raise ValueError("sem espessura")
+    planta = cheia(s.contorno)
+    for f in s.furos:
+        planta = planta - cheia(f)
+    return planta.extrude(s.z1 - s.z0).translate((0.0, 0.0, s.z0))
 
 
 def _corpo(i: str, s) -> _Corpo:
@@ -256,6 +297,7 @@ class _Conferencia:
         self.e = edificio
         self.todas = dict(ps.pecas(edificio))        # perfis e chapas
         self.concreto: dict[str, str] = {}           # id → tipo
+        self.pontas_da_viga: dict[str, list[np.ndarray]] = {}        # a de concreto: as pontas do eixo, em planta
         self.detalhadas: set[str] = set()            # as que valem como o arquivo de fabricação as traz
         self.nao_fecham: set[str] = set()
         self.nomes = {i: x.nome for i, (_t, x) in self.todas.items()} | {g.id: g.nome for g in edificio.parafusos_metalicos}
@@ -275,7 +317,12 @@ class _Conferencia:
             self.por_id[c.id].append(c)
         inclinadas = [x for i in self.inclinadas for x in self.prismas[i]]
         todos = [x for xs in self.prismas.values() for x in xs] if inclinadas else None
-        self.parafusos = [self._parafuso(g, p) for g in edificio.parafusos_metalicos for p in pa.pegas(edificio, g, todos)]
+        self.parafusos: list[_Parafuso] = []
+        for g in edificio.parafusos_metalicos:
+            try:
+                self.parafusos += [self._parafuso(g, p) for p in (pa.pegas(edificio, g, todos) if g.lugares else ())]
+            except _FALHAS:
+                self.nao_fecham.add(g.nome)
         self._secoes: dict[tuple, list] = {}
         self.ancoradas = {t[0] for q in self.parafusos if q.grupo.chumbador for t in q.trechos}
 
@@ -288,22 +335,21 @@ class _Conferencia:
         e, ligadas = self.e, dos_perfis(self.e)
         malhas: list[tuple[str, object]] = []
 
-        def juntar(i: str, solidos) -> None:
-            for x in solidos:
-                try:
-                    malhas.append((i, _varrido(x.contorno, lambda a, b, z: (float(a), float(b), float(z)), x.z0, x.z1) if isinstance(x, PilarDeAco) else
-                                   solido_da_malha(x.vertices, x.triangulos)))
-                except (ValueError, RuntimeError):
-                    self.nao_fecham.add(self.nomes[i])
+        def juntar(i: str, funcao) -> None:
+            try:
+                malhas.extend([(i, _varrido(x.contorno, lambda a, b, z: (float(a), float(b), float(z)), x.z0, x.z1) if isinstance(x, PilarDeAco) else
+                                solido_da_malha(x.vertices, x.triangulos)) for x in funcao()])
+            except _FALHAS:
+                self.nao_fecham.add(self.nomes[i])
         for p in e.pilares:
             if any(lc.perfil for lc in p.lances):
-                juntar(p.id, [x for x in do_pilar(e, p, solidos_do_pilar(e, p), ligadas) if isinstance(x, PilarDeAco)])
+                juntar(p.id, lambda p=p: [x for x in do_pilar(e, p, solidos_do_pilar(e, p), ligadas) if isinstance(x, PilarDeAco)])
         for i, xs in das_vigas(e).items():
-            juntar(i, xs)
+            juntar(i, lambda xs=xs: xs)
         for b in e.barras_metalicas:
-            juntar(b.id, da_barra(e, b, ligadas))
+            juntar(b.id, lambda b=b: da_barra(e, b, ligadas))
         for c in e.chapas_metalicas:
-            juntar(c.id, pa.solidos_da_chapa(e, c))
+            juntar(c.id, lambda c=c: pa.solidos_da_chapa(e, c))
         saida = []
         exatas = self._do_arquivo()
         malhas = [(i, s) for i, s in malhas if i not in self.detalhadas]
@@ -323,17 +369,21 @@ class _Conferencia:
         from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
         cat = catalogo()
         vigas = {v.id: v for pv in self.e.pavimentos for v in pv.vigas if v.id not in self.prismas and v.perfil in cat and _reta(v.pontos)}
-        self.inclinadas = list(vigas)
+        self.inclinadas = []
         for i, xs in (das_vigas(self.e, set(vigas)) if vigas else {}).items():
             for x in xs:
                 v, p = np.array(x.vertices, float), vigas[i]
                 d = np.array(p.pontos[-1][:2], float) - np.array(p.pontos[0][:2], float)
                 d = d / np.linalg.norm(d)
                 s = v[:, :2] @ d
+                if np.ptp(s) < 0.05:
+                    continue
                 a, b = ((q.min(axis=0) + q.max(axis=0)) / 2 for q in (v[s < s.min() + 0.02], v[s > s.max() - 0.02]))
                 w = (b - a) / np.linalg.norm(b - a)
                 R = np.column_stack([w, (-d[1], d[0], 0.0), np.cross(w, (-d[1], d[0], 0.0))])
                 perfil = cat[p.perfil]
+                if i not in self.inclinadas:
+                    self.inclinadas.append(i)
                 self.prismas[i].append(pa.PrismaDeAco(i, a, R, tuple(contorno(perfil)), 0.0, float(np.linalg.norm(b - a)), tuple(vazio(perfil)), p.perfil))
 
     def _do_arquivo(self) -> list[_Corpo]:
@@ -344,13 +394,13 @@ class _Conferencia:
         for d in self.e.detalhamentos_metalicos:
             _fora, sai, _nos = validas(self.e, d)
             for k, p in enumerate(d.pecas):
-                partes = []
+                partes: list = []
                 for parte in p.partes:
                     if parte.tipo not in (pd.PERFIL, pd.CHAPA) or not parte.faces:
                         continue
                     try:
                         partes.append(_das_faces(parte.faces, parte.vazios))
-                    except (ValueError, RuntimeError):
+                    except _FALHAS:
                         self.nao_fecham.add(f"{p.marca or d.nome} ({parte.nome or parte.tipo})")
                 for n, x in enumerate(p.lugares):
                     if id(x) in sai or not partes:
@@ -365,39 +415,40 @@ class _Conferencia:
     def _de_concreto(self, aco: list[_Corpo]) -> list[_Corpo]:
         """O concreto que está na caixa de alguma peça de aço."""
         from estructo.geometria import solidos as so
-        from estructo.geometria.booleanas import solido_da_malha
         if not aco:
             return []
         lo, hi = np.array([c.lo for c in aco]), np.array([c.hi for c in aco])
         saida = []
 
-        def juntar(x, prismas) -> None:
-            for s in prismas:
-                c = np.array(s.caixa, float)
-                if not np.any(np.all(lo < c[3:] + FOLGA_DO_ENCONTRO, axis=1) & np.all(hi > c[:3] - FOLGA_DO_ENCONTRO, axis=1)):
-                    continue
-                self.concreto[x.id] = s.tipo
-                self.nomes[x.id] = getattr(x, "nome", "") or s.tipo
-                try:
-                    saida.append(_corpo(x.id, solido_da_malha(s.vertices, s.triangulos) if isinstance(s, so.SolidoMalha) else
-                                        _varrido(s.contorno, lambda a, b, z: (float(a), float(b), float(z)), s.z0, s.z1, s.furos)))
-                except (ValueError, RuntimeError):
-                    self.nao_fecham.add(self.nomes[x.id])
+        def juntar(x, funcao, *mais, ident: str = "", nome: str = "") -> None:
+            i, nome = ident or x.id, nome or getattr(x, "nome", "")
+            try:
+                for s in funcao(self.e, x, *mais):
+                    c = np.array(s.caixa, float)
+                    if isinstance(s, so.PilarDeAco) or not np.any(np.all(lo < c[3:] + FOLGA_DO_ENCONTRO, axis=1) & np.all(hi > c[:3] - FOLGA_DO_ENCONTRO, axis=1)):
+                        continue
+                    if not (corpo := _prisma(s)).is_empty():
+                        self.concreto[i], self.nomes[i] = s.tipo, nome or s.tipo
+                        saida.append(_corpo(i, corpo))
+            except _FALHAS:
+                self.nao_fecham.add(nome or type(x).__name__)
         for p in self.e.pilares:
-            if p.id not in self.todas and any(not lc.perfil for lc in p.lances):
-                juntar(p, so.solidos_do_pilar(self.e, p))
+            if any(not lc.perfil for lc in p.lances):
+                misto = p.id in self.todas                         # o lance de concreto do pilar que segue em perfil
+                juntar(p, so.solidos_do_pilar, ident=f"{p.id}/concreto" if misto else "", nome=f"{p.nome} (concreto)" if misto else "")
         for pv in self.e.pavimentos:
             for v in pv.vigas:
                 if v.id not in self.todas:
-                    juntar(v, so.solidos_da_viga(self.e, v, pv.id))
+                    juntar(v, so.solidos_da_viga, pv.id)
+                    self.pontas_da_viga[v.id] = [np.array(q[:2], float) for q in (*v.pontos[:1], *v.pontos[-1:])]
             for lj in pv.lajes:
-                juntar(lj, so.solidos_da_laje(self.e, lj, pv.id, pv.aberturas))
+                juntar(lj, so.solidos_da_laje, pv.id, pv.aberturas)
             for lista, funcao in ((pv.escadas, so.solidos_da_escada), (pv.blocos, so.solidos_do_bloco), (pv.muros, so.solidos_do_muro),
                                   (pv.sapatas, so.solidos_da_sapata), (pv.tubuloes, so.solidos_do_tubulao),
                                   (pv.vigas_alavanca, so.solidos_da_viga_alavanca), (pv.cortinas, so.solidos_da_cortina),
-                                  (pv.consolos, so.solidos_do_consolo), (pv.paredes, so.solidos_da_parede)):
+                                  (pv.consolos, so.solidos_do_consolo), (pv.paredes, so.solidos_da_parede), (pv.piscinas, so.solidos_da_tampa)):
                 for x in lista:
-                    juntar(x, funcao(self.e, x, pv.id))
+                    juntar(x, funcao, pv.id)
         return saida
 
     @staticmethod
@@ -467,21 +518,42 @@ class _Conferencia:
                     continue
                 if x.volume() >= IGUAL * max(a.volume, b.volume) and not self.concreto.keys() & {a.id, b.id}:
                     self._repetida(a.id, b.id, np.mean(_caixa(x), axis=0), _arestas(x))
+                elif self._apoio_do_concreto(a.id, b.id, x):
+                    continue
                 elif self._ponta_no_no(a.id, b.id, x):
                     self.nas_pontas.append((a.id, b.id, t, x))           # choque ou encontro: depende de haver ligação (`sem_ligacao`)
                 else:
                     self._choque(a.id, b.id, t, x)
 
     def _comparaveis(self, a: str, b: str) -> bool:
-        """D-3482: a laje e a viga de aço têm o mesmo topo no modelo e o pilar atravessa o piso; dessas, nada se compara com a laje."""
+        """D-3482: a laje do modelo tem o topo da viga de aço e não tem o furo do pilar; com ela só se compara a barra inclinada."""
         c, x = (a, b) if a in self.concreto else (b, a)
         if c not in self.concreto:
             return True
         if x in self.concreto or x in self.ancoradas:
             return False
-        if self.concreto[c] != "Laje":
+        if self.concreto[c] != LAJE:
             return True
-        return self.todas.get(x, ("",))[0] == ps.BARRA and abs(self.prismas[x][0].R[2, 0]) < 0.95 if self.prismas.get(x) else False
+        return self.todas.get(x, ("",))[0] == ps.BARRA and any(INCLINADA[0] < abs(y.R[2, 0]) < INCLINADA[1] for y in self.prismas.get(x, ()))
+
+    def _apoio_do_concreto(self, a: str, b: str, x) -> bool:
+        """D-3482: o que se sobrepõe porque o modelo não corta um no outro: a barra que chega ao nó do piso, na laje; o pé do pilar lido
+        de um arquivo, na fundação; a ponta da viga de concreto, no pilar de aço, que é um encontro por ligar."""
+        c, y = (a, b) if a in self.concreto else (b, a)
+        if c not in self.concreto:
+            return False
+        if self.concreto[c] == LAJE:
+            return self._ponta_no_no(a, b, x)
+        lo, hi = _caixa(x)
+        if self.todas.get(y, ("",))[0] != ps.PILAR:
+            return False
+        if y in self.detalhadas and hi[2] <= min(k.lo[2] for k in self.por_id[y]) + PE_DO_PILAR:
+            return True
+        alcance = float(max(np.ptp(np.array(k.secao), axis=0).max() for k in self.prismas[y])) if self.prismas.get(y) else FOLGA_DO_ENCONTRO
+        if any(np.all(p >= lo[:2] - alcance) and np.all(p <= hi[:2] + alcance) for p in self.pontas_da_viga.get(c, ())):
+            self._anotar(SEM_LIGACAO, (a, b), "se encontram sem solda nem parafuso", (lo + hi) / 2)
+            return True
+        return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
         lo, hi = _caixa(x)
@@ -493,12 +565,13 @@ class _Conferencia:
         return f"{self.nomes[i]} ({ps.descricao(*self.todas[i])})" if i in self.todas else self.nomes[i]
 
     def _ponta_no_no(self, a: str, b: str, x) -> bool:
-        """A parte em comum de dois perfis fica junto da ponta de um deles."""
-        if any(self.todas.get(i, ("",))[0] == ps.CHAPA or i in self.detalhadas for i in (a, b)):
+        """A parte em comum de dois perfis fica junto da ponta de um deles. As pontas da peça lida de um arquivo já estão resolvidas nele."""
+        if any(self.todas.get(i, ("",))[0] == ps.CHAPA for i in (a, b)):
             return False
+        livres = [i for i in (a, b) if i not in self.detalhadas]
         lo, hi = _caixa(x)
         alcance = max((float(np.ptp(np.array(y.secao), axis=0).max()) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
-        return any(np.all(p >= lo - alcance) and np.all(p <= hi + alcance) for i in (a, b) for p, _h in self._pontas(i))
+        return any(np.all(p >= lo - alcance) and np.all(p <= hi + alcance) for i in livres for p, _h in self._pontas(i))
 
     def _pontas(self, i: str) -> list[tuple[np.ndarray, float]]:
         """[(ponta, altura do perfil)], em m."""
@@ -550,6 +623,10 @@ class _Conferencia:
             self._secoes[chave] = [a for a in aneis if a.exterior.is_ccw]
         return (float(R[0] @ p), float(R[1] @ p)), self._secoes[chave]
 
+    def _no_parafuso(self, s) -> list[_Corpo]:
+        """As peças perto de um cilindro do parafuso, fora a laje (D-3482)."""
+        return [c for c in self._perto(*_caixa(s)) if self.concreto.get(c.id) != LAJE]
+
     def _choca(self, q: _Parafuso) -> bool:
         """A cabeça, a porca ou a ponta da haste entra numa peça."""
         d, (o, w) = q.d / 1000.0, q.fora
@@ -559,7 +636,7 @@ class _Conferencia:
             partes.append(_cilindro(q.cabeca, -q.dir, 0.92 * d, 5e-4, 0.63 * d, 6))
         achou = False
         for s in partes:
-            for c in self._perto(*_caixa(s)):
+            for c in self._no_parafuso(s):
                 t, x = _em_comum(s, c.solido)
                 if t >= _limite(c):
                     achou = True
@@ -588,7 +665,7 @@ class _Conferencia:
     def _obstaculos(self, q: _Parafuso, o, w, raio: float, alto: float, outros: bool = True) -> tuple[float, set[str]] | None:
         """(mm invadidos, peças) no cilindro que tem de estar livre; None quando está."""
         s, pior, quais = _cilindro(o, w, raio, 1e-3, alto), 0.0, set()
-        for c in self._perto(*_caixa(s)):
+        for c in self._no_parafuso(s):
             t, _x = _em_comum(s, c.solido)
             if t >= _limite(c):
                 pior, quais = max(pior, t), quais | {c.id}
@@ -737,7 +814,7 @@ class _Conferencia:
     def _recebe(self, i: str, j: str, p, so: bool) -> bool:
         """A ponta p da peça i chega em j: num perfil (a treliça, fora as barras) ou no concreto que não é laje."""
         if j in self.concreto:
-            return self.concreto[j] != "Laje" and any(x.solido.min_gap(y.solido, 2 * ENCOSTA) <= ENCOSTA for x in self.por_id[i] for y in self.por_id[j])
+            return self.concreto[j] != LAJE and any(x.solido.min_gap(y.solido, 2 * ENCOSTA) <= ENCOSTA for x in self.por_id[i] for y in self.por_id[j])
         tipo = self.todas.get(j, (ps.CHAPA,))[0]
         if tipo == ps.CHAPA or tipo == ps.BARRA and not so:
             return False

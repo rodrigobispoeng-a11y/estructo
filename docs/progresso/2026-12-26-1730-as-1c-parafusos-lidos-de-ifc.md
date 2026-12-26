@@ -8,4 +8,4 @@
   A de 388 parafusos, 6 s: 68 furos a cerca de 10 mm da borda e um calço sem furo.
 - A pergunta da emissão e a Central dizem os nomes das peças que ficaram fora. Só com peças fora, sem erro, a emissão segue e o aviso sai na barra de baixo.
 - Testes: `tests/test_conferencia_dos_parafusos_lidos_as1c.py`, com contas à mão. Capturas: `tools/bench/capturar_as1c.py`.
-- Pendente: furo da laje em volta do pilar de aço (AS.1d, D-3484).
+- O Eng. Rodrigo decidiu não abrir furo na laje em volta do pilar de aço (D-3484). Pendente: chumbadores lidos e parafuso do modelo em chapa lida (AS.1e).

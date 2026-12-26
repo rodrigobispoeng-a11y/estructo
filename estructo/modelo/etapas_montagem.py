@@ -177,7 +177,8 @@ def situacoes(projeto, edificio, etapa: EtapaMontagem | None) -> dict[str, str]:
                 if not is_dataclass(x) or not getattr(x, "id", ""):
                     continue
                 ident = parcial.no_modelo(x.id)
-                de = dono.get(ident) or dono.get(parcial.no_modelo(getattr(x, "hospedeiro_id", "")))
+                apoios = [y.elemento_id for y in getattr(x, "apoios", ()) if is_dataclass(y)]            # a escada segue o primeiro apoio
+                de = dono.get(ident) or dono.get(parcial.no_modelo(getattr(x, "hospedeiro_id", "") or (apoios or [""])[0]))
                 for k in range(1, repeticoes(pav) + 1):
                     marcar(ident, parcial.ocorrencia(pav.id, k), de)
     for x in parcial.edificio.barras_metalicas:

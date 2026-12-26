@@ -21,6 +21,7 @@ class MapaAproveitamentoMixin:
     _mapa_do_3d = None                             # (chave, notas, cores) das vistas 3D, iguais em todas
 
     janela_etapas = None
+    _mapa_antes_das_etapas = False
 
     def abrir_etapas_montagem(self):
         """PRE.9b: as regiões e as etapas de montagem do edifício pré-moldado."""
@@ -33,17 +34,23 @@ class MapaAproveitamentoMixin:
         if self._etapas_a_vista():
             self.janela_etapas.close()
         self.janela_etapas = janela = JanelaEtapasMontagem(self, e)
-        janela.finished.connect(lambda *_: self.atualizar_mapa())
+        self._mapa_antes_das_etapas = self.mapa_ligado
+        janela.finished.connect(lambda *_: self._etapas_fechadas())
         janela.show()
         self.atualizar_mapa()
         return janela
 
+    def _etapas_fechadas(self) -> None:
+        self.mapa_ligado, self._mapa_antes_das_etapas = self._mapa_antes_das_etapas, False
+        self.atualizar_mapa()
+
     def _etapas_a_vista(self) -> bool:
+        from estructo.modelo.pre_moldado import e_pre_moldado
         janela = self.janela_etapas
         if janela is None or not shiboken6.isValid(janela) or not janela.isVisible():
             return False
-        if self.projeto is None or all(x is not janela.edificio for x in self.projeto.edificios):
-            self.janela_etapas = None                    # outro projeto, ou o edifício foi apagado
+        if self.projeto is None or not any(x is janela.edificio and e_pre_moldado(x) for x in self.projeto.edificios):
+            self.janela_etapas = None                    # outro projeto, edifício apagado ou que deixou de ser pré-moldado
             janela.close()
             return False
         return True
@@ -53,6 +60,9 @@ class MapaAproveitamentoMixin:
 
     def alternar_mapa(self, ligar: bool) -> bool:
         """O botão da barra da vista. Devolve se ficou ligado (sem processamento nesta sessão, não liga)."""
+        if ligar and self._etapas_a_vista():
+            self.statusBar().showMessage("Feche a janela «Etapas de montagem» para ver o aproveitamento", 8000)
+            ligar = False
         if ligar and self._mapa_do_resultado() is None:
             self.statusBar().showMessage(SEM_RESULTADO, 8000)
             ligar = False
@@ -125,7 +135,7 @@ class MapaAproveitamentoMixin:
     def avisar_mapa_do_modelo_mudado(self) -> None:
         """Depois de um comando: só o aviso das legendas (as cores continuam as do último processamento)."""
         if self._etapas_a_vista():
-            self.janela_etapas.atualizar()
+            self.janela_etapas.atualizar_em_seguida()
             return
         if not self.mapa_ligado:
             return

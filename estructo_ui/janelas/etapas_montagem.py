@@ -9,11 +9,12 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QUndoCommand
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
                                QSlider, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from estructo.cena3d import SEPARADOR_PECA
 from estructo.modelo import etapas_montagem as em
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -74,6 +75,10 @@ class JanelaEtapasMontagem(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self.resize(1120, 500)
         self._montando = False
+        self._em_seguida = QTimer(self)
+        self._em_seguida.setSingleShot(True)
+        self._em_seguida.setInterval(60)
+        self._em_seguida.timeout.connect(self.atualizar)
         self._mostrado = None                             # (dados, pisos, contagem) da última montagem das tabelas
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(12, 12, 12, 12)
@@ -170,6 +175,10 @@ class JanelaEtapasMontagem(QDialog):
             self._montar(contagem)
         if pintar_agora:
             self.pintar()
+
+    def atualizar_em_seguida(self) -> None:
+        """Depois de um comando do modelo, sem segurar o quadro dele; vários seguidos atualizam uma vez."""
+        self._em_seguida.start()
 
     def _montar(self, contagem) -> None:
         self._montando = True
@@ -336,11 +345,11 @@ class JanelaEtapasMontagem(QDialog):
         if self.dados.etapas and QMessageBox.question(
                 self, "Etapas de montagem", "Trocar a tabela pela sugestão? As etapas de agora saem.") != QMessageBox.StandardButton.Yes:
             return
-        nova = not self.dados.regioes
         regioes, etapas = em.sugerir(self.edificio)
         self._aplicar(regioes, etapas)
-        if nova and self.dados.regioes:                   # a primeira região nasce com o edifício todo
-            self._comando([x.id for x, _t, _p in em.elementos(self.edificio)], self.dados.regioes[0].id)
+        soltos = [x.id for x, _t, _p in em.elementos(self.edificio) if not em.regiao_de(self.edificio, x)]
+        if soltos and len(self.dados.regioes) == 1:       # com uma região só, ela é o edifício todo
+            self._comando(soltos, self.dados.regioes[0].id)
         self.passo.setValue(0)
 
     def _nova_etapa(self) -> None:
@@ -353,8 +362,15 @@ class JanelaEtapasMontagem(QDialog):
             self._aplicar(etapas=[e for j, e in enumerate(self.dados.etapas) if j != k])
 
     def _renomear_etapa(self, item) -> None:
-        if not self._montando and item.column() == 0 and item.row() < len(self.dados.etapas) and item.text().strip():
-            self._mudar_etapa(item.row(), nome=item.text().strip())
+        if self._montando or item.column() != 0 or item.row() >= len(self.dados.etapas):
+            return
+        nome = item.text().strip()
+        if not nome or nome.casefold() in {e.nome.strip().casefold() for k, e in enumerate(self.dados.etapas) if k != item.row()}:
+            self._mostrado = None
+            self.atualizar()
+            self.recado.setText("Dê à etapa um nome que as outras não tenham.")
+            return
+        self._mudar_etapa(item.row(), nome=nome)
 
     def _mudar_etapa(self, k: int, **campos) -> None:
         if not self._montando:
@@ -384,11 +400,17 @@ class JanelaEtapasMontagem(QDialog):
             self.tabela.selectRow(k)
         self.pintar()
 
-    def cores_do_3d(self) -> dict[str, tuple[float, float, float]]:
+    def cores_do_3d(self, cena) -> dict[str, tuple[float, float, float]]:
         k = self.passo.value()
         etapa = self.dados.etapas[k] if k < len(self.dados.etapas) else None
         cor = {c: QColor(v).getRgbF()[:3] for c, v in COR.items()}
-        return {peca: cor[s] for peca, s in em.situacoes(self.principal.projeto, self.edificio, etapa).items()}
+        cores = {peca: cor[s] for peca, s in em.situacoes(self.principal.projeto, self.edificio, etapa).items()}
+        for elemento in cena.por_elemento:                 # os enchimentos («laje#cubeta:k») vão com a laje
+            for peca in cena.pecas_de(elemento):
+                parte, _, onde = peca.rpartition(SEPARADOR_PECA)
+                if "#" in parte and (c := cores.get(f"{parte.partition('#')[0]}{SEPARADOR_PECA}{onde}")) is not None:
+                    cores[peca] = c
+        return cores
 
     def cores_da_planta(self) -> dict[str, str]:
         cor = {r.id: CORES_REGIAO[k % len(CORES_REGIAO)] for k, r in enumerate(self.dados.regioes)}
@@ -396,9 +418,10 @@ class JanelaEtapasMontagem(QDialog):
 
     def pintar(self) -> None:
         """A etapa escolhida nas vistas 3D e as regiões nas plantas deste edifício."""
-        no_3d, na_planta = self.cores_do_3d(), self.cores_da_planta()
+        self._em_seguida.stop()
+        na_planta = self.cores_da_planta()
         for v in self.principal._vistas_3d_do_mapa():                                                 # noqa: SLF001
-            v.definir_mapa(no_3d if v.cena.edificio is self.edificio else None)
+            v.definir_mapa(self.cores_do_3d(v.cena) if v.cena.edificio is self.edificio else None)
         def da_planta(_pavimento_id: str) -> dict[str, str]:
             return na_planta
         for planta in self.principal._plantas():                                                      # noqa: SLF001

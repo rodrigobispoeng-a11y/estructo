@@ -91,7 +91,7 @@ def test_sugerir_editar_e_ver_no_3d(tela):
     assert vista.cena.mapa_cores is None
 
 
-def test_regioes_pela_selecao_e_nomes(tela):
+def test_regioes_pela_selecao_e_nomes(tela, qtbot):
     j, w, e = tela
     w.sugerir.click()
     w.nova_regiao.click()
@@ -102,7 +102,8 @@ def test_regioes_pela_selecao_e_nomes(tela):
     w.atribuir.click()
     assert v.regiao == b.id and w.regioes.item(1, 2).text() == "1" and w.cores_da_planta()[v.id] != w.cores_da_planta()[e.pilares[0].id]
     j.desfazer_modelo()
-    assert v.regiao == a.id and w.regioes.item(1, 2).text() == "0"
+    assert v.regiao == a.id
+    qtbot.waitUntil(lambda: w.regioes.item(1, 2).text() == "0")
     w.regioes.item(1, 1).setText("Região 1")
     assert e.pre_moldado.regioes[1].nome == "Região 2" and "nome" in w.recado.text()
     w.regioes.item(1, 1).setText("Bloco B")
@@ -119,3 +120,63 @@ def test_so_no_edificio_pre_moldado_e_fecha_com_o_projeto(tela):
     j.definir_projeto(portico(tipo=pm.MOLDADA_NO_LOCAL)[0])
     j.atualizar_mapa()
     assert not w.isVisible() and j.abrir_etapas_montagem() is None
+
+
+def test_trocar_o_tipo_de_estrutura_fecha_a_janela(tela):
+    from estructo.modelo import pre_moldado as pm
+    j, w, e = tela
+    w.sugerir.click()
+    e.tipo_estrutura = pm.MOLDADA_NO_LOCAL
+    j.atualizar_mapa()
+    assert not w.isVisible() and j._vistas_3d_do_mapa()[0].cena.mapa_cores is None
+
+
+def test_o_mapa_do_aproveitamento_volta_ao_fechar(tela, monkeypatch):
+    from estructo.mapa_aproveitamento import Mapa, Nota
+    j, w, e = tela
+    w.close()
+    v = e.pavimentos[1].vigas[0]
+    j.resultado_global = (e.id, None)
+    mapa = Mapa(elementos={v.id: Nota("atende", 0.6)})
+    j._mapa_lido = (None, mapa)
+    monkeypatch.setattr(j, "_mapa_do_resultado", lambda: mapa)
+    assert j.alternar_mapa(True)
+    w = j.abrir_etapas_montagem()
+    vista = j._vistas_3d_do_mapa()[0]
+    assert not vista.botao_mapa.isChecked() and not j.alternar_mapa(True) and "Etapas de montagem" in j.statusBar().currentMessage()
+    w.close()
+    assert j.mapa_ligado and vista.botao_mapa.isChecked() and set(vista.cena.mapa_cores) == {v.id}
+
+
+def test_enchimento_da_trelicada_vai_com_a_laje(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from tests.test_laje_trelicada_pre_moldada_pre8e import montar
+    p, _e = montar()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(p)
+    j.show()
+    w = j.abrir_etapas_montagem()
+    w.sugerir.click()
+    w.passo.setValue(w.passo.maximum())
+    cena = j._vistas_3d_do_mapa()[0].cena
+    assert any(q.tipo == "Enchimento" for q in cena.prismas()) and not cena.apagados()
+
+
+def test_nome_de_etapa_vazio_ou_repetido_volta(tela):
+    _j, w, e = tela
+    w.sugerir.click()
+    for nome in ("  ", "etapa 2"):
+        w.tabela.item(0, 0).setText(nome)
+        assert w.tabela.item(0, 0).text() == e.pre_moldado.etapas[0].nome == "Etapa 1"
+
+
+def test_a_escada_tem_a_cor_da_viga_em_que_se_apoia():
+    from estructo.modelo import elementos as el
+    p, e = predio()
+    tipo = e.pavimentos[1]
+    escada = el.Escada("E1", "esc", [(4.0, -5.6), (4.0, -0.1)], espelho=0.20, desnivel_inicio=4.0, largura=1.2)
+    escada.apoios = [el.ApoioEscada(tipo.vigas[0].id, "Viga", "Fim")]
+    tipo.escadas = [escada]
+    s = em.situacoes(p, e, _etapa(3, 1))
+    assert [s.get(f"{escada.id}@{tipo.id}#{k}") for k in (1, 2, 3, 4)] == [em.SOLIDARIZADO, em.MONTADO, em.MONTADO, None]

@@ -277,7 +277,7 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
     if ponta > BALANCO_CURTO + 1e-6:
         laje.sem_verificar.append(f"o balanço de {ponta:.2f} m em serviço: pede armadura negativa, que não se calcula aqui".replace(".", ",", 1))
     if tc > 0:                                                # N.3.2.1.2
-        laje.notas.append(f"Tela de retração com pelo menos {1000 * tc:.0f} mm²/m em cada direção (N.3.2.1.2).")
+        laje.notas.append(f"Tela de retração com pelo menos {1000 * tc:.0f} mm²/m em cada direção (N.3.2.1.2); a adotada está na prancha.")
     return laje
 
 

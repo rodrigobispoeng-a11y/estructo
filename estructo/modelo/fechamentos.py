@@ -603,6 +603,8 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
         if t.linhas:
             por[t.macro, t.pino, t.d, t.hcs] = por.get((t.macro, t.pino, t.d, t.hcs), 0) + t.quantos
     itens += [Item(f"{macro}-C1", macro, pino, n, d, h, CONECTOR, 0.0, n * mistas.massa_do_pino(d, h)) for (macro, pino, d, h), n in por.items()]
+    from estructo.aco import armadura_laje_mista as al                      # AS.9j
+    avisos += dict.fromkeys(f"{x.macro.nome}: {a}." for x in al.do_edificio(edificio) for a in x.avisos)
     return itens, arremates, [*avisos, *dict.fromkeys(texto for _id, texto in sem_pinos)]
 
 

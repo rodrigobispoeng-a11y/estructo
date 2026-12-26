@@ -34,7 +34,8 @@ ENCONTRO = 0.03                  # mm entre os vértices de duas faces no mesmo 
 FACETA = math.radians(23.0)      # o arco desenhado em lados gira menos que isto em cada um; o polígono de até 15 lados sai como polígono
 CANTO = math.radians(20.0)       # giro a partir do qual o vértice reentrante é um canto
 NA_PAREDE = 1.5                  # mm: o furo é da parede em que está
-# o T com a mesa em cima, na face «o»; o I de mesas diferentes vai como perfil especial, porque o cabeçalho só tem uma mesa (D-3575)
+# o T com a mesa na face «v» e a alma na «o» (`_na_maquina`); o I de mesas diferentes vai como perfil especial, porque o cabeçalho só tem uma
+# mesa (D-3575)
 CODIGO = {"I": "I", "T": "T", "U": "U", "Ue": "C", "L": "L", "TR": "M", "TC": "RO"}
 
 ESPECIAL = "SO"
@@ -238,6 +239,12 @@ def _faixas(secao, eixo: int, onde: float) -> list[tuple[float, float]]:
     return sorted(tuple(sorted((g.coords[0][k], g.coords[-1][k]))) for g in getattr(corte, "geoms", [corte]) if g.length > 0.5)
 
 
+def _na_maquina(p: pf.Perfil) -> tuple[float, float]:
+    """(tamanho da seção em y, em z) na posição do arquivo. O T vai deitado, com a mesa atrás e a alma para a frente: é o desenho do padrão DSTV
+    (7ª ed., p. 7) e o que o Tekla 2025 grava (D-3575)."""
+    return (p.b, p.h) if p.forma == "T" else (p.h, p.b)
+
+
 def _paredes(p: pf.Perfil, secao) -> list[_Parede]:
     _z0, _y0, b, h = secao.bounds
 
@@ -250,7 +257,7 @@ def _paredes(p: pf.Perfil, secao) -> list[_Parede]:
         z = b / 2 - 0.4 * min(larg for larg, _t in pf.mesas_do_i(p))
         return [alma("v", h / 2, 0), mesa("o", z, -1), mesa("u", z, 0)]
     if p.forma == "T":
-        return [alma("v", h / 2, 0), mesa("o", 0.1 * b, -1)]
+        return [alma("v", 0.1 * h, 0), _Parede("o", 1, *_faixas(secao, 1, b / 2)[0], True)]         # aqui a «alma» é a mesa
     if p.forma == "U":
         return [alma("v", h / 2, 0), mesa("o", 0.8 * b, -1), mesa("u", 0.8 * b, 0)]
     if p.forma == "L":
@@ -293,14 +300,17 @@ def _pelo_eixo(perfil: pf.Perfil, faces, e: np.ndarray) -> tuple[np.ndarray, np.
     u /= np.linalg.norm(u)
     vazio = pf.vazio(perfil)
     alvo = Polygon([(1000 * x, 1000 * y) for x, y in pf.contorno(perfil)], [[(1000 * x, 1000 * y) for x, y in vazio]] if vazio else [])
-    alvo = affinity.translate(alvo, perfil.b / 2, perfil.h / 2)
+    alto, fundo = _na_maquina(perfil)
+    if perfil.forma == "T":                          # z sai da face de fora da mesa para a ponta da alma
+        alvo = affinity.affine_transform(alvo, [0, -1, 1, 0, 0, 0])
+    alvo = affinity.translate(alvo, fundo / 2, alto / 2)
     es = np.array([1.0, 0.0, 0.0])
     melhor = None
     for y in (u, -u, np.array([-u[1], u[0]]), np.array([u[1], -u[0]])):
         for z in (np.array([-y[1], y[0]]), np.array([y[1], -y[0]])):
             s = affinity.affine_transform(secao, [z[0], z[1], y[0], y[1], 0, 0])
             z0, y0, z1, y1 = s.bounds
-            if abs(z1 - z0 - perfil.b) > 3.0 or abs(y1 - y0 - perfil.h) > 3.0:
+            if abs(z1 - z0 - fundo) > 3.0 or abs(y1 - y0 - alto) > 3.0:
                 continue
             s = affinity.translate(s, -z0, -y0)
             Y, Z = M[:, 1:] @ y, M[:, 1:] @ z
@@ -341,7 +351,7 @@ def _niveis(coordenadas, a: float, b: float) -> list[float]:
 
 def _assentar(corpo, paredes, q: pf.Perfil) -> None:
     """Põe nos planos das paredes os vértices que o arquivo de origem deixou a décimos deles, para o corte rente não os perder."""
-    for eixo, cheio in ((1, q.h), (2, q.b)):
+    for eixo, cheio in enumerate(_na_maquina(q), 1):
         planos = np.array([0.0, cheio, *(v for w in paredes if w.eixo == eixo for v in (w.a, w.b))])
         for aneis in corpo:
             for a in aneis:
@@ -440,7 +450,7 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     angulos = {}
     for w in paredes:
         # (x, y) para as almas e (x, z) para as mesas
-        largura = q.h if w.eixo == 2 else pf.mesa_do_lado(q, 1 if w.face == "o" else -1)[0] if q.mesas else q.b
+        largura = pf.mesa_do_lado(q, 1 if w.face == "o" else -1)[0] if q.mesas and w.eixo == 1 else _na_maquina(q)[2 - w.eixo]
         niveis = _niveis(np.concatenate([f[0][:, w.eixo] for f in corpo]), w.a, w.b)
         cortes = [cortar(corpo, w.eixo, v) for v in niveis]
         if not q.mesas:                              # nas mesas diferentes a borda de cada uma é a dela, e as chapas não têm canto arredondado
@@ -484,8 +494,8 @@ def _medidas(q: pf.Perfil) -> tuple:
         return q.h, q.b, q.enrijecedor, q.tw, 0.0
     if q.familia in (pf.W_HP, pf.T_LAMINADO):
         from estructo.aco.secoes import secao
-        return q.h, q.b, q.tf, q.tw, round(1000.0 * secao(q.nome).raio, 2)
-    return q.h, q.b, q.tf, q.tw, 0.0
+        return *_na_maquina(q), q.tf, q.tw, round(1000.0 * secao(q.nome).raio, 2)
+    return *_na_maquina(q), q.tf, q.tw, 0.0
 
 
 def _tubo_redondo(marca: str, q: pf.Perfil, aco: str, corpo, furos) -> tuple[PecaCNC, list[str]]:
@@ -684,7 +694,7 @@ def gravar_marca(p: PecaCNC, altura: float = 10.0) -> bool:
     """Põe a marca, para o punção ou a tinta, no primeiro lugar livre e plano da alma ou da chapa. Falso quando não cabe."""
     from shapely.geometry import Point, Polygon, box
     from shapely.ops import unary_union
-    face = "h" if p.codigo == "C" else "v"                   # de frente, o Ue só tem os enrijecedores
+    face = {"C": "h", "T": "o"}.get(p.codigo, "v")           # de frente, o Ue só tem os enrijecedores e o T tem a alma no meio da mesa
     fora, cheios = [], [Point(f.x, f.y).buffer(f.d / 2 + f.alongado) for f in p.furos if f.face == face]
     for c in p.contornos:
         if c.face != face:
@@ -697,8 +707,8 @@ def gravar_marca(p: PecaCNC, altura: float = 10.0) -> bool:
     if not fora:
         return False
     # longe das mesas e do raio de concordância delas
-    pe, topo = {"I": (1, 1), "U": (1, 1), "L": (1, 0)}.get(p.codigo, (0, 0))
-    mesa, h = p.medidas[2] + p.medidas[4], p.medidas[0]
+    pe, topo = {"I": (1, 1), "U": (1, 1), "L": (1, 0), "T": (1, 0)}.get(p.codigo, (0, 0))
+    mesa, h = p.medidas[2] + p.medidas[4], p.medidas[1 if face == "o" else 0]
     livre = unary_union(fora).difference(unary_union(cheios)).intersection(box(0, pe * mesa, p.comprimento, 1e4 if p.codigo == "RO" else h - topo * mesa))
     livre = livre.buffer(-5.0)
     if livre.is_empty:

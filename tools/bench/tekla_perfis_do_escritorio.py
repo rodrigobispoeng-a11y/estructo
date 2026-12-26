@@ -4,9 +4,10 @@ ficaram a mesa e a quina. No fim, tira do modelo só o que pôs.
 
 Com `--nc PASTA`, no modelo vazio EST-TEKLA-NC e em nenhum outro, põe só as três vigas e espera até 10 minutos que a pessoa numere o modelo
 (Desenhos e relatórios > Executar numeração > Numerar objetos modificados), porque a API do Tekla não numera; o Tekla grava então os NC delas
-em PASTA (`tekla_nc.cs`), comparados aqui com os de `aco/cnc_dstv`.
+em PASTA (`tekla_nc.cs`), comparados aqui com os de `aco/cnc_dstv`. Com `--furos`, só a viga em T, com um furo na alma e outro na mesa: diz que face
+o Tekla dá a cada uma (BP.2h).
 
-    python tools/bench/tekla_perfis_do_escritorio.py [--nc PASTA] [--deixar]
+    python tools/bench/tekla_perfis_do_escritorio.py [--nc PASTA [--furos]] [--deixar]
 """
 import math
 import os
@@ -39,6 +40,8 @@ MEU = "PERF-"
 MODELO_NC, ESPERA = "EST-TEKLA-NC", 600                                   # s, para a pessoa numerar o modelo
 VAO = 3.0                                                                # m, das vigas
 FOLGA, FOLGA_VOLUME = 2.0, 0.02                                          # mm; e a parte do volume, pelos raios que o Tekla não desenha
+# (centro no sistema da viga, com o y a partir do meio da altura e o z do da mesa; direção; diâmetro), em mm: na alma, a 60 do fundo; na mesa, a 30 da borda
+FUROS_DO_T = (((500.0, 0.0, -40.0), (0.0, 1.0, 0.0), 22.0), ((1000.0, 45.0, 95.0), (0.0, 0.0, 1.0), 22.0))
 PERFIS = (bb.PerfilProprio("T 200 x 150 teste", bb.T_SOLDADO, h=200, b=150, tw=6.3, tf=9.5),
           bb.PerfilProprio("IM 400 x 250/150 teste", bb.I_MESAS, h=400, b=250, tf=16, b_inf=150, tf_inf=12.5, tw=8),
           bb.PerfilProprio("L 150 x 90 teste", bb.L_LAMINADO, h=150, b=90, tw=10, tf=10))
@@ -117,17 +120,28 @@ def perfis_de(e) -> Counter:
                     *(("barra", b.perfil) for b in e.barras_metalicas)])
 
 
-def so_as_vigas(e):
+def so_as_vigas(e, quantas: int = len(PERFIS)):
     e.pilares, e.barras_metalicas = [], []
+    del e.pavimentos[1].vigas[quantas:]
     return e
 
 
-def nc_do_estructo(nome: str) -> nc.PecaCNC:
+def furar(envio) -> None:
+    """Os furos do T na viga que vai ao Tekla: cilindros curtos, que só passam na parede deles."""
+    peca = next(p for p in envio["pecas"] if p["id"].startswith(MEU + "V1"))
+    peca["cortes"] = []
+    for centro, direcao, d in FUROS_DO_T:
+        meio = np.add(peca["inicio"], centro)
+        a, b = (np.round(meio + s * 15.0 * np.array(direcao), 3).tolist() for s in (-1, 1))
+        peca["cortes"].append({"classe": "Viga", "nome": "Furo", "perfil": f"D{d:g}", "material": peca["material"], "inicio": a, "fim": b})
+
+
+def nc_do_estructo(nome: str, furos=()) -> nc.PecaCNC:
     """A viga reta, cortada em esquadro nas duas pontas."""
     secao = [(1000 * a, 1000 * b) for a, b in pf.contorno(pf.perfil(nome))]
     pontas = [[(x, -z, y) for z, y in secao] for x in (0.0, 1000 * VAO)]
     lados = [[pontas[0][k], pontas[0][k - 1], pontas[1][k - 1], pontas[1][k]] for k in range(len(secao))]
-    return cp.do_perfil("V", nome, "ASTM A36", [pontas[0][::-1], pontas[1], *lados])[0]
+    return cp.do_perfil("V", nome, "ASTM A36", [pontas[0][::-1], pontas[1], *lados], furos)[0]
 
 
 def comparar_nc(meu: nc.PecaCNC, dele: nc.PecaCNC) -> list[str]:
@@ -138,6 +152,12 @@ def comparar_nc(meu: nc.PecaCNC, dele: nc.PecaCNC) -> list[str]:
     saida = [f"{nome}: {a} no Estructo e {b} no Tekla" for nome, a, b in
              (("código", meu.codigo, dele.codigo), ("comprimento", meu.comprimento, dele.comprimento), ("medidas", meu.medidas, dele.medidas))
              if (a != b if isinstance(a, str) else not np.allclose(a, b, atol=0.1))]
+    def furos(p):
+        em_contorno = [(c.face, (c.pontos[0].x + c.pontos[1].x) / 2, (c.pontos[0].y + c.pontos[1].y) / 2, 2 * abs(c.pontos[0].raio))
+                       for c in p.contornos if c.bloco != nc.EXTERNO and len(c.pontos) == 3]
+        return sorted((f, *(round(v, 1) + 0.0 for v in q)) for f, *q in [*((f.face, f.x, f.y, f.d) for f in p.furos), *em_contorno])
+    if furos(meu) != furos(dele):
+        saida.append(f"furos (face, x, y, diâmetro): {furos(meu)} no Estructo e {furos(dele)} no Tekla")
     minhas, dela = caixas(meu), caixas(dele)
     for f in sorted({*minhas, *dela}):
         if f not in minhas or f not in dela:
@@ -147,7 +167,7 @@ def comparar_nc(meu: nc.PecaCNC, dele: nc.PecaCNC) -> list[str]:
     return saida
 
 
-def arquivos_nc(e, lido, destino: Path) -> None:
+def arquivos_nc(e, lido, destino: Path, furos=()) -> None:
     """Os NC das três vigas pelo próprio Tekla, com os dois modelos de exportação possíveis no nome, ao lado dos do Estructo."""
     pasta = ponte.pasta_do_tekla()
     exe = destino / "TeklaNC.exe"
@@ -170,7 +190,7 @@ def arquivos_nc(e, lido, destino: Path) -> None:
             texto = q.read_text(encoding="latin-1")
             print(f"--- {q.relative_to(destino)}\n{texto}")
             if q.suffix.lower().startswith(".nc"):
-                meu = nc_do_estructo(perfis[vigas[int(q.relative_to(destino / str(k)).parts[0]) - 1]["id"].split(":")[0]])
+                meu = nc_do_estructo(perfis[vigas[int(q.relative_to(destino / str(k)).parts[0]) - 1]["id"].split(":")[0]], furos)
                 print(f"--- o do Estructo\n{nc.escrever(meu)}")
                 print("\n".join(comparar_nc(meu, nc.ler(texto))) or "iguais")
         if feitos or r.returncode:                                       # sem numerar não adianta tentar o outro nome
@@ -180,7 +200,8 @@ def arquivos_nc(e, lido, destino: Path) -> None:
 def main():
     biblioteca()
     com_nc = "--nc" in sys.argv
-    e, lido = so_as_vigas(edificio()) if com_nc else edificio(), ponte.ler()
+    com_furos = com_nc and "--furos" in sys.argv
+    e, lido = so_as_vigas(edificio(), 1 if com_furos else len(PERFIS)) if com_nc else edificio(), ponte.ler()
     aberto = str(lido["tekla"].get("modelo", "")).removesuffix(".db1")     # o Tekla dá o nome do arquivo
     if com_nc and (aberto != MODELO_NC or lido["pecas"]):                # numerar muda as marcas de todas as peças
         sys.exit(f"abra o modelo {MODELO_NC}, vazio; está aberto {aberto or 'nenhum'}, com {len(lido['pecas'])} peças")
@@ -189,6 +210,9 @@ def main():
     catalogo, antes = ponte.catalogo(), {p["guid"] for p in lido["pecas"]}
     try:
         envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
+        if com_furos:
+            furar(envio)
+            furar(simples)
         envio.pop("malha")                                               # a do edifício que está no modelo fica
         t = time.perf_counter()
         feito = ponte.gravar(casar(envio, simples, {**lido, "pecas": [p for p in lido["pecas"] if p["id"].startswith(MEU)]}))        # o resto não se casa
@@ -198,7 +222,7 @@ def main():
         novo, avisos = tekla_para_edificio({**lido, "pecas": [p for p in lido["pecas"] if p["id"].startswith(MEU)], "malhas": []})
         ida, volta = perfis_de(e), perfis_de(novo)
         if com_nc:
-            arquivos_nc(e, lido, Path(sys.argv[sys.argv.index("--nc") + 1]))
+            arquivos_nc(e, lido, Path(sys.argv[sys.argv.index("--nc") + 1]), FUROS_DO_T if com_furos else ())
         print("perfis na volta:", "iguais" if ida == volta else f"DIFERENTE: faltam {dict(ida - volta)}, sobram {dict(volta - ida)}", avisos)
     finally:
         if "--deixar" not in sys.argv:

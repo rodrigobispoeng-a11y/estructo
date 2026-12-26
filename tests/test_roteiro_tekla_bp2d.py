@@ -92,6 +92,31 @@ def test_nc_das_tres_vigas_e_a_comparacao(roteiro):
         assert [x[:6] for x in roteiro.comparar_nc(p, volta)] == [f"face {c.face}"]
 
 
+def test_nc_do_t_com_furos_diz_a_face_de_cada_um(roteiro):
+    """BP.2h. Oráculo: o furo da alma a 500 mm da ponta e a 60 mm do fundo; o da mesa a 1000 mm e a 30 mm da borda. No Tekla, os mesmos dois cilindros."""
+    from dataclasses import replace
+
+    from estructo.aco import cnc_dstv as nc
+    e = roteiro.so_as_vigas(roteiro.edificio(), 1)
+    [viga] = e.pavimentos[1].vigas
+    [alma, mesa] = [f for f in roteiro.nc_do_estructo(viga.perfil, roteiro.FUROS_DO_T).furos if f.d == 22.0]
+    achados = {f.face: (f.x, f.y) for f in (alma, mesa)}
+    assert achados == {"o": pytest.approx((500, 140)), "v": pytest.approx((1000, 30))}                 # os do arquivo do Tekla, em 26/12/2026
+    envio = edificio_para_tekla(e)
+    roteiro.furar(envio)
+    [peca] = [p for p in envio["pecas"] if p["id"].startswith("PERF-V1")]
+    a, b = peca["cortes"]
+    x, y, z = peca["inicio"][0], peca["inicio"][1], peca["inicio"][2] - 100                    # o fundo da viga
+    assert a["perfil"] == b["perfil"] == "D22"
+    assert (a["inicio"][0], a["inicio"][2]) == pytest.approx((x + 500, z + 60)) and a["inicio"][1] < y - 4 and a["fim"][1] > y + 4
+    assert b["inicio"][0] == pytest.approx(x + 1000) and abs(b["inicio"][1] - y) == pytest.approx(45) and b["inicio"][2] < z + 190 and b["fim"][2] > z + 200
+    meu = roteiro.nc_do_estructo(viga.perfil, roteiro.FUROS_DO_T)
+    volta = nc.ler(nc.escrever(meu))
+    assert roteiro.comparar_nc(meu, volta) == []
+    volta.furos = [replace(f, face="h") for f in volta.furos]
+    assert [x[:5] for x in roteiro.comparar_nc(meu, volta)] == ["furos"]
+
+
 def test_so_leva_o_que_e_dele(roteiro):
     assert all(p["id"].startswith(roteiro.MEU) for p in edificio_para_tekla(roteiro.edificio())["pecas"])
     assert np.unique([p["perfil"] for p in edificio_para_tekla(roteiro.edificio())["pecas"]]).size == 3

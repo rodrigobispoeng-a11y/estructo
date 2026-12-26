@@ -33,6 +33,7 @@ from estructo import unidades as un
 from estructo.cargas import calculadora_vento as cv
 from estructo.cargas import vento_outras_formas as vo
 from estructo.cargas import vento_redondas as vr
+from estructo.cargas import vento_reticulados as vt
 from estructo.modelo.vento import DESCRICAO_CATEGORIA, DESCRICAO_CLASSE
 from estructo.normas import municipios as mu
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
@@ -230,6 +231,26 @@ class CalculadoraVento(QWidget):
         self.trechos.setRange(1, 100)
         self.trechos.setValue(d.trechos)
         self.trechos.setToolTip("Divide a altura em partes iguais, cada uma com a pressão do vento do topo dela")
+        self.perfil = _caixa(vt.SECOES.items())
+        self.perfil.setToolTip("c é a altura da seção que recebe o vento a 0°; d, o diâmetro. Valem para barras de comprimento qualquer (NBR 6123:2023, 8.1 e 8.2)")
+        self.barra = campo_numero(1.0, 5000.0, 1000 * d.barra, 1, "mm")
+        self.angulo_corda = campo_numero(0.0, 90.0, d.angulo_corda, 0, "°")
+        self.angulo_corda.setToolTip("Entre o vento e a corda do fio ou cabo; 90° é o vento perpendicular")
+        self.barras = _caixa(vt.BARRAS.items())
+        self.parte_circular = campo_numero(0.0, 100.0, 100 * d.parte_circular, 0, "%")
+        self.parte_circular.setToolTip("Da área frontal das barras, quanto é de barras circulares")
+        dica = "Área das barras vistas de frente ÷ área do contorno. {}"
+        self.indice, self.indice_topo = campo_numero(0.01, 1.0, d.indice, 3), campo_numero(0.01, 1.0, d.indice_topo, 3)
+        self.indice.setToolTip(dica.format("Na torre, de uma face só, na base"))
+        self.indice_topo.setToolTip(dica.format("De uma face, no topo; entre a base e o topo, linear"))
+        self.planos = QSpinBox()
+        self.planos.setRange(1, 50)
+        self.planos.setValue(d.planos)
+        self.planos.setToolTip("Reticulados iguais e paralelos, um atrás do outro (NBR 6123:2023, 8.4)")
+        self.entre_planos = campo_numero(0.05, 200.0, d.entre_planos, 2, "m")
+        self.secao_torre = _caixa(vt.SECOES_DA_TORRE.items())
+        self.secao_torre.setToolTip("Torre retangular: use a treliça plana com dois planos, uma direção de cada vez (NBR 6123:2023, 8.5)")
+        self.largura_topo = campo_numero(0.05, 100.0, d.largura_topo, 2, "m")
 
         self.v0 = campo_numero(20.0, 60.0, d.v0, 1, "m/s")
         self.mapa_bt = QPushButton("Escolher pelo município ou no mapa…")
@@ -268,9 +289,12 @@ class CalculadoraVento(QWidget):
 
         self.secoes = {
             "Edificação": secao_formulario("Edificação", "⌂", (
-                ("Nome", self.nome), ("Tipo", self.tipo), (None, self.deitado), ("Seção", self.secao), ("Comprimento", self.comprimento),
-                ("Extremos", self.extremos), ("Vão", self.largura), ("Tramos", self.tramos),
-                ("Altura até o beiral", self.altura), ("Trechos de altura", self.trechos), ("Cobertura", self.cobertura),
+                ("Nome", self.nome), ("Tipo", self.tipo), (None, self.deitado), ("Seção", self.secao), ("Seção da barra", self.perfil),
+                ("Seção da torre", self.secao_torre), ("Barras", self.barras), ("Parte circular", self.parte_circular), ("Diâmetro das barras", self.barra),
+                ("Comprimento", self.comprimento),
+                ("Extremos", self.extremos), ("Vão", self.largura), ("Largura no topo", self.largura_topo), ("Tramos", self.tramos),
+                ("Altura até o beiral", self.altura), ("Trechos de altura", self.trechos), ("Área exposta, ϕ", self.indice),
+                ("ϕ no topo", self.indice_topo), ("Planos paralelos", self.planos), ("Entre planos", self.entre_planos), ("Ângulo do cabo", self.angulo_corda), ("Cobertura", self.cobertura),
                 ("Acabamento", self.superficie), ("Inclinação", self.inclinacao), ("Flecha", self.flecha), ("Platibanda", self.platibanda),
                 (None, self.inclinacao_pct),
                 ("Entre pórticos", self.entre_porticos), ("Entre terças", self.entre_tercas), ("Aba nas bordas", self.aba),
@@ -420,7 +444,7 @@ class CalculadoraVento(QWidget):
         return True
 
     def _campos(self) -> dict[str, QWidget]:
-        """O campo da tela de cada dado; ficam de fora o nome, o S3 do grupo, a probabilidade (em %) e as áreas."""
+        """O campo da tela de cada dado; ficam de fora o nome, o S3 do grupo, as áreas e os de outra unidade."""
         return {"tipo": self.tipo, "comprimento": self.comprimento, "largura": self.largura, "altura": self.altura, "inclinacao": self.inclinacao,
                 "flecha": self.flecha, "platibanda": self.platibanda, "tramos": self.tramos, "entre_porticos": self.entre_porticos,
                 "entre_tercas": self.entre_tercas, "obstrucao": self.obstrucao, "aba": self.aba, "altura_edificio": self.altura_edificio,
@@ -430,12 +454,18 @@ class CalculadoraVento(QWidget):
                 "reduz_vedacao": self.reduz_vedacao, "aberturas": self.aberturas, "face_dominante": self.face, "posicao_abertura": self.posicao,
                 "proporcao": self.proporcao, "cpi_max": self.cpi_max, "cpi_min": self.cpi_min, "ct": self.ct,
                 "eixo_horizontal": self.deitado, "extremos": self.extremos, "cobertura": self.cobertura, "superficie": self.superficie,
-                "secao": self.secao, "trechos": self.trechos}
+                "secao": self.secao, "trechos": self.trechos, "perfil": self.perfil, "angulo_corda": self.angulo_corda, "barras": self.barras,
+                "indice": self.indice, "indice_topo": self.indice_topo, "planos": self.planos, "entre_planos": self.entre_planos,
+                "secao_torre": self.secao_torre, "largura_topo": self.largura_topo}
+
+    def _em_outra_unidade(self) -> dict[str, tuple[QDoubleSpinBox, float]]:
+        """Dado → (campo, quantas unidades da tela valem uma do dado)."""
+        return {"probabilidade": (self.probabilidade, 100.0), "parte_circular": (self.parte_circular, 100.0), "barra": (self.barra, 1000.0)}
 
     def definir_dados(self, d: cv.DadosVento) -> None:
         campos = self._campos()
         com_faixa = [(n, w, getattr(d, n)) for n, w in campos.items() if isinstance(w, QDoubleSpinBox | QSpinBox)]
-        com_faixa += [("s3", self.s3, d.s3), ("probabilidade", self.probabilidade, 100 * d.probabilidade), *((f, w, d.areas[f]) for f, w in self.areas.items())]
+        com_faixa += [("s3", self.s3, d.s3), *((n, w, k * getattr(d, n)) for n, (w, k) in self._em_outra_unidade().items()), *((f, w, d.areas[f]) for f, w in self.areas.items())]
         ruins = [n for n, w in campos.items() if isinstance(w, QComboBox) and w.findData(getattr(d, n)) < 0]
         ruins += [n for n, w, valor in com_faixa if not w.minimum() - 1e-6 <= valor <= w.maximum() + 1e-6]
         if ruins:                                               # antes de mudar a tela
@@ -450,7 +480,8 @@ class CalculadoraVento(QWidget):
                 w.setValue(valor)
         self.nome.setText(d.nome)
         self._por_s3(d.s3)
-        self.probabilidade.setValue(100 * d.probabilidade)
+        for nome, (w, k) in self._em_outra_unidade().items():
+            w.setValue(k * getattr(d, nome))
         for face, w in self.areas.items():
             w.setValue(d.areas[face])
 
@@ -475,6 +506,10 @@ class CalculadoraVento(QWidget):
         fechada, isolada = tipo in cv.FECHADAS, tipo in cv.ISOLADAS
         cilindro, corpo, cupula = tipo == cv.CILINDRO, tipo == cv.CORPO, tipo == cv.CUPULA
         redonda = cilindro or corpo or cupula
+        barra, reticulado, torre = tipo == cv.BARRA, tipo == cv.RETICULADO, tipo == cv.TORRE
+        aberta, fio = tipo in cv.ABERTAS, barra and self.perfil.currentData() in vt.FIOS
+        com_tubos = (reticulado or torre) and self.barras.currentData() != vt.PLANAS
+        sem_telhado = redonda or aberta or muro
         deitado, em_pe = (cilindro or corpo) and self.deitado.isChecked(), (cilindro or corpo) and not self.deitado.isChecked()
         com_cobertura = cilindro and em_pe and self.cobertura.currentData() != cv.TOPO_ABERTO
         self.aberturas.setItemText(self.aberturas.findData(cv.QUATRO), "Permeabilidade igual no contorno" if redonda else dict(ABERTURAS)[cv.QUATRO])
@@ -485,23 +520,27 @@ class CalculadoraVento(QWidget):
             return
         relevo = self.relevo.currentData() in (cv.TALUDE, cv.MORRO)
         ab = self.aberturas.currentData()
-        for campo, visivel in ((self.largura, not muro), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not muro and tipo != cv.ARCO and not redonda),
+        for campo, visivel in ((self.largura, not muro and not barra and not reticulado), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not sem_telhado and tipo != cv.ARCO),
                                (self.flecha, tipo == cv.ARCO or cupula or com_cobertura), (self.platibanda, tipo in cv.COM_PLATIBANDA), (self.inclinacao_pct, not muro),
-                               (self.comprimento, not redonda or deitado), (self.altura, not cupula and not deitado), (self.deitado, cilindro or corpo),
-                               (self.secao, corpo), (self.extremos, deitado), (self.cobertura, cilindro and em_pe), (self.superficie, cilindro),
-                               (self.trechos, em_pe),
-                               (self.entre_porticos, not muro and not redonda), (self.entre_tercas, not muro and not redonda), (self.aba, isolada),
+                               (self.comprimento, not redonda and not torre or deitado), (self.altura, not cupula and not deitado and not barra), (self.deitado, cilindro or corpo or barra),
+                               (self.secao, corpo), (self.extremos, deitado or barra and not fio), (self.cobertura, cilindro and em_pe), (self.superficie, cilindro),
+                               (self.trechos, em_pe or torre), (self.perfil, barra), (self.barra, barra or com_tubos), (self.angulo_corda, fio), (self.barras, reticulado or torre),
+                               (self.parte_circular, com_tubos and self.barras.currentData() == vt.MISTAS), (self.indice, reticulado or torre), (self.indice_topo, torre),
+                               (self.planos, reticulado), (self.entre_planos, reticulado and self.planos.value() > 1), (self.secao_torre, torre), (self.largura_topo, torre),
+                               (self.entre_porticos, not sem_telhado), (self.entre_tercas, not sem_telhado), (self.aba, isolada),
                                (self.altura_edificio, tipo == cv.MARQUISE), (self.queda, tipo == cv.MARQUISE), (self.obstrucao, isolada and tipo != cv.MARQUISE),
-                               (self.vida_util, self.s3_por_vida.isChecked()), (self.probabilidade, self.s3_por_vida.isChecked()), (self.ct, fechada), (self.afastamento, muro or cilindro or corpo), (self.placas, muro),
-                               (self.reduz_vedacao, not muro and not corpo), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
+                               (self.vida_util, self.s3_por_vida.isChecked()), (self.probabilidade, self.s3_por_vida.isChecked()), (self.ct, fechada), (self.afastamento, muro or cilindro or corpo or aberta), (self.placas, muro),
+                               (self.reduz_vedacao, not muro and not corpo and not aberta), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
                                (self.face, ab == cv.DOMINANTE), (self.posicao, ab == cv.DOMINANTE), (self.proporcao, ab == cv.DOMINANTE),
                                (self.cpi_max, ab == cv.DIGITADO), (self.cpi_min, ab == cv.DIGITADO), *((c, ab == cv.AREAS and (f != cv.FACES_DA_SERRA or tipo in (cv.SERRA_60, cv.SERRA_VERTICAL))) for f, c in self.areas.items())):
             self._campo_visivel(campo, visivel)
         self.secoes["Aberturas"].setVisible(fechada or cupula or deitado and cilindro or com_cobertura)
         self._rotular(self.flecha, "Altura da cobertura" if cilindro else "Flecha")
-        self._rotular(self.afastamento, "Altura do vão livre" if redonda else "Afastamento do solo")
-        self._rotular(self.largura, "Diâmetro" if cilindro or cupula else "Dimensão ℓ1" if corpo else "Vão de cada tramo" if tipo in cv.MULTIPLOS else "Balanço" if tipo == cv.MARQUISE else "Profundidade" if isolada else "Vão")
-        self._rotular(self.altura, "Altura" if muro or corpo else "Altura da parede" if cilindro else "Altura livre" if isolada else "Altura até o beiral")
+        self._rotular(self.afastamento, "Altura do vão livre" if redonda else "Altura da base" if aberta else "Afastamento do solo")
+        self._rotular(self.barra, "Dimensão c" if barra and self.perfil.currentData() in vt.PERFIS else "Diâmetro" if barra else "Diâmetro das barras")
+        self._rotular(self.indice, "ϕ na base" if torre else "Área exposta, ϕ")
+        self._rotular(self.largura, "Largura na base" if torre else "Diâmetro" if cilindro or cupula else "Dimensão ℓ1" if corpo else "Vão de cada tramo" if tipo in cv.MULTIPLOS else "Balanço" if tipo == cv.MARQUISE else "Profundidade" if isolada else "Vão")
+        self._rotular(self.altura, "Altura" if muro or corpo or aberta else "Altura da parede" if cilindro else "Altura livre" if isolada else "Altura até o beiral")
         grupo = self.grupo_s3.currentData()
         self.s3.setEnabled(grupo == 0)
         if grupo:
@@ -511,7 +550,7 @@ class CalculadoraVento(QWidget):
         d = self.dados()
         curva = d.flecha > 0 and (d.tipo in (cv.ARCO, cv.CUPULA) or com_cobertura and d.cobertura == cv.TOPO_CUPULA)
         forma = (f"raio de {un.formatar_numero(vo.raio_do_arco(d.largura, d.flecha), 2)} m" if curva else
-                 f"{un.formatar_numero(200 * d.flecha / d.largura, 1)} %" if com_cobertura else "" if redonda or d.tipo == cv.ARCO else
+                 f"{un.formatar_numero(200 * d.flecha / d.largura, 1)} %" if com_cobertura else "" if redonda or aberta or d.tipo == cv.ARCO else
                  f"{un.formatar_numero(100 * d.tg, 1)} %")
         self.inclinacao_pct.setText(f"{forma}{' · ' if forma else ''}topo a {un.formatar_numero(d.altura_total, 2)} m do terreno")
         self.croqui.definir(d)
@@ -525,7 +564,7 @@ class CalculadoraVento(QWidget):
     def dados(self) -> cv.DadosVento:
         valores = {nome: w.currentData() if isinstance(w, QComboBox) else w.isChecked() if isinstance(w, QCheckBox) else w.value()
                    for nome, w in self._campos().items()}
-        return cv.DadosVento(nome=self.nome.text().strip() or "Vento", s3=self.s3.value(), probabilidade=self.probabilidade.value() / 100,
+        return cv.DadosVento(nome=self.nome.text().strip() or "Vento", s3=self.s3.value(), **{n: w.value() / k for n, (w, k) in self._em_outra_unidade().items()},
                              areas={f: c.value() for f, c in self.areas.items()}, **valores)
 
     # --- resultado ---------------------------------------------------------------------------------------------------
@@ -568,6 +607,11 @@ class CalculadoraVento(QWidget):
         _preencher(self.forcas, [(i.nome, f.nome, self._forca(f), f.conta) for i in r.incidencias for f in i.forcas])
         _preencher(self.locais, [(l.nome, l.faixa, _sinal(l.cpe), _sinal(l.cpi), self._pressao(l.pressao)) for l in r.locais])
         self.abas.setTabVisible(self.abas.indexOf(self.locais), bool(r.locais))
+        com_pressoes = any(i.zonas for i in r.incidencias)
+        for t in (self.tabela, self.todos):
+            self.abas.setTabVisible(self.abas.indexOf(t), com_pressoes)
+        if not com_pressoes:
+            self.abas.setCurrentWidget(self.forcas)
         self.avisos.clear()
         for a in r.avisos or ("Sem avisos.",):
             self.avisos.addItem(a)
@@ -585,11 +629,10 @@ class CalculadoraVento(QWidget):
         return f"{_valor(un.de_interna(v, 'pressao', self.u_pressao), self._casas())} {self.u_pressao}"
 
     def _forca(self, f: cv.Forca) -> str:
-        if f.momento:
-            return f"{_valor(un.de_interna(f.valor, 'momento', self.u_momento), 2)} {self.u_momento}"
-        if f.por_metro:
-            return f"{_valor(un.de_interna(f.valor, 'forca_por_comprimento', self.u_linear), self._casas())} {self.u_linear}"
-        return f"{_valor(un.de_interna(f.valor, 'forca', self.u_forca), 2)} {self.u_forca}"
+        a_mais = 1 if self.resultado.dados.tipo == cv.BARRA else 0                    # as forças de uma barra são pequenas
+        grandeza, unidade, casas = (("momento", self.u_momento, 2) if f.momento else
+                                    ("forca_por_comprimento", self.u_linear, self._casas()) if f.por_metro else ("forca", self.u_forca, 2))
+        return f"{_valor(un.de_interna(f.valor, grandeza, unidade), casas + a_mais)} {unidade}"
 
     def _linhas(self, i: cv.Incidencia, cpi: float) -> list[tuple[str, ...]]:
         d = self.resultado.dados

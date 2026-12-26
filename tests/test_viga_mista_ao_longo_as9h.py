@@ -168,6 +168,63 @@ def test_o_que_nao_cabe_na_mesa_avisa():
     assert {t.apoio.nome: bool(t.linhas) for t in ts if t.ao_longo} == {"V3": False, "V4": True}
 
 
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+def _viga(e, a, b, perfil="W 460 × 52,0"):
+    from estructo.modelo import elementos as el
+    vigas = e.pavimentos[-1].vigas
+    vigas.append(el.Viga(nome=f"V{len(vigas) + 1}", pontos=[a, b], perfil=perfil,
+                         articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": math.dist(a, b), "lado": "fim", "flexao": 0.0}]))
+
+
+def test_laje_de_concreto_no_fim_da_cadeia_de_vigas():
+    """A V6 recebe a V8, que recebe a V9, onde se apoia uma laje de concreto: o peso dela não se separa, e a V6 volta ao perfil sozinho."""
+    from estructo.modelo import elementos as el
+
+    def v6(laje):
+        p, e = _em_areas((-0.2, 6.2, -0.2, 5.2, {}))
+        _viga(e, (6.0, 2.5), (9.0, 2.5))
+        _viga(e, (7.5, 2.5), (7.5, 5.0))
+        if laje:
+            e.pavimentos[-1].lajes.append(el.Laje(nome="L1", contorno=[(7.5, 2.5), (9.0, 2.5), (9.0, 5.0), (7.5, 5.0)], espessura=0.15))
+        return _perfis(p, e)["V6"]
+    assert any("mista" in v.nome for v in v6(False).verificacoes)
+    preso = v6(True)
+    assert "laje de concreto apoiada em" in preso.sem_laje and not any("mista" in v.nome for v in preso.verificacoes)
+
+
+def test_pino_nao_vai_para_a_laje_vizinha_de_outro_tipo():
+    """As áreas se encontram no eixo da V4, na costura da vizinha. Igual, a 28 mm para dentro dela; de MF-50 com 10 cm ou sem pinos, para cá: em t = 5,20 a
+    parte plana acaba a 13,5 mm da borda, e o vinco está em 5.193,3; de 5.193,3 - 27,5 = 5.165,8 vêm 34,2 mm, arredondados para 35."""
+    def v4(**outra):
+        _p, e = _em_areas((-0.2, 12.2, -0.2, 5.0, {}), (-0.2, 12.2, 5.0, 10.2, outra))
+        return next(t for t in mo.trechos(e)[0] if t.apoio.nome == "V4" and t.ao_longo and t.linhas)
+    assert v4().desvios == pytest.approx((0.028,)) and len(v4().chapas) == 2
+    for outra in ({"viga_mista": False}, {"viga_mista": False, "produto": "MF-50", "laje": 0.10}):
+        t = v4(**outra)
+        assert t.desvios[0] < 0 and len(t.chapas) == 1
+
+
+def test_viga_quase_paralela_carrega_mas_nao_trava():
+    """A 18° do eixo da viga (cosseno de 0,32 com a direção de lado), a V8 não segura a mesa: 12 m destravados."""
+    from estructo.aco.materiais import aco
+    p, e = _piso()
+    e.pavimentos[-1].vigas[:] = [v for v in e.pavimentos[-1].vigas if v.nome not in ("V5", "V6", "V7")]
+    _viga(e, (6.0, 5.0), (12.0, 3.0), "W 200 × 15,0")
+    v4 = _perfis(p, e)["V4"]
+    obra = _de(v4, vm.OBRA)
+    solta = ba.flexao_x(secao("W 610 × 101,0"), aco("ASTM A572 Gr. 50"), 12.0, 1.0).rd
+    assert solta < obra.resistente < 1.35 * solta                                        # o Cb da carga no meio do vão vai de 1,14 a 1,32
+
+
+def test_viga_entre_os_dois_sentidos_fica_com_os_pinos_de_quem_a_atravessa():
+    from estructo.modelo import conjuntos_metalicos as cj
+    _p, e = _em_areas((-0.2, 6.0, -0.2, 5.2, {}), (6.0, 12.2, -0.2, 5.2, {"sentido": cj.VERTICAL_DA_VISTA}))
+    ts = [t for t in mo.trechos(e)[0] if t.apoio.nome == "V6"]
+    assert [(t.ao_longo, t.quantos, t.mista) for t in ts] == [(False, 18, True), (True, 0, False)]
+    vao = mo.do_vao(ts, 0.0, 5.0)
+    assert vao.motivo == "" and len(vao.linhas) == 18 and not vao.laje.ao_longo
+
+
 # --- na prancha, no 3D e na tela ------------------------------------------------------------------------------------
 def _doc(p, e, nome):
     from estructo.aplicacoes import metalica_desenho as md
@@ -183,7 +240,7 @@ def test_planta_dos_pinos_com_as_vigas_ao_longo():
     t = _textos(_doc(p, e, "Pinos da laje de steel deck - PN1"))
     assert t.count("1x A CADA 300") == 2 and t.count("(40x)") == 2 and t.count("(18x)") == 5 and "170 pinos" in t
     juntos = " ".join(t)
-    assert "Vigas ao longo das chapas: pinos na onda baixa" in juntos and "28 mm em V3" in juntos and "VERIFICAR" not in juntos
+    assert "Vigas ao longo das chapas: pinos na onda baixa" in juntos and "28 mm para cima em V3" in juntos and "VERIFICAR" not in juntos
 
 
 def test_cortes_c_e_d_com_os_pinos():

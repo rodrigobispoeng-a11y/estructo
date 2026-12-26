@@ -132,8 +132,16 @@ def baixa(produto: pr.Produto) -> float:
 
 def ondas_na_viga(edificio, macro, numero: int, a: fc.Apoio) -> list[Onda]:
     """As ondas em volta da peça `a`, que corre ao longo das chapas da face `numero` da macro."""
-    areas = [(c.id, n, f) for c, v, fs in csd.horizontais(edificio) if v["linha"] == pr.DECK for n, f in enumerate(fs)]
-    return ondas(next(f for i, n, f in areas if (i, n) == (macro.id, numero)), a, [f for *_x, f in areas])
+    areas = [(c.id, v, fs) for c, v, fs in csd.horizontais(edificio) if v["linha"] == pr.DECK]
+    v, face = next((v, fs[numero]) for i, v, fs in areas if i == macro.id)
+    return ondas(face, a, _como_esta(v, areas))
+
+
+def _como_esta(v: dict, areas) -> list:
+    """As faces das áreas com a mesma laje e os mesmos pinos de `v`: só nelas a onda continua a mesma e o pino da viga pode cair (D-3801)."""
+    def chave(q: dict) -> tuple:
+        return (pr.do_painel(q)[0].nome, *(q[k] for k in ("laje", "fck", "viga_mista", "conector_d", "conector_h", "conector_linha_ao_longo", "conector_ao_longo")))
+    return [f for _c, q, fs in areas if chave(q) == chave(v) for f in fs]
 
 
 def ondas(face, a: fc.Apoio, faces) -> list[Onda]:
@@ -221,7 +229,6 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
     if not any(c.parametros.get("viga_mista") for c in edificio.conjuntos_metalicos):
         return saida, avisos
     areas = [x for x in csd.horizontais(edificio) if x[1]["linha"] == pr.DECK]
-    todas = [f for _c, v, fs in areas for f in fs]
     for c, v, faces in areas:
         mista = v["viga_mista"]
         produto, _variante = pr.do_painel(v)
@@ -246,8 +253,8 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                     saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, (s[i] - pontas[i], pontas[i + 1] - s[i]), largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
                                         passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), de_aco))
-            saida += _ao_longo(edificio, c, v, n, face, todas, avisos)
-    saida = _sem_repetir(saida)
+            saida += _ao_longo(edificio, c, v, n, face, _como_esta(v, areas), avisos)
+    saida = _sem_repetir(_sem_os_dois_sentidos(saida))
     avisos += [(t.macro_id, f"{t.macro}: {t.linha} {'pino' if t.linha == 1 else 'pinos'} por nervura não {'cabe' if t.linha == 1 else 'cabem'} na mesa de {t.apoio.nome}")
                for t in saida if t.linhas and not cabe_na_mesa(edificio, t)]
     return saida, list(dict.fromkeys(avisos))
@@ -256,6 +263,19 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
 def cabe_na_mesa(edificio, t: Trecho) -> bool:
     """Os pinos da linha, com o fuste inteiro na mesa da peça."""
     return t.alcance <= meia_mesa(edificio, t.apoio) + 1e-6
+
+
+def _sem_os_dois_sentidos(todos: list[Trecho]) -> list[Trecho]:
+    """A viga que uma área atravessa e outra acompanha: valem os pinos da que a atravessa (D-3801)."""
+    cruzam: dict[tuple, list[Trecho]] = {}
+    for t in todos:
+        if t.linhas and not t.ao_longo:
+            cruzam.setdefault((t.apoio.tipo, t.apoio.id, t.apoio.ocorrencia), []).append(t)
+
+    def cruzada(t: Trecho) -> bool:
+        return any(min(o.x1, t.x1) - max(o.x0, t.x0) > fc.NA_LINHA for o in cruzam.get((t.apoio.tipo, t.apoio.id, t.apoio.ocorrencia), ()))
+    # a laje da que acompanha continua ali, como a de uma área sem pinos
+    return [replace(t, linhas=(), desvios=(), chapas=(), mista=False) if t.ao_longo and cruzada(t) else t for t in todos]
 
 
 def _sem_repetir(todos: list[Trecho]) -> list[Trecho]:
@@ -322,14 +342,15 @@ def da_obra(da_peca: list[Trecho], a: float, b: float) -> tuple:
     return tuple(Obra(max(t.x0, a) - a, min(t.x1, b) - a, t.chapa, t.concreto, OBRA * t.largura) for t in da_peca if t.largura and min(t.x1, b) - max(t.x0, a) > 1e-3)
 
 
-def laje_de_concreto(edificio, t: Trecho) -> bool:
-    """Há laje do lançamento de concreto apoiada na peça: o peso dela na concretagem não se separa."""
+def laje_de_concreto(edificio, elemento, pontos) -> bool:
+    """Há laje do lançamento de concreto apoiada na peça, com o eixo em `pontos`: o peso dela na concretagem não se separa. A barra não é de um
+    pavimento só: contam as lajes de todos."""
     from shapely.geometry import LineString, Polygon
-    pav = next((p for p in edificio.pavimentos if p.id == (t.apoio.pavimento_id or t.pavimento_id)), None)
-    lajes = [x for x in pav.lajes if len(x.contorno) > 2] if pav is not None else []
+    delas = [p for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)] or edificio.pavimentos
+    lajes = [x for p in delas for x in p.lajes if len(x.contorno) > 2]
     if not lajes:
         return False
-    linha = LineString(t.apoio.peca(edificio)[1])
+    linha = LineString([p[:2] for p in pontos])
     return any(Polygon(x.contorno).buffer(NA_LAJE).intersection(linha).length > SEM_LAJE for x in lajes)
 
 

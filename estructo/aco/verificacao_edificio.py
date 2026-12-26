@@ -1158,7 +1158,7 @@ class Verificador:
         s, esf = secao(p.perfil), self._esforcos(k)
         if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return None, "o perfil é dobrado"
-        if mistas.laje_de_concreto(self.edificio, da_peca[0]):
+        if self._sob_concreto(p):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
         if porque := vmi.fora(s, aco, vao.laje):
             return None, porque
@@ -1185,12 +1185,14 @@ class Verificador:
         p, saida = self.pecas[k], []
         self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
         for x, b in zip(p.x[1:], p.barras[1:]):
+            # a que chega quase no sentido da viga carrega, mas não segura a mesa de lado
+            trava = self._juncoes.trava(b.no_i, {p.elemento.id}, self._juncoes.eixos[b.id][1])
             for j in dict.fromkeys(self._peca_da_barra.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
-                saida.append(self._reacao_de_obra(j, x, b.no_i, (*acima, k)))
+                saida.append(self._reacao_de_obra(j, x, b.no_i, (*acima, k), trava))
         self._de_obra[k] = tuple(saida)
         return self._de_obra[k]
 
-    def _reacao_de_obra(self, j: int | None, x: float, no: str, acima: tuple[int, ...]):
+    def _reacao_de_obra(self, j: int | None, x: float, no: str, acima: tuple[int, ...], trava: bool):
         """O que a peça `j` descarrega no nó na concretagem, como viga biapoiada: o peso dela, a laje e as vigas que chegam nela."""
         q = self.pecas[j] if j is not None else None
         nome = q.rotulo if q is not None else "outra peça"
@@ -1202,9 +1204,9 @@ class Verificador:
             raise _NaoSeSepara(f"{nome} chega no vão sem estar articulada nas duas pontas, e a parte dela na concretagem não se separa")
         da_peca = self._sob_laje.get((q.elemento.id, q.barras[0].origem[0].ocorrencia), [])
         laje = ()
+        if self._sob_concreto(q):
+            raise _NaoSeSepara(f"há laje de concreto apoiada em {nome}, que chega no vão, e o peso dela na concretagem não se separa")
         if da_peca:
-            if mistas.laje_de_concreto(self.edificio, da_peca[0]):
-                raise _NaoSeSepara(f"há laje de concreto apoiada em {nome}, que chega no vão, e o peso dela na concretagem não se separa")
             onde = [self._no_eixo(q, da_peca[0], n) for n in (q.barras[0].no_i, q.barras[-1].no_j)]
             laje = mistas.da_obra(da_peca, min(onde), max(onde))
             laje = _ao_contrario(laje, q.L) if onde[0] > onde[1] else laje
@@ -1213,7 +1215,10 @@ class Verificador:
             meio = (c.x0 + c.x1) / 2 / q.L
             parte = (c.x1 - c.x0) * (1 - meio if pontas[0] == raiz else meio)
             soma = [a + parte * v for a, v in zip(soma, (c.aco, c.concreto, c.sobrecarga))]
-        return vmi.Chegada.em(x, *soma)
+        return vmi.Chegada.em(x, *soma, trava)
+
+    def _sob_concreto(self, p: _Peca) -> bool:
+        return mistas.laje_de_concreto(self.edificio, p.elemento, [self._juncoes.xyz[n] for n in (p.barras[0].no_i, p.barras[-1].no_j)])
 
     def _no_eixo(self, p: _Peca, t, no: str) -> float:
         """A abscissa do nó no eixo do elemento, pelo trecho reto sob a laje."""
@@ -1233,7 +1238,7 @@ class Verificador:
         obra = [*vao.obra, vmi.Obra(0.0, p.L, PESO_DO_ACO * s.area, 0.0, 0.0)]
         ao_longo = vao.laje.ao_longo
         # a chapa ao longo da viga não a prende de lado como a que a atravessa: só as vigas que chegam (D-3802)
-        travas = [(q.x0 + q.x1) / 2 for q in vao.obra if isinstance(q, vmi.Chegada)] if ao_longo else None
+        travas = [(q.x0 + q.x1) / 2 for q in vao.obra if isinstance(q, vmi.Chegada) and q.trava] if ao_longo else None
         w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), {})
         blocos = dict(zip(self.resultados, self._estacoes[k][2]))
         raras = []

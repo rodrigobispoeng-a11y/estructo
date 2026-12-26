@@ -36,6 +36,7 @@ NOTAS = ("Pinos com cabeça de aço com ruptura de 415 MPa ou mais, soldados por
          "Vigas calculadas sem escoramento durante a concretagem.",
          "Armadura de costura (CA-50) em cima da fôrma, atravessando a viga, com a área do relatório Perfis de aço.",
          "Com a borda da laje a menos de 30 cm, armadura em laço em volta dos pinos, com a área do mesmo relatório.")
+NA_ONDA = "Nas vigas ao longo das chapas, a posição do pino na onda muda de viga para viga: ver a planta dos pinos."
 
 
 def _perfil(edificio, t) -> str:
@@ -52,7 +53,7 @@ def documento(edificio, tabela):
     tipos = [k for k, _n in Counter((t.igual, perfis[t.apoio.id]) for t in trechos).most_common()]
     y, direita = 0.0, 0.0
     for n, chave in enumerate(tipos, 1):
-        t = next(t for t in trechos if (t.igual, perfis[t.apoio.id]) == chave)
+        t = min((t for t in trechos if (t.igual, perfis[t.apoio.id]) == chave), key=lambda t: t.ao_longo and any(t.bordas))
         fundo = _detalhe(f, t, pf.perfil(chave[1]), n, y)
         direita = max(direita, f.caixa()[2])
         y = fundo - 22.0 * f.mm
@@ -69,7 +70,7 @@ def documento(edificio, tabela):
                     f"TOTAL {total} PINOS, {sum(t.quantos * mistas.massa_do_pino(t.d, t.hcs) for t in trechos):.1f} kg".replace(".", ","))
     yq -= 8.0 * f.mm
     f.texto(N_QUADRO, "NOTAS", (x, yq), altura_mm=SUBTITULO_MM, alinhar="esquerda")
-    linhas = [("    " if j else f"{k}. ") + q for k, nota in enumerate(NOTAS, 1) for j, q in enumerate(sd.quebrar(nota, 74))]
+    linhas = [("    " if j else f"{k}. ") + q for k, nota in enumerate((*NOTAS, *([NA_ONDA] if any(t.ao_longo for t in trechos) else [])), 1) for j, q in enumerate(sd.quebrar(nota, 74))]
     for k, q in enumerate(linhas):
         f.texto(N_QUADRO, q, (x, yq - (5.0 + 3.8 * k) * f.mm), alinhar="esquerda")
     return _documento(f, NOME, LIGACOES, 998)

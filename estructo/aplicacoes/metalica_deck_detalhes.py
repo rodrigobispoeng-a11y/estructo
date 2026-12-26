@@ -228,9 +228,10 @@ class _Corte:
         from estructo.modelo import cargas_steel_deck as csd
         return next(fs[t.face] for c, _v, fs in csd.horizontais(self.o.edificio) if c.id == t.macro_id)
 
-    def forma(self, a: float, meia: float = 0.0, ate: float = 1e9) -> None:
-        """A chamada da fôrma, por baixo dela. `meia`: a meia largura do apoio, que o texto não pode cruzar; `ate`: onde ele acaba, em mm de papel."""
-        _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, 0.0), (min(a / ESCALA - (18.0 if meia > 80 else 10.0), ate - 38.0), -5.5), 1.0)
+    def forma(self, a: float, meia: float = 0.0, ate: float = 1e9, y: float = 0.0) -> None:
+        """A chamada da fôrma, por baixo dela. `meia`: a meia largura do apoio, que o texto não pode cruzar; `ate`: onde ele acaba, em mm de papel;
+        `y`: a altura da chapa ali."""
+        _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, y), (min(a / ESCALA - (18.0 if meia > 80 else 10.0), ate - 38.0), -5.5), 1.0)
 
     def contencao(self, x: float, direita: float, tampa: bool, na_viga: bool, peca=None) -> None:
         """A contenção do concreto na borda em `x`, a cinta e as chamadas, à direita."""
@@ -276,7 +277,7 @@ def cortes(o, todas):
 
 def _do_tipo(f: _Folha, o, xs, y: float) -> float:
     """Os cortes do tipo, três por fila; cada um sai da primeira área que o tem. Devolve o fundo."""
-    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(xs), _emenda(o, xs)) if c]
+    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
     fundo, x0 = y, 0.0
     for k, (titulo, x, fazer, esquerda) in enumerate(largos):
         if k and k % 3 == 0:
@@ -378,26 +379,29 @@ def _ao_lado(o, xs):
         c.tela([(esq + 15, -25.0)], esq + 40)
         c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, presa, v[0] if v else None)
         c.altura(esq)
-        c.forma(esq + 60, ate=(-v[1] - meia) / ESCALA - 1.0 if v else 1e9)
+        c.forma(esq + 60, ate=(-v[1] - meia) / ESCALA - 5.0 if v else 1e9, y=c.hf)
     return "CORTE C - BORDA AO LONGO DAS CHAPAS", x, fazer, -esq
 
 
-def _paralela(xs):
-    achadas = [(x, a) for x in xs for a in x.apoios if a.paralela]
+def _paralela(o, xs):
+    def dos_lados(viga, chapas) -> list[float]:
+        """A laje de cada lado da viga; na borda comum a duas áreas, ela segue na vizinha, se for igual."""
+        return [min(MEIO, d * 1000) for d in (viga.s - min(c.de for c in chapas), max(c.ate for c in chapas) - viga.s)]
+    achadas = []
+    for x in xs:
+        for barra in (a for a in x.apoios if a.paralela):
+            viga = next(a for a in x.face.paralelas if a.nome == barra.nome)
+            chapas = mistas.ondas_na_viga(o.edificio, x.macro, x.numero, viga)
+            if min(dos_lados(viga, chapas)) > ABA:                            # com laje de outro tipo de um lado, este corte não a mostraria
+                achadas.append((x, barra, viga, chapas))
     if not achadas:
         return None
-
-    def dos_lados(x, a) -> list[float]:
-        """A laje de cada lado da viga; na borda comum a duas áreas, ela segue na vizinha."""
-        return [MEIO if d < 0.05 else min(MEIO, d * 1000) for d in (a.s, x.face.regiao.bounds[2] - a.s)]
-    x, barra = max(achadas, key=lambda v: min(dos_lados(*v)))
-    viga = next(a for a in x.face.paralelas if a.nome == barra.nome)
+    x, barra, viga, chapas = max(achadas, key=lambda v: min(dos_lados(*v[2:])))
 
     def fazer(c: _Corte) -> None:
         f, peca = c.f, viga.peca(c.o.edificio)[0]
-        esq, direita = dos_lados(x, barra)
+        esq, direita = dos_lados(viga, chapas)
         _viga(f, peca, viga.nome, 0.0)
-        chapas = mistas.ondas_na_viga(c.o.edificio, x.macro, x.numero, viga)
         for linha in ondas_no_corte(c.produto, chapas, viga.s, -esq, direita):
             f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in linha])
         fixar = _na_onda(c, x, peca, chapas, viga.s, c.pinos(viga.id))

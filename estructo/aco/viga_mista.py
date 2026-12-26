@@ -88,11 +88,12 @@ class Obra:
 
 @dataclass(frozen=True)
 class Chegada(Obra):
-    """A reação de uma viga que chega em x0, em kN nominais, espalhada em 1 mm."""
+    """A reação de uma viga que chega em x0, em kN nominais, espalhada em 1 mm. `trava`: ela prende a mesa de lado."""
+    trava: bool = True
 
     @classmethod
-    def em(cls, x: float, aco: float, concreto: float, sobrecarga: float) -> Chegada:
-        return cls(x - 0.0005, x + 0.0005, 1000 * aco, 1000 * concreto, 1000 * sobrecarga)
+    def em(cls, x: float, aco: float, concreto: float, sobrecarga: float, trava: bool = True) -> Chegada:
+        return cls(x - 0.0005, x + 0.0005, 1000 * aco, 1000 * concreto, 1000 * sobrecarga, trava)
 
 
 @dataclass(frozen=True)

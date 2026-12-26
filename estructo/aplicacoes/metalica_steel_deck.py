@@ -339,7 +339,7 @@ def pinos(o, x: al.DaArea, nome: str, tabela, ordem: int):
     vizinhas = dict.fromkeys(a.nome for a in [*x.face.donos, *x.face.paralelas] if any(a.id == k.id for k in irmaos) and all(a.id != t.apoio.id for t in deles))
     notas = (*([("Pinos de uma nervura a 4 diâmetros um do outro, em volta do eixo da viga." if de_traves[0].linha > 1 else "Pino no centro da nervura e no eixo da viga."),
                 "Onde a nervura tem vinco no centro, soldar ao lado dele, o mais perto possível do eixo da viga."] if de_traves else []),
-             *([f"Vigas ao longo das chapas: pinos na onda baixa, ao lado da costura ou do vinco, a {'; '.join(_desvios(longos))} do eixo da viga."] if longos else []),
+             *([f"Vigas ao longo das chapas: pinos na onda baixa, ao lado da costura ou do vinco. Do eixo da viga, nesta folha: {'; '.join(_desvios(longos, b.q))}."] if longos else []),
              *([f"Pinos de {', '.join(vizinhas)}: na planta da laje vizinha."] if vizinhas else []), *([GIRADA.format(_dec(b.giro, 1))] if b.giro else []),
              *pinos_a_verificar(o, x, deles))
     for k, texto in enumerate(q for nota in notas for q in sd.quebrar(nota, 46)):
@@ -347,12 +347,16 @@ def pinos(o, x: al.DaArea, nome: str, tabela, ordem: int):
     return _documento(f, nome, MONTAGEM, ordem)
 
 
-def _desvios(trechos) -> list[str]:
-    """«28 mm em V3 e V4», por distância do eixo da viga."""
+def _desvios(trechos, q) -> list[str]:
+    """«28 mm para cima em V3, V4», do eixo da viga ao pino, na folha."""
+    dx, dy = np.subtract(q(1.0, 0.0), q(0.0, 0.0))
+    lados = ("para a direita", "para a esquerda") if abs(dx) > abs(dy) else ("para cima", "para baixo")
+    if (dx if abs(dx) > abs(dy) else dy) < 0:
+        lados = lados[::-1]
     por: dict[str, dict] = {}
     for t in trechos:
-        por.setdefault(" e ".join(dict.fromkeys(_mm(abs(u) * 1000) for u in t.desvios)), {})[t.apoio.nome] = None
-    return [f"{mm} mm em {', '.join(nomes)}" for mm, nomes in por.items()]
+        por.setdefault(" e ".join(f"{_mm(abs(u) * 1000)} mm {lados[u < 0]}" if abs(u) > 5e-4 else "no eixo" for u in t.desvios), {})[t.apoio.nome] = None
+    return [f"{onde} em {', '.join(nomes)}" for onde, nomes in por.items()]
 
 
 def _da_planta(x: al.DaArea, itens, chapas, marcas: dict, pinos: int) -> list:

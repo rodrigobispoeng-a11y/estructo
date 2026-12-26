@@ -288,7 +288,7 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     feito = _gerar(c.edificio, meu)
     valores = _resolvidos(aqui, feito) if feito is not None else dict(aqui)
     if "perna" in valores and not valores["perna"]:
-        valores["perna"] = _perna(c.edificio, meu)
+        valores["perna"] = _perna(c.edificio, meu) or la["perna"]       # sem solda aqui, a perna fica como está lá
     diferem = [p for p in ps if _difere(p, valores[p.chave], la[p.chave])]
     # o que o componente não diz, como o embutimento, tem o mesmo padrão nas duas leituras
     if base is None:
@@ -380,7 +380,8 @@ def _diferenca(edificio, alvo, lido, solda: bool = False) -> str | None:
             return "os parafusos dele ficaram noutra posição"
         if (q.diametro, q.classe) != (r.diametro, r.classe):
             return "o parafuso dele é outro"
-    if solda and abs(float(x.parametros.get("perna") or 0.0) - float(alvo.parametros["perna"])) > TOL_ESPESSURA:
+    # a perna lida é a menor das soldas: com outra maior, alguma não mudou
+    if solda and (any("ficou a menor" in n for n in lido.feito.notas) or abs(float(x.parametros.get("perna") or 0.0) - float(alvo.parametros["perna"])) > TOL_ESPESSURA):
         return "a solda dele não mudou como aqui"
     return None
 

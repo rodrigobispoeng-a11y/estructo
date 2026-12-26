@@ -450,3 +450,29 @@ def test_perna_que_o_componente_ignora_volta(g):
     novo, y = com(novo, y, perna=9.0)
     _dados, feito = enviar(novo, Tekla(g.e, x, surdo=("w2_size2",)))
     assert "componentes" not in feito and "a solda dele não mudou como aqui" in feito["avisos"][0] and "voltou ao que era" in feito["avisos"][0]
+
+
+def test_perna_menor_que_so_uma_solda_recebe_volta(g):
+    """A perna que se lê é a menor das soldas: a que ficou maior também conta."""
+    class ComUmaParada(Tekla):
+        def ler(self):
+            lido = super().ler()
+            if self.chamadas and self.ligacao().parametros["perna"] == 6.0:
+                s = next(q for q in lido["soldas"] if q.get("componente"))
+                lido["soldas"].append({**copy.deepcopy(s), "guid": "PARADA", "perna": 9.0})
+            return lido
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=9.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=6.0)
+    _dados, feito = enviar(novo, ComUmaParada(g.e, x))
+    assert "componentes" not in feito and "a solda dele não mudou como aqui" in feito["avisos"][0]
+
+
+def test_perna_automatica_sem_a_solda_fica_como_esta_la(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=None)
+    cmd.aplicar(novo, cmd.apagar(novo, [q.id for q in novo.soldas_metalicas if q.id in y.criadas.values()]))
+    t = Tekla(g.e, x)
+    enviar(novo, t)
+    assert not t.chamadas

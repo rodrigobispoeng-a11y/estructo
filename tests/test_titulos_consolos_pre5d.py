@@ -178,6 +178,27 @@ def test_desvia_da_secao_levada_pelo_grip(qtbot, folha):
     _conferir(_planta(qtbot, e, 50, folha), piso)
 
 
+def test_desvia_do_titulo_do_furo_de_viga(qtbot):
+    _p, e = edificio_de_nove_pilares()
+    piso = e.pavimentos[1]
+    piso.furos_viga.append(el.FuroViga(viga_id=piso.vigas[0].id, posicao=0.9))
+    outros = _conferir(_planta(qtbot, e, 50, False), piso)
+    assert any(t == "Furo" for t, _r in outros)
+
+
+def test_a_barra_da_secao_do_pilar_tambem_conta(qtbot):
+    # em 1:100 a barra de «40/40» desce abaixo da caixa das letras; a caixa inteira do texto a cobre
+    from estructo_ui.desenho2d.texto_romans import TextoCad
+    _p, e = edificio_de_nove_pilares()
+    piso = e.pavimentos[1]
+    v = _planta(qtbot, e, 100, True)
+    nomes = [_letras(i) for c in piso.consolos for i in v.itens_desenho[c.id] if isinstance(i, TextoCad)]
+    for i in v.cena.items():
+        if isinstance(i, TextoCad) and i.isVisible() and i.text() == "40/40":
+            tinta = i.mapToScene(i.shape()).boundingRect()
+            assert not any(n.boundingRect().intersects(tinta) for n in nomes)
+
+
 def test_nome_e_chamada_no_dxf(qtbot):
     from estructo_ui.planta.exportar_dxf import tracos_da_planta
     _p, e = edificio_de_nove_pilares()

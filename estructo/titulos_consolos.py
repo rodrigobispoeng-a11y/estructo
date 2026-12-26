@@ -17,6 +17,7 @@ from estructo import planta as pl
 FOLGA_LADO_MM = 2.0       # entre o título do consolo e o que está ao lado: não se lê como continuação dele
 FOLGA_MM = 1.0            # e o que está em cima e embaixo
 DIAMETRO_DESNIVEL_MM = 9.0             # o círculo do desnível depois da seção, com a folga
+BARRA_MM = 1.0            # quanto a barra da seção do pilar passa embaixo das letras
 ALCANCE_MM = 40           # até onde ele escorrega, de milímetro em milímetro
 FOLGA_PONTA_MM = 1.0      # entre a ponta do consolo e o título
 AFASTADO_MM = 2.0         # do contorno ao nome: daí em diante, com linha de chamada
@@ -108,7 +109,11 @@ def obstaculos(figuras, denominador: float, com_texto=lambda tipo, parte: True) 
             continue
         if f.tipo == "Laje" and f.sem_contorno:
             continue
-        caixa = pl._caixa_titulo_pilar(f, f.posicao_rotulo, k) if f.tipo == "Pilar" else pl.caixa_titulo_laje(f, f.posicao_rotulo, k)
+        if f.tipo == "Pilar":                                    # a barra de «40/40» desce abaixo das letras
+            x0, y0, x1, y1 = pl._caixa_titulo_pilar(f, f.posicao_rotulo, k)
+            caixa = x0, y0 - BARRA_MM * k, x1, y1
+        else:
+            caixa = pl.caixa_titulo_laje(f, f.posicao_rotulo, k)
         saida.append(caixa)
         if f.deslocamento_dimensao is not None:                  # a seção levada pelo grip: a caixa toda, no lugar novo
             dx, dy = pl.deslocamento_na_escala(f.deslocamento_dimensao, denominador)

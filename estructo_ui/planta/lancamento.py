@@ -443,6 +443,10 @@ class LancamentoDesenhosMixin:
         ocupados = tc.obstaculos(self.figuras, self.escala_vista,
                                  lambda tipo, parte: self.visivel_no_modelo(tipo) and self.parte_visivel(tipo, parte))
         ocupados += getattr(self, "_secoes_postas", [])         # na folha, a seção da viga levada para o outro lado
+        for itens in self.itens_desenho.values():
+            if itens[0].data(1) == "furo_viga":                 # «Furo», a seção e a altura, já desenhados
+                for r in (t.mapRectToScene(t.boundingRect()) for t in itens[1:]):
+                    ocupados.append((r.left(), r.top(), r.right(), r.bottom()))
         for titulo, itens, canto in zip(titulos, partes, tc.colocar(titulos, ocupados, k)):
             itens[1].setPos(*canto)
             if (chamada := tc.chamada(titulo, canto, k)) is not None:

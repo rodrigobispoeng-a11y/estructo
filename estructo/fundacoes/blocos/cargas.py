@@ -145,7 +145,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
     """Todas as combinações dos casos, com as parcelas. Devolve (combinações, avisos).
 
     `variaveis_sempre` (VI.11c, D-2236, como o TQS): com uma ação variável principal, as outras entram sempre com ψ0
-    (o TQS não gera, por exemplo, PP + PERM + VENT sem a acidental); sem ação variável fica a só de permanentes. Com
+    (o TQS não gera, por exemplo, PP + PERM + VENT sem a acidental); sem ação variável fica a só de permanentes, e com
+    mais de uma ação variável vertical, também a das permanentes só com a primeira (D-3783). Com
     False, também as combinações com as variáveis secundárias favoráveis fora, uma parte delas ou todas (NBR 8681:2003,
     5.1.3.1)."""
     if len({c.nome for c in casos}) != len(casos):
@@ -225,6 +226,12 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
             for gg in ((coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,)) if elu else (1.0,):
                 fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                 specs.append((finalidade, fat, gg, False, elu and gg != coef.gama_g))
+            if variaveis_sempre and elu and len(verticais) > 1:
+                for gg in (coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,):
+                    fat = [(c.nome, coef.gama_g if c.tipo == MISTO else gg) for c in perm]
+                    # D-3783: com casos variáveis próprios, o TQS mantém a «PERMACID» (PP + PERM + ACID), só com a primeira
+                    # ação variável (a padrão); sem ela, o caso próprio favorável ficava em todas as combinações
+                    specs.append((finalidade, fat + fatores_da(verticais[0], coef.gama_q), gg, False, gg != coef.gama_g))
         specs += parciais                 # no fim da finalidade, para não renumerar as demais
 
     saida: list[Combinacao] = []

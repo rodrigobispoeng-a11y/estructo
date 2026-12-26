@@ -153,6 +153,37 @@ def colocar(d: dict, nome: str) -> tuple[list, list, set]:
     return [replace(b, elemento=nome) for b in barras], concreto(d), contatos
 
 
+def levar_as_pecas(documentos) -> None:
+    """D-3882: cada desenho de peça guarda as barras da capa que passam por cima dela, nos eixos da peça, para os ganchos dos estribos as
+    evitarem. O desenho de várias peças iguais guarda as de todas."""
+    capas = {}
+    for doc in documentos:
+        ap = doc.aplicacao or {}
+        if ap.get("tipo") == "viga_capa" and ap.get("modelo_3d"):
+            d = ap["modelo_3d"]
+            barras = colocar(d, "capa")[0]
+            capas |= {(d["viga"], d["pavimento"], p["ordem"]): (p, barras) for p in d["pecas"]}
+    for doc in documentos:
+        ap = doc.aplicacao or {}
+        if ap.get("tipo") != "viga_peca" or not ap.get("modelo_3d"):
+            continue
+        guardadas: dict[tuple, None] = {}
+        for elemento in ap.get("elementos") or ():
+            p, barras = capas.get(tuple(elemento), ({}, ()))
+            for b in barras:
+                pontos = tuple((round(x - p["x"], 5), round(y, 5), round(z, 5)) for x, y, z in b.pontos)
+                if min(q[0] for q in pontos) < p["comprimento"] and max(q[0] for q in pontos) > 0.0:
+                    guardadas[b.bitola, b.aco, pontos] = None
+        if guardadas:
+            ap["modelo_3d"]["da_capa"] = [[phi, aco, [list(q) for q in pontos]] for phi, aco, pontos in guardadas]
+
+
+def sobre_a_peca(d: dict) -> list[b3.Barra3D]:
+    """As barras da capa guardadas em `modelo_3d` da peça."""
+    return [b3.Barra3D(f"capa:{k}", tuple(tuple(q) for q in pontos), bitola=phi, aco=aco, elemento="capa")
+            for k, (phi, aco, pontos) in enumerate(d.get("da_capa") or ())]
+
+
 def concreto(d: dict) -> list[hp.Prisma]:
     """As peças, a capa e o trecho de cada apoio, onde os ganchos descem."""
     saida = []

@@ -21,6 +21,7 @@ from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico, validar_conjun
 from estructo.modelo.pecas_detalhadas import DetalhamentoMetalico, validar_detalhamentos
 from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos, SoldaMetalica
 from estructo.modelo.ligacoes_modelo import LigacaoMetalica, validar_ligacoes
+from estructo.modelo.casos_ignorados import CasoIgnorado, validar_casos_ignorados
 from estructo.modelo.ligacoes_projeto import LigacaoDeProjeto, validar_ligacoes_de_projeto
 from estructo.modelo.marcas_fixas import NumeracaoMetalica, validar_numeracao
 from estructo.modelo.pecas_soldadas import validar_todos as validar_pecas_soldadas
@@ -376,6 +377,7 @@ class Edificio:
     ligacoes_projeto: list[LigacaoDeProjeto] = field(default_factory=list)          # MET.29: as ligações dimensionadas, por grupo de nós
     numeracao_metalica: list[NumeracaoMetalica] = field(default_factory=list)       # AS.2: as marcas guardadas das peças de aço (zero ou uma)
     detalhamentos_metalicos: list[DetalhamentoMetalico] = field(default_factory=list)   # MET.22d: peças já detalhadas, lidas de um IFC
+    casos_ignorados: list[CasoIgnorado] = field(default_factory=list)               # AS.1: casos aceitos na conferência do modelo de aço
     vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
     vistas_desenho: list[VistaDesenho] = field(default_factory=list)       # MET.22g: vistas criadas para a prancha (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
@@ -853,7 +855,7 @@ class Projeto:
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
                                       *e.nos_metalicos, *e.conjuntos_metalicos, *e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas, *e.ligacoes_metalicas, *e.ligacoes_projeto,
-                                      *e.numeracao_metalica,
+                                      *e.numeracao_metalica, *e.casos_ignorados,
                                       *e.detalhamentos_metalicos, *e.vistas_trabalho, *e.vistas_desenho, *e.grupos_3d) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
@@ -1455,6 +1457,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
         p.extend(Problema(ERRO, f"{base}.ligacoes_projeto", f"{e.nome}: {m}") for m in validar_ligacoes_de_projeto(e.ligacoes_projeto))      # MET.29
         p.extend(Problema(ERRO, f"{base}.numeracao_metalica", f"{e.nome}: {m}") for m in validar_numeracao(e.numeracao_metalica))      # AS.2
         p.extend(Problema(ERRO, f"{base}.detalhamentos_metalicos", f"{e.nome}: {m}") for m in validar_detalhamentos(e.detalhamentos_metalicos))
+        p.extend(Problema(ERRO, f"{base}.casos_ignorados", f"{e.nome}: {m}") for m in validar_casos_ignorados(e.casos_ignorados))      # AS.1
         p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
         p.extend(Problema(ERRO, f"{base}.vistas_desenho", f"{e.nome}: {m}") for m in validar_vistas_de_desenho(e.vistas_desenho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}

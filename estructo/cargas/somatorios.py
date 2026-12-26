@@ -37,7 +37,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.cargas import guarda_corpos
+from estructo.cargas import escadas_helicoidais, guarda_corpos
 from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
@@ -303,6 +303,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _coberturas(edificio, pav, s)
     _reservatorios(edificio, pav, s)
     _piscinas(projeto, edificio, pav, s)
+    _helicoidais(edificio, pavimento_id, ocorrencia, s)
     _marcar_casos(edificio, s)
     return s
 
@@ -335,6 +336,18 @@ def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
                 s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[k]), pis.id, pis.nome,
                                           f"piscina elevada: reações das cascas ({texto})", total, 1.0, total,
                                           "piscina"))
+
+
+def _helicoidais(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:
+    """AS.10d (D-3719): o que o pé e a chegada da escada helicoidal de aço põem nesta planta."""
+    if not escadas_helicoidais.macros(edificio):
+        return
+    f = escadas_helicoidais.forcas(edificio)
+    lista = list(f.por_planta.get((pavimento_id, ocorrencia), ()))
+    if ocorrencia == 1:
+        lista += [c for b in edificio.barras_metalicas if b.id in f.nas_barras and pavimento_da_barra(edificio, b) == pavimento_id for c in f.nas_barras[b.id]]
+    for c, natureza, q in escadas_helicoidais.totais(lista):
+        s.parcelas.append(Parcela(nome_do_caso(edificio, "", natureza), c.id, c.nome, f"escada helicoidal: {c.descricao}", q, 1.0, q, "escada helicoidal"))
 
 
 def _caso(edificio, carga) -> str:

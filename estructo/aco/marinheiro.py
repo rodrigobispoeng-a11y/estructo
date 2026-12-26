@@ -62,6 +62,7 @@ class Modelo:
     presos: dict = field(default_factory=dict)               # nó → (índice da fixação, lado)
     giram: set = field(default_factory=set)                  # dos presos, os que um parafuso só segura: livres em volta dele
     de_lado: set = field(default_factory=set)                # os que só não andam na horizontal
+    rotulas: set = field(default_factory=set)                # os que giram em todas as direções
     peso: dict = field(default_factory=dict)                 # nó → kN
 
     def no(self, x: float, y: float, z: float) -> int:
@@ -175,7 +176,8 @@ def casos(s: mm.Marinheiro, v: dict, m: Modelo) -> list[tuple[str, float | None,
 def resolver(m: Modelo, cargas: list[dict[int, tuple]]) -> tuple[np.ndarray, dict[int, np.ndarray]]:
     """De cada caso, só com cargas nos nós: (caso × elemento × 12 forças nas pontas, eixos locais; {nó preso: caso × 6, o que o apoio faz na
     escada, nos eixos do modelo})."""
-    presos = {n: (True, True, *(False,) * 4) if n in m.de_lado else (True, True, True, n not in m.giram, True, True) for n in m.presos}
+    presos = {n: (True, True, *(False,) * 4) if n in m.de_lado else (True,) * 3 + (False,) * 3 if n in m.rotulas else
+              (True, True, True, n not in m.giram, True, True) for n in m.presos}
     u = np.array(nu.deslocamentos_varios([nu.Problema(m.nos, m.elementos, presos, q) for q in cargas])).reshape(len(cargas), -1, 6)
     k, giro = [], []
     for el in m.elementos:

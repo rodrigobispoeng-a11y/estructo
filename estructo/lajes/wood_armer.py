@@ -64,6 +64,11 @@ class TorcaoDaGrelha:
 
     def nas_pontas(self, barra_id: str, combinacao) -> tuple[float, float]:
         """(|Mxy| na ponta i, na ponta j) da barra na `combinacao` (kN·m da barra)."""
+        i, j = self.com_sinal(barra_id, combinacao)
+        return abs(i), abs(j)
+
+    def com_sinal(self, barra_id: str, combinacao) -> tuple[float, float]:
+        """O Mxy das duas pontas, que soma entre casos."""
         dados = self._barras.get(barra_id)
         if dados is None:
             return 0.0, 0.0
@@ -71,7 +76,7 @@ class TorcaoDaGrelha:
         outra = "y" if d == "x" else "x"
         ti, tj = ([sum(f * self._torcao(p, caso) for caso, f in combinacao.parcelas)
                    for p in self._perpendiculares(barra_id, no, d, outra)] for no in (no_i, no_j))
-        return abs(media_no_no(ti, tj)), abs(media_no_no(tj, ti))
+        return media_no_no(ti, tj), media_no_no(tj, ti)
 
     def _perpendiculares(self, barra_id: str, no: str, d: str, outra: str) -> list[str]:
         """As barras da direção `outra` no nó `no` da barra. Sem elas, seguindo pela mesma linha, as do primeiro nó que as

@@ -228,4 +228,4 @@ def test_o_processamento_avisa_quem_nao_recebe():
     assert d.elemento_id == a.id and "40,0 kN não entra na planta de cargas." in d.mensagem and d.codigo in central.DO_GLOBAL
     e, _a, (d,) = avisos(40.0, de_concreto)
     assert f"na flecha e na fissuração das vigas de concreto ({e.pavimentos[-1].vigas[2].nome}) nem na planta de cargas" in d.mensagem
-    assert "nos tubulões (TB1), na interação solo-estrutura (recalques, estacas e sapatas em malha) nem na planta de cargas" in avisos(40.0, com_tubulao)[2][0].mensagem
+    assert "40,0 kN não entra na planta de cargas." in avisos(40.0, com_tubulao)[2][0].mensagem      # AS.9i5: o tubulão recebe

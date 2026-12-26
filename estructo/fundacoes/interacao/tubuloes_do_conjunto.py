@@ -122,8 +122,9 @@ def _numero_natural(nome: str) -> tuple:
 def elementos(edificio, modelo, tubuloes, dados, com_vento, fatores) -> list[ElementoTubulao]:
     """`tubuloes`: [(pavimento, tubulão)] com molas no pórtico. `dados`: {id: `DadosTubulao`}. `com_vento(combinação)`. `fatores`: {modelo: fator do CRV}."""
     from estructo.fundacoes.blocos import cargas as cb
-    combinacoes = [c for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
-    if not tubuloes or not combinacoes:
+    suas = {t.id: {c.nome: c for c in modelo.combinacoes_de(t.id) if c.finalidade == cb.CARACTERISTICA} for _pav, t in tubuloes}
+    combinacoes = list({nome: c for por_nome in suas.values() for nome, c in por_nome.items()}.values())
+    if not combinacoes:
         return []
     ds = [dados[t.id] for _pav, t in tubuloes]
     casos: dict[str, list[CasoDaBase]] = {t.id: [] for _pav, t in tubuloes}
@@ -134,6 +135,8 @@ def elementos(edificio, modelo, tubuloes, dados, com_vento, fatores) -> list[Ele
         for c, linha, ws in zip(combinacoes, fundos, recalques):
             vento = com_vento(c)
             for (_pav, t), d, (n, mx, my), w in zip(tubuloes, ds, linha, ws):
+                if c.nome not in suas[t.id]:
+                    continue
                 casos[t.id].append(CasoDaBase(c.nome, m, vento, n, mx, my, bases.verificar(d.base, d.solo, n, mx, my, float(w), modelo.recalque_limite,
                                                                                          vento=vento)))
     nomes, saida = {p.id: p.nome for p in pilares_da_fundacao(edificio)}, []
@@ -161,10 +164,17 @@ def na_bacia(edificio, modelo, tubuloes) -> list:
 
 def com_as_vizinhas(modelo) -> tuple[ElementoTubulao, ...]:
     """Os tubulões do `modelo` com o recalque da bacia do edifício, que soma o que estacas, sapatas e radiers causam na base deles."""
+    from estructo.analitico.carga_concentrada_piso import sem_a_posicao
     from estructo.fundacoes.interacao import bacia
     w = bacia.recalques_das_bases(modelo)
-    return tuple(replace(e, casos=tuple(replace(c, verificacao=replace(c.verificacao, recalque=w[e.id, c.combinacao, c.modelo])) for c in e.casos))
-                 for e in modelo.tubuloes)
+
+    def casos(e):
+        so_tubuloes = {(c.combinacao, c.modelo): c.verificacao.recalque for c in e.casos}
+        for c in e.casos:
+            onde, sem = (e.id, c.combinacao, c.modelo), (sem_a_posicao(c.combinacao), c.modelo)
+            r = w[onde] if onde in w else w[(e.id, *sem)] + c.verificacao.recalque - so_tubuloes[sem]      # a posição que não está na bacia
+            yield replace(c, verificacao=replace(c.verificacao, recalque=r))
+    return tuple(replace(e, casos=tuple(casos(e))) for e in modelo.tubuloes)
 
 
 __all__ = ["CasoDaBase", "ElementoTubulao", "com_as_vizinhas", "elementos", "na_bacia"]

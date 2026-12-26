@@ -123,15 +123,17 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   prancha (D-3679 a D-3682). Pronto com ok visual
 - [x] AS.9h Viga mista ao longo das nervuras do steel deck: pinos na onda baixa, carga das vigas que chegam na concretagem, planta dos pinos e cortes C e D
   (D-3800 a D-3803). Pronto com ok visual
-- [ ] AS.9l1 Viga mista: contraflecha (também nas outras vigas de aço), sugerida pelo programa, e viga escorada até a cura (D-4120 e D-4121)
+- [x] AS.9l1 Viga mista: contraflecha (também nas outras vigas de aço), sugerida pelo programa, e viga escorada até a cura (D-4120 e D-4121)
 - [x] AS.9l2 Vibração do piso de steel deck com o caminhar de pessoas (NBR 8800:2024, Anexo I, D-4124)
 - [x] AS.9l3 Viga mista contínua ou de ponta rígida: a laje no momento positivo e o perfil sozinho no apoio (NBR 8800:2024, L.1.1.2 d; D-4126 a D-4128)
 - [ ] AS.9l5 Viga mista contínua: barras da laje sobre os apoios na prancha e, nos perfis de mesa larga, na resistência (NBR 8800:2024, L.2.4 e L.2.5)
-- [ ] AS.9i Carga concentrada e punção na laje de steel deck, com a armadura de distribuição (D-4122)
+- [x] AS.9i Carga concentrada e punção na laje de steel deck, com a armadura de distribuição (D-4122)
 - [x] AS.9i2 Carga concentrada do steel deck nas vigas de apoio, no pórtico e no balanço da laje (D-4123)
 - [x] AS.9i3 Carga concentrada do steel deck nas sapatas, blocos, brocas e terças contínuas (D-4129)
 - [x] AS.9i4 Carga concentrada do steel deck nos pilares e nas vigas de concreto armado (D-4220, D-4221)
-- [ ] AS.9i5 Carga concentrada do steel deck no radier, nos tubulões, na interação solo-estrutura, na planta de cargas, na flecha e na fissuração das vigas de concreto, nas vigas protendidas e nos consolos (hoje o processamento avisa)
+- [x] AS.9i5 Carga concentrada do steel deck no radier, nos tubulões e na interação solo-estrutura (D-4222, D-4223)
+- [ ] AS.9i6 Carga concentrada do steel deck nas vigas protendidas e nos consolos (hoje o processamento avisa)
+- [ ] AS.9i7 Carga concentrada do steel deck na flecha e na fissuração das vigas de concreto e na planta de cargas (hoje o processamento avisa)
 - [ ] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual

@@ -106,11 +106,11 @@ class ElementoSapata:
 
 def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
     """`sapatas`: [(pavimento, sapata)] com molas no pórtico. `com_vento(combinação)`."""
+    from estructo.analitico.carga_concentrada_piso import sem_a_posicao
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.fundacoes.interacao import bacia
     from estructo.fundacoes.interacao.tubuloes_do_conjunto import _numero_natural
-    combinacoes = [c for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
-    if not sapatas or not combinacoes:
+    if not sapatas or not any(c.finalidade == cb.CARACTERISTICA for c in modelo.combinacoes):
         return []
     recalques, nomes, saida = bacia.recalques_das_bases(modelo), {p.id: p.nome for p in pilares_da_fundacao(edificio)}, []
     for pav, s in sapatas:
@@ -118,11 +118,15 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
         for m in modelo.modelos:
             malha = modelo.malha_da_sapata(s.id, m)
             u, v = d.base.locais(malha.nos[malha.pilares:, :2]).T         # os eixos da malha são os do 1º lado do contorno
-            for c in combinacoes:
+            sozinha = {}
+            for c in (c for c in modelo.combinacoes_de(s.id) if c.finalidade == cb.CARACTERISTICA):
                 q = modelo.tensoes_na_sapata(s.id, c.nome, m)
                 forcas = q * malha.areas
                 n, mx, my, vento = float(forcas.sum()), float(forcas @ u), float(forcas @ v), com_vento(c)
-                w = recalques.get((s.id, c.nome, m), max(n, 0.0) / (d.base.area * malha.crv))
+                w = sozinha[c.nome] = max(n, 0.0) / (d.base.area * malha.crv)
+                sem = sem_a_posicao(c.nome)
+                if (s.id, sem, m) in recalques:                            # a posição da carga concentrada que não está na bacia soma o que a base sente
+                    w = recalques.get((s.id, c.nome, m), recalques[s.id, sem, m] + w - sozinha[sem])
                 casos.append(CasoDaSapata(c.nome, m, vento, n, mx, my, float(q.max()), float(q.min()), float(malha.areas[q < 0.0].sum() / malha.areas.sum()),
                                           bases.verificar(d.base, d.solo, n, mx, my, w, modelo.recalque_limite, vento=vento)))
         divisoes = malha.divisoes if abs(u[1] - u[0]) > abs(v[1] - v[0]) else malha.divisoes[::-1]
@@ -139,7 +143,7 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
 def envoltoria_dos_nos(modelo, sapata: str, combinacao: str | None = None, molas: str | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(mínima, máxima) tensão em cada nó da malha (kPa) na `combinacao` ou em todas as características, no modelo de `molas` ou nos dois."""
     from estructo.fundacoes.blocos import cargas as cb
-    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
+    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes_de(sapata) if c.finalidade == cb.CARACTERISTICA]
     q = np.array([modelo.tensoes_na_sapata(sapata, c, m) for m in ((molas,) if molas else modelo.modelos) for c in nomes])
     return q.min(axis=0), q.max(axis=0)
 

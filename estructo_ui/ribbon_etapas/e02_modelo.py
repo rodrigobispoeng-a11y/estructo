@@ -45,6 +45,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
                             _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
                                palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
+                            _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
+                               palavras=("caracol", "espiral", "poste central", "degrau", "macro")),
                             _p("metalica.guarda_corpo", "Guarda-corpo", "macro_guarda_corpo", palavras=("corrimão", "montante", "rodapé", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",

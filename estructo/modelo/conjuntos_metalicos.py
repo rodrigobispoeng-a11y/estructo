@@ -24,9 +24,10 @@ TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contravent
 CORRENTES, FECHAMENTO, MAOS = "Linhas de corrente", "Fechamento", "Mãos-francesas"
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
 MARINHEIRO = "Escada marinheiro"                            # AS.10, em `macros_marinheiro`
-TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO, MARINHEIRO)
+HELICOIDAL = "Escada helicoidal"                            # AS.10b, em `macros_helicoidal`
+TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF",
-            ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM"}
+            ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
 POR_CANTOS = (VERTICAL, FECHAMENTO)           # os quatro cantos do painel
 ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS)      # refazem-se por último, quando muda de lugar uma barra em que encostam
@@ -61,6 +62,8 @@ A_DIREITA, A_ESQUERDA, NA_FRENTE, ATRAS = "À direita da linha", "À esquerda da
 NA_PAREDE, NO_PERFIL, COM_GAIOLA, SEM_GAIOLA = "Na parede", "No perfil", "Com gaiola", "Sem gaiola"
 CONCRETO, ALVENARIA = "Concreto", "Alvenaria"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
+ANTI_HORARIO, HORARIO = "No sentido anti-horário", "No sentido horário"
+LIVRE, PRESO = "Livre", "Preso de lado no piso de cima"
 
 
 class ConjuntoInvalido(ValueError):
@@ -308,6 +311,43 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
         Parametro("pessoa", "Peso no degrau", 2.5, "forca", grupo="Verificação", minimo=1.5, maximo=10.0, casas=2,
                   ajuda="Uma pessoa com ferramentas, num degrau qualquer. NBR 6120: 2,5 kN no degrau isolado de escada.")),
+    HELICOIDAL: (
+        Parametro("subida", "Sobe", ATE_O_PONTO, opcoes=(ATE_O_PONTO, PELA_ALTURA), ajuda="Na planta, marque o centro e onde a escada começa, e dê a altura."),
+        _medida("altura", "Altura a vencer", 3.0, 0.50, 10.0, se=(("subida", (PELA_ALTURA,)),)),
+        Parametro("sentido", "Sobe girando", ANTI_HORARIO, opcoes=(ANTI_HORARIO, HORARIO), ajuda="Vista de cima."),
+        Parametro("inicio", "Começa a", 0.0, "angulo", minimo=-2 * math.pi, maximo=2 * math.pi, casas=1, ajuda="Giro da borda do primeiro degrau: do segundo ponto, na planta, "
+                  "ou da direita da vista."),
+        _medida("diametro_total", "Diâmetro", 1.60, 1.10, 4.0, ajuda="De ponta a ponta dos degraus, sem o guarda-corpo."),
+        _medida("espelho", "Espelhos até", 0.19, 0.15, 0.22, casas=3),
+        Parametro("por_volta", "Degraus por volta", 13, minimo=8, maximo=30, ajuda="Menos degraus dão mais piso e menos altura livre por baixo."),
+        Parametro("chegada", "Chegada", math.pi / 4, "angulo", minimo=math.pi / 9, maximo=math.pi, casas=1, ajuda="Ângulo do patamar no nível do piso de cima."),
+        _perfil("poste", "Poste", "TC 141,30 × 6,30"),
+        _medida("sobrepoe", "Um sobre o outro", 0.03, 0.0, 0.10, casas=3, grupo="Degraus", ajuda="Quanto a frente do degrau passa sobre o de baixo, na borda de fora."),
+        Parametro("t_piso", "Chapa do piso", 6.35, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus"),
+        Parametro("h_nervura", "Altura das nervuras", 120.0, "comprimento_armadura", minimo=40.0, maximo=180.0, casas=0, grupo="Degraus",
+                  ajuda="As chapas em pé que saem do poste e a da ponta do degrau."),
+        Parametro("t_nervura", "Espessura delas", 9.5, "comprimento_armadura", minimo=4.75, maximo=25.0, casas=2, grupo="Degraus"),
+        Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Degraus"),
+        Parametro("perna", "Solda no poste", 6.0, "comprimento_armadura", minimo=3.0, maximo=16.0, casas=1, grupo="Degraus",
+                  ajuda="Perna do filete das nervuras e da placa do pé no poste."),
+        Parametro("guarda", "Com guarda-corpo", True, grupo="Guarda-corpo"),
+        _medida("altura_gc", "Altura", 1.10, 0.80, 1.50, grupo="Guarda-corpo", se=(("guarda", (True,)),), ajuda="Do piso do degrau ao topo do corrimão, no montante."),
+        Parametro("fechar", "Fechamento", TRAVESSAS_, opcoes=(TRAVESSAS_, ABERTO), grupo="Guarda-corpo", se=(("guarda", (True,)),)),
+        _medida("livre", "Vão livre até", 0.11, 0.05, 1.0, casas=3, grupo="Guarda-corpo", se=(("guarda", (True,)), ("fechar", (TRAVESSAS_,)))),
+        Parametro("corrimao", "Corrimão", "TC 42,20 × 3,00", perfil=True, grupo="Guarda-corpo", se=(("guarda", (True,)),)),
+        Parametro("montante", "Montantes", "TC 42,20 × 3,00", perfil=True, grupo="Guarda-corpo", se=(("guarda", (True,)),)),
+        Parametro("travessa", "Travessas", "TC 33,70 × 2,00", perfil=True, grupo="Guarda-corpo", se=(("guarda", (True,)), ("fechar", (TRAVESSAS_,)))),
+        Parametro("t_pe", "Placa do pé", 19.0, "comprimento_armadura", minimo=9.5, maximo=75.0, casas=2, grupo="Pé"),
+        Parametro("graute", "Graute", 25.0, "comprimento_armadura", minimo=0.0, maximo=100.0, casas=0, grupo="Pé"),
+        Parametro("chumbador", "Chumbadores", '3/4"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Pé"),
+        Parametro("fck", "fck do piso", 25.0, "resistencia", minimo=20.0, maximo=90.0, casas=0, grupo="Pé"),
+        Parametro("topo", "Topo do poste", PRESO, opcoes=(PRESO, LIVRE), grupo="Verificação", ajuda="Preso: a chegada se fixa no piso de cima e segura o poste de lado; a Central diz a força. "
+                  "Livre: o pé leva tudo."),
+        Parametro("permanente", "Além do peso próprio", 0.0, "pressao", grupo="Verificação", minimo=0.0, maximo=50.0, casas=3),
+        Parametro("variavel", "Sobrecarga", 3.0, "pressao", grupo="Verificação", minimo=0.0, maximo=50.0, casas=3,
+                  ajuda="Por área em planta. NBR 6120: 3,0 kN/m² com acesso público e 2,5 sem."),
+        Parametro("horizontal", "Força no corrimão", 1.0, "forca_por_comprimento", grupo="Verificação", minimo=0.0, maximo=10.0, casas=2,
+                  se=(("guarda", (True,)),))),
 }
 
 
@@ -884,6 +924,9 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
                 edificio = copy.copy(edificio)
                 edificio.barras_metalicas = list(barras)
             return mm.escada_marinheiro(conjunto, v, edificio)
+        if conjunto.tipo == HELICOIDAL:
+            from estructo.modelo import macros_helicoidal as mh
+            return mh.escada_helicoidal(conjunto, v)
         saida = {TESOURA: _tesoura, PILAR: _pilar, VERTICAL: _vertical}[conjunto.tipo](conjunto, v)
     if not saida:
         raise ConjuntoInvalido("nenhuma barra com estes parâmetros")

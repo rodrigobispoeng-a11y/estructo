@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import viga_desenho as vd
+from estructo.colisao import capa_3d
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS
 from estructo.desenho.ferros import texto_bitola
@@ -46,7 +47,7 @@ def documento(viga, capa, nome: str) -> dd.DocumentoDesenho:
     doc.aplicacao = {"tipo": APLICACAO, "formato": FORMATO_TQS, "escala": vd.E, "escala_corte": vd.S, "viga_id": capa.viga_id,
                      "apoios": [{"nome": a.nome, "msd": round(a.msd, 3), "d": round(a.d, 4), "fck": a.fck, "necessaria": round(a.necessaria, 3),
                                  "adotada": round(a.adotada, 3)} for a in capa.apoios],
-                     "objetos": [o.id for o in d.objetos]}
+                     "modelo_3d": capa_3d.dados(capa, v.faixas), "objetos": [o.id for o in d.objetos]}
     return doc
 
 

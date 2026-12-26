@@ -1,0 +1,106 @@
+"""PRE.13n (D-3706): a armadura negativa da capa da viga pré-moldada em «Ferros em 3D», no IFC, no Viewer e no Tekla. Sem Qt.
+
+Eixos (m) da primeira peça da viga, como em `viga_pre_3d`: x ao longo dela, y na largura (o u da seção) e z do fundo para cima. Cada barra
+fica no lugar do corte do apoio que ela atravessa; a que corre só no meio do vão, nos cantos dos estribos da peça. As emendas engarrafam
+como na viga moldada no local (`viga_3d`). Os estribos são os da peça e estão no desenho dela."""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from estructo.colisao import barra3d as b3
+from estructo.colisao import hospedeiro as hp
+from estructo.colisao import viga_3d as v3
+from estructo.colisao import viga_pre_3d as vp3
+
+CANTO = 1.0 - 1.0 / math.sqrt(2.0)
+MESMO = 1e-6
+
+
+def dados(capa, faixas) -> dict:
+    """Da `viga_capa_armadura.CapaArmada` e das `faixas_da_capa` dela, em tipos simples; as barras em cm, no formato de `viga_3d`."""
+    ent = capa.dimensionamento.entrada
+    pecas = sorted(capa.pecas, key=lambda p: p.no_eixo[0])
+    zero = pecas[0].no_eixo[0]
+    corpo = max((t for p in pecas for t in p.trechos), key=lambda t: t.s1 - t.s0)
+    us = [u for u, _v in corpo.poligono]
+    return {"viga": capa.viga_id, "pavimento": capa.pavimento_id, "cobrimento": capa.dimensionamento.parametros.cobrimento,
+            "barras": _pecas(capa, (faixas[0][0] + faixas[0][1]) / 2.0, zero),
+            "pecas": [{"ordem": p.ordem, "x": round(p.no_eixo[0] - zero, 6), "comprimento": round(p.comprimento, 6), "volume": round(p.volume, 6),
+                       "trechos": [[t.s0, t.s1, [list(q) for q in t.poligono]] for t in p.trechos]} for p in pecas],
+            "capa": [[*map(float, f)] for f in faixas], "x0": round(ent.s_inicio - zero, 6), "x1": round(ent.s_fim - zero, 6),
+            "apoios": [[a.nome, round(a.s0 - zero, 6), round(a.s1 - zero, 6)] for a in ent.apoios], "largura": [min(us), max(us)]}
+
+
+def _pecas(capa, centro: float, zero: float) -> list[dict]:
+    ent, arm, cob = capa.dimensionamento.entrada, capa.armacao, capa.dimensionamento.parametros.cobrimento
+    no_eixo = {a.nome: a.centro for a in ent.apoios}
+    largura = min(a.largura for a in capa.apoios)
+    dentro = largura <= ent.alma(ent.b) + MESMO                         # os estribos da peça envolvem as barras
+    grossa = max(b.phi for b in arm.barras)
+    pino = v3.pino_estribo(capa.estribo_mm, "50A", grossa) if dentro else 0.0
+    borda = cob + capa.estribo_mm / 1000.0
+    usadas: dict[tuple, int] = {}
+    saida: list[dict] = []
+    for b in arm.barras:
+        marca, r = arm.marca(b), b.phi / 2000.0
+        apoio = next((a for a in capa.apoios if b.s0 - MESMO <= no_eixo[a.nome] <= b.s1 + MESMO and sum(q[3] == marca for q in a.posicoes)
+                      >= usadas.get((a.nome, marca), 0) + b.qtd), None)
+        if apoio is not None:
+            ja = usadas.get((apoio.nome, marca), 0)
+            usadas[apoio.nome, marca] = ja + b.qtd
+            topo = max(y for _x, y, _phi, _n in apoio.posicoes)
+            lugares = [(x - apoio.largura / 2, y, y > topo - 0.01) for x, y, _phi, n in apoio.posicoes if n == marca][ja:ja + b.qtd]
+        else:                                                           # só no vão: de canto a canto
+            meia = largura / 2 - borda - r
+            lugares = [(-meia + 2 * meia * (k / (b.qtd - 1) if b.qtd > 1 else 0.5), ent.h - borda - r, True) for k in range(b.qtd)]
+        entra = max(0.0, pino / 2000.0 - r) * CANTO                     # a de canto assenta na dobra do estribo (D-383)
+        for u, z, da_camada_de_cima in lugares:
+            lado = 0.0 if abs(u) < largura / 2 - borda - r - 0.001 else -math.copysign(1.0, u)
+            if da_camada_de_cima:
+                z -= entra
+            saida.append({"id": f"N{marca}:superior:{len(saida)}", "marca": marca, "phi": b.phi, "aco": arm.aco, "uso": "longitudinal",
+                          "papel": "longitudinal", "lado": [0.0, lado, -1.0],
+                          "pontos": [[round(v * 100.0, 4) for v in q] for q in _pontos(b, b.s0 - zero, b.s1 - zero, centro + u + lado * entra, z)]})
+    v3._recuar_das_pernas(saida)
+    for p in saida:
+        p["pontos"] = [list(q) for q in p["pontos"]]                    # listas, como o arquivo do edifício as devolve
+    for g in arm.grampos_ancoragem:                                     # em U, deitado, logo abaixo da camada de cima
+        marca, env = arm.marca(g), b3.diametro_envolvente(g.phi) / 1000.0
+        z = min((p["pontos"][-1][2] / 100.0 - p["phi"] / 2000.0 for p in saida), default=ent.h - borda) - env / 2
+        m, r = largura / 2 - borda - env / 2, g.phi / 2000.0
+        curva, ponta = (g.s0 + r, g.s1) if g.sentido > 0 else (g.s1 - r, g.s0)
+        for i in range(g.qtd):
+            pontos = [(x - zero, centro + u, z - i * env) for x, u in ((ponta, -m), (curva, -m), (curva, m), (ponta, m))]
+            saida.append({"id": f"N{marca}:grampo:{len(saida)}", "marca": marca, "phi": g.phi, "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal",
+                          "pontos": [[round(v * 100.0, 4) for v in q] for q in pontos], "sem_engarrafar": True, "encosta_face": "superior"})
+    return saida
+
+
+def _pontos(b, x0: float, x1: float, y: float, z: float) -> list[tuple]:
+    """O eixo da barra, com os ganchos (cm, por fora) para baixo."""
+    r = b.phi / 2000.0
+    a, c = x0 + (r if b.gancho_e else 0.0), x1 - (r if b.gancho_d else 0.0)
+    return [*([(a, y, z - b.gancho_e / 100.0 + r)] if b.gancho_e else []), (a, y, z), (c, y, z),
+            *([(c, y, z - b.gancho_d / 100.0 + r)] if b.gancho_d else [])]
+
+
+def colocar(d: dict, nome: str) -> tuple[list, list, set]:
+    """(barras, concreto, contatos esperados)."""
+    barras, _concreto, contatos = v3.barras({"pecas": d["barras"], "concreto": []})
+    return [replace(b, elemento=nome) for b in barras], concreto(d), contatos
+
+
+def concreto(d: dict) -> list[hp.Prisma]:
+    """As peças, a capa e o trecho de cada apoio, onde os ganchos descem."""
+    saida = []
+    for p in d["pecas"]:
+        da_peca = vp3.concreto({"nome": f"Peça {p['ordem']}", "comprimento": p["comprimento"], "cobrimento": d["cobrimento"], "trechos": p["trechos"],
+                                "capa": []})
+        saida += [replace(q, origem=(q.origem[0] + p["x"], 0.0, 0.0)) for q in da_peca]
+
+    def prisma(ident, x0, x1, u0, u1, z0, z1, papel):
+        return hp.Prisma(ident, ((u0, z0), (u1, z0), (u1, z1), (u0, z1)), x1 - x0, origem=(x0, 0.0, 0.0), eixo_u=(0.0, 1.0, 0.0),
+                         eixo_v=(0.0, 0.0, 1.0), cobrimento=d["cobrimento"], papel=papel)
+    saida += [prisma(f"Capa {k}" if k > 1 else "Capa", d["x0"], d["x1"], *f, "viga") for k, f in enumerate(d["capa"], 1)]
+    return saida + [prisma(nome, x0, x1, *d["largura"], 0.0, d["capa"][0][2], "pilar") for nome, x0, x1 in d["apoios"] if x1 - x0 > MESMO]

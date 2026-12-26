@@ -1450,6 +1450,28 @@ def _viga_peca(doc) -> Colocacao:
     return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_peca")
 
 
+def _viga_capa(doc) -> Colocacao:
+    """PRE.13n: as barras da capa da viga pré-moldada, colocadas na obra."""
+    from estructo.colisao import capa_3d
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("desenho da armadura da capa sem os dados para o 3D (refaça o detalhe)")
+    barras, hosp, contatos = capa_3d.colocar(d, "capa")
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_capa")
+
+
+def _painel_pi(doc) -> Colocacao:
+    """PRE.13m: o painel π, com as duas nervuras e as telas."""
+    from estructo.colisao import painel_pi_3d as p3
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("desenho do painel π sem a armação para o 3D: painel não verificado ou desenho antigo (refaça o detalhe)")
+    barras, hosp, contatos = p3.colocar(d)
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="painel_pi")
+
+
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
 COR_ACO_NU = (0.55, 0.57, 0.60)   # LP.8: a cordoalha sem a capa, fora da placa (aço nu, mais escuro que o concreto claro)
 D_CAPA_MM = 15.0               # envolvente da monocordoalha engraxada (capa de PEAD, `protensao_3d.D_CAPA`)
@@ -3143,10 +3165,10 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca, "tubulao": _estaca,
               "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
-              "cortina": _cortina, "viga_peca": _viga_peca}
+              "cortina": _cortina, "viga_peca": _viga_peca, "painel_pi": _painel_pi, "viga_capa": _viga_capa}
 
 
-REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca")
+REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca", "painel_pi")
 
 
 def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar: str | None = None) -> Colocacao:
@@ -3162,13 +3184,16 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar:
             # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco: defasagem só no fim
             # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
-            pb = c.origem in ("pilar", "bloco", "viga_peca")
+            pb = c.origem in ("pilar", "bloco", "viga_peca", "painel_pi")
             serve = None
             if tipo == "pilar_lance":                          # o gancho do ferro do consolo não desce no cobrimento da mísula
                 from estructo.colisao.consolo_no_pilar import fora_da_misula
                 serve = fora_da_misula(c.hospedeiros)
+            elif tipo == "painel_pi":                          # nem no das faces da nervura
+                from estructo.colisao.painel_pi_3d import dentro_da_nervura
+                serve = dentro_da_nervura(doc.aplicacao["modelo_3d"])
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
-                                     so_livres=c.origem == "viga_peca" or tipo == "pilar_lance", serve=serve)
+                                     so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve)
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

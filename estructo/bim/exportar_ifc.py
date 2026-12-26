@@ -906,6 +906,9 @@ def cabos_das_vigas(barras, nomes: dict[str, str]):
     return saida
 
 
+POR_PECA = ("painel_pi", "viga_capa")            # PRE.13m e PRE.13n: as posições levam o nome do desenho, que divide o elemento com outro
+
+
 def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:
     """BIM.8: as barras do documento pela posição dele no modelo (`posicao_detalhe`), em cada ocorrência de cada
     elemento do detalhe. A gravada no documento vale; se o elemento saiu do lugar depois do detalhe, aviso (as barras
@@ -914,9 +917,13 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     from estructo.colisao import colocacao as co
     atual = pd.posicao_analitica(edificio, doc)
     gravada = getattr(doc, "posicao_modelo", None) or atual
-    if not gravada.get("elementos"):
-        return False
     nome = str(getattr(doc, "nome", "") or "")
+    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+    if not gravada.get("elementos"):
+        if tipo in POR_PECA and str(doc.tipo).startswith("armadura"):         # a caixa da laje ou da viga não diz onde a peça fica
+            avisos.append(f"{nome}: sem lugar no modelo para a armadura (refaça o detalhe; a viga que dobra em planta fica de fora)")
+            return True
+        return False
     if atual and pd.mudou(gravada, atual):
         avisos.append(f"{nome}: o elemento mudou de lugar depois do detalhe (refaça o detalhe)")
     try:
@@ -926,7 +933,6 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         return True
     if not c.barras:
         return True
-    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
     altura = None
     if tipo == "escada":
         local = _caixa_hospedeiros(c.hospedeiros)
@@ -938,9 +944,11 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         eid = p["id"]
         if p.get("chave", eid) in feitos or eid not in solidos:
             continue
-        if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada, em cada repetição
+        if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada ou painel π, em cada repetição
             for b in barras_da_colocacao(c.barras, p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
-                barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}"))
+                # a N1 da LP1 não é a da LP2, na mesma laje, nem a da capa a da peça; os fios de uma tela são uma posição só
+                posicao = f"{b.elemento_id} {b.posicao.partition('#')[0]}" if tipo in POR_PECA else b.posicao
+                barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}", posicao=posicao))
             feitos |= {p["chave"], eid}
             continue
         if p.get("cota") == "edificio":

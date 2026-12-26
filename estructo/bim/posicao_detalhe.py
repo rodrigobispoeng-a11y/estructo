@@ -18,6 +18,9 @@ sem ambiguidade (D-930):
   `aplicacao["elementos"]`. No detalhe comum a tubulões de comprimentos diferentes, a gaiola é a mesma, contada do topo.
 - viga pré-moldada por peça (PRE.13e): a origem no canto de baixo da ponta inicial, x ao longo da peça e y à esquerda, com a cota do
   edifício e uma posição por peça e por repetição (`"chave"`: a do sólido).
+- painel π (PRE.13m): a origem no canto de baixo da ponta inicial, x ao longo dele, com a cota do edifício e uma posição por painel e por
+  repetição; a peça é a mesma girada de 180°, e o ângulo diz como ela ficou.
+- armadura da capa (PRE.13n): os eixos da primeira peça da viga, em cada repetição do pavimento.
 Os outros tipos (viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
 Sem Qt."""
 from __future__ import annotations
@@ -93,6 +96,10 @@ def posicao_analitica(edificio, doc) -> dict:
         return _posicao_das_pecas(edificio, ap)
     if tipo == "viga_peca" and ap.get("modelo_3d"):
         return _posicao_das_vigas(edificio, ap)
+    if tipo == "painel_pi" and ap.get("modelo_3d"):
+        return _posicao_dos_paineis(edificio, ap)
+    if tipo == "viga_capa" and ap.get("modelo_3d"):
+        return _posicao_da_capa(edificio, ap["modelo_3d"])
     if tipo not in TIPOS:
         return {}
     if tipo == "pilar":
@@ -186,6 +193,67 @@ def _posicao_das_vigas(edificio, ap: dict) -> dict:
                 continue
             elementos.append({"id": ident, "chave": q.id, "pavimento": pavimento, "x": x0, "y": y0, "z": q.z0, "cota": "edificio",
                               "angulo": math.atan2(y1 - y0, x1 - x0)})
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_da_capa(edificio, d: dict) -> dict:
+    """PRE.13n: a viga inteira pela primeira peça dela, em cada repetição em que as peças são as do desenho e ficam em linha."""
+    from estructo.geometria import solidos_pecas as sp
+    por_vez: dict[int, dict] = {}
+    for q in sp.das_vigas(edificio, {d["viga"]}).get(d["viga"], ()):
+        if q.tipo == "Viga" and q.pavimento_id == d["pavimento"]:
+            por_vez.setdefault(q.ocorrencia, {})[int(q.id.rpartition(":")[2])] = q
+    elementos = []
+    for _vez, pecas in sorted(por_vez.items()):
+        lista = [(p, pecas.get(p["ordem"])) for p in d["pecas"]]
+        if any(q is None or q.volume_exato is None or abs(q.volume_exato - p["volume"]) > 0.001 * p["volume"] for p, q in lista):
+            continue
+        primeira = lista[0][1]
+        (x0, y0), (x1, y1) = primeira.contorno[:2]
+        angulo = math.atan2(y1 - y0, x1 - x0)
+        c, s = math.cos(angulo), math.sin(angulo)
+        if any(math.dist(q.contorno[k], (x0 + c * x, y0 + s * x)) > 0.005 or abs(q.z0 - primeira.z0) > 0.005
+               for p, q in lista for k, x in ((0, p["x"]), (1, p["x"] + p["comprimento"]))):
+            continue
+        elementos.append({"id": d["viga"], "chave": f"{primeira.id}:capa", "pavimento": d["pavimento"], "x": x0, "y": y0, "z": primeira.z0,
+                          "cota": "edificio", "angulo": angulo})
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_dos_paineis(edificio, ap: dict) -> dict:
+    """PRE.13m: cada painel π da peça em cada repetição da laje. O que mudou de forma depois do desenho fica de fora."""
+    from shapely.affinity import rotate, translate
+    from shapely.geometry import Polygon
+
+    from estructo.colisao import painel_pi_3d as p3
+    from estructo.geometria.solidos import solidos_da_laje_na_vista
+    from estructo.geometria.solidos_alveolares import PAINEL
+    from estructo.modelo import pavimento_tipo as pt
+    planta, elementos = p3.planta(ap["modelo_3d"]), []
+    x1, y1 = planta.bounds[2:]
+    solidos: dict[tuple, dict] = {}
+    for pav_id, vez, laje_id, i in ap.get("elementos") or ():
+        pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+        laje = next((x for x in pav.lajes if x.id == laje_id), None) if pav is not None else None
+        if laje is None:
+            continue
+        if (pav_id, laje_id) not in solidos:
+            solidos[pav_id, laje_id] = {(q.ocorrencia, int(q.id.rpartition(":")[2])): q for q in solidos_da_laje_na_vista(edificio, laje, pav_id)
+                                        if q.tipo == PAINEL}
+        q = solidos[pav_id, laje_id].get((vez, i + 1))
+        nervura = pt.ler(laje, pav_id, vez).nervura
+        if q is None or nervura is None:
+            continue
+        local = rotate(Polygon(q.contorno, q.furos), -nervura.angulo, origin=(0, 0))
+        a0, b0, a1, b1 = local.bounds
+        no_lugar = translate(local, -a0, -b0)
+        girado = translate(rotate(local, 180, origin=(0, 0)), a1, b1)
+        falta, (a, b), graus = min(((forma.symmetric_difference(planta).area, canto, g) for forma, canto, g in (
+            (no_lugar, (a0, b0), nervura.angulo), (girado, (a1, b1), nervura.angulo + 180.0))), key=lambda v: v[0])   # o recorte pequeno também decide
+        if falta < 0.002 * (x1 + y1):                                                     # as medidas da peça são em mm
+            t, w = math.radians(nervura.angulo), math.radians(graus)
+            elementos.append({"id": laje_id, "chave": q.id, "pavimento": pav_id, "x": a * math.cos(t) - b * math.sin(t),
+                              "y": a * math.sin(t) + b * math.cos(t), "z": q.z0, "cota": "edificio", "angulo": math.atan2(math.sin(w), math.cos(w))})
     return {"elementos": elementos} if elementos else {}
 
 

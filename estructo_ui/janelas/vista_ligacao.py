@@ -15,6 +15,7 @@ from vtkmodules.util.numpy_support import numpy_to_vtk
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
+from estructo_ui.janelas import concordancia_3d as c3
 from estructo_ui.mef import cena
 from estructo_ui.mef.vista import LIVRE, VistaMEF, _letra
 
@@ -71,6 +72,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
+    encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
@@ -78,7 +80,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         n = len(no)
         h = np.tile(p.normal * p.t / 2, (n, 1))
         h = h + np.cross(d[no, 3:], h)
-        x = nos[no] + d[no, :3]
+        x = nos[no] + d[no, :3] + c3.recuar(encontros, i, no, espessuras)
         ar = np.concatenate([inv[:, [k, (k + 1) % 4]] for k in range(4)])
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)
@@ -86,6 +88,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
                            np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
+        c3.arredondar(saida[-1], i, encontros, g, nos, d)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
         cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)

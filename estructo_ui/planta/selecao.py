@@ -38,14 +38,22 @@ def _e_corpo_de_laje(item) -> bool:
 
 class SelecaoGripsMixin:
     # --- seleção ---------------------------------------------------------------------------------
+    conjunto = None              # MET.26: `ConjuntoMarcado`, posto pela janela; a seleção que é ele sai em vermelho
+    em_conjunto = False
+
+    def cor_da_selecao(self) -> str:
+        return CORES.vermelho if self.em_conjunto else CORES.selecao_vista
+
     def selecionar(self, ids) -> frozenset[str]:
         if frozenset(ids) != self.selecao:
             self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
-        antes = self.selecao
+        antes, era = self.selecao, self.em_conjunto
         self.selecao = frozenset(ids)
+        self.em_conjunto = self.conjunto is not None and self.conjunto.e_a_selecao(self.selecao)
         if self.trecho_escolhido is not None and self.selecao != {self.trecho_escolhido[0]}:
             self.trecho_escolhido = None                # outra seleção: o trecho escolhido pela face cai
-        self._estilo_selecao(somente=antes ^ self.selecao)     # I11: só o que entrou ou saiu da seleção
+        # I11: só o que entrou ou saiu da seleção; o conjunto troca a cor também do que já estava nela
+        self._estilo_selecao(somente=antes ^ self.selecao if self.em_conjunto == era else antes | self.selecao)
         self._mostrar_grip()
         return self.selecao
 
@@ -855,6 +863,8 @@ class SelecaoGripsMixin:
         self.cursorMudou.emit("Origem compartilhada: clique o ponto conhecido (ex.: o cruzamento dos eixos A e 1)")
 
     def passa_no_filtro(self, ident: str) -> bool:
+        if not self._layer_deixa_escolher(ident):          # IU.LM1: layer oculto, congelado ou bloqueado
+            return False
         if self.filtro_tipos is None:
             return True
         if self.edificio is None:

@@ -37,9 +37,10 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import pavimento_da_barra
+from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.nos_metalicos import NoMetalico
 
 CASOS = ("PP", "Permanente", "Variável")
 CASO_DA_NATUREZA = {"Permanente": "Permanente", "Variável": "Variável"}
@@ -166,6 +167,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         for barra in edificio.barras_metalicas:
             if pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
+        for no in edificio.nos_metalicos:                                                # MET.20g
+            if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
+                for c in no.cargas:
+                    if c.fz:
+                        s.parcelas.append(Parcela(_caso(edificio, c), no.id, no.nome, "carga no nó", c.fz, 1.0, c.fz))
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -209,7 +215,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             if r.nervura.peso_enchimento > 0 and v_vazio > 0:
                 s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
                                           r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
-        elif r.tipo == el.ALVEOLAR and r.nervura is not None and r.nervura.paineis:
+        elif r.tipo in el.LAJES_DE_PAINEIS and r.nervura is not None and r.nervura.paineis:
             v -= _vazios_dos_paineis(r.nervura, obstaculos)
             descricao = f"peso próprio de {len(r.nervura.paineis)} painéis, da capa e das faixas concretadas no local"
         elif r.tipo != "Maciça":
@@ -325,8 +331,8 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     também fica no caso dele)."""
     from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
     nomes = {}
-    for _onde, _dono, c in cargas_do_edificio(edificio):
-        if getattr(c, "caso", ""):
+    for _onde, dono, c in cargas_do_edificio(edificio):
+        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico):           # a do nó não tem descrição lançada
             nomes[id(c)] = caso_da_carga(edificio, c).nome
     if not nomes:
         return
@@ -597,9 +603,22 @@ def _vazios_dos_paineis(n, obstaculos: list) -> float:
     tirou o resto. A junta entre painéis conta vazia, como no peso da seção do fabricante (D-3082)."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
+    vigas = unary_union([Polygon(o).buffer(0) for o in obstaculos])
+    if not n.painel.alveolos:                                # PRE.23: o corte do π tira só a mesa; as nervuras ficam
+        saida = 0.0
+        for q in n.paineis:
+            largura = q.corte_1 - q.corte_0
+            saida += Polygon(q.contorno, q.furos).difference(vigas).area * (n.painel.altura - _area_cortada(n.painel, q) / largura)
+        return saida
     paineis = unary_union([Polygon(q.contorno, q.furos) for q in n.paineis])
-    fora = paineis.difference(unary_union([Polygon(o).buffer(0) for o in obstaculos]))
+    fora = paineis.difference(vigas)
     return fora.area * (n.painel.altura - n.painel.area / n.painel.largura)
+
+
+def _area_cortada(secao, q) -> float:
+    """m² da seção do painel entre os cortes dele."""
+    from shapely.geometry import Polygon, box
+    return Polygon(secao.contorno).buffer(0).intersection(box(q.corte_0, -1.0, q.corte_1, secao.altura + 1.0)).area
 
 
 def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:

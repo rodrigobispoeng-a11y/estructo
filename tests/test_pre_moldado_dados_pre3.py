@@ -139,7 +139,7 @@ def test_moldado_no_local_mantem_a_assinatura_e_o_hash_de_antes():
     """Oráculo: a assinatura e o hash calculados sobre os dados sem os campos novos, como antes da PRE.3."""
     e = _edificio(pm.MOLDADA_NO_LOCAL)
     p = _projeto(e)
-    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo", "barras_metalicas")
+    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo", "barras_metalicas", "nos_metalicos")
     dados["vento"] = {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}       # MET.21c2 e MET.21e
     crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))), key=lambda d: d["id"])
     antes = prc._resumo([dados, [], crit])
@@ -177,6 +177,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_estribo_pilar", "pre_moldados_estribo_consolo",
                                                "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem", "pre_moldados_face_do_consolo",
                                                "pre_moldados_cintamento_topo",
+                                               "pre_moldados_tensao_almofada_topo",
                                                "pre_moldados_calice_interface", "pre_moldados_calice_parede", "pre_moldados_calice_folga",
                                                "pre_moldados_calice_cobrimento", "pre_moldados_calice_alfa",
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",

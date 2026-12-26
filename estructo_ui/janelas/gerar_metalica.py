@@ -1,0 +1,173 @@
+"""MET.22e: a parte da estrutura metálica no «Gerar detalhamento»: a árvore com os desenhos que podem sair (vistas criadas, montagem, ligações,
+peças e conjuntos, chapas e listas) e o formato da folha de cada conjunto de peças. Tudo marcado é a estrutura inteira."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+
+from estructo.aplicacoes import metalica_desenho as md
+from estructo.desenho import folhas_metalicas as fm
+from estructo_ui.comandos import normalizar
+from estructo_ui.entrada import CampoEscolha
+from estructo_ui.tema.qt import icone
+from estructo_ui.vistas_desenho_tela import DESENHOS
+
+PAPEL = Qt.ItemDataRole.UserRole
+VISTAS = "Vistas criadas"
+MARCADO, DESMARCADO = Qt.CheckState.Checked, Qt.CheckState.Unchecked
+
+
+class EscolhaMetalica(QGroupBox):
+    def __init__(self, edificio, obra, criterios, selecao=frozenset(), padrao: str = "A1") -> None:
+        super().__init__("Estrutura metálica")
+        self.setObjectName("escolhaMetalica")
+        self.edificio, self.criterios = edificio, criterios
+        self.selecao = frozenset(selecao)
+        self.itens = md.inventario(obra) if obra is not None else []
+        coluna = QVBoxLayout(self)
+        botoes = QHBoxLayout()
+        self.botoes = {}
+        for nome, texto, desenho, dica, funcao in (
+                ("tudo", "Estrutura inteira", "pecas_conjuntos", "Marca todos os desenhos e as vistas que estão na lista de emissão", self.marcar_tudo),
+                ("nada", "Nada", "nada_marcado", "Desmarca tudo, para escolher um a um", self.desmarcar_tudo),
+                ("selecao", "Só a seleção", "detalhar_selecao", "Marca só os desenhos das peças escolhidas no modelador", self.marcar_selecao)):
+            b = QToolButton(text=texto, icon=icone(desenho), toolTip=dica)
+            b.setObjectName(f"metalica_{nome}")
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.setIconSize(QSize(26, 26))
+            b.clicked.connect(lambda _=False, f=funcao: f())
+            self.botoes[nome] = b
+            botoes.addWidget(b)
+        self.botoes["selecao"].setEnabled(bool(self.da_selecao()))
+        self.filtro = QLineEdit(placeholderText="Filtrar marca, perfil ou detalhe", clearButtonEnabled=True)
+        self.filtro.setObjectName("metalica_filtro")
+        self.filtro.textChanged.connect(self._filtrar)
+        botoes.addWidget(self.filtro, 1)
+        coluna.addLayout(botoes)
+        self.arvore = QTreeWidget()
+        self.arvore.setObjectName("arvoreMetalica")
+        self.arvore.setHeaderHidden(True)
+        self.arvore.setColumnCount(2)
+        self.arvore.itemChanged.connect(lambda *_: self._contar())
+        coluna.addWidget(self.arvore, 1)
+        self._montar()
+        form = QFormLayout()
+        self.formatos = {}
+        for grupo, rotulo in fm.GRUPOS.items():
+            c = CampoEscolha([(fm.rotulo(o, padrao), " ".join(o)) for o in fm.OPCOES], " ".join(fm.arranjo(criterios, grupo)))
+            c.setObjectName(f"formato_{grupo}")
+            self.formatos[grupo] = c
+            form.addRow(f"Folha de {rotulo[0].lower()}{rotulo[1:]}", c)
+        coluna.addLayout(form)
+        self.refazer = QCheckBox()
+        self.refazer.setObjectName("metalica_refazer")
+        self.refazer.setToolTip("Tira os desenhos marcados das folhas ainda não emitidas e monta de novo no formato escolhido. A arrumação feita à "
+                                "mão nessas folhas se perde; a folha emitida não muda")
+        coluna.addWidget(self.refazer)
+        self._contar()
+
+    def _montar(self) -> None:
+        self.arvore.blockSignals(True)
+        self.folhas_da_arvore: list[QTreeWidgetItem] = []
+        por: dict[str, list] = {VISTAS: [(v.id, v.nome, v.tipo, v.emitir) for v in self.edificio.vistas_desenho]}
+        for x in self.itens:
+            por.setdefault(x.grupo, []).append((x.nome, x.nome, x.texto, True))
+        for grupo in (VISTAS, *md.GRUPOS):
+            if not por.get(grupo):
+                continue
+            pai = QTreeWidgetItem([grupo])
+            pai.setFlags(pai.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
+            self.arvore.addTopLevelItem(pai)
+            for chave, nome, texto, ligado in por[grupo]:
+                item = QTreeWidgetItem(pai, [nome, texto])
+                item.setData(0, PAPEL, (grupo, chave))
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(0, MARCADO if ligado else DESMARCADO)
+                if grupo == VISTAS:
+                    item.setIcon(0, icone(DESENHOS[texto]))
+                self.folhas_da_arvore.append(item)
+            pai.setExpanded(grupo in (VISTAS, md.GRUPO_MONTAGEM))
+        self.arvore.setColumnWidth(0, 250)
+        self.arvore.blockSignals(False)
+
+    # --- marcar -------------------------------------------------------------------------------------------------------
+    def _marcar(self, quais) -> None:
+        """`quais`: função de (grupo, chave)."""
+        self.arvore.blockSignals(True)
+        for item in self.folhas_da_arvore:
+            item.setCheckState(0, MARCADO if quais(*item.data(0, PAPEL)) else DESMARCADO)
+        self.arvore.blockSignals(False)
+        self._contar()
+
+    def _das_vistas(self) -> set[str]:
+        return {v.id for v in self.edificio.vistas_desenho if v.emitir}
+
+    def marcar_tudo(self) -> None:
+        emitem = self._das_vistas()
+        self._marcar(lambda g, c: g != VISTAS or c in emitem)
+
+    def desmarcar_tudo(self) -> None:
+        self._marcar(lambda _g, _c: False)
+
+    def da_selecao(self) -> set[tuple]:
+        """(grupo, chave) dos desenhos das peças escolhidas: a peça pede o conjunto dela; a chapa, só o desenho da chapa."""
+        chapas = self.selecao & {c.id for c in self.edificio.chapas_metalicas}      # a chapa típica é das peças, e não se escolhe no modelo
+        return {(x.grupo, x.nome) for x in self.itens if x.elementos & {md.GRUPO_CONJUNTOS: self.selecao, md.GRUPO_CHAPAS: chapas}.get(x.grupo, frozenset())}
+
+    def marcar_selecao(self) -> None:
+        pedidos = self.da_selecao()
+        self._marcar(lambda g, c: (g, c) in pedidos)
+        for k in range(self.arvore.topLevelItemCount()):
+            pai = self.arvore.topLevelItem(k)
+            pai.setExpanded(pai.checkState(0) != DESMARCADO)
+        if (primeiro := next((i for i in self.folhas_da_arvore if i.checkState(0) == MARCADO), None)) is not None:
+            self.arvore.scrollToItem(primeiro.parent(), QTreeWidget.ScrollHint.PositionAtTop)
+
+    def marcados(self) -> set[tuple]:
+        return {i.data(0, PAPEL) for i in self.folhas_da_arvore if i.checkState(0) == MARCADO}
+
+    def _filtrar(self, texto: str) -> None:
+        texto = normalizar(texto)
+        for item in self.folhas_da_arvore:
+            item.setHidden(texto not in normalizar(f"{item.text(0)} {item.text(1)}"))
+        for k in range(self.arvore.topLevelItemCount()):
+            pai = self.arvore.topLevelItem(k)
+            visiveis = any(not pai.child(i).isHidden() for i in range(pai.childCount()))
+            pai.setHidden(not visiveis)
+            # com filtro, marcar o grupo marcaria também o que está escondido
+            pai.setFlags(pai.flags() & ~Qt.ItemFlag.ItemIsUserCheckable if texto else pai.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            if texto:
+                pai.setExpanded(visiveis)
+
+    def _contar(self) -> None:
+        if not hasattr(self, "refazer"):
+            return
+        for k in range(self.arvore.topLevelItemCount()):
+            pai = self.arvore.topLevelItem(k)
+            n = sum(pai.child(i).checkState(0) == MARCADO for i in range(pai.childCount()))
+            self.arvore.blockSignals(True)
+            pai.setText(1, f"{n} de {pai.childCount()}")
+            self.arvore.blockSignals(False)
+        n = len(fm.nas_folhas(self.edificio, self.nomes())[0])
+        self.refazer.setText(f"Refazer as folhas já montadas destes desenhos ({n})")
+        self.refazer.setEnabled(bool(n))
+        if (janela := self.window()) is not self and hasattr(janela, "_atualizar"):
+            janela._atualizar()  # noqa: SLF001
+
+    # --- a escolha ----------------------------------------------------------------------------------------------------
+    def nomes(self) -> frozenset[str]:
+        """Os nomes dos itens marcados; o de montagem pode ter vários documentos (`metalica_folha.ITEM`)."""
+        vistas = {v.id: v.nome for v in self.edificio.vistas_desenho}
+        return frozenset(vistas[c] if g == VISTAS else c for g, c in self.marcados())
+
+    def escolha(self) -> md.Escolha | None:
+        """None: a estrutura inteira, com as vistas marcadas para emitir."""
+        marcados = self.marcados()
+        vistas = frozenset(c for g, c in marcados if g == VISTAS)
+        desenhos = frozenset(c for g, c in marcados if g != VISTAS)
+        if desenhos == {x.nome for x in self.itens} and vistas == self._das_vistas():
+            return None
+        return md.Escolha(vistas, desenhos)
+
+    def arranjos(self) -> dict[str, list]:
+        return {g: c.valor().split() for g, c in self.formatos.items() if c.valor()}

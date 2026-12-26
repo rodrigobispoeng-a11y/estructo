@@ -437,23 +437,28 @@ def _patamares(s: Escada, v: dict, saida: _Barras, y: float) -> dict[int, list[s
 
 
 def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, chaves) -> None:
-    f, do_trecho = saida.feito, {}
+    f, soldadas = saida.feito, {}
     for g in s.degraus:
         if g.patamar:
             continue
-        x = g.x + (g.comprimento - s.bocel) / 2
-        do_trecho.setdefault(chaves[s.trecho(x)], []).append(g)
-    for chave, gs in do_trecho.items():
         if v["prender"] != cj.PARAFUSADO:
-            frentes = ("", "F", "T") if v["degrau"] == cj.DE_GRADE else ("",)
-            pecas = [f"DG{g.k}{x}" for g in gs for x in frentes if x != "T" or s.fundo(g) > g.x + g.comprimento - 1e-6]
-            f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": 0.0, "lados": ps.DOIS_LADOS})
+            aqui, fim = chaves[s.trecho(g.x + (g.comprimento - s.bocel) / 2)], g.x + g.comprimento
+            pecas = soldadas.setdefault(aqui, [])
+            pecas.append(f"DG{g.k}")
+            if v["degrau"] == cj.DE_GRADE:
+                pecas.append(f"DG{g.k}F")
+                if g is not s.degraus[-1]:
+                    pecas.append(f"DG{g.k}T")
+                # no último, a traseira cai na chegada ou passa da ponta da longarina
+                elif s.fundo(g) > fim - 1e-6 and (s.apoio is None or fim < s.apoio.face - v["t_topo"] / 1000 + 1e-6):
+                    soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
             continue
-        for g in gs:
-            x0, x1 = g.x - s.bocel, s.fundo(g)
-            z = g.z - (_piso_do_degrau(v) / 1000 + s.alt) / 2
-            lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
-            f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
+        x0, x1 = g.x - s.bocel, s.fundo(g)
+        z = g.z - (_piso_do_degrau(v) / 1000 + s.alt) / 2
+        lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
+        f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
+    for chave, pecas in soldadas.items():
+        f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": 0.0, "lados": ps.DOIS_LADOS})
 
 
 def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: float) -> None:

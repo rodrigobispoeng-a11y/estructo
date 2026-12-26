@@ -139,7 +139,7 @@ def test_torre_nova_nao_toma_o_numero_de_um_no(numerado):
     """A torre vem antes dos nós na sequência; lançada depois da numeração, leva o próximo número livre, o 11."""
     p, e, _h = numerado
     obra = md.montar(e, p.criterios)
-    torre = _Coisa(pilares=[_peca("t1"), _peca("t2")], numero=1)
+    torre = _Coisa(pilares=[_peca("t1"), _peca("t2")], vigas=[], numero=1)
     ligacoes = md.ml.detalhes(md.mc.nos(obra.cena), 2)
     assert [t.numero for t in ligacoes] == list(range(2, 12))                            # sem numeração guardada, seriam estes
     nm.fixar(e, [torre], ligacoes, [])

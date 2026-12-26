@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -66,24 +67,45 @@ def direcao(v: mc.Peca, p: np.ndarray) -> np.ndarray:
     return d if float((meio - p) @ d) > 0 else -d
 
 
+@lru_cache(maxsize=1024)
+def _vizinhos(lados: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """O vértice de antes e o de depois de cada um, nas faces em sequência."""
+    inicios = np.repeat(np.cumsum((0, *lados[:-1])), lados)
+    n, k = np.repeat(lados, lados), np.arange(sum(lados))
+    return inicios + (k - inicios - 1) % n, inicios + (k - inicios + 1) % n
+
+
 def _cantos(c) -> np.ndarray:
     """Os vértices do corpo, sem os que ficam no meio de uma aresta reta."""
-    saida = []
-    for f in c.faces:
-        a, b = f - np.roll(f, 1, 0), np.roll(f, -1, 0) - f
-        la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
-        fica = np.linalg.norm(np.cross(a, b), axis=1) > 0.02 * la * lb
-        saida.append(f[fica])
-    return np.unique(np.round(np.vstack(saida), 1), axis=0) if saida else np.zeros((0, 3))
+    if not c.faces:
+        return np.zeros((0, 3))
+    p = np.vstack(c.faces)
+    antes, depois = _vizinhos(tuple(map(len, c.faces)))
+    a, b = p - p[antes], p[depois] - p
+    la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    fica = np.linalg.norm(vs.cruz(a, b), axis=1) > 0.02 * la * lb
+    return np.unique(np.round(p[fica], 1), axis=0)
 
 
 def _aco(c) -> str:
     return str(getattr(c.dados, "aco", "") or "")
 
 
+def _area(f: list) -> float:
+    """O dobro da área da face, ao quadrado."""
+    (x0, y0, z0), *outros = f
+    lados = [(x - x0, y - y0, z - z0) for x, y, z in outros]
+    x = y = z = 0.0
+    for (ax, ay, az), (bx, by, bz) in zip(lados, lados[1:]):
+        x += ay * bz - az * by
+        y += az * bx - ax * bz
+        z += ax * by - ay * bx
+    return x * x + y * y + z * z
+
+
 def _espessura(c) -> float:
     """Entre as duas faces maiores; da chapa dobrada, a que o arquivo diz."""
-    f = max(c.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
+    f = max(c.faces, key=lambda f: _area(f.tolist()))
     n = vs.normal(f)
     t, dita = float(np.ptp(np.vstack(c.faces) @ n)), float(getattr(c.dados, "espessura", 0.0) or 0.0)
     return dita if 0.0 < dita < t / 1.5 else t
@@ -135,7 +157,7 @@ def _origem(n: mc.No) -> np.ndarray:
 def _forma(n: mc.No) -> _Forma:
     pontos: dict[tuple, list] = defaultdict(list)
     meio = _origem(n)
-    for b in n.parafusos:
+    for b in n.todos:
         q = b.p - float((b.p - meio) @ b.d) * b.d            # o parafuso pelo eixo dele: o ponto mais perto da origem
         pontos["parafuso", b.nome, b.comprimento, b.classe].append(q)
         pontos["eixo do parafuso",] += [q + 50.0 * b.d, q - 50.0 * b.d]
@@ -303,7 +325,7 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
     saida = []
     for t in lista:
         n = t.nos[0]
-        bs = Counter((b.nome, b.comprimento) for b in n.parafusos)
+        bs = Counter((b.nome, b.comprimento) for b in n.todos)
         saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], n.apoio.perfil, soma(v.perfil for v in n.vigas),
                       " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))])
     return saida

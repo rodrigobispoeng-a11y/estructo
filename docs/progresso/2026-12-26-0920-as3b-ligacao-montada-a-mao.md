@@ -21,3 +21,5 @@ enrijecedores, e o ajuste manual de uma chapa se desfazia. A ligação passou a 
 lugar sem a outra.
 
 Pendências: AS.3c, o detalhe diferente de cada lado do pilar na biblioteca; botão da biblioteca na ribbon da metálica quando ela estiver na main.
+
+Telas aprovadas pelo Eng. Rodrigo em 26/12/2026, pelas capturas do #2616.

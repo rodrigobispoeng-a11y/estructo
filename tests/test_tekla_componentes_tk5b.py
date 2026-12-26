@@ -75,6 +75,17 @@ def test_chapa_de_topo(g, nome):
     assert y.cortes and not y.problema
 
 
+@pytest.mark.parametrize("perfil, valores", (("W 200 × 15,0", {"recorte_cima": 30.0}), ("W 310 × 38,7", {"recorte_cima": 25.0, "recorte_baixo": 35.0})))
+def test_chapa_de_topo_na_viga_com_recorte(g, perfil, valores):
+    """TK.5f: a viga que chega a outra viga, com as mesas recortadas."""
+    from estructo.modelo import elementos as el
+    g.v3 = g.mez.vigas[2] = el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil=perfil)
+    [x] = fazer(g, lgm.TOPO, g.v3, g.v1, espessura=9.5, linhas=2, borda=35.0, passos="75", recorte_comprimento=110.0, **valores)
+    novo, avisos = importar(g.e, x)
+    y = confere(novo, x, espessura=9.5, linhas=2, borda=35.0, passos="75", recorte_comprimento=110.0, **valores)
+    assert len(y.recortes) == len(x.recortes) == len(valores) and not any("não fica" in a or "recortadas aqui" in a for a in avisos), avisos
+
+
 def test_chapa_simples(g):
     [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, espessura=8.0, folga=15.0, linhas=2, passos="70", borda=35.0, borda_h=40.0, largura=95.0, lado=lgm.OUTRO_LADO, perna=5.0)
     novo, avisos = importar(g.e, x)

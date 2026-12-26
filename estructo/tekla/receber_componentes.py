@@ -427,7 +427,24 @@ def _topo(r, obra, f: Feito) -> dict:
     c = _uma([c for c in f.chapas if eixos.normal(c) == 0], "não tem uma chapa de topo só")
     cantos = eixos.chapa(c)
     return {"espessura": c.espessura, "aco": c.aco, **_placa_de_topo(e.q, e.cos, cantos, c.espessura * e.tan, eixos.furos(f.parafusos)),
-            **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[0]], [c.id], True), **_no_pilar(obra, f, [c])}
+            **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[0]], [c.id], True), **_no_pilar(obra, f, [c]), **_recortes_medidos(r, e, eixos, obra.x.pecas[0])}
+
+
+def _recortes_medidos(r, e, eixos, viga: str) -> dict:
+    """O recorte das mesas da viga na viga de apoio, medido nos cortes que são chapas no plano da alma. O que não se mede fica com o automático."""
+    if e.em_pe or abs(e.tan) > 1e-4:
+        return {}
+    meia, v, ate = pf.perfil(e.q.nome).h / 2, {}, []
+    for d in (c for p in r.origem.get(viga, ()) for c in p.dados.get("cortes", ()) if c.get("classe") == "ContourPlate"):
+        cantos = np.array([eixos.p(np.array(q["p"], float) / 1000.0) for q in d.get("contorno") or ()]).reshape(-1, 3)
+        if len(cantos) < 4 or np.ptp(cantos[:, 1]) > 1.0 or cantos[:, 0].min() > 1000.0 * PERTO_DO_RECORTE:
+            continue
+        z0, z1 = cantos[:, 2].min(), cantos[:, 2].max()
+        for chave, passa, tira in (("recorte_cima", z1 > meia - 0.5 and z0 > 0, meia - z0), ("recorte_baixo", z0 < 0.5 - meia and z1 < 0, z1 + meia)):
+            if passa and tira > 0.5:
+                v[chave] = _r(max(tira, v.get(chave, 0.0)))
+                ate.append(cantos[:, 0].max())
+    return {**v, "recorte_comprimento": _r(max(ate))} if v else {}
 
 
 def _soldada(r, obra, f: Feito) -> dict:

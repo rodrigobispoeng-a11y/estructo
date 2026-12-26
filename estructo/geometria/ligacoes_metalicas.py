@@ -266,17 +266,20 @@ def _numero(k: int) -> str:
 
 # --- a chapa de topo ----------------------------------------------------------------------------------------------------
 def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.inf, estreita: float = math.inf, raio_do_apoio: float = 0.0,
-                   alma_do_apoio: float = 0.0) -> tuple[list, list]:
+                   alma_do_apoio: float = 0.0, recortes=(0.0, 0.0), livre=(-math.inf, math.inf)) -> tuple[list, list]:
     """(contorno, furos) da chapa no topo do perfil, em mm: na largura dele e na altura, do eixo. `cabe`: a largura entre as mesas do apoio;
-    `estreita`: a mesa do apoio, que limita a furação."""
+    `estreita`: a mesa do apoio, que limita a furação. `recortes`: o que se tira do perfil em cima e embaixo; `livre`: onde a chapa pode estar."""
     from shapely.geometry import Point, Polygon
     p = pf.perfil(q.nome)
     d, furo = _d(v)
     minima, tubo = lg.borda_minima(d), p.forma in ("TR", "TC")
     h, tf = p.h / cos, p.tf / cos
     folgada = _acima(2 * max(minima, 1.5 * d)) if tubo else 15.0
-    cima, baixo = (v[c] if v[c] is not None else folgada for c in ("sobra_cima", "sobra_baixo"))
-    f.auto.update(sobra_cima=folgada, sobra_baixo=folgada)
+    # no lado recortado a chapa acaba com a alma; no outro, antes da mesa do apoio
+    tira = [r / cos for r in recortes]
+    f.auto.update({c: _abaixo(min(-r, cabe_ali - h / 2)) if r else max(0.0, min(folgada, _abaixo(cabe_ali - h / 2))) if math.isfinite(cabe_ali) else folgada
+                   for c, r, cabe_ali in (("sobra_cima", tira[0], livre[1]), ("sobra_baixo", tira[1], -livre[0]))})
+    cima, baixo = (v[c] if v[c] is not None else f.auto[c] for c in ("sobra_cima", "sobra_baixo"))
     alto, fundo = h / 2 + cima, -h / 2 - baixo
     tw = p.b if tubo else p.tw
     borda = _borda(d)
@@ -339,11 +342,22 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
         raise LigacaoInvalida("os parafusos, centrados na alma do U, caem fora da mesa do pilar ou em cima da alma dele: use um perfil I ou "
                               "ligue o U com chapa simples na alma")
     contorno = _retangulo(centro - largura / 2, centro + largura / 2, fundo, alto, v["chanfro"])
-    secao = Polygon([(a, b / cos) for a, b in _secao_mm(q)])
+    secao = Polygon(_secao_recortada(q, cos, recortes))
     if any(secao.distance(Point(y, z)) < 0.75 * d for y, z, _d0 in furos):
         raise LigacaoInvalida("há parafuso em cima do perfil: mude o espaçamento, o gabarito ou a sobra")
     _conferir_furos(f, contorno, furos, d)
     return contorno, furos
+
+
+def _secao_recortada(q, cos: float, recortes=(0.0, 0.0)) -> list:
+    """mm: o contorno do perfil na chapa de topo, sem as mesas recortadas."""
+    pontos = [(a, b / cos) for a, b in _secao_mm(q)]
+    if not any(recortes):
+        return pontos
+    from shapely.geometry import Polygon, box
+    h = pf.perfil(q.nome).h / 2
+    resto = Polygon(pontos).intersection(box(-1e4, (-h + recortes[1]) / cos, 1e4, (h - recortes[0]) / cos))
+    return list(resto.exterior.coords)[:-1]
 
 
 def _conferir_furos(f: Feito, contorno, furos, d: float, minima: float | None = None) -> None:
@@ -376,21 +390,23 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         cabe = math.inf
         if na_alma and e.em_pe:
             cabe = _abaixo(y1 - y0 - 2 * (w.tf + _raio(e.w.nome)))
-        em_cima = embaixo = 0.0
-        if na_alma and not e.em_pe:
-            em_cima, embaixo = _recortes_na_viga(e, p, w)
-        contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, w.b if e.em_pe and not na_alma and w.forma != "TC" else math.inf,
-                                         _raio(e.w.nome) if w.forma == "I" and e.em_pe and not na_alma else 0.0,
-                                         w.tw if w.forma == "I" and e.em_pe and not na_alma else 0.0)
         t, z = v["espessura"], v["espessura"] * e.tan
+        cima, baixo, ate = _recortes(f, v, e, p, w, x1 if na_alma else 0.0)
+        if (cima or baixo) and p.forma not in ("I", "U", "Ue"):
+            raise LigacaoInvalida("as mesas da viga de apoio impedem a chapa de topo, e só se recorta o perfil com alma (I, U ou Ue)")
+        if min(cima - f.auto["recorte_cima"], baixo - f.auto["recorte_baixo"]) < -FOLGA_DO_RECORTE:
+            raise LigacaoInvalida("as mesas da viga batem nas da viga de apoio: aumente o recorte")
+        livre = -math.inf, math.inf
         if not e.em_pe:
             z0, z1 = _extensao(e.w, e, e.Z)
-            livre = (z0 + w.tf + _raio(e.w.nome), z1 - w.tf - _raio(e.w.nome)) if na_alma else (z0, z1)
-            zs = [c[1] for c in contorno]
-            if max(zs) + z > livre[1] + 0.5 or min(zs) + z < livre[0] - 0.5:
-                raise LigacaoInvalida("a chapa de topo não cabe entre as mesas da viga de apoio: use a chapa simples na alma")
-        if em_cima or embaixo:
-            raise LigacaoInvalida("as mesas da viga de apoio impedem a chapa de topo: use a chapa simples na alma, que recorta o perfil")
+            canto = w.tf + _raio(e.w.nome) if na_alma else 0.0
+            livre = z0 + canto - z, z1 - canto - z
+        contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, w.b if e.em_pe and not na_alma and w.forma != "TC" else math.inf,
+                                         _raio(e.w.nome) if w.forma == "I" and e.em_pe and not na_alma else 0.0,
+                                         w.tw if w.forma == "I" and e.em_pe and not na_alma else 0.0, (cima, baixo), livre)
+        zs = [c[1] for c in contorno]
+        if max(zs) > livre[1] + 0.5 or min(zs) < livre[0] - 0.5:
+            raise LigacaoInvalida("a chapa de topo não cabe entre as mesas da viga de apoio: diminua a sobra ou use a chapa simples na alma")
         f.chapa(f"CH{s}", e.p(t / 2, 0.0, z), e.Y, e.Z, contorno, t, v["aco"], ())
         f.soldar(f"S{s}", viga, [f"CH{s}"], v)
         lugares = [e.p(t, y, z + c) for y, c, _o in furos]
@@ -399,10 +415,11 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         if w.forma in ("TR", "TC"):
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, e.no_eixo(t), e.fim, -e.X)
+        _recortar(f, viga, e, p, t, cima, baixo, ate)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and not na_alma:
             _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, s, z)
         if f.vista is None:
-            f.vista = Vista(contorno, furos, [[(a, b / e.cos) for a, b in _secao_mm(e.q)]], "Chapa de topo, vista da viga")
+            f.vista = Vista(contorno, furos, [_secao_recortada(e.q, e.cos, (cima, baixo))], "Chapa de topo, vista da viga")
 
 
 def _ja_furado(obra: _Obra, f: Feito, lugares, direcao) -> bool:
@@ -481,6 +498,24 @@ def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     return cima, baixo
 
 
+def _recortes(f: Feito, v: dict, e: _Encontro, p, w, aba: float) -> tuple[float, float, float]:
+    """mm: o recorte de cima, o de baixo e até onde vão, da face do apoio. `aba`: o que as mesas do apoio avançam além dela."""
+    cima, baixo = _recortes_na_viga(e, p, w) if aba and not e.em_pe else (0.0, 0.0)
+    f.auto.update(recorte_cima=cima, recorte_baixo=baixo)
+    cima = cima if v["recorte_cima"] is None else v["recorte_cima"]
+    baixo = baixo if v["recorte_baixo"] is None else v["recorte_baixo"]
+    if cima + baixo > p.h - 60:
+        raise LigacaoInvalida("os recortes tiram quase toda a alma")
+    f.auto["recorte_comprimento"] = aba + FOLGA_DO_RECORTE if cima or baixo else 0.0
+    return cima, baixo, f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
+
+
+def _recortar(f: Feito, viga: str, e: _Encontro, p, comeca: float, cima: float, baixo: float, ate: float) -> None:
+    for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
+        if tira and ate > comeca + 0.5:
+            f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000))
+
+
 def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.aco.fabricacao import linhas_de_parafusos
     viga, apoio = obra.x.pecas[:2]
@@ -497,17 +532,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             if p.b > y1 - y0 - 2 * (w.tf + _raio(e.w.nome)) + 0.5:
                 raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
             fora = 0.0
-        cima = baixo = 0.0
-        if not e.em_pe and aba:
-            cima, baixo = _recortes_na_viga(e, p, w)
-        f.auto.update(recorte_cima=cima, recorte_baixo=baixo)
-        cima = cima if v["recorte_cima"] is None else v["recorte_cima"]
-        baixo = baixo if v["recorte_baixo"] is None else v["recorte_baixo"]
-        if cima + baixo > p.h - 60:
-            raise LigacaoInvalida("os recortes tiram quase toda a alma")
-        ate = v["recorte_comprimento"]
-        f.auto["recorte_comprimento"] = aba + FOLGA_DO_RECORTE if cima or baixo else 0.0
-        ate = f.auto["recorte_comprimento"] if ate is None else ate
+        cima, baixo, ate = _recortes(f, v, e, p, w, aba)
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
         alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
@@ -570,9 +595,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         desce = e.tan * (xs[0] + xs[-1]) / 2
         f.parafusar(f"PF{s}", [e.p(x, y + lado * t / 2, z + desce) for x, z, _o in furos], -lado * e.Y, v)
         f.cortar(viga, e.no_eixo(recuo), e.fim, -e.X)
-        for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
-            if tira and ate > recuo + 0.5:
-                f.recortes.append((viga, _t(e.no_eixo(recuo)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000))
+        _recortar(f, viga, e, p, recuo, cima, baixo, ate)
         if f.vista is None:
             fim, h = largura + 60.0, p.h / 2
             perfil = [(recuo, -h + baixo), *([(ate, -h + baixo), (ate, -h)] if baixo else []), (fim, -h), (fim, h),

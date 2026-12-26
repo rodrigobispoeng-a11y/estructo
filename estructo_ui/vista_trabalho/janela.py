@@ -32,8 +32,11 @@ from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import alcas as al
+from estructo_ui.vista_trabalho import enrijecer as enr
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import ligacoes as lg
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import pecas as pn
 from estructo_ui.vista_trabalho import quadro as qd
@@ -51,7 +54,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
              qd.PARAFUSOS: "Marque o centro do grupo de parafusos."}
 
 
-class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
@@ -77,6 +80,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.conferencia = None                            # AS.1: a janela da conferência aberta sobre esta
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self.janela_posicao = None                                         # MET.32
+        self.janela_curva = None                                           # AS.4c
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -201,6 +205,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
+                ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
+                 "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta.", self.abrir_curva),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos),
                 ("listas", "Listas e lotes", "listas_aco", "Busca por propriedade, peso e centro de gravidade, lote e fase, e a lista de material em planilha.",
                  self.abrir_listas_do_aco),            # AS.8
@@ -398,6 +404,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
+        self._retas = {}
         self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)
@@ -469,6 +476,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if ferramenta in lgm.TIPOS:
             self._usar_ligacao(ferramenta)
             return
+        if ferramenta == lgr.LIGAR:
+            self.ligar_pecas()
+            return
         macro = ferramenta in cj.TIPOS
         if ferramenta in m3.SO_3D and not self.em_3d:
             self.acoes[ferramenta].setChecked(True)
@@ -503,6 +513,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.posicao.marcados = self.quadro.marcados
         self.posicao.update()
         self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
+
+    def _instrucao_de_escolher(self) -> str:
+        return (m3.INSTRUCAO if self.em_3d else INSTRUCAO)[qd.SELECIONAR]
 
     # --- macros (MET.20d) -----------------------------------------------------------------------------------------
     def _nova_macro(self, pontos=()):
@@ -627,6 +640,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         return saida
 
     def _esc(self) -> None:
+        if self._largar_alca() or self._largar_solda():    # MET.36
+            return
         if not self.quadro.largar_traco() and self.quadro.ferramenta != qd.SELECIONAR:
             self.usar(qd.SELECIONAR)
         elif self.quadro.ferramenta == qd.SELECIONAR:
@@ -775,6 +790,17 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.janela_posicao.show()
         self.janela_posicao.raise_()
         return self.janela_posicao
+
+    def abrir_curva(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção desta vista."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        self.usar(qd.SELECIONAR)
+        if self.janela_curva is None:
+            self.janela_curva = JanelaCurvar(self.edificio, self.selecao, self._executar_e_avisar, self)
+            self.janela_curva.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        self.janela_curva.show()
+        self.janela_curva.raise_()
+        return self.janela_curva
 
     def separar_escolhidas(self) -> bool:
         try:
@@ -957,7 +983,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             self._por_no_grupo(ident)
             return
         if self.tipo_da_ligacao:
-            self._pecas_da_ligacao({ident} if ident else (), True)
+            if somando or not ident or not self._por_no_ponto(ident):        # MET.36b: o enrijecedor vai onde se clicou
+                self._pecas_da_ligacao({ident} if ident else (), True)
             return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
@@ -977,7 +1004,16 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if self.quadro.ferramenta == qd.SELECIONAR and not self.em_3d:
             self._mostrar_macro(cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None)
         if self.quadro.ferramenta == qd.SELECIONAR:
-            self._mostrar_ligacao(lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident else None)
+            ligacao = lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident else None
+            self.solda_escolhida = None
+            if ligacao is None:                                              # MET.36b: o clique na solda, em cima do perfil ou da chapa solta
+                solda, ligacao = self._solda_do_clique(ident if len(novo) == 1 else "")
+                if solda is not None:
+                    self.solda_escolhida = solda.par if ligacao is not None else (ident, solda.id)
+            self.chave_editada = al.chave_da_peca(ligacao, ident)        # MET.36: a que mostra as alças
+            if ligacao is None and self.ligacao is None:
+                self._mostrar_alcas()
+            self._mostrar_ligacao(ligacao)
         self.elementoClicado.emit(ident, somando)
 
     def _ler_do_escolhido(self, ident: str) -> None:
@@ -1010,6 +1046,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
+        if self.janela_curva is not None:
+            self.janela_curva.definir_selecao(self.selecao)
 
     # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
     def ligar_propriedades(self, inspector) -> None:
@@ -1060,6 +1098,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 self.conferencia.modelo_mudou(diferenca)
             if self.janela_posicao is not None:
                 self.janela_posicao.recarregar()
+            if self.janela_curva is not None:
+                self.janela_curva.recarregar()
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

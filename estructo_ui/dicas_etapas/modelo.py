@@ -16,8 +16,8 @@ DICAS = {
     "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
     "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
-    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: placa de base, chapa de topo, chapa simples, emendas, nó e "
-                         "enrijecedores. " + CTRL_Z,
+    "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: clique na primeira peça, na segunda e aperte Enter. Depois a chapa se puxa e "
+                         "as cotas se digitam no próprio desenho. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
@@ -44,6 +44,7 @@ DICAS = {
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
     "metalica.posicao": "Põe o perfil ao lado, acima ou abaixo da linha lançada, gira, desloca, avança as pontas e encosta noutra peça. " + CTRL_Z,
+    "metalica.curvar": "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta. " + CTRL_Z,
     "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
                         "peça de perfil mais pesado. " + CTRL_Z,
     "metalica.desagrupar": "As peças selecionadas saem do grupo e ficam com as propriedades que têm. " + CTRL_Z,

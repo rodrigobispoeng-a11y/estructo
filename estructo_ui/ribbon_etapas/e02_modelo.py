@@ -77,6 +77,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
                                palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
                                          "Tekla", "position")),
+                            _p("metalica.curvar", "Curvar perfil", "curvar_perfil",                    # AS.4c
+                               palavras=("calandrar", "calandrado", "arco", "raio", "flecha", "curvo", "endireitar")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),

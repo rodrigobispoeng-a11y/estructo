@@ -2192,6 +2192,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.definir_selecao(self._selecao_3d)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.definir_selecao(self._selecao_3d)
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -4522,6 +4524,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6435,6 +6439,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if len(janela.selecao) == 1 and janela.pode_enrijecer(ident):              # MET.36b
+            menu.addAction(icone("ligacao_enrijecedores"), "Enrijecedor aqui", lambda: janela.enrijecer_aqui(ident))
         janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))

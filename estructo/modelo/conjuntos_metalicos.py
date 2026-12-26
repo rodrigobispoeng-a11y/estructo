@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import trelicas_cobertura as tr
@@ -581,10 +581,25 @@ class Porticos:
     nos: list[list[float]]                    # de cada linha, as abscissas em que chegam outras barras, com as pontas
     apoios: list[tuple[float, float]]         # de cada linha, o trecho entre os pilares (sem o beiral)
     ids: list[str]
+    arcos: list = field(default_factory=list)  # AS.4f: de cada linha, o `arcos.Arco` da viga curva ou None
+
+    def comprimento(self, linha: int) -> float:
+        return math.dist(*self.linhas[linha]) if self.arcos[linha] is None else self.arcos[linha].comprimento
 
     def no(self, linha: int, s: float, posicao: float) -> Ponto3:
         a, b = self.linhas[linha]
-        return _soma(_entre(a, b, s / math.dist(a, b)), (posicao, self.n))
+        p = _entre(a, b, s / math.dist(a, b)) if self.arcos[linha] is None else self.arcos[linha].em(s)
+        return _soma(p, (posicao, self.n))
+
+    def normal(self, linha: int, s: float) -> Ponto3:
+        """A da água, para cima; no arco, a do ponto."""
+        a = self.arcos[linha]
+        return _normal_da_agua(self.linhas[linha] if a is None else ((0.0, 0.0, 0.0), a.girar(a.x, a.angulo(s))), self.n)
+
+    def em_planta(self, linha: int, s0: float, s1: float) -> float:
+        """m: a projeção horizontal do trecho."""
+        p, q = self.no(linha, s0, 0.0), self.no(linha, s1, 0.0)
+        return math.hypot(q[0] - p[0], q[1] - p[1])
 
 
 def porticos(barras, base, pilares=()) -> Porticos:
@@ -594,6 +609,8 @@ def porticos(barras, base, pilares=()) -> Porticos:
     escolhidas = [b for b in barras if b.id in base and math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) > 0.3 * b.comprimento]
     if not escolhidas:
         raise ConjuntoInvalido("escolha as vigas de cobertura ou os banzos superiores de um pórtico")
+    if curva := next((b for b in escolhidas if b.flecha and abs(bm.arco(b).fora[2]) > 0.02), None):              # D-3507
+        raise ConjuntoInvalido(f"{curva.nome} se curva para fora do plano do pórtico: sobre ela, lance as barras uma a uma")
     p0 = escolhidas[0]
     d = _unitario((p0.fim[0] - p0.inicio[0], p0.fim[1] - p0.inicio[1], 0.0))
     d = d if d > (0.0, 0.0, 0.0) else tuple(-c for c in d)
@@ -604,31 +621,32 @@ def porticos(barras, base, pilares=()) -> Porticos:
         return _escalar(w, d), p[2], _escalar(w, n)
 
     def lida(b):
-        """((s, z) do pé, (s, z) do alto, posição) da barra paralela ao pórtico, ou None."""
-        p, q = local(b.inicio), local(b.fim)
-        if abs(p[2] - q[2]) > 0.05 or abs(p[0] - q[0]) < 0.05:
+        """((s, z) do pé, (s, z) do alto, posição, (s, z) do meio) da barra paralela ao pórtico, ou None."""
+        p, q, meio = local(b.inicio), local(b.fim), local(bm.ponto_em(b, bm.desenvolvimento(b) / 2))
+        if abs(p[2] - q[2]) > 0.05 or abs(p[0] - q[0]) < 0.05 or abs(p[2] - meio[2]) > 0.05:
             return None
         p, q = (p, q) if (round(p[1], 3), p[0]) <= (round(q[1], 3), q[0]) else (q, p)
-        return p[:2], q[:2], (p[2] + q[2]) / 2
+        return p[:2], q[:2], (p[2] + q[2]) / 2, meio[:2]
     minhas = [(b, m) for b in escolhidas if (m := lida(b)) is not None and abs(m[2]) <= 0.05]
     minhas.sort(key=lambda x: min(x[1][0][0], x[1][1][0]))
     achadas: list[list[float]] = [[] for _ in minhas]
     for b in barras:
         m = lida(b) if b.funcao in APOIAM or b.id in base else None
         for k, (_b, ref) in enumerate(minhas if m else ()):
-            if math.dist(m[0], ref[0]) <= 0.05 and math.dist(m[1], ref[1]) <= 0.05:
+            if all(math.dist(m[i], ref[i]) <= 0.05 for i in (0, 1, 3)):
                 achadas[k].append(m[2])
     posicoes = sorted(p for p in achadas[0] if all(any(abs(p - q) <= 0.05 for q in outras) for outras in achadas[1:]))
     posicoes = [0.0 if abs(p) <= 0.05 else p for k, p in enumerate(posicoes) if k == 0 or p - posicoes[k - 1] > 0.05]
     linhas = [tuple(_soma((o[0], o[1], z), (s, d)) for s, z in ref[:2]) for _b, ref in minhas]
+    curvas = [_arco_da_linha(b, linha) for (b, _ref), linha in zip(minhas, linhas)]
     nos, apoios = [], []
     pontas = [p for b in barras if b.funcao not in (*bm.NAO_CRUZAM, "Terça") for p in (b.inicio, b.fim) if abs(_escalar([x - y for x, y in zip(p, o)], n)) <= PERTO]
-    for a, b in linhas:
-        L, eixo = math.dist(a, b), _unitario([y - x for x, y in zip(a, b)])
+    for (a, b), curva in zip(linhas, curvas):
+        L, eixo = math.dist(a, b) if curva is None else curva.comprimento, _unitario([y - x for x, y in zip(a, b)])
         dentro = [0.0, L]
         for p in pontas:
-            s = _escalar([x - y for x, y in zip(p, a)], eixo)
-            if 0.0 < s < L and math.dist(p, _soma(a, (s, eixo))) <= PERTO and min(abs(s - t) for t in dentro) > 0.30:
+            s = _escalar([x - y for x, y in zip(p, a)], eixo) if curva is None else curva.abscissa(p)
+            if 0.0 < s < L and math.dist(p, _soma(a, (s, eixo)) if curva is None else curva.em(s)) <= PERTO and min(abs(s - t) for t in dentro) > 0.30:
                 dentro.append(s)
         nos.append(sorted(dentro))
         plano, em_planta = _unitario((eixo[0], eixo[1], 0.0)), math.hypot(eixo[0], eixo[1])
@@ -636,10 +654,18 @@ def porticos(barras, base, pilares=()) -> Porticos:
         for x, y in pilares:
             w = (x - a[0], y - a[1], 0.0)
             s = _escalar(w, plano)
-            if abs(_escalar(w, n)) <= 0.30 and -0.30 <= s <= L * em_planta + 0.30:
-                sob.append(min(L, max(0.0, s / em_planta)))
+            if abs(_escalar(w, n)) <= 0.30 and -0.30 <= s <= math.dist(a, b) * em_planta + 0.30:
+                sob.append(min(L, max(0.0, s / em_planta)) if curva is None else curva.no_prumo(_soma(a, (s, plano)), plano))
         apoios.append((min(sob) if sob and min(sob) < L / 3 else 0.0, max(sob) if sob and max(sob) > 2 * L / 3 else L))
-    return Porticos(linhas, n, posicoes, nos, apoios, [b.id for b, _m in minhas])
+    return Porticos(linhas, n, posicoes, nos, apoios, [b.id for b, _m in minhas], curvas)
+
+
+def _arco_da_linha(b, linha):
+    """O arco da barra curva no sentido da linha, do ponto baixo ao alto."""
+    a = bm.arco(b)
+    if a is None or math.dist(linha[0], b.inicio) <= math.dist(linha[1], b.inicio):
+        return a
+    return replace(a, x=tuple(-c for c in a.x), a0=-a.a1, a1=-a.a0)
 
 
 def _normal_da_agua(linha, n) -> Ponto3:
@@ -653,19 +679,21 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
         raise ConjuntoInvalido("as terças precisam de dois pórticos paralelos com as mesmas barras")
     tercas: list[dict] = []
     for k, (a, b) in enumerate(g.linhas):
-        L = math.dist(a, b)
+        L = g.comprimento(k)
         s = g.nos[k] if v["posicao"] == NOS else [L * i / _partes(L, v["espacamento"]) for i in range(_partes(L, v["espacamento"]) + 1)]
-        rampa = math.hypot(b[0] - a[0], b[1] - a[1]) / L
+        rampa = math.hypot(b[0] - a[0], b[1] - a[1]) / math.dist(a, b)
         for i, x in enumerate(s):
-            faixa = ((x - s[i - 1]) / 2 if i else 0.0) + ((s[i + 1] - x) / 2 if i + 1 < len(s) else 0.0)
-            p, normal = g.no(k, x, 0.0), _normal_da_agua((a, b), g.n)
+            antes, depois = (x - s[i - 1]) / 2 if i else 0.0, (s[i + 1] - x) / 2 if i + 1 < len(s) else 0.0
+            faixa = antes + depois
+            planta = faixa * rampa if g.arcos[k] is None else g.em_planta(k, x - antes, x + depois)
+            p, normal = g.no(k, x, 0.0), g.normal(k, x)
             mesma = next((t for t in tercas if math.dist(t["p"], p) <= 0.05), None)          # a da cumeeira serve às duas águas
             if mesma is None:
-                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa})
+                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": planta})
             else:
                 mesma["normal"] = _unitario(_soma(mesma["normal"], (1.0, normal)))
                 mesma["inclinada"] += faixa
-                mesma["planta"] += faixa * rampa
+                mesma["planta"] += planta
     saida, x = _Barras(), g.posicoes
     vaos = [(x[0], x[-1])] if v["apoio"] == "Contínuas" else list(zip(x, x[1:]))
     for k, t in enumerate(tercas, 1):
@@ -807,7 +835,21 @@ def _nome_da_barra(conjunto: str, chave: str) -> str:
 
 
 def _lugar(b) -> frozenset:
-    return frozenset(tuple(round(c, 2) + 0.0 for c in p) for p in (b.inicio, b.fim))
+    pontos = (b.inicio, b.fim) if not b.flecha else (b.inicio, bm.ponto_em(b, bm.desenvolvimento(b) / 2), b.fim)
+    return frozenset(tuple(round(c, 2) + 0.0 for c in p) for p in pontos)
+
+
+def em_retas(barras, minimo: float = 0.0) -> list:
+    """AS.4f: as barras com cada perfil curvo trocado pelos trechos retos da linha dele, a até 1 mm do arco; `minimo` (m, em planta) deixa de fora
+    os trechos quase a prumo."""
+    saida = []
+    for b in barras:
+        if not b.flecha:
+            saida.append(b)
+            continue
+        pontos = bm.linha(b)
+        saida += [replace(b, inicio=p, fim=q, flecha=0.0) for p, q in zip(pontos, pontos[1:]) if math.dist(p[:2], q[:2]) >= minimo]
+    return saida
 
 
 def _encosta(minhas, outras) -> bool:
@@ -817,6 +859,7 @@ def _encosta(minhas, outras) -> bool:
     import numpy as np
 
     from estructo.modelo.perfis_metalicos import catalogo
+    outras = em_retas(outras)
     p = np.array([q for b in minhas for q in (b.inicio, b.fim)])[:, None, :]
     a, u = np.array([b.inicio for b in outras]), np.array([np.subtract(b.fim, b.inicio) for b in outras])
     folga = np.array([PERTO + (catalogo()[b.perfil].h / 2000 if b.perfil in catalogo() else 0.0) for b in outras])
@@ -827,10 +870,19 @@ def _encosta(minhas, outras) -> bool:
 def lancar(edificio, conjunto: ConjuntoMetalico):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto."""
+    novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
+    return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto))
+
+
+def com_as_barras(edificio, barras, descricao: str):
+    """AS.4f: a diferença que troca estas barras, que nenhuma macro define, e refaz as macros apoiadas nelas."""
+    return _mudar(edificio, descricao, barras=barras)
+
+
+def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, barras=()):
     from estructo.modelo import comandos as cm
-    conjunto = copy.deepcopy(conjunto)
     antigas = {b.id: b for b in edificio.barras_metalicas}
-    agora = dict(antigas)                                 # id → barra depois do comando
+    agora = {**antigas, **{b.id: b for b in barras}}      # id → barra depois do comando
     do_edificio = entorno(edificio)
     trocados: dict[str, ConjuntoMetalico] = {}
 
@@ -864,10 +916,11 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         c.barras = novas
         trocados[c.id] = c
     try:
-        conjunto.parametros = conferir(conjunto.tipo, conjunto.parametros)
-        refazer(conjunto)
+        if conjunto is not None:
+            conjunto.parametros = conferir(conjunto.tipo, conjunto.parametros)
+            refazer(conjunto)
         for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM):
-            if outro.id == conjunto.id:
+            if conjunto is not None and outro.id == conjunto.id:
                 continue
             if outro.tipo in ENCOSTAM:
                 minhas = set(outro.barras.values())
@@ -880,7 +933,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
     except ConjuntoInvalido as erro:
         raise cm.ComandoRecusado(str(erro)) from None
     existentes = {c.id: c for c in edificio.conjuntos_metalicos}
-    novo = conjunto.id not in existentes
+    novo = conjunto is not None and conjunto.id not in existentes
     criados = [cm.Entrada(b.id, "BarraMetalica", "", len(antigas) + k, b)
                for k, b in enumerate(b for i, b in agora.items() if i not in antigas)]
     if novo:
@@ -889,11 +942,11 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
                  for i, b in agora.items() if i in antigas and b != antigas[i]]
     alterados += [cm.Entrada(i, "ConjuntoMetalico", "", antes=copy.deepcopy(existentes[i]), depois=c)
                   for i, c in trocados.items() if i in existentes and c != existentes[i]]
-    if conjunto.tipo == PILAR and not novo:                  # menos repetições: a fundação das que saíram fica sem pilar
+    if conjunto is not None and conjunto.tipo == PILAR and not novo:                  # menos repetições: a fundação das que saíram fica sem pilar
         sairam = {f"{conjunto.id}|{r + 1}" for r in range(conjunto.parametros["quantidade"], existentes[conjunto.id].parametros.get("quantidade", 1))}
         alterados += [cm.Entrada(f.id, t, p, antes=copy.deepcopy(f), depois=d) for p, t, f, d in fundacoes_sem(edificio, sairam)]
     apagados = [cm.Entrada(b.id, "BarraMetalica", "", k, b) for k, b in enumerate(edificio.barras_metalicas) if b.id not in agora]
-    return cm.Diferenca(f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
+    return cm.Diferenca(descricao, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                         apagados=tuple(apagados))
 
 

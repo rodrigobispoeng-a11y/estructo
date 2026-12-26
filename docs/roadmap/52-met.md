@@ -166,8 +166,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
 - [x] AS.5g Escada metálica: degraus conferidos como contenção lateral das longarinas, em força e rigidez, e as duas longarinas juntas (D-3721 e D-3722)
 - [x] AS.5i Escada metálica: a força do corrimão pelas longarinas, degraus e travessas, conferida por modelo de cascas, e valores de partida que atendem a 1,0 kN/m (D-3723)
-- [ ] AS.5e Escada metálica: torção do guarda-corpo na viga de apoio, com força axial e
-  flexão lateral, em balanço, em concreto e em viga que não é I; chegada numa viga de viés; montante na alma do U; força ao longo da escada na placa do pé; vão menor que 0,75 m com dobra no meio
+- [x] AS.5e Escada metálica: torção do guarda-corpo na viga de apoio de aço (I, U, Ue e tubo) e de concreto, com força axial e flexão lateral, também em balanço (D-3724 e D-3725)
+- [ ] AS.5k Escada metálica: chegada numa viga de viés; montante na alma do U; força ao longo da escada na placa do pé; vão menor que 0,75 m com dobra no meio; traseira do 1.º degrau
 - [x] AS.5h Degrau de grade: a escada metálica passa a soldar as frentes à longarina ou às chapas laterais, como a conta supõe (D-3636)
 - [x] AS.10 Escada marinheiro com gaiola, presa na parede, nas vigas e longarinas ou num pilar: modelo, listas, peso nos apoios e verificação (D-3710 a D-3713)
 - [x] AS.10b Escada helicoidal metálica com poste central: modelo, listas e verificação (D-3714 a D-3717)

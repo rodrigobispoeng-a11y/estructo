@@ -30,6 +30,7 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
 from estructo.vigas import dimensionamento as dm
 from estructo.vigas import entrada as en
+from estructo.vigas import guarda_corpo
 from estructo.vigas import leitura as lt
 from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
@@ -585,6 +586,8 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)
+        if guarda_corpo.aplicar(projeto, edificio, v, vp):                      # AS.5e (D-3725): torção de equilíbrio, nunca desprezada
+            par = replace(par, torcao_limite_trd2=0.0)
         try:
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
         except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores

@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import product
 
 import numpy as np
 
@@ -18,6 +19,7 @@ from estructo.aco import barras as ba
 from estructo.aco import monossimetricas as ms
 from estructo.aco.materiais import E, G, GAMA_A1, Aco
 from estructo.aco.parede_fina import propriedades_linha_media
+from estructo.aco.quadro_da_escada import _hermite, _saint_venant
 from estructo.aco.secoes import SecaoAco, linha_media_u
 
 ABERTAS, TUBOS = ("I", "U", "Ue"), ("TR", "TC")
@@ -51,6 +53,9 @@ class PorTorcao:
     normal: float                        # do bimomento
     corte: float                         # de Saint-Venant mais a do empenamento
     a: float                             # m
+    por_bimomento: float = 0.0           # MPa para 1 kN·m²
+    livre: float = 0.0                   # MPa para 1 kN·m de Saint-Venant
+    empenada: float = 0.0                # MPa para 1 kN·m do empenamento
 
 
 @lru_cache(maxsize=4096)
@@ -71,7 +76,123 @@ def na_aberta(s: SecaoAco) -> PorTorcao:
             parcial = soma + t * d * (w0 * r + (w1 - w0) * r * r / 2)
             setorial = max(setorial, float(np.abs(parcial).max()) / t)
             soma = float(parcial[-1])
-    return PorTorcao(a * omega / s.cw / 1e3, (max(s.tw, s.tf) / s.j + 2 * setorial / s.cw) / 1e3, a)
+    return PorTorcao(a * omega / s.cw / 1e3, (max(s.tw, s.tf) / s.j + 2 * setorial / s.cw) / 1e3, a,
+                     omega / s.cw / 1e3, max(s.tw, s.tf) / s.j / 1e3, setorial / s.cw / 1e3)
+
+
+PRESO, TALVEZ = "preso", "talvez"          # o giro: seguro, ou por uma peça que pode ceder
+CHAVES = 16                              # vínculos incertos em todas as combinações; com mais que isso, `_janelas` e a subida de `_subir`
+JUNTO = 2e-3                             # m: posições mais perto que isto são o mesmo ponto; um trecho minúsculo estraga a conta
+
+
+def empenamento(s: SecaoAco, comprimento: float, torques, nos, x) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(bimomento kN·m², T de Saint-Venant e T do empenamento, kN·m), em módulo e em cada `x`, da barra contínua de seção aberta com os `torques` [(posição, kN·m)].
+    `nos`: [(posição, PRESO ou TALVEZ)] em que algo segura o giro. O que não se sabe, a peça que pode ceder e o empenamento nas pontas e nos apoios, entra nos dois
+    extremos, livre e preso, em todas as combinações: cada esforço varia num só sentido com a rigidez de cada mola, e o maior deles fica num dos extremos."""
+    ej, gj = 1e3 * E * s.cw, 1e3 * G * s.j
+    malha = np.linspace(0.0, comprimento, math.ceil(comprimento / max(min(math.sqrt(ej / gj) / 3, comprimento / 12), comprimento / 120)) + 1)
+    z: list[float] = []
+    for p in (0.0, comprimento, *(p for p, _n in nos), *(p for p, _t in torques), *x, *malha):          # os vínculos e as forças ficam no lugar deles
+        p = min(max(float(p), 0.0), comprimento)
+        if all(abs(p - q) > JUNTO for q in z):
+            z.append(p)
+    z = np.sort(z)
+    n, onde = len(z), lambda p: int(np.abs(z - p).argmin())
+    k, f = np.zeros((2 * n, 2 * n)), np.zeros(2 * n)
+    # de cada lado de cada nó: (bimomento, G·J·φ′, o resto da torção), do deslocamento dos nós
+    saidas, no_da_saida = np.zeros((2 * (n - 1), 3, 2 * n)), np.repeat(np.arange(n), 2)[1:-1]
+    for i, c in enumerate(np.diff(z)):
+        m, g = _hermite(ej, c) + _saint_venant(gj, c), slice(2 * i, 2 * i + 4)
+        k[g, g] += m
+        for lado, sinal, j in ((0, -1.0, 0), (1, 1.0, 2)):
+            q = saidas[2 * i + lado]
+            q[1, 2 * (i + lado) + 1] = gj
+            q[0, g], q[2, g] = m[j + 1], sinal * m[j]
+            q[2] -= q[1]
+    for p, t in torques:
+        f[2 * onde(p)] += t
+    firmes = {2 * onde(p) for p, q in nos if q == PRESO}
+    giros = {2 * onde(p) for p, q in nos if q == TALVEZ} - firmes
+    chaves = sorted(giros | {g + 1 for g in giros | firmes} | {1, 2 * n - 1})
+    if not firmes and not giros:
+        raise ValueError("nada segura o giro da barra")
+    # só ficam os vínculos incertos: os outros nós saem da conta uma vez
+    dentro = np.setdiff1d(np.arange(2 * n), [*firmes, *chaves])
+    lado_a_lado = np.linalg.solve(k[np.ix_(dentro, dentro)], np.column_stack([k[np.ix_(dentro, chaves)], f[dentro]])) if len(dentro) else np.zeros((0, len(chaves) + 1))
+    K = k[np.ix_(chaves, chaves)] - k[np.ix_(chaves, dentro)] @ lado_a_lado[:, :-1]
+    F = f[chaves] - k[np.ix_(chaves, dentro)] @ lado_a_lado[:, -1]
+    por_chave = saidas[..., chaves] - saidas[..., dentro] @ lado_a_lado[:, :-1]
+    fixo = saidas[..., dentro] @ lado_a_lado[:, -1]
+    maior, melhor, gira = np.zeros(saidas.shape[:2]), np.zeros((*saidas.shape[:2], len(chaves))), np.array([c in giros for c in chaves])
+    for de, janela, meio in _janelas(len(chaves)):
+        # fora da janela, de cada lado, os giros juntos e os empenamentos juntos
+        lugar = np.array([q - de if de <= q < de + janela else janela + 2 * int(q >= de) + int(gira[q]) for q in range(len(chaves))])
+        usados, lugar = np.unique(lugar, return_inverse=True)
+        livre = np.array(list(product((0.0, 1.0), repeat=len(usados))))[:, lugar]               # 1: livre
+        if not firmes:
+            livre = livre[(livre[:, gira] == 0.0).any(axis=1)]
+        # as seções do nó de cada chave do meio da janela, até a chave vizinha
+        nos_da = np.array([c // 2 for c in chaves])
+        a, b = (0 if meio.start == 0 else nos_da[meio.start]), (n - 1 if meio.stop == len(chaves) else nos_da[meio.stop])
+        aqui = np.flatnonzero((no_da_saida >= a) & (no_da_saida <= b))
+        for bloco in np.array_split(livre, max(1, len(livre) // 2048)):
+            valor = np.abs(np.tensordot(por_chave[aqui], _resolver(K, F, bloco).T, axes=(2, 0)) + fixo[aqui][..., None])
+            qual = valor.argmax(axis=2)
+            valor = np.take_along_axis(valor, qual[..., None], axis=2)[..., 0]
+            troca = valor > maior[aqui]
+            maior[aqui] = np.where(troca, valor, maior[aqui])
+            melhor[aqui] = np.where(troca[..., None], bloco[qual], melhor[aqui])
+    onde_x = [onde(p) for p in x]
+    if len(chaves) > CHAVES:
+        aqui = np.flatnonzero(np.isin(no_da_saida, onde_x))
+        antes = -1.0
+        while (soma := float(maior[aqui].sum())) > antes * (1 + 1e-9):
+            antes, juntas = soma, np.unique(melhor[aqui].reshape(-1, len(chaves)), axis=0)       # a pior de uma seção serve de começo às outras
+            valor = np.abs(np.tensordot(por_chave[aqui], _resolver(K, F, juntas).T, axes=(2, 0)) + fixo[aqui][..., None])
+            maior[aqui], melhor[aqui] = _subir(K, F, por_chave[aqui], fixo[aqui], valor.max(axis=2), juntas[valor.argmax(axis=2)], None if firmes else gira)
+    por_no = np.zeros((3, n))
+    for q, no in zip(maior, no_da_saida):
+        por_no[:, no] = np.maximum(por_no[:, no], q)
+    return tuple(por_no[:, onde_x])
+
+
+def _resolver(K, F, livre) -> np.ndarray:
+    """O deslocamento dos vínculos em cada linha de `livre` (1 livre, 0 preso)."""
+    return np.linalg.solve(K * livre[:, :, None] * livre[:, None, :] + np.eye(len(F)) * (1.0 - livre)[:, None, :], (F * livre)[..., None])[..., 0]
+
+
+def _subir(K, F, por_chave, fixo, maior, melhor, gira) -> tuple[np.ndarray, np.ndarray]:
+    """O maior de cada saída e os vínculos em que ele se dá, trocando um vínculo de cada vez enquanto ela cresce, a partir do que as janelas acharam. `gira`: os que seguram o giro, quando não há outro."""
+    forma, m = maior.shape, len(F)
+    por_chave, fixo, maior, melhor = por_chave.reshape(-1, m), fixo.ravel(), maior.ravel().copy(), melhor.reshape(-1, m).copy()
+    ativas = np.arange(len(maior))
+    while len(ativas):
+        tentos = np.abs(melhor[ativas][:, None, :] - np.eye(m))                                 # saída × vínculo trocado × vínculo
+        if gira is not None:
+            solta = (tentos[..., gira] == 1.0).all(axis=2)
+            tentos[solta] = np.broadcast_to(melhor[ativas][:, None, :], tentos.shape)[solta]
+        d = np.concatenate([_resolver(K, F, q) for q in np.array_split(tentos.reshape(-1, m), max(1, len(ativas) * m // 2048))]).reshape(tentos.shape)
+        valor = np.abs(np.einsum("ikj,ij->ik", d, por_chave[ativas]) + fixo[ativas][:, None])
+        qual = valor.argmax(axis=1)
+        sobe = valor.max(axis=1) > maior[ativas] * (1 + 1e-9) + 1e-12
+        maior[ativas[sobe]], melhor[ativas[sobe]] = valor.max(axis=1)[sobe], tentos[sobe, qual[sobe]]
+        ativas = ativas[sobe]
+    return maior.reshape(forma), melhor.reshape(*forma, m)
+
+
+def _janelas(n: int) -> list[tuple[int, int, slice]]:
+    """[(começo, tamanho, as chaves do meio)]: as `n` chaves, de `CHAVES` em `CHAVES`, cada janela para as seções do meio dela."""
+    if n <= CHAVES:
+        return [(0, n, slice(0, n))]
+    tamanho, saida, feito = CHAVES - 4, [], 0
+    margem, de = tamanho // 3, 0
+    while True:
+        de = min(de, n - tamanho)
+        ate = n if de + tamanho == n else de + tamanho - margem
+        saida.append((de, tamanho, slice(feito, ate)))
+        if ate == n:
+            return saida
+        feito, de = ate, ate - margem
 
 
 def razoes(s: SecaoAco, aco: Aco, comprimento: float, my_rd: float) -> tuple[float, float, tuple]:
@@ -92,11 +213,13 @@ def flexoes(s: SecaoAco, aco: Aco, razao_x, mx, razao_y, my) -> np.ndarray:
     return sum(np.maximum(r, np.abs(m) * GAMA_A1 / (1e3 * w * aco.fy)) for r, m, w in ((razao_x, mx, s.wx), (razao_y, my, s.wy)))
 
 
-def com_flexao(s: SecaoAco, t, por_t: tuple[float, float], axial, momentos, corte) -> np.ndarray:
+def com_flexao(s: SecaoAco, t, por_t: tuple[float, float], axial, momentos, corte, direta=(0.0, 0.0)) -> np.ndarray:
     """Tubo: axial + momentos + (cortante + torção)², de 5.5.2.2; com até 20 % de TRd, zero: vale a linha sem torção. Aberta: a maior entre as tensões normais somadas,
-    que trazem a flambagem nas resistências, e as de cisalhamento somadas, de 5.5.2.3. O empenamento cresce com o giro de 2ª ordem, 1/(1 − soma das outras normais)."""
+    que trazem a flambagem nas resistências, e as de cisalhamento somadas, de 5.5.2.3. O empenamento cresce com o giro de 2ª ordem, 1/(1 − soma das outras normais).
+    `direta`: as razões (normal, corte) da torção que tem conta própria (`empenamento`), só na aberta."""
     t = np.abs(t)
     normais, torcao = axial + momentos, por_t[1] * t
     if s.forma in TUBOS:
         return np.where(torcao <= SEM_EFEITO, 0.0, normais + (corte + torcao) ** 2)
-    return np.where(t > 1e-3, np.maximum(normais + por_t[0] * t / (1.0 - np.minimum(normais, MAIOR)), corte + torcao), 0.0)
+    empena, cisalha = por_t[0] * t + direta[0], torcao + direta[1]
+    return np.where((t > 1e-3) | (np.add(*direta) > 1e-4), np.maximum(normais + empena / (1.0 - np.minimum(normais, MAIOR)), corte + cisalha), 0.0)

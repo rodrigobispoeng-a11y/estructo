@@ -729,7 +729,7 @@ def test_corrimao_a_92_cm_na_escada():
 def test_corrimao_em_balanco_na_ponta_da_escada():
     from estructo.aplicacoes import pilares_do_modelo as pdm
     from estructo.aco import verificacao_edificio as ve
-    from estructo.aco import escadas as esc
+    from estructo.cargas import forca_no_corrimao as fc
     p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
     g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.60)
@@ -739,9 +739,9 @@ def test_corrimao_em_balanco_na_ponta_da_escada():
     recuo = b["M1"].inicio[1] - dela.inicio[1]
     sobe = (dela.fim[2] - dela.inicio[2]) / (dela.fim[1] - dela.inicio[1])
     balanco = recuo * math.hypot(1.0, sobe) + 0.60
-    assert esc._balanco_do_corrimao(b, "", b["M1"], b["M2"]) == pytest.approx(balanco, abs=1e-4)
+    assert fc._balanco(fc.corrimaos_baixos(b)[""], b["M1"], b["M2"]) == pytest.approx(balanco, abs=1e-4)
     n = max(int(k[1:]) for k in b if mg.e_montante(k))
-    no_topo = esc._balanco_do_corrimao(b, "", b[f"M{n}"], b[f"M{n - 1}"])
+    no_topo = fc._balanco(fc.corrimaos_baixos(b)[""], b[f"M{n}"], b[f"M{n - 1}"])
     s = math.dist(b["M1"].fim, b["M2"].fim)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     casos = {v.nome: v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes}

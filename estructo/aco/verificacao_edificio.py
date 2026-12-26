@@ -19,8 +19,9 @@ from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco import torcao_barras as tb
-from estructo.aco.apoio_marinheiro import SOMA, NoPortico, somar
+from estructo.aco.apoio_marinheiro import NO_CORRIMAO, OS_DOIS, SOMA, SOMAS, NoPortico, somar
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
+from estructo.aco.guarda_corpo_no_portico import DoCorrimao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
@@ -556,8 +557,9 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
-def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
-    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
+def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, direta=None) -> tuple[_Pior, list[str]]:
+    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `direta`: (bimomento, T livre, T do
+    empenamento) por estação, da torção do guarda-corpo apoiado na peça (D-3724)."""
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -598,7 +600,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         pior.por("Esbeltez", esb, 200.0, "", "—", "", None, "9.7.4" if dobrado else "5.3.7")
     elif r_t is not None:
         pior.por("Esbeltez", max(p.L / s.rmin, 0.0), 300.0, "", "—", "", None, "9.6" if dobrado else "5.2.8")
-    com_torcao = [c for c, nome in enumerate(nomes) if nome.endswith(SOMA) and np.abs(esf[c, :, 3]).max() > tol] if tb.tem_conta(s) else []
+    com_torcao = [c for c, nome in enumerate(nomes) if nome.endswith(SOMAS) and (direta is not None or np.abs(esf[c, :, 3]).max() > tol)] if tb.tem_conta(s) else []
     if not (tem_mx or tem_my or com_torcao):
         return pior, avisos
     nc = np.maximum(n, 0.0).max(axis=1)                                           # C.2.2, com a carga no vão (Cm = 1)
@@ -622,7 +624,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                sem_cb = q in p.lb or nomes[c].endswith(SOMA)                     # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
+                sem_cb = q in p.lb or nomes[c].endswith(SOMAS)                    # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
                 rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if sem_cb else _cb(x, mx[c], a, b))
                 razao_x[c, dentro] = np.maximum(razao_x[c, dentro], mxa[c, dentro] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
@@ -648,11 +650,17 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         por_t, passos = (q := tb.razoes(s, aco, p.L, _exigir(r["MY"]).rd))[:2], q[2]
         corte = sum(np.abs(v[com_torcao]) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
         momentos = tb.flexoes(s, aco, razao_x, mxa, razao_y, mya)[com_torcao]
-        soma = tb.com_flexao(s, t, por_t, axial[com_torcao], momentos, corte)
+        dela, dos_passos = (0.0, 0.0), lambda k: ()
+        if direta is not None:
+            da_secao, (bim, livre, empenada) = tb.na_aberta(s), direta
+            dela = da_secao.por_bimomento * bim * por_t[0] / da_secao.normal, (da_secao.livre * livre + da_secao.empenada * empenada) * por_t[1] / da_secao.corte
+            dos_passos = lambda k: (ba.Passo("bimomento do guarda-corpo", float(bim[k]), "kN·m²", "D-3724"), ba.Passo("T de Saint-Venant dele", float(livre[k]), "kN·m"),  # noqa: E731
+                                    ba.Passo("T do empenamento dele", float(empenada[k]), "kN·m"))
+        soma = tb.com_flexao(s, t, por_t, axial[com_torcao], momentos, corte, dela)
         c, k = np.unravel_index(soma.argmax(), soma.shape)
         if soma[c, k] > 0.0:
             pior.por(TORCAO, soma[c, k], 1.0, "", nomes[com_torcao[c]], "", float(x[k]), "5.5.2.2" if s.forma in tb.TUBOS else "5.5.2.3", (
-                ba.Passo("TSd", float(abs(t[c, k])), "kN·m"), *passos, ba.Passo("Nsd/Nrd", float(axial[com_torcao][c, k])), ba.Passo("ΣMsd/Mrd", float(momentos[c, k])),
+                ba.Passo("TSd" if direta is None else "TSd das outras peças", float(abs(t[c, k])), "kN·m"), *dos_passos(k), *passos, ba.Passo("Nsd/Nrd", float(axial[com_torcao][c, k])), ba.Passo("ΣMsd/Mrd", float(momentos[c, k])),
                 ba.Passo("ΣVsd/Vrd", float(corte[c, k]))))
     return pior, avisos
 
@@ -703,7 +711,9 @@ class Verificador:
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
         self._da_escada: dict[int, tuple] = {}                   # peça → (mínimo, máximo) do que a escada marinheiro soma, por estação (AS.10c)
+        self._soma_de: dict[int, str] = {}                       # peça → o que se somou a ela, no nome da combinação
         self.marinheiros = NoPortico(edificio, snap, self._gamas_das_escadas())
+        self.corrimao = DoCorrimao(edificio, snap, self._v("metalicas_gama_variavel"), self._juncoes, self.pecas)
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
@@ -717,7 +727,7 @@ class Verificador:
                                "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
-        grupos = [(b.id, self.marinheiros.estacoes(b.id, cm.estacoes(snap, b.id, 8))) for p in self.pecas for b in p.barras]
+        grupos = [(b.id, self.corrimao.estacoes(b.id, self.marinheiros.estacoes(b.id, cm.estacoes(snap, b.id, 8)))) for p in self.pecas for b in p.barras]
         preparo: dict = {}
         blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
         self._nomes = [c.nome for c in self.ultimas]
@@ -744,10 +754,17 @@ class Verificador:
         self._com_marinheiros(grupos)
 
     def _com_marinheiros(self, grupos) -> None:
-        """D-3810: as peças do pórtico que a escada marinheiro solicita repetem cada combinação com a força de quem sobe."""
-        if not self.marinheiros:
+        """D-3810 e D-3724: as peças do pórtico que a escada marinheiro ou o guarda-corpo solicita repetem cada combinação com a força deles."""
+        da_escada = self._da_escada
+        for quem, nome in ((self.marinheiros, SOMA), (self.corrimao, NO_CORRIMAO)):
+            for k, (menos, mais) in quem.envoltorias(self.pecas, grupos, self._juncoes.linhas, set(self._juncoes.emendadas)).items() if quem else ():
+                antes = da_escada.get(k)
+                da_escada[k] = (menos, mais) if antes is None else (antes[0] + menos, antes[1] + mais)
+                self._soma_de[k] = nome if antes is None else OS_DOIS
+        for k, p in enumerate(self.pecas):
+            self.corrimao.direta(k, p, self._estacoes[k][1])     # já com o que chega às pontas, que `escadas` avisa
+        if not da_escada:
             return
-        da_escada = self._da_escada = self.marinheiros.envoltorias(self.pecas, grupos, self._juncoes.linhas, set(self._juncoes.emendadas))
         frouxas = {k: float(-da_escada[k][0][:, 0].min()) for k in da_escada if k in self._x}
         zeros = lambda k: (np.zeros_like(self._estacoes[k][2][0]),) * 2  # noqa: E731
         for n, bordas in self._borda.items():                    # e comprime a borda do painel, como em `_do_portico`
@@ -784,7 +801,8 @@ class Verificador:
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
         nomes = nomes * 2 if k in self._do_conjunto else nomes
-        return nomes + [n + SOMA for n in nomes] * 2 if k in self._da_escada else nomes
+        soma = self._soma_de.get(k, SOMA if self.marinheiros else NO_CORRIMAO)
+        return nomes + [n + soma for n in nomes] * 2 if k in self._da_escada else nomes
 
     def _raras_da(self, k: int) -> list:
         return self.raras + self._raras_locais if k in self._acrescimo else self.raras
@@ -1068,7 +1086,7 @@ class Verificador:
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=p.destravado,
                      barras=tuple(b.id for b in p.barras), lances=p.lances)
         try:
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k), self.corrimao.direta(k, p, self._estacoes[k][1]))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
@@ -1079,15 +1097,17 @@ class Verificador:
         return [k for k, p in enumerate(self.pecas) if p.elemento.id == elemento_id]
 
     def tensao(self, elemento_id: str) -> float:
-        """A maior tensão normal do elemento sobre fy, em qualquer seção, com o bimomento da torção que a escada faz (D-3813); 1 sem ele no pórtico."""
+        """A maior tensão normal do elemento sobre fy, em qualquer seção, com o bimomento da torção que a escada ou o guarda-corpo faz (D-3813 e D-3724); 1 sem ele no pórtico."""
         maior = []
         for k in self.da_peca(elemento_id):
             p, aco, _f = self._com(k, "")
             s, esf = secao(p.perfil), np.abs(self._esforcos(k))
             soma = esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy
             if s.forma in tb.ABERTAS and tb.tem_conta(s):
-                da_escada = np.array([n.endswith(SOMA) for n in self._nomes_da(k)])
+                da_escada = np.array([n.endswith(SOMAS) for n in self._nomes_da(k)])
                 soma = soma + np.where(da_escada[:, None], 1e3 * tb.na_aberta(s).normal * esf[..., 3], 0.0)
+                if (direta := self.corrimao.direta(k, p, self._estacoes[k][1])) is not None:
+                    soma = soma + np.where(da_escada[:, None], 1e3 * tb.na_aberta(s).por_bimomento * direta[0], 0.0)
             maior.append(float(soma.max()) / (1e3 * aco.fy))
         return max(maior, default=1.0)
 

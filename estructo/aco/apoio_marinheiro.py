@@ -26,6 +26,9 @@ ALINHADO = 0.9998                        # cosseno: a face do perfil está de fr
 EMENDA = 0.02                            # m entre dois trechos do mesmo perfil que se continuam
 SEM_FORCA, SEM_MOMENTO = 0.02, 0.01       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
 SOMA = " com quem sobe na escada"        # no nome da combinação
+NO_CORRIMAO = " com a força no corrimão"
+OS_DOIS = " com quem sobe na escada e a força no corrimão"
+SOMAS = (SOMA, NO_CORRIMAO, OS_DOIS)
 
 
 # --- força no pórtico -------------------------------------------------------------------------------------------------
@@ -37,6 +40,21 @@ class NoPortico:
         from estructo.aco import marinheiro as am            # aqui: ela importa este módulo
         from estructo.modelo import conjuntos_metalicos as cj
         self.resolvidas: dict[str, am.Resolvida] = {}
+        self._vazio(snap)
+        macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.MARINHEIRO and c.base]
+        if not macros:
+            return
+        barras, partes = barras_do_portico(snap), []
+        for c in macros:
+            try:
+                x = self.resolvidas[c.id] = am.resolvida(edificio, c, gamas)
+            except am.SemConta:                              # `marinheiro.verificar` avisa
+                continue
+            partes.append(self._forcas(x, barras))
+            self.elementos |= {f.id for f in x.s.fixacoes if f.id in barras}
+        self._juntar(partes)
+
+    def _vazio(self, snap) -> None:
         self._pontos: list[tuple[str, float]] = []           # (barra, posição)
         self._casos: list[np.ndarray] = []                   # por escada: caso × 6·pontos
         self._torques: list[dict[str, list]] = []            # por escada: barra → [(posição, torque por caso)]
@@ -45,22 +63,8 @@ class NoPortico:
         self.sem_torcao: dict[str, float] = {}               # nome → kN·m só da escada, nas peças em que a torção fica sem conta
         self.nas_pontas: dict[str, float] = {}               # nome da viga ou barra → kN·m que chega às ligações das pontas
         self.snap = snap
-        macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.MARINHEIRO and c.base]
-        if not macros:
-            return
-        from estructo.analitico.cargas import _Geometria
-        geo, barras = _Geometria(snap), defaultdict(list)
-        for b in snap.barras:
-            if b.tipo != "elo_rigido" and b.origem:
-                barras[b.origem[0].elemento_id].append((b.id, *(np.array(p, float) for p in geo.trecho(b.id)[:2])))
-        partes = []
-        for c in macros:
-            try:
-                x = self.resolvidas[c.id] = am.resolvida(edificio, c, gamas)
-            except am.SemConta:                              # `marinheiro.verificar` avisa
-                continue
-            partes.append(self._forcas(x, barras))
-            self.elementos |= {f.id for f in x.s.fixacoes if f.id in barras}
+
+    def _juntar(self, partes) -> None:
         for parte in partes:
             if parte:
                 self._casos.append(np.concatenate([parte.get(k, np.zeros((len(next(iter(parte.values()))), 6))) for k in range(len(self._pontos))], axis=1))
@@ -90,17 +94,26 @@ class NoPortico:
             if x.com_giro and not f.travessa and secao(q.nome).forma in tb.ABERTAS:
                 torcao = np.tile(torcao[len(torcao) // 2:], 2)              # a viga aberta gira com o braço: não o engasta (D-3813)
             M = no_eixo + np.outer(torcao - no_eixo @ ao_longo, ao_longo)
-            _longe, _o, barra, t = min((*_na_reta(p, a, b), i, _posicao(p, a, b)) for i, a, b in barras[f.id])
-            ponto = (barra, round(t, 4))
-            if ponto not in self._pontos:
-                self._pontos.append(ponto)
-            i = self._pontos.index(ponto)
+            i, barra = self._ponto(p, barras[f.id])
             saida[i] = saida.get(i, 0.0) + np.concatenate([F, M], axis=1)
             sinal = math.copysign(1.0, ao_longo[np.abs(ao_longo).argmax()])                       # o mesmo em toda a peça, qualquer que seja o sentido do trecho
             torques[barra].append((sinal * float(p @ ao_longo), sinal * torcao))
         if saida:
             self._torques.append(torques)
         return saida
+
+    def _ponto(self, p, barras) -> tuple[int, str]:
+        """O ponto do pórtico mais perto de `p` nas `barras` do elemento, e a barra dele."""
+        _longe, _o, barra, t = min((*_na_reta(p, a, b), i, _posicao(p, a, b)) for i, a, b in barras)
+        L = next(float(np.linalg.norm(b - a)) for i, a, b in barras if i == barra)
+        ponto = (barra, min(round(t, 4), math.floor(L * 1e6) / 1e6))
+        if ponto not in self._pontos:
+            self._pontos.append(ponto)
+        return self._pontos.index(ponto), barra
+
+    def _a_parte(self, _n: int, _peca) -> bool:
+        """Se a torção da parte `n` naquela peça tem conta própria, fora do limite (`guarda_corpo_no_portico`)."""
+        return False
 
     def _resolver(self) -> None:
         from estructo.analitico import combinacoes as cm
@@ -109,7 +122,7 @@ class NoPortico:
         casos, cargas = [], []
         for i, (barra, t) in enumerate(self._pontos):
             for j in range(6):
-                nome = f"Escada marinheiro {6 * i + j}"
+                nome = f"{type(self).__name__} {6 * i + j}"
                 um = tuple(1.0 if j == q else 0.0 for q in range(6))
                 casos.append(replace(self.snap.casos[0], id=nome, descricao="força unitária na fixação", tipo="", psi=None, articulado=False))
                 cargas.append(ct.CargaConcentrada(ct.id_curto("CEM", nome, barra, t), nome, barra, t, um[:3], um[3:], (replace(origem[barra][0], papel="carga"),)))
@@ -147,7 +160,7 @@ class NoPortico:
             i = np.concatenate([np.arange(onde[k].start, onde[k].stop) for k in ks])
             pontas = {0, len(i) - 1, onde[ks[0]].stop - onde[ks[0]].start - 1, len(i) - onde[ks[-1]].stop + onde[ks[-1]].start}      # a barra pode descer
             barras = [b.id for k in ks for b in pecas[k].barras]
-            torcao = sum(tb.maior_torcao(q[:, i, 3], pontas, [t for b in barras for t in dela.get(b, ())]) for q, dela in zip(todas, self._torques))
+            torcao = sum(tb.maior_torcao(q[:, i, 3], pontas, [t for b in barras for t in dela.get(b, ())]) for n, (q, dela) in enumerate(zip(todas, self._torques)) if not self._a_parte(n, pecas[ks[0]]))
             for k in ks:
                 a, b, p = menos[onde[k]].copy(), mais[onde[k]].copy(), pecas[k]
                 a[:, 3], b[:, 3] = -torcao, torcao
@@ -161,6 +174,16 @@ class NoPortico:
                     if torcao > SEM_MOMENTO and (len({pecas[q].perfil for q in ks}) > 1 or p.elemento.nome in emendadas or not tb.tem_conta(secao(p.perfil))):
                         self.sem_torcao[p.elemento.nome] = max(self.sem_torcao.get(p.elemento.nome, 0.0), torcao)
         return saida
+
+
+def barras_do_portico(snap) -> dict[str, list]:
+    """{elemento: [(barra, começo, fim)]}, sem os elos rígidos."""
+    from estructo.analitico.cargas import _Geometria
+    geo, barras = _Geometria(snap), defaultdict(list)
+    for b in snap.barras:
+        if b.tipo != "elo_rigido" and b.origem:
+            barras[b.origem[0].elemento_id].append((b.id, *(np.array(p, float) for p in geo.trecho(b.id)[:2])))
+    return barras
 
 
 def _posicao(p, a, b) -> float:

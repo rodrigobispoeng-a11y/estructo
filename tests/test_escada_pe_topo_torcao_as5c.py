@@ -121,23 +121,6 @@ def test_alma_sob_a_mesa_a_mao():
     assert pt.alma_sob_a_mesa(1.2, 240.0, 300.0, u, A36).rd == pytest.approx(2.841 * 0.300, rel=3e-3)
 
 
-def test_torcao_da_viga_de_apoio_e_avisada_e_o_piso_dispensa():
-    p, e = _com_viga()
-    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
-    _v, r = _resolver(p, e)
-    x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    # a conta saiu (D-3639): aviso na Central e na página da peça, sem número nenhum de torção
-    assert any(f"({g.nome}): sem verificação da torção que ele causa na viga de aço de apoio" in a for a in r.avisos)
-    assert any("torção que ele causa na viga de aço de apoio" in a for a in x.avisos) and not any("orção" in v.nome for v in x.verificacoes)
-    m = copy.deepcopy(g)
-    m.parametros["piso_segura"] = True
-    cm.aplicar(e, cj.lancar(e, m))
-    _v, r = _resolver(p, e)
-    x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    assert x.ok and not any("orção" in v.nome for v in x.verificacoes)
-    assert not any("sem verificação da torção" in a for a in r.avisos) and any("o piso a segura" in a for a in x.avisos)
-
-
 def test_topo_em_viga_de_concreto_e_o_que_falta():
     p, e = _com_viga(perfil="")
     c = _escada(e)
@@ -175,9 +158,9 @@ def _porticos(vaos, perfil: str):
     return _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
 
 
-def test_torcao_na_viga_de_concreto_e_avisada_sem_peca_de_aco():
+def test_viga_de_concreto_sem_peca_de_aco():
     v, r = _porticos((5.0,), "")
-    assert v.pecas == [] and any("viga de concreto" in a for a in r.avisos)
+    assert v.pecas == [] and any(x.tipo == "Guarda-corpo" for x in r.perfis) and not any("torção" in a for a in r.avisos)          # a torção está no dimensionamento (D-3725)
 
 
 def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():

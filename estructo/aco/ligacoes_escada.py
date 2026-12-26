@@ -214,15 +214,6 @@ def _lugares_na_placa(grupo, chapa) -> tuple[list[tuple[float, float]], tuple[fl
     return [(round(x, 3), round(y, 3)) for x, y in furos], (500 * (max(xs) - min(xs)), 500 * (max(ys) - min(ys)))
 
 
-def apoio_do_montante(apoios, pe) -> object:
-    """O `Apoio` da macro mais perto do pé do montante."""
-    def longe(x):
-        d = x.b - x.a
-        s = min(max(float((pe - x.a) @ d) / float(d @ d), 0.0), 1.0)
-        return float(np.linalg.norm(x.a + s * d - pe))
-    return min(apoios, key=longe)
-
-
 def para_fora(apoio, furos) -> np.ndarray | None:
     """O rumo, em planta, do lado oposto ao de quem usa. Nas longarinas de escada a macro sabe; na mesa do I, é o oposto aos parafusos."""
     w = np.array([-apoio.rumo[1], apoio.rumo[0], 0.0])

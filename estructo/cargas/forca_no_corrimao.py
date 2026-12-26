@@ -1,0 +1,106 @@
+"""A força horizontal da NBR 6120 no corrimão, levada por cada montante do guarda-corpo ao apoio dele (AS.5). Sem Qt; kN e m."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Montante:
+    barra: object
+    chave: str                               # na macro
+    leva: float                              # m de corrimão que ele leva
+    braco: float                             # m, da base ao corrimão
+    apoio: object | None                     # o `Apoio` da macro em que ele nasce
+
+    @property
+    def momento(self) -> float:
+        """m²: vezes a força por metro, o momento na base dele."""
+        return self.leva * self.braco
+
+
+@dataclass
+class Montantes:
+    lista: list[Montante] = field(default_factory=list)
+    vao: float = 0.0                         # o maior entre montantes, e o pano dele
+    pano_do_vao: str = ""
+    balanco: float = 0.0                     # m do corrimão mais baixo além do último montante
+    no_suporte: float = 0.0                  # m que o suporte dali leva
+    presos_num_so: list[str] = field(default_factory=list)       # os panos em que o corrimão mais baixo tem um montante só
+
+
+def corrimaos_baixos(minhas: dict) -> dict[str, list[list]]:
+    """{pano: as barras de cada um dos corrimãos mais baixos dele}."""
+    saida: dict[tuple[str, str], list] = {}
+    for k, b in minhas.items():
+        for tubo in ("CI", "CJ"):
+            pano, achou, depois = k.rpartition(tubo)
+            if achou and (not depois or depois[0] == "."):
+                saida.setdefault((pano, tubo), []).append(b)
+    return {pano: [t for (p, _t), t in saida.items() if p == pano] for pano, _tubo in saida}
+
+
+def _balanco(tubos_do_pano: list[list], poste, vizinho) -> float:
+    """m do corrimão mais baixo que passa do montante `poste`, o último do lado oposto ao `vizinho`."""
+    eixo = np.array(poste.fim[:2]) - np.array(vizinho.fim[:2])
+    eixo, totais = eixo / np.linalg.norm(eixo), [0.0]
+    for tubos in tubos_do_pano:
+        totais.append(0.0)
+        for b in tubos:
+            a, z = (float((np.array(q[:2]) - poste.fim[:2]) @ eixo) for q in (b.inicio, b.fim))
+            if abs(z - a) > 1e-6:
+                totais[-1] += b.comprimento * max(0.0, max(a, z) - max(0.0, min(a, z))) / abs(z - a)
+    return max(totais)
+
+
+def _apoio_de(apoios, pe) -> object | None:
+    """O mais perto do pé do montante."""
+    def longe(x):
+        d = x.b - x.a
+        s = min(max(float((pe - x.a) @ d) / float(d @ d), 0.0), 1.0)
+        return float(np.linalg.norm(x.a + s * d - pe))
+    return min(apoios, key=longe, default=None)
+
+
+def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
+    """Os montantes do guarda-corpo `c`, com o que cada um leva. `barras`: as metálicas por id; `cortes`: `ligacoes_modelo.dos_perfis`."""
+    from estructo.geometria.solidos_metalicos import trechos_da_barra
+    from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo.macros_guarda_corpo import _apoios, e_montante
+    v, saida = cj.conferir(cj.GUARDA_CORPO, c.parametros), Montantes()
+    minhas = {k: barras[i] for k, i in c.barras.items() if i in barras}
+    postes: dict[str, list] = {}
+    for k, b in minhas.items():
+        if e_montante(k):
+            pano, _m, n = k.rpartition("M")
+            postes.setdefault(pano, []).append((int(n), k, b))
+    try:
+        apoios = _apoios(c, barras.values(), edificio, edificio.conjuntos_metalicos)
+    except cj.ConjuntoInvalido:                              # todos os apoios apagados: `cargas.guarda_corpos.soltos` avisa
+        apoios = []
+    baixos = corrimaos_baixos(minhas)
+    for pano, lista in postes.items():
+        lista = sorted(lista, key=lambda x: x[0])
+        # a força é por metro de corrimão: o vão é o inclinado, entre os topos dos montantes
+        vaos = [math.dist(a.fim, b.fim) for (*_a, a), (*_b, b) in zip(lista, lista[1:])]
+        for k, (_n, chave, b) in enumerate(lista):
+            trechos = trechos_da_barra(b, cortes.get(b.id))
+            braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
+            # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
+            meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
+            if not vaos and (inteiro := max((sum(t.comprimento for t in tubos) for tubos in baixos.get(pano, [])), default=0.0)):
+                meios, saida.no_suporte = [max(v["ponta"], inteiro / 2)] * 2, max(saida.no_suporte, inteiro)
+                saida.presos_num_so.append(pano)
+            if vaos and k in (0, len(lista) - 1) and (alem := _balanco(baixos.get(pano, []), b, lista[1 if k == 0 else -2][2])):
+                # o corrimão mais baixo passa em balanço do último montante: c + c²/(2·vão), com o braço dele
+                junto = vaos[0 if k == 0 else -1]
+                fora = alem + alem ** 2 / 2 / junto
+                saida.balanco, saida.no_suporte = max(saida.balanco, alem), max(saida.no_suporte, junto / 2 + fora)
+                lado = 0 if k == 0 else -1
+                meios[lado] = max(meios[lado], (junto / 2 + fora) * (1 - (v["altura"] - v["altura_baixo"]) / braco) - junto / 2)
+            saida.lista.append(Montante(b, chave, meios[k] + meios[k + 1], braco, _apoio_de(apoios, np.array(b.inicio, float))))
+        if vaos and max(vaos) > saida.vao:
+            saida.vao, saida.pano_do_vao = max(vaos), pano
+    return saida

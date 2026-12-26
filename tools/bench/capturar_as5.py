@@ -25,7 +25,7 @@ def mezanino(**v):
     grade = _por(e, cj.ESCADA, [(1.5, 11.0, 0.0), (1.5, 5.0, 3.4)], degrau=cj.DE_GRADE, patamares="1", **v)
     _por(e, cj.GUARDA_CORPO, base=[escada.barras["LE1"], escada.barras["LD1"]])
     _por(e, cj.GUARDA_CORPO, base=[grade.barras["LE1"], grade.barras["LD1"]], fechar=cj.BALAUSTRES, fixacao=cj.COM_PLACA)
-    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[2].id, pavs[1].vigas[3].id], fixacao=cj.COM_PLACA)
+    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[2].id, pavs[1].vigas[3].id], fixacao=cj.COM_PLACA, piso_segura=True)          # o piso do mezanino, que não está lançado
     return p, e
 
 

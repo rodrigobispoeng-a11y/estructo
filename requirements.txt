@@ -9,6 +9,8 @@ pyclipper==1.3.0.post6
 manifold3d==4.0.0
 # QR code do modelo 3D na folha das perspectivas (G.10b4); BSD-3, puro Python
 segno==1.6.6
+# Lista de material das estruturas metálicas em planilha .xlsx (AS.8); BSD-2, puro Python, sem dependências
+XlsxWriter==3.3.5
 # Detalhes típicos importados de DXF (J.20b); MIT
 ezdxf==1.4.5
 # Solver linear de barras espaciais (ADR-0009, aprovado em 12/11/2026); BSD-3

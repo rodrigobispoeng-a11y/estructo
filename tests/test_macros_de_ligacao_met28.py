@@ -134,9 +134,10 @@ def test_chapa_simples_na_viga_recorta_o_perfil(g):
     [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, folga=10.0, linhas=2, colunas=1, passos="75", espessura=9.5)
     # V3 começa na alma da V1 mais a folga: 5,8/2 + 10 = 12,9; o recorte passa a mesa de 165 com a mesma folga: 82,5 + 10 = 92,5
     assert caixa(g, g.v3)[1] == pytest.approx(0.0129)
-    [(ident, a, b, v0, v1)] = x.recortes
+    [(ident, a, b, v0, v1, raio)] = x.recortes
     assert ident == g.v3.id and (a[1], b[1]) == pytest.approx((0.0129, 0.0925))
     assert v1 == pytest.approx(0.100) and v0 <= 0.100 - 0.0097                       # passa os 9,7 da mesa
+    assert raio == pytest.approx(0.010)                      # 20 − 5,2 da mesa dela = 14,8 de alma: cabe um raio de 10, de 5 em 5
     zs = sorted(q[2] for q in furos(g, x, "PF"))
     assert zs[1] - zs[0] == pytest.approx(0.075)
 
@@ -146,8 +147,9 @@ def test_chapa_de_topo_na_viga_recorta_o_perfil(g):
     [x] = fazer(g, lgm.TOPO, g.v3, g.v1, espessura=9.5, linhas=2, borda=35.0, passos="75")
     # começa na alma da V1 mais a chapa, 5,8/2 + 9,5 = 12,4; o recorte passa a mesa de 165 com 10 de folga, 82,5 + 10 = 92,5
     assert caixa(g, g.v3)[1] == pytest.approx(0.0124)
-    [(ident, a, b, v0, v1)] = x.recortes
+    [(ident, a, b, v0, v1, raio)] = x.recortes
     assert ident == g.v3.id and (a[1], b[1]) == pytest.approx((0.0124, 0.0925))
+    assert raio == 0.010                                    # 20 − 5,2 da mesa = 14,8, de 5 em 5 para baixo
     # 9,7 da mesa mais 10 de folga, de 5 em 5: 20 mm a tirar, dos 100 mm do meio ao topo
     assert (v0, v1) == pytest.approx((0.080, 0.100))
     # a chapa fica na parte reta da alma da V1: começa abaixo da mesa e do raio dela
@@ -168,7 +170,7 @@ def test_chapa_de_topo_na_viga_recusada(g, valores, motivo):
 def test_chapa_de_topo_na_viga_com_as_duas_mesas_recortadas(g):
     g.v3 = g.mez.vigas[2] = el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="W 310 × 38,7")
     [x] = fazer(g, lgm.TOPO, g.v3, g.v1)
-    assert sorted((round(v0, 3), round(v1, 3)) for *_x, v0, v1 in x.recortes) == [(-0.155, -0.135), (0.135, 0.155)]
+    assert sorted((round(v0, 3), round(v1, 3)) for *_x, v0, v1, _raio in x.recortes) == [(-0.155, -0.135), (0.135, 0.155)]
     assert lados(chapa(g, x, "CH"))[1] <= 270.0 and not x.problema
 
 

@@ -200,6 +200,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (ESCADAS, "estructo.avisos", "avisos_das_escadas"),
                      (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"),
                      (DETALHES, "estructo.aplicacoes.conferencia_armadura", "avisos_de_detalhes"),
+                     (DETALHES, "estructo.colisao.chumbadores", "avisos_da_central"),      # MET.20m
                      (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"),
                      (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
                      (PRE_MOLDADOS, "estructo.modelo.pre_moldado", "avisos_da_central"),      # PRE.3

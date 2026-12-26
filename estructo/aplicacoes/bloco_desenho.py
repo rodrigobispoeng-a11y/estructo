@@ -30,6 +30,7 @@ from functools import wraps
 
 from estructo.aplicacoes import pilar_de_aco_desenho as pda
 from estructo.aplicacoes import sapata_desenho as sd
+from estructo.colisao import chumbadores
 from estructo.desenho import documento as dd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro
@@ -243,7 +244,8 @@ class _Desenho:
                     if wa - 1e-9 <= w <= wb + 1e-9 and not any(abs(w - x) < 1e-9 for tr in trechos for x in tr):
                         f.prim(N_FORMA, "Linha", [(w, h), (w, topo)])
         if eixo == "x":
-            pda.chamar_placas(f, N_COTA, [q for p in b.pilares if p.perfis for q in p.placas_no_bloco()], eixo, h, self.t)
+            todas = [q for p in b.pilares if p.perfis for q in p.placas_no_bloco()]
+            pda.chamar_placas(f, N_COTA, todas, eixo, h, self.t, chumbadores.no_bloco(b, self.arm.pecas, todas, self.arm.folgas_3d) if todas else ())
         cotado = trechos or vistos
         if cotado:
             ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)

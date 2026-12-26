@@ -151,6 +151,29 @@ def resposta_do_comando(funcao, *args, **kwargs):
         _local.sem_calma = antes
 
 
+# MET.22f (26/12/2026): a conta longa que o engenheiro pediu por um botão e espera (as chapas e os parafusos do 3D) disputava o interpretador
+# com o preparo das folhas, que ninguém espera, e levava quase o dobro no relógio.
+PEDIDA_MAX_S = 60.0                    # a conta que não avisou o fim (a janela fechou no meio) deixa de segurar o preparo
+_pedidas: dict[object, float] = {}     # {quem pediu: até quando vale}
+
+
+def pedir_a_vez(quem: object) -> None:
+    """Até `largar_a_vez`, o preparo das folhas espera (`esperar_a_conta_pedida`)."""
+    _pedidas[quem] = time.perf_counter() + PEDIDA_MAX_S
+
+
+def largar_a_vez(quem: object) -> None:
+    _pedidas.pop(quem, None)
+
+
+def esperar_a_conta_pedida(interromper=lambda: False) -> None:
+    """Chamado, fora de travas, entre um pedaço e outro pela linha de fundo que prepara o que ainda não foi pedido."""
+    if not de_baixa_prioridade():
+        return
+    while _pedidas and max(tuple(_pedidas.values()), default=0.0) > time.perf_counter() and not interromper() and not _tela_esperando():
+        time.sleep(0.05)
+
+
 def _tela_esperando() -> bool:
     """A linha da tela parada numa espera do Python (o quadro mais interno dela é de threading, futures ou queue)."""
     quadro = sys._current_frames().get(_principal.ident)

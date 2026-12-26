@@ -3,7 +3,7 @@
 Cada barra vai de nó a nó pelo eixo lançado. A ponta que cai no pilar, na viga ou noutra barra liga ao nó dele, com braço rígido
 quando o nó não está no ponto lançado; a viga e o pilar ganham nó onde a barra chega no meio do vão. Duas barras que só se cruzam
 também se ligam, salvo o contraventamento e o tirante, que passam um pelo outro, e as peças secundárias da MET.20e (corrente, longarina,
-montante de fechamento e mão-francesa), que só se ligam pelas pontas.
+montante de fechamento e mão-francesa), que só se ligam pelas pontas. As que passam uma por cima da outra com as faces encostadas também se ligam (D-4164).
 """
 from __future__ import annotations
 
@@ -87,6 +87,7 @@ class BarrasSoltas:
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
+        self.encostadas: list[tuple[object, float, object, float]] = []          # D-4164: (barra, abscissa, barra, abscissa)
         self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
 
     def _corte(self, barra, s: float) -> float:
@@ -148,6 +149,44 @@ class BarrasSoltas:
                     self._corte(p, achado[0])
                     self._corte(q, achado[1])
         self._nas_mesas()
+        self._face_com_face()
+
+    def _face_com_face(self) -> None:
+        """D-4164: a peça que passa por cima da outra, com as faces encostadas no meio das duas, liga ali por braço rígido, do eixo de uma ao da outra."""
+        barras = [b for b in self.barras if b.funcao not in bm.NAO_CRUZAM and not perfil(b.perfil).alturas]
+        if len(barras) < 2:
+            return
+        eixos = [bm.eixo_montado(b) for b in barras]
+        quadros = [bm.eixos_locais(b.inicio, b.fim, b.angulo)[1:] for b in barras]
+        meias = [(perfil(b.perfil).b / 2000, perfil(b.perfil).h / 2000) for b in barras]
+        pontas, alcance = np.array(eixos), np.array([math.hypot(*m) for m in meias])[:, None]
+        lo, hi = pontas.min(1) - alcance, pontas.max(1) + alcance
+        for i in range(len(barras) - 1):
+            for k in np.flatnonzero(((lo[i + 1:] <= hi[i] + FOLGA) & (hi[i + 1:] >= lo[i] - FOLGA)).all(1)):
+                j = i + 1 + int(k)
+                achado = _mais_perto(*eixos[i], *eixos[j])
+                if achado is None or achado[2] <= FOLGA:
+                    continue
+                n = [(y - x) / achado[2] for x, y in zip(_em(*eixos[i], achado[0]), _em(*eixos[j], achado[1]))]
+                cheio = sum(m * abs(sum(x * y for x, y in zip(n, e))) for q in (i, j) for m, e in zip(meias[q], quadros[q]))
+                if abs(achado[2] - cheio) > FOLGA:               # nem afastadas nem uma dentro da outra
+                    continue
+                p, q = barras[i], barras[j]
+                s, r = achado[0] - p.ponta_inicio, achado[1] - q.ponta_inicio
+                if CURTA < s < p.comprimento - CURTA and CURTA < r < q.comprimento - CURTA:
+                    self.encostadas.append((p, self._corte(p, s), q, self._corte(q, r)))
+
+    def _juntar_encostadas(self, nos) -> None:
+        """Um nó só para as duas peças encostadas; o que já era do pilar ou da viga fica, e o livre passa para ele."""
+        for p, s, q, r in self.encostadas:
+            fica, sai = nos[(p.id, s)], nos[(q.id, r)]
+            if sai not in self.livres:
+                fica, sai = sai, fica
+            if fica == sai or sai not in self.livres or {nos[(p.id, x)] for x in self.cortes[p.id]} & {nos[(q.id, x)] for x in self.cortes[q.id]}:
+                continue                                     # já ligadas em outro ponto, ou as duas presas ao que as sustenta
+            for chave in [k for k, no in nos.items() if no == sai]:
+                nos[chave] = fica
+            del self.livres[sai], self.g.nos[sai]
 
     def _nas_mesas(self) -> None:
         """D-3149: a mão-francesa que chega à mesa de baixo da viga de alma cheia liga ao eixo dela por braço rígido."""
@@ -227,6 +266,7 @@ class BarrasSoltas:
                 if (b.id, s) not in self.na_mesa:
                     nos[(b.id, s)] = self._no(b, s, planta, inst[planta].indice)
         nos.update((ponta, nos[(viga.id, s)]) for ponta, (viga, s) in self.na_mesa.items())
+        self._juntar_encostadas(nos)
         usos = defaultdict(list)                             # nó → (barra, ponta, articulada) das barras soltas
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])

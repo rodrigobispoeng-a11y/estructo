@@ -315,7 +315,7 @@ class _Ligador:
                 linha[-fim] = achado[1]
         for fim, achado in enumerate(achados):
             if achado is not None:
-                _custo, _q, apoio, s = achado
+                _custo, _q, apoio, s, _antes = achado
                 if s is not None and not any(abs(s - t) < 1.0 for t in apoio.nos):
                     apoio.nos.append(s)
         x.linha = linha
@@ -326,14 +326,17 @@ class _Ligador:
 
     @staticmethod
     def _custo(eixo, par) -> float:
-        """O par de apoios que menos afasta a linha do perfil; o que a entorta demais não serve, e a ponta solta é o último recurso."""
+        """O par de apoios que menos afasta a linha do perfil; o que a entorta demais não serve, e a ponta solta é o último recurso. O ajuste ao nó
+        vizinho, de até `NO`, só pesa no custo: o montante entre duas diagonais pode ir a um nó em cima e ao outro embaixo."""
         custo = sum(SOLTA if a is None else a[0] for a in par)
         if len(eixo) > 2 or par == (None, None):
             return custo
         a, b = (eixo[-k] if q is None else q[1] for k, q in enumerate(par))
         u, n = _direcao(eixo, 1), float(np.linalg.norm(b - a))
         desvio = float(np.linalg.norm(np.cross(b - a, u)))
-        if n < 1000 * bm.COMPRIMENTO_MINIMO or (b - a) @ u <= 0 or desvio > min(TORTA * n, DESVIO):
+        c, d = (eixo[-k] if q is None else q[4] for k, q in enumerate(par))
+        torto = float(np.linalg.norm(np.cross(d - c, u)))
+        if n < 1000 * bm.COMPRIMENTO_MINIMO or (b - a) @ u <= 0 or torto > min(TORTA * n, DESVIO):
             return math.inf
         return custo + 2 * desvio
 
@@ -360,7 +363,7 @@ class _Ligador:
             longe, k = min(pontas)
             lado = w + k * v
             de_lado = float(np.linalg.norm(lado - (lado @ d) * d))
-            return (longe + de_lado, a + k * v, apoio, None) if longe < EMENDA + de_lado and de_lado < FOLGA + abs(meia - apoio.meia) else None
+            return (longe + de_lado, a + k * v, apoio, None, a + k * v) if longe < EMENDA + de_lado and de_lado < FOLGA + abs(meia - apoio.meia) else None
         wd, wu = float(w @ d), float(w @ u)
         t = min(n, max(0.0, (c * wd - wu) / (1 - c * c)))
         s = float((a + u * t - p) @ d)
@@ -372,11 +375,12 @@ class _Ligador:
             return None
         custo = abs(s) + 2 * falta
         if apoio.tipo != "barra":                            # o pórtico já leva a ponta ao nó do pilar e da viga, com braço rígido
-            return custo, np.array([*alvo[:2], min(max((p + s * d)[2], alvo[2] - apoio.alto), alvo[2] + apoio.alto) if apoio.tipo == "viga" else alvo[2]]), apoio, None
+            q = np.array([*alvo[:2], min(max((p + s * d)[2], alvo[2] - apoio.alto), alvo[2] + apoio.alto) if apoio.tipo == "viga" else alvo[2]])
+            return custo, q, apoio, None, q
         perto = min((*apoio.nos, 0.0, n), key=lambda x: abs(x - t))
         if abs(perto - t) <= NO:
             t = perto
-        return custo, a + u * t, apoio, t
+        return custo, a + u * t, apoio, t, alvo
 
 
 def _posicao(b: bm.BarraMetalica, real: np.ndarray) -> None:

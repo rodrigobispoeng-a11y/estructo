@@ -131,3 +131,34 @@ def test_global_do_galpao_com_cobertura():
     assert not r.erros and not r.erros_vigas and not r.tipos_com_falha
     _snap_, casos, *_ = r.pilares.portico
     assert sum(v[2] for v in casos["Variável"].reacoes.values()) == pytest.approx(12.0, rel=1e-3)
+
+
+@pytest.mark.parametrize("folga, funcao, liga", [(0.0, "Barra", True), (0.015, "Barra", True), (0.04, "Barra", False), (0.0, "Contraventamento", False)])
+def test_a_barra_apoiada_em_cima_da_outra(folga, funcao, liga):
+    """D-4164. A de cima, de 3 m e 2 kN/m, fica com o meio sobre o meio da de baixo, com as faces encostadas: os 6 kN dela descem ali, em equilíbrio, e cada
+    ponta da biapoiada de 6 m com 2 kN/m corta 2 × 6 / 2 + 6 / 2 = 9 kN. Sem contato não há ligação, e a de cima fica solta."""
+    from estructo.modelo.perfis_metalicos import perfil
+    p, e = _galpao()
+    baixo = _barra(e, (0.0, 0.0, 2.0), (6.0, 0.0, 2.0), articulada_inicio=True, articulada_fim=True, carga_permanente=2.0)
+    z = 2.0 + perfil(W).h / 1000 + folga
+    cima = _barra(e, (3.0, -1.5, z), (3.0, 1.5, z), funcao=funcao, carga_permanente=2.0)
+    if not liga:
+        assert [d.codigo for d in portico.gerar(p, e).diagnosticos if d.gravidade == "erro"] == ["K2-SEM-APOIO"]
+        return
+    s = _snap(p, e)
+    nos = [{n for b in _da(s, x.id) for n in (b.no_i, b.no_j)} for x in (baixo, cima)]
+    assert len(nos[0] & nos[1]) == 1
+    assert {n.id for n in s.nos} >= nos[0] | nos[1] and [len(x) for x in nos] == [3, 3]
+    r = ss.resolver_snapshot(s, "Permanente").esforcos
+    primeira, ultima = _da(s, baixo.id)
+    assert abs(r[primeira.id][2]) == pytest.approx(9.0, rel=1e-6) and abs(r[ultima.id][8]) == pytest.approx(9.0, rel=1e-6)
+
+
+def test_a_posicao_do_perfil_decide_o_contato():
+    """A linha é a mesma do teste de cima, mas o perfil subiu 10 cm: as faces não se tocam."""
+    from estructo.modelo.perfis_metalicos import perfil
+    p, e = _galpao()
+    _barra(e, (0.0, 0.0, 2.0), (6.0, 0.0, 2.0))
+    z = 2.0 + perfil(W).h / 1000
+    _barra(e, (3.0, -1.5, z), (3.0, 1.5, z), desloc_altura=0.10)
+    assert [d.codigo for d in portico.gerar(p, e).diagnosticos if d.gravidade == "erro"] == ["K2-SEM-APOIO"]

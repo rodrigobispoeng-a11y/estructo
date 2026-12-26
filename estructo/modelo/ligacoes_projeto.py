@@ -59,6 +59,9 @@ class LigacaoDeProjeto:
 
 def assinatura(entrada: dict) -> str:
     texto = json.dumps(entrada, sort_keys=True, ensure_ascii=False)
+    com, chanfro = ([d.get(k, 0.0) for d in (entrada, entrada.get("outra") or {})] for k in ("enrijecedores", "chanfro"))
+    if com[0] > 0 and max(c for c, t in zip(chanfro, com) if t > 0) < 25.0 or com[1] > 0 >= com[0] and min(chanfro) < 25.0:                    # `aco.ligacao_tipos.CHANFRO`: o resultado de antes de o chanfro ser exigido não vale mais (D-3697)
+        texto += " cantos"
     return hashlib.sha256(texto.encode()).hexdigest()[:16]
 
 

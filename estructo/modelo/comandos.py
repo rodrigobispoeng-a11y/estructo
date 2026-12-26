@@ -3407,7 +3407,6 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     # documentos de desenho guardados sob demanda (M10): o 1º comando depois de abrir a obra montava os 509 documentos
     # do OBRA-7. O documento ainda não montado não muda (o comando monta antes o que altera) e volta como estava
     listas = [(lista, list.copy(lista)) for lista in _containers(edificio)]
-    listas.append((edificio.pavimentos, list(edificio.pavimentos)))
     leitores = _LEITORES_TODOS
     if dif is not None and not dif.niveis and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
@@ -3418,15 +3417,14 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
             except ComandoRecusado:
                 continue
         campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
-        return listas, campos + _cotas(edificio)
+        return listas, campos
     from estructo.modelo.documentos_sob_demanda import Pendente
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
-              for _, objs in listas[:-1] for obj in objs if type(obj) is not Pendente]
-    return listas, campos + _cotas(edificio)
-
-
-def _cotas(edificio) -> list:
-    return [(p, (("cota", "pe_direito"), (p.cota, p.pe_direito))) for p in edificio.pavimentos]
+              for _, objs in listas for obj in objs if type(obj) is not Pendente]
+    # AS.2d: a diferença que muda os pavimentos (ou qualquer uma, ao simular): a lista deles e as cotas
+    listas.append((edificio.pavimentos, list(edificio.pavimentos)))
+    campos += [(p, (("cota", "pe_direito"), (p.cota, p.pe_direito))) for p in edificio.pavimentos]
+    return listas, campos
 
 
 # MS.5b (12/12/2026, modelador sem travar): os nomes de todos os campos da classe e um leitor deles numa tupla (em C,

@@ -41,7 +41,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, pilar=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CANTO):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -50,7 +50,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
-    if p.tipo == lt.TRELICA:
+    if p.tipo in lt.COM_DIAGONAIS:
         d["diagonais"] = [{**das(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
     if p.portico is not None:
         q = p.portico

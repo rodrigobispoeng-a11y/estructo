@@ -204,14 +204,15 @@ def _soldar_ponta(p: Parametros, g: Ligacao, barra: Barra, na: str, inf: np.ndar
             (("esquerda", -Y), ("direita", Y)), p.solda_alma)
 
 
-def _barra_que_chega(p: Parametros, g: Ligacao, c: _Chega, na: str, extremo: dict, prefixo: str = "") -> None:
-    """O I cortado na chapa, as mísulas, os enrijecedores da ponta delas e as nervuras. `extremo`: como a outra ponta da barra está."""
+def _barra_que_chega(p: Parametros, g: Ligacao, c: _Chega, na: str, extremo: dict, prefixo: str = "", ate: float = -math.inf) -> None:
+    """O I cortado na chapa, as mísulas, os enrijecedores da ponta delas e as nervuras. `extremo`: como a outra ponta da barra está. `ate`: x de onde acaba o que mais
+    se prende nela."""
     q, s, nome = p.portico, c.barra.secao, c.barra.nome
     (bs, ts), (bi, ti) = _mesas(s)
     sup, inf, _, _ = _fora(s)
     # a mísula acaba em xm: daí para lá, uma altura e pouco de viga
     xm = c.x0 + (q.misula_l / 1000 if _lados(q) else 0.0)
-    a1 = max((xm - c.xf) / math.cos(c.fi), max(float((c.em(c.x0, d) - c.ao_longo(0.0, 0.0)) @ c.u) for d in (sup, inf))) + max(1.1 * s.h, 0.25)
+    a1 = max((max(xm, ate) - c.xf) / math.cos(c.fi), max(float((c.em(c.x0, d) - c.ao_longo(0.0, 0.0)) @ c.u) for d in (sup, inf))) + max(1.1 * s.h, 0.25)
     fim_s, fim_i, ini_s, ini_i = c.ao_longo(a1, sup), c.ao_longo(a1, inf), c.em(c.x0, sup), c.em(c.x0, inf)
     mesas = ("mesa superior", "mesa inferior")
     g.pecas += [Peca(f"{nome} {mesas[0]}", [_faixa(ini_s, fim_s, k * bs / 2 * Y) for k in (1, -1)], ts, c.barra.aco, PERFIL, nome),

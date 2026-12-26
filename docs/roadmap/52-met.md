@@ -234,5 +234,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   projeto pela tangente (D-3738)
 - [x] AS.4r [validação] Nó do apoio da tesoura de banzo curvo: o tubo entra rasgado na chapa, o perfil I fecha o canto com a chapa de topo, e o montante ou o
   pilar cresce até cobrir a ligação (D-4060); chapa do contraventamento da cobertura no plano da tangente (D-4061, D-4062)
+- [x] AS.4s [validação] Canto da treliça de banzo em perfil I calculado: chapa de topo e chapa de nó na mesma análise, na calculadora «Ligação metálica»,
+  com detalhe, memorial e ajuste (D-4063)
+- [ ] AS.4t O canto calculado nas «Ligações do projeto», levado ao 3D, e sem o aviso ACO-08
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)

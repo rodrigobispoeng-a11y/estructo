@@ -11,14 +11,11 @@ from dataclasses import dataclass
 
 from estructo.aco import ligacoes as lg
 from estructo.aco.barras import KN, NaoPrevisto, Passo, Resistencia, _resistencia
+from estructo.aco.materiais import CLASSES, DIAMETROS  # noqa: F401  DIAMETROS: para as telas
 
 GAMA_PARAFUSO, GAMA_CONTATO, GAMA_RASGAMENTO = 1.35, 1.55, 1.45           # 10.3.7, 10.3.5 e 10.3.4
 ESPESSURA_MAXIMA = 0.00475                                                # m: acima dela, na parte mais fina, vale a NBR 8800 (10.3.1)
 ENTRE_PADRAO, ENTRE_PASSO = 0.08, 0.005                                   # m
-# Tabela 16: diâmetros (m) e fub (MPa); o A307 abaixo de 1/2" tem outra resistência
-CLASSES = {"ASTM A307": (0.0063, 0.102, 415.0), "ASTM A325": (0.0126, 0.0255, 825.0), "ISO 4.6": (0.006, 0.036, 400.0),
-           "ISO 8.8": (0.006, 0.036, 800.0), "ISO 10.9": (0.006, 0.036, 1000.0)}
-DIAMETROS = (("M10", 0.010), ("M12", 0.012), ('1/2"', 0.0127), ("M16", 0.016), ('5/8"', 0.0159))
 
 
 def classes() -> tuple[str, ...]:

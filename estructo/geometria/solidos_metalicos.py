@@ -108,8 +108,10 @@ class Trecho:
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
-    """A barra inteira ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem o que as ligações cortam (MET.28)."""
-    a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
+    """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
+    o que as ligações cortam (MET.28)."""
+    from estructo.modelo.barras_metalicas import eixo_montado
+    a, b = (np.array(p, float) for p in eixo_montado(barra))
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
     L = float(np.linalg.norm(b - a))
@@ -160,9 +162,30 @@ def _reta(p) -> tuple[np.ndarray, tuple, tuple, tuple, float]:
     return np.array(secao, float), tuple(faces), tuple(q[::-1] for q in faces), tuple(arestas), area
 
 
+def _por_vao(barra, trechos: list[Trecho], tw: float) -> list[Trecho]:
+    """MET.9i: na terça com transpasse, um perfil por vão, no comprimento de fabricação; de um para o outro, afastados a espessura da alma."""
+    from estructo.modelo import barras_metalicas as bm
+    if not barra.transpasses or not trechos:
+        return trechos
+    origem = np.array(bm.eixo_montado(barra)[0], float)
+    x, largura, _altura = (np.array(e, float) for e in bm.eixos_locais(barra.inicio, barra.fim, barra.angulo))
+    L, saida = barra.comprimento, []
+    for k, (s0, s1) in enumerate(bm.perfis_da_linha(barra), 1):
+        s0, s1 = (-math.inf if s0 <= 0.0 else s0 + barra.ponta_inicio), (math.inf if s1 >= L else s1 + barra.ponta_inicio)
+        lado = largura * (tw if k % 2 == 0 else 0.0)
+        for t in trechos:
+            a, b = np.array(t.a), np.array(t.b)
+            i, j = float((a - origem) @ x), float((b - origem) @ x)
+            p, q = max(i, s0), min(j, s1)
+            if q - p > pg.TOL:
+                saida.append(Trecho(tuple((a + (p - i) * x + lado).tolist()), tuple((b + (q - j) * x + lado).tolist()),
+                                    t.na if p == i else tuple(x.tolist()), t.nb if q == j else tuple(x.tolist())))
+    return saida
+
+
 def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
-    """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo, sem o que as ligações cortam (MET.28). `ligadas`: o
-    `dos_perfis` já lido."""
+    """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo, sem o que as ligações cortam (MET.28). A terça com transpasse sai com um
+    perfil por vão (MET.9i). `ligadas`: o `dos_perfis` já lido."""
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo.ligacoes_modelo import dos_perfis
@@ -173,7 +196,7 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     secao, faces, ao_contrario, arestas, area = _reta(p)
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
-    for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
+    for k, t in enumerate(_por_vao(barra, trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), p.tw / 1000.0), 1):
         x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo)
         fora, eixo = secao @ np.array([largura, altura], float), np.array(x, float)
         pontos = [np.array(ponta, float) + fora - np.outer(fora @ np.array(normal, float) / float(eixo @ np.array(normal, float)), eixo)      # até o plano do corte

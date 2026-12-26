@@ -282,7 +282,9 @@ def mover_no(edificio, ponto, destino):
         for f in (f for pav in edificio.pavimentos for f in (*pav.sapatas, *pav.blocos, *pav.tubuloes) if colunas & set(f.pilares)):
             raise cm.ComandoRecusado(f"o pilar tem a fundação {f.nome}: mova-o na planta, com ela")
     for b in depois.barras_metalicas:
-        b.inicio, b.fim = (novo(p) if vai(p) else p for p in (b.inicio, b.fim))
+        pontas = [novo(p) if vai(p) else p for p in (b.inicio, b.fim)]
+        b.transpasses = bm.transpasses_na_nova_posicao(b, *pontas)
+        b.inicio, b.fim = pontas
         if b.comprimento < bm.COMPRIMENTO_MINIMO:
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
     for n in depois.nos_metalicos:
@@ -330,7 +332,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
         repetida = next((x for x in escolhidas if _chave(_mais(x.a, passo), _mais(x.b, passo)) in ja), None)
         if repetida is not None:
             raise cm.ComandoRecusado(f"já existe uma peça onde cairia a cópia de {repetida.nome}")
-        dif = cm.copiar(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
+        dif = cm.copiar.__wrapped__(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
         for e in dif.criados:
             if e.tipo == "BarraMetalica":
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
@@ -351,7 +353,12 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                     continue                                                  # já há peça entre os dois
                 for e in dif.criados:
                     _acrescentar(depois, e, cm)
-    return cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)")
+    return cjm_ajustar(edificio, cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)"))
+
+
+def cjm_ajustar(edificio, dif):
+    from estructo.modelo.conjuntos_metalicos import ajustar_paredes
+    return ajustar_paredes(edificio, dif)
 
 
 def cjm_inteiros(edificio, ids) -> list[str]:

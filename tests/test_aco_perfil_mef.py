@@ -304,6 +304,38 @@ def test_o_que_nao_cobre_avisa():
             pf.Modelo(_dados(**k))
 
 
+# ------------------------------------------------------------------------------------------------ MET.24d: o mesmo resultado em qualquer máquina
+def test_modos_nao_dependem_do_sinal_nem_da_base_que_o_autovetor_traz():
+    acaso = np.random.default_rng(7)
+    x = np.linalg.qr(acaso.standard_normal((60, 4)))[0]
+    mi = np.array([1.0, 0.5, 0.5 * (1 - 1e-9), 0.2])                                # os do meio são o mesmo autovalor
+    giro = np.eye(4)
+    giro[1:3, 1:3] = np.linalg.qr(acaso.standard_normal((2, 2)))[0]
+    giro[[0, 3]] *= -1
+    a, b = pf._repetivel(mi, x), pf._repetivel(mi, x @ giro)
+    assert np.abs(a - b).max() < 1e-12
+    assert np.abs(a[:, [0, 3]]) == pytest.approx(np.abs(x[:, [0, 3]]))                # sozinhos, só o sinal muda
+    assert a.T @ a == pytest.approx(np.eye(4), abs=1e-12)
+
+
+@pytest.mark.parametrize("perfil, aco, vao, q", [("VS 250 × 27", "ASTM A36", 2.0, 62.0),
+                                                 pytest.param("TQ 100 × 3,00", "ASTM A36", 1.35, 48.0, marks=pytest.mark.lento)])
+def test_colapso_fica_com_o_pior_sentido_da_onda_da_chapa(monkeypatch, perfil, aco, vao, q):
+    """A onda da chapa soma com a barra torta ou a alivia: fica o pior dos dois, qualquer que seja o sinal com que os modos saíram."""
+    m, f, u, e = _analise(_dados(perfil=perfil, aco=aco, vao=vao, variavel=bc.Carga(q=q)), pf.Opcoes(finura=4, ponto_da_carga=pm.SOBRE_A_ALMA))
+    modos = m.flambagem(e)
+    glob = m.modo_global(e, modos)
+    assert m._modo_de_chapa(modos) is not None and not m.lado_importa(glob.forma, {bc.Q: 1.0})
+    estimado = pf._estimativa(pf.Combinacao("", {bc.Q: 1.0}, u, m.von_mises(e), modos), m.aco.fy)
+    cada = {onda: m.colapso(f, modos, estimado, glob=glob, onda=onda) for onda in (1, -1)}
+    fatores = [c.fator for c in cada.values()]
+    assert max(fatores) > 1.003 * min(fatores)                                       # o caso tem mesmo dois sentidos
+    # o modo da chapa saindo com o sinal que alivia: o primeiro sentido calculado é o mais resistente
+    sinal, monta = max(cada, key=lambda k: cada[k].fator), m.imperfeicao
+    monkeypatch.setattr(m, "imperfeicao", lambda modos, glob, lado, onda: monta(modos, glob, lado, onda * sinal))
+    assert m.pior_colapso({bc.Q: 1.0}, e, modos, estimado).fator == pytest.approx(min(fatores), rel=0.003)
+
+
 # ------------------------------------------------------------------------------------------------ MET.24c: força que entra pela mesa
 def _travada(perfil, onde, **k):
     d = _dados(perfil=perfil, travamentos=1, **k)

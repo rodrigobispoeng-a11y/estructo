@@ -122,6 +122,14 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
         if nos := campos.pop("nos_metalicos", None):                     # MET.20g
             campos["nos_metalicos"] = [_sem_desenho(n) for n in nos]
+        if edificio.conjuntos_metalicos:                                 # AS.9f: as cargas que o steel deck põe nas vigas e barras
+            from estructo.modelo import cargas_steel_deck as csd
+            cargas, falhas = csd.do_edificio(edificio)
+            if cargas or falhas:
+                campos["cargas_steel_deck"] = _puro((cargas, falhas))
+            from estructo.modelo import vigas_mistas
+            if mistas := vigas_mistas.assinatura(edificio):              # AS.9g
+                campos["vigas_mistas"] = mistas
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

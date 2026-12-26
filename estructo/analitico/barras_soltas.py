@@ -15,6 +15,7 @@ import numpy as np
 
 from estructo.analitico import aco
 from estructo.analitico import contrato as ct
+from estructo.criterios.catalogo.metalicas import EXCENTRICIDADE
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
@@ -25,7 +26,7 @@ MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
 SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
-CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, "Barra", "Terça")
+CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
@@ -192,6 +193,10 @@ class BarrasSoltas:
         for b in self.barras:
             if b.funcao not in bm.NAO_CRUZAM:
                 self._cruzar_vigas(b)
+        for b in self.barras:                                # por último, para nenhuma ligação ir para a ponta de um transpasse
+            for s in (s for trecho in bm.trechos_duplos(b) for s in trecho):
+                if min(abs(c - s) for c in self.cortes[b.id]) > FOLGA:
+                    self.cortes[b.id].append(ct.arred(s))
         inst = {i.pavimento_id: i for i in reversed(g.instancias)}
         nos = {}
         for b in self.barras:
@@ -218,6 +223,14 @@ class BarrasSoltas:
         # os nós das correntes que não são nem horizontais nem de prumo
         seguros = {nos[(b.id, s)] for b in self.barras if b.funcao == bm.CORRENTE and 0.05 < abs(b.fim[2] - b.inicio[2]) / b.comprimento < 0.95 for s in self.cortes[b.id]}
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
+        excentricas = EXCENTRICIDADE in g.par and g.p(EXCENTRICIDADE) >= 0.5
+        from estructo.modelo.encosto_longarinas import do_edificio
+        por_fora = do_edificio(g.ed) if excentricas else []
+        if por_fora:                                         # D-3585
+            nomes = {c.id: c.nome for c in g.ed.conjuntos_metalicos}
+            maior = max(p.face + p.altura / 2 for p in por_fora)
+            g.aviso("K2-LONGARINA-FORA", f"{', '.join(dict.fromkeys(nomes[p.macro] for p in por_fora))}: longarinas por fora dos pilares; o peso da parede "
+                    f"chega a até {f'{100 * maior:.0f}'} cm do eixo deles e dá momento no pilar (hipótese D-3585)", por_fora[0].macro)
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
             rotula_i = rotula_j = _ROTULA
@@ -226,16 +239,19 @@ class BarrasSoltas:
             elif b.funcao == bm.LONGARINA and b.articulada_inicio:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
+            duplos = bm.trechos_duplos(b)
+            fora = bm.deslocamento(b) if excentricas else (0.0, 0.0, 0.0)          # MET.32 (D-3390): da linha ao eixo do perfil
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
                 off_i, off_j = (g.offset(n, _menos(p, g.xyz(n)), "eixo_barra", p, "barra_fora_do_no")
-                                for n, p in ((ni, _em(b.inicio, b.fim, s0)), (nj, _em(b.inicio, b.fim, s1))))
+                                for n, p in ((ni, _soma(_em(b.inicio, b.fim, s0), fora)), (nj, _soma(_em(b.inicio, b.fim, s1), fora))))
                 solta_i = s0 == cortes[0] and b.articulada_inicio and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and b.articulada_fim and (b.id, s1) not in presas
                 g.barra("portico", ni, nj, altura, g.secao_de_aco(b.perfil), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
-                        modificadores=aco.MEIA_AREA if b.id in em_x else aco.SEM_REDUCAO)
+                        modificadores=aco.MEIA_AREA if b.id in em_x else
+                        aco.DOIS_PERFIS if _no_transpasse(duplos, s0, s1) else aco.SEM_REDUCAO)
 
     def _dos_nos(self, nos) -> set[str]:
         """O nó do pórtico de cada nó guardado (MET.20g), com o vínculo externo dele. Devolve os que não levam o apoio automático."""
@@ -396,10 +412,22 @@ def _alargado(contorno, folga: float) -> list:
     return list(Polygon(contorno).buffer(folga, join_style="mitre").exterior.coords)[:-1]
 
 
+def _no_transpasse(duplos, s0: float, s1: float) -> bool:
+    return any(a < (s0 + s1) / 2 < b for a, b in duplos)
+
+
+def partes_do_peso(barra, barras) -> list[tuple[str, float]]:
+    """(barra do pórtico, fração do peso próprio): no transpasse o perfil conta duas vezes."""
+    duplos = bm.trechos_duplos(barra)
+    pesos = [(b.id, (s1 - s0) * (2.0 if _no_transpasse(duplos, s0, s1) else 1.0)) for b in barras for s0, s1 in [b.origem[0].intervalo]]
+    total = sum(p for _b, p in pesos)
+    return [(i, p / total) for i, p in sorted(pesos)] if total > 0 else []
+
+
 def cargas(barra) -> dict[str, float]:
-    """kN de cada caso: o peso do perfil e as cargas por metro da barra."""
+    """kN de cada caso: o peso do perfil, com os transpasses, e as cargas por metro da barra."""
     n = barra.comprimento
-    return {"PP": aco.peso_por_metro(barra.perfil) * n, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+    return {"PP": aco.peso_por_metro(barra.perfil) * bm.comprimento_de_perfil(barra), "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 
 
 def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:

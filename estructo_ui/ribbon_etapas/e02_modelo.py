@@ -41,6 +41,17 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("terça", "tirante", "agulha", "escora", "macro")),
                             _p("metalica.fechamento", "Fechamento", "macro_fechamento",
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
+                            _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
+                               palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
+                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                            _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
+                               palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
+                            _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
+                               palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
+                            _p("metalica.laje_mista", "Laje de steel deck", "laje_mista",                     # AS.9f
+                               palavras=("laje mista", "concretagem", "escora", "catálogo", "Metform", "tabela", "sobrecarga")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
@@ -65,6 +76,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
                             _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
                                palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
+                            _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
+                               palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
+                                         "Tekla", "position")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),

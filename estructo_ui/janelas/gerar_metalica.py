@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
+from estructo.aco.numeracao import _lista
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes.metalica_folha import GABARITO
 from estructo.desenho import folhas_metalicas as fm
@@ -90,8 +91,14 @@ class EscolhaMetalica(QGroupBox):
             return "As marcas ainda são provisórias: mudar uma peça pode renumerar as outras depois da prancha emitida."
         if obra.nomes.faltam:
             return "Os nomes dos detalhes típicos (DET., BASE) ainda são provisórios."
-        a_rever = len(n.mudadas) + len(n.sem_marca) + sum(g.novo or g.mudou for g in obra.nomes.grupos)
-        return f"{a_rever} marcas ou detalhes mudaram ou são novos desde a última numeração. Veja em «Numerar peças»." if a_rever else ""
+        a_rever = len(n.mudadas) + len(n.sem_marca) + sum(g.novo or g.mudou for g in obra.nomes.grupos) + len(obra.nomes.passaram)
+        if not a_rever:
+            return ""
+        # «Numerar peças» mostra as peças e as chapas; dos detalhes típicos, só este aviso fala (AS.2c)
+        tipicos = f" Reveja os detalhes típicos {_lista(obra.nomes.mudados, 6)}." if obra.nomes.mudados else ""
+        if obra.nomes.passaram:
+            tipicos += f" Nós ou bases que ficaram iguais aos de outro detalhe: {_lista(obra.nomes.trocas, 6)}."
+        return f"{a_rever} marcas ou detalhes mudaram ou são novos desde a última numeração. Veja as peças em «Numerar peças».{tipicos}"
 
     def _montar(self) -> None:
         self.arvore.blockSignals(True)

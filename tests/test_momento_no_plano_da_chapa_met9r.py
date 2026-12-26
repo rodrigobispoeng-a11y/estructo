@@ -51,11 +51,13 @@ def _um(a, reserva=None, parafusos=2):
     return st.verificar(s, (ponta,), [[0.0]], [[0.0]], [[a]], ["C1"], mesa=0.075, faces=(U75,))
 
 
-def test_a_mesa_leva_enquanto_aguenta():
-    """0,4 kN ao longo da terça, a 10 + 100 mm da solda: 0,044 kN·m sobre 0,10682."""
-    v = _um(0.4, (0.5, 6.0, 5.0))
+def test_a_mesa_leva_o_que_a_terca_nao_aguenta():
+    """0,4 kN ao longo da terça, a 10 + 100 mm da solda: 0,044 kN·m sobre 0,10682. A terça já toda usada não o recebe; com folga, recebe tudo (D-3777)."""
+    v = _um(0.4, (1.0, 6.0, 5.0))
     assert v[st.FACE].aproveitamento == pytest.approx(0.044 / 0.106824, rel=1e-4)
     assert st.NA_TERCA not in v
+    v = _um(0.4, (0.5, 6.0, 5.0))
+    assert st.FACE not in v and v[st.NA_TERCA].aproveitamento == pytest.approx(0.5 + 0.044 / 6.0)
 
 
 def test_a_mesa_fina_devolve_a_terca():

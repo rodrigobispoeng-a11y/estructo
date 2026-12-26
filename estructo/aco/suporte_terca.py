@@ -4,7 +4,7 @@ A chapa fica de pé, perpendicular ao eixo da viga, com a largura ao longo da te
 no plano da alma da viga segura a primeira por trás, entre os parafusos das duas terças, ou duas a seguram pelos lados, com uma linha só de parafusos no
 meio (D-3327). Verificam-se a chapa na solda e da nervura aos
 parafusos, a solda, os parafusos, os furos e, na
-viga I, a mesa e a alma. Hipóteses na D-3322; o momento no plano da chapa, na D-3776.
+viga I, a mesa e a alma. Hipóteses na D-3322; o momento no plano da chapa, nas D-3776 e D-3777.
 
 Medidas em m, forças em kN, tensões em MPa. Forças da terça no suporte: `p` perpendicular à viga, para baixo positiva; `t` ao longo da viga;
 `a` ao longo da terça.
@@ -231,14 +231,42 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
     return np.sqrt(normal ** 2 + (vt / total) ** 2 + (va / total) ** 2)
 
 
+def torque(s: Suporte, pontas: Sequence[Ponta], p, a, centro: float) -> np.ndarray:
+    """kN·m que o suporte leva à viga em torno do eixo dela, por combinação, positivo no sentido que leva `a` a tombar a chapa. `centro`: m, do meio da
+    chapa ao centro de cisalhamento da viga, ao longo da terça (D-3777)."""
+    x, z = np.array([q.x for q in pontas]), np.array([s.folga + q.h / 2 for q in pontas])
+    return (np.asarray(p, float) * (x - centro)).sum(axis=1) + (np.asarray(a, float) * z).sum(axis=1)
+
+
 def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde: float | None = None,
               viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0,
               faces: Sequence[ms.Apoio] = (), atras: float = math.inf, adiante: float = math.inf,
-              entre: em.EntreMesas | None = None) -> dict[str, Verificacao]:
+              entre: em.EntreMesas | None = None, gira: bool | None = None, so_na_terca: bool = False) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
     `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326);
     `faces`: as mesas ou paredes que se dobram com o momento da chapa, a de cada viga que chega ao suporte (D-3328); `atras` e `adiante`: da chapa às
-    pontas livres da viga, para o lado da nervura e para o da terça; `entre`: a chapa vai até a alma do pilar de lado, soldada nas mesas dele (D-3775)."""
+    pontas livres da viga, para o lado da nervura e para o da terça; `entre`: a chapa vai até a alma do pilar de lado, soldada nas mesas dele (D-3775);
+    `gira`: quem recebe a chapa é barra de aço que gira em torno do eixo; vazio: quando há `faces`.
+
+    O momento no plano da chapa fica na terça, muito mais rígida que a viga à torção, pelo binário dos parafusos. Se ela ou os parafusos não o aguentam,
+    fica na mesa e torce a viga, a não ser com `so_na_terca` (D-3777)."""
+    dados = s, pontas, p, t, a, nomes, onde, viga, aco_da_viga, na_ponta, mesa, faces, atras, adiante, entre
+    if not (bool(faces) if gira is None else gira) or not all(q.parafusos > 1 and q.reserva for q in pontas):
+        return _contar(*dados, na_mesa=True)
+    da_terca = _contar(*dados, na_mesa=False)
+    if so_na_terca or _maior(da_terca) <= 1.0:
+        return da_terca
+    da_mesa = _contar(*dados, na_mesa=True)
+    return da_mesa if _maior(da_mesa) < _maior(da_terca) - 1e-9 else da_terca
+
+
+def _maior(conta: dict[str, Verificacao]) -> float:
+    return max((q.aproveitamento for q in conta.values()), default=0.0)
+
+
+def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde, viga, aco_da_viga, na_ponta, mesa, faces, atras, adiante, entre,
+            na_mesa: bool) -> dict[str, Verificacao]:
+    """`na_mesa`: o momento no plano da chapa fica na mesa da viga; senão, volta para a terça."""
     conferir(s, pontas)
     if entre is not None:
         if s.nervura is not None:
@@ -324,25 +352,27 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
         anotar(SOLDA, _na_solda(s, normal, mx, my, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
             Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
             Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
-    # MET.9r: o momento no plano da chapa vai para a mesa ou, quando ela não o aguenta, volta para a terça pelo binário dos parafusos (D-3776)
-    contas, na_terca = [_da_face(f, s, atras, adiante) for f in faces], np.zeros((len(nomes), len(pontas)))
-    if all(q.parafusos > 1 and q.reserva for q in pontas) and any((mx / c[0] + my / c[1] + np.abs(normal) / c[2]).max() > 1.0 for c in contas):
+    # a mesa segura por uma alma só, a do U, recebe a força fora do meio da chapa: mais um momento no plano dela (D-3777)
+    fora = [abs(f.almas[0]) if len(f.almas) == 1 else 0.0 for f in faces]
+    na_terca = np.zeros((len(nomes), len(pontas)))
+    if not na_mesa:
         rigidez = np.array([1 / q.reserva[2] for q in pontas])                              # duas terças o dividem pela rigidez, 3EI/L
-        na_terca = np.outer(my, rigidez / rigidez.sum())
-    for mrd, mrd_no_plano, nrd in contas:
+        na_terca = np.outer(my + np.abs(normal) * max(fora, default=0.0), rigidez / rigidez.sum())
+    for f, e in zip(faces, fora, strict=True):
+        mrd, mrd_no_plano, nrd = _da_face(f, s, atras, adiante)
+        no_plano = my + np.abs(normal) * e if na_mesa else np.zeros(len(nomes))
         # a soma das frações fica a favor da segurança: a região das forças que a mesa resiste é convexa
-        na_mesa = np.zeros(len(nomes)) if na_terca.any() else my
-        anotar(FACE, mx / mrd + na_mesa / mrd_no_plano + np.abs(normal) / nrd, 1.0, "", "8800, 5.7.3 e charneiras plásticas", "Dobra em volta da chapa",
-               lambda k: (
+        anotar(FACE, mx / mrd + no_plano / mrd_no_plano + np.abs(normal) / nrd, 1.0, "", "8800, 5.7.3 e charneiras plásticas", "Dobra em volta da chapa",
+               lambda k, mrd=mrd, no_plano=no_plano, mrd_no_plano=mrd_no_plano, nrd=nrd: (
                    Passo("M fora do plano", float(mx[k]), "kN·m"), Passo("Mrd da mesa", mrd, "kN·m"),
-                   Passo("M no plano", float(na_mesa[k]), "kN·m"), Passo("Mrd da mesa no plano", mrd_no_plano, "kN·m"),
+                   Passo("M no plano", float(no_plano[k]), "kN·m"), Passo("Mrd da mesa no plano", mrd_no_plano, "kN·m"),
                    Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
     _tracao_liquida(inteira, pontas, normal, anotar)
     for j, q in enumerate(pontas):
         _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], na_terca[:, j], anotar)
         if na_terca.any():
             (usado, mrd, _vao), nela = q.reserva, na_terca[:, j]
-            anotar(NA_TERCA, usado + nela / mrd, 1.0, "", "D-3776", "Momento da chapa somado ao da terça", lambda k: (
+            anotar(NA_TERCA, usado + nela / mrd, 1.0, "", "D-3777", "Momento da chapa somado ao da terça", lambda k: (
                 Passo("Aproveitamento da terça", usado, ""), Passo("M da chapa na terça", float(nela[k]), "kN·m"), Passo("Mrd da terça", mrd, "kN·m")))
     if viga is not None and viga.forma == "I" and aco_da_viga is not None:
         _na_viga(viga, aco_da_viga, normal, s, na_ponta, anotar)

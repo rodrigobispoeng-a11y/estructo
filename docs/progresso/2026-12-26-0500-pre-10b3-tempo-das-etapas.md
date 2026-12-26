@@ -21,3 +21,7 @@
 
 Pendências: o acréscimo que sobra acompanha o número de combinações (as de cada etapa somam às da estrutura acabada), sobretudo nos pilares, sem um
 trecho que domine. O pórtico grande ganha só a memória. Não foi medido no notebook nem numa obra grande.
+
+Defeito anterior ao item, a tratar à parte: às vezes o Cancelar do global volta na hora, mas o programa não consegue mais encerrar (a linha de
+controle do `ProcessPoolExecutor` fica presa lendo o resultado de um processo terminado no meio da escrita, em `encerrar_processos`). Visto no
+Linux, também no código de antes; `tools/bench/cancelar_global.py` reproduz em algumas repetições. Falta ver no Windows.

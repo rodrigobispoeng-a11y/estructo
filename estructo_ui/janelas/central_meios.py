@@ -8,13 +8,18 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 
 from estructo.aco import biblioteca as bb
 from estructo.aco import meios_proprios as mp
-from estructo.unidades import formatar_numero, ler_numero
+from estructo.unidades import ler_numero
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
 _LOCAL = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 _CAMPOS = {mp.PARAFUSO: ("fyb", "fub", "d_max", "protensao"), mp.ELETRODO: ("fub",), mp.BARRA_GANCHO: ("fyb", "fub", "d_max", "nervurada"),
            mp.HASTE_QUIMICA: ("fyb", "fub", "d_max", "tau_ucr", "tau_cr", "gama_inst"), mp.PARABOLT: ("gama_inst", "tabela")}
+
+
+def _texto(v: float) -> str:
+    """Com as casas que o número tem e sem ponto de milhar, que a leitura não aceita."""
+    return f"{v:.6f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
 class TabelaParabolt(QTableWidget):
@@ -35,8 +40,7 @@ class TabelaParabolt(QTableWidget):
         c = self.columnCount()
         self.insertColumn(c)
         for r in range(self.rowCount()):
-            texto = formatar_numero(valores[r], 1 if round(valores[r], 1) == valores[r] else 2) if valores else ""
-            item = QTableWidgetItem(texto.removesuffix(",0"))
+            item = QTableWidgetItem(_texto(valores[r]) if valores else "")
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.setItem(r, c, item)
         self.setColumnWidth(c, 74)

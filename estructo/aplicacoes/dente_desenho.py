@@ -40,6 +40,7 @@ class _Ponta(vpd._Prancha):
         self.d, self.k, self.pos = f, 100.0 / ESCALA, vpd.Posicoes()
         self.c = SimpleNamespace(cobrimento=d.cobrimento, acima=0.0)
         self.altura = self.estribo_ate = d.h
+        self.vezes = 1                                      # a tabela de ferros é que soma as pontas iguais
         self.comprimento = 99.0                             # a viga segue além do que o detalhe mostra
 
 

@@ -503,7 +503,8 @@ class _Pecas:
         if p.tipo in NAS_TELHAS and any(self._ligada(o, no) for o in self._sob_a_terca(no, "", atravessada=self.direcao(b))):
             return True
         passam = [o for o in self.chegam[self.raiz(no)] if o.id not in (b.id, segue.id) and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")]
-        if any(self.funcao(o) in (*ALMA, *BANZOS) and self._ligada(o, no) or abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
+        da_trelica = p.tipo in (*ALMA, *BANZOS)                  # noutra peça, a treliça que chega à emenda é carga, não apoio
+        if any(da_trelica and self.funcao(o) in (*ALMA, *BANZOS) and self._ligada(o, no) or abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
             return True
         if self._gira(b, no) and self._gira(segue, no):          # a carga das duas só pode ir para a peça que não gira ali
             return any(not self._gira(o, no) and self._ligada(o, no) for o in passam)

@@ -181,5 +181,41 @@ def test_o_dimensionamento_nao_conta_o_apoio_que_a_analise_soltou(dfs, criterio,
     from estructo.vigas import entrada as en, processamento as pr
     proj, ed, piso, _va, vb = _cruz(dfs=dfs, apoio=True)
     proj.criterios.append(Criterio("portico_vigas_sem_contato_soltas", criterio, "edifício", ed.id))
-    ent = en.entrada_da_viga(ed, piso.id, vb.id, folga_solta=pr.folga_das_vigas_soltas(proj, ed))
+    ent = en.entrada_da_viga(ed, piso.id, vb.id, soltas=pr.regra_das_vigas_soltas(proj, ed))
     assert len(ent.apoios) == apoios
+
+
+def test_vertice_das_duas_no_cruzamento_nao_vira_no_comum_no_portico():
+    """Nó 478 do FOR0001.POR da OBRA-14 (TQS V25): V304 e V314 estão nele, e a V305, de DFS 1,60 m e com vértice no mesmo ponto, não."""
+    for dfs, ligadas in ((1.20, False), (0.50, True)):
+        proj, ed, _piso, va, vb = _cruz(dfs=dfs, vb=[(3.0, 0.0), (3.0, 2.0), (3.0, 4.0)])
+        va.pontos = [(0.0, 2.0), (3.0, 2.0), (6.0, 2.0)]
+        s = portico.gerar(proj, ed)
+        assert not s.erros
+        comuns = _comuns(s, va, vb)
+        elos = [b for b in s.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "encontro_vigas"]
+        assert bool(comuns or elos) is ligadas
+
+
+@pytest.mark.parametrize("nasce_em, ligadas", [("Viga", True), ("Pilar, sapata, bloco, tubulão ou cortina", False)])
+def test_pilar_que_nasce_na_viga_e_carga_e_nao_apoio(nasce_em, ligadas):
+    """VB com um pilar que chega em y = 0 e outro que nasce nela em y = 3,5: só tem um apoio próprio, e fica ligada à VA."""
+    proj, ed, piso, va, vb = _cruz(vb=[(3.0, 0.0), (3.0, 4.0)], pilares=((0.0, 2.0), (6.0, 2.0), (3.0, 0.0)))
+    ed.pavimentos.append(Pavimento("Piso 2", 6.0, 3.0, "Cobertura"))
+    _pilar(ed, "P9", 3.0, 3.5, piso, ed.pavimentos[2])
+    ed.pilares[-1].nasce_em = nasce_em
+    s = portico.gerar(proj, ed)
+    elos = [b for b in s.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "encontro_vigas"]
+    assert bool(_comuns(s, va, vb) or elos) is ligadas
+
+
+@pytest.mark.parametrize("dfs, do_tqs, nomes", [(0.60, False, ["P3", "VA", "P4"]), (1.20, False, ["P3", "P4"]), (0.60, True, ["P3", "P4"])])
+def test_apoio_proposto_pela_altura_sai_quando_a_analise_solta(dfs, do_tqs, nomes):
+    """D-991: a VA de 70 cm seria proposta como apoio da VB de 50 cm. Com DFS 0,60 as duas se tocam; com 1,20 não. Lido do TQS, o X sem apoio
+    escrito não liga em altura nenhuma."""
+    from estructo.vigas import entrada as en, processamento as pr
+    proj, ed, piso, va, vb = _cruz(dfs=dfs)
+    va.h = 0.70
+    proj.criterios.append(Criterio("vigas_canto_desenhado_liga", 0.0 if do_tqs else 1.0, "edifício", ed.id))
+    ent = en.entrada_da_viga(ed, piso.id, vb.id, soltas=pr.regra_das_vigas_soltas(proj, ed))
+    assert [a.nome for a in ent.apoios] == nomes

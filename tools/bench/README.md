@@ -94,6 +94,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
 | `puncao_arranjo_tqs.py` | barras de punção desenhadas pelo TQS por pilar do EST-OP-LAJES-PUN: posição, direção e passo (D-3022) | `python -m tools.bench.puncao_arranjo_tqs <ARC####.DWG> [pilar ...]` |
 | `residuo_com_deslocamentos_tqs.py` | impõe nos nós dos pilares do pórtico do Estructo os deslocamentos do FOR0001.RSX e lista o resíduo de cada nó: aponta a peça que difere do TQS sem o efeito das vizinhas (VI.11j6) | `residuo_com_deslocamentos_tqs.py montar <pasta> <pórtico.pkl> [critério=valor]` e `... comparar <pasta> <pórtico.pkl> [mínimo]` |
+| `sortear_pilar_e_viga_na_grelha.py` | sorteia um pilar e uma viga junto dele na laje e confere a grelha com e sem as regras da VI.11j6 (resolve, mesma soma das reações, flecha): acha as quedas que as obras não mostram | `sortear_pilar_e_viga_na_grelha.py [semente] [segundos]` |
 
 ## Cuidados que já custaram medidas erradas
 

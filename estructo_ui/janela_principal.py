@@ -2173,7 +2173,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _grupos_nas_vistas(self, edificio) -> None:
         for janela in self.janelas_3d:
-            if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
+            if shiboken6.isValid(janela) and janela.edificio is edificio and \
+                    getattr(janela, "grupos_3d", edificio.grupos_3d) != edificio.grupos_3d:
                 janela.definir_grupos_3d(edificio.grupos_3d)
         self.grupos.mudaram()                        # MET.22g
 
@@ -5992,7 +5993,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for v in self._vistas_3d():
                 v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
             for x in self.janelas_3d:
-                if shiboken6.isValid(x):
+                if shiboken6.isValid(x) and hasattr(x, "definir_atalhos_da_exibicao"):    # o analítico não tem
                     x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias

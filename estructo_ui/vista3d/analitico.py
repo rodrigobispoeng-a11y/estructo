@@ -604,7 +604,7 @@ class JanelaModeloAnalitico(QWidget):
             self._cache[chave] = va.gerar_modelo(self.projeto, self.edificio, chave)
         self.snapshot = self._cache[chave]
         casos = list(va.montar([self.snapshot], eixos=False).casos)     # S.7a: também os das cascas
-        escolhido = self.caso.currentData() if self.caso.count() else PRIMEIRO_CASO
+        escolhido = self.caso.currentData() if self.caso.count() > 1 else PRIMEIRO_CASO
         self.caso.blockSignals(True)
         self.caso.clear()
         self.caso.addItem("Nenhum", None)

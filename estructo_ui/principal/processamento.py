@@ -1062,6 +1062,13 @@ class ProcessamentoMixin:
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
+        vigas = [w.d.nome for w in getattr(self, "janelas_grelha", ())
+                 if shiboken6.isValid(w) and w.isVisible() and getattr(w, "cabo_por_gravar", lambda: False)()]
+        if vigas and QMessageBox.question(
+                self, "Cabo não gravado", f"O cabo de {', '.join(vigas)} foi editado nos diagramas e não foi gravado na viga. "
+                "Seguir e perder a edição?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return False
         if not self.ha_alteracoes():
             return True
         resposta = QMessageBox.question(

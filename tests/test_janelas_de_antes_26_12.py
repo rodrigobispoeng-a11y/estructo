@@ -85,19 +85,24 @@ def _analitico(qtbot):
 
 
 def test_trocar_o_modelo_analitico_solta_o_escolhido_e_mantem_o_caso(qtbot):
-    from estructo.analitico import vista as va
     j = _analitico(qtbot)
     casos = [j.caso.itemData(i) for i in range(1, j.caso.count())]
     assert len(casos) >= 2 and j.caso.currentData() == casos[0]
-    j._barra_clicada(j.snapshot.barras[0].origem[0].elemento_id, "")
+    mesmos, vazio, outros = [i for i in range(j.modelo.count()) if i != j.modelo.currentIndex()][:3]
+    cheio = j.snapshot                                   # um modelo com os mesmos casos, um sem cargas e um de verdade
+    j._cache[j.modelo.itemData(mesmos) or ""] = cheio
+    j._cache[j.modelo.itemData(vazio) or ""] = replace(cheio, cargas=(), cargas_nodais=(), cargas_de_superficie=())
+    j._barra_clicada(cheio.barras[0].origem[0].elemento_id, "")
     j.caso.setCurrentIndex(j.caso.findData(casos[1]))
-    outro = next(i for i in range(j.modelo.count()) if i != j.modelo.currentIndex()
-                 and casos[1] in va.montar([va.gerar_modelo(j.projeto, j.edificio, j.modelo.itemData(i) or "")]).casos)
-    j.modelo.setCurrentIndex(outro)
+    j.modelo.setCurrentIndex(mesmos)
     assert j.caso.currentData() == j.vista.opcoes.caso == casos[1]
     assert j.selecionado == "" and j.rotulo_selecao.text().startswith("Clique numa barra")
-    j.caso.setCurrentIndex(0)                            # «Nenhum» também é uma escolha
-    j.atualizar_modelo()
+    j.modelo.setCurrentIndex(vazio)
+    assert j.caso.count() == 1 and j.vista.opcoes.caso is None
+    j.modelo.setCurrentIndex(outros)                     # sem casos não é escolher «Nenhum»: volta a mostrar as cargas
+    assert j.caso.currentIndex() == 1 and j.vista.cena_analitica.setas
+    j.caso.setCurrentIndex(0)                            # «Nenhum» escolhido à mão continua
+    j.modelo.setCurrentIndex(mesmos)
     assert j.caso.currentData() is None
 
 
@@ -123,3 +128,51 @@ def test_ocultar_o_elemento_tira_os_nos_so_dele(qtbot):
     assert so_dele and nos() == len(s.nos) - so_dele
     op.ocultos = {e for n in s.nos for e in chegam(n.id)}
     assert nos() == sum(not chegam(n.id) for n in s.nos)
+
+
+@pytest.mark.parametrize("resposta", ["Yes", "No"])
+def test_cabo_nao_gravado_pergunta_antes_de_trocar_o_projeto(jp, monkeypatch, resposta):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
+    proj, ed, ter, v = caso(q=20.0, peso_proprio=True)
+    jp.definir_projeto(proj)
+    jp._edificio_de_trabalho = lambda: ed
+    jp.pavimento_atual = ter.id
+    jp.abrir_diagramas_viga(v.id)
+    viga = next(w for w in jp.janelas_grelha if isinstance(w, JanelaDiagramasViga))
+    perguntas = []
+    botao = getattr(QMessageBox.StandardButton, resposta)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: (perguntas.append(a[1]), botao)[1])
+    monkeypatch.setattr(jp, "ha_alteracoes", lambda: False)
+    assert jp.pode_descartar_alteracoes() and perguntas == []
+    viga.prot, viga.edicoes_gravadas = {}, []
+    monkeypatch.setattr(viga, "d", SimpleNamespace(nome="V1", protensao=SimpleNamespace(edicoes=[["ponto", 5.0, 12.0]])))
+    assert jp.pode_descartar_alteracoes() == (resposta == "Yes") and perguntas == ["Cabo não gravado"]
+
+
+def test_a_preferencia_de_fundo_gravada_nas_configuracoes_chega_as_janelas(jp, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from estructo_ui import janela_principal as mod
+    jp.definir_projeto(arquivo.abrir(EXEMPLO))
+    j3 = jp.abrir_vista3d_em_janela()
+    jp.abrir_modelo_analitico()                          # não tem os atalhos de exibição: gravar parava no meio
+    nova = replace(jp.preferencias, vista_escura=not jp.preferencias.vista_escura)
+    classe = mod.JanelaConfiguracoes
+    monkeypatch.setattr(classe, "exec", lambda _s: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(classe, "preferencias", lambda _s: nova)
+    monkeypatch.setattr(mod.pref, "gravar", lambda *_a: None)
+    jp.abrir_configuracoes()
+    assert j3.vista.renderer.escuro == nova.vista_escura
+
+
+def test_grupos_do_organizador_com_o_modelo_analitico_aberto(jp):
+    jp.definir_projeto(arquivo.abrir(EXEMPLO))
+    jp.abrir_modelo_analitico()
+    j3 = jp.abrir_vista3d_em_janela()
+    j3.grupos_por_tipo()
+    jp._grupos_nas_vistas(j3.edificio)
+    assert j3.grupos_3d == j3.edificio.grupos_3d

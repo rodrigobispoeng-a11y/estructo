@@ -194,6 +194,11 @@ def _forma(n: mc.No) -> _Forma:
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
+def chave(n: mc.No) -> tuple:
+    """O tipo do nó, os perfis e os parafusos, sem a posição."""
+    return _forma(n).chave
+
+
 def _forma_do(v: mc.Peca) -> str:
     try:
         return pf.perfil(v.perfil).forma

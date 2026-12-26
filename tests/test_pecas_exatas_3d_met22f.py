@@ -238,6 +238,21 @@ def test_a_barra_cortada_da_tesoura_e_as_vizinhas_ficam_cada_uma_no_seu_lugar():
     assert vistas >= len(barras) - 1 and cortada.id in perfis
 
 
+def test_o_no_numerado_tem_no_3d_o_mesmo_nome_da_prancha():
+    """AS.2b: depois de «Numerar», trocar o perfil de uma viga dá nome novo só aos nós dela, no 3D como nas pranchas."""
+    from estructo.aplicacoes import numerar_pecas as np_
+    from estructo.modelo import comandos as cm
+    from tools.bench.capturar_met21b import galpao
+    p, e = galpao()
+    h = cm.Historico(p)
+    h.executar(np_.numerar(e, p.criterios))
+    h.executar(cm.alterar(e, e.pavimentos[-1].vigas[0].id, perfil="W 310 × 52,0"))
+    obra = md.montar(e, p.criterios)
+    nos = [r.texto for r in m3.montar(obra, solidos_do_edificio(e)).rotulos if r.texto.startswith("DET.")]
+    assert {n: nos.count(n) for n in nos} == {t.nome: t.quantidade for t in obra.ligacoes}
+    assert sorted(set(nos)) == [f"DET. {k:02d}" for k in range(1, 7)] and nos.count("DET. 01") == 3
+
+
 # --- na janela ----------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def janela(qtbot):

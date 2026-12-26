@@ -22,6 +22,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_OCULTA,
     N_PERFIL,
     N_QUADRO,
+    N_SOLDA,
     _Folha,
     _largura,
     _mm,
@@ -368,6 +369,39 @@ def _lugar_livre(f: _Folha, oc: Ocupado, textos, alvo, raio, altura, distancias,
         if melhor[0] < 1.0:
             break
     return melhor
+
+
+def solda_livre(f: _Folha, oc: Ocupado, alvo, perna: float, contorno: bool = True, dois: bool = False, distancias=(5.0, 8.0, 11.0, 15.0)) -> None:
+    """MET.37: o símbolo do filete no lugar livre mais perto de `alvo`: o círculo na quebra (`contorno`), o triângulo embaixo da linha e, nos `dois`
+    lados, também em cima."""
+    t, texto = f.mm, _mm(perna)
+    comprido = _largura(texto, sd.TEXTO_MM) + 4.6
+    melhor = None
+    for n, dist in enumerate(distancias):
+        for k in range(16):
+            a = math.pi / 8 * k + math.pi / 16
+            ux, uy = math.cos(a), math.sin(a)
+            x, y, s = alvo[0] + dist * t * ux, alvo[1] + dist * t * uy, 1.0 if ux > 0 else -1.0
+            x0, x1 = sorted((x - s * 0.4 * t, x + s * comprido * t))
+            caixa = (x0 - 0.5 * t, y - 2.9 * t, x1 + 0.5 * t, y + (2.9 if dois else 0.6) * t)
+            v = oc.peso(caixa) + 1.5 * oc.cruza(alvo, (x, y)) + 0.35 * n + 0.2 * (abs(ux) < 0.25)
+            if melhor is None or v < melhor[0]:
+                melhor = (v, x, y, s, caixa)
+        if melhor[0] < 1.0:
+            break
+    _v, x, y, s, caixa = melhor
+    fim = x + s * comprido * t
+    f.seta(N_SOLDA, (x, y), alvo)
+    f.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
+    if contorno:
+        f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
+    esq = min(x, fim) + (1.0 if s > 0 else 0.4) * t               # a perna à esquerda do triângulo, que tem o lado em pé à esquerda
+    a = esq + (_largura(texto, sd.TEXTO_MM) + 0.5) * t
+    for lado in (-1.0, 1.0) if dois else (-1.0,):
+        f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y + lado * 1.8 * t), (a + 1.8 * t, y)], fechada=True)
+        f.texto(N_SOLDA, texto, (esq, y + lado * 1.5 * t), alinhar="esquerda")
+    oc.caixa(*caixa)
+    oc.reta(alvo, (x, y))
 
 
 def etiqueta(f: _Folha, oc: Ocupado, texto: str, alvo, raio: float, altura: float = sd.TEXTO_MM, nivel: int = N_MARCA) -> None:

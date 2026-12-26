@@ -51,6 +51,7 @@ from estructo.desenho import furos_metalica as sf
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -598,8 +599,8 @@ def cortes(d: Desenho) -> list[Corte]:
 
 
 def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict | None = None, elevacao: float | None = None) -> tuple[float, float]:
-    """Com o canto de cima à esquerda dado; devolve (borda direita, fundo). `pernas`: {marca da chapa: mm do filete em todo o contorno}, para o
-    símbolo de solda da chapa de topo. `elevacao`: o y (m da folha) do eixo da viga na elevação; o corte fica na altura dela, e não em `y`."""
+    """Com o canto de cima à esquerda dado; devolve (borda direita, fundo). `pernas`: {marca da chapa: (mm do filete, lados)} das que
+    ainda não têm o símbolo de solda no desenho; a que ganha o dela aqui sai do dicionário. `elevacao`: o y (m da folha) do eixo da viga na elevação; o corte fica na altura dela, e não em `y`."""
     if c.eixos is None:
         para = -c.sentido * ES
         direita, cima = (EU, EV) if c.sentido < 0 else (-EU, EV)
@@ -693,15 +694,19 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
         if nome and any(k is q for q in c.corpos):
             ditas.setdefault(nome, []).append(k)
     antes = len(f.objetos)
-    topo = next((n for n, ks in ditas.items() if n in (pernas or {}) and any(k is q for k in ks for q in frente)), None)
-    if topo and cortados:                                    # MET.37: na quina de baixo do perfil, para fora da chapa, como no projeto de exemplo
+    topo = next((n for n, ks in ditas.items() if n in (pernas or {}) and any(k is q for k in ks for q in frente) and pernas[n][1] == ps.CONTORNO), None)
+    if topo and cortados and not d.vertical:                                    # MET.37: na quina de baixo do perfil, para fora da chapa, como no projeto de exemplo
         quina = max((q for face in cortados for q in face), key=lambda q: (round(q[0] - q[1], 1), q[0]))
         baixo = (Y(caixa[1]) - f.p(quina)[1]) / f.t
-        f.solda(f.p(quina), pernas[topo], sinal=-1.0, subir=2.5 - baixo)
+        f.solda(f.p(quina), pernas.pop(topo)[0], sinal=-1.0, subir=2.5 - baixo)
     for nome, ks in ditas.items():
         m = _projetado(ks[0], direita, cima)
         alvo = (m[:, 0].max() - 0.12 * np.ptp(m[:, 0]), m[:, 1].max() - 0.12 * np.ptp(m[:, 1]))
         mv.chamada_livre(f, oc, [f"{len(ks)}x {nome}" if len(ks) > 1 else nome], f.p(alvo))
+    for nome, ks in ditas.items():                           # a solda de cada chapa uma vez no desenho, onde ela encosta no perfil
+        if nome in (pernas or {}) and cortados and (q := _encosto(_projetado(ks[0], direita, cima), cortados)) is not None:
+            perna, lados = pernas.pop(nome)
+            mv.solda_livre(f, oc, f.p(q), perna, lados == ps.CONTORNO, lados == ps.DOIS_LADOS)
     xs = [q[0] for w in f.objetos[antes:] for q in _pontos(w)] + [X(caixa[2]), x + _largura(titulo, SUBTITULO_MM) * mm]
     ys = [q[1] for w in f.objetos[antes:] for q in _pontos(w)] + [Y(caixa[1])]
     direita_, fundo = max(xs) + 8.0 * mm, min(ys)
@@ -710,6 +715,21 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
                                                "corpos": [k for k, q in enumerate(d.corpos) if q.tipo == pd.PERFIL or any(q is z for z in c.corpos)]}))
     f.em(0.0, 0.0)
     return direita_, fundo
+
+
+def _encosto(caixa: np.ndarray, faces) -> tuple[float, float] | None:
+    """Um ponto do trecho maior em que a chapa, projetada, encosta no perfil cortado; None: ela não chega nele neste corte."""
+    from shapely.geometry import Polygon, box
+    from shapely.ops import unary_union
+    (u0, w0), (u1, w1) = caixa
+    perfil = unary_union([Polygon(x).buffer(0) for x in faces])
+    comum = box(u0 - 1.5, w0 - 1.5, u1 + 1.5, w1 + 1.5).intersection(perfil.boundary)
+    linhas = [g for g in getattr(comum, "geoms", [comum]) if g.length > 0.0]
+    if not linhas:
+        return None
+    maior = max(linhas, key=lambda g: g.length)              # a nervura vista de frente encosta em toda a volta: fora do meio, onde ficam as outras chapas
+    q = maior.interpolate(0.5 if maior.length < 60.0 else 0.2, normalized=True)
+    return float(q.x), float(q.y)
 
 
 def _projetado(c: vs.Corpo, *eixos) -> np.ndarray:
@@ -936,7 +956,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []
-    pernas = {} if simples or d.vertical else {k: v for k, v in _filetes(o, peca).items() if v}
+    pernas = {} if simples else _filetes(o, peca)
     # os cortes: à direita da elevação da viga e na altura dela; ao lado do pilar, de cima para baixo como nele; na viga comprida, embaixo
     if d.vertical or (x1 - x0) / mm < CORTES_AO_LADO_MM:
         x, y, borda = x1 + 12.0 * mm, y1, x1
@@ -1033,16 +1053,14 @@ def _lista_de_soldas(c) -> list:
     return c.soldas if isinstance(c, px.Exata) else [cs.SoldaNoDetalhe(forma, perna) for forma, perna in fb.pernas_dos_criterios(c)]
 
 
-def _filetes(o, c) -> dict[str, float]:
-    """{marca da chapa: mm da perna} dos filetes em todo o contorno."""
-    from estructo.modelo import pecas_soldadas as ps
-    return {o.f.chapas.get(s.peca) or str(s.peca): s.perna for s in _lista_de_soldas(c) if s.tipo == ps.FILETE and s.lados == ps.CONTORNO}
+def _filetes(o, c) -> dict[str, tuple[float, str]]:
+    """{marca da chapa: (mm da perna, lados)} dos filetes."""
+    return {o.f.chapas.get(s.peca) or str(s.peca): (s.perna, s.lados) for s in _lista_de_soldas(c) if s.tipo == ps.FILETE and s.perna}
 
 
 def _soldas_do_editor(o, c) -> dict:
     """MET.30: {marca da peça: especificação do símbolo de solda}, pela AWS A2.4 (`desenho.simbolos_metalica`)."""
     from estructo.desenho import simbolos_metalica as sm
-    from estructo.modelo import pecas_soldadas as ps
     saida = {}
     for s in _lista_de_soldas(c):
         filete = s.tipo == ps.FILETE
@@ -1071,7 +1089,6 @@ def _rasgos(rs, meio: float) -> list[str]:
 
 def _soldas(o, c) -> list[str]:
     """As notas de solda (`_lista_de_soldas`). As lidas de um projeto de fabricação trazem a solda dele."""
-    from estructo.modelo import pecas_soldadas as ps
     soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:

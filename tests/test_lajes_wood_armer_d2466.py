@@ -38,7 +38,7 @@ def cruz(monkeypatch):
               _barra("Y2", "N", "D", "malha_y"), _barra("P", "N", "E", "malha_y_plastificada")]
     monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes",
                         lambda _s, r, barra, ests: [(0, 0, 0, r * mx[barra], 0, 0) for _e in ests])
-    return SimpleNamespace(snapshot=SimpleNamespace(barras=barras), resultados={"G": 1.0, "Q": 0.5})
+    return SimpleNamespace(snapshot=SimpleNamespace(barras=barras, cargas_concentradas=()), resultados={"G": 1.0, "Q": 0.5})
 
 
 def test_torcao_do_no_a_mao(cruz):
@@ -54,6 +54,27 @@ def test_torcao_do_no_a_mao(cruz):
     assert t.nas_estacoes("X1", g, ests) == pytest.approx([1.0, 1.0, 1.0])
 
 
+def test_momento_concentrado_na_barra_muda_a_torcao_da_outra_ponta(monkeypatch):
+    """Revisão de 26/12/2026 (P18 da Cobertura da EST-OP-TRANSICAO): pilar que nasce na laje a 15 cm da linha da malha dá à barra em y um
+    momento concentrado, que nela é torção. Barra Y do nó C ao N, com carga no meio: torção 2,0 do lado de C e 2,0 − 5,0 = −3,0 do lado
+    de N. A barra em x do nó N soma 3,0, e a do nó C, 2,0, nos dois sentidos em que a barra Y pode estar guardada."""
+    monkeypatch.setattr(wa.cm, "comprimento", lambda _s, _b: 1.0)
+    for i, j, inicio, fim in (("C", "N", 2.0, -3.0), ("N", "C", -3.0, 2.0)):
+        barras = [_barra("XN", "A", "N", "malha_x"), _barra("XC", "B", "C", "malha_x"), _barra("Y", i, j, "malha_y")]
+        monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes",
+                            lambda _s, _r, _b, ests, m=(inicio, fim): [(0, 0, 0, m[0] if (e.x, e.lado) < (0.5, "") else m[1], 0, 0) for e in ests])
+        snap = SimpleNamespace(barras=barras, cargas_concentradas=(SimpleNamespace(barra_id="Y"),))
+        t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=snap, resultados={"G": 1.0}))
+        g = SimpleNamespace(parcelas=(("G", 1.0),))
+        assert t.nas_pontas("XN", g)[1] == pytest.approx(3.0)
+        assert t.nas_pontas("XC", g)[1] == pytest.approx(2.0)
+        ests = [SimpleNamespace(x=0.0), SimpleNamespace(x=1.0)]
+        monkeypatch.setattr(wa.cm, "esforco_nas_combinacoes", lambda _s, _r, combs, grupos, _c, m=(inicio, fim): [
+            [m[0] if (e.x, e.lado) < (0.5, "") else m[1] for _b, es in grupos for e in es] for _k in combs])
+        assert t.nas_combinacoes("XN", [g, g], ests)[:, 1] == pytest.approx([3.0, 3.0])       # a leitura em bloco, os mesmos números
+        assert t.nas_combinacoes("XC", [g, g], ests)[:, 1] == pytest.approx([2.0, 2.0])
+
+
 def test_trecho_do_eixo_a_face_da_viga_soma_como_a_barra_do_tqs(monkeypatch):
     """D-2468: linha x = 3,85 da Cobertura da EST-OP-LAJES no apoio L1–L4 (tf·m/m, por metro, TQS V25). A barra do TQS vai de
     1 cm do eixo (y = 5,01) ao nó y = 5,25 com M = −0,3970 e |mxy| = 0,0380: em cima 0,4350. Aqui a mesma barra tem um
@@ -67,7 +88,7 @@ def test_trecho_do_eixo_a_face_da_viga_soma_como_a_barra_do_tqs(monkeypatch):
     mx = {"PONTA": 9.0, "TOCO": 9.0, "Y": 9.0, "X1": 0.0300, "X2": 0.0460}
     monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes",
                         lambda _s, _r, barra, ests: [(0, 0, 0, mx[barra], 0, 0) for _e in ests])
-    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras), resultados={"G": 1.0}))
+    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras, cargas_concentradas=()), resultados={"G": 1.0}))
     g = SimpleNamespace(parcelas=(("G", 1.0),))
     assert t.nas_pontas("TOCO", g) == pytest.approx((0.0380, 0.0380))
     assert 0.3970 + t.nas_pontas("TOCO", g)[0] == pytest.approx(0.4350, abs=1e-4)
@@ -86,7 +107,7 @@ def test_divisa_sem_viga_nao_traz_a_torcao_da_laje_vizinha(monkeypatch):
         b.origem[0].elemento_id = "L30"
     mx = {"FINA": 0.0, "GROSSA": 0.0, "F1": 0.058, "F2": 0.050, "G1": 0.550, "G2": 1.218}
     monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes", lambda _s, _r, barra, ests: [(0, 0, 0, mx[barra], 0, 0) for _e in ests])
-    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras), resultados={"G": 1.0}))
+    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras, cargas_concentradas=()), resultados={"G": 1.0}))
     g = SimpleNamespace(parcelas=(("G", 1.0),))
     assert t.nas_pontas("FINA", g) == pytest.approx((0.054, 0.054))
     assert t.nas_pontas("GROSSA", g) == pytest.approx((0.884, 0.884))

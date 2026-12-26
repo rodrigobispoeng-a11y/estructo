@@ -1174,8 +1174,41 @@ def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in (*lm.DE_PONTA, lm.SOBRE) else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
                               "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
     f = Feito()
+    _ja_apoiada(edificio, x)
     _DO_TIPO[x.tipo](_Obra(edificio, x), v, f)
+    _no_que_a_tampa_tirou(edificio, x, f)
     return f
+
+
+def _ja_apoiada(edificio, x: lm.LigacaoMetalica) -> None:
+    """MET.14k3: a viga que passa por cima do apoio não se liga também à face dele."""
+    def apoios(y) -> set:
+        return {(i, y.pecas[1]) for i in (y.pecas[0], *y.pecas[2:3])} if y.tipo == lm.SOBRE else {tuple(y.pecas[:2])} if y.tipo in lm.DE_PONTA else set()
+    meus = apoios(x)
+    for y in edificio.ligacoes_metalicas if meus else ():
+        if y.id != x.id and (y.tipo == lm.SOBRE) != (x.tipo == lm.SOBRE) and meus & apoios(y):
+            raise LigacaoInvalida(f"a viga já tem {y.nome} neste apoio: apague-a antes")
+
+
+def _no_que_a_tampa_tirou(edificio, x: lm.LigacaoMetalica, f: Feito) -> None:
+    """MET.14k3: a «Viga sobre o apoio» baixa o pilar, e outra ligação dele não pode ficar no trecho que saiu."""
+    objetos = None
+    for y in edificio.ligacoes_metalicas:
+        if y.id == x.id or lm.SOBRE not in (x.tipo, y.tipo) or not set(x.pecas) & set(y.pecas):
+            continue
+        for cima, outra, cortes in ((x, y, f.cortes), (y, x, y.cortes)):
+            if cima.tipo != lm.SOBRE or cima.pecas[1] not in outra.pecas or not (tampas := [a[2] for i, a, _b, _n in cortes if i == cima.pecas[1]]):
+                continue
+            if outra is x:
+                feitos, dela = f.objetos().values(), f.cortes
+            else:
+                objetos = objetos or {o.id: o for o in (*edificio.chapas_metalicas, *edificio.parafusos_metalicos)}
+                feitos, dela = [objetos[i] for i in y.criadas.values() if i in objetos], y.cortes
+            zs = [p[2] for o in feitos for p in (o.lugares if isinstance(o, ps.ParafusosMetalicos) else [o.origem] if isinstance(o, ps.ChapaMetalica) else ())]
+            zs += [a[2] for i, a, _b, _n in dela if i != cima.pecas[1]]
+            if any(z > max(tampas) for z in zs):
+                raise LigacaoInvalida(f"o pilar acaba na tampa {'desta ligação' if cima is x else 'de ' + cima.nome}, e "
+                                      f"{outra.nome if cima is x else 'esta ligação'} fica acima dela: apague-a ou ligue a peça à viga que passa")
 
 
 # --- que ligações a escolha dá ------------------------------------------------------------------------------------------

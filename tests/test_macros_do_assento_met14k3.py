@@ -329,3 +329,63 @@ def test_a_previa_desenha_a_cantoneira_inteira():
     assert [*linhas.reshape(-1, 3).min(0), *linhas.reshape(-1, 3).max(0)] == pytest.approx([FACE, Y - 0.09, 3.845 - 0.127, FACE + 0.127, Y + 0.09, 3.845], abs=1e-4)
     ao_longo = [a for a, b in linhas if abs(a[1] - b[1]) > 0.1]
     assert len(ao_longo) == 3                                # a quina e as pontas das duas abas, sem as retinhas das curvas
+
+
+# --- com outras peças no mesmo pilar --------------------------------------------------------------------------------------------
+def test_vigas_opostas_na_alma_dividem_os_parafusos():
+    """Cada assento de cantoneira parafusada tem 2 parafusos no pilar, 2 na viga e a trava, 2 e 2. Os 4 do pilar são os mesmos das duas vigas: 8 + 4 = 12."""
+    g = cena(na_alma=True, perfil="W 360 × 91,0", outra=((0.0, Y, Z), (-6.0, Y, Z)))
+    fazer(g, lgm.ASSENTO, g.V1, g.C1)
+    fazer(g, lgm.ASSENTO, g.V2, g.C1)
+    todos = [p for q in g.e.parafusos_metalicos for p in q.lugares]
+    assert len(todos) == 12
+    assert len({(round(p[1], 3), round(p[2], 3)) for q in g.e.parafusos_metalicos if abs(q.direcao[0]) > 0.9 for p in q.lugares}) == 4
+
+
+def test_barra_girada_de_meia_volta_tem_o_assento_embaixo():
+    g = cena()
+    g.V1.angulo = math.pi
+    x, = fazer(g, lgm.ASSENTO, g.V1, g.C1, como=lgm.NO_CONSOLE, espessura=12.5)
+    c = caixa(chapa(g, x, "CH"))
+    assert (c[2], c[5]) == pytest.approx((3.845 - 0.0125, 3.845), abs=1e-4)
+    assert cantos(chapa(g, x, "CT"))[:, 2].min() == pytest.approx(4.155, abs=1e-4)
+
+
+def so_esta(g, tipo, viga, apoio):
+    """Sem as outras que a escolha também daria: a ponta do pilar chega à viga."""
+    g.h.executar(lgm.lancar(g.e, lgm.LigacaoMetalica(lgm.proximo_nome(g.e, tipo), tipo, [viga.id, apoio.id])))
+    return [g.e.ligacoes_metalicas[-1]]
+
+
+def test_a_viga_que_passa_por_cima_nao_se_liga_a_face():
+    for um, outro in ((lgm.SOBRE, lgm.ASSENTO), (lgm.TOPO, lgm.SOBRE)):
+        g = cena(viga=((0.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO)
+        x, = so_esta(g, um, g.V1, g.C1)
+        with pytest.raises(cm.ComandoRecusado, match=f"já tem {x.nome}"):
+            so_esta(g, outro, g.V1, g.C1)
+
+
+def test_a_tampa_nao_deixa_outra_ligacao_no_ar():
+    """A transversal V2 chega à alma do pilar no nível da V1, que passa por cima."""
+    def nova():
+        return cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y, Z), (0.0, Y + 5, Z)), perfil_outra="W 200 × 15,0")
+    g = nova()
+    x, = so_esta(g, lgm.SIMPLES, g.V2, g.C1)
+    with pytest.raises(cm.ComandoRecusado, match=f"{x.nome} fica acima"):
+        so_esta(g, lgm.SOBRE, g.V1, g.C1)
+    g = nova()
+    x, = so_esta(g, lgm.SOBRE, g.V1, g.C1)
+    assert any(a.startswith("V2 chega") for a in gl.gerar(g.e, x).avisos)
+    with pytest.raises(cm.ComandoRecusado, match="acaba na tampa de SB1"):
+        so_esta(g, lgm.SIMPLES, g.V2, g.C1)
+    # mais embaixo no mesmo pilar, as duas convivem
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y, 2.5), (0.0, Y + 5, 2.5)), perfil_outra="W 200 × 15,0")
+    so_esta(g, lgm.SIMPLES, g.V2, g.C1)
+    x, = so_esta(g, lgm.SOBRE, g.V1, g.C1)
+    assert not gl.gerar(g.e, x).avisos
+
+
+def test_ao_lancar_a_tela_diz_por_que_a_viga_nao_passa_por_cima():
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)))                                               # o pilar segue até 6 m
+    with pytest.raises(cm.ComandoRecusado, match="segue para cima"):
+        fazer(g, lgm.SOBRE, g.V1, g.C1)

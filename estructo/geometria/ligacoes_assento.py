@@ -28,6 +28,8 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 VIGA, PILAR = "Viga", "Pilar"                               # os nomes das barras dentro da montagem
 ENCAIXE = 0.0015                                            # m: da viga ao que está embaixo dela, e entre as duas vigas do mesmo apoio
 NO_EIXO = 0.005                                             # m, do eixo da viga ao do pilar, em planta
+FURO_PADRAO = 2.5                                           # mm além do parafuso; acima disto o furo é alargado, e o do 3D é o padrão
+FORA_DO_EIXO = "não passa por cima do eixo"
 SEGUE = 0.50                                                # m além do eixo do apoio, para a viga continuar do outro lado
 IGUAL = 0.0002                                              # m: diferença que não é diferença
 DE_NIVEL = 0.05                                             # graus: abaixo disto a viga é horizontal
@@ -173,12 +175,13 @@ def difere(p: lt.Parametros, v: dict, e: Encontro) -> str:
     except (LigacaoInvalida, mef.LigacaoInvalida) as erro:
         return str(erro)
     peca = lambda x: (x.nome, np.vstack([*x.poligonos, [[x.t] * 3]]))  # noqa: E731
+    parafuso = lambda b: ((b.pecas, b.classe, b.atrito, b.folga > FURO_PADRAO), np.array([*b.centro, b.d / 1000]))  # noqa: E731
     for o_que, a, b in (("as chapas", map(peca, g.pecas), map(peca, h.pecas)),
-                        ("os parafusos", [(b.pecas, np.array([*b.centro, b.d / 1000])) for b in g.parafusos], [(b.pecas, np.array([*b.centro, b.d / 1000])) for b in h.parafusos]),
+                        ("os parafusos", map(parafuso, g.parafusos), map(parafuso, h.parafusos)),
                         ("as soldas", [((w.de, w.na), np.array([w.perna / 1000])) for w in g.soldas], [((w.de, w.na), np.array([w.perna / 1000])) for w in h.soldas])):
         a, b = list(a), list(b)
         if len(a) != len(b) or any(m != n or x.shape != y.shape or np.abs(x - y).max() > IGUAL for (m, x), (n, y) in zip(a, b)):
-            return f"{o_que} sairiam diferentes das calculadas" if o_que != "os parafusos" else "os parafusos sairiam em lugares diferentes dos calculados"
+            return f"{o_que} sairiam diferentes das calculadas" if o_que != "os parafusos" else "os parafusos sairiam diferentes dos calculados"
     return ""
 
 
@@ -232,7 +235,8 @@ def _cantoneira(f: Feito, chave: str, qual: str, p: lt.Parametros, lugar: _Lugar
     f.chapa(chave, lugar.ponto(centro), lugar.E @ lt.X, lugar.E @ (k * lt.Z), [(1000 * a, 1000 * b) for a, b in pf.contorno(c)], q.largura if k < 0 else q.trava_largura, aco, perfil=nome)
 
 
-def _parafusos(f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s: str) -> None:
+def _parafusos(obra: _Obra, f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s: str) -> None:
+    antes = Feito(parafusos=dict(f.parafusos))              # os da outra ponta da viga no mesmo pilar
     grupos = defaultdict(list)
     for b in g.parafusos:
         grupos[b.pecas].append(b)
@@ -241,7 +245,10 @@ def _parafusos(f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s: str) -> None
             lugares = [lugar.ponto(mef.pontas_do_parafuso(g, b)[0]) for b in dele]
         except mef.LigacaoInvalida as erro:
             raise LigacaoInvalida(str(erro)) from None
-        f.parafusar(f"PF{k if k > 1 else ''}{s}", lugares, lugar.E @ dele[0].eixo, {**v, "diametro": f.auto["diametro"]})
+        eixo = lugar.E @ dele[0].eixo
+        if any(g.peca(n).barra == PILAR for n in dele[0].pecas):          # na alma do pilar, entre duas vigas, o parafuso é um só
+            lugares = gl._a_furar(obra, antes, lugares, eixo)  # noqa: SLF001
+        f.parafusar(f"PF{k if k > 1 else ''}{s}", lugares, eixo, {**v, "diametro": f.auto["diametro"]})
 
 
 def _soldas(f: Feito, g: mef.Ligacao, dono, v: dict, ids: set[str], s: str) -> None:
@@ -265,7 +272,7 @@ def _soldas(f: Feito, g: mef.Ligacao, dono, v: dict, ids: set[str], s: str) -> N
         f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
 
 
-def _levar(f: Feito, v: dict, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, ids: dict[str, str], s: str) -> None:
+def _levar(obra: _Obra, f: Feito, v: dict, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, ids: dict[str, str], s: str) -> None:
     """As chapas, os parafusos e as soldas da montagem no edifício. `ids`: o nome da barra na montagem → a peça do modelo."""
     usadas: set[str] = set()
     chaves: dict[str, str] = {}
@@ -280,7 +287,7 @@ def _levar(f: Feito, v: dict, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, i
             continue
         chaves[x.nome] = _sigla(x.nome, usadas) + s
         _chapa(f, chaves[x.nome], x, lugar, v["aco"])
-    _parafusos(f, g, lugar, v, s)
+    _parafusos(obra, f, g, lugar, v, s)
     _soldas(f, g, lambda n: ids.get(g.peca(n).barra) or chaves[n], v, set(ids.values()), s)
 
 
@@ -296,6 +303,11 @@ def _graus(tan: float) -> float:
     return a if abs(a) > DE_NIVEL else 0.0
 
 
+def _para_cima(e):
+    """A barra girada de 180° no eixo dela tem o Z do encontro para baixo; o assento é sempre embaixo."""
+    return e if e.Z[2] > 0 else replace(e, Y=-e.Y, Z=-e.Z, tan=-e.tan)
+
+
 def do_assento(e) -> Encontro:
     """`e`: o `_Encontro` da ponta da viga na face do pilar."""
     if not e.em_pe:
@@ -307,17 +319,17 @@ def do_assento(e) -> Encontro:
 def encontros(edificio, pecas) -> list[Encontro]:
     """Os da viga com o pilar, sem lançar a macro."""
     obra = _Obra(edificio, lm.LigacaoMetalica(tipo=lm.ASSENTO, pecas=list(pecas)))
-    return [do_assento(e) for e in gl._encontros(obra, *pecas[:2])]  # noqa: SLF001
+    return [do_assento(_para_cima(e)) for e in gl._encontros(obra, *pecas[:2])]  # noqa: SLF001
 
 
 def em_assento(obra: _Obra, v: dict, f: Feito) -> None:
     viga, pilar = obra.x.pecas[:2]
     _de_i(obra, viga, pilar)
     for k, e in enumerate(gl._encontros(obra, viga, pilar)):  # noqa: SLF001
-        s = gl._numero(k)  # noqa: SLF001
+        s, e = gl._numero(k), _para_cima(e)  # noqa: SLF001
         p, g = montar(lm.ASSENTO, v, do_assento(e), f.auto)
         lugar = _Lugar(np.column_stack([e.X, np.cross(e.Z, e.X), e.Z]), lt._face(p) * lt.X, e.o)  # noqa: SLF001
-        _levar(f, v, p, g, lugar, {VIGA: viga, PILAR: pilar}, s)
+        _levar(obra, f, v, p, g, lugar, {VIGA: viga, PILAR: pilar}, s)
         f.cortar(viga, *e.corte(p.folga), -e.X)
         q = p.assento
         if v["trava"] != lm.SEM_TRAVA and not ass.tem_trava(q):
@@ -412,7 +424,7 @@ def no_topo(obra: _Obra, viga: str, apoio: str, outra: str = "") -> list[NoTopo]
             except LigacaoInvalida as erro:
                 motivo = motivo or str(erro)
     if not saida:
-        raise LigacaoInvalida(motivo or f"{obra.nome(viga)} não passa por cima do eixo de {obra.nome(apoio)}, em esquadro com ele")
+        raise LigacaoInvalida(motivo or f"{obra.nome(viga)} {FORA_DO_EIXO} de {obra.nome(apoio)}, em esquadro com ele")
     return sorted(saida, key=lambda n: tuple(np.round(n.O[[2, 0, 1]], 3)))
 
 
@@ -495,7 +507,7 @@ def por_cima(obra: _Obra, v: dict, f: Feito) -> None:
             p, g = montar(lm.SOBRE, v, e, f.auto)
         E = np.column_stack([n.X, np.cross(lt.Z, n.X), lt.Z])
         lugar = _Lugar(E, np.zeros(3), n.O)
-        _levar(f, v, p, g, lugar, {VIGA: viga, PILAR: apoio, **({VIGA + lt.OUTRO: outra} if outra else {})}, s)
+        _levar(obra, f, v, p, g, lugar, {VIGA: viga, PILAR: apoio, **({VIGA + lt.OUTRO: outra} if outra else {})}, s)
         r = ass._Rampa(0.0, *ass._subida(p.assento))  # noqa: SLF001
         if e.duas:
             meia = p.assento.entre_vigas / 2000
@@ -533,6 +545,19 @@ def _baixar_o_pilar(obra: _Obra, f: Feito, ident: str, r: _Reta, a: np.ndarray, 
         raise LigacaoInvalida(f"{obra.nome(ident)} acabaria num corte inclinado, que o pilar não tem: lance-o como barra")
     topo = max((r.em(r.s0), r.em(r.s1)), key=lambda c: c[2])
     f.cortar(ident, a, (topo if topo[2] > a[2] else a) + 0.005 * lt.Z, n)
+    if chegam := _que_chegam(obra, a, float(topo[2])):
+        nomes = " e ".join(q for q in (", ".join(chegam[:-1]), chegam[-1]) if q)
+        f.avisar(f"{nomes} {'chega' if len(chegam) == 1 else 'chegam'} ao trecho que {obra.nome(ident)} deixa de ter: ligue {'a peça' if len(chegam) == 1 else 'as peças'} à viga que passa.")
+
+
+def _que_chegam(obra: _Obra, a: np.ndarray, topo: float) -> list[str]:
+    """Os nomes das outras peças que se ligavam ao pilar da tampa para cima."""
+    from estructo.geometria.pecas_de_aco import prismas
+    pontas = {i: [p[:2] for p in (o.pontos if t == ps.VIGA else (o.inicio, o.fim))] for i, (t, o) in obra.todas.items() if t in (ps.VIGA, ps.BARRA) and i not in obra.x.pecas}
+    perto = {i for i, ps_ in pontas.items() if any(math.dist(p, a[:2]) < 0.30 for p in ps_)}
+    achadas = {q.id for q in prismas(obra.e, perto, inteiras=True) for p, _fora in gl._pontas(q)  # noqa: SLF001
+               if math.dist(p[:2], a[:2]) < 0.50 and a[2] < p[2] < topo + 0.05} if perto else set()
+    return sorted(obra.nome(i) for i in achadas)
 
 
 def _vista(f: Feito, p: lt.Parametros, e: Encontro) -> None:
@@ -557,7 +582,7 @@ def _vista(f: Feito, p: lt.Parametros, e: Encontro) -> None:
 def pares(edificio, ids) -> list[list[str]]:
     """[viga, apoio] ou [viga, apoio, a outra viga] das peças escolhidas em que uma passa por cima da outra, sem ligação entre elas."""
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo == lm.SOBRE} | {(x.pecas[2], x.pecas[1]) for x in edificio.ligacoes_metalicas if x.tipo == lm.SOBRE and len(x.pecas) > 2}
-    todas, achados = ps.pecas(edificio), defaultdict(list)
+    todas, achados, recusadas = ps.pecas(edificio), defaultdict(list), []
     with gl.muitas(edificio, len(ids)):
         for i in ids:
             for j in ids:
@@ -565,8 +590,11 @@ def pares(edificio, ids) -> list[list[str]]:
                     continue
                 try:
                     achados[j] += [(i, n) for n in no_topo(_Obra(edificio, lm.LigacaoMetalica(tipo=lm.SOBRE, pecas=[i, j])), i, j)]
-                except LigacaoInvalida:
-                    continue
+                except LigacaoInvalida as erro:
+                    if FORA_DO_EIXO not in str(erro):
+                        recusadas.append([i, j])
+    if not any(achados.values()):
+        return recusadas[:1]                                # elas se cruzam: a macro diz por que não cabe
     saida = []
     for j, dele in achados.items():
         vistos: set[str] = set()

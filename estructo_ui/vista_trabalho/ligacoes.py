@@ -523,7 +523,10 @@ class ModoLigacoes:
 def _resumo(feito) -> str:
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())
-    partes = [_conta(len(feito.chapas), "chapa", "chapas")]
+    cantoneiras = sum(1 for c in feito.chapas.values() if c.perfil)
+    partes = [_conta(cantoneiras, "cantoneira", "cantoneiras")] if cantoneiras else []
+    if len(feito.chapas) > cantoneiras or not cantoneiras:
+        partes.append(_conta(len(feito.chapas) - cantoneiras, "chapa", "chapas"))
     if n:
         partes.append(_conta(n, "chumbador", "chumbadores") if chumbador else _conta(n, "parafuso", "parafusos"))
     if feito.soldas:

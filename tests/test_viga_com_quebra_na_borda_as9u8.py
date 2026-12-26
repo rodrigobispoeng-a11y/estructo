@@ -32,7 +32,7 @@ def test_no_canto_a_torcao_de_um_trecho_e_flexao_do_outro(monkeypatch, l1, a):
     r = _canto(l1, l2, a, t0)
     x = [a / 2, (l1 + 6.0) / 2, l1]
     # só o empenamento fica incerto: no tubo ele entra com 3 cm de alcance, que enrijece os trechos em até 1 %
-    monkeypatch.setattr(tq, "_vinculos", lambda n, nos, salto: ({4 * no + g for no in nos for g in (0, 2)}, [3, 4 * n - 1], set()))
+    monkeypatch.setattr(tq, "_vinculos", lambda malha, nos: ({4 * no + g for no in nos for g in (0, 2)}, [3, 4 * malha.n - 1], None))
     for angulo in (math.pi / 2, -math.pi / 2):
         _b, t, _w, giro, m = tq.esforcos(TUBO, 6.0, [(l1, angulo)], [(a, t0)], PONTAS, x)
         assert (t[0], t[1]) == pytest.approx((t0 - r * l2, r * l1), rel=1e-2)
@@ -64,16 +64,61 @@ def test_a_reta_e_a_de_antes():
 
 def test_sem_nada_que_segure_sai_com_o_motivo():
     with pytest.raises(NaoPrevisto, match="nada segura"):
-        tq.esforcos(W, 6.0, [(3.0, 0.5)], [(2.0, 1.0)], [(1.0, tb.TALVEZ)], [3.0])
+        tq.esforcos(W, 6.0, [(3.0, 0.5)], [(2.0, 1.0)], [], [3.0])
 
 
 @pytest.mark.parametrize("nos", [[(0.0, tb.PRESO)], [(0.0, tb.PRESO), (6.0, tb.TALVEZ)], [(0.0, tb.TALVEZ), (6.0, tb.TALVEZ)]])
 def test_balanco_e_viga_apoiada_em_vigas(nos):
     """O torque passa pelo começo, inteiro ou não, e o resultado é finito. No balanço é estática: T0 até ele e nada depois."""
     q = tq.esforcos(TUBO, 6.0, [(4.0, math.pi / 2)], [(3.0, 10.0)], nos, [1.5, 5.0])
-    assert np.isfinite(q).all() and q[1, 0] <= 10.0 * 6.0
+    # sem inclinação presa, o começo solto deixa T0/L2 = 5 kN em cada ponta e 5 × 4 m no segundo trecho: é o maior de todos
+    assert np.isfinite(q).all() and q[1].max() <= 20.0 * 1.001
     if len(nos) == 1:
         assert q[1] == pytest.approx([10.0, 0.0], abs=1e-3) and q[4] == pytest.approx([0.0, 0.0], abs=1e-3)
+
+
+def test_o_resultado_nao_muda_com_o_sentido_da_viga():
+    x, nos = np.linspace(0.0, 6.0, 9), [*PONTAS, (3.0, tb.TALVEZ)]
+    quebras = [(1.5, 0.5), (3.0, -0.9), (4.5, 0.4)]
+    ida = tq.esforcos(W, 6.0, quebras, [(2.0, 1.0)], nos, x)
+    volta = tq.esforcos(W, 6.0, [(6.0 - p, -a) for p, a in quebras], [(4.0, 1.0)], nos, 6.0 - x)
+    assert volta == pytest.approx(ida, rel=1e-6, abs=1e-6)
+
+
+def test_na_viga_em_u_nao_entra_o_mecanismo():
+    """Pernas de 1 m a 90° da corda: segurar o giro delas não segura a viga em torno da corda. Uma inclinação presa segura, e a 86° o resultado é parecido."""
+    def em_u(graus: float):
+        a = math.radians(graus)
+        return tq.esforcos(TUBO, 6.0, [(1.0, a), (5.0, a)], [(3.0, 5.0)], PONTAS, np.linspace(0.0, 6.0, 13)).max(axis=1)
+    reto, quase = em_u(90.0), em_u(86.0)
+    # a perna presa, de 1 m, tem de levar os 5 kN·m como flexão, e nada passa muito disso
+    assert reto[4] < 10.0 and reto[3] < 5.0 * 6.0 / (1e3 * tb.G * TUBO.j) and quase == pytest.approx(reto, rel=0.25, abs=1e-6)
+
+
+# --- com as cargas dela -----------------------------------------------------------------------------------------------
+def _em_v(l: float, beta: float, p: float, kt: float) -> tuple[float, float, float]:
+    """kN e m: (T no primeiro trecho, M na ponta, M na quebra) da viga em V simétrica de pontas engastadas, com `p` na quebra, para a rigidez `kt` de cada trecho à torção. Por
+    simetria a quebra só desce w e gira ω em torno da corda: φ = ω·cos β e w′ = ω·sen β em cada trecho."""
+    ei, c, s = 1e3 * tb.E * W.ix, math.cos(beta), math.sin(beta)
+    w, omega = np.linalg.solve([[24 * ei / l ** 3, -12 * ei / l ** 2 * s], [-12 * ei / l ** 2 * s, 8 * ei / l * s * s + 2 * kt * c * c]], [-p, 0.0])
+    return kt * omega * c, ei * (6 * w / l ** 2 - 2 * omega * s / l), ei * (-6 * w / l ** 2 + 4 * omega * s / l)
+
+
+@pytest.mark.parametrize("beta", [0.4, 0.8, 1.2])
+def test_o_empenamento_puxa_mais_torcao_do_que_o_portico_da(beta):
+    """O pórtico só tem G·J/L; com o empenamento preso nas pontas e, por simetria, na quebra, o trecho tem G·J/(L − 2a·tanh(L/2a)), e o bimomento nas pontas é T·a·tanh(L/2a)."""
+    l, p, gj = 3.0, 100.0, 1e3 * tb.G * W.j
+    a = math.sqrt(tb.E * W.cw / (tb.G * W.j))
+    k = a * math.tanh(l / 2 / a)
+    t, m0, m1 = _em_v(l, beta, p, gj / l)
+    real, n0, n1 = _em_v(l, beta, p, gj / (l - 2 * k))
+    x = np.concatenate([np.linspace(0.0, l, 31), np.linspace(l, 2 * l, 31)])
+    torcao, momento = np.repeat([t, -t], 31)[None], np.interp(np.abs(x - l), [0.0, l], [m1, m0])[None]
+    ponta = (l * math.cos(beta), l * math.sin(beta))
+    direta, a_mais = tq.das_cargas(W, _eixo([(0.0, 0.0), ponta, (2 * ponta[0], 0.0)]), x, torcao, momento)
+    assert abs(real) * k > a * abs(t)                        # passa do limite tirado da torção do pórtico
+    assert direta[0].max() == pytest.approx(abs(real) * k, rel=5e-3)
+    assert a_mais[0] >= 0.99 * (max(abs(n0), abs(n1)) - max(abs(m0), abs(m1)))
 
 
 # --- o eixo -----------------------------------------------------------------------------------------------------------
@@ -124,7 +169,8 @@ def test_a_viga_com_quebra_e_verificada():
     calha, _notas = v._da_calha(k, p, v._com(k, p.perfil)[1])
     # a das cargas, que o pórtico dá, mais a da força no corrimão com os vínculos incertos
     assert calha.de == (tq.DA_QUEBRA, "da força horizontal na borda do vão")
-    assert calha.direta[1] == pytest.approx(np.abs(v._esforcos(k)[..., 3]) + v.na_borda.direta(k, p, x)[1])
+    cargas, todas = v._sem_a_borda(k)[..., 3], v._esforcos(k)[..., 3]
+    assert calha.direta[1] == pytest.approx(np.abs(cargas) + np.abs(todas - cargas) + v.na_borda.direta(k, p, x)[1])
     assert {"Flecha de lado", "Movimento no alto da borda"} <= {q.nome for q in r.verificacoes}
 
 
@@ -134,7 +180,8 @@ def test_o_perfil_aberto_com_quebra_reprova_e_diz_por_que():
     a_mais = v.na_borda.momento_da_quebra(k, v.pecas[k])
     assert not r.motivo and _razao(r, "Torção com flexão") > 1.0 and a_mais > 0.0
     mx = next(q for q in r.verificacoes if q.nome == "Flexão no plano da alma (Mx)")
-    assert [(s.valor, s.item) for s in mx.passos if "quebra" in s.simbolo] == [(pytest.approx(a_mais), "D-4046")]
+    das_cargas = v._da_calha(k, v.pecas[k], None)[0].flexao.max()
+    assert [(s.valor, s.item) for s in mx.passos if "quebra" in s.simbolo] == [(pytest.approx(das_cargas), "D-4046")] and das_cargas > a_mais
 
 
 def test_a_quebra_no_infimo_da_a_da_viga_reta():
@@ -151,14 +198,14 @@ def test_sem_borda_a_quebra_tambem_torce_com_as_cargas():
     v1.perfil, v1.pontos = "W 410 × 38,8", QUEBRADA
     v = _verificador(p, e)
     k = _k(v, v1.id)
-    t, s = np.abs(v._esforcos(k)[..., 3]).max(), W
+    t, a = np.abs(v._esforcos(k)[..., 3]).max(), math.sqrt(tb.E * W.cw / (tb.G * W.j))
     r = v.peca(k)
     q = next(q for q in r.verificacoes if q.nome == "Torção com flexão")
-    a = math.sqrt(tb.E * s.cw / (tb.G * s.j))
     assert t > 0.05 and not v.na_borda
-    bimomento = next(x.valor for x in q.passos if x.simbolo == "bimomento da quebra em planta")
-    assert 0.0 < bimomento <= a * t * 1.0001
-    assert q.ok or any("quebra em planta torce" in n for n in r.avisos)
+    # nos pilares, que engastam as pontas, o empenamento puxa mais torção do que a do pórtico
+    bimomento = v._da_calha(k, v.pecas[k], None)[0].direta[0].max()
+    assert bimomento > a * t and any(x.simbolo == "bimomento da quebra em planta" for x in q.passos)
+    assert not q.ok and any("quebra em planta torce" in n for n in r.avisos)
 
 
 def test_a_viga_reta_nao_tem_torcao_das_cargas():

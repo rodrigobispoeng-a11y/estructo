@@ -126,12 +126,12 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 
     if not firmes and not giros:
         raise ValueError("nada segura o giro da barra")
     gira, onde_x = np.array([c in giros for c in chaves]), [onde(p) for p in x]
-    return tuple(pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, np.array(chaves) // 2, None if firmes else gira, gira, onde_x)[:, onde_x])
+    return tuple(pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, np.array(chaves) // 2, None if firmes else lambda livre: (livre[..., gira] == 0.0).any(axis=-1), gira, onde_x)[:, onde_x])
 
 
-def pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, nos_da, algum, gira, onde_x) -> np.ndarray:
+def pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, nos_da, serve, gira, onde_x) -> np.ndarray:
     """O maior de cada saída em cada nó, com cada vínculo incerto livre ou preso. `saidas`: lado de nó × saída × deslocamento; `chaves`: os deslocamentos incertos, ao longo da
-    barra, e `nos_da` os nós deles; `algum`: entre estes, um pelo menos tem de segurar, ou None; `gira`: os que se juntam à parte fora da janela."""
+    barra, e `nos_da` os nós deles; `serve`: diz, de um vetor de 1 (livre) e 0 (preso) por chave, se a barra fica segura com ele, ou None; `gira`: os que se juntam à parte fora da janela."""
     n = no_da_saida[-1] + 1
     # só ficam os vínculos incertos: os outros nós saem da conta uma vez
     dentro = np.setdiff1d(np.arange(len(f)), [*firmes, *chaves])
@@ -146,8 +146,8 @@ def pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, nos_da, algum, 
         lugar = np.array([q - de if de <= q < de + janela else janela + 2 * int(q >= de) + int(gira[q]) for q in range(len(chaves))])
         usados, lugar = np.unique(lugar, return_inverse=True)
         livre = np.array(list(product((0.0, 1.0), repeat=len(usados))))[:, lugar]               # 1: livre
-        if algum is not None:
-            livre = livre[(livre[:, algum] == 0.0).any(axis=1)]
+        if serve is not None:
+            livre = livre[serve(livre)]
         # as seções do nó de cada chave do meio da janela, até a chave vizinha
         a, b = (0 if meio.start == 0 else nos_da[meio.start]), (n - 1 if meio.stop == len(chaves) else nos_da[meio.stop])
         aqui = np.flatnonzero((no_da_saida >= a) & (no_da_saida <= b))
@@ -164,7 +164,7 @@ def pior_dos_vinculos(k, f, saidas, no_da_saida, firmes, chaves, nos_da, algum, 
         while (soma := float(maior[aqui].sum())) > antes * (1 + 1e-9):
             antes, juntas = soma, np.unique(melhor[aqui].reshape(-1, len(chaves)), axis=0)       # a pior de uma seção serve de começo às outras
             valor = np.abs(np.tensordot(por_chave[aqui], _resolver(K, F, juntas).T, axes=(2, 0)) + fixo[aqui][..., None])
-            maior[aqui], melhor[aqui] = _subir(K, F, por_chave[aqui], fixo[aqui], valor.max(axis=2), juntas[valor.argmax(axis=2)], algum)
+            maior[aqui], melhor[aqui] = _subir(K, F, por_chave[aqui], fixo[aqui], valor.max(axis=2), juntas[valor.argmax(axis=2)], serve)
     por_no = np.zeros((saidas.shape[1], n))
     for q, no in zip(maior, no_da_saida):
         por_no[:, no] = np.maximum(por_no[:, no], q)
@@ -181,16 +181,16 @@ def _resolver(K, F, livre) -> np.ndarray:
     return np.linalg.solve(K * livre[:, :, None] * livre[:, None, :] + np.eye(len(F)) * (1.0 - livre)[:, None, :], (F * livre)[..., None])[..., 0]
 
 
-def _subir(K, F, por_chave, fixo, maior, melhor, gira) -> tuple[np.ndarray, np.ndarray]:
-    """O maior de cada saída e os vínculos em que ele se dá, trocando um vínculo de cada vez enquanto ela cresce, a partir do que as janelas acharam. `gira`: entre estes, um pelo
-    menos segura."""
+def _subir(K, F, por_chave, fixo, maior, melhor, serve) -> tuple[np.ndarray, np.ndarray]:
+    """O maior de cada saída e os vínculos em que ele se dá, trocando um vínculo de cada vez enquanto ela cresce, a partir do que as janelas acharam. `serve`: o de
+    `pior_dos_vinculos`."""
     forma, m = maior.shape, len(F)
     por_chave, fixo, maior, melhor = por_chave.reshape(-1, m), fixo.ravel(), maior.ravel().copy(), melhor.reshape(-1, m).copy()
     ativas = np.arange(len(maior))
     while len(ativas):
         tentos = np.abs(melhor[ativas][:, None, :] - np.eye(m))                                 # saída × vínculo trocado × vínculo
-        if gira is not None:
-            solta = (tentos[..., gira] == 1.0).all(axis=2)
+        if serve is not None:
+            solta = ~serve(tentos)
             tentos[solta] = np.broadcast_to(melhor[ativas][:, None, :], tentos.shape)[solta]
         d = np.concatenate([_resolver(K, F, q) for q in np.array_split(tentos.reshape(-1, m), max(1, len(ativas) * m // 2048))]).reshape(tentos.shape)
         valor = np.abs(np.einsum("ikj,ij->ik", d, por_chave[ativas]) + fixo[ativas][:, None])

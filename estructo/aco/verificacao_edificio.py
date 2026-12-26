@@ -967,7 +967,7 @@ class Verificador:
         self._telha_nas_tercas(edificio, self._v("metalicas_telha_nas_tercas"))
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
-        self._quebras: dict[int, bool] = {}
+        self._quebras: dict[int, tq.Eixo | None] = {}
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
@@ -1532,18 +1532,24 @@ class Verificador:
     def _da_calha(self, k: int, p: _Peca, aco: Aco, decidir: bool = True, com_laje: bool = False) -> tuple[_DaCalha | None, list[str]]:
         """A torção da calha, a da borda dos vãos e, na viga com quebra em planta que não é mista, a das cargas dela no pórtico (D-4046)."""
         calha, notas = self._da_calha_e_dos_vaos(k, p, aco, decidir)
-        if p.tipo != "Viga" or com_laje or not self._quebrada(k):
+        if p.tipo != "Viga" or com_laje or (eixo := self._quebrada(k)) is None:
             return calha, notas
         if not tq.tb.tem_conta(s := secao(p.perfil)):
             raise ba.NaoPrevisto("torção da viga com quebra em planta: só verifica I de mesas iguais, U, Ue e tubo")
-        direta = tq.das_cargas(s, self._esforcos(k)[..., 3])
+        # a força da borda soma-se em módulo, sem a forma do diagrama: entra pela conta dela e, aqui, pela torção que põe na peça
+        esf = self._sem_a_borda(k)
+        direta, flexao = tq.das_cargas(s, eixo, self._estacoes[k][1], esf[..., 3], -esf[..., 4], bool(p.livre))
+        if self.na_borda:
+            direta = direta + tq.no_limite(s, self._esforcos(k)[..., 3] - esf[..., 3])
+        flexao = flexao + (0.0 if calha is None or calha.flexao is None else calha.flexao)
+        flexao = flexao if flexao.any() else None
         if calha is None:
-            return _DaCalha(direta, de=(tq.DA_QUEBRA,)), notas
-        return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, de=(tq.DA_QUEBRA, *calha.de)), notas
+            return _DaCalha(direta, flexao=flexao, de=(tq.DA_QUEBRA,)), notas
+        return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, flexao=flexao, de=(tq.DA_QUEBRA, *calha.de)), notas
 
-    def _quebrada(self, k: int) -> bool:
+    def _quebrada(self, k: int) -> tq.Eixo | None:
         if k not in self._quebras:
-            self._quebras[k] = tq.da_viga(self, [k]) is not None
+            self._quebras[k] = tq.da_viga(self, [k])
         return self._quebras[k]
 
     def _da_calha_e_dos_vaos(self, k: int, p: _Peca, aco: Aco, decidir: bool) -> tuple[_DaCalha | None, list[str]]:

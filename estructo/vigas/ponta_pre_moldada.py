@@ -25,9 +25,10 @@ Apoio sem recorte (7.5): tirante (Vd/1,2 + Hd)/fyd; costuras horizontal e vertic
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.concreto import ancoragem as anc
+from estructo.desenho.barra import pino_minimo
 from estructo.vigas import peca_etapas as pe
 
 FYD_MAX, FYK = 435.0, 500.0
@@ -109,7 +110,7 @@ class DadosPonta:
     dente: tuple[float, float] | None = None        # (comprimento, altura desde o topo), m
     fck: float = 30.0
     cobrimento: float = 0.025
-    estribo_mm: float = 5.0         # o estribo da viga, por fora dos laços
+    estribo_mm: float = 5.0         # o estribo mais grosso que passa por fora dos laços e das barras da viga
     gama_n: float = 1.2
     fracao_h: float = 0.20
     s_dente: float = 0.05           # m, espaçamento dos estribos do dente
@@ -120,6 +121,12 @@ class DadosPonta:
     pela_norma: bool = False        # tirante, costuras e comprimentos pela NBR 9062, 7.3 a 7.5
     da_junta: float = 0.0           # cm²/m, estribos que a ligação com a capa pede (já dentro de `asw`; no dente, à parte)
     capa_sem_costura: float | None = None           # m, a altura da capa quando o estribo leva o cortante todo (NBR 9062, 6.3.5)
+    estribo_do_dente: float = 5.0   # mm, o que passa por baixo do tirante no dente (`dimensionar` o acerta com o adotado)
+    barras_de_cima: float = 0.0     # m, do topo da viga à face de baixo das barras de cima, por baixo das quais passa a costura
+
+    def abaixo_do_topo(self, y: float) -> float:
+        """m livres entre a altura `y` e o estribo ou as barras de cima (D-3623)."""
+        return self.h - max(self.cobrimento + self.estribo_mm / 1000.0, self.barras_de_cima) - y
 
 
 @dataclass(frozen=True)
@@ -164,6 +171,17 @@ class PontaArmada:
         return max(fins + ([do_corpo + self.adicionais.perna_cm / 100.0] if self.adicionais else []))
 
 
+def pino_do_laco(x: Laco) -> float:
+    """mm, o menor pino de dobra da bitola (NBR 6118, tabela 9.1)."""
+    return pino_minimo(x.phi, "60A" if x.phi < 6.0 else "50A", "longitudinal") or 0.0
+
+
+def largura_da_dobra(x: Laco) -> int | None:
+    """cm, a largura que o laço pede para dobrar com o pino mínimo, quando a dele é menor."""
+    preciso = pino_do_laco(x) + 2 * x.phi
+    return math.ceil(preciso / 10.0 - 1e-9) if 10 * x.largura_cm < preciso - 1e-9 else None
+
+
 def _cima(v_m: float) -> int:
     return math.ceil(v_m * 100.0 - 1e-6)
 
@@ -179,15 +197,19 @@ def _lb(fck: float, phi: float, boa: bool) -> float:
     return anc.lb(fck, phi, aco_da(phi), boa) / 1000.0
 
 
-def _costura(necessaria: float, faixa: float, menor: float, s_max: float, usual: float | None = None) -> tuple[int, float, float]:
+def _costura(necessaria: float, inteira: float, menor: float, s_max: float, livre: float, usual: float | None = None) -> tuple[int, float, float]:
     """(camadas, φ, espaçamento m): a menor bitola que cabe na faixa com os laços a 5 cm ou mais, até 1/15 da menor
-    dimensão. `usual`: espaçamento preferido, sem deixar os laços a menos de 5 cm."""
-    camadas = max(math.ceil(faixa / s_max - 1e-9), 1)
-    if usual:
-        camadas = max(camadas, min(math.ceil(faixa / usual - 1e-9), math.floor(faixa / S_LACO_MIN + 1e-9)))
+    dimensão. `livre`: m do tirante ao que há em cima; na ponta baixa a faixa acaba ali (D-3623). `usual`: espaçamento preferido, sem
+    deixar os laços a menos de 5 cm."""
     for phi in BITOLAS_LACO:
         if phi / 1000.0 > menor / 15.0 + 1e-9:
             break
+        faixa = min(inteira, livre - phi / 2000.0)
+        if faixa < min(inteira, S_LACO_MIN) - 1e-9:
+            break
+        camadas = max(math.ceil(faixa / s_max - 1e-9), 1)
+        if usual:
+            camadas = max(camadas, min(math.ceil(faixa / usual - 1e-9), math.floor(faixa / S_LACO_MIN + 1e-9)))
         n = max(math.ceil(necessaria / (2 * area(phi)) - 1e-9), camadas)
         if faixa / n >= S_LACO_MIN - 1e-9 or n == 1:
             return n, phi, faixa / n
@@ -217,7 +239,11 @@ def _suspensao(necessaria: float, s0: float, s1: float, usual: float | None = No
 
 def dimensionar(d: DadosPonta) -> PontaArmada:
     if d.dente is not None:
-        return _dente(d)
+        while True:                             # o tirante do dente assenta no estribo dele, e não no da suspensão, que desce até o fundo (D-3623)
+            p = _dente(d)
+            if p.estribos.phi <= d.estribo_do_dente + 1e-9:
+                return p
+            d = replace(d, estribo_do_dente=p.estribos.phi)
     return _reta(d) if d.pela_norma else _sem_recorte(d)
 
 
@@ -239,7 +265,7 @@ def _dente(d: DadosPonta) -> PontaArmada:
             if phi / 1000.0 > menor / 8.0 + 1e-9:                        # 7.3.3: alça até 1/8 da menor dimensão
                 continue
             passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
-            util = altura - d.cobrimento - d.estribo_mm / 1000.0 - phi / 2000.0 - passo * (camadas - 1) / 2.0
+            util = altura - d.cobrimento - d.estribo_do_dente / 1000.0 - phi / 2000.0 - passo * (camadas - 1) / 2.0
             if util < altura / 2.0:
                 continue
             razao = a / util
@@ -263,13 +289,13 @@ def _dente(d: DadosPonta) -> PontaArmada:
     if _biela_rompe(tau_wd, tau_wu):
         raise PontaNaoAtende(f"biela do dente: {tau_wd:.2f} MPa, maior que {tau_wu:.2f} MPa: aumente a largura ou a altura")
     passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
-    y0 = fundo + d.cobrimento + d.estribo_mm / 1000.0 + phi / 2000.0
+    y0 = fundo + d.cobrimento + d.estribo_do_dente / 1000.0 + phi / 2000.0
     # o tirante passa (dviga − ddente) da face do dente e daí ancora, em má aderência (7.4)
     perna = (comprimento - d.cobrimento + (d.d_viga - util) if d.pela_norma else comprimento + fundo) + _lb(d.fck, phi, False)
     tirante = Laco(camadas, phi, _cima(perna), _largura_do_laco(d.b, d), tuple(y0 + passo * k for k in range(camadas)))
     faixa = 2.0 * util / 3.0
     as_c = max((0.4 if curto else 0.5) * as_v, 0.15 * d.b * 100.0 * faixa)
-    n, phi_c, s = _costura(as_c, faixa, menor, min(S_LACO_MAX, a), None if d.pela_norma else S_LACO)
+    n, phi_c, s = _costura(as_c, faixa, menor, min(S_LACO_MAX, a), d.abaixo_do_topo(tirante.y[-1]), None if d.pela_norma else S_LACO)
     costura = Laco(n, phi_c, _cima(comprimento - (d.cobrimento if d.pela_norma else 0.0) + 1.5 * _lb(d.fck, phi_c, False)),
                    _largura_do_laco(d.b, d), tuple(tirante.y[-1] + s * (k + 1) for k in range(n)))
     as_e = 0.0015 * d.b * altura * 1e4
@@ -359,6 +385,9 @@ def _reta(d: DadosPonta) -> PontaArmada:
             break
     else:
         raise PontaNaoAtende("a costura horizontal do apoio não cabe")
+    faixa = min(faixa, d.abaixo_do_topo(tirante.y[-1]) - phi_c / 2000.0)
+    if faixa / n < S_LACO_MIN - 1e-9:
+        raise PontaNaoAtende("a costura horizontal do apoio não cabe na altura da viga")
     costura = Laco(n, phi_c, _cima(PONTA - d.cobrimento + 1.5 * _lb(d.fck, phi_c, False)), largura,
                    tuple(tirante.y[-1] + faixa / n * (k + 1) for k in range(n)))
     as_e = max(as_c, d.asw * PONTA)                 # a costura vertical não dispensa os estribos do cortante
@@ -377,7 +406,7 @@ def _sem_recorte(d: DadosPonta) -> PontaArmada:
     tirante = _tirante_do_apoio(d, preciso, lambda phi: PONTA_ADOTADA + _lb(d.fck, phi, False))
     faixa = 2.0 * d.d_viga / 3.0
     as_c = 0.8 / MU / 3.0 * vd * para_cm2                      # maior que o Vd/8 do 7.5
-    n, phi_c, s = _costura(as_c, faixa, min(d.b_viga, d.h), S_LACO_MAX, S_LACO)
+    n, phi_c, s = _costura(as_c, faixa, min(d.b_viga, d.h), S_LACO_MAX, d.abaixo_do_topo(tirante.y[-1]), S_LACO)
     costura = Laco(n, phi_c, _cima(PONTA_ADOTADA + 1.5 * _lb(d.fck, phi_c, False)), tirante.largura_cm,
                    tuple(tirante.y[-1] + s * (k + 1) for k in range(n)))
     # as armaduras verticais não dispensam os estribos do cortante

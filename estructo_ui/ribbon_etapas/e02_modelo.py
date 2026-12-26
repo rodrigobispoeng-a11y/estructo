@@ -2,6 +2,7 @@
 botões novos de uma frente não colidirem com os das outras em `ribbon.py`). Sem Qt."""
 from __future__ import annotations
 
+from estructo_ui.ribbon_aco import organizar
 from estructo_ui.ribbon_dados import (
     AbaRibbon,
     Etapa,
@@ -11,8 +12,9 @@ from estructo_ui.ribbon_dados import (
     _l,
     _p,
 )
+from estructo_ui.ribbon_etapas import e01_projeto
 
-ETAPA = Etapa(2, "Modelo", "pilar", (
+DECLARADA = Etapa(2, "Modelo", "pilar", (
     # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
     AbaRibbon("Modelo", (
         # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
@@ -60,6 +62,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.conferir_modelo", "Conferir modelo", "conferir_modelo_aco",            # AS.1
+                               palavras=("choque", "interferência", "colisão", "clash", "repetida", "duplicada", "solta", "parafuso", "borda", "chave", "erro",
+                                         "Advance Steel")),
                             _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
                                palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
@@ -360,3 +365,5 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  palavras=("EI", "eixo de locação", "inclinado")))),
     )),
 ))
+
+ETAPA = organizar(DECLARADA, e01_projeto.ETAPA)      # IU.RM1: o grupo «Aço» acima vira as abas da estrutura metálica (`ribbon_aco.ARRANJO`)

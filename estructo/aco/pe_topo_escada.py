@@ -1,4 +1,4 @@
-"""AS.5c: a placa do pé e a ligação do topo da escada, com as forças do pórtico, e a torção que a força no corrimão causa no apoio (D-3639). Sem Qt.
+"""AS.5c: a placa do pé e a ligação do topo da escada, com as forças do pórtico, e o momento do montante na alma do apoio (D-3639). Sem Qt.
 
 Entradas em mm e kN, salvo nota. As forças são (ao longo da escada, de través, para cima), da longarina sobre o apoio."""
 from __future__ import annotations
@@ -13,7 +13,7 @@ from estructo.aco import ligacoes as lg
 from estructo.aco.barras import Passo
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.ligacoes_escada import PARABOLT, cordao, placa_rigida
-from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco
 
 CHUMBADORES = {**PARABOLT, '3/4"': 20.0}
 SEM_BORDA = 1000.0                       # mm: o piso de concreto do pé, além da placa (D-3639)
@@ -117,7 +117,7 @@ def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float
     return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), Passo("comprimento", comprimento, "mm"))]
 
 
-# ------------------------------------------------------------------------------------------------ torção
+# ------------------------------------------------------------------------------------------------ alma do apoio do montante
 def alma_sob_a_mesa(m: float, largura: float, entre: float, apoio, aco: Aco) -> Conferencia:
     """O momento do montante passa da mesa para a alma: por flexão da alma, na `largura` em que chega e no que a mesa, torcida, leva para cada lado
     (no máximo o vão `entre` montantes). Mesa: torção plástica do retângulo, 0,6·fy·tf²·(b − tf/3)/2; alma: t²·fu/4 por mm, como em 6.3.5.3."""
@@ -127,38 +127,3 @@ def alma_sob_a_mesa(m: float, largura: float, entre: float, apoio, aco: Aco) -> 
     rd = min(2 * da_mesa + da_alma * largura, da_alma * entre)
     return Conferencia("Flexão da alma do apoio", "6.3.5.3", m, rd, "kN·m", passos=(
         Passo("Torção de cada lado da mesa", da_mesa, "kN·m"), Passo("alma por metro", 1000 * da_alma, "kN·m/m"), Passo("largura", largura, "mm"), Passo("tw", tw, "mm")))
-
-
-def pior_trem(vao: float, passo: float, a: float = math.inf) -> float:
-    """O maior momento na viga biapoiada de `vao` m com 1 kN/m entregue por montantes a cada `passo` m, na pior posição deles. Com `a` finito, o
-    bimomento da torção, em que a parcela de Saint-Venant alivia o empenamento."""
-    x = np.linspace(0.0, vao, 201)
-    def linha(c):                                                                # em x, da força unitária em c
-        e, d = np.minimum(x, c), vao - np.maximum(x, c)
-        return e * d / vao if math.isinf(a) else a * np.sinh(e / a) * np.sinh(d / a) / math.sinh(vao / a)
-    return max(float(sum((linha(c) for c in np.arange(o, vao, passo)), np.zeros_like(x)).max()) * passo for o in np.linspace(0.0, passo, 41)[1:])
-
-
-def _na_ponta(vao: float, passo: float, a: float) -> float:
-    """A parte de Saint-Venant do torçor na ponta, com 1 kN·m/m entregue a cada `passo` m, na pior posição."""
-    def ponta(c):
-        return 1 - c / vao - math.sinh((vao - c) / a) / math.sinh(vao / a)
-    return max(sum(ponta(c) for c in np.arange(o, vao, passo)) for o in np.linspace(0.0, passo, 41)[1:]) * passo
-
-
-def torcao_no_i(q: float, braco: float, vao: float, passo: float, s, aco: Aco, flexao: float, cortante: float) -> list[Conferencia]:
-    """5.5.2.3, pela teoria da elasticidade: a viga I de `vao` m entre seções que não giram, livre para empenar, com a força horizontal `q` (kN/m) a
-    `braco` m do eixo, entregue por montantes a cada `passo` m. `flexao`: o aproveitamento da viga à flexão no plano da alma; `cortante`: a força nele, kN."""
-    t = q * braco                                                                # kN·m/m
-    a = math.sqrt(E * s.cw / (G * s.j))
-    bim = t * pior_trem(vao, passo, a)                                           # kN·m²
-    sv = t * _na_ponta(vao, passo, a)                                            # kN·m, na ponta
-    empena = bim * s.b * (s.h - s.tf) / 4 / s.cw / 1000                          # MPa
-    lateral = q * pior_trem(vao, passo) / s.wy / 1000
-    tensao = aco.fy / GAMA_A1
-    passos = (Passo("força", q, "kN/m"), Passo("braço", braco, "m"), Passo("vão", vao, "m"), Passo("entre montantes", passo, "m"), Passo("a", a, "m"), Passo("bimomento", bim, "kN·m²"),
-              Passo("σ do empenamento", empena, "MPa"), Passo("σ da flexão lateral", lateral, "MPa"), Passo("flexão no plano da alma", flexao))
-    tau = max(sv * s.tf / s.j / 1000, sv * s.tw / s.j / 1000 + cortante / (s.h * s.tw) / 1000)
-    return [Conferencia("Torção na viga de apoio", "5.5.2.3", flexao + (empena + lateral) / tensao, 1.0, "", passos=passos),
-            Conferencia("Cortante com torção na viga de apoio", "5.5.2.3", tau, 0.6 * tensao, "MPa", passos=(
-                Passo("T de Saint-Venant", sv, "kN·m"), Passo("V", cortante, "kN")))]

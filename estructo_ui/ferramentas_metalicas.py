@@ -30,7 +30,7 @@ SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", 
                             "metalica.contraventamento_cobertura", "metalica.contraventamento", "metalica.pilar_trelicado", "metalica.correntes",
                             "metalica.fechamento", "metalica.maos_francesas", "metalica.escada", "metalica.guarda_corpo",
                             "metalica.soldar", "metalica.separar", "metalica.ligacoes",
-                            "metalica.pecas_conjuntos", "metalica.exportar_cnc", "metalica.selecionar_conjunto", "metalica.isolar_conjunto",
+                            "metalica.pecas_conjuntos", "metalica.numerar", "metalica.exportar_cnc", "metalica.selecionar_conjunto", "metalica.isolar_conjunto",
                             "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
                             "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28 e 29

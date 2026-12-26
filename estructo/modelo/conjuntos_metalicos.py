@@ -260,7 +260,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("alem", "Passar do fim da escada", 0.30, 0.0, 1.0, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="Em nível, no pé e no topo. NBR 9050: 0,30 m."),
         _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda."),
         Parametro("piso_segura", "O piso segura a viga", False, ajuda="Laje, steel deck ou grade presa na viga de apoio, que não a deixa girar. Sem isto, a "
-                  "torção que a força no corrimão causa é verificada na viga de aço I entre apoios; nas outras, a Central avisa."),
+                  "Central avisa que a torção causada pela força no corrimão não está verificada."),
         _perfil("corrimao", "Corrimão", "TC 42,20 × 3,00"), _perfil("montante", "Montantes", "TQ 50 × 3,00"),
         _perfil("travessa", "Travessas", "TC 33,70 × 2,00"),
         Parametro("fixacao", "No aço", COM_PLACA, opcoes=(COM_PLACA, EM_CIMA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada."),

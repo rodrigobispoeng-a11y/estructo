@@ -16,6 +16,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -285,3 +286,16 @@ def calcular(x: lgp.LigacaoDeProjeto, avanco=None) -> lgp.LigacaoDeProjeto:
     y = copy.deepcopy(x)
     y.resultado = resumo(y.entrada, lm.calcular(gd.montar(y.entrada), avanco=avanco))
     return y
+
+
+def ajustar(x: lgp.LigacaoDeProjeto, avanco=None) -> tuple[lgp.LigacaoDeProjeto, aj.Ajuste]:
+    """`x` com o detalhe engrossado até atender (MET.29c). Sem solução, o detalhe fica, com o resultado dele se a análise chegou a ser feita."""
+    y = copy.deepcopy(x)
+    limite, vao = y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO)
+    a = aj.ajustar(gd.ler(y.entrada), limite, vao, avanco)
+    if a.ok:
+        y.entrada = gd.guardar(a.parametros, limite, vao)
+        y.resultado = resumo(y.entrada, a.resultado)
+    elif a.partida is not None:
+        y.resultado = resumo(y.entrada, a.partida)
+    return y, a

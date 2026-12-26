@@ -165,13 +165,15 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
     if edificio.conjuntos_metalicos:                                                     # AS.10: a escada marinheiro presa no pilar
-        do_aco = guarda_corpos.pesos(edificio)
+        memo = {} if memo is None else memo
+        if (do_aco := memo.get("guarda_corpos")) is None:
+            do_aco = memo["guarda_corpos"] = guarda_corpos.pesos(edificio)               # uma vez por leitura
         for pilar in edificio.pilares if do_aco else ():
             if q := guarda_corpos.nos_lances(edificio, pilar, do_aco.get(pilar.id, 0.0)).get((pavimento_id, ocorrencia)):
                 s.parcelas.append(Parcela("Permanente", pilar.id, pilar.nome, "peso da escada marinheiro", q, 1.0, q))
     if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
         from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
-        dos_guarda_corpos = guarda_corpos.pesos(edificio)                                # AS.5
+        dos_guarda_corpos = memo["guarda_corpos"] if edificio.conjuntos_metalicos else {}                             # AS.5
         for barra in edificio.barras_metalicas:
             if barra.funcao not in FORA_DO_PORTICO and pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)

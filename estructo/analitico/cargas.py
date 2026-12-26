@@ -787,9 +787,10 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             elif o.motivo == "lance_pilar":          # o lance se acha pela cota do meio da barra (os nós entre lances
                 lances[o.elemento_id].append((b, (z[b.no_i] + z[b.no_j]) / 2))   # são comuns às duas plantas)
     pp_secao = _pp_do_portico_pela_secao(projeto, edificio, snap)
+    memo = {} if edificio.conjuntos_metalicos else None
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
-        totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice))
+        totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice, memo))
         for viga in sorted(pav.vigas, key=ordem_estavel):
             barras = vigas.get((viga.id, inst.indice), [])
             tot = totais

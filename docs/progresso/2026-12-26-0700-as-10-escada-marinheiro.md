@@ -10,5 +10,7 @@
 
 - Revisão independente, 1ª rodada: reprovado. Corrigidos a solda do braço no montante, a parede do montante (sem conta antes), o giro da travessa nos parafusos, o apoio
   das mãos perto do topo e o peso da escada copiada para outro pilar. O montante de partida passou a TQ 60 × 3,75.
+- 2ª rodada: os cinco pontos conferidos; faltava a mesma regra da solda no degrau em tubo quadrado, corrigida com teste. O peso das escadas passou a ser lido uma vez
+  por processamento.
 
 Pendências: AS.10b (helicoidal) e AS.10c (força de quem sobe no perfil que segura a escada).

@@ -161,13 +161,13 @@ def _gaiola(s: Marinheiro, v: dict, poste, degrau) -> None:
 def _perto(edificio, s: Marinheiro, minhas: set) -> list:
     """Os prismas das vigas, dos pilares e das barras que passam perto da escada, sem os das outras macros de escada."""
     from estructo.geometria.pecas_de_aco import prismas
-    p, alcance = s.O[:2], ALCANCE + s.y + 0.5
+    p, alcance = tuple(map(float, s.O[:2])), ALCANCE + s.y + 0.5
 
     def longe(a, b) -> float:
-        a, b = np.array(a[:2], float), np.array(b[:2], float)
-        d = b - a
-        t = min(max(float((p - a) @ d) / float(d @ d), 0.0), 1.0) if float(d @ d) > 1e-12 else 0.0
-        return float(np.linalg.norm(a + t * d - p))
+        dx, dy, px, py = b[0] - a[0], b[1] - a[1], p[0] - a[0], p[1] - a[1]
+        L2 = dx * dx + dy * dy
+        t = min(max((px * dx + py * dy) / L2, 0.0), 1.0) if L2 > 1e-12 else 0.0
+        return math.hypot(px - t * dx, py - t * dy)
     ids = {b.id for b in edificio.barras_metalicas if b.id not in minhas and b.funcao not in bm.DA_ESCADA and longe(b.inicio, b.fim) < alcance}
     ids |= {q.id for q in edificio.pilares if math.dist((q.x, q.y), p) < alcance + 0.5}
     ids |= {q.id for pav in edificio.pavimentos for q in pav.vigas if q.perfil and any(longe(a, b) < alcance for a, b in zip(q.pontos, q.pontos[1:]))}

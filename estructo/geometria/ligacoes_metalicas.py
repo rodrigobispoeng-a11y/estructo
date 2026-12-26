@@ -848,6 +848,9 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
         if p.forma != "I":
             lados = tuple(-q for q in lados)
         y0, y1 = _extensao(e.w, e, e.Y)
+        if e.em_pe and w.mesas and not aba_do_apoio:         # a mesa em que ela encosta, que pode ser a estreita
+            fora = (y1 - y0 - pf.mesa_do_lado(w, float(e.X @ e.w.R[:, 2]))[0]) / 2
+            y0, y1 = y0 + fora, y1 - fora
         larga = [q for lado in lados for q in ((b, b + c.b) if lado > 0 else (a - c.b, a))]
         if e.em_pe and aba_do_apoio:
             livre = y0 + w.tf + _raio(e.w.nome) - 0.5, y1 - w.tf - _raio(e.w.nome) + 0.5

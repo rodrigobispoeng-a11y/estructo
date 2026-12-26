@@ -1148,8 +1148,8 @@ def _cantoneiras(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("as cantoneiras pedem parafusos na alma da viga")
     if not p.solda_no_apoio and not all(any(k * y > 0 for y, _ in p.furos_mesa.posicoes) for k in (1, -1)):
         raise LigacaoInvalida("as cantoneiras pedem parafusos dos dois lados da viga, no apoio")
-    if p.solda_no_apoio and p.apoio == MESA and largura > p.pilar.secao.b + 1e-6:
-        raise LigacaoInvalida(f"a viga com as cantoneiras e os cordões ({1000 * largura:.0f} mm) não cabe na mesa do pilar, de {1000 * p.pilar.secao.b:.0f} mm")
+    if p.solda_no_apoio and p.apoio == MESA and largura > (ligada := _mesas(p.pilar.secao)[0][0]) + 1e-6:
+        raise LigacaoInvalida(f"a viga com as cantoneiras e os cordões ({1000 * largura:.0f} mm) não cabe na mesa do pilar, de {1000 * ligada:.0f} mm")
     if p.solda_na_viga:
         (_, ts), (_, ti) = _mesas(sv)
         cima = sv.h / 2 - (max(ts, p.recorte_cima / 1000) if p.apoio == VIGA else ts) - p.chapa_z / 1000 - h / 2

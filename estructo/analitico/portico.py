@@ -104,7 +104,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_desempate_so_girado",
                   "portico_faixa_secao_tqs", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
-                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
+                  "portico_viga_no_plano_do_piso", "portico_p1_de_lado_secao_lancada", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_tirante_sem_mulaxi", "empuxo_pilar_no_trecho", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
                   "portico_p1_braco_viga_continua", "portico_p1_braco_excentrico_no_pilar"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
@@ -1150,6 +1150,11 @@ class _Gerador:
                     d = pg.distancia_ponto_segmento(c, a, b)
                     if d <= viga.b / 2 + 1e-3 and (perto is None or d < perto[0]):
                         perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                # D-4231 (OBRA-15, FOR0001.POR e FOR0007MSE.GRE do TQS V25, V903 no P28): com o centro além da ponta e o eixo
+                # prolongado entrando no pilar declarado, a viga entra nele (D-3132, mais abaixo); não passa ao lado
+                if perto is not None and any(abs(perto[1] - s) <= pg.TOL and entrada_no_pilar_declarado(viga, eixo, s, pilar.id, poli)
+                                             for s in (0.0, total)):
+                    perto = None
                 if perto is not None and em_pilar_cruzado(perto[1], pilar.id):
                     self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o centro do {pilar.nome} cai na largura da viga, "
                                "mas no trecho dela dentro de outro pilar; sem ligação (como o TQS, D-2015)", pilar.id)
@@ -1387,8 +1392,11 @@ class _Gerador:
                             estacoes[vid].append(_Estacao(s, s, "ligacao"))
                         # D-2042 (OBRA-9, FOR0001.POR do TQS V22, barras 520/521 com offset 0,080; −0,130 no nó 291 do
                         # P12): a viga de eixo fora liga ao pilar no ponto do cruzamento, não na projeção do centro
-                        if self.p("portico_eixo_fora_no_cruzamento") >= 0.5:
-                            e, vid = lig
+                        # D-4086: só no cruzamento dos dois eixos; a ponta da outra que para ao lado do eixo não leva a estação consigo
+                        e, vid = lig
+                        outro = eixos[b if vid == a else a]
+                        if self.p("portico_eixo_fora_no_cruzamento") >= 0.5 and \
+                                min(pg.distancia_ponto_segmento(ponto, p0, p1) for p0, p1 in zip(outro, outro[1:])) <= JUNTAR_ESTACOES:
                             e.s0 = e.s1 = _abscissa(eixos[vid], ponto)
                         continue
                     for (v, r, outra) in ((va, ra, vb), (vb, rb, va)):
@@ -2648,7 +2656,11 @@ class _Gerador:
             # K = 6,46·10³ kN·m/rad, a P1 com Capo = 0,14 (o lado PERPENDICULAR à viga, a direção do ramo rígido) e
             # Lapo = 0,40: 0,75·min(1,5·0,30; 0,40)·0,14³/12·Σ(1/Lᵢ)/1,1 = 3,65·10⁻⁵ m⁴ (medido 3,65·10⁻⁵). A V205, com o
             # eixo dentro do mesmo pilar, bate com a P1 de sempre (1,92·10⁻⁵)
-            capo, lapo = lapo, capo
+            # D-4230 (OBRA-15, FOR*MSE.GRE do TQS V25): Capo e Lapo de lado são o B e o H da seção como lançada, sem o giro. A V902
+            # chega ao P25 (19 × 60 girado 90°) e ao P27 (50 × 19 girado 180°) do mesmo jeito, ao longo do lado maior e fora
+            # da seção: 1,04·10⁻⁴ com Capo = 0,19 no P25 e 7,19·10⁻⁴ com Capo = 0,50 no P27. No P12 da OBRA-9 o B é o 14
+            lados = self.secao_lancada(est) if self.p("portico_p1_de_lado_secao_lancada") >= 0.5 else None
+            capo, lapo = lados or (lapo, capo)
             self.aviso("K2-P1-DE-LADO", f"{viga.nome} no {est.pilar_nome}: eixo fora da seção, ligação com a mola P1 "
                        f"de lado (Capo × Lapo = {capo:.3f} × {lapo:.3f} m, como o Modelo VI do TQS, D-1811)", est.pilar_id)
         leqv = min(lepmov * viga.b, lapo)
@@ -2664,6 +2676,20 @@ class _Gerador:
                                                   default=0.0), self.p)
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
+
+    def secao_lancada(self, est) -> tuple[float, float] | None:
+        """D-4230: B e H do retângulo do pilar no apoio, na ordem em que a seção foi lançada; None se ele não é retangular."""
+        from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
+        if len(est.poligono) != 4 or not gr._eh_retangulo(list(est.poligono)):
+            return None
+        pilar = self.pilares_por_id.get(est.pilar_id)
+        for lance in pilar.lances if pilar is not None else ():
+            caixa = caixa_do_pilar(pilar, lance)
+            # o lance deste apoio, pelos lados e pelo giro (o pilar inclinado desloca o contorno)
+            if len(caixa) == 4 and all(math.dist([a - b for a, b in zip(p, caixa[0])], [a - b for a, b in zip(q, est.poligono[0])]) <= 1e-3
+                                       for p, q in zip(caixa, est.poligono)):
+                return float(lance.b), float(lance.h)
+        return None
 
     def ligacao_de_aco(self, viga, est) -> bool:
         """MET.20b2 (D-3072): a viga ou o pilar é de aço: a barra vai até o eixo do pilar, sem os trechos do concreto."""

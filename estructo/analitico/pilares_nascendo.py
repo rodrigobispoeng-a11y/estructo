@@ -335,11 +335,15 @@ __all__ = ["carregar", "carga_de_cima", "reacao_na_grelha", "nascendo_na_planta"
 SO_O_VAO, VIGA_INTEIRA = "Só o vão em que o pilar nasce", "Viga inteira"
 
 
+# D-4088: quanto o centro do pilar pode passar da largura da viga que o recebe (os três casos lidos no TQS estão a 1 cm)
+CENTRO_FORA_DA_VIGA = 0.01
+
+
 def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
     """{(id da viga, ocorrência ou None = todas)} das vigas de transição do edifício: as que recebem um pilar que nasce
-    em viga (centro da seção a até meia largura do eixo, na planta e ocorrência da base), mais as marcadas «Sempre»,
-    menos as «Nunca». D-2994: não recebem o pilar a viga que só apoia, no ponto dele, na viga em que ele nasce, nem a
-    viga sob um pilar de compatibilização."""
+    em viga (centro da seção a até meia largura do eixo, na planta e ocorrência da base, ou a 1 cm
+    da largura dela, com a seção em parte sobre a viga, D-4088), mais as marcadas «Sempre», menos as «Nunca». D-2994: não recebem o pilar a viga que só apoia, no ponto dele,
+    na viga em que ele nasce, nem a viga sob um pilar de compatibilização."""
     return set(trechos_de_transicao(edificio))
 
 
@@ -372,7 +376,9 @@ def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[f
         for v in (pav.vigas if pav is not None else ()):
             r = pt.ler(v, base.pavimento_id, base.indice)
             pontos = [tuple(map(float, q)) for q in r.pontos]
-            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3:
+            fora = _distancia_ao_eixo(pontos, c) - float(r.b) / 2 if len(pontos) > 1 else math.inf
+            if fora > 1e-3 and (fora > CENTRO_FORA_DA_VIGA + 1e-3 or not _em_parte_sobre(
+                    pontos, float(r.b) / 2, caixa_do_pilar(pilar, pilar.lances[0]))):
                 continue
             sob_o_pilar.append(((v.id, base.indice), *_vao_que_recebe(edificio, pav, v, pontos, pilar, c, entradas)))
         # a que só apoia ali sai quando outra recebe o pilar; sem outra (a viga de apoio não passa sob o centro do
@@ -440,6 +446,23 @@ def vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
             if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(v.b) / 2 + 1e-3:
                 saida.add(v.id)
     return saida
+
+
+def _em_parte_sobre(eixo, meia_largura: float, caixa) -> bool:
+    """D-4088: a caixa do pilar entra mais de 1 mm num trecho da viga, na largura e no comprimento. A viga que só encosta a ponta na face
+    do pilar, ou para antes dele, não o recebe."""
+    folga = 1e-3
+    for a, b in zip(eixo, eixo[1:]):
+        comp = math.dist(a, b)
+        if comp <= 2 * folga or meia_largura <= folga:
+            continue
+        ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+        t = meia_largura - folga
+        trecho = [(a[0] + ux * s - uy * k * t, a[1] + uy * s + ux * k * t)
+                  for s, k in ((folga, -1), (comp - folga, -1), (comp - folga, 1), (folga, 1))]
+        if pg.se_sobrepoem(trecho, [tuple(q) for q in caixa]):
+            return True
+    return False
 
 
 def _distancia_ao_eixo(pontos, c) -> float:

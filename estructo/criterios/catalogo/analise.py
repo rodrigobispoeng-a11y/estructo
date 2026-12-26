@@ -327,6 +327,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "de lado, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
                       "critério de modelo (D-1811, .RSX do TQS V22 em Modelo VI; D-1528, .POR do TQS V26 em Modelo IV)",
                       ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_p1_de_lado_secao_lancada", "Pórtico: ligação da viga que passa fora da seção do pilar com o B e o H da seção como "
+                      "lançada (1 = sim, como o TQS; 0 = o lado perpendicular à viga como altura)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4230: FOR*MSE.GRE do TQS V25, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
     # D-1970 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto (V7 e V8
     # no P12 do Térreo). No Modelo VI do TQS V22 (FOR0001.POR/.RSX, caso VTN) há UMA barra P1 (nó próprio da V7 → pilar)
     # e a ponta da V8 gira junto com o nó da V7 (Δθ 0,19 mrad nas duas; momento na P1 = o desbalanceado, 1,4 kN·m):
@@ -610,6 +614,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11b2c11, D-3018: FOR0011MSE.GRE da OBRA-7, P1, RIGID ao nó 30)",
                       ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_laje_no_apoio_junto_do_centro",
+                      "Pórtico (Modelo VI): a laje que chega ao centro do pilar vai ao nó da viga que acaba nele a até 5 mm do centro "
+                      "(1 = sim, como o TQS; 0 = direto ao centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4232: FOR0006MSE.GRE do TQS V25, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_no_do_apoio_fora_do_centro",
                       "Pórtico (Modelo VI): o apoio de viga fora do centro do pilar a que chegam faces da laje tem nó próprio, "
                       "com a ligação P1 da viga (1 = sim, como o TQS; 0 = essas faces vão ao centro do pilar)",
@@ -702,6 +711,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2440: FOR0001.POR e FOR0003MSEE5p01.RSX do TQS V25, Transição do "
                       "EST-OP-TRANS-5; ligações 5211/5203/5220 em flexão, 5200/5217/5219/5223 sem esforço)",
                       ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_transicao_por_vao", "Modelo VI: na viga de transição, só o vão em que o pilar nasce fica no pórtico, e no "
+                      "pilar cada lado chega pela sua P1 (1 = sim, como o TQS; 0 = a viga inteira)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4087: FOR0001.POR e FOR0007MSE.GRE do TQS, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_laje_lisa_lados_do_pilar", "Modelo VI: a ligação da laje sem viga no pilar usa os lados da seção, antes do giro "
                       "do pilar na planta (1 = sim, como o TQS; 0 = os lados em x e y da planta, só nos pilares alinhados aos eixos)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
@@ -2295,6 +2308,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_de_lado_secao_lancada": ("Análise", "Vigas", "Pilares"),
     "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
     "portico_p1_vigas_alinhadas": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_lateral_vigas": ("Análise", "Vigas"),
@@ -2355,11 +2369,13 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
     "portico_vi_face_no_apoio_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_laje_no_apoio_junto_do_centro": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_do_apoio_fora_do_centro": ("Análise", "Lajes", "Pilares"),
     "portico_vi_atravessa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_transicao_por_vao": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_lisa_lados_do_pilar": ("Análise", "Lajes", "Pilares"),
     "portico_vi_face_no_pilar_da_grelha": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_da_viga_no_apoio": ("Análise", "Vigas", "Lajes"),

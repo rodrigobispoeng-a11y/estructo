@@ -18,6 +18,7 @@ from pathlib import Path
 TIPO_I = 1                             # tipo da seção I no TSECOES (dedução pela tabela do exemplo do TQS)
 E_ACO, G_ACO, POISSON, DILATACAO, PESO_ACO = 2.0e7, 7.7e6, 0.3, 1.2e-5, 7.85         # tf/m² e tf/m³, os do catálogo de materiais do TQS
 MATERIAIS = {"ASTM A36": "ASTM A36 250MPa", "ASTM A572 Gr. 50": "ASTM A572 50 345MPa"}          # os nomes do catálogo do TQS
+CASCATA = re.compile("Comando nao reconhecido|Projeto não gravado|Cálculo de cargas não efetuado|Excedido limite de erros|INDTRE|NNOVIG")
 ESPERA = 600                           # s por programa do TQS
 SEM_CADASTRO = ("edifício em aço: a ponte põe os perfis e os aços nos dados de cada planta ao processar. Se você reprocessar pelo "
                 "gerenciador do TQS, a extração de formas para, porque o edifício não tem o cadastro dos perfis (D-3079)")
@@ -126,19 +127,36 @@ def _rodar(programa: Path, pasta: Path, entrada=subprocess.DEVNULL, saida=subpro
 
 
 def formas(pasta_tqs, plantas: list[str], completar, programas: Path, rodar=_rodar, depois_da_extracao=None) -> str | None:
-    """As fôrmas de cada planta no lugar da etapa de plantas do lote, com o LDF completado por `completar(planta, texto)` (as tabelas do
-    aço, a escada). `depois_da_extracao()`, se vier, corre com todas as plantas extraídas e nenhuma processada. Devolve o erro, ou None."""
-    passos = (_extrair, _processar_formas)
-    ordem = ([(p, f) for p in plantas for f in passos] if depois_da_extracao is None else
-             [*((p, _extrair) for p in plantas), (None, None), *((p, _processar_formas) for p in plantas)])
-    for planta, passo in ordem:
+    """As fôrmas planta a planta, no lugar da etapa de plantas do lote, com o LDF completado por `completar(planta, texto)` (as tabelas do aço, a
+    escada), se vier. `depois_da_extracao()`, se vier, corre com todas as plantas extraídas e nenhuma processada. Vai até a última planta e
+    devolve os erros de todas, com o que o TQS diz de cada uma, ou None."""
+    falhas: dict[str, str] = {}
+
+    def passo(funcao, planta: str) -> None:
+        if planta not in falhas:
+            try:
+                erro = funcao(Path(pasta_tqs) / planta, completar, programas, rodar)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as falha:
+                erro = str(falha)
+            if erro:
+                falhas[planta] = f"{planta}: {erro}"
+    if depois_da_extracao is None:
+        for planta in plantas:
+            passo(_extrair, planta)
+            passo(_processar_formas, planta)
+        return "\n".join(falhas.values()) or None
+    for planta in plantas:
+        passo(_extrair, planta)
+    if not falhas:
         try:
-            erro = _sem_perder_os_ldf(pasta_tqs, plantas, depois_da_extracao) if passo is None else passo(Path(pasta_tqs) / planta, completar, programas, rodar)
+            erro = _sem_perder_os_ldf(pasta_tqs, plantas, depois_da_extracao)
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as falha:
             erro = str(falha)
         if erro:
-            return f"{planta}: {erro}" if planta else erro
-    return None
+            return erro
+    for planta in plantas:
+        passo(_processar_formas, planta)
+    return "\n".join(falhas.values()) or None
 
 
 def _sem_perder_os_ldf(pasta_tqs, plantas: list[str], passo) -> str | None:
@@ -156,8 +174,9 @@ def _extrair(pasta: Path, completar, programas: Path, rodar) -> str | None:
     rodar(programas / "FXEXTME.EXE", pasta)          # sai com código de erro mesmo depois de gravar o LDF
     if not ldf.is_file() or ldf.stat().st_mtime < desde:
         return "o TQS não gravou o LDF da planta (FXEXTME)"
-    novo = completar(pasta.name, ldf.read_bytes().decode("cp1252").replace("\r\n", "\n"))
-    ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
+    if completar:
+        novo = completar(pasta.name, ldf.read_bytes().decode("cp1252").replace("\r\n", "\n"))
+        ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
     return None
 
 
@@ -165,5 +184,7 @@ def _processar_formas(pasta: Path, _completar, programas: Path, rodar) -> str | 
     lst = pasta / f"{pasta.name}.LST"
     with (pasta / f"{pasta.name}.LDF").open("rb") as entrada, lst.open("wb") as saida:
         rodar(programas / "FXFORMAS.EXE", pasta, entrada, saida)
-    erros = [x.strip() for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
-    return f"o TQS recusou a planta (FXFORMAS): {'; '.join(erros[:5])}" if erros else None
+    erros = [" ".join(x.split("ERRO:", 1)[1].split()) for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
+    # os erros em cascata não dizem a causa: só entram quando não há outro
+    uteis = [x for x in dict.fromkeys(erros) if not CASCATA.match(x)] or erros[:1]
+    return f"o TQS recusou a planta (FXFORMAS): {'; '.join(uteis[:5])}" if erros else None

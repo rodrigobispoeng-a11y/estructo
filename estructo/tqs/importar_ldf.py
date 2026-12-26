@@ -1698,7 +1698,9 @@ def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos:
     declarado no eixo («P<n>») mesmo com o eixo fora da seção dele (V110 14/40 em y 61,67; P948 19/50 de 61,77 a 62,27:
     3 cm entre as faces). No FOR0001.POR a barra 603 da V110 chega ao nó 450 do P948. Aqui a ponta ficava solta e a V159,
     apoiada nela, descia 10 mm (TQS 1,6). O pilar declarado no LDF cujo nó fica fora da seção vai aos `apoios` do pedaço
-    da viga que passa pelo nó; o pórtico liga por trecho rígido quando a geometria não liga (`estacoes_nos_pilares`)."""
+    da viga que passa pelo nó; o pórtico liga por trecho rígido quando a geometria não liga (`estacoes_nos_pilares`).
+    D-3852 (OBRA-3 remontada): o de compatibilização ou de tração que morre na planta também vai, mesmo com o eixo dentro da seção: só
+    com a declaração a planta se apoia nele (`elementos.so_compatibiliza`)."""
     por_nome = {p.nome: p for p in e.pilares}
     for pt in plantas:
         pav = next((x for x in e.pavimentos if x.nome == pt.nome), None)
@@ -1711,7 +1713,8 @@ def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos:
                 if (a.tipo != "P" or pil is None or p_ldf is None or q is None or pil.apoio_na_planta
                         or pil.inclinado):          # inclinado: a seção na planta não é a do LDF da base
                     continue
-                if pg.ponto_no_poligono(q, pt.planta.contorno_pilar(p_ldf)) != pg.FORA:
+                morre = pil.morre_pavimento_id == pav.id and (pil.trabalho == TRABALHO_PILAR[2] or el.pendura_a_viga(pil))
+                if pg.ponto_no_poligono(q, pt.planta.contorno_pilar(p_ldf)) != pg.FORA and not morre:
                     continue                              # o eixo passa pela seção: a geometria já liga
                 if not el.pilar_alcanca(e, pil, pav):
                     continue
@@ -1720,6 +1723,10 @@ def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos:
                             and any(pg.distancia_ponto_segmento(q, p0, p1) <= 5e-3
                                     for p0, p1 in zip(nova.pontos, nova.pontos[1:]))):
                         nova.apoios.append(pil.id)
+                        if morre:
+                            avisos.append(f"{pt.nome} {v.nome}: apoio no {pil.nome}, pilar «{pil.trabalho}» que morre na "
+                                          "planta, declarado no LDF, como o TQS (D-3852)")
+                            break
                         avisos.append(f"{pt.nome} {v.nome}: apoio no {pil.nome} declarado no LDF com o eixo fora da "
                                       "seção; ligados por trecho rígido no pórtico, como o TQS (D-1857)")
                         break

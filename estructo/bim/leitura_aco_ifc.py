@@ -310,6 +310,7 @@ def _catalogo_por_chave() -> dict:
 
 
 _POR_CHAVE: dict[tuple, str] = {}
+pf.ao_mudar(_POR_CHAVE.clear)
 
 
 def _e_perfil(c: _Corpo) -> bool:

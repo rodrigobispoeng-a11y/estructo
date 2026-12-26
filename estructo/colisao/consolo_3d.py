@@ -89,7 +89,8 @@ def barras_consolo(r) -> tuple[list, list, set]:
         ids.append(f"N{marca}#{peca}{len(ids) + 1}")
         estribo = peca in ("costura", "estribo")
         barras.append(b3.Barra3D(ids[-1], tuple(pontos), bitola=phi, uso="estribo" if estribo else "longitudinal",
-                                 fechada=fechada, papel="estribo" if estribo else "longitudinal", marca=marca, elemento=nome))
+                                 fechada=fechada, papel="estribo" if estribo else "longitudinal", marca=marca, elemento=nome,
+                                 so_choque=peca == "pino"))       # ele sai do consolo para entrar na viga
 
     def marcas(peca: str) -> list[int]:
         """A posição de cada peça, na ordem em que o detalhe as conta."""

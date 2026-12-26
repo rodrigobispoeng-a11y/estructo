@@ -152,6 +152,9 @@ def _posicao_das_pecas(edificio, ap: dict) -> dict:
     """PRE.13d: a armadura única do pilar pré-moldado, da ponta de baixo da peça, no pé do cálice; uma vez por pilar."""
     from estructo.geometria.solidos import solidos_do_pilar
     por_id, elementos = {p.id: p for p in edificio.pilares}, []
+    consolos: dict[str, list] = {}
+    for c in (c for pav in edificio.pavimentos for c in pav.consolos):
+        consolos.setdefault(c.hospedeiro_id, []).append([round(float(v), 4) for v in (c.direcao, c.afastamento, c.rebaixo)])
     for ident in ap.get("elementos") or ():
         pilar = por_id.get(ident)
         prismas = solidos_do_pilar(edificio, pilar) if pilar is not None else ()
@@ -160,7 +163,8 @@ def _posicao_das_pecas(edificio, ap: dict) -> dict:
             continue
         z0, z1 = min(p.z0 for p in prismas), max(p.z1 for p in prismas)
         lance = pilar.lances[0]
-        elementos.append({**pos, "z": z0, "lances": [[round(z0, 4), round(z1, 4), round(float(lance.b), 4), round(float(lance.h), 4)]]})
+        elementos.append({**pos, "z": z0, "lances": [[round(z0, 4), round(z1, 4), round(float(lance.b), 4), round(float(lance.h), 4)]],
+                          **({"consolos": sorted(consolos[ident])} if ident in consolos else {})})
     return {"elementos": elementos} if elementos else {}
 
 
@@ -204,5 +208,7 @@ def mudou(gravada: dict, atual: dict, tolerancia: float = 0.005) -> bool:
                 abs(u - v) > tolerancia for la, lb in zip(a[k]["lances"], b[k]["lances"]) for u, v in zip(la, lb)))
            for k in a):
         return True                # pilar: lance a mais ou a menos, seção ou cota diferente
+    if any(a[k].get("consolos") != b[k].get("consolos") for k in a):
+        return True                # PRE.13f: consolo a mais, a menos ou em outro lugar
     return any(abs(a[k][c] - b[k][c]) > tolerancia for k in a for c in ("x", "y", "z")) or \
         any(abs(math.remainder(a[k]["angulo"] - b[k]["angulo"], 2 * math.pi)) > 1e-3 for k in a)

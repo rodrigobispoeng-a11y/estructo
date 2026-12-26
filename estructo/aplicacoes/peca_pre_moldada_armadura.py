@@ -16,6 +16,7 @@ from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes.ligacoes_do_pilar import nas_pecas
+from estructo.colisao import consolo_no_pilar as c3p
 from estructo.colisao import pilar_pre_3d as pp3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
@@ -331,12 +332,13 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     for k, membros in enumerate(grupos.values(), 1):
         nome = "=".join(m.peca.nome for m in membros)
         if so_do_detalhe in (None, nome):
-            docs.append(documento(edificio, membros, criterios, f"PP{k}"))
+            docs.append(documento(edificio, membros, criterios, f"PP{k}", ligacoes))
     return docs, avisos, feitos
 
 
-def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "PP1") -> dd.DocumentoDesenho:
-    """A prancha do grupo: o quadro da armadura e, pelo critério, a fôrma ao lado. `marca`: o nome do grupo no título."""
+def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "PP1", ligacoes=None) -> dd.DocumentoDesenho:
+    """A prancha do grupo: o quadro da armadura e, pelo critério, a fôrma ao lado. `marca`: o nome do grupo no título;
+    `ligacoes`: {id do pilar: `LigacoesDoPilar`}, com os consolos calculados, que podem mudar de um pilar para outro do grupo."""
     E = round(pc._criterio("pre_moldados_escala_armadura", edificio, criterios))
     S = round(pc._criterio("pre_moldados_escala_armadura_secao", edificio, criterios))
     primeiro = membros[0]
@@ -361,6 +363,10 @@ def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "
                      "icamento": [{"fase": v.fase.nome, "face": v.face, "msd": round(v.msd, 3), "mrd": round(v.mrd, 3),
                                    "sigma": round(v.sigma, 1), "limite": v.limite} for v in a.verificacoes],
                      "objetos": [o.id for o in d.objetos]}
+    consolos = {m.peca.elemento_id: c3p.dados(m.peca, {i: (n, r) for i, n, r in ligacoes[m.peca.elemento_id].consolos})
+                for m in membros if m.peca.elemento_id in (ligacoes or {})}
+    if any(consolos.values()):
+        doc.aplicacao["modelo_3d"]["consolos"] = consolos
     return doc
 
 

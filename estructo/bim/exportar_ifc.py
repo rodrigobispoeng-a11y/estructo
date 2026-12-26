@@ -950,11 +950,17 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
                               "de baixo (o detalhe centra os lances, D-388)")
             lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
-            for b in barras_da_colocacao([*c.barras, *c.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
+            dele, consolos = c, set()
+            por_pilar = ((getattr(doc, "aplicacao", None) or {}).get("modelo_3d") or {}).get("consolos")
+            if por_pilar:                      # PRE.13f: os consolos mudam de um pilar para outro do mesmo desenho
+                dele, consolos = co.do_documento(doc, pilar=eid), {x["nome"] for x in por_pilar.get(eid, ())}
+            for b in barras_da_colocacao([*dele.barras, *dele.bainhas], "", (p["x"], p["y"], p["z"]), p["angulo"]):
                 pe = min(q[2] for q in b.pontos)
                 dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
                     min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
-                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}"))
+                do_consolo = b.elemento_id.partition(" (")[0]                       # «C1 (2)», na segunda planta igual
+                posicao = f"{do_consolo} {b.posicao}" if do_consolo in consolos else b.posicao      # a N1 do consolo não é a do pilar
+                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}", posicao=posicao))
             feitos.add(eid)
             continue
         ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},

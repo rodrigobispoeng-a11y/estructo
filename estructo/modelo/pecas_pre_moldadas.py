@@ -76,6 +76,7 @@ class Peca:
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
+    ids_consolos: tuple = ()        # pilar: o id de cada um deles (PRE.13f)
     pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
     furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
     bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)
@@ -846,11 +847,11 @@ def _do_pilar(edificio, pilar, folga: float) -> Peca | None:
             f = familias.get(c.familia_id) if c.hospedeiro_id == pilar.id else None
             if f is not None:
                 consolos += [(((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta,
-                               f.h_misula), f.nome, f.do_pino(folga, float(c.rebaixo))) for s in solidos_do_consolo(edificio, c, pav.id)]
+                               f.h_misula), f.nome, f.do_pino(folga, float(c.rebaixo)), c.id) for s in solidos_do_consolo(edificio, c, pav.id)]
     consolos.sort(key=lambda x: x[:2])
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(x for x, *_resto in consolos), nomes_consolos=tuple(nome for _x, nome, _pino in consolos),
-                pinos=tuple(pino for *_x, pino in consolos),
+                consolos=tuple(x for x, *_resto in consolos), nomes_consolos=tuple(nome for _x, nome, *_resto in consolos),
+                pinos=tuple(pino for _x, _nome, pino, _id in consolos), ids_consolos=tuple(x[-1] for x in consolos),
                 cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 

@@ -1424,15 +1424,17 @@ def _pilar(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="pilar")
 
 
-def _pilar_lance(doc) -> Colocacao:
+def _pilar_lance(doc, pilar: str | None = None) -> Colocacao:
     """Lance isolado do modelo de pilares (`aplicacoes.pilar_detalhe`): a colocação 3D do pilar inteiro fica no
-    documento do 1º lance; os outros lances não repetem as barras. O pilar pré-moldado (PRE.13d) tem um documento só, com a peça inteira."""
+    documento do 1º lance; os outros lances não repetem as barras. O pilar pré-moldado (PRE.13d) tem um documento só, com a peça inteira.
+    `pilar`: de que pilar do grupo vêm os consolos (PRE.13f)."""
     da_peca = (doc.aplicacao or {}).get("modelo_3d")
     if da_peca:
         from estructo.colisao import pilar_pre_3d as pp3
-        barras, hosp, contatos, pecas, bainhas = pp3.colocar(da_peca)
+        barras, hosp, contatos, pecas, bainhas = pp3.colocar(da_peca, pilar)
         marcas = _objetos_por_marca(doc)
-        return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="pilar",
+        return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) if b.elemento == da_peca["nome"] else () for b in barras},
+                         contatos, editavel=False, origem="pilar",
                          pecas=pecas, bainhas=bainhas)
     return Colocacao([], editavel=False, origem="pilar")
 
@@ -3147,14 +3149,14 @@ APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca")
 
 
-def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Colocacao:
+def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar: str | None = None) -> Colocacao:
     """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho.
-    `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela)."""
+    `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela); `pilar`: na peça pré-moldada, o id do pilar do grupo."""
     tipo = (doc.aplicacao or {}).get("tipo")
     if tipo == "cortina":
         return _cortina(doc, inicio)
     if tipo in APLICACOES:
-        c = APLICACOES[tipo](doc)
+        c = _pilar_lance(doc, pilar) if tipo == "pilar_lance" else APLICACOES[tipo](doc)
         if realista and c.origem in REALISTA:
             # ferro realista (23/11/2026): estribos fechados com ganchos de 135° e defasagem (NBR 6118:2023 9.4.6.1;
             # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco: defasagem só no fim
@@ -3162,7 +3164,7 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Col
             from estructo.colisao import realista as rl
             pb = c.origem in ("pilar", "bloco", "viga_peca")
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
-                                     so_livres=c.origem == "viga_peca")
+                                     so_livres=c.origem == "viga_peca" or tipo == "pilar_lance")
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

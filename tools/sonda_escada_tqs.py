@@ -13,9 +13,25 @@ from __future__ import annotations
 
 import sys
 
-from estructo.modelo import Criterio, Edificio, NivelAuxiliar, Obra, Pavimento, Projeto, arquivo
+from estructo.modelo import (
+    Criterio,
+    Edificio,
+    NivelAuxiliar,
+    Obra,
+    Pavimento,
+    Projeto,
+    arquivo,
+)
 from estructo.modelo import sapatas as sp
-from estructo.modelo.elementos import ApoioEscada, CargaAplicada, Escada, Laje, Pilar, Viga, sincronizar_lances
+from estructo.modelo.elementos import (
+    ApoioEscada,
+    CargaAplicada,
+    Escada,
+    Laje,
+    Pilar,
+    Viga,
+    sincronizar_lances,
+)
 from estructo.tqs import ida
 from tools import obra_padrao_escada_tqs as op
 from tools.obra_padrao_comum import TF, vento_padrao

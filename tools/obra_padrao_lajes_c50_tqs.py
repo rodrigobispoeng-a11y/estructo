@@ -19,17 +19,29 @@ from __future__ import annotations
 
 import sys
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 from estructo.geometria.solidos import contorno_do_pilar, faixa_viga
 from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto, arquivo
 from estructo.modelo import sapatas as sp
-from estructo.modelo.elementos import CargaAplicada, NervuraLaje, Pilar, Viga, sincronizar_lances
+from estructo.modelo.elementos import (
+    CargaAplicada,
+    NervuraLaje,
+    Pilar,
+    Viga,
+    sincronizar_lances,
+)
 from estructo.modelo.enchimentos import CriteriosDistribuicao, distribuir
 from tools.edificio_teste_tqs import _retangulo
 from tools.obra_padrao_comum import TF, laje_painel, vento_padrao
 from tools.obra_padrao_tqs import (
-    CAPA_ATEX, CAPA_TRELICADA, FORMA_ATEX, FORMA_TRELICADA, FormaNervura_trelicada, _blocos_como_ponte,
+    CAPA_ATEX,
+    CAPA_TRELICADA,
+    FORMA_ATEX,
+    FORMA_TRELICADA,
+    FormaNervura_trelicada,
+    _blocos_como_ponte,
 )
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Obra-padrao-lajes-C50-TQS" + arquivo.EXTENSAO)
@@ -115,8 +127,8 @@ def _lajes(e: Edificio, pav) -> None:
         pav.lajes.append(laje)
         return
     xs = XS if pav.nome == "Piso 1" else sorted({*XS, *XS_SECUNDARIAS})
-    for y0, y1 in zip(YS, YS[1:]):
-        for x0, x1 in zip(xs, xs[1:]):
+    for y0, y1 in pairwise(YS):
+        for x0, x1 in pairwise(xs):
             laje = laje_painel(f"L{len(pav.lajes) + 1}", x0, y0, x1, y1, H_LISA, g, q)
             if pav.nome == "Piso 1":
                 _nervurar(laje, vigas, pilares)

@@ -26,17 +26,17 @@ if __name__ == "__main__":
     def grampos():
         p, e, c = _piso([(1.245, 2.224), (1.572, 2.096), (1.874, 2.252)], divisao=cj.PECAS_IGUAIS)
         por_id = {x.id: x for x in e.chapas_metalicas}
-        perto = lambda q: np.hypot(q.origem[0] - 1.5, q.origem[1] - 2.25) < 0.45
-        return p, e, [i for k, i in c.criadas.items() if "G" in k and k.startswith("PL3") and perto(por_id[i])], (1, -2, -3)
+        perto = lambda q: np.hypot(q.origem[0] - 1.5, q.origem[1] - 2.25) < 0.20
+        return p, e, [i for k, i in c.criadas.items() if "G" in k and k.startswith("PL3") and perto(por_id[i])], (0.5, -1, 3)
 
     def emenda():
         p, e = _mezanino((0.0, 3.0, 6.0))
         c = _por(e, cj.PISO, _abertura(0.0, 0.0, 6.5, 4.0), comprimento=6.0)
-        return p, e, list(c.criadas.values()), (0.3, 1.2, -1.5)
+        return p, e, list(c.criadas.values()), (0.3, -1.2, 1.5)
 
     def cantoneira():
         p, e, c = _piso([(0.562, 2.195), (1.437, 2.195), (1.437, 2.592), (0.562, 2.592)], piso=cj.DE_XADREZ, nervura=cj.CANTONEIRA, cantoneira='L 3" × 1/4"')
-        return p, e, [b.id for b in e.barras_metalicas if b.funcao in (bm.REQUADRO, bm.NERVURA) and b.inicio[0] < 1.6 and 1.9 < b.inicio[1] < 2.9], (0.4, 1, 1.6)
+        return p, e, [b.id for b in e.barras_metalicas if b.funcao in (bm.REQUADRO, bm.NERVURA) and b.inicio[0] < 1.4 and 2.55 < b.inicio[1] < 2.8], (0.3, -0.5, -1.6)
     for nome, caso in (("grampos", grampos), ("emenda", emenda), ("cantoneira", cantoneira)):
         projeto, ed, ids, de = caso()
         j = JanelaPrincipal()

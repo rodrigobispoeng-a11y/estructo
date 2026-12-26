@@ -71,6 +71,15 @@ def test_sem_viga_para_recuar_a_macro_avisa():
     assert any("sem dois apoios: PL1.3" in x for x in _resolvido(e, c).avisos)
 
 
+@pytest.mark.parametrize("xs, S, maior, emenda", [((1.0, 4.0), 4.5, 4.0, 4.0), ((0.8, 6.0), 6.06, 6.0, 6.0), ((0.8, 3.0, 6.0), 6.5, 6.0, 3.0)])
+def test_o_recuo_nao_solta_a_peca_do_comeco(xs, S, maior, emenda):
+    """O piso começa antes da primeira viga: a emenda não recua para ela, que seria o único apoio da peça de trás."""
+    _p, e = _mezanino(xs)
+    s = _resolvido(e, _por(e, cj.PISO, _abertura(0.0, 0.0, S, 1.0), comprimento=maior))
+    assert [round(p.forma.bounds[0], 4) for p in s.pecas] == [0.0, emenda + 0.0025]
+    assert not any("PL1.1" in x for x in s.avisos if x.startswith("sem dois apoios"))
+
+
 # --- a cantoneira na tira estreita -----------------------------------------------------------------------------------------------------
 def _nervura(nome: str) -> nv.Nervura:
     p = catalogo()[nome]

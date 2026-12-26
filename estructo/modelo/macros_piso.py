@@ -524,11 +524,13 @@ def _emendas(os_apoios, S: float, faixa: tuple[float, float], maior: float) -> l
             raise ConjuntoInvalido(f"a peça de até {maior:.2f} m não alcança viga em que se emendar: aumente o comprimento ou ponha uma viga".replace(".", ","))
         de = ate[-1]
         saida.append(de)
+    if not saida:
+        return saida
     # emendada na última viga, a peça da ponta só teria esse apoio: ela recua para a viga anterior e passa por cima da última, em balanço
-    depois = saida and any(x.s > saida[-1] + 0.05 and x.s - x.viga.meia <= S - min(ASSENTO, x.viga.meia) + 1e-6 and x.cobre(faixa[0]) and x.cobre(faixa[1])
-                           for x in os_apoios)
-    if saida and not depois:
-        antes = [s for s in ss if S - maior - 1e-6 <= s < saida[-1] - 0.05 and s > (saida[-2] if len(saida) > 1 else 0.0) + 0.05]
+    pisadas = [x.s for x in os_apoios if x.cobre(faixa[0]) and x.cobre(faixa[1]) and min(S, x.s + x.viga.meia) - max(0.0, x.s - x.viga.meia) >= min(ASSENTO, x.viga.meia) - 1e-6]
+    if not any(s > saida[-1] + 0.05 for s in pisadas):
+        # a peça de trás também fica com dois apoios
+        antes = [s for s in ss if S - maior - 1e-6 <= s < saida[-1] - 0.05 and any(q < s - 0.05 for q in pisadas)]
         saida[-1] = antes[-1] if antes else saida[-1]
     return saida
 

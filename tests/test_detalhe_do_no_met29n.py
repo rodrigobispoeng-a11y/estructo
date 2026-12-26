@@ -72,13 +72,13 @@ def test_nenhum_numero_sobre_outro_na_alma(angulos):
     assert not _sobrepostos(_doc("TC 48,30 × 3,00", angulos, apoio=lt.ALMA)[2])
 
 
-@pytest.mark.parametrize("angulos", ((70, -70), (75, -20), (-70,)))
+@pytest.mark.parametrize("angulos", ((70, -70), (75, -20), (-60,)))
 def test_triangulo_longe_da_ruptura(angulos):
     """Os números do triângulo não caem sobre nenhum traço do desenho da barra."""
     from shapely.geometry import LineString
     m, doc = de.ESCALA / 100, _doc("TC 48,30 × 3,00", angulos)[2]
     rupturas = [LineString(np.array(o.primitiva.pontos) / m) for o in doc.objetos if o.anotacao is None and len(o.primitiva.pontos) == 6]
-    numeros = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and re.fullmatch(r"1000|364|268", o.anotacao.texto)]
+    numeros = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and re.fullmatch(r"1000|577|364|268", o.anotacao.texto)]
     assert rupturas and len(numeros) == 2 * len(angulos)
     for a in numeros:
         c, h, g = np.array(a.pontos[0]) / m, a.altura_texto / 10, a.angulo

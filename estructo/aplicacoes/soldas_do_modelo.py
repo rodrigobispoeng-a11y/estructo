@@ -109,7 +109,7 @@ def meio_da_chapa(pilar, chapa) -> np.ndarray:
 
 def entre_as_mesas(pilar, chapa) -> int:
     """De que lado da alma a chapa está (1 ou −1); 0 se ela não está entre as mesas do pilar ou se atravessa a alma."""
-    _s, y, z = pilar.local(np.concatenate(chapa.faces[:2])).T
+    _s, y, z = pilar.local((chapa.faces[0] + chapa.faces[1]) / 2).T       # no plano do meio: a quina da diagonal grossa, cortada no esquadro, passa da mesa
     (v0, v1), perfil = alturas(pilar, float(meio_da_chapa(pilar, chapa)[0])), pf.perfil(pilar.nome)
     tf = perfil.tf / 2000                            # meia espessura: a borda no esquadro entra um pouco na mesa inclinada
     if z.min() < v0 + tf or z.max() > v1 - tf or np.ptp(np.sign(y)[np.abs(y) > 0.001]) > 0:

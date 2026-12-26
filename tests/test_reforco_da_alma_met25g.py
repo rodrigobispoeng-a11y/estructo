@@ -233,6 +233,14 @@ def test_diagonal_fora_da_norma_nao_conta(mais, motivo):
     assert "O enrijecedor diagonal não entra na conta" in ra.avisos_da_alma(g.e, [x])[0].mensagem
 
 
+def test_diagonal_grossa_cuja_quina_passa_da_mesa():
+    g, _b, pilar = _no()
+    L = _diagonais(g, pilar, t=19.0, perna=16.0)
+    [x] = _paineis(g)
+    n = _chi(110 * 19, 19 * (115.25 ** 3 - 5.25 ** 3) / 3, 750 * L) * 110 * 19 * 345 / 1.1 / 1000
+    assert x.reforcos[0].vrd == pytest.approx(2 * n * VAO / L, rel=1e-3) and x.situacao == sm.ATENDE
+
+
 def test_diagonal_para_o_outro_lado_e_com_solda_fraca():
     g, _b, pilar = _no()
     L = _diagonais(g, pilar, dz=-BRACO, perna=3.0)

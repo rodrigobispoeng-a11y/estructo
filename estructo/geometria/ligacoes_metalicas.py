@@ -1229,9 +1229,10 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             vistos = [float(c @ ao_longo) for c in pontos[:4 * len(barras)]]
             f.auto["pe"] = max(100.0, 10.0 * round(0.08 * (max(vistos) - min(vistos))))
             pe = v["pe"] or f.auto["pe"]
-            lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
-            if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
-                raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
+            if len(meios) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra
+                lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
+                if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
+                    raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
             pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]

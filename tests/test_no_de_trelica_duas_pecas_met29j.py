@@ -241,6 +241,24 @@ def test_chapa_soldada_nao_passa_da_ponta_do_banzo():
     assert "passa da ponta de BI" in importar(g).fora[0][1]
 
 
+@pytest.mark.parametrize("fora", (0.0, 0.049))
+def test_chapa_no_canto_do_pilar_com_a_viga(fora):
+    """Diagonal a 60° do encontro do P1 com a V1: o pé da chapa na viga se corta na face do pilar, e o contorno «Cobre as barras» continua valendo, também com a
+    viga um pouco fora do plano da chapa."""
+    g = galpao()
+    pav = next(p for p in g.e.pavimentos if p.vigas)
+    v = pav.vigas[0]
+    (x0, y0), (x1, y1) = v.pontos[0][:2], v.pontos[-1][:2]
+    c, s = (x1 - x0) / math.hypot(x1 - x0, y1 - y0), (y1 - y0) / math.hypot(x1 - x0, y1 - y0)
+    c, s = c * math.sqrt(1 - fora ** 2) - s * fora, s * math.sqrt(1 - fora ** 2) + c * fora
+    alto = 3.84
+    g.e.barras_metalicas.append(bm.BarraMetalica("D", inicio=(x0, y0, alto), fim=(x0 + 1.5 * c * math.cos(math.pi / 3), y0 + 1.5 * s * math.cos(math.pi / 3),
+                                                                                       alto - 1.5 * math.sin(math.pi / 3)), perfil=L2))
+    pilar = min(g.e.pilares, key=lambda p: math.hypot(p.x - x0, p.y - y0))
+    f = gl.gerar(g.e, lgm.LigacaoMetalica("CN1", lgm.NO, [pilar.id, v.id, g.e.barras_metalicas[-1].id], {**lgm.padroes(lgm.NO), "forma": lgm.ENVOLVE}))
+    assert f.chapas["CH"].contorno and {q.principal for q in f.soldas.values()} == {pilar.id, v.id}
+
+
 @pytest.mark.parametrize("sobe", (0.0, 0.35))
 @pytest.mark.parametrize("perfis", ((DUPLA, L2), (U6, DUPLA), (L2, L2)))
 def test_pecas_misturadas_no_mesmo_no(perfis, sobe):

@@ -263,15 +263,21 @@ def test_baldrame_nao_segura_o_edificio_e_sem_vigas_tambem_avisa():
     assert [c for c, _t in e7.avisos(e, p.criterios)] == ["PRE-23"]
 
 
-def test_laje_pequena_no_alto_avisa_o_tipo():
-    """Laje de 40 m² no pavimento e de 4 m² na caixa d'água: 0,40 passaria a 0,55."""
+def test_baldrame_no_terreo_acima_da_fundacao_nao_segura():
     p, e = portico()
+    e.pavimentos.insert(1, Pavimento("Térreo", 1.0, 3.0, "Tipo"))                              # Fundação 0, Térreo 1 e Cobertura 4 m
+    e.pavimentos[1].vigas += [el.Viga(n, b=0.2, h=0.4, pontos=[(0.0, 0.0), q], moldada_no_local=True) for n, q in (("VB1", (16.0, 0.0)), ("VB2", (0.0, 5.0)))]
+    assert "nas duas direções" in e7.avisos(e, p.criterios)[0][1]
+
+
+@pytest.mark.parametrize("repeticoes, esperado", [(1, 0.40), (4, 0.55)])
+def test_caixa_d_agua_nao_enrijece_o_pilar(repeticoes, esperado):
+    """Lajes de 40 m² e 4 m² na caixa d'água: ela não conta no pilar, e o limite do deslocamento fica o mais rigoroso."""
+    p, e = portico(repeticoes=repeticoes)
     e.pavimentos[1].lajes.append(_laje())
-    e.pavimentos.append(Pavimento("Caixa d'água", 7.0, 3.0, "Cobertura", lajes=[el.Laje("L2", contorno=[(0, 0), (2, 0), (2, 2), (0, 2)])]))
-    [texto] = [t for c, t in e7.avisos(e, p.criterios) if c == "PRE-24"]
-    assert "Caixa d'água" in texto and "0,40 para 0,55" in texto
-    _crit(p, e, "pre_moldados_tipo_edificacao", e7.TERREO)
-    assert "PRE-24" not in [c for c, _t in e7.avisos(e, p.criterios)]
+    e.pavimentos.append(Pavimento("Caixa d'água", 40.0, 3.0, "Cobertura", lajes=[el.Laje("L2", contorno=[(0, 0), (2, 0), (2, 2), (0, 2)])]))
+    assert e7.redutor_dos_pilares(e, p.criterios) == esperado
+    assert e7.limites_de_deslocamento(e, p.criterios).topo == 1200.0
 
 
 def test_relatorio_usa_os_limites_do_pre_moldado():

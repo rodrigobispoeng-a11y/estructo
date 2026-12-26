@@ -21,8 +21,8 @@ TIPOS = (AUTOMATICO, GALPAO, TERREO, MEZANINO, VARIOS)
 LIMITES = {GALPAO: (400.0, 400.0), TERREO: (500.0, 500.0), MEZANINO: (500.0, 750.0), VARIOS: (1200.0, 750.0)}
 ATE_4 = 4                               # pavimentos: até aqui o pilar de vários pavimentos leva 0,55; acima, 0,70
 LAJES_DE_PECA = (ALVEOLAR, "Treliçada")
-SO_PILARES, TIPO_DUVIDOSO = "PRE-23", "PRE-24"
-PEQUENA = 0.25                          # fração da maior laje: abaixo dela, a do alto pode ser só caixa d'água (hipótese nossa, só aviso)
+SO_PILARES = "PRE-23"
+PEQUENA = 0.25                          # fração da maior laje: abaixo dela, o nível não conta como pavimento do pilar (D-3610)
 INTEIRO = "gama_z_inteiro_acima"        # parâmetro do snapshot: acima dele os horizontais × γz, sem o 0,95 (5.1.2.12)
 GAMA_Z_INTEIRO = 1.20
 
@@ -53,12 +53,22 @@ def tipo_da_edificacao(edificio, criterios=()) -> str:
 
 
 # --- rigidez no ELU ------------------------------------------------------------------------------------------------------
+def pavimentos_do_pilar(edificio) -> int:
+    """Os níveis com laje, com as repetições, sem os de laje pequena (caixa d'água, casa de máquinas): contar a mais daria um pilar
+    mais rígido que o real."""
+    from estructo.fundacoes import kv_nspt
+    from estructo.geometria.poligonos import area
+    niveis = [(max(int(p.repeticoes), 1), sum(area(x.contorno) for x in p.lajes if not kv_nspt.no_solo(x)))
+              for p in sorted(edificio.pavimentos, key=lambda p: p.cota)[1:]]
+    maior = max((a for _n, a in niveis), default=0.0)
+    return sum(n for n, a in niveis if a > 0.0 and a >= PEQUENA * maior)
+
+
 def redutor_dos_pilares(edificio, criterios=()) -> float:
-    if tipo_da_edificacao(edificio, criterios) != VARIOS:
-        chave = "ate_1"
-    else:
-        # o número só passa de 4 com os níveis que têm laje: contar a mais daria um pilar mais rígido
-        chave = "ate_4" if sum(pisos(edificio)) <= ATE_4 else "mais_4"
+    n = pavimentos_do_pilar(edificio)
+    escolhido = str(_criterio("pre_moldados_tipo_edificacao", edificio, criterios))
+    varios = n > 1 if escolhido == AUTOMATICO else escolhido == VARIOS
+    chave = "ate_1" if not varios else "ate_4" if n <= ATE_4 else "mais_4"
     return float(_criterio(f"pre_moldados_inercia_pilares_{chave}", edificio, criterios))
 
 
@@ -155,10 +165,16 @@ def _preso_num_pilar(edificio, viga) -> bool:
 
 def direcoes_com_portico(edificio, criterios=()) -> set[str]:
     """As direções («X», «Y») em que alguma viga transmite momento ao pilar e ajuda a segurar o edifício: a viga moldada no local presa
-    num pilar, ou a pré-moldada com engaste na ligação com ele. A viga em diagonal conta na direção mais próxima. O nível mais baixo
-    fica de fora: o baldrame trava a base, e o edifício continua seguro só pelos pilares."""
+    num pilar, ou a pré-moldada com engaste na ligação com ele. A viga em diagonal conta na direção mais próxima. Só contam os
+    níveis da metade de cima da altura: o baldrame trava a base, e o edifício continua seguro só pelos pilares."""
     achadas: set[str] = set()
-    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota)[1:]:
+    base = min((p.cota for p in edificio.pavimentos), default=0.0)
+    def alto(p):
+        return p.cota + (max(int(p.repeticoes), 1) - 1) * p.pe_direito - base
+    metade = max((alto(p) for p in edificio.pavimentos), default=0.0) / 2.0
+    for pav in edificio.pavimentos:
+        if alto(pav) <= 0.0 or alto(pav) < metade:
+            continue
         pre = lig.ligacoes(edificio, pav.id, 1, criterios)
         for v in pav.vigas:
             if len(v.pontos) < 2 or (direcao := _direcao(v.pontos[0], v.pontos[-1])) in achadas:
@@ -175,37 +191,17 @@ def direcoes_com_portico(edificio, criterios=()) -> set[str]:
     return achadas
 
 
-def _tipo_duvidoso(edificio, criterios=()) -> list[tuple[str, str]]:
-    """PRE-24: «Vários pavimentos» só por causa de uma laje pequena no alto (caixa d'água, casa de máquinas). O pilar sairia mais rígido."""
-    from estructo.fundacoes import kv_nspt
-    from estructo.geometria.poligonos import area
-    if str(_criterio("pre_moldados_tipo_edificacao", edificio, criterios)) != AUTOMATICO or tipo_da_edificacao(edificio, criterios) != VARIOS:
-        return []
-    acima = sorted(edificio.pavimentos, key=lambda p: p.cota)[1:]
-    com_laje = [(p, sum(abs(area(x.contorno)) for x in p.lajes if not kv_nspt.no_solo(x))) for p in acima]
-    com_laje = [(p, a) for p, a in com_laje if a > 0.0]
-    maior = max((a for _p, a in com_laje), default=0.0)
-    pequenas = [p for p, a in com_laje if a < PEQUENA * maior]
-    if not pequenas or sum(max(int(p.repeticoes), 1) for p, _a in com_laje if p not in pequenas) > 1:
-        return []
-    return [(TIPO_DUVIDOSO, f"a estabilidade tratou o edifício como de vários pavimentos por causa da laje pequena de {pequenas[0].nome}: a "
-             f"rigidez dos pilares no ELU sobe de {_criterio('pre_moldados_inercia_pilares_ate_1', edificio, criterios):.2f} para "
-             f"{redutor_dos_pilares(edificio, criterios):.2f}".replace(".", ",") + "; se for caixa d'água ou casa de máquinas, escolha o tipo da "
-             "edificação nos critérios.")]
-
-
 def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
-    """PRE-23: sem viga que transmita momento, só os pilares engastados na fundação seguram o edifício. PRE-24: o tipo deduzido."""
+    """PRE-23: sem viga que transmita momento, só os pilares engastados na fundação seguram o edifício."""
     if not e_pre_moldado(edificio) or not any(e_peca(edificio, p, "Pilar") for p in edificio.pilares):
         return []
-    saida = _tipo_duvidoso(edificio, criterios)
     faltam = [d for d in ("X", "Y") if d not in direcoes_com_portico(edificio, criterios)]
     if not faltam:
-        return saida
+        return []
     onde = "nas duas direções" if len(faltam) == 2 else f"na direção {faltam[0]}"
     soltos = sorted(p.nome for p in edificio.pilares if e_peca(edificio, p, "Pilar") and p.base_articulada_portico)
     texto = (f"{onde} nenhuma viga transmite momento aos pilares: a estabilidade depende só dos pilares engastados na fundação "
              "(NBR 9062, 5.1.2.3); confira o γz e o deslocamento no topo")
     if soltos:
         texto += "; base articulada em " + ", ".join(soltos[:8]) + (f" e mais {len(soltos) - 8}" if len(soltos) > 8 else "")
-    return [*saida, (SO_PILARES, texto + ".")]
+    return [(SO_PILARES, texto + ".")]

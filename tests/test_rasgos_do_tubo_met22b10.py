@@ -117,7 +117,8 @@ def do_galpao():
 
 
 def test_cnc_do_tubo_redondo(do_galpao):
-    """Volta de π·88,9 = 279,29 mm; os dois rasgos ficam a 1/4 e a 3/4 dela, com o arco de 2·44,45·asen(6,25/44,45) = 12,54 mm de largura."""
+    """Volta de π·88,9 = 279,29 mm; os dois rasgos ficam a 1/4 e a 3/4 dela, com o arco de 2·44,45·asen(6,25/44,45) = 12,54 mm de largura.
+    A CV1 vai do pé (rasgo de 100) ao cruzamento (90): contas em `test_tubo_na_folha_dos_conjuntos_met22b9`."""
     x = do_galpao["CV1"]
     assert x.quantidade == 2 and any("zero da volta" in a for a in x.avisos)
     fora, = x.peca.contornos
@@ -126,16 +127,16 @@ def test_cnc_do_tubo_redondo(do_galpao):
     esperado = [0, *(volta * k + s * arco / 2 for k in (0.25, 0.75) for s in (-1, 1)), volta]
     assert ys == pytest.approx(esperado, abs=0.02)
     L = x.peca.comprimento
-    assert sorted({q.x for q in fora.pontos}) == pytest.approx([0, 135, L - 135, L], abs=0.02)
+    assert sorted({q.x for q in fora.pontos}) == pytest.approx([0, 100, L - 90, L], abs=0.02)
 
 
 def test_cnc_do_tubo_que_a_chapa_atravessa(do_galpao):
-    """Um contorno interno em cada parede, com 135,25 mm e 39,5 mm de um para o outro (contas em `test_tubo_na_folha_dos_conjuntos_met22b9`)."""
-    x = do_galpao["CV5"]
+    """Um contorno interno em cada parede, com 140,3 mm e 45,4 mm de um para o outro (contas em `test_tubo_na_folha_dos_conjuntos_met22b9`)."""
+    x = do_galpao["CV4"]
     _fora, *dentro = x.peca.contornos
     assert [c.bloco for c in dentro] == ["IK", "IK"]
     caixas = [(min(q.x for q in c.pontos), max(q.x for q in c.pontos)) for c in dentro]
-    assert [b - a for a, b in caixas] == pytest.approx([135.25] * 2, abs=0.1) and caixas[1][0] - caixas[0][0] == pytest.approx(39.5, abs=0.1)
+    assert [b - a for a, b in caixas] == pytest.approx([140.32] * 2, abs=0.1) and caixas[1][0] - caixas[0][0] == pytest.approx(45.4, abs=0.1)
 
 
 def test_cnc_do_tubo_quadrado():

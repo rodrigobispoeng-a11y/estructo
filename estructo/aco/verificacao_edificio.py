@@ -749,6 +749,15 @@ class Verificador:
         self._raras_locais = [replace(c, nome=f"{c.nome}{LOCAL}", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
 
+    def alturas(self, k: int) -> tuple[float, float]:
+        """m, os níveis do começo e do fim da peça."""
+        bs, xyz = self.pecas[k].barras, self._juncoes.xyz
+        return xyz[bs[0].no_i][2], xyz[bs[-1].no_j][2]
+
+    def eixos_da_secao(self, k: int) -> np.ndarray:
+        """O y e o z locais da peça, no edifício: em torno deles giram o My e o Mz de `_esforcos`."""
+        return np.array(self._juncoes.eixos[self.pecas[k].barras[0].id][1:], float)
+
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
         return nomes * 2 if k in self._do_conjunto else nomes

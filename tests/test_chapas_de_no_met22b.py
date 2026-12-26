@@ -252,9 +252,9 @@ def test_contraventamento_vertical_cabe_entre_os_pilares(obra):
 
 def test_furos_da_ponta(obra):
     """Dois parafusos de 3/4" (19,05 mm): passo 3·d = 57,2, em múltiplo de 5 mm, 60; borda mínima da NBR 8800:2024, 6.3.11.1, 1,25·d = 24 na aba
-    de 63,5 mm, com o furo no meio dela. E o do cruzamento, no meio do vão: (2,5; 2,95) m no X dos pilares, que sobe até o eixo da W 200, a 5,90 m, e (3,0; 2,5) m em planta no da cobertura."""
+    de 63,5 mm, com o furo no meio dela. E o do cruzamento, no meio do vão: (2,5; 2,9875) m no X dos pilares, que vai do topo da chapa de base, a 75 mm, ao eixo da W 200, a 5,90 m, e (3,0; 2,5) m em planta no da cobertura."""
     _p, _e, f = obra
-    for nome, eixos, meio in (("CV1", (0, 1), (3000, 2500)), ("CV2", (1, 2), (2500, 2950))):
+    for nome, eixos, meio in (("CV1", (0, 1), (3000, 2500)), ("CV2", (1, 2), (2500, 2987.5))):
         c = _marca(f, nome).peca
         s = sorted(x.s for x in c.furos)
         assert len(s) == 5 and s[1] - s[0] == pytest.approx(60) and s[4] - s[3] == pytest.approx(60)
@@ -300,7 +300,7 @@ def test_calco_no_cruzamento_do_x(obra):
     ts = mn.tipos(ns)
     assert sorted((t.quantidade, t.espelhados) for t in ts) == [(2, 0), (4, 2)]
     # no X entre os pilares, as faces das duas cantoneiras encostam nas do calço, uma de cada lado
-    no = next(n for n in ns if abs(n.ponto[2] - 2950) < 1)
+    no = next(n for n in ns if abs(n.ponto[2] - 2987.5) < 1)
     c = no.chapas[0]
     assert c.caixa[1][0] - c.caixa[0][0] == pytest.approx(9.5, abs=0.03)
     faixas = sorted((float(q.caixa[0][0]), float(q.caixa[1][0])) for q in no.vigas)
@@ -346,18 +346,19 @@ def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso(monkeypatch):
 
 
 def test_contraventamento_em_tubo_tem_nome_e_solda_de_obra():
-    """Os quatro X de tubo do galpão da MET.21b: o nó de cima e os da coluna, com o do pé, levam «DET.», com a solda dos dois lados da chapa no tubo rasgado."""
+    """Os quatro X de tubo do galpão da MET.21b: o nó de cima e os da coluna, com o do pé, levam «DET.», com a solda dos dois lados da chapa no tubo rasgado.
+    Em P2 e P5 a viga continua para o outro lado, e a ligação dela entra em volta do nó de cima, que não é igual ao de P1 e P4."""
     from tools.bench.capturar_met21b import galpao
     p, e = galpao()
     cena = md.montar(e, p.criterios).cena
     ns = [n for n in mc.nos(cena) if n.tipo == mc.DE_BARRA]
     ts = mn.tipos(ns)
-    assert [t.quantidade for t in ts] == [4, 4, 2, 2] and all(t.nome.startswith("DET. ") for t in ts)
+    assert [t.quantidade for t in ts] == [4, 2, 2, 2, 2] and all(t.nome.startswith("DET. ") for t in ts)
     quadro = [linha for t in ts for linha in mn.linhas_do_quadro([t])]
     assert all("Solda de obra" in linha and "Contraventamento" in linha for linha in quadro)
     textos = {str(x) for d in md.documentos(e, p.criterios)[0] for x in _textos(d)}
-    # o cobrimento de solda do tubo: 1,5 vez o diâmetro de 88,9 = 133, em múltiplo de 5 mm; a perna é a parede, 3 mm
-    assert "TUBO RASGADO" in textos and "3 mm, 4 CORDÕES DE 135" in textos
+    # o cobrimento de solda do tubo: o diâmetro de 88,9, em múltiplo de 5 mm; a perna é a parede, 3 mm
+    assert "TUBO RASGADO" in textos and "3 mm, 4 CORDÕES DE 90" in textos
 
 
 def test_tubos_que_se_cruzam_no_mesmo_plano_levam_a_chapa_passante():

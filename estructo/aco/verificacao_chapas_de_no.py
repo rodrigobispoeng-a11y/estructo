@@ -35,6 +35,7 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
     tipicos = fb.nos_da_fabricacao(edificio, projeto.criterios)
     nomes = {x.id: x.nome for x in (*edificio.pilares, *(q for p in edificio.pavimentos for q in p.vigas), *edificio.barras_metalicas)}
     saida, feitas, perfis = [], set(), _perfis(tipicos.edificio)
+    pilares = _pilares_com_excentricidade(v, tipicos.excentricos, das_pecas, nomes)
     for feito in tipicos.contraventamentos:
         for no in feito.nos:
             c = feito.chapas[no.chave]
@@ -43,7 +44,8 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
             if not onde or not all(b.ident in das_pecas for b in no.barras):
                 continue
             v.checar()
-            saida.append(_chapa(v, perfis, cs.chapa_exata(tipicos.edificio, c), feito, no, contorno, onde, {b.ident: das_pecas[b.ident] for b in no.barras}, nomes))
+            do_no = list({id(x): x for b in no.barras for x in pilares.get((b.ident, b.ponta), ())}.values())
+            saida.append(_chapa(v, perfis, cs.chapa_exata(tipicos.edificio, c), feito, no, contorno, onde, {b.ident: das_pecas[b.ident] for b in no.barras}, nomes, do_no))
             feitas |= {(b.ident, b.ponta) for b in no.barras}
     for feito in tipicos.cruzamentos:
         no = feito.nos[0]
@@ -94,7 +96,50 @@ def _ate_a_minima(n: np.ndarray) -> float:
     return cn.FORCA_MINIMA / maior if DESPREZIVEL < maior < cn.FORCA_MINIMA else 1.0
 
 
-def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
+def momento_da_excentricidade(forca, direcao, braco) -> np.ndarray:
+    """kN·m, no edifício: a força `forca` (tração positiva) da barra que sai do nó em `direcao`, no ponto de trabalho a `braco` (m) do cruzamento dos eixos."""
+    return np.asarray(forca, float)[..., None] * np.cross(braco, direcao)
+
+
+def _pilares_com_excentricidade(v, excentricos: dict, das_pecas, nomes) -> dict[tuple, list[Verificacao]]:
+    """(barra, ponta) → a verificação dos lances de pilar do nó dela com o momento de todas as excentricidades dele (D-3751). A viga é rotulada: o pilar leva
+    tudo. Cada lance que chega ao nó conta com o momento inteiro ali e a metade na outra ponta, sempre no sentido do momento que já existe."""
+    from estructo.aco import verificacao_edificio as ve
+    nos: dict[tuple, list] = {}
+    for (i, k), (pilar, braco) in excentricos.items():
+        if i in das_pecas:
+            e = v.pecas[das_pecas[i]].elemento
+            p, q = (np.array(x, float) for x in ((e.inicio, e.fim) if k == 0 else (e.fim, e.inicio)))
+            nos.setdefault((pilar, round(float(p[2]), 2)), []).append(((i, k), (q - p) / np.linalg.norm(q - p), braco))
+    saida: dict[tuple, list[Verificacao]] = {}
+    for (pilar, z), chegam in nos.items():
+        m = sum(momento_da_excentricidade(v._esforcos(das_pecas[i])[:, 0 if k == 0 else -1, 0], d, braco) for (i, k), d, braco in chegam)  # noqa: SLF001
+        if np.abs(m).max() < 1e-3:
+            continue
+        piores = {}
+        for n, p in enumerate(v.pecas):
+            if p.elemento.id != pilar or not (alturas := v.alturas(n)) or not alturas[0] - 0.05 <= z <= alturas[1] + 0.05:
+                continue
+            esf, xs = v._esforcos(n).copy(), v._estacoes[n][1]  # noqa: SLF001
+            no_eixo = np.abs(m @ v.eixos_da_secao(n).T)      # em torno do x e do y da seção
+            if len(no_eixo) != len(esf):
+                no_eixo = np.broadcast_to(no_eixo.max(0), (len(esf), 2))
+            em = np.interp(xs, (0.0, p.L), (1.0, 0.5) if abs(alturas[0] - z) < abs(alturas[1] - z) else (0.5, 1.0))
+            for c in (0, 1):
+                esf[..., 4 + c] += np.where(esf[..., 4 + c] < 0, -1.0, 1.0) * no_eixo[:, c, None] * em
+            pp, aco, _f = v._com(n, "")  # noqa: SLF001
+            pior, _notas = ve._verificar_peca(pp, aco, v._nomes_da(n), xs, esf)  # noqa: SLF001
+            for x in pior.values():
+                if x.nome == "Axial com flexão" and x.aproveitamento > getattr(piores.get(x.nome), "aproveitamento", 0.0):
+                    piores[x.nome] = replace(x, nome=f"{x.nome} do pilar {nomes[pilar]}, com a excentricidade do nó", passos=(
+                        Passo("Do eixo da viga ao ponto de trabalho", 1000 * max(float(np.linalg.norm(b)) for _q, _d, b in chegam), "mm"),
+                        Passo("Momento da excentricidade, o maior", float(np.linalg.norm(m, axis=-1).max()), "kN·m")) + tuple(x.passos))
+        for quem, _d, _b in chegam:
+            saida[quem] = list(piores.values())
+    return saida
+
+
+def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()):
     c = feito.chapas[no.chave]
     chapa = da_conta(perfis, feito, no, contorno, onde)
     achados, forcas, pontos, minimas = [], [], [], ()
@@ -114,6 +159,7 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
     achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and len(no.barras) > 1 else ""), x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item,
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
+    usadas += do_no
     p = v.pecas[pecas[no.barras[0].ident]]
     ponto = p.elemento.inicio if no.barras[0].ponta == 0 else p.elemento.fim
     apoio = "/".join(dict.fromkeys(nomes.get(i, i) for i, _g, _f in no.apoios))

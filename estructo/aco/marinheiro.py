@@ -296,7 +296,7 @@ def so_reprova(perfis: list, tubo: str, falta) -> list:
     fora = [v for p in perfis for v in p.verificacoes if da_parede(v)]
     if fora:
         pior = max(fora, key=lambda v: v.aproveitamento)
-        falta(f"parede do {tubo} nas soldas, não verificada: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
+        falta(f"parede do {tubo} nas soldas: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
               "mas a fórmula ainda não foi conferida com um exemplo resolvido")
     return [replace(p, verificacoes=tuple(v for v in p.verificacoes if not da_parede(v))) for p in perfis]
 

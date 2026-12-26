@@ -266,7 +266,7 @@ def test_tudo_verificado_e_o_pior_caso_no_resultado():
     assert [k for k in faltas if "parede em que ela se prende" in k[1]]
     # a parede do montante nunca diz que atende: sai como aviso, com o número
     assert not any("arede do montante" in q.nome for x in r.values() for q in x.verificacoes)
-    assert len([k for k in faltas if k[1].startswith("parede do montante nas soldas, não verificada")]) == 1
+    assert len([k for k in faltas if k[1].startswith("parede do montante nas soldas")]) == 1
 
 
 def test_chumbadores_a_mao():

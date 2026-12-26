@@ -18,6 +18,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lmef
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import verificacao_edificio as ve
+from estructo.aco.apoio_marinheiro import SOMA
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 from estructo.geometria import ligacoes_metalicas as gl
@@ -691,7 +692,9 @@ class Esforcos:
         ests, sentido = self.v._estacoes[k][0], float(e @ X)  # noqa: SLF001
         no = na_secao(self._prontos[k], ests, b.id, 0.0 if sentido > 0 else math.inf, sentido)
         s = no if peca else na_secao(self._prontos[k], ests, b.id, t, sentido)            # a outra barra, sempre na ponta: o afastamento dela muda o comprimento entre nós
-        rotulada = bool(np.abs(no[:, 3:]).max() < SEM_MOMENTO)
+        # a torção que só a escada marinheiro faz se confere no perfil (D-3813) e não tira a rótula da ponta
+        sem_escada = [not n.endswith(SOMA) for n in self.v._nomes_da(k)]  # noqa: SLF001
+        rotulada = bool(max(np.abs(no[:, 4:]).max(), np.abs(no[sem_escada, 3]).max()) < SEM_MOMENTO)
         s = s if sentido > 0 else -s
         ex, ey, ez = (np.array(v) for v in self.eixos[b.id])
         F = s[:, 0:1] * ex + s[:, 1:2] * ey + s[:, 2:3] * ez

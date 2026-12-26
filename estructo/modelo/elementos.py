@@ -2141,8 +2141,6 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
         antigo, c.id = c.id, _novo_id()
         mapa[antigo] = c.id
-        c.base = [barras[i] for i in c.base if i in barras]
-        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2180,6 +2178,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
         s.manda = pecas.get(s.manda, s.manda)
+    from estructo.modelo.conjuntos_metalicos import trocar_ids as trocar_na_macro
+    for c in getattr(edificio, "conjuntos_metalicos", ()):
+        c.base = [i for i in c.base if i in pecas]
+        trocar_na_macro(c, pecas)
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()

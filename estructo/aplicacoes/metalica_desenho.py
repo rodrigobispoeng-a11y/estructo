@@ -205,7 +205,7 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.tipo}", frozenset(m.elementos), (k, m), True))
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
-        saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
+        saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× {c.texto('Ch ')}", com.get(marca, frozenset()), (k, c, marca)))
     return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
 
 
@@ -588,7 +588,7 @@ def _lista(o: _Obra, verificadas=None) -> list:
     for c, marca in fab.chapas.items():
         n = fab.quantas[c]
         das_chapas, das_faces = das_chapas + n * c.peso, das_faces + n * c.pintura
-        linhas.append([marca, str(n), f"Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, _dec(c.peso), _dec(n * c.peso)])
+        linhas.append([marca, str(n), c.texto("Ch "), c.aco, _dec(c.peso), _dec(n * c.peso)])
     if linhas:
         _d, y2 = _em_colunas(f, *((d2 + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "LISTA DE CHAPAS", (("MARCA", 16), ("QUANT.", 16), ("CHAPA", 52), ("AÇO", 34), ("kg/un.", 20), ("kg", 22)), linhas,
                          f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²")

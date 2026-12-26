@@ -1260,6 +1260,20 @@ def _carga_grupo(membros):
     return dz.CargaPilar(p, N, Mx, My)
 
 
+def _no_sob_o_pilar(c, eixo, lado):
+    """Nó superior da biela do lado `lado`: centroide da parte comprimida da seção do pilar naquela metade. Com e > a/6
+    um lado do pilar traciona e a pressão linear inteira (compressão menos tração) daria um nó fora do pilar, até a
+    dezenas de metros quando as duas quase se anulam (D-3370). Metade sem compressão: a biela vai à resultante
+    comprimida, do outro lado."""
+    p = c.pilar
+    a, centro = (p.bx, p.by)[eixo], (p.x, p.y)[eixo]
+    if c.N <= EPS_:
+        return centro+lado*a/4
+    e = (c.My if eixo == 0 else -c.Mx)/c.N
+    f, t = dt.resultante_linear(c.N, a, e, *((0., a/2) if lado > 0 else (-a/2, 0.)))
+    return centro+(t if f > EPS_ else max(-a/2, min(a/2, e)))
+
+
 def _tirantes_isolada(c, campo, B, L, d):
     """Tirante de cada metade da isolada (modelo de Lebelle, Bastos, 2019, 1.6.6), nas duas direções."""
     p = c.pilar
@@ -1273,8 +1287,7 @@ def _tirantes_isolada(c, campo, B, L, d):
             if F <= EPS_:
                 continue
             xR = (Fx, Fy)[eixo]/F
-            f, m = c.faixa(eixo, centro, lado)
-            xn = centro+lado*(m/f if f > EPS_ else (p.bx, p.by)[eixo]/4)
+            xn = _no_sob_o_pilar(c, eixo, lado)
             t = dt.tirante(F, xR, xn, d)
             t.update(pilar=p.id, eixo='xy'[eixo], lado=lado)
             linhas.append(t)
@@ -1291,7 +1304,6 @@ def _balanco_transversal(p, trans, Bt):
 def _tirantes_faixa(c, trans, Bt, d):
     """Tirante de cada metade da faixa transversal sob o pilar da associada (`detalhamento.pressao_linear`)."""
     p = c.pilar
-    at = (p.bx, p.by)[trans]
     centro = (p.x, p.y)[trans]
     et = (c.My/c.N if trans == 0 else -c.Mx/c.N) if c.N > 0 else 0.
     linhas = []
@@ -1300,8 +1312,7 @@ def _tirantes_faixa(c, trans, Bt, d):
         F, xR = dt.resultante_linear(c.N, Bt, centro+et, a0, a1)
         if F <= EPS_:
             continue
-        f, m = c.faixa(trans, centro, lado)
-        xn = centro+lado*(m/f if f > EPS_ else at/4)
+        xn = _no_sob_o_pilar(c, trans, lado)
         t = dt.tirante(F, xR, xn, d)
         t.update(pilar=p.id, eixo='xy'[trans], lado=lado)
         linhas.append(t)

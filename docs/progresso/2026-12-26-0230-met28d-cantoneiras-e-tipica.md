@@ -6,5 +6,7 @@
 - Ligação típica dos critérios também na viga inclinada, na que chega a ela e no pilar de perfil U.
 - O detalhe e o quadro de nós somam os parafusos da alma da viga aos do apoio.
 - Na peça curta, a cota total diz só «ACABADO», para a frase não passar por cima das linhas de chamada.
+- No IFC a cantoneira é `IfcMember` com o perfil do catálogo; no CNC, a mesma cantoneira virada de ponta a ponta é uma peça só.
+- Revisão independente: cinco defeitos corrigidos (furo fora da peça, viga inclinada contínua, vigas de alturas diferentes no mesmo nó, aço fora da lista das macros e marca repetida no CNC).
 - Testes com conta à mão em `tests/test_cantoneiras_na_alma_met28d.py` e `tests/test_ligacoes_tipicas_met28d.py`; capturas por `tools/bench/capturar_met28d.py`.
 - Pendências: resistência das cantoneiras soldadas (D-3203).

@@ -283,7 +283,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc(p.tipo)
+        classe, predef, pset_comum = classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
@@ -586,7 +586,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     plantas = {pav.id: pav for pav in edificio.pavimentos}
 
     objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas),
-                                *edificio.barras_metalicas)}
+                                *edificio.barras_metalicas, *(c for c in edificio.chapas_metalicas if c.perfil))}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
@@ -603,7 +603,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
-        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
+        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
         return getattr(lance, "perfil", "")
 
     solidos = [p for p in cena.exibidos.values()

@@ -138,13 +138,16 @@ def _juntar(mesmas: list[Linha], nova: Linha) -> None:
 def _nuvem(p: nc.PecaCNC, giro: tuple[bool, bool]) -> dict[tuple, np.ndarray]:
     """Os vértices e os furos por face, com a peça virada de ponta a ponta: com o alto para baixo, com a frente para trás, ou as duas."""
     deitado, de_costas = giro
+    volta = deitado != de_costas
     trocas = {"o": "u", "u": "o"} if deitado else {}
+    if p.codigo == "L" and deitado:                           # a de abas iguais: as pontas e as abas trocam, e as alturas são todas da quina
+        deitado, trocas = False, {"u": "v", "v": "u"}
     if de_costas and p.codigo == "M":
         trocas |= {"v": "h", "h": "v"}
     saida: dict[tuple, list] = {}
 
     def por(face: str, tipo: str, x: float, y: float) -> None:
-        if giro != (False, False) and deitado != de_costas:
+        if volta:
             x = p.comprimento - x
         largura, vira = (p.medidas[0], deitado) if face in "vh" else (p.medidas[1], de_costas)
         saida.setdefault((trocas.get(face, face), tipo), []).append((x, largura - y if vira else y))
@@ -177,8 +180,11 @@ def _igual(a: nc.PecaCNC | None, b: nc.PecaCNC | None) -> bool:
         if len(x) != len(y) or any(abs(i - j) > folga for i, j in zip(sorted(x), sorted(y))):
             return False
     na = _nuvem(a, (False, False))
+    giros = _GIROS.get(a.codigo, ((False, False),))
+    if a.codigo == "L" and abs(a.medidas[0] - a.medidas[1]) < 0.1:
+        giros = ((False, False), (True, False))
     return any(na.keys() == nb.keys() and all(len(na[k]) == len(nb[k]) and px._perto(na[k], nb[k]) for k in na)
-               for nb in (_nuvem(b, g) for g in _GIROS.get(a.codigo, ((False, False),))))
+               for nb in (_nuvem(b, g) for g in giros))
 
 
 def _com_nomes(perfis: dict[str, list[Linha]]) -> list[Linha]:

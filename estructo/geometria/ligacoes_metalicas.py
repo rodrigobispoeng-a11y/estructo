@@ -419,7 +419,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         f.chapa(f"CH{s}", e.p(t / 2, 0.0, z), e.Y, e.Z, contorno, t, v["aco"], ())
         f.soldar(f"S{s}", viga, [f"CH{s}"], v)
         lugares = [e.p(t, y, z + c) for y, c, _o in furos]
-        f.parafusar(f"PF{s}", _a_furar(obra, f, lugares, e.X), -e.X, v)
+        f.parafusar(f"PF{s}", _a_furar(obra, f, lugares, e.X, _d(v)[1]), -e.X, v)
         if w.forma in ("TR", "TC"):
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, *e.corte(t), -e.X)
@@ -445,8 +445,9 @@ def _acerto(obra: _Obra, f: Feito, lugares, e: _Encontro) -> float:
     return sobe[0] if max(sobe) - min(sobe) < 0.5 else 0.0
 
 
-def _a_furar(obra: _Obra, f: Feito, lugares, direcao) -> list:
-    """Os `lugares` em que outra ligação ainda não pôs parafuso: na alma entre duas vigas, o que é comum às duas chapas é um só."""
+def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float) -> list:
+    """Os `lugares` em que outra ligação ainda não pôs parafuso: na alma entre duas vigas, o que é comum às duas chapas é um só. Recusa o furo que bate
+    num dela."""
     d = [float(c) for c in direcao]
 
     def na_linha(p, o) -> bool:
@@ -455,6 +456,12 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao) -> list:
         return abs(s) < 0.12 and math.dist(w, [s * c for c in d]) < 0.002
     outros = _outros_parafusos(obra, f, direcao)
     faltam = [p for p in lugares if not any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros)]
+    for p in faltam:
+        for o in outros:
+            w = np.subtract(p, o)
+            ao_longo = float(w @ np.array(d))
+            if abs(ao_longo) < 0.12 and 1000 * np.linalg.norm(w - ao_longo * np.array(d)) < furo:
+                raise LigacaoInvalida("os furos batem nos da ligação do outro lado da alma: use a mesma furação e a mesma altura nas duas")
     if len(faltam) < len(lugares):
         return faltam
     meio = np.mean(lugares, axis=0)
@@ -671,7 +678,6 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
             tan, cos = _queda(e)
             menos = (w.tf + _raio(e.w.nome)) / cos + tan * ((b - a) / 2 + 100.0)
             alto, fundo = min(alto, z1 - menos), max(fundo, z0 + menos)
-        zs, meio, altura, _b = _linhas_na_alma(f, v, p, d, alto, fundo, obra.nome(viga), "a cantoneira")
         # os furos, da quina de cada aba
         x = v["furo_na_viga"] if v["furo_na_viga"] is not None else v["folga"] + _borda(d)
         padrao = 2 * _acima((b - a) / 2 + max(x, max(0.6 * p.tw, 6.35) + 1.67 * d + 1.0))
@@ -688,6 +694,12 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
                 f.avisar(f"O furo {onde} fica a {q - c.tw:.0f} mm da outra aba: confira o aperto do parafuso.")
         if na_viga and x - v["folga"] < minima - 0.5:
             f.avisar(f"Furo a {x - v['folga']:.0f} mm da ponta do perfil; a mínima da NBR 8800 é {minima:.0f} mm.")
+        # a cantoneira fica a prumo, na altura do eixo da viga na face do apoio: da quina à ponta da aba, a viga inclinada sobe ou desce
+        fundo, alto = fundo + max(0.0, e.tan) * c.b, alto - max(0.0, -e.tan) * c.b
+        zs, meio, altura, _b = _linhas_na_alma(f, v, p, d, alto, fundo, obra.nome(viga), "a cantoneira")
+        contorno = _retangulo(-3 * d, c.b, meio - altura / 2, meio + altura / 2)              # a quina não é borda
+        for usa, q in ((na_viga, x), (no_apoio, y)):
+            _conferir_furos(f, contorno, [(q, z, furo) for z in zs if usa], d)
         # o lugar no apoio
         lados = {lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,), lm.DOIS_LADOS: (1, -1)}[v["lado"]]
         if p.forma != "I":
@@ -704,22 +716,22 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida("os furos no apoio ficam perto demais da borda da mesa: use um diâmetro menor ou aproxime as colunas")
         elif e.em_pe and w.forma == "I" and no_apoio and entre / 2 < w.tw / 2 + _raio(e.w.nome) + 0.9 * d:
             f.avisar("Os parafusos no pilar ficam em cima do raio da alma dele: afaste as colunas.")
-        desce = e.tan * (x if na_viga else c.b / 2)
+        sobe = _acerto(obra, f, [e.p(c.tw, (b if q > 0 else a) + q * y, z) for q in lados for z in zs], e) if e.tan and no_apoio else 0.0
         meia, secao = c.b / 2, [(1000 * q, 1000 * r) for q, r in pf.contorno(c)]
         feitas = []
         for i, lado in enumerate(lados):
             face = b if lado > 0 else a
             chave = f"{'CL' if not i else 'CLB'}{s}"
-            f.chapa(chave, e.p(meia, face + lado * meia, meio + desce), e.X, lado * e.Y, secao, altura, v["aco"], perfil=nome)
+            f.chapa(chave, e.p(meia, face + lado * meia, meio + sobe), e.X, lado * e.Y, secao, altura, v["aco"], perfil=nome)
             feitas.append((chave, face, lado))
         if na_viga:
             _c, face, lado = feitas[0]
-            f.parafusar(f"PF{s}", [e.p(x, face + lado * c.tw, z + desce) for z in zs], -lado * e.Y, v)
+            f.parafusar(f"PF{s}", [e.p(x, face + lado * c.tw, z + sobe) for z in zs], -lado * e.Y, v)
         else:
             f.soldar(f"S{s}", viga, [q[0] for q in feitas], v)
         if no_apoio:
-            lugares = [e.p(c.tw, face + lado * y, z + desce) for _c, face, lado in feitas for z in zs]
-            f.parafusar(f"PA{s}", _a_furar(obra, f, lugares, e.X), -e.X, v)
+            lugares = [e.p(c.tw, face + lado * y, z + sobe) for _c, face, lado in feitas for z in zs]
+            f.parafusar(f"PA{s}", _a_furar(obra, f, lugares, e.X, _d(v)[1]), -e.X, v)
             if w.forma == "TR":
                 f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         else:                                                # com a viga já soldada, a outra aba só se solda na montagem

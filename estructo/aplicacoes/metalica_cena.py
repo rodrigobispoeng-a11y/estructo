@@ -462,7 +462,7 @@ def _cantoneiras_soltas(cena: Cena, edificio, f: fb.Fabricacao) -> None:
             donas = [q for q in cena.pecas if q.elemento_id == da_viga.get(c.elemento_id)]
             if not donas:
                 continue
-            q = min(donas, key=lambda q: min(float(np.linalg.norm(p - meio)) for p in (q.ponto(q.s0), q.ponto(q.s1))))
+            q = min(donas, key=lambda q: float(np.linalg.norm(q.ponto(min(max(q.local(meio)[0], q.s0), q.s1)) - meio)))      # o trecho em que ela encosta
             corpo.dono, corpo.dados = q, c
             q.corpos.append(corpo)
             furos = [(T + R @ np.array([x.s, x.u, x.v]), R[:, "suv".index(x.eixo)], x.d) for x in c.furos]

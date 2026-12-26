@@ -53,7 +53,7 @@ def montar(edificio, r, cobertos=frozenset()) -> Tipicas:
     # as de topo primeiro: a que não cabe volta como chapa simples, já com as outras no lugar
     for de_topo in (True, False):
         vez = [p for p, topo in faltam if topo is de_topo]
-        com, fora = _lancar(com, vez, _parametros(r, de_topo), lm.TOPO if de_topo else lm.SIMPLES)
+        com, fora = _lancar(com, vez, _parametros(r, de_topo), lm.TOPO if de_topo else lm.SIMPLES, r.aco_chapas)
         if de_topo:
             saida.sem_topo = [p.viga.nome for p, _motivo in fora]
             faltam += [(p, False) for p, _motivo in fora]
@@ -66,11 +66,11 @@ def montar(edificio, r, cobertos=frozenset()) -> Tipicas:
 
 
 def _parametros(r, de_topo: bool) -> dict:
-    v = {"espessura": r.t_topo if de_topo else r.t_simples, "aco": r.aco_chapas, "diametro": r.parafuso, "classe": r.classe}
+    v = {"espessura": r.t_topo if de_topo else r.t_simples, "diametro": r.parafuso, "classe": r.classe}
     return v if de_topo else {**v, "folga": r.folga, "passos": f"{r.passo:g}".replace(".", ",")}
 
 
-def _lancar(edificio, pares: list[_Par], valores: dict, tipo: str) -> tuple[object, list]:
+def _lancar(edificio, pares: list[_Par], valores: dict, tipo: str, aco: str) -> tuple[object, list]:
     """(o edifício com as ligações que couberam, [(par, motivo)] das outras)."""
     if not pares:
         return edificio, []
@@ -79,12 +79,16 @@ def _lancar(edificio, pares: list[_Par], valores: dict, tipo: str) -> tuple[obje
     puladas: list[lm.Pulada] = []
     try:
         dif = lm.lancar(edificio, novas, puladas=puladas)
-    except cm.ComandoRecusado:                               # nenhuma coube
+    except cm.ComandoRecusado as erro:                       # nenhuma coube
         dif = None
+        puladas = puladas or [lm.Pulada(str(erro), x.id) for x in novas]
     motivos = {q.id: str(q) for q in puladas}
     fora = [(p, motivos[x.id]) for p, x in zip(pares, novas) if x.id in motivos]
     if dif is None:
         return edificio, fora
+    for e in dif.criados:                                    # o critério tem mais aços que a lista das macros
+        if e.tipo == "ChapaMetalica":
+            e.objeto.aco = aco
     _ids_fixos([e.objeto for e in dif.criados])
     novo = copy.copy(edificio)
     listas = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas",

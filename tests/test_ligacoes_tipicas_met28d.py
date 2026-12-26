@@ -16,6 +16,8 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import ligacoes_tipicas as lt
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import pecas_e_conjuntos as pc
+from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_modelo as lgm
 
 
@@ -145,3 +147,29 @@ def test_inclinar_a_viga_nao_muda_a_conta_dos_parafusos(g):
     assert parafusos() == antes
     docs, _avisos = md.documentos(g.e)
     assert docs
+
+
+def test_aco_fora_da_lista_das_macros_vale_nas_chapas(g):
+    """O critério aceita aços que a macro não oferece: as típicas saem do mesmo jeito, com ele nas chapas."""
+    inclinar(g, g.v2, 0.6)
+    r = fb.Regras(aco_chapas="NBR 7007 AR 350")
+    assert r.aco_chapas not in lgm.ACOS
+    x = lt.montar(g.e, r)
+    assert not x.sem_lugar and not x.sem_topo and len(x.edificio.ligacoes_metalicas) == 3               # a V2 com P4, P5 e P6
+    assert {c.aco for c in x.edificio.chapas_metalicas} == {"NBR 7007 AR 350"}
+
+
+def test_vigas_de_alturas_diferentes_no_mesmo_no_nao_sobrepoem_furos(g):
+    """W 310 de um lado da alma do P2 em U e W 410 do outro: as linhas de parafusos cairiam a 3,5 mm umas das outras, com furos de 21. Uma das duas vai
+    de chapa simples, que não atravessa a alma, e a fabricação avisa."""
+    for lance in g.p2.lances:
+        lance.perfil = 'U 10" × 29,76'
+    g.v1.pontos = [(0.0, 0.0), (6.0, 0.0)]
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(6.0, 0.0), (12.0, 0.0)], perfil="W 410 × 60,0"))
+    f = fb.fabricacao(g.e)
+    no = {n: x.tipo for n, x in tipicas(f).items() if n.endswith("com P2")}
+    assert sorted(no.values()) == sorted([lgm.TOPO, lgm.SIMPLES]) and any("chapa simples, que não transmite momento" in a for a in f.avisos)
+    assert not any("furo cortando" in a for a in f.avisos)
+    for c in f.edificio.chapas_metalicas:
+        q = [(x, y) for x, y, *_r in pa.furos_dos_parafusos(f.edificio, c)]
+        assert all(math.dist(a, b) * 1000 > 21.0 for i, a in enumerate(q) for b in q[:i])

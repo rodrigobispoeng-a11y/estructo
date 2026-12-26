@@ -14,6 +14,7 @@ from test_ligacoes_do_projeto_met29 import W, dimensionada, do_projeto, importar
 from test_ligacoes_do_projeto_met29d import W20, com_viga_em_viga, dimensionada_no, na_entrada, na_v1
 from test_ligacoes_do_projeto_met29d import galpao as do_projeto_met29
 from test_macros_de_ligacao_met28 import caixa, fazer, galpao
+from test_macros_de_ligacao_met28c import inclinar
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import ligacao_tipos as lt
@@ -23,6 +24,7 @@ from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_detalhadas as pd
@@ -152,7 +154,7 @@ def test_quadro_de_nos_conta_os_parafusos_das_duas_abas(g):
 def test_cnc_tem_uma_linha_por_cantoneira(g, na_viga):
     fazer(g, CL, g.v1, g.p1, na_viga=na_viga)
     linhas = [x for x in ec.linhas(g.e) if x.descricao.startswith("L 3.1/2")]
-    assert [(x.quantidade, x.peca is not None) for x in linhas][0][1] and sum(x.quantidade for x in linhas) == 2
+    assert [(x.marca, x.quantidade, x.avisos, x.peca is not None) for x in linhas] == [("CL1", 2, [], True)]
 
 
 # --- da calculadora ao 3D -----------------------------------------------------------------------------------------------
@@ -208,3 +210,58 @@ def test_o_painel_diz_cantoneiras(g):
     from estructo_ui.vista_trabalho import ligacoes as tela
     f = gl.gerar(g.e, gl.candidatas(g.e, CL, [g.v1.id, g.p1.id], {})[0])
     assert tela._resumo(f).startswith("2 cantoneiras e 9 parafusos")
+
+
+# --- os casos da revisão ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("valores, motivo", [
+    ({"altura": 100.0, "linhas": 2, "passos": "110"}, "fora da chapa"),            # a borda daria (100 − 110)/2 = −5
+    ({"borda": 5.0, "linhas": 3}, "fora da chapa"), ({"passos": "10", "linhas": 3}, "um em cima do outro")])
+def test_furo_fora_da_cantoneira_e_recusado(g, valores, motivo):
+    [x] = gl.candidatas(g.e, CL, [g.v1.id, g.p1.id], valores)
+    with pytest.raises(lgm.LigacaoInvalida, match=motivo):
+        gl.gerar(g.e, x)
+
+
+def test_furos_proximos_avisam(g):
+    """30 mm entre linhas, abaixo de 2,7 × 19,05 = 51."""
+    [x] = gl.candidatas(g.e, CL, [g.v1.id, g.p1.id], {"passos": "30", "linhas": 3})
+    assert any("30 mm um do outro" in a and "51 mm" in a for a in gl.gerar(g.e, x).avisos)
+
+
+@pytest.mark.parametrize("queda", [0.05, 0.3, 1.2, -1.2])
+def test_viga_inclinada_continua_divide_os_parafusos_do_pilar(g, queda):
+    """Os dois trechos da V2 no P5: 6 parafusos comuns na alma e 3 na alma de cada trecho. A alma do pilar leva 6 furos, e cada cantoneira, 3 + 3."""
+    inclinar(g, g.v2, queda)
+    [x] = fazer(g, CL, g.v2, g.e.pilares[4])
+    por = Counter()
+    for chave, i in x.criadas.items():
+        if chave.startswith("P"):
+            por[chave[:2]] += len(next(q for q in g.e.parafusos_metalicos if q.id == i).lugares)
+    assert por == {"PA": 6, "PF": 6}
+    f = fb.fabricacao(g.e)
+    assert [len(m.peca.furos) for m in f.marcas if m.marca.startswith("CL")] == [6] * len([m for m in f.marcas if m.marca.startswith("CL")])
+    assert sum(m.quantidade for m in f.marcas if m.marca.startswith("CL")) == 4
+    o = md.montar(g.e)
+    [t] = [t for t in o.ligacoes if any(n.na_alma for n in t.nos)]
+    assert len(t.nos[0].parafusos) == 6 and len(t.nos[0].na_alma) == 6 and len(t.nos[0].vigas) == 2
+    assert not any(n.tipo == "viga" and n.apoio.perfil == W and all(v.perfil == W for v in n.vigas) for t in o.ligacoes for n in t.nos)
+
+
+def test_furos_que_batem_nos_do_outro_lado_sao_recusados(g):
+    """A V9, do outro lado da alma do P1, com os parafusos 5 mm mais baixos: furos de 20,6 em cima dos primeiros."""
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(-5.0, 0.0), (0.0, 0.0)], perfil=W))
+    v9 = g.mez.vigas[-1]
+    fazer(g, CL, g.v1, g.p1)
+    [x] = gl.candidatas(g.e, CL, [v9.id, g.p1.id], {"do_topo": 45.0})
+    with pytest.raises(lgm.LigacaoInvalida, match="batem nos da ligação do outro lado"):
+        gl.gerar(g.e, x)
+
+
+def test_no_ifc_a_cantoneira_e_uma_barra_com_o_perfil(g, tmp_path):
+    import ifcopenshell
+
+    from estructo.bim.exportar_ifc import exportar_edificio
+    fazer(g, CL, g.v1, g.p1)
+    exportar_edificio(g.e, tmp_path / "a.ifc", g.projeto)
+    m = ifcopenshell.open(str(tmp_path / "a.ifc"))
+    assert [q.ObjectType for q in m.by_type("IfcMember") if q.Name.startswith("CL1")] == [L, L] and not m.by_type("IfcPlate")

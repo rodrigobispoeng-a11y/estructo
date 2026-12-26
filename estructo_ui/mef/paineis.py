@@ -59,6 +59,7 @@ def nota(texto: str) -> QLabel:
 
 
 ORIGEM = Qt.ItemDataRole.UserRole
+EXATO = ORIGEM + 2                                    # (texto, valor) da célula de número como a tabela a escreveu
 INICIAL = ORIGEM + 1                                  # o nome com que a linha entrou, mesmo depois de renomeada
 
 
@@ -111,7 +112,9 @@ class Tabela(QTableWidget):
             if it is None:
                 it = QTableWidgetItem()
                 self.setItem(r, c, it)
-            it.setText("" if tipo == "sim" else v if isinstance(v, str) else f"{v:.6g}".replace(".", ","))
+            texto = "" if tipo == "sim" else v if isinstance(v, str) else f"{v:.6g}".replace(".", ",")
+            it.setText(texto)
+            it.setData(EXATO, (texto, v) if tipo == "numero" else None)
             if tipo == "sim":
                 it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 it.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
@@ -140,7 +143,10 @@ class Tabela(QTableWidget):
                 elif tipo == "sim":
                     linha.append(self.item(r, c).checkState() == Qt.CheckState.Checked)
                 elif tipo == "numero":
-                    txt = self.item(r, c).text().strip()
+                    txt, exato = self.item(r, c).text().strip(), self.item(r, c).data(EXATO)
+                    if exato and exato[0] == txt:             # não foi editada: o valor inteiro, não o arredondado da tela
+                        linha.append(exato[1])
+                        continue
                     try:
                         linha.append(un.ler_numero(txt) if txt else 0.0)
                     except ValueError:
@@ -150,10 +156,22 @@ class Tabela(QTableWidget):
             saida.append(linha)
         return saida
 
+    def mostra(self, linhas) -> bool:
+        """A tabela já está com estes valores."""
+        try:
+            return self.linhas() == [list(x) for x in linhas]
+        except ValueError:
+            return False
+
     def remover_atual(self) -> None:
         if self.currentRow() >= 0:
             self.removeRow(self.currentRow())
             self.editada.emit()
+
+
+def _limpo(v: float) -> float:
+    """Sem o resto binário da ida e volta de unidade: 25 kN/m³ lido de volta é 25, e o OK sem mudança não pede novo cálculo."""
+    return float(f"{v:.12g}")
 
 
 class DialogoPropriedades(QDialog):
@@ -276,8 +294,8 @@ class DialogoPropriedades(QDialog):
         self.accept()
 
     def ler(self) -> tuple[list, list, list]:
-        k = lambda v: un.para_interna(v, "dimensao_secao", self.u_dim)          # noqa: E731
-        mats = [mo.Material(n, e, v, un.para_interna(g, "peso_especifico", self.u_peso), f)
+        k = lambda v: _limpo(un.para_interna(v, "dimensao_secao", self.u_dim))          # noqa: E731
+        mats = [mo.Material(n, e, v, _limpo(un.para_interna(g, "peso_especifico", self.u_peso)), f)
                 for n, e, v, g, f in self.materiais.linhas()]
         secs = []
         for n, mat, forma, b, h, bf, hf in self.secoes.linhas():
@@ -736,20 +754,24 @@ class PaginaCargas(Pagina):
         self._encher_casos()
         self.j.avisar(erro)
 
+    def _linhas_casos(self) -> list[list]:
+        return [[c.nome, c.tipo, c.peso_proprio, *c.psi] for c in self.j.modelo.casos]
+
     def _encher_casos(self) -> None:
-        self.casos.encher([[c.nome, c.tipo, c.peso_proprio, *c.psi] for c in self.j.modelo.casos])
+        self.casos.encher(self._linhas_casos())
 
     def atualizar(self) -> None:
         m = self.j.modelo
         nomes = [c.nome for c in m.casos]
         if [self.caso.itemText(k) for k in range(self.caso.count())] != nomes:
-            k = self.caso.currentIndex()
+            k, atual = self.caso.currentIndex(), self.caso.currentText()
+            k = nomes.index(atual) if atual in nomes else k   # o mesmo caso, noutra linha; renomeado, a mesma linha
             self.caso.blockSignals(True)
             self.caso.clear()
             self.caso.addItems(nomes)
             self.caso.setCurrentIndex(k if 0 <= k < len(nomes) else min(1, len(nomes) - 1))
             self.caso.blockSignals(False)
-        if not self.casos.hasFocus() or self.casos.rowCount() != len(m.casos):
+        if not self.casos.hasFocus() or not self.casos.mostra(self._linhas_casos()):       # desfazer com o foco na tabela
             self._encher_casos()
         for sec, ws in ((self.sec_pontual, self.f), (self.sec_linear, self.q), (self.sec_area, self.p)):
             f = sec.layout_conteudo.itemAt(0).layout()
@@ -840,12 +862,15 @@ class PaginaCombinacoes(Pagina):
             self.tabela.colunas = cols
             self.tabela.setColumnCount(len(cols))
             self.tabela.setHorizontalHeaderLabels([c[0] for c in cols])
-        if not self.tabela.hasFocus() or self.tabela.rowCount() != len(m.combinacoes):
+        if not self.tabela.hasFocus() or not self.tabela.mostra(self._linhas()):
             self._encher()
 
-    def _encher(self) -> None:
+    def _linhas(self) -> list[list]:
         m = self.j.modelo
-        self.tabela.encher([[c.nome, c.tipo, *(c.fatores.get(k.nome, 0.0) for k in m.casos)] for c in m.combinacoes])
+        return [[c.nome, c.tipo, *(c.fatores.get(k.nome, 0.0) for k in m.casos)] for c in m.combinacoes]
+
+    def _encher(self) -> None:
+        self.tabela.encher(self._linhas())
 
 
 # grandeza do domínio → unidade da tela: (grandeza de `unidades`, sufixo por metro)

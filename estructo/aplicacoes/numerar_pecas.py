@@ -46,7 +46,7 @@ def _ids(edificio, onde) -> tuple[str, ...]:
 def _todas(f: fb.Fabricacao, x: nu.Linha, ids: tuple[str, ...]) -> tuple[str, ...]:
     """Do conjunto soldado, também as peças soldadas na principal."""
     grupos = f.conjuntos.get(x.marca, ()) if x.classe == mf.PECA else ()
-    return tuple(dict.fromkeys([*ids, *(i for g in grupos for i in g)]))
+    return tuple(i for i in dict.fromkeys([*ids, *(i for g in grupos for i in g)]) if not i.startswith("tipica:"))      # as da ligação típica não estão no modelo
 
 
 def _descricao(ficha: dict) -> str:

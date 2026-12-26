@@ -137,6 +137,17 @@ def test_as_tipicas_saem_iguais_a_cada_vez(g):
     assert a.o.f.edificio.ligacoes_metalicas == b.o.f.edificio.ligacoes_metalicas
 
 
+def test_numerar_com_ligacao_tipica_fica_em_dia(g):
+    """As peças da típica não estão no modelo: a marca delas se guarda, e a lista não as leva ao desenho (AS.2)."""
+    from estructo.aplicacoes import numerar_pecas as np_
+    from estructo.modelo import comandos as cm
+    inclinar(g, g.v2, 1.2)
+    g.h.executar(np_.numerar(g.e))
+    with pytest.raises(cm.ComandoRecusado, match="em dia"):
+        np_.numerar(g.e)
+    assert not any(i.startswith("tipica:") for x in np_.linhas(g.e) for i in x.ids)
+
+
 def test_inclinar_a_viga_nao_muda_a_conta_dos_parafusos(g):
     """Seis por chapa de topo, com os do P5 comuns às duas pontas, na horizontal e na inclinada."""
     g.mez.vigas.remove(g.v3)

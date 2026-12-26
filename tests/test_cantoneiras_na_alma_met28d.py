@@ -127,6 +127,25 @@ def test_solta_tem_marca_propria_e_entra_na_lista(g):
     assert len(furos) == 6 and Counter(f.eixo for f in furos) in (Counter(u=3, v=3),)
 
 
+def test_numerar_guarda_a_marca_da_soldada(g):
+    """AS.2: as quatro cantoneiras, soldadas na viga, são iguais; o prefixo é o do critério."""
+    from estructo.aplicacoes import numerar_pecas as np_
+    from estructo.modelo import Criterio
+    from estructo.modelo import comandos as cm
+    fazer(g, CL, g.v1, g.p1, na_viga=SOL)
+    fazer(g, CL, g.v1, g.p3, na_viga=SOL)
+    [antes] = [x for x in np_.linhas(g.e) if x.funcao == fb.CANTONEIRA]
+    assert (antes.marca, antes.quantidade, len(antes.ids)) == ("CL1", 4, 4)
+    g.h.executar(np_.numerar(g.e))
+    with pytest.raises(cm.ComandoRecusado, match="em dia"):
+        np_.numerar(g.e)
+    criterios = [Criterio("metalicas_prefixo_cantoneira", "LL")]
+    [m] = [x for x in np_.linhas(g.e, criterios) if x.funcao == fb.CANTONEIRA]
+    assert m.marca == "CL1"                                # a guardada não muda com o prefixo
+    f = fb.fabricacao(g.e, criterios, do_zero=True)
+    assert {q.marca for p in f.do_modelo.pecas for q in p.partes if q.nome == L} == {"LL1"}
+
+
 def test_soldada_na_viga_que_passa_nao_junta_os_dois_trechos(g):
     """No P2 a V1 se corta em duas, cada uma com as suas duas cantoneiras: duas vigas de 6 m, nunca uma peça de 12 m com um vão no meio."""
     fazer(g, CL, g.v1, g.p2, na_viga=SOL)

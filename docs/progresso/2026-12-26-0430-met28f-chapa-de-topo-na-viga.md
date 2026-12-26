@@ -8,3 +8,5 @@
 - Revisão independente: corrigidos o filete por fora da mesa sem lugar na chapa, o momento no caso de exemplo e a chapa com uma fila só.
 - Testes com conta à mão em `tests/test_chapa_de_topo_na_viga_met28f.py`; capturas por `tools/bench/capturar_met28f.py`.
 - Pendências: comparar um caso com o CYPE Connect; levar o raio do canto do recorte ao 3D, com o #2469; filas não alinhadas para vigas de alturas muito diferentes nos dois lados.
+- Junção de 26/12 com a versão nova da TK.5f (#2475), a pilha dos joelhos (#2563) e a main: a cantoneira de ligação ganha a marca fixa da AS.2, com o prefixo num
+  critério próprio (`metalicas_prefixo_cantoneira`, CL), e a barra que as ligações cortam vai e volta do Tekla com a posição da MET.32.

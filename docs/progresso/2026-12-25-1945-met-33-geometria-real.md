@@ -15,3 +15,9 @@ Pedido do Eng. Rodrigo: «Sempre represente os perfis com geometria real incluin
   do U com espessura constante e as pontas das abas retas (MET.33b); raios do fabricante (D-3450).
 
 VALIDADO por Eng. Rodrigo em 25/12/2026: desenho aprovado.
+
+## Junção com o MET.30c e o MET.14 (26/12)
+
+O ramo recebeu o #2422 e o #2407. Com o recuo da viga pelo raio real, a espessura da chapa da segunda ponta saía da subtração como
+15,999999999999998 mm e a chapa igual ganhava outra marca (TP2), o que abria um corte a mais no conjunto. `fabricacao._redondo` agora
+arredonda também a espessura; os testes dos cortes não mudaram.

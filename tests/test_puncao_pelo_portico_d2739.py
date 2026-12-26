@@ -246,3 +246,22 @@ def test_linha_a_dois_centimetros_do_bordo_atravessa_o_pilar(resolvido):
     elos = {round(a.y, 4) for b in snap.barras if b.tipo == "elo_rigido" for a, c in ((nos[b.no_i], nos[b.no_j]), (nos[b.no_j], nos[b.no_i]))
             if abs(a.x - 11.9) < 1e-6 and a.y < 1.0 and math.dist((c.x, c.y), (12.0, 0.25)) < 1e-6}
     assert elos == {0.0219, 0.4781}
+
+
+def _barras_junto_do_bordo(folga: float, poligono: float) -> tuple[int, list]:
+    """Laje lisa de 6 × 5 m, malha de 35 cm, pilar 40 × 40 com a face inferior a `folga` do bordo: (barras, nós com apoio próprio no bordo)."""
+    from estructo.analitico import grelha
+    from tools.bench import sortear_pilar_e_viga_na_grelha as sorteio
+    from unittest import mock
+    lidos = []
+    with mock.patch.object(grelha, "gerar", side_effect=lambda *a, _g=grelha.gerar: lidos.append(_g(*a)) or lidos[-1]):
+        sorteio.resolver_lisa({"pilares": [(1.0, 0.20 + folga, "Retangular", 0.40, 0.40), (5.0, 1.0, "Retangular", 0.40, 0.40),
+                                           (5.0, 4.0, "Retangular", 0.40, 0.40), (1.0, 4.0, "Retangular", 0.40, 0.40)]}, poligono)
+    nos = {n.id: n for n in lidos[0].nos}
+    return len(lidos[0].barras), [v for v in lidos[0].vinculos if nos[v.no].y < 1e-6]
+
+
+def test_barra_de_poucos_milimetros_ate_o_bordo_nao_fica_solta():
+    """Revisão da D-4083: a 3 mm do bordo a linha não atravessa o pilar; a barra sai em vez de ganhar apoio próprio no bordo."""
+    assert not _barras_junto_do_bordo(0.003, 1.0)[1]
+    assert not _barras_junto_do_bordo(0.02, 1.0)[1]

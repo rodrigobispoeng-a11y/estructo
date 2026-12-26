@@ -57,10 +57,10 @@ def test_lado_inclinado_a_mao():
 
 def test_condutor_e_bocal():
     assert ap.capacidade_do_condutor(0.10) / 60 == pytest.approx(10.7, abs=0.05)
-    # vertedor: 100·30^1,5/7500 = 2,191 L/s; orifício: 100²·130^0,5/15000 = 7,601 L/s; os dois se encontram em d/2: 4,714 L/s
-    assert ap.capacidade_do_bocal(0.10, 0.03) / 60 == pytest.approx(2.191, abs=0.001)
-    assert ap.capacidade_do_bocal(0.10, 0.13) / 60 == pytest.approx(7.601, abs=0.001)
-    assert ap.capacidade_do_bocal(0.10, 0.05) == pytest.approx(ap.capacidade_do_bocal(0.10, 0.050001), rel=1e-3)
+    # a água sobre o bocal é 0,47 da altura de projeto. Vertedor: 100·30^1,5/7500 = 2,191 L/s; orifício: 100²·130^0,5/15000 = 7,601 L/s; os dois se encontram em d/2: 4,714 L/s
+    assert ap.capacidade_do_bocal(0.10, 0.03 / 0.47) / 60 == pytest.approx(2.191, abs=0.001)
+    assert ap.capacidade_do_bocal(0.10, 0.13 / 0.47) / 60 == pytest.approx(7.601, abs=0.001)
+    assert ap.capacidade_do_bocal(0.10, 0.05 / 0.47) == pytest.approx(ap.capacidade_do_bocal(0.10, 0.050001 / 0.47), rel=1e-3)
 
 
 def test_vazao_do_galpao_a_mao():
@@ -147,7 +147,7 @@ def test_barra_do_suporte_a_mao():
     7850·0,00065·0,585·0,00981 = 0,4043 kN/m. A barra de 2" × 1/2" até a calha: 77·0,0508·0,0127·0,4655/2 = 0,0116 kN.
     M = 1,5·0,4655·(0,4043 + 0,0116) = 0,290 kN·m. 2" × 1/2": Z = 50,8·12,7²/4 = 2048 mm³, M_Rd = 2048·250/1,1 = 0,466 kN·m. 2" × 3/8": 0,262, não serve."""
     v = {**cj.padroes(cj.COBRIR), "calha": cj.RETANGULAR}
-    beiral = calhas.Beiral((0.0, 0.0, 6.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.1, 0.1, 0.0375, 0.3603, True, [(0.0, 15.0)], 6.0, 0.6, [0.0, 15.0], 0.0, barra=(BARRA, 0.0508, 0.0127))
+    beiral = calhas.Beiral((0.0, 0.0, 6.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.1, 0.1, 0.0375, 0.1, 0.3603, 0.0, [(0.0, 15.0)], 6.0, 0.6, [0.0, 15.0], 0.0, barra=(BARRA, 0.0508, 0.0127))
     assert beiral.dentro == pytest.approx(0.378, abs=1e-4)
     c = calhas.Calha(v, beiral)
     assert c.peso_cheia == pytest.approx(0.4043, abs=2e-4) and c.momento == pytest.approx(0.2904, abs=3e-4) and c.resistente == pytest.approx(0.4655, abs=3e-4)
@@ -157,6 +157,58 @@ def test_barra_do_suporte_a_mao():
     calhas.escolher_barra({**v, "suporte": '2" × 3/8"'}, beiral)
     fraca = calhas.Calha(v, beiral)
     assert fraca.resistente == pytest.approx(0.2618, abs=3e-4) and any("Suporte da calha fraco" in a for a in fraca.avisos())
+
+
+@pytest.mark.parametrize(("caso", "alma"), [("aberta para a cumeeira", 37.5), ("mesmo lado", 37.5 - 75 + 2.65), ("uma água", 37.5 - 75 + 2.65), ("W", 2.15)])
+def test_suporte_na_alma_da_terca_de_qualquer_lado(caso, alma):
+    """Ue 200 × 75 × 25 × 2,65: aberta para fora, o suporte entra no perfil e encosta na face de dentro da alma, a 37,5 − 2,65 mm do eixo, do outro lado. No
+    W 200 × 15,0, a alma tem 4,3 mm. O sólido da terça confere: 0,5 mm antes da face há aço e 0,5 mm depois não há."""
+    from shapely.geometry import Point, Polygon
+
+    from estructo.geometria import solidos_metalicos as sm
+    from estructo.modelo.perfis_metalicos import catalogo, contorno
+    from tests.test_macros_metalicas_met20d import _galpao, _superiores, _tesoura
+    _p, e = _galpao()
+    t = _tesoura(e, **({"contorno": cj.UMA_AGUA} if caso == "uma água" else {}))
+    v = {"mesmo lado": {"aberta": cj.MESMO_LADO}, "W": {"perfil": "W 200 × 15,0"}}.get(caso, {})
+    tercas = _por(e, cj.TERCAS, base=_superiores(t), **v)
+    telha = _por(e, cj.COBRIR, base=list(tercas.barras.values())[:1], calha=cj.RETANGULAR)
+    achadas = []
+    for f in fc.paginar(e, telha).faces:
+        b = f.calha.beiral
+        achadas.append(round(1000 * b.alma, 2))
+        assert 1000 * b.meia_altura == pytest.approx(100.0, abs=0.1) and f.calha.momento <= f.calha.resistente
+        ao_longo = np.array(b.fora) - np.array([0, 0, b.tangente])
+        ao_longo /= np.linalg.norm(ao_longo)
+        terca = min((x for x in e.barras_metalicas if x.funcao == "Terça"), key=lambda x: np.linalg.norm(np.cross(np.subtract(x.inicio, b.origem), b.t)))
+        s = sm.da_barra(e, terca)[0]
+        secao = np.subtract(s.vertices[:len(contorno(catalogo()[terca.perfil]))], b.origem) @ np.array([ao_longo, np.cross(ao_longo, b.t)]).T
+        aco = Polygon(secao)
+        assert aco.contains(Point(b.alma - 5e-4, 0.0)) and not aco.contains(Point(b.alma + 5e-4, 0.0))
+    assert round(alma, 2) in achadas
+
+
+@pytest.mark.parametrize("v", [{"suportes": 0.2}, {"suportes": 0.25}, {"suportes": 0.5, "calha_b": 0.5, "condutor_d": 0.4}, {"condutor_cada": 5.0}])
+def test_suportes_sem_repetir_nem_cair_no_bocal(v):
+    """O número é o da divisão igual, mais no máximo um por condutor. O vão só passa do pedido em volta do bocal, quando ele mesmo é maior."""
+    _p, _e, _t, pag = _com_calha(**v)
+    c = pag.faces[0].calha
+    (t0, t1), = c.beiral.faixas
+    ts, cada = c.posicoes_dos_suportes(t0, t1), v.get("suportes", 1.0)
+    longe = c.v["condutor_d"] / 2 + c.barra[1] / 2 + 0.05
+    vaos = [b - a for a, b in zip(ts, ts[1:])]
+    n = math.ceil((t1 - t0) / cada - 1e-6)
+    assert len(ts) <= n + len(c.condutores[0]) and min(vaos) > c.barra[1] and max(vaos) <= max(cada, 2 * longe) + 1e-6
+    assert min(abs(t - b) for t in ts for b in c.condutores[0]) >= longe - 1e-9
+
+
+def test_condutor_para_no_terreo_e_nao_na_fundacao():
+    from estructo.modelo import Pavimento
+    _p, e, telha, _pag = _com_calha()
+    e.pavimentos[0].cota = -1.5
+    e.pavimentos.insert(1, Pavimento("Térreo", 0.0, 1.5, "Térreo"))
+    for x in _pecas(fc.paginar(e, telha), ar.CONDUTOR):
+        assert min(p[2] for aba in x.abas for p in aba) == pytest.approx(0.10)
 
 
 def test_massas_na_lista():

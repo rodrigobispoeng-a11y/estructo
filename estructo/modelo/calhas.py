@@ -21,6 +21,7 @@ SOB_A_TELHA, TRANSBORDA = 0.02, 0.02                         # m: o lado da pare
 ABERTURA = 0.5               # do lado inclinado: 1 para fora em 2 de altura
 BORDA = 0.015                # m, a dobra no alto do lado de fora
 ABA_DO_SUPORTE = 0.06        # m, encostada na alma da terça
+DA_MESA = 0.01               # m, folga do suporte até a mesa da terça
 PINGO = (0.04, 0.045)        # m: quanto a pingadeira passa da calha para dentro e desce
 DO_BOCAL = 0.05              # m, do condutor ao suporte
 DO_PISO = 0.10               # m, onde o condutor acaba
@@ -36,9 +37,10 @@ class Beiral:
     fora: tuple
     tangente: float
     afastamento: float                        # m, do eixo à telha, na perpendicular a ela
-    meia_mesa: float                          # m, meia largura da terça
+    alma: float                               # m, do eixo à face da alma em que o suporte encosta, ao longo da telha; negativa na terça aberta para fora
+    meia_altura: float                        # m, da terça
     parede: float                             # x da face de fora do que há embaixo: parede, pilar ou a própria terça
-    tem_parede: bool
+    topo: float | None                        # z do alto da parede; None sem ela
     faixas: list                              # [(t0, t1)] da telha
     projecao: float                           # m, a água em planta, sem o que passa da terça do beiral
     subida: float
@@ -68,11 +70,17 @@ def peso_cheia(s: ap.Secao, desenvolvimento: float) -> float:
     return 10.0 * (s.b + s.abertura * s.altura / 2) * s.altura + 7850 * ESPESSURA * desenvolvimento * 9.81e-3
 
 
+def _longe(v: dict, barra: tuple) -> float:
+    """m, do eixo do condutor ao do suporte."""
+    return v["condutor_d"] / 2 + barra[1] / 2 + DO_BOCAL
+
+
 def no_suporte(v: dict, beiral: Beiral, peso: float, barra: tuple) -> float:
     """kN·m de cálculo: a barra chata em balanço da alma da terça ao meio da calha cheia. A parede não conta como apoio."""
     s = secao(v)
-    braco = beiral.dentro - beiral.meia_mesa + s.b / 2 + s.abertura * s.altura / 2
-    return GAMA_F * braco * (peso * v["suportes"] + 77.0 * barra[1] * barra[2] * braco / 2)
+    braco = beiral.dentro - beiral.alma * math.hypot(1.0, beiral.tangente) + s.b / 2 + s.abertura * s.altura / 2
+    faixa = max(v["suportes"], 2 * _longe(v, barra) + v["suportes"] / 2)         # o que um suporte ao lado do condutor da ponta pode receber
+    return GAMA_F * braco * (peso * faixa + 77.0 * barra[1] * barra[2] * braco / 2)
 
 
 def resistente(barra: tuple) -> float:
@@ -147,8 +155,11 @@ class Calha:
         z = self.perfil[0][1]
         if self.momento > self.resistente:
             saida.append(f"Suporte da calha fraco: com a calha cheia, {num(self.momento, 2)} kN·m contra {num(self.resistente, 2)}. Aproxime os suportes ou use uma barra maior.")
-        if self.beiral.tem_parede and z - FOLGA - self.barra[2] / 2 < FOLGA:
-            saida.append("A terça do beiral é baixa para o suporte da calha passar por cima da parede.")
+        z -= FOLGA                                           # o braço do suporte
+        if z + self.barra[2] / 2 > self.beiral.meia_altura - DA_MESA or z - ABA_DO_SUPORTE < DA_MESA - self.beiral.meia_altura:
+            saida.append("O suporte da calha não cabe na alma da terça do beiral. Use uma terça mais alta.")
+        elif self.beiral.topo is not None and z - self.barra[2] / 2 < self.beiral.topo + FOLGA_DO_SUPORTE:
+            saida.append("A parede sobe até o suporte da calha. Baixe a telha dela ou use uma terça mais alta no beiral.")
         saida.append(f"A calha cheia pesa {num(self.peso_cheia, 2)} kN/m, fora do eixo da terça do beiral. Esse peso e a torção não estão na conta dela.")
         return saida
 
@@ -181,19 +192,18 @@ class Calha:
         return saida
 
     def posicoes_dos_suportes(self, t0: float, t1: float) -> list[float]:
-        """Divididos por igual; o que cairia no bocal de um condutor vai para o lado dele, sem nenhum vão passar do pedido."""
-        cada, longe = self.v["suportes"], self.v["condutor_d"] / 2 + self.barra[1] / 2 + DO_BOCAL
-        bocais = [t for ts in self.condutores for t in ts]
-
-        def ao_lado(t: float) -> float:
-            perto = min(bocais, key=lambda b: abs(b - t))
-            return t if abs(t - perto) >= longe - 1e-9 else perto + math.copysign(longe, t - perto)
+        """Divididos por igual, fora dos bocais. Junto de um condutor, um de cada lado quando o vão passaria do pedido."""
+        cada, longe = self.v["suportes"], _longe(self.v, self.barra)
         n = max(1, math.ceil((t1 - t0) / cada - 1e-6))
-        while True:
-            ts = [ao_lado(t0 + (i + 0.5) * (t1 - t0) / n) for i in range(n)]
-            if all(b - a <= cada + 1e-6 for a, b in zip(ts, ts[1:])) or n * cada > 3 * (t1 - t0):
-                return ts
-            n += 1
+        bocais = [t for ts in self.condutores for t in ts if t0 <= t <= t1]
+        ts = [t for i in range(n) if all(abs((t := t0 + (i + 0.5) * (t1 - t0) / n) - b) >= longe - 1e-9 for b in bocais)]
+        for b in bocais:
+            antes, depois = max((t for t in ts if t < b), default=t0 - cada / 2), min((t for t in ts if t > b), default=t1 + cada / 2)
+            lados = [t for t in (b - longe, b + longe) if antes + self.barra[1] < t < depois - self.barra[1] and t0 < t < t1]
+            if depois - antes > cada + 1e-6:
+                um_so = [t for t in lados if t - antes <= cada + 1e-6 and depois - t <= cada + 1e-6]
+                ts += um_so[:1] or lados
+        return sorted(ts)
 
     def caminho_do_suporte(self) -> list[tuple[float, float]]:
         """Da alma da terça, por cima da parede, e por baixo da calha até o lado de fora."""
@@ -203,7 +213,7 @@ class Calha:
         sen, z = b.tangente * cos, z0 - FOLGA
 
         def na_alma(z: float) -> tuple[float, float]:        # a face de fora da terça, que acompanha a telha
-            return (b.meia_mesa + self.barra[2] / 2 + z * sen) / cos, z
+            return (b.alma + self.barra[2] / 2 + z * sen) / cos, z
         return [na_alma(z - ABA_DO_SUPORTE), na_alma(z), (x0 - e, z), (x0 - e, fundo - e), (x1 + e, fundo - e), (x2 + e, z2 - 0.01)]
 
     def pecas(self, face: int, pavimento_id: str) -> list:

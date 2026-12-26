@@ -12,6 +12,7 @@ DECLIVIDADE_MINIMA = 0.005                    # 5.5.2
 DIAMETRO_MINIMO = 0.070                       # 5.6.3
 CHUVA_SEM_DADOS, AREA_SEM_DADOS = 150.0, 100.0               # 5.1.4: mm/h até esta projeção horizontal, em m²
 BORDA_LIVRE = 0.02                            # m: manual «Desenho de Estruturas Metálicas» (SENAI, 1979), módulo 8
+CARGA_NO_BOCAL = 0.47                         # EN 12056-3, F_h da calha retangular: a água sobre o bocal, da altura de projeto dela
 ENCHIMENTO, RUGOSIDADE_DO_TUBO = 0.33, 0.25   # EN 12056-3, 6.1 e Anexo: seção cheia até 1/3; mm
 
 
@@ -48,8 +49,8 @@ class Secao:
 
 
 def capacidade_do_bocal(d: float, agua: float) -> float:
-    """Saída circular sem grelha no fundo plano da calha, com `agua` m por cima (EN 12056-3, Tabela 7, k_o = 1): vertedor até d/2, orifício acima."""
-    d, h = 1000 * d, 1000 * agua
+    """Saída circular sem grelha no fundo plano da calha, para a calha com `agua` m de altura de projeto (EN 12056-3, Tabela 7, k_o = 1): vertedor até d/2, orifício acima."""
+    d, h = 1000 * d, 1000 * agua * CARGA_NO_BOCAL
     return 60 * (d * h ** 1.5 / 7500 if h <= d / 2 else d ** 2 * h ** 0.5 / 15000)
 
 

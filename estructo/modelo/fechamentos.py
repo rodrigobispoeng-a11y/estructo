@@ -348,6 +348,31 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     return faces
 
 
+def _piso(edificio) -> float:
+    """A cota do térreo; sem ele, a mais baixa."""
+    terreos = [p.cota for p in edificio.pavimentos if p.tipo == "Térreo" or p.nome.casefold().replace("é", "e").endswith("terreo")]
+    return min(terreos or [p.cota for p in edificio.pavimentos] or [0.0])
+
+
+def _alma(origem, fora, normal, tercas) -> tuple[float, float]:
+    """(da linha à face da alma da terça do beiral que olha para fora, meia altura dela), em m, no plano da telha: no U aberto para fora, é a face de dentro."""
+    from estructo.modelo.perfis_metalicos import catalogo, contorno
+    ao_longo = _unitario([f - _escalar(fora, normal) * n for f, n in zip(fora, normal)])
+    faces, meia = [0.0], 0.0
+    for b in tercas:
+        a, fim = bm.eixo_montado(b)
+        x, largura, _altura = bm.eixos_locais(a, fim, b.angulo)
+        ate = [p - q for p, q in zip(origem, a)]
+        do_eixo = [p - _escalar(ate, x) * q for p, q in zip(ate, x)]
+        if b.perfil not in catalogo() or math.hypot(*do_eixo) > PERTO:
+            continue
+        p = catalogo()[b.perfil]
+        secao, sentido = contorno(p), math.copysign(1.0, _escalar(largura, ao_longo))
+        cortes = [q[0] + (r[0] - q[0]) * (1e-6 - q[1]) / (r[1] - q[1]) for q, r in zip(secao, [*secao[1:], secao[0]]) if (q[1] > 1e-6) != (r[1] > 1e-6)]
+        faces, meia = [max(sentido * u for u in cortes) - _escalar(do_eixo, ao_longo)], p.h / 2000
+    return faces[0], meia
+
+
 def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> calhas.Beiral:
     """AS.9m: a linha da terça do beiral e o que há embaixo dela, para a calha."""
     fora = _unitario((-trecho[0], -trecho[1], 0.0))
@@ -355,7 +380,7 @@ def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> cal
 
     def longe(p) -> float:
         return _escalar([x - y for x, y in zip(p, origem)], fora)
-    parede = 0.0
+    parede, topo = 0.0, None
     for c in edificio.conjuntos_metalicos:                   # as telhas das paredes que correm ao longo do beiral, por fora
         if c.tipo != cj.REVESTIR:
             continue
@@ -365,16 +390,19 @@ def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> cal
         except ConjuntoInvalido:
             continue
         alto = pr.do_painel(dela)[0].alto(pr.do_painel(dela)[1])
-        parede = max([parede, *(x + alto for f in faces if _escalar(f.normais[0], fora) > 0.99 and abs(x := longe(f.pontos[0])) <= DO_BEIRAL)])
-    tem_parede, pilares = parede > 0.0, []
+        for f in faces:
+            if _escalar(f.normais[0], fora) > 0.99 and abs(x := longe(f.pontos[0])) <= DO_BEIRAL:
+                z = float(f.no_espaco(f.regiao.bounds[0], f.regiao.bounds[3], 0.0)[2]) - origem[2]
+                parede, topo = max(parede, x + alto), z if topo is None else max(topo, z)
+    pilares = []
     for p in el.pilares_do(edificio):
         x = [longe((*q, 0.0)) for q in p.cantos]
         if min(abs(k) for k in (*x, longe((*p.eixo, 0.0)))) <= DO_BEIRAL:
             pilares.append(_escalar((*p.eixo, 0.0), u))
             parede = max([parede, *(k for k in x if k <= DO_BEIRAL)])
     parede = max(parede, meia * abs(normal[2]) + linha[3] * math.hypot(*normal[:2]) + 2 * calhas.MAIOR_ESPESSURA)
-    beiral = calhas.Beiral(origem, u, fora, abs(trecho[2]) / math.hypot(*trecho[:2]), linha[3], meia, parede, tem_parede, [],
-                         math.dist(caminho[0][:2], caminho[-1][:2]), abs(caminho[-1][2] - caminho[0][2]), pilares, min((i.cota for i in edificio.instancias()), default=0.0))
+    beiral = calhas.Beiral(origem, u, fora, abs(trecho[2]) / math.hypot(*trecho[:2]), linha[3], *_alma(origem, fora, normal, tercas), parede, topo, [],
+                         math.dist(caminho[0][:2], caminho[-1][:2]), abs(caminho[-1][2] - caminho[0][2]), pilares, _piso(edificio))
     calhas.escolher_barra(v, beiral)
     return beiral
 

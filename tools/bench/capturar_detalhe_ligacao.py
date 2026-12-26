@@ -77,7 +77,7 @@ def variavel(qual: str) -> lt.Parametros:
 
 
 def parametros(tipo: str) -> lt.Parametros:
-    if tipo.endswith("_soldadas"):                          # MET.28e: cantoneiras soldadas nas duas abas
+    if tipo.endswith("_soldadas") and tipo not in MESAS:                      # MET.28e: cantoneiras soldadas nas duas abas
         p = parametros(tipo[:-9])
         for q in filter(None, (p, p.outra)):
             q.solda_na_viga = q.solda_no_apoio = True

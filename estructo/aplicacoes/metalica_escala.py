@@ -38,15 +38,15 @@ def _tipicos(ligacoes, bases) -> dict[str, list]:
     return saida
 
 
-def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
-    """{nome do desenho de agora: escala escolhida}."""
+def escolhidas(edificio, ligacoes, bases, fixos: bool = False) -> dict[str, int]:
+    """{nome do desenho de agora: escala escolhida}. `fixos` (AS.2b): os nomes estão guardados, e a escala segue o nome e não o lugar."""
     tipicos, saida = _tipicos(ligacoes, bases), {}
     for d in edificio.documentos:
         dados = d.aplicacao or {}
         if d.tipo != TIPO or not (n := dados.get(ESCOLHIDA)):
             continue
         nome = d.nome
-        if lugar := dados.get(LUGAR):
+        if (lugar := dados.get(LUGAR)) and not (fixos and nome in tipicos):
             if not _TIPICO.fullmatch(nome):                    # a cópia de «Salvar como», com outro nome
                 continue
             perto = min(((math.dist(lugar, p), x) for x, pontos in tipicos.items() for p in pontos), default=(math.inf, ""))

@@ -121,6 +121,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21j Perfil U como aço na ida e na volta do TQS (D-3361)
 - [x] MET.21k Rodada no TQS: sapata e bloco sob pilar em U e origem da carga menor no pórtico (D-3432, D-3433)
 
+- [x] AS.9a Fechamentos: telha de aço e termoacústica na cobertura, telha, painel Wall, placa cimentícia, Glasroc X e painel isotérmico na parede,
+      steel deck e painéis numa área, com chapas cortadas, peso, avisos, 3D, IFC e lista (pedido do Eng. Rodrigo, 26/12/2026; D-3580 a D-3583).
+      Pronto com ok visual
+- [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
+- [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
+- [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
+- [x] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
+
 **G. Pranchas**
 
 - [x] MET.22 Detalhe de fabricação na emissão: locação, plantas de montagem, elevações, bases, ligações, conjuntos com marca, chapas e lista de material
@@ -154,6 +162,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
+- [x] MET.32 Posição dos perfis em relação à linha, como no Tekla: nove lugares, giro, deslocamentos, pontas e encostar noutra peça (pedido do Eng. Rodrigo,
+  25/12/2026; D-3390)
 - [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
 **H. Segunda entrega**

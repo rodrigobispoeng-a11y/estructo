@@ -164,7 +164,7 @@ def test_planta_viga_e_grelha_contam_com_a_barra_pilar():
 def test_sapata_do_montante_de_fechamento():
     """O pé articulado leva à sapata o peso do montante e o que as longarinas trazem, sem momento; e o montante não apoia viga nem laje."""
     p, e, *_ = _com_tercas()
-    f = _por(e, cj.FECHAMENTO, **OITAO)
+    f = _por(e, cj.FECHAMENTO, **OITAO, encosto=cj.NO_EIXO)
     m = next(b for b in e.barras_metalicas if b.id == f.barras["M1"])
     quem = next(q for q in cj.pilares_da_fundacao(e) if q.id == m.id)
     assert quem.nome == m.nome and m.id not in {q.id for q in cj.pilares_da_fundacao(e, True)}
@@ -182,6 +182,18 @@ def test_sapata_do_montante_de_fechamento():
     assert e.pavimentos[0].sapatas[0].pilares == []
     cm.reverter(e, dif)
     assert e.pavimentos[0].sapatas[0].pilares == [m.id]
+
+
+def test_montante_na_face_dos_pilares_leva_a_excentricidade_a_sapata():
+    """D-3585: com a longarina por fora, o montante encosta a face na dos pilares e sai do centro da sapata. À mão: M = N × (0,123 − 0,201 / 2)."""
+    p, e, *_ = _com_tercas()
+    f = _por(e, cj.FECHAMENTO, **OITAO)
+    m = next(b for b in e.barras_metalicas if b.id == f.barras["M1"])
+    fora = math.hypot(*bm.deslocamento(m))
+    assert fora == pytest.approx(0.0225, abs=1e-6)
+    _sapata(e, [m.id], 120.0)
+    r = sp.acoes_do_portico(p, e, pdm.portico_resolvido(p, e)).acoes["CAR1"][m.id]
+    assert r.N > _peso(m) and abs(r.Mx) == pytest.approx(r.N * fora, rel=1e-6) and abs(r.My) < 1e-6
 
 
 # --- as reações dos nós na planta de cargas --------------------------------------------------------------------------

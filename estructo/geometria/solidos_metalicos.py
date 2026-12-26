@@ -118,7 +118,8 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
 
 
 def _entre_ligacoes(barra, x) -> list[Trecho]:
-    a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
+    from estructo.modelo.barras_metalicas import eixo_montado
+    a, b = (np.array(p, float) for p in eixo_montado(barra))              # na posição dela em relação à linha (MET.32)
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
     L = float(np.linalg.norm(b - a))
@@ -154,7 +155,7 @@ def _por_perfil(barra, trechos) -> list[Trecho]:
     pecas = bm.pecas_da_linha(barra)
     almas = [catalogo()[nome].tw / 1000.0 for _i, _j, nome in pecas]
     x, largura, _altura = (np.array(v) for v in bm.eixos_locais(barra.inicio, barra.fim, barra.angulo))
-    origem, reta, saida = np.array(barra.inicio, float), tuple(x.tolist()), []
+    origem, reta, saida = np.array(barra.inicio, float) + np.array(bm.deslocamento(barra)), tuple(x.tolist()), []
     for k, (s0, s1, nome) in enumerate(pecas):
         lado = max(almas[k - 1:k + 2]) * largura if k % 2 else 0.0 * largura
         for t in trechos:

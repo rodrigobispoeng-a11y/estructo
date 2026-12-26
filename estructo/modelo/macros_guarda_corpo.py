@@ -429,7 +429,11 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         y = (-1 if any(_na_mesa(x, v) for x in q.apoios) else 1) * q.lado * (meio_poste + t / 2000)
         pedacos = q.pedacos(s0 + (_no_canto(antes, q) * y if antes else 0.0), s1 - (_no_canto(q, depois) * y if depois else 0.0))
         for k, (a, b, (z, m)) in enumerate(pedacos, 1):
-            baixo, h = SOBRE_O_PISO, v["rodape"] / 1000
+            # no patamar o apoio pode passar do piso: a chapa sobe com ele, ou não há chapa onde o próprio apoio faz de rodapé
+            passa, h = max(0.0, q.apoio((a + b) / 2)[1] - q.piso((a + b) / 2)), v["rodape"] / 1000
+            if passa >= h:
+                continue
+            baixo = passa + SOBRE_O_PISO
             f.chapa(f"{nome}RD{k}", q.ponto(a, y, z + m * a), q.d, Z,
                     [(1000 * x, 1000 * (m * x + o)) for x, o in ((0.0, baixo), (b - a, baixo), (b - a, baixo + h), (0.0, baixo + h))], t, v["aco"])
             for i, s in enumerate(postes, 1):

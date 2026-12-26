@@ -497,7 +497,37 @@ def _solido(pav: str, x, tipo: str, pecas, volume: float):
 
 
 _SEM_FUROS: list = []
-TIPO_CHAPA, TIPO_PARAFUSOS = "Chapa metálica", "Parafusos"
+TIPO_CHAPA, TIPO_PARAFUSOS, TIPO_SOLDA = "Chapa metálica", "Parafusos", "Solda"
+LADOS_DA_SOLDA = 6
+
+
+def solido_da_solda(edificio, chave: str, linhas, perna: float):
+    """MET.25e: os cordões de uma solda como barras finas em volta da linha deles, com o raio da perna (mm); 6 mm sem ela."""
+    from estructo.geometria.solidos import COR_ACO, SolidoMalha
+    from estructo.geometria.solidos_metalicos import _silhueta
+    raio, pecas = (perna or 6.0) / 1000.0, []
+    contorno = [(raio * math.cos(2 * math.pi * k / LADOS_DA_SOLDA), raio * math.sin(2 * math.pi * k / LADOS_DA_SOLDA)) for k in range(LADOS_DA_SOLDA)]
+    for a, b in linhas:
+        a, d = np.array(a, float), np.subtract(b, a)
+        L = float(np.linalg.norm(d))
+        if L < 1e-6:
+            continue
+        d = d / L
+        u = _unitario(np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)))
+        w = np.cross(d, u)
+
+        def ponto(x, y, z, a=a, d=d, u=u, w=w):
+            return tuple((a + x * u + y * w + z * d).tolist())
+        pecas.append((contorno, [], ponto, 0.0, L))
+    if not pecas:
+        return None
+    vertices, triangulos, _arestas = _malha(pecas)
+    zs = [v[2] for v in vertices]
+    alto = max(zs) - 0.05
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    pav = next((p.id for p in ordem if p.cota >= alto), ordem[-1].id if ordem else "")
+    return SolidoMalha(f"{chave}:{pav}:1", chave, TIPO_SOLDA, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices),
+                       triangulos=tuple(triangulos), arestas=(), cor=COR_ACO, volume_exato=0.0, nome="")
 
 
 def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:

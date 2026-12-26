@@ -70,3 +70,27 @@ def test_trecho_solto_na_ponta_livre_ou_de_laje_inteira_continua_erro(com_barra_
         v.b = 0.60
     com_barra_solta(0.25, 3.87, 2.54)
     assert "K3-SEM-APOIO" in {d.codigo for d in _gerar(proj, ed, cob).erros}
+
+
+def test_lasca_nao_poe_barras_em_volta_da_laje(monkeypatch):
+    """D-3897: com a lasca de 1 cm já na grelha, presa à borda x = 4,0, `ligar_pelas_bordas` não corre as barras do contorno (376 na L401 da OBRA-6; nenhuma no
+    FOR0006M.GRE do TQS): sobram as mesmas barras da grelha sem ela. O trecho solto de 0,30 m continua a pedir as bordas."""
+    proj, ed, cob, _laje = _caso()
+    limpa = _gerar(proj, ed, cob)
+    original, chamadas = grelha._Gerador.ligar_pelas_bordas, []
+
+    def ligar(self, comprimento):
+        laje = self.pav.lajes[0]
+        org = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, "malha_x")
+        modelo = next(b for b in self.barras if b.tipo == "grelha_laje")
+        a, b = self.no(4.0 - comprimento, 1.3, org, apoio="teste_a"), self.no(4.0, 1.3, org, apoio="teste_b")
+        self.barra("grelha_laje", a, b, modelo.secao_id, modelo.material_id, [org], 1.0)
+        antes = len(self.barras)
+        original(self)
+        chamadas.append(len(self.barras) - antes)
+    for comprimento in (0.01, 0.30):
+        monkeypatch.setattr(grelha._Gerador, "ligar_pelas_bordas", lambda self, c=comprimento: ligar(self, c))
+        s = _gerar(proj, ed, cob)
+        if comprimento == 0.01:
+            assert len(s.barras) == len(limpa.barras) and s.erros == []
+    assert chamadas[0] == 0 and chamadas[1] > 0

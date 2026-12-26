@@ -73,6 +73,7 @@ class Desenho:
     do_perfil: tuple[float, float]
     vertical: bool
     simples: bool = False                     # só o perfil, de eixo a eixo
+    uma_ponta: bool = False                   # MET.34b: simples, com uma das pontas já cortada pela ligação
     escada: bool = False                      # muitas partes: sem as linhas encobertas nem os cortes
     faces: list = field(default_factory=list)            # as faces de cada corpo já com a normal, para os furos encobertos
 
@@ -104,7 +105,7 @@ def da_peca(o, peca) -> Desenho:
     furos = [(np.array([x.s, x.u, _na_mesa(p, x)]), eixo[x.eixo], x.d, 0) for x in peca.furos] + \
             [(np.array([x.s, x.u, x.v]), eixo[x.eixo], x.d, k) for k, q in enumerate(peca.partes, 1) for x in q.furos]
     return Desenho([mc.corpo_do_perfil(peca), *(mc.corpo_da_parte(q) for q in peca.partes)], ["", *(o.f.marca_da_chapa(q) for q in peca.partes)],
-                   furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo)
+                   furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo, getattr(peca, "uma_ponta", False))
 
 
 def _na_mesa(p, x) -> float:
@@ -635,7 +636,7 @@ def nome_do_perfil(marca: str) -> str:
 
 def so_o_perfil(d: Desenho) -> Desenho:
     """MET.30: o desenho da peça simples, o perfil do conjunto com os furos e os cortes dele, sem o que se solda nele."""
-    return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples)
+    return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples, d.uma_ponta)
 
 
 def peso_do_perfil(peca) -> float:
@@ -705,7 +706,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
         k = folga_marcas * mm
-        texto = "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
+        texto = "DA PONTA CORTADA AO EIXO" if d.uma_ponta else "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
         if total:
             _fila(v, d.acabado, pe0 + s * (k + FILA_MM * mm), pe0, texto)
             _fila(v, d.do_perfil, pe0 + s * k, pe0)
@@ -752,7 +753,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
     if d.simples:
-        notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
+        notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
+                     "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca)):

@@ -10,6 +10,7 @@ from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria import boca_de_lobo as bl
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
@@ -254,6 +255,7 @@ def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
     secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+    volta = [(1000 * u, 1000 * v) for u, v in bl.adensada(pf.contorno(p))] if c.bocas else secao
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
@@ -271,7 +273,7 @@ def _arestas(c: fb.Conjunto):
     pontas = [(c.s0, [r for r in c.recortes if r[0] <= c.s0 + 0.1]), (c.s1, [r for r in c.recortes if r[1] >= c.s1 - 0.1])]
     for s, rec in pontas:
         baixo, alto = max([-p.h / 2, *(r[3] for r in rec if r[2] <= -p.h / 2 + 0.1)]), min([p.h / 2, *(r[2] for r in rec if r[3] >= p.h / 2 - 0.1)])
-        for (u0, v0), (u1, v1) in zip(secao, [*secao[1:], secao[0]]):
+        for (u0, v0), (u1, v1) in zip(volta, [*volta[1:], volta[0]]):
             a, b = min(max(v0, baixo), alto), min(max(v1, baixo), alto)
             if (v0 < baixo and v1 < baixo) or (v0 > alto and v1 > alto) or (a, b) != (v0, v1) and abs(a - b) < 0.1:
                 continue
@@ -283,7 +285,7 @@ def _arestas(c: fb.Conjunto):
         saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
         saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
-    if any(c.pontas):                                        # MET.34: as pontas cortadas fora do esquadro
+    if any(c.pontas) or c.bocas:                             # MET.34: as pontas cortadas fora do esquadro
         def no_corte(q):
             k = 0 if abs(q[0] - c.s0) < 1e-6 else 1 if abs(q[0] - c.s1) < 1e-6 else None
             return q if k is None else (c.s_na_ponta(k, q[1], q[2]), *q[1:])

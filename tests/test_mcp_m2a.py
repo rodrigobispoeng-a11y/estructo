@@ -344,7 +344,7 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "posicionar_perfis", "encostar_perfis",     # idem, em test_posicao_perfis_met32
                          "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
-                         "espelhar_pecas_de_aco",                    # idem, em test_ajuste_de_pecas_met34
+                         "espelhar_pecas_de_aco", "girar_pecas_de_aco",                    # idem, em test_ajuste_de_pecas_met34
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
                          "unir_pecas", "copiar_para_pavimentos",     # IU.TM2: em test_edicao_especial_iu_tm2
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
@@ -373,7 +373,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis",
                               "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
                               "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
-                              "espelhar_pecas_de_aco",
+                              "espelhar_pecas_de_aco", "girar_pecas_de_aco",
                               "dividir_pecas", "unir_pecas", "ajustar_ponta", "cortar_pecas", "copiar_para_pavimentos",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",

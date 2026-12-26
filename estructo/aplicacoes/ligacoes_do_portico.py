@@ -191,10 +191,25 @@ def lugares(edificio) -> list[Lugar]:
             x = _emenda(edificio, i, j)
             if x is not None and not any(k in (i, j) and math.dist(o, x.ponto) < 0.6 for k, o in apoiados):
                 saida.append(x)
+    saida = _sem_a_que_passa(saida, lidas)
     # a ponta que está num pilar não se liga também à viga que passa por ele
     saida = [x for x in saida if not (len(x.pecas) == 2 and x.pontas and todas[x.pecas[1]][0] != ps.PILAR and x.no != lgp.EMENDA and all(
         any(p.peca == q.peca and math.dist(p.o, q.o) < 0.6 and np.dot(p.X, q.X) > 0.9 for q in no_pilar) for p in x.pontas))]
     return sorted(_com_forma(saida), key=lambda x: (round(x.ponto[2], 2), round(x.ponto[1], 2), round(x.ponto[0], 2), x.pecas))
+
+
+def _sem_a_que_passa(dos: list[Lugar], lidas) -> list[Lugar]:
+    """No encontro lido nos dois sentidos, a peça que passa não se liga à que termina nela: fica só o lugar da que tem a ponta mais perto do eixo da outra."""
+    def passa(x: Lugar) -> float:
+        """m, da ponta da peça ao eixo do apoio."""
+        o, (i, j) = np.array(x.ponto), x.pecas
+        ponta = min((p for q in lidas[i] for p, _n in gl._pontas(q)), key=lambda p: math.dist(p, o))  # noqa: SLF001
+        eixos = [(p, n) for q in lidas[j] for p, n in gl._pontas(q)]  # noqa: SLF001
+        return min(float(np.linalg.norm(np.cross(ponta - p, n))) for p, n in eixos)
+
+    por = {x.pecas: x for x in dos if len(x.pecas) == 2 and x.no != lgp.EMENDA}
+    fora = {x.pecas for x in por.values() if (y := por.get(x.pecas[::-1])) is not None and math.dist(x.ponto, y.ponto) < 0.6 and passa(x) > passa(y) + PERTO}
+    return [x for x in dos if x.pecas not in fora]
 
 
 def _segue_na_linha(edificio, lidas, i: str, j: str, nos: list[gp.No]) -> bool:

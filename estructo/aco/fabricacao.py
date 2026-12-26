@@ -100,7 +100,7 @@ class Chapa:
 
 
 def _redondo(c: Chapa) -> Chapa:
-    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1),
+    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1), t=round(c.t, 3),       # o resto da subtração não faz outra chapa
                    furos=tuple(tuple(round(x, 1) + 0.0 for x in f) for f in c.furos))
 
 

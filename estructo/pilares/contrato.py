@@ -58,6 +58,9 @@ class EsforcoPilar:
     # × fator_global: 1 em nós fixos, 0,95·γz até 1,3, 15.7.2) e o γz usado; False = não incluída (padrão)
     segunda_ordem_global: bool = False
     gama_z: float | None = None
+    # D-3510: N da combinação quase permanente na mesma estação (Nsg da 15.8.4, fluência dos lances com λ > 90);
+    # None = não informado (vale a hipótese da D-229, Nd/1,4)
+    n_qp: float | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:

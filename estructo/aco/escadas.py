@@ -118,16 +118,28 @@ def _piores(casos: list[Verificacao]) -> tuple[Verificacao, ...]:
     return tuple(sorted(por.values(), key=lambda v: -v.aproveitamento))
 
 
+def _corrimaos_baixos(minhas: dict) -> dict[str, list[list]]:
+    """{pano: as barras de cada um dos corrimãos mais baixos dele}."""
+    saida: dict[tuple[str, str], list] = {}
+    for k, b in minhas.items():
+        for tubo in ("CI", "CJ"):
+            pano, achou, depois = k.rpartition(tubo)
+            if achou and (not depois or depois[0] == "."):
+                saida.setdefault((pano, tubo), []).append(b)
+    return {pano: [t for (p, _t), t in saida.items() if p == pano] for pano, _tubo in saida}
+
+
 def _balanco_do_corrimao(minhas: dict, pano: str, poste, vizinho) -> float:
     """m do corrimão mais baixo que passa do montante `poste`, o último do lado oposto ao `vizinho`."""
     eixo = np.array(poste.fim[:2]) - np.array(vizinho.fim[:2])
-    eixo, total = eixo / np.linalg.norm(eixo), 0.0
-    for k, b in minhas.items():
-        if k == f"{pano}CI" or k.startswith(f"{pano}CI."):
+    eixo, totais = eixo / np.linalg.norm(eixo), [0.0]
+    for tubos in _corrimaos_baixos(minhas).get(pano, []):
+        totais.append(0.0)
+        for b in tubos:
             a, z = (float((np.array(q[:2]) - poste.fim[:2]) @ eixo) for q in (b.inicio, b.fim))
             if abs(z - a) > 1e-6:
-                total += b.comprimento * max(0.0, max(a, z) - max(0.0, min(a, z))) / abs(z - a)
-    return total
+                totais[-1] += b.comprimento * max(0.0, max(a, z) - max(0.0, min(a, z))) / abs(z - a)
+    return max(totais)
 
 
 def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: float, faltas: dict, portico=None) -> list[tuple]:
@@ -157,6 +169,9 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
             # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
             meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
+            if not vaos and (inteiro := max((sum(t.comprimento for t in tubos) for tubos in _corrimaos_baixos(minhas).get(pano, [])), default=0.0)):
+                meios, no_suporte = [max(v["ponta"], inteiro / 2)] * 2, max(no_suporte, inteiro)
+                faltas.setdefault(("Guarda-corpo", "flexão do corrimão mais baixo, preso num montante só"), []).append(c.nome)
             if vaos and k in (0, len(lista) - 1) and (alem := _balanco_do_corrimao(minhas, pano, b, lista[1 if k == 0 else -2])):
                 # o corrimão mais baixo passa em balanço do último montante: c + c²/(2·vão), com o braço dele
                 junto = vaos[0 if k == 0 else -1]
@@ -183,7 +198,7 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("comprimento que o montante leva", leva, "m"), ba.Passo("altura da força", braco, "m")))))
         bases = []
         for b, leva, braco, x in por_apoio.values():
-            feitas, falta = le.do_montante(edificio, c, v, chave_da[b.id], b, x, gama * h * leva * braco, gama * h * leva, leva, pecas, aco_do_perfil, gama, no_suporte)
+            feitas, falta = le.do_montante(edificio, c, v, chave_da[b.id], b, x, gama * h * leva * braco, gama * h * max(leva, no_suporte), leva, pecas, aco_do_perfil, gama, no_suporte)
             bases += _conferidas(feitas, "Força horizontal")
             for texto in falta:
                 faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
@@ -244,7 +259,13 @@ def _corrimao_da_escada(edificio, c, s, barras, gama: float) -> tuple[float, flo
             continue
         q = gama * cj.conferir(cj.GUARDA_CORPO, g.parametros)["horizontal"]
         braco = max((barras[i].fim[2] - barras[i].inicio[2] for k, i in g.barras.items() if e_montante(k) and i in barras), default=0.0)
-        pior = max(pior, (q * comp / 4, q * braco / entre * comp / 2))
+        v = cj.conferir(cj.GUARDA_CORPO, g.parametros)
+        tubos = [t for dois in _corrimaos_baixos({k: barras[i] for k, i in g.barras.items() if i in barras}).values() for t in dois]
+        # o mais baixo passa das pontas da escada: a sobra inteira vai para o par de longarinas de uma ponta só, a favor da segurança
+        for total, z in ((comp, braco), (max((sum(b.comprimento for b in t) for t in tubos), default=0.0), braco - v["altura"] + v["altura_baixo"])):
+            if total > 0.0:
+                meio = comp / 2 + max(0.0, total - comp)
+                pior = (max(pior[0], q * meio / 2), max(pior[1], q * z / entre * meio))
     return pior
 
 

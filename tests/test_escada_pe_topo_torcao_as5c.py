@@ -218,8 +218,11 @@ def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():
     _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     v, r = _resolver(p, e)
     s = resolver(c, cj.conferir(c.tipo, c.parametros), e)
-    # 1,5 kN/m na inclinação: um quarto do total em cada ponta de cada longarina, em 4 chumbadores
-    lado = 1.5 * math.dist(*s.nos) / 4 / 4
+    # 1,5 kN/m na inclinação: um quarto do total em cada ponta de cada longarina, em 4 chumbadores; e a sobra do corrimão além
+    # da escada, 30 cm no pé e 30 no topo, toda numa ponta
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    sobra = dela.comprimento + 0.60 - math.dist(*s.nos)
+    lado = 1.5 * (math.dist(*s.nos) / 2 + sobra) / 2 / 4
     assert antes < 0.2 and corte(r) == pytest.approx(math.hypot(lado, _horizontal(v, c) / 4), rel=0.05)
 
 

@@ -24,7 +24,8 @@ MESMA_RETA = math.cos(math.radians(1.0))
 BALAUSTRE = (0.025, 6.35)                # m e mm: a barra chata em pé
 SOBRE_O_PISO = 0.010                     # m, do piso ao rodapé
 LONGE_DA_PONTA = 0.09                    # m, do fim do aço ao montante, para a placa caber
-LONGE_DO_JOELHO = 0.12                   # m
+LONGE_DO_JOELHO = 0.12                   # m, do montante à dobra do apoio
+LONGE_DA_DOBRA = 0.06                    # m, do montante à dobra dos tubos: mais perto, o pedaço de tubo até ela não chega a existir
 LIVRE_DO_CORRIMAO = 0.040                # m, do montante ao corrimão mais baixo (NBR 9050, 6.9)
 FORA_DA_MESA = 0.005                     # m, o que o montante pode sobrar para fora da mesa do apoio
 ALEM_DO_POSTE = 0.05                     # m, em planta
@@ -208,18 +209,19 @@ class _Pano:
         vao = self.L - ponta - fim
         if vao < 0.10:
             return [self.L / 2]
-        joelhos = [junta for a, b, junta in zip(self.apoios, self.apoios[1:], self.s[1:]) if abs(self._reta(a, 0.0)[1] - self._reta(b, 0.0)[1]) > 1e-6]
+        joelhos = [(q, LONGE_DA_DOBRA) for q, a, b in zip(self.quebras[1:], self.retas, self.retas[1:]) if abs(a[1] - b[1]) > 1e-6]
+        joelhos += [(junta, LONGE_DO_JOELHO) for a, b, junta in zip(self.apoios, self.apoios[1:], self.s[1:]) if abs(self._reta(a, 0.0)[1] - self._reta(b, 0.0)[1]) > 1e-6]
 
         # onde o apoio muda de inclinação o montante e a placa não assentam: ele vai para o lado mais próximo
         def serve(s):
-            return ponta - 1e-6 <= s <= self.L - fim + 1e-6 and all(abs(s - j) >= LONGE_DO_JOELHO - 1e-6 for j in joelhos)
+            return ponta - 1e-6 <= s <= self.L - fim + 1e-6 and all(abs(s - j) >= longe - 1e-6 for j, longe in joelhos)
         # o vão que conta é o do corrimão, que na escada é inclinado; se afastar do joelho alargar um vão além do pedido, entra mais um montante
         limite = max(v["vao_escada" if self.apoios[0].lado else "vao_poste"], 2 * LONGE_DO_JOELHO * max(math.hypot(1.0, m) for _z, m in self.retas))
         n = cj._partes(vao, limite)  # noqa: SLF001
         while True:
             saida = []
             for s in (ponta + vao * k / n for k in range(n + 1)):
-                outros = [q for j in joelhos for q in (j - LONGE_DO_JOELHO, j + LONGE_DO_JOELHO) if serve(q)]
+                outros = [q for j, longe in joelhos for q in (j - longe, j + longe) if serve(q)]
                 saida.append(s if serve(s) or not outros else min(outros, key=lambda q: abs(q - s)))
             saida = sorted(set(saida))
             if n >= 1000 or all(self.na_inclinacao(a, b) <= limite + 1e-6 for a, b in zip(saida, saida[1:])):
@@ -347,6 +349,8 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     def tubo_em(chaves, s):
         return next((ch for ch in chaves if s <= feitos[ch][1] + 1e-6), chaves[-1])
     de_cima = corrida("CM", s0, s1, eixo_do_topo, "corrimao", 0.0, 0.0)
+    if not de_cima:
+        raise ConjuntoInvalido("um trecho é curto demais para o guarda-corpo")
     do_apoio: dict[str, list[str]] = {}
     for k, s in enumerate(postes, 1):
         x, z_apoio, m_apoio = q.apoio(s)
@@ -431,28 +435,25 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
 
 
 def _alem_da_escada(q: _Pano, de: float, ate: float, alem: float, antes: bool, depois: bool) -> tuple[_Pano, float, float]:
-    """A linha do piso com o trecho em nível que o corrimão mais baixo tem no pé e no topo da escada, e as novas pontas dele. No topo, só depois de
-    chegar à altura do piso de cima. `antes` e `depois`: se o pano acaba ali."""
+    """A linha do piso com o trecho em nível que o corrimão mais baixo tem onde a escada acaba, e as novas pontas dele. No pé ele desce até o fim da
+    longarina; no topo sobe até a altura do piso de cima. `antes` e `depois`: se o pano acaba ali."""
     linha = copy.copy(q)
     quebras, retas = q.quebras[1:-1], list(q.retas)
-    inicio, fim = q.quebras[0], q.quebras[-1]
+    inicio, fim = 0.0, q.L
     for livre, x, sinal in ((antes, q.apoios[0], -1.0), (depois, q.apoios[-1], 1.0)):
         if not livre or not x.lado or alem <= 0.0:
             continue
         z, m = retas[0 if sinal < 0 else -1]
-        nivel = de if sinal < 0 else ate
-        if m * sinal > 1e-6 and x.chega is not None:
-            nivel = sinal * max(sinal * nivel, sinal * (x.chega - z) / m)
-        fora = min(nivel, 0.0) - alem if sinal < 0 else (nivel if abs(m) > 1e-6 else q.L) + alem             # contam do pé da longarina e do piso de cima
-        if abs(m) > 1e-6:
-            if sinal < 0:
-                quebras, retas = [nivel, *quebras], [(z + m * nivel, 0.0), *retas]
-            else:
-                quebras, retas = [*quebras, nivel], [*retas, (z + m * nivel, 0.0)]
+        nivel = 0.0 if sinal < 0 else q.L
+        if m * sinal > 1e-6 and x.chega is not None:                             # sobe para fora
+            nivel = sinal * max(sinal * (de if sinal < 0 else ate), sinal * (x.chega - z) / m)
+        em_nivel = [(z + m * nivel, 0.0)] if abs(m) > 1e-6 else []
         if sinal < 0:
-            de = inicio = fora
+            quebras, retas, de = [nivel] * len(em_nivel) + quebras, em_nivel + retas, nivel - alem
+            inicio = de
         else:
-            ate = fim = fora
+            quebras, retas, ate = quebras + [nivel] * len(em_nivel), retas + em_nivel, nivel + alem
+            fim = ate
     linha.quebras, linha.retas = [inicio, *quebras, fim], retas
     return linha, de, ate
 

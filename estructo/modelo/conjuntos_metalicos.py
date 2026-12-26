@@ -11,7 +11,8 @@ from __future__ import annotations
 import copy
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import trelicas_cobertura as tr
@@ -91,6 +92,9 @@ class ConjuntoMetalico:
     cortes: list = field(default_factory=list)               # [(barra, A, B, n)]
     recortes: list = field(default_factory=list)             # [(barra, A, B, v0, v1)]: as mesas das pontas do requadro (AS.6c)
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]
+    # AS.6e: quantos `pontos` tem cada abertura do piso, depois dos quatro cantos dele: 2 no círculo (o centro e um ponto da borda) e 3 ou mais no
+    # polígono. Vazio quando todas são retângulos de quatro
+    aberturas: list[int] = field(default_factory=list)
 
 
 # --- parâmetros -----------------------------------------------------------------------------------------------------
@@ -913,6 +917,43 @@ def painel_da_vista(vista, a, b) -> list[Ponto3]:
     return [vista.no_espaco(x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
 
 
+# --- as aberturas do piso (AS.6e) --------------------------------------------------------------------------------------
+RETANGULAR, POLIGONAL, CIRCULAR = "Retangular", "Poligonal", "Circular"
+FLECHA_DO_ARCO = 0.002                    # m, entre o círculo e os lados com que ele se desenha e se corta
+
+
+class Abertura(NamedTuple):
+    contorno: list[Ponto3]
+    circulo: tuple[Ponto3, float] | None = None              # (centro, raio)
+
+
+def quantos_por_abertura(c: ConjuntoMetalico) -> list[int]:
+    return list(c.aberturas) or [4] * (max(0, len(c.pontos) - 4) // 4)
+
+
+def com_aberturas(c: ConjuntoMetalico, pontos, quantos) -> ConjuntoMetalico:
+    """A macro do piso com estas aberturas; `pontos` são os de todas elas, sem os quatro cantos."""
+    return replace(c, pontos=[*c.pontos[:4], *pontos], aberturas=[] if all(n == 4 for n in quantos) else list(quantos))
+
+
+def aberturas(c: ConjuntoMetalico) -> list[Abertura]:
+    saida, k = [], 4
+    for n in quantos_por_abertura(c):
+        q = c.pontos[k:k + n]
+        k += n
+        saida.append(Abertura(circulo(*q), (q[0], math.dist(q[0][:2], q[1][:2]))) if n == 2 else Abertura(list(q)))
+    return saida
+
+
+def circulo(centro, borda) -> list[Ponto3]:
+    """O polígono do círculo, a partir do ponto da borda, com a flecha dos lados até `FLECHA_DO_ARCO`."""
+    dx, dy = borda[0] - centro[0], borda[1] - centro[1]
+    r = max(math.hypot(dx, dy), FLECHA_DO_ARCO)
+    n = 4 * max(6, math.ceil(math.pi / math.acos(1.0 - FLECHA_DO_ARCO / r) / 4 - 1e-9))
+    return [(centro[0] + dx * math.cos(g) - dy * math.sin(g), centro[1] + dx * math.sin(g) + dy * math.cos(g), centro[2])
+            for g in (2 * math.pi * i / n for i in range(n))]
+
+
 # --- no edifício ----------------------------------------------------------------------------------------------------
 def porticos_paralelos(vista, pilares) -> tuple[int, float] | None:
     """(quantos, afastamento) dos alinhamentos de pilares iguais ao da vista e a passo constante, contando o dela; None quando a vista não está
@@ -1138,4 +1179,6 @@ def validar_conjuntos(conjuntos) -> list[str]:
         elif not all(isinstance(p, tuple) and len(p) == 3 and all(isinstance(x, (int, float)) and math.isfinite(x) for x in p)
                      for p in (*c.pontos, c.u, c.normal)):
             erros.append(f"{nome}: pontos inválidos.")
+        elif c.aberturas and (not all(isinstance(n, int) and n >= 2 for n in c.aberturas) or 4 + sum(c.aberturas) != len(c.pontos)):
+            erros.append(f"{nome}: aberturas inválidas.")
     return erros

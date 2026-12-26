@@ -79,6 +79,8 @@ def faces_da_parte(q) -> list[np.ndarray]:
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma. A xadrez tem um lado
     só (AS.6): a espelhada é outra, e o contorno é o de quem olha a face de cima."""
+    if c.calandrada:
+        return _calandrada(c)
     pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
     if ps._area(pontos) < 0:
         pontos.reverse()
@@ -110,6 +112,23 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
                              {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
 
 
+def _calandrada(c: ps.ChapaMetalica) -> px.ChapaExata:
+    """AS.6e: a tira curvada sai do corte aberta, com o comprimento da linha do meio dela; a seção é o arco com a corda deitada."""
+    q = 1000 * np.array(c.contorno, float)
+    fora = q[:len(q) // 2]
+    corda = fora[-1] - fora[0]
+    ex = corda / np.linalg.norm(corda) if np.linalg.norm(corda) > 1.0 else np.array([1.0, 0.0])
+    ey = np.array([-ex[1], ex[0]])
+    if (fora.mean(0) - fora[0]) @ ey < 0:                            # a barriga para cima
+        ey = -ey
+    secao = q @ np.column_stack([ex, ey])
+    secao = secao - secao.min(0)
+    L, h = round(1000 * c.desenvolvida, 1), round(float(c.espessura), 1)
+    a, b = max(L, h), min(L, h)
+    return px.ChapaExata("", a, b, float(c.calandrada), c.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)), prefixo=PREFIXO_DA_CHAPA,
+                         dobra=tuple((round(float(p), 1) + 0.0, round(float(r), 1) + 0.0) for p, r in secao), calandrada=round(1000 * c.arco[0], 1))
+
+
 def _ao_longo(c: ps.ChapaMetalica) -> float:
     xs = [x for x, _y in c.contorno]
     return max(xs) - min(xs)
@@ -138,7 +157,7 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
-    return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.espessura, c.id)
+    return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.parede, c.id)
 
 
 def _do_conjunto(c) -> list[_Parte]:
@@ -507,7 +526,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
 def espessuras(tipo: str, obj) -> list[float]:
     """mm, das paredes em que se pode soldar."""
     if tipo == ps.CHAPA:
-        return [obj.espessura]
+        return [obj.parede]
     return [t for n in ps.perfis_da_peca(tipo, obj) if n in pf.catalogo() for t in (pf.perfil(n).tw, pf.perfil(n).tf)]
 
 

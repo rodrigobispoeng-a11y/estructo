@@ -137,7 +137,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.abrir_abertura.connect(self.marcar_abertura)
         self.painel.tirar_abertura.connect(self.tirar_abertura)
-        self._abertura = False                             # AS.6: os dois pontos são de uma abertura do piso mostrado
+        self._abertura = ""                                # AS.6: a forma da abertura do piso mostrado a que os pontos pertencem
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
         self._montar_painel_da_ligacao()
@@ -436,7 +436,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if ferramenta in lgm.TIPOS:
             self._usar_ligacao(ferramenta)
             return
-        macro, self._abertura = ferramenta in cj.TIPOS, False
+        macro, self._abertura = ferramenta in cj.TIPOS, ""
         if ferramenta == cj.PISO and self.vista is not None and self.vista.vertical:                 # só se marca na planta
             self._ir_para_a_planta()
         if ferramenta in m3.SO_3D and not self.em_3d:
@@ -522,7 +522,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def _previa_do_traco(self, a, b) -> list:
         if self._abertura:
-            q = cj.painel_da_vista(self.vista, a, b)
+            q = cj.circulo(a, b) if self._abertura == cj.CIRCULAR else cj.painel_da_vista(self.vista, a, b)
             return list(zip(q, (*q[1:], q[0])))
         return self._previa_de(self._nova_macro([a, b]))
 
@@ -597,9 +597,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return
         if not self.vista.em_planta:
             self._ir_para_a_planta(self.macro.pontos[0][2])
-        self._abertura = True
-        self.quadro.definir_ferramenta(qd.MACRO)
-        self.rotulo_instrucao.setText("Marque dois cantos opostos da abertura. Esc desiste.")
+        self._abertura = self.painel.forma_abertura.currentText()
+        self.quadro.definir_ferramenta(qd.CONTORNO if self._abertura == cj.POLIGONAL else qd.MACRO)
+        self.rotulo_instrucao.setText({cj.POLIGONAL: "Marque os vértices da abertura. Enter fecha, Esc desiste.",
+                                       cj.CIRCULAR: "Marque o centro e um ponto da borda da abertura. Esc desiste."}
+                                      .get(self._abertura, "Marque dois cantos opostos da abertura. Esc desiste."))
 
     def _ir_para_a_planta(self, z: float | None = None) -> None:
         """A de cima ou a mais perto da cota `z`."""
@@ -609,22 +611,27 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def _abrir_no_piso(self, pontos) -> None:
         from shapely.geometry import Polygon
-        novos = [(*p[:2], self.macro.pontos[0][2]) for p in cj.painel_da_vista(self.vista, *pontos)]
-        piso, furo = (Polygon([p[:2] for p in q]) for q in (self.macro.pontos[:4], novos))
+        novos = [(*p[:2], self.macro.pontos[0][2]) for p in (cj.painel_da_vista(self.vista, *pontos) if self._abertura == cj.RETANGULAR else pontos)]
+        piso, furo = (Polygon([p[:2] for p in q]) for q in (self.macro.pontos[:4], cj.circulo(*novos) if self._abertura == cj.CIRCULAR else novos))
+        if not furo.is_valid:
+            self.avisar("O contorno da abertura se cruza. Marque os vértices em volta dela.")
+            return
         if furo.area < 1e-4 or piso.intersection(furo).area < 1e-4:
-            self.avisar("Marque a abertura em cima do piso, com dois cantos opostos.")
+            self.avisar("Marque a abertura em cima do piso.")
             return
         self._fim_da_abertura()
-        self._lancar_macro(replace(self.macro, pontos=[*self.macro.pontos, *novos], parametros=self.painel.valores()))
+        com = cj.com_aberturas(self.macro, [*self.macro.pontos[4:], *novos], [*cj.quantos_por_abertura(self.macro), len(novos)])
+        self._lancar_macro(replace(com, parametros=self.painel.valores()))
 
     def _fim_da_abertura(self) -> None:
-        self._abertura = False
+        self._abertura = ""
         self.quadro.definir_ferramenta(qd.SELECIONAR)
         self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
 
     def tirar_abertura(self) -> None:
         if self.macro is not None and len(self.macro.pontos) > 4:
-            self._lancar_macro(replace(self.macro, pontos=self.macro.pontos[:-4], parametros=self.painel.valores()))
+            *ficam, sai = cj.quantos_por_abertura(self.macro)
+            self._lancar_macro(replace(cj.com_aberturas(self.macro, self.macro.pontos[4:-sai], ficam), parametros=self.painel.valores()))
 
     def soltar_macro(self) -> None:
         if self.macro is not None:
@@ -706,7 +713,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if ferramenta == qd.BARRA:
             self.lancar(*pontos)
             return
-        if ferramenta == qd.MACRO and self._abertura:
+        if ferramenta in (qd.MACRO, qd.CONTORNO) and self._abertura:
             self._abrir_no_piso(pontos)
             return
         if ferramenta == qd.MACRO:

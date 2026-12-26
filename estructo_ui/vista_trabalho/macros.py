@@ -5,7 +5,7 @@ Como no Advance Steel, a macro nasce com os valores do painel e se muda por ele 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from estructo.modelo import barras_de_aco as ba
@@ -106,7 +106,10 @@ class PainelMacro(QFrame):
         self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
         das_aberturas = QHBoxLayout()                      # AS.6
-        self.botao_abertura = QPushButton("Marcar abertura", toolTip="Marque dois cantos opostos na planta. As peças se recortam e a borda ganha o rodapé.")
+        self.forma_abertura = QComboBox(toolTip="Forma da próxima abertura")
+        self.forma_abertura.addItems((cj.RETANGULAR, cj.POLIGONAL, cj.CIRCULAR))
+        das_aberturas.addWidget(self.forma_abertura)
+        self.botao_abertura = QPushButton("Marcar abertura", toolTip="Marque a abertura na planta. As peças se recortam e a borda ganha o rodapé.")
         self.botao_sem_abertura = QPushButton("Tirar a última", toolTip="Fecha a última abertura marcada")
         for botao, sinal in ((self.botao_abertura, self.abrir_abertura), (self.botao_sem_abertura, self.tirar_abertura)):
             botao.clicked.connect(sinal)
@@ -129,6 +132,7 @@ class PainelMacro(QFrame):
         self.botao_soltar.setVisible(conjunto is not None and tipo not in SEM_SOLTAR)
         self.botao_apagar.setVisible(conjunto is not None)
         do_piso = conjunto is not None and tipo == cj.PISO
+        self.forma_abertura.setVisible(do_piso)
         self.botao_abertura.setVisible(do_piso)
         self.botao_sem_abertura.setVisible(do_piso and len(conjunto.pontos) > 4)
         self._mostrar_os_que_valem()

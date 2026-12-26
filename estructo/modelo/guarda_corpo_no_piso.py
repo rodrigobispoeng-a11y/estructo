@@ -98,9 +98,7 @@ def linhas(c, v: dict, edificio, conjuntos) -> tuple[list[list], list[str], list
         aneis.append(("a borda", [(0.0, 0.0), (s.S, 0.0), (s.S, s.T), (0.0, s.T)], 1))
     if v["onde"] != cj.SO_BORDAS:
         for k, q in enumerate(s.aberturas, 1):
-            x0, y0, x1, y1 = q.bounds
-            if q.area < 0.99 * (x1 - x0) * (y1 - y0):
-                raise ConjuntoInvalido(f"a abertura {k} está girada em relação ao piso: lance o guarda-corpo dela pelas vigas")
+            x0, y0, x1, y1 = q.bounds                        # AS.6e: na poligonal e na circular, em cima do requadro, em volta dela
             aneis.append((f"a abertura {k}", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], -1))
     saida, avisos = [], []
     for nome, cantos, dentro in aneis:

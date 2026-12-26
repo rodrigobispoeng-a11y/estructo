@@ -984,6 +984,36 @@ def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
         esc = maiores[0]
 
 
+def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
+    """([(ponto do meio, raio)] dos arcos desenhados em lados, vértices que se cotam). O arco é a sequência de cantos que giram pouco e por igual; dele só
+    se cotam as pontas e o raio (AS.6e)."""
+    n = len(contorno)
+
+    def giro(k: int) -> float:
+        (a, b), (c, d), (e, g) = contorno[k - 1], contorno[k % n], contorno[(k + 1) % n]
+        return math.atan2((c - a) * (g - d) - (d - b) * (e - c), (c - a) * (e - c) + (d - b) * (g - d))
+    giros = [giro(k) for k in range(n)]
+    curvo = [0.0 < abs(g) < math.radians(20.0) for g in giros]
+    igual = [curvo[k] and curvo[(k + 1) % n] and abs(giros[k] - giros[(k + 1) % n]) < math.radians(0.5) for k in range(n)]
+    comeco = next((k for k in range(n) if not igual[k - 1]), 0)              # não parte um arco no fim da lista
+    arcos, fora, k = [], set(), comeco
+    while k < comeco + n:
+        j = k
+        while j < comeco + n and igual[j % n]:
+            j += 1
+        if j - k >= 3:
+            a, b, c = (np.array(contorno[i % n]) for i in (k, (k + j) // 2, j))
+            u, v = b - a, c - a
+            area = abs(u[0] * v[1] - u[1] * v[0]) / 2
+            arcos.append((tuple(map(float, b)), float(math.dist(a, b) * math.dist(b, c) * math.dist(c, a) / (4 * area))))
+            fora |= {i % n for i in range(k, j + 1)}
+        k = j + 1
+    return arcos, [p for i, p in enumerate(contorno) if i not in fora]
+
+
+CURVA_MM = 60.0                                # mm de papel do arco da chapa calandrada
+
+
 def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     """O contorno com as cotas dos furos em cima e à esquerda e as dos cantos à direita e embaixo; a dobrada, com a seção."""
     f = _Folha(escala)
@@ -1017,7 +1047,8 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
     numeros = (_largura(f"{L:.0f}", sd.TEXTO_MM) + 3.4) * mm if xs else 0.0
     fila([0.0, H, *ys], -FILA_MM * mm, 0.0, True, bool(ys))
-    cantos_x, cantos_y = _unicos([0.0, L, *(x for x, _y in c.contorno)]), _unicos([0.0, H, *(y for _x, y in c.contorno)])
+    arcos, cantos = _arcos(c.contorno)
+    cantos_x, cantos_y = _unicos([0.0, L, *(x for x, _y in cantos)]), _unicos([0.0, H, *(y for _x, y in cantos)])
     if len(cantos_x) > 2:
         fila(cantos_x, -FILA_MM * mm, 0.0, False, False)
     if len(cantos_y) > 2:
@@ -1025,12 +1056,16 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
+    for meio, raio in arcos:
+        mv.chamada_livre(f, oc, [f"R{raio:.0f}"], f.p(meio))
     x0, y0, _x1, y1 = f.caixa()
     dobra, da_dobra = getattr(c, "dobra", ()), len(f.objetos)
     if dobra:
-        ks = 5.0 / f.escala if f.escala < 5 else f.escala / 5.0
-        q = np.array(dobra)
-        f.texto(N_SUBTITULO, "SEÇÃO DA DOBRA (1:5)", (0.0, y0 - 6.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+        q, curva = np.array(dobra), getattr(c, "calandrada", 0.0)
+        # o arco da calandrada pode ser grande para a escala da dobra
+        na = next((e for e in (5, 10, 20, 25, 50) if q.max() / e <= CURVA_MM), 50)
+        ks = f.escala / na if curva else 5.0 / f.escala if f.escala < 5 else f.escala / 5.0
+        f.texto(N_SUBTITULO, f"CURVA DA CHAPA (1:{na})" if curva else "SEÇÃO DA DOBRA (1:5)", (0.0, y0 - 6.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
         f.em(FILA_MM * 1.6 * mm, y0 - (12.0 + FILA_MM) * mm - ks * q[:, 1].max() / 1000.0, ks)
         f.anel(N_CHAPA, dobra)
         (a, b), (p0, p1) = f.p((0, 0)), f.p(tuple(q.max(0)))
@@ -1038,7 +1073,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: a, p1: a}, medidas={b: 0.0, p1: float(q[:, 1].max())})
         f.em(0.0, 0.0)
     depois = len(f.objetos)
-    descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra else "")
+    descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (f" (desenvolvida, raio externo {_mm(c.calandrada)})" if getattr(c, "calandrada", 0.0) else " (desenvolvida)" if dobra else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),

@@ -59,6 +59,7 @@ def _por_peca(projeto, edificio, processadas: dict, plantas: list, recusadas: li
     from estructo.aplicacoes import viga_capa_desenho as vcd
     from estructo.aplicacoes import viga_pre_moldada_armadura as va
     from estructo.aplicacoes import viga_pre_moldada_desenho as vpd
+    from estructo.colisao import capa_3d
     armadas, novos, tratadas = va.armar_vigas(projeto, edificio, processadas)
     fora = [(pav, v) for pav in edificio.pavimentos for v in pav.vigas if v.id in tratadas]
     dos_avisos = tuple(f"{pav.nome} {v.nome}: " for pav, v in fora)
@@ -67,7 +68,9 @@ def _por_peca(projeto, edificio, processadas: dict, plantas: list, recusadas: li
     plantas[:] = [(pav, [x for x in feitas if x[0] is None or x[0].id not in tratadas]) for pav, feitas in plantas]
     recusadas[:] = [x for x in recusadas if x[1].id not in tratadas]
     recusadas += [(pav, v, tratadas[v.id]) for pav, v in fora if tratadas[v.id]]
-    return vpd.documentos(edificio, armadas, getattr(projeto, "criterios", ()) or ()) + vcd.documentos(edificio, armadas)
+    documentos = vpd.documentos(edificio, armadas, getattr(projeto, "criterios", ()) or ()) + vcd.documentos(edificio, armadas)
+    capa_3d.levar_as_pecas(documentos)
+    return documentos
 
 
 def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True, recusadas: list | None = None,

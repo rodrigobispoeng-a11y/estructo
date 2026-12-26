@@ -466,7 +466,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     (AS.4b) leva a seção do início e a do fim (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, na_altura, raios
+        from estructo.modelo.perfis_metalicos import U_LAMINADO, catalogo, contornos, inclinacao_da_mesa, na_altura, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
@@ -486,7 +486,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
         elif p is not None and p.familia == U_LAMINADO:
             secao = f.create_entity("IfcUShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0],
                                     FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r,
-                                    EdgeRadius=r2, FlangeSlope=math.atan(INCLINACAO_DA_MESA_U))
+                                    EdgeRadius=r2, FlangeSlope=math.atan(inclinacao_da_mesa(p)))
         elif p is not None:
             def anel(xy):
                 pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
@@ -787,6 +787,7 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             avisos += av_est
             continue
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "consolo":           # vão com a armadura do pilar (PRE.13f)
+            avisos += _consolos_de_pilar_moldado(doc, edificio)
             continue
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje":
             b_laj, av_laj = _barras_das_lajes(doc, solidos)
@@ -935,6 +936,18 @@ def cabos_das_vigas(barras, nomes: dict[str, str]):
 
 
 POR_PECA = ("painel_pi", "viga_capa")            # PRE.13m e PRE.13n: as posições levam o nome do desenho, que divide o elemento com outro
+
+
+def _consolos_de_pilar_moldado(doc, edificio) -> list[str]:
+    """PRE.13q (D-3707): o detalhe do pilar moldado no local não leva os ferros do consolo, que ficam fora do modelo."""
+    from estructo.modelo.pre_moldado import fck_final_da_peca
+    moldados = {p.id: p.nome for p in edificio.pilares if fck_final_da_peca(edificio, p, "Pilar") is None}
+    pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
+    fora = [c for c in (pav.consolos if pav is not None else ()) if c.nome in (doc.aplicacao.get("consolos") or ()) and c.hospedeiro_id in moldados]
+    if not fora:
+        return []
+    pilares = ", ".join(dict.fromkeys(moldados[c.hospedeiro_id] for c in fora))
+    return [f"{pav.nome} {'='.join(c.nome for c in fora)}: armadura do consolo fora do modelo ({pilares}: moldado no local; ela está só no detalhe)"]
 
 
 def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:

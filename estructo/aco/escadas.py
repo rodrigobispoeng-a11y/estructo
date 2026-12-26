@@ -11,6 +11,7 @@ import math
 import numpy as np
 
 from estructo.aco import barras as ba
+from estructo.aco import contencao_degraus as cg
 from estructo.aco import ligacoes_escada as le
 from estructo.aco import pe_topo_escada as pt
 from estructo.aco.barra_carregada import Verificacao
@@ -27,6 +28,7 @@ DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para tr
 NA_VIGA = "torção que ele causa na viga de aço de apoio"
 NA_ESCADA = "passagem da força no corrimão pela escada: flexão de lado e torção das longarinas, degraus e travessas (D-3639)"
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
+TRAVAMENTO = "Degraus que travam a longarina"
 
 
 def degrau_de_chapa(largura: float, t: float, frente: float, aco: Aco) -> tuple[float, float, list[ba.Passo]]:
@@ -107,6 +109,60 @@ def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | 
     casos += _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao,
                               (v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * fixa) * vao / 2, aco_do_perfil, faltas)
     return piso, chave, vao, aco, casos
+
+
+def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tuple | None:
+    """(piso, vão, aço, verificações) do degrau comum como contenção lateral das duas longarinas (4.12; D-3721)."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.modelo.macros_escada import _frente, _piso_do_degrau, resolver
+    v = cj.conferir(cj.ESCADA, c.parametros)
+    if not v["travam"]:
+        return None
+
+    def falta(texto):
+        faltas.setdefault(("Escada metálica", f"contenção lateral que os degraus dão às longarinas; {texto}"), []).append(c.nome)
+    try:
+        s = resolver(c, v, edificio)
+    except cj.ConjuntoInvalido:
+        return falta("aplique a macro de novo")
+    chave = next((k for k in ("DG2", "DG1") if c.criadas.get(k) in chapas), None)
+    lados = [[k for n in range(1, len(s.trechos) + 1) for k in portico.da_peca(c.barras.get(f"L{letra}{n}", ""))] for letra in "ED"]
+    if chave is None or not all(len(ks) >= len(s.trechos) for ks in lados):
+        return falta("um degrau ou uma longarina não está no modelo")
+    perfis = {portico.pecas[k].perfil for ks in lados for k in ks}
+    if len(perfis) > 1:
+        return falta("as longarinas têm perfis diferentes")
+    sumiram = [k for g in s.degraus if not g.patamar for k in (f"DG{g.k}", *((f"PE{g.k}", f"PD{g.k}") if v["prender"] == cj.PARAFUSADO else ()))
+               if c.criadas.get(k) not in (chapas if k[0] == "D" else grupos)]
+    if sumiram:
+        return falta("há degrau ou parafuso dele fora do modelo")
+    # --- o degrau
+    pecas = [chapas[i] for k, i in c.criadas.items() if i in chapas and (k == chave or k[:-1] == chave and k[-1] in "FTED")]
+    piso, aco, grade, preso = chapas[c.criadas[chave]], buscar_aco(v["aco"]), v["degrau"] == cj.DE_GRADE, v["prender"] == cj.PARAFUSADO
+    ys = [q[1] for q in piso.contorno]
+    t, frente = v["espessura"], _frente(v)
+    largura = 1000 * (max(ys) - min(ys)) + (2 * t if grade else 0.0)
+    i = (degrau_de_grade(largura / 1000, t / 1000, frente / 1000, v["grade"]) if grade else degrau_de_chapa(largura / 1000, t / 1000, frente / 1000, aco))[0]
+    d = cg.Degrau(v["largura"], largura, _piso_do_degrau(v), frente, t, i, *(
+        (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "")
+    vao, b = d.vao, largura / 1000
+    reacao = (v_["gama_peso_proprio"] * peso(pecas) + v_["gama_permanente"] * v["permanente"] * b * vao) / 2 + v_["gama_variavel"] * max(v["variavel"] * b * vao / 2, CONCENTRADA)
+    # --- as longarinas
+    comprimento, passo = sum(math.dist(p, q) for p, q in zip(s.nos, s.nos[1:])), math.hypot(s.p, s.e)
+    momentos = [np.max([np.abs(portico._esforcos(k)[..., 4]).max(axis=1) for k in ks], axis=0) for ks in lados]           # noqa: SLF001
+    n = max(0.0, *(float(-portico._esforcos(k)[..., 0].min()) for ks in lados for k in ks))  # noqa: SLF001
+    todas = [k for ks in lados for k in ks]
+    try:
+        from estructo.aco.verificacao_edificio import MX
+        aco_dela, esmaga = portico.sem_flambar(todas[0])
+        basta = portico.destravada_ate(todas, comprimento, passo)
+        flexao = max((x.aproveitamento for k in todas for x in portico.peca(k).verificacoes if x.nome == MX), default=0.0)
+    except ba.NaoPrevisto as erro:
+        return falta(str(erro))
+    sec = secao(portico.pecas[todas[0]].perfil)
+    par = cg.Par(sec, aco_dela.fy, comprimento, _entre_longarinas(c, barras), passo, sum(not g.patamar for g in s.degraus), float(max(m.max() for m in momentos)),
+                 float((momentos[0] + momentos[1]).max()), n, esmaga, flexao, basta)
+    return piso, vao, aco, _conferidas(cg.conferir(par, d, reacao, aco), "Envoltória")
 
 
 def _piores(casos: list[Verificacao]) -> tuple[Verificacao, ...]:
@@ -420,6 +476,10 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
                 piso, chave, vao, aco, casos = feito
                 saida.append(PerfilVerificado(piso.id, f"{c.nome}-{chave}", DEGRAU, piso.descricao if piso.grade else f"Chapa {piso.descricao}", aco.nome, vao, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
             if portico is not None:
+                if (feito := _travamento(edificio, c, chapas, pecas, barras, v_, portico, faltas)) is not None:
+                    piso, vao, aco, casos = feito
+                    saida.append(PerfilVerificado(piso.id, f"{c.nome}-travamento", TRAVAMENTO, piso.descricao if piso.grade else f"Chapa {piso.descricao}", aco.nome, vao,
+                                                  (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
                 for chapa, nome, casos in _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, v_["gama_variavel"], faltas):
                     saida.append(PerfilVerificado(chapa.id, f"{c.nome}-{nome}", PE_E_TOPO, f"Chapa {chapa.descricao}", chapa.aco, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
             continue

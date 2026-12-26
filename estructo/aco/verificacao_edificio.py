@@ -1039,6 +1039,24 @@ class Verificador:
         f = self._esforcos(k)[:, -1 if fim else 0, :3] @ np.array(self._juncoes.eixos[barra.id], float)
         return self._nomes_da(k), -f if fim else f
 
+    def sem_flambar(self, k: int) -> tuple[Aco, float]:
+        """(aço, kN) da peça à compressão sem flambagem global, só com a local."""
+        p, aco, _f = self._com(k, "")
+        curto = 0.001
+        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO), curto, curto, curto)["C"]).rd
+
+    def destravada_ate(self, ks: list[int], comprimento: float, passo: float) -> float:
+        """m: o maior comprimento destravado, uma fração inteira de `comprimento`, com que todas as peças `ks` ainda resistem, com Cb = 1 e sem
+        olhar a esbeltez (4.12.2.3 e 4.12.3.4). Nenhuma serve: o `passo`."""
+        def resistem(lb: float) -> bool:
+            for k in ks:
+                p, aco, _f = self._com(k, "")
+                p = replace(p, ly=lb, trechos=[(0.0, p.L)], lb={0: lb})
+                if any(not v.ok for v in _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))[0].values() if v.nome != "Esbeltez"):
+                    return False
+            return True
+        return next((comprimento / n for n in range(1, math.ceil(comprimento / passo)) if resistem(comprimento / n)), passo)
+
     def resultado(self) -> ResultadoMetalicas:
         from estructo.aco import escadas                                                    # AS.5: fora do pórtico
         locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),

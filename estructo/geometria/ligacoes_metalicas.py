@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -148,8 +148,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
             if pf.perfil(self.de[i][0].nome).forma == "2L":
                 raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
-            if pf.perfil(self.de[i][0].nome).alturas:
-                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: as ligações dela ainda não existem (D-3504)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo != lm.BASE:
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, só a placa de base já existe no modelo (D-3504)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -808,7 +808,12 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
         raise LigacaoInvalida(f"{obra.nome(ident)} não está a prumo: a placa de base pede um pilar vertical")
     X, Y = q.R[:, 1], q.R[:, 2]
     Z = np.array([0.0, 0.0, 1.0])
-    p, (d, padrao) = pf.perfil(q.nome), _d(v)
+    p, (d, padrao), do_pe = pf.perfil(q.nome), _d(v), _secao_mm(q)
+    if p.alturas:                                            # AS.4e: a placa vê a seção do pé, com o meio no meio dela
+        if np.linalg.norm(pe - _pontas(q)[1][0]) < 1e-9:
+            do_pe = [(1000 * a, 1000 * b) for a, b in q.secao1]
+        baixo, cima = min(b for _a, b in do_pe), max(b for _a, b in do_pe)
+        p, pe, do_pe = replace(p, h=cima - baixo, alturas=()), pe + (baixo + cima) / 2000 * Y, [(a, b - (baixo + cima) / 2) for a, b in do_pe]
     borda = v["borda"] if v["borda"] is not None else max(50.0, _borda(d))
     furo = v["furo"] or padrao
     if furo < d:
@@ -834,7 +839,7 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
     dx, dy = v["desvio_x"], v["desvio_y"]
     furos = [((i - (nx - 1) / 2) * vao_x, (j - (ny - 1) / 2) * vao_y, furo) for j in range(ny) for i in range(nx)
              if i in (0, nx - 1) or j in (0, ny - 1)]
-    secao = Polygon([(a - dx, b - dy) for a, b in _secao_mm(q)])               # do centro da chapa; o tubo, cheio
+    secao = Polygon([(a - dx, b - dy) for a, b in do_pe])                      # do centro da chapa; o tubo, cheio
     contorno = _retangulo(-largura / 2, largura / 2, -comprimento / 2, comprimento / 2, v["chanfro"])
     chapa = Polygon(contorno)
     if not chapa.contains(secao):

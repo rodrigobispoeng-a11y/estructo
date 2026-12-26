@@ -12,7 +12,7 @@ from estructo_ui.tema.qt import pintar
 
 
 class JanelaPerfilVariavel(QDialog):
-    def __init__(self, perfil: str, pai: QWidget | None = None) -> None:
+    def __init__(self, perfil: str, pai: QWidget | None = None, nota: str = "O início é o primeiro ponto do traço. Para a mesa de fora sair reta, encoste o perfil na linha em «Posição».") -> None:
         super().__init__(pai)
         self.setObjectName("janelaPerfilVariavel")
         self.setWindowTitle("Perfil I de altura variável")
@@ -35,9 +35,9 @@ class JanelaPerfilVariavel(QDialog):
         coluna.addLayout(linha)
         self.resumo = QLabel(wordWrap=True, minimumWidth=330)
         coluna.addWidget(self.resumo)
-        nota = QLabel("O início é o primeiro ponto do traço. Para a mesa de fora sair reta, encoste o perfil na linha em «Posição».", wordWrap=True)
-        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
-        coluna.addWidget(nota)
+        rodape = QLabel(nota, wordWrap=True)
+        pintar(rodape, lambda: f"color:{CORES.texto_secundario};")
+        coluna.addWidget(rodape)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         self.barra.motivo.clear()

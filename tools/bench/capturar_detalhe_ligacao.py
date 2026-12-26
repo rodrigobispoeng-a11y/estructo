@@ -2,7 +2,7 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
-os de `PORTICOS` (MET.14h);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -42,8 +42,25 @@ PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": p
             "cumeeira": (lt.CUMEEIRA, {}), "cumeeira_soldada": (lt.CUMEEIRA, {"parafusada": False}),
             "cumeeira_quebrada": (lt.CUMEEIRA, {"angulo": 20.0, "angulo_outro": 0.0, "misula": po.NENHUMA})}
 
+VARIAVEIS = {"joelho": {}, "deitada": {"chapa": po.HORIZONTAL}, "diagonal": {"chapa": po.DIAGONAL}, "misula": {"misula": po.SOLDADA}, "cumeeira": None, "base": None}     # AS.4e
+
+
+def variavel(qual: str) -> lt.Parametros:
+    barra = lambda nome, perfil, ponta=1: lt.barra_do_perfil(nome, perfil, ACO, ponta, 6.0)  # noqa: E731
+    pilar = "IV 300/800 × 200 × 8 × 12,5"
+    if qual == "base":
+        p = lt.sugerir(lt.BASE, None, barra("Pilar", pilar, 0))
+    elif qual == "cumeeira":
+        p = po.sugerir(lt.CUMEEIRA, barra("Viga", "IV 400/600 × 200 × 8 × 12,5"))
+    else:
+        p = po.sugerir(lt.JOELHO, barra("Viga", "IV 400/800 × 200 × 8 × 12,5"), barra("Pilar", pilar), po.Portico(**VARIAVEIS[qual]))
+    p.casos = {"ELU 1": (-60.0, 0.0, 20.0, 0.0, 0.0, 0.0) if qual == "base" else (-40.0, 0.0, -90.0, 0.0, 300.0, 0.0)}
+    return p
+
 
 def parametros(tipo: str) -> lt.Parametros:
+    if tipo.startswith("variavel_"):
+        return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro
         p = parametros(tipo[:-5])
         p = lt.sugerir_outra(p, None if tipo.endswith("_dois") else lt.Barra("Viga", se.secao("W 250 × 32,7"), ACO))
@@ -81,7 +98,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in lt.DE_PORTICO), *PORTICOS, *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in lt.DE_PORTICO), *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

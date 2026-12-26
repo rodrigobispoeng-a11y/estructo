@@ -182,5 +182,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4b [validação] Perfil I soldado de altura variável, lançado como barra (coluna ou viga de pórtico): as medidas se digitam, a mesa de fora
   pode ficar reta, 3D e pranchas com a inclinação real, pórtico em trechos, verificação pelo Anexo G, pesos e IFC (D-3503). Pronto com ok visual
 - [ ] AS.4c Perfil curvo (calandrado)
-- [ ] AS.4e Ligações do I de altura variável: joelho, cumeeira, base e emenda, e as chapas dele no CNC (D-3504)
+- [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e
+  no CNC, em três chapas (D-3690, D-3691). Pronto com ok visual
+- [ ] AS.4h Joelho e cumeeira como macro no 3D, com perfil constante e variável; emenda, chapa de topo e chapa simples no I de altura variável (D-3504)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

@@ -1028,6 +1028,8 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
     if g.base is not None:
         t = g.base.t / 1000
         z = t + 0.6 * (float(solta.origem[2]) - t)
+        if any(p.barra and 1e-6 < abs(float(p.normal[2])) < 0.999 for p in g.pecas):     # a mesa inclinada: rente à placa, onde se marca e se solda
+            return Vista(X, Y, corte=-t - 1e-5, inteiros=(PARAFUSO,)), z * Z
         return Vista(X, Y, corte=-z), z * Z
     if _tem_chapa_de_no(g):
         u, _, n = solta.eixos

@@ -534,7 +534,7 @@ def _sem_choque(g: Ligacao) -> None:
     lista = []
     for c in g.base.chumbadores if g.base else ():
         for p in g.pecas:                                                                 # a arruela especial tem de assentar na placa
-            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.arruela[0] / 2000):
+            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.arruela[0] / 2000, (g.base.t + c.arruela[1] + 1.5 * c.d) / 1000):
                 raise LigacaoInvalida(f"a arruela do chumbador {c.nome} bate na peça «{p.nome}»: afaste-o dela")
     for b in g.parafusos:
         n, d = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo), b.d / 1000
@@ -547,10 +547,14 @@ def _sem_choque(g: Ligacao) -> None:
                 raise LigacaoInvalida(f"os parafusos {outro} e {nome} batem um no outro: afaste as colunas")
 
 
-def _regiao_perto(p: Peca, c: np.ndarray, raio: float) -> bool:
-    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`?"""
+def _regiao_perto(p: Peca, c: np.ndarray, raio: float, ate: float) -> bool:
+    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`? A inclinada, só até a altura `ate`, que é a da porca."""
     from shapely.geometry import LineString, Point
-    pes = [LineString([x[:2] for x in (a, b)]) for pol in p.poligonos for a, b in zip(pol, np.roll(pol, -1, axis=0)) if np.linalg.norm((a - b)[:2]) > 1e-9]
+    lados = [(a, b) for pol in p.poligonos for a, b in zip(pol, np.roll(pol, -1, axis=0))]
+    if abs(p.normal[2]) > 1e-6:
+        corta = lambda a, b: a + min(1.0, (ate - a[2]) / (b[2] - a[2])) * (b - a) if b[2] > a[2] else b  # noqa: E731
+        lados = [(corta(b, a), corta(a, b)) for a, b in lados if min(a[2], b[2]) < ate]
+    pes = [LineString([x[:2] for x in (a, b)]) for a, b in lados if np.linalg.norm((a - b)[:2]) > 1e-9]
     return any(x.distance(Point(c[0], c[1])) < raio + p.t / 2 for x in pes)
 
 

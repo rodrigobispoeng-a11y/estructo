@@ -20,6 +20,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
 NC, DXF = "nc", "dxf"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
@@ -85,6 +86,12 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
                 nova.avisos.append(EIXO_A_EIXO)
             else:
                 try:
+                    if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam
+                        for sufixo, p, avisos in cp.do_variavel(marca, nome, aco, *corpo[:3]):
+                            parte = "Alma" if sufixo == cp.ALMA_DO_VARIAVEL else "Mesa"
+                            _juntar(perfis.setdefault(p.marca, []), Linha(p.marca, True, f"{parte} de {nome}, {_mm(p.comprimento)} × {_mm(p.medidas[0])} × {_mm(p.medidas[1])}",
+                                                                         aco, m.quantidade, p, avisos, [m.marca]))
+                        continue
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)
                 except cp.SemNC as e:
                     nova.avisos.append(str(e))

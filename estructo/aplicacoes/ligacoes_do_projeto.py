@@ -350,8 +350,7 @@ def _somar_casos(entrada: dict, casos: dict, outro: dict, detalhe_proprio: bool 
 
 def _sem_perder_as_forcas(x: lgp.LigacaoDeProjeto, y: lgp.LigacaoDeProjeto) -> None:
     """A força digitada na diagonal só passa para um detalhe que tem a mesma diagonal."""
-    tinha = nb.forcas(gd.ler(x.entrada).nos) if "nos" in x.entrada else {}
-    if any(map(any, tinha.values())) and not nb.forcas_de(x.entrada, y.entrada):
+    if nb.com_forca(x.entrada) and not nb.forcas_de(x.entrada, y.entrada):
         raise lm.LigacaoInvalida(f"{x.nome}: a força digitada no contraventamento se perderia, porque os do outro nó chegam em outra direção ou são outros. Deixe os nós em "
                                  "ligações separadas ou volte aos esforços do pórtico")
 
@@ -432,9 +431,8 @@ def _perfis(x: lgp.LigacaoDeProjeto) -> tuple:
 
 
 def perdeu_a_forca(antes: lgp.LigacaoDeProjeto, depois: lgp.LigacaoDeProjeto) -> bool:
-    """A força digitada na diagonal que não ficou em `depois`."""
-    ha = lambda x: "nos" in x.entrada and any(map(any, nb.forcas(gd.ler(x.entrada).nos).values()))  # noqa: E731
-    return antes.origem == depois.origem == lgp.DIGITADOS and ha(antes) and not ha(depois)
+    """A força digitada em alguma diagonal que não ficou em `depois`."""
+    return antes.origem == depois.origem == lgp.DIGITADOS and len(nb.com_forca(depois.entrada)) < len(nb.com_forca(antes.entrada))
 
 
 def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, mudam_os_nos: bool = False) -> lgp.LigacaoDeProjeto:
@@ -470,7 +468,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, m
     dos_nos = nb.NosDoDetalhe()
     if y.no == lgp.BASE:
         dos_nos = nb.do_detalhe(leitura.projeto, leitura.edificio, lugares, gd.ler(entrada))
-        nb.por_na_entrada(entrada, dos_nos.nos, pela_ordem=mudam_os_nos)
+        nb.por_na_entrada(entrada, dos_nos.nos, a_que_sobra=mudam_os_nos)
         if not (do_portico or mudam_os_nos) and perdeu_a_forca(x, replace(y, entrada=entrada)):
             raise lm.LigacaoInvalida(f"{x.nome}: o contraventamento de um dos nós mudou ou saiu, e a força digitada nele se perderia. Separe os nós diferentes ou escolha "
                                      "a ligação e volte aos esforços do pórtico")

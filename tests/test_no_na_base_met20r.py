@@ -391,6 +391,62 @@ def test_o_no_que_perdeu_a_diagonal_sai_sem_a_forca_e_a_lista_diz():
     assert lj.perdeu_a_forca(x, saiu) and not lj.perdeu_a_forca(x, fica)
 
 
+def _duas_diagonais(muda: str, qual: str, para: tuple[float, float]):
+    """P2 e P5 juntos, cada um com uma diagonal baixa e uma alta para o mesmo lado; +66 kN digitados na baixa e −11 kN na alta. Depois, a `qual` de `muda` passa a
+    chegar de `para` (x em relação ao pilar, z). Devolve as forças de cada pilar por diagonal, lidas depois de separar."""
+    p, e = galpao()
+    pilares = {q.nome: q for q in e.pilares}
+    uma = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento")
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
+    diagonais = {}
+    for n in ("P2", "P5"):
+        q = pilares[n]
+        for k, z in (("baixa", 2.5), ("alta", 7.0)):
+            b = copy.deepcopy(uma)
+            b.id, b.nome, b.inicio, b.fim = f"{n}-{k}", f"{k}-{n}", (q.x, q.y, 0.0), (q.x + 6.0, q.y, z)
+            e.barras_metalicas.append(b)
+            diagonais[n, k] = b
+    lida = _leitura(p, e)
+    x = lj.nova(lida, _bases(lida, "P2", "P5"))
+    x.origem, x.nome, x.entrada["casos"] = lgp.DIGITADOS, "LG1", {"ELU 1": [40.0, -50.0, 0.0, 0.0, 0.0, 2.0]}
+    nomes = [b.nome for n in gd.ler(x.entrada).nos for b in n.barras]
+    assert sorted(nomes) == ["alta-P2", "baixa-P2"]
+    nb.guardar(x.entrada, nb.com_forcas(gd.ler(x.entrada).nos, {"ELU 1": tuple({"baixa-P2": 66.0, "alta-P2": -11.0}[n] for n in nomes)}))
+    q, (dx, z) = pilares[muda], para
+    diagonais[muda, qual].fim = (q.x + dx, q.y, z)
+    lida = _leitura(p, e)
+    p5, = _bases(lida, "P5")
+    feitas = lj.separar(lida, x, [p5.pecas])
+    return x, feitas, [{b.nome.split("-")[0]: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} for y in feitas]
+
+
+@pytest.mark.parametrize("muda", ["P2", "P5"])
+@pytest.mark.parametrize("qual, z", [("baixa", 2.5), ("alta", 7.0)])
+def test_a_forca_fica_na_sua_diagonal_quando_uma_muda_de_lado(muda, qual, z):
+    """A baixa que passa para o outro lado do pilar troca de lugar com a alta na lista das barras; os 66 kN continuam na baixa, e a lista pede a conferência."""
+    x, feitas, forcas = _duas_diagonais(muda, qual, (-6.0, z))
+    assert forcas == [{"baixa": 66.0, "alta": -11.0}] * 2
+    assert not any(lj.perdeu_a_forca(x, y) for y in feitas)
+    assert [nb.mudaram_de_direcao(x.entrada, y.entrada) for y in feitas] == [muda == "P2", muda == "P5"]
+
+
+def test_a_diagonal_que_fica_sem_chapa_leva_so_a_forca_dela():
+    """A alta do P5 desce até bater na baixa, e a fabricação não detalha a chapa dela: saem os −11 kN dela, os 66 kN ficam, e a perda parcial aparece."""
+    x, (fica, saiu), forcas = _duas_diagonais("P5", "alta", (6.0, 1.5))
+    assert forcas == [{"baixa": 66.0, "alta": -11.0}, {"baixa": 66.0}]
+    assert lj.perdeu_a_forca(x, saiu) and not lj.perdeu_a_forca(x, fica)
+
+
+def test_quando_as_duas_diagonais_mudam_a_forca_sai_e_a_lista_diz():
+    """Com as duas em outra direção e com outros nomes, não há como saber qual é qual: as forças saem, em vez de irem para a errada."""
+    barra = lambda nome, *direcao: lt.BarraNaBase(nome, (0.0, 0.0, 0.0), direcao, (0.0, 0.0, 0.0), (50.0, 50.0))  # noqa: E731
+    no = lambda bs: (lt.NoNaBase("", (), 8.0, None, 6.0, bs),)  # noqa: E731
+    antes, depois = (barra("a", 0.8, 0.0, 0.6), barra("b", 0.6, 0.0, 0.8)), (barra("c", 0.7, 0.0, 0.714), barra("d", -0.8, 0.0, 0.6))
+    assert nb._pares(no(antes), no(depois), a_que_sobra=True) == [None, None]
+    assert nb._pares(no(antes), no((antes[1], depois[1])), a_que_sobra=True) == [1, 0]
+    assert nb._pares(no(antes), no((antes[1], depois[1]))) == [1, None]
+
+
 def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():
     """A placa que passa de 200 para 260 leva a ponta fina da chapa 30 mm mais longe: a solda na placa muda, embora o contorno mal se afaste."""
     p, e = galpao()

@@ -220,29 +220,62 @@ def com_forcas(nos, das_barras: dict[str, tuple[float, ...]]) -> tuple[lt.NoNaBa
     return tuple(saida)
 
 
-def por_na_entrada(entrada: dict, nos, pela_ordem: bool = False) -> None:
-    """Só mexe no que mudou, para o resultado continuar valendo. As forças guardadas ficam, enquanto as barras forem as mesmas; com `pela_ordem`, enquanto forem tantas
-    quantas eram: é o nó que sai de um grupo, com a diagonal que mudou de inclinação depois."""
+def por_na_entrada(entrada: dict, nos, a_que_sobra: bool = False) -> None:
+    """Só mexe no que mudou, para o resultado continuar valendo. As forças guardadas ficam nas mesmas barras (`_pares`)."""
     antes = gd.ler(entrada).nos
     if iguais(antes, nos):
         return
-    guardar(entrada, com_forcas(nos, forcas(antes)) if _mesmas_barras(antes, nos) or pela_ordem and _quantas(antes) == _quantas(nos) else nos)
+    velhas = _barras(antes)
+    guardar(entrada, _com_as_barras(nos, [replace(b, forcas=dict(velhas[k].forcas) if k is not None else {}) for b, k in zip(_barras(nos), _pares(antes, nos, a_que_sobra))]))
 
 
-def _quantas(nos) -> int:
-    return sum(len(n.barras) for n in nos)
+def _barras(nos) -> list[lt.BarraNaBase]:
+    return [b for n in nos for b in n.barras]
 
 
-def _mesmas_barras(uns, outros) -> bool:
-    umas, outras = ([b for n in q for b in n.barras] for q in (uns, outros))
-    return len(umas) == len(outras) and (all(math.dist(a.direcao, b.direcao) <= MESMA_DIRECAO for a, b in zip(umas, outras))
-                                         or [a.nome for a in umas] == [b.nome for b in outras])                  # a que mudou de inclinação no modelo
+def _com_as_barras(nos, barras: list) -> tuple[lt.NoNaBase, ...]:
+    fila = iter(barras)
+    return tuple(replace(n, barras=tuple(next(fila) for _b in n.barras)) for n in nos)
+
+
+def _pares(antes, nos, a_que_sobra: bool = False) -> list[int | None]:
+    """A posição em `antes` de cada barra de `nos`, ou None: pelo nome, quando os nomes são os mesmos; senão, pela direção. `a_que_sobra`: a única que ficou sem par de
+    cada lado é a mesma, com a direção mudada, no nó que sai de um grupo."""
+    umas, outras = _barras(antes), _barras(nos)
+    nomes = [b.nome for b in umas]
+    if len(set(nomes)) == len(nomes) and sorted(nomes) == sorted(b.nome for b in outras):
+        return [nomes.index(b.nome) for b in outras]
+    livres, saida = list(range(len(umas))), []
+    for b in outras:
+        k = min(livres, key=lambda k: math.dist(umas[k].direcao, b.direcao), default=None)
+        if k is not None and math.dist(umas[k].direcao, b.direcao) <= MESMA_DIRECAO:
+            livres.remove(k)
+        else:
+            k = None
+        saida.append(k)
+    if a_que_sobra and len(livres) == saida.count(None) == 1:
+        saida[saida.index(None)] = livres[0]
+    return saida
 
 
 def forcas_de(uma: dict, outra: dict) -> dict[str, tuple[float, ...]]:
     """As da entrada `uma` nas barras da `outra`; vazio quando as barras não são as mesmas."""
     uns, outros = (gd.ler(q).nos if "nos" in q else () for q in (uma, outra))
-    return forcas(uns) if uns and _mesmas_barras(uns, outros) else {}
+    pares = _pares(uns, outros)
+    if not uns or len(pares) != len(_barras(uns)) or None in pares:
+        return {}
+    return {k: tuple(v[i] for i in pares) for k, v in forcas(uns).items()}
+
+
+def com_forca(entrada: dict) -> list[lt.BarraNaBase]:
+    """As barras com alguma força na conta."""
+    return [b for b in _barras(gd.ler(entrada).nos) if any(b.forcas.values())] if "nos" in entrada else []
+
+
+def mudaram_de_direcao(uma: dict, outra: dict) -> bool:
+    """Alguma barra com força chega à base por outro caminho em `outra`."""
+    la = com_forca(outra)
+    return any(min((math.dist(a.direcao, b.direcao) for b in la), default=0.0) > MESMA_DIRECAO for a in com_forca(uma))
 
 
 def guardar(entrada: dict, nos) -> None:

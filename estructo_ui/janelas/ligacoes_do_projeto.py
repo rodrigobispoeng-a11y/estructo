@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import nos_na_base as nb
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
 from estructo_ui.tema import CORES
@@ -271,8 +272,12 @@ class JanelaLigacoesDoProjeto(QWidget):
             feitas[:] = lj.separar(lida, x, nos)
             return feitas
         feito = self._com(comando, f"Separar nós de {x.nome}")
-        if feito and (sem := [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]):
+        sem = [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]
+        outras = [y.nome for y in feitas if y.nome not in sem and y.origem == lgp.DIGITADOS and nb.mudaram_de_direcao(x.entrada, y.entrada)]
+        if feito and sem:
             self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
+        elif feito and outras:
+            self.controle.avisar(f"{' e '.join(outras)}: o contraventamento chega em outra direção, e a força e a reação digitadas continuam as de antes. Confira os esforços.")
         return feito
 
     def atualizar_esforcos(self) -> bool:

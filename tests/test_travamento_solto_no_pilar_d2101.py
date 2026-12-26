@@ -84,10 +84,12 @@ def test_por_padrao_vai_por_barra_rigida_ao_centro_do_pilar():
     # D-3855 (OBRA-9 remontada, FOR0005M.GRE do TQS V25, barras 2654 e 2657 e nó 1655): Z preso no centro do P5
     s = _caso()
     assert s.erros == []
-    no, centro = _no(s, 1.30, 1.05), _no(s, XA, 1.20)
-    assert no is not None and not _vinculado(s, no) and centro is not None
-    assert any({no.id, centro.id} == {b.no_i, b.no_j} for b in s.barras)
-    assert any(v.no == centro.id and v.restricoes[2] for v in s.vinculos)
+    no = _no(s, 1.30, 1.05)
+    # no centro do P5 há dois nós coincidentes, o do apoio (Z preso) e o do cruzamento da viga, em ordem que muda a cada rodada
+    centro = {n.id for n in s.nos if abs(n.x - XA) < 1e-6 and abs(n.y - 1.20) < 1e-6}
+    presos = [v.no for v in s.vinculos if v.no in centro and v.restricoes[2]]
+    assert no is not None and not _vinculado(s, no) and len(presos) == 1
+    assert any({no.id, presos[0]} == {b.no_i, b.no_j} for b in s.barras)
 
 
 def test_sem_a_regra_o_pilar_apoia_o_travamento():

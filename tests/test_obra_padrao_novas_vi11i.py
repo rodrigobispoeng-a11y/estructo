@@ -9,6 +9,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import ERRO, validar
 from estructo.tqs import ida
+from tools.obra_padrao_fundacoes_c50_tqs import projeto_fundacoes_c50
 from tools.obra_padrao_fundacoes_tqs import projeto_fundacoes
 from tools.obra_padrao_obliqua_tqs import FACHADA, projeto_obliqua
 from tools.obra_padrao_vaos_tqs import projeto_vaos
@@ -18,7 +19,7 @@ def _pacote(proj):
     return ida.pacote(proj.edificios[0], proj)
 
 
-@pytest.mark.parametrize("projeto", [projeto_obliqua, projeto_fundacoes, projeto_vaos])
+@pytest.mark.parametrize("projeto", [projeto_obliqua, projeto_fundacoes, projeto_fundacoes_c50, projeto_vaos])
 def test_modelo_valido(projeto):
     assert not [p for p in validar(projeto()) if p.severidade == ERRO]
 
@@ -63,6 +64,17 @@ def test_fundacoes_de_todos_os_tipos():
     assert [por[k]["estacas"] for k in (("P4",), ("P5",), ("P10",), ("P14",), ("P15",), ("P9", "P17"))] == [2, 1, 4, 3, 3, 6]
     assert por[("P10",)]["excentrico"] and por[("P8", "P16")]["tipo"] == "sapata"
     assert sum(1 for v in fund["vigas"] if v.get("alavanca")) == 3 and len(fund["vigas"]) == 7
+
+
+def test_fundacoes_em_c50():
+    dados = _pacote(projeto_fundacoes_c50())
+    por = {tuple(f["pilares"]): f for f in dados["plantas"][0]["fundacoes"]}
+    assert len(por) == 15 and sum(len(k) for k in por) == 17            # todo pilar com a sua fundação
+    assert [por[k]["estacas"] for k in (("P4",), ("P5",), ("P10",), ("P14",), ("P15",), ("P9", "P17"))] == [2, 3, 4, 3, 5, 6]
+    assert por[("P3",)]["altura"] == 60.0 and por[("P3",)]["rodape"] == 40.0
+    e = projeto_fundacoes_c50().edificios[0]
+    assert (e.fck, e.fck_pilares, e.fck_fundacoes) == (30.0, 50.0, 50.0)
+    assert e.pavimentos[-1].cota == pytest.approx(30.0)
 
 
 def test_vaos_uso_comercial_e_lajes():

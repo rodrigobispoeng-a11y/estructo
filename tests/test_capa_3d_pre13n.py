@@ -144,3 +144,62 @@ def test_grampo_de_ancoragem_deitado_na_ponta(monkeypatch):
     assert volta[1] - curva[1] == pytest.approx(0.2185) and (volta[1] + curva[1]) / 2 == pytest.approx(0.15)
     de_cima = [b for b in barras if b.marca != 99 and b.pontos[0][0] < 0.2]
     assert all(p[2] - b.bitola / 2000 >= curva[2] + 0.005 for b in de_cima for p in b.pontos[1:])
+
+
+# --- PRE.13p (D-3882): os ganchos dos estribos da peça e as barras da capa ------------------------------------------------------
+def _cruzam(doc, da_capa=None) -> dict:
+    """{(estribo, barra da capa): m que uma entra na outra}, com as da capa nos eixos da peça."""
+    from estructo.colisao import capa_3d
+    from estructo.colisao import ocorrencias as oc
+    capa = capa_3d.sobre_a_peca({"da_capa": da_capa or doc.aplicacao["modelo_3d"]["da_capa"]})
+    phi = {b.id: b.bitola / 1000.0 for b in capa}
+    barras = [b for b in co.do_documento(doc).barras if b.papel == "estribo"]
+    phi |= {b.id: b.bitola / 1000.0 for b in barras}
+    return {tuple(sorted(o.ids)): sum(phi[i] for i in o.ids) / 2 - o.distancia for o in oc.interpenetracoes([*barras, *capa], ())
+            if sum(i in {b.id for b in capa} for i in o.ids) == 1}
+
+
+@pytest.fixture(scope="module")
+def tres_vaos():
+    p, e = _engastada(xs=(0.0, 9.0, 11.0, 18.0), q=35.0)
+    return detalhar.gerar(p, e, ("vigas",))[0]
+
+
+def test_as_barras_da_capa_chegam_a_peca_no_lugar_do_modelo(tres_vaos):
+    """A segunda peça começa 9,00 m depois da primeira: a barra que na capa vai de x a x' fica nela de x − 9,00 a x' − 9,00, na mesma altura."""
+    capa = _capas(tres_vaos)[0]
+    segunda = next(p for p in capa.aplicacao["modelo_3d"]["pecas"] if p["ordem"] == 2)
+    assert segunda["x"] == pytest.approx(9.0)
+    doc = next(d for d in tres_vaos if (d.aplicacao or {}).get("tipo") == "viga_peca" and d.aplicacao["elementos"][0][2] == 2)
+    d = doc.aplicacao["modelo_3d"]
+    assert json.loads(json.dumps(d)) == d
+    esperadas = sorted((b.bitola, *(round(v, 4) for q in b.pontos for v in (q[0] - 9.0, q[1], q[2]))) for b in co.do_documento(capa).barras
+                       if min(q[0] for q in b.pontos) < 9.0 + segunda["comprimento"] and max(q[0] for q in b.pontos) > 9.0)
+    assert len(esperadas) >= 4
+    assert sorted((phi, *(round(v, 4) for q in pontos for v in q)) for phi, _aco, pontos in d["da_capa"]) == [pytest.approx(x, abs=2e-4) for x in esperadas]
+
+
+def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
+    """Sem saber da capa, a ponta dos ganchos entra nas barras dela em dezenas de estribos. Sabendo, sobra o primeiro estribo de uma ponta,
+    entre as barras da ponta da peça; o resto é o encosto de até 1 mm na dobra (D-3706)."""
+    sem, com = 0, 0
+    for doc in (d for d in tres_vaos if (d.aplicacao or {}).get("tipo") == "viga_peca"):
+        com += len({ids for ids, v in _cruzam(doc).items() if v > 0.001})
+        cego = copy.deepcopy(doc)
+        capa = cego.aplicacao["modelo_3d"].pop("da_capa")
+        antes = {b.id: b.pontos for b in co.do_documento(cego).barras}
+        barras = co.do_documento(doc).barras
+        assert {b.id for b in barras} == set(antes) and not any(b.fechada for b in barras if b.papel == "estribo")      # as mesmas barras, com ganchos
+        assert all(b.pontos == antes[b.id] for b in barras if b.papel != "estribo")
+        assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))                               # nenhum cruzamento novo na peça
+        sem += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
+    assert sem > 50 and com <= 3
+
+
+def test_desenho_sem_as_barras_da_capa_abre_como_antes(engastada):
+    """O desenho emitido antes, sem a lista, abre; a peça de viga sem capa armada não ganha a lista."""
+    e, _doc = engastada
+    doc = copy.deepcopy(next(d for d in e.documentos if (d.aplicacao or {}).get("tipo") == "viga_peca"))
+    n = len(co.do_documento(doc).barras)
+    del doc.aplicacao["modelo_3d"]["da_capa"]
+    assert len(co.do_documento(doc).barras) == n

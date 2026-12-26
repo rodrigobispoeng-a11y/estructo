@@ -42,6 +42,7 @@ from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.elementos import TRABALHO_PILAR
 from estructo.modelo.pre_moldado import fck_final_da_peca
 from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
@@ -676,7 +677,7 @@ def normais_da_volta(projeto, edificio, saida, pronto: tuple | None = None) -> t
     from estructo.analitico import pilares_nascendo as pn
     primeiro = PorticoResolvido(tuple(saida))
     primeiro.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1], pronto)
-    em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    em_viga = {c for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga" for c in (p.id, pn.chave_do_topo(p.id))}
     return ({p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}, primeiro.enrijecido)
 
 
@@ -700,7 +701,9 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
     from estructo import criterios as cr
     if getattr(edificio, "modelo_estrutural", "IV") == "VI":
         return False
-    if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
+    # D-3853: o pilar de tração não põe carga em grelha nenhuma (o tirante põe, na viga de cima)
+    if not any(getattr(p, "nasce_em", "") == "Viga" and p.trabalho != TRABALHO_PILAR[1]
+               for p in edificio.pilares):
         return False
 
     def ligado(chave):

@@ -7,4 +7,5 @@ quarto de volta.
 Conferir o lançamento: edifício metálico espelhado, ou com peças espelhadas, em que haja U, Ue ou cantoneira; nó com vínculo personalizado
 em edifício girado de 90°.
 
-Testes: o contorno de seis formas de perfil, deitadas e de prumo, contra o reflexo ponto a ponto; o recorte da ligação, movendo e copiando.
+Testes: o contorno de seis formas de perfil, deitadas e de prumo, contra o reflexo ponto a ponto; o recorte e o desvio da ligação, movendo e
+copiando; a ligação do U espelhada e refeita com as mesmas medidas; no grupo de perfis, a rótula troca de ponta só na barra espelhada.

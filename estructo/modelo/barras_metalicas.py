@@ -308,7 +308,13 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     d = (q[0] - p0[0], q[1] - p0[1], d[2])
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        b.angulo = -b.angulo + _giro_do_espelho(b.perfil, False)
+        giro = _giro_do_espelho(b, vertical)
+        if giro is None:
+            b.inicio, b.fim = b.fim, b.inicio
+            b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+            b.ponta_inicio, b.ponta_fim = b.ponta_fim, b.ponta_inicio
+        else:
+            b.angulo = giro - b.angulo
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
     if vertical:                                        # a referência da vertical é fixa: o giro leva a seção junto
@@ -316,18 +322,22 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
-        b.angulo += _giro_do_espelho(b.perfil, True) if espelho else 0.0
+        b.angulo += giro if espelho else 0.0
     b.angulo = math.remainder(b.angulo, 2 * math.pi)
     if math.dist(deslocamento(b), d) > 1e-9:
         _manter_lugar(b, d)
 
 
-def _giro_do_espelho(nome: str, vertical: bool) -> float:
-    """O giro (rad) que dá a seção refletida: na largura, com a altura no lugar, ou, na barra vertical, na altura. Zero quando a seção é
-    simétrica nesse sentido. A cantoneira de abas iguais vira um quarto de volta; na de abas desiguais só o canto fica do lado certo."""
+def _giro_do_espelho(b: BarraMetalica, vertical: bool) -> float | None:
+    """O giro (rad) a somar para a barra espelhada ter a seção refletida; zero na simétrica e None quando é a troca das pontas que a reflete.
+
+    O reflexo troca os lados da seção e deixa em cima o que estava em cima: na barra vista da outra ponta é o que acontece, e as medidas das
+    ligações, contadas de cima, continuam valendo. A vertical não troca o pé pelo topo, nem a longarina da escada, que a macro lê do pé."""
     from estructo.modelo.perfis_metalicos import catalogo
-    p = catalogo().get(nome)
+    p = catalogo().get(b.perfil)
     forma = p.forma if p is not None else ""
     if vertical:
         return {"2L": math.pi, "L": -math.pi / 2}.get(forma, 0.0)
-    return {"U": math.pi, "Ue": math.pi, "L": math.pi / 2}.get(forma, 0.0)
+    if forma in ("U", "Ue", "L"):
+        return {"L": math.pi / 2}.get(forma, math.pi) if b.funcao == "Longarina de escada" else None
+    return 0.0

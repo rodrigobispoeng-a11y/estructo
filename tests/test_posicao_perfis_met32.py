@@ -121,9 +121,9 @@ def test_girar_e_espelhar_levam_o_perfil_junto(de_prumo, perfil):
     fim = (20.0, 3.0, 4.0) if de_prumo else (24.0, 5.0, 1.0)
     for espelho, f in ((False, lambda q: (10.0 - q[1], q[0] - 3.0)), (True, lambda q: (-q[0], q[1]))):
         b = _barra(e, (20.0, 3.0, 0.0), fim, pos_plano="Direita", pos_altura="Acima", desloc_lateral=0.04, angulo=0.3, perfil=perfil)
-        antes = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
+        antes = np.vstack([np.vstack(x.faces[:2]) for x in pa.prismas(e, {b.id}, inteiras=True)])
         bm.transformar_em_planta(b, f, espelho)
-        depois = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
+        depois = np.vstack([np.vstack(x.faces[:2]) for x in pa.prismas(e, {b.id}, inteiras=True)])
         alvo = np.array([(*f(q[:2]), q[2]) for q in antes])
         assert all(np.min(np.linalg.norm(depois - q, axis=1)) < 1e-6 for q in alvo)
 
@@ -146,7 +146,8 @@ def test_espelhar_leva_o_recorte_da_ligacao(perfil, fim, copiar):
     from estructo.modelo.ligacoes_modelo import LigacaoMetalica
     _p, e = _galpao()
     b, outra = _barra(e, (0.0, 0.0, 0.0), fim, perfil=perfil), _barra(e, (0.0, 0.0, 0.0), (0.0, 4.0, 1.0))
-    e.ligacoes_metalicas.append(LigacaoMetalica(nome="LG1", pecas=[b.id, outra.id], recortes=[(b.id, (0.0, 0.0, 0.0), tuple(c / 40 for c in fim), 0.06, 0.10)]))
+    e.ligacoes_metalicas.append(LigacaoMetalica(nome="LG1", pecas=[b.id, outra.id], recortes=[(b.id, (0.0, 0.0, 0.0), tuple(c / 40 for c in fim), 0.06, 0.10)],
+                                                desvios=[(b.id, 0, (0.0, 0.03, 0.0))]))
 
     def meio(e, x):
         i, p, q, v0, v1 = x.recortes[0]
@@ -155,7 +156,11 @@ def test_espelhar_leva_o_recorte_da_ligacao(perfil, fim, copiar):
         return np.add(np.add(p, q) / 2, np.multiply(v, (v0 + v1) / 2))
     antes = meio(e, e.ligacoes_metalicas[0])
     cm.aplicar(e, cm.espelhar(e, [b.id, outra.id, e.ligacoes_metalicas[0].id], (1.0, 1.0), (2.0, 1.0), apagar_originais=not copiar))
-    assert meio(e, e.ligacoes_metalicas[-1]) == pytest.approx([antes[0], 2.0 - antes[1], antes[2]])
+    x = e.ligacoes_metalicas[-1]
+    assert meio(e, x) == pytest.approx([antes[0], 2.0 - antes[1], antes[2]])
+    i, k, d = x.desvios[0]
+    b = next(b for b in e.barras_metalicas if b.id == i)
+    assert (b.inicio, b.fim)[k] == pytest.approx((0.0, 2.0, 0.0)) and d == pytest.approx((0.0, -0.03, 0.0))        # a ponta que se desvia é a mesma
 
 
 # --- a viga e o pilar do pavimento ----------------------------------------------------------------------------------------

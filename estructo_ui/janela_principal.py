@@ -2185,6 +2185,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.tabelas.selecionar(self._selecao_3d)
         for janela in self.vistas_de_trabalho:
             janela.definir_selecao(self._selecao_3d)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2710,6 +2712,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
             if barra is not None:
                 return barra
+            chapas = next((x for x in e.conjuntos_metalicos if x.id == ident), None)   # AS.9a: telhas e painéis
+            if chapas is not None:
+                return chapas
             detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
             if detalhe is not None:
                 return detalhe
@@ -2933,6 +2938,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
             self.inspector.mostrar(jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
+            return
+        if objetos and type(objetos[0]).__name__ == "ConjuntoMetalico" and len(objetos) == 1:         # AS.9a
+            from estructo.modelo import fechamentos as fc
+            o = objetos[0]
+            e = next(e for e in self.projeto.edificios if any(x is o for x in e.conjuntos_metalicos))
+            self.inspector.limpar(o.nome, f"{o.tipo}, {fc.descrever(e, o)} Aço › {o.tipo} abre os valores desta macro para mudar. Delete apaga.")
             return
         from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
         for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
@@ -4512,6 +4523,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6488,10 +6501,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
         janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
         if janela is not None:
-            janela.usar(tipo)
+            escolhida = next((c for c in janela.edificio.conjuntos_metalicos if c.tipo == tipo and c.id in getattr(self, "_fora_da_arvore", ())), None)
+            if escolhida is not None:                      # AS.9a: a telha escolhida no 3D abre com os valores dela
+                janela.abrir_macro(escolhida.id)
+            else:
+                janela.usar(tipo)
             janela.raise_()
             janela.activateWindow()
         return janela
+
+    def abrir_lista_de_chapas(self):
+        """AS.9a: telhas e painéis do edifício, com as quantidades."""
+        from estructo_ui.janelas.lista_chapas import ListaChapas
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        ListaChapas(e, self).exec()
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
                                     finalidade: str | None = None):

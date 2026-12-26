@@ -12,6 +12,8 @@ CHAPA_AUTOMATICA = "Automática"
 NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
 CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
+SIM, NAO = "Sim", "Não"
+EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
 
 
@@ -44,6 +46,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
     DefinicaoCriterio("metalicas_telha_nas_tercas", "Metálicas: telha como travamento das terças", _G, SEM_TELHA, 0.0, 0.0, "adimensional",
                       "D-3321 (NBR 14762:2010, Anexo F)", _ESC, _DIM, tipo="escolha", opcoes=(SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F)),
+    DefinicaoCriterio(EXCENTRICIDADE, "Metálicas: excentricidade das barras deslocadas no pórtico", _G, SIM, 0.0, 0.0,
+                      "adimensional", "D-3390", _ESC, _DIM, tipo="escolha", opcoes=(SIM, NAO)),
     _numero("metalicas_gama_peso_proprio", "γ do peso próprio do aço", 1.25, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),
     _numero("metalicas_gama_permanente", "γ das outras permanentes", 1.50, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),
     _numero("metalicas_gama_variavel", "γ das variáveis", 1.50, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),

@@ -16,6 +16,7 @@ import numpy as np
 from estructo.analitico import aco
 from estructo.analitico import contrato as ct
 from estructo.analitico import molas_blocos
+from estructo.criterios.catalogo.metalicas import EXCENTRICIDADE
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
@@ -226,6 +227,14 @@ class BarrasSoltas:
         # os nós das correntes que não são nem horizontais nem de prumo
         seguros = {nos[(b.id, s)] for b in self.barras if b.funcao == bm.CORRENTE and 0.05 < abs(b.fim[2] - b.inicio[2]) / b.comprimento < 0.95 for s in self.cortes[b.id]}
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
+        excentricas = EXCENTRICIDADE in g.par and g.p(EXCENTRICIDADE) >= 0.5
+        from estructo.modelo.encosto_longarinas import do_edificio
+        por_fora = do_edificio(g.ed) if excentricas else []
+        if por_fora:                                         # D-3585
+            nomes = {c.id: c.nome for c in g.ed.conjuntos_metalicos}
+            maior = max(p.face + p.altura / 2 for p in por_fora)
+            g.aviso("K2-LONGARINA-FORA", f"{', '.join(dict.fromkeys(nomes[p.macro] for p in por_fora))}: longarinas por fora dos pilares; o peso da parede "
+                    f"chega a até {f'{100 * maior:.0f}'} cm do eixo deles e dá momento no pilar (hipótese D-3585)", por_fora[0].macro)
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
             rotula_i = rotula_j = _ROTULA
@@ -235,10 +244,11 @@ class BarrasSoltas:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
             pecas = bm.pecas_da_linha(b)
+            fora = bm.deslocamento(b) if excentricas else (0.0, 0.0, 0.0)          # MET.32 (D-3390): da linha ao eixo do perfil
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
                 off_i, off_j = (g.offset(n, _menos(p, g.xyz(n)), "eixo_barra", p, "barra_fora_do_no")
-                                for n, p in ((ni, _em(b.inicio, b.fim, s0)), (nj, _em(b.inicio, b.fim, s1))))
+                                for n, p in ((ni, _soma(_em(b.inicio, b.fim, s0), fora)), (nj, _soma(_em(b.inicio, b.fim, s1), fora))))
                 perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas

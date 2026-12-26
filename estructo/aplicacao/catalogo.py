@@ -1258,6 +1258,25 @@ def desagrupar_perfis(edificio, ids: list[str]):
     return gp.desagrupar(edificio, ids)
 
 
+@registrar("posicionar_perfis", MODELAGEM, "Ajusta a posição das peças de aço `ids` em relação à linha lançada, sem mudar a linha. `campos`: pos_plano "
+           "(Meio, Esquerda, Direita), pos_altura (Meio, Acima, Abaixo), desloc_lateral e desloc_altura (m, para a direita e para cima), ponta_inicio e "
+           "ponta_fim (m; positivo passa da ponta da linha) e angulo (rad). Os lados são os de quem olha do início para o fim. A viga não gira nem "
+           "avança as pontas; o pilar aceita o giro, o centro e os quatro cantos.")
+def posicionar_perfis(edificio, ids: list[str], campos: dict):
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import posicao_perfis as pp
+    if estranhos := set(campos) - set(pp.CAMPOS):
+        raise cm.ComandoRecusado(f"campos de posição desconhecidos: {', '.join(sorted(estranhos))}")
+    return pp.posicionar(edificio, ids, **campos)
+
+
+@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, À direita ou "
+           "À esquerda do apoio; `folga` em m.")
+def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cima", folga: float = 0.0):
+    from estructo.modelo import posicao_perfis as pp
+    return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd

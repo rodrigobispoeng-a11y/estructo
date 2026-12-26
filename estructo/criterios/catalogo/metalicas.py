@@ -1,7 +1,7 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import NomesDosAcos
+from estructo.aco.materiais import PARAFUSOS, NomesDosAcos, NomesDosMeios
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
@@ -52,7 +52,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),
-    _escolha("classe_parafuso", "parafusos", "ASTM A325", ("ASTM A325", "ASTM A490")),
+    _escolha("classe_parafuso", "parafusos", "ASTM A325", NomesDosMeios(PARAFUSOS, ("ASTM A325", "ASTM A490"))),
     _escolha("parafuso", "diâmetro dos parafusos", '3/4"', ('1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"')),
     _medida("chapa_simples", "espessura da chapa simples (mm)", 9.5, 4.75, 50.0),
     _medida("chapa_topo", "espessura da chapa de topo e das emendas (mm)", 16.0, 6.35, 75.0),

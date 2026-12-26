@@ -237,7 +237,7 @@ class JanelaPerfilMEF(QWidget):
         self.residual.toggled.connect(lambda *_: marcar_desatualizado(self.estado))
         menor = 1000 * min(secao.tw, *((e for _, e in secao.mesas) if secao.mesas else (secao.tf,)))
         perna = next((float(p) for p in range(3, 20) if lig.conferir_perna(p, menor).ok), 5.0) if self.soldado else 5.0
-        self.perna, self.eletrodo = campo_numero(3, 20, perna, 1, "mm"), lista([(f"{k} ({fw:.0f} MPa)", k) for k, fw in lig.ELETRODOS.items()], "E70")
+        self.perna, self.eletrodo = campo_numero(3, 20, perna, 1, "mm"), lista([(f"{k} ({un.formatar_numero(fw, 1 if fw % 1 else 0)} MPa)", k) for k, fw in lig.eletrodos().items()], "E70")
         for w in (self.torta, self.ondulada, self.perna):
             w.valueChanged.connect(lambda *_: marcar_desatualizado(self.estado))
         self.apoio, self.apoio_p = campo_numero(0.0, 500.0, 1000 * d.apoio, 0, "mm"), campo_numero(0.0, 500.0, 1000 * d.apoio_p, 0, "mm")

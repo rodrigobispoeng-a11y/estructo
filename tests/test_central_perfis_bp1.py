@@ -164,7 +164,7 @@ def test_materiais(arquivo, monkeypatch):
     for k, grupo in enumerate(cm.NOTAS):
         m.grupos.setCurrentRow(k)
         assert m.tabela.rowCount() == len(cm.linhas(grupo)[1]) > 0
-        assert m.novo.isHidden() == (grupo != cm.ACOS)
+        assert m.novo.isHidden() == (grupo == cm.CONCRETO)
     m.grupos.setCurrentRow(0)
     m.recarregar("ASTM A36")
     assert not m.editar.isEnabled()

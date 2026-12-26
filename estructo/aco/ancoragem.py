@@ -5,7 +5,7 @@ EN 1992-4, e aqui se faz a mesma conta. Entradas em mm e MPa, forças em kN. Hip
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -20,7 +20,7 @@ TIPOS = {NBR8800: "Com porca e arruela embutidas (NBR 8800, Tabela 18)", GANCHO:
 CURTO = {NBR8800: "NBR 8800", GANCHO: "em J", PARABOLT: "parabolt", QUIMICO: "químico"}
 B7 = ClasseParafuso("ASTM A193 B7", 720, 860, 63.5)
 A36 = ClasseParafuso("ASTM A36", 250, 400, 101.6)
-ACOS = {GANCHO: (A36, ClasseParafuso("ASTM A572 Gr. 50", 345, 450, 101.6), ClasseParafuso("CA-50 nervurado", 500, 540, 40)),
+ACOS = {GANCHO: (A36, ClasseParafuso("ASTM A572 Gr. 50", 345, 450, 101.6), ClasseParafuso("CA-50 nervurado", 500, 540, 40, nervurada=True)),
         PARABOLT: (ClasseParafuso("do catálogo", 400, 500, 24),),
         QUIMICO: (B7, ClasseParafuso("5.8", 400, 500, 30), A36)}
 GAMA_CONCRETO = 1.5                                         # γMc = γMp = γc da EN 1992-4
@@ -42,13 +42,64 @@ class Parabolt:
     smin: float
     cmin: float
     hmin: float
+    gama_ms: tuple[float, float] = (1.5, 1.25)               # tração e corte do aço
 
 
 # ETA 24/0932: valores de partida, para trocar pelos do produto escolhido
 PARABOLTS = {10.0: Parabolt(60, 12, 31.4, (18, 9.5), 17.4, 44.8, 150, 40, 45, 120), 12.0: Parabolt(70, 14, 40.4, (20, 12), 25.3, 78.6, 175, 60, 55, 140),
              16.0: Parabolt(85, 18, 72.7, (36, 25), 47.1, 199.8, 213, 65, 70, 170), 20.0: Parabolt(100, 22, 116.6, (48, 32), 73.1, 389.4, 250, 95, 95, 200),
              24.0: Parabolt(125, 26, 179.2, (55, 35), 84.7, 673.5, 280, 125, 125, 250)}
+# BP.4: as barras, as hastes e os parabolts do escritório e do projeto; só `aco.meios_proprios` muda
+_PROPRIOS: dict[str, ChumbadorProprio] = {}
 DIAMETROS = {GANCHO: (12.7, 15.9, 19.05, 22.2, 25.4, 31.8, 38.1), PARABOLT: tuple(PARABOLTS), QUIMICO: (12.7, 15.9, 19.05, 22.2, 25.4, 31.8)}
+
+
+@dataclass(frozen=True)
+class ChumbadorProprio:
+    tipo: str
+    aco: ClasseParafuso
+    tau: tuple[float, float] | None = None                  # do produto: sem fissura e fissurado
+    gama_inst: float | None = None
+    parabolts: dict[float, Parabolt] = field(default_factory=dict)
+
+
+def definir_proprios(chumbadores) -> None:
+    _PROPRIOS.clear()
+    _PROPRIOS.update({c.aco.nome: c for c in chumbadores})
+
+
+def nomes_proprios() -> tuple[str, ...]:
+    return tuple(_PROPRIOS)
+
+
+def proprio(nome: str) -> ChumbadorProprio | None:
+    if nome not in _PROPRIOS and not any(a.nome == nome for t in ACOS.values() for a in t):
+        lig.trazer_proprios()
+    return _PROPRIOS.get(nome)
+
+
+def acos_do(tipo: str) -> tuple[ClasseParafuso, ...]:
+    """Os aços que o tipo aceita; no parabolt, os produtos."""
+    return (*ACOS[tipo], *(c.aco for c in _PROPRIOS.values() if c.tipo == tipo))
+
+
+def aco_do(tipo: str, nome: str) -> ClasseParafuso:
+    """`ValueError` se o tipo não aceita o aço."""
+    proprio(nome)
+    a = next((a for a in acos_do(tipo) if a.nome == nome), None)
+    if a is None:
+        raise ValueError(f"aço de chumbador fora da lista: {nome or 'vazio'}")
+    return a
+
+
+def parabolts(produto: str = "") -> dict[float, Parabolt]:
+    """A tabela do produto; sem nome, ou com o de fábrica, a de partida."""
+    c = proprio(produto) if produto else None
+    return c.parabolts if c is not None and c.tipo == PARABOLT else PARABOLTS
+
+
+def diametros(tipo: str, aco: str = "") -> tuple[float, ...]:
+    return tuple(parabolts(aco)) if tipo == PARABOLT else DIAMETROS[tipo]
 
 
 @dataclass(frozen=True)
@@ -66,7 +117,7 @@ class Ancoragem:
 
     @property
     def catalogo(self) -> Parabolt | None:
-        return PARABOLTS[self.d] if self.tipo == PARABOLT else None
+        return parabolts(self.aco.nome)[self.d] if self.tipo == PARABOLT else None
 
     @property
     def area(self) -> float:
@@ -94,9 +145,9 @@ class Ancoragem:
 
     @property
     def gama_ms(self) -> tuple[float, float]:
-        """EN 1992-4, Tabela 4.1: tração e corte."""
+        """EN 1992-4, Tabela 4.1: tração e corte; no parabolt, os da avaliação técnica."""
         if self.catalogo:
-            return 1.5, 1.25
+            return self.catalogo.gama_ms
         k = self.aco.fub / self.aco.fyb
         return max(1.4, 1.2 * k), max(1.25, k) if self.aco.fub <= 800 and k >= 1.25 else 1.5
 
@@ -194,7 +245,7 @@ def cone(a: Ancoragem, g: Grupo, fck: float, e=(0.0, 0.0), n: float = 0.0, ccr_s
 
 def aderencia(a: Ancoragem, fck: float) -> float:
     """NBR 6118, 9.3.2.1, com o γc desta conferência: barra lisa η1 = 1,0; nervurada, 2,25; boa aderência."""
-    return (2.25 if "nervurado" in a.aco.nome else 1.0) * eta3(a.d) * 0.7 * fctm(min(fck, 60)) / GAMA_CONCRETO
+    return (2.25 if a.aco.nervurada else 1.0) * eta3(a.d) * 0.7 * fctm(min(fck, 60)) / GAMA_CONCRETO
 
 
 def arrancamento(a: Ancoragem, fck: float, n: float = 0.0) -> Conferencia:

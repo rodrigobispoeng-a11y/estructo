@@ -50,6 +50,8 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
     if p.fw > FW_DO_3D:
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
+    if p.eletrodo:
+        raise NaoVaiAo3D(f"a solda do 3D é E70, e o cálculo usou {p.eletrodo}")
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
 
 
@@ -174,7 +176,7 @@ def _base(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("a placa de cisalhamento ainda não existe no 3D")
     passo_x, passo_y = _passo(ys, "as filas de chumbadores na direção das mesas"), _passo(xs, "as filas de chumbadores na direção da alma")
     aco = a.aco.nome if a is not None else p.furos.classe
-    classe = lgm.DO_CATALOGO if tipo == anc.PARABOLT else ACO_DO_CHUMBADOR.get(aco, aco)
+    classe = lgm.DO_CATALOGO if tipo == anc.PARABOLT and aco not in lgm.CLASSES_DE_CHUMBADOR else ACO_DO_CHUMBADOR.get(aco, aco)
     if classe not in lgm.CLASSES_DE_CHUMBADOR:
         raise NaoVaiAo3D(f"o chumbador de aço {aco} não está entre os do 3D")
     return {"espessura": p.t_chapa, "largura": p.placa_y, "comprimento": p.placa_x, "aco": p.aco_chapa.nome, "chumbador": CHUMBADOR[tipo],

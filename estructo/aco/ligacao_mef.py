@@ -131,6 +131,7 @@ class Ligacao:
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
     raios: dict[str, tuple[float, bool]] = field(default_factory=dict)      # barra → (raio entre alma e mesa, m; se é dobra), só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
+    eletrodo: str = ""                                      # o do escritório, só para a nota do desenho
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:

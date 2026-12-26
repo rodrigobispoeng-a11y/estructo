@@ -17,6 +17,8 @@ class ClasseParafuso:
     fyb: float
     fub: float
     d_max: float = 100.0                                   # mm
+    protensao: str = ""                                    # BP.4: a classe ASTM cuja protensão o parafuso próprio recebe
+    nervurada: bool = False                                # a barra do chumbador com gancho
 
 
 # ISO 898-1 (classe a.b: fub = 100·a, fyb = b/10·fub) e ASTM; os dois diâmetros do A325 têm resistências diferentes
@@ -27,11 +29,56 @@ DIAMETROS = (12.0, 12.7, 15.9, 16.0, 19.05, 20.0, 22.0, 22.2, 24.0, 25.4, 27.0, 
 ELETRODOS = {"E60": 415.0, "E70": 485.0, "E80": 550.0}     # fw, MPa
 
 
+_PROPRIAS: dict[str, ClasseParafuso] = {}                   # BP.4: os do escritório e os do projeto; só `aco.meios_proprios` muda
+_ELETRODOS_PROPRIOS: dict[str, float] = {}
+
+
+def definir_proprios(parafusos, eletrodos: dict[str, float]) -> None:
+    _PROPRIAS.clear()
+    _PROPRIAS.update({c.nome: c for c in parafusos})
+    _ELETRODOS_PROPRIOS.clear()
+    _ELETRODOS_PROPRIOS.update({n: fw for n, fw in eletrodos.items() if n not in ELETRODOS})
+
+
+def proprias() -> tuple[ClasseParafuso, ...]:
+    return tuple(_PROPRIAS.values())
+
+
+def classes() -> tuple[ClasseParafuso, ...]:
+    """As das normas e as próprias."""
+    return (*CLASSES, *_PROPRIAS.values())
+
+
+def eletrodos() -> dict[str, float]:
+    return ELETRODOS | _ELETRODOS_PROPRIOS
+
+
+def trazer_proprios() -> None:
+    """No processo de trabalho, é o catálogo dos perfis que traz os próprios."""
+    from estructo.modelo import perfis_metalicos
+    perfis_metalicos.catalogo()
+
+
+def classe_de_fabrica(nome: str) -> ClasseParafuso | None:
+    return next((c for c in CLASSES if c.nome == nome), None)
+
+
 def classe(nome: str) -> ClasseParafuso:
-    for c in CLASSES:
-        if c.nome == nome:
-            return c
-    raise ValueError(f"classe de parafuso fora da lista: {nome or 'vazia'}")
+    c = classe_de_fabrica(nome) or _PROPRIAS.get(nome)
+    if c is None:
+        trazer_proprios()
+        c = _PROPRIAS.get(nome)
+    if c is None:
+        raise ValueError(f"classe de parafuso fora da lista: {nome or 'vazia'}")
+    return c
+
+
+def fw_do_eletrodo(nome: str) -> float:
+    if nome not in eletrodos():
+        trazer_proprios()
+    if nome not in eletrodos():
+        raise ValueError(f"eletrodo fora da lista: {nome or 'vazio'}")
+    return eletrodos()[nome]
 
 
 @dataclass(frozen=True)
@@ -102,11 +149,17 @@ PROTENSAO = {12.7: (53, 67), 15.9: (85, 106), 16.0: (91, 114), 19.05: (125, 157)
 ATRITO = {"Classe A: laminada, limpa, sem pintura": 0.30, "Classe B: jateada, sem pintura": 0.50, "Galvanizada a quente": 0.20}       # μ, 6.3.4.3
 
 
+def protensao_de(c: ClasseParafuso) -> str:
+    """A classe ASTM cuja coluna da tabela vale para o parafuso; vazio se ele não vai por atrito."""
+    nome = c.protensao if c.nome in _PROPRIAS else c.nome
+    return next((x for x in ("ASTM A325", "ASTM A490") if nome.startswith(x)), "")
+
+
 def protensao(d: float, c: ClasseParafuso) -> float:
     """FTb, kN; `ValueError` para parafuso que a tabela não traz."""
-    if d not in PROTENSAO or not c.nome.startswith(("ASTM A325", "ASTM A490")):
+    if d not in PROTENSAO or not protensao_de(c):
         raise ValueError(f"não há protensão tabelada para o parafuso {c.nome} de {d:.1f} mm: use ASTM A325 ou A490".replace(".", ","))
-    return float(PROTENSAO[d][c.nome.startswith("ASTM A490")])
+    return float(PROTENSAO[d][protensao_de(c) == "ASTM A490"])
 
 
 def deslizamento(fv: float, ft: float, d: float, c: ClasseParafuso, mu: float) -> Conferencia:

@@ -12,7 +12,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
 from estructo.aco.ligacoes import ClasseParafuso
 
-B500 = ClasseParafuso("B500S nervurado", 500, 550, 40)
+B500 = ClasseParafuso("B500S nervurado", 500, 550, 40, nervurada=True)
 CYPE = an.Ancoragem(an.GANCHO, 20, B500, 500, fissurado=False)
 GRUPO = an.Grupo(np.array([(x, y) for x in (-70, 70) for y in (-180, 180)], float), 500, 650)
 

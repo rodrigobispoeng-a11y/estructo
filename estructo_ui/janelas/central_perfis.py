@@ -1,4 +1,4 @@
-"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os aços do
+"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os materiais do
 escritório e as propriedades com que o cálculo trabalha. As regras são de `estructo.aco.biblioteca`; aqui só a tela.
 
 Cada mudança grava na hora no arquivo da biblioteca, lido de novo antes: outra máquina pode ter gravado nele.

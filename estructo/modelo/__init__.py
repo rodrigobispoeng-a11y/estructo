@@ -819,6 +819,7 @@ class Projeto:
     # BP.1: as definições dos perfis e aços próprios que o projeto usa (`aco.biblioteca.sincronizar`), para abrir igual em outra máquina
     perfis_proprios: list[dict] = field(default_factory=list)
     acos_proprios: list[dict] = field(default_factory=list)
+    meios_proprios: list[dict] = field(default_factory=list)              # BP.4: parafusos, eletrodos e chumbadores
 
     def __getstate__(self) -> dict:
         """O projeto que vai a um processo de trabalho leva os próprios que usa."""
@@ -828,7 +829,7 @@ class Projeto:
 
     def __setstate__(self, estado: dict) -> None:
         self.__dict__.update(estado)
-        if estado.get("perfis_proprios") or estado.get("acos_proprios"):
+        if estado.get("perfis_proprios") or estado.get("acos_proprios") or estado.get("meios_proprios"):
             from estructo.aco import biblioteca
             biblioteca.completar(self)
 

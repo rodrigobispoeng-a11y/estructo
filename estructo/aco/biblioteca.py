@@ -1,8 +1,9 @@
-"""BP.1: os perfis e os aços próprios, somados aos de fábrica (pedido do Eng. Rodrigo, 26/12/2026). Sem Qt.
+"""BP.1: os perfis, os aços e os meios de ligação próprios, somados aos de fábrica (pedido do Eng. Rodrigo, 26/12/2026). Sem Qt.
 
-- Biblioteca do escritório: um arquivo JSON na pasta de bibliotecas das Preferências, com as categorias, os perfis, os aços e a lista dos
+- Biblioteca do escritório: um arquivo JSON na pasta de bibliotecas das Preferências, com as categorias, os perfis, os aços, os parafusos,
+  os eletrodos, os chumbadores (BP.4) e a lista dos
   perfis de fábrica que o escritório tirou de uso. É dado do escritório: não entra no repositório nem no instalador.
-- Projeto: ao gravar, o arquivo leva as definições dos próprios que ele usa (`Projeto.perfis_proprios` e `acos_proprios`), para abrir igual em
+- Projeto: ao gravar, o arquivo leva as definições dos próprios que ele usa (`Projeto.perfis_proprios`, `acos_proprios` e `meios_proprios`), para abrir igual em
   outra máquina. Com o mesmo nome e medidas diferentes, no projeto aberto vale a do projeto.
 - Os de fábrica não mudam: são as tabelas publicadas, de que dependem os projetos gravados. Para mudar um, copia-se.
 - O perfil que o projeto aberto usa também não muda de medida (o resultado calculado ficaria com o nome certo e a seção errada): grava-se outro
@@ -20,8 +21,10 @@ import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from estructo.aco import materiais as mt
+from estructo.aco import meios_proprios as mp
 from estructo.modelo import perfis_metalicos as pf
 
 FORMATO, VERSAO_FORMATO = "estructo-perfis-e-materiais", 1
@@ -106,6 +109,7 @@ class Biblioteca:
     perfis: list[PerfilProprio] = field(default_factory=list)
     acos: list[mt.Aco] = field(default_factory=list)
     fora_de_uso: list[str] = field(default_factory=list)            # nomes dos perfis de fábrica
+    meios: list[mp.Meio] = field(default_factory=list)
 
 
 # --- conferência e conversão --------------------------------------------------------------------------------------------
@@ -295,9 +299,27 @@ def ler_acos(dados, onde: str = "aços") -> list[mt.Aco]:
     return saida
 
 
+def ler_meios(dados, onde: str = "meios de ligação") -> list[mp.Meio]:
+    if not isinstance(dados, list):
+        raise ArquivoInvalido(f"{onde}: esperada lista")
+    saida = []
+    for k, bruto in enumerate(dados):
+        m = _lido(mp.Meio, bruto, f"{onde}[{k}]")
+        if motivo := problemas_do_meio(m):
+            raise ArquivoInvalido(f"{onde}[{k}]: {motivo}")
+        if any(x.nome == m.nome for x in saida):
+            raise ArquivoInvalido(f"{onde}[{k}]: nome repetido ({m.nome})")
+        saida.append(m)
+    return saida
+
+
+def problemas_do_meio(m: mp.Meio) -> str:
+    return problemas_do_nome(m.nome).replace("o perfil", "o item") or mp.problemas(m)
+
+
 def para_dados(b: Biblioteca) -> dict:
     return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(b.categorias), "perfis": [asdict(p) for p in b.perfis],
-            "acos": [asdict(a) for a in b.acos], "fora_de_uso": sorted(set(b.fora_de_uso))}
+            "acos": [asdict(a) for a in b.acos], "fora_de_uso": sorted(set(b.fora_de_uso)), "meios": [asdict(m) for m in b.meios]}
 
 
 def de_dados(dados, nome: str = "biblioteca") -> Biblioteca:
@@ -309,7 +331,7 @@ def de_dados(dados, nome: str = "biblioteca") -> Biblioteca:
     if not all(isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v) for v in textos.values()):
         raise ArquivoInvalido(f"{nome}: categorias ou perfis fora de uso inválidos")
     b = Biblioteca(textos["categorias"], ler_perfis(dados.get("perfis", []), f"{nome}: perfis"), ler_acos(dados.get("acos", []), f"{nome}: aços"),
-                   textos["fora_de_uso"])
+                   textos["fora_de_uso"], ler_meios(dados.get("meios", []), f"{nome}: meios de ligação"))
     b.categorias = list(dict.fromkeys((*(b.categorias or [CATEGORIA_PADRAO]), *(p.categoria for p in b.perfis))))
     return b
 
@@ -350,7 +372,7 @@ def _escrever(dados: dict, caminho: Path) -> None:
 
 # --- edição (pura: a tela grava depois) ---------------------------------------------------------------------------------
 def nome_livre(b: Biblioteca, nome: str) -> str:
-    usados = {*pf.de_fabrica(), *(p.nome for p in b.perfis), *(a.nome for a in (*mt.ACOS, *b.acos))}
+    usados = {*pf.de_fabrica(), *mp.nomes_de_fabrica(), *(x.nome for x in (*b.perfis, *mt.ACOS, *b.acos, *b.meios))}
     livre, k = nome[:NOME_MAXIMO], 2
     while livre in usados:
         fim = f" {k}"
@@ -380,9 +402,17 @@ def guardar_perfil(b: Biblioteca, d: PerfilProprio, no_lugar_de: str = "") -> No
 def guardar_aco(b: Biblioteca, a: mt.Aco, no_lugar_de: str = "") -> None:
     if motivo := problemas_do_aco(a):
         raise ValueError(motivo)
-    _nome_ocupado(a.nome, (x.nome for x in b.acos if x.nome != no_lugar_de), (x.nome for x in mt.ACOS))
+    _nome_ocupado(a.nome, (x.nome for x in (*b.acos, *b.meios) if x.nome != no_lugar_de), (x.nome for x in mt.ACOS))
     k = next((k for k, x in enumerate(b.acos) if x.nome == no_lugar_de), len(b.acos))
     b.acos[k:k + 1] = [a]
+
+
+def guardar_meio(b: Biblioteca, m: mp.Meio, no_lugar_de: str = "") -> None:
+    if motivo := problemas_do_meio(m):
+        raise ValueError(motivo)
+    _nome_ocupado(m.nome, (x.nome for x in (*b.meios, *b.acos) if x.nome != no_lugar_de), (*mp.nomes_de_fabrica(), *(x.nome for x in mt.ACOS)))
+    k = next((k for k, x in enumerate(b.meios) if x.nome == no_lugar_de), len(b.meios))
+    b.meios[k:k + 1] = [m]
 
 
 def renomear_categoria(b: Biblioteca, antiga: str, nova: str) -> None:
@@ -396,9 +426,9 @@ def renomear_categoria(b: Biblioteca, antiga: str, nova: str) -> None:
 
 
 def juntar(b: Biblioteca, outra: Biblioteca) -> tuple[list[str], list[str]]:
-    """Importa perfis e aços de outra biblioteca: (os nomes que entraram, os que já existiam e ficaram como estavam)."""
+    """Importa perfis, aços e meios de ligação de outra biblioteca: (os nomes que entraram, os que já existiam e ficaram como estavam)."""
     entraram, ficaram = [], []
-    for item, guardar in (*((p, guardar_perfil) for p in outra.perfis), *((a, guardar_aco) for a in outra.acos)):
+    for item, guardar in (*((p, guardar_perfil) for p in outra.perfis), *((a, guardar_aco) for a in outra.acos), *((m, guardar_meio) for m in outra.meios)):
         try:
             guardar(b, item)
             entraram.append(item.nome)
@@ -408,9 +438,22 @@ def juntar(b: Biblioteca, outra: Biblioteca) -> tuple[list[str], list[str]]:
 
 
 # --- o que vale agora ---------------------------------------------------------------------------------------------------
+class Definicoes(NamedTuple):
+    """Por nome. `a | b`: as de `b` por cima das de `a`."""
+    perfis: dict[str, PerfilProprio] = {}
+    acos: dict[str, mt.Aco] = {}
+    meios: dict[str, mp.Meio] = {}
+
+    def __or__(self, outra: Definicoes) -> Definicoes:
+        return Definicoes(*(a | b for a, b in zip(self, outra, strict=True)))
+
+    def nomes(self) -> set[str]:
+        return {n for d in self for n in d}
+
+
+_CAMPOS_DO_PROJETO = ("perfis_proprios", "acos_proprios", "meios_proprios")             # na ordem de `Definicoes`
 _ESCRITORIO = Biblioteca()
-_PERFIS_DO_PROJETO: dict[str, PerfilProprio] = {}
-_ACOS_DO_PROJETO: dict[str, mt.Aco] = {}
+_DO_PROJETO = Definicoes()
 _ABERTO = None                                             # o projeto da tela
 _arquivo_da_sessao = ""
 
@@ -426,16 +469,20 @@ def usar(b: Biblioteca) -> None:
     _publicar()
 
 
-def definicoes() -> tuple[dict[str, PerfilProprio], dict[str, mt.Aco]]:
+def _da_biblioteca(b: Biblioteca) -> Definicoes:
+    return Definicoes(*({x.nome: x for x in lista} for lista in (b.perfis, b.acos, b.meios)))
+
+
+def definicoes() -> Definicoes:
     """As definições que valem: as do escritório e, por cima, as do projeto aberto."""
-    return {p.nome: p for p in _ESCRITORIO.perfis} | _PERFIS_DO_PROJETO, {a.nome: a for a in _ESCRITORIO.acos} | _ACOS_DO_PROJETO
+    return _da_biblioteca(_ESCRITORIO) | _DO_PROJETO
 
 
-def so_do_projeto() -> tuple[dict[str, PerfilProprio], dict[str, mt.Aco]]:
+def so_do_projeto() -> Definicoes:
     """As definições do projeto aberto que não estão no escritório ou estão lá com outros valores."""
-    perfis, acos = ({x.nome: x for x in lista} for lista in (_ESCRITORIO.perfis, _ESCRITORIO.acos))
-    return ({n: p for n, p in _PERFIS_DO_PROJETO.items() if not mesma_secao(perfis.get(n), p)},
-            {n: a for n, a in _ACOS_DO_PROJETO.items() if acos.get(n) != a})
+    do_escritorio = _da_biblioteca(_ESCRITORIO)
+    return Definicoes(*({n: x for n, x in dele.items() if not (mesma_secao(seu.get(n), x) if isinstance(x, PerfilProprio) else seu.get(n) == x)}
+                        for seu, dele in zip(do_escritorio, _DO_PROJETO, strict=True)))
 
 
 def mesma_secao(a: PerfilProprio | None, b: PerfilProprio) -> bool:
@@ -443,10 +490,16 @@ def mesma_secao(a: PerfilProprio | None, b: PerfilProprio) -> bool:
 
 
 def _publicar() -> None:
-    perfis, acos = definicoes()
-    pf.definir_proprios([perfil(d) for d in perfis.values()], _ESCRITORIO.fora_de_uso)
-    mt.definir_proprios(acos.values())
-    _para_os_processos(Biblioteca(list(_ESCRITORIO.categorias), list(perfis.values()), list(acos.values()), list(_ESCRITORIO.fora_de_uso)))
+    perfis, acos, meios = definicoes()
+    b = Biblioteca(list(_ESCRITORIO.categorias), list(perfis.values()), list(acos.values()), list(_ESCRITORIO.fora_de_uso), list(meios.values()))
+    _valer(b)
+    _para_os_processos(b)
+
+
+def _valer(b: Biblioteca) -> None:
+    pf.definir_proprios([perfil(d) for d in b.perfis], b.fora_de_uso)
+    mt.definir_proprios(b.acos)
+    mp.publicar(b.meios)
 
 
 def _para_os_processos(b: Biblioteca) -> None:
@@ -454,7 +507,7 @@ def _para_os_processos(b: Biblioteca) -> None:
     global _arquivo_da_sessao
     if multiprocessing.parent_process() is not None:
         return                                               # processo de trabalho: o arquivo é do programa que o abriu
-    if not (b.perfis or b.acos or b.fora_de_uso):
+    if not (b.perfis or b.acos or b.fora_de_uso or b.meios):
         os.environ.pop(_AMBIENTE, None)
         return
     if not _arquivo_da_sessao:
@@ -474,34 +527,30 @@ def herdar() -> None:
     global _ESCRITORIO
     caminho = os.environ.get(_AMBIENTE)
     if caminho and caminho != _arquivo_da_sessao:
-        b = _ESCRITORIO = abrir(caminho)
-        pf.definir_proprios([perfil(d) for d in b.perfis], b.fora_de_uso)
-        mt.definir_proprios(b.acos)
+        _ESCRITORIO = abrir(caminho)
+        _valer(_ESCRITORIO)
 
 
 # --- projeto ------------------------------------------------------------------------------------------------------------
-def _ler_do_projeto(projeto) -> tuple[dict[str, PerfilProprio], dict[str, mt.Aco]]:
-    return ({p.nome: p for p in ler_perfis(projeto.perfis_proprios, "perfis próprios do projeto")},
-            {a.nome: a for a in ler_acos(projeto.acos_proprios, "aços próprios do projeto")})
+def _ler_do_projeto(projeto) -> Definicoes:
+    return Definicoes({p.nome: p for p in ler_perfis(projeto.perfis_proprios, "perfis próprios do projeto")},
+                      {a.nome: a for a in ler_acos(projeto.acos_proprios, "aços próprios do projeto")},
+                      {m.nome: m for m in ler_meios(projeto.meios_proprios, "meios de ligação próprios do projeto")})
 
 
 def completar(projeto) -> None:
     """Ao ler um arquivo, copiar um projeto ou recebê-lo num processo de trabalho: os próprios dele passam a existir. Com um projeto na tela,
     vale a medida desse; sem nenhum, a do último que chegou."""
-    if projeto.perfis_proprios or projeto.acos_proprios:
-        perfis, acos = _ler_do_projeto(projeto)
-        if _ABERTO is not None:
-            perfis, acos = perfis | _PERFIS_DO_PROJETO, acos | _ACOS_DO_PROJETO
-        else:
-            perfis, acos = _PERFIS_DO_PROJETO | perfis, _ACOS_DO_PROJETO | acos
-        _mudar_projeto(perfis, acos)
+    if any(getattr(projeto, c) for c in _CAMPOS_DO_PROJETO):
+        dele = _ler_do_projeto(projeto)
+        _mudar_projeto(dele | _DO_PROJETO if _ABERTO is not None else _DO_PROJETO | dele)
 
 
 def assumir(projeto) -> None:
     """O projeto passa a ser o aberto na tela: valem os próprios dele e saem os do anterior. None: nenhum aberto."""
     global _ABERTO
     _ABERTO = projeto
-    _mudar_projeto(*(_ler_do_projeto(projeto) if projeto is not None else ({}, {})))
+    _mudar_projeto(_ler_do_projeto(projeto) if projeto is not None else Definicoes())
 
 
 def fixar() -> None:
@@ -509,20 +558,19 @@ def fixar() -> None:
     pode trazer de volta."""
     if _ABERTO is not None:
         sincronizar(_ABERTO)
-        perfis, acos = _ler_do_projeto(_ABERTO)
-        _mudar_projeto(_PERFIS_DO_PROJETO | perfis, _ACOS_DO_PROJETO | acos)
+        _mudar_projeto(_DO_PROJETO | _ler_do_projeto(_ABERTO))
 
 
 def fixados() -> set[str]:
     """Os nomes cuja medida não pode mudar com o projeto aberto."""
-    return usados(_ABERTO) | _PERFIS_DO_PROJETO.keys() | _ACOS_DO_PROJETO.keys()
+    return usados(_ABERTO) | _DO_PROJETO.nomes()
 
 
-def _mudar_projeto(perfis, acos) -> None:
-    global _PERFIS_DO_PROJETO, _ACOS_DO_PROJETO
+def _mudar_projeto(dele: Definicoes) -> None:
+    global _DO_PROJETO
     pf.catalogo()                                            # no processo de trabalho, primeiro o que ele herda
-    if (perfis, acos) != (_PERFIS_DO_PROJETO, _ACOS_DO_PROJETO):
-        _PERFIS_DO_PROJETO, _ACOS_DO_PROJETO = perfis, acos
+    if dele != _DO_PROJETO:
+        _DO_PROJETO = dele
         _publicar()
 
 
@@ -539,15 +587,14 @@ def _textos(x):
         yield from _textos(vars(x))
 
 
-_LISTAS_DO_ACO = ("barras_metalicas", "conjuntos_metalicos", "chapas_metalicas", "ligacoes_metalicas", "ligacoes_projeto")
+_LISTAS_DO_ACO = ("barras_metalicas", "conjuntos_metalicos", "chapas_metalicas", "ligacoes_metalicas", "ligacoes_projeto",
+                  "parafusos_metalicos", "soldas_metalicas")
 
 
 def usados(projeto) -> set[str]:
-    """Os nomes dos perfis e aços próprios em uso no projeto."""
-    perfis, acos = definicoes()
-    if projeto is None or not (perfis or acos):
-        return set()
-    return _citados(projeto) & (perfis.keys() | acos.keys())
+    """Os nomes dos próprios em uso no projeto."""
+    nomes = definicoes().nomes()
+    return _citados(projeto) & nomes if projeto is not None and nomes else set()
 
 
 def _citados(projeto) -> set[str]:
@@ -568,9 +615,9 @@ def _citados(projeto) -> set[str]:
 def sincronizar(projeto) -> None:
     """O projeto leva as definições dos próprios que usa. Antes de gravar, de mandar aos processos e de montar a chave do resultado guardado.
     A definição que o projeto já traz não se perde: fica a dele se ninguém mais conhece o nome ou se o projeto aberto é outro."""
-    perfis, acos = definicoes()
-    seus = [{d["nome"]: d for d in lista} for lista in (projeto.perfis_proprios, projeto.acos_proprios)]
-    if not (perfis or acos or any(seus)):
+    valem = definicoes()
+    seus = [{d["nome"]: d for d in getattr(projeto, c)} for c in _CAMPOS_DO_PROJETO]
+    if not (any(valem) or any(seus)):
         return
     nomes = _citados(projeto)
     outro = _ABERTO is not None and projeto is not _ABERTO
@@ -579,4 +626,5 @@ def sincronizar(projeto) -> None:
         valem = {n: asdict(x) for n, x in valem.items()}
         todas = valem | dele if outro else dele | valem
         return [todas[n] for n in sorted(nomes & todas.keys())]
-    projeto.perfis_proprios, projeto.acos_proprios = juntas(perfis, seus[0]), juntas(acos, seus[1])
+    for campo, daqui, dele in zip(_CAMPOS_DO_PROJETO, valem, seus, strict=True):
+        setattr(projeto, campo, juntas(daqui, dele))

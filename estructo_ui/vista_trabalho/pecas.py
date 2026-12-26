@@ -6,12 +6,12 @@ from PySide6.QtWidgets import QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabe
 
 from estructo.aco.fabricacao import CHAPAS_COMERCIAIS, PARAFUSOS
 from estructo.aplicacoes import lancar_pecas as lp
+from estructo.modelo.ligacoes_modelo import CLASSES
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.vista_trabalho import quadro as qd
 
 ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588")
-CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 COMO = {qd.CHAPA: "Marque dois cantos opostos, ou o primeiro e @largura;altura em metros. Captura cantos e faces das peças.",
         qd.CONTORNO: "Marque os vértices. Clique de novo no primeiro, ou Enter, fecha a chapa.",
         qd.PARAFUSOS: "Marque o centro do grupo. Os parafusos atravessam as peças que estiverem ali."}

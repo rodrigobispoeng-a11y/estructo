@@ -1255,7 +1255,7 @@ def _etapa_no_processo(edificio_id, k: int):
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    return ec.uma_etapa(projeto, edificio, edificio.pre_moldado.etapas[k])
+    return ec.num_processo(projeto, edificio, edificio.pre_moldado.etapas[k])
 
 
 @_pt.soltando_memorias
@@ -1686,17 +1686,19 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     # OBRA-7, no caminho crítico) sai nos processos das grelhas, parados enquanto o pórtico se monta e se carrega
     caminho_hp = _nome_livre("estructo-hiperestatico-") if (
         ex_portico is not None and _plantas_do_hiperestatico(edificio)) else None
-    # PRE.10b3: as etapas de montagem nos processos das grelhas, depois delas; o do pórtico as recebe por arquivo
+    # PRE.10b3: as etapas de montagem nos processos das grelhas, depois delas; o do pórtico as recebe por arquivo. Com RPUs, não: ficariam na
+    # frente do hiperestático delas, que está no caminho crítico
     from estructo.aplicacoes import etapas_no_calculo as ec
-    caminho_et = _nome_livre("estructo-etapas-") if ex_portico is not None and extras and ec.nos_processos(edificio) else None
-    if caminho_et:
+    caminho_et = _nome_livre("estructo-etapas-") if (
+        ex_portico is not None and extras and not caminho_hp and ec.nos_processos(edificio)) else None
+    if caminho_et and ec.anunciar(caminho_et):
         etapas = [ex.submit(_etapa_no_processo, edificio.id, k) for k in range(len(edificio.pre_moldado.etapas))]
         entrega = threading.Thread(target=ec.entregar, args=(caminho_et, etapas), name="etapas-pre10b3", daemon=True)
         entrega.start()
 
         def limpar():                            # o pórtico que falhou ou foi cancelado antes de ler deixa o arquivo
             entrega.join()
-            _apagar(caminho_et)
+            ec.apagar_entrega(caminho_et)
         externo.add_done_callback(lambda _f: threading.Thread(target=limpar, daemon=True).start())
     if ex_portico is not None and cedo:
         caminho = _nome_livre("estructo-grelhas-")

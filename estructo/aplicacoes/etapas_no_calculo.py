@@ -9,7 +9,10 @@ O pórtico da etapa não fica na memória: dele só saem os esforços, já com o
 from __future__ import annotations
 
 import copy
-from contextlib import contextmanager
+import os
+import pickle
+import time
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 
 from estructo.fundacoes.blocos import cargas as cb
@@ -341,8 +344,11 @@ def com_etapas(projeto, edificio, portico):
     if not tem_etapas(edificio) or getattr(portico, "etapas", ()):
         return portico
     etapas, avisos, da_acabada = [], portico[3], set(portico[3])
-    prontas = _prontas() if _PRONTAS_EM[0] else (uma_etapa(projeto, edificio, e, portico[0]) for e in edificio.pre_moldado.etapas)
-    for e, r in zip(edificio.pre_moldado.etapas, prontas, strict=True):
+    recebidas = _recebidas(len(edificio.pre_moldado.etapas))
+    for k, e in enumerate(edificio.pre_moldado.etapas):
+        r, recebidas[k] = recebidas[k], None
+        if r is None:
+            r = uma_etapa(projeto, edificio, e, portico[0])
         if isinstance(r, str):
             avisos.append(f"pilares, vigas e fundações {SEM_A_ETAPA} «{e.nome}»: {r}")
             continue
@@ -355,13 +361,16 @@ def com_etapas(projeto, edificio, portico):
 
 
 def uma_etapa(projeto, edificio, etapa, snap_modelo=None):
-    """O `CalculoDaEtapa`, ou o texto do erro da etapa que não monta, que não para as outras. `snap_modelo` None: a geometria do pórtico da
-    estrutura acabada, que é tudo o que a etapa lê dele. A 2ª ordem guardada não fica com o pórtico da etapa."""
+    """O `CalculoDaEtapa`, ou o texto do erro da etapa que não monta, que não para as outras. A falta de memória não é da etapa: sobe.
+    `snap_modelo` None: a geometria do pórtico da estrutura acabada, que é tudo o que a etapa lê dele. A 2ª ordem guardada não fica com o
+    pórtico da etapa."""
     from estructo.analitico import portico
     from estructo.aplicacoes import pilares_do_modelo as pm
     antes = pm._SEGUNDA_ORDEM[0]
     try:
         return calcular(projeto, edificio, etapa, snap_modelo or portico.gerar(projeto, edificio))
+    except MemoryError:
+        raise
     except Exception as erro:                                              # noqa: BLE001
         return str(erro)[:160] or type(erro).__name__
     finally:
@@ -369,16 +378,29 @@ def uma_etapa(projeto, edificio, etapa, snap_modelo=None):
 
 
 # --- nos processos do global (PRE.10b3) ------------------------------------------------------------------------------------------------
-_PRONTAS_EM: list = [None]                       # o arquivo por onde as etapas calculadas noutros processos chegam ao do pórtico
+# Cada etapa volta por arquivo ao processo do pórtico. A que não veio (None: processo morto, falta de memória, disco cheio, pórtico grande) ele
+# mesmo calcula: a falha passageira não tira a etapa da envoltória. O arquivo de marca (`A_CAMINHO`) existe enquanto a entrega está por vir;
+# apagá-lo não pede espaço em disco, e por isso quem espera sempre fica sabendo que ela acabou.
+_PRONTAS_EM: list = [None]
+A_CAMINHO = ".a-caminho"
 
 
 def nos_processos(edificio) -> bool:
     return tem_etapas(edificio)
 
 
+def num_processo(projeto, edificio, etapa):
+    """`uma_etapa` num processo de trabalho. None no pórtico grande: vários deles ao mesmo tempo não cabem na memória, e o processo do pórtico
+    os calcula um por vez, depois do dele."""
+    from estructo.analitico import portico
+    from estructo.aplicacoes import portico_em_etapas
+    snap = portico.gerar(projeto, edificio)
+    return None if portico_em_etapas.grande(snap) else uma_etapa(projeto, edificio, etapa, snap)
+
+
 @contextmanager
 def recebendo(caminho: str | None):
-    """Dentro dele, `com_etapas` espera as etapas por esse arquivo em vez de as calcular."""
+    """Dentro dele, `com_etapas` lê as etapas desse arquivo."""
     antes, _PRONTAS_EM[0] = _PRONTAS_EM[0], caminho
     try:
         yield
@@ -390,21 +412,58 @@ def arquivo_das_etapas() -> str | None:
     return _PRONTAS_EM[0]
 
 
-def _prontas() -> list:
-    from estructo.execucao_global import _esperar_grelhas
-    return _esperar_grelhas(_PRONTAS_EM[0])
+def esperar_entrega() -> None:
+    """Até a entrega acabar, com arquivo ou sem. Só no processo filho do programa: com ele morto, desiste."""
+    from estructo.execucao_global import ESPERA_DAS_GRELHAS
+    pai = os.getppid()
+    while _PRONTAS_EM[0] and os.path.exists(_PRONTAS_EM[0] + A_CAMINHO):
+        if os.getppid() != pai:
+            raise RuntimeError("processo principal encerrado antes das etapas de montagem")
+        time.sleep(ESPERA_DAS_GRELHAS)
+
+
+def _recebidas(n: int) -> list:
+    if not _PRONTAS_EM[0]:
+        return [None] * n
+    from estructo.execucao_global import _portico_do_arquivo
+    esperar_entrega()
+    try:
+        lidas = _portico_do_arquivo(_PRONTAS_EM[0])
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return [None] * n
+    return lidas if isinstance(lidas, list) and len(lidas) == n else [None] * n
+
+
+def anunciar(caminho: str) -> bool:
+    """A marca de que as etapas virão por `caminho`; falso (cada uma no processo do pórtico) se o disco não a aceita."""
+    try:
+        with open(caminho + A_CAMINHO, "wb"):
+            return True
+    except OSError:
+        return False
 
 
 def entregar(caminho: str, futuros) -> None:
-    """Espera as etapas dos outros processos e as grava para o do pórtico; o processo que caiu ou foi cancelado vira o erro da etapa."""
-    from estructo.execucao_global import _entregar_grelhas
-    saida = []
-    for f in futuros:
-        try:
-            saida.append(f.result())
-        except BaseException as erro:                                      # noqa: BLE001 (o do pórtico não pode ficar à espera)
-            saida.append(str(erro)[:160] or type(erro).__name__)
-    _entregar_grelhas(caminho, saida)
+    """Espera as etapas dos outros processos e as grava para o do pórtico."""
+    from estructo.execucao_global import _entregar_grelhas, _insistir
+    try:
+        saida = []
+        for f in futuros:
+            try:
+                saida.append(f.result())
+            except BaseException:                                          # noqa: BLE001 (processo morto, sem memória ou cancelado)
+                saida.append(None)
+        _entregar_grelhas(caminho, saida)
+    except OSError:                                                        # disco cheio, sem permissão ou arquivo preso
+        apagar_entrega(caminho)
+    finally:
+        _insistir(lambda: os.remove(caminho + A_CAMINHO))
+
+
+def apagar_entrega(caminho: str) -> None:
+    for resto in (caminho, caminho + ".parcial"):
+        with suppress(OSError):
+            os.remove(resto)
 
 
 def avisos_da_estabilidade(r: CalculoDaEtapa) -> list[str]:

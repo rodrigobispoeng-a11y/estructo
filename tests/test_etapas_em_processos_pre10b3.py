@@ -1,6 +1,8 @@
 """PRE.10b3: as etapas de montagem nos processos de trabalho do global dão o mesmo que uma depois da outra, e não deixam o pórtico vivo."""
 import dataclasses
+import os
 from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from estructo import execucao_global as eg
 from estructo.aplicacoes import etapas_no_calculo as ec
 from estructo.aplicacoes import pilares_do_modelo as pm
+from estructo.aplicacoes import portico_em_etapas as pe
 from tests.test_etapas_no_calculo_pre10 import _etapa, _resolver
 
 ETAPAS = (_etapa({"A": 3, "B": 2}, {"A": 1, "B": 0}, nome="Etapa 1", vento=0.3, desaprumo=True),
@@ -50,11 +53,11 @@ def _global(p, e, monkeypatch, serial=False):
 
 def test_etapas_nos_processos_dao_o_mesmo(modelo, monkeypatch):
     p, e, um_a_um = modelo
-    chamadas = []
+    vindas = []
     original = ec.entregar
-    monkeypatch.setattr(ec, "entregar", lambda *a: chamadas.append(1) or original(*a))
+    monkeypatch.setattr(ec, "entregar", lambda caminho, futuros: vindas.extend(futuros) or original(caminho, futuros))
     r = _global(p, e, monkeypatch)
-    assert chamadas
+    _igual([f.result() for f in vindas], list(um_a_um.etapas))             # tudo o que a etapa dá, vindo dos processos
     s = _global(p, e, monkeypatch, serial=True)
     assert r.avisos_portico == s.avisos_portico and any("Etapa 1: γz até" in a for a in r.avisos_portico)
     for pav in e.pavimentos:
@@ -69,33 +72,84 @@ def test_etapa_fora_do_portico_da_acabada_e_igual(modelo):
         _igual(ec.uma_etapa(p, e, etapa), calculada)
 
 
-def test_etapa_que_falha_no_processo_vira_aviso(modelo, tmp_path):
-    p, e, _r = modelo
-    portico = pm.portico_resolvido(p, e, extras=False)
-    boa = ec.uma_etapa(p, e, e.pre_moldado.etapas[1])
-    futuros = Future(), Future()
-    futuros[0].set_exception(RuntimeError("a viga gira"))
-    futuros[1].set_result(boa)
-    caminho = str(tmp_path / "etapas.pk")
+def _entregue(caminho, *conteudos):
+    """A entrega dos processos: a exceção é a do processo morto."""
+    futuros = [Future() for _ in conteudos]
+    for f, c in zip(futuros, conteudos):
+        f.set_exception(c) if isinstance(c, BaseException) else f.set_result(c)
+    assert ec.anunciar(caminho)
     ec.entregar(caminho, futuros)
+    return caminho
+
+
+def _com_as_entregues(p, e, caminho):
+    portico = pm.portico_resolvido(p, e, extras=False)
     with ec.recebendo(caminho):
-        ec.com_etapas(p, e, portico)
+        return ec.com_etapas(p, e, portico)
+
+
+def test_etapa_que_nao_monta_vira_aviso(modelo, tmp_path):
+    p, e, r = modelo
+    portico = _com_as_entregues(p, e, _entregue(str(tmp_path / "etapas.pk"), "a viga gira", r.etapas[1]))
     assert [x.nome for x in portico.etapas] == ["Etapa 2"] and any("sem a etapa" in a and "a viga gira" in a for a in portico[3])
+    assert not os.listdir(tmp_path)
 
 
-def test_portico_grande_recebe_as_etapas_no_outro_processo(modelo, monkeypatch, tmp_path):
-    """O pórtico grande se fecha num processo novo: o arquivo das etapas vai com ele, em vez de ele as calcular de novo."""
-    from estructo.aplicacoes import portico_em_etapas as pe
+def test_etapa_do_processo_morto_e_calculada_no_do_portico(modelo, tmp_path):
+    p, e, r = modelo
+    portico = _com_as_entregues(p, e, _entregue(str(tmp_path / "etapas.pk"), BrokenProcessPool("morto"), r.etapas[1]))
+    assert not any("sem a etapa" in a for a in portico[3])
+    _igual(portico.etapas, r.etapas)
+
+
+def test_disco_cheio_nao_deixa_o_portico_esperando(modelo, monkeypatch, tmp_path):
+    p, e, r = modelo
+
+    def cheio(caminho, _conteudo):
+        with open(caminho + ".parcial", "wb"):
+            raise OSError(28, "No space left on device")
+    monkeypatch.setattr(eg, "_entregar_grelhas", cheio)
+    portico = _com_as_entregues(p, e, _entregue(str(tmp_path / "etapas.pk"), *r.etapas))
+    assert not os.listdir(tmp_path)
+    _igual(portico.etapas, r.etapas)
+
+
+def test_quem_espera_desiste_com_o_programa_morto(monkeypatch, tmp_path):
+    caminho = str(tmp_path / "etapas.pk")
+    assert ec.anunciar(caminho)
+    pais = iter((10, 10, 1))
+    monkeypatch.setattr(ec.os, "getppid", lambda: next(pais))
+    with ec.recebendo(caminho), pytest.raises(RuntimeError, match="principal encerrado"):
+        ec.esperar_entrega()
+
+
+def test_falta_de_memoria_nao_e_etapa_que_nao_monta(modelo, monkeypatch):
+    p, e, _r = modelo
+
+    def sem_memoria(*_a):
+        raise MemoryError
+    monkeypatch.setattr(ec, "calcular", sem_memoria)
+    with pytest.raises(MemoryError):
+        ec.uma_etapa(p, e, e.pre_moldado.etapas[0])
+
+
+def test_portico_grande_nao_vai_para_os_processos(modelo, monkeypatch):
+    p, e, _r = modelo
+    monkeypatch.setattr(pe, "grande", lambda _snap: True)
+    assert ec.num_processo(p, e, e.pre_moldado.etapas[0]) is None
+
+
+def test_portico_grande_espera_antes_de_juntar_e_le_no_outro_processo(modelo, monkeypatch, tmp_path):
+    """Quem espera é o processo do pórtico, filho do programa; o que junta, neto, já acha a entrega pronta."""
     p, e, r = modelo
     monkeypatch.setattr(pe, "grande", lambda _snap: True)
-    a, b = Future(), Future()
-    a.set_result("só para reconhecer a entrega")
-    b.set_result(r.etapas[1])
-    caminho, saida = str(tmp_path / "etapas.pk"), str(tmp_path / "portico.pk")
-    ec.entregar(caminho, (a, b))
-    with ec.recebendo(caminho):
+    esperas = []
+    monkeypatch.setattr(ec, "esperar_entrega", lambda: esperas.append(1))
+    saida = str(tmp_path / "portico.pk")
+    with ec.recebendo(_entregue(str(tmp_path / "etapas.pk"), "só para reconhecer a entrega", r.etapas[1])):
         assert pe.resolvido(p, e, "teste", True, None, saida)
     portico = eg._portico_do_arquivo(saida)
+    assert esperas == [1]
     assert [x.nome for x in portico.etapas] == ["Etapa 2"] and any("só para reconhecer a entrega" in x for x in portico[3])
 
 

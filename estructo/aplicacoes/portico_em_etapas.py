@@ -62,6 +62,7 @@ def resolvido(projeto, edificio, quem, extras, antes_das_grelhas, arquivo: str, 
                     os.remove(caminho)
                 volta, partes = em("volta2"), {}
         fazer.partes(volta, partes, (PRINCIPAL, ENRIJECIDO, VTN) if extras else (PRINCIPAL,), em("parte-"))
+        ec.esperar_entrega()                                     # PRE.10b3: aqui, que este processo é filho do programa e vê se ele morre
         fazer(_juntar, volta, partes, extras, arquivo, no_fim, ec.arquivo_das_etapas())
     return True
 

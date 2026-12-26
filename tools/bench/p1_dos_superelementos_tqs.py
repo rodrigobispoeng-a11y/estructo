@@ -3,7 +3,7 @@
     python tools/bench/residuo_com_deslocamentos_tqs.py montar <pasta do edifício> <pórtico.pkl>
     python tools/bench/p1_dos_superelementos_tqs.py <pasta do edifício> <pórtico.pkl>
 
-Lista as P1 que diferem mais de 3 % (viga, pilar, lados e giro do pilar, inércia de cada um) e as do TQS sem par. Achou a D-4230. As ligações da laje
+Sem superelementos na pasta (Modelo IV), lê as P1 do pórtico espacial (`ESPACIAL/FOR0001.POR`). Lista as P1 que diferem mais de 3 % (viga, pilar, lados e giro do pilar, inércia de cada um) e as do TQS sem par. Achou a D-4230. As ligações da laje
 (com inércia no 3º campo) ficam de fora. Só lê a pasta do TQS."""
 import math
 import pickle
@@ -40,6 +40,25 @@ def ligacoes_do_gre(arquivo):
             if tipos.get(c[4]) == "7" and len(fim) >= 7 and abs(float(fim[6]) - 0.10) < 1e-6 and float(fim[2]) == 0.0]
 
 
+def ligacoes_do_por(arquivo, ed):
+    """{planta: [(ponto da viga, ponto do pilar, I em m⁴)]} das P1 do pórtico espacial do TQS (Modelo IV), pela cota."""
+    linhas = arquivo.read_text(encoding="cp850").splitlines()
+
+    def registros(nome):
+        i = next(k for k, t in enumerate(linhas) if t.startswith(nome))
+        return [t.split() for t in linhas[i + 1:i + 1 + int(linhas[i].split()[1])]]
+    nos = {c[0]: tuple(map(float, c[1:4])) for c in registros("NOS")}
+    nomes = {p.id: p.nome for p in ed.pavimentos}
+    cotas = [(i.cota, nomes[i.pavimento_id]) for i in ed.instancias()]
+    saida = {}
+    for c in registros("BARRAS"):
+        fim = c[c.index("000000", 8) + 1:] if "000000" in c[8:] else []
+        a, b = nos[c[1]], nos[c[2]]
+        if c[4] == "2" and len(fim) >= 7 and abs(float(fim[6]) - 0.10) < 1e-6 and float(fim[2]) == 0.0 and abs(a[2] - b[2]) < 0.01:
+            saida.setdefault(min(cotas, key=lambda x: abs(x[0] - a[2]))[1], []).append((a[:2], b[:2], float(fim[0])))
+    return saida
+
+
 def ligacoes_do_estructo(proj, ed):
     """[(planta, viga, pilar, ponto do nó, I)] das molas P1 do pórtico, antes de as lajes entrarem."""
     snap = portico.gerar(proj, ed)
@@ -61,11 +80,16 @@ def main(pasta, pkl):
     with open(pkl, "rb") as f:
         proj, ed = pickle.load(f)[:2]
     nossas, conta = ligacoes_do_estructo(proj, ed), Counter()
-    for arquivo in sorted(Path(pasta).glob("*/FOR0*MSE.GRE")):
-        planta = arquivo.parent.name
-        for na_viga, no_pilar, inercia in ligacoes_do_gre(arquivo):
-            pares = [x for x in nossas if x[0] == planta and math.dist(x[3], no_pilar) < 0.02 and min(
-                pg.distancia_ponto_segmento(na_viga, a, b) for a, b in zip(x[1].pontos, x[1].pontos[1:])) < 0.03]
+    do_tqs = {a.parent.name: ligacoes_do_gre(a) for a in sorted(Path(pasta).glob("*/FOR0*MSE.GRE"))} or \
+        ligacoes_do_por(Path(pasta) / "ESPACIAL" / "FOR0001.POR", ed)
+    for planta, ligacoes in do_tqs.items():
+        for na_viga, no_pilar, inercia in ligacoes:
+            # no nó do pilar sob o eixo da viga, o TQS desenha a P1 num cotovelo fictício de 0,10 m, em qualquer direção: o pilar está numa
+            # das pontas e a viga não se conhece
+            cotovelo = abs(math.dist(na_viga, no_pilar) - 0.10) < 1e-3
+            pares = [x for x in nossas if x[0] == planta and (
+                min(math.dist(x[3], no_pilar), math.dist(x[3], na_viga)) < 0.02 if cotovelo else math.dist(x[3], no_pilar) < 0.02 and min(
+                    pg.distancia_ponto_segmento(na_viga, a, b) for a, b in zip(x[1].pontos, x[1].pontos[1:])) < 0.03)]
             if not pares:
                 conta["sem par"] += 1
                 print(f"{planta}: sem par, viga em {na_viga}, pilar em {no_pilar}, TQS {inercia:.3e}")

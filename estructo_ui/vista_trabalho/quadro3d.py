@@ -38,6 +38,7 @@ class Quadro3D(QWidget):
     pontosMarcados = Signal(str, object)
     cursorMudou = Signal(str)
     nosEscolhidos = Signal(object, bool)      # pontos, somando
+    passou = Signal(object)                   # MET.36b: (x, y) do cursor com a ferramenta das ligações; None ao sair
     janelaEscolheu = Signal(object, object, bool)          # ids, pontos dos nós, somando
 
     def __init__(self, pai=None) -> None:
@@ -63,7 +64,7 @@ class Quadro3D(QWidget):
         self.mostrar_rotulos = True                           # MET.27: dos perfis
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
-        self.ultimo_clique = None
+        self.ultimo_clique = self.ultimo_menu = None
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
@@ -149,6 +150,8 @@ class Quadro3D(QWidget):
             if self.editor.mover(ev):
                 return
             self.apontar(ev.position(), ev.modifiers())
+            if self.ferramenta == qd.LIGACAO:
+                self.passou.emit(ev.position().toTuple())
             return
         d = ev.position() - self._ate
         if not self._andou and math.hypot(*(ev.position() - self._de).toTuple()) < ANDOU_PX:
@@ -172,6 +175,7 @@ class Quadro3D(QWidget):
             if not self.largar_traco():
                 peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo, linhas=self._linhas)
                 if peca is not None:
+                    self.ultimo_menu = ev.position().toTuple()
                     self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
             ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
@@ -199,6 +203,7 @@ class Quadro3D(QWidget):
 
     def leaveEvent(self, _ev) -> None:  # noqa: N802
         self.apontado = None
+        self.passou.emit(None)
         self.update()
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:

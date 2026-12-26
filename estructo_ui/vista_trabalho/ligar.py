@@ -15,6 +15,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.enrijecer import PEDE
 
 LIGAR = "ligar_pecas"
 TEXTO, DICA = "Ligar peças", "Clique na primeira peça, na segunda e aperte Enter. O programa escolhe a ligação pelas peças, e você troca no painel."
@@ -126,7 +127,9 @@ class ModoLigar:
         titulo = TEXTO if self.ligando else self.tipo_da_ligacao
         todas, falta = ps.pecas(self.edificio), self._falta()
         nome = lambda i: todas[i][1].nome  # noqa: E731
-        if falta:
+        if self._no_ponto and not self.ordem:                 # MET.36b
+            texto = PEDE
+        elif falta:
             ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
             texto = f"{ja}{falta}. Esc sai."
         elif not novas:
@@ -139,7 +142,7 @@ class ModoLigar:
                 quem = f"{nome(x.pecas[0])} chega em {nome(x.pecas[1])}: {que}"
             else:
                 quem = f"{' e '.join(nome(i) for i in x.pecas[:2]) if len(x.pecas) <= 2 else f'{len(x.pecas)} peças'}: {que}"
-            texto = f"{quem}. Enter cria."
+            texto = f"{quem}. Enter cria" + (", ou clique noutro ponto." if self.lugar is not None else ".")
             if self.ligando and len(self.ordem) == 1:
                 texto = f"{quem}. Enter cria, ou clique na peça que chega."
         self.rotulo_instrucao.setText(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)

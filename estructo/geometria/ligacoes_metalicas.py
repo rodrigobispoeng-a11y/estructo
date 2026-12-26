@@ -503,7 +503,7 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
             f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, -meia, meia, c, (0, 3)), t, v["aco"])
             feitas.append(f"EN{nome}{letra}{s}")
     if feitas:
-        f.soldar(f"SE{s}", apoio, feitas, {**v, "perna": None}, lados=ps.CONTORNO)
+        f.soldar(f"SE{s}", apoio, feitas, {**v, "perna": v["perna_enrijecedor"]}, lados=ps.CONTORNO)
 
 
 # --- a viga soldada ---------------------------------------------------------------------------------------------------------

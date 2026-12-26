@@ -305,6 +305,7 @@ class ModoLigacoes:
         self.painel_ligacao.hide()
         self._montar_ligar()                                # MET.36
         self._montar_alcas()
+        self._montar_enrijecer()                            # MET.36b
 
     # --- a ferramenta -------------------------------------------------------------------------------------------------
     def _usar_ligacao(self, tipo: str, ligando: bool = False) -> None:
@@ -373,15 +374,17 @@ class ModoLigacoes:
 
     def _largar_ligacao(self) -> None:
         if self.tipo_da_ligacao and self.copia is None:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
         if self.tipo_da_ligacao or self.ligacao is not None:
             self.quadro_plano.previa = self.quadro_3d.previa = self.posicao.previa = []
             self.quadro.update()
         self.ligacao, self.tipo_da_ligacao, self.copia = None, "", None
-        self.ligando, self.ordem, self.chave_editada = False, [], ""
+        self.ligando, self.ordem, self.chave_editada, self.solda_escolhida = False, [], "", None
+        self.lugar, self._retas = None, {}
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.ordem = []
             quadro.editor.definir(None)
+            quadro.editor.choques, quadro.editor.fantasma = [], None
         self.painel_ligacao.hide()
 
     def _que_ligam(self, ids) -> set[str]:
@@ -462,6 +465,7 @@ class ModoLigacoes:
             texto = f"{erro}."
         if self.ligacao is not None and self.ligacao.problema and feito is None:
             texto = f"Sem chapas agora: {self.ligacao.problema}."
+        self._pedir_choques(ligacoes[0] if feito is not None else None, feito)            # MET.36b
         painel.mostrar_feito(feito)
         painel.resumo.setText(texto)
         painel.botao_aplicar.setEnabled(pode)
@@ -497,7 +501,7 @@ class ModoLigacoes:
                 return True
             self.usar(qd.SELECIONAR)
         elif criando:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
             self.usar(qd.SELECIONAR)                        # criada, fica escolhida para ajustar
         self.recarregar()
         feitas = [x for x in self.edificio.ligacoes_metalicas if x.id in ids]
@@ -520,7 +524,7 @@ class ModoLigacoes:
     def _mostrar_ligacao(self, ligacao, escolher: bool = False) -> None:
         if ligacao is None and self.ligacao is None:
             return
-        self.ligacao = ligacao
+        self.ligacao, self._soldas_da_ligacao = ligacao, None
         self.painel_ligacao.setVisible(ligacao is not None)
         if ligacao is not None:
             self._parametros_vistos = dict(ligacao.parametros)
@@ -534,6 +538,7 @@ class ModoLigacoes:
             self._atualizar_ligacao()
         else:
             self.quadro.previa = self.posicao.previa = []
+            self._pedir_choques(None, None)
             self._mostrar_alcas()
             self.rotulo_instrucao.setText(self._instrucao_de_escolher())
             self.quadro.update()
@@ -551,12 +556,15 @@ class ModoLigacoes:
             self.avisar("A ligação que estava sendo copiada não existe mais.")
         elif self.tipo_da_ligacao:
             self._atualizar_ligacao()
-        elif self.ligacao is not None:
+        elif self.ligacao is None:
+            if self.solda_escolhida is not None:            # MET.36b: a solda feita à mão
+                self._mostrar_alcas()
+        else:
             atual = next((x for x in self.edificio.ligacoes_metalicas if x.id == self.ligacao.id), None)
             if atual is None or atual.parametros != self._parametros_vistos or atual.tipo != self.ligacao.tipo:
                 self._mostrar_ligacao(atual)
             else:
-                self.ligacao = atual
+                self.ligacao, self._soldas_da_ligacao = atual, None
                 self._mostrar_grupo()
                 self._atualizar_ligacao()
 

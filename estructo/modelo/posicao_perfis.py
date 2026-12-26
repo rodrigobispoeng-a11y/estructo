@@ -262,13 +262,20 @@ def _ate_a_face(edificio, x, linhas, giro: float, prismas, eixo: int, sinal: flo
 
 def _copias(edificio, apoio_id: str, prismas) -> list[int]:
     """De que repetição do pavimento é cada prisma da viga de apoio; as outras peças só têm uma cópia."""
+    from shapely.geometry import LineString, Point
+
     from estructo.geometria.solidos import _desnivel_auxiliar
     pav, v = next(((p, v) for p in edificio.pavimentos for v in p.vigas if v.id == apoio_id), (None, None))
     if pav is None or pav.repeticoes <= 1:
         return [0] * len(prismas)
-    desce = _desnivel_auxiliar(edificio, pav.id, v) + (v.dfs + (v.dfs if v.dfs_fim is None else v.dfs_fim)) / 2 + v.h / 2
-    niveis = [inst.cota - desce for inst in edificio.instancias_de(pav.id)]
-    return [min(range(len(niveis)), key=lambda k: abs(niveis[k] - (p.caixa[0][2] + p.caixa[1][2]) / 2)) for p in prismas]
+    from estructo.modelo import pavimento_tipo as pt
+    vigas = [(inst.cota, pt.ler(v, pav.id, inst.indice)) for inst in edificio.instancias_de(pav.id)]
+
+    def longe(k: int, meio) -> float:
+        cota, w = vigas[k]
+        cai = 0.0 if w.dfs_fim is None else (w.dfs_fim - w.dfs) * LineString(w.pontos).project(Point(meio[:2]), normalized=True)
+        return abs(cota - _desnivel_auxiliar(edificio, pav.id, w) - w.dfs - cai - w.h / 2 - meio[2])
+    return [min(range(len(vigas)), key=lambda k: longe(k, (p.caixa[0] + p.caixa[1]) / 2)) for p in prismas]
 
 
 def _a_prumo(edificio, x, prismas, sinal: float) -> tuple[float, float]:
@@ -376,6 +383,7 @@ def _ate_o_conjunto(edificio, x, linhas, giro: float, prismas, eixo: int, sinal:
     import numpy as np
 
     from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import Viga
     chapa = any(c.id == prismas[0].id for c in edificio.chapas_metalicas)
     lados = [np.array(bm.quadro_da_posicao(a, b, giro)[eixo]) * sinal for a, b, *_r in linhas]
     dobras = _dobras(prismas)
@@ -386,7 +394,9 @@ def _ate_o_conjunto(edificio, x, linhas, giro: float, prismas, eixo: int, sinal:
         # o plano que corre ao longo do apoio pode passar só pela alma: ali quem conta é a caixa do perfil
         corre = [not chapa and abs(fora @ q.R[:, 0]) < 0.2 for q in prismas]
         inteiras = [q if chapa else _ate_o_plano(q, a, fora, d) for q, c, d in zip(prismas, corre, dobras) if not c]
-        trechos.append((fora, np.column_stack([ao_longo, fora, direcao]), (*inteiras, *_envolventes([q for q, c in zip(prismas, corre) if c]))))
+        # a barra acaba no esquadro; a viga do pavimento, a prumo, também na dobra: ao longo dela conta a distância em planta (MET.32f)
+        corre_em = ao_longo * (1.0, 1.0, 0.0) / float(ao_longo[:2] @ ao_longo[:2]) if isinstance(x, Viga) else ao_longo
+        trechos.append((fora, np.column_stack([corre_em, fora, direcao]), (*inteiras, *_envolventes([q for q, c in zip(prismas, corre) if c]))))
 
     def cortes(t: float) -> list[tuple]:
         """[(de, até, peça, trecho)]: onde cada parte do apoio está no caminho, com a peça a `t` da linha."""
@@ -446,8 +456,6 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
         raise cm.ComandoRecusado(f"{presa}: a macro define a posição; solte as barras dela antes")
     prismas = pa.prismas(edificio, {apoio_id}, inteiras=True, quebradas=True)
     if not prismas:
-        if any(v.id == apoio_id and v.perfil for pav in edificio.pavimentos for v in pav.vigas):
-            raise cm.ComandoRecusado("a viga inclinada de eixo quebrado ainda não serve de apoio")
         raise cm.ComandoRecusado("escolha uma peça de aço como apoio")
     posicao, desloca, valor, sinal = LADOS[lado]
     alterados = []

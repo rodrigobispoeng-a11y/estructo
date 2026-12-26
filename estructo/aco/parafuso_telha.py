@@ -102,6 +102,11 @@ class TelhaAvulsa:
     ensaio: float = 0.0                     # kN: no lugar da conta do rasgamento
     gama: float = 1.4                       # do vento
 
+    @property
+    def ondas(self) -> int:
+        """As baixas de uma telha: o maior número de parafusos dela num apoio."""
+        return max(1, round(self.produto.util / self.produto.passo))
+
 
 @dataclass(frozen=True)
 class NoParafuso:
@@ -131,7 +136,7 @@ def verificar(t: TelhaAvulsa, succao: float, entre: float) -> NoParafuso:
     """`succao`: característica, kN/m², positiva quando tira a telha do apoio; `entre`: m entre as terças ou as longarinas."""
     if min(entre, t.tf, t.fu, t.gama) <= 0.0 or min(t.balanco, t.tracao, t.ensaio) < 0.0 or t.vaos < 1 or t.parafusos < 2:
         raise ValueError("os dados da telha e do apoio precisam ser maiores que zero, com ao menos dois parafusos por telha")
-    ondas = max(1, round(t.produto.util / t.produto.passo))
+    ondas = t.ondas
     reacao, rd = reacao_avulsa(entre, t.vaos, t.balanco), resistencias_da(t)[0][0].rd
     forcas = {n: no_parafuso(t.gama * succao, reacao, largura_por_parafuso(t.produto.util, ondas, n)) for n in range(min(t.parafusos, ondas), ondas + 1)}
     f = next(iter(forcas.values()))

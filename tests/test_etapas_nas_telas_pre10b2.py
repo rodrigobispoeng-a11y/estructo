@@ -83,6 +83,8 @@ def test_janela_troca_de_etapa(qtbot, relatorios):
     quadro.setCurrentItem(quadro.topLevelItem(2))                               # sem relatório: as tabelas ficam vazias e o motivo aparece
     assert j.casos.topLevelItemCount() == j.combinacoes.topLevelItemCount() == 0 and not j.texto_explicacao()
     assert "sem vento nem desaprumo" in j.resumo.text().lower()
+    quadro.setCurrentItem(quadro.topLevelItem(3))                               # só o desaprumo: as tabelas são das combinações com vento
+    assert etapas[2].relatorio.maior_gama_z[0] in j.resumo.text() and "fora das tabelas" in j.resumo.text()
     quadro.setCurrentItem(quadro.topLevelItem(0))
     assert j.relatorio is acabada and j.combinacoes.topLevelItemCount() == len(acabada.combinacoes)
 
@@ -152,6 +154,41 @@ def test_pisos_do_visualizador_contam_as_repeticoes(janela):
     j.piso_final.setCurrentIndex(4)
     snap = j.dados[0]
     assert max(snap.no(b.no_j).z for b in snap.barras if b.id in j._barras_visiveis()) == pytest.approx(16.0)
+
+
+def _topo(j):
+    return max(n.z for n in j.dados[0].nos)
+
+
+def test_etapa_editada_ou_apagada_com_o_visualizador_aberto(qtbot):
+    """A etapa escolhida de novo depois de mudar é calculada outra vez; a apagada devolve a lista ao modelo que está na tela."""
+    p, e, _r = _resolver(_etapa({"A": 3, "B": 3}, {"A": 1, "B": 1}), antes=_vento)
+    j = jv.VisualizadorEsforcos(p, e, "", "Fx", em_segundo_plano=False)
+    qtbot.addWidget(j)
+    _escolher(j, "Etapa 1")
+    assert _topo(j) == pytest.approx(12.0)
+    antes = j.dados
+    _escolher(j, "Pórtico espacial")
+    _escolher(j, "Etapa 1")
+    assert j.dados is antes                                                     # nada mudou: não calcula de novo
+    _escolher(j, "Pórtico espacial")
+    e.pre_moldado.etapas[0].montada = {"A": 1, "B": 1}
+    _escolher(j, "Etapa 1")
+    assert _topo(j) == pytest.approx(4.0)
+    _escolher(j, "Pórtico espacial")
+    e.pre_moldado.etapas.clear()
+    _escolher(j, "Etapa 1")
+    assert j.modelo.currentText() == "Pórtico espacial" and _topo(j) == pytest.approx(20.0) and "não existe mais" in j.titulo_dados.text()
+
+
+def test_piso_final_na_primeira_repeticao_com_barra_metalica(janela, monkeypatch):
+    j = janela
+    monkeypatch.setattr(j.edificio, "pavimentos", j.edificio.pavimentos[:2])    # o Tipo, repetido, no topo
+    monkeypatch.setattr(j.edificio, "barras_metalicas", [object()])
+    j.piso_final.blockSignals(True)
+    j.piso_final.setCurrentIndex(1)
+    snap = j.dados[0]
+    assert max(snap.no(b.no_j).z for b in snap.barras if b.id in j._barras_visiveis()) == pytest.approx(4.0)
 
 
 def test_visualizador_etapa_que_nao_monta_volta_ao_modelo_anterior(janela, monkeypatch):

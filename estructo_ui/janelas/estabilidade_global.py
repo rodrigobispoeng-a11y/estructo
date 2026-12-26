@@ -389,7 +389,8 @@ class JanelaEstabilidadeGlobal(QDialog):
         maior = ""
         if r.maior_gama_z is not None:
             nome, gz = r.maior_gama_z
-            maior = f" Maior γz de cálculo entre as combinações de ELU: <b>{_num(gz)}</b> ({nome})."
+            fora = "" if any(c.combinacao == nome for c in r.combinacoes) else ", sem vento ou de outro grupo, fora das tabelas"
+            maior = f" Maior γz de cálculo entre as combinações de ELU: <b>{_num(gz)}</b> ({nome}{fora})."
         inteiro = " (γz inteiro acima de 1,20, NBR 9062, 5.1.2.12)" if any(c.multiplicador == "γz" for c in r.combinacoes) else ""
         return (f"Limite de nós fixos: γz ≤ {_num(r.limite_nos_fixos, 2)} (15.5.3). Majoração dos horizontais por "
                 f"0,95·γz até 1,3 (15.7.2){inteiro}.{maior}<br>{dim}.")

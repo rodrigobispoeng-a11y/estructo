@@ -1720,6 +1720,7 @@ class VisualizadorEsforcos(QWidget):
         self._segundo_plano = em_segundo_plano
         self.setWindowTitle(f"Estructo • Visualizador de esforços e deslocamentos • {edificio.nome}")
         self._cache: dict[str, tuple] = {}
+        self._das_etapas: dict[str, tuple] = {}    # PRE.10b2: chave → (conteúdo do modelo no cálculo, filtro das peças de pé)
         self._atores: dict[str, list] = {}
         self._na_placa = DadosNaPlaca()         # VE.28: as camadas dos diagramas guardadas entre combinações
         self._descartados: list = []               # VE.23: atores que saíram, soltos depois do quadro
@@ -2492,8 +2493,16 @@ class VisualizadorEsforcos(QWidget):
 
     def carregar(self) -> None:
         chave = self.modelo.currentData() or ""
+        if chave.startswith(ETAPA):                 # as etapas mudam com a janela delas aberta ao lado
+            from estructo.execucao_global import chave_do_portico
+            conteudo = chave_do_portico(self.projeto, self.edificio)
+            if chave in self._cache and (conteudo is None or self._das_etapas[chave][0] != conteudo):
+                del self._cache[chave]
+                self._avaliadores.pop(chave, None)
         if chave not in self._cache:
             try:
+                if chave.startswith(ETAPA):
+                    self._das_etapas[chave] = conteudo, self._so_o_montado(chave)
                 self._cache[chave] = self._calcular(chave)
             except Exception as erro:
                 if self.dados is None or not (ef.e_da_fundacao(chave) or chave.startswith(ETAPA)):
@@ -2551,7 +2560,7 @@ class VisualizadorEsforcos(QWidget):
             self.acao_recalques.setChecked(False)
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
-        self.vista.renderer.filtro_transparente = self._so_o_montado(chave) if da_etapa else (
+        self.vista.renderer.filtro_transparente = self._das_etapas[chave][1] if da_etapa else (
             None if pav is None else
             lambda p, pav=pav, z=z_grelha: p.pavimento_id == pav and abs(p.z1 - z) <= TOLERANCIA_COTA_GRELHA)
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
@@ -2578,7 +2587,9 @@ class VisualizadorEsforcos(QWidget):
         from estructo.cena3d import peca_de
         from estructo.modelo import etapas_montagem as em
         from estructo_ui.janelas.etapas_montagem import peca_principal
-        etapa = next(e for e in self.edificio.pre_moldado.etapas if ETAPA + e.id == chave)
+        etapa = next((e for e in self.edificio.pre_moldado.etapas if ETAPA + e.id == chave), None)
+        if etapa is None:
+            raise ValueError("a etapa de montagem não existe mais no modelo.")
         de_pe = em.situacoes(self.projeto, self.edificio, etapa)
         return lambda p: peca_principal(peca_de(p)) in de_pe
 
@@ -2690,7 +2701,7 @@ class VisualizadorEsforcos(QWidget):
         if estacas and self.acao_so_fundacao.isChecked():
             return estacas
         z0, z1 = self.piso_inicial.currentData(), self.piso_final.currentData()
-        if self.edificio.barras_metalicas and max(z0, z1) >= max(p.cota for p in self.edificio.pavimentos) - 1e-9:
+        if self.edificio.barras_metalicas and max(z0, z1) >= self.edificio.instancias()[-1].cota - 1e-9:
             z1 = max(z1, z0, *(n.z for n in snap.nos))         # MET.20c2: a cobertura de aço passa do último piso
             z0 = min(self.piso_inicial.currentData(), self.piso_final.currentData())
         return ve.barras_entre_pavimentos(snap, z0, z1) | estacas

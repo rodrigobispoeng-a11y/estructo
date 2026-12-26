@@ -767,8 +767,10 @@ def chave_do_portico(projeto, edificio) -> str | None:
     import hashlib
     import json
     from dataclasses import asdict, fields
+    from estructo.aco import biblioteca
     from estructo.modelo import revisoes
     try:
+        biblioteca.sincronizar(projeto)          # BP.1: as medidas dos perfis próprios entram na chave
         resto = {f.name: getattr(projeto, f.name) for f in fields(projeto) if f.name not in _FORA_DA_CHAVE}
         texto = json.dumps({k: asdict(v) if hasattr(v, "__dataclass_fields__") else
                             [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]

@@ -16,6 +16,7 @@ from estructo.aco import forcas_localizadas as fl
 from estructo.aco import relatorio as ra
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import alma_do_pilar as ap
+from estructo.aplicacoes import chapa_de_reforco as cr
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
@@ -88,13 +89,77 @@ def test_enrijecedor_na_altura_da_mesa_fica_com_a_solda_dele():
 
 
 def test_chapa_que_nao_e_enrijecedor_na_altura_da_mesa():
-    """A chapa por fora da mesa de trás do pilar: não se verifica, e o nó não sai como se ela não existisse."""
-    g, _b, pilar = _no(40.0)
-    c = _ret("CT", (-0.123 - 0.05, 0.0, 3.5 + BRACO / 2), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.2, 0.1, 9.5)
+    """A chapa de topo do pilar não se verifica como enrijecedor, e o nó o diz; a de ligação, por fora da mesa dele, não muda a conta."""
+    g, b = _joelho(3.655)
+    p = g.e.barras_metalicas[0]
+    assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ""]
+    c = _ret("CT", (0.0, 0.0, 3.655 + 0.00475), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.256, 0.246, 9.5)
     g.e.chapas_metalicas.append(c)
-    _soldar(g, pilar.id, c.id, perna=6.0)
+    _soldar(g, p.id, c.id, perna=6.0)
+    assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ap.OUTRA_CHAPA]
+    c.origem, c.contorno = (0.123 + 0.05, 0.0, c.origem[2]), [(-0.08, -0.05), (0.08, -0.05), (0.08, 0.05), (-0.08, 0.05)]
+    assert [m.motivo for m in _paineis(g)[0].mesas] == ["", ""]
+
+
+def _joelho(topo: float, carga: float = 20.0):
+    """O pilar até `topo` e a viga com o eixo a 3,5 m, soldada nele."""
+    g = _limpo()
+    p = _pilar(g, "A", 0.0, 0.0, topo)
+    b = _viga(g, "V", (0.0, 0.0, 3.5), (2.0, 0.0, 3.5), carga)
+    _soldar(g, p.id, b.id, tipo=ps.TOTAL)
+    return g, b
+
+
+@pytest.mark.parametrize("topo", [3.5, 3.655])
+def test_joelho_com_o_pilar_ate_o_eixo_da_viga(topo):
+    """A mesa de cima, acima da ponta do pilar lançado até o eixo, conta como na ponta dele: metade da 5.7.2 (5.7.2.3)."""
+    g, _b = _joelho(topo)
     [x] = _paineis(g)
-    assert [m.motivo for m in x.mesas] == ["", ap.OUTRA_CHAPA]
+    assert [m.nivel for m in x.mesas] == pytest.approx([3.5 - BRACO / 2, 3.5 + BRACO / 2])
+    assert (x.mesas[1].conferencia.item, x.mesas[1].conferencia.rd, x.mesas[1].situacao) == ("5.7.2", pytest.approx(FLEXAO / 2), sm.NAO_ATENDE)
+
+
+def test_enrijecedor_como_peca_principal_da_solda():
+    """A ordem das peças na solda não muda a conta."""
+    g, b, pilar = _no(40.0)
+    _soldar(g, pilar.id, b.id, tipo=ps.TOTAL)
+    _enrijecer(g, pilar, 3.5 + BRACO / 2, t=3.0)
+
+    def contas():
+        v = sm.Verificador(g.projeto, g.e, lp.Esforcos(g.projeto, g.e, portico_resolvido(g.projeto, g.e, "teste", extras=False)))
+        [x] = ap.verificar(v)
+        assert [m.nivel for m in x.mesas] == pytest.approx([3.5 - BRACO / 2])
+        return [(x.situacao, [(c.titulo, round(c.sd, 3), round(c.rd, 3)) for c in x.conferencias]) for x in v.todas_as_soldas() if x.pecas != (pilar.id, b.id)]
+    antes = contas()
+    assert len(antes) == 2 and antes[0][0] == sm.NAO_ATENDE and "Tração do enrijecedor" in [t for t, *_ in antes[0][1]]
+    for s in g.e.soldas_metalicas[1:]:
+        s.principal, s.secundarias = s.secundarias[0], [s.principal]
+    assert contas() == antes
+
+
+def test_enrijecedor_que_recebe_outra_viga():
+    """A viga da alma do pilar soldada no enrijecedor: a solda dele fica com a força dela só, e a da mesa sai «Não verificada»."""
+    g, b, pilar = _no(40.0)
+    _soldar(g, pilar.id, b.id, tipo=ps.TOTAL)
+    z = 3.5 + BRACO / 2
+    _enrijecer(g, pilar, z)
+    vt = _viga(g, "VT", (0.0, 0.0, z - 0.16), (0.0, 1.5, z - 0.16), 5.0)
+    vt.ponta_inicio = -0.02
+    _soldar(g, g.e.chapas_metalicas[0].id, vt.id, perna=5.0)
+    [x] = _paineis(g)
+    assert ap.OUTRO_USO in [m.motivo for m in x.mesas]
+
+
+@pytest.mark.parametrize("emenda,rd", [(4.0, ESCOA), (3.5 + BRACO / 2 + 0.030, ESCOA), (3.5 + BRACO / 2 + 0.025, (2.5 * 9.5 + 9.7) * 345 * 6.3 / 1000)])
+def test_emenda_do_pilar_nao_e_ponta(emenda, rd):
+    """A menos do espalhamento da força (2,5·9,5 + 9,7/2 = 28,6 mm), a emenda conta como ponta; longe dela, o pilar segue."""
+    g = _limpo()
+    _pilar(g, "A1", 0.0, 0.0, emenda, VS)
+    _pilar(g, "A2", 0.0, emenda, 7.0, VS)
+    b = _viga(g, "V", (0.0, 0.0, 3.5), (2.0, 0.0, 3.5), 5.0)
+    [x] = _paineis(g)
+    assert {m.vigas for m in x.mesas} == {(b.id,)} and x.mesas[1].conferencia.rd == pytest.approx(rd, rel=1e-3)
+    assert len(x.mesas) == 2
 
 
 def test_viga_fora_da_alma_nao_some():
@@ -129,9 +194,9 @@ def _cruzeta(carga: float = 15.0):
     return g, p, _q(g, b) * (2.0 - 0.275) ** 2 / 2 / BRACO
 
 
-def _reforcar(g, p, lados=(1, -1), t=8.0, altura=0.62, **solda):
+def _reforcar(g, p, lados=(1, -1), t=8.0, altura=0.62, z=3.5, **solda):
     for k in lados:
-        c = _ret(f"RA{k}", (0.0, k * 0.012, 3.5), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.531, altura, t, aco=A.nome)
+        c = _ret(f"RA{k}", (0.0, k * 0.012, z), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.531, altura, t, aco=A.nome)
         g.e.chapas_metalicas.append(c)
         _soldar(g, p.id, c.id, **{"tipo": ps.TOTAL, **solda})
 
@@ -163,7 +228,7 @@ def test_o_filete_da_chapa_limita_o_que_ela_leva():
     assert (baixo.conferencia.item, baixo.situacao) == ("5.7.3", sm.ATENDE)           # 85,3 + 61,6 = 146,9, mais que 124,3
 
 
-@pytest.mark.parametrize("mais,motivo", [({"lados": (1,)}, ap.UM_LADO), ({"altura": 0.58}, ap.CURTA)])
+@pytest.mark.parametrize("mais,motivo", [({"lados": (1,)}, ap.UM_LADO), ({"altura": 0.58}, ap.CURTA), ({"altura": 0.302, "z": 3.5 - BRACO / 2}, ap.CURTA)])
 def test_chapa_fora_da_norma_nao_ajuda(mais, motivo):
     g, p, _forca = _cruzeta()
     _reforcar(g, p, **mais)
@@ -179,6 +244,16 @@ def test_chapa_nao_conta_contra_o_escoamento():
     baixo, cima = x.mesas
     assert forca > ESCOA and (baixo.conferencia.item, baixo.situacao, cima.situacao) == ("5.7.3", sm.NAO_ATENDE, sm.NAO_ATENDE)
     assert cima.reforco.motivo == ap.SO_INSTABILIDADE                     # em cima as mesas puxam: nem o par de forças há
+
+
+def test_cordao_dividido_entre_o_cortante_e_a_forca():
+    g, p, _forca = _cruzeta()
+    _reforcar(g, p, tipo=ps.FILETE, perna=5.0)
+    v = sm.Verificador(g.projeto, g.e)
+    [q] = v.prismas[p.id]
+    [m, _outra] = [cr.medir(v, q, c, [3.5 - BRACO / 2, 3.5 + BRACO / 2]) for c, _onde, _n in cr.soldadas(v, q)]
+    # V = f·h: 5·152,4 kN/m · 0,531 m = 404,7 kN, e com as duas forças no cordão, 1/√2 dele
+    assert cr.no_cortante(m, False)[0] == pytest.approx(5 * FILETE * 0.531, rel=1e-3) and cr.no_cortante(m, True)[0] == pytest.approx(5 * FILETE * 0.531 / math.sqrt(2), rel=1e-3)
 
 
 def test_viga_ja_dimensionada_na_calculadora_nao_se_repete():

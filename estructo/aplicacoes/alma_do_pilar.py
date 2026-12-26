@@ -30,7 +30,8 @@ INCOMPLETO = "não vai de uma mesa da viga à outra em toda a altura da alma"
 SEM_SOLDA = "a solda dele no pilar não encosta"
 SEM_MEDIDAS = "não tem a largura e a espessura mínimas da 5.7.9.5"
 SO_INSTABILIDADE = "a norma só a aceita contra a instabilidade da alma (5.7.6.4), e aqui a força passa de outro limite"
-OUTRA_CHAPA = "há uma chapa na altura da mesa da viga que não fica entre as mesas do pilar, e ela não se verifica como enrijecedor"
+OUTRA_CHAPA = "há uma chapa de través na altura da mesa da viga que não fica entre as mesas do pilar, como a de topo, e ela não se verifica como enrijecedor"
+OUTRO_USO = "o enrijecedor na altura da mesa da viga recebe também outra peça, e a força da mesa não entra na conta da solda dele"
 VIGA_SOLTA = "há enrijecedor na altura da mesa da viga, mas a viga não está presa ao pilar no modelo ou chega a mais de 20° da perpendicular, e a força dele não se conhece"
 MISULA = "há mísula ou chapa de canto junto desta mesa, e a força da viga chega ao pilar também por ela"
 CONTENCAO = "a força passa da flambagem lateral da alma (5.7.5) com o pilar destravado só nas pontas: contenha a mesa oposta no nó ou ponha enrijecedores dos dois lados"
@@ -260,7 +261,7 @@ class _Paineis:
         aco = self.v.aco(pilar)
         # na altura variável a alma é mais curta numa ponta do painel e mais esbelta na outra: vale a pior das duas
         secoes = sorted((self.v.secao(pilar, min(max(s, pilar.s0), pilar.s1)) for s in ((ss[0], ss[-1]) if pilar.secao1 else ss[:1])), key=lambda x: x.h)
-        a = self._enrijecedores(pilar, secoes[0], ss, aco)
+        a = max(self._enrijecedores(pilar, x, ss, aco) for x in secoes)
 
         def pior(reforcos=()):
             feitas = [(fl.cisalhamento_do_painel(x, aco, float(q), float(n), a, reforcos), k) for k, (q, n) in enumerate(zip(solicitante, normal)) for x in secoes]
@@ -285,8 +286,9 @@ class _Paineis:
         for nivel in niveis:
             mesas = [m for m, _f in nivel]
             s = sum(m.s for m in mesas) / len(mesas)
-            if not pilar.s0 - NO_PILAR <= s <= pilar.s1 + NO_PILAR:            # no trecho emendado de cima ou de baixo
-                continue
+            if not self._no_trecho(pilar, s) and any(self._no_trecho(q, float(q.local(pilar.origem + s * pilar.R[:, 0])[0]))
+                                                     for i in self.mesmos[self.linha[pilar.id]] for q in self.v.prismas.get(i, ())):
+                continue                             # fica com o trecho emendado de cima ou de baixo; a mesa que passa do topo do pilar conta na ponta dele
             T = {lado: sum((lado * f for m, f in nivel if m.lado == lado), np.zeros(len(nomes))) for lado in (1, -1)}
             if max(np.abs(t).max() for t in T.values()) < sm.MIUDO:
                 continue
@@ -296,11 +298,15 @@ class _Paineis:
                 saida.append(replace(feita, vigas=tuple(dict.fromkeys(m.no[0] for m in mesas)), nivel=float((pilar.origem + s * pilar.R[:, 0])[2])))
         return tuple(saida), com_chapa
 
+    @staticmethod
+    def _no_trecho(pilar, s: float) -> bool:
+        return pilar.s0 - NO_PILAR <= s <= pilar.s1 + NO_PILAR
+
     def _na_altura(self, pilar, mesas, s: float, T, nomes) -> tuple[ForcaNaMesa | None, bool]:
         """A força numa altura (None se a solda do enrijecedor dali já a verifica) e se a chapa de reforço conta nela."""
         limites, _motivo = self.v.resistencias(pilar, mesas, T, so_a_alma=True)
         # o par que passa da alma sozinha usa a chapa, tenha enrijecedor ou não
-        reforco = cr.na_instabilidade(self.v, pilar, s, min(m.tf for m in mesas))
+        reforco = cr.na_instabilidade(self.v, pilar, s, min(m.tf for m in mesas), {m.no for m in mesas})
         soma = reforco.vrd if reforco else 0.0
         pares = [(abs(float(t)), next((x.rd for x in r.todos if x.item == "5.7.6"), math.inf)) for lado in T for t, r in zip(T[lado], limites[lado]) if r is not None]
         falta = any(f > rd - soma for f, rd in pares)
@@ -308,12 +314,13 @@ class _Paineis:
 
         def sem_conta(por_que: str) -> tuple[ForcaNaMesa, bool]:
             return ForcaNaMesa((), 0.0, sm.SEM_CONTA, por_que), usa
-        for c, (onde, _y, _z), n in cr.soldadas(self.v, pilar):
-            if n[0] > 0.95 and any(abs(onde - m.s) <= sm.JUNTO_DA_MESA for m in mesas):
-                if not sm.entre_as_mesas(pilar, c):
-                    return sem_conta(OUTRA_CHAPA)
-                vistas = {m.no for m in self.v.mesas_no(pilar, onde)}
-                return (None, usa) if all(m.no in vistas for m in mesas) else sem_conta(VIGA_SOLTA)
+        dali = [(c, onde) for c, (onde, _y, _z), n in cr.soldadas(self.v, pilar) if n[0] > 0.95 and any(abs(onde - m.s) <= sm.JUNTO_DA_MESA for m in mesas)]
+        if dentro := [(c, onde) for c, onde in dali if sm.entre_as_mesas(pilar, c)]:
+            if not all({m.no for m in mesas} <= {m.no for m in self.v.mesas_no(pilar, onde)} for _c, onde in dentro):
+                return sem_conta(VIGA_SOLTA)
+            return (None, usa) if all([self.v.verifica_a_mesa(pilar, c) for c, _onde in dentro]) else sem_conta(OUTRO_USO)
+        if any(self._de_traves(pilar, c, onde) for c, onde in dali):
+            return sem_conta(OUTRA_CHAPA)
         if all(r is None for lado in T for r in limites[lado]):
             return sem_conta(FORA_DA_ALMA)
         if any(self._com_misula(pilar, m) for m in mesas):
@@ -337,6 +344,12 @@ class _Paineis:
         if c.ok and lateral:
             return ForcaNaMesa((), 0.0, sm.SEM_CONTA, CONTENCAO, None, nomes[k], reforco), usa
         return ForcaNaMesa((), 0.0, sm.ATENDE if c.ok else sm.NAO_ATENDE, "", c, nomes[k], reforco), usa
+
+    @staticmethod
+    def _de_traves(pilar, c, s: float) -> bool:
+        """Se a chapa cobre a alma do pilar, e não só a face de fora de uma mesa, como a de ligação."""
+        (v0, v1), z = sm.alturas(pilar, s), pilar.local(c.faces[0])[:, 2]
+        return z.min() < (v0 + v1) / 2 < z.max()
 
     def _com_misula(self, pilar, m) -> bool:
         """Se há, soldada na viga, uma chapa em pé que passa da mesa `m` para fora dela e chega perto do pilar."""

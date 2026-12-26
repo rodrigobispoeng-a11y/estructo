@@ -95,20 +95,21 @@ def dos_dois_lados(nome: str, achados: list[tuple[bool, fl.Reforco]]) -> fl.Refo
     return fl.Reforco(nome, motivo=next((r.motivo for _x, r in achados if r.motivo), UM_LADO))
 
 
-def na_instabilidade(v, pilar, s: float, ln: float) -> fl.Reforco | None:
-    """5.7.6.4: o que as chapas de reforço somam à alma sob o par de forças que empurra as duas mesas na altura `s`; `ln`: a espessura da mesa da viga, m.
-    None se não há chapa ali."""
-    perfil, (pe, topo), achados = v.secao(pilar, s), v.extremos(pilar), []
+def na_instabilidade(v, pilar, s: float, ln: float, vigas: set[tuple]) -> fl.Reforco | None:
+    """5.7.6.4: o que as chapas de reforço somam à alma sob o par de forças que empurra as duas mesas na altura `s`; `ln`: a espessura da mesa da viga, m;
+    `vigas`: as pontas delas, entre cujas mesas a chapa tem de ir. None se não há chapa ali."""
+    perfil, achados = v.secao(pilar, s), []
+    painel = [s, *(m.s for m in v.mesas(pilar, sorted(vigas), 0.70))]
+    ponta = v.ate_a_ponta(pilar, s, perfil, ln)
     for c, (_s, y, _z), n in soldadas(v, pilar):
         ao_longo = pilar.local(np.concatenate(c.faces[:2]))[:, 0]
         if n[1] < 0.95 or not ao_longo.min() < s < ao_longo.max() or not sm.entre_as_mesas(pilar, c):
             continue
         try:
-            m = medir(v, pilar, c, [s])
-            ponta = min(s - pe, topo - s)
+            m = medir(v, pilar, c, [min(painel), s, max(painel)])
             # a força se espalha na mesa do pilar; sem o raio, que fica para dentro da chapa. O mesmo cordão pode levar o cortante do painel
             faixa = (5.0 if ponta > perfil.h else 2.5) * perfil.tf + ln
-            rd, passos = fl.chapa_na_instabilidade(m.alturas[0], m.t, m.aco, faixa, m.solda / math.sqrt(2), ponta < perfil.h / 2)
+            rd, passos = fl.chapa_na_instabilidade(m.alturas[1], m.t, m.aco, faixa, m.solda / math.sqrt(2), ponta < perfil.h / 2)
             achados.append((bool(y > 0), fl.Reforco(CHAPA, rd, passos=passos)))
         except cd.SemConta as motivo:
             achados.append((bool(y > 0), fl.Reforco(CHAPA, motivo=str(motivo))))

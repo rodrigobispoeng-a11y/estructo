@@ -148,7 +148,7 @@ def janela(qtbot, monkeypatch):
 
 
 def _acao(menu):
-    return next((a for a in menu.actions() if a.objectName() == "abrirArmaduras"), None)
+    return next((a for a in menu.actions() if a.objectName() in ("abrirArmaduras", "editarConjunto")), None)
 
 
 def test_opcao_na_planta_e_no_3d_abre_o_desenho(janela, qtbot):
@@ -211,7 +211,7 @@ def test_peca_de_aco_no_menu(janela, monkeypatch):
     j._selecionar_do_3d_agora({viga.id})
     monkeypatch.setattr(j, "_ha_fabricacao", lambda: False)
     a = _acao(j.menu_da_planta(None, viga.id))
-    assert a.text() == "Abrir detalhamento da peça" and not a.isEnabled() and a.toolTip() == SEM_FABRICACAO
+    assert a.text() == "Editar desenho do conjunto" and not a.isEnabled() and a.toolTip() == SEM_FABRICACAO
     assert not j.abrir_armaduras_do_elemento(viga.id)
     monkeypatch.setattr(j, "_ha_fabricacao", lambda: True)
     e.documentos.append(_doc("estrutura_metalica", "V-1", tipo="estrutura_metalica", elementos=[viga.id]))

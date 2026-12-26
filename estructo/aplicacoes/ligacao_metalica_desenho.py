@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations, pairwise
 
 import numpy as np
@@ -16,6 +16,7 @@ from shapely.ops import linemerge, unary_union
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import concordancia as cc
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
@@ -142,10 +143,59 @@ def _convexas(p: lm.Peca) -> list[np.ndarray]:
     return r
 
 
+def _encontros(g: lm.Ligacao, p: lm.Peca) -> list[tuple[cc.Encontro, int, tuple[float, float], np.ndarray, np.ndarray]]:
+    """[(encontro, o lugar da peça nele, espessuras, ponta, ponta)] com as outras chapas da mesma barra que têm raio (MET.33)."""
+    saida = []
+    if p.barra not in g.raios:
+        return saida
+    vez = {o.nome: i for i, o in enumerate(g.pecas)}
+    lados = {o.nome: _lados(o) for o in g.pecas if o.barra == p.barra}
+    for o in g.pecas:
+        if o is p or o.barra != p.barra or abs(o.normal @ p.normal) > 0.01:
+            continue
+        for chave in lados[p.nome].keys() & lados[o.nome].keys():
+            (a, b), daqui = lados[p.nome][chave]
+            outras = any(chave in v for nome, v in lados.items() if nome not in (p.nome, o.nome))
+            e = cc.encontro(0, 1, daqui, lados[o.nome][chave][1], g.raios[p.barra], outras)
+            if e is None:
+                continue
+            k = e.chapas.index(0)
+            if len(e.dirs[0]) == len(e.dirs[1]) and vez[p.nome] > vez[o.nome]:              # cantoneira: a curva vai com a aba da ligação, a primeira
+                e, k = cc.encontro(1, 0, lados[o.nome][chave][1], daqui, g.raios[p.barra], outras), 1
+            saida.append((e, k, (p.t, o.t) if k == 0 else (o.t, p.t), a, b))
+    return saida
+
+
+def _lados(p: lm.Peca) -> dict:
+    """Cada lado dos polígonos da peça: as pontas e os sentidos em que a chapa segue a partir dele."""
+    r: dict = {}
+    for q in p.poligonos:
+        for a, b in zip(q, np.roll(q, -1, axis=0)):
+            v = np.cross(p.normal, b - a)
+            v = v / np.linalg.norm(v)
+            r.setdefault(frozenset((tuple(np.round(a, 6)), tuple(np.round(b, 6)))), ((a, b), []))[1].append(
+                v if v @ (q.mean(axis=0) - a) > 0 else -v)
+    return r
+
+
+def _recuada(p: lm.Peca, encontros) -> lm.Peca:
+    pol = [q.copy() for q in p.poligonos]
+    for e, k, t, a, b in encontros:
+        for q in pol:
+            for i, x in enumerate(q):
+                if min(np.linalg.norm(x - a), np.linalg.norm(x - b)) < 1e-6:
+                    q[i] = x + e.recuo(k, t) * e.dirs[k][0]
+    return replace(p, poligonos=pol)
+
+
 def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     """A peça com a espessura. A aba da cantoneira e a alma param no plano médio da outra chapa do perfil: aqui vão até a face de fora dela."""
     n = p.normal * p.t
-    partes, meio = [_prisma(q - n / 2, n) for q in _convexas(p)], np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
+    encontros = _encontros(g, p)
+    curvas = [_prisma(np.array([a + x * dx + y * dy for x, y in c]), b - a) for e, k, t, a, b in encontros if k == 0 for dx, dy, c in e.pedacos(t)]
+    if any(e.dobra for e, *_ in encontros):                                                    # a chapa recua para a dobra
+        return Solido(p.nome, p.grupo, [_prisma(q - n / 2, n) for q in _convexas(_recuada(p, encontros))] + curvas, p.barra)
+    partes, meio = [_prisma(q - n / 2, n) for q in _convexas(p)] + curvas, np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
     for o in g.pecas:
         if not p.barra or o is p or o.barra != p.barra or abs(o.normal @ p.normal) > 0.01:
             continue

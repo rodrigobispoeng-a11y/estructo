@@ -123,7 +123,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   prancha (D-3679 a D-3682). Pronto com ok visual
 - [ ] AS.9h Viga mista: contraflecha, viga escorada, viga principal com nervura paralela, viga contínua, vibração (Anexo I)
 - [ ] AS.9i Carga concentrada e punção na laje de steel deck
-- [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes e quadros (D-3683).
+- [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual
 - [x] AS.9k Armadura negativa do balanço da laje de steel deck e barras sobre a viga paralela às nervuras, na verificação e na prancha (D-3684).
   Pronto com ok visual

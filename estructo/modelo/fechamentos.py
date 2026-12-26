@@ -570,6 +570,54 @@ class Item:
     massa: float                              # kg
 
 
+def _cm(v: float) -> float:
+    return round(v + 1e-6, 2) + 0.0
+
+
+def corte_da(c: Chapa) -> str:
+    return "Inteira" if c.inteira else "Cortada" if c.area > c.largura * c.comprimento - 1e-6 else "Recortada"
+
+
+def forma(face: Face, c: Chapa, util: float) -> tuple:
+    """Os contornos da chapa como se vê de fora, em m, a partir da borda da largura útil e do pé dela. Em duas paredes opostas o t corre no mesmo
+    sentido, e a mesma forma em (t, s) dá uma chapa direita e outra esquerda."""
+    s = np.subtract(face.pontos[1], face.pontos[0])
+    direita = np.dot(np.cross(face.t, s), face.normais[0]) > 0
+    pe = min(q[1] for q in c.contorno)
+    return tuple(tuple((t - c.t0 if direita else util - (t - c.t0), s - pe) for t, s in anel) for anel in (c.contorno, *c.furos))
+
+
+def _chave_da_forma(aneis) -> tuple:
+    """A mesma para a mesma forma, qualquer que seja o ponto em que o contorno começa e o sentido dele."""
+    return tuple(sorted(tuple(sorted((_cm(x), _cm(y)) for x, y in anel)) for anel in aneis))
+
+
+def grupos(p: Paginacao) -> list[tuple[float, float, str, list[Chapa]]]:
+    """[(comprimento, largura, corte, chapas iguais)], na ordem das marcas; iguais ao centímetro, com a medida da maior, em mm. As recortadas só se juntam
+    com a mesma forma (AS.9b)."""
+    saida: dict[tuple, list[Chapa]] = {}
+    for c in p.chapas:
+        corte = corte_da(c)
+        chave = _chave_da_forma(forma(p.faces[c.face], c, p.produto.util)) if corte == "Recortada" else ()
+        saida.setdefault((-round(c.comprimento, 2), -round(c.largura, 2), corte, chave), []).append(c)
+    return [(round(max(c.comprimento for c in xs), 3), round(max(c.largura for c in xs), 3), chave[2], xs) for chave, xs in sorted(saida.items(), key=lambda g: g[0])]
+
+
+def grupos_de_arremates(p: Paginacao) -> list[tuple[float, float, list]]:
+    """[(comprimento, desenvolvimento, arremates iguais)], na ordem das marcas; o contorno só se junta com o de vão igual."""
+    saida: dict[tuple, list] = {}
+    for x in p.pecas:
+        saida.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2), x.vao), []).append(x)
+    return [(round(max(x.comprimento for x in xs), 3), largura, xs) for (_tipo, _c, largura, _vao), xs in
+            sorted(saida.items(), key=lambda g: (g[0][0], -g[0][1], g[0][3]))]
+
+
+def marcas(nome: str, p: Paginacao) -> tuple[dict[Chapa, str], list[tuple]]:
+    """({chapa: marca}, [(arremate, marca)], na ordem de `p.pecas`) da macro `nome`, as mesmas da lista."""
+    dos = {id(x): f"{nome}-A{k}" for k, (_c, _l, xs) in enumerate(grupos_de_arremates(p), 1) for x in xs}
+    return {c: f"{nome}-{k}" for k, (*_m, xs) in enumerate(grupos(p), 1) for c in xs}, [(x, dos[id(x)]) for x in p.pecas]
+
+
 def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]:
     """(as chapas iguais juntas, os arremates de cada macro em metros, os avisos) de todos os fechamentos do edifício."""
     itens, arremates, avisos = [], {}, []
@@ -583,18 +631,10 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
             continue
         avisos += [f"{c.nome}: {a}" for a in p.avisos]
         arremates[c.nome] = p.arremates()
-        grupos: dict[tuple, list[Chapa]] = {}
-        for x in p.chapas:
-            cheia = x.area > x.largura * x.comprimento - 1e-6
-            corte = "Inteira" if x.inteira else "Cortada" if cheia else "Recortada"
-            grupos.setdefault((round(x.comprimento, 2), round(x.largura, 2), corte), []).append(x)
-        for k, (chave, xs) in enumerate(sorted(grupos.items(), key=lambda g: (-g[0][0], -g[0][1], g[0][2])), 1):
+        for k, (comprimento, largura, corte, xs) in enumerate(grupos(p), 1):
             area = sum(x.area for x in xs)
-            itens.append(Item(f"{c.nome}-{k}", c.nome, f"{p.produto.nome}, {p.variante.nome}", len(xs), chave[1], chave[0], chave[2], area, area * p.variante.peso))
-        iguais: dict[tuple, list] = {}
-        for x in p.pecas:
-            iguais.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2)), []).append(x)
-        for k, ((_tipo, comprimento, largura), xs) in enumerate(sorted(iguais.items(), key=lambda g: (g[0][0], -g[0][1])), 1):
+            itens.append(Item(f"{c.nome}-{k}", c.nome, f"{p.produto.nome}, {p.variante.nome}", len(xs), largura, comprimento, corte, area, area * p.variante.peso))
+        for k, (comprimento, largura, xs) in enumerate(grupos_de_arremates(p), 1):
             massa = sum(x.massa for x in xs)
             itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, massa / ar.PESO, massa))
     from estructo.modelo import vigas_mistas as mistas                       # AS.9g: os pinos das vigas mistas, no fim

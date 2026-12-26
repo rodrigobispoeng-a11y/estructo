@@ -200,7 +200,7 @@ def conferir_chave(b: Base, v: float) -> list[Conferencia]:
     """6.7.2.4: concreto na frente da placa de cisalhamento, e a espessura dela; σc,Rd com A2/A1 = 4. A solda de penetração total
     dispensa a conferência do cordão."""
     k, en, s = b.chave, b.argamassa, pressao_resistente(b.fck, 4.0)
-    rd = s * (k.altura - en) * k.largura / 1000
+    rd = s * max(k.altura - en, 0.0) * k.largura / 1000              # a chave toda na argamassa não acha concreto
     tmin = math.sqrt(2000 * v * (k.altura + en) / (k.largura * k.fy / GAMA_A1))
     return [Conferencia("Cortante no concreto", "6.7.2.4", v, rd, passos=(Passo("σc,Rd", s, "MPa"), Passo("bv", k.altura, "mm"), Passo("en", en, "mm"),
                                                                           Passo("bh", k.largura, "mm"))),

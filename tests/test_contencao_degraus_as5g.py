@@ -79,12 +79,12 @@ def test_ligacao_da_grade_a_mao():
 
 
 def test_rigidez_de_lado_a_mao():
-    """Grade: 100²/(12 · 200 · 9 · 25 · 5³/12) + 100 · 30/(12 · 200 · 9 · 6⁴/12) = 1,7778e-3 + 1,2860e-3 → 326,4 kN; · 1,0/2 = 163,2 kN·m/rad.
+    """Grade: 100²/(12 · 200 · 9 · 25 · 5³/12) + 100 · 30/(12 · 200 · 8 · 6⁴/12) = 1,7778e-3 + 1,4468e-3 → 310,1 kN; · 1,0/2 = 155,1 kN·m/rad.
     Alma: D = 200 · 6,1³/10,92 = 4157; 0,01695 · 242,9²/4157 = 0,2406 mm/kN; lateral: 22,5³/(3 · 200 · 78,75 · 6,35³/12) = 0,0113;
-    190²/(2 · 0,2519) = 71 656 kN·mm; em série 49,79. Chapa: 6 · 2·10⁸ · 4,75 · 280³/12 → 10 427; o piso soma
+    190²/(2 · 0,2519) = 71 656 kN·mm; em série 49,01. Chapa: 6 · 2·10⁸ · 4,75 · 280³/12 → 10 427; o piso soma
     22,625² · 35/(200 · 79,19 · 4,75³/12) = 0,1267 e a lateral 0,0114: 190²/(2 · 0,3787) = 47 663; em série 47,45."""
     g = replace(CHAPA, piso=25.0, frente=70.0, grade="25 × 5 / 30 × 100")
-    assert cg.rigidez_de_lado(g, 242.9, 6.1) == pytest.approx(49.79, rel=2e-3)
+    assert cg.rigidez_de_lado(g, 242.9, 6.1) == pytest.approx(49.01, rel=2e-3)
     assert cg.rigidez_de_lado(CHAPA, 242.9, 6.1) == pytest.approx(47.45, rel=2e-3)
 
 
@@ -234,6 +234,15 @@ def test_peca_do_degrau_que_falta_avisa(prender, some):
     c = _escada(e, prender=prender)
     for lista in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas"):
         setattr(e, lista, [x for x in getattr(e, lista) if x.id != c.criadas[some]])
+    x, avisos = _travamento(p, e)
+    assert x is None and [a for a in avisos if "contenção lateral" in a and c.nome in a]
+
+
+def test_degrau_fora_da_solda_da_longarina_avisa():
+    p, e = _com_viga()
+    c = _escada(e, prender=cj.SOLDADO)
+    solda = next(x for x in e.soldas_metalicas if c.criadas["DG3"] in x.secundarias)
+    solda.secundarias = type(solda.secundarias)(i for i in solda.secundarias if i != c.criadas["DG3"])
     x, avisos = _travamento(p, e)
     assert x is None and [a for a in avisos if "contenção lateral" in a and c.nome in a]
 

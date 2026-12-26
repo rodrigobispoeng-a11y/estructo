@@ -88,7 +88,7 @@ def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
     e = E / 1000
     if d.grade:                                              # as portantes e as barras de ligação formam um quadro: rigidez ao deslizamento, kN
         (n, alto, tb), (_h, _t, passo, malha) = _portantes(d), ps.medidas_da_grade(d.grade)
-        portantes, ligacao = n * alto * tb ** 3 / 12, n * ps.LIGACAO_DA_GRADE ** 4 / 12
+        portantes, ligacao = n * alto * tb ** 3 / 12, (n - 1) * ps.LIGACAO_DA_GRADE ** 4 / 12
         desliza = 1 / (malha ** 2 / (12 * e * portantes) + malha * passo / (12 * e * ligacao))
         degrau = d.vao * desliza / 2
     else:
@@ -155,7 +155,7 @@ def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma
         saida.append(Conferencia("Flexão do piso na ligação", "5.4.2", m / 1000, d.largura * d.piso ** 2 / 4 * fy / 1000, "kN·m", passos=(
             Passo("largura", d.largura, "mm"), Passo("t", d.piso, "mm"))))
         q = 1000 * (m / (d.largura * d.piso) + 3 * de_lado / d.largura ** 2)
-        corre = 1000 * 4 * reacao / d.largura
+        corre = 1000 * 4 * reacao / d.largura                # a reação inteira na metade de um filete só, a favor da segurança
         perna = lg.perna_minima(min(d.piso, outra))
     saida.append(cordao("Solda do degrau", math.hypot(q, corre), perna, fw, *passos))
     plastico = tw ** 2 / 4 * fy_alma / GAMA_A1 / 1000        # kN·mm/mm

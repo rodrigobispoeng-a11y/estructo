@@ -135,7 +135,8 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
     lisos, parafusado = [g.k for g in s.degraus if not g.patamar], v["prender"] == cj.PARAFUSADO
     precisa = {f"DG{k}{x}" for k in lisos for x in ("", "F", "T", *("ED" if parafusado else ""))} | {f"SDG{k}" for k in lisos}
     precisa |= {f"P{x}{k}" for k in lisos for x in "ED"} if parafusado else {"SDE1", "SDD1", *(k for k in c.criadas if k[:3] in ("SDE", "SDD"))}
-    if any(c.criadas.get(k) not in grupos for k in precisa):
+    soldados = [{i for k, x in c.criadas.items() if k[:3] == lado and x in grupos for i in grupos[x].secundarias} for lado in ("SDE", "SDD")]
+    if any(c.criadas.get(k) not in grupos for k in precisa) or not parafusado and any(c.criadas[f"DG{k}"] not in x for k in lisos for x in soldados):
         return falta("há degrau, chapa, parafuso ou solda dele fora do modelo")
     # --- o degrau
     pecas = [chapas[i] for k, i in c.criadas.items() if i in chapas and (k == chave or k[:-1] == chave and k[-1] in "FTED")]

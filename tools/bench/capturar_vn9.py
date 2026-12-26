@@ -19,7 +19,8 @@ if __name__ == "__main__":
         c.secoes[nome].botao.click()
     atende = cv.DadosVento(parafusos=5, tracao_parafuso=12.36)
     termica = cv.DadosVento(tipo=cv.ISOLADA_DUAS, largura=10.0, telha="Isotelha trapezoidal 1000, PIR 30 mm", balanco_telha=0.6)
-    for nome, dados in (("nao-atende", cv.DadosVento()), ("atende", atende), ("termoacustica", termica)):
+    obstruida = cv.DadosVento(tipo=cv.ISOLADA_DUAS, largura=10.0, obstrucao=True, parafusos=5, tracao_parafuso=12.36)
+    for nome, dados in (("nao-atende", cv.DadosVento()), ("atende", atende), ("termoacustica", termica), ("obstrucao", obstruida)):
         c.definir_dados(dados)
         assert c.calcular(), c.erro.text()
         c.abas.setCurrentWidget(c.aba_telhas)

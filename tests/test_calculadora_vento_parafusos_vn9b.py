@@ -59,7 +59,7 @@ def test_recusa_dado_impossivel(ruim):
 def test_arquivo_antigo_abre_com_a_telha_de_partida():
     import json
     texto = json.loads(cv.para_texto(cv.DadosVento()))
-    for nome in ("telha", "parafusos", "entre_longarinas", "vaos_telha", "balanco_telha", "mesa_apoio", "fu_apoio", "tracao_parafuso", "ensaio_telha", "gama_vento"):
+    for nome in cv.DA_TELHA:
         del texto["dados"][nome]
     assert cv.de_texto(json.dumps(texto)) == cv.DadosVento()
 
@@ -95,3 +95,59 @@ def test_unidade_da_tela_na_tracao(calc):
     from estructo import unidades as un
     calc.tracao_parafuso.setValue(2.0)
     assert calc.dados().tracao_parafuso == pytest.approx(un.para_interna(2.0, "forca", calc.u_forca))
+
+
+def test_obstrucao_soma_o_cpi_nas_bordas():
+    """Duas águas a 10° com h/b = 0,6: cpe médio de −2,0 na borda (Tabela 7, h/b de 1/2 a 3/2) e cpi de +0,8 (7.2.1), −2,8."""
+    d = cv.DadosVento(tipo=cv.ISOLADA_DUAS, largura=10.0, obstrucao=True)
+    l = _linha(d, "Telhas e fixações, com obstrução, para cima")
+    fechada = _linha(replace(d, tipo=cv.DUAS_AGUAS), "Telhado, junto aos oitões")
+    assert (l.cpe, l.cpi) == (-2.0, 0.8) and l.cpe == fechada.cpe
+    livre = _linha(d, "Telhas e fixações, para cima")
+    assert l.pressao / livre.pressao == pytest.approx((0.8 - l.cpe) / 2.0)
+    assert not any("obstrução" in x.nome for x in cv.calcular(replace(d, obstrucao=False)).locais)
+
+
+@pytest.mark.parametrize("tipo", [cv.ISOLADA_UMA, cv.ISOLADA_DUAS, cv.ISOLADA_CALHA, cv.MARQUISE])
+@pytest.mark.parametrize("comprimento, largura, altura, graus", [(40, 12, 3, 5), (6, 12, 3, 20), (12, 2.5, 5, 8), (30, 10, 4, 0), (12, 2.5, 12, 30)])
+def test_toda_obstruida_que_calculava_continua(tipo, comprimento, largura, altura, graus):
+    d = cv.DadosVento(tipo=tipo, comprimento=comprimento, largura=largura, altura=altura, inclinacao=graus, obstrucao=True, altura_edificio=30.0)
+    try:
+        cv._obstruidas(d)                                                                        # noqa: SLF001
+    except ValueError:
+        return
+    assert any("com obstrução" in l.nome and l.pressao < 0 for l in cv.calcular(d).locais)
+
+
+def test_ler_do_edificio_guarda_a_telha(qtbot):
+    from estructo_ui.janelas.calculadora_vento import CalculadoraVento
+    from tests.test_edificio_metalico_met20a import _edificio
+    ed = _edificio()
+    c = CalculadoraVento(edificio=lambda: ed, levar=lambda v: True)
+    qtbot.addWidget(c)
+    c.telha.setCurrentIndex(c.telha.findData("Trapezoidal 40/980, 0,43 mm"))
+    c.mesa_apoio.setValue(1.25)
+    assert c.ler_do_edificio()
+    assert c.dados().telha == "Trapezoidal 40/980, 0,43 mm" and c.dados().mesa_apoio == pytest.approx(0.00125)
+
+
+def test_termoacustica_sem_ensaio_nao_diz_quantos_bastam(calc):
+    calc.telha.setCurrentIndex(calc.telha.findData("Isotelha trapezoidal 1000, PIR 30 mm"))
+    assert calc.calcular() and not any(calc.locais.item(i, 7).text() for i in range(calc.locais.rowCount()))
+    assert "Das resistências conhecidas" in calc.sobre_parafusos.text()
+
+
+def test_mais_parafusos_que_ondas(calc):
+    calc.parafusos.setValue(8)
+    assert calc.calcular() and "tem 5 ondas baixas" in calc.sobre_parafusos.text()
+
+
+def test_catalogo_em_kgf_cabe_na_tela(qtbot, monkeypatch):
+    from estructo import unidades as un
+    from estructo_ui.janelas.calculadora_vento import CalculadoraVento
+    antes = un.unidade_de_apresentacao
+    monkeypatch.setattr(un, "unidade_de_apresentacao", lambda g, *a: "kgf" if g == "forca" else antes(g, *a))
+    c = CalculadoraVento(calcular_ao_abrir=False)
+    qtbot.addWidget(c)
+    c.definir_dados(cv.DadosVento(tracao_parafuso=12.36))
+    assert c.tracao_parafuso.value() == pytest.approx(1260.37, abs=0.01) and c.dados().tracao_parafuso == pytest.approx(12.36, abs=1e-4)

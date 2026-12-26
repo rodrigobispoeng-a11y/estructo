@@ -42,6 +42,7 @@ ABERTAS = (BARRA, RETICULADO, TORRE)                                      # só 
 
 FRENTE, FUNDOS, ESQUERDA, DIREITA, TELHADO = "Frente", "Fundos", "Lateral esquerda", "Lateral direita", "Telhado"
 TELHAS = {f"{p.nome}, {v.nome}": (p, v) for p in pt.pr.PRODUTOS.values() if p.linha in (pt.pr.TELHA, pt.pr.TERMICA) for v in p.variantes}
+DA_TELHA = ("telha", "parafusos", "entre_longarinas", "vaos_telha", "balanco_telha", "mesa_apoio", "fu_apoio", "tracao_parafuso", "ensaio_telha", "gama_vento")
 FACES = (FRENTE, FUNDOS, ESQUERDA, DIREITA)
 FACES_DA_SERRA = "Faces do telhado em serra"                               # as verticais ou a 60°, onde ficam os caixilhos
 BARLAVENTO = {0: FRENTE, 180: FUNDOS, 90: ESQUERDA, 270: DIREITA}
@@ -631,13 +632,19 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
 COMO_FECHADA = {ISOLADA_UMA: UMA_AGUA, MARQUISE: UMA_AGUA, ISOLADA_DUAS: DUAS_AGUAS, ISOLADA_CALHA: CALHA}
 
 
+def _como_fechada(d: DadosVento) -> DadosVento:
+    """A edificação fechada de mesma cobertura (7.2.1)."""
+    fechada = replace(d, tipo=COMO_FECHADA[d.tipo], platibanda=0.0, altura=d.altura_total if d.tipo == ISOLADA_CALHA else d.altura)
+    if fechada.tipo == UMA_AGUA:                                     # a Tabela 8 vai até h/b < 2; os valores dela não mudam com a altura
+        fechada = replace(fechada, altura=min(d.altura, 1.99 * min(d.comprimento, d.largura)))
+    return fechada
+
+
 def _obstruidas(d: DadosVento) -> list[tuple[str, int, tuple[Zona, ...]]]:
     """7.2.1: a cobertura com obstrução leva os coeficientes da edificação fechada, com cpi de +0,8 ou −0,3. A marquise tem o edifício de um lado só."""
     if d.tipo == ISOLADA_CALHA and d.altura_total > 0.5 * min(d.comprimento, d.largura) + 1e-9:
         raise ForaDaTabela("com obstrução, a cobertura de calha central vai pela Tabela 9, que só tem altura até a metade da profundidade")
-    fechada = replace(d, tipo=COMO_FECHADA[d.tipo], platibanda=0.0, altura=d.altura_total if d.tipo == ISOLADA_CALHA else d.altura)
-    if fechada.tipo == UMA_AGUA:                                     # a Tabela 8 vai até h/b < 2; os valores dela não mudam com a altura
-        fechada = replace(fechada, altura=min(d.altura, 1.99 * min(d.comprimento, d.largura)))
+    fechada = _como_fechada(d)
     do_edificio = 270 if d.queda_para_o_edificio else 90             # o vento que chega à marquise por cima do edifício
     saida = []
     for angulo in (90, 270) if d.tipo == MARQUISE else (0, 90, 180, 270):
@@ -716,6 +723,10 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     vedacao = velocidade(alta, 0.0, vedacao=True)
     locais = [Local(f"Telhas e fixações, {s}", "toda a cobertura", x, 0.0, x * vedacao.q)
               for s, x in (("para baixo", vo.CP_VEDACAO_ISOLADA), ("para cima", -vo.CP_VEDACAO_ISOLADA))]
+    if d.obstrucao or marquise:                                      # a sucção das bordas da edificação fechada, com o cpi da obstrução (7.2.1)
+        fechada = replace(_como_fechada(d), aberturas=DIGITADO, cpi_max=max(CPI_OBSTRUCAO.values()), cpi_min=min(CPI_OBSTRUCAO.values()), reduz_vedacao=False)
+        pior = min((l for l in _fechada(fechada)[1] if l.nome.startswith("Telhado")), key=lambda l: l.cpe - l.cpi)
+        locais.append(Local("Telhas e fixações, com obstrução, para cima", "bordas da cobertura", pior.cpe, pior.cpi, (pior.cpe - pior.cpi) * vedacao.q))
     return casos, locais, avisos
 
 

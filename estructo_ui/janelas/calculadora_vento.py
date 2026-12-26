@@ -4,6 +4,8 @@ Pedido do Eng. Rodrigo de 26/12/2026: uma ferramenta como o Notus. À esquerda, 
 escolhido, as pressões, as forças e as sucções locais. A tela não calcula: monta a entrada de `estructo.cargas.calculadora_vento`."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
@@ -337,9 +339,9 @@ class CalculadoraVento(QWidget):
         self.mesa_apoio.setToolTip("Espessura da mesa da terça ou da longarina em que o parafuso se prende")
         self.fu_apoio = campo_numero(200.0, 700.0, d.fu_apoio, 0, "MPa")
         self.fu_apoio.setToolTip("Resistência à ruptura do aço da terça ou da longarina")
-        self.tracao_parafuso = campo_numero(0.0, 200.0, d.tracao_parafuso, 3, self.u_forca)
+        self.tracao_parafuso = campo_numero(0.0, 200.0 * self._forca_na_tela, d.tracao_parafuso * self._forca_na_tela, 3, self.u_forca)
         self.tracao_parafuso.setToolTip("Valor nominal do catálogo do parafuso; zero quando não se sabe, e o resultado diz o que falta")
-        self.ensaio_telha = campo_numero(0.0, 200.0, d.ensaio_telha, 3, self.u_forca)
+        self.ensaio_telha = campo_numero(0.0, 200.0 * self._forca_na_tela, d.ensaio_telha * self._forca_na_tela, 3, self.u_forca)
         self.ensaio_telha.setToolTip("Valor nominal do ensaio do fabricante; a norma só dá a conta da chapa simples de aço")
         self.gama_vento = campo_numero(1.0, 2.0, d.gama_vento, 2)
         self.gama_vento.setToolTip("Multiplica a sucção na força do parafuso")
@@ -490,6 +492,8 @@ class CalculadoraVento(QWidget):
             self.lido.setText("⚠ Não há edifício metálico aberto.")
             return False
         dados, telhado, avisos = ve.dados_do_edificio(e)
+        tela = self.dados()                                                # o edifício não informa a telha: fica a da tela
+        dados = replace(dados, **{nome: getattr(tela, nome) for nome in cv.DA_TELHA})
         try:
             self.definir_dados(dados)
         except ValueError as erro:
@@ -752,13 +756,14 @@ class CalculadoraVento(QWidget):
     def _mostrar_telhas(self) -> None:
         r = self.resultado
         contas = [cv.no_parafuso(r.dados, l) for l in r.locais]
+        com = cv.com_parafusos(r.dados)
+        sem_ensaio = com and cv.telha_de(r.dados).produto.linha == pt.pr.TERMICA and not r.dados.ensaio_telha          # não se sabe quantos bastam
         linhas = []
         for l, x in zip(r.locais, contas):
             puxa = x is not None and x.forca > 0.0
             linhas.append((l.nome, l.faixa, _sinal(l.cpe), _sinal(l.cpi), self._pressao(l.pressao), self._no_parafuso(x.forca) if puxa else "",
-                           f"{un.formatar_numero(100 * x.aproveitamento, 0)} %" if puxa else "", ("" if not puxa else str(x.bastam) if x.bastam else "Não bastam")))
+                           f"{un.formatar_numero(100 * x.aproveitamento, 0)} %" if puxa else "", "" if not puxa or sem_ensaio else str(x.bastam) if x.bastam else "Não bastam"))
         _preencher(self.locais, linhas)
-        com = cv.com_parafusos(r.dados)
         for k in (5, 6, 7):
             self.locais.setColumnHidden(k, not com)
         for i, x in enumerate(contas):
@@ -781,8 +786,11 @@ class CalculadoraVento(QWidget):
         frase = f"{titulo}: {un.formatar_numero(100 * pior.aproveitamento, 0)} % em «{onde.nome}»"
         if not passa:
             frase += f"; {pt.conselho(None if None in bastam else max(bastam), manda.nome)}"
-        linhas = [f"{frase}.", f"Cada parafuso resiste a {self._no_parafuso(manda.rd)} de cálculo: {manda.nome[:1].lower()}{manda.nome[1:]} "
+        linhas = [f"{frase}.", f"{'Das resistências conhecidas, a menor é de' if falta else 'Cada parafuso resiste a'} {self._no_parafuso(manda.rd)} de cálculo: {manda.nome[:1].lower()}{manda.nome[1:]} "
                   f"({'ensaio' if manda.item == 'ensaio' else f'NBR 14762:2010, {manda.item}'}). Vento vezes {un.formatar_numero(d.gama_vento, 2)}, sem descontar o peso da telha."]
+        ondas = cv.telha_de(d).ondas
+        if d.parafusos > ondas:
+            linhas.append(f"A telha tem {ondas} ondas baixas: a conta é com {ondas} parafusos, um em cada uma.")
         if falta:
             linhas.append(f"Falta {', e '.join(falta)}.")
         return "\n".join(linhas)

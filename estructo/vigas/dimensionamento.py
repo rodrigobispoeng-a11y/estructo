@@ -530,7 +530,7 @@ def leituras_vsd(env, v, pontos: int, h: float | None = None, internos: tuple[bo
     dentro = no_a + [p for p in amostras if a + 1e-9 < p[0] < b - 1e-9] + no_b
     if len(dentro) < 2:
         return [max(abs(vx), abs(vn)) for _, vx, vn in dentro] or [0.0]
-    xs = [p[0] for p in dentro]
+    xs, v_maximos, v_minimos = zip(*dentro)
     x_ini, x_fim = xs[0], xs[-1]
 
     face_a = v.apoio_esq.s1 if v.apoio_esq is not None else -math.inf
@@ -560,8 +560,8 @@ def leituras_vsd(env, v, pontos: int, h: float | None = None, internos: tuple[bo
         elif x > x_fim:
             vx, vn = _ponta(x, x_fim, dir_, dir2)
         else:
-            x = min(max(x, x_ini + 1e-9), x_fim - 1e-9) if x_fim > x_ini else x
-            vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
+            # no salto de uma carga concentrada valem os dois lados, senão a leitura dependeria do sentido da viga
+            vx, vn = max(_valores(xs, v_maximos, x)), min(_valores(xs, v_minimos, x))
         lidas.append((vx, vn))
     if h is not None and any(internos):
         eixo_a, eixo_b = pontas_de_leitura(v)

@@ -14,6 +14,12 @@ FORMAS = ("I",)                        # as que a ponte lança como aço; o cód
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
+def como_aco(nome: str) -> bool:
+    """A ponte só passa uma largura e uma espessura de mesa: o I de mesas diferentes iria como um I simétrico."""
+    p = pf.perfil(nome)
+    return p.forma in FORMAS and not p.mesas
+
+
 def _lista(nomes) -> str:
     unicos = list(dict.fromkeys(nomes))
     resto = len(unicos) - LISTA_MAXIMA
@@ -45,7 +51,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
             v = vigas.get(d["id"])
             if v is None:
                 continue
-            if pf.perfil(v.perfil).forma in FORMAS:
+            if como_aco(v.perfil):
                 d["perfil"] = do_perfil(v.perfil, projeto, edificio)
                 if desconhecido := getattr(v, "_perfil_tqs", ""):
                     d["perfil"]["fora_do_catalogo"] = desconhecido
@@ -57,13 +63,13 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
         for lc, lance in zip(por_id[d["id"]].lances, d["lances"], strict=True):
             if not lc.perfil:
                 continue
-            if pf.perfil(lc.perfil).forma in FORMAS:
+            if como_aco(lc.perfil):
                 lance["perfil"] = do_perfil(lc.perfil, projeto, edificio)
             else:
                 lance["perfil_em_caixa"] = lc.perfil
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
-        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
+        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I de mesas iguais como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
     if soltas := edificio.barras_metalicas:
         avisos.append(f"{len(soltas)} barra{'s' if len(soltas) > 1 else ''} de aço fora das plantas "

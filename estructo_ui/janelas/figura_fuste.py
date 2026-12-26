@@ -46,8 +46,10 @@ class FiguraFuste(QWidget):
         self.setMinimumSize(620, 380)
         self.elemento = None
 
-    def limpar(self) -> None:
-        self.elemento = None
+    vazia = "Escolha uma fundação processada para ver o fuste."
+
+    def limpar(self, motivo: str = "") -> None:
+        self.elemento, self.vazia = None, motivo or type(self).vazia
         self.update()
 
     def mostrar(self, elemento, z, valores: dict, plano: int) -> None:
@@ -67,7 +69,7 @@ class FiguraFuste(QWidget):
         p.fillRect(self.rect(), QColor(CORES.fundo_campo))
         if self.elemento is None:
             p.setPen(QColor(CORES.texto_secundario))
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Escolha uma fundação processada para ver o fuste.")
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.vazia)
             return
         e = self.elemento
         self._acima = max(e.boca - e.cota, 0.0) + 0.3            # m de desenho acima da cabeça

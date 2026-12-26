@@ -310,8 +310,14 @@ class JanelaInteracao(QDialog):
             linha.addWidget(QLabel(rotulo))
             linha.addWidget(campo)
             linha.addSpacing(12)
+        self.sem_etapa = QLabel()                                  # PRE.10d: a fundação sem resultado na etapa escolhida
+        self.sem_etapa.setObjectName("semEtapaInteracao")
+        self.sem_etapa.setWordWrap(True)
+        self.sem_etapa.hide()
+        pintar(self.sem_etapa, lambda: f"font-weight:600; color:{CORES.ambar};")
         linha.addStretch(1)
         col.addLayout(linha)
+        col.addWidget(self.sem_etapa)
         self.abas = QTabWidget()
         self.figura, self.mapa, self.pilha = FiguraFuste(), MapaSapata(), QStackedWidget()
         self.pilha.addWidget(self.figura)
@@ -580,6 +586,10 @@ class JanelaInteracao(QDialog):
             self.combinacao.addItems([n for n, _f in ENVOLTORIAS])
             for c in m.combinacoes:
                 self.combinacao.addItem(f"{c.nome} ({c.finalidade})", c.nome)
+            for combinacoes in m.combinacoes_das_etapas():               # PRE.10d: as etapas de montagem do pré-moldado
+                self.combinacao.insertSeparator(self.combinacao.count())
+                for nome, finalidade in combinacoes:
+                    self.combinacao.addItem(f"{nome} ({finalidade})", nome)
             if len(m.modelos) > 1:
                 self.molas.addItem("Mínimas e máximas", None)
             for k in m.modelos:
@@ -661,7 +671,8 @@ class JanelaInteracao(QDialog):
 
     def _sapata_em_planta(self, e) -> None:
         nome, m, u = self.combinacao.currentData(), self.modelo, un.unidade_de_apresentacao("forca_por_comprimento")
-        minimas, maximas = sac.envoltoria_dos_nos(m, e.id, nome, self.molas.currentData())
+        m, na_etapa = m.na_etapa(e.id, nome) if nome else (m, nome)      # na combinação de uma etapa, a malha e as molas dela
+        minimas, maximas = sac.envoltoria_dos_nos(m, e.id, na_etapa, self.molas.currentData())
         casos = [m.malha_da_sapata(e.id, k) for k in m.modelos]
         self.mapa.mostrar(e, m.dados_da_sapata(e.id), casos[0], maximas, f"Sapata {e.nome}: " + (
             f"tensão no solo na {nome}" if nome else "maior tensão no solo em cada ponto, envoltória de serviço (característica)"))
@@ -772,6 +783,10 @@ class JanelaInteracao(QDialog):
             (self._tensoes_do_tubulao if _e_tubulao(e) else self._tensoes_da_sapata)(e)
             return
         nome = self.combinacao.currentData()
+        if nome and self.modelo.na_etapa(e.id, nome) is None:
+            self.texto_tensoes.setText(self.sem_etapa.text())
+            self._preencher(self.tabela_tensoes, (), [])
+            return
         t, u = te.da_estaca(self.modelo, e.id, i, nome, self.molas.currentData()), un.unidade_de_apresentacao("pressao")
 
         def p(v: float) -> str:
@@ -849,9 +864,12 @@ class JanelaInteracao(QDialog):
         return ENVOLTORIAS[i][1] if 0 <= i < len(ENVOLTORIAS) else None
 
     def _detalhe(self, *_a) -> None:
-        e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
-        if e is None or i is None or self.combinacao.currentIndex() < 0:
-            self.figura.limpar()
+        e, i, nome = self._fundacao(), self._escolhido(self.tabela_estacas), self.combinacao.currentData()
+        fora = e is not None and bool(nome) and self.modelo.na_etapa(e.id, nome) is None
+        self.sem_etapa.setText(f"{e.nome} sem resultado em {nome}: {self.modelo.por_que_sem_a_etapa(e.id, nome)}" if fora else "")
+        self.sem_etapa.setVisible(fora)
+        if e is None or i is None or fora or self.combinacao.currentIndex() < 0:
+            self.figura.limpar(self.sem_etapa.text())
             self.mapa.limpar()
             for t in (self.tabela_extremos, self.tabela_molas):
                 self._preencher(t, (), [])
@@ -861,7 +879,6 @@ class JanelaInteracao(QDialog):
             return
         m, modelo, finalidades = self.modelo, self.molas.currentData(), self._finalidades()
         if finalidades is None:
-            nome = self.combinacao.currentData()
             valores = m.envoltoria_da_combinacao(e.id, i, nome, modelo)
             extremos = m.extremos_da_combinacao(e.id, i, nome, modelo)
         else:
@@ -876,10 +893,11 @@ class JanelaInteracao(QDialog):
                             *([NOME_MODELO[x.modelo].capitalize()] if varios else [])), None, None, ""))
         self._preencher(self.tabela_extremos, ("Esforço ou deslocamento", "Maior valor", "Abaixo da cabeça (m)", "Cota (m)", "Combinação",
                                                *(["Molas"] if varios else [])), linhas, (0, 4, 5))
-        self._preencher_molas(e, i)
+        self._preencher_molas(e, i, m.na_etapa(e.id, self.combinacao.currentData())[0] if finalidades is None else m)
 
-    def _preencher_molas(self, e, i: int) -> None:
-        m, u = self.modelo, un.unidade_de_apresentacao("forca_por_comprimento")
+    def _preencher_molas(self, e, i: int, m) -> None:
+        """`m`: o modelo da combinação escolhida; na etapa de montagem, as molas são as da carga dela."""
+        u = un.unidade_de_apresentacao("forca_por_comprimento")
         fustes = [m.fuste(e.id, i, k) for k in m.modelos]
         nomes = [f" {NOME_MODELO[k]}" if len(m.modelos) > 1 else "" for k in m.modelos]
 

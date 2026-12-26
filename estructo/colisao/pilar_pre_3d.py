@@ -101,10 +101,13 @@ def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, l
     por_medida = {round(m, 1): n for n, m, _q in d["grampos"]}
     de_dentro = [(z0, z0 + cm / 100.0) for n, (_m, z0, cm) in enumerate(d["barras"]) if n % 2]
     pino_est = max(pino, phi)
-    dos_consolos, misulas, encostos = c3p.colocar(consolos, list(barras))
+
+    def niveis_com(ferros) -> tuple[list, int]:
+        return c3p.niveis_livres(_niveis(d), c3p.ocupado(ferros, b, h, c),
+                                 *(lambda cinta, tem=tem: 1.15 * (((cinta or 0.0) / 2000.0 or ft / 2) + (ft if tem else 0.0)) for tem in (deitados, em_pe)))
+    dos_consolos, misulas, encostos = c3p.colocar(consolos, list(barras), lambda ferros: niveis_com(ferros)[1])
     contatos |= encostos
-    niveis = c3p.niveis_livres(_niveis(d), c3p.ocupado(dos_consolos, b, h, c),
-                               *(lambda cinta, tem=tem: 1.15 * (((cinta or 0.0) / 2000.0 or ft / 2) + (ft if tem else 0.0)) for tem in (deitados, em_pe)))
+    niveis, _sem = niveis_com(dos_consolos)
     alto = d["comprimento"] - c
     for z, cinta in niveis:
         bitola, marca, aco = (cinta, d["marca_cinta"], d["aco_cinta"]) if cinta else (d["estribo_mm"], d["marca_estribo"], d["aco_estribo"])

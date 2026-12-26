@@ -3,7 +3,7 @@ Sem Qt. O consolo sai da face do pilar; a reação Fk (e a horizontal Hk) da vig
 
 Unidades: kN e m na entrada e na saída (ADR-0001); φ em mm, tensões em MPa, áreas em cm².
 
-Consolo (h = altura na face; d = h − c − φ/2; Vd = γn·γf·Fk; Hd = γn·γf·máx(Hk; k·Fk)):
+Consolo (h = altura na face; d = h − c − φ/2, menos a bitola do estribo quando o cobrimento é o dele, D-3700; Vd = γn·γf·Fk; Hd = γn·γf·máx(Hk; k·Fk)):
   a/d ≤ 0,5 muito curto; ≤ 1 curto; acima disso é viga em balanço, fora desta calculadora
   biela, τwd = Vd/(b·d) ≤ τwu:
     curto        τwu = 0,18·β·fcd/√(0,9² + (a/d)²)      (β = 1 carga direta; 0,85 indireta)
@@ -94,7 +94,7 @@ class DadosConsolo:
     h_misula: float = 0.20        # m, o que a mísula acrescenta até a face
     a: float = 0.20               # m, da face do pilar à carga
     pilar: float = 0.40           # m, lado do pilar na direção do consolo
-    cobrimento: float = 0.03      # m, até o tirante
+    cobrimento: float = 0.03      # m, até o tirante; com `cobrimento_no_estribo`, até o estribo que passa por cima dele
     fck: float = 25.0
     fg: float = 150.0             # kN, reação vertical permanente
     fq: float = 50.0
@@ -110,6 +110,7 @@ class DadosConsolo:
     almofada: DadosAlmofada | None = field(default_factory=DadosAlmofada)
     pino: pn.DadosPino | None = None
     desce: float = 0.0            # m, o quanto o tirante fica abaixo do cobrimento, para passar sob o do consolo da face vizinha (D-3627)
+    cobrimento_no_estribo: bool = False       # o tirante desce a bitola do estribo vertical (D-3700)
 
     @property
     def h(self) -> float:
@@ -123,6 +124,17 @@ class DadosConsolo:
     def hk(self) -> float:
         """A horizontal em uso: a informada ou o mínimo, a maior."""
         return max(self.hg + self.hq, self.hk_min * self.fk)
+
+    @property
+    def estribos(self) -> tuple[float, int, float, float]:
+        """(área em cm², número, φ em mm e espaçamento em m) dos estribos verticais, que só dependem da fôrma."""
+        area = 0.0015 * self.b * self.h * 1e4
+        return (area, *_camadas(area, self.comprimento, S_TRANSVERSAL, BITOLAS_TRANSVERSAL, 0.05))
+
+    @property
+    def topo_do_tirante(self) -> float:
+        """m, do topo do consolo à face de cima do tirante."""
+        return self.cobrimento + (self.estribos[2] / 1000.0 if self.cobrimento_no_estribo else 0.0) + self.desce
 
 
 @dataclass(frozen=True)
@@ -258,7 +270,7 @@ def _validar(d: DadosConsolo) -> None:
         raise ValueError("informe a reação vertical (maior que zero) e as horizontais sem sinal")
     if d.concretagem not in MU:
         raise ValueError(f"tipo de concretagem desconhecido: {d.concretagem}")
-    if d.desce < 0 or d.h - d.cobrimento - d.desce - max(BITOLAS_TIRANTE) / 2000.0 <= 0 or d.b <= 2 * d.cobrimento:
+    if d.desce < 0 or d.h - d.topo_do_tirante - max(BITOLAS_TIRANTE) / 2000.0 <= 0 or d.b <= 2 * d.cobrimento:
         raise ValueError("o cobrimento não cabe na seção do consolo")
     if d.gama_f <= 0 or d.gama_n < 1 or d.hk_min < 0 or d.s_costura <= 0:
         raise ValueError("γf e o espaçamento da costura são maiores que zero, γn é 1 ou mais e Hk,mín não é negativa")
@@ -270,7 +282,7 @@ def _validar(d: DadosConsolo) -> None:
 
 def _tirante(d: DadosConsolo, phi: float, fyd: float) -> tuple[str, float, float, float, float]:
     """(tipo, d em m, As,v, Hd/fyd e As,mín em cm²) com a bitola `phi`."""
-    util = d.h - d.cobrimento - d.desce - phi / 2000.0
+    util = d.h - d.topo_do_tirante - phi / 2000.0
     vd, hd = d.gama_n * d.gama_f * d.fk, d.gama_n * d.gama_f * d.hk
     razao = d.a / util
     if razao > 1.0 + 1e-9:
@@ -375,8 +387,7 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
     bitolas = tuple(b for b in BITOLAS_COSTURA if b >= d.phi_costura_min - 1e-9) or BITOLAS_COSTURA[-1:]
     camadas, phi_c, _s = _camadas(as_cost, faixa, d.s_costura, bitolas, 0.05)
     s_c = (util - d.cobrimento - (phi + phi_c) / 2000.0) / camadas               # o que sobra abaixo do 1º laço (D-2252)
-    as_t = 0.0015 * d.b * d.h * 1e4
-    n_t, phi_t, s_t = _camadas(as_t, d.comprimento, S_TRANSVERSAL, BITOLAS_TRANSVERSAL, 0.05)
+    as_t, n_t, phi_t, s_t = d.estribos
     lb_nec = anc.lb_nec(d.fck, phi, min(as_tir / (n * _area(phi)), 1.0), 0.7, boa_aderencia=False) / 1000.0
     lb_disp = d.pilar - d.cobrimento
     lb_tir = lb_detalhe(d.fck, phi)

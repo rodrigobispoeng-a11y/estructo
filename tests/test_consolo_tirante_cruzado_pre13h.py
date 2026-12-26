@@ -62,7 +62,7 @@ def test_o_menos_carregado_passa_por_baixo(calculados):
     c1, c3 = r["C1"], r["C3"]
     assert c3.reacao > c1.reacao and not c1.motivo and [r[k].dados.desce for k in ("C2", "C3", "C4")] == [0.0, 0.0, 0.0]
     assert c1.dados.desce == pytest.approx(math.ceil(100 * _pede(c3.resultado, c1.resultado)) / 100) and c1.dados.desce == 0.02
-    assert c1.resultado.d == pytest.approx(0.40 - c1.dados.cobrimento - 0.02 - c1.resultado.phi / 2000.0)
+    assert c1.resultado.d == pytest.approx(0.40 - c1.dados.cobrimento - 0.008 - 0.02 - c1.resultado.phi / 2000.0)      # ø8 do estribo (D-3700)
     assert c1.resultado.d < cc.calcular(replace(c1.dados, desce=0.0)).d
 
 
@@ -82,12 +82,12 @@ def test_consolos_opostos_ficam_na_mesma_camada():
 
 
 def test_a_prancha_diz_onde_fica(calculados):
-    """O C1 não sai igual ao C2, e o N1 dele leva a distância do eixo ao topo: 2,5 + 2 + φ/2."""
+    """O C1 não sai igual ao C2, e o N1 dele leva a distância do eixo ao topo: 2,5 + 0,8 + 2 + φ/2."""
     p, e, r = calculados
     docs, avisos = dt.gerar(p, e, ("consolos",))
     textos = {d.nome: [o.anotacao.texto for o in d.objetos if o.anotacao is not None and o.anotacao.texto] for d in docs}
     assert not avisos and "C1" in textos and any(n in textos for n in ("C2", "C2=C4", "C2=C3=C4", "C3=C4"))
-    eixo = f"{2.5 + 2 + r['C1'].resultado.phi / 20:.1f}".replace(".", ",")
+    eixo = f"{2.5 + 0.8 + 2 + r['C1'].resultado.phi / 20:.1f}".replace(".", ",")
     assert f"(eixo a {eixo} cm do topo," in textos["C1"]
     assert not any("do topo" in t for n, lista in textos.items() if n != "C1" for t in lista)
 
@@ -105,8 +105,7 @@ def test_o_3d_fica_na_altura_do_calculo(calculados):
     ocorrencias = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in itens]
     assert all(hasattr(o, "classe") for o in ocorrencias)                       # nenhum nó congestionado
     assert not [o for o in ocorrencias if o.classe in ("C1", "C5")]
-    # o estribo do C1 cabe no cobrimento, porque o tirante dele desceu; o do C3 continua acima do tirante (D-2253)
-    assert {o.ids[0].partition(" ")[0] for o in ocorrencias if o.classe == "C3" and o.severidade == "grave"} == {"C3"}
+    assert not [o for o in ocorrencias if o.classe == "C3" and o.severidade == "grave"]       # os estribos dos dois no cobrimento (D-3700)
 
 
 def test_sem_lugar_nao_dimensiona(monkeypatch, calculados):

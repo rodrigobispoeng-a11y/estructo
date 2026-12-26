@@ -166,6 +166,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
                                                "pre_moldados_solidarizada_no_consolo",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
+                                               "pre_moldados_consolo_cobrimento_no_estribo",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma",
                                                "pre_moldados_escala_secao", "pre_moldados_alca_viga", "pre_moldados_alca_viga_iguala",

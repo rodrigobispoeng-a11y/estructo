@@ -40,7 +40,8 @@ def _peca(consolos, *, b=0.40, h=0.40, arranjo=(3, 3), bitola=20.0, grampos=((3,
     for k, (graus, larg, fg, *desce) in enumerate(consolos):
         lista.append((4.0, math.radians(graus), 0.0, larg, 0.40, 0.20, 0.20))
         r = cc.calcular(cc.DadosConsolo(f"C{k + 1}", larg, 0.40, 0.20, 0.20, 0.21, h if graus % 180 else b, 0.025, 40.0, fg, 0.0, 0.0, 0.0,
-                                        almofada=None, pino=pn.DadosPino(20.0, 0.21, 0.35, 0.01, (0.35, larg - 0.05), 40.0), desce=desce[0] if desce else 0.0))
+                                        almofada=None, pino=pn.DadosPino(20.0, 0.21, 0.35, 0.01, (0.35, larg - 0.05), 40.0), desce=desce[0] if desce else 0.0,
+                                        cobrimento_no_estribo=True))
         armados[f"id{k}"] = (f"C{k + 1}", r)
     n = len(lista)
     peca = pc.Peca(pc.PILAR, "x", "pav", "P1", (pc.TrechoPeca(0.0, 8.0, 0.0, b, 0.0, h, b * h, ((0, 0), (b, 0), (b, h), (0, h))),),
@@ -55,7 +56,7 @@ def _peca(consolos, *, b=0.40, h=0.40, arranjo=(3, 3), bitola=20.0, grampos=((3,
 
 def test_as_barras_sao_as_do_detalhe_do_consolo(modelo):
     """As quantidades de cada posição do consolo, uma vez por andar, e o tirante no lugar: a ponta a 20 + 40 − 2,5 = 57,5 cm do eixo do pilar e o
-    eixo na altura útil. Com ø12,5 e estribo ø8 acima dele, a 40 − 2,5 − 1,25/2 = 36,88 cm da base: 3,959 e 7,959 m do pé."""
+    eixo na altura útil. Com ø12,5 por baixo do estribo ø8 (D-3700), a 40 − 2,5 − 0,8 − 1,25/2 = 36,08 cm da base: 3,951 e 7,951 m do pé."""
     p, e, docs = modelo
     calculados = {x.consolo.nome: x.resultado for x in cdm.calcular(p, e)}
     c = co.do_documento(docs["P2"])
@@ -68,7 +69,7 @@ def test_as_barras_sao_as_do_detalhe_do_consolo(modelo):
         tirantes = [b for b in dele if b.marca == 1]
         sentido = 1 if nome == "C3" else -1
         assert {round(b.pontos[-1][0], 4) for b in tirantes} == {sentido * 0.575}
-        assert {round(b.pontos[-1][2], 3) for b in tirantes} == {3.959, 7.959}
+        assert {round(b.pontos[-1][2], 3) for b in tirantes} == {3.951, 7.951}
         assert all(abs(b.pontos[0][0]) < 0.20 - 0.025 for b in tirantes)                 # a dobra fica dentro do pilar, na face de trás
     assert len({b.id for b in c.barras}) == len(c.barras)
     assert sorted(h.id for h in c.hospedeiros) == ["Consolo C2", "Consolo C2 (2)", "Consolo C3", "Consolo C3 (2)", "P2"]
@@ -126,7 +127,7 @@ def test_pilares_do_mesmo_desenho_com_consolos_diferentes():
 
 
 def test_ifc_e_tekla_com_a_posicao_do_consolo(modelo, tmp_path):
-    """A N1 do consolo C1 sai «C1 N1», no pilar dele. O pé do cálice fica a −0,60: o tirante do primeiro andar a 3,959 − 0,60 = 3,359."""
+    """A N1 do consolo C1 sai «C1 N1», no pilar dele. O pé do cálice fica a −0,60: o tirante do primeiro andar a 3,951 − 0,60 = 3,351."""
     import ifcopenshell
 
     from estructo.bim import posicao_detalhe as pd
@@ -142,7 +143,7 @@ def test_ifc_e_tekla_com_a_posicao_do_consolo(modelo, tmp_path):
     p1 = next(q for q in e.pilares if q.nome == "P1")
     tirantes = [b for b in barras if b.posicao == "C1 N1"]
     assert not avisos and {b.elemento_id for b in tirantes} == {p1.id}
-    assert {round(b.pontos[-1][2], 3) for b in tirantes} == {3.359, 7.359}
+    assert {round(b.pontos[-1][2], 3) for b in tirantes} == {3.351, 7.351}
     exportar_edificio(e, tmp_path / "p.ifc", p, armaduras=True)
     assert len(ifcopenshell.open(str(tmp_path / "p.ifc")).by_type("IfcReinforcingBar")) == len(barras)
     grupos, avisos = armaduras_para_tekla(armaduras_do_edificio(e)[0], edificio_para_tekla(e))

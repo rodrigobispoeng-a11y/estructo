@@ -131,7 +131,8 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     fck = edificio.pre_moldado.pilar.fck
     ligacoes = ligacoes or plg.LigacoesDoPilar()
     da_cinta = _cintamento(edificio, dados, ligacoes, criterios, 5.0, 15.0)
-    recuo_mm = da_cinta.phi if da_cinta is not None else 0.0        # as barras são retas: o estribo mais grosso do topo as recua na peça toda
+    # as barras são retas: o estribo mais grosso do topo as recua na peça toda, e o laço do consolo, que passa por fora delas, também (D-3701)
+    recuo_mm = max([da_cinta.phi if da_cinta is not None else 0.0, *(r.phi_cost for _i, _n, r in ligacoes.consolos)])
     por: dict[str, list] = {}
     for e in esforcos or ():
         if e.pilar == pilar.id and e.estado_limite == "ELU":
@@ -202,7 +203,7 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     trechos = pu.apertar(trechos, zonas_de_estribos(edificio, peca, criterios))
     no_topo = min(s for _a, b, s in trechos if b > dados.comprimento - min(dados.b, dados.h) + 1e-6)
     cintamento = _cintamento(edificio, dados, ligacoes, criterios, phi_t, no_topo)
-    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento)
+    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento, recuo_mm)
     armado.armada.cintamento, armado.armada.tirantes = cintamento, ligacoes.tirantes
     armado.armada.contatos = tuple(plg.contatos(ligacoes.topo, dados.cobrimento, pc._criterio("pre_moldados_tensao_almofada_topo", edificio, criterios)))
     armado.armada.avisos += _avisos_das_ligacoes(arranjo, ligacoes, cintamento) + _avisos_do_contato(armado.armada.contatos)
@@ -249,7 +250,7 @@ def _avisos_do_contato(contatos) -> list[str]:
     return saida
 
 
-def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque=None, cintamento=None) -> PilarArmado:
+def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque=None, cintamento=None, recuo_mm: float = 0.0) -> PilarArmado:
     from estructo.aplicacoes.pilares_do_modelo import grampos as opcao_de_grampos
     c = dados.cobrimento
     fases = tuple(f.fck for f in dados.fases)
@@ -280,7 +281,7 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
                         comprimento_cm=ar._comprimento_estribo_cm(*(v / 100.0 for v in estribo.medidas_cm), cintamento.phi,
                                                                  pdt.ACO_FERRO[_aco_da_cinta(replace(estribo, bitola_mm=cintamento.phi))]))
     estribo = replace(estribo, numero=n + 1, quantidade=camadas - da_cinta, quantidades=[camadas - da_cinta], espacamento_cm=unico)
-    verificacoes = pu.verificar_fases(arranjo, dados, max(phi_t, cintamento.phi if grossa else 0.0))
+    verificacoes = pu.verificar_fases(arranjo, dados, max(phi_t, recuo_mm, cintamento.phi if grossa else 0.0))
     avisos = [f"{v.fase.nome}: não atende com o estribo ø {texto_bitola(phi_t)}" for v in verificacoes if not v.atende]
     avisos += [f"{fase.nome}: VSd = {v:.0f} kN maior que a parcela do concreto, {vc:.0f} kN; conferir os estribos"
                for fase, v, vc in pu.cortante_do_icamento(dados) if v > vc]

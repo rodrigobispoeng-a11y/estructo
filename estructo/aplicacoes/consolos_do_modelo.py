@@ -279,7 +279,8 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.
         round(fundo, 4), cob, float(fck), fg=0.0, fq=0.0, hg=0.0, hq=0.0,
         hk_min=pc._criterio("pre_moldados_consolo_hk_min", edificio, criterios),
         gama_n=pc._criterio("pre_moldados_consolo_gama_n", edificio, criterios), almofada=None,
-        pino=_pino(edificio, pav, consolo, familia, folga, criterios, vigas))
+        pino=_pino(edificio, pav, consolo, familia, folga, criterios, vigas),
+        cobrimento_no_estribo=bool(pc._criterio("pre_moldados_consolo_cobrimento_no_estribo", edificio, criterios)))
     return replace(base, fg=fd / base.gama_f)
 
 
@@ -446,7 +447,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             avisos.append(f"{onde}: consolo não detalhado: {x.aviso}")
             continue
         d = x.dados
-        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.desce, d.fck,
+        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.desce, d.cobrimento_no_estribo, d.fck,
                  (d.pino.phi, d.pino.x, d.pino.altura) if d.pino else None)
         if x.motivo:
             avisos.append(f"{onde}: impossível dimensionar o consolo ({x.motivo})")

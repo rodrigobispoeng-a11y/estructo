@@ -3163,8 +3163,12 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar:
             # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
             pb = c.origem in ("pilar", "bloco", "viga_peca")
+            serve = None
+            if tipo == "pilar_lance":                          # o gancho do ferro do consolo não desce no cobrimento da mísula
+                from estructo.colisao.consolo_no_pilar import fora_da_misula
+                serve = fora_da_misula(c.hospedeiros)
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
-                                     so_livres=c.origem == "viga_peca" or tipo == "pilar_lance")
+                                     so_livres=c.origem == "viga_peca" or tipo == "pilar_lance", serve=serve)
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

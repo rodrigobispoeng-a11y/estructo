@@ -4291,17 +4291,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _pilhas_do_modelo(self) -> list:
         return list(self._pilhas_modelo.values())
 
-    def _mover_no_modelo(self, desfazendo: bool) -> bool:
-        """Desfazer/Refazer do modelo no pavimento de trabalho. Fora de ordem (outro pavimento fez ações depois), o
+    def _mover_no_modelo(self, desfazendo: bool, chave=None) -> bool:
+        """Desfazer/Refazer do modelo no pavimento de trabalho, ou no da `chave` (editor aberto noutro). Fora de ordem (outro pavimento fez ações depois), o
         histórico confere antes; se recusar, nada muda e a barra diz por quê."""
         from estructo_ui.desfazer import comandos_de_dominio
-        pilha = self.pilha_desfazer
+        pilha = self.pilha_desfazer if chave is None else self.pilha_da_chave(chave)
         if not (pilha.canUndo() if desfazendo else pilha.canRedo()):
             return False
         comando = pilha.command(pilha.index() - 1 if desfazendo else pilha.index())
         n = comandos_de_dominio(comando)
         if n and self.historico is not None:
-            motivo = self.historico.motivo_para_nao_mover(self._chave_desfazer(), n, desfazendo)
+            motivo = self.historico.motivo_para_nao_mover(chave or self._chave_desfazer(), n, desfazendo)
             if motivo:
                 verbo = "Desfazer" if desfazendo else "Refazer"
                 self.statusBar().showMessage(f"{verbo}: {motivo}", 8000)
@@ -4430,8 +4430,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(dif.descricao, 4000)
         return True
 
-    def _executar_dominio(self, diferenca) -> bool:
-        """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
+    def _executar_dominio(self, diferenca, chave=None) -> bool:
+        """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa. `chave`: a pilha do
+        pavimento de um editor que pode estar aberto noutro; sem ela, a do pavimento de trabalho."""
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
@@ -4453,8 +4454,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             # GD.12 (14/12/2026): o comando e o que a tela refaz em seguida (folhas, propriedades, carimbo, conflitos)
             # numa memória só: a caixa de cada documento e a relação do aço contadas uma vez
             with fl.memoria(self.chave_memoria_folhas()):
-                self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
-                                                        self._chave_desfazer()))
+                pilha = self.pilha_desfazer if chave is None else self.pilha_da_chave(chave)
+                pilha.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
+                                          chave or self._chave_desfazer()))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
@@ -6681,7 +6683,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if pav is None or not pav.lajes:
             self.statusBar().showMessage("O pavimento atual não tem lajes", 5000)
             return None
-        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self, executar=self._executar_dominio)
+        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self,
+                                       executar=lambda dif: self._executar_dominio(dif, (e.id, pav.id)))
         self.janelas_grelha.append(janela)
         janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
                                  else None)

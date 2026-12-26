@@ -107,7 +107,7 @@ class _Leitor:
         self.nervura = f("metalicas_suporte_nervura") != SEM_NERVURA
         self.nomes = [*v._nomes, *v._nomes_locais]
         self._plantas: dict[str, list] = {}
-        self._reservas: dict[int, tuple[float, float] | None] = {}
+        self._reservas: dict[int, tuple[float, float, float] | None] = {}
         self.folga_da_parede = enc.folga_das_barras(self.j.ed)
 
     def esforcos(self, k: int) -> np.ndarray:
@@ -320,17 +320,18 @@ class _Leitor:
         return st.Ponta(perfis, d.diametro, d.classe, d.no_suporte, 0.0, lado * (d.borda + ENTRE_PONTAS / 2), d.borda, aco,
                         self._reserva(self.onde[bs[0].id][0]))
 
-    def _reserva(self, k: int) -> tuple[float, float] | None:
-        """O maior aproveitamento da terça, sem as flechas e a esbeltez, e o menor Mrd dela, para o momento que a chapa lhe devolve (D-3776)."""
+    def _reserva(self, k: int) -> tuple[float, float, float] | None:
+        """O maior aproveitamento da terça, sem as flechas e a esbeltez, o menor Mrd e o vão dela, para o momento que a chapa lhe devolve (D-3776).
+        O de momento com cortante é uma soma de quadrados: vale a raiz, para a parcela nova poder somar."""
         if k not in self._reservas:
             p, r, self._reservas[k] = self.v.pecas[k], self.v.peca(k), None
-            usos = [q.aproveitamento for q in r.verificacoes if q.unidade != "mm" and q.nome != "Esbeltez"]
+            usos = [math.sqrt(q.aproveitamento) if q.item == "9.8.4" else q.aproveitamento for q in r.verificacoes if q.unidade != "mm" and q.nome != "Esbeltez"]
             try:
                 mrd = ve._rd_mx(secao(p.perfil), self.v._aco_do(p.perfil), True, round(p.destravado, 4), 1.0).rd
             except NaoPrevisto:
                 usos = []
             if usos:
-                self._reservas[k] = max(usos), min([mrd, *(q.resistente for q in r.verificacoes if q.nome == ve.MX)])
+                self._reservas[k] = max(usos), min([mrd, *(q.resistente for q in r.verificacoes if q.nome == ve.MX)]), p.L
         return self._reservas[k]
 
     def _abscissa(self, p, b, no: str) -> float:

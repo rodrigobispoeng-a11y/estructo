@@ -15,7 +15,6 @@ from estructo.aco.materiais import GAMA_A1
 from estructo.modelo import perfis_metalicos as pf
 
 ESPRAIA = 5.0                              # vezes a espessura da mesa, nos dois sentidos (NBR 8800, 5.7.3)
-ENCOSTA = 2.5                              # vezes a espessura: a chapa a esta distância da alma já entrega nela
 
 
 @dataclass(frozen=True)
@@ -26,6 +25,7 @@ class Apoio:
     alma: float                             # espessura de cada uma
     almas: tuple[float, ...]
     fy: float
+    altura: float = 0.0                     # do tubo, entre os eixos das paredes de cima e de baixo; zero nas seções abertas
 
 
 def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
@@ -36,8 +36,8 @@ def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
     if p.forma == "I" and seno < 0.1:
         return Apoio(b, tf, tw, (0.0,), fy)
     if p.forma == "TR" and (seno < 0.1 or seno > 0.99):
-        face = b if seno < 0.1 else h
-        return Apoio(face, tw, tw, (-(face - tw) / 2, (face - tw) / 2), fy)
+        face, outra = (b, h) if seno < 0.1 else (h, b)
+        return Apoio(face, tw, tw, (-(face - tw) / 2, (face - tw) / 2), fy, outra - tw)
     if p.forma in ("U", "Ue") and seno < 0.1:
         return Apoio(b, tf, tw, (-(b - tw) / 2,), fy)
     if p.forma in ("U", "Ue") and math.sin(angulo) < -0.99:         # deitado com a alma em cima, segura pelas duas mesas
@@ -45,12 +45,23 @@ def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
     return None
 
 
+def _na_dobra(a: Apoio, largura: float, frente: float, y: float) -> float:
+    """kN que a mesa leva em flexão da borda da chapa à alma em `y`: duas charneiras, com as pontas a 45°. Infinito com a chapa sobre a alma."""
+    longe = abs(y) - largura / 2
+    return 2 * a.espessura ** 2 / 4 * a.fy * KN * (frente + 2 * longe) / longe if longe > 1e-6 else math.inf
+
+
+def _diretas(a: Apoio, largura: float, frente: float) -> list[float]:
+    """As almas em que a chapa entrega a força direto: as de baixo dela e as tão perto que a mesa entre as duas não governa."""
+    return [y for y in a.almas if _na_dobra(a, largura, frente, y) >= a.alma * a.fy * KN * (frente + ESPRAIA * a.espessura)]
+
+
 def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float, ...] = (), comprimento: float = 0.0,
                  na_ponta: bool = False) -> tuple[float, float]:
     """Mrd (kN·m), no sentido da viga, e Nrd (kN). `largura`: da chapa sobre a face; `frente`: a espessura dela com os filetes; `nervuras`: a posição de cada
     uma na largura; `comprimento`: o delas, ao longo da viga."""
     mp, alma = a.espessura ** 2 / 4 * a.fy * KN, a.alma * a.fy * KN                      # kN·m/m e kN/m
-    diretas = [y for y in a.almas if abs(y) - largura / 2 <= ENCOSTA * a.espessura]            # a chapa entrega direto nelas
+    diretas = _diretas(a, largura, frente)
     # a faixa dobra na frente e atrás da chapa, fora do que já se conta na alma
     m, n = 2 * mp * max(0.0, largura - len(diretas) * ESPRAIA * a.espessura), 0.0
     for y in a.almas:
@@ -58,9 +69,8 @@ def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float,
             direto = frente + ESPRAIA * a.espessura + (comprimento if any(abs(x - y) < 1e-6 for x in nervuras) else 0.0)
             m += alma * direto ** 2 / 4
             n += alma * (frente + ESPRAIA * a.espessura)
-        else:                                                       # duas charneiras entre a chapa e a alma, com as pontas a 45°
-            longe = abs(y) - largura / 2
-            n += 2 * mp * (frente + 2 * longe) / longe
+        else:
+            n += _na_dobra(a, largura, frente, y)
         for x in nervuras:
             if (e := abs(x - y)) > 1e-6:                            # a mesa dobra ao longo da alma, com a flecha que cresce até o fim da nervura
                 m += mp * (comprimento ** 2 / (2 * e) + comprimento)
@@ -68,17 +78,27 @@ def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float,
     return m * metade / GAMA_A1, n * metade / GAMA_A1
 
 
-def no_plano(a: Apoio, largura: float, frente: float, na_ponta: bool = False) -> float:
-    """Mrd (kN·m) do momento no plano da chapa, em torno do eixo da viga (D-3776). `largura` e `frente` como em `resistencias`."""
+def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, adiante: float = math.inf) -> float:
+    """Mrd (kN·m) do momento no plano da chapa, em torno do eixo da viga (D-3776). `largura` e `frente` como em `resistencias`; `atras` e `adiante`: da
+    chapa às pontas livres da viga."""
     fy = a.fy * KN
-    mp, diretas = a.espessura ** 2 / 4 * fy, [y for y in a.almas if abs(y) - largura / 2 <= ENCOSTA * a.espessura]
-    direto = frente + ESPRAIA * a.espessura
+    diretas = _diretas(a, largura, frente)
     if len(a.almas) == 1:                                           # a mesa gira com a chapa, torce dos dois lados dela e dobra a alma que a segura
-        torcao = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3)
-        m = 2 * torcao + (min(a.alma, a.espessura) ** 2 / 4 * fy * direto if diretas else 0.0)
-    else:                                                           # um binário: uma parede comprimida e a outra tracionada
-        m = 0.0
-        for y in a.almas:
-            longe = abs(y) - largura / 2
-            m += a.alma * fy * direto * abs(y) if y in diretas else 2 * mp * (frente + 2 * longe) / longe * largura / 2
-    return m * (0.5 if na_ponta else 1.0) / GAMA_A1
+        torcao, alma = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3), min(a.alma, a.espessura) ** 2 / 4 * fy
+        # de cada lado, a torção só vai até onde a alma que há até a ponta a descarrega
+        m = sum(min(torcao, alma * max(0.0, x)) for x in (atras, adiante))
+        if diretas:
+            m += alma * (frente + sum(min(ESPRAIA / 2 * a.espessura, max(0.0, x)) for x in (atras, adiante)))
+        return m / GAMA_A1
+    # um binário: uma parede comprimida e a outra tracionada
+    na_parede = a.alma * fy * (frente + ESPRAIA * a.espessura)
+    m = sum(na_parede * abs(y) if y in diretas else _na_dobra(a, largura, frente, y) * largura / 2 for y in a.almas)
+    ponta = min(atras, adiante)
+    if not a.altura:
+        return m * (0.5 if ponta < a.largura else 1.0) / GAMA_A1
+    # o binário também tira o tubo do esquadro: os quatro cantos dobram ao longo dele e as paredes fletem no plano delas
+    mp, paredes = a.espessura ** 2 / 4 * fy, (a.almas[-1] - a.almas[0]) * a.alma * a.altura ** 2 / 4 * fy
+    distorce = 8 * math.sqrt(mp * paredes)
+    if ponta < math.inf:
+        distorce = min(distorce, 4 * mp * (ponta + math.sqrt(ponta ** 2 + paredes / (2 * mp))))
+    return m / math.hypot(1.0, m / distorce) / GAMA_A1

@@ -87,7 +87,7 @@ class Ponta:
     x: float = 0.0                          # do meio da chapa, ao longo da terça
     borda: float = 0.04                     # do furo à ponta da terça
     aco: Aco | None = None                  # do perfil, para os furos dele; None: já conferidos (transpasse)
-    reserva: tuple[float, float] | None = None              # da terça: o aproveitamento dela e Mrd (kN·m); None: não recebe o momento da chapa
+    reserva: tuple[float, float, float] | None = None       # da terça: aproveitamento, Mrd (kN·m) e vão (m); None: não recebe o momento da chapa
 
     @property
     def h(self) -> float:
@@ -325,9 +325,10 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
             Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
             Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
     # MET.9r: o momento no plano da chapa vai para a mesa ou, quando ela não o aguenta, volta para a terça pelo binário dos parafusos (D-3776)
-    contas, na_terca = [_da_face(f, s, atras, adiante) for f in faces], np.zeros(len(nomes))
+    contas, na_terca = [_da_face(f, s, atras, adiante) for f in faces], np.zeros((len(nomes), len(pontas)))
     if all(q.parafusos > 1 and q.reserva for q in pontas) and any((mx / c[0] + my / c[1] + np.abs(normal) / c[2]).max() > 1.0 for c in contas):
-        na_terca = my / len(pontas)
+        rigidez = np.array([1 / q.reserva[2] for q in pontas])                              # duas terças o dividem pela rigidez, 3EI/L
+        na_terca = np.outer(my, rigidez / rigidez.sum())
     for mrd, mrd_no_plano, nrd in contas:
         # a soma das frações fica a favor da segurança: a região das forças que a mesa resiste é convexa
         na_mesa = np.zeros(len(nomes)) if na_terca.any() else my
@@ -338,11 +339,11 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
                    Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
     _tracao_liquida(inteira, pontas, normal, anotar)
     for j, q in enumerate(pontas):
-        _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], na_terca, anotar)
+        _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], na_terca[:, j], anotar)
         if na_terca.any():
-            usado, mrd = q.reserva
-            anotar(NA_TERCA, usado + na_terca / mrd, 1.0, "", "D-3776", "Momento da chapa somado ao da terça", lambda k: (
-                Passo("Aproveitamento da terça", usado, ""), Passo("M da chapa na terça", float(na_terca[k]), "kN·m"), Passo("Mrd da terça", mrd, "kN·m")))
+            (usado, mrd, _vao), nela = q.reserva, na_terca[:, j]
+            anotar(NA_TERCA, usado + nela / mrd, 1.0, "", "D-3776", "Momento da chapa somado ao da terça", lambda k: (
+                Passo("Aproveitamento da terça", usado, ""), Passo("M da chapa na terça", float(nela[k]), "kN·m"), Passo("Mrd da terça", mrd, "kN·m")))
     if viga is not None and viga.forma == "I" and aco_da_viga is not None:
         _na_viga(viga, aco_da_viga, normal, s, na_ponta, anotar)
     return pior.itens
@@ -354,7 +355,7 @@ def _da_face(face: ms.Apoio, s: Suporte, atras: float, adiante: float) -> tuple[
     comprimento = min(n.comprimento, max(atras, 0.0)) if n else 0.0                        # só o que tem viga embaixo
     na_borda = min(atras - comprimento, adiante) < face.largura
     mrd, nrd = ms.resistencias(face, s.largura, frente, n.lugares if n else (), comprimento, na_borda)
-    return mrd, ms.no_plano(face, s.largura, frente, na_borda), nrd
+    return mrd, ms.no_plano(face, s.largura, frente, atras, adiante), nrd
 
 
 def _no_chanfro(s: Suporte, pontas: Sequence[Ponta], t, normal, excentrico, my, anotar) -> None:

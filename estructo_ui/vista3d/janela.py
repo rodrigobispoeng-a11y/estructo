@@ -23,7 +23,7 @@ from __future__ import annotations
 import weakref
 from collections import defaultdict
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QSplitter,
                                QStackedWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -73,6 +73,15 @@ AXON_AZIMUTE = -41.0
 AXON_ELEVACAO = 18.0
 AXON_CAMPO = 35.0
 AXON_DISTANCIA = 1.601
+
+
+ESPERA_PAINEIS_MS = 800      # depois do último comando, para os painéis acompanharem o modelo
+
+
+def _nomes_rasos(edificio) -> dict[str, str]:
+    """ID → nome do que está nas listas do edifício e dos pavimentos: o bastante para quase todos, sem a busca funda de `nomes_dos_elementos`."""
+    return {x.id: getattr(x, "nome", "") for dono in (edificio, *edificio.pavimentos) for lista in vars(dono).values()
+            if isinstance(lista, list) for x in lista if hasattr(x, "id")}
 
 
 def nomes_dos_elementos(edificio) -> dict[str, str]:
@@ -235,7 +244,9 @@ class PainelModelos(_DaJanela, QFrame):
         self.arvore.clear()
         if e is None:
             return
-        nomes = nomes_dos_elementos(e)
+        nomes = _nomes_rasos(e)
+        if not nomes.keys() >= cena.por_elemento.keys():
+            nomes = nomes_dos_elementos(e)
         pavs = sorted(e.pavimentos, key=lambda p: getattr(p, "cota", 0.0), reverse=True)
         por_pav: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         for eid, prismas in cena.por_elemento.items():
@@ -265,6 +276,29 @@ class PainelModelos(_DaJanela, QFrame):
         raiz.setExpanded(True)
         self.atualizar_olhos()
         self.montar_ifc()
+
+    def remontar(self) -> None:
+        """Monta de novo com os mesmos níveis abertos e a rolagem de antes."""
+        def abertos(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if filho.isExpanded():
+                    yield nome
+                yield from abertos(filho, nome)
+
+        def abrir(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if nome in antes:
+                    filho.setExpanded(True)
+                abrir(filho, nome)
+        raiz = self.arvore.invisibleRootItem()
+        antes, rolagem = set(abertos(raiz)), self.arvore.verticalScrollBar().value()
+        self.montar()
+        abrir(raiz)
+        self.arvore.verticalScrollBar().setValue(rolagem)
 
     def atualizar_olhos(self) -> None:
         escondidos = self.janela.vista.cena.escondidos()
@@ -992,6 +1026,13 @@ class JanelaVista3D(QWidget):
         v.selecaoMudou.connect(self._selecao_mudou)
         v.visibilidadeMudou.connect(self._visibilidade_mudou)
         v.modeloRecarregado.connect(self.aplicar_grupos)
+        # os painéis acompanham o modelo pouco depois do último comando, para não pesar nele
+        self._paineis_velhos, self._assinatura_paineis = False, None
+        self._relogio_paineis = QTimer(self)
+        self._relogio_paineis.setSingleShot(True)
+        self._relogio_paineis.setInterval(ESPERA_PAINEIS_MS)
+        self._relogio_paineis.timeout.connect(self.paineis_em_dia)
+        v.modeloRecarregado.connect(self._modelo_mudou)
         if selecao_propria:
             v.elementoClicado.connect(self._clique_proprio)
             v.areaEscolhida.connect(self._area_propria)
@@ -1001,6 +1042,7 @@ class JanelaVista3D(QWidget):
             v.carregar(edificio, pavimento_id, modo="edificio")
             self.modelos.montar()
             self.camadas.montar()
+            self._assinatura_paineis = self._conteudo_dos_paineis()
         else:                                     # sem edifício: os painéis e botões dele saem
             for chave in self.SO_COM_EDIFICIO:
                 self.acoes_trilho[chave].setVisible(False)
@@ -2134,6 +2176,37 @@ class JanelaVista3D(QWidget):
         self.paineis.setVisible(marcado)
         if marcado:
             self.paineis.setCurrentIndex(indice)
+            if self._paineis_velhos:
+                self.paineis_em_dia()
+
+    # --- os painéis acompanham o modelo (26/12/2026) -------------------------------------------------------------
+    def _modelo_mudou(self) -> None:
+        if self.vista.cena.edificio is not None:
+            self._paineis_velhos = True
+            self._relogio_paineis.start()
+
+    def _conteudo_dos_paineis(self) -> tuple:
+        """O que as árvores Modelos e Camadas mostram: elementos, tipos, pavimentos e nomes."""
+        cena = self.vista.cena
+        e = cena.edificio
+        return (id(e), e.nome, tuple((p.id, p.nome, p.cota) for p in e.pavimentos), _nomes_rasos(e),
+                {i: frozenset((p.pavimento_id, p.tipo) for p in ps) for i, ps in cena.por_elemento.items()})
+
+    def paineis_em_dia(self) -> None:
+        """O volume e as cotas de Propriedades e as árvores Modelos e Camadas como o modelo está agora: eram os da abertura da
+        janela ou os de quando o elemento foi escolhido."""
+        if self.vista.fechada or self.vista.cena.edificio is None:
+            return
+        if self.propriedades.isVisible() and self.selecao_ifc is None:
+            self.propriedades.mostrar(self.vista.cena.selecao)
+        if not self.paineis.isVisible():
+            return                                    # refeitas quando o painel abrir
+        self._paineis_velhos = False
+        conteudo = self._conteudo_dos_paineis()
+        if conteudo != self._assinatura_paineis:
+            self._assinatura_paineis = conteudo
+            self.modelos.remontar()
+            self.camadas.montar()
 
     def mostrar_propriedades(self, mostrar: bool) -> None:
         self.propriedades.setVisible(mostrar)

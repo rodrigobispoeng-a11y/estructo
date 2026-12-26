@@ -177,6 +177,7 @@ class EditorDetalheBIM(QWidget):
         if not self.historico:
             return False
         self.tags, self.cotas = (list(x) for x in self.historico.pop())
+        self.tags, _ = self._tags_vivas()              # o modelo pode ter mudado depois: a descrição é a de agora
         self.escolher(None)
         self._aviso("Desfeito")
         return True

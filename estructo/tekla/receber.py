@@ -16,6 +16,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from estructo.geometria.solidos import _anti_horario
+from estructo.geometria.solidos_calice import ENCHIMENTO
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.elementos import Eixo, Escada, Laje, LancePilar, Pilar, Viga
@@ -123,6 +124,7 @@ class _Leitura:
         self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):
             self._classificar(d)
+        self._reunir_calices()
         self._tirar_blocos()
 
     # --- o que é cada peça ------------------------------------------------------------------------------------------
@@ -132,6 +134,8 @@ class _Leitura:
             self.fora["peças de outros materiais"] += 1
             return
         tipo = str(d.get("tipo") or "")
+        if ENCHIMENTO in (tipo, d.get("tipo_alheio")):                    # PRE.14b: sai do cálice, que volta com a fundação
+            return
         if d.get("tipo_alheio") in FORA_DA_VOLTA:                         # a cópia, feita no Tekla, do que não volta
             tipo = d["tipo_alheio"]
         if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (d.get("fundacao") or
@@ -209,6 +213,28 @@ class _Leitura:
         else:
             p.contorno = [tuple(q) for q in tuple(planta.exterior.coords)[:-1]]
             self.grossas.append(p)
+
+    def _reunir_calices(self) -> None:
+        """PRE.14b: a fundação com cálice sai em placas empilhadas (`solidos_calice.em_faixas`) e volta como uma peça só, até o topo do bloco
+        ou da sapata. O pilar volta até o nível da planta, sem o trecho embutido."""
+        grupos: dict[tuple, list[Peca]] = {}
+        for p in self.fundacoes:
+            if ":faixa" in str(p.dados.get("id")) and p.contorno:
+                grupos.setdefault((p.elemento, p.ocorrencia), []).append(p)
+        for placas in grupos.values():
+            base = min(placas, key=lambda q: q.z0)
+            planta = Polygon(base.contorno)
+            # as placas do maciço têm a planta da de baixo; as do colarinho ficam dentro dela
+            macico = [q for q in placas if Polygon(q.contorno).symmetric_difference(planta).area < 0.01 * planta.area]
+            alto = max(q.z1 for q in placas)
+            base.z1 = max(q.z1 for q in macico)
+            base.dados = {**base.dados, "volume": planta.area * (base.z1 - base.z0) * 1e9, "topo_do_calice": alto}
+            saem = {id(q) for q in placas} - {id(base)}
+            self.fundacoes = [q for q in self.fundacoes if id(q) not in saem]
+            for q in self.pilares:
+                if len(q.linha) > 1 and base.z0 < q.z0 < alto - 1e-6 and q.z1 > alto and planta.contains(Point(q.linha[0][:2])):
+                    q.linha = [(*q.linha[0][:2], alto), *q.linha[1:]]
+                    q.z0 = alto
 
     def _tirar_blocos(self) -> None:
         """A placa em que um pilar nasce, sem outro pilar embaixo, é bloco ou sapata, não laje; a que tem estacas embaixo também."""

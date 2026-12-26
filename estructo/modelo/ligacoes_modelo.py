@@ -402,6 +402,8 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
             if isinstance(o, ps.SoldaMetalica):
                 o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
             velha = antigas.get(o.id)
+            if velha is not None and isinstance(o, ps.SoldaMetalica):
+                o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
             if velha is None:
                 criados.append(cm.Entrada(o.id, t, "", contas[t], o))
                 contas[t] += 1

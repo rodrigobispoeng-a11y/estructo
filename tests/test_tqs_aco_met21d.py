@@ -142,7 +142,7 @@ def test_posicao_do_u_tem_os_quatro_lados(ang):
     from estructo.tqs import perfis_ldf
     u = next(p for p in pf.catalogo().values() if p.familia == pf.U_LAMINADO)
     c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
-    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno(u)]
+    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno_vivo(u)]
     centro, achado = perfis_ldf.posicao(u.nome, pts)
     assert centro == pytest.approx((2, 1)) and achado == pytest.approx(ang)
 

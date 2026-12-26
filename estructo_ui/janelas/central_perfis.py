@@ -256,7 +256,8 @@ class JanelaPerfil(QDialog):
 
     def _trocar_tipo(self) -> None:
         t = bb.TIPOS[self.tipo.currentText()]
-        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Altura", "b": "Aba" if t.forma == "L" else "Largura",
+        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Aba em pé" if t.forma == "L" else "Altura",
+                   "b": "Aba deitada" if t.forma == "L" else "Largura",
                    "enrijecedor": "Enrijecedor", "tw": "Espessura da alma" if "tf" in t.medidas else "Espessura", "tf": "Espessura da mesa",
                    "raio": "Raio entre alma e mesa" if t.forma != "L" else "Raio entre as abas", "area": "Área publicada", "massa": "Massa publicada"}
         self.form.setRowVisible(self.mesa, t.familia == pf.U_LAMINADO)
@@ -265,8 +266,9 @@ class JanelaPerfil(QDialog):
             visivel = opcional or campo in t.medidas
             self.form.labelForField(c).setText(rotulos[campo])
             self.form.setRowVisible(c, visivel)
-            c.setSpecialValueText("calculada" if opcional and campo != "raio" else "calculado" if opcional else "")
-            c.setToolTip("Zero: o programa calcula pelas medidas" if opcional else "")
+            c.setSpecialValueText("" if not opcional else {"h": "igual à deitada", "raio": "calculado"}.get(campo, "calculada"))
+            c.setToolTip("" if not opcional else "Zero: abas iguais. Na treliça parafusada e na dupla cantoneira, é a aba que encosta na chapa"
+                         if campo == "h" else "Zero: o programa calcula pelas medidas")
         self._mudou()
 
     def definicao(self) -> bb.PerfilProprio:

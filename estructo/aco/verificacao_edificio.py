@@ -519,7 +519,7 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
         except ba.NaoPrevisto as erro:
             return str(erro)
     def comprimida():
-        if s.forma == "L" and abs(s.h - s.b) < 1e-6:
+        if s.forma == "L" and not dobrado:
             return ba.compressao_por_uma_aba(s, aco, max(lx, ly))
         if s.forma == "2L":
             quantas = mono.ligacoes_minimas(s, L, lx, ly, True)

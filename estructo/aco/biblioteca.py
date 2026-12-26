@@ -48,7 +48,7 @@ TIPOS = {
     I_LAMINADO: Tipo("I", pf.W_HP, ("h", "b", "tw", "tf", "raio"), ("area", "massa")),
     I_SOLDADO: Tipo("I", "", ("h", "b", "tw", "tf")),
     U_LAMINADO: Tipo("U", pf.U_LAMINADO, ("h", "b", "tw", "tf"), ("raio", "area", "massa")),
-    L_LAMINADO: Tipo("L", pf.CANTONEIRA, ("b", "tw"), ("raio", "area", "massa")),
+    L_LAMINADO: Tipo("L", pf.CANTONEIRA, ("b", "tw"), ("h", "raio", "area", "massa")),
     U_DOBRADO: Tipo("U", pf.U_DOBRADO, ("h", "b", "tw")),
     UE_DOBRADO: Tipo("Ue", pf.UE_DOBRADO, ("h", "b", "enrijecedor", "tw")),
     TUBO_RETANGULAR: Tipo("TR", pf.TUBO_RETANGULAR, ("h", "b", "tw")),
@@ -77,7 +77,8 @@ class ArquivoInvalido(ValueError):
 
 @dataclass
 class PerfilProprio:
-    """Medidas externas em mm, área em cm² e massa em kg/m; zero nas opcionais = calculada. `mesa`: só no U laminado."""
+    """Medidas externas em mm, área em cm² e massa em kg/m; zero nas opcionais = calculada. Na cantoneira, `h`
+    zero = abas iguais. `mesa`: só no U laminado."""
     nome: str
     tipo: str = I_SOLDADO
     categoria: str = CATEGORIA_PADRAO
@@ -122,7 +123,7 @@ def _conferir_numeros(d: PerfilProprio, t: Tipo) -> None:
         raise ValueError("as mesas e a alma não cabem nas medidas externas")
     if t.forma == "I" and d.raio > min((h - 2 * d.tf) / 2, (b - tw) / 2):
         raise ValueError("o raio não cabe entre a alma e a mesa")
-    if t.forma == "L" and tw >= b / 2:
+    if t.forma == "L" and tw >= min(h or b, b) / 2:
         raise ValueError("a espessura não cabe na aba")
     if t.forma == "TC" and 2 * tw >= h or t.forma == "TR" and 4 * tw >= min(h, b):
         raise ValueError("a espessura não cabe no tubo")
@@ -153,7 +154,7 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
     _conferir_numeros(d, t)
     h, b, tw, tf = d.h, d.b, d.tw, d.tf if "tf" in t.medidas else d.tw
     if t.forma == "L":
-        h = b
+        h = h or b
     elif t.forma == "TC":
         b = h
     p = pf.Perfil(d.nome, t.familia or _serie_soldada(h, b), t.forma, h, b, tw, tf, 0.0, d.enrijecedor if t.forma == "Ue" else 0.0,
@@ -199,6 +200,8 @@ def de_catalogo(p: pf.Perfil, nome: str, categoria: str = CATEGORIA_PADRAO) -> P
     elif tipo in (U_LAMINADO, L_LAMINADO):
         d.raio, d.area = round(1000 * pf.raios(p)[0], 2), p.area
         d.mesa = p.mesa
+        if tipo == L_LAMINADO and p.h != p.b:
+            d.h = p.h
     d.massa = p.massa if tipo not in (TUBO_RETANGULAR,) else 0.0          # a do tubo de fábrica é a do redondo de origem
     return d
 

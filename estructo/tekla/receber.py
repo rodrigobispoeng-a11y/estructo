@@ -251,6 +251,7 @@ class _Leitura:
             if a[2] > b[2]:
                 p.linha.reverse()
             p.linha = [(*p.linha[0][:2], p.linha[0][2]), (*p.linha[0][:2], p.linha[-1][2])]
+            self._abas_trocadas(p)
             self.pilares.append(p)
         elif len(p.linha) == 2 and self._e_pilar_inclinado(p, anda, abs(b[2] - a[2])):
             if a[2] > b[2]:
@@ -258,6 +259,7 @@ class _Leitura:
             # a peça enviada passa dos níveis e é cortada neles; a feita no Tekla acaba na seção, e vale a ponta do eixo
             p.z0, p.z1 = max(p.z0, p.linha[0][2]), min(p.z1, p.linha[-1][2])
             p.linha = [(*p.eixo_em(z), z) for z in (p.z0, p.z1)]
+            self._abas_trocadas(p)
             self.pilares.append(p)
         elif p.concreto:
             if not p.tipo and p.secao[0] == "Retangular" and p.secao[2] >= PAREDE and p.secao[2] >= 5 * p.secao[1]:
@@ -270,6 +272,16 @@ class _Leitura:
             self.vigas.append(p)
         else:
             self.barras.append(p)
+
+    def _abas_trocadas(self, p: Peca) -> None:
+        """O pilar do Estructo sempre sobe. Lançado de cima para baixo no Tekla, a cantoneira de abas desiguais fica espelhada, o que giro nenhum
+        desfaz (D-3572)."""
+        from estructo.modelo.perfis_metalicos import perfil
+        if p.secao[0] != "Aço" or (q := perfil(p.secao[1])).forma != "L" or q.h == q.b:
+            return
+        if sum((b - a) * x for a, b, x in zip(p.linha[0], p.linha[-1], p.x)) < 0:
+            self.avisos.append(f"{p.nome}: o pilar {q.nome} foi lançado de cima para baixo no Tekla e entrou com as abas trocadas de lado; "
+                               "use o perfil com as medidas das abas trocadas.")
 
     @staticmethod
     def _e_pilar_inclinado(p: Peca, anda: float, sobe: float) -> bool:

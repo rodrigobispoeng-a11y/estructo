@@ -134,6 +134,11 @@ class CroquiPerfil(Croqui):
             if s.folga:
                 self.chamada(p, self.tela(0, -h * 0.8), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.8).y()), f"chapa {mm(s.folga)}")
             return
+        if s.forma == "L":
+            y = h * 0.45
+            self.chamada(p, self.tela(-b + s.tw * 50, y), QPointF(self.tela(b, 0).x() + 14, self.tela(0, y).y()), f"t {mm(s.tw)}")
+            self._centro_de_torcao(p, s, xg, yg)
+            return
         self.chamada(p, self.tela(b * 0.7, h - s.tf * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(s.tf)}")
         alma = {"U": -b + s.tw * 50, "TR": b - s.tw * 50}.get(s.forma, 0.0)
         self.chamada(p, self.tela(alma, h * 0.45), QPointF(self.tela(b, 0).x() + 14, self.tela(0, h * 0.45).y()), f"tw {mm(s.tw)}")

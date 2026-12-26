@@ -285,6 +285,8 @@ def de_perfil(p: Perfil) -> SecaoAco:
         s = secao_dobrada(h, b, tw, p.enrijecedor / 1000)
     elif p.forma == "L":
         s = secao_l(h, b, tw)
+        if p.h != p.b:
+            s = _l_desigual(p, s)
     else:
         s = _u_laminado(p.nome, secao_u(h, b, tw, tf))
     if area:
@@ -315,6 +317,18 @@ def _u_proprio(p: Perfil, s: SecaoAco) -> SecaoAco:
     if p.mesa:
         s = _u_europeu(p, s)
     return replace(s, area=p.area / 1e4 or area, nome=p.nome)
+
+
+def _l_desigual(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.2b (D-3572): sem tabela de fábrica, as inércias da cantoneira de abas desiguais saem da seção com os raios; de cantos vivos, a da aba
+    menor passa da publicada em até 3,5 %."""
+    pontos = pf.contorno(p)
+    _area, ix, iy, xg, yg = do_contorno(pontos)
+    ixy = sum((x0 * y1 - x1 * y0) * (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) for (x0, y0), (x1, y1) in
+              itertools.pairwise([(x - xg, y - yg) for x, y in (*pontos, pontos[0])])) / 24
+    xg, yg = xg + s.b / 2, yg + s.h / 2                                 # o contorno tem a origem no centro da caixa
+    return replace(s, ix=ix, iy=iy, ixy=ixy, i2=principais(ix, iy, ixy)[1], wx=ix / max(yg, s.h - yg), wy=iy / max(xg, s.b - xg),
+                   zx=s.zx * ix / s.ix, zy=s.zy * iy / s.iy, xg=xg, yg=yg, x0=s.tw / 2 - xg, y0=s.tw / 2 - yg)
 
 
 def _u_europeu(p: Perfil, s: SecaoAco) -> SecaoAco:

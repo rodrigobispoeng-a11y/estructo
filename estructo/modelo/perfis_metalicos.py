@@ -506,7 +506,7 @@ def raios(p: Perfil) -> tuple[float, float]:
     if p.forma.startswith("2"):
         return raios(componente(p))
     if p.familia == CANTONEIRA:
-        r = p.raio or raio_da_cantoneira(p.b)
+        r = p.raio or raio_da_cantoneira(max(p.h, p.b))
         return r / 1000, min(r / 2, 0.9 * p.tf) / 1000
     if p.familia == U_LAMINADO:
         if p.mesa == MESA_UPN:

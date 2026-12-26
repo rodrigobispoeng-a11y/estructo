@@ -362,6 +362,36 @@ def test_a_rigidez_decide_entre_duas_vigas_de_pilar_a_pilar(perfil, lb):
     assert [_de(r, b)[0].destravado for b in partes] == pytest.approx([lb, lb])
 
 
+@pytest.mark.parametrize("perfil, lb", [("W 150 × 13,0", 12.0), ("W 610 × 155,0", 6.0)])
+def test_a_linha_entre_vigas_so_se_apoia_na_do_meio_se_ela_for_rigida(perfil, lb):
+    """Linha de 12 m entre duas W 610 × 155, sem chegar a pilar, partida sobre uma terceira viga. I/L³ dela é igual ao da linha na
+    W 150 × 13, em que a linha não se apoia, e 200 vezes maior na W 610 × 155."""
+    p, e = _galpao()
+    assert (secao(perfil).ix / 5.0 ** 3 > 10 * secao(W).ix / 12.0 ** 3) == (lb == 6.0)
+    for x, q in ((0.0, "W 610 × 155,0"), (6.0, perfil), (12.0, "W 610 × 155,0")):
+        _barra(e, (x, 0.0, 2.0), (x, 5.0, 2.0), perfil=q)
+    partes = _em_partes(e, (0.0, 2.5, 2.0), (12.0, 2.5, 2.0), (0.5,), carga_variavel=10.0)
+    r = _verificar(p, e)
+    assert [_de(r, b)[0].destravado for b in partes] == pytest.approx([lb, lb])
+
+
+@pytest.mark.parametrize("bw, h, lb", [(0.14, 0.40, 5.0), (0.50, 1.80, 2.5)])
+def test_emenda_sobre_viga_de_concreto(bw, h, lb):
+    """A viga de concreto entra na rigidez com 0,4·Ecs·I. C30 e 12 m: E·I/L³ de 0,005 MN/m com 0,14 × 0,40 m e de 1,5 com 0,50 × 1,80 m,
+    contra 0,14 da W 310 × 38,7 com 5 m."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    f, m, c = e.pavimentos
+    for k, x in enumerate((0.0, 12.0)):
+        q = el.Pilar(nome=f"P{7 + k}", x=x, y=2.5, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+        q.lances = [el.LancePilar(z.id, perfil=e.pilares[0].lances[0].perfil) for z in (m, c)]
+        e.pilares.append(q)
+    m.vigas.append(el.Viga(nome="V9", pontos=[(0.0, 2.5), (12.0, 2.5)], b=bw, h=h))
+    partes = _em_partes(e, (6.0, 0.0, 4.0), (6.0, 5.0, 4.0), (0.5,), carga_variavel=10.0)
+    r = _verificar(p, e)
+    assert [_de(r, b)[0].destravado for b in partes] == pytest.approx([lb, lb])
+
+
 def test_a_viga_do_meio_nao_se_apoia_nas_vizinhas():
     """Três vigas paralelas entre pilares, partidas nos terços, com secundárias rotuladas: a do meio vale o mesmo que a inteira."""
     def do_meio(fracoes):
@@ -536,8 +566,38 @@ def test_coluna_barra_com_escora_num_plano_so_conta_a_linha():
     assert all(_de(r, b)[0].flambagem == pytest.approx((4.0, 4.0)) for b in coluna)
 
 
-def test_barra_que_so_liga_duas_tercas_emendadas_nao_as_apoia():
+@pytest.mark.parametrize("escoras, verificada", [(((0.0, 1.0),), False), (((3.0, 3.0),), False), (((3.0, 3.0), (3.0, -3.0)), True)],
+                         ids=["num eixo", "a 45°", "duas a 45°"])
+def test_coluna_presa_por_escoras_em_planta(escoras, verificada):
+    """Uma escora segura o nó só ao longo dela, mesmo inclinada nos dois eixos da seção: com 45° em planta, a coluna de 4 m partida a 2 m continua
+    livre na perpendicular, com o Pcr do comprimento inteiro."""
+    from estructo.modelo import nos_metalicos as nm
     p, e = _galpao()
+    x, y = 3.0, 2.5
+    coluna = [_barra(e, (x, y, 0.0), (x, y, Z)), _barra(e, (x, y, Z), (x, y, 4.0))]
+    for k, (dx, dy) in enumerate(escoras):
+        _barra(e, (x, y, Z), (x + dx, y + dy, Z), **ROTULADA)
+        e.nos_metalicos.append(nm.NoMetalico(f"N{k}", ponto=(x + dx, y + dy, Z), vinculo=nm.ENGASTADO))
+    r = _verificar(p, e)
+    kl = 2.0 if verificada else 4.0
+    assert all(_de(r, b)[0].flambagem == pytest.approx((kl, kl)) for b in coluna)
+
+
+def test_barra_em_linha_com_corrente_nao_e_emenda():
+    """A corrente não continua a barra rígida: não há como lançar as duas numa só."""
+    p, e = _galpao()
+    b = _barra(e, (0.0, 0.0, Z), (3.0, 0.0, Z), **ROTULADA)
+    _barra(e, (3.0, 0.0, Z), (6.0, 0.0, Z), funcao=bm.CORRENTE, **ROTULADA)
+    _barra(e, (3.0, 0.0, 0.0), (3.0, 0.0, Z))
+    assert not _de(_verificar(p, e), b)[0].motivo
+
+
+@pytest.mark.parametrize("quina", [False, True])
+def test_barra_que_so_liga_duas_tercas_emendadas_nao_as_apoia(quina):
+    """Nem quando outra barra segue dela em quina, solta na ponta."""
+    p, e = _galpao()
+    if quina:
+        _barra(e, (3.0, 5.0, Z), (3.0, 6.0, 2.5))
     partes = [_barra(e, (a, y, Z), (b, y, Z), funcao="Terça", carga_variavel=5.0) for y in (0.0, 5.0) for a, b in ((0.0, 3.0), (3.0, 6.0))]
     _barra(e, (3.0, 0.0, Z), (3.0, 5.0, Z))
     r = _verificar(p, e)

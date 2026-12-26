@@ -7,5 +7,6 @@
 - Bloqueio: o revisor reprovou nas três rodadas. As duas primeiras foram corrigidas (transversal que só liga; três vigas paralelas entre pilares).
   Os apoios corrigidos no MET.20r (nó de treliça e escora presos também de lado) valem aqui.
   A terceira achou o mesmo apoio em volta quando a viga chega a outras vigas. A regra passou a ser a articulação e a rigidez (D-3508), com teste.
+  A quarta, liberada pelo Eng. Rodrigo com o critério aprovado, achou o erro com viga de concreto na emenda e a linha apoiada em viga fraca; corrigidos.
 
-AGUARDA VALIDAÇÃO: o critério de apoio entre vigas que se cruzam (D-3508) e a quarta rodada de revisão.
+AGUARDA VALIDAÇÃO: como liberar o MET.20q depois da quarta revisão.

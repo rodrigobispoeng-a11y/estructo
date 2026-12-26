@@ -19,6 +19,7 @@ from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco import fixadores_telha as ft
 from estructo.aco import telha_no_giro as tg
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
@@ -112,6 +113,7 @@ class PerfilVerificado:
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    vento_nas_telhas: dict[str, ft.NaBarra] = field(default_factory=dict)       # AS.9t: terça ou longarina → vento de cálculo
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -974,6 +976,7 @@ class Verificador:
             i += len(ests)
         self._do_conjunto: dict[int, list] = {}                  # peça → (estações, posição no esforço, acréscimo por combinação)
         self._com_succao(de_qual)
+        self._vento_nas_telhas = self._dos_fixadores(de_qual)
         self._so_tracao(edificio)
         self._trelicados(edificio)
         self._travamento = tv.Travamento(self)
@@ -993,6 +996,14 @@ class Verificador:
             self._fatores_locais[i, ordem[de_qual[n]]] = f
         self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
+
+    def _dos_fixadores(self, de_qual: dict[str, str]) -> dict[str, ft.NaBarra]:
+        """AS.9t: o vento em cada terça e longarina que leva telha."""
+        if not any(c.tipo in ft.ONDE for c in self.edificio.conjuntos_metalicos):
+            return {}
+        gamas = dict.fromkeys({n for c in self.ultimas for n, f in c.parcelas if n.startswith("Vento") and f > 0}, self._v("metalicas_gama_vento"))   # sem a 2ª ordem global
+        perfis = {b.id: b.perfil for b in self.edificio.barras_metalicas if b.funcao in NAS_TELHAS}
+        return ft.do_portico(self.snap, self._local[0], de_qual, gamas, lambda i: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(perfis[i]).familia])).nome if i in perfis else None)
 
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
@@ -1537,7 +1548,7 @@ class Verificador:
 
     def resultado(self) -> ResultadoMetalicas:
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos, self._vento_nas_telhas)
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

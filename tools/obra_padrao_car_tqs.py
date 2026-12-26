@@ -4,7 +4,7 @@ comparação o fator ηc (NBR 6118:2023, 8.2.10.1, fck > 40 MPa), o αc, o λ e 
 fct,m do grupo II, a armadura mínima deles, os cobrimentos da CAA III nem o γn do pilar estreito (13.2.3). Aqui, no Modelo IV:
 
 - Malha 3 × 2 vãos (x 0–21 de 7 em 7 m, y 0–14); Fundação, Piso 1, Tipo 1 e Tipo 2 com 3 repetições cada e Cobertura.
-- Vigas 20 × 60 e lajes maciças de 16 cm em C55; pilares em C70 até o Tipo 1 e em C50 acima; fundações em C40; CAA III.
+- Vigas 20 × 60 e lajes maciças de 16 cm em C50 (o TQS não grava o edifício com elas acima disso, D-3685); pilares em C70 até o Tipo 1 e em C50 acima; fundações em C40; CAA III.
 - Pilares: P1 e P4 15 × 80 (γn = 1,20), P6 ø60 circular, P7 40 × 50, P2 e P3 70 × 20 (esbeltos no térreo de 4,50 m), os
   outros 20 × 60 e 30 × 30.
 - Sapatas isoladas e o vento da obra-padrão.
@@ -30,7 +30,7 @@ PE_TERREO, PE_DIREITO, REPETICOES = 4.50, 3.0, 3
 B, H, H_LAJE = 0.20, 0.60, 0.16
 ALVENARIA = 0.60                              # tf/m nas vigas de borda
 CARGAS = {"Piso 1": (0.20, 0.30), "Tipo 1": (0.15, 0.20), "Tipo 2": (0.15, 0.20), "Cobertura": (0.10, 0.10)}
-FCK_VIGAS, FCK_PILARES, FCK_PILARES_ALTO, FCK_FUNDACOES = 55.0, 70.0, 50.0, 40.0
+FCK_VIGAS, FCK_PILARES, FCK_PILARES_ALTO, FCK_FUNDACOES = 50.0, 70.0, 50.0, 40.0
 SECOES = {"P1": (0.15, 0.80), "P4": (0.15, 0.80), "P2": (0.70, 0.20), "P3": (0.70, 0.20), "P6": (0.60, 0.60),
           "P7": (0.40, 0.50), "P5": (0.20, 0.60), "P8": (0.20, 0.60), "P10": (0.60, 0.20), "P11": (0.60, 0.20)}
 CANTO = (0.30, 0.30)

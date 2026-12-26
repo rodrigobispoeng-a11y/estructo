@@ -492,9 +492,20 @@ static class Executor
         return new Beam(classe == "Pilar" ? Beam.BeamTypeEnum.COLUMN : Beam.BeamTypeEnum.BEAM);
     }
 
+    // TK.6: `esperado` é o modelo que a pessoa confirmou; se o aberto é outro, nada é gravado
+    static void ConferirModelo(Model m, Dictionary<string, object> entrada)
+    {
+        object v;
+        var esperado = entrada.TryGetValue("esperado", out v) ? v as Dictionary<string, object> : null;
+        ModelInfo i = m.GetInfo();
+        if (esperado != null && (S(esperado, "modelo") != (i.ModelName ?? "") || S(esperado, "pasta") != (i.ModelPath ?? "")))
+            throw new ErroDaPonte("O modelo aberto no Tekla mudou depois da confirmação (agora é " + i.ModelName + "). Nada foi gravado.");
+    }
+
     static object Gravar(Dictionary<string, object> entrada)
     {
         Model m = Aberto();
+        ConferirModelo(m, entrada);
         WorkPlaneHandler plano = m.GetWorkPlaneHandler();
         TransformationPlane antes = plano.GetCurrentTransformationPlane();
         plano.SetCurrentTransformationPlane(new TransformationPlane());

@@ -292,6 +292,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "PARTEPL.LST do TQS Pilar (D-2433); a norma pede o N de cada seção", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11b2c11 (25/12/2026, D-3019): a envoltória mínima com a 2ª ordem do próprio M1d,mín em todos os lances (carregamentos
+    # «COMB (0)» do PARTEPL); não = só quando a combinação não dispensa a 2ª ordem
+    DefinicaoCriterio("pilares_envoltoria_minima_2a_ordem",
+                      "Pilares: envoltória mínima com a 2ª ordem do momento mínimo, mesmo na combinação que a dispensa",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.3.2 e 15.8.2; PARTEPL.LST do TQS Pilar (D-3019)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     # D-3131 (VI.11f4h, 25/12/2026): na combinação de tração o TQS Pilar arma o lance com 2 vezes o As do equilíbrio da seção
     DefinicaoCriterio("pilares_fator_as_tracao",
                       "Pilares: multiplicador do As do pilar tracionado (2, como o TQS; 1, só o equilíbrio da seção)",
@@ -314,6 +321,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_segunda_ordem_1_10_fcd",
                       "Pilares: diagrama da 2ª ordem do método geral com pico 1,10·fcd (Figura 15.1)",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.3.1 e Figura 15.1 (D-223, D-2021)",
+                      _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-3510 (VI.11g4): 90 < λ ≤ 140 como o TQS Pilar («N,M,1/r» do SELEC.LST); desligado, o método geral da D-1842/D-2021
+    DefinicaoCriterio("pilares_esbeltos_nm1r",
+                      "Pilares: λ entre 90 e 140 pelo pilar-padrão N-M-1/r com rigidez secante (como o TQS)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.8.3.3.4, 15.3.1 e 15.8.4 (D-3510)",
                       _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_unir_lances_sem_travamento",
                       "Pilares: um lance só onde o pilar atravessa um nível sem viga nem laje que o trave",
@@ -478,10 +490,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
     "pilares_le_entre_eixos": ("Pilares",),                                          # D-2449
     "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
+    "pilares_envoltoria_minima_2a_ordem": ("Pilares",),                              # D-3019
     "pilares_fator_as_tracao": ("Pilares",),                                         # D-3131
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),
     "pilares_segunda_ordem_1_10_fcd": ("Pilares",),
+    "pilares_esbeltos_nm1r": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),
     "pilares_grampos": ("Pilares",),

@@ -4831,6 +4831,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
         if lp.radier:                    # SE.4b: detalhado nas fundações (`radier_desenho`)
             continue
+        if (getattr(lp, "alveolar", None) or getattr(lp, "pi", None)) is not None and lp.erro is None:       # PRE.8b, PRE.23: a peça tem o desenho dela
+            continue
         if not lp.ok:
             avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
             ruins.append(lp)
@@ -4968,6 +4970,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     aceitos = {k: float(cr.valor_efetivo(ch, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor)
                for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
                              ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
+    das_pecas = {lp.laje_id: lp.dimensionamento.parametros.cobrimento_vigota for lp in trel or ()          # PRE.8e (D-3310)
+                 if lp.dimensionamento.parametros.cobrimento_vigota is not None}
     for doc in do_pav:
         for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
             l3.update(aceitos)
@@ -4975,6 +4979,14 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                 l3["tela"] = telas[l3["id"]]
             if l3.get("vigotas"):
                 l3["altura_base_vigota"] = alt_base
-                l3["cobrimento_vigota"] = c_fab
+                l3["cobrimento_vigota"] = das_pecas.get(l3["id"], c_fab)
         doc.pavimento_id = pav.id
+        docs.append(doc)
+    pre_moldadas = [lp for lp in trel or () if lp.trelicada.montagem is not None]
+    if pre_moldadas:                                 # PRE.8e: prancha própria, na pasta das peças pré-moldadas
+        from estructo.aplicacoes import vigota_montagem_desenho as vmd
+        for n in sorted({escala, *(x for x in ESCALAS_PLANTA_LAJES if x > escala)}):
+            doc = vmd.documento(edificio, pav, pre_moldadas, n, titulos)
+            if _cabe_na_folha(doc):
+                break
         docs.append(doc)

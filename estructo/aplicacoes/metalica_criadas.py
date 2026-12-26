@@ -335,7 +335,7 @@ def lugares(edificio, ligacoes, bases) -> list[Lugar]:
 
 
 def nome_da_base(b: mb.Base) -> str:
-    return f"Base {b.numero:02d}"
+    return mb.nome_do_desenho(b.numero)
 
 
 def _lista(nomes) -> str:
@@ -399,7 +399,7 @@ def documento_da_ligacao(o, cena: mc.Cena, vista: vd.VistaDesenho, todos: list[L
     lugar = achar(vista, todos)
     if lugar is None:
         return None, f"{vista.nome}: a ligação não está mais nesse lugar do modelo; escolha o nó de novo ou apague a vista"
-    escala = vista.escala or (mb.ESCALA_DA_BASE if lugar.base is not None else ml.ESCALA_DA_LIGACAO)
+    escala = vista.escala or o.escala_tipica("base" if lugar.base is not None else "ligacao")
     partes = [_parte(o, cena, vista, lugar, x, escala) for x in vd.DA_LIGACAO if x in vista.vistas]
     f = _Folha(escala)
     x, base = 0.0, 0.0

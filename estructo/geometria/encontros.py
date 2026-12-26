@@ -614,6 +614,18 @@ def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
             if somente is None or p.elemento_id in somente:
                 saida.setdefault(p.elemento_id, []).append(p)
         return saida
+    paineis = [p for p in prismas if p.tipo == "Painel"]
+    if paineis:                                  # PRE.8: o painel sai inteiro; a viga e a capa são concretadas em volta dele
+        from estructo.geometria import solidos_alveolares as sa
+        saida = _com_as_pecas(tuple(p for p in prismas if p.tipo != "Painel"), somente)
+        cortam = sv._Cortadores(sa.ocupado(paineis))
+        for ident, lista in saida.items():
+            if any(p.tipo in ("Viga", sv.CAPA) for p in lista):
+                saida[ident] = [q for p in lista for q in sv._por_faixas(p, cortam.perto(p))]
+        for p in paineis:
+            if somente is None or p.elemento_id in somente:
+                saida.setdefault(p.elemento_id, []).append(p)
+        return saida
     rampas = [p for p in prismas if isinstance(p, RampaNaVista)]
     if rampas:                                   # VI.10e4: a rampa é malha inclinada, cortada em 3D como a escada
         outros = tuple(p for p in prismas if not isinstance(p, RampaNaVista))

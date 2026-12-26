@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 
 from estructo.desenho import planta_dxf as pd
 from estructo.geometria import poligonos as pg
+from estructo.modelo.elementos import LAJES_DE_PAINEIS
 
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Muros e cortinas")
 GRUPO_DO_TIPO = {"Pilar": "Pilares", "Consolo": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
@@ -224,7 +225,7 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
         # a laje encosta na face quando o topo dela fica dentro da altura da viga, também na viga mais alta que a laje
         # (TQS: V107/V115 da OBRA-14; exceção não explicada: V111 sobre a L112 rebaixada, D-2370); a capa da treliçada
         # encosta na quina, daí a folga em planta
-        vizinhas = [q for q in lajes if ":nervuras:" not in q.id and _toca_em_planta(q.caixa, p.caixa, 0.02)
+        vizinhas = [q for q in lajes if ":nervuras:" not in q.id and ":faixa:" not in q.id and _toca_em_planta(q.caixa, p.caixa, 0.02)
                     and p.z0 + 0.02 < q.z1 <= p.z1 + 0.02]
         espessuras = {i: float(lj.espessura) for i, lj in lajes_do_modelo.items()}
         return p.area_base + _laterais_da_viga(p, comprimento, vizinhas, espessuras)
@@ -232,6 +233,8 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
         laje = lajes_do_modelo.get(p.elemento_id)
         if laje is not None and laje.tipo == "Treliçada":
             return 0.0                          # vigotas e enchimento são a fôrma (D-2370, como o TQS)
+        if laje is not None and laje.tipo in LAJES_DE_PAINEIS:
+            return p.area_base if ":faixa:" in p.id else 0.0     # PRE.8: o painel é a fôrma da capa
         if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
             return _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
         return 0.0

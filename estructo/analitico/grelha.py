@@ -41,6 +41,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import aco, articulacao, checagem, rampas
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
@@ -55,10 +56,10 @@ from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
-from estructo.modelo.elementos import (APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
-                                       secoes_ao_longo, trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
+                                       secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
-from estructo.modelo.pre_moldado import fck_final_da_peca
+from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
 
 _LOG_GRELHA = logging.getLogger(__name__)
 
@@ -133,6 +134,10 @@ LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 LARGURA_RETANGULO = 0.12   # m, a partir dela a vigota de vão maciço é retângulo, sem mesa, no .GRE do TQS V26 (D-2632)
+# D-3373 (sonda EST-OP-LAJES-JUSS, TQS V26): sobra de uma vigota junto da viga, em m. A de 0,11 é a T corrente; as de 0,10 e de 0,13 em diante, retângulo.
+# Os limites entre as medidas são hipótese
+SOBRA_CORRENTE = (0.105, LARGURA_RETANGULO)
+N_NO_LIMITE_EM_T = 4       # D-3373: com 0,12 m exatos por vigota, o vão de 4 é T; os de 1, 2 e 3 são retângulo
 LINHA_NO_EIXO_DO_PILAR = 0.02  # m: do eixo do pilar ao nó da peça que recebe a linha da laje que passa nele (PRE.6b)
 NO_JUNTO_DO_APOIO = 0.01  # m: nó da peça que serve de ponto de apoio (PRE.6b); mais perto que isso, a barra entre os dois seria curta demais
 FATOR_E_RIGID = 10.0     # material RIGID do .GRE do TQS V25: E e G 10 vezes os do concreto (D-2419)
@@ -140,13 +145,21 @@ LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 
 CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
+DIVISOR_BARRA_DE_BORDA = 20.0   # D-3128: malha da maciça ÷ largura da barra da borda com a nervurada
+TOL_BORDA_ARTICULADA = 0.03   # m, D-3170: do nó da ponta da barra ao lado articulado da laje
+TOL_BORDA_COMUM = 0.005   # m, entre a ponta da linha e a borda comum das duas lajes
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
+CELULA_RENTE = 0.06      # m: centro da célula sem fôrma junto do contorno, entre os 5,4 cm (sem linha) e os 6,4 cm (com linha) lidos no TQS (D-3015)
+SAIDA_DO_PILAR = 0.005   # m: laje além da face oposta para a linha atravessar o pilar; o menor lido no TQS é 9 mm (D-3016)
+JUNTO_DO_APOIO = 0.01    # m: a linha que cruza a viga dentro do pilar até aqui do apoio usa o nó dele (5 a 8 mm no TQS, D-2125)
 CRUZ_NO_FIM_DA_PONTA = 0.002   # m, D-2993: na OBRA-8 o .GRE do TQS guarda o nó no cruzamento a 1,00 e a 1,17 cm da face do
 #                                pilar (o fim da ponta de 1 cm) e não a 0,23, 0,73, 1,77 e 2,77 cm
+FURO_ENCOSTADO = 0.005  # m, da face da viga ao furo: até aí está encostado (D-3513, como em `portico`)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 MOTIVO_MESMO_EIXO = "vigas_no_mesmo_eixo"             # D-2981: nó comum de duas vigas quase no mesmo eixo
 APOIOS_JUNTOS = 0.005    # m: apoios de duas vigas no mesmo pilar até esta distância são um nó só (D-2981)
 EIXOS_VIZINHOS = 0.05   # m: vigas com os eixos até aqui disputam a mesma ponta de laje (D-2980)
+TOCO_NA_LARGA = 0.05    # m: linha do maciço que acaba no pilar a até isso do eixo da nervura larga não existe (D-3172)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -154,6 +167,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_laje_na_viga_do_contorno", "grelha_vigas_no_mesmo_eixo_nos_comuns", "grelha_rampa_separada_da_viga",
+              "grelha_base_elastica_volta_as_vigas", "grelha_cruzamento_junto_viga_sem_no",
               "grelha_transversal_ate_a_vigota", "grelha_vigota_solta_na_faixa_da_viga",
               "grelha_trelicada_faixa_curta_sem_barra", "grelha_trelicada_faixa_larga_transversais",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -171,6 +185,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada", "grelha_capitel_macica_divisor_flexao",
               "grelha_capitel_macica_divisoes", "grelha_furo_sem_linha_na_borda", "grelha_bordo_livre_tqs",
+              "grelha_laje_ate_o_furo_encostado",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_linha_na_face_atravessa_pilar",
@@ -318,6 +333,7 @@ class _Gerador:
         self.vinculos: dict[str, ct.Vinculo] = {}
         self.diag: list[ct.Diagnostico] = []
         self.material = f"C{edificio.fck_do_pavimento(self.pav):g}"
+        self._fck_da_laje = self.fcks_das_vigotas()       # PRE.8e: laje → fck, quando não é o do pavimento
         self.pilares: list[tuple] = []        # (pilar, polígono, centroide) dos que apoiam a planta
         self.leitura: dict[str, object] = {}   # pilar → leitura na planta de referência (vínculo e molas, S.2b2b)
         self.vigas: list[tuple] = []          # (viga, resolvida, eixo analítico)
@@ -379,10 +395,21 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
+    def fcks_das_vigotas(self) -> dict[str, float]:
+        """PRE.8e (D-3310): a laje treliçada do edifício pré-moldado com vigota mais fraca que a capa trabalha com o fck da vigota."""
+        if not e_pre_moldado(self.ed):
+            return {}
+        fck = float(self.ed.pre_moldado.laje.fck)
+        if fck >= float(self.ed.fck_do_pavimento(self.pav)):
+            return {}
+        return {laje.id: fck for laje in self.pav.lajes if pt.ler(laje, self.pav.id, self.k).tipo == "Treliçada"}
+
     def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None,
               fi=1.0) -> None:
         if ni == nj:
             return
+        if tipo == "grelha_laje" and origem and origem[0].elemento_id in self._fck_da_laje:
+            material = f"C{self._fck_da_laje[origem[0].elemento_id]:g}"
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
         if ident in self._ids_barras:
             # D-2706: duas linhas da mesma laje a menos da precisão dos nós dão duas barras entre os mesmos nós; com o
@@ -1018,6 +1045,11 @@ class _Gerador:
                     # menos `_SOBREPOSICAO_MINIMA` na seção (D-1525; encostada basta, D-1845) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
                     # solta e a laje em volta do P26 descarregava metade do que descarrega no TQS
                     s = _estacao_na_largura(eixo, acum, float(r.b), poli, c)
+                    if s is None and pilar.id in (getattr(r, "apoios", None) or ()) \
+                            and getattr(self.leitura.get(pilar.id, pilar), "forma", "") != "Circular":
+                        # D-2660: o apoio no pilar declarado (LDF «P<n>» ou escolha do usuário) com a viga a alguns
+                        # centímetros da face, como no pórtico (D-1857); a ponta junto do circular segue a D-1433
+                        s = _estacao_do_apoio_declarado(eixo, acum, float(r.b), poli, c)
                     if s is not None:
                         faixa += [s, s]
                 if not faixa:
@@ -1057,6 +1089,12 @@ class _Gerador:
                         # OBRA-8): o trecho da face ao apoio
                         self.__dict__.setdefault("_vigas_pela_face", {}).setdefault(pilar.id, []).append(
                             (v, eixo, s0 if s > s1 else s1, s, no))
+                    elif indep and s1 - s0 > pg.TOL and (s0 <= pg.TOL) != (s1 >= total - pg.TOL) and \
+                            not self._viga_passa_pelo_pilar(poli):
+                        # D-3016: a viga que acaba dentro do pilar é flexível do apoio à face por onde ela entra
+                        borda = s1 if s0 <= pg.TOL else s0
+                        if abs(borda - s) > pg.TOL:
+                            self.__dict__.setdefault("_vigas_pela_face", {}).setdefault(pilar.id, []).append((v, eixo, borda, s, no))
                     self.zonas[v.id].append((s0, s1, s, no))
                     self.zona_pilar.setdefault((v.id, pilar.id), []).append((s0, s1))
                     self.estacoes[v.id].append((min(max(s, s0), s1), "pilar", False))   # a viga que passa pelo pilar apoia nele
@@ -1443,6 +1481,8 @@ class _Gerador:
                 if self._nerv.get("bases") and not self._nerv.get("trelicada") and \
                         self.p("grelha_nervurada_celulas_tqs") >= 0.5:
                     self.nervuras_largas(linhas, xs, ys)
+                    if vazios and self._faixas_divididas_nos_furos():
+                        self._largas_nas_bordas_dos_furos(linhas, vazios)                                  # D-3017
             if self._nerv is not None and (self._nerv.get("fileiras") or self._nerv.get("pontas_uni") or (
                     self._nerv.get("bases") and self.p("grelha_nervurada_faixa_borda") >= 0.5)):
                 self._laje_atual = laje
@@ -1539,6 +1579,7 @@ class _Gerador:
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in self._macico["fixas"][(direcao, c)]
                                                if min(b, hi) - max(a, lo) > pg.TOL]
+                        trechos[direcao][c] = self.sem_toco_na_nervura_larga(direcao, trechos[direcao][c])
                     if limites.get((direcao, c)):
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in limites[(direcao, c)]
@@ -1598,6 +1639,8 @@ class _Gerador:
                 chaves = {r6(d_l, c_l + a, v + b) for d_l, c_l, v in pontas for a in (-1e-6, 1e-6) for b in (-1e-6, 1e-6)}
                 suprimidos = {(d_s, c_s, c2) for d_s, c_s, c2 in suprimidos
                               if r6(d_s, c_s, c2) not in chaves and r6(outra_de[d_s], c2, c_s) not in chaves}
+            if suprimidos and self._macico and self._macico.get("larguras_nos_furos"):
+                suprimidos -= self._pontas_da_faixa_junto_do_pilar(linhas, trechos, suprimidos)
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
             # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
             regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
@@ -1624,6 +1667,8 @@ class _Gerador:
                     for t0, t1 in trechos[direcao][c]:
                         self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, reg_l, fj, direcao,
                                            linhas[direcao], c)
+            if self._nerv is None and vazios and self.p("grelha_laje_ate_o_furo_encostado") >= 0.5:
+                self.laje_ate_o_furo_encostado(laje, r, linhas, trechos, contorno, vazios, fj)
             self.ligar_pilares_entre_linhas(laje)
             if len(self.barras) == antes:
                 self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
@@ -1990,6 +2035,32 @@ class _Gerador:
                 return True
         return False
 
+    def _so_macica_em_volta(self, poli) -> bool:
+        """D-3016: todas as lajes da planta que chegam ao pilar `poli` são maciças (a lista de cada pilar é calculada uma vez)."""
+        memo = self.__dict__.setdefault("_macica_em_volta", {})
+        chave = tuple(map(tuple, poli))
+        if chave not in memo:
+            tipos = {pt.ler(x, self.pav.id, self.k).tipo for x in self.pav.lajes if len(x.contorno) >= 3 and (
+                any(_distancia_poligono(q, x.contorno) <= 0.01 for q in poli) or any(_distancia_poligono(q, poli) <= 0.01 for q in x.contorno))}
+            memo[chave] = tipos == {"Maciça"}
+        return memo[chave]
+
+    @staticmethod
+    def _pontas_da_faixa_junto_do_pilar(linhas, trechos, suprimidos) -> set[tuple[str, float, float]]:
+        """D-3013: a faixa curta entre dois furos, a menos de 5 cm do pilar, em que TODOS os cruzamentos ficariam sem nó (D-2413)
+        guarda o primeiro e o último; sem eles ela não se ligava a nada. FOR0014M.GRE da OBRA-7 (TQS V26): a x = 42,045 (b 0,075), a 3,7 cm
+        da face do P9 (42,082), tem nó nas linhas y = 22,822 e 23,732, as das pontas, e passa sem nó pelas cinco do meio."""
+        saida: set[tuple[str, float, float]] = set()
+        for direcao, outra in (("y", "x"), ("x", "y")):
+            for c in {q[1] for q in suprimidos if q[0] == direcao}:
+                for t0, t1 in trechos[direcao].get(c, ()):
+                    dentro = sorted(v for v in linhas[outra] if t0 + pg.TOL < v < t1 - pg.TOL
+                                    and any(a - pg.TOL <= c <= b + pg.TOL for a, b in trechos[outra].get(v, ())))
+                    if dentro and all((direcao, c, v) in suprimidos for v in dentro):
+                        for v in (dentro[0], dentro[-1]):
+                            saida |= {(direcao, c, v), (outra, v, c)}
+        return saida
+
     def cruzamentos_junto_ao_pilar(self, linhas, centrais, atravessa: bool = False) -> set[tuple[str, float, float]]:
         """K.3d5b (D-1071, hipótese): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) a linha y = 4,90 que entra no
         P8 (face em x = 9,85) não tem nó no cruzamento com a linha x = 9,80, 5 cm antes da face: vai de 9,45 a 9,84 e
@@ -2029,6 +2100,11 @@ class _Gerador:
             # Tipo saía 3× o do TQS)
             capiteis = self._cap_mac["poligonos"]
         cp_capitel = self.c_ponta_no_pilar() if capiteis else 0.0
+        # D-3374 (FOR0003M.GRE do EST-OP-LAJES-JUS2 e FOR0004M.GRE do EST-OP-LAJES-JUSS, TQS V26): entre as faixas da treliçada a distância
+        # conta do início da ponta de 1 cm (P6: x = 5,255, a 5,5 cm da face, passa sem nó pela y = 4,90, que vai da face à ponta 5,21); a
+        # faixa que passa na própria face (P11: x = 10,2505, face 10,25) tem o nó da face, que o pilar apoia
+        alcance = dmin + (self.c_ponta_no_pilar() if self.p("grelha_cruzamento_ponta_nervurada") >= 0.5 else 0.0)
+        junto = max(pg.TOL, self.precisao)
         cp_fim = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
         no_fim: set[tuple[str, float, float]] = set()
         for direcao, outra in (("y", "x"), ("x", "y")):
@@ -2050,7 +2126,7 @@ class _Gerador:
                                 else 0.0
                             for c2 in linhas[outra]:
                                 if self.faixa_da_trelicada(outra, c2) and (
-                                        t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL):
+                                        t0 - alcance - pg.TOL <= c2 < t0 - junto or t1 + junto < c2 <= t1 + alcance + pg.TOL):
                                     saida |= {(direcao, c, c2), (outra, c2, c)}
                                 elif cp_aqui > 0.0 and (t0 - cp_aqui - dmin - pg.TOL <= c2 < t0 - pg.TOL
                                                         or t1 + pg.TOL < c2 <= t1 + cp_aqui + dmin + pg.TOL):
@@ -2184,6 +2260,57 @@ class _Gerador:
                        f"{estado} (procedimento França 9504, critério grelha_desnivel_engaste)", laje.id)
         return delta
 
+    def laje_ate_o_furo_encostado(self, laje, r, linhas, trechos, contorno, vazios, fj) -> None:
+        """D-3513 (VI.11g4): furo encostado na face da viga. O trecho de laje do eixo da viga à face não tem laje adiante, e
+        a linha da malha não passava ali; no .GRE do TQS (FOR0004M do EST-OP-NUCLEO, V26.8: poço rente à V5, linhas x = 8,05
+        a 9,80) ela vai do eixo à borda do furo, com a ponta plastificada do G12 e a carga da faixa, em balanço. Só na
+        maciça, na linha perpendicular à viga e fora dos pilares (o caso medido); não onde a linha normal já chega à face, nem com o furo
+        avançando sob a viga. Duas vigas no mesmo eixo (D-2998): uma barra só, na primeira."""
+        feitas: set = set()
+        cp = self.p("grelha_comprimento_plastificado")
+        origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
+        for v, r_v, eixo in self.vigas:
+            for a, b in zip(eixo, eixo[1:]):
+                comp = math.dist(a, b)
+                direcao = "y" if abs(a[1] - b[1]) <= 1e-6 else "x" if abs(a[0] - b[0]) <= 1e-6 else None
+                if comp <= pg.TOL or direcao is None:
+                    continue
+                k = 0 if direcao == "y" else 1
+                lo, hi = sorted((a[k], b[k]))
+                for c in linhas[direcao]:
+                    if not lo + pg.TOL < c < hi - pg.TOL:
+                        continue
+                    p0, d = _reta(direcao, c)
+                    ext = a[1 - k]
+                    for sentido in (-1.0, 1.0):
+                        face = ext + sentido * r_v.b / 2
+                        ponto = lambda t: (p0[0] + t * d[0], p0[1] + t * d[1])      # noqa: E731, B023
+                        meio, alem = ponto((ext + face) / 2), ponto(face + sentido * FURO_ENCOSTADO)
+                        chave = (direcao, round(c, 6), round(face, 4), sentido)
+                        if chave in feitas or \
+                                any(t0 - pg.TOL <= face + sentido * pg.TOL <= t1 + pg.TOL for t0, t1 in trechos[direcao].get(c, ())) or \
+                                pg.ponto_no_poligono(meio, contorno) != pg.DENTRO or \
+                                any(pg.ponto_no_poligono(ponto(t), f) == pg.DENTRO for f in vazios
+                                    for t in (ext, (ext + face) / 2, face - sentido * FURO_ENCOSTADO)) or \
+                                not any(pg.ponto_no_poligono(alem, f) == pg.DENTRO for f in vazios) or \
+                                any(pg.ponto_no_poligono(ponto(t), poli) != pg.FORA
+                                    for _p, poli, _c in self.pilares for t in (ext, (ext + face) / 2, face)):
+                            continue
+                        feitas.add(chave)
+                        no_v = self.no_da_laje_na_viga(v, eixo, *ponto(ext), origem_no)
+                        plastifica = self.plastifica_na_viga(v.id) and pg.TOL < cp < abs(face - ext) - pg.TOL
+                        params = [ext, *([ext + sentido * cp] if plastifica else []), face]
+                        nos = [no_v, *(self.no(*ponto(t), origem_no) for t in params[1:])]
+                        regiao = (contorno, vazios)
+                        largura = self.largura(meio, d, regiao, direcao, linhas[direcao], c)
+                        rigidez = self.largura(meio, d, regiao, direcao, linhas[direcao], c, rigidez=True, malha=True) \
+                            if self.p("grelha_largura_faixa_malha") >= 0.5 else largura
+                        secao, fj_barra, fi = self.secao_da_laje(r, meio, direcao, rigidez, fj)
+                        origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
+                        for i, (n0, n1) in enumerate(zip(nos, nos[1:])):
+                            self.barra("grelha_laje", n0, n1, secao, self.material, [origem], fj_barra, largura=largura,
+                                       fi=1.0 / self.divisor_da_ponta(direcao, c) if plastifica and i == 0 else fi)
+
     def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
         origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
         ta, na, apoio_a = self.ponta(laje, p0, d, t0, -1, origem_no, (direcao, c))
@@ -2215,6 +2342,9 @@ class _Gerador:
         if "b" in canto:
             toco_b = False
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL] + self.cortes_do_capitel(direcao, c, t0, t1, cruzam)
+        # D-3374: a linha cruzada que passa na face do pilar já tem o nó da ponta (fundido na precisão dos nós)
+        meio = [t for t in meio if not (apoio_a == "pilar" and abs(t - ta) < self.precisao - 1e-12
+                                        or apoio_b == "pilar" and abs(t - tb) < self.precisao - 1e-12)]
         for k in canto.values():
             meio += [t for t in k["params"] if min(ta, tb) + pg.TOL < t < max(ta, tb) - pg.TOL]
         # D-2121: a linha do centro da célula que corre dentro da viga (`viga_ao_longo_da_celula`) dá nó no trecho da
@@ -2284,6 +2414,8 @@ class _Gerador:
                 b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True)
             else:
                 b_rigidez = largura
+            if da_vigota and c in self._nerv.get("larguras_dos_paineis", ()):                # PRE.8: a do próprio painel
+                largura = b_rigidez = self._nerv["larguras_dos_paineis"][c]
             if mac and c in mac:
                 largura = b_rigidez = mac[c]
             elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
@@ -2370,8 +2502,10 @@ class _Gerador:
                 # (FOR0005M da obra-padrão: barra de 0,01 m com I/40 e a laje inteira dali até a face); a inércia
                 # equivalente num trecho só (D-377) só vale sob momento constante e, no canto V10/V5, mudava a
                 # distribuição do cortante. Critério `grelha_ponta_plastificada_barra_propria` 0 = trecho equivalente
+                articula = (self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                            and not self.painel_passa(direcao, c, ext, viga))
                 propria = (delta is None and self.p("grelha_ponta_plastificada_barra_propria") >= 0.5
-                           and self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                           and articula
                            and pg.TOL < cp < abs(cadeia[1][0] - ext) - pg.TOL)
                 if propria:
                     t_c = ext + math.copysign(cp, cadeia[1][0] - ext)
@@ -2382,7 +2516,7 @@ class _Gerador:
                         fi_toco = fi if i_t == 0 else _fi
                     elif i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
+                    elif articula:
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2607,6 +2741,11 @@ class _Gerador:
             uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f and     # D-2733: a tira da moldura no lugar da linha
                      not any(a < cel[0] < b and c < cel[1] < z
                              for a, b, c, z in nv.get("molduras", {}).get("ao_longo", {}).get(d, ()))]
+            # D-3015: só no Modelo VI; no IV a linha existe a 5,3 cm (FOR0010M.GRE da OBRA-8, x = 25,136 com o contorno em 25,188)
+            rentes = {(round(cel[0], 6), round(cel[1], 6)) for cel in uteis if _celula_rente_ao_contorno(cel, k, contorno)} \
+                if todas and self.ed.modelo_estrutural == "VI" else ()
+            if rentes:                                   # D-3015
+                uteis = [cel for cel in uteis if (round(cel[0], 6), round(cel[1], 6)) not in rentes]
             if todas and self.p("grelha_nervurada_celula_borda_sem_linha") >= 0.5:
                 # D-2414 (FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9 Atex): a célula da fileira de ponta sem fôrma
                 # (faixa maciça de borda) com o centro DENTRO da faixa da viga de borda (1,3 cm além da face) não
@@ -2630,6 +2769,20 @@ class _Gerador:
                     # D-1941: a corrida que não acaba numa fôrma segue, como o .GRE do TQS: pela célula fora da laje, no
                     # furo, na viga ou na faixa de borda até a face (x = 22,695 da OBRA-8 vai à face do P8) ou até a
                     # primeira fôrma adiante; na célula da nervura larga, até o eixo dela (y = 42,164 começa em 30,930)
+                    def ate_o_contorno(t0, passo, d, c, eixo):
+                        # D-3172: além do eixo da nervura larga de borda só há o maciço dela até o contorno da laje: a linha segue até ele
+                        # (y = 39,11, 43,99 e 44,60 do Tipo da OBRA-8 começam em x = 18,138, no contorno, e não no eixo 18,730)
+                        meia = nv["largas"][outra][eixo] / 2
+                        while abs(t0 - eixo) < meia:
+                            t0 += passo
+                        if pg.ponto_no_poligono((c, t0) if d == "y" else (t0, c), contorno) != pg.FORA:
+                            return eixo
+                        # a célula cortada pelo contorno ao longo da linha fica sem ela (y = 45,21, a 7,5 cm do contorno)
+                        t1 = t0 - passo
+                        inteira = all(pg.ponto_no_poligono((c + s, t1) if d == "y" else (t1, c + s), contorno) != pg.FORA
+                                      for s in (-e[d] / 2, e[d] / 2))
+                        return t0 if inteira else eixo
+
                     def adiante(t0, passo):
                         for n_ in range(1, 400):
                             t = t0 + n_ * passo
@@ -2641,7 +2794,9 @@ class _Gerador:
                             larga = next((c0 for c0, b in nv.get("largas", {}).get(outra, {}).items()
                                           if abs(c0 - t) < b / 2), None)
                             if larga is not None:
-                                return larga
+                                return ate_o_contorno(t, passo, d, c, larga)
+                            if (round(q[0], 6), round(q[1], 6)) in rentes:
+                                return t - passo / 2
                             if (round(q[0], 6), round(q[1], 6)) in cel6 or not (lim[0] - e[outra] < t < lim[1] + e[outra]):
                                 break
                         return -math.inf if passo < 0 else math.inf
@@ -2665,7 +2820,51 @@ class _Gerador:
                             meio = (fx[i][1] + fx[i + 1][0]) / 2
                             saida[i], saida[i + 1] = (saida[i][0], meio), (meio, saida[i + 1][1])
                     fixas[(d, c)] = saida
-        return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "celulas_por_x": sorted(celulas), "todas": todas}
+        larguras = self._celulas_nas_bordas_dos_furos(fixas, contorno, furos, caixas) if todas and self._faixas_divididas_nos_furos() else {}
+        return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "celulas_por_x": sorted(celulas), "todas": todas,
+                "larguras_nos_furos": larguras}
+
+    def _faixas_divididas_nos_furos(self) -> bool:
+        """D-3013 e D-3017 valem só no Modelo VI, em que foram lidas (OBRA-7). No IV as linhas das células (D-1941) seguem inteiras ao lado do
+        furo: na planta-tipo da OBRA-8 (FOR0008M.GRE, TQS V26), 1.181 m em comum e 8 m a mais sem a divisão, 1.152 m e 62 m com ela (D-3123)."""
+        return self.p("grelha_nervurada_bi_furo_tqs") >= 0.5 and self.ed.modelo_estrutural == "VI"
+
+    def _celulas_nas_bordas_dos_furos(self, fixas: dict, contorno, furos, capiteis=()) -> dict:
+        """D-3013: a linha do centro das células sem fôrma (D-1941) com a borda de um furo dentro da largura dela se divide ali, como as tiras
+        da moldura. FOR0014M.GRE da OBRA-7 (TQS V26): a célula de 23,66 a 24,13, com a borda do furo F6 em 23,80, são as linhas y = 23,73
+        (até 23,80) e 23,966 (b 0,329); numa linha só, em 23,90, a faixa não chegava ao P1, que acaba em 23,80. O pedaço de até 1 cm entra no
+        vizinho. A corrida que só existe por causa de um furo (até uma célula além dele)
+        segue inteira, como na D-2616, e a que passa por um capitel também (D-2416). Troca as corridas em `fixas` e devolve
+        (direção, c) → [(de, até, b)] das divididas."""
+        nv, saida = self._nerv, {}
+        caixas = [(min(q[0] for q in f), max(q[0] for q in f), min(q[1] for q in f), max(q[1] for q in f)) for f in furos if len(f) >= 3]
+        for (d, c), corridas in list(fixas.items()):
+            k = 0 if d == "y" else 1
+            meia = (nv["intereixo"][d] - nv["secoes"][d].bw_medio) / 2
+            inteiras = []
+            outra = "x" if d == "y" else "y"
+            passo = nv["intereixo"][outra]
+            borda = [f(q[1 - k] for q in contorno) for f in (min, max)]
+            for lo, hi in corridas:
+                de, ate = max(lo, borda[0]), min(hi, borda[1])
+                if any(f[2 - 2 * k] - passo <= de and ate <= f[3 - 2 * k] + passo and f[2 * k] < c + meia and f[2 * k + 1] > c - meia
+                       for f in caixas) or any(m[d][0] < c + meia and m[d][1] > c - meia and m[outra][0] < ate and m[outra][1] > de
+                                               for m in (cap["caixa"] for cap in capiteis)):
+                    inteiras.append((lo, hi))
+                    continue
+                tiras = _tiras_entre(c - meia, c + meia, [v for f in caixas for v in f[2 * k:2 * k + 2]])
+                if len(tiras) == 1:
+                    inteiras.append((lo, hi))
+                    continue
+                for a, b in tiras:
+                    t = round((a + b) / 2, 9)
+                    fixas.setdefault((d, t), []).append((lo, hi)) if t != c else inteiras.append((lo, hi))
+                    saida.setdefault((d, t), []).append((lo, hi, b - a))
+            if inteiras:
+                fixas[(d, c)] = inteiras
+            else:
+                del fixas[(d, c)]
+        return saida
 
     def nervuras_largas(self, linhas, xs, ys) -> None:
         """D-1941 (.GRE do TQS V26 da OBRA-8, 06-TIPO, L501): na nervurada bidirecional, a fileira de fôrmas que não tem
@@ -2695,6 +2894,32 @@ class _Gerador:
                 linhas[d] = sorted(linhas[d] + [meio])
                 nv["largas"][d][meio] = m * e + bw
 
+    def _largas_nas_bordas_dos_furos(self, linhas, furos) -> None:
+        """D-3017: a nervura larga (D-1941) com a borda de um furo dentro da largura dela se divide ali em toda a extensão, como as células da
+        D-3013. FOR0014M.GRE da OBRA-7 (TQS V26): a de 22,892 a 23,662, com bordas de furos em 23,202, 23,402, 23,502 e 23,602, são as linhas
+        y = 23,047 (b 0,31), 23,302 (0,20), 23,452 (0,10), 23,552 (0,10) e 23,631 (0,06), esta por dentro da V601 (D-2121). A nervurada com capitel fica como estava (não lida)."""
+        nv = self._nerv
+        if nv.get("capiteis"):
+            return
+        caixas = [(min(q[0] for q in f), max(q[0] for q in f), min(q[1] for q in f), max(q[1] for q in f)) for f in furos if len(f) >= 3]
+        for d, k in (("y", 0), ("x", 1)):
+            for c, b in list(nv["largas"].get(d, {}).items()):
+                tiras = _tiras_entre(c - b / 2, c + b / 2, [v for f in caixas for v in f[2 * k:2 * k + 2]])
+                if len(tiras) < 2:
+                    continue
+                del nv["largas"][d][c]
+                nv["largas"][d].update({round((x0 + x1) / 2, 9): x1 - x0 for x0, x1 in tiras})
+                nv.setdefault("tiras_das_largas", set()).update((d, round((x0 + x1) / 2, 9)) for x0, x1 in tiras)
+                linhas[d] = sorted([x for x in linhas[d] if x != c] + [round((x0 + x1) / 2, 9) for x0, x1 in tiras])
+
+    def sem_toco_na_nervura_larga(self, direcao, trechos) -> list:
+        """D-3172: a linha do maciço que sai do eixo da nervura larga e acaba em até 5 cm na face do pilar não existe no .GRE do
+        TQS (y = 45,21 do Tipo da OBRA-8, 2,3 mm entre o eixo e a face do P8): ela prenderia a faixa ao pilar. O pedaço da linha que segue do outro lado do eixo fica."""
+        eixos = self._nerv.get("largas", {}).get("x" if direcao == "y" else "y", {})
+        solta = lambda v, tr: not any(q is not tr and min(abs(q[0] - v), abs(q[1] - v)) < 1e-6 for q in trechos)   # noqa: E731
+        return [tr for tr in trechos if tr[1] - tr[0] > TOCO_NA_LARGA or
+                not any(abs(v - x) < 1e-6 and solta(v, tr) for v in tr for x in eixos)]
+
     def viga_ao_longo_da_celula(self, direcao, c) -> set[int]:
         """D-2121 (hipótese medida; FOR0006M.GRE do TQS V26 da OBRA-8, 04-TIPO_02): com as células sem fôrma da
         nervurada na malha (D-1941, critério `grelha_nervurada_celulas_tqs`), a linha do centro da célula ou a nervura
@@ -2709,7 +2934,8 @@ class _Gerador:
         nv = self._nerv or {}
         e, o = nv.get("intereixo", {}).get(direcao, 0.0), nv.get("origem", {}).get(direcao, 0.0)
         nervura = e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and self.larga(direcao, c) is None
-        if (direcao, c) not in mac["fixas"] and not nervura:
+        if (direcao, c) not in mac["fixas"] and not nervura and (direcao, c) not in nv.get("faixas_da_ponta_livre", ()) and \
+                (direcao, c) not in nv.get("tiras_das_largas", ()):
             return set()
         memo = mac.setdefault("na_viga", {})
         if (direcao, c) in memo:
@@ -2828,7 +3054,10 @@ class _Gerador:
         if (direcao, c) in mac["fixas"]:                  # centro de fôrma fora do capitel: retângulo sem torção
             # D-1941: na regra de todas as células (TG23 do TQS, Ix = It/100) a torção é a das nervuras
             fj = 1.0 / self.p("grelha_divisor_torcao_nervuras") if mac.get("todas") else 0.0
-            sec = self.secao(mac.get("larguras", {}).get((direcao, c), e - s.bw_medio), r.espessura)
+            u = m[1] if direcao == "y" else m[0]
+            b = next((b for lo, hi, b in mac.get("larguras_nos_furos", {}).get((direcao, c), ()) if lo - pg.TOL <= u <= hi + pg.TOL),
+                     mac.get("larguras", {}).get((direcao, c), e - s.bw_medio))
+            sec = self.secao(b, r.espessura)
             if mac.get("todas"):
                 self.__dict__.setdefault("_secoes_centro", set()).add(sec)
             return sec, fj, 1.0, None
@@ -2854,6 +3083,8 @@ class _Gerador:
         from estructo.modelo import formas_nervura as fn
         if r.tipo == "Treliçada":
             return self.trelicada(laje, r)
+        if r.tipo in LAJES_DE_PAINEIS:
+            return self.alveolar(laje, r)
         n = getattr(r, "nervura", None)
         if r.tipo == "Nervurada" and n is not None and getattr(n.forma, "tipo", "") == "unidirecional":
             return self.trelicada(laje, r, nervurada=True)
@@ -2881,6 +3112,9 @@ class _Gerador:
             # VI.11z9 (D-2333): o vazio na largura média (meia altura), a que o TQS mede da face à faixa de borda
             mx, my = ((ly + ly_s) / 2, (lx + lx_s) / 2) if girada else ((lx + lx_s) / 2, (ly + ly_s) / 2)
             medias.append((cx - mx / 2, cx + mx / 2, cy - my / 2, cy + my / 2))
+        # D-2661: as linhas seguem os vazios lançados: o passo deles manda quando não é o intereixo da fôrma
+        intereixo = {d: fn.passo_dos_vazios([tuple(map(float, v.centro)) for v in n.vazios], 0 if d == "y" else 1, e)
+                     for d, e in intereixo.items()}
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
         medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
         if cheio is None and medidos:
@@ -2901,6 +3135,31 @@ class _Gerador:
         capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
                 "capiteis": capiteis, "bases_medias": medias}
+
+    # --- PRE.8: laje alveolar --------------------------------------------------------------------------------------
+    def alveolar(self, laje, r) -> dict | None:
+        """Alveolar ou π (PRE.23): uma linha por painel, no eixo dele, com a seção solidarizada à capa, e nenhuma na transversal: o
+        painel leva a carga só aos apoios das pontas, onde é articulado como a vigota (D-3081). None, com erro, se girado fora dos eixos."""
+        from estructo.modelo import alveolares as al
+        from estructo.modelo.formas_nervura import SecaoNervura
+        n = r.nervura
+        if n is None or not n.paineis:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje sem painéis distribuídos", laje.id)
+            return None
+        if not _nos_eixos(n.angulo):
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: painéis a {n.angulo:g}° (a malha só segue painéis a 0° ou 90° da planta)",
+                      laje.id)
+            return None
+        dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"
+        larguras = al.linhas_da_grelha(n)
+        eixos = sorted(larguras)
+        b, h = n.painel.largura, n.painel.altura
+        area, yc, inercia = al.propriedades(n.painel, n.capa)
+        bw = n.painel.area / h                            # a alma equivalente, só para a torção
+        return {"trelicada": dv, "intereixo": {dv: b}, "origem": {dv: eixos[0]}, "posicoes": {dv: eixos}, "larguras_dos_paineis": larguras,
+                "paineis": al.trechos_ao_longo(n), "bases": [],
+                "secoes": {dv: SecaoNervura("x", bw, bw, h + n.capa, b, area, yc, inercia)}, "capa": n.capa, "espacamento": 0.0,
+                "capiteis": [], "nervuras": [], "divisor": "grelha_divisor_torcao_trelicadas"}
 
     # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
     def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:
@@ -3221,6 +3480,8 @@ class _Gerador:
                 dados["larguras"].setdefault((d, c), []).append((de, ate, b, False))
                 # D-2733: na célula sem cubeta ao lado da moldura, a tira que segue por ela é a linha ao longo dela
                 dados["ao_longo"][d].append((c - b / 2, c + b / 2, de, ate) if d == "y" else (de, ate, c - b / 2, c + b / 2))
+            for d, a, b, de, ate in m.colunas:            # D-3013: as tiras cobrem a coluna sem cubeta; sem a linha do centro
+                dados["ao_longo"][d].append((a, b, de, ate) if d == "y" else (de, ate, a, b))
             for d, c, de, ate in m.cortadas:
                 dados["cortadas"].setdefault((d, c), []).append((de, ate))
         self._bordas_nos_furos(boas, bordas, faces, linhas, dados["cortadas"])
@@ -3308,7 +3569,8 @@ class _Gerador:
 
     def _bordas_nos_furos(self, molduras, bordas, faces, linhas, cortadas) -> None:
         """D-2733: a faixa maciça junto da viga para nas tiras do furo encostado nela; com o furo afastado, a parte entre ele e a viga
-        corre inteira e só a outra para. Vários furos junto da mesma viga: a parte da viga vai até o mais perto dela."""
+        corre inteira e só a outra para. Vários furos junto da mesma viga: a parte da viga vai até o mais perto dela. D-3372: o furo de canto
+        com o recorte do pilar divide a faixa no vértice dele, e as duas partes param."""
         nas_faixas = self._nerv["faixas_borda"]
         for d in ("y", "x"):
             for i in (0, 1):
@@ -3316,15 +3578,18 @@ class _Gerador:
                 if not aqui:
                     continue
                 (c, w), sinal, afastado = bordas[d][i], (1, -1)[i], min(b[2] for b in aqui)
-                if 0.01 < afastado < w - 0.01:
+                # D-3372: a faixa se divide também no recorte do pilar do furo de canto
+                cortes = sorted(v for v in {afastado, *(q[2] for m in molduras for q in m.recortes if q[:2] == (d, i))} if 0.01 < v < w - 0.01)
+                partes = [(c, w)]                                    # [(eixo da parte, distância da face da viga ao fim dela)]
+                if cortes:
                     nas_faixas[d].pop(c)
-                    viga = round(faces[d][i] + sinal * afastado / 2, 9)
-                    resto = round(faces[d][i] + sinal * (afastado + w) / 2, 9)
-                    nas_faixas[d].update({viga: afastado, resto: w - afastado})
-                    linhas[d] = sorted(set(linhas[d]) - {c} | {viga, resto})
-                    c = resto
-                if afastado < w - 0.01:
-                    cortadas.setdefault((d, c), []).extend(b[3:] for b in aqui if b[2] < w - 0.01)
+                    lados = list(zip([0.0, *cortes], [*cortes, w]))
+                    partes = [(round(faces[d][i] + sinal * (a + z) / 2, 9), z) for a, z in lados]
+                    nas_faixas[d].update({e: z - a for (e, _z), (a, z) in zip(partes, lados)})
+                    linhas[d] = sorted(set(linhas[d]) - {c} | {e for e, _z in partes})
+                for e, z in partes:
+                    if furos := [b[3:] for b in aqui if b[2] < z - 0.01]:
+                        cortadas.setdefault((d, e), []).extend(furos)
 
     def no_macico_uni(self, direcao, c, t) -> tuple[float, bool] | None:
         """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional e na
@@ -3499,9 +3764,10 @@ class _Gerador:
         vigotas. Como o .GRE do TQS V26: com menos de 12 cm é a T de mesa (vão + largura do bloco) ÷ n e a capa (obras
         reais, bloco de 40: (35 + 40)/3 = 25 cm, I = 1,063E-4 m⁴ com h = 20; EST-OP-LAJES-JUS2, bloco de 33: 22,67 cm);
         com 12 cm ou mais, o retângulo bw × h, sem mesa (aqui, mesa = bw). D-2948: também o vão de uma vigota só mais
-        estreito que a nervura do bloco (OBRA-10 limpa, FOR0006M.GRE, L205: vão de 6 cm, seção 0,06 × 0,16)."""
+        estreito que a nervura do bloco (OBRA-10 limpa, FOR0006M.GRE, L205: vão de 6 cm, seção 0,06 × 0,16). D-3373: quatro de 12 cm exatos, T."""
         capa = self._nerv["capa"]
-        bf = (n * bw + self._nerv["bloco"]) / n if n > 1 and bw < LARGURA_RETANGULO - 1e-6 else bw
+        em_t = n > 1 and bw < LARGURA_RETANGULO + (1e-6 if n >= N_NO_LIMITE_EM_T else -1e-6)          # D-3373
+        bf = (n * bw + self._nerv["bloco"]) / n if em_t else bw
         ident = ct.id_curto("S", "T_justaposta", ct.arred(bw), ct.arred(h), ct.arred(capa), ct.arred(bf))
         if ident not in self.secoes:
             hw = h - capa
@@ -3665,15 +3931,16 @@ class _Gerador:
             vigas = getattr(self, "_vigas_pela_face", {}).get(pid, ()) \
                 if self.p("grelha_laje_cruza_viga_no_pilar") >= 0.5 else ()
             segs: dict = {}
-            faces = [(self.nos[reg[0]]["xyz"][:2], reg[3]) for reg in regs]
+            faces = [(self.nos[reg[0]]["xyz"][:2], reg[3], reg[1].id) for reg in regs]
             for no_face, laje, r, direcao, largura, fj, secao, fj_barra in regs:
                 q = self.nos[no_face]["xyz"][:2]
                 u = (1.0, 0.0) if direcao == "x" else (0.0, 1.0)
                 corda = self._corda_no_pilar(q, u, poli)
                 p_b = None if corda is None else (q[0] + corda * u[0], q[1] + corda * u[1])
-                if p_b is None or not any(d2 == direcao and math.dist(q2, p_b) <= 1e-3 for q2, d2 in faces):
+                if p_b is None or not any(d2 == direcao and l2 == laje.id and math.dist(q2, p_b) <= 1e-3 for q2, d2, l2 in faces):
                     # a mesma linha não sai do outro lado (célula com fôrma, viga, borda): G11 na face, como o nó
                     # 1971 do P13 (linha y = 46,434 só do lado direito)
+                    # D-3171: do outro lado é a linha de OUTRA laje (P13 do Rooftop da OBRA-8, L603 e L602): cada uma acaba no seu G11
                     self._g11_na_face(laje, no_face, q, u, pilar, poli)
                     continue
                 a, b = sorted((q, p_b))
@@ -3702,6 +3969,9 @@ class _Gerador:
                         pontos.append((t, no_ap))
                         continue
                     s_x = borda + (s_ap - borda) * math.dist(x, pa) / max(abs(s_ap - borda), pg.TOL)
+                    if abs(s_x - s_ap) > JUNTO_DO_APOIO:   # D-3016: a zona da viga que acaba no pilar encolhe até o apoio
+                        self.zonas[v.id] = [(s_ap, s_ap, s_, n_) if n_ == no_ap and z0 - pg.TOL <= s_ap <= z1 + pg.TOL else (z0, z1, s_, n_)
+                                            for z0, z1, s_, n_ in self.zonas[v.id]]
                     if self.zona(v.id, s_x) is not None:
                         pontos.append((t, no_ap))      # dentro da zona do apoio: o nó dele (TQS: 5 a 8 mm do apoio)
                         continue
@@ -3781,6 +4051,15 @@ class _Gerador:
         """A linha da `direcao` é de vigota de laje treliçada (não a nervurada unidirecional, T.1b)."""
         nv = self._nerv
         return nv is not None and nv.get("trelicada") == direcao and nv.get("divisor") == "grelha_divisor_torcao_trelicadas"
+
+    def painel_passa(self, direcao, c: float, t: float, viga) -> bool:
+        """PRE.8d (D-3084): a linha `c` da laje alveolar tem um painel que passa direto por `t`, além da viga dos dois lados: não há
+        articulação ali. O que só termina depois do eixo, ainda sobre a viga, continua articulado."""
+        nv = self._nerv or {}
+        if nv.get("trelicada") != direcao or not nv.get("paineis"):
+            return False
+        alem = next((max(b for _s, b, _h, _d in trechos_ao_longo(v)) for v in self.pav.vigas if v.id == viga), 0.0) + 0.05
+        return any(a < c < b and i + alem < t < f - alem for a, b, i, f in nv["paineis"])
 
     def ponta_de_vigota(self, direcao, c=None) -> bool:
         """A linha tem a ponta plastificada da treliçada (S.5d3): vigota (ou, S.5d5, a transversal de borda na linha `c`),
@@ -3926,6 +4205,8 @@ class _Gerador:
                     if dv is not None:
                         sem_face.append(alvo - nv["base"] / 2 if lado == 0 else alvo + nv["base"] / 2)
                     continue
+                ponta = self._ponta_livre(d, lado, face) if dv is None else None                            # D-3014
+                face = face if ponta is None else ponta
                 a, b = (face, lo) if lado == 0 else (hi, face)
                 w = b - a
                 if w <= minima:                           # vazio encostado na face: sem faixa
@@ -3936,6 +4217,8 @@ class _Gerador:
                     linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
                     for c, larg in _barras_da_faixa_larga(w, nv["secoes"][d].bw_medio):
                         faixas[round(face + c if lado == 0 else face - c, 9)] = larg
+                        if ponta is not None:             # D-3014
+                            nv.setdefault("faixas_da_ponta_livre", set()).add((d, round(face + c if lado == 0 else face - c, 9)))
                     continue
                 if dv is None and w > nv["intereixo"][d] + pg.TOL:
                     # K.3d5m2 (D-1079): faixa mais larga que o intereixo (capitel ou região maciça junto da viga, sem
@@ -3943,7 +4226,8 @@ class _Gerador:
                     continue
                 # as linhas de nervura dentro da faixa maciça saem (no TQS a 1ª nervura é a do 1º vazio)
                 linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
-                if estreita and abs(w - nervura) <= 5e-3:          # D-2947: a sobra é uma nervura corrente
+                if estreita and (abs(w - nervura) <= 5e-3          # D-2947: a sobra é uma nervura corrente
+                                 or SOBRA_CORRENTE[0] - 1e-6 < w < SOBRA_CORRENTE[1] - 1e-6):                      # D-3373
                     correntes.add(round((a + b) / 2, 9))
                     continue
                 if fx > 0.0:
@@ -3988,6 +4272,20 @@ class _Gerador:
         nv["transversais_borda"][outra] = transv
         linhas[outra] = sorted(set(linhas[outra]) | set(transv))
 
+    def _ponta_livre(self, d, lado, face) -> float | None:
+        """D-3014: a laje que passa da viga da borda com a ponta livre (balanço ao lado dela, ou só num trecho do lado) tem a faixa maciça desde
+        a ponta, como se a viga não estivesse ali. FOR0014M e FOR0017M.GRE da OBRA-7 (TQS V26): com a ponta em x = 25,585 e o primeiro vazio
+        em 26,78, as tiras são 0,60 (x = 25,885, por dentro da viga) e 0,59; quando a ponta do contorno está na viga, começam na face dela."""
+        k = 0 if d == "y" else 1
+        contorno = self._laje_atual.contorno
+        ponta = (min if lado == 0 else max)(float(q[k]) for q in contorno)
+        w = face - ponta if lado == 0 else ponta - face
+        vigas = [f for _v, _r, _e, fx in self.faixas for f in fx]
+        if w <= 0.01 or not any(abs(q[k] - face) <= 0.02 for f in vigas for q in f) or \
+                any(pg.ponto_no_poligono(q, f) != pg.FORA for q in contorno if abs(q[k] - ponta) <= 0.02 for f in vigas):
+            return None                                  # sem viga (laje lisa, a face é a do pilar) ou com a ponta sobre ela
+        return ponta
+
     def transversais_da_faixa_larga(self, largas) -> None:
         """D-3136 (VI.11f4j): na faixa maciça de borda em que cabe uma fileira de blocos inteira, o TQS continua a divisão das
         fileiras de blocos: uma transversal por trecho entre pontas de bloco (b = o trecho), da primeira vigota a mais de
@@ -4025,9 +4323,28 @@ class _Gerador:
         if macico and no_face in self._g11_pilar and self.p("grelha_ponta_plastificada_pilar_g11") >= 0.5 and \
                 self.p("grelha_plastifica_lajes_pilar") >= 0.5 and (
                     self._bordo_tqs or self._viga_no_pilar(*self._g11_pilar[no_face])) and \
-                (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()):
+                (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()) and \
+                not self._furo_atras_da_parede(no_face, direcao):
             return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
         return 0.0
+
+    def _furo_atras_da_parede(self, no_face, direcao) -> bool:
+        """D-3379: a linha chega à parede do pilar e do outro lado dela, na mesma linha, está o furo da laje (o poço do elevador). No
+        .GRE do TQS V26.8 (EST-OP-NUCLEO, P13 em U) essas dezesseis pontas não têm a barra de 0,01 m com I/40 do G13; as que
+        têm laje dos dois lados do pilar, e as do bordo da planta, têm."""
+        if self._laje_atual is None:
+            return False
+        furos = [f for f in (*(self._laje_atual.furos or ()), *self._aberturas.get(self._laje_atual.id, ())) if len(f) >= 3]
+        if not furos:
+            return False
+        _pilar, poli = self._g11_pilar[no_face]
+        q, d = self.nos[no_face]["xyz"][:2], ((1.0, 0.0) if direcao == "x" else (0.0, 1.0))
+        for t0, t1 in _dentro(q, d, poli, borda=True):
+            if abs(t0) <= 1e-3 or abs(t1) <= 1e-3:
+                saida = t1 if abs(t0) <= 1e-3 else t0
+                fora = saida + math.copysign(0.01, saida)
+                return any(pg.ponto_no_poligono((q[0] + fora * d[0], q[1] + fora * d[1]), f) != pg.FORA for f in furos)
+        return False
 
     def _planta_com_nervurada(self) -> bool:
         """D-2322: a planta tem laje nervurada (o TQS V26 não põe a ponta do G13 na maciça no G11 dessa planta)."""
@@ -4449,6 +4766,9 @@ class _Gerador:
             if _distancia_poligono(q, poli) <= 1e-6:
                 _vigas, indep, _molas = self.modo_apoio(pilar)
                 na_malha = False
+                # D-3016: a linha junto do eixo da viga que acaba no pilar também atravessa (y = 23,732 no P1 e no P2 da OBRA-7)
+                vigas_que_acabam = {None} if self._viga_passa_pelo_pilar(poli) else \
+                    {None} | {x[4] for x in getattr(self, "_vigas_pela_face", {}).get(pilar.id, ())}
                 if indep and self._regra_do_centroide(laje, poli) and self.no_centroide_sem_viga(pilar, poli):
                     indep = False
                 if indep and d is not None and (self._regra_do_centroide(laje, poli) or
@@ -4457,7 +4777,7 @@ class _Gerador:
                     indep = False
                     na_malha = self._malha_no_pilar()
                 elif indep and d is not None and self._malha_no_pilar() and \
-                        self.g7_junto_da_linha(pilar, q, d, self.espessura_da_laje(laje)) is None and \
+                        self.g7_junto_da_linha(pilar, q, d, self.espessura_da_laje(laje)) in vigas_que_acabam and \
                         self.linha_atravessa_pilar(pilar, poli, q, d, sem_trelicada=True):
                     indep = False             # D-2125: também na nervurada, como o .GRE do TQS V26 da OBRA-8
                     na_malha = True
@@ -4592,7 +4912,12 @@ class _Gerador:
         como a D-1070, na laje maciça (e na nervurada com o pilar no capitel, D-1072): no Mod-Padrão do TQS V22 a
         nervurada de 0,25 que atravessa um pilar de 0,40 tem uma mola G11 em cada face (D-186).
         A linha que a faixa de uma viga corta dentro do pilar não o atravessa (P29, y = 11,55: G11 no nó 1668 do TQS).
-        Saída: 5 cm além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas.
+        D-3016 (FOR0014M.GRE da OBRA-7, TQS V26: 21 linhas no P1, P2, P17 e P18): a viga que ACABA dentro do pilar não corta a
+        linha, e basta a laje passar da face oposta (9 mm no P1, y = 22,822). Ela é flexível do apoio à face e ganha nó em cada
+        linha que a cruza (V601 no P1: apoio em x = 25,835 e nó em 25,885, na faixa maciça).
+        Só onde nenhuma outra viga PASSA pelo pilar: na TRANS-5 (FOR0005M.GRE, P12, P13 e P14) a V6, a V7 e a V8 acabam no pilar em cima da
+        V2, que segue, e a linha y = 11,90 para nas duas faces, com o G11.
+        Saída: além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas que não acabam no pilar.
         Só no pilar com viga desta planta (os dois casos medidos): o pilar sem viga segue a D-1070 no meio da laje e o
         G11 na borda (pilar de borda de laje lisa atravessado pela linha paralela à borda: não medido)."""
         if self.p("grelha_linha_atravessa_pilar_no_centroide") < 0.5:
@@ -4614,13 +4939,18 @@ class _Gerador:
             return True
         t_a, t_b = sorted((0.0, corda))
         na_viga = self._linha_na_viga(q, u)
-        for _v, _r, _e, fx in self.faixas:          # viga dentro do pilar cortando a linha (P29 × y = 11,55): G11
+        passa = self._viga_passa_pelo_pilar(poli)
+        saida = 0.05 if passa else SAIDA_DO_PILAR
+        acaba = lambda eixo: not passa and any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1]))    # noqa: E731
+        for _v, _r, eixo_v, fx in self.faixas:      # viga dentro do pilar cortando a linha (P29 × y = 11,55): G11
+            if acaba(eixo_v):                       # D-3016: a que acaba no pilar não corta
+                continue
             for f in fx:
                 if id(f) in na_viga:                # D-2122: a viga ao longo da qual a linha corre (D-2121) não corta
                     continue
                 if any(min(t1, t_b) - max(t0, t_a) > pg.TOL for t0, t1 in _dentro(q, u, f, borda=False)):
                     return False
-        fora = (q[0] + (corda + lado * 0.05) * u[0], q[1] + (corda + lado * 0.05) * u[1])
+        fora = (q[0] + (corda + lado * saida) * u[0], q[1] + (corda + lado * saida) * u[1])
         if pg.ponto_no_poligono(fora, poli) != pg.FORA:
             return False
         # D-2122: a linha da nervurada que corre dentro da viga (D-2121) atravessa o pilar como a da maciça
@@ -4638,8 +4968,32 @@ class _Gerador:
         if na_viga:
             return True
         folga = self.p("grelha_folga_laje_viga")
-        return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL
+
+        def no_pilar(a, b):                         # D-3016: o ponto do eixo mais perto da saída, na viga que acaba no pilar, está dentro dele
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            t = min(1.0, max(0.0, ((fora[0] - a[0]) * (b[0] - a[0]) + (fora[1] - a[1]) * (b[1] - a[1])) / L2))
+            return pg.ponto_no_poligono((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), poli) != pg.FORA
+        return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL and not (acaba(eixo) and no_pilar(a, b))
                        for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
+
+    def _viga_passa_pelo_pilar(self, poli) -> bool:
+        """D-3016: alguma viga da planta entra e sai do pilar `poli` (as duas pontas do eixo fora dele), ou acaba nele uma rampa com nós
+        separados dos da viga plana (D-2998: os dois apoios ficam no mesmo ponto da planta, e a linha não liga um ao outro), ou, no
+        Modelo IV, só há laje maciça em volta (V904 no P705 da OBRA-8, FOR0011M.GRE do TQS V26: as linhas y = 49,35 a 50,75 param nas faces,
+        sem nó na viga; na nervurada da mesma obra e na maciça do Modelo VI, TELHADO da OBRA-7, elas atravessam)."""
+        if self.ed.modelo_estrutural != "VI" and self._so_macica_em_volta(poli):
+            return True
+        for v, _r, eixo in self.vigas:
+            if any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1])):
+                if v.id in self._rampas_separadas:
+                    return True
+                continue
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                if L > pg.TOL and any(t1 - t0 > pg.TOL for t0, t1 in _dentro(a, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), poli, borda=True,
+                                                                             lim=(0.0, L))):
+                    return True
+        return False
 
     def _viga_logo_alem_do_pilar(self, q, u, corda, lado) -> bool:
         """D-1975 (hipótese medida num par, OBRA-9, Superior, P26 circular de 40 cm; FOR0004MSE.GRE do TQS V22): a linha
@@ -5357,6 +5711,11 @@ class _Gerador:
             for k, lado in ((sai_de, "inicio"), (chega_a, "fim")):
                 if k is not None:
                     cadeia = self.barra_rigida_da_peca(v, eixo, cadeia, pontos[k], bracos[(k, lado)])
+            # PRE.6j (D-2975): a viga solidarizada segue até o nó do pilar; no peso próprio, essa ponta fica solta dele
+            if sai_de is not None and bracos[(sai_de, "inicio")][lig.ATE_O_PILAR]:
+                cadeia = [[*pontos[sai_de][:2], False], *cadeia]
+            if chega_a is not None and bracos[(chega_a, "fim")][lig.ATE_O_PILAR]:
+                cadeia = [*cadeia, [*pontos[chega_a][:2], False]]
             if None not in (sai_de, chega_a) and bracos[(chega_a, "fim")][lig.APOIO] <= bracos[(sai_de, "inicio")][lig.APOIO]:
                 self.erro("K3-APOIO-DA-PECA", f"{v.nome}: os pontos de apoio da peça se cruzam; confira os consolos e as abas (PRE.6b)", v.id)
             cadeias.append(cadeia)
@@ -5389,6 +5748,10 @@ class _Gerador:
         intervalos = self._barras_da_viga(v, k0)
         for a in ligacoes if intervalos else ():
             braco = self._bracos_da_peca[v.id].get((a["s"], a["lado"]))
+            solidaria = braco is not None and a[lig.ATE_O_PILAR]                        # PRE.6j: a ligação fica no eixo do pilar
+            if solidaria:
+                self.barras[braco] = adp.barra_do_consolo(self.barras[braco], a, (articulacao.GL_DA_RESTRICAO["flexao"],))
+                braco = None
             k = braco if braco is not None else lig.barra_da_ponta(intervalos, a)
             if k is None:
                 self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
@@ -5401,6 +5764,8 @@ class _Gerador:
                 campos[f"liberacoes_{p}"] = tuple(x or gl == 4 for gl, x in enumerate(getattr(b, f"liberacoes_{p}")))
             elif f < 1.0:
                 campos[f"momento_imposto_{p}"] = (ct.arred(f),)
+            if solidaria and a.get(lig.ROTULA_NO_PESO):
+                campos[f"liberacoes_caso_{p}"] = articulacao.SOLTA
             self.barras[k] = replace(b, **campos)
         return True
 
@@ -5829,6 +6194,125 @@ class _Gerador:
                                                      (), "", origem))
 
     # --- trecho de laje solto ---------------------------------------------------------------------------------------
+    def soltar_cruzamentos_junto_das_vigas(self) -> None:
+        """D-3126 («Dist min para intersec prox a ponta de barra» do CRITGRE.DAT, 5 cm; .GRE do TQS V26 das OBRA-7 e OBRA-8): a linha da
+        laje que TERMINA numa viga passa sem nó pelas linhas a até `grelha_distancia_contorno` da ponta dela, o eixo da viga (243 cruzamentos
+        de 0,2 a 4,8 cm, 4 com nó; de 5,1 cm em diante todos têm). A que segue do outro lado da viga não acaba ali e guarda o nó (327 de 329 a
+        2,9 e 3,0 cm). Com o nó, a linha de um pilar a 2 cm do eixo trocava com a viga até 190 kN em 30 cm. A linha que termina ganha nó
+        próprio no cruzamento: as duas ficam uma sobre a outra, sem se ligar."""
+        if self.p("grelha_cruzamento_junto_viga_sem_no") < 0.5 or self.dmin <= 0.0:
+            return
+        lajes, vigas, presos = defaultdict(list), defaultdict(list), {v.no for v in self.vinculos.values()}
+        for i, b in enumerate(self.barras):
+            if b.tipo == "elo_rigido":
+                presos |= {b.no_i, b.no_j}
+                continue
+            onde = lajes if b.tipo == "grelha_laje" else vigas if b.tipo == "grelha_viga" else None
+            if onde is not None:
+                onde[b.no_i].append((i, b.no_j))
+                onde[b.no_j].append((i, b.no_i))
+
+        def direcao(a, b):
+            p, q = self.nos[a]["xyz"], self.nos[b]["xyz"]
+            c = math.dist(p[:2], q[:2])
+            return ((q[0] - p[0]) / c, (q[1] - p[1]) / c) if c > 1e-9 else (0.0, 0.0)
+
+        def seguem(no, u):
+            return [(i, outro) for i, outro in lajes[no] if (w := direcao(no, outro))[0] * u[0] + w[1] * u[1] > 1.0 - 1e-6]
+
+        for ponta in sorted(set(vigas) & set(lajes)):
+            for _i, vizinho in sorted(lajes[ponta]):
+                u = direcao(ponta, vizinho)
+                if u == (0.0, 0.0) or seguem(ponta, (-u[0], -u[1])) or any(
+                        abs((w := direcao(ponta, o))[0] * u[1] - w[1] * u[0]) < 1e-3 for _k, o in vigas[ponta]):
+                    continue                                   # segue do outro lado, ou corre ao longo da viga
+                no, chegou = vizinho, ponta
+                while math.dist(self.nos[ponta]["xyz"][:2], self.nos[no]["xyz"][:2]) <= self.dmin + pg.TOL:
+                    adiante = seguem(no, u)
+                    if not adiante or no in presos or no in vigas:
+                        break
+                    da_linha = adiante + [(i, o) for i, o in lajes[no] if o == chegou]
+                    outras = [x for x in lajes[no] if x not in da_linha]
+                    proximo = adiante[0][1]
+                    if any(seguem(no, tuple(-c for c in direcao(no, o))) for _k, o in outras):       # uma linha atravessa ali
+                        d = self.nos[no]
+                        novo = self.no(*d["xyz"][:2], d["origem"][0], f"ponta_na_viga|{ponta}")
+                        self.nos[novo]["origem"] = list(d["origem"])
+                        for i, o in da_linha:
+                            b = self.barras[i]
+                            self.barras[i] = replace(b, no_i=novo if b.no_i == no else b.no_i, no_j=novo if b.no_j == no else b.no_j)
+                            lajes[o] = [(k, novo if k == i else q) for k, q in lajes[o]]
+                        lajes[novo], lajes[no] = da_linha, outras
+                        no = novo
+                    chegou, no = no, proximo
+
+    def ligar_macicas_as_nervuradas(self) -> None:
+        """D-3128 (FOR0004M.GRE do Lazer e FOR0009M.GRE do Rooftop da OBRA-8, TQS V26): na borda comum da laje maciça com a nervurada, sem viga
+        entre elas, as linhas das duas malhas não coincidem. O TQS corre uma barra pela borda, de ponta em ponta das linhas, com a altura da
+        maciça e 1/20 da malha dela de largura (35 → 1,75 cm). Sem ela as nervuras terminavam soltas na borda e as duas lajes trabalhavam
+        como se houvesse uma junta ali (10,6 mm no peso próprio do Rooftop, contra 3,3 mm no TQS)."""
+        lidas = [(x, r) for x in sorted(self.pav.lajes, key=ordem_estavel) for r in (pt.ler(x, self.pav.id, self.k),) if len(r.contorno) >= 3]
+        macicas, nervuradas = ([q for q in lidas if q[0].tipo == t] for t in ("Maciça", "Nervurada"))
+        if not macicas or not nervuradas:
+            return
+        das_lajes: dict[str, list] = defaultdict(list)
+        for b in self.barras:
+            if b.tipo == "grelha_laje" and b.origem:
+                das_lajes[b.origem[0].elemento_id].append(b)
+        feitas = {frozenset((b.no_i, b.no_j)) for bs in das_lajes.values() for b in bs}
+        largura = self.p("grelha_espacamento_macica") / DIVISOR_BARRA_DE_BORDA
+        for mac, rm in macicas:
+            modelo = next(iter(das_lajes.get(mac.id, ())), None)
+            if modelo is None:
+                continue
+            contorno = [tuple(map(float, q[:2])) for q in rm.contorno]
+            for nerv, rn in nervuradas:
+                outro = [tuple(map(float, q[:2])) for q in rn.contorno]
+                nos = {n for b in (*das_lajes[mac.id], *das_lajes.get(nerv.id, ())) for n in (b.no_i, b.no_j)}
+                for a, c in zip(contorno, contorno[1:] + contorno[:1]):
+                    comp = math.dist(a, c)
+                    if comp <= pg.TOL:
+                        continue
+                    na_borda = []
+                    for n in nos:
+                        q = self.nos[n]["xyz"][:2]
+                        if pg.distancia_ponto_segmento(q, a, c) <= TOL_BORDA_COMUM and _distancia_poligono(q, outro) <= TOL_BORDA_COMUM:
+                            na_borda.append((((q[0] - a[0]) * (c[0] - a[0]) + (q[1] - a[1]) * (c[1] - a[1])) / comp ** 2, n))
+                    cadeia = _cadeia_sem_coincidentes(sorted(na_borda), lambda i: self.nos[i]["xyz"][:2],
+                                                      {v.no for v in self.vinculos.values()}, set(), 1e-3)
+                    for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
+                        p, q = self.nos[i]["xyz"], self.nos[j]["xyz"]
+                        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                        if frozenset((i, j)) in feitas or _distancia_poligono(m, outro) > TOL_BORDA_COMUM or \
+                                any(pg.ponto_no_poligono(m, f) != pg.FORA for *_r, fs in self.faixas for f in fs):
+                            continue
+                        feitas.add(frozenset((i, j)))
+                        o = modelo.origem[0]
+                        origem = [replace(o, intervalo=None, motivo="borda_macica_nervurada")]
+                        self.barra("grelha_laje", i, j, self.secao(largura, float(rm.espessura)), modelo.material_id, origem,
+                                   modelo.modificadores[0][1][3] if modelo.modificadores else 1.0, largura=largura)
+
+    def articular_bordas_das_lajes(self) -> None:
+        """D-3170 (FOR0009M.GRE do Rooftop da OBRA-8 e as outras plantas dela, TQS V26): a barra da laje com apoio articulado imposto num lado
+        («APO») tem o momento liberado na ponta que está nesse lado; a laje do outro lado da viga não muda. Fica como está a ponta que só
+        chega a barras de laje (sem viga, elo ou apoio no nó), que perderia o equilíbrio."""
+        lados = {x.id: r.bordas_articuladas for x in self.pav.lajes for r in (pt.ler(x, self.pav.id, self.k),) if r.bordas_articuladas}
+        if not lados:
+            return
+        firmes = {v.no for v in self.vinculos.values()} | {n for b in self.barras if b.tipo != "grelha_laje" for n in (b.no_i, b.no_j)}
+        for k, b in enumerate(self.barras):
+            if b.tipo != "grelha_laje" or not b.origem or b.origem[0].elemento_id not in lados or b.origem[0].motivo == "borda_macica_nervurada":
+                continue
+            xy = [self.nos[n]["xyz"][:2] for n in (b.no_i, b.no_j)]
+            for a, c in lados[b.origem[0].elemento_id]:
+                di, dj = (pg.distancia_ponto_segmento(q, a, c) for q in xy)
+                if min(di, dj) > TOL_BORDA_ARTICULADA or abs(di - dj) <= 1e-3:       # fora da borda, ou correndo sobre ela
+                    continue
+                p, no = ("i", b.no_i) if di < dj else ("j", b.no_j)
+                if no in firmes:
+                    livres = tuple(x or gl == 4 for gl, x in enumerate(getattr(self.barras[k], f"liberacoes_{p}")))
+                    self.barras[k] = replace(self.barras[k], **{f"liberacoes_{p}": livres})
+
     def ligar_pelas_bordas(self) -> None:
         """T.10 (achado da VI.10 na OBRA-1, 02-SUPERIOR, L102: a sacada tem uma cunha entre duas bordas livres, de 0 a
         21 cm, ligada ao resto da laje só pelos cantos). As barras de laje que ficam sem caminho até um apoio se ligam
@@ -5844,7 +6328,10 @@ class _Gerador:
                      and b.origem[0].elemento_id == laje.id]
             if not todas:
                 continue
-            soltas = self._barras_soltas(todas)
+            # D-3013: o resto reto entre um furo e o contorno (`_trecho_reto_entre_furos`) sai logo adiante; ligá-lo punha barras em toda a volta
+            isolado = lambda b: self._trecho_reto_entre_furos([b]) and all(       # noqa: E731
+                x is b or not {x.no_i, x.no_j} & {b.no_i, b.no_j} for x in self.barras)
+            soltas = [b for b in self._barras_soltas(todas) if not isolado(b)]
             if not soltas:
                 continue
             r = pt.ler(laje, self.pav.id, self.k)
@@ -5855,7 +6342,7 @@ class _Gerador:
             ativos = {n for b in soltas for n in (b.no_i, b.no_j)}
             feitas, novas = set(), 0
             mudou = True
-            while mudou and self._barras_soltas(todas):
+            while mudou and any(not isolado(b) for b in self._barras_soltas(todas)):
                 mudou = False
                 for k in range(len(contorno)):
                     if k in feitas:
@@ -6037,6 +6524,23 @@ class _Gerador:
                 if not na_linha:
                     self.aviso("K3-RAMPA-SEM-APOIO", f"{laje.nome}: ponta da rampa em ({px:.2f}; {py:.2f}) sem nó da grelha; "
                                "fica sem o apoio", laje.id)
+
+    def apoiar_vigas_inclinadas(self) -> None:
+        """D-3127 (FOR0004M.GRE do Lazer e FOR0005M.GRE do Tipo 1 da OBRA-8, TQS V26): a viga inclinada que desce até o patamar apoia nas
+        vigas dele, que o TQS tem na mesma grelha. Aqui o patamar é outra grelha (K.9a2) e a rampa ficava em balanço, pendurada no topo
+        (−70 mm no peso próprio, contra −3 mm no TQS); a ponta ganha apoio em Z, com giro livre. No pórtico as duas já se encontram no
+        mesmo nó. No Modelo VI a grelha entra inteira no pórtico e o apoio seria um chão que não existe: fica sem ele."""
+        if self.nivel or self.ed.modelo_estrutural == "VI":
+            return
+        pontas = rampas.pontas_das_vigas_no_patamar(self.ed, self.pav.id, self.k)
+        for viga, r, _eixo in self.vigas:
+            nos = {n for b in self.barras if pontas.get(viga.id) and b.tipo == "grelha_viga" and b.origem
+                   and b.origem[0].elemento_id == viga.id for n in (b.no_i, b.no_j)}
+            for ponto in pontas.get(viga.id, ()) if nos else ():
+                no = min(sorted(nos), key=lambda n: math.dist(self.nos[n]["xyz"][:2], ponto))
+                if math.dist(self.nos[no]["xyz"][:2], ponto) <= float(r.b) and ct.id_curto("V", no) not in self.vinculos:
+                    self.vinculo(no, ct.OrigemAnalitica(viga.id, viga.revisao, "apoio", None, self.k, 1,
+                                                        rampas.MOTIVO_APOIO_VIGA_INCLINADA), None)
 
     def molas_base_elastica(self) -> None:
         """BE.1 (D-2090, medido no FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, TQS V26): laje sobre base elástica («BEL k,
@@ -6263,9 +6767,13 @@ class _Gerador:
         self.barras_das_vigas()
         self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
+        self.soltar_cruzamentos_junto_das_vigas()
         self.molas_base_elastica()
         self.apoiar_rampas()
+        self.apoiar_vigas_inclinadas()
+        self.ligar_macicas_as_nervuradas()
         self.ligar_pelas_bordas()
+        self.articular_bordas_das_lajes()
         self.tirar_lascas_soltas()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
@@ -6290,6 +6798,7 @@ class _Gerador:
         if rigid is not None:
             materiais.append(rigid)
         pecas = {f"C{f:g}": f for _v, r, _e in self.vigas if (f := fck_final_da_peca(self.ed, r, "Viga")) is not None}
+        pecas |= {f"C{f:g}": f for f in self._fck_da_laje.values()}
         materiais += [ct.MaterialAnalitico(m, f) for m, f in sorted(pecas.items()) if m != self.material]
         if any(r.perfil for _v, r, _e in self.vigas) or any(self.perfil_do_pilar(p) for p, _poli, _c in self.pilares):
             materiais.append(aco.material())
@@ -6675,6 +7184,44 @@ def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
     # com o eixo fora do círculo não apoia nele (D-1433, GREFOR.LST do Subsolo)
     alcance = max(math.dist(v, c) for v in poli)
     return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
+
+
+def _estacao_do_apoio_declarado(eixo, acum, b, poli, c) -> float | None:
+    """D-2660: abscissa da projeção do centro do pilar declarado como apoio no trecho mais perto do eixo da viga (a
+    mesma conta do pórtico, D-1857). OBRA-7 (TQS V26, FOR0004M.GRE do 04-TÉRREO): a V238 e a V239 (20/70) contornam o P6 e
+    o P1 com 3 cm de folga, o LDF traz «135P6» e «128P1» no EIXO e a grelha do TQS tem as molas do pilar nos nós 2444 e
+    2215, na projeção do centro; aqui as duas passavam soltas e a borda das lajes protendidas descia 5 cm.
+    None se a largura da viga entra na seção do pilar: aí valem as outras regras (a V525 (65/65) do 07-TIPO-01 cobre o P1 e o
+    TQS não dá apoio próprio a ela, só à laje sobre o pilar)."""
+    if min(pg.distancia_ponto_segmento(q, p0, p1) for q in poli for p0, p1 in zip(eixo, eixo[1:])) <= b / 2 + 1e-3:
+        return None
+    melhor = None
+    for i, (a, q) in enumerate(zip(eixo, eixo[1:])):
+        L = math.dist(a, q)
+        if L <= pg.TOL:
+            continue
+        d = pg.distancia_ponto_segmento(c, a, q)
+        if melhor is None or d < melhor[0] - 1e-9:
+            t = ((c[0] - a[0]) * (q[0] - a[0]) + (c[1] - a[1]) * (q[1] - a[1])) / (L * L)
+            melhor = (d, acum[i] + min(max(t, 0.0), 1.0) * L)
+    return melhor[1] if melhor else None
+
+
+def _celula_rente_ao_contorno(celula, k: int, contorno) -> bool:
+    """D-3015: a célula sem fôrma com o centro a menos de `CELULA_RENTE` do lado paralelo do contorno (o eixo da viga de borda) não dá linha ao
+    longo dele. TQS V26: a 5,4 cm não há linha (FOR0014M e FOR0017M.GRE da OBRA-7, à direita do P7); a 6,4 e a 8,4 cm há (OBRA-4, y = 47,654 e
+    x = 25,136, D-2121)."""
+    return any(abs(a[k] - b[k]) <= 1e-3 and abs(celula[k] - a[k]) < CELULA_RENTE and min(a[1 - k], b[1 - k]) < celula[1 - k] < max(a[1 - k], b[1 - k])
+               for a, b in zip(contorno, contorno[1:] + contorno[:1]))
+
+
+def _tiras_entre(a: float, b: float, bordas, minimo: float = 0.01) -> list[tuple[float, float]]:
+    """D-3013: a faixa de a até b dividida nas `bordas` dos furos; o pedaço de até 1 cm entra no vizinho."""
+    cortes = [a]
+    for v in sorted(set(bordas)):
+        if v - cortes[-1] > minimo and b - v > minimo:
+            cortes.append(v)
+    return list(zip(cortes, cortes[1:] + [b]))
 
 
 class _IndiceBases:

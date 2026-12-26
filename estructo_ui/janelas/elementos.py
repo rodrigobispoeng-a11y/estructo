@@ -1748,6 +1748,7 @@ class AtributosSapata:
             novos = sp.campos_redimensionados(self.edificio, self.pavimento.id, self.obj, valores | geometria)
             if "b" not in geometria and "l" not in geometria:
                 novos.pop("contorno")                   # só altura ou folga: a base fica como está (mesmo descentrada)
+                novos.pop("lado_divisa", None)
             campos |= novos
         return campos
 

@@ -1445,7 +1445,9 @@ class ProcessamentoMixin:
             return False
         if self.barra_opcoes.ativo:
             self.barra_opcoes.cancelar()
-        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self)
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        metalico = any(p.nasce_pavimento_id == pav_id and cj.perfis_do_pilar(e, p, pav_id) for p in cj.pilares_da_fundacao(e))
+        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self, metalico=metalico)
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:
@@ -1735,7 +1737,9 @@ class ProcessamentoMixin:
             return False
         nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
-                                tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome)
+                                tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome,
+                                metalico=sp.sob_pilar_metalico(e, pav.id, sapata),
+                                da_placa=lambda lado: sp.afastamento_da_divisa(e, pav.id, sapata, "Divisa", lado, None))
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:

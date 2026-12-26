@@ -1302,6 +1302,9 @@ class Sapata:
     # tinha quando foi movida para longe do pilar e se soltou dele; a chanfrada sem pilar continua com essa forma.
     # None = a plataforma vem dos pilares (padrão)
     plataforma_solta: tuple[float, float, float, float] | None = None
+    # MET.20s (D-3557): lado da divisa no sistema local (`sapatas.LADOS_DIVISA`) da sapata de divisa afastada da face do pilar metálico,
+    # para a placa de base caber; o afastamento é o do contorno. "" = a divisa na face do pilar (sempre, sob pilar de concreto)
+    lado_divisa: str = ""
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)

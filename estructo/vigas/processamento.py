@@ -591,7 +591,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     try:
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras, soltas=regra_das_vigas_soltas(projeto, edificio))
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
-        _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
+        _mesas(proc, projeto, edificio, v, vp, ocorrencia)                      # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
         vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
@@ -683,20 +683,29 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool =
             continue
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
-                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
-                      float(dims.get("hf_dir", 0.0))))
+                      float(dims.get("hf_esq_flexao", dims.get("hf_esq", 0.0))), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
+                      float(dims.get("hf_dir_flexao", dims.get("hf_dir", 0.0)))))
     saida.sort()
     if not any(m[2] > 0 or m[4] > 0 for m in saida):
         return ()
     return tuple(saida)
 
 
-def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
-    """VT.1 (D-1630): a mesa colaborante da grelha vai na entrada da viga (`VigaEntrada.mesas`) para a flexão em T."""
+def _mesas(proc, projeto, edificio, v, vp: VigaProcessada, ocorrencia: int = 1) -> None:
+    """VT.1 (D-1630): a mesa colaborante da grelha vai na entrada da viga (`VigaEntrada.mesas`) para a flexão em T. A viga do nível
+    auxiliar não está na grelha do piso: a mesa dela (o patamar da escada) sai da grelha do nível dela (D-3876)."""
     if not secao_t_ligada(projeto, edificio, v):
         return
-    mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
-    mesas_inf = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao, inferior=True)
+    snapshot, nivel = proc.snapshot, getattr(v, "nivel_auxiliar", 0)
+    if snapshot is not None and nivel:
+        from estructo.analitico import grelha
+        try:
+            snapshot = grelha.carregada(projeto, edificio, proc.pavimento_id, ocorrencia, nivel)
+        except (ValueError, KeyError) as erro:      # a grelha do nível que não sai não derruba o dimensionamento da viga
+            vp.avisos.append(f"viga do nível auxiliar dimensionada sem a mesa da laje ({erro})")
+            return
+    mesas = mesas_da_viga(snapshot, v.id, vp.entrada.inclinacao)
+    mesas_inf = mesas_da_viga(snapshot, v.id, vp.entrada.inclinacao, inferior=True)
     if mesas or mesas_inf:
         from estructo import criterios as cr
         curta = cr.valor_efetivo("portico_mesa_ponta_curta", getattr(projeto, "criterios", ()) or (), edificio.norma,

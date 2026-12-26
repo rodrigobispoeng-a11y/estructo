@@ -487,6 +487,7 @@ def _ligar(cena: Cena) -> None:
         b.pecas = vistos
 
 
+FORA_DO_EIXO = 1000.0                     # mm: mais que a meia altura de qualquer perfil com a chapa de topo
 NO_PILAR, NA_VIGA, NO_POSTE, EMENDA = "pilar", "viga", "poste", "emenda"
 
 
@@ -562,7 +563,14 @@ def nos(cena: Cena) -> list[No]:
     return saida
 
 
+def _no_braco(p: Peca, ponto) -> bool:
+    """Longe do eixo do pilar: é a ponta de uma viga soldada nele, num conjunto."""
+    return p.elemento == pd.PILAR and float(np.linalg.norm(p.local(ponto)[1:])) > FORA_DO_EIXO
+
+
 def _da_ponta(p: Peca, ponto) -> float:
+    if _no_braco(p, ponto):
+        return 0.0
     s = p.local(ponto)[0]
     return float(min(abs(s - p.s0), abs(s - p.s1)))
 

@@ -116,6 +116,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
+    biseis = lm.biseis(g)
     encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
     das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
     das_pecas = [np.unique(quads[peca == i]) for i in range(len(g.pecas))]
@@ -125,7 +126,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         no, inv = np.unique(q, return_inverse=True)
         inv = inv.reshape(q.shape)
         n = len(no)
-        h = np.tile(p.normal * p.t / 2, (n, 1))
+        h = p.normal * p.t / 2 + lm.no_bisel(nos[no], biseis.get(p.nome, []))      # a ponta inclinada acaba rente à face em que se solda
         for comuns, sai in dos_tubos.get(i, ()):
             h[np.isin(no, comuns)] = sai * p.t / 2
         h = h + np.cross(d[no, 3:], h)
@@ -139,7 +140,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
                            np.concatenate([vistas, vistas + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
-        c3.arredondar(saida[-1], i, encontros, g, nos, d)
+        c3.afinar(saida[-1], i, encontros, g, nos, d, n, r)
+        c3.arredondar(saida[-1], i, encontros, g, nos, d, n)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
         cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)
@@ -159,17 +161,15 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
     if g.base is not None:
         saida += _corpos_da_base(g.base)
-    centros = {p.nome: np.mean([pol.mean(axis=0) for pol in p.poligonos], axis=0) for p in g.pecas}
     for s in g.soldas:
         de, na = g.peca(s.de), g.peca(s.na)
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
         perto = [int(np.argmin(((nos - c) ** 2).sum(axis=1))) for c in (a, b)]
-        perna, lado = s.garganta * 2 ** 0.5 / 1000, np.asarray(s.lado, float) / np.linalg.norm(s.lado)
-        # a borda da parede do tubo fica na face da chapa, com a parede dos dois lados dela; as outras vão até o plano médio
-        fora = na.normal * (1.0 if na.normal @ ((a - na.poligonos[0][0]) if abs(na.normal @ (a - na.poligonos[0][0])) > 1e-6 else centros[s.de] - a) > 0 else -1.0)
-        base = a - fora * (fora @ (a - na.poligonos[0][0]) - na.t / 2) - a                          # do pé na peça até a face da outra
-        o = lado * de.t / 2 + base
-        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
+        perna, c = s.perna / 1000, lm.canto(g, s)
+        # do meio da borda, no plano da peça, até a face da outra; e pela face até onde a da peça a encontra: a raiz do cordão
+        base = c.sai * (na.t / 2 - float(c.fora @ (a - na.poligonos[0][0]))) / float(c.sai @ c.fora)
+        o = base + c.ao_lado * de.t / 2 / np.sin(np.radians(c.diedro))
+        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + c.ao_lado * perna, o + c.sai * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida
 

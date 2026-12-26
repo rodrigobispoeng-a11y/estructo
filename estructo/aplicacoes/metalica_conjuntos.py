@@ -104,7 +104,7 @@ def da_peca(o, peca) -> Desenho:
                        g.acabado if varios else g.do_perfil, peca.elemento == pd.PILAR, escada=avulsa and varios)
     eixo = {"s": ES, "u": EU, "v": EV}
     p = pf.perfil(peca.perfil)
-    furos = [(np.array([x.s, x.u, _na_mesa(p, x)]), eixo[x.eixo], x.d, 0) for x in peca.furos] + \
+    furos = [(np.array([x.s, x.u, x.v if peca.variacao else _na_mesa(p, x)]), np.array(peca.direcao_do_furo(x)), x.d, 0) for x in peca.furos] + \
             [(np.array([x.s, x.u, x.v]), eixo[x.eixo], x.d, k) for k, q in enumerate(peca.partes, 1) for x in q.furos]
     return Desenho([mc.corpo_do_perfil(peca), *(mc.corpo_da_parte(q) for q in peca.partes)], ["", *(o.f.marca_da_chapa(q) for q in peca.partes)],
                    furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo)
@@ -504,6 +504,13 @@ def _dos_perfis(v: Vista) -> None:
         v.f.cota(tuple(q0), tuple(q1), tuple(n), 5.0 * v.f.mm, 0.0, texto=_mm(float(np.ptp(ss))))
 
 
+def _das_alturas(v: Vista, peca) -> None:
+    """AS.4b: no perfil de altura variável, a altura de cada ponta."""
+    for s, lado in ((peca.s0, -1.0), (peca.s1, 1.0)):
+        h, c = peca.em(s)
+        v.f.cota(v.p(s, c - h / 2), v.p(s, c + h / 2), (0.0, lado) if v.em_pe else (lado, 0.0), 6.0 * v.f.mm, 0.0, texto=_mm(h))
+
+
 def _marca_do_corte(v: Vista, s: float, sentido: float, nome: str, w0: float, w1: float) -> None:
     """O traço, a seta para onde se olha e a letra, dos dois lados da peça (m da folha)."""
     f, k = v.f, 1 if v.em_pe else 0
@@ -845,6 +852,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         v.desenhar()
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
+        if qual == "alma" and getattr(peca, "variacao", ()):
+            _das_alturas(v, peca)
         cotar(v, refs, dos_furos, pe0, pe1, ao_lado)
         s = -1.0 if d.vertical else 1.0
         if qual == "alma":

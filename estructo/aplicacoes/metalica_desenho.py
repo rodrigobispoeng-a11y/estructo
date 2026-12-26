@@ -418,7 +418,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         nx, ny = -(y1 - y0) / c, (x1 - x0) / c
         meia = (abs((eu[0] * d[0] + eu[1] * d[1]) * nx + eu[2] * ny) * largura + abs((ev[0] * d[0] + ev[1] * d[1]) * nx + ev[2] * ny) * altura) / 2000
         das_tags.append(({"tipo": barra.funcao, "a": [round(x0, 5), round(y0, 5)], "b": [round(x1, 5), round(y1, 5)], "meia": round(meia, 5)},
-                          mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * x.comprimento_da(barra))))
+                         mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * x.comprimento_da(barra))))
         for w in (-meia, meia) if barra.id not in x.cortadas else ():
             f.prim(N_PERFIL, "Linha", [(x0 + nx * w, y0 + ny * w), (x1 + nx * w, y1 + ny * w)])
         for q in x.cortadas.get(barra.id, ()):               # MET.28c: a que as ligações cortam, com as pontas

@@ -16,16 +16,18 @@ from estructo.modelo.elementos import _novo_id
 PREFIXO = "LG"
 MESA, BASE, EMENDA = "mesa", "base", "emenda"        # onde o grupo se liga: ponta de viga na mesa do pilar, pé de pilar, emenda de duas vigas
 ALMA, VIGA = "alma", "viga"                          # ponta de viga na alma do pilar e na de outra viga (MET.29d)
+JOELHO, CUMEEIRA = "joelho", "cumeeira"              # do pórtico de cobertura (AS.4i): viga inclinada no pilar e as duas vigas no alto
+DE_PORTICO = (JOELHO, CUMEEIRA)
 NO_APOIO = (MESA, ALMA, VIGA)                        # os de ponta de viga, com os nomes dos apoios da calculadora
 TRELICA = "trelica"                                  # as barras que se encontram no eixo de um pilar, viga ou banzo de perfil I (MET.29h)
-NOS = (*NO_APOIO, BASE, EMENDA, TRELICA)
+NOS = (*NO_APOIO, BASE, EMENDA, TRELICA, *DE_PORTICO)
 DO_PORTICO, DIGITADOS, DE_EXEMPLO = "Pórtico", "Digitados", "Exemplo"
 ORIGENS = (DO_PORTICO, DIGITADOS, DE_EXEMPLO)
 
 
 @dataclass
 class LugarDaLigacao:
-    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; o apoio e as barras do nó de treliça), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
+    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
     apoio na entrada, quando as duas têm detalhes diferentes (D-3266)."""
     pecas: list[str] = field(default_factory=list)
     macro: str = ""

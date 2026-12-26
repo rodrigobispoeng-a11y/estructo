@@ -92,7 +92,7 @@ def ligar_familia(campos: dict) -> None:
 
     def trocar(_valor=None) -> None:
         novo = barras_de_aco.parecido(perfil.valor() if isinstance(perfil.valor(), str) else "", familia.valor())
-        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.da_familia(familia.valor())], novo)
+        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.opcoes_da_familia(familia.valor(), novo)], novo)
         perfil.escolhaAlterada.emit(novo)
     familia.escolhaAlterada.connect(trocar)
 

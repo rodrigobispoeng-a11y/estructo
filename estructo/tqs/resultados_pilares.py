@@ -246,7 +246,7 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
 # tentada com o As efetivo do arranjo e o «As nec.», o aço NECESSÁRIO calculado (contínuo); a bitola pode vir em mais
 # de uma linha (alternativas de arranjo) e uma linha pode trazer observação à direita («* Bit 25.0 > 1/8 ...»).
 _ASF_PILAR = re.compile(r"^\s*Pilar:\s*(\S+)")
-_ASF_LANCE = re.compile(r"^\s+(?:\d+\s+)?(\d+)\s+(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*$")
+_ASF_LANCE = re.compile(r"^\s+(?:\d+\s+)?(\d+)\s+(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(?:\s+Se\S+:.*)?\s*$")   # VI.11g5: seção qualquer (L, U, T) traz «Seção: nome»
 _ASF_BITOLA = re.compile(r"^\s{20,}(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?:\s|$)")
 
 

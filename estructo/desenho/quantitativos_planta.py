@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 
 from estructo.desenho import planta_dxf as pd
 from estructo.geometria import poligonos as pg
-from estructo.modelo.elementos import ALVEOLAR
+from estructo.modelo.elementos import LAJES_DE_PAINEIS
 
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Muros e cortinas")
 GRUPO_DO_TIPO = {"Pilar": "Pilares", "Consolo": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
@@ -233,7 +233,7 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
         laje = lajes_do_modelo.get(p.elemento_id)
         if laje is not None and laje.tipo == "Treliçada":
             return 0.0                          # vigotas e enchimento são a fôrma (D-2370, como o TQS)
-        if laje is not None and laje.tipo == ALVEOLAR:
+        if laje is not None and laje.tipo in LAJES_DE_PAINEIS:
             return p.area_base if ":faixa:" in p.id else 0.0     # PRE.8: o painel é a fôrma da capa
         if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
             return _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))

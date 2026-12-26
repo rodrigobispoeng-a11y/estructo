@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
-from estructo.aco.conjuntos_soldados import no_corte
+from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
@@ -286,9 +286,9 @@ def _arestas(c: fb.Conjunto):
         borda = [(fora, nivel), *canto, (dentro, mesa)]
         saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
-    if any(c.pontas):
+    if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
         inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
-        saida = [(*((no_corte(c, inteira, *q), *q[1:]) for q in e[:2]), *e[2:]) for e in saida]
+        saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
 
 

@@ -14,21 +14,26 @@ from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_outras_formas as vo
 from estructo.cargas import vento_paredes as vp
+from estructo.cargas import vento_redondas as vr
 from estructo.cargas.vento_cobertura import ForaDaTabela
 
 DUAS_AGUAS, UMA_AGUA = "duas_aguas", "uma_agua"
 MULTIPLO, SERRA_60, SERRA_VERTICAL = "multiplo", "serra_60", "serra_vertical"
 ISOLADA_UMA, ISOLADA_DUAS, ISOLADA_CALHA = "isolada_uma", "isolada_duas", "isolada_calha"
 MURO, ARCO, CALHA, MARQUISE = "muro", "arco", "calha", "marquise"
+CILINDRO, CUPULA, CORPO = "cilindro", "cupula", "corpo"
 TIPOS = {DUAS_AGUAS: "Galpão de duas águas", UMA_AGUA: "Galpão de uma água", ARCO: "Galpão com telhado em arco",
          CALHA: "Duas águas com calha central", MULTIPLO: "Telhado múltiplo simétrico",
          SERRA_60: "Telhado em serra, face a 60°", SERRA_VERTICAL: "Telhado em serra, face vertical (shed)",
          ISOLADA_UMA: "Cobertura isolada de uma água", ISOLADA_DUAS: "Cobertura isolada de duas águas",
-         ISOLADA_CALHA: "Cobertura isolada com calha central", MARQUISE: "Marquise junto ao edifício", MURO: "Muro ou placa"}
+         ISOLADA_CALHA: "Cobertura isolada com calha central", MARQUISE: "Marquise junto ao edifício", MURO: "Muro ou placa",
+         CILINDRO: "Cilindro: reservatório, silo, tanque ou chaminé", CUPULA: "Cúpula sobre o terreno",
+         CORPO: "Corpo de seção constante (Tabela 14)"}
 MULTIPLOS = {MULTIPLO: vo.SIMETRICO, SERRA_60: vo.SERRA_60, SERRA_VERTICAL: vo.SERRA_VERTICAL}
 ISOLADAS = (ISOLADA_UMA, ISOLADA_DUAS, ISOLADA_CALHA, MARQUISE)
 COM_PLATIBANDA = (DUAS_AGUAS, UMA_AGUA, CALHA)
 FECHADAS = (DUAS_AGUAS, UMA_AGUA, ARCO, CALHA, *MULTIPLOS)
+REDONDAS = (CILINDRO, CUPULA)
 
 FRENTE, FUNDOS, ESQUERDA, DIREITA, TELHADO = "Frente", "Fundos", "Lateral esquerda", "Lateral direita", "Telhado"
 FACES = (FRENTE, FUNDOS, ESQUERDA, DIREITA)
@@ -43,7 +48,14 @@ CPI_OBSTRUCAO = {"a sotavento": 0.8, "a barlavento": -0.3}                 # 7.2
 S3_VEDACAO = 0.92                                                          # Tabela 4, nota
 QUATRO, OPOSTAS_LATERAIS, OPOSTAS_FRENTE, ESTANQUE, DOMINANTE, AREAS, DIGITADO = (
     "quatro", "opostas_laterais", "opostas_frente", "estanque", "dominante", "areas", "digitado")
+ABERTURAS_REDONDAS = (QUATRO, ESTANQUE, DIGITADO)                         # as que não dependem de uma face plana
 AUTOMATICA = "auto"
+TOPO_ABERTO, TOPO_CONICO, TOPO_CUPULA = "aberto", "conico", "cupula"
+COBERTURAS = {TOPO_CONICO: "Plana ou cônica", TOPO_CUPULA: "Em cúpula", TOPO_ABERTO: "Aberto no topo"}
+UM_LIVRE, DOIS_LIVRES, CONFINADO = "um", "dois", "nenhum"
+EXTREMOS = {DOIS_LIVRES: "O vento passa pelos dois extremos", UM_LIVRE: "Um extremo encostado em parede", CONFINADO: "Os dois extremos encostados"}
+PAREDE = "Parede do cilindro"
+ESBELTEZ_DE_VORTICES = 6.0                                                 # 10.2
 FATIAS = 50                                                                # alturas em que se procura a maior velocidade
 
 
@@ -67,6 +79,13 @@ class DadosVento:
     queda_para_o_edificio: bool = False
     afastamento: float = 0.0         # do muro ao solo
     placas_nas_pontas: bool = False
+    # cilindro e corpo de seção constante: `largura` é o diâmetro ou ℓ1, `altura` a do corpo, `flecha` a da cobertura e `comprimento` o do deitado
+    eixo_horizontal: bool = False
+    extremos: str = DOIS_LIVRES      # do deitado
+    cobertura: str = TOPO_CONICO     # do cilindro em pé
+    superficie: str = vr.LISA
+    secao: str = "octogono"
+    trechos: int = 1                 # de altura, cada um com o seu q
     # vento
     v0: float = 40.0
     relevo: str = PLANO
@@ -119,8 +138,22 @@ class DadosVento:
         return max(self.s3, s3_da_vida(self.vida_util, self.probabilidade)) if self.s3_por_vida else self.s3
 
     @property
+    def deitado(self) -> bool:
+        return self.tipo in (CILINDRO, CORPO) and self.eixo_horizontal
+
+    @property
+    def altura_da_cobertura(self) -> float:
+        return self.flecha if self.tipo == CILINDRO and not self.eixo_horizontal and self.cobertura != TOPO_ABERTO else 0.0
+
+    @property
     def altura_total(self) -> float:
         """Do terreno ao ponto mais alto."""
+        if self.tipo == CUPULA:
+            return self.flecha
+        if self.deitado:
+            return self.afastamento + self.largura
+        if self.tipo in (CILINDRO, CORPO):
+            return self.afastamento + self.altura + self.altura_da_cobertura
         if self.tipo == MURO:
             return self.afastamento + self.altura
         if self.tipo == ARCO:
@@ -206,6 +239,7 @@ class Forca:
     valor: float                                   # kN; kN/m se `por_metro`
     conta: str
     por_metro: bool = False
+    momento: bool = False                          # kN·m
 
 
 @dataclass(frozen=True)
@@ -263,11 +297,12 @@ def s1(d: DadosVento, z: float) -> float:
     return vo.s1_no_ponto(z, d.encosta_graus, d.desnivel, d.distancia_topo, d.relevo == MORRO)
 
 
-def velocidade(d: DadosVento, frontal: float, vedacao: bool = False) -> Velocidade:
-    """A maior velocidade entre o terreno e o topo: o S1 do talude cai com a altura, e a pior cota pode não ser a de cima."""
+def velocidade(d: DadosVento, frontal: float, vedacao: bool = False, trecho: tuple[float, float] | None = None) -> Velocidade:
+    """A maior velocidade entre o terreno e o topo, ou no trecho de altura: o S1 do talude cai com a altura, e a pior cota pode não ser a de cima."""
+    base, topo = trecho or (0.0, d.altura_total)
     classe = "A" if vedacao else classe_da_dimensao(frontal) if d.classe == AUTOMATICA else d.classe
     s3 = d.fator_s3 * (S3_VEDACAO if vedacao and d.reduz_vedacao else 1.0)
-    alturas = [d.altura_total] + ([] if d.relevo in (PLANO, VALE) else [d.altura_total * i / FATIAS for i in range(FATIAS)])
+    alturas = [topo] + ([] if d.relevo in (PLANO, VALE) else [base + (topo - base) * i / FATIAS for i in range(FATIAS)])
     z = max(alturas, key=lambda z: s1(d, z) * fv.s2(z, d.categoria, classe))
     fator, s2 = s1(d, z), fv.s2(z, d.categoria, classe)
     vk = fv.vk(d.v0, fator, s2, s3)
@@ -669,6 +704,173 @@ def _muro(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     return casos, [], []
 
 
+# --- cilindros, cúpulas e corpos de seção constante ------------------------------------------------------------------
+def razao_do_corpo(d: DadosVento) -> tuple[float, str]:
+    """h/d ou h/ℓ1 de 6.2.1 e 6.2.2, e o que a explica."""
+    comprimento, onde = (d.comprimento, "comprimento") if d.deitado else (d.altura, "altura")
+    solto = d.afastamento >= d.largura - 1e-9
+    if d.deitado and not solto:
+        raise ForaDaTabela(f"a distância livre até o terreno ({_n(d.afastamento)} m) precisa ser de ao menos {_n(d.largura)} m, a dimensão que recebe o vento")
+    if d.deitado and d.extremos == CONFINADO:
+        return math.inf, "extremos encostados: relação infinita"
+    if d.extremos == DOIS_LIVRES if d.deitado else solto:
+        return comprimento / 2 / d.largura, f"vento pelos dois extremos: metade do {onde}" if d.deitado else "vento pelos dois extremos: metade da altura"
+    return comprimento / d.largura, ""
+
+
+def _cpis_redondos(d: DadosVento) -> tuple[tuple[float, ...], str]:
+    if d.aberturas not in ABERTURAS_REDONDAS:
+        raise ValueError("escolha as aberturas por permeabilidade uniforme, estanque ou cpi digitado; as outras são de paredes planas")
+    cpis, origem = pressao_interna(d, 0, ())
+    return cpis, "permeabilidade igual em todo o contorno" if d.aberturas == QUATRO else origem
+
+
+def _da_cobertura(d: DadosVento, cpes, nome: str) -> list[Zona]:
+    """Cinco pontos ao longo do vento; entre eles, linear."""
+    onde = ("na borda de barlavento", "entre a borda e o topo, a barlavento", "no topo", "entre o topo e a borda, a sotavento", "na borda de sotavento")
+    return [Zona(f"{nome}, {o}", TELHADO, (s, s, 0.0, 0.0), vr.no_arco(cpes, s)) for o, s in zip(onde, (-1.0, -0.5, 0.0, 0.5, 1.0))]
+
+
+def _locais_redondos(d: DadosVento, casos: list[Incidencia]) -> list[Local]:
+    q = velocidade(d, 0.0, vedacao=True).q
+    saida = []
+    for parte, faces in (("Parede", (PAREDE,)), ("Cúpula" if d.tipo == CUPULA else "Cobertura", (TELHADO,))):
+        pares = [(z, c) for i in casos for z in i.zonas if z.face in faces for c in i.cpis]
+        for sentido, achar, sinal in (("maior sucção", min, -1.0), ("maior pressão", max, 1.0)) if pares else ():
+            z, c = achar(pares, key=lambda p: p[0].ce - p[1])
+            if (z.ce - c) * sinal > 0.0:
+                saida.append(Local(f"{parte}, {sentido}", z.nome.split(", ", 1)[1], z.ce, c, (z.ce - c) * q))
+    return saida
+
+
+def _arrasto_em_trechos(d: DadosVento, linhas, razao: float, frontal: float, da_cobertura=(0.0, 0.0, 0.0)) -> list[Forca]:
+    """Força por trecho de altura, total e momento no nível do terreno; no deitado, a força e a por metro. `da_cobertura`: `vr.resultantes`."""
+    base = d.afastamento
+    alto = d.largura if d.deitado else d.altura
+    n = 1 if d.deitado else d.trechos
+    saida, total, momento = [], 0.0, 0.0
+
+    def somar(nome: str, z0: float, z1: float, area: float, braco: float) -> float:
+        nonlocal total, momento
+        v = velocidade(d, frontal, trecho=(z0, z1))
+        ca, vel = vr.pior_arrasto(linhas, razao, d.largura, v.vk)
+        f = ca * fv.q(vel) * area
+        fraco = "" if vel >= v.vk - 1e-9 else f", com vento de {_n(vel, 1)} m/s, mais desfavorável que Vk (6.2.2)"
+        saida.append(Forca(nome, f, f"Ca = {_n(ca)} × q × {_n(area, 1)} m²{fraco}; Re = {_n(vr.reynolds(vel, d.largura) / 1e5, 1)}·10⁵"))
+        total, momento = total + f, momento + f * braco
+        return f
+    for k in range(n):
+        z0, z1 = base + alto * k / n, base + alto * (k + 1) / n
+        area = d.comprimento * d.largura if d.deitado else (z1 - z0) * d.largura
+        somar("Arrasto" if n == 1 else f"Arrasto, de {_n(z0)} a {_n(z1)} m", z0, z1, area, (z0 + z1) / 2)
+    f = d.altura_da_cobertura
+    if f > 0.0:
+        area = vr.frente_da_cobertura(d.largura, f, d.cobertura == TOPO_CONICO)
+        somar("Arrasto na cobertura", base + alto, base + alto + f, area, base + alto + f / 2)
+        v = velocidade(d, frontal, trecho=(base + alto, base + alto + f))
+        planta, pressoes = math.pi * d.largura ** 2 / 4, da_cobertura[1]
+        if pressoes * v.q * planta > saida[-1].valor:                  # na cobertura alta, as pressões somam mais que o Ca do cilindro
+            maior = pressoes * v.q * planta
+            total, momento = total + maior - saida[-1].valor, momento + (maior - saida[-1].valor) * (base + alto + f / 2)
+            saida[-1] = Forca("Arrasto na cobertura", maior, f"{_n(pressoes)} × q × {_n(planta, 1)} m² da planta; soma das pressões, maior que com o Ca")
+    if len(saida) > 1:
+        saida.append(Forca("Arrasto total", total, "soma dos trechos"))
+    if d.deitado:
+        saida.append(Forca("Arrasto por metro de eixo", total / d.comprimento, "", por_metro=True))
+    else:
+        succao = max(da_cobertura[2], 0.0) * velocidade(d, frontal).q * math.pi * d.largura ** 3 / 4
+        if succao > 0.0:
+            saida.append(Forca("Momento da sucção na cobertura", succao, "a sucção é maior a barlavento; em torno do centro", momento=True))
+        saida.append(Forca("Momento no nível do terreno", momento + succao, "cada força no meio da altura do seu trecho" +
+                           (", mais o da sucção na cobertura" if succao > 0.0 else ""), momento=True))
+    return saida
+
+
+def _avisos_do_corpo(d: DadosVento) -> list[str]:
+    avisos = []
+    if 0.0 < d.afastamento < d.largura - 1e-9:
+        avisos.append("Vão livre embaixo menor que a dimensão da seção: a relação altura ÷ seção fica com a altura inteira, a favor da segurança.")
+    if not d.deitado and d.afastamento > 0.0:
+        avisos.append("O vento na torre ou nos pés e a pressão no fundo do corpo elevado não estão incluídos.")
+    alto = d.comprimento if d.deitado else d.altura_total               # em pé, com a cobertura e a torre
+    maior, menor = max(alto, d.largura), min(alto, d.largura)
+    if maior / menor >= ESBELTEZ_DE_VORTICES - 1e-9:
+        avisos.append("Esbeltez de 6 ou mais: a norma pede verificar o desprendimento de vórtices (NBR 6123:2023, 10.2), que não está aqui.")
+    return avisos
+
+
+def _cilindro(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
+    razao, nota = razao_do_corpo(d)
+    avisos = _avisos_do_corpo(d)
+    aberto = not d.deitado and d.cobertura == TOPO_ABERTO
+    frontal = max(d.largura, d.comprimento if d.deitado else d.altura + d.altura_da_cobertura)
+    v = velocidade(d, frontal)
+    if aberto:
+        # com o vão livre, a norma não diz se h é a altura inteira ou a metade: valem os dois
+        cpis = tuple(sorted({vr.cpi_do_topo_aberto(r) for r in (razao, d.altura / d.largura)}))
+        origem = "cilindro de topo aberto, sem aberturas na parede (6.3.2.3)"
+        if razao <= 8.0:
+            avisos.append("A Tabela 14 vale para topo aberto só com altura acima de 8 diâmetros; o arrasto usa o Ca do corpo fechado.")
+    else:
+        cpis, origem = _cpis_redondos(d)
+    zonas: list[Zona] = []
+    if vr.reynolds(v.vk, d.largura) > vr.RE_DAS_PRESSOES:
+        for b, cpe in vr.cpe_do_cilindro(razao, d.superficie == vr.LISA).items():
+            zonas.append(Zona(f"Parede, β = {b}°", PAREDE, (b, b, 0.0, 0.0), cpe))
+        if razao > 10.0 + 1e-9:
+            avisos.append("A Tabela 13 vai até a relação 10 entre comprimento e diâmetro; acima disso, a parede usa os valores de 10.")
+    else:
+        avisos.append("Reynolds até 420 000: a Tabela 13 não vale, e saem só as forças, sem as pressões na parede.")
+    cobertura = (0.0, 0.0, 0.0)
+    if not d.deitado and not aberto:
+        f_d, conica = d.flecha / d.largura, d.cobertura == TOPO_CONICO
+        h_d = (d.afastamento + d.altura) / d.largura                   # na Figura 10, h vai do terreno à borda
+        cpes = vr.cupula_no_cilindro(f_d, h_d)
+        zonas += _da_cobertura(d, cpes, "Cobertura")
+        if conica:
+            avisos.append("A norma não tem cobertura plana ou cônica sobre cilindro; vale a cúpula de mesma flecha da Tabela 22 (D-4090).")
+        if f_d < min(vr.TABELA_22) - 1e-9 and not conica:
+            avisos.append("Flecha menor que 1/20 do diâmetro: usa a linha de 1/20 da Tabela 22.")
+        if not 0.25 - 1e-9 <= h_d <= 1.0 + 1e-9:
+            avisos.append("A Tabela 22 vai de 1/4 a 1 na altura da borda ÷ diâmetro; fora disso, a cobertura usa o valor mais próximo.")
+        cobertura = vr.resultantes(cpes, d.largura, d.flecha, conica)
+    forcas = _arrasto_em_trechos(d, vr.CILINDRO[d.superficie], razao, frontal, cobertura)
+    if not d.deitado and not aberto:
+        forcas.append(_para_cima(d, cobertura[0], cpis, v, "soma das pressões da cobertura"))
+    casos = [Incidencia("Vento perpendicular ao eixo" if d.deitado else "Vento em qualquer direção", 0, v, tuple(zonas), cpis,
+                        origem + (f"; {nota}" if nota else ""), tuple(forcas))]
+    return casos, _locais_redondos(d, casos), avisos
+
+
+def _para_cima(d: DadosVento, externa: float, cpis, v: Velocidade, conta: str) -> Forca:
+    area = math.pi * d.largura ** 2 / 4
+    return Forca("Arrancamento da cobertura", (externa + max(cpis)) * v.q * area,
+                 f"({_c(externa)} externa, {_c(max(cpis))} do cpi) × q × {_n(area, 1)} m²; positiva para cima; {conta}")
+
+
+def _cupula(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
+    cpes, cs = vr.cupula_no_terreno(d.flecha / d.largura)
+    cpis, origem = _cpis_redondos(d)
+    v = velocidade(d, max(d.largura, d.flecha))
+    _cima, vento, _momento = vr.resultantes(cpes, d.largura, d.flecha)
+    area = math.pi * d.largura ** 2 / 4
+    forcas = (_para_cima(d, cs, cpis, v, "Cs da Tabela 21"),
+              Forca("Força horizontal", vento * v.q * area, f"{_n(vento)} × q × {_n(area, 1)} m²; soma das pressões, que a norma não dá pronta (D-4090)"))
+    casos = [Incidencia("Vento em qualquer direção", 0, v, tuple(_da_cobertura(d, cpes, "Cúpula")), cpis, origem, forcas)]
+    return casos, _locais_redondos(d, casos), ["A norma pede estudo especial para cúpulas de grandes dimensões (6.2.4)."]
+
+
+def _corpo(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
+    razao, nota = razao_do_corpo(d)
+    comprimento = d.comprimento if d.deitado else d.altura
+    v = velocidade(d, max(d.largura, comprimento))
+    linhas = vr.SECOES[d.secao].linhas
+    ca, vel = vr.pior_arrasto(linhas, razao, d.largura, v.vk)
+    zona = Zona("Frente do corpo", FRENTE, (0.0, comprimento, 0.0, 0.0), ca * fv.q(vel) / v.q)
+    return [Incidencia("Vento na frente da seção", 0, v, (zona,), (0.0,), nota,
+                       tuple(_arrasto_em_trechos(d, linhas, razao, max(d.largura, comprimento))))], [], _avisos_do_corpo(d)
+
+
 def validar(d: DadosVento) -> None:
     if d.tipo not in TIPOS:
         raise ValueError(f"tipo desconhecido: {d.tipo!r}")
@@ -678,6 +880,18 @@ def validar(d: DadosVento) -> None:
         raise ValueError("a inclinação vai de 0° a 80°")
     if d.tipo == ARCO and not 0.0 < d.flecha <= d.largura / 2:
         raise ValueError("a flecha do arco vai de zero à metade do vão")
+    for campo, opcoes in ((d.cobertura, COBERTURAS), (d.superficie, vr.SUPERFICIES), (d.secao, vr.SECOES), (d.extremos, EXTREMOS)):
+        if campo not in opcoes:
+            raise ValueError(f"opção desconhecida: {campo!r}")
+    if d.afastamento < 0.0 or not 1 <= d.trechos <= 100:
+        raise ValueError("o afastamento do terreno não pode ser negativo e os trechos vão de 1 a 100")
+    em_cupula = d.tipo == CUPULA or d.tipo == CILINDRO and not d.eixo_horizontal and d.cobertura == TOPO_CUPULA
+    if em_cupula and d.flecha < d.largura / 1000:
+        raise ValueError("a flecha da cúpula precisa ser de ao menos 1/1000 do diâmetro")
+    if d.relevo in (TALUDE, MORRO) and not (d.desnivel > 0.0 and 0.0 < d.encosta_graus < 90.0):
+        raise ValueError("o desnível precisa ser maior que zero e a encosta fica entre 0° e 90°")
+    if d.altura_da_cobertura > d.largura / 2 + 1e-9 or d.flecha < 0.0:
+        raise ValueError("a altura da cobertura vai de zero à metade do diâmetro")
     if d.tipo == CALHA and d.altura <= d.largura / 2 * d.tg:
         raise ValueError("com esta inclinação a calha chega ao chão")
     if d.s3_por_vida and not (d.vida_util > 0.0 and 0.0 < d.probabilidade < 1.0):
@@ -690,5 +904,5 @@ def validar(d: DadosVento) -> None:
 
 def calcular(d: DadosVento) -> ResultadoVento:
     validar(d)
-    casos, locais, avisos = (_muro if d.tipo == MURO else _isolada if d.tipo in ISOLADAS else _fechada)(d)
+    casos, locais, avisos = {MURO: _muro, CILINDRO: _cilindro, CUPULA: _cupula, CORPO: _corpo}.get(d.tipo, _isolada if d.tipo in ISOLADAS else _fechada)(d)
     return ResultadoVento(d, tuple(casos), tuple(locais), velocidade(d, 0.0, vedacao=True), tuple(dict.fromkeys(avisos)))

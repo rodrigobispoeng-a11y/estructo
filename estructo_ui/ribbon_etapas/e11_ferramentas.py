@@ -105,7 +105,7 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                           palavras=("aço", "chapa de topo", "chapa simples", "emenda", "tala", "parafuso", "solda", "NBR 8800")),
                                        _p("calculadora.vento", "Vento", "vento",            # VN.1: só no edifício metálico
                                           palavras=("NBR 6123", "Notus", "galpão", "cobertura isolada", "shed", "telhado múltiplo", "muro",
-                                                    "pressão", "sucção", "isopletas")),
+                                                    "pressão", "sucção", "isopletas", "reservatório", "silo", "tanque", "chaminé", "cúpula")),
                                        _g("calculadora.unidades", "Conversor", "unidades",
                                           palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")))),
     )),

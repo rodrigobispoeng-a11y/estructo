@@ -57,7 +57,7 @@ def test_todo_tipo_mostra_casos_e_desenha(calc, tipo):
         calc.caso.setCurrentIndex(k)
         assert calc.croqui.incidencia is calc.resultado.incidencias[k] and not calc.croqui.grab().isNull()
     assert calc.forcas.rowCount() and calc.todos.rowCount()
-    assert calc.secoes["Aberturas"].isHidden() == (tipo not in cv.FECHADAS)
+    assert calc.secoes["Aberturas"].isHidden() == (tipo not in (*cv.FECHADAS, *cv.REDONDAS))
 
 
 def test_tabela_segue_o_caso_e_o_cpi(calc):
@@ -135,6 +135,44 @@ def test_municipio_da_a_velocidade(qtbot):
     assert d.v0 == 50.0 and d.ok.isEnabled() and d.busca.text() == "Foz do Iguaçu, PR" and d.mapa.ponto is not None
     d.mapa.escolher(*d.mapa.mapa.limites[:2])
     assert d.v0 is None and d.busca.text() == ""
+
+
+def test_cilindro_troca_os_campos_e_as_aberturas(calc):
+    escolher(calc.aberturas, cv.DOMINANTE)
+    escolher(calc.tipo, cv.CILINDRO)
+    assert calc.aberturas.currentData() == cv.QUATRO and calc.comprimento.isHidden() and not calc.altura.isHidden()
+    escolher(calc.cobertura, cv.TOPO_ABERTO)
+    assert calc.secoes["Aberturas"].isHidden() and calc.flecha.isHidden()
+    calc.deitado.setChecked(True)
+    calc.afastamento.setValue(25.0)
+    assert not calc.comprimento.isHidden() and calc.altura.isHidden() and calc.calcular()
+    assert "tf/m" in calc.forcas.item(1, 2).text() or "kN/m" in calc.forcas.item(1, 2).text()
+    calc.deitado.setChecked(False)
+    assert calc.calcular()
+    nomes = textos(calc.forcas, 1)
+    momento = next(f for f in calc.resultado.incidencias[0].forcas if f.nome == "Momento no nível do terreno")
+    texto = calc.forcas.item(nomes.index("Momento no nível do terreno"), 2).text()
+    assert float(texto.split()[0].replace(",", ".")) == pytest.approx(un.de_interna(momento.valor, "momento", calc.u_momento), abs=0.01)
+    escolher(calc.tipo, cv.DUAS_AGUAS)
+    escolher(calc.aberturas, cv.DOMINANTE)
+    assert calc.aberturas.currentText() == "Abertura dominante numa face" and calc.aberturas.itemText(0) == "Quatro faces igualmente permeáveis"
+
+
+@pytest.mark.parametrize("tipo", [cv.ARCO, cv.CUPULA, cv.CILINDRO])
+def test_flecha_zero_nao_quebra_a_figura(calc, tipo):
+    escolher(calc.cobertura, cv.TOPO_CUPULA)
+    escolher(calc.tipo, tipo)
+    calc.flecha.setValue(0.0)
+    assert not calc.croqui.grab().isNull() and not calc.calcular() and "flecha" in calc.erro.text()
+    calc.flecha.setValue(2.0)
+    assert not calc.croqui.grab().isNull() and calc.calcular()
+
+
+def test_exporta_o_memorial_do_cilindro(calc, tmp_path):
+    escolher(calc.tipo, cv.CILINDRO)
+    assert calc.calcular()
+    pdf = calc.exportador.exportar_pdf(str(tmp_path / "silo"))
+    assert open(pdf, "rb").read(5) == b"%PDF-"
 
 
 def test_platibanda_nao_muda_a_inclinacao_desenhada():

@@ -24,6 +24,7 @@ from estructo.modelo.macros_escada import peso
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
 DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para trás, que ajuda a frente com a força concentrada (D-3632)
+SEM_APOIO = "torção que ele causa na viga em balanço ou emendada fora de um apoio"
 NA_ESCADA = "passagem da força no corrimão pela escada: flexão de lado e torção das longarinas, degraus e travessas (D-3639)"
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
 
@@ -304,7 +305,7 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
 
 def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, m: float, pecas, barras, portico, aco_do_perfil, gama: float) -> tuple[list[Verificacao], list[str]]:
     """O que a força `q` (kN/m) no corrimão faz na mesa e na alma do apoio, com o momento `m` na base do montante; na viga de aço I, a torção entre as seções seguras.
-    A longarina de escada e a viga em balanço ficam sem a conta da torção, com aviso (D-3639)."""
+    A longarina de escada e a viga com uma ponta fora de apoio ficam sem a conta da torção, com aviso (D-3639)."""
     if not apoio.perfil:
         return [], ["torção que ele causa na viga de concreto"]
     s, aco = secao(apoio.perfil), aco_do_perfil(apoio.perfil)
@@ -331,8 +332,8 @@ def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, 
     faltas = []
     for n in portico.da_peca(apoio.id):
         p, r = portico.pecas[n], portico.peca(n)
-        if p.livre:
-            faltas = ["torção que ele causa na viga em balanço"]
+        if portico.gira_nas_pontas(n):
+            faltas = [SEM_APOIO]
             continue
         plano = max((x.aproveitamento for x in r.verificacoes if x.nome == MX), default=0.0)
         corta = max((abs(x.solicitante) for x in r.verificacoes if x.nome == VY), default=0.0)
@@ -374,7 +375,10 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
                     saida.append(PerfilVerificado(chapa.id, f"{c.nome}-{nome}", PE_E_TOPO, f"Chapa {chapa.descricao}", chapa.aco, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
             continue
         for b, comp, aco, casos, motivo in _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, v_["gama_variavel"], faltas, portico):
-            saida.append(PerfilVerificado(b.id, b.nome, GUARDA_CORPO, b.perfil, aco.nome, comp, (comp, comp), comp, (), verificacoes=casos, motivo=motivo))
+            notas = [f"Sem verificação da {falta}." for (quem, falta), nomes in faltas.items() if quem == "Guarda-corpo" and c.nome in nomes]
+            if cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"]:
+                notas.append("Torção da viga de aço I sem conta: o guarda-corpo diz que o piso a segura.")
+            saida.append(PerfilVerificado(b.id, b.nome, GUARDA_CORPO, b.perfil, aco.nome, comp, (comp, comp), comp, (), verificacoes=casos, motivo=motivo, avisos=tuple(notas)))
     if avisos is not None:
         avisos += _sem_conferir(faltas)
     return saida

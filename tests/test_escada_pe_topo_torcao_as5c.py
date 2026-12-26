@@ -238,21 +238,36 @@ def test_montantes_na_pior_posicao_a_mao():
     assert pt.pior_trem(2.0, 2.0, 1.5) == pytest.approx(2.0 * 1.5 / 2 * math.tanh(2.0 / 3.0), rel=1e-3)
 
 
-def test_torcao_na_viga_em_balanco_e_avisada():
+def _vigas(pilares, vigas):
+    """Um pavimento com pilares e vigas de aço, e o guarda-corpo na primeira viga: [(aviso da torção), (vãos conferidos)]."""
     from estructo.modelo import Edificio, Material, Pavimento, Projeto
     from estructo.modelo import elementos as el
     pavs = [Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Piso", 3.4, 3.4, "Cobertura")]
     e = Edificio("Teste", "Residencial", pavimentos=pavs)
-    dois = [el.Pilar(nome=f"P{n}", x=x, y=0.0, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
-                     lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]) for n, x in enumerate((0.0, 5.0), 1)]
-    e.pilares.extend(dois)
-    pavs[1].vigas.append(el.Viga(nome="V1", pontos=[(0.0, 0.0), (7.5, 0.0)], perfil=VIGA, apoios=[q.id for q in dois]))
+    for n, (x, y) in enumerate(pilares, 1):
+        e.pilares.append(el.Pilar(nome=f"P{n}", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
+                                  lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
+    for n, pontos in enumerate(vigas, 1):
+        (x0, y0), (x1, y1) = pontos
+        nela = [p.id for p in e.pilares if min(x0, x1) - 1e-6 <= p.x <= max(x0, x1) + 1e-6 and min(y0, y1) - 1e-6 <= p.y <= max(y0, y1) + 1e-6]
+        pavs[1].vigas.append(el.Viga(nome=f"V{n}", pontos=list(pontos), perfil=VIGA, apoios=nela))
     _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[0].id])
-    v, r = _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
-    assert any(p.livre for p in v.pecas)
-    assert any("sem verificação da torção que ele causa na viga em balanço" in a for a in r.avisos)
-    # o vão entre os pilares continua conferido
-    assert any(x.nome == "Torção na viga de apoio" for q in r.perfis for x in q.verificacoes)
+    _v, r = _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
+    montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
+    avisado = any("sem verificação da torção que ele causa na viga em balanço" in a for a in r.avisos)
+    assert avisado == any("em balanço" in a for a in montante.avisos)
+    return avisado, any(v.nome == "Torção na viga de apoio" for v in montante.verificacoes)
+
+
+@pytest.mark.parametrize("pilares, vigas, avisa, confere", [
+    ([(0, 0), (5, 0)], [((0, 0), (5, 0))], False, True),
+    ([(0, 0), (5, 0)], [((0, 0), (7.5, 0))], True, True),                                                            # balanço livre
+    ([(0, 0), (5, 0), (0, 4), (5, 4)], [((0, 0), (7.5, 0)), ((0, 4), (7.5, 4)), ((7.5, 0), (7.5, 4))], True, True),  # com viga de borda
+    ([(0, 0), (8, 0)], [((0, 0), (4, 0)), ((4, 0), (8, 0))], True, False),                                           # emendada no meio
+    ([(0, 0), (6, 0), (0, 5), (6, 5)], [((3, 0), (3, 5)), ((0, 0), (6, 0)), ((0, 5), (6, 5))], False, True),         # secundária entre duas principais
+])
+def test_torcao_so_com_as_pontas_em_apoio(pilares, vigas, avisa, confere):
+    assert _vigas(pilares, vigas) == (avisa, confere)
 
 
 @pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])

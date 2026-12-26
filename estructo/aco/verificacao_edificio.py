@@ -242,6 +242,21 @@ class _Pecas:
         return self.raiz(no) in self.apoiados or any(
             b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.de_pilar for b in self.outras(no, ident))
 
+    def segura_o_giro(self, no: str, ident: str) -> bool:
+        """D-3639: se a ponta da viga `ident` está num pilar, num apoio ou numa viga que passa por ali entre dois pilares ou apoios dela. Viga de borda
+        na ponta de um balanço e emenda na mesma reta não seguram."""
+        if self._apoio_da_viga(no, ident) or any(self.funcao(b) == bm.PILAR for b in self.outras(no, ident)):
+            return True
+        for outra in {b.origem[0].elemento_id for b in self.outras(no, ident)}:
+            bs = [b for b in self.snap.barras if b.origem and b.origem[0].elemento_id == outra and b.tipo != "elo_rigido"]
+            eixo = self.direcao(bs[0])
+            x = float(np.dot(self.xyz[no], eixo))
+            presos = [float(np.dot(self.xyz[n], eixo)) for b in bs for n in (b.no_i, b.no_j) if self._apoio_da_viga(n, outra) or any(
+                self.funcao(o) == bm.PILAR for o in self.outras(n, outra))]
+            if presos and min(presos) < x - 0.01 and max(presos) > x + 0.01:
+                return True
+        return False
+
     def _apoio_da_terca(self, no: str, ident: str) -> bool:
         return any(b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR)
                    for b in self.outras(no, ident))
@@ -1014,6 +1029,11 @@ class Verificador:
 
     def da_peca(self, elemento_id: str) -> list[int]:
         return [k for k, p in enumerate(self.pecas) if p.elemento.id == elemento_id]
+
+    def gira_nas_pontas(self, k: int) -> bool:
+        """Se alguma ponta da peça não está presa contra o giro."""
+        p = self.pecas[k]
+        return not all(self._juncoes.segura_o_giro(no, p.elemento.id) for no in (p.barras[0].no_i, p.barras[-1].no_j))
 
     def no_apoio(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:
         """(combinações, combinação × (x, y, z) globais, kN) da força da barra sobre o que a segura numa ponta (AS.5c)."""

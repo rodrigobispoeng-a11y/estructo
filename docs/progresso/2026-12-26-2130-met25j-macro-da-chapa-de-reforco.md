@@ -6,6 +6,9 @@
 - A verificação das soldas aceita o enrijecedor que nasce na chapa e confere a chapa com a força dele (D-3926).
 - A porca que bate na chapa e a peça que a atravessa saem em aviso no painel.
 
+Revisão independente: reprovada na 1ª rodada. Achados corrigidos, cada um com teste: a viga parafusada no enrijecedor sumia da conta; o cordão da chapa contava inteiro duas vezes no nó com
+vigas dos dois lados; a macro não achava a viga inclinada do beiral; a borda da chapa ficava errada no pilar variável com joelho; o joelho lançado depois da chapa não encostava nela.
+
 Testes: `tests/test_macro_reforco_da_alma_met25j.py`, com as contas à mão. Capturas: `docs/capturas/met25j-*`, por `tools/bench/capturar_met25j.py`.
 
 Pendências: resistência da solda da mesa inclinada da mísula, que continua «Não verificada»; levar ao 3D a chapa de reforço da calculadora; mísula na altura automática da chapa.

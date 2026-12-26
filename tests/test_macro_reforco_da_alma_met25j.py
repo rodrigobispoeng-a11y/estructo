@@ -4,10 +4,11 @@ HP 250 × 62,0: d 246, bf 256, tw 10,5, tf 10,7 mm, raio 12: entre as mesas, 224
 """
 from __future__ import annotations
 
+import copy
 import math
 
 import pytest
-from test_alma_do_pilar_met25f import BRACO, VRD, _limpo, _paineis, _pilar, _viga
+from test_alma_do_pilar_met25f import BRACO, VRD, _duas_aguas, _limpo, _paineis, _pilar, _viga
 from test_reforco_da_alma_met25g import FILETE, _no
 from test_reforco_da_alma_met25h import FAIXA, IV, VS, _alma, _cruzeta
 
@@ -255,3 +256,95 @@ def test_na_tela_basta_clicar_no_pilar(qtbot, tmp_path):
     assert {c.espessura for c in e.chapas_metalicas} == {9.5} and vista.ligacao.id == x.id
     j.pilha_desfazer.undo()
     assert not e.ligacoes_metalicas and not e.chapas_metalicas and not e.soldas_metalicas
+
+
+# --- os achados da revisão ------------------------------------------------------------------------------------------------
+def test_viga_parafusada_no_enrijecedor_nao_some_da_conta():
+    """A força da viga secundária passa pelo enrijecedor e pela chapa de reforço: sem ela na conta, o nó não pode sair «Atende»."""
+    g, b, pilar = _no(5.0)
+    [ct] = _fazer(g, lgm.TOPO, b, pilar)
+    en = max((c for c in _chapas(g, ct, "EN") if c.origem[1] > 0), key=lambda c: c.origem[2])
+    z = en.origem[2] + en.espessura / 2000
+    sec = _viga(g, "SEC", (0.0, 0.0, z + 0.155), (0.0, 2.0, z + 0.155), 20.0)
+    sec.ponta_inicio = -0.045
+    pf = copy.deepcopy(g.e.parafusos_metalicos[0])
+    pf.id, pf.nome, pf.lugares, pf.direcao = "pfs", "PFS", [(0.05, 0.09, z), (-0.05, 0.09, z)], (0.0, 0.0, 1.0)
+    g.e.parafusos_metalicos.append(pf)
+    _fazer(g, lgm.REFORCO, pilar, b)
+    [x] = _paineis(g)
+    assert x.geral != sm.ATENDE and any(m.situacao == sm.SEM_CONTA for m in x.mesas)
+    soldas = _soldas(g)
+    assert soldas["P1", "CT1.ENC1"].situacao != sm.ATENDE and soldas["P1", "RA1.RAA"].motivo == sm.OUTRO_CAMINHO and soldas["P1", "RA1.RAB"].motivo == sm.NA_ALMA
+
+
+@pytest.mark.parametrize("oposta,divide", [(8.0, math.sqrt(2)), (0.0, 1.0)])
+def test_o_cordao_que_tambem_leva_a_compressao_se_divide(oposta, divide):
+    """Perna de 3 mm: 3 · 152,4 = 457,3 kN/m, em 531 mm 242,8 kN. Com vigas dos dois lados a chapa também entra na 5.7.6.4, e sobra 1/√2 (D-3922): 171,7 kN."""
+    g = _limpo()
+    p = _pilar(g, "P", 0.0, 0.0, 7.0, VS)
+    vigas = [_viga(g, "V1", (0.0, 0.0, 3.5), (2.0, 0.0, 3.5), 75.0)] + ([_viga(g, "V2", (0.0, 0.0, 3.5), (-2.0, 0.0, 3.5), oposta)] if oposta else [])
+    for v in vigas:
+        _fazer(g, lgm.TOPO, v, p, espessura=25.0)
+    _fazer(g, lgm.REFORCO, p, perna=3.0)
+    for x in g.e.ligacoes_metalicas:                                      # o enrijecedor e a solda dele com folga, para a chapa governar
+        for c in _chapas(g, x, "EN"):
+            c.espessura = 16.0
+        for s in g.e.soldas_metalicas:
+            if x.tipo == lgm.TOPO and s.id in x.criadas.values():
+                s.perna = 12.0
+    achadas = [c for k, s in _soldas(g).items() if k[0] == "P" and "EN" in k[1] for c in s.conferencias if c.titulo.startswith("Chapa de reforço")]
+    assert achadas and all(c.rd == pytest.approx(3 * FILETE * 0.531 / divide, rel=2e-3) for c in achadas)
+
+
+@pytest.mark.parametrize("tg", [0.0, 0.02, 0.10, 0.25])
+def test_beiral_com_a_viga_inclinada(tg):
+    """O eixo da viga cruza a face do pilar acima do topo dele. A chapa desce 155/cos + 150 mm do encontro na face e para no topo."""
+    g = _duas_aguas(tg)
+    a = next(b for b in g.e.barras_metalicas if b.nome == "A")
+    [x] = _fazer(g, lgm.REFORCO, a)
+    zs = [q[2] for q in _pontos(_chapas(g, x, "RA")[0])]
+    assert max(zs) == pytest.approx(4.0) and min(zs) == pytest.approx(4.0 + 0.123 * tg - 0.155 * math.hypot(1, tg) - 0.150, abs=1e-4)
+    assert next(p for p in _paineis(g) if p.pilar == a.id).reforcos[0].motivo == ""
+
+
+def test_viga_apoiada_em_cima_do_pilar_nao_forma_o_no():
+    g = _limpo()
+    p = _pilar(g, "A", 0.0, 0.0, 3.0)
+    _viga(g, "V", (0.0, 0.0, 3.155), (3.0, 0.0, 3.155), 10.0)
+    assert gl.candidatas(g.e, lgm.REFORCO, [p.id]) == []
+
+
+def _joelho(perfil, tipos, tg=0.0):
+    g = _limpo()
+    p = _pilar(g, "A", 0.0, 0.0, 4.0, perfil)
+    v = _viga(g, "V", (0.0, 0.0, 4.0), (5.0, 0.0, 4.0 + 5 * tg), 20.0, VS)
+    for tipo in tipos:
+        _fazer(g, tipo, *((v, p) if tipo == lgm.JOELHO else (p,)), **({"diagonal": True} if tipo == lgm.JOELHO else {}))
+    return g, p, next(x for x in g.e.ligacoes_metalicas if x.tipo == lgm.REFORCO)
+
+
+@pytest.mark.parametrize("tg", [0.0, 0.3])
+def test_joelho_no_pilar_variavel(tg):
+    """O joelho estica o pilar, que segue abrindo 100 mm por metro: a borda acompanha a mesa até o canto mais curto da ponta."""
+    g, p, x = _joelho(IV, (lgm.JOELHO, lgm.REFORCO), tg)
+    [q] = pa.prismas(g.e, {p.id})
+    for c in _chapas(g, x, "RA"):
+        for s, _y, z in q.local(_pontos(c)):
+            assert abs(z) == pytest.approx((0.300 + 0.100 * s) / 2 - 0.0125, abs=1e-4)
+        ponta = min(q.local(q.faces[1])[:, 0])
+        assert ponta > 4.3 and max(q.local(_pontos(c))[:, 0]) == pytest.approx(ponta, abs=1e-4)
+    assert gl.gerar(g.e, x).avisos == []
+    soldas = _soldas(g)
+    assert soldas["A", "RA1.RAA"].motivo == sm.NA_ALMA and sm.SEM_CONTA not in [s.situacao for k, s in soldas.items() if k[0] == "A"]
+
+
+@pytest.mark.parametrize("perfil", [VS, IV])
+def test_o_joelho_depois_da_chapa_da_no_mesmo(perfil):
+    def pecas(ordem):
+        g, p, _x = _joelho(perfil, ordem)
+        assert lgm.mexidas(g.e, {x.id for x in g.e.ligacoes_metalicas}) == set() and lgm.refazer(g.e, [p.id]) is None
+        g.h.desfazer()
+        assert len(g.e.ligacoes_metalicas) == 1
+        g.h.refazer()
+        return sorted((c.nome, *(tuple(round(v, 5) for v in q) for q in sorted(_pontos(c)))) for c in g.e.chapas_metalicas), sorted(s.nome for s in g.e.soldas_metalicas)
+    assert pecas((lgm.REFORCO, lgm.JOELHO)) == pecas((lgm.JOELHO, lgm.REFORCO))

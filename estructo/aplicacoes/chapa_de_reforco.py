@@ -62,6 +62,9 @@ def medir(v, pilar, c, ss: list[float]) -> Medida:
     p = pilar.local(np.concatenate(c.faces[:2]))
     s0, s1 = float(p[:, 0].min()), float(p[:, 0].max())
     pe, topo = v.extremos(pilar)                     # ali não há como passar 150 mm
+    # na ponta de corte inclinado, a chapa reta vai até o canto mais curto, desde que passe da mesa da viga
+    baixo, cima = (pilar.local(f)[:, 0] for f in pilar.faces[:2])
+    pe, topo = (min(float(baixo.max()), max(ss[0], pe)) if abs(pe - pilar.s0) < FOLGA else pe), (max(float(cima.min()), min(ss[-1], topo)) if abs(topo - pilar.s1) < FOLGA else topo)
     if s0 > max(ss[0] - ALEM, pe) + FOLGA or s1 < min(ss[-1] + ALEM, topo) - FOLGA:
         raise cd.SemConta(CURTA)
     if np.abs(p[:, 1]).min() > sm.pf.perfil(pilar.nome).b / 4000:      # até o meio da aba da mesa

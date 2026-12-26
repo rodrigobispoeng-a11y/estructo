@@ -513,6 +513,9 @@ def ajustar_ligacoes(edificio, dif):
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
+    # a chapa de reforço que já estava muda com o corte desta, que então nasce de novo na face dela
+    do_reforco = [*novas, *(e.depois for e in dif.alterados if e.tipo == "LigacaoMetalica" and e.depois.parametros != e.antes.parametros)]
+    alvo += [x for x in do_reforco if x.tipo != REFORCO and com_reforco.intersection(x.pecas)]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)

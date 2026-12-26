@@ -4,6 +4,7 @@ dos dois lados da alma, de uma mesa do pilar à outra, soldada nas duas e 150 mm
 A chapa fica fora do raio do pilar, e o enrijecedor das outras ligações passa a nascer na face dela (`apoiar_nas_chapas`, D-3926)."""
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -22,26 +23,48 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 EM_PE = 0.70                     # seno: a peça mais inclinada que isto é o pilar
 NA_MESA = 0.70                   # cosseno, da face em que a viga chega com a altura da seção do pilar
 ATRAVESSA = 0.002                # m, de uma peça dentro da chapa
+POR_CIMA = 0.02                  # m, o que a viga tem de descer abaixo do topo do pilar
 AFASTA = 5.0                     # mm, da alma: passa do raio ou do filete do perfil soldado e do contato de 3 mm (D-3202)
 MALHA = 0.020                    # m, entre as retas que procuram o que atravessa a chapa
 DE_TRAVES = ("EN", "ED")         # as chapas das macros que saem da alma do pilar
 
 
 def _alturas(q, s: float) -> tuple[float, float]:
-    x = min(max((s - q.s0) / (q.s1 - q.s0), 0.0), 1.0) if q.secao1 else 0.0
+    x = (s - q.s0) / (q.s1 - q.s0) if q.secao1 else 0.0              # o joelho estica o pilar, que segue abrindo além da ponta
     vs = [a[1] * (1 - x) + b[1] * x for a, b in zip(q.secao, q.secao1 or q.secao)]
     return min(vs), max(vs)
 
 
+def _esticado(obra, pilar: str) -> dict[str, list]:
+    """As peças com o pilar mais comprido uma altura de seção em cada ponta livre: no beiral, o eixo da viga inclinada cruza a face dele acima do topo."""
+    todos, saida = obra.de[pilar], []
+    for q in todos:
+        s0, s1 = q.s0, q.s1
+        mais = pf.perfil(q.nome).h / 1000
+        livre = [not any(o is not q and o.s0 - 0.01 <= float(o.local(q.origem + s * q.R[:, 0])[0]) <= o.s1 + 0.01 and
+                         np.linalg.norm(o.local(q.origem + s * q.R[:, 0])[1:]) < mais for o in todos) for s in (s0, s1)]
+        n0, n1 = s0 - mais * livre[0], s1 + mais * livre[1]
+        secoes = (q.secao, q.secao1)
+        if q.secao1:
+            secoes = [tuple((u0 + (u1 - u0) * x, v0 + (v1 - v0) * x) for (u0, v0), (u1, v1) in zip(q.secao, q.secao1)) for x in ((n - s0) / (s1 - s0) for n in (n0, n1))]
+        saida.append(replace(q, s0=n0, s1=n1, secao=secoes[0], secao1=secoes[1]))
+    return {**obra.de, pilar: saida}
+
+
 def _nas_mesas(obra, viga: str, pilar: str) -> list[tuple[float, float, object]]:
     """[(embaixo, em cima, encontro)] da viga em cada nó do pilar, m, ao longo dele."""
-    saida = []
+    saida, reais = [], obra.de[pilar]
+    obra = copy.copy(obra)
+    obra.de = _esticado(obra, pilar)
     for e in gl._encontros(obra, viga, pilar):  # noqa: SLF001
         if abs(float(e.X @ e.w.R[:, 2])) < NA_MESA:
             continue
         ponta = e.q.s0 if np.linalg.norm(e.q.origem + e.q.s0 * e.q.R[:, 0] - e.o) < np.linalg.norm(e.q.origem + e.q.s1 * e.q.R[:, 0] - e.o) else e.q.s1
         ss = [float((e.p(0.0, 0.0, 1000 * v / e.cos) - e.w.origem) @ e.w.R[:, 0]) for v in _alturas(e.q, ponta)]
-        saida.append((min(ss), max(ss), e))
+        # a viga apoiada em cima do pilar não chega à mesa dele
+        pontas = [float(e.w.local(r.origem + s * r.R[:, 0])[0]) for r in reais for s in (r.s0, r.s1)]
+        if min(ss) < max(pontas) - POR_CIMA and max(ss) > min(pontas) + POR_CIMA:
+            saida.append((min(ss), max(ss), e))
     if not saida:
         raise LigacaoInvalida(f"{obra.nome(viga)} chega à alma de {obra.nome(pilar)}: a chapa de reforço é para a viga que chega à mesa dele")
     return saida
@@ -56,6 +79,11 @@ def _nos(achados, embaixo: float, em_cima: float) -> list[list]:
         else:
             grupos.append([x])
     return grupos
+
+
+def _alem(q, v: dict) -> tuple[float, float]:
+    """m, o que a chapa passa das vigas no começo e no fim do pilar, que pode ter sido lançado de cima para baixo."""
+    return tuple(v[c] / 1000 for c in (("alem_baixo", "alem_cima") if q.R[2, 0] > 0 else ("alem_cima", "alem_baixo")))
 
 
 def candidatas(edificio, ids, v: dict) -> list[list[str]]:
@@ -79,7 +107,7 @@ def candidatas(edificio, ids, v: dict) -> list[list[str]]:
                 achados += [(*x[:2], i) for x in _nas_mesas(gl._Obra(edificio, lm.LigacaoMetalica(tipo=lm.REFORCO, pecas=[p, i])), i, p)]  # noqa: SLF001
             except LigacaoInvalida:
                 continue
-        for no in _nos(achados, v["alem_baixo"] / 1000, v["alem_cima"] / 1000):
+        for no in _nos(achados, *_alem(prismas[p][0], v)):
             novo = [p, *dict.fromkeys(x[2] for x in no)]
             if novo not in saida:                    # nas repetições do pavimento, a mesma ligação serve a todas
                 saida.append(novo)
@@ -113,8 +141,7 @@ def fazer(obra, v: dict, f) -> None:
     achados = [(k, x) for viga in vigas for x in _nas_mesas(obra, viga, pilar) for k in (_trecho(inteiros, x),)]
     n = 0
     for k, q in enumerate(inteiros):
-        sobe = q.R[2, 0] > 0
-        embaixo, em_cima = (v[c] / 1000 for c in (("alem_baixo", "alem_cima") if sobe else ("alem_cima", "alem_baixo")))
+        embaixo, em_cima = _alem(q, v)
         for no in _nos([x for i, x in achados if i == k], embaixo, em_cima):
             s0, s1 = max(min(x[0] for x in no) - embaixo, pontas[k][0]), min(max(x[1] for x in no) + em_cima, pontas[k][1])
             _um_par(obra, v, f, q, s0, s1, y, t, perna, gl._numero(n), no)  # noqa: SLF001
@@ -186,14 +213,18 @@ def _conferir_parafusos(obra, f, q, s0: float, s1: float, ate: float) -> None:
 
 def _conferir_lugar(obra, f, chapas) -> None:
     """O que atravessa a chapa, menos os enrijecedores das macros, que se encurtam até a face dela."""
+    from shapely.geometry import LineString, Polygon
     minhas = {*obra.x.criadas.values(), *f.chapas, *obra.x.pecas}
     minhas |= {i for x in obra.e.ligacoes_metalicas if obra.x.pecas[0] in x.pecas for k, i in x.criadas.items() if k.startswith(DE_TRAVES)}
     nomes = {i: o.nome for i, (_t, o) in obra.todas.items()}
     for c in chapas:
         p = pa.da_chapa(c)
-        (x0, z0), (x1, z1) = np.min(c.contorno, axis=0), np.max(c.contorno, axis=0)
-        retas = [(c.ponto(float(x), float(z0)), np.array(c.v), z1 - z0) for x in np.linspace(x0 + 0.005, x1 - 0.005, max(2, math.ceil((x1 - x0) / MALHA)))] + \
-                [(c.ponto(float(x0), float(z)), np.array(c.u), x1 - x0) for z in np.linspace(z0 + 0.005, z1 - 0.005, max(2, math.ceil((z1 - z0) / MALHA)))]
+        dentro = Polygon(c.contorno).buffer(-0.005, join_style="mitre")
+        x0, z0, x1, z1 = dentro.bounds
+        riscos = [((x, z0), (x, z1)) for x in np.linspace(x0, x1, max(2, math.ceil((x1 - x0) / MALHA)))] + \
+                 [((x0, z), (x1, z)) for z in np.linspace(z0, z1, max(2, math.ceil((z1 - z0) / MALHA)))]
+        cortadas = [r for a, b in riscos if (r := dentro.intersection(LineString([a, b]))).geom_type == "LineString" and r.length > ATRAVESSA]
+        retas = [(np.array(c.ponto(*a)), (np.array(c.ponto(*b)) - np.array(c.ponto(*a))) / r.length, r.length) for r in cortadas for a, b in (r.coords,)]
         for q in pa.prismas(obra.e, perto=p.caixa):
             if q.id in minhas or np.any(q.caixa[0] > p.caixa[1]) or np.any(q.caixa[1] < p.caixa[0]):
                 continue

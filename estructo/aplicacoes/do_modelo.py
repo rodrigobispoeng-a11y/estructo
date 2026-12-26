@@ -187,7 +187,11 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
     f = face_p1 - b0
     # a sapata de divisa lançada tem a face da divisa na face do P1 (`contorno_local`): a borda de trás, na direção da
     # viga, tem de ser essa face (f = 0), e o editor centra a sapata no eixo do P1 na transversal (`alavanca_desenho`)
-    if abs(f) > 1e-6:
+    # sob pilar metálico, a sapata pode estar afastada da face dele (f > 0, MET.20s), com a divisa no lado oposto ao da viga
+    u, v = sm.PARA_FORA.get(s1.lado_divisa, (0.0, 0.0))
+    c, s = math.cos(s1.angulo), math.sin(s1.angulo)
+    atras = (u * c - v * s) * d[0] + (u * s + v * c) * d[1] < -1.0 + 1e-6
+    if abs(f) > 1e-6 and not (f > 0 and atras and perfis_do_pilar(edificio, por_id[s1.pilares[0]], pavimento.id)):
         raise ValueError(f"{va.nome}: a divisa da sapata {s1.nome} não fica atrás do {p1.id} na direção da viga "
                          "(a viga alavanca sai do lado oposto ao da divisa)")
     q0, q1 = _extensao(sm.secao_do_pilar(edificio, por_id[s1.pilares[0]], pavimento.id), n)

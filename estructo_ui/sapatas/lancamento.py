@@ -113,10 +113,11 @@ class DialogoSapata(QDialog):
     """Medidas da sapata. `pilares`: [(nome, seção local)] já escolhidos (Associar pilares), ou vazio (a planta pede os
     pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento.
     P.6i3b: `editar` (nome da sapata) abre a janela para alterar a sapata lançada, preenchida com
-    `modelo.sapatas.parametros_da_sapata`."""
+    `modelo.sapatas.parametros_da_sapata`. MET.20s: `metalico` (há pilar metálico) mostra o afastamento da divisa;
+    `da_placa(lado)` é o afastamento que a placa de base do pilar pede."""
 
     def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, pilares=(),
-                 tipo_fixo: str = "", editar: str = "") -> None:
+                 tipo_fixo: str = "", editar: str = "", metalico: bool = False, da_placa=None) -> None:
         super().__init__(parent)
         v = dict(anteriores or {})
         self.setWindowTitle(f"Sapata {editar}" if editar else "Sapata")
@@ -148,6 +149,16 @@ class DialogoSapata(QDialog):
         self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa. "
                                   "Depois de calcular, «Centrar a base na resultante» acerta o comprimento para a "
                                   "pressão no solo ficar uniforme")
+        self.metalico, self.da_placa = metalico, da_placa or (lambda _lado: sp.AFASTAMENTO_SEM_PLACA)
+        pedido = v.get("afastamento")
+        self.pela_placa = QCheckBox("Afastar o que a placa de base pede")
+        self.pela_placa.setChecked(pedido is None)
+        self.pela_placa.setToolTip("Só sob pilar metálico: a divisa fica 5 cm além da placa de base lançada (de 5 em 5 cm); "
+                                   "sem placa lançada, a 20 cm da face do pilar")
+        self.afastamento = _campo(0.0, 5.0, sp.AFASTAMENTO_SEM_PLACA if pedido is None else pedido)
+        self.afastamento.setDecimals(3)                    # o comando aceita milímetros; editar não pode mover a divisa
+        self.afastamento.setValue(sp.AFASTAMENTO_SEM_PLACA if pedido is None else pedido)
+        self.afastamento.setToolTip("Da face do pilar metálico à divisa. Sob pilar de concreto a sapata fica na face dele")
         self.modo = QComboBox()
         for chave, nome in MODOS:
             self.modo.addItem(nome, chave)
@@ -167,6 +178,8 @@ class DialogoSapata(QDialog):
         form.addRow("Tipo", self.tipo)
         form.addRow("", self.na_divisa)
         form.addRow("Lado da divisa", self.lado)
+        form.addRow("", self.pela_placa)
+        form.addRow("Afastamento", self.afastamento)
         form.addRow("Base", self.modo)
         form.addRow("Aba", self.aba)
         form.addRow("B (x)", self.b)
@@ -194,6 +207,8 @@ class DialogoSapata(QDialog):
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
         self.na_divisa.toggled.connect(self._atualizar)
+        self.pela_placa.toggled.connect(self._atualizar)
+        self.afastamento.valueChanged.connect(self._atualizar)
         for sinal in (self.tipo.currentIndexChanged, self.lado.currentIndexChanged, self.modo.currentIndexChanged,
                       self.aba.valueChanged, self.b.valueChanged, self.l.valueChanged, self.h1.valueChanged,
                       self.h0.valueChanged, self.folga.valueChanged):
@@ -207,11 +222,20 @@ class DialogoSapata(QDialog):
         self.na_divisa.setVisible(associada)
         for campo, ativo in ((self.lado, divisa), (self.aba, por_aba), (self.b, not por_aba), (self.l, not por_aba)):
             campo.setEnabled(ativo)
+        afasta = self.metalico and self.tipo.currentData() == "Divisa"          # MET.20s
+        self._form.setRowVisible(self.pela_placa, afasta)
+        self._form.setRowVisible(self.afastamento, afasta)
+        self.afastamento.setEnabled(not self.pela_placa.isChecked())
+        if afasta and self.pela_placa.isChecked():
+            self.afastamento.blockSignals(True)
+            self.afastamento.setValue(self.da_placa(self.lado.currentData()))
+            self.afastamento.blockSignals(False)
         v = self.valores()
         motivo = ""
         try:
             contorno = sp.contorno_local(v["tipo"], self.secoes, v["aba"] if por_aba else None,
-                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"], divisa)
+                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"], divisa,
+                                         self.afastamento.value() if afasta else 0.0)
         except ValueError as erro:
             contorno, motivo = [], str(erro)
         if not motivo and v["altura_borda"] > v["altura"]:
@@ -221,7 +245,10 @@ class DialogoSapata(QDialog):
 
     def valores(self) -> dict:
         """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
-        return {"tipo": self.tipo.currentData(), "modo": self.modo.currentData(), "aba": self.aba.value(),
+        # None: o domínio decide (o que a placa pede, sob pilar metálico; zero no resto)
+        dado = self.metalico and self.tipo.currentData() == "Divisa" and not self.pela_placa.isChecked()
+        afastamento = self.afastamento.value() if dado else None
+        return {"tipo": self.tipo.currentData(), "afastamento": afastamento, "modo": self.modo.currentData(), "aba": self.aba.value(),
                 "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),
                 "divisa": self.tipo.currentData() == "Associada" and self.na_divisa.isChecked(),
                 "altura": self.h1.value(), "altura_borda": self.h0.value(), "folga": self.folga.value()}
@@ -244,7 +271,8 @@ def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome:
                                  lado_divisa=valores.get("lado_divisa", "Esquerda"), altura=valores["altura"],
                                  altura_borda=valores["altura_borda"], nome=nome,
                                  com_divisa=True if (tipo or valores["tipo"]) == "Divisa" else
-                                 (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)))
+                                 (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)),
+                                 afastamento=valores.get("afastamento"))
     sapata.folga = float(valores.get("folga", sapata.folga))                  # P.6i3b (D-277)
     return sapata
 

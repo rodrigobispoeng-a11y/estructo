@@ -170,3 +170,25 @@ def test_partida_monta_no_portico(tipo):
     h = lt.montar(replace(p, livres=[e], cortes=[c]))
     assert len(h.pecas) == len(g.pecas) + 2 and h.peca(c.peca).aberturas
     lm.malhar(h)
+
+
+@pytest.mark.parametrize("peca, outro, x, y", [
+    ("Viga alma", ll.Corte("Viga alma", 0.0, 0.0, ll.RETANGULAR, 100.0, 60.0), 200.0, 0.0),
+    ("Chapa de topo", ll.Corte("Chapa de topo", 0.0, 1000.0, ll.RETANGULAR, 400.0, 1.0), 60.0, 0.0),
+])
+def test_um_corte_nao_muda_o_lugar_do_outro(peca, outro, x, y):
+    """O dente na ponta da alma, ou a faixa tirada de cima da chapa, antes ou depois da abertura: ela fica no mesmo lugar."""
+    abertura = ll.Corte(peca, x, y, ll.REDONDA, 30.0, 30.0)
+    if peca == "Chapa de topo":                             # 20 mm a menos em cima, sem chegar aos parafusos
+        q = lt.montar(_p()).peca(peca)
+        meia = 500 * float(np.ptp(np.concatenate(q.poligonos)[:, 2]))
+        outro = replace(outro, y=meia, altura=20.0)
+    centro = lambda *cortes: lt.montar(_p(cortes=list(cortes))).peca(peca).aberturas[0].mean(axis=0)  # noqa: E731
+    so = centro(abertura)
+    assert centro(outro, abertura) == pytest.approx(so, abs=1e-9) and centro(abertura, outro) == pytest.approx(so, abs=1e-9)
+
+
+def test_partida_do_morris_na_ligacao_soldada_e_na_mesa_de_cima():
+    p = _p(lt.SOLDADA)
+    e = ll.enrijecedor_de_partida(p, lt.montar(p), morris=True)
+    assert 1000 * p.viga.secao.h / 2 - 20 < e.x1 <= 1000 * p.viga.secao.h / 2

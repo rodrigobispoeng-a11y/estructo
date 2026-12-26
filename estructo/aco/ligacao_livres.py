@@ -158,6 +158,8 @@ def _enrijecer(p: lt.Parametros, g: Ligacao, e: Enrijecedor, k: int) -> None:
     fins = [float(a.d @ (x.origem - a.o)) for x in g.extremos if x.barra == e.barra]
     if not dentro.contains(LineString(c)) or any(abs(x - f) < LONGE_DO_FIM for x, _ in c for f in fins):
         lo, _, hi, _ = dentro.bounds
+        if all(lo <= x <= hi for x, _ in c) and not any(abs(x - f) < LONGE_DO_FIM for x, _ in c for f in fins):
+            raise LigacaoInvalida(f"{qual}: ele passa pela ponta inclinada ou pelo recorte de «{e.barra}»: afaste-o da ponta")
         raise LigacaoInvalida(f"{qual}: ele sai do trecho de «{e.barra}» que entra na análise, de {1000 * lo:.0f} a {1000 * hi:.0f} mm da origem das medidas")
     for s, txt in ((-1, "esquerdo"), (1, "direito")):
         if e.lado == (DIREITA if s < 0 else ESQUERDA):
@@ -232,14 +234,14 @@ def _contorno(c: Corte) -> np.ndarray:
     return q + [c.x / 1000, c.y / 1000]
 
 
-def _cortar(p: lt.Parametros, g: Ligacao, c: Corte, k: int) -> None:
+def _cortar(p: lt.Parametros, g: Ligacao, c: Corte, k: int, eixos=None) -> None:
     qual = f"corte {k}"
     if c.peca not in pecas_de_corte(g):
         raise LigacaoInvalida(f"{qual}: esta ligação não tem a peça «{c.peca}», ou ela não aceita cortes: troque a peça ou tire o corte")
     if c.largura < 10 or c.forma == RETANGULAR and c.altura < 10:
         raise LigacaoInvalida(f"{qual}: as medidas têm de ser de 10 mm ou mais")
     peca = g.peca(c.peca)
-    o, u, v = eixos_da_peca(p, g, c.peca)
+    o, u, v = eixos or eixos_da_peca(p, g, c.peca)
     cantos = np.array([o + x * u + y * v for x, y in _contorno(c)])
     plano = lambda x: np.column_stack([(np.atleast_2d(x) - o) @ u, (np.atleast_2d(x) - o) @ v])  # noqa: E731
     tira = Polygon(plano(cantos))
@@ -301,17 +303,25 @@ def _encurtar_soldas(g: Ligacao, peca: Peca, tira: Polygon, plano, qual: str) ->
     g.soldas = r
 
 
+def eixos_dos_cortes(p: lt.Parametros, g: Ligacao) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """De onde se medem os cortes de cada peça, com ela ainda inteira: um corte não muda o lugar dos outros."""
+    aceitas = set(pecas_de_corte(g))
+    return {nome: eixos_da_peca(p, g, nome) for nome in dict.fromkeys(c.peca for c in p.cortes) if nome in aceitas}
+
+
 def aplicar(p: lt.Parametros, g: Ligacao) -> None:
     """Primeiro os enrijecedores, para que os cortes também os alcancem."""
     for k, e in enumerate(p.livres, 1):
         _enrijecer(p, g, e, k)
+    onde = eixos_dos_cortes(p, g)
     for k, c in enumerate(p.cortes, 1):
-        _cortar(p, g, c, k)
+        _cortar(p, g, c, k, onde.get(c.peca))
 
 
 # ------------------------------------------------------------------------------------------------ medidas de partida
 def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -> Enrijecedor:
     """Um que monta na ligação `g`: na barra que recebe a ligação ou, sem ela, na que chega. Não é dimensionamento."""
+    g = lt.montar(replace(p, cortes=[])) if p.cortes else g                                       # os enrijecedores entram antes dos cortes
     com = barras(g)
     if not com:
         raise LigacaoInvalida("esta ligação não tem barra de perfil I que receba enrijecedor")
@@ -326,7 +336,8 @@ def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -
         lo, _, hi, _ = (1000 * v for v in Polygon(a.no_plano(a.peca.poligonos[0])).bounds)
         lugares = sorted(range(10 * math.ceil(lo / 10), int(hi), 10), key=(lambda x: -x) if morris else abs)
         if morris:                                          # do nível dos parafusos tracionados para baixo
-            alto = max((1000 * float(a.no_plano(b.centro)[0, 0]) for b in g.parafusos), default=0.0)
+            de_cima = [b.centro for b in g.parafusos] or [q for s in g.soldas if s.na == a.mesas[0].nome and not s.de.startswith(NOME) for q in (s.a, s.b)]    # ou da mesa soldada
+            alto = max((1000 * float(a.no_plano(q)[0, 0]) for q in de_cima), default=0.0)
             lugares = [x for x in lugares if x <= alto]
         for x in lugares:
             reto = 5.0 * round(vao / 15) if morris else 0.0
@@ -336,6 +347,8 @@ def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -
                 _enrijecer(p, h, e, 99)
                 for b in h.parafusos:
                     lm.pontas_do_parafuso(h, b)
+                if p.cortes:
+                    lt.montar(replace(p, livres=[*p.livres, e]))
             except LigacaoInvalida:
                 continue
             return e
@@ -344,8 +357,9 @@ def enrijecedor_de_partida(p: lt.Parametros, g: Ligacao, morris: bool = False) -
 
 def corte_de_partida(p: lt.Parametros, g: Ligacao) -> Corte:
     """Uma abertura redonda no meio da alma da primeira barra que a aceite."""
+    inteira = lt.montar(replace(p, cortes=[])) if p.cortes else g
     for barra in barras(g):
-        a = alma(p, g, barra)
+        a = alma(p, inteira, barra)
         d = 10.0 * round(35 * (a.cima - a.baixo))
         lo, _, hi, _ = (1000 * v for v in Polygon(a.no_plano(a.peca.poligonos[0])).bounds)
         for x in sorted(range(10 * math.ceil(lo / 10), int(hi), 10), key=lambda x: abs(x - (lo + hi) / 2)):  # noqa: B023
@@ -353,7 +367,7 @@ def corte_de_partida(p: lt.Parametros, g: Ligacao) -> Corte:
             h = replace(g, pecas=[replace(q, aberturas=list(q.aberturas)) for q in g.pecas])
             antes = len(h.soldas), sum(float(np.linalg.norm(s.b - s.a)) for s in h.soldas)
             try:
-                _cortar(p, h, c, 99)
+                _cortar(p, h, c, 99, (a.o, a.d, a.w))
                 for b in h.parafusos:
                     lm.furos(h, h.peca(a.peca.nome))
             except LigacaoInvalida:

@@ -4,6 +4,7 @@ Cada um é uma operação da árvore, como no resto da ligação; o formulário 
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -115,8 +116,18 @@ class LivresDaLigacao:
         return f"{LIVRE}:{len(self.enrijecedores) - 1}"
 
     def tirar(self, chave: str) -> None:
+        """Com o enrijecedor saem os cortes feitos nele; os dos outros seguem o número novo."""
         secao, _, k = chave.partition(":")
-        del (self.enrijecedores if secao == LIVRE else self.cortes)[int(k)]
+        k = int(k)
+        del (self.enrijecedores if secao == LIVRE else self.cortes)[k]
+        if secao == LIVRE:
+            ficam = []
+            for c in self.cortes:
+                dele = re.match(rf"{ll.NOME} (\d+)\b", c.peca)
+                n = int(dele[1]) if dele else 0
+                if n != k + 1:
+                    ficam.append(replace(c, peca=f"{ll.NOME} {n - 1}{c.peca[dele.end():]}") if n > k + 1 else c)
+            self.cortes = ficam
         self._qual = ""
 
     def listar(self, p: lt.Parametros) -> None:
@@ -129,6 +140,10 @@ class LivresDaLigacao:
         for b in ll.barras(g):
             a = ll.alma(p, g, b)
             self._barras[b] = (*(m.nome.removeprefix(b).strip() for m in a.mesas), ll.do_meio(p, b))
+        try:
+            g = lt.montar(replace(p, cortes=[]))            # com os enrijecedores livres, que também se cortam
+        except lm.LigacaoInvalida:
+            pass
         self._pecas = ll.pecas_de_corte(g)
         self.mostrar(self._qual)
 

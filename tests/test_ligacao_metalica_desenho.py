@@ -15,6 +15,7 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
 from estructo.aplicacoes import ligacao_metalica_desenho as de
@@ -509,3 +510,48 @@ def test_dente_no_lado_e_quebra_da_ponta():
     assert sorted(c for c, _ in de._recortes(dente, (0, 0, 0.3, 0.2))) == [(0.13, 0.18), (0.17, 0.18)]
     ponta = [(0, 0), (0.3, 0), (0.3, 0.2), (0.02, 0.2), (0.0199, 0.195)]
     assert de._recortes(ponta, (0, 0, 0.3, 0.2)) == []
+
+
+def _com_cortes(*cortes, tipo: str = lt.TOPO, **k) -> lt.Parametros:
+    p = lt.sugerir(tipo, VIGA, PILAR)
+    p.casos, p.cortes = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 20.0, 0.0)}, list(cortes)
+    for nome, v in k.items():
+        setattr(p, nome, v)
+    return p
+
+
+@pytest.mark.parametrize("tipo", (lt.TOPO, lt.SOLDADA))
+def test_recorte_na_borda_da_alma_do_pilar_sai_no_detalhe(tipo):
+    """Só o recorte, sem furo nem abertura: 60 ao longo do pilar, de −280 a −220, e 40 de altura com o centro a 110 do meio. Entra 126,5 − 90 = 36,5 mm."""
+    t = textos(de.documento(resultado(lt.montar(_com_cortes(ll.Corte("Pilar alma", -250.0, 110.0, ll.RETANGULAR, 60.0, 40.0), tipo=tipo))), "LM1"))
+    assert {"CORTE: alma (Pilar)", "36,5", "220", "60", "253"} <= set(t)
+
+
+def test_recorte_que_alcanca_a_mesa_nao_encurta_a_alma():
+    """W 310 x 38,7: a folha da alma tem os 310 mm do perfil. O dente de 50 x 50 com o centro em (0; 140) tira 25 da ponta e desce até 115 do meio, a 270 de baixo."""
+    g = lt.montar(_com_cortes(ll.Corte("Viga alma", 0.0, 140.0, ll.RETANGULAR, 50.0, 50.0)))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Viga)" in q[0]]
+    assert 1000 * f.altura == pytest.approx(310.0, abs=0.1)
+    assert [tuple(round(1000 * v, 1) for v in c) for c, _ in de._recortes(f.contorno, (0, 0, f.largura, f.altura))] == [(25.0, 270.0)]
+    assert {"25", "270", "40", "310"} <= set(textos(de.documento(resultado(g), "LM1")))
+
+
+@pytest.mark.parametrize("y, d", ((140.0, 50.0), (0.0, 80.0)))
+def test_corte_redondo_na_borda_leva_o_centro_e_o_raio(y, d):
+    g = lt.montar(_com_cortes(ll.Corte("Viga alma", 0.0, y, ll.REDONDA, d, d)))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Viga)" in q[0]]
+    ((cx, cy), raio, _), = de._redondos(f.contorno)
+    assert [1000 * v for v in (cx, cy, raio)] == pytest.approx([0.0, 155.0 + y, d / 2], abs=0.1)
+    assert not de._recortes(f.contorno, (0, 0, f.largura, f.altura))
+    t = textos(de.documento(resultado(g), "LM1"))
+    assert f"R{d / 2:.0f}" in t and f"{155 + y:.0f}" in t and "R20" not in t
+
+
+def test_ponta_inclinada_com_abertura_nao_cota_a_quebra():
+    """A ponta do pilar a 10 %: de um lado a outro dele, 347 mm, sobe 33,4 e não há outra cota de canto."""
+    p = po.sugerir(lt.JOELHO, lt.Barra("Viga", se.secao("W 360 × 44,6"), ACO), lt.Barra("Pilar", se.secao("W 360 × 64,0"), ACO), po.Portico(fim=po.INCLINADO, misula=po.SOLDADA))
+    p.casos, p.cortes = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 60.0, 0.0)}, [ll.Corte("Pilar alma", -300.0, 0.0, ll.REDONDA, 100.0)]
+    g = lt.montar(p)
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Pilar)" in q[0]]
+    assert de._recortes(f.contorno, (0, 0, f.largura, f.altura)) == []
+    assert "6,8" not in textos(de.documento(resultado(g), "LM1"))

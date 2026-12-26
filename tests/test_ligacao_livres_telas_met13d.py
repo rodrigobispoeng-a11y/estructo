@@ -104,3 +104,18 @@ def test_memorial_descreve_todos(calc):
     calc.livres.corte_l.setValue(90)
     linhas = calc.livres.descrever().split("\n")
     assert len(linhas) == 2 and "com dobra a" in linhas[0] and "do meio da ligação" in linhas[0] and linhas[1].startswith("Corte 1: Alma (viga), redondo, ø 90 mm")
+
+
+def test_excluir_um_enrijecedor_leva_os_cortes_dele_e_guarda_os_dos_outros(calc):
+    lv = calc.livres
+    lv.enrijecedores = [ll.Enrijecedor("Pilar", x, x) for x in (-350.0, -300.0, 300.0)]
+    lv.cortes = [ll.Corte(f"{ll.NOME} {k} direito", 0.0, 0.0, ll.REDONDA, 30.0) for k in (1, 2)] + [ll.Corte("Viga alma", 200.0, 0.0, ll.REDONDA, 60.0)]
+    calc._montar_arvore()
+    assert calc.atualizar_previa(), calc.erro.text()
+    altura = lambda n: lt.montar(calc.dados()).peca(f"{ll.NOME} {n} direito").aberturas[0][:, 2].mean()  # noqa: E731
+    antes = altura(2)
+    calc.escolher_item("corte:0")
+    assert "não existe" not in calc.livres.peca.currentText()                                       # os enrijecedores livres estão na lista de peças
+    calc.escolher_item("livre:0")
+    lv.tirar_bt.click()
+    assert [c.peca for c in lv.cortes] == [f"{ll.NOME} 1 direito", "Viga alma"] and altura(1) == pytest.approx(antes)

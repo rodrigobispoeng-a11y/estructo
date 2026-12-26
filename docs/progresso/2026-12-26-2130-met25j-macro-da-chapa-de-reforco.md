@@ -12,3 +12,5 @@ vigas dos dois lados; a macro não achava a viga inclinada do beiral; a borda da
 Testes: `tests/test_macro_reforco_da_alma_met25j.py`, com as contas à mão. Capturas: `docs/capturas/met25j-*`, por `tools/bench/capturar_met25j.py`.
 
 Pendências: resistência da solda da mesa inclinada da mísula, que continua «Não verificada»; levar ao 3D a chapa de reforço da calculadora; mísula na altura automática da chapa.
+
+Tela aprovada pelo Eng. Rodrigo em 26/12/2026.

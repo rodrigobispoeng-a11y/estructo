@@ -155,7 +155,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25g Chapa de reforço e enrijecedor diagonal na alma do pilar (NBR 8800, 5.7.7.2 e 5.7.7.3; D-3419) e resistência do próprio enrijecedor (5.7.9.1 a 5.7.9.4; D-3920). Pronto com ok visual
 - [x] MET.25h [validação] Chapa de reforço com a borda na inclinação do pilar de altura variável (D-3921) e contra a instabilidade da alma (NBR 8800, 5.7.6.4; D-3922); força das mesas das vigas no pilar sem enrijecedor (5.7.2 a 5.7.6; D-3923). Pronto com ok visual
 - [x] MET.25i [validação] Chapa de topo do pilar como enrijecedor da mesa de cima da viga (NBR 8800, 5.7.9; D-3924) e mísula na força das mesas (D-3925). Pronto com ok visual
-- [ ] MET.25j [validação] Macro que lança a chapa de reforço da alma do pilar no 3D, com a solda e os enrijecedores encurtados até ela (NBR 8800, 5.7.7.2; D-3926 e D-3927)
+- [x] MET.25j [validação] Macro que lança a chapa de reforço da alma do pilar no 3D, com a solda e os enrijecedores encurtados até ela (NBR 8800, 5.7.7.2; D-3926 e D-3927). Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)

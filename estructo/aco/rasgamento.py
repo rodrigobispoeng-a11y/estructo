@@ -60,7 +60,7 @@ def blocos(regiao, presos: list[np.ndarray], centros: np.ndarray, furos: list[tu
     """Os blocos com todos os `centros` que saem no sentido `u` da chapa de espessura `t`. Medidas em m; `furos` são todos os da chapa."""
     from shapely.geometry import LineString, Point, Polygon
     w = np.array([-u[1], u[0]])
-    borda = regiao.exterior
+    borda = regiao.boundary
     fixos = [LineString(s) for s in presos if np.linalg.norm(s[1] - s[0]) > 1e-6]
 
     def ate_a_borda(x: np.ndarray, d: np.ndarray) -> float:

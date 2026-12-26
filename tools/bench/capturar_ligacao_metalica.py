@@ -1,7 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
-chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
+chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
+enrijecedores e cortes livres (MET.13d).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import cargas_ligacao as cg  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
@@ -238,6 +240,23 @@ def main(saida: Path, qual: str) -> None:
         foto("met-14h-deitada-modelagem")
         escolher(c.tipo, lt.CUMEEIRA)
         medir("cumeeira", cj.PORTICO)
+        os._exit(0)
+    if qual == "livres":                                    # MET.13d
+        c.enrijecedores.setValue(0)
+        c.atualizar_previa()
+        c.acrescentar_livre(cl.MORRIS)
+        c.atualizar_previa()
+        foto("met-13d-morris")
+        c.acrescentar_livre(cl.ABERTURA)
+        c.livres.peca.setCurrentIndex(c.livres.peca.findData("Viga alma"))
+        c.livres.x.setValue(150)
+        c.atualizar_previa()
+        foto("met-13d-corte")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver(cj.VON_MISES)
+        foto("met-13d-verificacao")
+        c.exportador.exportar_pdf(str(saida / "met-13d-memorial.pdf"))
         os._exit(0)
     if qual == "dois_lados":                                # MET.14g
         c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))

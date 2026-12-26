@@ -22,6 +22,7 @@ from estructo.geometria import canto_do_recorte, medidas_redondas
 from estructo.modelo import perfis_metalicos as pf
 
 if TYPE_CHECKING:
+    from estructo.aco.ligacao_livres import Corte, Enrijecedor
     from estructo.aco.ligacao_portico import Portico
 
 X, Y, Z = np.eye(3)
@@ -222,6 +223,8 @@ class Parametros:
     outra: Parametros | None = None
     portico: Portico | None = None                          # joelho e cumeeira
     cone_outro: float | None = None                         # emenda: m/m, quanto a altura da outra viga cresce saindo da ligação; nada = a mesma peça que segue
+    livres: list[Enrijecedor] = field(default_factory=list)         # enrijecedores e cortes acrescentados à ligação pronta (MET.13d, D-3351)
+    cortes: list[Corte] = field(default_factory=list)
 
 
 def _faixa(p0, p1, v) -> np.ndarray:
@@ -988,6 +991,9 @@ def montar(p: Parametros) -> Ligacao:
     sem_parafusos = p.tipo in (SOLDADA, BASE) or p.portico and not p.portico.parafusada or p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio
     if not sem_parafusos and not g.parafusos and not g.tubos:
         raise LigacaoInvalida("a ligação não tem parafusos")
+    if p.livres or p.cortes:
+        from estructo.aco import ligacao_livres
+        ligacao_livres.aplicar(p, g)
     lm.acertar_gargantas(g)
     return g
 

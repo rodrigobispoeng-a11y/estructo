@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 
 import numpy as np
 
@@ -60,6 +61,8 @@ class Peca:
     aco: Aco
     grupo: str = CHAPA
     barra: str = ""
+    aberturas: list[np.ndarray] = field(default_factory=list)       # contornos dentro da peça, além dos furos dos parafusos
+    recortada: bool = False                                 # com cortes livres (MET.13d): numa barra, ela sai no detalhe
 
     def __post_init__(self) -> None:
         self.poligonos = [np.asarray(p, float) for p in self.poligonos]
@@ -392,6 +395,9 @@ def _modelo(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]]]:
             ang = 2 * np.pi * (np.arange(LADOS_FURO) + 0.5) / LADOS_FURO
             m.nova_area([_redondo(c + d / 2 * (math.cos(a) * e1 + math.sin(a) * e2)) for a in ang], p.nome)
             m.areas[-1].abertura = True
+        for a in p.aberturas:
+            m.nova_area([_redondo(x) for x in a], p.nome)
+            m.areas[-1].abertura = True
     for x in g.extremos:
         if x.preso or x.guia:
             for a, b in _cortes(g, x):
@@ -418,7 +424,8 @@ def _regiao(p: Peca):
     from shapely.ops import unary_union
     e = mm.eixos_da_area(p.poligonos[0], p.nome)
     o = p.poligonos[0][0]
-    return unary_union([Polygon((pol - o) @ e[:2].T).buffer(1e-7) for pol in p.poligonos]), e, o
+    r = unary_union([Polygon((pol - o) @ e[:2].T).buffer(1e-7) for pol in p.poligonos])
+    return r.difference(unary_union([Polygon((a - o) @ e[:2].T) for a in p.aberturas])) if p.aberturas else r, e, o
 
 
 def _livre_ate_a_borda(p: Peca, c: np.ndarray) -> float:
@@ -426,7 +433,7 @@ def _livre_ate_a_borda(p: Peca, c: np.ndarray) -> float:
     from shapely.geometry import Point
     r, e, o = _regiao(p)
     q = Point(*((c - o) @ e[:2].T))
-    return r.exterior.distance(q) if r.contains(q) else 0.0
+    return r.boundary.distance(q) if r.contains(q) else 0.0
 
 
 def _ate_a_borda(g: Ligacao, p: Peca, c: np.ndarray) -> float:
@@ -434,9 +441,10 @@ def _ate_a_borda(g: Ligacao, p: Peca, c: np.ndarray) -> float:
     face de fora do perfil, meia espessura além."""
     from shapely.geometry import LineString, Point
     r, e, o = _regiao(p)
-    v, q = np.asarray(r.exterior.coords), Point(*((c - o) @ e[:2].T))
+    q = Point(*((c - o) @ e[:2].T))
+    lados = [(a, b) for anel in (r.exterior, *r.interiors) for a, b in pairwise(np.asarray(anel.coords))]
     vizinhas = [x for x in g.pecas if x is not p and p.barra and x.barra == p.barra]
-    return min(LineString([a, b]).distance(q) + max((x.t / 2 for x in vizinhas if _na_peca(x, o + (a + b) / 2 @ e[:2])), default=0.0) for a, b in zip(v, v[1:]))
+    return min(LineString([a, b]).distance(q) + max((x.t / 2 for x in vizinhas if _na_peca(x, o + (a + b) / 2 @ e[:2])), default=0.0) for a, b in lados)
 
 
 def _na_peca(p: Peca, c: np.ndarray) -> bool:

@@ -2,7 +2,7 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
 com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
@@ -22,6 +22,7 @@ from capturar_pre11d import png
 from PySide6.QtWidgets import QApplication
 
 from estructo.aco import ancoragem as anc
+from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
@@ -82,6 +83,13 @@ def parametros(tipo: str) -> lt.Parametros:
         p = parametros(tipo[:-5])
         p = lt.sugerir_outra(p, None if tipo.endswith("_dois") else lt.Barra("Viga", se.secao("W 250 × 32,7"), ACO))
         p.outra.casos = {"ELU 1": (0.0, 0.0, -45.0, 0.0, 5.0, 0.0)}
+        return p
+    if tipo.startswith("livres_"):                          # MET.13d: com um enrijecedor reto na viga, um Morris no pilar, uma abertura na alma e um corte na chapa
+        p = parametros(tipo.removeprefix("livres_"))
+        p.casos, p.chanfro, p.enrijecedores = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 20.0, 0.0)}, 25.0, 0.0
+        p.livres.append(ll.enrijecedor_de_partida(p, lt.montar(p), morris=True))
+        p.livres.append(ll.Enrijecedor(p.viga.nome, 180.0, 180.0))
+        p.cortes += [ll.Corte(f"{p.viga.nome} alma", 90.0, 0.0, ll.REDONDA, 100.0, 100.0), ll.Corte(p.livres[0].barra + " alma", -60.0, 0.0, ll.RETANGULAR, 80.0, 60.0)]
         return p
     if tipo in PORTICOS:
         t, opcoes = PORTICOS[tipo]

@@ -56,7 +56,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa, parafuso e solda com a conta e memorial em PDF
 - [x] MET.13b Detalhe da ligação em DXF: elevação, corte, chapas soltas com os furos cotados, soldas, lista de materiais (D-3232)
 - [x] MET.13c Animação da ligação de zero à carga que ela leva, e do modo de flambagem, com gravação em GIF
-- [ ] MET.13d Cortes e enrijecedores livres na calculadora
+- [x] MET.13d Cortes e enrijecedores livres na calculadora, com o Morris: em qualquer barra ou chapa da ligação, na análise, no 3D, no detalhe em DXF e no memorial (D-3351)
 - [x] MET.13e Cargas do caso em 3D na seção de corte de cada barra: normal, cortantes, fletores e torsor, na modelagem, na verificação, na animação e no memorial
 - [x] MET.13f Mudar a carga clicando na seta, no arco ou no valor, no 3D da ligação, e reação nas barras presas depois de calcular
 - [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)

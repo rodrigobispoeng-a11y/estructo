@@ -1,4 +1,4 @@
-"""Ligações rodadas no CYPE Connect v2026.a em 25/12/2026 (D-3234, D-3235, D-3237): força nos parafusos e pressão de contato no furo.
+"""Ligações rodadas no CYPE Connect v2026.a em 25/12/2026 (D-3234, D-3235, D-3237, D-3350): força nos parafusos e pressão de contato no furo.
 
 Os números da coluna do CYPE foram lidos na tela do programa, com aço S275, parafusos M16 8.8 e chapa de 10 mm."""
 from dataclasses import replace
@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("scipy")
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
 from estructo.aco.materiais import Aco  # noqa: E402
@@ -39,6 +40,17 @@ def test_vigas_dos_dois_lados():
                       furos=lt.Furacao(16, "6.8", 2, [(y, z) for z in (-100, 0, 100) for y in (-50, 50)]))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, 15, 0)})
     assert max(_aproveitamentos(lm.calcular(lt.montar(p)), "Tração no parafuso")) == pytest.approx(77.08, rel=0.02)
+
+
+@pytest.mark.lento
+def test_viga_inclinada():
+    """IPE 300 subindo 10 graus num HE 200 B contínuo, com a chapa em pé (D-3350): tração e corte nos parafusos."""
+    p = lt.Parametros(tipo=lt.JOELHO, portico=po.Portico(angulo=10.0, fim=po.CONTINUA, misula=po.NENHUMA, tampa=0), viga=lt.Barra("V1", IPE300, S275),
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275, t_chapa=12, sobra_sup=12, sobra_inf=10, solda_mesa=4.5, solda_alma=4,
+                      fw=427.62, casos={"LC1": (0, 0, -10, 0, 25, 0)}, furos=lt.Furacao(16, "6.8", 2, [(y, z + 2) for z in (-100, 0, 100) for y in (-50, 50)]))
+    r = lm.calcular(lt.montar(p))
+    assert max(_aproveitamentos(r, "Tração no parafuso")) == pytest.approx(77.24, rel=0.02)
+    assert max(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx(5.50, rel=0.02)
 
 
 def test_enrijecedor_comum_leva_o_maior_chanfro():

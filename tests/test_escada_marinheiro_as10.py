@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -262,7 +263,10 @@ def test_tudo_verificado_e_o_pior_caso_no_resultado():
     q = next(x for x in r["EM1-degrau"].verificacoes if x.nome == "Flexão com força axial do degrau")
     tubo = (33.7 ** 3 - 27.7 ** 3) / 6 * 290 / 1.10 / 1e6                         # Z · fy/γa1, kN·m
     assert 0.3 < q.aproveitamento < 1.5 * 2.5 * 0.51 / 4 / tubo * 1.05
-    assert [k for k in faltas if "parede" in k[1]]
+    assert [k for k in faltas if "parede em que ela se prende" in k[1]]
+    # a parede do montante nunca diz que atende: sai como aviso, com o número
+    assert not any("arede do montante" in q.nome for x in r.values() for q in x.verificacoes)
+    assert len([k for k in faltas if k[1].startswith("parede do montante nas soldas, não verificada")]) == 1
 
 
 def test_chumbadores_a_mao():
@@ -322,6 +326,14 @@ def test_parede_do_montante_a_mao():
     _p, e = _galpao(2)
     r = {x.nome: x for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, {})}
     assert next(q for q in r["EM1-degrau"].verificacoes if q.nome == "Parede do montante no degrau").aproveitamento > 1.0
+
+
+def test_parede_do_montante_com_exemplo_publicado():
+    """Só a força axial: D. J. R. Pereira, dissertação, UFOP, 2018, Tabelas 4.2 e 6.2. Tubo redondo de 38 mm na face de 120 × 3,0 mm, fy 363 MPa: 14,79 kN
+    pela NBR 16239, cujos coeficientes já trazem o 1,10 que divide a resistência (2,2 e 4,4 no lugar de 2 e 4). Aqui, sem eles, 14,79/1,10."""
+    tubo = replace(secao("TC 33,70 × 3,00"), b=0.038, h=0.038)
+    f = np.array([[14.79 / 1.10, 0.0, 0.0, 0.0, 0.0, 0.0]])
+    assert am.parede_do_montante("", f, tubo, 0.120, 0.003, 363.0, 0.0).sd == pytest.approx(1.0, rel=1e-3)
 
 
 def test_parafusos_da_travessa_pela_estatica():

@@ -574,8 +574,8 @@ def banzos_por_pilar(edificio) -> dict[str, set[str]]:
     return {q.id: {b.id for b in q.banzos} for q in pilares_trelicados(edificio)[0]}
 
 
-def _painel(saida: _Barras, chave: str, cantos, arranjo: str, perfil: str, par: bool = True) -> None:
-    """As diagonais do quadro (pé 1, pé 2, topo 2, topo 1)."""
+def _painel(saida: _Barras, chave: str, cantos, arranjo: str, perfil: str, par: bool = True, altura=None) -> None:
+    """As diagonais do quadro (pé 1, pé 2, topo 2, topo 1). `altura`: para onde vai a altura da seção."""
     a, b, c, d = cantos
     k = {"so_tracao": arranjo == X_TRACAO}
     if arranjo == V_INVERTIDO:
@@ -585,7 +585,7 @@ def _painel(saida: _Barras, chave: str, cantos, arranjo: str, perfil: str, par: 
     else:
         pares = ((a, c), (b, d))
     for j, (p, q) in enumerate(pares, 1):
-        saida.por(f"{chave}.{j}" if len(pares) > 1 else chave, p, q, perfil, "Contraventamento", **k)
+        saida.por(f"{chave}.{j}" if len(pares) > 1 else chave, p, q, perfil, "Contraventamento", altura=altura, **k)
 
 
 def _vertical(c: ConjuntoMetalico, v: dict) -> _Barras:
@@ -770,7 +770,8 @@ def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
                 cortes = sorted({min(nos, key=lambda s, x=x: abs(s - x)) for x in cortes})
             for i, (s, t) in enumerate(zip(cortes, cortes[1:]), 1):
                 nome = f"{vao + 1}{chr(65 + k)}{i}"
-                _painel(saida, f"D{nome}", (g.no(k, s, p), g.no(k, s, q), g.no(k, t, q), g.no(k, t, p)), v["arranjo"], v["perfil"], i % 2 == 1)
+                deitada = None if g.arcos[k] is None else g.normal(k, (s + t) / 2)           # AS.4r, D-4062: a aba no plano do painel
+                _painel(saida, f"D{nome}", (g.no(k, s, p), g.no(k, s, q), g.no(k, t, q), g.no(k, t, p)), v["arranjo"], v["perfil"], i % 2 == 1, deitada)
             for i, s in enumerate(cortes if v["escoras"] else (), 1):
                 a, b = g.no(k, s, p), g.no(k, s, q)
                 if not any(math.dist(a, x.inicio) <= PERTO and math.dist(b, x.fim) <= PERTO for x in saida.values()):

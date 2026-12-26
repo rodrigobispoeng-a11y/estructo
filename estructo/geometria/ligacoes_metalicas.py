@@ -110,7 +110,15 @@ def _retangulo(x0, x1, y0, y1, c: float = 0.0, cantos=(0, 1, 2, 3)) -> list:
 
 # --- as peças -----------------------------------------------------------------------------------------------------------
 _LIDAS = threading.local()
+ENTRA_NA_CURVA = 20.0            # mm que a chapa do canto avança no segundo perfil, curvo, antes de se cortar na face dele
 FLECHA_NA_CHAPA = 3.0            # mm: o que o perfil curvo se afasta da reta no comprimento da chapa parafusada na alma
+MEIO_DA_PONTA = 0.25             # m, da ponta do perfil curvo a onde se lê a tangente dela, enquanto não se sabe onde ela cobre a chapa (D-4060)
+FOLGA_NO_CANTO = 2.0             # mm, entre a chapa de topo do banzo e o recorte da chapa de nó
+TORCE = 2.0                      # mm que a borda da aba se afasta da chapa inclinada em relação a ela, dos dois lados do meio, e que o aperto assenta
+PE_NO_CANTO = 60.0               # mm da chapa de nó no apoio, além da chapa de topo do banzo
+SOBRA_NO_TOPO = 10.0             # mm que o perfil que acaba no nó passa do que se prende nele
+EM_PE = 0.90                     # cosseno: o perfil a prumo ou quase
+TOMBADA = 0.20                   # seno: até onde a chapa do contraventamento se inclina em relação ao plano que tangencia a curva
 FRESTA_NO_ARCO = 1.0             # mm: o maior vão entre a borda reta da chapa de nó e a face do perfil curvo (D-3738)
 MUITAS = 4                       # ligações: daí em diante compensa ler o edifício inteiro uma vez
 
@@ -157,6 +165,7 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, já existem no modelo a placa de base, o joelho e a cumeeira (D-3504)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
+        self.esticados = _esticar(self, *x.pecas[:2]) if x.tipo in lm.DE_PONTA and len(x.pecas) > 1 and x.pecas[0] in self.arcos else []
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -171,22 +180,17 @@ class _Obra:
         if tipo == lm.NO and k == 0:                             # AS.4q: o pedaço dele só se sabe com o ponto das barras (`_no`)
             self.arcos[i] = arco_montado(self.todas[i][1])
             return
-        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
+        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo in (lm.BASE, lm.NO)):
             raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: " + (
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
-                "a ponta dele ainda não entra na chapa de nó; ele a recebe" if tipo == lm.NO else
                 "os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])
         self.de[i] = [self.na_tangente(i, a, fora) for a, fora in ((arco.a0, -1.0), (arco.a1, 1.0))]
 
     def na_tangente(self, i: str, a: float, fora: float):
         """O pedaço reto que toca o arco no ângulo `a` e dali vai para dentro da peça."""
-        from estructo.geometria.solidos_metalicos import eixos_no_arco
-        b, arco, q = self.todas[i][1], self.arcos[i], self.de[i][0]
-        L = min(2.0, arco.comprimento, arco.raio / 2)
-        return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
-                       s1=0.0 if fora > 0 else L, n0=None, n1=None)
+        return _na_tangente(self.todas[i][1], self.arcos[i], self.de[i][0], a, fora)
 
     def no_ponto(self, i: str, p) -> None:
         """AS.4q: o perfil curvo que recebe a chapa de nó entra como o pedaço reto na tangente do arco em frente a `p`, até as pontas dele."""
@@ -197,6 +201,23 @@ class _Obra:
         if i in self.arcos:
             return [(q, q.origem, n) for q, (_p, n) in zip(self.de[i], (_pontas(self.de[i][0])[0], _pontas(self.de[i][1])[1]))]
         return [(q, p, n) for q in self.de[i] for p, n in _pontas(q)]
+
+
+def _na_tangente(b, arco, q, a: float, fora: float):
+    from estructo.geometria.solidos_metalicos import eixos_no_arco
+    L = min(2.0, arco.comprimento, arco.raio / 2)
+    return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
+                   s1=0.0 if fora > 0 else L, n0=None, n1=None)
+
+
+def na_ponta(b, q, ponta: int, s: float = MEIO_DA_PONTA):
+    """AS.4r: a ponta 0 ou 1 do perfil curvo `b`, de que `q` é um trecho, como o pedaço reto na tangente a `s` m dela, onde a peça cobre a chapa: ali o eixo
+    reto e a curva quase não se afastam."""
+    from estructo.modelo.barras_metalicas import arco_montado
+    arco = arco_montado(b)
+    s = min(s, arco.comprimento / 2)
+    p = _na_tangente(b, arco, q, arco.a1 - s / arco.raio if ponta else arco.a0 + s / arco.raio, 1.0 if ponta else -1.0)
+    return replace(p, s1=s) if ponta else replace(p, s0=-s)
 
 
 def em_frente(b, q, p):
@@ -1172,9 +1193,11 @@ class _Apoio:
     face: float                  # mm, de O à face, em G
     centro: float | None = None  # mm, de O ao centro da curva, em G; None no perfil reto
 
+    C: np.ndarray | None = None  # mm, o centro da curva no plano da chapa
+
     def fora_dele(self, b: _Barra, folga: float) -> float:
         """mm, da ponta do eixo de `b` até a seção dela ficar a `folga` da face curva."""
-        C = np.array([0.0, self.centro])
+        C = self.C
         meio = float((C - b.E) @ b.W)                        # do lado de fora do arco, o ponto da ponta mais perto dele pode não ser um canto
         r, sinal = (self.centro - self.face - folga, -1.0) if self.centro > 0 else (self.face - self.centro + folga, 1.0)
         saida = []
@@ -1194,6 +1217,20 @@ class _Apoio:
         if abs(x) > 0.5 * r:
             raise LigacaoInvalida("o raio do perfil curvo é pequeno demais para esta chapa de nó")
         return self.centro - math.copysign(math.sqrt(r * r - x * x), self.centro)
+
+    def sem_ele(self, casco):
+        """AS.4r: a chapa sem o que cai no segundo perfil do canto, que é curvo: cortes retos por dentro da face no lado do centro, por fora no outro."""
+        from shapely.geometry import Polygon
+        no_centro, r = self.centro > self.face, abs(self.centro - self.face)
+        meio = np.array(casco.centroid.coords[0]) - self.C
+        a0 = math.atan2(meio[1], meio[0])
+        vistos = [math.remainder(math.atan2(y - self.C[1], x - self.C[0]) - a0, 2 * math.pi) for x, y in casco.exterior.coords]
+        lo, hi = min(vistos) - 0.02, max(vistos) + 0.02
+        n = max(1, math.ceil((hi - lo) / (2 * math.acos(1 - FRESTA_NO_ARCO / r))))
+        raio = r if no_centro else r / math.cos((hi - lo) / 2 / n)
+        setor = Polygon([tuple(self.C), *((self.C[0] + raio * math.cos(a0 + a), self.C[1] + raio * math.sin(a0 + a)) for a in np.linspace(lo, hi, n + 1))])
+        fica = casco.intersection(setor) if no_centro else casco.difference(setor)
+        return max(getattr(fica, "geoms", [fica]), key=lambda g: g.area)
 
     def borda(self, casco) -> list[tuple[float, float]]:
         """AS.4q: a borda da chapa junto do perfil curvo, em cortes retos a até `FRESTA_NO_ARCO` da face e nunca dentro dela (D-3738)."""
@@ -1267,26 +1304,51 @@ def _na_dupla(obra: _Obra, i: str, N, v: dict) -> tuple[np.ndarray, tuple[float,
     return q.R[:, 2], (1000 * min(zs), 1000 * max(zs))
 
 
+def _barras_do_no(obra: _Obra) -> list[str]:
+    """As que se prendem na chapa. O perfil I curvo não tem face plana para isso: o canto dele com o apoio é que recebe a chapa (D-4060)."""
+    return [i for i in obra.x.pecas[1:] if obra.tipo(i) == ps.BARRA and not (i in obra.arcos and pf.perfil(obra.de[i][0].nome).forma == "I")]
+
+
 def _no(obra: _Obra, v: dict, f: Feito) -> None:
+    curvas = [i for i in _barras_do_no(obra) if i in obra.arcos]
+    if not curvas:
+        return _montar_o_no(obra, v, f, {})
+    # a tangente se lê no meio do trecho em que a barra cobre a chapa, que só se sabe depois de montar uma vez
+    antes, inteiras = Feito(), dict(obra.de)
+    _montar_o_no(obra, v, antes, dict.fromkeys(curvas, MEIO_DA_PONTA))
+    obra.de.update(inteiras)
+    cobre = v["cobre"] or antes.auto.get("cobre", 0.0)
+    comecos = {i: a for i, a, _b, _n in antes.cortes}
+    _montar_o_no(obra, v, f, {i: min(math.dist(comecos[i], p) for _q, p, _n in obra.pontas(i)) + cobre / 2000 for i in curvas})
+
+
+def _montar_o_no(obra: _Obra, v: dict, f: Feito, tangentes: dict[str, float]) -> None:
+    """`tangentes`: a barra curva → a quantos metros da ponta ler a direção dela."""
     ids = obra.x.pecas
     principal = ids[0]
-    barras = [i for i in ids[1:] if obra.tipo(i) == ps.BARRA]
+    barras = _barras_do_no(obra)
     outros = [i for i in ids[1:] if i not in barras]
     if not barras:
-        raise LigacaoInvalida("a chapa de nó pede pelo menos uma barra além do perfil que a recebe")
+        i = next((i for i in outros if i in obra.arcos), None)
+        raise LigacaoInvalida("a chapa de nó pede pelo menos uma barra além do perfil que a recebe" if i is None else
+                              f"{obra.nome(i)} é um perfil I: prenda a ponta dele com a chapa de topo e use a chapa de nó no canto, com a diagonal")
     arco = obra.arcos.get(principal)
     if arco is not None:
         if _dupla(obra.de[principal][0]):
             raise LigacaoInvalida(f"{obra.nome(principal)} é um perfil curvo de duas peças: ele ainda não recebe a chapa de nó (D-3738)")
-        obra.no_ponto(principal, _onde_chegam(arco, [[p for p, _n in _pontas(obra.de[i][0])] for i in barras]))
-    pontas = []
+        obra.no_ponto(principal, _onde_chegam(arco, [[p for _q, p, _n in obra.pontas(i)] for i in barras]))
+    pontas, nos = [], []
     for i in barras:
-        q = obra.de[i][0]
-        candidatas = [(min(_da_reta(w, p) for w in obra.de[principal]), k, p, -n) for k, (p, n) in enumerate(_pontas(q))]
-        longe, k, p, dentro = min(candidatas, key=lambda c: c[0])
+        candidatas = [(min(_da_reta(w, p) for w in obra.de[principal]), k, q, p, -n) for k, (q, p, n) in enumerate(obra.pontas(i)[:2])]
+        longe, k, q, p, dentro = min(candidatas, key=lambda c: c[0])
+        nos.append(p)
         w = min(obra.de[principal], key=lambda x: _da_reta(x, p))
         if longe > 0.25 + max(pf.perfil(w.nome).h, pf.perfil(w.nome).b) / 2000:
             raise LigacaoInvalida(f"{obra.nome(i)} não chega a {obra.nome(principal)}")
+        if i in obra.arcos:
+            q = na_ponta(obra.todas[i][1], obra.de[i][0], k, tangentes[i])
+            p, n = _pontas(q)[k]
+            dentro = -n
         pontas.append((i, q, k, p, dentro, w))
     w = pontas[0][5]
     a = w.R[:, 0]
@@ -1295,17 +1357,39 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
         raise LigacaoInvalida(f"{obra.nome(barras[0])} corre ao longo de {obra.nome(principal)}")
     M = _uni(m)
     N = _uni(np.cross(a, M))
+    if arco is not None and abs(float(N @ np.array(arco.fora))) <= TOMBADA:      # deitada: o plano médio das barras, seja qual for a ordem delas (D-4061)
+        ns = [np.cross(a, _uni(d - (d @ a) * a)) for _i, _q, _k, _p, d, _w in pontas if np.linalg.norm(d - (d @ a) * a) > 0.15]
+        N = _uni(np.sum([math.copysign(1.0, float(n @ N)) * _uni(n) for n in ns], axis=0))
+        M = math.copysign(1.0, float(np.cross(N, a) @ M)) * np.cross(N, a)
     if any(abs(float(d @ N)) > FORA_DO_PLANO for _i, _q, _k, _p, d, _w in pontas):
         raise LigacaoInvalida("as barras e o perfil não estão no mesmo plano: faça uma chapa de nó para cada plano")
     if any(abs(float((p - w.origem) @ N)) > 0.10 for _i, _q, _k, p, _d, _w in pontas):
         raise LigacaoInvalida("as barras chegam fora do eixo do perfil que recebe a chapa")
-    if arco is not None and abs(float(N @ np.array(arco.fora))) < 0.9998:
-        raise LigacaoInvalida(f"as barras não chegam no plano da curva de {obra.nome(principal)}: a chapa de nó fora dele ainda não existe (D-3738)")
-    centro = w.origem if arco is not None else w.origem + float(np.mean([(p - w.origem) @ a for _i, _q, _k, p, _d, _w in pontas])) * a
+    tomba = 1.0 if arco is None else abs(float(N @ np.array(arco.fora)))
+    if TOMBADA < tomba < 0.9998:
+        raise LigacaoInvalida(f"as barras não chegam a {obra.nome(principal)} nem no plano da curva dele nem de lado: esta chapa de nó ainda não existe (D-4061)")
+    no_plano = arco is not None and tomba > TOMBADA
+    if any(abs(float(N @ np.array(obra.arcos[i].fora))) < 0.9998 for i in ids[1:] if i in obra.arcos):
+        raise LigacaoInvalida("a chapa de nó fica no plano da curva do perfil que chega a ela")
+    if pf.perfil(w.nome).forma != "TC" and any(i in obra.arcos for i in ids[1:]) and max(abs(float(w.R[:, k] @ N)) for k in (1, 2)) < 0.9998:
+        raise LigacaoInvalida(f"{obra.nome(principal)} está girado em relação ao plano da chapa: gire o perfil")
+    if arco is not None and not no_plano:
+        pontas = [(i, _assentada(obra, i, q, N), *resto) for i, q, *resto in pontas]
+    centro = w.origem if arco is not None else w.origem + float(np.mean([(p - w.origem) @ a for p in nos])) * a
+    # o montante que nasce no pilar onde o perfil curvo chega: a chapa fica acima do topo dele
+    chao = None
+    if arco is None and abs(float(a[2])) > EM_PE and any(i in obra.arcos for i in ids[1:]):
+        sobe = _para_cima(w)
+        chao = sobe, 1000 * min(float((p - centro) @ sobe) for p, _n in _pontas(w)) + v["folga"]
     # as barras do mesmo lado de todos os perfis dividem uma chapa
     grupos: dict[tuple, list] = {}
     dos_outros = []
     for i in outros:
+        if i in obra.arcos:                                  # o canto dele com o apoio, na tangente perto da ponta
+            k = min((0, 1), key=lambda k: math.dist(obra.pontas(i)[k][1], centro))
+            if math.dist(obra.pontas(i)[k][1], centro) > ALEM:
+                raise LigacaoInvalida(f"a ponta de {obra.nome(i)} não chega a este nó")
+            obra.de[i] = [na_ponta(obra.todas[i][1], obra.de[i][0], k, MEIO_DA_PONTA)]
         q = min(obra.de[i], key=lambda x: _da_reta(x, centro))
         if abs(float(q.R[:, 0] @ N)) > 0.05:
             raise LigacaoInvalida(f"{obra.nome(i)} não está no plano da chapa")
@@ -1319,15 +1403,101 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
     for k, (sinais, minhas) in enumerate(grupos.items()):
         Gs = [M if sinais[0] else -M]
         apoios = [_Apoio(principal, w, Gs[0], a, _borda_da_dupla(obra, principal, w, centro, Gs[0], N, v) if _dupla(w) else
-                         _face_do_apoio(w, centro, Gs[0], N, v["desvio"]), None if arco is None else 1000 * float((np.array(arco.centro) - centro) @ Gs[0]))]
+                         _face_do_apoio(w, centro, Gs[0], N, v["desvio"]), 1000 * float((np.array(arco.centro) - centro) @ Gs[0]) if no_plano else None)]
         for (i, g), sim in zip(dos_outros, sinais[1:]):
             g = g if sim else -g
             # o trecho da viga que sai para o lado destas barras
             qs = [q for q in obra.de[i] if abs(float(((q.origem - centro) @ g))) < 1.0 and max(float((p - centro) @ Gs[0]) for p, _n in _pontas(q)) > 0.10]
             if qs:
                 q = min(qs, key=lambda x: _da_reta(x, centro))
-                apoios.append(_Apoio(i, q, g, _uni(q.R[:, 0]), _face_do_apoio(q, _pe(q, centro), g, N, v["desvio"]) + 1000 * float((_pe(q, centro) - centro) @ g)))
-        _uma_chapa_de_no(obra, v, f, _numero(k), centro, a, Gs[0], N, apoios, minhas)
+                apoios.append(_Apoio(i, q, g, _uni(q.R[:, 0]), _face_do_apoio(q, _pe(q, centro), g, N, v["desvio"]) + 1000 * float((_pe(q, centro) - centro) @ g),
+                                     1000 * float((np.array(obra.arcos[i].centro) - centro) @ g) if i in obra.arcos else None))
+        _uma_chapa_de_no(obra, v, f, _numero(k), centro, a, Gs[0], N, apoios, minhas, chao)
+    if arco is not None and not no_plano:
+        _conferir_de_lado(obra, f, principal, centro, a, arco.raio)
+    if chao is not None:
+        _crescer(obra, f, principal, w, centro, [obra.de[i][0] for i in outros if i in obra.arcos])
+
+
+def _assentada(obra: _Obra, i: str, q, N):
+    """D-4062: a chapa do contraventamento está na tangente do nó dela, e a barra reta de um nó ao outro fica um pouco girada para as duas. A aba que
+    se afasta pouco da chapa assenta nela com o aperto. Devolve o perfil girado, em torno do meio da aba, até ela ficar na chapa."""
+    if pf.perfil(q.nome).forma in pf.FECHADAS:
+        return q                                             # o rasgo do tubo se corta no plano da chapa
+    n = np.array([q.R[:, 1] @ N, q.R[:, 2] @ N])
+    faces = []
+    for a, b in zip(q.secao, np.roll(np.array(q.secao), -1, 0)):
+        e = np.array(b) - a
+        if (l := float(np.linalg.norm(e))) > CONTATO_MINIMO / 1000 and abs(sobe := float(e @ n) / l) < 0.17:
+            faces.append((round(l, 6), sobe, (np.array(a) + b) / 2, e / l))
+    if not faces:
+        return q
+    l, sobe, meio, e = max(faces, key=lambda c: c[:2])
+    if 1000 * l / 2 * abs(sobe) > TORCE:
+        raise LigacaoInvalida(f"{obra.nome(i)} fica girada {math.degrees(math.asin(abs(sobe))):.1f}° para a chapa deste nó: use mais painéis no "
+                              "contraventamento ou gire o perfil (D-4062)".replace(".", ","))
+    giro = -math.asin(sobe) * math.copysign(1.0, float(np.array([-e[1], e[0]]) @ n))
+    c, s = math.cos(giro), math.sin(giro)
+    R = np.column_stack([q.R[:, 0], c * q.R[:, 1] + s * q.R[:, 2], c * q.R[:, 2] - s * q.R[:, 1]])
+    return replace(q, R=R, origem=q.origem + (q.R[:, 1:] - R[:, 1:]) @ meio)
+
+
+def _para_cima(w) -> np.ndarray:
+    return w.R[:, 0] if w.R[2, 0] > 0 else -w.R[:, 0]
+
+
+def _alto(q, O, sobe) -> float:
+    """mm, de O até a borda de cima do perfil `q` onde o eixo dele cruza a reta a prumo de O. No perfil curvo é a tangente, que passa por cima da curva."""
+    x = q.R[:, 0]
+    y = _uni(sobe - float(sobe @ x) * x)
+    ao_lado = _uni(x - float(x @ sobe) * sobe)
+    eixo = q.origem - float((q.origem - O) @ ao_lado) / float(x @ ao_lado) * x
+    meia = max(abs(float(u * (q.R[:, 1] @ y) + z * (q.R[:, 2] @ y))) for u, z in q.secao)
+    return 1000 * (float((eixo - O) @ sobe) + meia / math.sqrt(1 - float(x @ sobe) ** 2))
+
+
+def segue_no_topo(todas, principal: str, w) -> str:
+    """O nome da barra que continua o perfil `w` do topo dele para cima, vazio sem ela."""
+    sobe = _para_cima(w)
+    ponta = max((p for p, _n in _pontas(w)), key=lambda p: float(p @ sobe))
+    return next((o.nome for i, (t, o) in todas.items() if i != principal and t == ps.BARRA for p, n in ((o.inicio, o.fim), (o.fim, o.inicio))
+                 if math.dist(p, ponta) < 0.05 and float((np.array(n) - p) @ sobe) > 0.95 * math.dist(p, n)), "")
+
+
+def _esticar(obra: _Obra, viga: str, apoio: str) -> list[tuple]:
+    """AS.4r: o montante ou o pilar que acaba no eixo do banzo curvo entra na ligação dele mais alto, e depois fica no que ela pede (`_crescer`).
+    Devolve [(o esticado, como era)]."""
+    saida = []
+    obra.de[apoio] = list(obra.de[apoio])                    # a lista lida é de todas as ligações (`muitas`)
+    for k, w in enumerate(obra.de[apoio]):
+        topo = max((p for p, _n in _pontas(w)), key=lambda p: p[2])
+        if abs(float(w.R[2, 0])) > EM_PE and any(math.dist(topo, p) < ALEM for _q, p, _n in obra.pontas(viga)) and not segue_no_topo(obra.todas, apoio, w):
+            obra.de[apoio][k] = replace(w, s1=w.s1 + ALEM) if w.R[2, 0] > 0 else replace(w, s0=w.s0 - ALEM)
+            saida.append((obra.de[apoio][k], w))
+    return saida
+
+
+def _crescer(obra: _Obra, f: Feito, principal: str, w, O, perfis=()) -> None:
+    """AS.4r: o montante ou o pilar que acaba no eixo do banzo curvo sobe até cobrir as chapas da ligação e os `perfis` que se prendem nele."""
+    from estructo.geometria.solidos_metalicos import ESTICA
+    sobe = _para_cima(w)
+    fim = max(1000 * float((p - O) @ sobe) for p, _n in _pontas(w))
+    precisa = max([1000 * float((np.array(c.ponto(x, y, 0.0)) - O) @ sobe) for c in f.chapas.values() for x, y in c.contorno] + [_alto(q, O, sobe) for q in perfis])
+    precisa = fim + _acima(precisa + SOBRA_NO_TOPO - fim)
+    if precisa <= fim:
+        return
+    if segue := segue_no_topo(obra.todas, principal, w):
+        raise LigacaoInvalida(f"{obra.nome(principal)} acaba neste nó e {segue} segue para cima: escolha {segue} no lugar dele")
+    if precisa - fim > 1000 * ESTICA:
+        raise LigacaoInvalida(f"a chapa passa demais do topo de {obra.nome(principal)}")
+    f.cortar(principal, O + precisa / 1000 * sobe, O + (precisa / 1000 + PARA_FORA) * sobe, sobe)
+
+
+def _conferir_de_lado(obra: _Obra, f: Feito, principal: str, O, a, raio: float) -> None:
+    """AS.4r: a chapa do contraventamento é plana, no plano que tangencia a curva no nó, e o perfil se afasta dela d²/2R a d do nó."""
+    d = max(abs(float((np.array(c.ponto(x, y, 0.0)) - O) @ a)) for c in f.chapas.values() for x, y in c.contorno)
+    if 1000 * d * d / 2 / raio > FLECHA_NA_CHAPA:
+        raise LigacaoInvalida(f"nesta chapa {obra.nome(principal)} se afasta mais de {FLECHA_NA_CHAPA:.0f} mm do plano dela, pela curva: diminua a chapa (D-4061)")
 
 
 def _onde_chegam(arco, pontas) -> np.ndarray:
@@ -1426,14 +1596,29 @@ def _filas_de_furos(b: _Barra, gabarito: float | None) -> list[float]:
     return filas
 
 
+def _chapas_no_canto(obra: _Obra, apoios: list[str], plano, O, N) -> list:
+    """O que a chapa de topo do banzo curvo ocupa no plano da chapa de nó: o canto dos dois perfis se recorta nela."""
+    from shapely.geometry import MultiPoint
+    if len(apoios) < 2 or apoios[1] not in obra.arcos:
+        return []
+    ids = {i for x in obra.e.ligacoes_metalicas if x.id != obra.x.id and x.tipo in lm.DE_PONTA and x.pecas[:2] == apoios[1::-1] for i in x.criadas.values()}
+    saida = []
+    for c in obra.e.chapas_metalicas:
+        if c.id in ids and abs(float(np.array(c.normal) @ N)) < 0.01:
+            pontos = [np.array(c.ponto(x, y, k * c.espessura / 2000)) for x, y in c.contorno for k in (-1, 1)]
+            saida.append(MultiPoint([tuple(plano(p)) for p in pontos]).convex_hull.buffer(FOLGA_NO_CANTO, join_style=2))
+    return saida
+
+
 def _das_minhas(obra, v, chave: str, rotulo: str, minimo: float, barras) -> list:
     """O valor de cada uma das `barras` desta chapa, dado na ordem das peças da ligação."""
-    todas = [i for i in obra.x.pecas[1:] if obra.tipo(i) == ps.BARRA]
+    todas = _barras_do_no(obra)
     dados = lm.por_barra(v[chave], len(todas), rotulo, minimo)
     return [None if dados is None else dados[todas.index(b.ident)] for b in barras]
 
 
-def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
+def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao=None) -> None:
+    """`chao`: (para onde sobe o perfil que recebe a chapa, a cota em mm abaixo da qual nada desce)."""
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
     X = _uni(np.cross(Y, N))
@@ -1486,8 +1671,13 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         desce = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0
         barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), lado,
                              desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0))
+    for ap in apoios:
+        if ap.centro is not None:
+            ap.C = plano(np.array((obra.arcos[ap.ident]).centro))
     # até onde cada barra recua: a folga até os perfis e até as outras barras
     meios = [(ap, dirs(ap.G)) for ap in apoios]
+    curvo2 = {id(ap) for ap in apoios[1:] if ap.centro is not None}
+    alem = {id(ap): ENTRA_NA_CURVA if id(ap) in curvo2 else 0.0 for ap in apoios}      # o que passa da face do segundo perfil curvo se corta no fim
     for b in barras:
         for ap, g in meios:
             sobe = float(b.D @ g)
@@ -1498,6 +1688,13 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                 continue
             menor = min(w * float(b.W @ g) for w in b.ws)
             b.t = max(b.t, (ap.face + v["folga"] - float(b.E @ g) - menor) / sobe)
+        if chao is not None:
+            g = dirs(chao[0])
+            sobe, canto = float(b.D @ g), float(b.E @ g) + min(w * float(b.W @ g) for w in b.ws)
+            if canto + b.t * sobe < chao[1]:
+                if sobe < 0.10:
+                    raise LigacaoInvalida(f"{obra.nome(b.ident)} chega baixo demais: não sobra {obra.nome(apoios[0].ident)} para a chapa")
+                b.t = (chao[1] - canto) / sobe
     for i, b in enumerate(barras):
         for c in barras[i + 1:]:
             cos = float(b.D @ c.D)
@@ -1542,7 +1739,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         comecos.append(b.E + b.t * b.D)
         if v["forma"] != lm.ENVOLVE:
             for ap, g in meios:                              # o pé da chapa na face de cada perfil
-                pontos += [np.array([c[0], ap.na_face(c[0])]) if ap.centro is not None else c + (ap.face - float(c @ g)) * g for c in cantos[:2]]
+                pontos += [np.array([c[0], ap.na_face(c[0])]) if ap is apoios[0] and ap.centro is not None else c + (ap.face - alem[id(ap)] - float(c @ g)) * g for c in cantos[:2]]
         if not soldada:
             filas = _filas_de_furos(b, gabarito)
             meus = [b.E + (b.t + borda + j * v["passo"]) * b.D + w * b.W for j in range(n) for w in filas]
@@ -1571,14 +1768,21 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             pe = v["pe"] or f.auto["pe"]
             if len(meios) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra
                 lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
+                if chao is not None:                         # para cima ele cresce, para baixo não
+                    lo, hi = (-math.inf, hi) if float((ao_longo[0] * X + ao_longo[1] * Y) @ chao[0]) < 0 else (lo, math.inf)
                 if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
                     raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
-            pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo if ap.centro is None else np.array([-s0 + k * pe / 2, ap.na_face(-s0 + k * pe / 2)])
+            pontos += [(ap.face - alem[id(ap)]) * g + (s0 + k * pe / 2) * ao_longo if ap.centro is None or id(ap) in curvo2 else np.array([-s0 + k * pe / 2, ap.na_face(-s0 + k * pe / 2)])
                        for k in (-1, 1)]
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]
-        canto = np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face]))
+        canto = np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face - alem[id(p2)]]))
         pontos.append(canto if p1.centro is None else np.array([canto[0], p1.na_face(canto[0])]))
+    caixas = _chapas_no_canto(obra, [ap.ident for ap in apoios], plano, O, N)
+    for caixa in caixas:                                     # a chapa segue pelo apoio até sair de trás da chapa de topo
+        g = meios[1][1]
+        x = max((c[0] for c in caixa.exterior.coords), key=lambda x: x * g[0])
+        pontos.append(np.array([x + math.copysign(v["pe"] or PE_NO_CANTO, g[0]), apoios[0].face]))
     if apoios[0].centro is not None:                         # do lado de dentro do arco, a borda desce no meio até a face
         pes = [c[0] for c in pontos if abs(c[1] - apoios[0].na_face(c[0])) < 0.01]
         pontos += [np.array([x, apoios[0].na_face(x)]) for x in (np.linspace(min(pes), max(pes), 33) if pes else ())]
@@ -1598,12 +1802,21 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             altura = topo - y0
         casco = box(x0, y0, x0 + largura, y0 + altura)
     for ap, g in meios[banzo:]:                              # nada entra nos perfis, fora a chapa entre os dois perfis do banzo
+        if id(ap) in curvo2:
+            casco = ap.sem_ele(casco)
+            continue
         if ap.centro is not None:
             perto = ap.borda(casco)
             casco = casco.intersection(Polygon([*perto, (perto[-1][0], 1e4), (perto[0][0], 1e4)]))
             continue
         fora = box(ap.face, -1e4, 1e4, 1e4)
         casco = casco.intersection(affine_transform(fora, [g[0], -g[1], g[1], g[0], 0.0, 0.0]))
+    for caixa in caixas:
+        casco = casco.difference(caixa)
+        casco = max(getattr(casco, "geoms", [casco]), key=lambda x: x.area)
+    if chao is not None:
+        g = dirs(chao[0])
+        casco = casco.intersection(affine_transform(box(chao[1], -1e4, 1e4, 1e4), [g[0], -g[1], g[1], g[0], 0.0, 0.0]))
     if casco.is_empty or casco.geom_type != "Polygon" or casco.area < 400.0:
         raise LigacaoInvalida("não sobra chapa entre os perfis e as barras")
     contorno = [(round(x, 2), round(y, 2)) for x, y in casco.simplify(0.05).exterior.coords[:-1]]
@@ -1678,7 +1891,12 @@ def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
                               "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
     f = Feito()
-    _DO_TIPO[x.tipo](_Obra(edificio, x), v, f)
+    obra = _Obra(edificio, x)
+    _DO_TIPO[x.tipo](obra, v, f)
+    for w, antes in obra.esticados:
+        for e in _encontros(obra, *x.pecas[:2]):
+            if e.w is w:
+                _crescer(obra, f, x.pecas[1], antes, _pe(w, e.o), [e.q])
     return f
 
 
@@ -1714,7 +1932,10 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         def ordem(i):
             t, o = todas[i]
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
-        x = nova(sorted(ids, key=ordem))
+        ids = _no_apoio(todas, ids, ordem)
+        x = nova(ids)
+        if any(getattr(todas[i][1], "flecha", 0.0) and pf.perfil(todas[i][1].perfil).forma in pf.FECHADAS for i in x.pecas[1:]):
+            x.parametros["prender"] = lm.SOLDADA             # o tubo só se prende assim
         # entre os dois perfis só cabe a chapa deles
         folgas = {p.folga for i in x.pecas for n in ps.perfis_da_peca(*todas[i])[:1] if (p := catalogo().get(n)) is not None and p.forma in pf.DE_COSTAS}
         if len(folgas) == 1:
@@ -1738,6 +1959,20 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
                 if achados:
                     saida.append(nova([i, j]))
     return saida
+
+
+def _no_apoio(todas, ids, ordem) -> list:
+    """As peças do nó, a que recebe a chapa na frente. No apoio da tesoura (AS.4r), o banzo curvo que acaba ali se prende no montante, que passa à frente
+    do pilar em que ele nasce."""
+    ids = sorted(ids, key=ordem)
+    pontas = {i: (o.inicio, o.fim) for i in ids if todas[i][0] == ps.BARRA for o in (todas[i][1],)}
+    curvos = [i for i in pontas if getattr(todas[i][1], "flecha", 0.0)]
+    postes = {i for i in pontas if i not in curvos and pf.perfil(todas[i][1].perfil).forma in ("I", *pf.FECHADAS) and
+              abs(pontas[i][0][2] - pontas[i][1][2]) > EM_PE * math.dist(*pontas[i])}
+    poste = next((i for i in ids if i in postes and any(math.dist(p, q) < ALEM for p in pontas[i] for c in curvos for q in pontas[c])), None)
+    if poste is None or ids[0] not in curvos and todas[ids[0]][0] != ps.PILAR:
+        return ids
+    return [poste, *(i for i in ids if i != poste and todas[i][0] != ps.PILAR)]
 
 
 def _perto(a, b) -> bool:

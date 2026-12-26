@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.ligacoes_modelo import DE_PONTA
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
 SOLTA, SEM_LIGACAO, SEM_CONTATO = "Peça solta", "Encontro sem ligação", "Solda sem contato"
@@ -327,7 +328,7 @@ class _Conferencia:
                 if a.id == b.id or frozenset((a.id, b.id)) in repetidas:
                     continue
                 t, x = _em_comum(a.solido, b.solido)
-                if t < _limite(a, b):
+                if t < _limite(a, b) or self._rasgado(a.id, b.id):
                     continue
                 if x.volume() >= IGUAL * max(a.volume, b.volume):
                     self._repetida(a.id, b.id, np.mean(_caixa(x), axis=0), _arestas(x))
@@ -335,6 +336,27 @@ class _Conferencia:
                     self.nas_pontas.append((a.id, b.id, t, x))           # choque ou encontro: depende de haver ligação (`sem_ligacao`)
                 else:
                     self._choque(a.id, b.id, t, x)
+
+    def _rasgado(self, a: str, b: str) -> bool:
+        """O tubo que entra na chapa soldada nele, com o eixo nela e a ponta dentro do contorno: o que há em comum é o rasgo das paredes (D-3520). O
+        tubo que recebe a chapa na parede tem as pontas fora dela, e o choque com ele continua a valer."""
+        from shapely.geometry import Point, Polygon
+
+        from estructo.geometria.ligacoes_metalicas import FORA_DO_PLANO
+        chapa, barra = (a, b) if self.todas[a][0] == ps.CHAPA else (b, a)
+        if self.todas[chapa][0] != ps.CHAPA or self.todas[barra][0] != ps.BARRA:
+            return False
+        if not any({s.principal, i} == {chapa, barra} for s in self.e.soldas_metalicas for i in s.secundarias):
+            return False
+        c = self.todas[chapa][1]
+        n, o, u, v = (np.array(w, float) for w in (c.normal, c.origem, c.u, c.v))
+        placa = Polygon(c.contorno)
+        for x in self.prismas.get(barra, ()):
+            for s in (x.s0, x.s1) if x.vazio and abs(float(x.R[:, 0] @ n)) < FORA_DO_PLANO else ():
+                p = x.origem + s * x.R[:, 0] - o
+                if abs(float(p @ n)) < 0.002 and placa.contains(Point(float(p @ u), float(p @ v))):
+                    return True
+        return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
         lo, hi = _caixa(x)
@@ -537,9 +559,11 @@ class _Conferencia:
                     else:
                         self._anotar(SEM_LIGACAO, (i,), "sem placa de base nem chumbador", p)
         nos = _juntos(nos)
+        # a macro já parou uma peça na outra: o que sobra em comum não é o encontro no nó, é a mesa que não cabe entre as do apoio (D-4060)
+        cortadas = {frozenset(x.pecas[:2]) for x in self.e.ligacoes_metalicas if x.tipo in DE_PONTA and not x.problema}
         for a, b, t, x in self.nas_pontas:
             meio = np.mean(_caixa(x), axis=0)
-            if not (a in treli and treli[a] == treli.get(b) or any({a, b} <= ids and float(np.linalg.norm(meio - p)) <= 2 * ALCANCE for p, ids in nos)):
+            if frozenset((a, b)) in cortadas or not (a in treli and treli[a] == treli.get(b) or any({a, b} <= ids and float(np.linalg.norm(meio - p)) <= 2 * ALCANCE for p, ids in nos)):
                 self._choque(a, b, t, x)
         for p, ids in nos:
             self._anotar(SEM_LIGACAO, ids, "se encontram sem solda nem parafuso", p)

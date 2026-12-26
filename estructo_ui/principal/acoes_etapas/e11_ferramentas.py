@@ -26,6 +26,7 @@ ACOES = (
     ("calculadora.dente", "abrir_calculadora_dente"),  # PRE.12
     ("calculadora.ligacao", "abrir_calculadora_ligacao"),  # PRE.6c
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
+    ("calculadora.vento", "abrir_calculadora_vento"),  # VN.1
     ("calculadora.perfil_metalico", "abrir_calculadora_perfil_metalico"),  # MET.5
     ("calculadora.ligacao_metalica", "abrir_calculadora_ligacao_metalica"),  # MET.13
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)

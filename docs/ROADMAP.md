@@ -72,3 +72,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 54 | [54-lf.md](roadmap/54-lf.md) | LF. Elementos de cada folha na lista de emissão (pedido do Eng. Rodrigo, 25/12/2026: «no gerenciador de folhas de emissão, cada folha terá um submenu recolhido que apresenta os elementos que fazem parte daquela folha») |
 | 55 | [55-mt.md](roadmap/55-mt.md) | MT. Fluidez das funcionalidades novas (pedido do Eng. Rodrigo, 25/12/2026) |
 | 56 | [56-bp.md](roadmap/56-bp.md) | BP. Biblioteca de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026: «crie uma central para editar biblioteca de perfis padrão e perfis de usuário, separando em categorias de perfis») |
+| 57 | [57-vn.md](roadmap/57-vn.md) | VN. Vento em edificações, como o Notus (pedido do Eng. Rodrigo, 26/12/2026: «Vamos incorporar uma ferramenta igual no estructo», só no edifício metálico) |

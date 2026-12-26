@@ -36,7 +36,7 @@ USOS = {
     "Loja": Uso(0.010, 0.050),
     "Residência ou hotel": Uso(0.010, 0.050),
     "Hospital: quartos e atendimento": Uso(0.010, 0.025),
-    "Hospital: cirurgia e laboratório": Uso(0.010, 0.006),
+    "Hospital: cirurgia e laboratório": Uso(0.0, 0.006),                    # a tabela só dá amortecimento a atendimento e internação
     "Circulação de público": Uso(0.0, 0.150, 0.0),
     "Garagem": Uso(0.005, 0.150, 0.0),
     "Passarela interna": Uso(0.005, 0.150, 0.0),
@@ -51,6 +51,7 @@ class Secundaria:
     b: float                                  # distância às vizinhas
     inercia: float                            # mista, com o concreto inteiro
     borda: bool = False                       # da laje, sem ligação com a fachada
+    menor: float = 0.0                        # a menor distância, quando não é igual dos dois lados: conta na massa
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def pico(f0: float, massa: float, beta: float) -> float:
 
 def largura_da_secundaria(q: Secundaria, laje: float, ao_longo_das_principais: float) -> float:
     """Bb (I.2.3); `laje`: a inércia dela por metro, em aço; `ao_longo_das_principais`: np·Lp."""
-    return min((1.0 if q.borda else 2.0) * q.vao * (laje * q.b / q.inercia) ** 0.25, 2 / 3 * ao_longo_das_principais)
+    return min((1.0 if q.borda else 2.0) * q.vao * (laje * (q.menor or q.b) / q.inercia) ** 0.25, 2 / 3 * ao_longo_das_principais)
 
 
 def largura_da_principal(p: Principal, q: Secundaria, ao_longo_das_secundarias: float) -> float:
@@ -122,6 +123,7 @@ def viga_com_laje(area: float, inercia: float, altura: float, b: float, tc: floa
 
 # --- as do edifício -------------------------------------------------------------------------------------------------
 NO_APOIO = 0.30                               # m: do nó à peça ou ao pilar que a segura
+SEM_APOIO = "com ponta em balanço, sem apoio reconhecido ou que segue para fora da área"
 IRREGULAR = 1.2                               # razão entre o maior e o menor espaço das secundárias no vão da principal
 
 
@@ -130,15 +132,37 @@ class DaArea:
     itens: list = field(default_factory=list)
     sem_verificar: list[str] = field(default_factory=list)
     notas: list[str] = field(default_factory=list)
+    na_fachada: list[str] = field(default_factory=list)      # as vigas dispensadas
+
+
+@dataclass(frozen=True)
+class _Linha:
+    """Peças que seguem uma à outra na mesma reta; `juntas`: onde uma acaba, com as pontas."""
+    s: float
+    t0: float
+    t1: float
+    pecas: tuple                              # os `Apoio`
+    juntas: tuple[float, ...]
+
+    @property
+    def nome(self) -> str:
+        return " e ".join(dict.fromkeys(a.nome for a in self.pecas))
+
+    def em(self, a: float, b: float) -> list:
+        return [x for x in self.pecas if min(x.t1, b) - max(x.t0, a) > 1e-3]
 
 
 @dataclass(frozen=True)
 class _Vao:
-    """Um vão de viga na face: a linha em que ela está, de onde a onde e quem a segura («» é pilar)."""
-    apoio: object
+    """Um vão da linha, de onde a onde, e as linhas que o seguram (None é pilar)."""
+    linha: _Linha
     a: float
     b: float
-    segura: tuple[str, str]
+    segura: tuple
+
+    @property
+    def nome(self) -> str:
+        return " e ".join(dict.fromkeys(x.nome for x in self.linha.em(self.a, self.b)))
 
 
 def _pilares(edificio, face) -> list[tuple[float, float]]:
@@ -150,42 +174,79 @@ def _pilares(edificio, face) -> list[tuple[float, float]]:
             for p in (*pilares_do(edificio), *_das_barras(edificio.barras_metalicas)) if p.z0 < z - 0.5 and p.z1 > z - 1.0]
 
 
-def _uma_por_linha(apoios) -> list:
-    """Duas peças na mesma linha: vale a viga."""
+def _linhas(apoios) -> list[_Linha]:
+    """As peças em linhas. Duas no mesmo lugar: vale a viga."""
     from estructo.modelo import fechamentos as fc
-    saida: list = []
+    pecas: list = []
     for a in sorted(apoios, key=lambda a: a.tipo != "Viga"):
-        if not any(abs(a.s - b.s) <= fc.NA_LINHA and min(a.t1, b.t1) - max(a.t0, b.t0) > fc.NA_LINHA for b in saida):
-            saida.append(a)
-    return sorted(saida, key=lambda a: a.s)
+        if not any(abs(a.s - b.s) <= fc.NA_LINHA and min(a.t1, b.t1) - max(a.t0, b.t0) > fc.NA_LINHA for b in pecas):
+            pecas.append(a)
+    grupos: list[list] = []
+    for a in sorted(pecas, key=lambda a: a.t0):
+        dela = next((g for g in grupos if abs(g[-1].s - a.s) <= fc.NA_LINHA and a.t0 - g[-1].t1 <= NO_APOIO), None)
+        if dela:
+            dela.append(a)
+        else:
+            grupos.append([a])
+    return sorted((_Linha(g[0].s, g[0].t0, g[-1].t1, tuple(g), (g[0].t0, *(a.t1 for a, b in zip(g, g[1:]) if (a.id, a.ocorrencia) != (b.id, b.ocorrencia)), g[-1].t1))
+                   for g in grupos), key=lambda x: x.s)
 
 
-def _altura(edificio, a) -> float:
-    peca = a.peca(edificio)[0]
-    if peca.perfil:
-        from estructo.aco.secoes import secao
-        return secao(peca.perfil).h
-    return getattr(peca, "h", 0.0)
+def _secao(edificio, a):
+    from estructo.aco.secoes import secao
+    nome = a.peca(edificio)[0].perfil
+    return secao(nome) if nome else None
 
 
-def _segura(edificio, p, a) -> bool:
-    """Se `p` segura `a` no cruzamento: a que acaba ali se apoia na outra; as duas passando, a mais baixa se apoia na mais alta."""
-    acaba = [min(abs(x.t0 - y.s), abs(x.t1 - y.s)) <= NO_APOIO for x, y in ((a, p), (p, a))]
-    return acaba[0] if acaba[0] != acaba[1] else _altura(edificio, p) >= _altura(edificio, a)
+def _segura(edificio, p: _Linha, a: _Linha) -> bool | None:
+    """Se `p` segura `a` no cruzamento: a que acaba ali se apoia na outra; com as duas passando ou as duas acabando, a mais baixa se apoia na mais alta.
+    None quando não dá para saber."""
+    def altura(linha: _Linha, onde: float) -> float:
+        dela = linha.em(onde - NO_APOIO, onde + NO_APOIO) or linha.pecas
+        return max(s.h if (s := _secao(edificio, x)) else getattr(x.peca(edificio)[0], "h", 0.0) for x in dela)
+    acaba = [any(abs(j - y.s) <= NO_APOIO for j in x.juntas) for x, y in ((a, p), (p, a))]
+    if acaba[0] != acaba[1]:
+        return acaba[0]
+    hp, ha = altura(p, a.s), altura(a, p.s)
+    return None if abs(hp - ha) < 0.01 else hp > ha
 
 
-def _vaos(edificio, a, cruzam, pilares, ao_longo: bool) -> list[_Vao]:
-    """Os vãos da peça `a`, entre pilares e as peças de `cruzam` que a seguram. `ao_longo`: ela corre ao longo das nervuras."""
-    nos = {round(q[ao_longo], 4): "" for q in pilares if abs(q[not ao_longo] - a.s) <= NO_APOIO and a.t0 - NO_APOIO <= q[ao_longo] <= a.t1 + NO_APOIO}
+def _vaos(edificio, a: _Linha, cruzam, pilares, ao_longo: bool) -> tuple[list[_Vao], bool]:
+    """(os vãos da linha entre pilares e as linhas de `cruzam` que a seguram, se eles a cobrem inteira). `ao_longo`: ela corre ao longo das nervuras."""
+    nos = {q[ao_longo]: None for q in pilares if abs(q[not ao_longo] - a.s) <= NO_APOIO and a.t0 - NO_APOIO <= q[ao_longo] <= a.t1 + NO_APOIO}
+    no_pilar, certo = tuple(nos), True
     for p in cruzam:
-        if a.t0 - NO_APOIO <= p.s <= a.t1 + NO_APOIO and p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO and \
-                all(abs(p.s - x) > NO_APOIO for x, quem in nos.items() if not quem) and _segura(edificio, p, a):
-            nos[p.s] = p.nome
+        if a.t0 - NO_APOIO <= p.s <= a.t1 + NO_APOIO and p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO and all(abs(p.s - x) > NO_APOIO for x in no_pilar):
+            segura = _segura(edificio, p, a)
+            certo = certo and segura is not None
+            if segura:
+                nos[p.s] = p
+    perto = [*nos, *(p.s for p in cruzam if p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO)]
+    if any(all(abs(j - x) > NO_APOIO for x in perto) for j in a.juntas[1:-1]):              # uma emenda onde nada chega: falta reconhecer o apoio
+        return [], False
     xs = sorted(nos)
-    return [_Vao(a, x, y, (nos[x], nos[y])) for x, y in zip(xs, xs[1:]) if y - x > 2 * NO_APOIO]
+    vaos = [_Vao(a, x, y, (nos[x], nos[y])) for x, y in zip(xs, xs[1:]) if y - x > 2 * NO_APOIO]
+    return vaos, certo and bool(vaos) and xs[0] - a.t0 <= NO_APOIO and a.t1 - xs[-1] <= NO_APOIO
 
 
-def _vizinhas(a, todas, de: float, ate: float, fim: float) -> tuple[float | None, float | None, float, float]:
+def _pisos_vizinhos(edificio, face) -> list:
+    """Os polígonos das outras áreas e das lajes no nível da face."""
+    from shapely.geometry import Polygon
+
+    from estructo.modelo import cargas_steel_deck as csd
+    from estructo.modelo import pavimento_tipo as pt
+
+    def planta(f):
+        x0, y0, x1, y1 = f.regiao.bounds
+        return Polygon([tuple(f.no_espaco(t, s, 0.0))[:2] for t, s in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+    z, propria, por_id = face.pontos[0][2] - face.afastamento, planta(face), {p.id: p for p in edificio.pavimentos}
+    areas = [planta(f) for _c, _v, faces in csd.horizontais(edificio) for f in faces if abs(f.pontos[0][2] - f.afastamento - z) < NO_APOIO]
+    lajes = [Polygon(r.contorno).buffer(0) for i in edificio.instancias() if abs(i.cota - z) < NO_APOIO for x in por_id[i.pavimento_id].lajes
+             for r in [pt.ler(x, i.pavimento_id, i.indice)] if len(r.contorno) > 2]
+    return [x for x in (*areas, *lajes) if not x.equals(propria)]
+
+
+def _vizinhas(a: _Linha, todas, de: float, ate: float, fim: float) -> tuple[float | None, float | None, float, float]:
     """(m até a vizinha de cada lado, ou None; m de laje que trabalha com a peça de cada lado, sem o limite do vão)."""
     lado = [x.s - a.s for x in todas if x is not a and abs(x.s - a.s) > NO_APOIO and min(x.t1, ate) - max(x.t0, de) > (ate - de) / 2]
     antes, depois = max((x for x in lado if x < 0), default=None), min((x for x in lado if x > 0), default=None)
@@ -211,33 +272,51 @@ def do_edificio(edificio, v: dict, faces, q, d) -> DaArea:
         if f"f {vigas}" not in piores:
             continue
         r.itens.append(lm.Item(FASE, f"Frequência mínima, vigas {vigas}", MINIMA, piores[f"f {vigas}"][0].frequencia, "Hz", "I.1.6 e I.2.2"))
-        texto = f"{piores[f'f {vigas}'][1]} tem a menor frequência, {num(piores[f'f {vigas}'][0].frequencia, 1)} Hz"
+        texto = f"a menor frequência é a de {piores[f'f {vigas}'][1]}, {num(piores[f'f {vigas}'][0].frequencia, 1)} Hz"
         if a := piores.get(f"a {vigas}"):
             r.itens.append(lm.Item(FASE, f"Aceleração, vigas {vigas}", a[0].aceleracao, uso.limite, "m/s²", "I.2.4 e I.4"))
-            texto += f"; {a[1]}, a maior aceleração, com {num(a[0].massa / 1000, 1)} t em movimento a {num(a[0].frequencia, 1)} Hz"
+            texto += f"; a maior aceleração, a de {a[1]}, com {num(a[0].massa / 1000, 1)} t em movimento a {num(a[0].frequencia, 1)} Hz"
         r.notas.append(f"Vibração das vigas {vigas}: {texto}.")
     if r.itens:
         r.notas.append(f"Vibração com o caminhar de pessoas: {num(carga, 2)} kN/m² da laje e do piso mais os perfis, amortecimento de {num(100 * beta, 1)}\u00a0%. Ginástica, dança "
                        "e máquinas pedem análise dinâmica (I.1.3).")
-    elif not r.sem_verificar:
+    if r.na_fachada:
+        r.notas.append(f"Presas à fachada, sem verificação da vibração: {', '.join(dict.fromkeys(r.na_fachada))}.")
+    if not r.itens and not r.sem_verificar:
         r.sem_verificar.append("a vibração: nenhuma viga de aço da área tem vão entre pilares ou outras vigas")
     r.sem_verificar, r.notas = list(dict.fromkeys(r.sem_verificar)), list(dict.fromkeys(r.notas))
     return r
 
 
 def _da_face(edificio, face, r: DaArea, piores: dict, dados: dict) -> None:
-    from estructo.aco.secoes import secao
+    from shapely.geometry import Point
     extensoes = float(face.s[-1]), float(face.regiao.bounds[2])                            # ao longo das principais e das secundárias
     pilares, laje, beta = _pilares(edificio, face), dados["laje"], dados["beta"]
-    donos, paralelas = _uma_por_linha(face.donos), _uma_por_linha(face.paralelas)
+    donos, paralelas = _linhas(face.donos), _linhas(face.paralelas)
+    vizinhos = _pisos_vizinhos(edificio, face) if dados["na_fachada"] else []
 
-    def perfil(a):
-        nome = a.peca(edificio)[0].perfil
-        return secao(nome) if nome else None
+    def presa(onde: tuple[float, float], para: tuple[float, float]) -> bool:
+        """Se a viga de borda em `onde` (t, s) se dispensa: há fachada, e nenhum piso do outro lado."""
+        fora = [Point(*face.no_espaco(onde[0] + k * para[0], onde[1] + k * para[1], 0.0)[:2]) for k in (0.3, 0.6)]
+        return dados["na_fachada"] and not any(x.contains(q) for x in vizinhos for q in fora)
 
-    def inercia(a, vao, lados) -> float:
-        s = perfil(a)
-        return viga_com_laje(s.area, s.ix, s.h, sum(min(vao / 8, x) for x in lados), dados["tc"], dados["hf"])       # L.2.2.1
+    def perfis(t: _Vao) -> list | None:
+        """As seções do vão; None, com o motivo guardado, quando a conta não serve para elas."""
+        pecas = t.linha.em(t.a, t.b)
+        for a in pecas:
+            peca, s = a.peca(edificio)[0], _secao(edificio, a)
+            motivo = "que é de concreto" if s is None else "que está girada no eixo" if abs(math.sin(getattr(peca, "angulo", 0.0) or 0.0)) > 0.02 and a.tipo == "Barra" else \
+                "que não é um perfil de alma cheia em pé" if s.forma not in ("I", "U") or getattr(s, "mesas", None) else ""
+            if motivo:
+                r.sem_verificar.append(f"a vibração em {a.nome}, {motivo}")
+                return None
+        return [_secao(edificio, a) for a in pecas]
+
+    def inercia(secoes, vao: float, lados) -> float:
+        return min(viga_com_laje(s.area, s.ix, s.h, sum(min(vao / 8, x) for x in lados), dados["tc"], dados["hf"]) for s in secoes)       # L.2.2.1
+
+    def peso(secoes) -> float:
+        return ACO * max(s.area for s in secoes)
 
     def guardar(chave: str, resposta: Resposta, quem: str) -> None:
         f, a = f"f {chave}", f"a {chave}"
@@ -246,47 +325,59 @@ def _da_face(edificio, face, r: DaArea, piores: dict, dados: dict) -> None:
         if resposta.frequencia >= MINIMA and (a not in piores or resposta.aceleracao > piores[a][0].aceleracao):
             piores[a] = resposta, quem
 
-    secundarias: list[tuple[_Vao, Secundaria]] = []
-    for a in donos:
-        vaos = _vaos(edificio, a, paralelas, pilares, False)
-        if perfil(a) is None:
-            r.sem_verificar.append(f"a vibração em {a.nome}, que é de concreto")
-            continue
-        if not vaos or vaos[0].a - max(a.t0, 0.0) > NO_APOIO or min(a.t1, extensoes[1]) - vaos[-1].b > NO_APOIO:
-            r.sem_verificar.append(f"a vibração em {a.nome}, com ponta em balanço ou que segue para fora da área")
+    secundarias: list[tuple[_Vao, Secundaria, list]] = []
+    seguram: set[int] = set()                                                               # as linhas em que as secundárias se apoiam
+    for linha in donos:
+        vaos, inteira = _vaos(edificio, linha, paralelas, pilares, False)
+        seguram |= {id(p) for t in vaos for p in t.segura if p is not None}
+        if not inteira:
+            r.sem_verificar.append(f"a vibração em {linha.nome}, {SEM_APOIO}")
         for t in vaos:
-            antes, depois, *lados = _vizinhas(a, donos, t.a, t.b, extensoes[0])
+            secoes = perfis(t)
+            if secoes is None:
+                continue
+            antes, depois, *lados = _vizinhas(linha, donos, t.a, t.b, extensoes[0])
             if antes is None and depois is None:
-                r.sem_verificar.append(f"a vibração em {a.nome}, sem outra viga ao lado")
+                r.sem_verificar.append(f"a vibração em {t.nome}, sem outra viga ao lado")
                 continue
-            q = Secundaria(t.b - t.a, max(x for x in (antes, depois) if x is not None), inercia(a, t.b - t.a, lados), antes is None or depois is None)
-            secundarias.append((t, q))
-            if q.borda and dados["na_fachada"]:
+            espacos, borda = [x for x in (antes, depois) if x is not None], antes is None or depois is None
+            q = Secundaria(t.b - t.a, max(espacos), inercia(secoes, t.b - t.a, lados), borda, min(espacos))
+            secundarias.append((t, q, secoes))
+            if borda and presa(((t.a + t.b) / 2, linha.s), (0.0, -1.0 if antes is None else 1.0)):
+                r.na_fachada.append(t.nome)
                 continue
-            guardar("secundárias", modo_a(q, laje, dados["w"] + ACO * perfil(a).area / q.b, extensoes[0], beta), a.nome)
-    for p in paralelas:
-        for t in _vaos(edificio, p, donos, pilares, True):
-            nela = [(o, q) for o, q in secundarias if p.nome in o.segura and t.a + NO_APOIO < o.apoio.s < t.b - NO_APOIO
-                    and min(abs(o.a - p.s), abs(o.b - p.s)) <= NO_APOIO]
+            guardar("secundárias", modo_a(q, laje, dados["w"] + peso(secoes) / q.b, extensoes[0], beta), t.nome)
+    for linha in paralelas:
+        if id(linha) not in seguram:
+            continue
+        vaos, inteira = _vaos(edificio, linha, donos, pilares, True)
+        if not inteira:
+            r.sem_verificar.append(f"a vibração em {linha.nome}, {SEM_APOIO}")
+        for t in vaos:
+            if em := sorted({p.nome for p in t.segura if p is not None}):
+                r.sem_verificar.append(f"a vibração em {t.nome}, que se apoia em {' e '.join(em)} e não em pilares")
+                continue
+            nela = [x for x in secundarias if any(p is linha for p in x[0].segura) and t.a + NO_APOIO < x[0].linha.s < t.b - NO_APOIO]
+            dela = [d for d in donos if t.a + NO_APOIO < d.s < t.b - NO_APOIO and d.t0 - NO_APOIO <= linha.s <= d.t1 + NO_APOIO]
+            if not dela:                                                                    # ne = 1: sem o modo B
+                continue
+            secoes = perfis(t)
+            if secoes is None:
+                continue
             if not nela:
+                r.sem_verificar.append(f"a vibração em {t.nome}, com as vigas que ela segura sem verificar")
                 continue
-            if perfil(p) is None:
-                r.sem_verificar.append(f"a vibração em {p.nome}, que é de concreto")
-                continue
-            if any(t.segura):
-                r.sem_verificar.append(f"a vibração em {p.nome}, que se apoia em {' e '.join(sorted({x for x in t.segura if x}))} e não em pilares")
-                continue
-            onde = sorted({round(o.apoio.s, 2) for o, _q in nela})
+            onde = sorted({round(d.s, 2) for d in dela})
             espacos = [y - x for x, y in zip([t.a, *onde], [*onde, t.b])]
-            um_lado = len({(o.a + o.b) / 2 > p.s for o, _q in nela}) == 1
-            if um_lado and dados["na_fachada"]:
+            alem = {(o.a + o.b) / 2 > linha.s for o, _q, _s in nela}
+            if len(alem) == 1 and presa((linha.s, (t.a + t.b) / 2), (-1.0 if True in alem else 1.0, 0.0)):
+                r.na_fachada.append(t.nome)
                 continue
             if max(espacos) > IRREGULAR * min(espacos):
-                r.sem_verificar.append(f"a vibração em {p.nome}, com as vigas secundárias em espaços diferentes (o método é para piso regular)")
+                r.sem_verificar.append(f"a vibração em {t.nome}, com as vigas secundárias em espaços diferentes (o método é para piso regular)")
                 continue
-            lados = _vizinhas(p, paralelas, t.a, t.b, extensoes[1])[2:]
-            viga, vao = Principal(t.b - t.a, len(espacos), inercia(p, t.b - t.a, lados), um_lado), t.b - t.a
-            for o, q in nela:
+            vao = t.b - t.a
+            viga = Principal(vao, len(espacos), inercia(secoes, vao, _vizinhas(linha, paralelas, t.a, t.b, extensoes[1])[2:]), len(alem) == 1)
+            for _o, q, da_secundaria in nela:
                 q = Secundaria(q.vao, vao / len(espacos), q.inercia, q.borda)
-                w = dados["w"] + ACO * (perfil(o.apoio).area / q.b + perfil(p).area / q.vao)
-                guardar("principais", modo_b(viga, q, laje, w, extensoes, beta), p.nome)
+                guardar("principais", modo_b(viga, q, laje, dados["w"] + peso(da_secundaria) / q.b + peso(secoes) / q.vao, extensoes, beta), t.nome)

@@ -103,7 +103,7 @@ def test_mezanino_a_mao():
     ip = vp.viga_com_laje(s.area, s.ix, s.h, 2 * 12.0 / 8, 0.075, 0.075)
     f_b = 18 / math.sqrt(1000 * (w + 77 * (42.1e-4 / 3 + s.area / 9)) * 3 / (384 * E) * (5 * 256 * 27 * 9 / ip + 9 ** 4 / ib + 27 / laje))
     assert itens["Frequência mínima, vigas principais"].limite == pytest.approx(f_b, rel=3e-3)
-    assert itens["Aceleração, vigas principais"].limite == 0.05 and any("V4" in t for t in r.notas) and not any("V3" in t for t in r.notas)
+    assert itens["Aceleração, vigas principais"].limite == 0.05 and [("V4" in t, "V3" in t) for t in r.notas if "das vigas principais" in t] == [(True, False)]
 
 
 def test_uso_amortecimento_e_sobrecarga():
@@ -155,3 +155,101 @@ def test_janela_mostra_a_frequencia_do_piso_e_o_minimo():
     from estructo_ui.janelas.laje_mista import _valores
     assert _valores(lm.Item(vp.FASE, "f", 3.0, 4.853, "Hz", "")) == ("4,85 Hz", "≥ 3,00 Hz")
     assert _valores(lm.Item(vp.FASE, "a", 0.0462, 0.05, "m/s²", "")) == ("0,046 m/s²", "0,050 m/s²")
+
+
+def _principal(e, pontos=((0.0, 9.0), (12.0, 9.0)), perfil="W 460 × 52,0"):
+    v = next(x for x in e.pavimentos[-1].vigas if x.nome == "V4")
+    v.pontos, v.perfil, v.articulacoes = [tuple(p) for p in pontos], perfil, []
+    return v
+
+
+COM_TUDO = dict(vibracao=ESCRITORIO, vibracao_fachada=True, vibracao_forro=True, vibracao_divisorias="Muitas, perto do meio do piso")
+PRINCIPAIS = "Frequência mínima, vigas principais"
+
+
+@pytest.mark.parametrize("como", ("vértice", "vigas", "barras"))
+def test_principal_em_pedacos_e_uma_viga_so(como):
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import elementos as el
+    from tests.test_macros_metalicas_met20d import H
+    inteira, e = _mezanino(**COM_TUDO), _mezanino(**COM_TUDO)
+    _principal(inteira)
+    v = _principal(e)
+    if como == "vértice":
+        v.pontos = [(0.0, 9.0), (6.0, 9.0), (12.0, 9.0)]
+    else:
+        e.pavimentos[-1].vigas.remove(v)
+        for k in range(4):
+            a, b = (3.0 * k, 9.0), (3.0 * k + 3, 9.0)
+            if como == "vigas":
+                e.pavimentos[-1].vigas.append(el.Viga(nome=f"V4{k}", pontos=[a, b], perfil=v.perfil))
+            else:
+                e.barras_metalicas.append(bm.BarraMetalica(nome=f"B{k}", inicio=(*a, H), fim=(*b, H), perfil=v.perfil))
+    certo = _da_area(inteira)[1][PRINCIPAIS]
+    assert not certo.ok and _da_area(e)[1][PRINCIPAIS].limite == pytest.approx(certo.limite)
+
+
+def _sem_aviso_nem_conta(e, nome="V4") -> bool:
+    r, _i = _da_area(e)
+    return not any("vibração" in t and nome in t for t in r.sem_verificar)
+
+
+def test_principal_que_a_conta_nao_alcanca_sai_sem_verificar():
+    """A área que para antes do pilar, sem um dos pilares, o pilar fora da ponta, as secundárias da mesma altura e o balanço."""
+    e = _mezanino(**COM_TUDO)
+    _principal(e)
+    e.conjuntos_metalicos[-1].pontos = [(min(x, 11.0), y, z) for x, y, z in e.conjuntos_metalicos[-1].pontos]
+    assert not _sem_aviso_nem_conta(e)
+    for mudar in ("tirar", "afastar", "balanço"):
+        e = _mezanino(**COM_TUDO)
+        _principal(e)
+        q = next(p for p in e.pilares if (round(p.x), round(p.y)) == (12, 9))
+        if mudar == "tirar":
+            e.pilares.remove(q)
+        else:
+            q.x += {"afastar": 0.35, "balanço": -3.0}[mudar]
+        assert not _sem_aviso_nem_conta(e), mudar
+    e = _mezanino(**COM_TUDO)
+    v = _principal(e)
+    e.pavimentos[-1].vigas = [x for x in e.pavimentos[-1].vigas if x.nome not in ("V9", "V10", "V11")]
+    for x in e.pavimentos[-1].vigas:
+        if x.nome in ("V6", "V7", "V8"):
+            x.pontos, x.perfil, x.articulacoes = [x.pontos[0], (x.pontos[0][0], 18.0)], v.perfil, []
+    assert not _sem_aviso_nem_conta(e, "V7")
+
+
+def test_a_fachada_so_dispensa_a_viga_de_fora():
+    """Duas áreas que se encontram em V4: ela não é de fachada em nenhuma das duas. As dispensadas saem com o nome."""
+    import copy
+    e = _mezanino(**COM_TUDO)
+    _principal(e)
+    a = e.conjuntos_metalicos[-1]
+    b = copy.deepcopy(a)
+    b.id, b.nome = a.id + "b", "PN2"
+    a.pontos = [(x, min(y, 9.0), z) for x, y, z in a.pontos]
+    b.pontos = [(x, max(y, 9.0), z) for x, y, z in b.pontos]
+    e.conjuntos_metalicos.append(b)
+    for r in lm.do_edificio(e):
+        f = next(x for x in r.itens if x.nome == PRINCIPAIS)
+        assert not f.ok and any(t.startswith("Presas à fachada") and "V1" in t and "V4" not in t for t in r.notas)
+
+
+def test_barra_girada_sai_sem_verificar():
+    from estructo.modelo import barras_metalicas as bm
+    from tests.test_macros_metalicas_met20d import H
+    e = _mezanino(**COM_TUDO)
+    e.pavimentos[-1].vigas.remove(_principal(e))
+    e.barras_metalicas.append(bm.BarraMetalica(nome="B9", inicio=(0.0, 9.0, H), fim=(12.0, 9.0, H), perfil="W 610 × 140,0", angulo=math.pi / 2))
+    r, _i = _da_area(e)
+    assert any("B9, que está girada" in t for t in r.sem_verificar)
+
+
+def test_secundarias_que_acabam_onde_nada_se_reconhece():
+    """Com V4 oblíqua, V6 e V9 acabam em cima dela, que não entra na conta: não viram uma viga de 18 m."""
+    e = _mezanino(**COM_TUDO)
+    _principal(e, ((0.0, 8.0), (12.0, 10.0)))
+    for x in e.pavimentos[-1].vigas:
+        if x.nome in ("V6", "V7", "V8"):
+            x.pontos = [x.pontos[0], (x.pontos[0][0], 9.0)]
+    r, itens = _da_area(e)
+    assert any("V6 e V9" in t for t in r.sem_verificar) and not any("V6" in t for t in r.notas)

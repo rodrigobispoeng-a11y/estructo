@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
+from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
@@ -254,25 +255,24 @@ def _espalhar(xs, passo) -> list[float]:
 def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
-    secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+    secoes = [[(u * 1000, v * 1000) for u, v in anel] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
-        geratrizes = secao
+        geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]
         for a, b, v0, v1 in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
-        de_cima = p.forma not in ("TC", "TR", "L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
-        de_lado = p.forma in ("TR",) and False
-        saida += [((a, u, v), (b, u, v), de_lado, de_cima) for a, b in livres]
+        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
+        saida += [((a, u, v), (b, u, v), False, de_cima) for a, b in livres]
     pontas = [(c.s0, [r for r in c.recortes if r[0] <= c.s0 + 0.1]), (c.s1, [r for r in c.recortes if r[1] >= c.s1 - 0.1])]
     for s, rec in pontas:
         baixo, alto = max([-p.h / 2, *(r[3] for r in rec if r[2] <= -p.h / 2 + 0.1)]), min([p.h / 2, *(r[2] for r in rec if r[3] >= p.h / 2 - 0.1)])
-        for (u0, v0), (u1, v1) in zip(secao, [*secao[1:], secao[0]]):
+        for (u0, v0), (u1, v1) in (r for secao in secoes for r in zip(secao, [*secao[1:], secao[0]])):
             a, b = min(max(v0, baixo), alto), min(max(v1, baixo), alto)
             if (v0 < baixo and v1 < baixo) or (v0 > alto and v1 > alto) or (a, b) != (v0, v1) and abs(a - b) < 0.1:
                 continue
@@ -284,6 +284,9 @@ def _arestas(c: fb.Conjunto):
         saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
         saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
+    if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
+        inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+        saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
 
 

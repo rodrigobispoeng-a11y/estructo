@@ -27,6 +27,8 @@ TRANSPARENTES = {CONCRETO: 0.28}          # deixam ver os chumbadores
 # faixas do aproveitamento: com folga, em uso, no limite e reprovado
 FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36), "60 a 95 %"), (1.0, (0.96, 0.58, 0.16), "95 a 100 %"),
               (np.inf, (0.83, 0.12, 0.12), "acima de 100 %"))
+NA_BORDA = 2e-4                           # m, da borda da chapa de nó inteira às linhas que são dela
+ALEM_DA_LIGACAO = 0.15                    # m de barra à vista depois da chapa de nó
 RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`): a aresta sai inteira sem a linha avançar
 COR_LETRA = (0.10, 0.13, 0.17)
 COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
@@ -146,7 +148,59 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         o = lado * de.t / 2 + base
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
+    if g.inteiras:
+        saida = _inteirar(g, saida, nos, d)
     return saida
+
+
+def _solido(contorno, furos, ponto, z0: float, z1: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    from estructo.geometria.pecas_de_aco import _malha
+    p, tri, ar = _malha([(contorno, furos, ponto, z0, z1)])
+    tri = np.array(tri)
+    return np.array(p, float), tri[:, [0, 1, 2, 2]], np.array(ar)
+
+
+def _inteirar(g: lm.Ligacao, saida: list[Corpo], nos: np.ndarray, d: np.ndarray) -> list[Corpo]:
+    """MET.20r: a chapa de nó como se fabrica, com a ponta das barras. A análise a corta onde a força entra e põe ali uma faixa; no desenho, em vez da faixa, vai o resto da
+    chapa, que acompanha a ponta da barra sem se deformar. As bordas do corte saem, e a chapa se vê como uma só."""
+    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    cat, faixas = catalogo(), {b.faixa for b in g.presas.values()}
+    saida = [c for c in saida if c.grupo != CHAPAS or c.nome not in faixas]
+    for nome, inteira in g.inteiras.items():
+        c = next(c for c in saida if (c.grupo, c.nome) == (CHAPAS, nome))
+        c.faces, c.linhas = _sem_o_corte(inteira, nos[c.no], c.faces, c.linhas)
+    for nome, b in g.presas.items():
+        fim = next(e for e in g.extremos if e.barra == nome).origem
+        m = d[int(np.argmin(((nos - fim) ** 2).sum(axis=1)))]
+        leva = lambda x, fim=fim, m=m: x + m[:3] + np.cross(m[3:], x - fim)  # noqa: E731
+        inteira = g.inteiras[next(n for n in g.inteiras if b.faixa.startswith(f"{n},"))]
+        n, o = inteira.normal, inteira.poligonos[0][0]
+        e1 = np.cross(n, [1.0, 0.0, 0.0] if abs(n[0]) < 0.7 else [0.0, 1.0, 0.0])
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(n, e1)
+        for q in b.alem:
+            p, f, ln = _solido([(float((x - o) @ e1), float((x - o) @ e2)) for x in q], [], lambda x, y, z, o=o, e1=e1, e2=e2, n=n: o + x * e1 + y * e2 + z * n, -inteira.t / 2, inteira.t / 2)
+            f, ln = _sem_o_corte(inteira, p, f, ln)
+            saida.append(Corpo(CHAPAS, b.faixa, leva(p), f, ln, np.zeros((0, 2), int)))
+        if b.perfil in cat:
+            furo = vazio(cat[b.perfil])
+            p, f, ln = _solido(contorno(cat[b.perfil]), [furo] if furo else [], lambda x, y, z, b=b: b.origem + x * b.u + y * b.v + z * b.d, 0.0, b.presa + ALEM_DA_LIGACAO)
+            saida.append(Corpo(PERFIS, nome, leva(p), f, ln, np.zeros((0, 2), int)))
+    return saida
+
+
+def _sem_o_corte(inteira: lm.Peca, p: np.ndarray, faces: np.ndarray, linhas: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """As faces e as linhas de uma parte da chapa, com os pontos `p` ainda sem deformar, sem as laterais e as arestas que não são borda da chapa inteira."""
+    C, n = np.asarray(inteira.poligonos[0], float), inteira.normal
+    p = p - ((p - C[0]) @ n)[:, None] * n
+    lado = np.roll(C, -1, axis=0) - C
+
+    def na_borda(x: np.ndarray) -> np.ndarray:
+        s = np.clip(((x[:, None] - C) * lado).sum(axis=2) / (lado * lado).sum(axis=1), 0.0, 1.0)
+        return np.linalg.norm(x[:, None] - C - s[..., None] * lado, axis=2).min(axis=1) < NA_BORDA
+    q = p[faces]
+    lateral = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) + np.linalg.norm(np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 0]), axis=1) < 1e-10
+    return faces[~lateral | na_borda((q.min(axis=1) + q.max(axis=1)) / 2)], linhas[na_borda(p[linhas].mean(axis=1))]
 
 
 def _caixa(lo, hi, grupo: str, nome: str) -> Corpo:
@@ -258,10 +312,11 @@ class VistaLigacao(VistaMEF):
         self.lista = lista
         self._xyz = np.concatenate([c.p for c in lista]) if lista else np.zeros((0, 3))
         self._tirar_legenda()
-        com_campo = [c for c in lista if campo is not None and c.nome in campo]
-        outros = [c for c in lista if campo is None or c.nome not in campo]
+        com_campo = [c for c in lista if campo is not None and c.no is not None and c.nome in campo]
+        outros = [c for c in lista if campo is None or c.no is None or c.nome not in campo]
         for grupo in GRUPOS:
-            self._corpos_lisos(grupo, [c for c in outros if c.grupo == grupo], uso)
+            # a chapa fora da análise vai no cinza dos perfis entre as coloridas: o verde das chapas parece um valor da escala
+            self._corpos_lisos(grupo, [c for c in outros if (PERFIS if campo is not None and c.grupo == CHAPAS else c.grupo) == grupo], uso)
         self._campo_nas_pecas(com_campo, campo, titulo, maximo)
         if uso is not None:
             self._legenda_do_uso()
@@ -371,11 +426,11 @@ class VistaLigacao(VistaMEF):
         m.SetRelativeCoincidentTopologyLineOffsetParameters(-float(fator), -float(unidades))
 
     def _realce(self) -> None:
-        c = next((c for c in self.lista if (c.grupo, c.nome) == self.escolhida), None)
-        if c is None:
+        cs = [(c.p, c.linhas, c.linhas) for c in self.lista if (c.grupo, c.nome) == self.escolhida]
+        if not cs:
             self.ocultar("realce")
         else:
-            self._ator("realce", cena.poli(c.p, c.linhas), COR_REALCE, 4.0, frente=True)
+            self._ator("realce", cena.poli(*_juntar(cs)[:2]), COR_REALCE, 4.0, frente=True)
 
     def escolher(self, grupo: str, nome: str) -> None:
         self.escolhida = (grupo, nome) if nome else None

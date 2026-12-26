@@ -56,7 +56,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
                            "chumbadores": [list(q) for q in v.chumbadores]} for v in no] for no in p.vizinhas]
     if p.nos:
         d["nos"] = [{"nome": n.nome, "contorno": [list(q) for q in n.contorno], "t": n.t, "aco": n.aco.nome, "perna": n.perna, "barras": [
-            {"nome": b.nome, "eixo": list(b.eixo), "direcao": list(b.direcao), "inicio": list(b.inicio), "lados": list(b.lados), "forcas": dict(b.forcas)}
+            {"nome": b.nome, "eixo": list(b.eixo), "direcao": list(b.direcao), "inicio": list(b.inicio), "lados": list(b.lados), "forcas": dict(b.forcas),
+             **({"vista": {f.name: list(x) if isinstance(x := getattr(b.vista, f.name), tuple) else x for f in fields(b.vista)}} if b.vista else {})}
             for b in n.barras]} for n in p.nos]
     if p.outra is not None:
         d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
@@ -86,7 +87,8 @@ def ler(d: dict) -> lt.Parametros:
         v["vizinhas"] = tuple(tuple(lt.Vizinha(q["nome"], q["x"], q["y"], q["giro"], q["placa"] and tuple(q["placa"]), tuple(map(tuple, q["chumbadores"])))
                                     for q in no) for no in d.get("vizinhas", ()))
         v["nos"] = tuple(lt.NoNaBase(n["nome"], tuple(map(tuple, n["contorno"])), n["t"], Aco(a.nome, a.fy, a.fu), n["perna"], tuple(
-            lt.BarraNaBase(b["nome"], *(tuple(b[k]) for k in ("eixo", "direcao", "inicio", "lados")), {k: float(x) for k, x in b["forcas"].items()}) for b in n["barras"]))
+            lt.BarraNaBase(b["nome"], *(tuple(b[k]) for k in ("eixo", "direcao", "inicio", "lados")), {k: float(x) for k, x in b["forcas"].items()},
+                           lt.PontaNaVista(**{k: tuple(x) if isinstance(x, list) else x for k, x in b["vista"].items()}) if b.get("vista") else None) for b in n["barras"]))
             for n in d.get("nos", ()) for a in (buscar_aco(n["aco"]),))
         if outra := d.get("outra"):
             v["outra"] = replace(ler(outra), vao=outra.get("vao", VAO))

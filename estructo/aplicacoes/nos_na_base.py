@@ -163,10 +163,25 @@ def _uma(edificio, feito, no, x, perfis, nomes, eixos, aco) -> tuple[lt.NoNaBase
             return None
         a, z = (np.array(na_base(*(k * np.array(b.direcao)))) for k in (0.0, 1000.0))
         d = (z - a) / np.linalg.norm(z - a)
-        barras.append((lt.BarraNaBase(nomes[b.ident], na_base(*b.eixo), tuple(round(float(v), 6) + 0.0 for v in d), na_base(*b.inicio), tuple(round(v, 2) for v in lados)), b.ident))
+        barras.append((lt.BarraNaBase(nomes[b.ident], na_base(*b.eixo), tuple(round(float(v), 6) + 0.0 for v in d), na_base(*b.inicio), tuple(round(v, 2) for v in lados),
+                                       vista=_vista(edificio, feito, b, perfis[b.ident], eixos)), b.ident))
     barras.sort(key=lambda q: _ordem(q[0]))
     a = buscar_aco(c.aco)
     return lt.NoNaBase("", tuple(na_base(*q) for q in contorno), c.espessura, lm.Aco(a.nome, a.fy, a.fu), chapa.perna, tuple(b for b, _i in barras)), tuple(i for _b, i in barras)
+
+
+def _vista(edificio, feito, b, perfil: str, eixos) -> lt.PontaNaVista | None:
+    """Onde a ponta da barra fica no detalhe, já afastada para o lado da chapa em que ela encosta."""
+    from estructo.geometria.pecas_de_aco import prismas
+    o, topo, ex, ey = eixos
+    corte = next((np.array(a, float) for i, a, _z, _n in feito.cortes if i == b.ident), None)
+    peca = next(iter(prismas(edificio, {b.ident}, inteiras=True)), None)
+    if corte is None or peca is None:
+        return None
+    a = corte + next((np.array(d, float) for i, _k, d in feito.desvios if i == b.ident), np.zeros(3))
+    nos_eixos = lambda q: (float(q[:2] @ ex), float(q[:2] @ ey), float(q[2]))  # noqa: E731
+    u, v = (tuple(round(c, 6) + 0.0 for c in nos_eixos(peca.R[:, k])) for k in (1, 2))
+    return lt.PontaNaVista(perfil, tuple(round(1000 * c, 2) + 0.0 for c in nos_eixos(a - (*o, topo))), u, v, round(float(b.comprimento), 2))
 
 
 def do_detalhe(projeto, edificio, dele, p: lt.Parametros) -> NosDoDetalhe:
@@ -226,8 +241,8 @@ def por_na_entrada(entrada: dict, nos, a_que_sobra: bool = False) -> None:
     antes = gd.ler(entrada).nos
     if not iguais(antes, nos):
         guardar(entrada, com_as_forcas_de(antes, nos, a_que_sobra))
-    elif [b.nome for b in _barras(antes)] != [b.nome for b in _barras(nos)]:
-        guardar(entrada, _com_as_barras(antes, [replace(a, nome=b.nome) for a, b in zip(_barras(antes), _barras(nos))]))
+    elif [(b.nome, b.vista) for b in _barras(antes)] != [(b.nome, b.vista) for b in _barras(nos)]:
+        guardar(entrada, _com_as_barras(antes, [replace(a, nome=b.nome, vista=b.vista) for a, b in zip(_barras(antes), _barras(nos))]))
 
 
 def com_os_nomes(nos, edificio, x) -> tuple[lt.NoNaBase, ...]:

@@ -94,6 +94,17 @@ class Vizinha:
 
 
 @dataclass(frozen=True)
+class PontaNaVista:
+    """O perfil da barra e onde a ponta dela fica, para o 3D: mm e vetores unitários nos eixos da base. `u`, `v`: a largura e a altura da seção; `presa`: o
+    comprimento da ligação na chapa."""
+    perfil: str
+    origem: tuple[float, float, float]
+    u: tuple[float, float, float]
+    v: tuple[float, float, float]
+    presa: float
+
+
+@dataclass(frozen=True)
 class BarraNaBase:
     """A barra presa na chapa de nó, nos eixos da base: mm, com z a partir do topo da placa. `lados`: mm, de um lado e do outro do eixo da ligação, a largura de
     Whitmore em `inicio`, com o plano visto do lado em que o contorno da chapa é anti-horário. `forcas`: caso → kN na barra, tração positiva; o caso que falta passa inteiro pelo pilar."""
@@ -103,6 +114,7 @@ class BarraNaBase:
     inicio: tuple[float, float, float]                      # onde a ligação começa, do lado do nó
     lados: tuple[float, float]
     forcas: dict[str, float] = field(default_factory=dict)
+    vista: PontaNaVista | None = None                       # só do desenho: não entra na conta nem na assinatura do resultado
 
 
 @dataclass(frozen=True)
@@ -1185,7 +1197,8 @@ def _no_na_base(p: Parametros, g: Ligacao, no: NoNaBase, pilar: list[Peca], cg: 
     n, o = np.cross(e, Z), C[0] - (C[0] @ e) * e - C[0, 2] * Z
     plano = lambda q: np.array([np.dot(q, e), q[2]])  # noqa: E731
     leva = lambda q: o + q[0] * e + q[1] * Z  # noqa: E731
-    chapa, cortes = Polygon([plano(q) for q in C]).buffer(0), []
+    inteira = chapa = Polygon([plano(q) for q in C]).buffer(0)
+    cortes, restos = [], []
     barras = []
     for b in no.barras:
         d = plano(np.array(b.direcao, float))
@@ -1204,6 +1217,7 @@ def _no_na_base(p: Parametros, g: Ligacao, no: NoNaBase, pilar: list[Peca], cg: 
                 lados[k] = min(lados[k], float((i - meio) @ q) / abs(float(w @ q)))
         if min(lados) < NA_FACE:
             raise LigacaoInvalida(f"as barras da chapa de nó «{no.nome}» chegam sobrepostas à placa de base: afaste-as")
+        restos.append(inteira.intersection(alem))
         chapa = chapa.difference(alem)
         cortes.append([b, d, w, i - lados[0] * w, i + lados[1] * w])
     if len(cortes) > 1:                                     # sem o fio que os dois cortes deixam na bissetriz
@@ -1222,8 +1236,11 @@ def _no_na_base(p: Parametros, g: Ligacao, no: NoNaBase, pilar: list[Peca], cg: 
         pontos.insert(k + 1, q)
     g.pecas.append(Peca(no.nome, [np.array([leva(q) for q in pontos])], no.t / 1000, no.aco))
     g.inteiras[no.nome] = Peca(no.nome, [C], no.t / 1000, no.aco)
-    for b, d, w, a, c in cortes:
+    for (b, d, w, a, c), resto in zip(cortes, restos):
         nome = f"{no.nome}, ponta de {b.nome}"
+        alem = [np.array([leva(np.array(q)) for q in orient(q).exterior.coords[:-1]]) for q in getattr(resto, "geoms", [resto]) if q.geom_type == "Polygon" and q.area > NA_FACE ** 2]
+        g.presas[b.nome] = lm.BarraPresa(nome, alem) if (q := b.vista) is None else \
+            lm.BarraPresa(nome, alem, q.perfil, np.array(q.origem, float) / 1000 + t * Z, *(np.array(k, float) for k in (b.direcao, q.u, q.v)), q.presa / 1000)
         x = d[0] * e + d[1] * Z
         meio = (a + c) / 2
         longe = [q + (PONTA_DA_BARRA - float((q - meio) @ d)) * d for q in (c, a)]           # no esquadro com a barra

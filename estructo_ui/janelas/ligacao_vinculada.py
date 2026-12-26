@@ -31,7 +31,7 @@ ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços d
 
 def _nos_de(entrada: dict) -> list:
     """As chapas de nó da base, sem as forças, que vão com os casos, nem os nomes das barras (`_nomear`)."""
-    return [{**n, "barras": [{k: v for k, v in b.items() if k not in ("forcas", "nome")} for b in n["barras"]]} for n in entrada.get("nos", ())]
+    return [{**n, "barras": [{k: v for k, v in b.items() if k not in ("forcas", "nome", "vista")} for b in n["barras"]]} for n in entrada.get("nos", ())]
 
 
 def _casos_de(entrada: dict) -> tuple[dict, dict]:

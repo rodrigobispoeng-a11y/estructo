@@ -120,6 +120,20 @@ class Extremo:
 
 
 @dataclass
+class BarraPresa:
+    """O que o desenho mostra de uma barra que entra na análise só pela força. `faixa`: a peça da análise em que ela entra; `alem`: a chapa de verdade além do corte, em
+    contornos. A ponta da barra: a seção (`u`, `v`) do perfil levada de `origem`, em m, ao longo de `d`; `presa`: m, o que fica na chapa. Sem perfil, só a chapa."""
+    faixa: str
+    alem: list[np.ndarray]
+    perfil: str = ""
+    origem: np.ndarray | None = None
+    d: np.ndarray | None = None
+    u: np.ndarray | None = None
+    v: np.ndarray | None = None
+    presa: float = 0.0
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -135,6 +149,7 @@ class Ligacao:
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
+    presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:

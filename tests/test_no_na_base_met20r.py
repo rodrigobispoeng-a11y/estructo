@@ -611,6 +611,84 @@ def test_a_base_com_chumbador_no_plano_nao_muda_de_conta():
     assert nb.do_lugar(p, e, x, q) == ((), ())
 
 
+# --- o desenho em 3D ----------------------------------------------------------------------------------------------------
+def _corpos_da_vista(q, u=None, escala=0.0):
+    pytest.importorskip("PySide6")
+    from estructo_ui.janelas import vista_ligacao as vl
+    g = lt.montar(q)
+    _, _, malha, peca = lm.malhar(g)
+    d = None if u is None else u(malha.nos)
+    return vl, g, vl.corpos(g, malha.nos, malha.quads, peca, d, escala)
+
+
+def _de_frente(c) -> float:
+    """m²: a soma das faces do corpo viradas para um dos lados da chapa, que fica no plano x = 0."""
+    q = c.p[c.faces]
+    n = (np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]) + np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 0])) / 2
+    return float(np.clip(n[:, 0], 0.0, None).sum())
+
+
+@pytest.mark.parametrize("quantas", [1, 2])
+def test_o_3d_mostra_a_chapa_inteira_e_a_ponta_do_tubo(redesenhada, quantas):
+    """A área de frente soma a do contorno de fábrica (fórmula do agrimensor), sem linha no meio; o tubo de 88,9 começa onde a ligação começa e segue a diagonal."""
+    p, e, x = redesenhada
+    if quantas == 1:
+        e.barras_metalicas.pop()
+        x = lj.nova(_leitura(p, e), _bases(_leitura(p, e), "P2"))
+    q = gd.ler(x.entrada)
+    vl, g, corpos = _corpos_da_vista(q)
+    no, = q.nos
+    y, z = (np.array([v[k] for v in no.contorno]) / 1000 for k in (1, 2))
+    area = abs(float((y * np.roll(z, -1) - z * np.roll(y, -1)).sum())) / 2
+    da_chapa = [c for c in corpos if c.nome.startswith(no.nome) and c.grupo == vl.CHAPAS]
+    assert sum(map(_de_frente, da_chapa)) == pytest.approx(area, rel=1e-3)
+    lados = [(a, b) for a, b in zip(np.column_stack([y, z + q.t_chapa / 1000]), np.roll(np.column_stack([y, z + q.t_chapa / 1000]), -1, axis=0))]
+    for c in da_chapa:
+        for r in c.p[c.linhas].mean(axis=1)[:, 1:]:
+            assert min(np.linalg.norm(r - a - np.clip((r - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1) * (b - a)) for a, b in lados) < 3e-4
+    tubos = {c.nome: c for c in corpos if c.grupo == vl.PERFIS and c.nome in g.presas}
+    assert len(tubos) == quantas == len(no.barras)
+    for b in no.barras:
+        r = tubos[b.nome].p - np.array(b.inicio) / 1000 - [0.0, 0.0, q.t_chapa / 1000]
+        s = r @ np.array(b.direcao)
+        assert s.min() == pytest.approx(0.0, abs=1e-3) and s.max() == pytest.approx(b.vista.presa / 1000 + vl.ALEM_DA_LIGACAO, abs=1e-3)
+        raio = np.linalg.norm(r - s[:, None] * np.array(b.direcao), axis=1)
+        assert raio.max() == pytest.approx(0.04445, abs=1e-3) and raio.min() == pytest.approx(0.04145, abs=1e-3)
+
+
+def test_na_deformada_a_ponta_acompanha_a_chapa(redesenhada):
+    """Um movimento de corpo rígido da malha toda leva a chapa e o tubo junto: 2 mm para o lado e 0,001 rad em torno de z."""
+    _p, _e, x = redesenhada
+    q = gd.ler(x.entrada)
+
+    def u(nos):
+        giro = np.array([0.0, 0.0, 0.001])
+        return np.column_stack([[0.002, 0.0, 0.0] + np.cross(giro, nos), np.tile(giro, (len(nos), 1))])
+    vl, g, antes = _corpos_da_vista(q)
+    _vl, _g, depois = _corpos_da_vista(q, u, 1.0)
+    vistos = 0
+    for a, b in zip(antes, depois):
+        if a.nome in g.presas or a.nome.startswith(q.nos[0].nome) and a.grupo == vl.CHAPAS:
+            assert b.p == pytest.approx(a.p + [0.002, 0.0, 0.0] + np.cross([0.0, 0.0, 0.001], a.p), abs=2e-6)
+            vistos += 1
+    assert vistos == 5
+
+
+def test_o_desenho_da_ponta_nao_entra_na_conta(redesenhada):
+    p, e, x = redesenhada
+    q = gd.ler(x.entrada)
+    assert gd.guardar(q, 100.0, 5.0)["nos"] == x.entrada["nos"] and q.nos[0].barras[0].vista.perfil == "TC 88,90 × 3,00"
+    sem = replace(q, nos=tuple(replace(n, barras=tuple(replace(b, vista=None) for b in n.barras)) for n in q.nos))
+    outra = copy.deepcopy(x.entrada)
+    nb.guardar(outra, sem.nos)
+    assert "vista" not in outra["nos"][0]["barras"][0] and lgp.assinatura(outra) == lgp.assinatura(x.entrada)
+    a, b = lt.montar(q), lt.montar(sem)
+    assert [k.nome for k in a.pecas] == [k.nome for k in b.pecas] and all(np.array_equal(r, s) for k, m in zip(a.pecas, b.pecas) for r, s in zip(k.poligonos, m.poligonos))
+    vl, g, corpos = _corpos_da_vista(sem)                    # sem o perfil, a chapa sai inteira do mesmo jeito
+    assert not any(c.grupo == vl.PERFIS and c.nome in g.presas for c in corpos)
+    assert nb.guardar(outra, q.nos) is None and lj.reler(_leitura(p, e), replace(x, entrada=outra)).entrada["nos"] == x.entrada["nos"]
+
+
 # --- a tela -------------------------------------------------------------------------------------------------------------
 def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
     pytest.importorskip("PySide6")

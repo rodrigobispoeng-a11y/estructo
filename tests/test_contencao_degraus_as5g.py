@@ -276,3 +276,9 @@ def test_lqb_e_a_maior_fracao_do_comprimento_que_resiste():
     s, do_aco = secao(V.pecas[ks[0]].perfil), V.sem_flambar(ks[0])[0]
     assert ba.flexao_x(s, do_aco, lq).rd >= maior
     assert n == 1 or ba.flexao_x(s, do_aco, comp / (n - 1)).rd < 1.15 * maior
+
+
+def test_momento_pequeno_no_relatorio_mostra_o_valor():
+    """0,03 kN·m = 0,03/9,80665 = 0,0031 tf·m."""
+    from estructo.aco.relatorio import _valor
+    assert _valor(0.03, "kN·m") == "0,0031 tf·m" and _valor(0.0, "kN·m") == "0,00 tf·m" and _valor(9.80665, "kN·m") == "1,00 tf·m"

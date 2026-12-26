@@ -25,7 +25,8 @@ def _valor(v: float, unidade: str) -> str:
     if not math.isfinite(v):
         return "—"
     if unidade in GRANDEZA:
-        return f"{rr._g(v, GRANDEZA[unidade])} {rr._u(GRANDEZA[unidade])}"
+        casas = 4 if 0 < abs(rr.un.em_apresentacao(v, GRANDEZA[unidade])) < 0.1 else 2          # momento de ligação pequena sairia «0,00»
+        return f"{rr._g(v, GRANDEZA[unidade], casas)} {rr._u(GRANDEZA[unidade])}"
     return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
 
 

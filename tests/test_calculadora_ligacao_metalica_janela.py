@@ -44,7 +44,7 @@ def test_botao_abre_na_modelagem_sem_calcular(qtbot):
 def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     _tipo(calc, tipo)
     assert calc.atualizar_previa(), calc.erro.text()
-    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
+    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.CUMEEIRA))
     assert (cj.PARAFUSOS in calc._itens) == (tipo not in (lt.SOLDADA, lt.BASE))
     assert (cj.CHUMBADORES in calc._itens) == (cj.BLOCO in calc._itens) == (tipo == lt.BASE)
     assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS))

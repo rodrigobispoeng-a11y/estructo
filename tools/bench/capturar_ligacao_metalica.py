@@ -1,7 +1,7 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
@@ -63,6 +64,36 @@ def main(saida: Path, qual: str) -> None:
         c.abas.setCurrentWidget(c.parafusos)
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "portico":                                   # MET.14h
+        def escolher(w, dado) -> None:
+            w.setCurrentIndex(w.findData(dado))
+
+        def medir(nome: str, item: str, vista: str = cj.VON_MISES) -> None:
+            c.atualizar_previa()
+            c.escolher_item(item)
+            foto(f"met-14h-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(vista)
+            foto(f"met-14h-{nome}-verificacao")
+            c.modos.setCurrentIndex(0)
+
+        escolher(c.tipo, lt.JOELHO)
+        c.viga.setCurrentText("W 360 × 44,6")
+        c.pilar.setCurrentText("W 360 × 64,0")
+        medir("joelho", cj.MISULA)
+        c.exportador.exportar_pdf(str(saida / "met-14h-memorial.pdf"))
+        escolher(c.posicao_chapa, po.DIAGONAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-diagonal-modelagem")
+        escolher(c.posicao_chapa, po.HORIZONTAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-deitada-modelagem")
+        escolher(c.tipo, lt.CUMEEIRA)
+        medir("cumeeira", cj.PORTICO)
         os._exit(0)
     if qual == "dois_lados":                                # MET.14g
         c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))

@@ -28,6 +28,7 @@ from estructo.mef import plasticidade as pl
 
 Z = np.array([0.0, 0.0, 1.0])
 PERFIL, CHAPA = "Perfil", "Chapa"
+FILETE_DE, FILETE_ATE = 60.0, 120.0                         # graus, do diedro em que o filete vale pela garganta teórica (AWS D1.1)
 LADOS_FURO = 8                                              # o furo entra na malha como polígono
 PASSO_SOLDA = 0.010                                         # m, entre os ligadores do cordão
 RIGIDEZ_SOLDA = 0.7                                         # do cordão, por metro, ÷ E; hipótese (D-3052)
@@ -101,6 +102,10 @@ class Solda:
     garganta: float                                         # mm
     fw: float = 485.0                                       # MPa
     media: float | None = None                              # m, comprimento de média deste cordão; nada = o da ligação
+    perna: float = 0.0                                      # mm; nada = a do filete de 90° com essa garganta
+
+    def __post_init__(self) -> None:
+        self.perna = self.perna or self.garganta * math.sqrt(2)
 
 
 @dataclass
@@ -123,6 +128,7 @@ class Ligacao:
     parafusos: list[Parafuso] = field(default_factory=list)
     soldas: list[Solda] = field(default_factory=list)
     contatos: list[tuple[str, str]] = field(default_factory=list)
+    encontro: tuple[str, str] | None = None                 # joelho e cumeeira: a barra que chega e a peça em que ela se solda
     extremos: list[Extremo] = field(default_factory=list)
     base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])
@@ -237,6 +243,63 @@ class Resultado:
             if v.grupo not in r or v.conferencia.aproveitamento > r[v.grupo].conferencia.aproveitamento:
                 r[v.grupo] = v
         return r
+
+
+# ------------------------------------------------------------------------------------------------ soldas em ângulo
+@dataclass
+class Canto:
+    """O encontro da borda soldada com a face, do lado do cordão: `fora` sai da face, `sai` corre na peça soldada, para longe da borda, e `ao_lado` corre na
+    face, para fora da peça. `diedro`, em graus, é o ângulo entre os dois últimos."""
+    fora: np.ndarray
+    sai: np.ndarray
+    ao_lado: np.ndarray
+    diedro: float
+
+
+def canto(g: Ligacao, s: Solda) -> Canto:
+    de, na = g.peca(s.de), g.peca(s.na)
+    a, b = np.asarray(s.a, float), np.asarray(s.b, float)
+    t = (b - a) / np.linalg.norm(b - a)
+    dentro = np.mean([v.mean(axis=0) for v in de.poligonos], axis=0) - (a + b) / 2
+    sai = np.cross(de.normal, t)
+    sai = sai / np.linalg.norm(sai) * (1.0 if sai @ dentro > 0 else -1.0)
+    fora = na.normal * (1.0 if na.normal @ sai > 0 else -1.0)
+    ao_lado = s.lado - (s.lado @ fora) * fora - (s.lado @ t) * t
+    ao_lado = ao_lado / np.linalg.norm(ao_lado)
+    return Canto(fora, sai, ao_lado, math.degrees(math.acos(max(-1.0, min(1.0, float(sai @ ao_lado))))))
+
+
+def acertar_gargantas(g: Ligacao) -> None:
+    """A garganta do filete vai da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado obtuso, até 120°, ela é menor que a de 90°; no agudo fica a de 90°,
+    a favor da segurança. Fora de 60° a 120° a garganta pedida é a efetiva da penetração parcial (D-3350)."""
+    for s in g.soldas:
+        psi = canto(g, s).diedro
+        if 90.5 < psi <= FILETE_ATE + 0.5:
+            s.garganta = s.perna * math.cos(math.radians(psi / 2))
+
+
+def biseis(g: Ligacao) -> dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]:
+    """Por peça, as bordas que chegam inclinadas a uma face: (ponto, direção da borda, quanto a face do lado da normal da peça anda no plano dela para acabar rente à
+    outra). A face oposta anda o mesmo no outro sentido."""
+    r: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
+    feitas = set()
+    for s in g.soldas:
+        c, de = canto(g, s), g.peca(s.de)
+        a, t = np.asarray(s.a, float), np.asarray(s.b, float) - np.asarray(s.a, float)
+        anda = -de.t / 2 * float(de.normal @ c.fora) / float(c.sai @ c.fora)
+        if (s.de, s.na) in feitas or abs(anda) < 1e-6:
+            continue
+        feitas.add((s.de, s.na))
+        r.setdefault(s.de, []).append((a, t / np.linalg.norm(t), anda * c.sai))
+    return r
+
+
+def no_bisel(pontos: np.ndarray, bordas: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> np.ndarray:
+    """(n, 3): quanto cada ponto do plano médio anda na face do lado da normal."""
+    r = np.zeros((len(pontos), 3))
+    for a, t, anda in bordas:
+        r[np.linalg.norm(np.cross(pontos - a, t), axis=1) < 1e-5] = anda
+    return r
 
 
 # ------------------------------------------------------------------------------------------------ malha
@@ -531,6 +594,7 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
     de, na, a = g.peca(s0.de), g.peca(s0.na), np.asarray(s0.a, float)
     t1 = np.asarray(s0.b, float) - a
     t1 = t1 / np.linalg.norm(t1)
+    seno = math.sin(math.radians(canto(g, s0).diedro))      # na face, a peça inclinada ocupa mais que a espessura
     trechos = [sorted(float(t1 @ (np.asarray(x, float) - a)) for x in (s.a, s.b)) for s in lista]
     fora = np.asarray(s0.lado, float)
     fora = fora / np.linalg.norm(fora)
@@ -542,7 +606,7 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
             continue
         garganta = sum(s.garganta for s in aqui)
         k = max(1, round((c1 - c0) / PASSO_SOLDA))
-        dl, braco = (c1 - c0) / k, de.t / 2 + max(s.garganta for s in aqui) / 2000
+        dl, braco = (c1 - c0) / k, de.t / 2 / seno + max(s.garganta for s in aqui) / 2000
         for j in range(k):
             x = a + t1 * (c0 + dl * (j + 0.5))
             n = x - na.projetar(x)
@@ -861,7 +925,7 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
             confs += [lig.espacamento_minimo(s, b.d), lig.espacamento_maximo(s, t)]
         r += [Verificacao("Parafusos", b.nome, "", x) for x in confs]
     for s in g.soldas:
-        r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.garganta * math.sqrt(2), 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
+        r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.perna, 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

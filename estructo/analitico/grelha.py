@@ -189,12 +189,12 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada", "grelha_capitel_macica_divisor_flexao",
-              "grelha_capitel_macica_divisoes", "grelha_furo_sem_linha_na_borda", "grelha_bordo_livre_tqs",
+              "grelha_capitel_macica_divisoes", "grelha_furo_sem_linha_na_borda", "grelha_bordo_livre_tqs", "vigas_canto_desenhado_liga",
               "grelha_laje_ate_o_furo_encostado",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_linha_na_face_atravessa_pilar",
-              "grelha_laje_alem_do_eixo_ate_pilar", "grelha_face_no_apoio_mais_perto", "grelha_linha_passa_viga_junto_do_pilar", "grelha_inercia_nervura_tabela",
+              "grelha_laje_alem_do_eixo_ate_pilar", "grelha_alem_do_eixo_sem_circular", "grelha_face_no_apoio_mais_perto", "grelha_linha_passa_viga_junto_do_pilar", "grelha_inercia_nervura_tabela",
               "grelha_nervurada_celula_inteira_na_borda",
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
@@ -1314,7 +1314,7 @@ class _Gerador:
             for b in ids[i + 1:]:
                 va, ra, ea = dados[a]
                 vb, rb, eb = dados[b]
-                for ponto, forma, ponta_de in _encontros_de_vigas(ra, rb):
+                for ponto, forma, ponta_de in _encontros_de_vigas(ra, rb, self.p("vigas_canto_desenhado_liga") >= 0.5):
                     if a in self._rampas_separadas and not self._alturas_se_tocam(ra, ea, rb, ponto) or \
                             b in self._rampas_separadas and not self._alturas_se_tocam(rb, eb, ra, ponto):
                         continue                  # D-2998: uma passa por baixo da outra
@@ -2662,6 +2662,8 @@ class _Gerador:
                 continue                                  # o eixo dentro do pilar: as regras do apoio da viga
             if not any(abs(b[0] - a[0]) > 1e-6 and abs(b[1] - a[1]) > 1e-6 for a, b in zip(poli, poli[1:] + poli[:1])):
                 continue                                  # só o pilar girado (medido); o alinhado fica como antes
+            if getattr(pilar, "forma", "") == "Circular" and self.p("grelha_alem_do_eixo_sem_circular") >= 0.5:
+                continue                                  # D-3913: no P26 (Ø 40) da OBRA-9 a linha acaba no eixo da V207
             for s0, s1 in _dentro(p0, d, poli, borda=False, lim=lim):
                 if (s1 - s0) * n <= pg.TOL:
                     continue

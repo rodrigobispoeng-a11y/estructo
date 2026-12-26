@@ -95,7 +95,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_vi_p1_modulo_tangente", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
-                  "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
+                  "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_vigas_sem_contato_soltas", "portico_vigas_sem_contato_folga", "vigas_canto_desenhado_liga", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular", "portico_p1_circular_poligono",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_trecho_rigido_no_bloco", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_mesa_nervurada_sem_vao", "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_molas_dos_blocos", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_apoio_na_planta_com_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
                   "portico_viga_torcao_da_alma",
@@ -1333,7 +1333,16 @@ class _Gerador:
             for b in ids[i + 1:]:
                 va, ra = dados[a]
                 vb, rb = dados[b]
-                achados = _encontros_de_vigas(ra, rb)
+                desenhado = self.p("vigas_canto_desenhado_liga") >= 0.5        # 0: edifício lido do TQS (D-3919)
+                achados = _encontros_de_vigas(ra, rb, desenhado)
+                if (achados and self.p("portico_vigas_sem_contato_soltas") >= 0.5 and vb.id not in va.apoios and va.id not in vb.apoios
+                        and _sem_contato_na_altura(ra, rb, self.p("portico_vigas_sem_contato_folga"))):
+                    # D-3917: uma passa por baixo da outra, sem se tocar (nem apoio declarado). No lançamento do Estructo não há o
+                    # apoio do LDF («A», «R» ou «B») para dizer se a ponta sem pilar apoia: ela segue ligada, e não vira mecanismo
+                    achados = [(q, forma, ponta) for q, forma, ponta in achados if desenhado and ponta
+                               and not any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, _n, poli in pilares)]
+                    if not achados:
+                        continue
                 if not achados:
                     for v, outra in ((va, vb), (vb, va)):
                         if outra.id in v.apoios:
@@ -2580,7 +2589,24 @@ class _Gerador:
             self.aviso("K2-P1-CORDAS", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 com Capo × Lapo = "
                        f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (regra medida no TQS V26, D-375)",
                        est.pilar_id)
-        if circular and not de_lado and self.p("portico_p1_corda_circular") >= 0.5:
+        secao_cheia = None
+        if circular and self.p("portico_p1_corda_circular") >= 0.5 and self.p("portico_p1_circular_poligono") >= 0.5:
+            # D-3912 (OBRA-9, GREFOR.LST e FOR*MSE.GRE do TQS V25, P26 Ø 40 em três plantas): o círculo é o polígono de 16
+            # lados do TQS e a regra é a do pilar poligonal (D-375), com Capo e Lapo pelas cordas no apoio: a V16 e a V3, a
+            # 14,8 cm do centro, saem no GREFOR com Lapo = 0,40 e Capo = 0,263 (a D-2044, medida com LEPMOL 1,5, dava o mesmo).
+            # A viga que passa ao lado do círculo (V2, V13, V207 e V211, bw de 19 a 30) não tem apoio no GREFOR e a P1 dela é a
+            # do pilar inteiro: a inércia do polígono no lugar de Leqv·Capo³/12, a mesma para todas (as seis batem a 0,6 %)
+            poli16 = _circulo_de_16_lados(cx, cy, math.sqrt(abs(pg.area(poli)) / math.pi))      # o do desenho tem a área do círculo (D-81)
+            corda = gr.cordas_no_apoio(poli16, _ponto_em(eixo, s), t)
+            de_lado = False
+            if corda is not None:
+                capo, lapo = corda
+            else:
+                secao_cheia = 16 / 24.0 * math.dist(poli16[0], (cx, cy)) ** 4 * math.sin(math.pi / 8) * (2 + math.cos(math.pi / 8))
+            self.aviso("K2-P1-CIRCULAR", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 " + (
+                f"com Capo × Lapo = {capo:.3f} × {lapo:.3f} m pelas cordas do pilar circular" if secao_cheia is None else
+                "com a inércia da seção do pilar circular (a viga passa ao lado dele)") + " (D-3912)", est.pilar_id)
+        elif circular and not de_lado and self.p("portico_p1_corda_circular") >= 0.5:
             # D-2044 (OBRA-9, .RSX do TQS V22 em Modelo VI, caso VTN): a V16 (19/50) passa com o eixo a 14,8 cm do centro
             # do P26 (Ø 40). Pelos giros da ponta da viga e do nó (barra 223 no Térreo, 13,0 kN·m com 0,266 mrad; barra 25
             # no Subsolo) a mola é a de um pilar com Capo = Lapo = a corda do círculo no eixo da viga, 2·√(0,20² −
@@ -2601,7 +2627,8 @@ class _Gerador:
             self.aviso("K2-P1-DE-LADO", f"{viga.nome} no {est.pilar_nome}: eixo fora da seção, ligação com a mola P1 "
                        f"de lado (Capo × Lapo = {capo:.3f} × {lapo:.3f} m, como o Modelo VI do TQS, D-1811)", est.pilar_id)
         leqv = min(lepmov * viga.b, lapo)
-        inercia = self.p("portico_p1_fator_inercia") * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
+        secao = leqv * capo ** 3 / 12.0 if secao_cheia is None else secao_cheia
+        inercia = self.p("portico_p1_fator_inercia") * secao * soma / redmol / self.p("portico_fator_modulo")
         # C3 (D-1661, .POR do TQS V22 da OBRA-3, pilares C30 e vigas C40): a mola é a rigidez do PILAR equivalente; o
         # trecho de 0,10 m fica com o material da viga, então a inércia leva Ecs(pilar)/Ecs(viga). As 232 ligações da
         # OBRA-3 saem do .POR com 0,842 = Ecs(C30)/Ecs(C40) (NBR 6118:2023 8.2.8) da fórmula; na OBRA-2 (tudo C30), 1
@@ -3841,6 +3868,11 @@ def _distancia_a_regiao(p, contorno, vazios) -> float:
                for a, b in zip(poli, poli[1:] + poli[:1]))
 
 
+def _circulo_de_16_lados(cx: float, cy: float, raio: float) -> list[tuple[float, float]]:
+    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito, com um vértice em cada eixo."""
+    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
+
+
 def _ponto_em(eixo, s) -> tuple[float, float]:
     acum = _acumulados(eixo)
     for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
@@ -3944,10 +3976,23 @@ def _corte_retas(a, b, c, d) -> tuple[float, float] | None:
 JUNTAR_ESTACOES = 0.05
 
 
-def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
+def _sem_contato_na_altura(ra, rb, folga: float = 0.0) -> bool:
+    """D-3917: as faixas de altura das duas vigas (do topo, na cota do piso menos o DFS, ao fundo) têm folga entre si:
+    os eixos se cruzam em planta, mas uma viga passa por baixo da outra. O fundo de uma encostado no topo da outra ainda é
+    contato. A viga inclinada (`dfs_fim`) fica de fora: as rampas têm regra própria (D-2011/D-2998). `folga`: a distância livre que
+    separa; no .POR do TQS V25 as vigas a 0,13 m uma da outra no mesmo nó do LDF se ligam (V102 e V137 da OBRA-2) e as a 0,90 m
+    ou mais, não (OBRAS 6, 14 e 15). O limite de 0,50 m é hipótese, entre as duas medidas."""
+    if getattr(ra, "dfs_fim", None) is not None or getattr(rb, "dfs_fim", None) is not None:
+        return False
+    return (float(ra.dfs) > float(rb.dfs) + float(rb.h) + folga + pg.TOL
+            or float(rb.dfs) > float(ra.dfs) + float(ra.h) + folga + pg.TOL)
+
+
+def _encontros_de_vigas(ra, rb, canto_desenhado: bool = True) -> list[tuple[tuple[float, float], str, str]]:
     """Encontros dos eixos desenhados de duas vigas: (ponto, "L"/"T"/"X", id da viga cuja ponta encontra).
     Ponta a até meia largura do eixo da outra conta (viga desenhada até a face da outra); o ponto do encontro em T é a
-    projeção da ponta no eixo da que recebe. Todos os cruzamentos do par entram."""
+    projeção da ponta no eixo da que recebe. Todos os cruzamentos do par entram. `canto_desenhado` (D-3919): o canto em L
+    das pontas que não se tocam (K.2c) conta; no edifício lido do TQS, não: as vigas ligadas têm o mesmo nó na planta."""
     saida = []
     for v, o in ((ra, rb), (rb, ra)):
         for q in (v.pontos[0], v.pontos[-1]):
@@ -3972,7 +4017,7 @@ def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
     # canto em L desenhado face a face, sem pilar (K.2c): as retas das pontas se cortam a até meia largura da outra
     # viga de cada ponta, com ângulo de pelo menos 30° entre elas (sequência quase colinear não é canto). Canto
     # oblíquo (K.2d, D-61): a ponta desenhada até a face da outra fica a b/(2·sen α) do corte dos eixos
-    for qa, viz_a in ((ra.pontos[0], ra.pontos[1]), (ra.pontos[-1], ra.pontos[-2])):
+    for qa, viz_a in ((ra.pontos[0], ra.pontos[1]), (ra.pontos[-1], ra.pontos[-2])) if canto_desenhado else ():
         for qb, viz_b in ((rb.pontos[0], rb.pontos[1]), (rb.pontos[-1], rb.pontos[-2])):
             da, db = (viz_a[0] - qa[0], viz_a[1] - qa[1]), (viz_b[0] - qb[0], viz_b[1] - qb[1])
             na, nb = math.hypot(*da), math.hypot(*db)

@@ -35,12 +35,13 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo import versao as versao_programa
+from estructo.estilo3d import EXIBICOES
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.modelo.barras_de_aco import PADRAO as PERFIL_PADRAO
-from estructo.modelo.pre_moldado import e_pre_moldado
+from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -52,6 +53,10 @@ from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
+from estructo_ui.conjuntos_tela import ControleConjuntos
+from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
+from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -350,6 +355,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.layers = ControleLayers(self)               # IU.LM1
+        self.conjuntos = ControleConjuntos(self)         # MET.26
+        self.grupos = ControleGrupos(self)               # MET.22g
+        self.vistas_desenho = ControleVistasDesenho(self)
+        self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -566,6 +575,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
@@ -790,10 +800,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.botao_layers = QToolButton()            # IU.LM1: só com layer oculto, congelado ou bloqueado; o clique abre a caixa
         self.botao_layers.setObjectName("botaoLayers")
         self.botao_layers.setAutoRaise(True)
-        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados. Clique para abrir a caixa de layers.")
+        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, peças ocultas ou grupos ocultos ou bloqueados. Clique para abrir a caixa.")
         pintar(self.botao_layers, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.botao_layers.setVisible(False)
-        self.botao_layers.clicked.connect(lambda: self.layers.abrir_caixa())
+        self.botao_layers.clicked.connect(self._abrir_o_que_esconde)
         barra.addPermanentWidget(self.botao_layers)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
@@ -1034,6 +1044,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
             janela.close()
+        self.ligacoes.fechar()           # MET.29
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
             self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
@@ -1344,6 +1355,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
+    def _teclas_da_exibicao(self) -> dict[str, str]:
+        return {k: self.registro.atalho(f"ver.exibicao_{k}") for k in EXIBICOES}
+
+    def definir_exibicao_3d(self, exibicao: str) -> bool:
+        """Estilo de exibição do 3D em uso: o que está sob o mouse ou com o foco; senão, o primeiro à mostra."""
+        from PySide6.QtWidgets import QApplication
+        vistas = [v for v in self._vistas_3d() if v.isVisible() and v.cena.edificio is not None]
+        vista = next((v for v in vistas if v.underMouse()), None) or next(
+            (v for v in vistas if v.isAncestorOf(QApplication.focusWidget() or v)), None) or next(iter(vistas), None)
+        if vista is None:
+            self.statusBar().showMessage("Abra a vista 3D para trocar o estilo", 4000)
+            return False
+        vista.definir_exibicao(exibicao)
+        self.statusBar().showMessage(f"3D: {EXIBICOES[exibicao][0]}", 3000)
+        return True
+
     def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
@@ -1357,6 +1384,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         self.layers.ligar_3d(janela.vista)               # IU.LM1
+        janela.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         self._ligar_menu_do_3d(janela.vista)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
@@ -2105,14 +2133,29 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def grupos_3d_alterados(self, edificio, grupos) -> None:
         """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""
-        from estructo_ui.janelas.anotacoes import SubstituirGrupos3D
-        if grupos != edificio.grupos_3d:
-            self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
+        from estructo.modelo import comandos as cm
+        antes, depois = {g.id: g for g in edificio.grupos_3d}, {g.id: g for g in grupos}
+        usados = [v.nome for v in edificio.vistas_desenho if v.grupo_id in antes.keys() - depois.keys()]
+        if usados:                                   # MET.22g
+            self.statusBar().showMessage(f"O grupo é usado por {', '.join(usados)}; apague antes a vista ou troque o grupo dela", 8000)
+            self._grupos_nas_vistas(edificio)
+            return
+        dif = cm.diferenca_dos_grupos(edificio, grupos)
+        if not dif.vazia and not self._executar_dominio(dif):
+            self._grupos_nas_vistas(edificio)        # recusado: a vista 3D volta ao que está no projeto
+
+    def _abrir_o_que_esconde(self) -> None:
+        """A caixa de grupos quando só há grupo oculto ou bloqueado; senão, a de layers."""
+        layers = self.layers.atual()
+        e = layers.estado if layers is not None else None
+        so_grupos = e is not None and (e.dos_grupos or e.presos) and not (e.fora or e.bloqueados or e.pecas or e.so_pecas)
+        (self.grupos if so_grupos else self.layers).abrir_caixa()
 
     def _grupos_nas_vistas(self, edificio) -> None:
         for janela in self.janelas_3d:
             if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
                 janela.definir_grupos_3d(edificio.grupos_3d)
+        self.grupos.mudaram()                        # MET.22g
 
     def abrir_3d_compatibilizacao(self, edificio=None):
         """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
@@ -2141,10 +2184,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ids = {d[-1] for d in (i.data() for i in itens)
                if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
+        self.conjuntos.conferir()                   # MET.26
         if not self._do_3d:
             self._chaves_3d = None                  # seleção pela árvore: o elemento inteiro, sem peça
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
+                vista.conjunto = self.conjuntos.marcado         # MET.26
                 vista.selecionar(self._selecao_das_vistas())
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
@@ -2367,7 +2412,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui import enchimentos_planta as ench          # P.14
         from estructo_ui import paineis_planta as pap               # PRE.8
         planta.enchimentoConcluido.connect(lambda lajes, p=planta: (
-            pap if p.rotulo_enchimento == pap.ROTULO else ench).distribuir(self, p, lajes))
+            pap if p.rotulo_enchimento in pap.ROTULOS else ench).distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
         planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
@@ -2677,6 +2722,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
             if barra is not None:
                 return barra
+            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
+            if detalhe is not None:
+                return detalhe
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
             if eixo is not None:
                 return eixo
@@ -2917,6 +2965,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
             return (jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
+                                                  (ParafusosMetalicos, "parafusos_metalicos", jel.descricao_parafusos_metalicos,
+                                                   jel.AtributosParafusosMetalicos)):      # MET.25
+            if objetos and all(isinstance(o, tipo) for o in objetos):
+                e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in getattr(e, campo)))
+                adaptadores = [adaptador(o, e) for o in objetos]
+                return (descricao(adaptadores), adaptadores, objetos[0].nome)
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
             lista = self._hachuras_do_usuario()
             return (jel.descricao_hachura([p.nome for p in lista]),
@@ -2994,6 +3050,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 pavs = [self._pavimento_do_objeto(o) for o in objetos]
                 adaptadores = [atributos(o, pav, self._edificio_do_pavimento(pav)) if alveolar else atributos(o, pav)
                                for o, pav in zip(objetos, pavs, strict=True)]
+                if alveolar and classe is Laje:
+                    for a in adaptadores:
+                        a.criterios = tuple(getattr(self.projeto, "criterios", ()) or ())
                 if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 return (descricao, adaptadores, objetos[0].nome)
@@ -4379,13 +4438,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
         from estructo.modelo.grupos_de_perfis import espalhar
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None and (motivo := self.layers.recusa(edificio, diferenca)):      # IU.LM1
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            diferenca = espalhar(edificio, ajustar_lajes(edificio, diferenca))         # MET.21h: os grupos de perfis
+            diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4408,6 +4468,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
         from estructo.modelo.grupos_de_perfis import espalhar
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
         if self.modo_leitura:                          # G15.2: leitura e emissão (D-920)
@@ -4416,7 +4477,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
-            diferenca = espalhar(edificio, ajustar_lajes(edificio, diferenca))         # MET.21h: os grupos de perfis
+            diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()
@@ -4450,6 +4511,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
+        self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
@@ -4463,6 +4525,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
+        mudados = {e.tipo for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)}
+        if "GrupoOrganizador" in mudados:            # MET.22g
+            self._grupos_nas_vistas(next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None))
+        self.vistas_desenho.modelo_mudou(so_elas=mudados <= {"VistaDesenho"})
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             from estructo.desenho import folha as fl
@@ -4892,6 +4958,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.recarregar()
+        self.ligacoes.projeto_mudou()                        # MET.29
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -5035,6 +5102,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if origem:
             aplicar.setToolTip(f"De {origem[2]} ({origem[1].lower()})")
         menu.addMenu(self.layers.menu(menu))         # IU.LM1
+        if self.conjuntos.tem_aco():                 # MET.26
+            menu.addMenu(self.conjuntos.menu(menu))
+        menu.addMenu(self.grupos.menu(menu))         # MET.22g
+        self.vistas_desenho.no_menu(menu)
         cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()
@@ -5249,7 +5320,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
-                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                if chave == "pre_moldados" and not e_pre_moldado(e) or chave == "metalicas" and not e_metalico(e):       # PRE.4, MET.22
                     continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
@@ -5416,7 +5487,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas),
-                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
+                          e_pre_moldado(e), e_metalico(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:
@@ -5808,12 +5879,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return resposta == QMessageBox.StandardButton.Yes
 
     def _em_edificio_metalico(self) -> bool:
-        from estructo.modelo.pre_moldado import e_metalico
         return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
 
     def _aplicar_tipo_de_estrutura(self) -> None:
         """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
-        from estructo.modelo.pre_moldado import e_metalico
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
         from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
@@ -5892,6 +5961,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            for v in self._vistas_3d():
+                v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
+            for x in self.janelas_3d:
+                if shiboken6.isValid(x):
+                    x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
@@ -6331,14 +6405,84 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do)
+        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do, conjunto=self.conjuntos.marcado)
+        janela.mudar_layers = lambda acao, ids=None, ed=e: self.layers.aplicar(acao, ids, ed)          # MET.26
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
+        janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
+        janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
+        janela.ligar_propriedades(self.inspector)                              # MET.27
+        janela.propriedades.aplicado.connect(self._aplicar_propriedades)
+        janela.propriedades.acaoCampo.connect(lambda c, a, j=janela: self._acao_campo(c, a, j.propriedades))
+        janela.propriedades.cartao.abrirRelatorio.connect(self.mostrar_relatorios)
+        janela.acao_rotulos.setChecked(self.configuracoes.value("vista_trabalho/rotulos", True, type=bool))
+        janela.rotulosMudaram.connect(lambda ligado: self.configuracoes.setValue("vista_trabalho/rotulos", ligado))
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
+
+    def menu_da_vista_de_trabalho(self, janela, ident: str) -> QMenu:
+        """MET.30: o botão direito numa peça da vista de trabalho ou do 3D dela: o desenho da peça e o conjunto."""
+        if ident not in janela.selecao:
+            janela.definir_selecao(frozenset({ident}))
+            janela.elementoClicado.emit(ident, False)
+        menu = QMenu(janela)
+        menu.setObjectName("menuVistaTrabalho")
+        self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if self.conjuntos.tem_aco():
+            menu.addMenu(self.conjuntos.menu(menu))
+        return menu
+
+    def soldar_pecas(self):
+        """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""
+        from estructo.modelo import pecas_soldadas as ps
+        from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
+        e = self._edificio_de_trabalho()
+        ids = [i for i in ps.pecas(e) if i in self._selecao_3d] if e is not None else []
+        if len(ids) < 2:
+            self.statusBar().showMessage("Selecione duas ou mais peças de aço (pilares, vigas, barras ou chapas) e repita o comando", 8000)
+            return None
+        janela = JanelaSoldar(e, ids, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.open()
+        return janela
+
+    def separar_pecas(self) -> bool:
+        """MET.25: desfaz as soldas das peças selecionadas."""
+        from estructo.modelo import pecas_soldadas as ps
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            return self._executar_dominio(ps.separar(e, self._selecao_3d))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
+            return False
+
+    def abrir_pecas_e_conjuntos(self):
+        """MET.25: o que sai da fábrica, com marcas e pesos."""
+        from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
+        janela.show()
+        return janela
+
+    def abrir_exportar_cnc(self, marcas=()):
+        """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
+        from estructo_ui.janelas import exportar_cnc
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        return exportar_cnc.abrir(self.projeto, e, self, marcas)
 
     def abrir_nos_e_barras(self):
         """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""
@@ -6559,6 +6703,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         from estructo_ui import paineis_planta as pap                # PRE.8
         r.definir_acao("lajes.alveolar", lambda: pap.abrir(self))
+        r.definir_acao("lajes.pi", lambda: pap.abrir(self, pi=True))
         from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
         r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

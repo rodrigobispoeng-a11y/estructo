@@ -21,9 +21,8 @@ COMUNS = {"Viga": ("perfil", "engaste_inicio", "engaste_fim", "fixidez_inicio", 
           "Pilar": ("vinculo", "base_articulada_portico"),
           "BarraMetalica": ("perfil", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao")}
 
-# mudam sozinhas quando a peça gira, espelha, inverte o sentido, é dividida ou cortada (a ponta nova não é
-# articulada): com a posição mudada na mesma ação, não passam às que ficaram paradas
-DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo", "articulada_inicio", "articulada_fim"}
+# mudam sozinhas quando a peça gira, espelha ou inverte o sentido: com a posição mudada na mesma ação, não passam às que ficaram paradas
+DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo"}
 
 
 def pecas(edificio):

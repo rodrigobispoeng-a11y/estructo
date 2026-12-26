@@ -169,7 +169,7 @@ class LancamentoDesenhosMixin:
         «a hachura só é visível e editável no modo de visualização de plotagem»)."""
         desenhos = [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
         lm = self._layers_em_uso()                    # IU.LM1
-        return desenhos if lm is None or not lm.estado.fora else [d for d in desenhos if lm.visivel(d.id)]
+        return desenhos if lm is None or not lm.estado.esconde else [d for d in desenhos if lm.visivel(d.id)]
 
     def desnivel_no_ponto(self, ponto) -> float:
         """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível

@@ -217,7 +217,7 @@ class EnchimentosMixin:
     def _chave_dos_layers(self) -> tuple | None:
         """O que os layers decidem no desenho (entra no contexto do redesenho por partes)."""
         lm = self._layers_em_uso()
-        return None if lm is None else (lm.estado.fora, lm.estado.bloqueados)
+        return None if lm is None else lm.estado.chave
 
     def layers_mudaram(self) -> None:
         self._guarda_vizinhos = None
@@ -231,7 +231,7 @@ class EnchimentosMixin:
 
     def _layer_ligado(self, layer: str) -> bool:
         lm = self._layers_em_uso()
-        return lm is None or lm.ligado(layer)
+        return lm is None or lm.desenhado(layer)
 
     def _layer_deixa_escolher(self, ident: str) -> bool:
         lm = self._layers_em_uso()
@@ -244,14 +244,14 @@ class EnchimentosMixin:
             figuras = [f for f in figuras
                        if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
         lm = self._layers_em_uso()
-        if lm is not None and lm.estado.fora:
+        if lm is not None and lm.estado.esconde:
             figuras = [f for f in figuras if lm.visivel(f.elemento_id, f.tipo)]
         return figuras
 
     def _esmaecer_bloqueados(self) -> None:
         """Como no AutoCAD, o que está em layer bloqueado aparece mais claro."""
         lm = self._layers_em_uso()
-        if lm is None or not lm.estado.bloqueados:
+        if lm is None or not lm.estado.prende:
             return
         tipos = {f.elemento_id: f.tipo for f in self.figuras if "#" in f.elemento_id}
         for grupo in (self.itens, getattr(self, "itens_desenho", {}), getattr(self, "rotulos", {}), getattr(self, "rotulos_dim", {})):

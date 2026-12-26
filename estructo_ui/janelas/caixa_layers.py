@@ -95,7 +95,7 @@ class CaixaLayers(QDialog):
         pe = QHBoxLayout()
         pe.setSpacing(4)
         for nome, texto, desenho, dica, funcao in (
-                ("todos", "Reexibir todos", "mostrar_tudo", "Acende todos os layers; os congelados continuam congelados",
+                ("todos", "Reexibir todos", "mostrar_tudo", "Acende todos os layers e traz de volta as peças ocultas; os congelados continuam congelados",
                  lambda: self.controle.aplicar("reexibir")),
                 ("descongelar_todos", "Descongelar todos", "descongelar", "Descongela todos os layers", lambda: self.controle.aplicar("descongelar")),
                 ("anterior", "Estado anterior", "desfazer", "Volta os layers a como estavam antes da última mudança",
@@ -104,7 +104,7 @@ class CaixaLayers(QDialog):
                  self.marcar_da_selecao)):
             pe.addWidget(self._botao(nome, texto, desenho, dica, funcao))
         coluna.addLayout(pe)
-        nota = QLabel("Vale para a planta de lançamento, o 3D e as vistas de trabalho. As pranchas, o Ctrl+P e o DXF saem sempre completos.")
+        nota = QLabel("Vale para a planta de lançamento, o 3D e as vistas de trabalho; nos dois últimos o aço sai na cor do layer. As pranchas, o Ctrl+P e o DXF saem sempre completos.")
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
@@ -198,7 +198,7 @@ class CaixaLayers(QDialog):
         ligados = {"ocultar": escolhidos - estado.ocultos, "reexibir": escolhidos & estado.ocultos, "isolar": escolhidos,
                    "congelar": escolhidos - estado.congelados, "descongelar": escolhidos & estado.congelados,
                    "bloquear": escolhidos - estado.bloqueados, "desbloquear": escolhidos & estado.bloqueados,
-                   "todos": estado.ocultos, "descongelar_todos": estado.congelados, "anterior": estado.anteriores, "da_selecao": True}
+                   "todos": estado.ocultos or estado.pecas or estado.so_pecas, "descongelar_todos": estado.congelados, "anterior": estado.anteriores, "da_selecao": True}
         for nome, vale in ligados.items():
             self.botoes[nome].setEnabled(bool(vale))
 

@@ -177,6 +177,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_estribo_pilar", "pre_moldados_estribo_consolo",
                                                "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem", "pre_moldados_face_do_consolo",
                                                "pre_moldados_cintamento_topo",
+                                               "pre_moldados_tensao_almofada_topo",
                                                "pre_moldados_calice_interface", "pre_moldados_calice_parede", "pre_moldados_calice_folga",
                                                "pre_moldados_calice_cobrimento", "pre_moldados_calice_alfa",
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",

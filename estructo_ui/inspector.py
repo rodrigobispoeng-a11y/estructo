@@ -256,6 +256,7 @@ class Inspector(QWidget):
     """Mostra e edita as propriedades da seleção. `aplicado` leva {chave: valor interno}."""
 
     aplicado = Signal(dict)
+    trocou = Signal()                   # outro conteúdo: a seleção ou os valores do modelo
     acaoCampo = Signal(str, str)        # (chave do campo, ação) dos botões ao lado do campo
     tiposEscolhidos = Signal(object)    # IU.TM1: rótulos dos tipos marcados na lista de tipos da seleção
     conjuntosAlterados = Signal(object)   # IU.TM1: a lista nova de conjuntos de propriedades, para gravar
@@ -336,6 +337,7 @@ class Inspector(QWidget):
         self.valores: dict[str, Any] = {}              # os valores mostrados ao abrir (a que o desmarcar volta)
         self.conjuntos: list[cp.Conjunto] = []
         self.copiado: tuple[cp.Conjunto, DescricaoObjeto] | None = None
+        self.origem: Inspector | None = None             # o painel que este repete
         self.painel_externo: QWidget | None = None
         self.rodape_externo: QWidget | None = None
         self._paineis: OrderedDict = OrderedDict()     # M7: forma → _Painel guardado (fora da tela)
@@ -383,6 +385,7 @@ class Inspector(QWidget):
                 rodape.setVisible(visivel)
                 self.rodape_externo = rodape
         painel.show()
+        self.trocou.emit()
 
     def conteudo_da_rolagem(self) -> QWidget | None:
         """O que a rolagem mostra (o painel do objeto, o painel externo ou o vazio)."""
@@ -447,6 +450,20 @@ class Inspector(QWidget):
             self._por_na_rolagem(self._vazio)
         self.barra.campos = []
         self.barra.hide()
+        self.trocou.emit()
+
+    def espelhar(self, outro: Inspector) -> None:
+        """MET.27: o mesmo objeto que `outro` mostra, com os valores do modelo."""
+        self.origem, self.conjuntos, self.copiado = outro, outro.conjuntos, outro.copiado        # IU.TM1
+        if len(outro.partes) > 1:
+            self.mostrar_varios(outro.partes)
+        elif outro.descricao is not None:
+            self.mostrar(outro.descricao, outro.objetos, outro.titulo.text())
+        elif outro.painel_externo is not None:           # as propriedades da folha ficam no lugar delas
+            self.limpar("Folha aberta no modelador", "Volte ao modelo na janela principal para ver as propriedades da peça aqui.")
+        else:
+            self.limpar(outro.titulo.text(), outro.dica.text())
+        self.cartao.repetir(outro.cartao)
 
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
         self._soltar_painel()
@@ -515,6 +532,7 @@ class Inspector(QWidget):
         self.barra.show()
         self.barra.atualizar()
         self._atualizar_conjuntos()
+        self.trocou.emit()
 
     def mostrar_varios(self, partes: Sequence[tuple[DescricaoObjeto, Sequence]]) -> None:
         """IU.TM1: seleção de tipos diferentes, como no Tekla: as propriedades comuns a todos (o que difere fica
@@ -627,6 +645,9 @@ class Inspector(QWidget):
         nome = self.titulo.text()
         self.copiado = (cp.Conjunto(nome, self.tipo_dos_conjuntos(), self.valores_do_painel()), self.descricao)
         self._atualizar_conjuntos()
+        if self.origem is not None:
+            self.origem.copiado = self.copiado
+            self.origem._atualizar_conjuntos()
         if avisar:
             self.aviso.emit(f"Propriedades de {nome} copiadas: selecione outras peças e clique em Colar propriedades")
 

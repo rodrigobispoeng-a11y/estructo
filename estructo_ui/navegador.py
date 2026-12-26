@@ -39,6 +39,7 @@ PASTAS_DO_EDIFICIO = (
     ("contencoes", "Contenções", "camadas"),
     ("piscinas", "Piscinas e reservatórios", "piscina"),          # PS.3b: as piscinas de todos os pavimentos
     ("pre_moldados", "Pré-moldados", "viga"),     # PRE.4: só no edifício pré-moldado
+    ("metalicas", "Estrutura metálica", "viga"),  # MET.22: só no edifício metálico
 )
 # D.2O.1 (ANO-01, ANO-04): pendências de revisão e compatibilização por disciplina, depois de Pavimentos
 PASTAS_DE_REVISAO = (
@@ -102,7 +103,7 @@ ETAPA_DA_PASTA = {
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
     "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
-    "pre_moldados": (7, None),
+    "pre_moldados": (7, None), "metalicas": (7, None),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
     "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
@@ -143,7 +144,7 @@ MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrasta
 SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos",
-                      "pre_moldados": "Desenhos das peças"}
+                      "pre_moldados": "Desenhos das peças", "metalicas": "Montagem e fabricação"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -449,6 +450,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
         if chave == "pre_moldados":       # PRE.4
             return [Secao("Desenhos das peças"), Secao("Relatórios")]
+        if chave == "metalicas":          # MET.22
+            return [Secao("Montagem e fabricação")]
         if chave == "piscinas":
             return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
         if chave == "elementos_especiais":

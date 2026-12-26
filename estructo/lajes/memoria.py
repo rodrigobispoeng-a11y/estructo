@@ -99,11 +99,31 @@ def _memoria_alveolar(lp) -> list[ItemMemoria]:
     return saida
 
 
+def _memoria_do_pi(lp) -> list[ItemMemoria]:
+    """PRE.23: um item por peça da laje."""
+    from estructo.lajes import paineis_pi as lpi
+    v, saida = lp.pi, []
+    if not v.paineis:
+        return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
+    for motivo in dict.fromkeys(p.motivo for p in v.paineis if p.motivo):
+        nomes = ", ".join(dict.fromkeys(p.peca.nome for p in v.paineis if p.motivo == motivo))
+        saida.append(ItemMemoria(f"{lp.nome}: {nomes}", [f"NÃO VERIFICADO: {motivo}"], ok=False))
+    for peca in v.pecas:
+        meus = [p for p in v.paineis if p.peca is peca and not p.motivo]
+        if not meus:
+            continue
+        titulo = f"{lp.nome}: {len(meus)} {'painéis' if len(meus) > 1 else 'painel'} {peca.nome}"
+        saida.append(ItemMemoria(titulo, lpi.linhas_da_memoria(peca) if peca.armado else [f"não atende: {peca.falha}"], ok=peca.ok))
+    return saida
+
+
 def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     """Os itens da memória da laje processada `lp` (`lajes.processamento.LajeProcessada`). `vizinhas`: laje_id →
     LajeProcessada, para o negativo de continuidade (o momento da outra laje)."""
     if getattr(lp, "alveolar", None) is not None:
         return _memoria_alveolar(lp)
+    if getattr(lp, "pi", None) is not None:
+        return _memoria_do_pi(lp)
     if lp.dimensionamento is None:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
     if getattr(lp, "trelicada", None) is not None:

@@ -993,10 +993,19 @@ class DetalhesTipicosMixin:
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
         if not do_projeto:
             pilha.push(Avisar(ao_refazer=atualizar_3d))
+            self._refazer_ligacoes(objetos)
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
         return True
+
+    def _refazer_ligacoes(self, objetos) -> None:
+        """MET.28: as chapas acompanham o perfil mudado no painel, no mesmo Ctrl+Z."""
+        from estructo.modelo.ligacoes_modelo import refazer
+        ids = {i for o in objetos for i in [getattr(getattr(o, n, None), "id", None) for n in ("pilar", "viga", "obj")] if i}
+        for e in self.projeto.edificios if self.projeto is not None else ():
+            if e.ligacoes_metalicas and (dif := refazer(e, ids)) is not None:
+                self._executar_dominio(dif)
 
     def _aplicar_no_grupo(self, objetos, alteracoes: dict) -> bool:
         """MET.21h: a viga ou o pilar de um grupo de perfis muda pelo domínio, que leva o que é comum às outras peças do grupo."""
@@ -1205,5 +1214,16 @@ class DetalhesTipicosMixin:
         self.avisar_mapa_do_modelo_mudado()                                  # R.12
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
-        if selecionar:
+        if selecionar and (pecas := self._pecas_de_aco_escolhidas()):       # MET.27: a barra ou a chapa segue escolhida, como o pilar e a viga
+            self._selecionar_do_3d(pecas)
+        elif selecionar:
             self._ao_selecionar()
+
+    def _pecas_de_aco_escolhidas(self) -> frozenset[str]:
+        """A seleção que ainda existe, se há nela barra, chapa ou parafuso, que não estão na árvore."""
+        from estructo.modelo.barras_metalicas import BarraMetalica
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        fora = {i: self._elemento_fora_da_arvore(i) for i in getattr(self, "_fora_da_arvore", ())}
+        if not any(isinstance(o, (BarraMetalica, ChapaMetalica, ParafusosMetalicos)) for o in fora.values()):
+            return frozenset()
+        return frozenset(i for i in self._selecao_3d if fora.get(i, i) is not None)

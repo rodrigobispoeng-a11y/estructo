@@ -9,11 +9,12 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import nos_metalicos as nm
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
@@ -32,6 +33,7 @@ MUITAS = 300
 
 class Quadro3D(AlcasDoQuadro, QWidget):
     pecaClicada = Signal(str, bool)
+    menuPedido = Signal(str, QPoint)             # MET.30
     pontosMarcados = Signal(str, object)
     cursorMudou = Signal(str)
     pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
@@ -47,15 +49,18 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.conteudo = e3.Estrutura()
         self.camera = e3.Camera()
         self.selecao: frozenset[str] = frozenset()
+        self.em_conjunto = False                              # MET.26: a seleção é um conjunto inteiro, em vermelho
         self.nos_escolhidos: list = []
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
         self.sem_nome: set[str] = set()
+        self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.previa: list = []
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
         self.plano, self.cota, self.divisoes = e3.HORIZONTAL, 0.0, 2
-        self.mostrar_nomes = True
+        self.mostrar_nomes = True                             # dos nós
+        self.mostrar_rotulos = True                           # MET.27: dos perfis
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
@@ -69,7 +74,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self._linhas = {}
         tamanhos = sorted(math.dist(x.peca.a, x.peca.b) for x in conteudo.pecas if x.peca.id not in self.sem_nome)
         self._mediana = tamanhos[len(tamanhos) // 2] if tamanhos else math.inf
-        for x in conteudo.pecas:
+        for x in (*conteudo.pecas, *conteudo.detalhes):
             if x.arestas:
                 self._linhas[id(x)] = np.asarray(x.arestas, dtype=float).reshape(-1, 6)
         self.update()
@@ -77,7 +82,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
             self.ferramenta, self.marcados, self.apontado = nome, [], None
-        self.setCursor(Qt.CursorShape.ArrowCursor if nome == qd.SELECIONAR else Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if nome in qd.ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
     def largar_traco(self) -> bool:
@@ -137,7 +142,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
             self.soltar_alca(self._destino())
         elif ev.button() == Qt.MouseButton.LeftButton and self.ferramenta == qd.SELECIONAR and (k := self.alca_em(ev.position())) is not None:
             self.pegar_alca(k)
-        elif ev.button() == Qt.MouseButton.LeftButton and self.ferramenta != qd.SELECIONAR:
+        elif ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
             self._botao = None
             self.apontar(ev.position(), ev.modifiers())
             if self.apontado is not None and not (self.ferramenta == MOVER and not self.marcados and self.apontado.tipo != "Nó"):
@@ -166,12 +171,15 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         botao, self._botao = self._botao, None
         soma = bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if botao == Qt.MouseButton.RightButton and not self._andou:
-            self.largar_traco()
+            if not self.largar_traco():
+                peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo)
+                if peca is not None:
+                    self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif botao == Qt.MouseButton.LeftButton and self.alca is not None:
             if self._andou:                                        # sem arrasto, a ponta fica presa ao cursor até o segundo clique
                 self.soltar_alca(self._destino())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
-            ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple())
+            ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
             self.janelaEscolheu.emit(ids, nos, soma)
         elif botao == Qt.MouseButton.LeftButton:
             self._clicar(ev.position().toTuple(), soma)
@@ -184,7 +192,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
             return
-        peca = e3.peca_na_tela(self.conteudo, camera, q)
+        peca = e3.peca_na_tela(self.conteudo, camera, q, detalhes=self._com_corpo)
         self.pecaClicada.emit(peca.id if peca else "", soma)
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
@@ -199,7 +207,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        self.apontado = None if self.ferramenta == qd.SELECIONAR and self.alca is None else e3.apontar(
+        self.apontado = None if self.ferramenta in qd.ESCOLHEM and self.alca is None else e3.apontar(
             self.outras or self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
             preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and self.ultimo_ponto is not None, fixo=self.fixo_da_alca)
         self._escrever_na_mao()
@@ -246,7 +254,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         c = self.camera
         return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), CORES.fundo_vista, CORES.texto,
                 c.giro, c.altura, c.escala, c.alvo, id(self.conteudo), self.selecao, tuple(self.nos_escolhidos), tuple(self.previa), tuple(self.marcados),
-                frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_nos, self.mostrar_cargas, self._girando)
+                frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_nos, self.mostrar_cargas, self._girando,
+                self.em_conjunto, self.mostrar_rotulos, tuple(self.cores.items()))
 
     def _pintar_fundo(self) -> QPixmap:
         """A estrutura com malha, níveis, nós, cargas e nomes, sem o que acompanha o cursor."""
@@ -336,7 +345,11 @@ class Quadro3D(AlcasDoQuadro, QWidget):
             self._ocupados.append(QRectF(x, q.y() - 16, p.fontMetrics().horizontalAdvance(texto), 15))
 
     def _cor(self, x) -> QColor:
-        return QColor(CORES.selecao_vista if x.peca.id in self.selecao else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
+        if x.peca.id in self.selecao:
+            return QColor(CORES.vermelho if self.em_conjunto else CORES.selecao_vista)
+        if x.peca.id in self.cores:
+            return QColor(self.cores[x.peca.id])
+        return QColor(CORES.ambar if x.peca.tipo in av.DETALHES else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
 
     @property
     def _girando(self) -> bool:
@@ -353,12 +366,17 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         dentro = ((np.maximum(a, b) >= 0) & (np.minimum(a, b) <= tamanho)).all(axis=1) & (np.abs(a - b).max(axis=1) > 0.7)
         return [QLineF(*q) for q in np.concatenate([a, b], axis=1)[dentro].tolist()]
 
+    @property
+    def _com_corpo(self) -> bool:
+        """Se o zoom já mostra o corpo dos perfis, as chapas e os parafusos."""
+        return self.camera.escala >= PERFIL_PX
+
     def _pecas(self, p) -> None:
-        corpo = self.camera.escala >= PERFIL_PX and not self._girando
+        corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo), []).append(x)
-        for (dentro, _tipo), pecas in sorted(grupos.items()):
+            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
+        for (dentro, *_tipo), pecas in sorted(grupos.items()):
             cor = self._cor(pecas[0])
             corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
             if corpos:
@@ -368,6 +386,10 @@ class Quadro3D(AlcasDoQuadro, QWidget):
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
             p.drawLines(self._na_tela_em_bloco(np.array([(*x.peca.a, *x.peca.b) for x in pecas], dtype=float)))
+        for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
+            if id(x) in self._linhas and (corpo or x.peca.id in self.selecao):
+                p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
+                p.drawLines(self._na_tela_em_bloco(self._linhas[id(x)]))
 
     def _previa(self, p) -> None:
         p.setPen(qd._caneta(CORES.ambar, 2.0))  # noqa: SLF001
@@ -468,15 +490,15 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         """Dos escolhidos sempre; dos outros, de perto, os que não caem sobre outro."""
         if self._girando:
             return
-        escolhidos, m, todos = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self.mostrar_nomes and self._de_perto
+        escolhidos, m, perto = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self._de_perto
         retangulo = QRectF(self.rect()).adjusted(4, 4, -4, -4)
         for n in sorted(self.conteudo.nos if self.mostrar_nos else (), key=lambda n: (_chave(n.ponto) not in escolhidos, self.camera.fundo(n.ponto))):
             q, dentro = self._t(n.ponto), _chave(n.ponto) in escolhidos
-            if (todos or dentro) and retangulo.contains(q):
+            if (self.mostrar_nomes and perto or dentro) and retangulo.contains(q):
                 self._texto(p, QPointF(q.x() + 8, q.y() - 10), n.nome, QColor(CORES.petroleo if dentro else CORES.texto_secundario), sempre=dentro)
-        for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.id not in self.selecao, self.camera.fundo(x.peca.a))):
+        for x in sorted(self.conteudo.pecas if self.mostrar_rotulos else (), key=lambda x: (x.peca.id not in self.selecao, self.camera.fundo(x.peca.a))):
             dentro = x.peca.id in self.selecao
-            if not dentro and (not todos or x.peca.id in self.sem_nome):
+            if not dentro and (not perto or x.peca.id in self.sem_nome):
                 continue
             a, b = self._t(x.peca.a), self._t(x.peca.b)
             tamanho = math.hypot(b.x() - a.x(), b.y() - a.y())
@@ -512,7 +534,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
             fundo = QColor(CORES.fundo_vista)
             fundo.setAlpha(200)
             p.fillRect(r, fundo)
-            p.setPen(QColor(CORES.petroleo if dentro else CORES.texto))
+            p.setPen(QColor((CORES.vermelho if self.em_conjunto else CORES.petroleo) if dentro else CORES.texto))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
             return True
@@ -529,7 +551,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def _traco(self, p) -> None:
         a = self.apontado
-        if self.ferramenta == qd.SELECIONAR and self.alca is None:
+        if self.ferramenta in qd.ESCOLHEM and self.alca is None:
             return
         ultimo = self.ultimo_ponto
         if ultimo is not None and a is not None:

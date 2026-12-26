@@ -1,0 +1,468 @@
+"""Chapas, parafusos e soldas da estrutura metálica (MET.25, pedido do Eng. Rodrigo de 25/12/2026). Sem Qt.
+
+Duas distinções, com os nomes dos modeladores de fabricação:
+
+* peça simples × peça composta: como a própria peça é feita. Simples sai de um laminado, de um dobrado ou de uma chapa só; composta é o
+  perfil soldado de três chapas (CS, CVS, VS) ou as peças unidas por uma solda marcada «Peça composta».
+* peça individual (single part) × conjunto (multiple part): o que sai da fábrica. Individual é a chapa, o perfil ou o parafuso; conjunto é a
+  peça principal com o que se solda nela na fábrica, com uma marca só.
+
+As soldas são o único dado guardado: os conjuntos saem delas (`conjuntos`), por isso não há lista de conjunto para ficar vencida. A solda de
+obra une as peças na montagem e não faz conjunto. Tudo fica no edifício, fora da assinatura do cálculo: o peso das chapas não entra no
+pórtico (D-3201) e a resistência das soldas não é verificada aqui (D-3200).
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from estructo.modelo.elementos import _novo_id
+from estructo.modelo.vistas_trabalho import Ponto3, escalar, vetorial
+
+Ponto2 = tuple[float, float]
+DENSIDADE = 7850.0               # kg/m³
+CENTRADA, FRENTE, ATRAS = "Centrada", "À frente", "Atrás"
+POSICOES = (CENTRADA, FRENTE, ATRAS)
+FABRICA, COMPOSTA, OBRA = "Conjunto de fábrica", "Peça composta", "Solda de obra"
+UNIOES = (FABRICA, COMPOSTA, OBRA)
+FILETE, TOTAL, PARCIAL = "Filete", "Penetração total", "Penetração parcial"
+TIPOS_DE_SOLDA = (FILETE, TOTAL, PARCIAL)
+CONTORNO, DOIS_LADOS, UM_LADO = "Todo o contorno", "Dois lados", "Um lado"
+LADOS = (CONTORNO, DOIS_LADOS, UM_LADO)
+ELETRODOS = ("E70XX", "E60XX", "E80XX")
+SIMPLES = "Simples"                                  # a classe da peça; a outra é «Composta»
+CLASSE_COMPOSTA = "Composta"
+PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
+ESPESSURA_MAXIMA = 300.0         # mm
+PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
+CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
+LADO_MINIMO = 0.010              # m
+
+
+@dataclass
+class ChapaMetalica:
+    """Uma chapa em qualquer posição: o contorno no plano (origem, u, v), a espessura e os furos."""
+    nome: str = "C1"
+    id: str = field(default_factory=_novo_id)
+    origem: Ponto3 = (0.0, 0.0, 0.0)
+    u: Ponto3 = (1.0, 0.0, 0.0)                      # unitários e perpendiculares; a normal, u × v, é o lado da frente
+    v: Ponto3 = (0.0, 0.0, 1.0)
+    contorno: list[Ponto2] = field(default_factory=lambda: [(0.0, 0.0), (0.2, 0.0), (0.2, 0.2), (0.0, 0.2)])      # m
+    espessura: float = 9.5                           # mm
+    aco: str = "ASTM A36"
+    furos: list = field(default_factory=list)        # [(x m, y m, ø mm)], além dos que os parafusos abrem
+    posicao: str = CENTRADA                          # da espessura, em relação ao plano
+    revisao: int = 0
+
+    @property
+    def normal(self) -> Ponto3:
+        return vetorial(self.u, self.v)
+
+    @property
+    def faixa(self) -> tuple[float, float]:
+        """(atrás, frente) em m, ao longo da normal, a partir do plano."""
+        t = self.espessura / 1000.0
+        return {FRENTE: (0.0, t), ATRAS: (-t, 0.0)}.get(self.posicao, (-t / 2, t / 2))
+
+    def ponto(self, x: float, y: float, z: float = 0.0) -> Ponto3:
+        return tuple(o + x * a + y * b + z * c for o, a, b, c in zip(self.origem, self.u, self.v, self.normal))
+
+    def no_plano(self, p) -> tuple[float, float, float]:
+        d = [a - b for a, b in zip(p, self.origem)]
+        return escalar(d, self.u), escalar(d, self.v), escalar(d, self.normal)
+
+    @property
+    def area(self) -> float:
+        """m², sem descontar os furos."""
+        return abs(_area(self.contorno))
+
+    @property
+    def medidas(self) -> tuple[float, float]:
+        """m, da caixa do contorno: o lado maior e o menor."""
+        xs, ys = zip(*self.contorno)
+        return tuple(sorted((max(xs) - min(xs), max(ys) - min(ys)), reverse=True))
+
+    @property
+    def descricao(self) -> str:
+        from estructo.unidades import formatar_numero
+        a, b = self.medidas
+        return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
+
+
+@dataclass
+class ParafusosMetalicos:
+    """Um grupo de parafusos iguais e paralelos. Cada lugar é um ponto do eixo do parafuso, junto das peças que ele prende."""
+    nome: str = "PF1"
+    id: str = field(default_factory=_novo_id)
+    lugares: list[Ponto3] = field(default_factory=list)                    # m
+    direcao: Ponto3 = (0.0, 1.0, 0.0)                # unitária, da cabeça para a porca
+    diametro: str = '3/4"'
+    comprimento: str = ""                            # vazio: o comercial que serve à pega (D-3161)
+    classe: str = "ASTM A325"
+    tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
+    embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
+    graute: float = 0.0                              # mm, entre a chapa e o concreto
+    revisao: int = 0
+
+    @property
+    def chumbador(self) -> bool:
+        return self.tipo != PARAFUSO
+
+
+@dataclass
+class SoldaMetalica:
+    """A solda de uma ou mais peças numa principal."""
+    nome: str = "S1"
+    id: str = field(default_factory=_novo_id)
+    principal: str = ""
+    secundarias: list[str] = field(default_factory=list)
+    uniao: str = FABRICA
+    tipo: str = FILETE
+    perna: float = 0.0                               # mm; 0 = a mínima da NBR 8800 pela espessura das peças
+    lados: str = CONTORNO
+    eletrodo: str = ELETRODOS[0]
+    revisao: int = 0
+
+    @property
+    def ids(self) -> list[str]:
+        return [self.principal, *self.secundarias]
+
+
+NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
+
+
+# --- arquivo e validação ------------------------------------------------------------------------------------------------
+def construir_chapa(dados: dict, construir) -> ChapaMetalica:
+    dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos") if isinstance(dados.get(k), list)}}
+    return construir(ChapaMetalica, dados, "chapa")
+
+
+def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
+    dados = dict(dados)
+    if isinstance(dados.get("direcao"), list):
+        dados["direcao"] = tuple(dados["direcao"])
+    if isinstance(dados.get("lugares"), list):
+        dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
+    return construir(ParafusosMetalicos, dados, "parafusos")
+
+
+def construir_solda(dados: dict, construir) -> SoldaMetalica:
+    return construir(SoldaMetalica, dados, "solda")
+
+
+def _numeros(p, n: int) -> bool:
+    return isinstance(p, (tuple, list)) and len(p) == n and all(isinstance(c, (int, float)) and math.isfinite(c) and abs(c) < 1e6 for c in p)
+
+
+def _unitario(v) -> bool:
+    return _numeros(v, 3) and abs(math.hypot(*v) - 1.0) < 1e-6
+
+
+def _erros_da_chapa(c: ChapaMetalica):
+    from shapely.geometry import Polygon
+    if not (_numeros(c.origem, 3) and _unitario(c.u) and _unitario(c.v) and abs(escalar(c.u, c.v)) < 1e-6):
+        yield "origem", "plano inválido."
+    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= ESPESSURA_MAXIMA:
+        yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
+    if c.posicao not in POSICOES:
+        yield "posicao", f"posição desconhecida ({c.posicao})."
+    if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
+        yield "contorno", "contorno com menos de três pontos."
+    elif not Polygon(c.contorno).is_valid or min(c.medidas) < LADO_MINIMO:
+        yield "contorno", "contorno que se cruza ou com menos de 10 mm de largura."
+    elif not all(_numeros(f, 3) and f[2] > 0 for f in c.furos):
+        yield "furos", "furo inválido."
+    elif any(not Polygon(c.contorno).contains(_disco(f)) for f in c.furos):
+        yield "furos", "furo fora da chapa ou cortando a borda."
+
+
+def _disco(f):
+    from shapely.geometry import Point
+    return Point(f[0], f[1]).buffer(f[2] / 2000.0)
+
+
+def _erros_dos_parafusos(p: ParafusosMetalicos):
+    from estructo.aco.fabricacao import PARAFUSOS
+    if not p.lugares or not all(_numeros(q, 3) for q in p.lugares):
+        yield "lugares", "grupo sem parafusos ou com posição inválida."
+    if not _unitario(p.direcao):
+        yield "direcao", "direção inválida."
+    if p.diametro not in PARAFUSOS:
+        yield "diametro", f"diâmetro fora da série ({p.diametro})."
+    if p.tipo not in (PARAFUSO, *CHUMBADORES):
+        yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
+    elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
+        yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
+
+
+def _erros_da_solda(s: SoldaMetalica):
+    if not s.principal or not s.secundarias or len(set(s.ids)) != len(s.ids):
+        yield "secundarias", "a solda une uma peça principal a outra ou mais, sem repetir."
+    if s.uniao not in UNIOES or s.tipo not in TIPOS_DE_SOLDA or s.lados not in LADOS:
+        yield "tipo", "tipo de solda desconhecido."
+    if not isinstance(s.perna, (int, float)) or not 0.0 <= s.perna <= 50.0:
+        yield "perna", "perna fora do intervalo de 0 a 50 mm."
+
+
+def validar(x, base: str) -> list:
+    """Os problemas de uma chapa, de um grupo de parafusos ou de uma solda."""
+    from estructo.modelo import ERRO, Problema
+    rotulo, erros = {ChapaMetalica: ("Chapa", _erros_da_chapa), ParafusosMetalicos: ("Parafusos", _erros_dos_parafusos),
+                     SoldaMetalica: ("Solda", _erros_da_solda)}[type(x)]
+    nome = x.nome if isinstance(x.nome, str) and x.nome.strip() else ""
+    saida = [] if nome else [("nome", "sem nome.")]
+    return [Problema(ERRO, f"{base}.{campo}", f"{nome or rotulo}: {texto}", chave=f"{rotulo.lower()}:{campo}:{x.id}")
+            for campo, texto in (*saida, *erros(x))]
+
+
+def validar_todos(edificio, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    saida = []
+    for campo in CAMPOS:
+        lista, vistos = getattr(edificio, campo), set()
+        for k, x in enumerate(lista):
+            saida += validar(x, f"{base}.{campo}[{k}]")
+            if x.nome and x.nome in vistos:
+                saida.append(Problema(ERRO, f"{base}.{campo}[{k}].nome", f"{edificio.nome}: nome repetido ({x.nome})."))
+            vistos.add(x.nome)
+    return saida
+
+
+CAMPOS = ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas")
+PREFIXOS = {"chapas_metalicas": "C", "parafusos_metalicos": "PF", "soldas_metalicas": "S"}
+
+
+def proximo_nome(edificio, campo: str) -> str:
+    usados, prefixo, k = {x.nome for x in getattr(edificio, campo)}, PREFIXOS[campo], 1
+    while f"{prefixo}{k}" in usados:
+        k += 1
+    return f"{prefixo}{k}"
+
+
+# --- as peças -----------------------------------------------------------------------------------------------------------
+def pecas(edificio) -> dict[str, tuple[str, object]]:
+    """id → (tipo, objeto) de tudo o que se solda: pilares, vigas e barras de aço e as chapas."""
+    from estructo.modelo.barras_de_aco import de_aco
+    saida = {p.id: (PILAR, p) for p in edificio.pilares if de_aco(p)}
+    saida.update((v.id, (VIGA, v)) for pav in edificio.pavimentos for v in pav.vigas if de_aco(v))
+    saida.update((b.id, (BARRA, b)) for b in edificio.barras_metalicas)
+    saida.update((c.id, (CHAPA, c)) for c in edificio.chapas_metalicas)
+    return saida
+
+
+def perfis_da_peca(tipo: str, obj) -> list[str]:
+    if tipo == CHAPA:
+        return []
+    return list(dict.fromkeys(lc.perfil for lc in obj.lances)) if tipo == PILAR else [obj.perfil]
+
+
+def descricao(tipo: str, obj) -> str:
+    return obj.descricao if tipo == CHAPA else " / ".join(perfis_da_peca(tipo, obj))
+
+
+def perfil_composto(nome: str) -> bool:
+    """O perfil é soldado de chapas (CS, CVS ou VS)?"""
+    from estructo.modelo.perfis_metalicos import SOLDADO, catalogo
+    return getattr(catalogo().get(nome), "familia", "") in SOLDADO.values()
+
+
+def classe(edificio, ident: str, todas=None) -> str:
+    """Peça simples ou composta: composta é o perfil soldado de chapas e a unida a outra por uma solda «Peça composta»."""
+    tipo, obj = (todas or pecas(edificio))[ident]
+    if any(map(perfil_composto, perfis_da_peca(tipo, obj))):
+        return CLASSE_COMPOSTA
+    return CLASSE_COMPOSTA if any(s.uniao == COMPOSTA and ident in s.ids for s in edificio.soldas_metalicas) else SIMPLES
+
+
+def massa(edificio, tipo: str, obj) -> float:
+    """kg, pelo eixo da peça: escolhe a principal e serve à tela. O peso de fabricação é o de `aco.fabricacao`."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if tipo == CHAPA:
+        return obj.area * obj.espessura / 1000.0 * DENSIDADE
+    if tipo == PILAR:
+        from estructo.geometria.solidos import solidos_do_pilar
+        por_pavimento = {lc.pavimento_id: lc.perfil for lc in obj.lances}
+        return sum(catalogo()[n].massa * (s.z1 - s.z0) for s in solidos_do_pilar(edificio, obj)
+                   if (n := por_pavimento.get(s.pavimento_id, "")) in catalogo())
+    comprimento = obj.comprimento if tipo == BARRA else sum(math.dist(a, b) for a, b in zip(obj.pontos, obj.pontos[1:]))
+    p = catalogo().get(obj.perfil)
+    return p.massa * comprimento if p else 0.0
+
+
+# --- os conjuntos -------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ConjuntoSoldado:
+    """As peças que as soldas de fábrica juntam. `composta`: só soldas «Peça composta», isto é, uma peça só."""
+    principal: str
+    ids: tuple[str, ...]                             # a principal na frente
+    soldas: tuple[str, ...]
+    composta: bool = False
+
+
+def conjuntos(edificio) -> list[ConjuntoSoldado]:
+    if not edificio.soldas_metalicas:
+        return []
+    todas = pecas(edificio)
+    soldas = [(s, [i for i in s.ids if i in todas]) for s in edificio.soldas_metalicas if s.uniao != OBRA]
+    soldas = [(s, ids) for s, ids in soldas if len(ids) > 1]
+    raiz: dict[str, str] = {}
+
+    def achar(i: str) -> str:
+        while raiz.setdefault(i, i) != i:
+            i = raiz[i]
+        return i
+    for _s, ids in soldas:
+        for j in ids[1:]:
+            raiz[achar(j)] = achar(ids[0])
+    grupos: dict[str, list[str]] = {}
+    for i in dict.fromkeys(i for _s, ids in soldas for i in ids):
+        grupos.setdefault(achar(i), []).append(i)
+    saida = []
+    for ids in grupos.values():
+        minhas = [(s, js) for s, js in soldas if js[0] in ids]
+        secundarias = {j for s, _js in minhas for j in s.secundarias}
+        cabecas = [i for i in ids if any(s.principal == i for s, _js in minhas) and i not in secundarias] or ids
+        principal = cabecas[0] if len(cabecas) == 1 else max(cabecas, key=lambda i: (massa(edificio, *todas[i]), -ids.index(i)))
+        saida.append(ConjuntoSoldado(principal, (principal, *(i for i in ids if i != principal)), tuple(s.id for s, _js in minhas),
+                                     all(s.uniao == COMPOSTA for s, _js in minhas)))
+    return saida
+
+
+def conjunto_da(edificio, ident: str) -> ConjuntoSoldado | None:
+    return next((c for c in conjuntos(edificio) if ident in c.ids), None)
+
+
+def soldas_da(edificio, ident: str) -> list[SoldaMetalica]:
+    return [s for s in edificio.soldas_metalicas if ident in s.ids]
+
+
+def acompanham(edificio, ids: Iterable[str]) -> list[str]:
+    """O que vai junto quando uma peça anda, gira ou é copiada: as chapas soldadas nela e os parafusos que só prendem peças que vão. Perfil
+    soldado em perfil fica no lugar dele, e o parafuso que também prende uma peça que fica, também. O que uma macro de ligação criou só vai
+    com todas as peças que ela liga (MET.28)."""
+    ids = set(ids)
+    presos = {i for x in edificio.ligacoes_metalicas if not ids.issuperset(x.pecas) for i in x.criadas.values()} - ids
+    chapas = {c.id for c in edificio.chapas_metalicas} - ids - presos if edificio.soldas_metalicas else set()
+    saida: list[str] = []
+    mudou = bool(chapas)
+    while mudou:                                     # a chapa soldada na chapa que foi junto
+        novas = [i for s in edificio.soldas_metalicas if s.principal in ids for i in s.secundarias if i in chapas and i not in ids]
+        ids.update(novas)
+        saida += dict.fromkeys(novas)
+        mudou = bool(novas)
+    grupos = [g for g in edificio.parafusos_metalicos if g.id not in ids and g.id not in presos]
+    if grupos and any(i in ids for i in pecas(edificio)):
+        from estructo.geometria.pecas_de_aco import pegas
+        for g in grupos:
+            presas = {i for x in pegas(edificio, g) for i in x.ids}
+            if presas and presas <= ids:
+                saida.append(g.id)
+    return saida
+
+
+def soldas_entre(edificio, ids: Iterable[str]) -> list[str]:
+    """As soldas que a cópia destas peças leva: a principal e pelo menos uma das outras estão nela."""
+    ids = set(ids)
+    return [s.id for s in edificio.soldas_metalicas if s.principal in ids and ids.intersection(s.secundarias) and s.id not in ids]
+
+
+# --- comandos -----------------------------------------------------------------------------------------------------------
+def soldar(edificio, principal: str, secundarias: Iterable[str], uniao: str = FABRICA, tipo: str = FILETE, perna: float = 0.0,
+           lados: str = CONTORNO, eletrodo: str = ELETRODOS[0]):
+    """A diferença que solda as peças na principal. As que já estão no conjunto dela pela mesma união não entram de novo."""
+    from estructo.modelo import comandos as cm
+    todas = pecas(edificio)
+    secundarias = [i for i in dict.fromkeys(secundarias) if i != principal]
+    if principal not in todas or not secundarias or any(i not in todas for i in secundarias):
+        raise cm.ComandoRecusado("escolha duas ou mais peças de aço: perfis ou chapas (parafuso não se solda)")
+    ja = {frozenset((s.principal, i)) for s in edificio.soldas_metalicas for i in s.secundarias}
+    novas = [i for i in secundarias if frozenset((principal, i)) not in ja]
+    if not novas:
+        raise cm.ComandoRecusado("estas peças já estão soldadas uma na outra")
+    s = SoldaMetalica(proximo_nome(edificio, "soldas_metalicas"), principal=principal, secundarias=novas, uniao=uniao, tipo=tipo, perna=float(perna),
+                      lados=lados, eletrodo=eletrodo)
+    erros = list(_erros_da_solda(s))
+    if erros:
+        raise cm.ComandoRecusado(erros[0][1].rstrip("."))
+    nomes = ", ".join(todas[i][1].nome for i in novas)
+    dif = cm.criar(edificio, s)
+    return cm.Diferenca(f"Soldar {nomes} em {todas[principal][1].nome}", dif.edificio_id, criados=dif.criados)
+
+
+def separar(edificio, ids: Iterable[str]):
+    """Desfaz as soldas das peças escolhidas: a secundária sai da solda; com a principal escolhida, a solda inteira sai. Uma solda também pode
+    vir na escolha."""
+    from estructo.modelo import comandos as cm
+    ids, alterados, apagados = set(ids), [], []
+    # com a principal e parte das secundárias escolhidas, solta-se só o que há entre elas
+    for k, s in enumerate(edificio.soldas_metalicas):
+        dentro = ids.intersection(s.secundarias)
+        if s.id not in ids and not dentro and s.principal not in ids:
+            continue
+        ficam = [i for i in s.secundarias if i not in dentro] if dentro and s.id not in ids else []
+        if ficam:
+            alterados += cm.alterar(edificio, s.id, secundarias=ficam).alterados
+        else:
+            apagados.append(cm.Entrada(s.id, "SoldaMetalica", "", k, s))
+    if not alterados and not apagados:
+        raise cm.ComandoRecusado("nenhuma das peças escolhidas está soldada")
+    return cm.Diferenca(f"Separar {len(alterados) + len(apagados)} solda(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+
+
+def sem_as_pecas(edificio, ids: Iterable[str]) -> tuple[list, list]:
+    """(soldas alteradas, soldas que ficam sem par) quando as peças saem do edifício: [(índice, solda, secundárias que ficam)], [(índice, solda)]."""
+    ids, alteradas, vazias = set(ids), [], []
+    for k, s in enumerate(edificio.soldas_metalicas):
+        if s.id in ids or not ids.intersection(s.ids):
+            continue
+        ficam = [i for i in s.secundarias if i not in ids]
+        if s.principal in ids or not ficam:
+            vazias.append((k, s))
+        else:
+            alteradas.append((k, s, ficam))
+    return alteradas, vazias
+
+
+# --- mover, girar, espelhar ---------------------------------------------------------------------------------------------
+def transladar(x, dx: float, dy: float, dz: float = 0.0) -> None:
+    d = (dx, dy, dz)
+    if isinstance(x, ChapaMetalica):
+        x.origem = tuple(a + b for a, b in zip(x.origem, d))
+    elif isinstance(x, ParafusosMetalicos):
+        x.lugares = [tuple(a + b for a, b in zip(p, d)) for p in x.lugares]
+
+
+def transformar_em_planta(x, ponto) -> None:
+    """`ponto`: (x, y) → (x, y), giro ou espelho. No espelho o plano da chapa troca de mão, e a frente passa a ser o outro lado."""
+    p0 = ponto((0.0, 0.0))
+
+    def vetor(v):
+        q = ponto((v[0], v[1]))
+        return q[0] - p0[0], q[1] - p0[1], v[2]
+    if isinstance(x, ChapaMetalica):
+        frente = vetor(x.normal)
+        x.origem, x.u, x.v = (*ponto(x.origem[:2]), x.origem[2]), vetor(x.u), vetor(x.v)
+        if escalar(frente, x.normal) < 0:
+            x.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(x.posicao, x.posicao)
+    elif isinstance(x, ParafusosMetalicos):
+        x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
+
+
+def topo(x) -> float:
+    """m, a cota mais alta da peça."""
+    if isinstance(x, ChapaMetalica):
+        return max(x.ponto(a, b, z)[2] for a, b in x.contorno for z in x.faixa)
+    return max(p[2] for p in x.lugares)
+
+
+def pavimento_de(edificio, x) -> str:
+    """O pavimento das listas e do 3D, como o da barra em qualquer posição."""
+    z = topo(x) - 0.05
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    return next((p.id for p in ordem if p.cota >= z), ordem[-1].id if ordem else "")
+
+
+def _area(c) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, (*c[1:], c[0]))) / 2

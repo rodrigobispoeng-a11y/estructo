@@ -32,8 +32,8 @@ def test_todo_elemento_que_as_vistas_mostram_tem_layer():
     """Lista nova no pavimento ou tipo novo de sólido precisa de layer: os dados do cálculo e do desenho das folhas ficam fora."""
     sem_figura = {"DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta", "PerfilCatalogado", "RegiaoProtensaoUniforme",
                   "RegiaoTransferenciaEsforcos", "CaboLaje", "LinhaCotagemCabos", "FamiliaConsolo", "ConjuntoMetalico", "VistaTrabalho",
-                  "PavimentoEnvoltoria"}
-    proprios = {"pilares", "vigas", "lajes", "desenhos", "eixos", "barras_metalicas", "nos_metalicos"}
+                  "PavimentoEnvoltoria", "SoldaMetalica", "DetalhamentoMetalico", "LigacaoMetalica", "LigacaoDeProjeto", "GrupoOrganizador", "VistaDesenho"}
+    proprios = {"pilares", "vigas", "lajes", "desenhos", "eixos", "barras_metalicas", "nos_metalicos", "chapas_metalicas", "parafusos_metalicos"}
     faltam = {t for t, lista in cm.LISTAS.items() if lista not in proprios and lista not in lm._DO_PAVIMENTO} - sem_figura  # noqa: SLF001
     assert not faltam
     assert set(lm._DO_PAVIMENTO.values()) | set(lm.DO_TIPO.values()) <= set(lm.POR_CHAVE)  # noqa: SLF001

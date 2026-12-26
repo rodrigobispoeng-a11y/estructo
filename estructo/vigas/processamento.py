@@ -377,7 +377,7 @@ def esforcos_do_portico(projeto, edificio) -> bool:
 
 
 def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None, segunda_ordem=None,
-                       elastico: bool = False, auxiliares: dict | None = None) -> EsforcoViga:
+                       elastico: bool = False, auxiliares: dict | None = None, gama_q: float = 1.4) -> EsforcoViga:
     """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
     resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
     (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
@@ -389,7 +389,13 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     `elastico` (D-2310, critério `vigas_portico_elastico_com_transicao`): com o pórtico enrijecido, as combinações que
     ele resolve saem só dele e do VTN, como o TQS (o FOR0001.RSX tem os casos verticais do modelo com MULETR e os do VTN,
     sem os do elástico); True guarda também os do elástico (S.13b2, D-996)."""
+    from estructo.analitico import carga_concentrada_piso as ccp
     snap, resultados, combs, _avisos = portico
+    concentrada = ccp.nas_vigas(edificio, portico)                          # AS.9i4 (D-4221)
+    com_as_cargas = concentrada.com_as_cargas if concentrada else lambda s: s
+    fatores = ccp._fatores_por_nome(combs, ccp._tipos(snap), gama_q) if concentrada else {}
+    if concentrada:
+        snap = concentrada.snap
     # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
     # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
     combs = [c for c in combs if c.finalidade == cb.ELU]
@@ -406,7 +412,7 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         # S.13b2 (D-996): com pilar que nasce em viga, as vigas tomam também os diagramas do pórtico com as vigas de
         # transição enrijecidas (MULETR do TQS), e o dimensionamento, a envoltória dos dois, como o TQS: a viga de
         # transição ganha no enrijecido; as de cima, que «penduram» o pilar, no elástico
-        s2, r2 = enrijecido
+        s2, r2 = com_as_cargas(enrijecido[0]), enrijecido[1]
         extras = [lt.esforco_do_solver(s2, r2, combs_aux["enrijecido"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         # D-2310: obra-padrão, Cobertura, V5 no P16 (pilar que nasce na V5 da Transição): a VGESFS do TQS dá Mk− no
@@ -424,12 +430,14 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     vtn = getattr(portico, "vtn", None)
     if vtn is not None:
         # S.11e3g (D-1054): também os diagramas do VTN (verticais com a área dos pilares × MULAXI), envoltória como o TQS
-        s3, r3 = vtn
+        s3, r3 = com_as_cargas(vtn[0]), vtn[1]
         extras = [lt.esforco_do_solver(s3, r3, combs_aux["vtn"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
+    if concentrada:
+        esforcos = [replace(e, diagramas=e.diagramas + concentrada.diagramas(e.diagramas, viga_id, k, eixo, fatores)) for k, e in zip(ocorrencias, esforcos)]
     if segunda_ordem:
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)
@@ -553,11 +561,13 @@ def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: 
     pelo_portico = None
     if portico is not None and esforcos_do_portico(projeto, edificio):
         try:
+            from estructo.analitico.combinacoes import coeficientes_do_projeto
             from estructo.vigas import segunda_ordem as so              # VI.10b3f (D-1850): 0,95·γz, 15.7.2
             pelo_portico = esforco_do_portico(edificio, proc.pavimento_id, vp.viga_id, portico, eixo=vp.entrada.eixo,
                                               segunda_ordem=so.do_projeto(projeto, edificio, portico),
                                               elastico=_elastico_com_transicao(projeto, edificio),
-                                              auxiliares=so.dos_auxiliares(projeto, edificio, portico))
+                                              auxiliares=so.dos_auxiliares(projeto, edificio, portico),
+                                              gama_q=coeficientes_do_projeto(projeto, edificio)[0].gama_q)
         except lt.ErroLeitura as erro:            # D-379: sem a viga no pórtico, fica a grelha, com aviso
             vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
     if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:

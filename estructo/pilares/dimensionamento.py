@@ -522,6 +522,20 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
     return saida
 
 
+def _mapas_de_lances(projeto, edificio, esforcos) -> dict[str, dict]:
+    """{pilar: {lance que atravessa um nível sem travamento: o lance do grupo}}, só dos pilares que têm algum."""
+    from estructo.modelo import travamento_pilar as tp
+    pilares = {p.id: p for p in edificio.pilares}
+    mapas = {pid: tp.mapa_de_lances(edificio, pilares[pid], tp.unir_ligado(projeto, edificio, pilares[pid]))
+             for pid in {e.pilar for e in esforcos} if pid in pilares}
+    return {pid: m for pid, m in mapas.items() if m}
+
+
+def lances_unidos(projeto, edificio, esforcos) -> dict[tuple[str, str], tuple[str, str]]:
+    """{(pilar, lance): (pilar, lance do grupo)} do que `unir_lances_sem_travamento` une."""
+    return {(pid, lance): (pid, alvo) for pid, m in _mapas_de_lances(projeto, edificio, esforcos).items() for lance, alvo in m.items()}
+
+
 def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) -> list[EsforcoPilar]:
     """EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): os esforços dos lances que atravessam um nível sem viga nem laje
     (`modelo.travamento_pilar`) passam a ser de um lance só, o de cima do grupo (D-590). No lance contínuo: a base é a
@@ -532,15 +546,7 @@ def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) 
     ruído numérico do pórtico em relação à reta ligaria a «carga no vão», αb = 1 da 15.8.2, sem carga nenhuma).
     Intermediárias que os lances já tinham (rebaixo, nível auxiliar) continuam; o motor aceita uma por combinação: a de
     maior momento resultante, CONSERVADOR (D-1361). Sem nenhum grupo, a lista volta igual."""
-    from estructo.modelo import travamento_pilar as tp
-    pilares = {p.id: p for p in edificio.pilares}
-    mapas = {}
-    for pid in {e.pilar for e in esforcos}:
-        p = pilares.get(pid)
-        if p is not None:
-            m = tp.mapa_de_lances(edificio, p, tp.unir_ligado(projeto, edificio, p))
-            if m:
-                mapas[pid] = m
+    mapas = _mapas_de_lances(projeto, edificio, esforcos)
     if not mapas:
         return list(esforcos)
     grupos: dict = {}

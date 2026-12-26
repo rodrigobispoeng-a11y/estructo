@@ -255,18 +255,50 @@ def test_uma_solda_so_no_pilar_com_a_viga_oposta(ids):
     assert _forca(x) == pytest.approx(M / D, rel=0.02)
 
 
-def test_suporte_inclinado_longe_do_apoio_nao_aumenta_o_braco():
+@pytest.mark.parametrize("onde", [FACE + 0.10, 1.2])
+def test_suporte_inclinado_sobre_a_viga_nao_aumenta_o_braco(onde):
     g, b, _p, c, s, _n = _com_misula()
     antes = _forca(_verificar(g, s, b=b))
-    alma = ps.ChapaMetalica("SA", origem=(1.2, 0.0, 3.655), u=(1.0, 0.0, 0.0), v=(0.0, 0.0, 1.0), espessura=8.0, posicao=ps.CENTRADA,
+    alma = ps.ChapaMetalica("SA", origem=(onde, 0.0, 3.655), u=(1.0, 0.0, 0.0), v=(0.0, 0.0, 1.0), espessura=8.0, posicao=ps.CENTRADA,
                             contorno=[(0.0, 0.0), (0.5, 0.0), (0.0, 0.4)])
     L = math.hypot(0.5, 0.4)
-    mesa = ps.ChapaMetalica("SM", origem=(1.2, 0.0, 4.060), u=(0.5 / L, 0.0, -0.4 / L), v=(0.0, 1.0, 0.0), espessura=9.5, posicao=ps.CENTRADA,
+    mesa = ps.ChapaMetalica("SM", origem=(onde, 0.0, 4.060), u=(0.5 / L, 0.0, -0.4 / L), v=(0.0, 1.0, 0.0), espessura=9.5, posicao=ps.CENTRADA,
                             contorno=[(0.0, -0.05), (L, -0.05), (L, 0.05), (0.0, 0.05)])
     g.e.chapas_metalicas += [alma, mesa]
     _soldar(g, b.id, alma.id, perna=5.0)
     _soldar(g, alma.id, mesa.id, perna=5.0)
     assert _forca(_verificar(g, s, b=b)) == pytest.approx(antes)
+
+
+@pytest.mark.parametrize("soltas, braco", [((), 2 * FUNDO), (("MA1",), D), (("MM1",), D), (("MA1", "MM1"), D)])
+def test_a_misula_de_cima_so_conta_no_braco_soldada_no_apoio(soltas, braco):
+    """Com as duas mísulas inteiras, o braço vai de uma mesa à outra: 0,700 m. Sem a solda da alma ou da mesa de cima no pilar, volta à mesa da viga: 0,500 m."""
+    g, b, pilar, _c, s, na_viga = _com_misula()
+    _misula(g, pilar, b, 1)
+    nomes = {c.id: c.nome for c in g.e.chapas_metalicas}
+    g.e.soldas_metalicas = [w for w in g.e.soldas_metalicas if not (w.principal == pilar.id and nomes.get(w.secundarias[0]) in soltas)]
+    assert _forca(_verificar(g, s, b=b)) == pytest.approx(90.0 / braco, rel=0.01)
+    # na ponta, com o braço de 0,700 m, manda a lamela: W 310 (49,7 cm², 8581 cm⁴) com a chapa 165 × 9,5 a 159,75 mm do centro, c.g. a 38,3 mm,
+    # I = 8581 + 729 + 2311 = 11621 cm⁴ e Q = 15,675 · 12,14 = 190,3 cm³; 90 · Q/I = 147,4 kN
+    assert _forca(_verificar(g, na_viga, b=b)) == pytest.approx(max(90.0 / braco, 147.4), rel=0.01)
+
+
+@pytest.mark.parametrize("longe", [0.08, 0.10, 0.14])
+def test_na_misula_curta_a_solda_da_alma_nao_leva_a_forca_da_mesa(longe):
+    g, b, p = _no(40.0)
+    _soldar(g, p.id, b.id, tipo=ps.TOTAL)
+    th = math.radians(28)
+    alto, dl, L = longe * math.tan(th), 0.00475 / math.cos(th), longe / math.cos(th)
+    alma = ps.ChapaMetalica("MA", origem=(FACE, 0.0, 3.345), u=(1.0, 0.0, 0.0), v=(0.0, 0.0, 1.0), espessura=8.0, posicao=ps.CENTRADA,
+                            contorno=[(0.0, 0.0), (0.0, -alto - 0.05 + dl), (longe, -0.05 + dl), (longe, 0.0)])
+    mesa = ps.ChapaMetalica("MM", origem=(FACE, 0.0, 3.345 - alto - 0.05), u=(math.cos(th), 0.0, math.sin(th)), v=(0.0, 1.0, 0.0), espessura=9.5, posicao=ps.CENTRADA,
+                            contorno=[(0.0, -0.08), (L, -0.08), (L, 0.08), (0.0, 0.08)])
+    g.e.chapas_metalicas += [alma, mesa]
+    _soldar(g, b.id, alma.id, perna=5.0)
+    _soldar(g, p.id, alma.id, perna=5.0)
+    da_alma, da_mesa = _soldar(g, alma.id, mesa.id, perna=5.0), _soldar(g, p.id, mesa.id, tipo=ps.TOTAL)
+    assert _verificar(g, da_alma, b=b).situacao == sm.SEM_ESFORCO
+    assert _verificar(g, da_mesa, b=b).situacao == sm.ATENDE
 
 
 def test_mesa_a_mais_de_45_graus_nao_se_le_como_misula_do_pilar():

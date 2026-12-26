@@ -514,9 +514,12 @@ def _nos_apoios(edificio, c, x: Resolvida, aco_do_perfil, falta, portico) -> dic
                    if do_portico is None or x.s.fixacoes[k].id not in do_portico.somados or secao(x.apoios[k].nome).forma == "L"})
     if fora:
         falta(f"flexão de {', '.join(fora)} com quem sobe na escada")
-    torcao = max((do_portico.torcao.get(x.s.fixacoes[k].id, 0.0) for k in x.apoios), default=0.0) if do_portico is not None else 0.0
-    if torcao > 0.01:
-        falta(f"torção que ela causa no perfil em que se prende, de até {torcao:.2f} kN·m".replace(".", ",", 1))
+    if do_portico:
+        falta("flecha dos perfis com quem sobe na escada")
+        if do_portico.torcao > 0.01:
+            falta(f"torção que ela causa nos perfis do pórtico, de até {do_portico.torcao:.2f} kN·m".replace(".", ",", 1))
+        if do_portico.somados & portico.nos_trelicados:
+            falta("flambagem do pilar treliçado inteiro com quem sobe na escada")
     soldas = {q.id: q for q in edificio.soldas_metalicas}
     return {k: ap.conferencias(x, k, aco_do_perfil, falta, _solda(edificio, soldas, c.criadas.get(f"ST{k + 1}"))) for k in x.apoios}
 

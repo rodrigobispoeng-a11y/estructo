@@ -619,7 +619,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(x, mx[c], a, b))
+                sem_cb = q in p.lb or nomes[c].endswith(SOMA)                     # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
+                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if sem_cb else _cb(x, mx[c], a, b))
                 razao_x[c, dentro] = np.maximum(razao_x[c, dentro], mxa[c, dentro] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
                     k = int(np.where(dentro, mxa[c], -1.0).argmax())
@@ -725,21 +726,25 @@ class Verificador:
         self._com_succao(de_qual)
         self._so_tracao(edificio)
         self._trelicados(edificio)
+        self.nos_trelicados = {self.pecas[k].elemento.id for _c, _q, _m, ks, _a in self.conjuntos for k in ks if k is not None}
         self._com_marinheiros(grupos)
+
+    def _com_marinheiros(self, grupos) -> None:
+        """D-3810: as peças do pórtico que a escada marinheiro solicita repetem cada combinação com a força de quem sobe."""
+        if not self.marinheiros:
+            return
+        da_escada = self._da_escada = self.marinheiros.envoltorias(self.pecas, grupos)
+        frouxas = {k: float(-da_escada[k][0][:, 0].min()) for k in da_escada if k in self._x}
+        for a, b in {tuple(sorted((k, self._x[k]))) for k in frouxas}:           # no X só à tração, o que comprime uma diagonal puxa a outra
+            for k, outra in ((a, b), (b, a)):
+                zero = np.zeros_like(self._estacoes[k][2][0])
+                menos, mais = (x.copy() for x in da_escada.get(k, (zero, zero)))
+                menos[:, 0], mais[:, 0] = 0.0, mais[:, 0] + frouxas.get(outra, 0.0)
+                da_escada[k] = menos, mais
 
     def _gamas_das_escadas(self) -> dict:
         from estructo.aco import escadas
         return {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}
-
-    def _com_marinheiros(self, grupos) -> None:
-        """D-3810: as peças que seguram uma escada marinheiro repetem cada combinação com a força de quem sobe."""
-        if not self.marinheiros:
-            return
-        g = 0
-        for k, p in enumerate(self.pecas):
-            if p.elemento.id in self.marinheiros.elementos:
-                self._da_escada[k] = self.marinheiros.envoltoria(p.elemento.id, grupos[g:g + len(p.barras)])
-            g += len(p.barras)
 
     def _com_succao(self, de_qual: dict[str, str]) -> None:
         """D-3110: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""

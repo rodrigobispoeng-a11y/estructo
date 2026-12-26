@@ -102,7 +102,7 @@ def test_na_verificacao_e_na_troca_de_perfil():
     v = _verificador(p, e)
     ident = v.marinheiros.resolvidas[c.id].s.fixacoes[0].id
     (k,) = v.da_peca(ident)
-    assert list(v._da_escada) == [k]                         # só o pilar que segura
+    assert k in v._da_escada and len(v._da_escada) < len(v.pecas)
     assert v._esforcos(k).shape[0] == len(v._nomes_da(k)) == 3 * len(v._nomes)
     com, base = v.peca(k), sem.peca(k)
     my = lambda r: next((q for q in r.verificacoes if q.nome == ve.MY), None)  # noqa: E731
@@ -122,6 +122,84 @@ def test_duas_escadas_no_mesmo_perfil_somam():
     # simétricas no vão: na ponta, a força vertical das duas é a da perto mais a da longe, que é a da outra ponta da primeira
     s, t = um._da_escada[a][1] - um._da_escada[a][0], dois._da_escada[b][1] - dois._da_escada[b][0]
     assert t[0, 1] == pytest.approx(s[0, 1] + s[-1, 1], rel=0.05)
+
+
+def _real(v, k):
+    """Combinação × caso da escada × estação × 6, sem envoltória."""
+    grupos = [(b.id, [q for q in v._estacoes[i][0] if q.barra == b.id]) for i, p in enumerate(v.pecas) for b in p.barras]
+    (esf,) = v.marinheiros.por_caso(grupos)
+    n = [len(e[0]) for e in v._estacoes]
+    return v._do_portico(k)[:, None] + esf[None, :, sum(n[:k]):sum(n[:k + 1])]
+
+
+def test_envoltoria_cobre_caso_a_caso_nas_vizinhas():
+    """Os pilares em que as longarinas chegam também recebem a força, e nenhum esforço de uma combinação com um caso passa do que se verifica."""
+    p, e = _galpao(2)
+    _nas_longarinas(e, 1.0, linhas=0)
+    v = _verificador(p, e)
+    com = {v.pecas[k].elemento.nome for k in v._da_escada}
+    assert {"P1", "P3", "V1"} <= com and "P2" not in com
+    for k in v._da_escada:
+        real, soma = _real(v, k), v._esforcos(k)[len(v._nomes):]
+        n = len(v._nomes)
+        assert (np.abs(real).max(axis=1) <= np.maximum(np.abs(soma[:n]), np.abs(soma[n:])) + 1e-9)[..., 1:].all()
+        assert (real[..., 0].min(axis=1) >= soma[:n, :, 0] - 1e-9).all() and (real[..., 0].max(axis=1) <= soma[n:, :, 0] + 1e-9).all()
+
+
+def test_longarina_em_duas_barras():
+    """A longarina lançada em duas barras na mesma reta: a força da escada, presa na primeira, passa para a outra."""
+    p, e = _galpao(2)
+    _nas_longarinas(e, linhas=0)
+    x = am.resolvida(e, next(c for c in e.conjuntos_metalicos if c.tipo == cj.MARINHEIRO), GAMAS)
+    b = next(q for q in e.barras_metalicas if q.id == x.s.fixacoes[1].id)
+    corte = tuple(p0 + (p1 - p0) * 0.52 for p0, p1 in zip(b.inicio, b.fim))
+    outra = replace(b, id="outra", nome="metade", inicio=corte, articulada_inicio=False)
+    b.fim, b.articulada_fim = corte, False
+    e.barras_metalicas.append(outra)
+    v = _verificador(p, e)
+    (i,), (j,) = v.da_peca(b.id), v.da_peca("outra")
+    assert i in v._da_escada and j in v._da_escada
+    # na emenda o momento é o mesmo dos dois lados
+    em = lambda k: max(np.abs(v._da_escada[k][q][n, 5]) for q in (0, 1) for n in (0, -1))  # noqa: E731
+    assert em(j) == pytest.approx(em(i), rel=1e-6) and em(j) > 1.0
+
+
+def test_sem_cb_na_envoltoria():
+    """Momento quase uniforme que troca de sinal na envoltória: com quem sobe na escada o Cb é 1."""
+    from types import SimpleNamespace
+    x, L = np.linspace(0.0, 6.0, 9), 6.0
+    peca = lambda: ve._Peca(SimpleNamespace(), "Viga", "W 310 × 21,0", [], [0.0, L], lx=L, ly=L, trechos=[(0.0, L)])  # noqa: E731
+    esf = np.zeros((1, 9, 6))
+    esf[0, :, 4] = np.linspace(5.0, -5.0, 9)
+    limpo, com = (ve._verificar_peca(peca(), A572, [n], x, esf)[0][ve.MX].resistente for n in ("ELU", "ELU" + ap.SOMA))
+    uniforme = ve._verificar_peca(peca(), A572, ["ELU"], x, np.abs(esf) * 0 + esf[:, :1])[0][ve.MX].resistente
+    assert com == pytest.approx(uniforme, rel=1e-6) and com < limpo
+
+
+def test_x_so_a_tracao():
+    """A compressão que a escada faria numa diagonal do X some nela e puxa a outra."""
+    p, e = _galpao(3)
+    _por(e, cj.VERTICAL, [(0.0, 5.0, 0.0), (0.0, 10.0, 0.0), (0.0, 10.0, 6.0), (0.0, 5.0, 6.0)], **LADO)
+    _nas_longarinas(e)
+    v = _verificador(p, e)
+    ks = [k for k in v._x if k in v._da_escada]
+    assert len(ks) == 2 and all(v._da_escada[k][0][:, 0].max() == 0.0 for k in ks) and max(v._da_escada[k][1][:, 0].max() for k in ks) > 0.1
+    assert all(v._esforcos(k)[..., 0].min() >= 0.0 for k in ks)
+
+
+def test_ponta_rotulada_continua_rotulada():
+    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso."""
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    from estructo.modelo import ligacoes_projeto as lgp
+    p, e = _galpao(2)
+    ponta = {"flexao": 0, "flexao_lateral": 0, "torcao": 1, "translacao": 1}
+    for w in e.pavimentos[1].vigas:
+        w.articulacoes = [{"s": 0.0, "lado": "inicio", **ponta}, {"s": 5.0, "lado": "fim", **ponta}]
+    _nas_longarinas(e)
+    es = lp.Esforcos(p, e, pdm.portico_resolvido(p, e))
+    v1 = e.pavimentos[1].vigas[0].id
+    demandas = [d for x in lp.lugares(e) if x.calculavel and x.no == lgp.MESA and v1 in x.pecas and (d := es.no_lugar(x)) is not None]
+    assert demandas and all(d.rotulada and np.abs(d.valores[:, 3:]).max() == 0.0 for d in demandas)
 
 
 # --- alma e mesa ------------------------------------------------------------------------------------------------------
@@ -205,8 +283,8 @@ def test_linhas_do_apoio_e_avisos():
     apoios = {x.nome: x for x in r.perfis if "-apoio " in x.nome}
     assert len(apoios) == 4 and "EM1-apoio V1" in apoios and all(x.verificacoes for x in apoios.values())
     avisos = [a for a in r.avisos if "EM1" in a]
-    assert any("torção que ela causa no perfil" in a for a in avisos)
-    assert not any("quem sobe" in a or "solda da travessa" in a for a in avisos)
+    assert any("torção que ela causa nos perfis" in a for a in avisos) and any("flecha dos perfis com quem sobe" in a for a in avisos)
+    assert not any("flexão de" in a or "solda da travessa" in a for a in avisos)
 
 
 @pytest.mark.parametrize("lado", [cj.ATRAS, cj.A_DIREITA])

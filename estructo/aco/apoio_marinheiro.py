@@ -22,12 +22,13 @@ from estructo.modelo import perfis_metalicos as pf
 
 ALINHADO = 0.9998                        # cosseno: a face do perfil está de frente para a escada
 EMENDA = 0.02                            # m entre dois trechos do mesmo perfil que se continuam
+SEM_FORCA, SEM_MOMENTO = 0.10, 0.05       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
 SOMA = " com quem sobe na escada"        # no nome da combinação
 
 
 # --- força no pórtico -------------------------------------------------------------------------------------------------
 class NoPortico:
-    """O efeito das escadas marinheiro nas peças que as seguram: o pórtico resolvido com forças unitárias em cada ponto de fixação e a envoltória dos
+    """O efeito das escadas marinheiro nas peças do pórtico: o pórtico resolvido com forças unitárias em cada ponto de fixação e a envoltória dos
     casos de cada escada, com as fixações firmes e girando. Falso sem escada presa em perfil do pórtico."""
 
     def __init__(self, edificio, snap, gamas: dict):
@@ -36,9 +37,9 @@ class NoPortico:
         self.resolvidas: dict[str, am.Resolvida] = {}
         self._pontos: list[tuple[str, float]] = []           # (barra, posição)
         self._casos: list[np.ndarray] = []                   # por escada: caso × 6·pontos
-        self.elementos: set[str] = set()
+        self.elementos: set[str] = set()                     # os que a seguram
         self.somados: set[str] = set()                       # os elementos com a força da escada na verificação deles
-        self.torcao: dict[str, float] = {}                   # kN·m, só dela
+        self.torcao = 0.0                                    # kN·m, a maior nessas peças, só da escada
         self.snap = snap
         macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.MARINHEIRO and c.base]
         if not macros:
@@ -114,13 +115,22 @@ class NoPortico:
         unitarios = np.stack([np.asarray(cm.esforcos_em_bloco(self._local, self._resultados[c.id], grupos, preparo)) for c in self._local.casos])
         return [np.tensordot(casos, unitarios, axes=(1, 0)) for casos in self._casos]
 
-    def envoltoria(self, elemento: str, grupos) -> tuple[np.ndarray, np.ndarray]:
-        """Nas estações de uma peça do elemento: (mínimo, máximo), estação × (N, Vy, Vz, T, My, Mz), entre os casos: soma das escadas, uma pessoa em cada uma."""
-        todas = self.por_caso(grupos)
+    def envoltorias(self, pecas, grupos) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+        """{peça: (mínimo, máximo), estação × (N, Vy, Vz, T, My, Mz)}, entre os casos, das que a escada solicita: soma das escadas, uma pessoa em cada uma.
+        `grupos`: as estações das barras de todas as peças, em ordem."""
+        todas, saida, i, g = self.por_caso(grupos), {}, 0, 0
         menos, mais = (sum(sinal * np.maximum((sinal * q).max(axis=0), 0.0) for q in todas) for sinal in (-1.0, 1.0))
-        self.somados.add(elemento)
-        self.torcao[elemento] = max(self.torcao.get(elemento, 0.0), float(np.abs(np.stack([menos, mais])[..., 3]).max()))
-        return menos, mais
+        for k, p in enumerate(pecas):
+            n = sum(len(e) for _b, e in grupos[g:g + len(p.barras)])
+            a, b = menos[i:i + n], mais[i:i + n]
+            maior = np.maximum(-a, b).max(axis=0)
+            if p.elemento.id in self.elementos or maior[:3].max() > SEM_FORCA or maior[4:].max() > SEM_MOMENTO:
+                saida[k] = a, b
+                self.somados.add(p.elemento.id)
+                self.torcao = max(self.torcao, float(maior[3]))
+            g += len(p.barras)
+            i += n
+        return saida
 
 
 def _posicao(p, a, b) -> float:

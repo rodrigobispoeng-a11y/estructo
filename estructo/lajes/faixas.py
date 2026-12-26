@@ -324,7 +324,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     t0, t1 = sorted((float(e["t0"]), float(e["t1"])))
     a0, a1 = sorted((float(e["a0"]), float(e["a1"])))
     fonte = list(mom.faixas.get(chave, [])) if negativo else list(mom.agrupamentos[chave].faixas)
-    if negativo and cam.papel == dm.NEGATIVA_CONTINUIDADE:
+    if negativo and cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel:
         outra = (vizinhas or {}).get(pa.apoios[chave].vizinha_id)
         if outra is not None and outra.momentos is not None:
             fonte += outra.momentos.faixas.get(oposto(chave), [])
@@ -419,7 +419,7 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
             minimo = ap.b / 2 + (malha or 0.0)
             dentro = max(mom.alcance_negativo.get(cam.lado, 0.0), minimo)
             fora, lajes = ap.b / 2, (pa.nome,)
-            outra = (vizinhas or {}).get(ap.vizinha_id) if cam.papel == dm.NEGATIVA_CONTINUIDADE else None
+            outra = (vizinhas or {}).get(ap.vizinha_id) if cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel else None
             if outra is not None and outra.momentos is not None:
                 fora = max(outra.momentos.alcance_negativo.get(oposto(cam.lado), 0.0), minimo)
                 lajes = (pa.nome, outra.nome) if para_dentro < 0 else (outra.nome, pa.nome)

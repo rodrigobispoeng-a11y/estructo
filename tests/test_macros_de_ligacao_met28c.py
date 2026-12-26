@@ -222,7 +222,10 @@ def test_viga_que_entra_num_nucleo_de_concreto_nao_perde_o_trecho_de_dentro():
 
 # --- a barra de treliça cortada -----------------------------------------------------------------------------------------
 @pytest.fixture
-def tesoura(g):
+def tesoura(g, monkeypatch):
+    """Só a macro corta: sem as chapas de nó típicas e os cortes no banzo que a MET.22b dá às outras pontas."""
+    from estructo.aco import nos_tipicos as nt
+    monkeypatch.setattr(fb, "nos_da_fabricacao", lambda edificio, _criterios=(): nt.Tipicos(edificio))
     macro = cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)])
     g.h.executar(cj.lancar(g.e, macro))
     [t] = fb.fabricacao(g.e).trelicas
@@ -273,7 +276,8 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     corte = f"{1000 * t.comprimento_da(d):.0f}"
     folha = next(x for x in md.documentos(g.e)[0] if x.nome == f.trelicas[0].marca)
     textos = [o.anotacao.texto for o in folha.objetos if o.anotacao is not None]
-    assert corte in [s.replace(".", "") for s in textos] and "CORTE (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
+    assert corte + "*" in textos                         # a outra ponta continua a definir
+    assert "CORTE (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
     assert all(f.chapas[c.chapa] in textos for c in t.chapas) and t.chapas
     [corpo] = [c for (_k, b), c in zip(t.barras, _da_trelica("TS1", t).corpos) if b.id == d.id]
     v = np.vstack(corpo.faces)

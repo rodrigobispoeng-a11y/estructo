@@ -26,6 +26,7 @@ from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.analitico import carga_concentrada_piso as ccp
 from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
@@ -891,6 +892,7 @@ class Verificador:
             i += len(ests)
         self._do_conjunto: dict[int, list] = {}                  # peça → (estações, posição no esforço, acréscimo por combinação)
         self._com_succao(de_qual)
+        self._com_carga_concentrada(edificio, grupos)
         self._so_tracao(edificio)
         self._trelicados(edificio)
         self._travamento = tv.Travamento(self)
@@ -911,12 +913,56 @@ class Verificador:
         self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
 
+    def _com_carga_concentrada(self, edificio, grupos) -> None:
+        """AS.9i2 (D-4123): as combinações com sobrecarga se repetem com a carga concentrada do piso, uma posição por vez, com o fator da sobrecarga.
+        De cada peça ficam as posições que dão os maiores esforços dela."""
+        self._moveis: dict[int, tuple[list[str], np.ndarray]] = {}                # peça → (casos, caso × estação × 6)
+        local, self._nomes_moveis, avisos = ccp.no_portico(edificio, self.snap)
+        self.avisos += avisos
+        if local is None:
+            return
+        self._portico_movel = (local, cm.resolver_casos(local))
+        casos = [c.id for c in local.casos]
+        blocos = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._portico_movel[1][c], grupos)) for c in casos])
+        self._f_ultimas, self._f_raras = (np.array([self._da_sobrecarga(c) for c in cs]) for cs in (self.ultimas, self.raras))
+        if not self._f_ultimas.any():                                             # sem sobrecarga nenhuma no modelo
+            self._f_ultimas[:], self._f_raras[:] = self._v("metalicas_gama_variavel"), 1.0
+        i = 0
+        for k, p in enumerate(self.pecas):
+            meu = blocos[:, i:i + len(self._estacoes[k][0])]
+            i += meu.shape[1]
+            if p.continua is not None or p.motivo or np.abs(meu).max() <= 1e-3:
+                continue
+            base = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
+            escolhidos = set()
+            for q in range(6):
+                pico = np.unravel_index(np.abs(base[..., q]).argmax(), base.shape[:2])[1]
+                for v in (meu[..., q], meu[:, [pico], q]):
+                    escolhidos |= {int(np.unravel_index(f(v), v.shape)[0]) for f in (np.argmax, np.argmin) if np.abs(v).max() > 1e-3}
+            self._moveis[k] = [casos[c] for c in sorted(escolhidos)], meu[sorted(escolhidos)]
+
+    def _da_sobrecarga(self, c) -> float:
+        return max((f for n, f in c.parcelas if self._tipos.get(n) == cb.VARIAVEL), default=0.0)
+
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
-        return nomes * 2 if k in self._do_conjunto else nomes
+        nomes = nomes * 2 if k in self._do_conjunto else nomes
+        if k not in self._moveis:
+            return nomes
+        com = np.flatnonzero(self._fatores_moveis(k))
+        return [*nomes, *(f"{nomes[i]} com {self._nomes_moveis[c]}" for c in self._moveis[k][0] for i in com)]
+
+    def _fatores_moveis(self, k: int) -> np.ndarray:
+        """O fator da carga concentrada em cada combinação da peça, na ordem de `_sem_moveis`."""
+        f = np.concatenate([self._f_ultimas, self._f_ultimas[self._repetidas]]) if k in self._acrescimo else self._f_ultimas
+        return np.tile(f, 2) if k in self._do_conjunto else f
 
     def _raras_da(self, k: int) -> list:
-        return self.raras + self._raras_locais if k in self._acrescimo else self.raras
+        raras = self.raras + self._raras_locais if k in self._acrescimo else self.raras
+        if k not in self._moveis:
+            return raras
+        return raras + [replace(c, nome=f"{c.nome} com {self._nomes_moveis[n]}", parcelas=(*c.parcelas, (n, float(f))))
+                        for n in self._moveis[k][0] for c, f in zip(self.raras, self._f_raras) if f > 0.0]
 
     def _so_tracao(self, edificio) -> None:
         """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
@@ -1280,9 +1326,9 @@ class Verificador:
         # a chapa ao longo da viga não a prende de lado como a que a atravessa: só as vigas que chegam (D-3802)
         travas = [(q.x0 + q.x1) / 2 for q in vao.obra if isinstance(q, vmi.Chegada) and q.trava] if ao_longo else None
         w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), {})
-        blocos = dict(zip(self.resultados, self._estacoes[k][2]))
-        raras = []
-        for c in self.raras:
+        blocos = {**dict(zip(self.resultados, self._estacoes[k][2])), **dict(zip(*self._moveis.get(k, ((), ()))))}
+        raras, das_raras = [], self._raras_da(k)
+        for c in das_raras:
             partes = []
             for fixa in (True, False):
                 deles = [(n, f) for n, f in c.parcelas if (self._tipos.get(n) == cb.PERMANENTE) == fixa]
@@ -1290,7 +1336,7 @@ class Verificador:
                 partes += [sum((-f * blocos[n][:, 4] for n, f in deles), np.zeros(len(x))),
                            (desce - (desce[0] + (desce[-1] - desce[0]) * x / p.L)) * fator]
             raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
-        r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in self.raras], raras,
+        r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in das_raras], raras,
                           self._psi2, self._limite_da_flecha(p), travas, vao.escorada, self._contraflecha(p))
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
@@ -1316,9 +1362,20 @@ class Verificador:
         w = _descidas(p, self.snap, self.resultados, self.raras, ests, para)
         if w is not None and k in self._acrescimo:
             w.update(_descidas(p, *self._local, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._local[1]))], ests, para))
+        if w is not None and k in self._moveis:
+            w.update(_descidas(p, *self._portico_movel, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._moveis[k][0]))], ests, para))
         return w
 
     def _esforcos(self, k: int) -> np.ndarray:
+        """Combinação × estação × (N, Vy, Vz, T, My, Mz), na ordem de `_nomes_da`."""
+        esf = self._sem_moveis(k)
+        if k not in self._moveis:
+            return esf
+        f = self._fatores_moveis(k)
+        com = np.flatnonzero(f)
+        return np.concatenate([esf, *(esf[com] + f[com, None, None] * caso for caso in self._moveis[k][1])])
+
+    def _sem_moveis(self, k: int) -> np.ndarray:
         """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
         esf = self._lineares(k)
         if k in self._x:

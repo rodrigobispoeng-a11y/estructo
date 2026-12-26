@@ -198,6 +198,7 @@ def _do_lado(areas: list[DaArea], plano, vizinhas, x: DaArea, t: float, s: float
 def do_balanco(edificio, v: dict, balanco: float, vao: float, gama: float = 25.0):
     """O `balanco_deck.Balanco` de uma ponta da área com os valores `v`; None quando ela está sem barras sobre os apoios."""
     from estructo.aco import balanco_deck as bd
+    from estructo.aco import carga_concentrada_deck as cc
     from estructo.modelo import cargas_steel_deck as csd
     from estructo.modelo import produtos_fechamento as pr
     from estructo.normas.durabilidade_6118 import cobrimento_nominal
@@ -206,7 +207,7 @@ def do_balanco(edificio, v: dict, balanco: float, vao: float, gama: float = 25.0
     produto, _variante = pr.do_painel(v)
     tela = escolher_tela(v["laje"] - produto.altura) if v["tela"] == AUTOMATICA else v["tela"]
     cobrimento = cobrimento_nominal(edificio.caa_projeto, "laje", edificio.norma, controle_rigoroso=edificio.controle_rigoroso).valor / 1000
-    return bd.dimensionar(produto, v["laje"], v["fck"], cobrimento, WK.get(edificio.caa_projeto, 0.2), tela, balanco, vao, csd.por_area(v, gama))
+    return bd.dimensionar(produto, v["laje"], v["fck"], cobrimento, WK.get(edificio.caa_projeto, 0.2), tela, balanco, vao, csd.por_area(v, gama), cc.dos_valores(v))
 
 
 def _para_cima(x: float) -> float:

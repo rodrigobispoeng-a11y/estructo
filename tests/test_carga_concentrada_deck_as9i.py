@@ -136,20 +136,8 @@ def test_a_nota_so_dispensa_quando_a_laje_passa():
     assert "Dispensa armadura" in " ".join(lm.do_edificio(e)[0].notas)
     area.parametros["carga_concentrada"] = 300.0
     texto = " ".join(lm.do_edificio(e)[0].notas)
-    assert "Dispensa" not in texto and "Não entram a carga no balanço" in texto
+    assert "Dispensa" not in texto and "borda livre ou de vão não entra" in texto
     assert "Dispensa" not in cc.nota(CONTATO, None, []) and "nem com armadura" in cc.nota(CONTATO, None, _roda(200.0, d=D125)[0])
-
-
-def test_no_balanco_a_carga_sai_nao_verificada():
-    def laje(carga):
-        return lm.verificar(MF75, D125, 4.0, [0.6, 3.6], 0.15, 25.0, 0.1435, 2.8125, 1.0, 2.5, balanco=_balanco, carga=carga)
-    com, sem = laje(CONTATO), laje(None)
-    assert any("carga concentrada na ponta" in t for t in com.sem_verificar) and not any("concentrada" in t for t in [*sem.sem_verificar, *sem.notas])
-
-
-def _balanco(ponta, vao):
-    from types import SimpleNamespace
-    return SimpleNamespace(md=1.0, mrd=2.0, vd=1.0, vrd=2.0, flecha=0.001, limite=0.004, avisos=[])
 
 
 def test_barras_que_encostam_na_tela():
@@ -177,7 +165,7 @@ def test_na_macro_no_relatorio_e_na_prancha():
     r, = lm.do_edificio(e)
     assert r.distribuicao.phi == 6.3 and {x.nome for x in r.itens if x.fase == cc.FASE} >= {"Punção", "Momento positivo", "Flecha"}
     assert any("12,0 kN em 10 × 10 cm" in n and "ø6,3 c/20 cm" in n for n in r.notas) and [x.fase for x in r.itens][-1] == cc.FASE
-    assert assinaturas(e) == antes                                 # não vai às vigas
+    assert assinaturas(e) != antes                                 # vai às vigas de apoio (AS.9i2)
     x, = al.do_edificio(e)
     assert x.massa_distribuicao == pytest.approx(60 / 0.20 * 0.245, rel=0.01)              # 60 m² de ø6,3 c/20 a 0,245 kg/m
     docs, _a = md.documentos(e, p.criterios)

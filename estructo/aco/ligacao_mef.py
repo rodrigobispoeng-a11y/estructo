@@ -134,6 +134,7 @@ class Ligacao:
     encontro: tuple[str, str] | None = None                 # joelho e cumeeira: a barra que chega e a peça em que ela se solda
     extremos: list[Extremo] = field(default_factory=list)
     tirantes: list = field(default_factory=list)            # `ligacao_contravento.Tirante`: as barras redondas, com o que as chapas não conferem
+    contraventos: tuple[str, ...] = ()                      # as diagonais presas no canto, com a chapa de nó delas
     base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])
     elemento: float = 0.035                                 # m

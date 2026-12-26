@@ -22,6 +22,7 @@ REDONDA = "R"
 POR_CHAPA, POR_PARAFUSO = "chapa", "parafuso"
 CRUZAMENTOS = {POR_CHAPA: "Chapa no meio, uma diagonal interrompida", POR_PARAFUSO: "Um parafuso, as duas diagonais contínuas"}
 METADE = " (outra metade)"
+PONTA = "chapa de ponta"
 DA_BORDA = 0.010                                            # m, da chapa de nó à borda da placa de base
 ENTRE = 0.010                                               # m, da chapa de nó ao começo do rasgo da chapa de ponta
 MENOR_ANGULO = 15.0                                         # graus, entre a diagonal e a viga, o pilar ou a outra diagonal
@@ -95,6 +96,11 @@ class Tirante:
     fw: float
     forcas: dict[str, float]
 
+    @property
+    def esticador(self) -> float:
+        """kN, a resistência de cálculo; 0 = sem esticador."""
+        return (self.ponta.esticador_rd or resistencia_do_esticador(self.d)) if self.ponta.esticador else 0.0
+
     def verificar(self, caso: str) -> list[tuple[str, str, lig.Conferencia]]:
         f, q, ag = self.forcas[caso], self.ponta, lig.area_bruta(self.d)
         r = [("Perfis", self.peca, lig.Conferencia("Escoamento da barra redonda", "5.2.2", f, ag * self.aco.fy / GAMA_A1 / 1e3, passos=(
@@ -102,7 +108,7 @@ class Tirante:
         if q.esticador:
             rosca = lig.tracao(f, self.d, lig.ClasseParafuso(self.aco.nome, self.aco.fy, self.aco.fu))
             r += [("Perfis", self.peca, replace(rosca, titulo="Ruptura na rosca da barra redonda")),
-                  ("Perfis", self.peca, lig.Conferencia("Esticador", "", f, q.esticador_rd or resistencia_do_esticador(self.d), passos=(Passo("d", self.d, "mm"),)))]
+                  ("Perfis", self.peca, lig.Conferencia("Esticador", "", f, self.esticador, passos=(Passo("d", self.d, "mm"),)))]
         solda = lig.filete(f / 4, q.solda_comprimento, q.solda, 0.0, self.fw)
         return [*r, ("Soldas", solda_da_redonda(self.barra), replace(solda, titulo="Solda da barra na chapa de ponta, um dos quatro cordões"))]
 
@@ -290,6 +296,7 @@ def por(p: lt.Parametros, g: Ligacao) -> None:
                               (x.guia[1], x.guia[0], x.guia[2], x.guia[4], x.guia[3], x.guia[5])) for x in b.extremos]
     for nome in ("pecas", "parafusos", "soldas", "contatos", "extremos", "tirantes"):
         getattr(g, nome).extend(getattr(b, nome))
+    g.contraventos = tuple(d.barra.nome for d in p.diagonais)
 
 
 def _da_diagonal(v, i: int) -> tuple[float, ...]:
@@ -313,7 +320,7 @@ def _barra(p: lt.Parametros, g: Ligacao, b: lt._NaChapa, chapa: str) -> None:
     em = lambda x, z: a + x * u + z * n  # noqa: E731
     fim, m = b.liga + ENTRE + L, q.largura / 2000
     rasgo, ponta = b.liga + ENTRE, b.liga + b.livre
-    peca, barra = f"{nome} chapa de ponta", f"{nome} barra redonda"
+    peca, barra = f"{nome} {PONTA}", f"{nome} barra redonda"
     g.pecas += [Peca(peca, [np.array([em(0, -m), em(fim, -m), em(fim, -w), em(rasgo, -w), em(rasgo, w), em(fim, w), em(fim, m), em(0, m)])], t, p.aco_chapa),
                 Peca(barra, [np.array([em(x0, -w), em(x1, -w), em(x1, w), em(x0, w)]) for x0, x1 in ((rasgo, fim), (fim, ponta))], 2 * w, d.barra.aco, lm.PERFIL, nome)]
     g.contatos.append((chapa, peca))

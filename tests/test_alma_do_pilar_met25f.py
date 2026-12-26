@@ -143,7 +143,7 @@ def test_viga_rotulada_nao_carrega_o_painel():
     assert not any(b.id in x.vigas for x in _paineis(g))
 
 
-def test_alma_que_nao_resiste_avisa_e_o_reforco_fica_sem_conta():
+def test_alma_que_nao_resiste_avisa():
     from estructo.aco import relatorio as ra
     g, _b, *_ = _balanco(1.0, 130.0)
     pilar = g.e.pilares[0]
@@ -153,13 +153,6 @@ def test_alma_que_nao_resiste_avisa_e_o_reforco_fica_sem_conta():
     assert a.codigo == ra.ALMA_NAO_ATENDE and a.elemento_id == pilar.id and "P1" in a.mensagem and "B1" in a.mensagem
     quadro = ra._quadro_da_alma(g.e, [x])
     assert "Não atende" in quadro and "3,50" in quadro
-    # uma chapa de reforço paralela à alma, soldada no pilar
-    c = _ret("RA", (0.0, 0.00525, 3.5), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.2246, 0.6, 9.5, ps.ATRAS)
-    g.e.chapas_metalicas.append(c)
-    _soldar(g, pilar.id, c.id)
-    [y] = _paineis(g)
-    assert (y.situacao, y.motivo) == (sm.SEM_CONTA, ap.REFORCADA) and y.pendente
-    assert ra.avisos_da_alma(g.e, [y])[0].codigo == ra.ALMA_SEM_CONTA
 
 
 def test_no_dimensionado_na_calculadora_fica_com_ela():
@@ -314,8 +307,8 @@ def test_viga_baixinha_e_no_que_falha_nao_levam_os_outros(monkeypatch):
     assert (pf.perfil(nome).h - pf.perfil(nome).tf) / 1000 <= sm.JUNTO_DA_MESA
     lista = {x.vigas: x for x in _paineis(g)}
     assert set(lista) == {(v.id,), (c.id,)} and all(x.situacao == sm.ATENDE for x in lista.values())
-    certo = ap._Paineis._chapas
-    monkeypatch.setattr(ap._Paineis, "_chapas", lambda self, pilar, secao, ss, aco: certo(self, pilar, secao, ss, aco) if ss[0] < 5 else {}["x"])
+    certo = ap._Paineis._enrijecedores
+    monkeypatch.setattr(ap._Paineis, "_enrijecedores", lambda self, pilar, secao, ss, aco: certo(self, pilar, secao, ss, aco) if ss[0] < 5 else {}["x"])
     lista = {x.vigas: x for x in _paineis(g)}
     assert lista[(v.id,)].situacao == sm.ATENDE and lista[(c.id,)].situacao == sm.SEM_CONTA and "falhou" in lista[(c.id,)].motivo
 
@@ -344,7 +337,8 @@ def test_o_global_traz_a_alma_sem_nenhuma_solda():
 def test_enrijecedor_fino_ou_estreito_nao_atende():
     g, b, s, _altura = _enrijecido()
     feita = _do_par(g, b, s, 120.0)[0]
-    assert [c.titulo for c in feita.conferencias if c.disposicao] == ["Largura mínima do enrijecedor", "Espessura mínima do enrijecedor", "Perna mínima do filete"]
+    assert [c.titulo for c in feita.conferencias if c.disposicao] == ["Largura mínima do enrijecedor", "Espessura mínima do enrijecedor", "Altura mínima do enrijecedor",
+                                                                             "Perna mínima do filete"]
     assert feita.situacao == sm.ATENDE
     for c in g.e.chapas_metalicas:
         c.espessura = 6.3                                                 # menos que 110/16 = 6,9

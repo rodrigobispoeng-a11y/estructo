@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418). Sem Qt.
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418 e D-3920). Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
 recebe do pórtico as pontas das barras que terminam ali. A soma delas, levada ao centro dos cordões, é o esforço da solda. Quando há outro caminho
@@ -35,6 +35,7 @@ FORA_DA_ALMA = "a viga não está centrada na alma do pilar, e o que ele resiste
 SEM_SOLDA_DIRETA = "a mesa tracionada não está soldada no pilar, e o que ele resiste sozinho não se desconta"
 DESCONTADA = "leva o que a força da mesa da viga passa da resistência do pilar sem enrijecedor"
 SEM_CORDAO = "falta o cordão que receberia a força da mesa da viga: o enrijecedor não encosta na mesa ou na alma do pilar"
+UM_LADO_SO = "a norma pede o enrijecedor dos dois lados da alma do pilar (NBR 8800, 5.7), e falta o de um deles"
 DISPENSADO = "a mesa e a alma do pilar resistem sozinhas à força da mesa da viga"
 JUNTO_DA_MESA = 0.050            # m: o enrijecedor até aqui da mesa da viga recebe a força dela
 CENTRADA = 0.010                 # m: até aqui do meio da alma, a força da mesa conta como centrada nela
@@ -376,16 +377,21 @@ class Verificador:
         forcas = {lado: F * np.array([1.0 if r is None else max(1.0 - r.rd / max(abs(t), 1e-9), 0.0) for r, t in zip(limites[lado], T[lado])])[:, None]
                   for lado, F in inteiras.items()}
         # os dois lados da alma dividem a força
-        pares = {round(float(np.sign(meio(q)[1]))) for x in s.secundarias for q in self.prismas.get(x, ())
+        presas = {i for x in self.e.soldas_metalicas if pilar.id in x.ids for i in x.ids}            # cada lado pode estar numa solda
+        pares = {round(float(np.sign(meio(q)[1]))) for x in sorted(presas) for q in self.prismas.get(x, ())
                  if not q.nome and abs(q.R[:, 0] @ pilar.R[:, 0]) > 0.95 and abs(meio(q)[0] - aqui[0]) < 0.02}
         parte = 1.0 / max(len(pares), 1)
         faces, tf = alturas(pilar, aqui[0]), pf.perfil(pilar.nome).tf / 1000
+        contato = {1: largura_da_chapa(pilar, chapa), -1: largura_da_chapa(pilar, chapa)}
         melhor = None
         for g in grupos:
             por: dict[int, list] = {1: [], -1: [], 0: []}
             for c in g.cordoes:
                 z = float(pilar.local((c.a + c.b) / 2)[2])
                 por[1 if z >= faces[1] - tf - 0.005 else -1 if z <= faces[0] + tf + 0.005 else 0].append(c)
+            for x in contato:
+                if por[x]:                           # sem os recortes: onde há cordão
+                    contato[x] = min(contato[x], float(np.ptp([pilar.local(q)[1] for c in por[x] for q in (c.a, c.b)])))
             for quais, F in (((1,), forcas[1]), ((-1,), forcas[-1]), ((1, -1), forcas[1] + forcas[-1])):
                 cordoes = por[quais[0] if len(quais) == 1 else 0]
                 if np.abs(F).max() < MIUDO:
@@ -400,12 +406,42 @@ class Verificador:
         lista, k, lado = melhor
         limite = limites[lado][k]
         dela = [m for m in mesas if m.lado == lado]
-        lista = [*lista, *fl.medidas_do_enrijecedor(largura_da_chapa(pilar, chapa), chapa.s1 - chapa.s0, self.secao(pilar, aqui[0]), max(m.b for m in dela),
-                                                    max(m.tf for m in dela))]                # 5.7.9.5 (D-3416)
-        if limite is None:
-            return lista, nomes[k], f"{DA_MESA}: {motivo}"
-        passos = lig.Passo("Força da mesa", abs(float(T[lado][k])), "kN"), lig.Passo("Pilar sem enrijecedor", limite.rd, "kN")
-        return [c if c.disposicao else replace(c, passos=(*passos, *c.passos)) for c in lista], nomes[k], f"{DESCONTADA} ({limite.nome}, {limite.item})"
+        dele, governa = self._do_proprio_enrijecedor(pilar, chapa, T, limites, contato, len(pares))
+        caso = nomes[governa if dele[0].aproveitamento > lista[0].aproveitamento else k]
+        medidas = fl.medidas_do_enrijecedor(largura_da_chapa(pilar, chapa), chapa.s1 - chapa.s0, self.secao(pilar, aqui[0]), max(m.b for m in dela),
+                                            max(m.tf for m in dela))                         # 5.7.9.5 (D-3416)
+        if limite is not None:
+            passos = lig.Passo("Força da mesa", abs(float(T[lado][k])), "kN"), lig.Passo("Pilar sem enrijecedor", limite.rd, "kN")
+            lista = [replace(c, passos=(*passos, *c.passos)) for c in lista]
+        todas = sorted((*lista, *(c for c in dele if not c.disposicao)), key=lambda c: -c.aproveitamento)
+        todas += [*medidas, *(c for c in dele if c.disposicao)]
+        return todas, caso, f"{DA_MESA}: {motivo}" if limite is None else f"{DESCONTADA} ({limite.nome}, {limite.item})"
+
+    def _do_proprio_enrijecedor(self, pilar, chapa, T, limites, contato, lados: int) -> tuple[list[lig.Conferencia], int]:
+        """A resistência e a altura da chapa do enrijecedor (NBR 8800, 5.7.9.1 a 5.7.9.4; D-3920), a força primeiro, e a combinação que a governa."""
+        b, t, aco, aco_pilar = largura_da_chapa(pilar, chapa), chapa.s1 - chapa.s0, self.aco(chapa), self.aco(pilar)
+        s = float(meio_da_chapa(pilar, chapa)[0])
+        secao, ponta = self.secao(pilar, s), min(s - pilar.s0, pilar.s1 - s)
+        altura = float(np.ptp(pilar.local(chapa.faces[0])[:, 2]))
+        forcas, alturas_ = [], []
+        for lado, forca in T.items():
+            for k, (f, r) in enumerate(zip(forca, limites[lado])):
+                sobra = abs(float(f)) - (r.rd if r is not None else 0.0)
+                if sobra < MIUDO:
+                    continue
+                passou = None if r is None else r.superados(abs(float(f)))
+                if lados < 2 and secao.forma == "I" and (passou is None or set(passou) - {"5.7.6"}):
+                    raise cd.SemConta(UM_LADO_SO)
+                if f > 0:
+                    c = fl.tracao_do_enrijecedor(b, contato[lado], t, aco, sobra / max(lados, 1))
+                else:
+                    c = fl.compressao_do_enrijecedor(b, t, max(lados, 1), secao, min(aco, aco_pilar, key=lambda a: a.fy), abs(float(f)), ponta < secao.h)
+                forcas.append((c, k))
+                alturas_.append(fl.altura_do_enrijecedor(altura, secao, bool(f < 0), passou))
+        pior_, k = max(forcas, key=lambda x: x[0].aproveitamento)
+        # a tração e a compressão, cada uma na pior combinação dela
+        outras = [max((c for c, _k in forcas if c.titulo == x), key=lambda c: c.aproveitamento) for x in dict.fromkeys(c.titulo for c, _k in forcas) if x != pior_.titulo]
+        return [pior_, *outras, max(alturas_, key=lambda c: c.rd)], k
 
     def aco(self, prisma):
         nome = next(c.aco for c in self.e.chapas_metalicas if c.id == prisma.id) if not prisma.nome else \
@@ -413,6 +449,21 @@ class Verificador:
         if nome not in self._acos:
             self._acos[nome] = buscar_aco(nome)
         return self._acos[nome]
+
+    def cordoes_no(self, pilar, chapa) -> list[tuple]:
+        """[(grupos, perna ou None na penetração total, eletrodo)] das soldas entre a chapa e o pilar; `cd.SemConta` se uma delas não se mede."""
+        saida = []
+        for s in self.e.soldas_metalicas:
+            for de, para in ((pilar.id, chapa.id), (chapa.id, pilar.id)):
+                if s.principal != de or para not in s.secundarias:
+                    continue
+                for _u, a, b, _rs, feito in self.das_soldas[(s.id, para)]:
+                    if a is not pilar and b is not pilar:
+                        continue
+                    if isinstance(feito, str):
+                        raise cd.SemConta(feito)
+                    saida.append((feito, None if s.tipo == ps.TOTAL else s.perna or cs.perna_minima(self.e, s.principal, [para]), s.eletrodo))
+        return saida
 
     # -- as soldas
     def todas_as_soldas(self, checar=None) -> list[SoldaVerificada]:

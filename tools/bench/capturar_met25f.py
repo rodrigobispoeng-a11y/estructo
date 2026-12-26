@@ -29,7 +29,7 @@ def montar():
     return g
 
 
-def capturar(pasta: Path) -> None:
+def capturar(pasta: Path, item: str = "met25f") -> None:
     from PySide6.QtGui import QTextCursor
     from PySide6.QtWidgets import QApplication, QTextBrowser
 
@@ -59,7 +59,7 @@ def capturar(pasta: Path) -> None:
                 t.moveCursor(QTextCursor.MoveOperation.StartOfBlock)
                 t.verticalScrollBar().setValue(t.verticalScrollBar().value() + t.cursorRect().top() - 20)
         app.processEvents()
-        w.grab().save(str(pasta / f"met25f-{nome}.png"))
+        w.grab().save(str(pasta / f"{item}-{nome}.png"))
 
 
 if __name__ == "__main__":

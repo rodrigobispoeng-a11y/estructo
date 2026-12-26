@@ -1,15 +1,18 @@
-"""MET.25f: o cisalhamento do painel de alma do pilar entre as mesas das vigas engastadas nele (NBR 8800:2024, 5.7.7; D-3417). Sem Qt.
+"""MET.25f: o cisalhamento do painel de alma do pilar entre as mesas das vigas engastadas nele (NBR 8800:2024, 5.7.7; D-3417), com a
+chapa de reforço e o enrijecedor diagonal que ele tem (5.7.7.2 e 5.7.7.3; D-3419). Sem Qt.
 
 O painel recebe a força das mesas das vigas e o cortante do pilar. Corta-se o pilar entre duas mesas seguidas: o cortante ali é o do trecho de cima
 mais a força das mesas acima do corte ou, por baixo, o do trecho de baixo mais a das mesas abaixo dele. Vale o maior dos dois."""
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from itertools import pairwise
 
 import numpy as np
 
+from estructo.aco import cordoes as cd
 from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
 from estructo.aplicacoes import ligacoes_do_portico as lp
@@ -20,7 +23,15 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 SO_EM_I = "a 5.7.7 vale para pilar I ou H"
-REFORCADA = "a alma sozinha não resiste, e a chapa de reforço ou o enrijecedor diagonal que ela tem não entra na conta"
+CHAPA, DIAGONAL = "chapa de reforço", "enrijecedor diagonal"
+UM_LADO = "só há de um lado da alma"
+CURTA = "não passa 150 mm das mesas das vigas, em cima e embaixo"
+SOLTA = "não está soldada nas duas mesas do pilar (no perfil laminado, afaste-a da alma o raio do canto)"
+INCOMPLETO = "não vai de uma mesa da viga à outra em toda a altura da alma"
+SEM_SOLDA = "a solda dele no pilar não encosta"
+SEM_MEDIDAS = "não tem a largura e a espessura mínimas da 5.7.9.5"
+ALEM = 0.150                     # m: 5.7.7.2, quanto a chapa de reforço passa das forças
+FOLGA = 0.001                    # m
 FORA_DO_PORTICO = "a viga ou o pilar não está no pórtico"
 NO_MESMO_NO = 0.60               # m, do nó da viga ao nó do pilar no pórtico
 NO_PILAR = 0.005                 # m: a viga que entra menos que isto na altura do pilar passa por cima ou por baixo dele
@@ -37,6 +48,7 @@ class Painel:
     motivo: str = ""
     conferencias: tuple[lig.Conferencia, ...] = ()
     caso: str = ""
+    reforcos: tuple[fl.Reforco, ...] = ()            # só quando a alma sozinha não resiste
 
     @property
     def pendente(self) -> bool:
@@ -215,35 +227,105 @@ class _Paineis:
                               for c in ((a + b) / 2 for a, b in vaos)], axis=0)
         aco = self.v.aco(pilar)
         secao = min((self.v.secao(pilar, min(max(s, pilar.s0), pilar.s1)) for s in (ss[0], ss[-1])), key=lambda x: x.h)
-        chapas = self._chapas(pilar, secao, ss, aco)
-        feitas = [fl.cisalhamento_do_painel(secao, aco, float(q), float(n), chapas[0]) for q, n in zip(solicitante, normal)]
-        k = max(range(len(feitas)), key=lambda k: feitas[k].aproveitamento)
-        if feitas[k].ok:
-            return Painel(*quem, sm.ATENDE, "", (feitas[k],), nomes[k])
-        if chapas[1]:
-            return Painel(*quem, sm.SEM_CONTA, REFORCADA, (), nomes[k])
-        return Painel(*quem, sm.NAO_ATENDE, "", (feitas[k],), nomes[k])
+        a = self._enrijecedores(pilar, secao, ss, aco)
 
-    def _chapas(self, pilar, secao, ss: list[float], aco) -> tuple[float, bool]:
-        """(a distância entre os enrijecedores que fecham o painel, ou infinito; se há chapa de reforço na alma ou enrijecedor diagonal)."""
-        em_cima: dict[float, set] = {ss[0]: set(), ss[-1]: set()}
-        reforco, a = False, ss[-1] - ss[0]
-        for i in self.soldadas[pilar.id]:
+        def pior(reforcos=()):
+            feitas = [fl.cisalhamento_do_painel(secao, aco, float(q), float(n), a, reforcos) for q, n in zip(solicitante, normal)]
+            k = max(range(len(feitas)), key=lambda k: feitas[k].aproveitamento)
+            return feitas[k], nomes[k]
+        c, caso = pior()
+        reforcos = () if c.ok else self._reforcos(pilar, secao, ss, dela)
+        if any(x.vrd for x in reforcos):
+            c, caso = pior(reforcos)
+        return Painel(*quem, sm.ATENDE if c.ok else sm.NAO_ATENDE, "", (c,), caso, reforcos)
+
+    def _soldadas(self, pilar):
+        """As chapas soldadas no pilar, com o meio e a normal delas nos eixos dele (ao longo, nas mesas, na alma)."""
+        for i in sorted(self.soldadas[pilar.id]):
             for c in self.v.prismas.get(i, ()):
-                if c.nome:
-                    continue
-                s, y, _z = sm.meio_da_chapa(pilar, c)
-                n = np.abs(c.R[:, 0] @ pilar.R)      # a normal da chapa nos eixos do pilar: ao longo, nas mesas, na alma
-                altura = float(np.ptp(pilar.local(c.faces[0])[:, 2]))
-                if n[0] > 0.95:
-                    for alvo, lados in em_cima.items():
-                        if abs(s - alvo) <= sm.JUNTO_DA_MESA and altura >= 0.95 * (secao.h - 2 * secao.tf) and \
-                                fl.enrijecedor_do_painel(sm.largura_da_chapa(pilar, c), c.s1 - c.s0, secao, aco, a):
-                            lados.add(bool(y > 0))
-                elif ss[0] < s < ss[-1] and altura >= 0.5 * secao.h and abs(y) < secao.b / 2 and (n[1] > 0.95 or n[1] < 0.05 and n[0] > 0.20):
-                    reforco = True
-        fechado = all(len(lados) == 2 for lados in em_cima.values())
-        return (a if fechado else fl.SEM_ENRIJECEDOR), reforco
+                if not c.nome:
+                    yield c, sm.meio_da_chapa(pilar, c), np.abs(c.R[:, 0] @ pilar.R)
+
+    def _enrijecedores(self, pilar, secao, ss: list[float], aco) -> float:
+        """m, a distância entre os enrijecedores que fecham o painel, ou infinito."""
+        em_cima: dict[float, set] = {ss[0]: set(), ss[-1]: set()}
+        a = ss[-1] - ss[0]
+        for c, (s, y, _z), n in self._soldadas(pilar):
+            altura = float(np.ptp(pilar.local(c.faces[0])[:, 2]))
+            if n[0] > 0.95:
+                for alvo, lados in em_cima.items():
+                    if abs(s - alvo) <= sm.JUNTO_DA_MESA and altura >= 0.95 * (secao.h - 2 * secao.tf) and \
+                            fl.enrijecedor_do_painel(sm.largura_da_chapa(pilar, c), c.s1 - c.s0, secao, aco, a):
+                        lados.add(bool(y > 0))
+        return a if all(len(lados) == 2 for lados in em_cima.values()) else fl.SEM_ENRIJECEDOR
+
+    # -- o reforço do painel (D-3419)
+    def _reforcos(self, pilar, secao, ss: list[float], dela) -> tuple[fl.Reforco, ...]:
+        """Um por tipo de reforço que o painel tem. Os dois lados da alma levam o mesmo: conta duas vezes o mais fraco."""
+        achados: dict[str, dict[bool, list[fl.Reforco]]] = {CHAPA: {True: [], False: []}, DIAGONAL: {True: [], False: []}}
+        for c, (_s, y, _z), n in self._soldadas(pilar):
+            p = pilar.local(np.concatenate(c.faces[:2]))
+            if p[:, 0].max() <= ss[0] or p[:, 0].min() >= ss[-1] or np.ptp(p[:, 2]) < 0.5 * secao.h or abs(y) >= secao.b / 2:
+                continue
+            nome = CHAPA if n[1] > 0.95 else DIAGONAL if n[1] < 0.05 and 0.20 < n[0] <= 0.95 else ""
+            if nome:
+                try:
+                    vrd, passos = (self._chapa if nome == CHAPA else self._diagonal)(pilar, c, p, secao, ss, dela)
+                    achados[nome][bool(y > 0)].append(fl.Reforco(nome, vrd, passos=passos))
+                except cd.SemConta as motivo:
+                    achados[nome][bool(y > 0)].append(fl.Reforco(nome, motivo=str(motivo)))
+        saida = []
+        for nome, lados in achados.items():
+            todos = [*lados[True], *lados[False]]
+            if not todos:
+                continue
+            fraco = min(lados.values(), key=lambda x: sum(r.vrd for r in x))
+            if vrd := 2 * sum(r.vrd for r in fraco):
+                saida.append(fl.Reforco(nome, vrd, passos=tuple(p for r in fraco for p in r.passos)))
+            else:
+                saida.append(fl.Reforco(nome, motivo=next((r.motivo for r in todos if r.motivo), UM_LADO)))
+        return tuple(saida)
+
+    def _chapa(self, pilar, c, p, _secao, ss, _dela):
+        """5.7.7.2: a chapa paralela à alma."""
+        # no topo do pilar não há como passar 150 mm; o pilar emendado segue na outra barra
+        dele = [float(pilar.local(q.origem + s * q.R[:, 0])[0]) for i in self.mesmos[self.linha[pilar.id]] for q in self.v.prismas.get(i, ()) for s in (q.s0, q.s1)]
+        if p[:, 0].min() > max(ss[0] - ALEM, min(dele)) + FOLGA or p[:, 0].max() < min(ss[-1] + ALEM, max(dele)) - FOLGA:
+            raise cd.SemConta(CURTA)
+        fluxo = {1: 0.0, -1: 0.0}                    # kN/m em cada mesa
+        comprimento, meio = float(np.ptp(p[:, 0])), float(p[:, 2].min() + p[:, 2].max()) / 2
+        for grupos, perna, eletrodo in self.v.cordoes_no(pilar, c):
+            for lado in fluxo:
+                fluxo[lado] += min(self._na_mesa(pilar, g, lado, meio, perna, eletrodo) for g in grupos) / comprimento
+        if not min(fluxo.values()):
+            raise cd.SemConta(SOLTA)
+        return fl.chapa_de_reforco(float(np.ptp(p[:, 2])), c.s1 - c.s0, self.v.aco(c), min(fluxo.values()))
+
+    @staticmethod
+    def _na_mesa(pilar, g, lado: int, meio: float, perna, eletrodo) -> float:
+        """kN do cordão ao longo do pilar na mesa `lado`, só o de fora, porque entre a chapa e a alma não cabe o eletrodo; infinito na penetração total."""
+        dela = [c for c in g.cordoes if abs(c.normal @ pilar.R[:, 2]) > 0.9 and lado * (float(pilar.local((c.a + c.b) / 2)[2]) - meio) > 0 and
+                abs((c.b - c.a) @ pilar.R[:, 0]) > 0.9 * c.comprimento]
+        if not dela:
+            return 0.0
+        longe = [abs(float(pilar.local((c.a + c.b) / 2)[1])) for c in dela]
+        dela = [c for c, y in zip(dela, longe) if y > max(longe) - FOLGA]
+        return math.inf if perna is None else cd.resistencia_do_metal_da_solda(cd.Grupo(dela, g.da_chapa), perna, eletrodo)
+
+    def _diagonal(self, pilar, c, p, secao, ss, dela):
+        """5.7.7.3: a chapa de través, de uma mesa da viga à outra."""
+        if abs(p[:, 0].min() - ss[0]) > sm.JUNTO_DA_MESA or abs(p[:, 0].max() - ss[-1]) > sm.JUNTO_DA_MESA or np.ptp(p[:, 2]) < 0.95 * (secao.h - 2 * secao.tf):
+            raise cd.SemConta(INCOMPLETO)
+        b, t = sm.largura_da_chapa(pilar, c), c.s1 - c.s0
+        if not all(x.ok for x in fl.medidas_do_enrijecedor(b, t, secao, max(m.b for m in dela), max(m.tf for m in dela))):
+            raise cd.SemConta(SEM_MEDIDAS)
+        solda = sum(math.inf if perna is None else min(cd.resistencia_do_metal_da_solda(g, perna, eletrodo) for g in grupos)
+                    for grupos, perna, eletrodo in self.v.cordoes_no(pilar, c))
+        if not solda:
+            raise cd.SemConta(SEM_SOLDA)
+        normal = c.R[:, 0] @ pilar.R                  # a componente dela ao longo do pilar é o cosseno do ângulo da chapa com a altura dele
+        comprimento = float(np.ptp(p[:, [0, 2]] @ np.array([-normal[2], normal[0]])))
+        return fl.enrijecedor_diagonal(b, t, comprimento, abs(float(normal[0])), secao.tw, self.v.aco(c), solda)
 
 
 def verificar(v: sm.Verificador, checar=None) -> list[Painel]:

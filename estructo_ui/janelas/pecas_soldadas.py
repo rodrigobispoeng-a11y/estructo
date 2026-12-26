@@ -171,8 +171,10 @@ def _situacao(v: sm.SoldaVerificada) -> str:
 
 
 def _medida(valor: float, unidade: str) -> str:
-    """O cordão na unidade da tela; as pernas em mm."""
-    return formatar_grandeza(valor, "forca_por_comprimento", 1, True) if unidade == "kN/m" else f"{formatar_numero(valor, 0 if unidade == 'mm' else 2)} {unidade}"
+    """O cordão e a força na unidade da tela; as medidas em mm."""
+    if unidade in ("kN/m", "kN"):
+        return formatar_grandeza(valor, "forca_por_comprimento" if unidade == "kN/m" else "forca", 1, True)
+    return f"{formatar_numero(valor, 0 if unidade == 'mm' else 2)} {unidade}"
 
 
 class JanelaPecasEConjuntos(QDialog):

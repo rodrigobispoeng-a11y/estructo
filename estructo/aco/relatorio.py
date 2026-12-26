@@ -84,6 +84,17 @@ def _nivel(x) -> str:
     return f"{_n(x.nivel)} m"
 
 
+def _fora_da_conta(x) -> str:
+    """«A chapa de reforço não entra na conta: só há de um lado da alma.»"""
+    return " ".join(f"{'O' if q.nome.startswith('enrijecedor') else 'A'} {q.nome} não entra na conta: {q.motivo}." for q in x.reforcos if q.motivo)
+
+
+def _reforcos(x) -> str:
+    """A coluna «Reforço»: o que cada um leva do cortante, ou por que não conta."""
+    texto = "; ".join(f"{q.nome}, {_valor(q.vrd, 'kN')}" if not q.motivo else f"{q.nome} fora da conta: {q.motivo}" for q in x.reforcos)
+    return texto[:1].upper() + texto[1:] or "—"
+
+
 def avisos_da_alma(edificio, paineis) -> list:
     """Um item por pilar com nó que não atende (erro) ou ficou sem conta (aviso), pelo pior deles."""
     from estructo import avisos as av
@@ -99,8 +110,8 @@ def avisos_da_alma(edificio, paineis) -> list:
         onde = f"Alma de {pilar} no nó com {vigas}, nível {_nivel(x)}"
         mais = f"; e mais {len(lista) - 1} nó(s)" if len(lista) > 1 else ""
         if com_conta:
-            saida.append(av.Aviso(ALMA_NAO_ATENDE, av.ERRO, f"{onde}: cisalhamento {_com(x.aproveitamento)}{mais}. Reforce a alma, ponha enrijecedor diagonal ou "
-                                  "use viga ou pilar mais alto.", ident, av.PERFIS_DE_ACO))
+            saida.append(av.Aviso(ALMA_NAO_ATENDE, av.ERRO, f"{onde}: cisalhamento {_com(x.aproveitamento)}{mais}. "
+                                  + (_fora_da_conta(x) or "Reforce a alma, ponha enrijecedor diagonal ou use viga ou pilar mais alto."), ident, av.PERFIS_DE_ACO))
         else:
             saida.append(av.Aviso(ALMA_SEM_CONTA, av.AVISO, f"{onde}, sem verificação: {x.motivo}{mais}.", ident, av.PERFIS_DE_ACO))
     return saida
@@ -116,10 +127,10 @@ def _quadro_da_alma(edificio, paineis) -> str:
         pilar, vigas = ap.nomes(edificio, x)
         c = x.conferencias[0] if x.conferencias else None
         linhas.append([f'<a href="estructo:perfil/{x.pilar}">{escape(pilar)}</a>', escape(vigas), _n(x.nivel), *((rr._g(c.sd, "forca"), rr._g(c.rd, "forca")) if c else ("—", "—")),
-                       _aproveitamento(c) if c else escape(x.motivo[:1].upper() + x.motivo[1:]),
+                       escape(_reforcos(x)), _aproveitamento(c) if c else escape(x.motivo[:1].upper() + x.motivo[1:]),
                        f'<span style="color:{rr.COR[cores[x.situacao]]}; font-weight:600">{escape(x.situacao)}</span>'])
-    return "<h2>Alma dos pilares nos nós</h2>" + rr._tabela(["Pilar", "Vigas", "Nível (m)", f"Cortante no painel ({rr._u('forca')})", f"Resistência ({rr._u('forca')})", "Aproveitamento", "Situação"],
-                                                            linhas, ["left", "left", "center", "center", "center", "left", "left"])
+    return "<h2>Alma dos pilares nos nós</h2>" + rr._tabela(["Pilar", "Vigas", "Nível (m)", f"Cortante no painel ({rr._u('forca')})", f"Resistência ({rr._u('forca')})", "Reforço na conta",
+                                                             "Aproveitamento", "Situação"], linhas, ["left", "left", "center", "center", "center", "left", "left", "left"])
 
 
 def _quadro_das_soldas(edificio, soldas) -> str:

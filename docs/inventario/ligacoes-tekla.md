@@ -14,9 +14,10 @@ norma ou outro padrão de furos; por isso cada bloco abaixo entra como um ou doi
 | Já calculadas | 30 | Chapa de topo, chapa simples, cantoneiras, viga soldada, emendas de viga, placa de base, chapa de nó com cantoneira ou U, enrijecedores e recorte |
 | MET.14g Vigas dos dois lados do apoio | 10 | Pilar ou viga de apoio com uma viga de cada lado, na mesma conta |
 | MET.14h Mísula, joelho e cumeeira | 5 | Pórtico de galpão |
-| MET.14i Ligação rígida com chapas de mesa | 10 | Chapas nas mesas soldadas ou parafusadas, reforço da alma do pilar |
+| MET.14i Ligação rígida com chapas de mesa | 5 | Chapas nas mesas soldadas ou parafusadas, tampa do pilar, reforço da alma do pilar |
+| MET.14i2 Chapa de topo com chapas de mesa | 4 | Chapa de topo com chapas que compensam a mesa cortada, em viga com viga ou no pilar |
 | MET.14j Contraventamentos | 14 | Chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador |
-| MET.14k Apoio por assento | 20 | Viga sobre o pilar, cantoneira de assento, console |
+| MET.14k Apoio por assento | 21 | Viga sobre o pilar, cantoneira de assento, console |
 | MET.14l Emendas de pilar, cantoneira e viga caixão | 15 | Contínuas ou de topo |
 | MET.14m Variantes da chapa simples | 26 | Altura total, soldada na mesa, com enrijecedor, perfil T |
 | MET.14n Bases reforçadas | 8 | Com nervuras, de barra de seção variável, de apoio |
@@ -40,9 +41,15 @@ Mísula: Haunch (40), Cranked beam (41), Eaves haunch (102), Apex haunch (106) �
 
 O enrijecedor Morris do Haunch (40) e do Eaves haunch (102) entra pelos enrijecedores livres (MET.13d). O Fit haunch (51) passou para o MET.14i: pela página do Tekla, é uma chapa parafusada sobre a mesa da viga e o topo do pilar.
 
-## MET.14i Ligação rígida com chapas de mesa
+## MET.14i Ligação rígida com chapas de mesa (feito em 26/12/2026)
 
-Chapa de topo: Double plate (50), Partial stiff end plate (65), HQ End plate (97), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112) · Momento: Moment connection (130), Bolted moment connection (134), Moment connection (181) · Soldadas: Doubler plate (1022) · Chapa sobre a mesa: Fit haunch (51).
+Momento: Moment connection (130), Bolted moment connection (134), Moment connection (181) · Soldadas: Doubler plate (1022) · Chapa sobre a mesa: Fit haunch (51).
+
+O calço do 134 e a ligação na alma do pilar ficam de fora.
+
+## MET.14i2 Chapa de topo com chapas de mesa
+
+Chapa de topo: Double plate (50), Partial stiff end plate (65), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112).
 
 ## MET.14j Contraventamentos
 
@@ -50,7 +57,7 @@ Emendas: Turnbuckle connection (126) · Contraventamento: Simple bolt connection
 
 ## MET.14k Apoio por assento
 
-Chapa de topo: Seating cap plate (2), Bolted cap plate (27), Stiffened end plate (27), Stub connection (119) · Assento: Bearing plate (7), Stiffener seating (12), Stub (28), Seating (30), Seating with nail (36), Seating cap (37), Seating (39), U.S. Seat connection (72), U.S. Seat connection 2 (73), U.S. Seat connection 3 (74), U.S. Seat connection 4 (75), Angle profile box (170), Stub plate (1013), Angle profile box (1040), U.S. Seat detail (1048), U.S. Seat detail 2 (1049).
+Chapa de topo: Seating cap plate (2), Bolted cap plate (27), Stiffened end plate (27), Stub connection (119), HQ End plate (97) · Assento: Bearing plate (7), Stiffener seating (12), Stub (28), Seating (30), Seating with nail (36), Seating cap (37), Seating (39), U.S. Seat connection (72), U.S. Seat connection 2 (73), U.S. Seat connection 3 (74), U.S. Seat connection 4 (75), Angle profile box (170), Stub plate (1013), Angle profile box (1040), U.S. Seat detail (1048), U.S. Seat detail 2 (1049).
 
 ## MET.14l Emendas de pilar, cantoneira e viga caixão
 

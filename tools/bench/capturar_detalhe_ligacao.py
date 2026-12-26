@@ -2,7 +2,7 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f), «trelica_tc» e «trelica_tr» (MET.29l), «trelica_no_tq» e «trelica_no_tc» (MET.29m);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
 com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication
 from estructo.aco import ancoragem as anc
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
@@ -53,6 +54,10 @@ FORA_DO_PORTICO = {"topo": (lt.TOPO, lt.ALMA, None), "simples": (lt.CHAPA_SIMPLE
 VARIAVEIS |= dict.fromkeys(FORA_DO_PORTICO)
 
 
+MESAS = {"mesas_parafusadas": (ms.PARAFUSADAS, False, 0), "mesas_soldadas": (ms.SOLDADAS, False, 2), "mesas_diretas": (ms.DIRETAS, False, 1), "mesas_tampa": (ms.SOLDADAS, True, 1),
+         "mesas_tampa_parafusadas": (ms.PARAFUSADAS, True, 0)}       # MET.14i: como, com a tampa do pilar e quantos reforços da alma
+
+
 def variavel(qual: str) -> lt.Parametros:
     barra = lambda nome, perfil, ponta=1: lt.barra_do_perfil(nome, perfil, ACO, ponta, 6.0)  # noqa: E731
     pilar = "IV 300/800 × 200 × 8 × 12,5"
@@ -72,7 +77,7 @@ def variavel(qual: str) -> lt.Parametros:
 
 
 def parametros(tipo: str) -> lt.Parametros:
-    if tipo.endswith("_soldadas"):                          # MET.28e: cantoneiras soldadas nas duas abas
+    if tipo.endswith("_soldadas") and tipo not in MESAS:                      # MET.28e: cantoneiras soldadas nas duas abas
         p = parametros(tipo[:-9])
         for q in filter(None, (p, p.outra)):
             q.solda_na_viga = q.solda_no_apoio = True
@@ -90,6 +95,11 @@ def parametros(tipo: str) -> lt.Parametros:
         p.livres.append(ll.enrijecedor_de_partida(p, lt.montar(p), morris=True))
         p.livres.append(ll.Enrijecedor(p.viga.nome, 180.0, 180.0))
         p.cortes += [ll.Corte(f"{p.viga.nome} alma", 90.0, 0.0, ll.REDONDA, 100.0, 100.0), ll.Corte(p.livres[0].barra + " alma", -60.0, 0.0, ll.RETANGULAR, 80.0, 60.0)]
+        return p
+    if tipo in MESAS:
+        como, tampa, lados = MESAS[tipo]
+        p = ms.sugerir(VIGA, PILAR, como=como, tampa=tampa)
+        p.casos, p.reforco, p.reforco_lados = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 60.0, 0.0)}, 9.5 if lados else 0.0, max(lados, 1)
         return p
     if tipo in PORTICOS:
         t, opcoes = PORTICOS[tipo]
@@ -127,7 +137,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in lt.DE_PORTICO), *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA)), *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, "simples_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

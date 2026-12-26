@@ -20,6 +20,7 @@ from estructo.aco import chapa_de_no as cn
 from estructo.aco import concordancia as cc
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
@@ -807,6 +808,8 @@ class Cordao:
     bordas: int                                             # quantas bordas soldadas ela representa
     ponto: tuple[float, float, float]                       # meio de um dos cordões
     peca: str                                               # e a peça dele
+    em_volta: bool = False                                  # fecha o contorno da peça deitada na outra
+    pontos: tuple = ()                                      # onde a seta pode chegar; nada = `ponto`
     trechos: int = 1                                        # na aba deitada, quantas bordas dela o cordão percorre
     comprimento: float = 0.0                                # mm, para escrever; 0 = a borda toda
 
@@ -816,6 +819,11 @@ class Cordao:
         return " ".join(x for x in ("TIP." if self.bordas > 1 else "", f"{self.trechos} LADOS" if self.trechos > 1 else "") if x)
 
 
+def _de_aba(g: lm.Ligacao, s: lm.Solda) -> bool:
+    """Na borda da aba de uma cantoneira? As chapas deitadas de outras ligações têm o símbolo delas."""
+    return g.peca(s.de).barra.startswith("Cantoneira") and lm.de_borda(g, s)
+
+
 def cordoes(g: lm.Ligacao) -> list[Cordao]:
     grupos: dict[tuple, dict[tuple, list]] = {}
     tubos = {q.barra for q in g.tubos}
@@ -823,7 +831,7 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
         perna = round(s.perna, 1)
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
         # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda; as duas abas da cantoneira soldam-se em peças diferentes
-        onde = _familia(g.peca(s.na)) if lm.de_borda(g, s) else ""
+        onde = _familia(g.peca(s.na)) if _de_aba(g, s) else ""
         de = _familia(g.peca(s.de))
         if onde:                                            # a da esquerda e a da direita são iguais
             de = de.replace(" esq.", "").replace(" dir.", "")
@@ -831,8 +839,16 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
     r = []
     for (de, perna, onde), bordas in grupos.items():
         (peca, na), lista = next(iter(bordas.items()))
+        if not onde and lm.de_borda(g, next(s for s in g.soldas if (s.de, s.na) == (peca, na))):  # cada borda da chapa deitada tem o cordão dela, do lado de quem olha
+            n, retas = sum(map(len, bordas.values())), [s for s in g.soldas if (s.de, s.na) == (peca, na)]
+            pontas = [tuple(np.round(x, 5)) for s in retas for x in (s.a, s.b)]
+            volta = len(retas) > 2 and all(pontas.count(x) == 2 for x in pontas)
+            alto = max(retas, key=lambda s: (s.a + s.b)[2] - 1e-3 * (s.a + s.b)[1])
+            r.append(Cordao(de, _familia(g.peca(na)), perna, False, len(bordas) if volta else n, tuple((alto.a + alto.b) / 2), peca, volta,
+                            tuple(tuple(alto.a + k * (alto.b - alto.a)) for k in (0.5, 0.2, 0.8, 0.35, 0.65))))
+            continue
         dois = not onde and all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
-        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca, len(lista) if onde else 1))
+        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca, trechos=len(lista) if onde else 1))
     for q in g.tubos:                                       # um símbolo por tubo: em cima e embaixo dele, nos dois lados da chapa
         s = max((s for s in g.soldas if g.peca(s.de).barra == q.barra), key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * s.a[1]))
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
@@ -1016,6 +1032,8 @@ def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = Tru
     x = em[0] if para_direita else em[0] - comp
     f.linha(vd.N_TEXTOS, em, (em[0] + s * comp, em[1]))
     f.seta(em, alvo)
+    if c.em_volta:
+        f.circulo(vd.N_TEXTOS, em, 0.09)
     for lado in (-1, 1) if c.dois_lados else (-1,):
         f.poli(vd.N_TEXTOS, [(x + 0.55, em[1]), (x + 0.55, em[1] + lado * 0.24), (x + 0.79, em[1])], fechada=True)
         t = _num(c.perna)
@@ -1463,8 +1481,8 @@ class _Etiquetas:
                 return True
         return False
 
-    def _com_seta(self, c: _Chamada) -> None:
-        """No lugar livre com a seta mais curta e que menos cruza o desenho."""
+    def _lugar(self, c: _Chamada) -> tuple:
+        """O lugar livre com a seta mais curta e que menos cruza o desenho: (canto, para a direita, comprimento, alvo, quantos textos e setas ela risca). Fica reservado."""
         l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 + largura(c.solda.nota) - largura("TIP.") if c.solda.nota else 1.25, 0.3, 0.3)
         k, s, v, a, comp = (x.ravel() for x in np.meshgrid(np.arange(len(c.alvos)), (1, -1), (1, -1), _ANGULOS, _COMPRIMENTOS, indexing="ij"))
         alvo = np.array(c.alvos)[k]
@@ -1478,25 +1496,44 @@ class _Etiquetas:
         fica = np.flatnonzero(limpa if limpa.any() else ok if ok.any() else np.ones(len(ok), bool))
         cruza = np.bincount(self.arvore.query(setas[fica], predicate="crosses")[0], minlength=len(fica))
         custo = comp[fica] + 0.35 * cruza + 0.5 * np.abs(a[fica] - _ANGULOS[0])
+        if not limpa.any():                                 # nenhuma livre de todo: a que risca menos textos
+            for x in (*self.textos, *self.postas):
+                custo += 3.0 * shapely.intersects(setas[fica], x)
         if c.solda is None:                                 # cada seta num ponto só dela
             for x in self.pontas:
                 custo += 2.0 * (np.hypot(*(alvo[fica] - x).T) < 0.4)
         n = fica[int(np.argmin(custo))]
-        (x, y), direita = map(float, em[n]), s[n] > 0
-        if c.solda is not None:
-            _simbolo_de_solda(self.f, c.alvos[k[n]], (x, y), c.solda, direita)
-        else:
-            self.f.seta((x, y), c.alvos[k[n]])
-            self.f.linha(vd.N_TEXTOS, (x, y), (x + float(s[n]) * l, y))
-            self.f.texto(vd.N_TEXTOS, c.texto, (x + 0.02 if direita else x - l + 0.03, y + 0.06), pd.T)
+        riscados = 0 if limpa.any() else sum(bool(shapely.intersects(setas[n], x)) for x in (*self.textos, *self.postas, *self.setas))
         self.postas.append(caixas[n])
         self.setas.append(setas[n])
         self.pontas.append(c.alvos[k[n]])
+        return tuple(map(float, em[n])), bool(s[n] > 0), l, c.alvos[k[n]], riscados
+
+    def _desenhar(self, c: _Chamada, em: tuple[float, float], direita: bool, l: float, alvo) -> None:
+        if c.solda is not None:
+            _simbolo_de_solda(self.f, alvo, em, c.solda, direita)
+            return
+        x, y = em
+        self.f.seta(em, alvo)
+        self.f.linha(vd.N_TEXTOS, em, (x + (l if direita else -l), y))
+        self.f.texto(vd.N_TEXTOS, c.texto, (x + 0.02 if direita else x - l + 0.03, y + 0.06), pd.T)
 
     def por(self, chamadas: list[_Chamada]) -> None:
+        """Na ordem dada; quando uma seta acaba riscando outra etiqueta, na que risca menos entre ela, as soldas antes e de trás para a frente."""
         self.pontas += [c.alvos[0] for c in chamadas if c.solda is not None]
-        for c in [c for c in chamadas if not (c.ao_longo and self._na_barra(c))]:
-            self._com_seta(c)
+        lista = [c for c in chamadas if not (c.ao_longo and self._na_barra(c))]
+        antes, melhor = (list(self.postas), list(self.setas), list(self.pontas)), None
+        for ordem in (lista, sorted(lista, key=lambda c: c.solda is None), lista[::-1]):
+            self.postas, self.setas, self.pontas = map(list, antes)
+            lugares = [(c, *self._lugar(c)) for c in ordem]
+            riscados = sum(x[-1] for x in lugares)
+            if melhor is None or riscados < melhor[0]:
+                melhor = riscados, lugares, (self.postas, self.setas, self.pontas)
+            if not riscados:
+                break
+        _, lugares, (self.postas, self.setas, self.pontas) = melhor
+        for c, em, direita, l, alvo, _n in lugares:
+            self._desenhar(c, em, direita, l, alvo)
 
     def largura(self) -> tuple[float, float]:
         """De que x a que x vai o desenho todo até aqui."""
@@ -1540,7 +1577,8 @@ def _etiquetas_das_pecas(g: lm.Ligacao, q: _Quadro, lista: list[Posicao], perfis
             maos_dela = maos and p.n == 1 and bool(existem)  # a que serve dos dois lados do apoio não tem frente nem trás
             onde = "" if not maos_dela else " (atrás)" if g.peca(existem[0]).poligonos[0][:, 1].mean() > 0 else " (na frente)"
             r.append(_Chamada(alvos, f"{p.marca} - {p.na_etiqueta}{onde}"))
-    r += [_Chamada([q.de(c.ponto)], solda=c) for c in cordoes(g)]
+    soldas = [_Chamada([q.de(x) for x in c.pontos or (c.ponto,)], solda=c) for c in cordoes(g)]
+    r = [c for c in soldas if c.solda.pontos] + r + [c for c in soldas if not c.solda.pontos]
     soltas = {e.barra for e in g.extremos if not e.preso} if _tem_chapa_de_no(g) else set()          # na treliça, a furação e as notas chamam cada barra pelo nome
     for barra, nome in perfis.items():
         if retas := _contorno(q, [p.nome for p in g.pecas if p.barra == barra]):
@@ -1700,7 +1738,7 @@ def _cotar_a_folga(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> Non
     antes = [(x, p) for x, p in antes if x <= x0 + 1e-6 and p.grupo == lm.PERFIL]
     if _viga_em_viga(g):                                    # por cima da mais alta de todas
         z1 = max(z1, *(float(c[2]) + p.t / 2 for _, p in antes for pol in p.poligonos for c in pol))
-    soldada = any(x.de in {p.nome for p in dela} for x in g.soldas)
+    soldada = any(x.de in {p.nome for p in dela} and not lm.de_borda(g, x) for x in g.soldas)
     if antes and not soldada and 1e-3 < x0 - max(x for x, _ in antes) < 0.05:
         a, b = sorted((q.em((s * max(x for x, _ in antes), z1)), q.em((s * x0, z1))))
         f.cota(a, b, (0, 1), _mm(x0 - max(x for x, _ in antes)), nivel=ec.NIVEL_COTAS, afastamento=0.4 if s > 0 else 0.75)
@@ -1760,7 +1798,7 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro, outro: bool = False)
         de_apoio = {e.barra for e in g.extremos if e.preso}
         apoio = [c[2] + s * p.t / 2 for p in g.pecas if p.barra in de_apoio and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
         viga = [*dela, min(apoio), max(apoio)]
-    chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and (lt.OUTRO in p.nome) is outro for pol in p.poligonos for c in pol[:, 2]]
+    chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and not p.nome.startswith((ms.REFORCO, ms.NERVURA)) and (lt.OUTRO in p.nome) is outro for pol in p.poligonos for c in pol[:, 2]]
     esq = q.limites()[0]
     ys = [*viga, *((min(chapas), max(chapas)) if chapas else ())]
     f.cadeia([q.em((0, y))[1] for y in ys], esq, (-1, 0), 0.45, k)
@@ -1829,7 +1867,7 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.soldas:
         eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
-        if any(lm.de_borda(g, s) and " na viga, " not in s.nome for s in g.soldas):
+        if any(_de_aba(g, s) and " na viga, " not in s.nome for s in g.soldas):
             n.append("Aba da cantoneira no apoio: solda só na ponta, sem contornar em cima nem embaixo.")
         if abertas := [s for s in g.soldas if s.nome in set(po.soldas_fora_do_filete(g))]:
             marcas = {k: q.marca for q in posicoes(g) for k in q.pecas if k.startswith(ll.NOME)}

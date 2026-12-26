@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d).
+enrijecedores e cortes livres (MET.13d) e as chapas de mesa (MET.14i).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres|mesas|gif_mesas. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -18,9 +18,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_mesas as cm  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import cargas_ligacao as cg  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
@@ -240,6 +242,55 @@ def main(saida: Path, qual: str) -> None:
         foto("met-14h-deitada-modelagem")
         escolher(c.tipo, lt.CUMEEIRA)
         medir("cumeeira", cj.PORTICO)
+        os._exit(0)
+    if qual == "mesas":                                     # MET.14i
+        m = c.chapas_de_mesa
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPAS_DE_MESA))
+        for nome, como, tampa, reforco, item in (("parafusadas", ms.PARAFUSADAS, False, 0.0, cm.MESAS), ("soldadas", ms.SOLDADAS, False, 9.5, cm.REFORCO), ("tampa", ms.SOLDADAS, True, 0.0, cm.TAMPA)):
+            c.modos.setCurrentIndex(0)
+            m.como.setCurrentIndex(m.como.findData(como))
+            m.com_tampa.setChecked(tampa)
+            m.reforco.setValue(reforco)
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            foto(f"met-14i-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            foto(f"met-14i-{nome}-verificacao")
+        c.exportador.exportar_pdf(str(saida / "met-14i-memorial.pdf"))
+        os._exit(0)
+    if qual == "gif_mesas":                                 # MET.14i: da escolha do modelo ao resultado, na janela inteira
+        from tools.bench.gif_da_janela import Gif
+        m, gif = c.chapas_de_mesa, Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str, voltas: int = 10, sentido: int = 1) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(2 * voltas):                     # vai e volta, para a vista não se perder
+                c.vista.girar((3 if k < voltas else -3) * sentido)
+                gif.quadro(legenda, 0.07)
+
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPAS_DE_MESA))
+        passo("Chapas parafusadas nas mesas da viga", cm.MESAS)
+        m.como.setCurrentIndex(m.como.findData(ms.SOLDADAS))
+        passo("Chapas soldadas nas mesas da viga", cm.MESAS)
+        m.reforco.setValue(9.5)
+        m.lados.setCurrentIndex(m.lados.findData(2))
+        passo("Reforço da alma do pilar", cm.REFORCO, sentido=-1)
+        m.reforco.setValue(0)
+        m.com_tampa.setChecked(True)
+        passo("Tampa do pilar, com a chapa de cima por cima dela", cm.TAMPA)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c._preparar_animacao()
+        for k in range(21):                                 # a carga sobe de zero à do caso
+            c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
+        gif.salvar(saida / "met-14i-chapas-de-mesa.gif")
         os._exit(0)
     if qual == "livres":                                    # MET.13d
         c.enrijecedores.setValue(0)

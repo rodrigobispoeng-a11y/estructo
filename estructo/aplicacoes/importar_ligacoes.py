@@ -50,6 +50,8 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
     if p.livres or p.cortes:
         raise NaoVaiAo3D("a ligação tem enrijecedores ou cortes livres, e a macro do 3D ainda não os repete")
+    if p.reforco > 0:
+        raise NaoVaiAo3D("a ligação tem chapa de reforço na alma do pilar, e a macro do 3D ainda não a repete")
     if p.outra is not None and parametros(replace(p, outra=None)) != parametros(_da_outra(p)):
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:

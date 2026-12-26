@@ -12,12 +12,13 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
+from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "livres", "cortes")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "livres", "cortes")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
@@ -44,7 +45,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, pilar=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -56,6 +57,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
+    if p.mesas is not None:
+        d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
     if p.outra is not None:
         d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
@@ -87,6 +90,9 @@ def ler(d: dict) -> lt.Parametros:
         if q := d.get("portico"):
             campos = {f.name for f in fields(Portico)}
             v["portico"] = Portico(**{**{k: x for k, x in q.items() if k in campos}, "misula_perfil": secao(q["misula_perfil"]) if q.get("misula_perfil") else None})
+        if m := d.get("mesas"):
+            campos = {f.name for f in fields(Mesas)}
+            v["mesas"] = Mesas(**{**{k: x for k, x in m.items() if k in campos}, "furos_tampa": dos(m.get("furos_tampa"))})
         for nome, tipo in (("livres", ll.Enrijecedor), ("cortes", ll.Corte)):
             campos = {f.name for f in fields(tipo)}
             v[nome] = [tipo(**{k: q for k, q in x.items() if k in campos}) for x in d.get(nome, ())]

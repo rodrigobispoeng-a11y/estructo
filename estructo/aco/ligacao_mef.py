@@ -258,6 +258,12 @@ class Canto:
     sai: np.ndarray
     ao_lado: np.ndarray
     diedro: float
+    sobreposta: bool = False                                # as duas peças são paralelas: o cordão fica entre a face da `na` e a espessura da `de`, por onde `sai` sobe
+
+
+def sobrepostas(a: Peca, b: Peca) -> bool:
+    """Uma deitada sobre a outra: a solda entre elas corre pela borda de uma e pela face da outra."""
+    return abs(float(a.normal @ b.normal)) > 0.999
 
 
 def canto(g: Ligacao, s: Solda) -> Canto:
@@ -267,6 +273,9 @@ def canto(g: Ligacao, s: Solda) -> Canto:
     dentro = np.mean([v.mean(axis=0) for v in de.poligonos], axis=0) - (a + b) / 2
     sai = np.cross(de.normal, t)
     sai = sai / np.linalg.norm(sai) * (1.0 if sai @ dentro > 0 else -1.0)
+    if sobrepostas(de, na):
+        fora = na.normal * (1.0 if na.normal @ (a - na.poligonos[0][0]) > 0 else -1.0)
+        return Canto(fora, fora, -sai, 90.0, True)
     fora = na.normal * (1.0 if na.normal @ sai > 0 else -1.0)
     ao_lado = s.lado - (s.lado @ fora) * fora - (s.lado @ t) * t
     ao_lado = ao_lado / np.linalg.norm(ao_lado)
@@ -289,6 +298,8 @@ def biseis(g: Ligacao) -> dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarra
     feitas = set()
     for s in g.soldas:
         c, de = canto(g, s), g.peca(s.de)
+        if c.sobreposta:
+            continue
         a, t = np.asarray(s.a, float), np.asarray(s.b, float) - np.asarray(s.a, float)
         anda = -de.t / 2 * float(de.normal @ c.fora) / float(c.sai @ c.fora)
         if (s.de, s.na) in feitas or abs(anda) < 1e-6:
@@ -607,7 +618,8 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
     de, na, a = g.peca(s0.de), g.peca(s0.na), np.asarray(s0.a, float)
     t1 = np.asarray(s0.b, float) - a
     t1 = t1 / np.linalg.norm(t1)
-    seno = math.sin(math.radians(canto(g, s0).diedro))      # na face, a peça inclinada ocupa mais que a espessura
+    no_canto = canto(g, s0)
+    seno = math.sin(math.radians(no_canto.diedro))          # na face, a peça inclinada ocupa mais que a espessura
     trechos = [sorted(float(t1 @ (np.asarray(x, float) - a)) for x in (s.a, s.b)) for s in lista]
     fora = np.asarray(s0.lado, float)
     fora = fora / np.linalg.norm(fora)
@@ -622,6 +634,16 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
         dl, braco = (c1 - c0) / k, de.t / 2 / seno + max(s.garganta for s in aqui) / 2000
         for j in range(k):
             x = a + t1 * (c0 + dl * (j + 0.5))
+            if no_canto.sobreposta:                         # uma mola na raiz do cordão, entre as duas faces encostadas
+                n = no_canto.fora
+                pa, pb = lg.ponto(chapas[s0.na], x, n * na.t / 2), lg.ponto(chapas[s0.de], x, -n * de.t / 2)
+                if pa is None or pb is None:
+                    raise LigacaoInvalida(f"a solda «{s0.nome}» sai da peça «{s0.na if pa is None else s0.de}»")
+                r = RIGIDEZ_SOLDA * g.e * 1000 * dl
+                molas = [L.novo(pa, pb, _base(n, t1), lg.Lei(r, r, r))]
+                for s in aqui:
+                    saida[s.nome].append((molas, dl, s.garganta / garganta))
+                continue
             n = x - na.projetar(x)
             n = n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-6 else na.normal
             pontos = []
@@ -939,6 +961,8 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
         r += [Verificacao("Parafusos", b.nome, "", x) for x in confs]
     for s in g.soldas:
         r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.perna, 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
+        if sobrepostas(g.peca(s.de), g.peca(s.na)):
+            r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna_na_borda(s.perna, 1000 * g.peca(s.de).t)))
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

@@ -149,7 +149,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         perna, c = s.perna / 1000, lm.canto(g, s)
         # do meio da borda, no plano da peça, até a face da outra; e pela face até onde a da peça a encontra: a raiz do cordão
         base = c.sai * (na.t / 2 - float(c.fora @ (a - na.poligonos[0][0]))) / float(c.sai @ c.fora)
-        o = base + c.ao_lado * de.t / 2 / np.sin(np.radians(c.diedro))
+        o = base if c.sobreposta else base + c.ao_lado * de.t / 2 / np.sin(np.radians(c.diedro))
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + c.ao_lado * perna, o + c.sai * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida

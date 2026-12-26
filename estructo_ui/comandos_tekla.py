@@ -168,6 +168,7 @@ def atualizar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
 def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     """O edifício de trabalho no modelo aberto no Tekla: cria as peças ou atualiza as que o Estructo já tinha criado."""
     from estructo.tekla import armaduras as arm
+    from estructo.tekla import enviar_componentes
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
     from estructo.tekla.vinculo import depois_do_envio, nova_marca, pecas_do_modelo
@@ -188,7 +189,8 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
         if ia is not None:
             ia.conferir_gravacao(lido.get("tekla") or {})
         sem_catalogo = edificio_para_tekla(e)
-        dados = casar(dados, sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
+        comp = enviar_componentes.preparar(e, dados, sem_catalogo, lido, catalogo, criterios_do_edificio(j.projeto, e), pedido[2])
+        dados = comp.anotar(casar(comp.dados, comp.sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido)))
         if pedido[3]:
             aviso(0, 0, "Preparando as armaduras…")
             barras, avisos = arm.armaduras_do_edificio(e)
@@ -199,7 +201,10 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
         aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
         esperado = {"esperado": ia.esperado} if ia is not None else {}
         feito = ponte.gravar({**dados, "apagar_sobras": pedido[1], "envio": envio, **esperado})
-        return dados, feito, depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
+        registro = depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
+        if comp.mudancas:
+            aviso(0, 0, f"Mudando {len(comp.mudancas)} componente(s) do Tekla e conferindo…")
+        return dados, feito, comp.concluir(ponte, registro, feito)
     try:
         dados, feito, registro = executar(criar, "Preparando as peças…", j, "Enviar ao Tekla", com_aviso=True)
     except (OSError, ValueError, RuntimeError) as erro:
@@ -229,6 +234,8 @@ def resumo_envio(dados: dict, feito: dict) -> list[tuple[str, str]]:
     if any(ligacoes.get(k) for k in ("parafusos", "soldas", "iguais")):
         iguais = f"; {ligacoes['iguais']} grupo(s) e solda(s) já estavam iguais" if ligacoes.get("iguais") else ""
         linhas.append(("Ligações", f"{ligacoes['parafusos']} parafusos e {ligacoes['soldas']} soldas{iguais}"))
+    if feito.get("componentes"):
+        linhas.append(("Componentes do Tekla", f"{feito['componentes']} mudado(s) como a ligação daqui"))
     if feito.get("apagadas"):
         linhas.append(("Peças apagadas", str(feito["apagadas"])))
     sobras = len(feito.get("fora_do_estructo", ())) - int(feito.get("apagadas") or 0)

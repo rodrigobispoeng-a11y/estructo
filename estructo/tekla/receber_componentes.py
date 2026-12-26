@@ -58,6 +58,19 @@ class Feito:
         return f"{self.nome} ({self.numero})" if self.numero > 0 and self.nome else self.nome or f"componente {self.numero}"
 
 
+@dataclass
+class Lido:
+    """Um componente depois da leitura: a ligação que ele virou, ou por que ficou solto."""
+    feito: Feito
+    ligacao: lm.LigacaoMetalica | None = None
+    motivo: str = ""
+
+
+def registro(ligacao: str, x: lm.LigacaoMetalica) -> dict:
+    """O que o edifício guarda de um componente: a ligação que ele é aqui e os parâmetros lidos, para saber depois o que mudou lá."""
+    return {"ligacao": ligacao, "parametros": lm.conferir(x.tipo, x.parametros)}
+
+
 def do_modelo(r) -> dict[str, Feito]:
     """GUID do componente → o que ele fez."""
     feitos: dict[str, Feito] = {}
@@ -83,14 +96,16 @@ def do_modelo(r) -> dict[str, Feito]:
     return feitos
 
 
-def montar(r, chapas=(), ligacoes=()) -> None:
-    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação, e `ligacoes` dele. O componente que já está lá solto continua solto, para nada entrar em dobro."""
-    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, chapas, ligacoes)}
+def montar(r, chapas=(), ligacoes=(), conhecidos=()) -> None:
+    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação, e `ligacoes` dele. O componente que já está lá solto continua solto, para nada entrar em dobro.
+    `conhecidos`: os GUIDs dos componentes que são, ou já foram, ligações dele."""
+    feitos = {g: f for g, f in do_modelo(r).items() if g in conhecidos or not _ja_solto(r, f, chapas, ligacoes)}
     if not feitos:
         return
     prontas, soltas, motivos = Counter(), Counter(), Counter()
     with gl.muitas(r.e, len(feitos)):
-        for f in feitos.values():
+        for g, f in feitos.items():
+            r.componentes[g] = lido = Lido(f)
             certo = equivalente(f.numero, f.nome)
             tipo = certo or pelo_numero(f.numero)
             try:
@@ -102,11 +117,14 @@ def montar(r, chapas=(), ligacoes=()) -> None:
                 try:
                     sobra = _ligar(r, tipo, f)
                 except _NAO as motivo:
+                    lido.motivo = str(motivo)
                     _solta(soltas, motivos, f, certo, motivo)
                     continue
             except _NAO as motivo:
+                lido.motivo = str(motivo)
                 _solta(soltas, motivos, f, certo, motivo)
                 continue
+            lido.ligacao = r.e.ligacoes_metalicas[-1]
             prontas[f"{f.rotulo} → {tipo}" + (f", com {sobra} chapa(s) solta(s)" if sobra else "") + "".join(f"; {n}" for n in f.notas)] += 1
     if prontas:
         r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como ligações do Estructo com os parâmetros: " + _lista(prontas) + ".")
@@ -409,7 +427,24 @@ def _topo(r, obra, f: Feito) -> dict:
     c = _uma([c for c in f.chapas if eixos.normal(c) == 0], "não tem uma chapa de topo só")
     cantos = eixos.chapa(c)
     return {"espessura": c.espessura, "aco": c.aco, **_placa_de_topo(e.q, e.cos, cantos, c.espessura * e.tan, eixos.furos(f.parafusos)),
-            **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[0]], [c.id], True), **_no_pilar(obra, f, [c])}
+            **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[0]], [c.id], True), **_no_pilar(obra, f, [c]), **_recortes_medidos(r, e, eixos, obra.x.pecas[0])}
+
+
+def _recortes_medidos(r, e, eixos, viga: str) -> dict:
+    """O recorte das mesas da viga na viga de apoio, medido nos cortes que são chapas no plano da alma. O que não se mede fica com o automático."""
+    if e.em_pe or abs(e.tan) > 1e-4:
+        return {}
+    meia, v, ate = pf.perfil(e.q.nome).h / 2, {}, []
+    for d in (c for p in r.origem.get(viga, ()) for c in p.dados.get("cortes", ()) if c.get("classe") == "ContourPlate"):
+        cantos = np.array([eixos.p(np.array(q["p"], float) / 1000.0) for q in d.get("contorno") or ()]).reshape(-1, 3)
+        if len(cantos) < 4 or np.ptp(cantos[:, 1]) > 1.0 or cantos[:, 0].min() > 1000.0 * PERTO_DO_RECORTE:
+            continue
+        z0, z1 = cantos[:, 2].min(), cantos[:, 2].max()
+        for chave, passa, tira in (("recorte_cima", z1 > meia - 0.5 and z0 > 0, meia - z0), ("recorte_baixo", z0 < 0.5 - meia and z1 < 0, z1 + meia)):
+            if passa and tira > 0.5:
+                v[chave] = _r(max(tira, v.get(chave, 0.0)))
+                ate.append(cantos[:, 0].max())
+    return {**v, "recorte_comprimento": _r(max(ate))} if v else {}
 
 
 def _soldada(r, obra, f: Feito) -> dict:
@@ -443,6 +478,8 @@ def _simples(r, obra, f: Feito) -> dict:
     fora = 0.0 if entre_mesas else fora
     if folga is None:
         f.notas.append("a folga da viga não se mediu e ficou 10 mm")
+        if xs[0] < fora + 10.0:                                # o parafuso está entre as mesas do pilar, e a viga também
+            entre_mesas, fora = True, 0.0
     folga = _r(folga - fora) if folga is not None else 10.0
     v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "entre_mesas": entre_mesas,
          "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce)), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),

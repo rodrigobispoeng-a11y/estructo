@@ -5,6 +5,7 @@
 //   PonteTekla catalogo SAIDA.json         perfis do catálogo do Tekla, com as medidas
 //   PonteTekla ler SAIDA.json              peças do modelo aberto
 //   PonteTekla gravar ENTRADA.json SAIDA.json   cria ou atualiza as peças do arquivo; só apaga, a pedido, as que o Estructo criou
+//   PonteTekla componentes ENTRADA.json SAIDA.json   muda atributos de componentes do modelo e diz os que eles tinham
 //
 // Compilada no computador do usuário pelo csc do .NET Framework (C# 5), contra as bibliotecas do Tekla instalado
 // (`estructo.tekla.ponte_windows`). Medidas em mm e graus, como no Tekla.
@@ -76,6 +77,7 @@ static class Executor
         else if (comando == "catalogo") Salvar(a[1], Catalogo());
         else if (comando == "ler") Salvar(a[1], Ler());
         else if (comando == "gravar") Salvar(a[2], Gravar((Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
+        else if (comando == "componentes") Salvar(a[2], Componentes((Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
         else throw new ErroDaPonte("Comando desconhecido: " + comando);
     }
 
@@ -309,7 +311,7 @@ static class Executor
         return d;
     }
 
-    // `T`: BoltGroup ou BaseWeld
+    // `T`: BoltGroup, BaseWeld ou BaseComponent
     static List<T> Todos<T>(Model m) where T : ModelObject
     {
         var lista = new List<T>();
@@ -372,6 +374,7 @@ static class Executor
                     { "x", g.CoordinateX }, { "y", g.CoordinateY }, { "z", g.CoordinateZ }, { "rotulo_x", g.LabelX }, { "rotulo_y", g.LabelY }, { "rotulo_z", g.LabelZ } });
             }
             r["malhas"] = malhas;
+            r["componentes"] = Todos<BaseComponent>(m).Select(c => (object)Guid(c)).ToList();
             foreach (Type t in new[] { typeof(Reinforcement), typeof(BoltGroup), typeof(BaseWeld) })
                 outros[t.Name] = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { t }).GetSize();
             r["outros"] = outros;
@@ -621,6 +624,56 @@ static class Executor
                 { "avisos", avisos }, { "tekla", Info() } };
         }
         finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    // --- componentes do Tekla (TK.5d): muda atributos, e o próprio componente refaz as peças dele ---------------------------------------
+    static object Componentes(Dictionary<string, object> entrada)
+    {
+        Model m = Aberto();
+        var respostas = new List<object>();
+        foreach (Dictionary<string, object> d in L(entrada, "componentes"))
+        {
+            var r = new Dictionary<string, object> { { "guid", S(d, "guid") } };
+            respostas.Add(r);
+            try
+            {
+                BaseComponent c = m.SelectModelObject(new Identifier(new System.Guid(S(d, "guid")))) as BaseComponent;
+                if (c == null) { r["erro"] = "o componente não está mais no modelo"; continue; }
+                var antes = new List<object>();
+                r["antes"] = antes;                                        // com o que já trocou, se um atributo falhar
+                foreach (Dictionary<string, object> q in L(d, "atributos")) antes.Add(Trocar(c, q));
+                r["mudou"] = c.Modify();
+            }
+            catch (Exception erro) { r["erro"] = erro.Message; }
+        }
+        m.CommitChanges();
+        return new Dictionary<string, object> { { "componentes", respostas } };
+    }
+
+    // põe o valor novo e devolve o que havia; o atributo em branco tem o menor inteiro, que é como o Tekla guarda «padrão»
+    static object Trocar(BaseComponent c, Dictionary<string, object> d)
+    {
+        string nome = S(d, "nome"), tipo = S(d, "tipo");
+        object antes;
+        if (tipo == "s")
+        {
+            string v = "";
+            antes = c.GetAttribute(nome, ref v) ? v : "";
+            c.SetAttribute(nome, S(d, "valor"));
+        }
+        else if (tipo == "i")
+        {
+            int v = 0;
+            antes = c.GetAttribute(nome, ref v) ? v : int.MinValue;
+            c.SetAttribute(nome, Convert.ToInt32(d["valor"], CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            double v = 0.0;
+            antes = c.GetAttribute(nome, ref v) ? v : (double)int.MinValue;
+            c.SetAttribute(nome, N(d["valor"]));
+        }
+        return new Dictionary<string, object> { { "nome", nome }, { "tipo", tipo }, { "valor", antes } };
     }
 
     // --- ligações: os parafusos e as soldas entre as peças já gravadas ----------------------------------------------------------

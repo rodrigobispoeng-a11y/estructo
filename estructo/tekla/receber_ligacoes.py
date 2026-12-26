@@ -21,7 +21,7 @@ from estructo.tekla.vinculo import chave_da_peca
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
 
 
-def montar(r, chapas=(), ligacoes=()) -> None:
+def montar(r, chapas=(), ligacoes=(), conhecidos=()) -> None:
     donos = {p.dados["guid"]: i for i, pecas in r.origem.items() for p in pecas if p.dados.get("guid")}
     r.de_quem = donos
     for p in r.chapas:
@@ -39,7 +39,7 @@ def montar(r, chapas=(), ligacoes=()) -> None:
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
         _numerar(getattr(r.e, campo), prefixo)
-    receber_componentes.montar(r, chapas, ligacoes)
+    receber_componentes.montar(r, chapas, ligacoes, conhecidos)
 
 
 def _numerar(lista, prefixo: str) -> None:

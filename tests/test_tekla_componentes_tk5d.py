@@ -1,0 +1,487 @@
+"""TK.5d: a ligação daqui que é um componente do Tekla, mudada aqui, muda o componente no envio; o componente apagado lá pode sair daqui.
+
+Oráculos: o Tekla de mentira refaz o componente pelos atributos com a regra dele, escrita aqui à parte (o grupo de parafusos fica a `lba` do topo da viga,
+e a chapa sai dele com as bordas `rb` e `rw`), e as medidas somadas à mão no teste dos atributos."""
+import copy
+
+import pytest
+from test_macros_de_ligacao_met28 import fazer, galpao
+from test_tekla_componentes_tk5b import do_tekla
+from test_tekla_componentes_tk5c import atualizar, com, em_dia, importado, novas_pecas, quantas
+
+from estructo.modelo import comandos as cmd
+from estructo.modelo import ligacoes_modelo as lgm
+from estructo.tekla import enviar_componentes as ec
+from estructo.tekla.atualizar import planejar
+from estructo.tekla.casar import casar
+from estructo.tekla.enviar import edificio_para_tekla
+from estructo.tekla.vinculo import depois_do_envio, pecas_do_modelo
+from estructo_ui.comandos_tekla import resumo_envio
+
+EM_BRANCO = -2147483648
+ACOS = {"A36": "ASTM A36", "A572-GR.50": "ASTM A572 Gr. 50"}
+
+
+@pytest.fixture
+def g():
+    return galpao()
+
+
+def vaos(texto):
+    return [float(t) for t in str(texto).split()]
+
+
+def refazer(tipo, v, a, h_viga):
+    """Os parâmetros da ligação que têm a forma do componente com estes atributos."""
+    n = dict(v)
+    if "tpl1" in a:
+        n["t_alma" if tipo == lgm.TALAS else "espessura"] = a["tpl1"]
+    if n_soldas := {lgm.TOPO: 3, lgm.BASE: 1, lgm.ENRIJECEDORES: 3}.get(tipo):         # a perna lida é a menor das soldas do componente
+        n["perna"] = min(a.get(f"w{k}_size{lado}", v["perna"]) for k in range(1, n_soldas + 1) for lado in ("", "2"))
+    if tipo == lgm.SIMPLES:
+        n["perna"] = min(a.get(f"w5_size{lado}", v["perna"]) for lado in ("", "2"))
+    if "mat" in a:
+        n["aco"] = ACOS[a["mat"]]
+    if "diameter" in a:
+        n["diametro"] = {16: '5/8"', 19: '3/4"', 22: '7/8"', 25: '1"'}[round(a["diameter"])]
+        if "screwdin" in a:
+            n["classe"] = "ASTM A490" if "490" in a["screwdin"] else "ASTM A325"
+    if "lbd" in a and tipo != lgm.BASE:
+        grupo = sum(vaos(a["lbd"]))
+        n.update(linhas=a["nb"], passos="; ".join(a["lbd"].split()), borda=a["rb1"])
+        altura = a["rb1"] + grupo + a["rb2"]
+        if tipo == lgm.TOPO:
+            n.update(sobra_cima=a["rb1"] - a["lba"], sobra_baixo=altura - h_viga - (a["rb1"] - a["lba"]))
+        elif tipo == lgm.SIMPLES:
+            n.update(do_topo=a["lba"] - a["rb1"], altura=altura)
+    if "lwa" in a and tipo == lgm.SIMPLES:                                  # numa viga de apoio, a viga começa a uma folga da alma
+        n.update(colunas=a["nw"], borda_h=a["lwa"], largura=a["rw1"] + sum(vaos(a.get("lwd", ""))) + a["lwa"] + v["folga"])
+    if "lwd" in a and tipo == lgm.TOPO:
+        n.update(colunas=str(a["nw"]), gabarito=vaos(a["lwd"])[len(vaos(a["lwd"])) // 2], largura=a["rw1"] + sum(vaos(a["lwd"])) + a["rw2"])
+    if "bpl1" in a:
+        n.update(largura=a["bpl1"], comprimento=a["hpl1"], na_largura=a["nw"], no_comprimento=a["nb"], passo_x=vaos(a["lwd"])[0], passo_y=vaos(a["lbd"])[0])
+    return n
+
+
+class Tekla:
+    """O modelo aberto, com uma ligação que é um componente; `surdo`: atributos que ele ignora."""
+
+    def __init__(self, e, x, surdo=()):
+        self.e, self.x, self.surdo, self.atributos, self.chamadas, self.recebido = copy.deepcopy(e), x, surdo, {}, [], None
+        # o componente guarda medidas, não automáticos: as que ele tem são as que se leem dele
+        _novo, y = importado(e, x)
+        self.original = copy.deepcopy(y.parametros)
+
+    def ligacao(self):
+        return next(q for q in self.e.ligacoes_metalicas if q.id == self.x.id)
+
+    def ler(self):
+        return novas_pecas(do_tekla(self.e, self.ligacao())) if self.chamadas else do_tekla(self.e, self.ligacao())
+
+    def catalogo(self):
+        return None
+
+    def gravar(self, dados):
+        self.recebido = dados
+        return {"criadas": 0, "atualizadas": 0, "mapa": {}, "tekla": {}}
+
+    def componentes(self, dados):
+        self.chamadas.append(copy.deepcopy(dados))
+        r = []
+        for c in dados["componentes"]:
+            assert c["guid"] == "C0"
+            r.append({"guid": "C0", "mudou": True, "antes": [
+                {**a, "valor": self.atributos.get(a["nome"], "" if a["tipo"] == "s" else EM_BRANCO)} for a in c["atributos"]]})
+            for a in c["atributos"]:
+                assert a["tipo"] == {int: "i", float: "d", str: "s"}[type(a["valor"])] or a["valor"] == EM_BRANCO
+                self.atributos[a["nome"]] = a["valor"]
+        valem = {k: v for k, v in self.atributos.items() if v not in ("", EM_BRANCO) and k not in self.surdo}
+        self.e, _x = com(self.e, self.x, **{**self.original, **refazer(self.x.tipo, self.original, valem, 310.0)})
+        return {"componentes": r}
+
+
+def enviar(e, t, substituir=False):
+    dados, lido = edificio_para_tekla(e), t.ler()
+    comp = ec.preparar(e, dados, dados, lido, None, None, substituir)
+    dados = comp.anotar(casar(comp.dados, comp.sem_catalogo, lido, substituir, pecas_do_modelo(e.ponte_tekla, lido)))
+    feito = t.gravar(dados)
+    e.ponte_tekla = comp.concluir(t, depois_do_envio(e.ponte_tekla, lido, dados, feito, "e1"), feito)
+    return dados, feito
+
+
+def nada_dela(dados, y):
+    dela = set(y.criadas.values())
+    return not [d["id"] for k in ("pecas", "parafusos", "soldas") for d in dados.get(k, ()) if d["id"].split(":")[0] in dela] and not dados.get("secoes")
+
+
+CASOS = ((lgm.TOPO, ("v1", "p1"), {"espessura": 25.0}),
+         (lgm.TOPO, ("v1", "p1"), {"linhas": 4, "passos": "80", "sobra_cima": 80.0, "borda": 40.0, "diametro": '7/8"', "classe": "ASTM A490"}),
+         (lgm.TOPO, ("v1", "p1"), {"largura": 190.0, "gabarito": 100.0}),
+         (lgm.SIMPLES, ("v3", "v1"), {"espessura": 12.5, "linhas": 2, "passos": "80", "diametro": '5/8"'}),
+         (lgm.SIMPLES, ("v3", "v1"), {"borda_h": 45.0, "largura": 100.0}),
+         (lgm.TOPO, ("v1", "p1"), {"aco": "ASTM A572 Gr. 50"}),
+         (lgm.BASE, ("p1",), {"espessura": 31.5, "largura": 520.0, "comprimento": 400.0}),
+         (lgm.BASE, ("p1",), {"passo_x": 300.0, "borda": 40.0, "largura": 440.0}),
+         (lgm.TALAS, ("v2",), {"t_alma": 16.0}),
+         (lgm.ENRIJECEDORES, ("v1",), {"espessura": 12.5}))
+
+
+@pytest.mark.parametrize("tipo, pecas, muda", CASOS, ids=[f"{k}-{c[0]}" for k, c in enumerate(CASOS)])
+def test_mudada_aqui_muda_o_componente(g, tipo, pecas, muda):
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas))
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, **muda)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert "Componentes do Tekla" in dict(resumo_envio(dados, feito))
+    assert nada_dela(dados, y) and feito.get("componentes") == 1 and len(t.chamadas) == 1, feito.get("avisos")
+    assert not dados["mudadas_no_tekla"] and not feito["avisos"]
+    for chave, valor in muda.items():
+        if chave == "passos":
+            assert lgm.passos(t.ligacao().parametros[chave], muda["linhas"] - 1) == lgm.passos(valor, muda["linhas"] - 1)
+            continue
+        if chave == "borda" and tipo == lgm.BASE:                           # com a largura e o espaçamento dados, é o que sobra
+            continue
+        assert t.ligacao().parametros[chave] == (pytest.approx(valor, abs=0.05) if isinstance(valor, float) else valor), chave
+    em_dia(novo, t.ler())
+    # o segundo envio não tem o que mudar
+    dados, feito = enviar(novo, t)
+    assert len(t.chamadas) == 1 and nada_dela(dados, y) and "componentes" not in feito and not dados["mudadas_no_tekla"]
+
+
+def test_atributos_da_chapa_de_topo(g):
+    """W 310 com 70 mm acima e 30 abaixo: chapa de 410. Três linhas a 90 e 110, borda 35: sobram 410 − 35 − 200 = 175 embaixo, e o primeiro
+    parafuso fica 35 mm acima do topo da viga. Largura 180, gabarito 100: 40 de cada lado."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0, linhas=3, passos="90; 110", borda=35.0, sobra_cima=70.0, sobra_baixo=30.0, largura=180.0, gabarito=100.0)
+    t = Tekla(g.e, x)
+    enviar(novo, t)
+    a = {q["nome"]: q["valor"] for q in t.chamadas[0]["componentes"][0]["atributos"]}
+    assert a == {"tpl1": 22.0, "nb": 3, "lbd": "90 110", "rb1": 35.0, "rb2": pytest.approx(175.0, abs=0.01), "lbtyp": 1, "lba": -35.0,
+                 "nw": 2, "lwd": "100", "rw1": 40.0, "rw2": 40.0, "lwtyp": 2, "lwa": 0.0}
+
+
+def test_sem_mudanca_nada_se_dobra(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    novo, y = importado(g.e, x)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert nada_dela(dados, y) and not t.chamadas and not dados["mudadas_no_tekla"] and not dados["apagadas_no_tekla"]
+
+
+def test_o_que_ficou_diferente_volta(g):
+    """O componente ignora a espessura: os atributos voltam ao que eram, e a ligação daqui continua diferente, dita na lista."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0)
+    novo, y = importado(g.e, x)
+    base = copy.deepcopy(novo.ponte_tekla["componentes"])
+    novo, y = com(novo, y, espessura=22.0)
+    t = Tekla(g.e, x, surdo=("tpl1",))
+    _dados, feito = enviar(novo, t)
+    assert "componentes" not in feito and len(t.chamadas) == 2
+    assert t.chamadas[1]["componentes"][0]["atributos"] == [{"nome": "tpl1", "tipo": "d", "valor": EM_BRANCO}]
+    [aviso] = feito["avisos"]
+    assert f"Ligação {y.nome}: a mudança (espessura 16 mm → 22 mm) não foi" in aviso and "voltou ao que era" in aviso
+    assert novo.ponte_tekla["componentes"] == base and novo.ligacoes_metalicas[0].parametros["espessura"] == 22.0
+
+
+def test_sem_atributo_conhecido_diz_o_que_mudar(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0, chanfro=0.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0, chanfro=20.0)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert feito["componentes"] == 1 and t.ligacao().parametros["espessura"] == 22.0
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    assert "não recebe daqui" in aviso and "0 mm → 20 mm; mude no Tekla" in aviso
+    r = novo.ponte_tekla["componentes"]["C0"]["parametros"]
+    assert (r["espessura"], r["chanfro"]) == (22.0, 0.0)                    # o chanfro continua a ser uma mudança só daqui
+
+
+def test_mudou_no_tekla_outra_medida(g):
+    """A largura mudou lá e a espessura aqui: vai a espessura, a largura de lá fica e é dita."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0, largura=170.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0)
+    e2, x2 = com(g.e, x, largura=200.0)
+    t = Tekla(e2, x2)
+    dados, feito = enviar(novo, t)
+    assert y.nome in dados["mudadas_no_tekla"] and feito["componentes"] == 1
+    assert [t.ligacao().parametros[k] for k in ("espessura", "largura")] == [22.0, 200.0]
+    atualizar(novo, t.ler())                                                # e o «Atualizar» traz a largura
+    assert [novo.ligacoes_metalicas[0].parametros[k] for k in ("espessura", "largura")] == [22.0, 200.0]
+
+
+@pytest.mark.parametrize("substituir", (False, True))
+def test_conflito(g, substituir):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0)
+    e2, x2 = com(g.e, x, espessura=25.0)
+    t = Tekla(e2, x2)
+    dados, _feito = enviar(novo, t, substituir)
+    assert t.ligacao().parametros["espessura"] == (22.0 if substituir else 25.0) and nada_dela(dados, y)
+    assert (y.nome in dados["mudadas_no_tekla"]) is not substituir
+
+
+def test_falha_no_tekla_nao_perde_o_envio(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0)
+    t = Tekla(g.e, x)
+
+    def cai(_dados):
+        raise RuntimeError("o Tekla não respondeu")
+    t.componentes = cai
+    _dados, feito = enviar(novo, t)
+    assert "não se concluíram: o Tekla não respondeu" in feito["avisos"][0] and novo.ponte_tekla["envios"] == ["e1"]
+
+
+def sem_o_componente(lido, x):
+    """O componente apagado leva as chapas, os parafusos e as soldas."""
+    lido = copy.deepcopy(lido)
+    for k in ("pecas", "parafusos", "soldas"):
+        lido[k] = [d for d in lido[k] if not d.get("componente")]
+    return {**lido, "componentes": []}
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.TOPO, ("v1", "p1")), (lgm.SIMPLES, ("v3", "v1")), (lgm.BASE, ("p1",)), (lgm.VIGA_SOLDADA, ("v1", "p1")),
+                                         (lgm.ENRIJECEDORES, ("v1",))))
+def test_componente_apagado_no_tekla(g, tipo, pecas):
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas))
+    novo, y = importado(g.e, x)
+    lido = sem_o_componente(do_tekla(g.e, x), x)
+    r = planejar(novo, copy.deepcopy(lido))
+    assert [q for q in r.linhas if q[0] == "Apagado no Tekla"] == [("Apagado no Tekla", f"ligação {y.nome}, com as peças dela")], r.linhas
+    assert list(r.apagados.values()) == [y.id] and not [q for q in r.linhas if q[0] in ("Não veio", "Não estão no Tekla")], r.linhas
+    # sem marcar, fica, e o envio não a cria de novo
+    t = Tekla(g.e, x)
+    t.ler = lambda: copy.deepcopy(lido)
+    dados, _feito = enviar(copy.deepcopy(novo), t)
+    assert dados["apagadas_no_tekla"] == [y.nome] and nada_dela(dados, y)
+    assert "Foram apagados no Tekla" in " ".join(v for _k, v in resumo_envio(dados, {"criadas": 0, "atualizadas": 0}))
+    # substituindo, volta ao Tekla como peças do Estructo
+    dados, _feito = enviar(copy.deepcopy(novo), t, True)
+    assert not dados["apagadas_no_tekla"] and not nada_dela(dados, y)
+    # marcada, sai com as peças dela
+    antes = copy.deepcopy(novo)
+    dif = r.com_apagados([y.id])
+    cmd.aplicar(novo, dif)
+    assert quantas(novo) == (0, 0, 0, 0)
+    novo.ponte_tekla = r.registro([y.id])
+    assert "componentes" not in novo.ponte_tekla
+    em_dia(novo, lido)
+    cmd.aplicar(novo, dif.inversa())
+    assert quantas(novo) == quantas(antes)
+
+
+def test_componente_que_ficou_sem_pecas(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    novo, y = importado(g.e, x)
+    lido = {**sem_o_componente(do_tekla(g.e, x), x), "componentes": ["C0"]}
+    r = planejar(novo, lido)
+    assert not r.apagados and any(q == "Não veio" and y.nome in v for q, v in r.linhas), r.linhas
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.TOPO, ("v1", "p1")), (lgm.VIGA_SOLDADA, ("v1", "p1"))))
+def test_componente_explodido(g, tipo, pecas):
+    """As peças continuam no modelo, soltas: a ligação não foi apagada."""
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas))
+    novo, _y = importado(g.e, x)
+    lido = copy.deepcopy(do_tekla(g.e, x))
+    for k in ("pecas", "parafusos", "soldas"):
+        for d in lido[k]:
+            d.pop("componente", None)
+    r = planejar(novo, {**lido, "componentes": []})
+    assert not r.apagados and r.diferenca.vazia, r.linhas
+
+
+def test_viga_apagada_leva_a_ligacao(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    novo, y = importado(g.e, x)
+    lido = sem_o_componente(do_tekla(g.e, x), x)
+    lido["pecas"] = [p for p in lido["pecas"] if p["guid"].split(":")[0] != g.v1.id]
+    r = planejar(novo, lido)
+    assert y.id not in r.apagados.values() and y.pecas[0] in r.apagados.values()
+    cmd.aplicar(novo, r.com_apagados([y.pecas[0]]))
+    assert not novo.ligacoes_metalicas
+
+
+def test_ligacao_enviada_e_apagada_no_tekla(g):
+    """A que o Estructo mandou, sem componente: apagada a chapa lá, sai aqui a ligação inteira."""
+    from estructo.tekla.simular import leitura
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    lido = leitura({**edificio_para_tekla(g.e), "envio": "e1"})
+    g.e.ponte_tekla = {"envios": ["e1"], "pecas": {p["guid"]: {"ids": [p["id"]], "envio": "e1", "marca": None} for p in lido["pecas"]}}
+    dela = set(x.criadas.values())
+    for k in ("pecas", "parafusos", "soldas"):
+        lido[k] = [d for d in lido[k] if d["id"].split(":")[0] not in dela]
+    r = planejar(g.e, lido)
+    assert x.id in r.apagados.values() and not any(q == "Não veio" for q, _v in r.linhas), r.linhas
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.TOPO, ("v1", "p1")), (lgm.BASE, ("p1",)), (lgm.VIGA_SOLDADA, ("v1", "p1"))))
+def test_pilar_apagado_junto_nada_da_ligacao_vai(g, tipo, pecas):
+    """O pilar e o componente dele apagados no Tekla: os chumbadores e a solda não vão soltos."""
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas))
+    novo, y = importado(g.e, x)
+    lido = sem_o_componente(do_tekla(g.e, x), x)
+    lido["pecas"] = [p for p in lido["pecas"] if p["guid"].split(":")[0] != g.p1.id]
+    t = Tekla(g.e, x)
+    t.ler = lambda: copy.deepcopy(lido)
+    dados, _feito = enviar(novo, t)
+    assert nada_dela(dados, y) and y.nome in dados["apagadas_no_tekla"]
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.BASE, ("p1",)), (lgm.VIGA_SOLDADA, ("v1", "p1"))))
+def test_componente_sem_pecas_nada_vai(g, tipo, pecas):
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas))
+    novo, y = importado(g.e, x)
+    t = Tekla(g.e, x)
+    t.ler = lambda: {**sem_o_componente(do_tekla(g.e, x), x), "componentes": ["C0"]}
+    dados, _feito = enviar(novo, t)
+    assert nada_dela(dados, y) and any(y.nome in a and "sem peça nenhuma" in a for a in dados["avisos"])
+
+
+@pytest.mark.parametrize("muda", ({"gabarito": 103.0}, {"largura": 182.0}, {"borda": 36.5}))
+def test_mudanca_pequena_vai_e_e_conferida(g, muda):
+    """3 mm no gabarito são 1,5 mm em cada parafuso: vão, e o componente que não os recebeu não passa por igual."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, largura=180.0, gabarito=100.0, sobra_cima=70.0, borda=35.0, linhas=3, passos="90; 110")
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0, **muda)
+    surdo = Tekla(g.e, x, surdo=("lbd", "lwd", "rw1", "rw2", "rb1", "rb2", "lba"))
+    _dados, feito = enviar(copy.deepcopy(novo), surdo)
+    assert "componentes" not in feito and "voltou ao que era" in feito["avisos"][0]
+    t = Tekla(g.e, x)
+    _dados, feito = enviar(novo, t)
+    [(chave, valor)] = muda.items()
+    assert feito["componentes"] == 1 and t.ligacao().parametros[chave] == pytest.approx(valor, abs=0.05)
+    em_dia(novo, t.ler())
+
+
+def test_primeiro_parafuso_da_chapa_simples_inclinada(g):
+    """Viga com 1 m de subida em 3 m: a altura do perfil na face do apoio é h/cos, e o topo dela sobe h/2·(1/cos − 1)."""
+    from types import SimpleNamespace
+
+    from estructo.modelo import perfis_metalicos as pf
+    encontro = SimpleNamespace(cos=3 / 10 ** 0.5, q=SimpleNamespace(nome="W 310 × 38,7"))
+    c = SimpleNamespace(encontro=lambda: encontro)
+    a = ec._linhas_da_simples({"linhas": 2, "passos": "90", "borda": 40.0, "altura": 170.0, "do_topo": 40.0}, c)
+    assert pf.perfil("W 310 × 38,7").h == 310.0 and a["lba"] == pytest.approx(80.0 + 155.0 * (10 ** 0.5 / 3 - 1), abs=0.01) and a["rb2"] == 40.0
+
+
+def test_automatico_igual_ao_componente_nao_e_mudanca(g):
+    """A ligação daqui com tudo automático, igualada a um componente posto no mesmo lugar."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    lido = do_tekla(g.e, x)
+    atualizar(g.e, lido)
+    assert g.e.ponte_tekla["componentes"]["C0"]["ligacao"] == x.id
+    t = Tekla(g.e, x)
+    t.ler = lambda: copy.deepcopy(lido)
+    for _vez in range(2):
+        dados, _feito = enviar(g.e, t)
+        assert not [a for a in dados["avisos"] if x.nome in a] and not t.chamadas and nada_dela(dados, x), dados["avisos"]
+
+
+@pytest.mark.parametrize("como, fim", (("sumiu", "Nada mudou nele."), ("preso", "não voltou ao que era: confira-o no Tekla")))
+def test_o_que_se_diz_da_volta(g, como, fim):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0, aco="ASTM A572 Gr. 50")
+    t = Tekla(g.e, x, surdo=("mat",))
+    faz = t.componentes
+
+    def componentes(dados):
+        if como == "sumiu":
+            return {"componentes": [{"guid": "C0", "erro": "o componente não está mais no modelo"}]}
+        if t.chamadas:
+            return {"componentes": [{"guid": "C0", "mudou": False, "antes": []}]}
+        return faz(dados)
+    t.componentes = componentes
+    _dados, feito = enviar(novo, t)
+    [aviso] = feito["avisos"]
+    assert fim in aviso and "voltou ao que era;" not in aviso, aviso
+
+
+def test_componente_que_a_ligacao_nao_refaz_diz_a_mudanca_daqui(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, espessura=22.0)
+    lido = do_tekla(g.e, x)
+    [grupo] = [d for d in lido["parafusos"] if d.get("componente")]
+    grupo["pontos"][0][1] += 12.0
+    t = Tekla(g.e, x)
+    t.ler = lambda: copy.deepcopy(lido)
+    dados, _feito = enviar(novo, t, True)
+    assert nada_dela(dados, y) and any(y.nome in a and "espessura 16 mm → 22 mm" in a for a in dados["avisos"]), dados["avisos"]
+
+
+def test_perna_automatica_diz_a_medida(g):
+    """Na viga soldada, cujas soldas o componente numera de um jeito que não se conhece."""
+    from estructo.aco.conjuntos_soldados import perna_minima
+    [x] = fazer(g, lgm.VIGA_SOLDADA, g.v1, g.p1, perna=9.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=None)
+    dados, _feito = enviar(novo, Tekla(g.e, x))
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    [s] = [q for q in novo.soldas_metalicas if q.id in y.criadas.values()]
+    assert f"perna do filete 9 mm → {perna_minima(novo, s.principal, s.secundarias):g} mm; mude no Tekla" in aviso
+
+
+@pytest.mark.parametrize("tipo, pecas, nomes", ((lgm.TOPO, ("v1", "p1"), {"w1_size", "w1_size2", "w2_size", "w2_size2", "w3_size", "w3_size2"}),
+                                                (lgm.SIMPLES, ("v3", "v1"), {"w5_size", "w5_size2"}), (lgm.BASE, ("p1",), {"w1_size", "w1_size2", "w2_size", "w2_size2"}),
+                                                (lgm.ENRIJECEDORES, ("v1",), {"w1_size", "w1_size2", "w2_size", "w2_size2", "w3_size", "w3_size2"})))
+def test_perna_da_solda(g, tipo, pecas, nomes):
+    """TK.5e: os números de cada solda são os vistos no Tekla 2025, mudando um atributo por vez."""
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas), perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=9.0)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert feito.get("componentes") == 1, (dados["avisos"], feito["avisos"])
+    assert {a["nome"]: a["valor"] for a in t.chamadas[0]["componentes"][0]["atributos"]} == dict.fromkeys(nomes, 9.0)
+    assert t.ligacao().parametros["perna"] == 9.0
+    em_dia(novo, t.ler())
+
+
+@pytest.mark.parametrize("numero, tipo, nomes", ((29, lgm.TOPO, (1, 2, 3)), (101, lgm.TOPO, (1,)), (103, lgm.SIMPLES, (1,)), (31, lgm.VIGA_SOLDADA, (4, 5, 6)),
+                                                 (1004, lgm.BASE, (1, 2, 3)), (128, lgm.VIGA_SOLDADA, ()), (35, lgm.SIMPLES, ())))
+def test_soldas_de_cada_componente(numero, tipo, nomes):
+    """Os números vistos na rodada de 26/12 no Tekla 2025. O 128 é de penetração, e o 35 não fez peça nenhuma: neles a perna fica na lista."""
+    do_grupo = [f for chaves, f in ec.grupos_do(tipo, numero) if chaves == ("perna",)]
+    feitos = {k: v for f in do_grupo for k, v in f({"perna": 7.0, "lados": "Dois lados"}, None).items()}
+    assert feitos == {f"w{n}_size{lado}": 7.0 for n in nomes for lado in ("", "2")}
+
+
+def test_perna_que_o_componente_ignora_volta(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=9.0)
+    _dados, feito = enviar(novo, Tekla(g.e, x, surdo=("w2_size2",)))
+    assert "componentes" not in feito and "a solda dele não mudou como aqui" in feito["avisos"][0] and "voltou ao que era" in feito["avisos"][0]
+
+
+def test_perna_menor_que_so_uma_solda_recebe_volta(g):
+    """A perna que se lê é a menor das soldas: a que ficou maior também conta."""
+    class ComUmaParada(Tekla):
+        def ler(self):
+            lido = super().ler()
+            if self.chamadas and self.ligacao().parametros["perna"] == 6.0:
+                s = next(q for q in lido["soldas"] if q.get("componente"))
+                lido["soldas"].append({**copy.deepcopy(s), "guid": "PARADA", "perna": 9.0})
+            return lido
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=9.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=6.0)
+    _dados, feito = enviar(novo, ComUmaParada(g.e, x))
+    assert "componentes" not in feito and "a solda dele não mudou como aqui" in feito["avisos"][0]
+
+
+def test_perna_automatica_sem_a_solda_fica_como_esta_la(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=None)
+    cmd.aplicar(novo, cmd.apagar(novo, [q.id for q in novo.soldas_metalicas if q.id in y.criadas.values()]))
+    t = Tekla(g.e, x)
+    enviar(novo, t)
+    assert not t.chamadas

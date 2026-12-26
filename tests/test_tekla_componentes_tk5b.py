@@ -75,6 +75,17 @@ def test_chapa_de_topo(g, nome):
     assert y.cortes and not y.problema
 
 
+@pytest.mark.parametrize("perfil, valores", (("W 200 × 15,0", {"recorte_cima": 30.0}), ("W 310 × 38,7", {"recorte_cima": 25.0, "recorte_baixo": 35.0})))
+def test_chapa_de_topo_na_viga_com_recorte(g, perfil, valores):
+    """TK.5f: a viga que chega a outra viga, com as mesas recortadas."""
+    from estructo.modelo import elementos as el
+    g.v3 = g.mez.vigas[2] = el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil=perfil)
+    [x] = fazer(g, lgm.TOPO, g.v3, g.v1, espessura=9.5, linhas=2, borda=35.0, passos="75", recorte_comprimento=110.0, **valores)
+    novo, avisos = importar(g.e, x)
+    y = confere(novo, x, espessura=9.5, linhas=2, borda=35.0, passos="75", recorte_comprimento=110.0, **valores)
+    assert len(y.recortes) == len(x.recortes) == len(valores) and not any("não fica" in a or "recortadas aqui" in a for a in avisos), avisos
+
+
 def test_chapa_simples(g):
     [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, espessura=8.0, folga=15.0, linhas=2, passos="70", borda=35.0, borda_h=40.0, largura=95.0, lado=lgm.OUTRO_LADO, perna=5.0)
     novo, avisos = importar(g.e, x)
@@ -139,7 +150,7 @@ def test_atualizar_traz_a_ligacao_uma_vez_so(g):
     pronto = casar(envio, envio, lido, conhecidas=antes.ponte_tekla["pecas"])
     feitas = set(y.criadas.values())
     assert not feitas & {d["id"].split(":")[0] for k in ("pecas", "parafusos", "soldas") for d in pronto[k]}
-    # mudada no Tekla: diz o que mudou
+    # mudada no Tekla: a ligação daqui acompanha (TK.5c)
     chapa = next(p for p in lido["pecas"] if p.get("componente"))
     for d in [chapa]:
         d["perfil"] = "PL25"
@@ -147,7 +158,7 @@ def test_atualizar_traz_a_ligacao_uma_vez_so(g):
         for q in d["contorno"]:
             q["p"][0] += 3.0
     r = planejar(antes, lido)
-    assert any("ligação CT1: no Tekla ela tem espessura 25.0 (aqui 19.0)" in t for _q, t in r.linhas), r.linhas
+    assert ("Muda", "ligação CT1: espessura 19 mm → 25 mm") in r.linhas, r.linhas
 
 
 # --- como o Tekla 2025 fez (leitura de 25/12/2026, tools/bench/tekla_componentes.py) ---------------------------------------
@@ -210,6 +221,31 @@ def test_chapa_simples_fora_do_plano_e_viga_entre_as_mesas(g):
     assert v["lado"] == lgm.UM_LADO and (v["linhas"], v["colunas"], v["passos"]) == (3, 1, "80")
     [(_i, a, _b, _n)] = y.cortes
     assert a[0] == pytest.approx(0.01525, abs=1e-5)
+
+
+def test_recorte_lido_do_tekla(g):
+    """End plate (144) entre a V3 e a V1, como o Tekla 2025 o fez em 26/12: chapa de 805 a 955, e o corte da mesa de 2,9 a 92,5 da V1, 20 mm abaixo do topo."""
+    lido, p = _modelo(g, "V3")
+    c = {"guid": "C", "numero": 144, "nome": "", "pecas": [p["V1"]["guid"], p["V3"]["guid"]]}
+    p["V3"]["cortes"] = [{"classe": "ContourPlate", "contorno": [{"p": [3000, y, z]} for y, z in ((2.9, 3980), (92.5, 3980), (92.5, 4010), (2.9, 4010))]}]
+    lido["pecas"].append(_chapa_lida("CH", c, [(2915, 7.9, 3805), (3085, 7.9, 3805), (3085, 7.9, 3955), (2915, 7.9, 3955)], 10.0, [3000, 7.9, 3880]))
+    lido["parafusos"].append(_grupo(c, [(x, 12.9, z) for x in (2955, 3045) for z in (3840, 3920)], [0, -1, 0]))
+    lido["soldas"].append(_solda("S", c, p["V3"]["guid"], "CH"))
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    v = y.parametros
+    assert (v["recorte_cima"], v["recorte_comprimento"], v["recorte_baixo"]) == (20.0, 89.6, None)
+    assert (v["sobra_cima"], v["sobra_baixo"], v["borda"], v["gabarito"], v["largura"]) == (-45.0, -5.0, 35.0, 90.0, 170.0)
+
+
+def test_chapa_simples_inclinada_entre_as_mesas(g):
+    """Na viga inclinada a folga não se mede: o parafuso a menos de 122 mm da alma do pilar diz que a viga está entre as mesas dele."""
+    from estructo.modelo import barras_metalicas as bm
+    g.e.barras_metalicas.append(b := bm.BarraMetalica("I1", inicio=(6.0, 0.0, 1.0), fim=(9.0, 0.0, 2.0), perfil="W 310 × 38,7", funcao="Viga"))
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80")
+    novo, avisos = importar(g.e, x)
+    confere(novo, x, entre_mesas=True, linhas=2, folga=10.0)
+    assert any("a folga da viga não se mediu" in a for a in avisos)
 
 
 def test_placa_de_base_so_com_os_furos(g):

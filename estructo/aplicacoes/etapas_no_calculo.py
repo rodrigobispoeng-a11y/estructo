@@ -210,7 +210,7 @@ def _na_base(x, edificio, portico, avisos: list) -> tuple[list, dict]:
     combinacoes, acoes = [], {}
     for c in lidas.combinacoes:
         nome = marcada(c.nome, x.etapa.nome)
-        combinacoes.append(replace(c, nome=nome))
+        combinacoes.append(replace(c, nome=nome, etapa=x.etapa.nome))
         por = {x.no_modelo(p): e for p, e in lidas.acoes[c.nome].items()}
         for pilares in juntos:
             if pilares & set(por):

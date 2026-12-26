@@ -211,11 +211,16 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                            restricao=restricao)
     d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
     comprimento, secao = d.comprimento, la.secao
-    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
-    demandas = ()
-    if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
-                                       d.opcoes)
+    # PRE.10: a dispensa da 15.9.2 depende do comprimento, e as combinações de uma etapa de montagem podem ter outro
+    por_medida: dict = {}
+    for e in es:
+        por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
+    localizados, demandas = None, ()
+    for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
+        localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
+        if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+            demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes)
+    if demandas:
         d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
@@ -251,7 +256,7 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
         for nome in ("topo", "base"):
             n, mx, my = est[nome].no_nucleo(rot)
             faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
-        for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, est["topo"].do_lance[0] if est["topo"].do_lance else comprimento,
+        for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
                                           m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
                                           altera_mb_tqs=opcoes.altera_mb_tqs,
                                           cargas_transversais="intermediaria" in est):

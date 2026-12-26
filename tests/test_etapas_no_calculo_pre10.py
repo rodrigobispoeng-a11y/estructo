@@ -124,6 +124,33 @@ def test_nivel_sem_viga_na_etapa_alonga_o_lance():
     assert [s for s in juntas if "Etapa 1" in s.combinacao] == list(sozinhas)
 
 
+@pytest.mark.norma("NBR 6118", "15.9.2")
+def test_pilar_parede_no_lance_da_etapa():
+    """Pilar-parede de 42 × 220 com as faixas dispensadas em 4 m (ℓe/t·√12 < 35) e não em 8 m: só as combinações da etapa levam faixas, e a
+    calculadora aberta por uma delas mostra os 8 m."""
+    from types import SimpleNamespace
+
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo, efeitos_localizados
+    from estructo.verificacao_do_elemento import dados_do_lance
+
+    def paredes(p, e):
+        _vigas_na_regiao_b(p, e)
+        for q in e.pilares:
+            for lance in q.lances:
+                lance.b, lance.h = 0.42, 2.20
+    p, e, r = _resolver(_etapa({"A": 3, "B": 1}), antes=paredes)
+    tipo, p1 = e.pavimentos[1], _pilar(e, "P1")
+    assert efeitos_localizados(p1, p1.lance(tipo.id), 4.0).dispensa and not efeitos_localizados(p1, p1.lance(tipo.id), 8.0).dispensa
+    lance = f"{tipo.id}#2"
+    es = [x for x in pm.esforcos_do_dimensionamento(p, e, r)[0] if (x.pilar, x.lance) == (p1.id, lance)]
+    res = dimensionar_lance_do_modelo(e, p1, lance, es)
+    assert res.faixas and {d.combinacao for d in res.faixas} == {x.combinacao for x in es if x.do_lance}
+    assert not res.localizados.dispensa
+    da_etapa = [x for x in es if x.do_lance]
+    dados, combinacao = dados_do_lance(e, p1, SimpleNamespace(lance_id=lance, esforcos=da_etapa, erro=None, resultado=res))
+    assert "Etapa 1" in combinacao and dados.comprimento == 8.0
+
+
 def test_nivel_sem_viga_na_etapa_nao_derruba_a_armadura_da_peca():
     """A peça sai com a armadura calculada, e não com a de partida."""
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa

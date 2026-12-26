@@ -199,7 +199,7 @@ def _por_sapata(edificio, uteis, acoes, tipos) -> dict[str, list]:
             if not any(por_comb.values()):
                 continue
             # a combinação de uma etapa de montagem em que o pilar ainda não está de pé (PRE.10) não é da sapata
-            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome)], por_comb, tipos)
+            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome) or not c.etapa], por_comb, tipos)
     return saida
 
 

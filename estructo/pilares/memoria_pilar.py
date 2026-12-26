@@ -441,6 +441,11 @@ def _das_ligacoes(peca) -> list:
             expressao="As = γn·(ΣT + Hd)/fyd, T = 0,25·Fd·(1 − a/b); 2/3 no terço de cima",
             calculo=f"{_br(c.gama_n)}·({_tf(c.fendilhamento[k])} + {_tf(c.hd[k])}) tf → {_br(c.area * 1e4)} cm²; no terço de cima "
                     f"{_br(c.no_terco * 1e4)} de {_br(c.area * 2e4 / 3.0)} cm²"))
+    pior = max(peca.contatos, key=lambda x: x.tensao, default=None)
+    if pior is not None and pior.a * pior.b > 0.0:
+        blocos.append(me.Verificacao(
+            f"Almofada da {pior.viga} no topo", pior.tensao, pior.limite, "MPa", "NBR 9062:2017 7.2.1.6", _situacao(pior.atende), combinacao="em serviço, Fk = Fd/1,4",
+            expressao="σ = Fk/(a·b) ≤ σadm", calculo=f"{_tf(pior.fk)} tf em {_br(pior.a * 100, 0)} × {_br(pior.b * 100, 0)} cm → {_br(pior.tensao)} MPa"))
     return blocos
 
 

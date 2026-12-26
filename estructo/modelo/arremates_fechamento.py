@@ -30,8 +30,12 @@ class Arremate:
     vao: tuple = ()                           # AS.9b: (largura, altura) do vão, no contorno da abertura
 
     @property
+    def peca(self) -> str:
+        return NOMES[self.tipo] + (f" {1000 * self.vao[0]:.0f} × {1000 * self.vao[1]:.0f}" if self.vao else "")
+
+    @property
     def nome(self) -> str:
-        return f"{NOMES[self.tipo]}, {NOME}"
+        return f"{self.peca}, {NOME}"
 
     @property
     def massa(self) -> float:

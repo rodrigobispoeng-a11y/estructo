@@ -515,7 +515,7 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     linhas = []
     for marca, xs in groupby(sorted(dela, key=lambda i: int(i[1].rpartition("-A")[2])), key=lambda i: i[1]):
         xs = [x for x, _m in xs]
-        linhas.append([marca, str(len(xs)), _peca(xs[0]), _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
+        linhas.append([marca, str(len(xs)), xs[0].peca, _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
     if linhas:
         _d, y = tabela(f, x0, y - 9.0 * mm, f"ARREMATES - {ar.NOME.upper().replace(' MM', ' mm')}",
                        (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 34 if not any(x.vao for x, _m in dela) else 54), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
@@ -532,10 +532,6 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     escrever_notas(f, _notas(v), x0, y - 8.0 * mm)
 
 
-def _peca(x) -> str:
-    return ar.NOMES[x.tipo] + (f" {_mm(1000 * x.vao[0])} × {_mm(1000 * x.vao[1])}" if x.vao else "")
-
-
 def _fiadas(d: DaMacro, faces) -> int:
     return max((c.fiada for c in d.p.chapas if c.face in faces), default=0) + 1
 
@@ -545,7 +541,7 @@ def _notas(v: Vista) -> list[str]:
     recortadas = any(fc.corte_da(c) == "Recortada" for c in d.p.chapas if c.face in v.faces)
     return ["Conferir na obra os apoios e os vãos antes de cortar as chapas.",
             "Largura das chapas: a útil. O recobrimento lateral é o do fabricante." if not d.p.produto.em_placas else "Medidas das placas de eixo a eixo das juntas; descontar a folga do fabricante.",
-            *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and d.macro.tipo == cj.COBRIR else []),
+            *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and (d.macro.tipo == cj.COBRIR or any(abs(d.p.faces[k].t[2]) > 1e-6 for k in v.faces)) else []),
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
             *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
@@ -725,10 +721,10 @@ def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
         topo = _livre_na_chapa(max((c for c in d.p.chapas if c.face == k and c.t0 <= t < c.t0 + d.p.produto.util), key=lambda c: max(q[1] for q in c.contorno)), t)[1]
         em_pe("TOPO DA PAREDE", topo, (topo - 0.3, topo - 1e-3), t, ((-480.0, 420.0), (-380.0, 300.0)))
     # os arremates da outra parede saem nos cortes dela; o desta vai até a face da outra, perto do fim das chapas
-    proprios = [_na_face(face, x.abas[0][0])[0] for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS]
-    canto = next((c for c in face.cantos if any(abs(c[0] - t) < ar.MESMO_CANTO for t in proprios)), None)
+    proprios = [[_na_face(face, p)[:2] for p in x.abas[0][:2]] for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS]
+    canto = next(((c, p, q) for c in face.cantos for p, q in proprios if abs(c[0] - p[0]) < ar.MESMO_CANTO), None)
     if canto is not None:
-        t, sinal, _eixo, z0, z1 = canto
+        (t, sinal, *_c), (_t0, z0), (_t1, z1) = canto
         s = next((a + 0.15 for a in face.apoios if z0 < a + 0.15 < z1), (z0 + z1) / 2)
         lado = sinal * float(np.dot(face.t, direita))
         meia = (-180.0, 620.0) if lado < 0 else (-620.0, 180.0)

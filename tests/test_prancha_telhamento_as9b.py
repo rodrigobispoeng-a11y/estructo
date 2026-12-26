@@ -237,6 +237,20 @@ def test_o_corte_do_canto_e_o_do_arremate_da_propria_parede():
     assert any(x.startswith("TP2-A") and x.endswith("CANTO") for x in canto) and canto.count("150") >= 2
 
 
+def test_canto_dividido_na_altura():
+    """A telha da lateral para em z = 2,50 m: o canto do oitão começa ali, e o corte passa por ele, acima da lateral."""
+    p, e, *_ = _com_tercas()
+    for onde, v in ((LATERAL, {"superior": -3.5, "beiral": False}), (OITAO, {})):
+        f = _por(e, cj.FECHAMENTO, **onde)
+        _por(e, cj.REVESTIR, base=list(f.barras.values())[:1], **v)
+    d = next(d for d in mt.das_macros(e) if d.nome == "TP2")
+    x = next(x for x in d.cortes if x.titulo == "CANTO")
+    assert x.centro[2] > 2500.0
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TP2"])
+    canto = t[next(k for k, y in enumerate(t) if y.endswith("- CANTO")):]
+    assert any(y.startswith("TP2-A") and y.endswith("CANTO") for y in canto) and canto.count("150") >= 2
+
+
 # --- emissão --------------------------------------------------------------------------------------------------------
 def test_lista_na_emissao_soma_o_mesmo_que_a_janela():
     p, e, _t, _telha = _telhado()

@@ -111,14 +111,33 @@ def _diferenca_angular(a: float, b: float) -> float:
     return min(d, 360.0 - d)
 
 
+def _pares_por_angulo(tqs: list[GamaZTQS], estructo) -> dict[int, str]:
+    """{id do caso do TQS: caso do Estructo} no mesmo ângulo. Com a excentricidade nos dois sentidos há dois casos por ângulo, e o PORALF não diz
+    o sinal de cada um: os dois são pareados pela ordem do γz (o menor com o menor), como os momentos dos pilares «pelo valor»."""
+    livres = {c: (a, g) for c, (a, g) in sorted(estructo.items()) if a is not None}
+    pares: dict[int, str] = {}
+    for t in tqs:
+        if id(t) in pares:
+            continue
+        iguais = [u for u in tqs if id(u) not in pares and _diferenca_angular(u.angulo, t.angulo) <= TOL_ANGULO]
+        casos = [c for c, (a, _g) in livres.items() if _diferenca_angular(a, t.angulo) <= TOL_ANGULO]
+        if len(iguais) == len(casos) and all(livres[c][1] is not None for c in casos):
+            iguais.sort(key=lambda u: u.gama_z)
+            casos.sort(key=lambda c: livres[c][1])
+        for u, c in zip(iguais, casos):
+            pares[id(u)] = c
+            del livres[c]
+    return pares
+
+
 def comparar(tqs: list[GamaZTQS], estructo: dict[str, tuple[float | None, float | None]]) -> list[ComparacaoViga]:
     """Uma comparação por caso de vento do TQS."""
     saida = []
     usados = set()
+    pares = _pares_por_angulo(tqs, estructo)
     for t in tqs:
         comp = ComparacaoViga(f"Vento {t.angulo:g}° (caso {t.caso})")
-        par = next((c for c, (a, _g) in sorted(estructo.items())
-                    if a is not None and c not in usados and _diferenca_angular(a, t.angulo) <= TOL_ANGULO), None)
+        par = pares.get(id(t))
         if par is None:
             comp.linhas.append(Linha(comp.nome, None, GRUPO, "γz do caso simples", "", t.gama_z, None, "", "", SEM_PAR,
                                      "sem caso de vento do Estructo no mesmo ângulo"))

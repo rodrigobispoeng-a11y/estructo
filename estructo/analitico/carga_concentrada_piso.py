@@ -237,7 +237,7 @@ def quem_nao_recebe(edificio) -> list[tuple[str, str]]:
     fundacoes = any(p.sapatas or p.blocos or p.tubuloes for p in edificio.pavimentos)
     for ident, (nome, forca) in por_macro.items():
         pecas = ([f"nas peças de concreto ({ba._nomes(concreto)})"] if concreto else []) + (["no radier"] if lajes_radier(edificio) else []) + \
-            ([f"nos tubulões ({ba._nomes(tubuloes)})"] if tubuloes else []) + (["nos recalques das fundações"] if fundacoes else []) + ["na planta de cargas"]
+            ([f"nos tubulões ({ba._nomes(tubuloes)})"] if tubuloes else []) + (["na interação solo-estrutura (recalques, estacas e sapatas em malha)"] if fundacoes else []) + ["na planta de cargas"]
         onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
         saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
     return saida

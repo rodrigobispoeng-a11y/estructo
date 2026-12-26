@@ -864,3 +864,19 @@ def test_diagonal_do_x_partida_no_cruzamento_flamba_ate_ele(funcao):
           for u, v in (((0.0, 0.0, z0), meio), (meio, (6.0, 0.0, z1)), ((0.0, 0.0, z1), meio), (meio, (6.0, 0.0, z0)))]
     r = _verificar(p, e)
     assert [lk for b in bs for q in _de(r, b) for lk in q.flambagem] == pytest.approx([10 ** 0.5] * 8)
+
+
+@pytest.mark.parametrize("funcao", ["Terça", "Longarina"])
+def test_terca_emendada_com_testeira_alem_do_apoio_de_prumo(funcao):
+    """De x = 6 a 20 com apoio só de prumo em x = 14 e testeira na ponta, emendada em x = 13: vale o balanço de 6 m, como na inteira."""
+    vizinhas = [((20.0, 0.0, Z), (20.0, 5.0, Z)), ((12.0, 5.0, Z), (20.0, 5.0, Z))]
+    inteira, partida = _piores_da_linha([(6.0, 20.0), (6.0, 13.0, 20.0)], [14.0], vizinhas, perfil="W 200 × 46,1", funcao=funcao, carga_variavel=6.0)
+    assert (partida.solicitante, partida.resistente) == pytest.approx((inteira.solicitante, inteira.resistente), rel=0.01)
+
+
+@pytest.mark.parametrize("emenda", [14.5, 16.5, 19.5])
+def test_a_emenda_da_terca_nao_e_ponta_de_balanco(emenda):
+    """Terça de x = 0 a 20 com testeira na ponta: a parte de fora segue contínua pela emenda, e a flecha é a da inteira."""
+    vizinhas = [((20.0, 0.0, Z), (20.0, 5.0, Z)), ((12.0, 5.0, Z), (20.0, 5.0, Z))]
+    inteira, partida = _piores_da_linha([(0.0, 20.0), (0.0, emenda, 20.0)], (), vizinhas, perfil="W 200 × 46,1", funcao="Terça", carga_variavel=2.0)
+    assert (partida.solicitante, partida.resistente) == pytest.approx((inteira.solicitante, inteira.resistente), rel=0.03)

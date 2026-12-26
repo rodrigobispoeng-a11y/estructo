@@ -124,12 +124,14 @@ class ResultadoMetalicas:
 @dataclass(frozen=True)
 class _PontaDaLinha:
     """O que a linha emendada passa de um lado da peça. `estacoes` e `alem` (m além da peça): os apoios de prumo que ela atravessa e, por último,
-    a ponta. A linha que `passa` segue contínua por cima do apoio em que se mediu; a `sem_apoio` acaba em outra peça, que pode ser só carga."""
+    a ponta. A linha que `passa` segue contínua por cima do apoio em que se mediu; a `sem_apoio` acaba em outra peça, que pode ser só carga; a
+    `sem_pilar` não acaba num pilar nem num nó preso, como a da barra inteira."""
     estacoes: tuple
     alem: tuple[float, ...]
     solta: bool
     passa: bool
     sem_apoio: bool
+    sem_pilar: bool
 
 
 @dataclass
@@ -404,6 +406,9 @@ class _Pecas:
         em_ordem = [(p, b) for p in pecas for b in p.barras]
         for sentido in (em_ordem, em_ordem[::-1]):
             volta, passadas, comprimento, solta = sentido is not em_ordem, [], 0.0, False
+            ultima = sentido[0][1]
+            if self._seguinte(ultima.no_j if volta else ultima.no_i, ultima, {b.id for _p, b in em_ordem}) is not None:
+                continue                                         # emendada nessa ponta: a linha é que mede (D-3508)
             for p, b in sentido:
                 no = b.no_j if volta else b.no_i
                 if self._sustenta(no, ident):
@@ -627,11 +632,11 @@ class _Pecas:
         """`b`: a última barra da linha, que acaba em `no`. A que segue pelo nó sem rótula, na mesma barra lançada, passa por cima dele."""
         dono, fim = b.origem[0].elemento_id, self.raiz(no)
         segue = [o for o in self.chegam[fim] if o.id != b.id and o.origem[0].elemento_id == dono]
-        apoiada = p.elemento.id in self.banzos_de_pilar or (
-            self._sustenta(no, dono) if p.tipo in (*NAS_TELHAS, "Viga") else fim in self.em_pe)
+        no_pilar = p.elemento.id in self.banzos_de_pilar or fim in self.em_pe
+        apoiada = no_pilar or p.tipo in (*NAS_TELHAS, "Viga") and self._sustenta(no, dono)
         passa = apoiada and bool(segue) and not any(self._gira(o, no) for o in (b, *segue))
         estacoes, alem = zip(*medidos)
-        return _PontaDaLinha(estacoes, alem, solta, passa, not apoiada and not segue)
+        return _PontaDaLinha(estacoes, alem, solta, passa, not apoiada and not segue, not no_pilar and not segue)
 
     def _emendada(self, p: _Peca) -> None:
         """D-3181: a barra que segue na mesma reta por um nó que nada apoia flamba com as que a continuam. O que chega à emenda sem a apoiar só
@@ -958,9 +963,9 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
         linha passa da peça (D-3181), e os `extras`, as descidas nas estações deles."""
         if lados:
             onde_i, onde_j = [-d for d in lados[0].alem], [p.L + d for d in lados[1].alem]
-            livre, sem = ("".join(q for q, lado in zip("ij", lados) if getattr(lado, campo)) for campo in ("solta", "sem_apoio"))
+            livre, sem, na_passagem = ("".join(q for q, lado in zip("ij", lados) if getattr(lado, campo)) for campo in ("solta", "sem_pilar", "sem_apoio"))
         else:
-            onde_i, onde_j, livre, sem, extras = [0.0], [p.L], p.livre, p.sem_pilar, (total[0], total[-1])
+            onde_i, onde_j, livre, sem, na_passagem, extras = [0.0], [p.L], p.livre, p.sem_pilar, "", (total[0], total[-1])
         n, (inicio, fim) = len(onde_i), (onde_i[-1], onde_j[-1])
         xs, ws = [*onde_i[::-1], *x, *onde_j], [*extras[:n][::-1], *total, *extras[n:]]
         apoios = [*onde_i[:-1][::-1], *p.apoios, *onde_j[:-1]]
@@ -979,9 +984,9 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
                 yield onde, de_a + (de_b - de_a) * (x[onde] - a) / (b - a), b - a
             if apoios and i and j:
                 continue
-            if i and "i" in sem and (not j or lados and lados[1].passa):
+            if "i" in (na_passagem if j and lados and lados[1].passa else sem if not j else "") and i:
                 yield onde, de_b, 2.0 * (b - a)
-            if j and "j" in sem and (not i or lados and lados[0].passa):
+            if "j" in (na_passagem if i and lados and lados[0].passa else sem if not i else "") and j:
                 yield onde, de_a, 2.0 * (b - a)
 
     todas = np.arange(len(x))

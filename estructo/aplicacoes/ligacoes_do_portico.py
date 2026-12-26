@@ -16,6 +16,7 @@ import numpy as np
 from estructo import criterios as cr
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lmef
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco as buscar_aco
@@ -33,7 +34,7 @@ TORTA = 0.02                     # tangente: a viga mais inclinada que isto não
 PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
 MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
 NO_TOPO = 1.0                    # m, da cumeeira à ponta de viga ligada a um pilar embaixo dela
-MESMO_PAINEL = 0.75              # m, entre as que dividem o painel da alma dele, em qualquer altura
+MESMO_PAINEL = gp.MESMO_PAINEL    # m, entre as que dividem o painel da alma dele, em qualquer altura
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
@@ -258,14 +259,30 @@ def _quadros(achados: list[list[gp.No]], outros: list[Lugar]) -> list[Lugar]:
                 pontas.append(_ponta(r.a.ident, r.esforcos_em, X, Z))
         no = lgp.JOELHO if joelho else lgp.CUMEEIRA
         saida.append(Lugar((n.a.ident, n.b.ident), "" if motivo else no, pontas[0].o, perfis, tuple(pontas), motivo, 0.0, n, forma))
-    # duas vigas no plano do pórtico e no mesmo trecho do pilar dividem o painel da alma dele, e a calculadora tem uma só
+    # as vigas no plano do pórtico e no mesmo trecho do pilar dividem o painel da alma dele: a calculadora tem dois joelhos, um de cada lado (AS.4k)
     dele = defaultdict(list)
     for x in (*outros, *saida):
         if len(x.pecas) == 2:
             dele[x.pecas[1]].append(x)
-    dois = lambda x: x.quadro.tipo == lgm.JOELHO and any(y is not x and any(  # noqa: E731
-        abs(p.o[2] - q.o[2]) < MESMO_PAINEL and math.dist(p.o, q.o) < 2.0 and abs(np.dot(p.X, q.X)) > 0.5 for p in x.pontas for q in y.pontas) for y in dele[x.pecas[1]] if y.quadro is None or y.quadro.tipo == lgm.JOELHO)
-    return [replace(x, no="", motivo="chega ao pilar junto com outra viga: o joelho da calculadora tem uma só") if not x.motivo and dois(x) else x for x in saida]
+    return [replace(x, no="", motivo=m) if not x.motivo and x.quadro.tipo == lgm.JOELHO and (m := _nao_cabe(x, dele[x.pecas[1]])) else x for x in saida]
+
+
+def _nao_cabe(x: Lugar, no_pilar: list[Lugar]) -> str:
+    """Por que o joelho não se calcula com o que mais chega ao mesmo trecho do pilar; vazio quando ele está só ou tem um joelho do outro lado."""
+    perto = [(y, float(np.dot(_deitado(p.X), _deitado(q.X)))) for y in no_pilar if y is not x and (y.quadro is None or y.quadro.tipo == lgm.JOELHO)
+             for p in x.pontas for q in y.pontas if abs(p.o[2] - q.o[2]) < MESMO_PAINEL and math.dist(p.o, q.o) < 2.0]
+    perto = [(y, c) for y, c in perto if abs(c) > 0.5]
+    if any(y.quadro is None or y.motivo for y, _c in perto):
+        return "chega ao pilar junto com outra viga que não é de joelho: a calculadora só junta dois joelhos"
+    if any(c > 0 for _y, c in perto) or len({y.pecas for y, _c in perto}) > 1:
+        return "chega ao pilar com mais de duas vigas no mesmo painel da alma: a calculadora tem uma de cada lado"
+    return ""
+
+
+def _deitado(X) -> tuple:
+    """A direção em planta."""
+    d = math.hypot(X[0], X[1])
+    return (X[0] / d, X[1] / d, 0.0) if d > 1e-6 else (0.0, 0.0, 0.0)
 
 
 def _obra(edificio, tipo: str, pecas):
@@ -461,7 +478,7 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False
     faz par uma vez só, a começar pelas mais próximas; com `todas`, com cada uma das que estão perto."""
     no_apoio: dict[str, list] = defaultdict(list)
     for x in dos:
-        if x.no in lgp.NO_APOIO:
+        if x.no in lgp.COM_OPOSTA:
             no_apoio[x.pecas[1]] += [(x, k) for k in range(len(x.pontas))]
     pares = []
     for pontas in no_apoio.values():
@@ -471,7 +488,7 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False
             for j in range(i + 1, len(pontas)):
                 y, m = pontas[j]
                 q = y.pontas[m]
-                if x.no != y.no or sum(c * d for c, d in zip(p.X, q.X)) > -0.9 or \
+                if x.no != y.no or sum(c * d for c, d in zip(_deitado(p.X), _deitado(q.X))) > -0.9 or \
                         x.no == lgp.VIGA and abs(sum((c - d) * e for c, d, e in zip(p.o, q.o, p.Y))) > PERTO:
                     continue
                 if (dz := abs(p.o[2] - q.o[2])) < desnivel:
@@ -486,8 +503,12 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False
 
 # --- vigas opostas de perfis ou níveis diferentes (MET.29d, D-3266) -------------------------------------------------------
 def iguais(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> bool:
-    """Se um detalhe só serve às duas: mesmo perfil e mesmo nível."""
-    return (a[0].perfis, a[0].forma) == (b[0].perfis, b[0].forma) and abs(a[0].pontas[a[1]].o[2] - b[0].pontas[b[1]].o[2]) < MESMO_NIVEL
+    """Se um detalhe só serve às duas: mesmo perfil e mesmo nível. No pilar de altura variável, a conta do joelho não é a mesma vista dos dois lados."""
+    return not _abre(a[0]) and (a[0].perfis, a[0].forma) == (b[0].perfis, b[0].forma) and abs(a[0].pontas[a[1]].o[2] - b[0].pontas[b[1]].o[2]) < MESMO_NIVEL
+
+
+def _abre(x: Lugar) -> bool:
+    return x.no == lgp.JOELHO and bool(pf.medidas_do_variavel(x.perfis[1]))
 
 
 def _topo(a: tuple[Lugar, int]) -> float:
@@ -500,15 +521,20 @@ class DoisLados:
     perfis: tuple[str, str]
     desniveis: tuple[float, float]
     medidas: tuple[Medida, Medida] | tuple[()] = ()  # quando alguma tem altura variável
+    formas: tuple[int, int] = (0, 0)                 # `Lugar.forma` dos dois joelhos
+    joelhos: tuple[gp.No, gp.No] | tuple[()] = field(default=(), compare=False)
 
     def medida(self, k: int) -> Medida:
         return self.medidas[k] if self.medidas else Medida(self.perfis[k])
 
     def combina(self, outro: DoisLados) -> bool:
-        return self.perfis == outro.perfis and not any(self.medida(k).difere(outro.medida(k), "") for k in (0, 1)) and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
+        return (self.perfis, self.formas) == (outro.perfis, outro.formas) and not any(self.medida(k).difere(outro.medida(k), "") for k in (0, 1)) and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
 
 
 def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
+    if a[0].no == lgp.JOELHO:
+        joelhos = a[0].quadro, b[0].quadro
+        return DoisLados((a[0].perfis[0], b[0].perfis[0]), (0.0, round(joelhos[0].desnivel(joelhos[1]), 1) + 0.0), formas=(a[0].forma, b[0].forma), joelhos=joelhos)
     na_viga = a[0].no == lgp.VIGA
     return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(_topo(a) - _topo(b)))),
                      (a[0].medida(0), b[0].medida(0)) if a[0].medida(0).altura or b[0].medida(0).altura else ())
@@ -524,15 +550,24 @@ def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tu
             return {x.pecas: 0 for x in dos}, None
         return _dividir(dos, pares, ja or {})
     except lmef.LigacaoInvalida:
-        if um_so:                                    # mesmos perfis: o detalhe serve a todos, e a conta das duas juntas fica com o aviso
+        if um_so and not _abre(dos[0]):              # mesmos perfis: o detalhe serve a todos, e a conta das duas juntas fica com o aviso
             return {x.pecas: 0 for x in dos}, None
         raise
+
+
+def _de_referencia(x: Lugar) -> tuple:
+    """No joelho, a conta se apoia na mesa de trás do pilar: a primeira viga é a que a tem a prumo, como no 3D."""
+    return (-x.quadro.torto,) if x.no == lgp.JOELHO else ()
+
+
+def _subida(x: Lugar) -> tuple:
+    return (round(x.quadro.medidas().angulo, 1),) if x.no == lgp.JOELHO else ()
 
 
 def _dividir(dos, pares, ja) -> tuple[dict[tuple, int], DoisLados]:
     lado: dict[tuple, int] = {}
     achados: list[DoisLados] = []
-    alto = lambda q: (q[0].medida(0).h, q[0].perfis[0], round(_topo(q)))  # noqa: E731
+    alto = lambda q: (*_de_referencia(q[0]), q[0].medida(0).h, q[0].perfis[0], round(_topo(q)), *_subida(q[0]))  # noqa: E731
     vira = None
     for a, b in pares:
         a, b = sorted((a, b), key=alto, reverse=True)
@@ -562,6 +597,24 @@ def juntas_montam(no: str, tipo: str, apoio: Medida, d: DoisLados) -> bool:
         for x in g.parafusos:
             lmef.pontas_do_parafuso(g, x)            # a porca não pode bater na outra ligação
     except lmef.LigacaoInvalida:
+        return False
+    return True
+
+
+def com_o_outro_joelho(p: lt.Parametros, dif: DoisLados, aco: str) -> lt.Parametros:
+    """O joelho `p` com a viga do outro lado do pilar, no ângulo e no nível do modelo e com as medidas usuais dela. `aco`: o do perfil dela."""
+    no, a = dif.joelhos[1], buscar_aco(aco)
+    q, m = no.partida().portico, no.medidas()
+    return po.sugerir_outra(p, replace(m.viga, aco=lmef.Aco(a.nome, a.fy, a.fu)), dif.desniveis[1], m.angulo - math.degrees(math.atan(p.pilar.cone)), replace(q, parafusada=p.portico.parafusada))
+
+
+def _joelhos_montam(dif: DoisLados) -> bool:
+    try:
+        p = replace(dif.joelhos[0].partida(), casos={"": (0.0,) * 6})
+        g = lt.montar(com_o_outro_joelho(p, dif, SO_FORMA))
+        for x in g.parafusos:
+            lmef.pontas_do_parafuso(g, x)
+    except (lmef.LigacaoInvalida, lgm.LigacaoInvalida):
         return False
     return True
 
@@ -826,6 +879,8 @@ def mais_rigido(no: str, tipos) -> str:
 def tipo_do_par(no: str, tipos, apoio: Medida, dif: DoisLados) -> str:
     """O primeiro tipo, a partir do mais rígido deles, em que as duas vigas diferentes cabem juntas; vazio quando em nenhum."""
     todos = TIPOS_DO_NO[no]
+    if no == lgp.JOELHO:
+        return lt.JOELHO if _joelhos_montam(dif) else ""
     return next((t for t in todos[todos.index(mais_rigido(no, tipos)):] if juntas_montam(no, t, apoio, dif)), "")
 
 

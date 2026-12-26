@@ -48,6 +48,8 @@ def parametros(p: lt.Parametros) -> dict:
     """Os parâmetros da macro para o detalhe calculado; `NaoVaiAo3D` com o motivo."""
     if p.tipo not in MACRO:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
+    if p.outra is not None and p.tipo == lt.JOELHO and p.portico.diagonal > 0:
+        raise NaoVaiAo3D("com o mesmo detalhe nos dois lados do pilar, a diagonal do painel não vai ao 3D, que tem uma só: tire-a")
     if p.outra is not None and parametros(replace(p, outra=None)) != parametros(_da_outra(p)):
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
@@ -60,6 +62,8 @@ def parametros(p: lt.Parametros) -> dict:
 
 
 def _da_outra(p: lt.Parametros) -> lt.Parametros:
+    if p.tipo == lt.JOELHO:
+        return po.do_outro_lado(p).p
     return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None)
 
 
@@ -268,6 +272,7 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         return difere
     if agora.quadro is not None:
         p = gd.ler(x.entrada)
+        p = _da_outra(p) if lado else p
         return agora.quadro.medidas(p.portico.chapa).difere(gp.Medidas.de(p))
     return ""
 
@@ -306,7 +311,8 @@ def _sairia_outro(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar], v: tuple
     if x.no not in lgp.DE_PORTICO:
         return ""
     p = gd.ler(x.entrada)
-    return next((d for q in x.lugares if (d := lugares[tuple(q.pecas)].quadro.confere(p, v[q.lado]))), "")
+    dos = replace(p, outra=None), _da_outra(p) if x.dois_detalhes else None
+    return next((d for q in x.lugares if (d := lugares[tuple(q.pecas)].quadro.confere(dos[q.lado], v[q.lado]))), "")
 
 
 def lugares_por_pecas(edificio) -> dict[tuple, Lugar]:

@@ -40,6 +40,7 @@ MESA, ALMA, VIGA = "mesa", "alma", "viga"                    # onde a ligação 
 APOIOS = {MESA: "Mesa do pilar", ALMA: "Alma do pilar", VIGA: "Alma de outra viga"}
 APOIOS_DO_TIPO = {TOPO: (MESA, ALMA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MESA, ALMA, VIGA), CANTONEIRAS: (MESA, ALMA, VIGA), TRELICA: (MESA, ALMA)}
 DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)  # os que aceitam outra viga do outro lado do apoio (MET.14g, D-3236)
+COM_OUTRA = (*DOS_DOIS_LADOS, JOELHO)                        # e o joelho, montado em `ligacao_portico` (AS.4k, D-3697)
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
 CHANFRO, RAIO_DO_RECORTE = 25.0, 20.0                       # mm, do enrijecedor e do canto do recorte: os que o CYPE Connect propõe
@@ -565,6 +566,9 @@ def _alma_na_emenda(p: Parametros, h: float, tf: float) -> tuple[float, float]:
 def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | None = None) -> Parametros:
     """`p` com a viga do outro lado. A ligação dela é a mesma, quando o perfil e a altura são os mesmos; senão, a usual da viga, com os parafusos que
     atravessam a alma do apoio no lugar dos de `p`. Dos de `p` saem as filas que bateriam nas mesas da outra viga."""
+    if p.tipo == JOELHO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.sugerir_outra(p, viga, p.desnivel if desnivel is None else desnivel)
     viga, desnivel = viga or p.viga, p.desnivel if desnivel is None else desnivel
     casos, igual = {c: (0.0,) * 6 for c in p.casos}, (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel
     p = replace(p, outra=None, enrijecedores=0.0 if p.apoio == ALMA else p.enrijecedores)
@@ -773,7 +777,7 @@ def montar(p: Parametros) -> Ligacao:
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico}[p.tipo]
     montador(p, g)
-    if p.outra is not None:
+    if p.outra is not None and p.tipo != JOELHO:
         _outro_lado(p, g, montador)
     if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
@@ -782,7 +786,7 @@ def montar(p: Parametros) -> Ligacao:
 
 
 def _conferir_a_altura(p: Parametros) -> None:
-    barras = [b for b in (p.viga if p.tipo not in SEM_VIGA else None, p.pilar if p.tipo in COM_PILAR else None, *(d.barra for d in p.diagonais)) if b is not None]
+    barras = [b for b in (p.viga if p.tipo not in SEM_VIGA else None, p.pilar if p.tipo in COM_PILAR else None, p.outra.viga if p.outra is not None else None, *(d.barra for d in p.diagonais)) if b is not None]
     for b in barras:
         if not pf.medidas_do_variavel(b.secao.nome):
             continue
@@ -809,7 +813,7 @@ def altura_da_outra(p: Parametros) -> float:
 
 
 def _conferir_a_outra(p: Parametros) -> None:
-    if p.tipo not in DOS_DOIS_LADOS:
+    if p.tipo not in COM_OUTRA:
         raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» não recebe viga do outro lado")
     if p.outra.viga is None:
         raise LigacaoInvalida("escolha o perfil da viga do outro lado")

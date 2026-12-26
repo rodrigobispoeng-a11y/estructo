@@ -180,8 +180,6 @@ def _ligar(r, tipo: str, f: Feito) -> int:
         raise NaoReproduz("tem furos sem parafuso")
     v = _MEDIR[tipo](r, gl._Obra(r.e, x), f)  # noqa: SLF001
     tentativas = [v, {**v, "enrijecer": False}] if v.get("enrijecer") else [v]
-    if any(s.tipo != ps.FILETE for s in f.soldas):
-        raise NaoReproduz("a solda é de penetração, e a da ligação daqui é de filete")
     for k, valores in enumerate(tentativas):
         x.parametros = lm.conferir(tipo, valores)
         try:
@@ -259,8 +257,12 @@ def _iguais(feito: gl.Feito, f: Feito) -> tuple[dict[str, str], dict[str, str]]:
     lidas = [set(s.ids) for s in f.soldas]
     for s in feito.soldas.values():
         a = ids.get(s.principal, s.principal)
-        if any(not any({a, ids.get(b, b)} <= q for q in lidas) for b in s.secundarias):
-            raise NaoReproduz("a solda une outras peças, ou não está no Tekla")
+        for b in s.secundarias:
+            tipos = {q.tipo for q in f.soldas if {a, ids.get(b, b)} <= set(q.ids)}
+            if not tipos:
+                raise NaoReproduz("a solda une outras peças, ou não está no Tekla")
+            if tipos != {s.tipo}:
+                raise NaoReproduz("a solda é de outro tipo")
     das_dela = [{ids.get(i, i) for i in s.ids} for s in feito.soldas.values()]
     dela = {i for q in das_dela for i in q} | set(iguais.values())
     if any(q <= dela and not any(q <= p for p in das_dela) for q in lidas):
@@ -287,7 +289,7 @@ def _soldas_e_cortes(r, x, feito: gl.Feito, f: Feito) -> None:
     for s in feito.soldas.values():
         presos = {ids.get(i, i) for i in s.ids}
         pernas = sorted({q.perna for q in f.soldas if set(q.ids) <= presos and q.perna > 0.0})
-        if pernas and (not s.perna or abs(pernas[-1] - s.perna) > 0.6) and not (s.perna and any("ficou a menor" in n for n in f.notas)):
+        if s.tipo == ps.FILETE and pernas and (not s.perna or abs(pernas[-1] - s.perna) > 0.6) and not (s.perna and any("ficou a menor" in n for n in f.notas)):
             f.notas.append(f"solda de {pernas[-1]:g} mm no Tekla, " + (f"{s.perna:g} mm aqui" if s.perna else "com a perna automática aqui"))
     if any(not any(math.dist(q[1], c) < PERTO_DO_RECORTE for p in r.origem.get(q[0], ()) for c in _recortes_de(p.dados)) for q in feito.recortes):
         f.notas.append("as mesas são recortadas aqui, e no Tekla não")
@@ -381,11 +383,17 @@ def _da_solda(f: Feito, meus, dela, por_partes: bool = False) -> dict:
     ss = [s for s in f.soldas if set(s.ids) & set(meus) and set(s.ids) & set(dela)]
     if not ss:
         return {}
-    pernas = sorted({s.perna for s in ss if 3.0 <= s.perna <= 50.0})
+    tipos = {s.tipo for s in ss}
+    if ps.PARCIAL in tipos:
+        raise NaoReproduz("a solda é de penetração parcial, com uma profundidade que a ligação daqui não guarda")
+    if len(tipos) > 1:
+        raise NaoReproduz("tem filete e solda de penetração na mesma chapa ou viga")
+    [tipo] = tipos
+    pernas = sorted({s.perna for s in ss if 3.0 <= s.perna <= 50.0}) if tipo == ps.FILETE else []
     if len(pernas) > 1:
         f.notas.append(f"soldas de {pernas[0]:g} a {pernas[-1]:g} mm, ficou a menor")
     contorno = por_partes and len(ss) > 1 and all(s.lados != ps.UM_LADO for s in ss)
-    return {"lados": ps.CONTORNO if contorno else ss[0].lados, **({"perna": pernas[0]} if pernas else {})}
+    return {"solda": tipo, "lados": ps.CONTORNO if contorno else ss[0].lados, **({"perna": pernas[0]} if pernas else {})}
 
 
 def _chanfro(cantos, a: int, b: int) -> float:
@@ -450,6 +458,10 @@ def _recortes_medidos(r, e, eixos, viga: str) -> dict:
 def _soldada(r, obra, f: Feito) -> dict:
     if f.parafusos:
         raise NaoReproduz("tem parafusos")
+    todos = gl._encontros(obra, *obra.x.pecas[:2])  # noqa: SLF001
+    raiz = _folga(r, todos[0], obra.x.pecas[0]) if len(todos) == 1 else None
+    if raiz is not None and raiz > 0.5:                        # a abertura de raiz da solda de penetração
+        f.notas.append(f"a viga começa a {_r(raiz, 1):g} mm da face do pilar no Tekla, e aqui encosta nela")
     s = next((s for s in f.soldas if set(s.ids) == set(obra.x.pecas)), None)
     return {**_da_solda(f, [obra.x.pecas[0]], [obra.x.pecas[1]], True), **({"onde": s.uniao} if s is not None and s.uniao in (ps.OBRA, ps.FABRICA) else {}), **_no_pilar(obra, f, [])}
 
@@ -464,12 +476,16 @@ def _simples(r, obra, f: Feito) -> dict:
     furos = eixos.furos(f.parafusos)
     if not len(furos):
         raise NaoReproduz("não tem parafusos")
+    inclinada = abs(e.tan) > 1e-4 and _acompanha(cantos, e.tan)
+    cos = e.cos if inclinada else 1.0
+    if inclinada:                                              # medida como se a viga fosse reta: na vertical, a partir do eixo dela
+        cantos, furos = (np.column_stack((q[:, 0], q[:, 1], q[:, 2] - e.tan * q[:, 0])) for q in (cantos, furos))
     xs, zs = _niveis(furos[:, 0]), _niveis(furos[:, 2])
     if len(furos) != len(xs) * len(zs):
         raise NaoReproduz("os furos não formam linhas e colunas inteiras")
     a, b = gl._alma(e.q)  # noqa: SLF001
     lado = lm.DOIS_LADOS if len(chapas) == 2 else lm.UM_LADO if (cantos[0, 1] > (a + b) / 2) == (p.forma == "I") else lm.OUTRO_LADO
-    desce = e.tan * (xs[0] + xs[-1]) / 2
+    desce = 0.0 if inclinada else e.tan * (xs[0] + xs[-1]) / 2
     topo = cantos[:, 2].max()
     x1 = max(0.0, gl._extensao(e.w, e, e.X)[1])  # noqa: SLF001
     fora = x1 if x1 > 1.0 and e.em_pe else 0.0
@@ -481,9 +497,9 @@ def _simples(r, obra, f: Feito) -> dict:
         if xs[0] < fora + 10.0:                                # o parafuso está entre as mesas do pilar, e a viga também
             entre_mesas, fora = True, 0.0
     folga = _r(folga - fora) if folga is not None else 10.0
-    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "entre_mesas": entre_mesas,
-         "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce)), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),
-         "borda": _r(topo - zs[-1]), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[1]], [q.id for q in chapas])}
+    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "entre_mesas": entre_mesas, "inclinada": inclinada,
+         "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce) * cos), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),
+         "borda": _r((topo - zs[-1]) * cos), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[1]], [q.id for q in chapas])}
     if len(xs) > 1:
         if len({_r(q - p, 0) for p, q in zip(xs, xs[1:])}) > 1:
             raise NaoReproduz("as colunas de furos não têm o mesmo espaçamento")
@@ -491,11 +507,16 @@ def _simples(r, obra, f: Feito) -> dict:
     return v
 
 
+def _acompanha(cantos, tan: float) -> bool:
+    """As bordas de cima e de baixo da chapa seguem a viga, e não a horizontal."""
+    lados = [q - p for p, q in zip(cantos, (*cantos[1:], cantos[0]))]
+    seguem, retas = (sum(abs(d[0]) for d in lados if abs(d[2] - t * d[0]) < 0.5) for t in (tan, 0.0))
+    return bool(seguem > retas)
+
+
 def _folga(r, e, viga: str) -> float | None:
     """mm, da face do apoio à ponta da viga como ela está no Tekla. None quando não se mede."""
-    if abs(e.tan) > 1e-4:
-        return None
-    pontas = [_comeco(p.dados, e.q, e.o, e.X, e.Y, e.Z) for p in r.origem.get(viga, ())]
+    pontas = [_comeco_inclinada(p.dados, e) if abs(e.tan) > 1e-4 else _comeco(p.dados, e.q, e.o, e.X, e.Y, e.Z) for p in r.origem.get(viga, ())]
     return min(pontas) if pontas and None not in pontas else None
 
 
@@ -514,6 +535,19 @@ def _comeco(d: dict, q, o, X, Y, Z) -> float | None:
     if len(saida) > 1 and sum(math.dist(c, o) < PERTO_DO_RECORTE for c in _recortes_de(d)) > 1:                     # com as duas mesas recortadas, o canto é o da alma
         return None
     return float(np.mean(saida)) if np.ptp(saida) < JUNTO + 0.5 else None
+
+
+def _comeco_inclinada(d: dict, e) -> float | None:
+    """mm: onde começa a viga inclinada cortada a prumo. O canto da caixa que fica na ponta tem de estar na altura que esse corte dá; se não estiver, a
+    ponta foi cortada de outro jeito, ou tem recorte, e não se mede."""
+    if not d.get("minimo") or not d.get("maximo") or abs(e.X[2]) > 1e-4 or abs(e.Y[2]) > 1e-4:
+        return None
+    p = pf.perfil(e.q.nome)
+    xs = [((d["minimo"] if e.X[k] > 0 else d["maximo"])[k] - 1000.0 * e.o[k] + float(np.sign(e.X[k])) * p.b / 2 * abs(e.Y[k])) / e.X[k] for k in (0, 1) if abs(e.X[k]) > 0.05]
+    x, sobe = float(np.mean(xs)), e.tan > 0
+    canto = 1000.0 * e.o[2] + x * e.tan + (-p.h if sobe else p.h) / 2 / e.cos
+    ok = np.ptp(xs) < JUNTO + 0.5 and abs((d["minimo"] if sobe else d["maximo"])[2] - canto) < JUNTO + 0.5
+    return x if ok else None
 
 
 def _emenda(obra, f: Feito):

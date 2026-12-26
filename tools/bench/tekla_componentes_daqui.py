@@ -2,9 +2,10 @@
 o componente virou, e depois o apaga e vê o que o «Atualizar pelo Tekla» oferece. Antes, muda um atributo por vez e anota o que cada um move, para
 conferir a tabela de `enviar_componentes`. Não salva o modelo e só tira o que pôs.
 
-    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda]
+    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda | --terceira]
 
 `--segunda` (TK.5e): a perna da solda, as talas das mesas, a viga inclinada, a viga em viga com recorte (TK.5f) e a numeração das soldas dos componentes que faltam.
+`--terceira` (TK.5g e TK.5h): a chapa simples na viga que sobe e na que desce, com duas colunas, a viga soldada de penetração e o atributo do tipo da solda.
 """
 import copy
 import json
@@ -58,6 +59,15 @@ SEGUNDA = (
         (103, "Shear plate", "na alma"), (35, "Shear plate simple", "na alma"), (1004, "Base plate", "base"))),
 )
 
+# os nomes `w1_type` e `w1_type2` são palpite pelo `w1_size`: a sonda diz se valem
+TIPO_DA_SOLDA = ({"w1_type": 4}, {"w1_type2": 4}, {"w1_type": 10}, {"w5_type": 4})
+TERCEIRA = (
+    *((146, "Shear plate simple", caso, (LINHAS_INCLINADAS[146], {"borda_h": 45.0}), ({**DE_CIMA, "lba": 100.0}, {"nw": 2, "lwd": "80"}, {"nb": 2, "lbd": "90"}))
+      for caso in ("inclinada", "inclinada para baixo")),
+    (128, "Welded column with stiffeners", "na mesa", (), ()),
+    (144, "End plate", "na alma", (), TIPO_DA_SOLDA), (146, "Shear plate simple", "na alma", (), TIPO_DA_SOLDA),
+)
+
 
 class DoTeste:
     """A ponte, sem o que já estava no modelo."""
@@ -79,7 +89,7 @@ def medidas(lido, guid) -> dict:
         r[f"parafusos {k}"] = [b["diametro"], b["norma"], sorted([round(x, 1) for x in q] for q in b["pontos"])]
     nome = {p["guid"]: f"chapa {k}" for k, p in enumerate(dele["pecas"], start=1)}
     for k, s in enumerate(dele["soldas"], start=1):
-        r[f"solda {k}"] = [s["perna"], s["perna_embaixo"], s["contorno"], [nome.get(s[q], "perfil") for q in ("principal", "secundaria")]]
+        r[f"solda {k}"] = [s.get("tipo"), s["perna"], s["perna_embaixo"], s["contorno"], [nome.get(s[q], "perfil") for q in ("principal", "secundaria")]]
     return r
 
 
@@ -138,9 +148,10 @@ def main():
     pasta = ponte.pasta_do_tekla()
     exe, tudo, catalogo, do_teste = tc.programa(pasta), [], ponte.catalogo(), DoTeste(antes)
     try:
-        e, casos = tc.edificio(), SEGUNDA if "--segunda" in sys.argv else CASOS
+        e, casos = tc.edificio(), TERCEIRA if "--terceira" in sys.argv else SEGUNDA if "--segunda" in sys.argv else CASOS
         x = tc.X0 + 6
         e.barras_metalicas.append(BarraMetalica("I1", id=tc.MEU + "I1", inicio=(x, 0.0, 1.0), fim=(x + 3, 0.0, 2.0), perfil="W 310 × 38,7"))
+        e.barras_metalicas.append(BarraMetalica("I2", id=tc.MEU + "I2", inicio=(x, 0.0, 1.6), fim=(x - 3, 0.0, 0.6), perfil="W 310 × 38,7"))
         envio = edificio_para_tekla(e, catalogo)
         envio.pop("malha")
         ponte.gravar(casar(envio, edificio_para_tekla(e), lido))
@@ -148,9 +159,10 @@ def main():
         for numero, nome, caso, mudancas, sondas in casos:
             inicio, passos = time.perf_counter(), []
             tudo.append({"numero": numero, "caso": caso, "passos": passos})
-            if caso == "inclinada":
-                de = {q: next(p["guid"] for p in tc.minhas(base).values() if p["id"].startswith(f"{tc.MEU}{q}:")) for q in ("P2", "I1")}
-                principal, outras, ponto = de["P2"], [de["I1"]], None
+            if caso.startswith("inclinada"):
+                viga = "I1" if caso == "inclinada" else "I2"
+                de = {q: next(p["guid"] for p in tc.minhas(base).values() if p["id"].startswith(f"{tc.MEU}{q}:")) for q in ("P2", viga)}
+                principal, outras, ponto = de["P2"], [de[viga]], None
             else:
                 principal, outras, ponto = tc.ligadas(tc.minhas(base), caso)
             posto = tc.chamar(exe, pasta, "por", {"numero": numero, "nome": nome, "detalhe": ponto is not None, "principal": principal, "secundarias": outras,

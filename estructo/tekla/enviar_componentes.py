@@ -88,10 +88,10 @@ def _colunas_do_topo(v, _c) -> dict:
 
 
 def _linhas_da_simples(v, c) -> dict:
-    """`do_topo` é na altura do perfil, e `lba`, na face do apoio: na viga inclinada não são iguais."""
-    e, vaos = c.encontro(), _vaos(v)
-    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round(v["altura"] - v["borda"] - sum(vaos), 2),
-            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"] + pf.perfil(e.q.nome).h / 2 * (1 / e.cos - 1), 2)}
+    """Na viga inclinada o componente mede as bordas e `lba` perpendiculares à viga, e os espaçamentos na vertical, como a chapa inclinada daqui."""
+    vaos, cos = _vaos(v), c.encontro().cos if v["inclinada"] else 1.0
+    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round((v["altura"] - sum(vaos)) * cos - v["borda"], 2),
+            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"], 2)}
 
 
 def _colunas_da_simples(v, c) -> dict:

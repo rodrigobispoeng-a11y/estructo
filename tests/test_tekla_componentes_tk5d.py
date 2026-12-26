@@ -11,6 +11,7 @@ from test_tekla_componentes_tk5c import atualizar, com, em_dia, importado, novas
 
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import enviar_componentes as ec
 from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
@@ -359,15 +360,15 @@ def test_mudanca_pequena_vai_e_e_conferida(g, muda):
     em_dia(novo, t.ler())
 
 
-def test_primeiro_parafuso_da_chapa_simples_inclinada(g):
-    """Viga com 1 m de subida em 3 m: a altura do perfil na face do apoio é h/cos, e o topo dela sobe h/2·(1/cos − 1)."""
+def test_primeiro_parafuso_da_chapa_simples_inclinada():
+    """Visto no Tekla em 26/12: na viga de 1 m em 3 m, com `lba` = 100 o 1º furo fica a 994,7 + 80 = 1.074,7, isto é, 100/cos abaixo do topo da viga na prumada dele."""
     from types import SimpleNamespace
-
-    from estructo.modelo import perfis_metalicos as pf
-    encontro = SimpleNamespace(cos=3 / 10 ** 0.5, q=SimpleNamespace(nome="W 310 × 38,7"))
-    c = SimpleNamespace(encontro=lambda: encontro)
-    a = ec._linhas_da_simples({"linhas": 2, "passos": "90", "borda": 40.0, "altura": 170.0, "do_topo": 40.0}, c)
-    assert pf.perfil("W 310 × 38,7").h == 310.0 and a["lba"] == pytest.approx(80.0 + 155.0 * (10 ** 0.5 / 3 - 1), abs=0.01) and a["rb2"] == 40.0
+    cos = 3 / 10 ** 0.5
+    c = SimpleNamespace(encontro=lambda: SimpleNamespace(cos=cos))
+    topo_no_furo = 1000.0 + 50.25 / 3 + 155.0 / cos
+    do_topo = (topo_no_furo - 1074.7) * cos - 35.0                       # da chapa, com a borda de 35
+    a = ec._linhas_da_simples({"linhas": 3, "passos": "80", "borda": 35.0, "altura": 160.0 + 70.0 / cos, "do_topo": do_topo, "inclinada": True}, c)
+    assert a["lba"] == pytest.approx(100.0, abs=0.05) and a["rb2"] == pytest.approx(35.0, abs=0.01) and a["lbd"] == "80 80"
 
 
 def test_automatico_igual_ao_componente_nao_e_mudanca(g):
@@ -451,6 +452,17 @@ def test_soldas_de_cada_componente(numero, tipo, nomes):
     do_grupo = [f for chaves, f in ec.grupos_do(tipo, numero) if chaves == ("perna",)]
     feitos = {k: v for f in do_grupo for k, v in f({"perna": 7.0, "lados": "Dois lados"}, None).items()}
     assert feitos == {f"w{n}_size{lado}": 7.0 for n in nomes for lado in ("", "2")}
+
+
+def test_tipo_da_solda_mudado_aqui_fica_na_lista(g):
+    """TK.5g: não se conhece o atributo do tipo da solda."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, solda=ps.TOTAL)
+    t = Tekla(g.e, x)
+    dados, _feito = enviar(novo, t)
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    assert "tipo de solda Filete → Penetração total; mude no Tekla" in aviso and not t.chamadas and nada_dela(dados, y)
 
 
 def test_perna_que_o_componente_ignora_volta(g):

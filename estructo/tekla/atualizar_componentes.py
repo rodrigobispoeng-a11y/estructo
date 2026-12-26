@@ -149,7 +149,8 @@ def comparar(plano, par: Par, parado: bool) -> None:
         par.igualada = True
         return
     texto = "; ".join(f"{p.rotulo.lower()} {_valor(p, aqui[p.chave])} → {_valor(p, la[p.chave])}" for p in vem)
-    if any(_difere(p, aqui[p.chave], base[p.chave]) for p in vem):
+    valem = lm.valendo(meu.tipo, aqui)                             # a perna guardada de quando a solda era de filete não é mudança daqui
+    if any(p.chave in valem and _difere(p, aqui[p.chave], base[p.chave]) for p in vem):
         plano.conflitos += 1
         plano.linhas.append(("Conflito", f"ligação {meu.nome}: mudou no Tekla ({texto}) e também no Estructo; fica a do Estructo"))
         return

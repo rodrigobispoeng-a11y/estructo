@@ -410,6 +410,201 @@ def test_a_viga_do_meio_nao_se_apoia_nas_vizinhas():
     assert max(_v(q, "Flecha").aproveitamento for q in partes) == pytest.approx(_v(inteira, "Flecha").aproveitamento, rel=0.01)
 
 
+# --- D-3731: a flecha da barra que passa por cima dos pilares ------------------------------------------------------------
+def _flecha_de(r, b):
+    return max((_v(q, "Flecha") for q in _de(r, b)), key=lambda v: v.aproveitamento)
+
+
+def test_barra_com_balanco_dos_dois_lados():
+    """Inteira de x = −3 a 9 sobre os pilares de x = 0 e 6: vale o balanço de 3 m, e não os 12 m de ponta a ponta."""
+    p, e = _galpao()
+    b = _barra(e, (-3.0, 0.0, 2.0), (9.0, 0.0, 2.0), carga_variavel=10.0)
+    v = _flecha_de(_verificar(p, e), b)
+    assert v.resistente == pytest.approx(2 * 3000 / 350)
+    p, e = _galpao()
+    partes = [_barra(e, (x0, 0.0, 2.0), (x1, 0.0, 2.0), carga_variavel=10.0) for x0, x1 in ((-3.0, 0.0), (0.0, 6.0), (6.0, 9.0))]
+    r = _verificar(p, e)
+    assert v.solicitante == pytest.approx(max(_v(_de(r, b)[0], "Flecha").solicitante for b in (partes[0], partes[2])), rel=1e-6)
+    assert v.aproveitamento == pytest.approx(max(_flecha_de(r, x).aproveitamento for x in partes), rel=1e-6)
+
+
+@pytest.mark.parametrize("inicio, fim, cortes", [(0.0, 12.0, (6.0,)), (0.0, 9.0, (6.0,)), (3.0, 12.0, (6.0,))])
+def test_barra_sobre_pilar_no_meio_vale_como_a_partida_nele(inicio, fim, cortes):
+    """Dois vãos, e vão com balanço de um lado só: a flecha é a mesma das barras partidas nos pilares."""
+    resultado = []
+    for pontos in ((inicio, fim), (inicio, *cortes, fim)):
+        p, e = _galpao()
+        bs = [_barra(e, (a, 0.0, 2.0), (b, 0.0, 2.0), carga_variavel=10.0) for a, b in zip(pontos, pontos[1:])]
+        r = _verificar(p, e)
+        resultado.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
+    assert resultado[0].aproveitamento == pytest.approx(resultado[1].aproveitamento, rel=1e-6)
+    assert resultado[0].resistente == pytest.approx(resultado[1].resistente)
+
+
+def test_barra_com_dois_balancos_sobre_barras_pilar():
+    """As barras com a função Pilar (D-3180) apoiam como o pilar do pavimento: vale o balanço de 3 m."""
+    from estructo.modelo import barras_metalicas as bm
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 9.0, 0.0), (x, 9.0, 2.0), funcao=bm.PILAR)
+    b = _barra(e, (-3.0, 9.0, 2.0), (9.0, 9.0, 2.0), carga_variavel=10.0)
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(2 * 3000 / 350)
+
+
+def test_o_pilar_que_nasce_na_barra_nao_a_apoia():
+    """Viga de transição de 6 m com um pilar plantado no meio: o vão continua de 6 m."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 0.0, 4.0), (x, 5.0, 4.0))
+    b = _barra(e, (0.0, 2.5, 4.0), (6.0, 2.5, 4.0), carga_variavel=1.0)
+    m, c = e.pavimentos[1:]
+    e.pilares.append(el.Pilar(nome="P9", x=3.0, y=2.5, nasce_pavimento_id=m.id, morre_pavimento_id=c.id, nasce_em="Viga"))
+    e.pilares[-1].lances = [el.LancePilar(c.id, perfil=e.pilares[0].lances[0].perfil)]
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(6000 / 350)
+
+
+@pytest.mark.parametrize("a, vao", [(3.0, 6.0), (2.0, 6.0), (1.0, 6.0)])
+def test_flecha_dos_dois_balancos_a_mao(a, vao):
+    """Viga sobre dois apoios com balanços iguais e carga uniforme, por integração de E·I·y'' = M: ponta q·a·(3a³ + 6a²L − L³)/(24EI), com o
+    limite de 2a/350; meio q·L²·(5L² − 24a²)/(384EI), com L/350."""
+    q, ei, total = 10.0, 20000.0, vao + 2 * a
+    x = np.linspace(0.0, total, 721)
+    s = np.clip(x - a, 0.0, vao)
+    m0 = q * a ** 2 / 2
+    dentro = (q * s * (vao ** 3 - 2 * vao * s ** 2 + s ** 3) / 24 - m0 * s * (vao - s) / 2) / ei
+    giro = (q * vao ** 3 / 24 - m0 * vao / 2) / ei
+    d = np.maximum(np.maximum(a - x, x - a - vao), 0.0)
+    fora = q * d ** 2 * (6 * a ** 2 - 4 * a * d + d ** 2) / (24 * ei) - giro * d
+    pior_ = ve._Pior({})
+    combinacao = type("C", (), dict(parcelas=(("Q", 1.0),), nome="rara"))
+    ve._flecha(ve._Peca(None, "Barra", W, [], [0.0, a, a + vao, total], livre="ij", apoios=(a, a + vao)), {"Q": np.where(d > 0, fora, dentro) + 0.02},
+               [combinacao], x, 350.0, pior_)
+    v = pior_["Flecha"]
+    ponta, meio = q * a * (3 * a ** 3 + 6 * a ** 2 * vao - vao ** 3) / (24 * ei), q * vao ** 2 * (5 * vao ** 2 - 24 * a ** 2) / (384 * ei)
+    esperado = max((ponta, 2 * a), (meio, vao), key=lambda c: abs(c[0]) / c[1])                 # com 2 m vale o meio; com 1 e 3 m, a ponta
+    assert v.solicitante == pytest.approx(1000 * abs(esperado[0]), rel=1e-3) and v.resistente == pytest.approx(1000 * esperado[1] / 350)
+
+
+@pytest.mark.parametrize("funcao", ["Viga de cobertura", "Barra", "Banzo"])
+@pytest.mark.parametrize("fim", [6.0, 9.0])
+def test_peca_ligada_na_ponta_nao_vira_apoio_do_balanco(funcao, fim):
+    """Beiral com uma peça na ponta: a ponta desce o mesmo que solta, e a flecha dela conta."""
+    vs = []
+    for com in (False, True):
+        p, e = _galpao()
+        b = _barra(e, (-3.0, 0.0, 2.0), (fim, 0.0, 2.0), funcao=funcao, carga_variavel=30.0)
+        if com:
+            for x in {-3.0, fim} - {6.0}:
+                _barra(e, (x, 0.0, 2.0), (x, 1.0, 2.0), carga_permanente=0.0)
+        vs.append(_flecha_de(_verificar(p, e), b))
+    assert vs[0].resistente == vs[1].resistente and vs[1].aproveitamento >= vs[0].aproveitamento > 1.0 * (funcao == "Barra")
+
+
+@pytest.mark.parametrize("bordas", [(-4.0,), (-4.0, -2.0)])
+@pytest.mark.parametrize("funcao", ["Terça", "Longarina"])
+def test_balanco_da_barra_partida_nos_apoios_com_peca_na_ponta(funcao, bordas):
+    """A terça e a longarina se partem em todo nó; a descida da ponta é a da mesma barra com a função Viga de cobertura, que não se parte.
+    A peça que só chega ao balanço é carga e não o encurta."""
+    vs = []
+    for f in (funcao, "Viga de cobertura"):
+        p, e = _galpao()
+        b = _barra(e, (-4.0, 0.0, 2.0), (6.0, 0.0, 2.0), perfil="W 150 × 22,5", funcao=f, carga_permanente=0.5)
+        for x in bordas:
+            _barra(e, (x, 0.0, 2.0), (x, 1.0, 2.0), perfil="W 150 × 22,5", carga_permanente=2.5)
+        vs.append(_flecha_de(_verificar(p, e), b))
+    assert vs[0].aproveitamento > 1.0
+    assert (vs[0].solicitante, vs[0].resistente) == pytest.approx((vs[1].solicitante, vs[1].resistente)) and vs[0].resistente == pytest.approx(8000 / 250)
+
+
+def test_balanco_da_viga_do_pavimento_com_viga_de_borda():
+    """A viga do pavimento de x = −3 a 6, com a de borda carregada na ponta: vale o balanço de 3 m, e não a corda entre as pontas dele."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m = e.pavimentos[1]
+    for k in (0, 1):
+        m.vigas[k].pontos = [(-3.0, 5.0 * k), (0.0, 5.0 * k), (6.0, 5.0 * k), (12.0, 5.0 * k)]
+    m.vigas.append(el.Viga(nome="V9", pontos=[(-3.0, 0.0), (-3.0, 5.0)], perfil=W))
+    _barra(e, (-3.0, 2.5, 4.0), (-3.0, 2.5, 5.0), carga_variavel=35.0)
+    v = max((_v(q, "Flecha") for q in _verificar(p, e).perfis if q.nome == "V1 vão 1"), key=lambda v: v.resistente)
+    assert v.resistente == pytest.approx(6000 / 350) and v.aproveitamento > 1.0
+
+
+def test_terca_sobre_vigas_de_cobertura_nao_e_balanco():
+    """A terça que termina na viga de cobertura está apoiada nela, mesmo longe do pilar: vale o vão."""
+    p, e = _galpao()
+    for x in (0.0, 6.0, 12.0):
+        _barra(e, (x, 0.0, 7.0), (x, 5.0, 7.0), funcao="Viga de cobertura", carga_variavel=20.0 * (x == 6.0))
+    b = _barra(e, (0.0, 2.5, 7.0), (12.0, 2.5, 7.0), funcao="Terça", carga_variavel=1.0)
+    assert all(_v(q, "Flecha").resistente == pytest.approx(6000 / 250) for q in _de(_verificar(p, e), b))
+
+
+@pytest.mark.parametrize("funcao, perfil_da_viga", [("Barra", ((0.0, 7.0), (6.0, 7.6), (12.0, 7.0))),
+                                                   ("Viga de cobertura", ((0.0, 7.0), (3.0, 7.8), (6.0, 8.0), (9.0, 7.8), (12.0, 7.0)))], ids=["duas águas", "arco"])
+def test_balanco_da_terca_sobre_viga_que_muda_de_direcao(funcao, perfil_da_viga):
+    """Terças com testeira nas pontas, sobre vigas em trechos: a flecha é a descida da ponta em relação à viga, tirada dos nós do pórtico."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        for (x0, z0), (x1, z1) in zip(perfil_da_viga, perfil_da_viga[1:]):
+            _barra(e, (x0, y, z0), (x1, y, z1), funcao=funcao)
+    (xa, za), (xb, zb) = perfil_da_viga[len(perfil_da_viga) // 2 - 1:][:2]        # no arco, o trecho que não chega a pilar
+    x, z = (xa + xb) / 2, (za + zb) / 2
+    outro = 12.0 - x
+    tercas = [_barra(e, (u, -3.0, z), (u, 5.0, z), perfil="W 150 × 13,0", funcao="Terça", carga_variavel=1.0) for u in (x, outro)]
+    _barra(e, (x, -3.0, z), (outro, -3.0, z), perfil="W 150 × 13,0")
+    snap = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    resultados = cm.resolver_casos(snap)
+    verificador = ve.Verificador(p, e, (snap, resultados))
+    v = _flecha_de(verificador.resultado(), tercas[0])
+    nos = {round(n.y, 3): n.id for n in snap.nos if abs(n.x - x) < 1e-6 and abs(n.z - z) < 1e-6}
+    descidas = [sum(f * (resultados[c].deslocamentos[nos[0.0]][2] - resultados[c].deslocamentos[nos[-3.0]][2]) for c, f in rara.parcelas)
+                for rara in verificador.raras]
+    assert v.resistente == pytest.approx(6000 / 250) and v.solicitante == pytest.approx(1000 * max(map(abs, descidas)), rel=1e-6)
+
+
+def test_viga_do_pavimento_articulada_no_pilar_e_apoiada_noutra_viga_nao_e_balanco():
+    """A viga que passa do pilar, articulada nele, até uma viga que se apoia em outras: sem momento no pilar, a ponta está apoiada; vale o vão."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m = e.pavimentos[1]
+    m.vigas.append(el.Viga(nome="VB", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil=W))
+    f, _m, c = e.pavimentos
+    for k, x in enumerate((0.0, 6.0)):
+        q = el.Pilar(nome=f"P{7 + k}", x=x, y=2.5, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+        q.lances = [el.LancePilar(z.id, perfil=e.pilares[0].lances[0].perfil) for z in (m, c)]
+        e.pilares.append(q)
+    vm = el.Viga(nome="VM", pontos=[(0.0, 2.5), (6.0, 2.5), (9.0, 2.5)], perfil=W)
+    m.vigas.append(vm)
+
+    def limite():
+        return max(_v(q, "Flecha").resistente for q in _verificar(p, e).perfis if q.nome == "VM vão 2")
+    continua = limite()
+
+    vm.articulacoes = [{"s": 6.0, "lado": "inicio", "flexao": 0.0, "flexao_vertical": 0.0, "flexao_lateral": 1.0, "torcao": 1.0, "translacao": 1.0}]
+    assert continua == pytest.approx(6000 / 350) and limite() == pytest.approx(3000 / 350)
+
+
+def test_o_pilar_pendurado_na_barra_nao_a_apoia():
+    """Barra entre os topos dos pilares, com um pilar que nasce numa viga do mezanino e sobe até ela: o vão continua de 5 m."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m, c = e.pavimentos[1:]
+    m.vigas.append(el.Viga(nome="V8", pontos=[(0.0, 0.0), (0.0, 5.0)], perfil=W))
+    e.pilares.append(el.Pilar(nome="P9", x=0.0, y=2.5, nasce_pavimento_id=m.id, morre_pavimento_id=c.id, nasce_em="Viga"))
+    e.pilares[-1].lances = [el.LancePilar(c.id, perfil=e.pilares[0].lances[0].perfil)]
+    b = _barra(e, (0.0, 0.0, 7.0), (0.0, 5.0, 7.0), carga_variavel=10.0)
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(5000 / 350)
+
+
+def test_apoio_que_cede_nao_esconde_o_vao_inteiro():
+    """Barra de 12 m com um pilar no meio que desce com a laje flexível em que nasce: a medida de ponta a ponta continua valendo."""
+    x = np.linspace(0.0, 12.0, 241)
+    combinacao = type("C", (), dict(parcelas=(("Q", 1.0),), nome="rara"))
+    pior = ve._Pior({})
+    ve._flecha(ve._Peca(None, "Barra", W, [], [0.0, 6.0, 12.0], apoios=(6.0,)), {"Q": 0.05 * np.sin(np.pi * x / 12)}, [combinacao], x, 350.0, pior)
+    assert pior["Flecha"].solicitante == pytest.approx(50.0) and pior["Flecha"].resistente == pytest.approx(12000 / 350)
+
+
 # --- MET.20r: a barra emendada em linha sem pilar na emenda (D-3730) ----------------------------------------------------
 Z = 2.0
 
@@ -615,3 +810,15 @@ def test_escora_rotulada_em_linha_com_a_que_nao_gira():
     segue = _barra(e, (3.0, 5.0, 2.3), (3.0, 7.0, 2.3), carga_variavel=1.0)
     r = _verificar(p, e)
     assert _de(r, escora)[0].destravado == pytest.approx(5.0) and _de(r, segue)[0].destravado == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("inicio, fim, emenda", [(-3.0, 9.0, 3.0), (-3.0, 9.0, 2.0), (-1.0, 7.0, 3.0), (0.0, 12.0, 8.0)])
+def test_emendada_que_passa_por_cima_dos_pilares_vale_como_a_inteira(inicio, fim, emenda):
+    """D-3508 com D-3731: a emenda no meio do vão não muda a pior flecha da barra que passa por cima dos pilares."""
+    piores = []
+    for pontos in ((inicio, fim), (inicio, emenda, fim)):
+        p, e = _galpao()
+        bs = [_barra(e, (a, 0.0, Z), (b, 0.0, Z), carga_variavel=10.0) for a, b in zip(pontos, pontos[1:])]
+        r = _verificar(p, e)
+        piores.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
+    assert (piores[1].solicitante, piores[1].resistente) == pytest.approx((piores[0].solicitante, piores[0].resistente), rel=0.01)

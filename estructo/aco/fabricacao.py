@@ -19,6 +19,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
+from estructo.geometria.canto_do_recorte import raio_que_cabe
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import marcas_fixas as mf
@@ -133,7 +134,7 @@ class Parte:
 
 @dataclass(frozen=True)
 class Conjunto:
-    """Uma peça que sai pronta da fábrica: o perfil de `s0` a `s1`, as chapas soldadas, os furos e os recortes (s0, s1, v0, v1) dele."""
+    """Uma peça que sai pronta da fábrica: o perfil de `s0` a `s1`, as chapas soldadas, os furos e os recortes (s0, s1, v0, v1, raio) dele."""
     elemento: str
     elemento_id: str
     nome: str
@@ -279,7 +280,7 @@ class Conjunto:
                 n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
-                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
+                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3]), n(x[4])) for x in self.recortes)),
                 tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else (),
                 self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1)
 
@@ -821,10 +822,10 @@ class _Montador:
         x = self.ligadas.get(ident)
         if x is None or not any(math.dist([1000 * c for c in p], face) < 5.0 for a, b, _n in x.cortes for p in (a, b)):
             return False
-        for a, b, v0, v1 in x.recortes:
+        for a, b, v0, v1, raio in x.recortes:
             p0, p1 = (q.local([1000 * c for c in p]) for p in (a, b))
             if abs(p0[2]) < 5.0 and min(math.dist([1000 * c for c in p], face) for p in (a, b)) < 5.0:
-                q.recortes.append((min(p0[0], p1[0]), max(p0[0], p1[0]), 1000 * v0, 1000 * v1))
+                q.recortes.append((min(p0[0], p1[0]), max(p0[0], p1[0]), 1000 * v0, 1000 * v1, 1000 * raio))
         return True
 
     def _na_viga(self, viga, g: _Quadro, i: str, apoio: _Quadro, z0: float, z1: float) -> float:
@@ -841,10 +842,11 @@ class _Montador:
             return self.r.folga
         recuo = 0.0 if self.soldadas.juntas(viga.id, i) else self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
         q = g.dono
+        raio = raio_que_cabe(((em_cima, p.tf), (embaixo, p.tf)), comprimento - recuo) if p.forma not in ("TR", "TC") else 0.0
         for alto, baixo in ((p.h / 2, p.h / 2 - em_cima), (-p.h / 2 + embaixo, -p.h / 2)):
             if alto - baixo > 0.1:
                 a, b = q.local(g.mundo(recuo, 0, 0))[0], q.local(g.mundo(comprimento, 0, 0))[0]
-                q.recortes.append((min(a, b), max(a, b), baixo, alto))
+                q.recortes.append((min(a, b), max(a, b), baixo, alto, raio))
         return recuo
 
     def _simples(self, viga, g: _Quadro, apoio_id, perfil_apoio, apoio: _Quadro, onde: str, fora: float, em_cima: float, embaixo: float,
@@ -1059,7 +1061,7 @@ class _Montador:
     def _cortado(self, elemento: str, peca, t, x, angulo: float = 0.0, funcao: str = "") -> Conjunto:
         """Um trecho reto em qualquer posição, com as pontas no esquadro do corte de cada uma."""
         from estructo.geometria.solidos_metalicos import eixos_do_trecho
-        es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo) if elemento != BARRA else eixos_do_trecho(peca, t)
+        es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo + t.giro) if elemento != BARRA else eixos_do_trecho(peca, t)
         p, reta = pf.perfil(peca.perfil), [1000 * (q - r) for q, r in zip(t.b, t.a)]
         comprimento = _esc(reta, es)                         # na altura variável `s` corre na linha lançada, e o meio da seção se afasta dela (AS.4b)
         # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
@@ -1080,7 +1082,7 @@ class _Montador:
             if b > s0 and a < s1 and (elemento != VIGA or abs(p0[2]) < 5.0):
                 # o que começa no corte pega a sobra oblíqua toda
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
-                recortes.append((a, b, 1000 * r[2], 1000 * r[3]))
+                recortes.append((a, b, *(1000 * k for k in r[2:])))
         return Conjunto(elemento, peca.id, peca.nome, peca.perfil, self.aco(peca.perfil), s0, s1, recortes=tuple(recortes), funcao=funcao,
                         eixo_a_eixo=any(self._pontas_soltas(peca.id, t)), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
                         pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas)

@@ -52,7 +52,7 @@ class LigacaoVinculada(QObject):
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
         for w in (c.viga, c.pilar, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
-                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.outro_lado, c.abre_outro):
+                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()

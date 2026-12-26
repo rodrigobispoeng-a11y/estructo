@@ -89,7 +89,7 @@ class Janela:
 
 
 def _da_peca(p: mc.Peca, ids) -> bool:
-    return ids is None or p.elemento_id in ids or any(i in ids for i in p.elementos)
+    return ids is None or p.elemento_id in ids or any(i in ids for i in (*p.elementos, *p.outros))
 
 
 def com_principais(edificio, ids) -> frozenset | None:
@@ -173,7 +173,7 @@ def documento(o, cena: mc.Cena, vista: vd.VistaDesenho, nome: str = "", ordem: i
         return None, f"{vista.nome}: nenhuma peça de aço dentro da caixa da vista"
     nome = nome or vista.nome
     titulo = vista.nome.upper()
-    dados = {"vista_id": vista.id, "elementos": sorted({i for p in parte.pecas for i in (p.elemento_id, *p.elementos) if i})}
+    dados = {"vista_id": vista.id, "elementos": sorted({i for p in parte.pecas for i in (p.elemento_id, *p.elementos, *p.outros) if i})}
     if vista.tipo == vd.PERSPECTIVA:
         corpos = mp.da_perspectiva(parte)
         d = mp.perspectiva(o, corpos, titulo, ordem, VISTA_MM, mp.dos_furos(parte.pecas), (vista.azimute, vista.elevacao), vista.escala, nome, ESCALAS, **dados)

@@ -46,6 +46,11 @@ PE_DO_PILAR = 0.10               # m, a placa e o graute do pilar lido de um arq
 ENCOSTA = 0.005                  # m
 ALCANCE = 0.35                   # m, da ponta do perfil às chapas e parafusos da ligação dela (ou 1,5 vez a altura do perfil)
 MESMO_FURO = 0.002               # m
+CHAPA_NO_CASO = 1.5              # m: a peça lida até este tamanho se desenha com o parafuso
+NA_COSTURA = 2e-4                # m, entre os cantos de duas faces vizinhas do arquivo que são o mesmo
+EM_VOLTA = 12                    # retas em volta do parafuso lido de um arquivo: a pega é o que elas atravessam, fora do furo (D-3483)
+NO_ANEL = 0.80                   # diâmetros, do eixo a elas: o furo redondo e a largura do oblongo ficam dentro, a borda mínima, fora
+ANTES_DA_CABECA = 0.003          # m, até onde a peça pode passar da face de apoio da cabeça e ainda ser presa
 
 
 def raio_da_chave(d: float) -> float:
@@ -75,6 +80,7 @@ class _Corpo:
     hi: np.ndarray
     volume: float
     espessura: float                                 # mm, a média: 2·V/A
+    furos: np.ndarray | None = None                  # lido de um arquivo: (ponto, direção, ø) em m; o sólido vem sem os redondos
 
 
 @dataclass
@@ -86,6 +92,7 @@ class _Parafuso:
     espessura: float                                 # m
     haste: float                                     # m
     trechos: tuple
+    lido: bool = False                               # de um arquivo: a cabeça está onde ele diz, e o furo é o do sólido
 
     @property
     def fora(self) -> tuple[np.ndarray, np.ndarray]:
@@ -112,8 +119,22 @@ def conferir_tudo(edificio, ids: Iterable[str] | None = None) -> tuple[list[Caso
 def abertos(casos: Iterable[Caso]) -> str:
     """«5 choques e 1 peça repetida»: os erros que ninguém ignorou, sem os encontros por ligar (D-3481); vazio quando não há."""
     n = Counter(c.tipo for c in casos if not c.ignorado and c.tipo != SEM_LIGACAO)
-    partes = [f"{n[t]} {(t if n[t] == 1 else PLURAL[t]).lower()}" for t in TIPOS if n[t]]
+    um = {ESPACAMENTO: "par de furos próximos"}
+    partes = [f"{n[t]} {(um.get(t, t) if n[t] == 1 else PLURAL[t]).lower()}" for t in TIPOS if n[t]]
     return " e ".join([", ".join(partes[:-1]), partes[-1]] if len(partes) > 1 else partes)
+
+
+NOMES = 4                                            # peças escritas; das outras, só quantas são
+
+
+def resumo_dos_nomes(nomes) -> str:
+    return ", ".join(nomes[:NOMES]) + (f" e mais {len(nomes) - NOMES}" if len(nomes) > NOMES else "")
+
+
+def fora_da_conferencia(nomes) -> str:
+    """«2 peças ficaram fora da conferência, por terem o sólido aberto: ES1 (…), P73»; vazio quando não há."""
+    return f"{_conta(len(nomes), 'peça ficou', 'peças ficaram')} fora da conferência, por ter{'' if len(nomes) == 1 else 'em'} o sólido aberto: " \
+        f"{resumo_dos_nomes(nomes)}" if nomes else ""
 
 
 _FALHAS = (ValueError, RuntimeError, LookupError, ArithmeticError, TypeError)      # de um elemento com a geometria incompleta
@@ -138,7 +159,7 @@ def avisos_da_central(_projeto, edificio) -> list:
     try:
         casos, fora = conferir_tudo(edificio)
         partes = [f"{texto} no modelo de aço"] if (texto := abertos(casos)) else []
-        partes += [_conta(len(fora), "peça ficou fora da conferência do aço", "peças ficaram fora da conferência do aço")] if fora else []
+        partes += [fora_da_conferencia(fora)] if fora else []
         texto = "; ".join(partes) + ". Veja em «Conferir modelo»." if partes else ""
     except Exception as erro:  # noqa: BLE001
         texto = f"A conferência do modelo de aço não terminou ({type(erro).__name__}: {erro})."
@@ -208,8 +229,31 @@ def _prisma(s):
     return planta.extrude(s.z1 - s.z0).translate((0.0, 0.0, s.z0))
 
 
+MESMO_CANTO, ARREDONDADO = 0.2, 0.03          # mm
+
+
 def _corpo(i: str, s) -> _Corpo:
     return _Corpo(i, s, *_caixa(s), s.volume(), 2000.0 * s.volume() / s.surface_area())
+
+
+def _soldados(pontos: np.ndarray) -> np.ndarray:
+    """Os cantos a menos de `MESMO_CANTO` um do outro passam a ser o mesmo: o arredondamento do arquivo e o plano da face inclinada os separam. Os lados
+    miúdos de um arco, em fila, não são um canto só: neles vale só o arredondamento."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    unicos, de = np.unique(np.round(pontos, 2), axis=0, return_inverse=True)
+    n, saida, falta = len(unicos), unicos.copy(), np.ones(len(unicos), bool)
+    for limite in (MESMO_CANTO, ARREDONDADO):
+        pares = cKDTree(unicos).query_pairs(limite, output_type="ndarray")
+        grupo = connected_components(coo_matrix((np.ones(len(pares)), pares.T), shape=(n, n)), directed=False)[1]
+        lo, hi = np.full((n, 3), np.inf), np.full((n, 3), -np.inf)
+        np.minimum.at(lo, grupo, unicos)
+        np.maximum.at(hi, grupo, unicos)
+        junta = falta & ((hi - lo).max(1)[grupo] <= MESMO_CANTO)
+        saida[junta] = unicos[np.unique(grupo, return_index=True)[1]][grupo][junta]
+        falta &= ~junta
+    return saida[de.reshape(-1)]
 
 
 def _das_faces(faces, vazios):
@@ -227,11 +271,64 @@ def _das_faces(faces, vazios):
         virados = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) @ n < 0
         t[virados] = t[virados][:, ::-1]
         todos.append(t)
-    t = np.round(np.concatenate(todos) / 1000.0, 5)
-    s = solido_da_malha(t.reshape(-1, 3), np.arange(3 * len(t)).reshape(-1, 3))
+    t = np.concatenate(todos)
+    t = (_soldados(t.reshape(-1, 3)) / 1000.0).reshape(-1, 3, 3)
+    try:
+        s = solido_da_malha(t.reshape(-1, 3), np.arange(3 * len(t)).reshape(-1, 3))
+    except ValueError:
+        s = solido_da_malha(*_costurada(t))
     if s.is_empty() or s.volume() <= 0:
         raise ValueError("o sólido não fecha")
     return s
+
+
+def _costurada(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(vértices, triângulos) com as faces vizinhas presas pelas arestas: o arquivo traz o mesmo canto duas vezes, a `NA_COSTURA` um do outro, ou
+    um vértice no meio da aresta da face ao lado. O que nem assim fecha é recusado por quem monta o sólido."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    p = t.reshape(-1, 3)
+    pares = cKDTree(p).query_pairs(NA_COSTURA, output_type="ndarray")
+    n, grupo = connected_components(coo_matrix((np.ones(len(pares)), pares.T), shape=(len(p), len(p))), directed=False)
+    v = np.array([p[grupo == k].mean(axis=0) for k in range(n)])
+    k = grupo.reshape(-1, 3)
+    lado = np.linalg.norm(v[k] - v[np.roll(k, -1, axis=1)], axis=2).max(axis=1)
+    alto = np.linalg.norm(np.cross(v[k[:, 1]] - v[k[:, 0]], v[k[:, 2]] - v[k[:, 0]]), axis=1) / np.maximum(lado, 1e-12)
+    tris = [tuple(x) for x in k[alto > NA_COSTURA].tolist()]             # o achatado, de três pontos em linha, sai: os vizinhos se partem no ponto do meio
+    for _vez in range(200):                              # cada volta parte um triângulo por aresta solta
+        lados = Counter(q for a, b, c in tris for q in ((a, b), (b, c), (c, a)))
+        soltas = {q for q, k in lados.items() if k != lados.get(q[::-1], 0)}
+        pontas, partiu, novos = np.array(sorted({i for q in soltas for i in q}), int), False, []
+        for tri in tris:
+            for k in range(3):
+                a, b, c = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
+                if (a, b) not in soltas:
+                    continue
+                d = v[b] - v[a]
+                ao = (v[pontas] - v[a]) @ d / (d @ d)
+                fora = np.linalg.norm(v[pontas] - v[a] - ao[:, None] * d, axis=1)
+                serve = [(x, i) for x, y, i in zip(ao, fora, pontas.tolist()) if y < NA_COSTURA and 0 < x < 1 and i not in tri]
+                if serve:
+                    m = min(serve)[1]
+                    novos += [(a, m, c), (m, b, c)]
+                    partiu = True
+                    break
+            else:
+                novos.append(tri)
+        tris = novos
+        if not partiu:
+            break
+    return v, np.array(tris, int)
+
+
+def _tem_furo(c: _Corpo, q: _Parafuso) -> bool:
+    """O corpo lido tem um furo redondo em que a haste cabe, no eixo do parafuso."""
+    if c.furos is None or not len(c.furos):
+        return False
+    w = c.furos[:, :3] - q.cabeca
+    fora = np.linalg.norm(w - (w @ q.dir)[:, None] * q.dir, axis=1)
+    return bool(np.any((np.abs(c.furos[:, 3:6] @ q.dir) > 0.99) & (fora <= np.maximum(c.furos[:, 6] - q.d / 1000.0, 0.0) / 2 + MESMO_FURO)))
 
 
 def _reta(pontos) -> bool:
@@ -241,16 +338,18 @@ def _reta(pontos) -> bool:
 
 
 def _base(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    a = np.cross(np.eye(3)[int(np.argmin(np.abs(w)))], w)
-    a = a / np.linalg.norm(a)
-    return a, np.cross(w, a)
+    x, y, z = map(float, w)                              # o `np.cross` de um vetor só custa mais que a conta
+    k = min(range(3), key=lambda k: abs((x, y, z)[k]))
+    a = ((0.0, -z, y), (z, 0.0, -x), (-y, x, 0.0))[k]
+    n = math.hypot(*a)
+    a = (a[0] / n, a[1] / n, a[2] / n)
+    return np.array(a), np.array((y * a[2] - z * a[1], z * a[0] - x * a[2], x * a[1] - y * a[0]))
 
 
-def _cilindro(o, w, raio: float, z0: float, z1: float, n: int = 24, giro: float = 0.0):
+def _cilindro(o, w, raio: float, z0: float, z1: float, n: int = 24):
     """De raio `raio` em torno da reta o + z·w; com n = 6, a cabeça e a porca."""
-    a, b = _base(w)
-    circulo = [(raio * math.cos(2 * math.pi * k / n + giro), raio * math.sin(2 * math.pi * k / n + giro)) for k in range(n)]
-    return _varrido(circulo, lambda x, y, z: tuple(float(c) for c in o + x * a + y * b + z * w), z0, z1)
+    import manifold3d as m3
+    return m3.Manifold.cylinder(z1 - z0, raio, raio, n).transform(np.column_stack([*_base(w), w, o + z0 * np.asarray(w)]))
 
 
 def _caixa(solido) -> tuple[np.ndarray, np.ndarray]:
@@ -302,6 +401,8 @@ class _Conferencia:
         self.pontas_da_viga: dict[str, list[np.ndarray]] = {}        # a de concreto: as pontas do eixo, em planta
         self.detalhadas: set[str] = set()            # as que valem como o arquivo de fabricação as traz
         self.nao_fecham: set[str] = set()
+        self.grupos = {g.id: g for g in edificio.parafusos_metalicos}                # os do modelo e, depois, os dos arquivos
+        self.abertas: list[tuple[np.ndarray, np.ndarray]] = []                       # as caixas do que foi lido com o sólido aberto
         self.nomes = {i: x.nome for i, (_t, x) in self.todas.items()} | {g.id: g.nome for g in edificio.parafusos_metalicos}
         vigas = [(v, pv) for pv in edificio.pavimentos for v in pv.vigas]
         vezes = Counter(v.nome for v, _pv in vigas)
@@ -325,6 +426,9 @@ class _Conferencia:
                 self.parafusos += [self._parafuso(g, p) for p in (pa.pegas(edificio, g, todos) if g.lugares else ())]
             except _FALHAS:
                 self.nao_fecham.add(g.nome)
+        self.parafusos += self._lidos()
+        self.cabecas = np.array([q.cabeca for q in self.parafusos]).reshape(-1, 3)
+        self.tubos = [x for xs in self.prismas.values() for x in xs if x.vazio]
         self._secoes: dict[tuple, list] = {}
         self.ancoradas = {t[0] for q in self.parafusos if q.grupo.chumbador for t in q.trechos}
 
@@ -393,25 +497,37 @@ class _Conferencia:
         from estructo.aco.pecas_exatas import validas
         from estructo.modelo import pecas_detalhadas as pd
         saida = []
+        self.nos_arquivos: list[tuple] = []          # (detalhamento, o que `validas` devolve dos parafusos)
         for d in self.e.detalhamentos_metalicos:
-            _fora, sai, _nos = validas(self.e, d)
+            _fora, sai, nos = validas(self.e, d)
+            self.nos_arquivos.append((d, nos))
             for k, p in enumerate(d.pecas):
                 partes: list = []
+                abertas: list = []
                 for parte in p.partes:
                     if parte.tipo not in (pd.PERFIL, pd.CHAPA) or not parte.faces:
                         continue
                     try:
-                        partes.append(_das_faces(parte.faces, parte.vazios))
+                        partes.append((_das_faces(parte.faces, parte.vazios), np.array([f[:7] for f in parte.furos], float).reshape(-1, 7) / 1000.0))
                     except _FALHAS:
                         self.nao_fecham.add(f"{p.marca or d.nome} ({parte.nome or parte.tipo})")
+                        abertas.append(np.concatenate([np.asarray(f, float) for f in parte.faces]))
                 for n, x in enumerate(p.lugares):
-                    if id(x) in sai or not partes:
+                    if id(x) in sai:
+                        continue
+                    for q in abertas:
+                        q = (q @ np.array([x.es, x.eu, x.ev]) + x.origem) / 1000.0
+                        self.abertas.append((q.min(axis=0), q.max(axis=0)))
+                    if not partes:
                         continue
                     i = x.elemento_id or f"{d.id}/{k}/{n}"
-                    self.detalhadas.add(i)
+                    self.detalhadas.update((i, *x.outros))
                     self.nomes.setdefault(i, p.marca or p.partes[0].nome or d.nome)
                     R = np.column_stack([x.es, x.eu, x.ev, np.array(x.origem, float) / 1000.0])
-                    saida += [_corpo(i, s.transform(R)) for s in partes]
+                    for s, f in partes:
+                        c = _corpo(i, s.transform(R))
+                        c.furos = np.column_stack([f[:, :3] @ R[:, :3].T + R[:, 3], 1000.0 * f[:, 3:6] @ R[:, :3].T, f[:, 6]])
+                        saida.append(c)
         return saida
 
     def _de_concreto(self, aco: list[_Corpo]) -> list[_Corpo]:
@@ -460,11 +576,60 @@ class _Conferencia:
         haste = pa.rosca_do_chumbador(g, 1000 * p.espessura) - g.graute - 1000 * p.espessura if g.chumbador else polegadas(pa.comprimento(g, p.espessura))
         return _Parafuso(g, d, np.array(p.cabeca, float), np.array(g.direcao, float), p.espessura, haste / 1000.0, p.trechos)
 
+    def _lidos(self) -> list[_Parafuso]:
+        """Os parafusos lidos de um arquivo que ainda valem, com a pega medida nos sólidos (D-3483)."""
+        from estructo.aco.fabricacao import PARAFUSOS
+        from estructo.aco.pecas_exatas import em_mm
+        saida = []
+        for d, nos in self.nos_arquivos:
+            for k, (b, lugares) in enumerate(nos):
+                if not lugares or b.diametro not in PARAFUSOS:
+                    self.nao_fecham |= {f"parafusos {b.diametro} do arquivo"} if lugares else set()
+                    continue
+                g = ps.ParafusosMetalicos(f"Parafuso {b.diametro} × {b.comprimento}", lugares=[tuple(c / 1000.0 for c in x[:3]) for x in lugares],
+                                          diametro=b.diametro, comprimento=b.comprimento, classe=b.classe, id=f"{d.id}/P{k}")
+                self.grupos[g.id], self.nomes[g.id] = g, g.nome
+                ponta = max((q[2] for f in b.faces for q in f), default=0.0)
+                # o comprimento do arquivo vem arredondado para 1/4"; o corpo tem a medida, quando traz a haste
+                haste = (ponta if abs(ponta - em_mm(b.comprimento)) < 6.35 else em_mm(b.comprimento)) / 1000.0
+                for x, p in zip(lugares, g.lugares):
+                    w = np.array(x[3:6], float)
+                    trechos = self._atravessa(np.array(p), w / np.linalg.norm(w), PARAFUSOS[b.diametro][0] / 1000.0, haste)
+                    saida.append(_Parafuso(g, PARAFUSOS[b.diametro][0], np.array(p), w / np.linalg.norm(w), max((t[2] for t in trechos), default=0.0),
+                                           haste, tuple(trechos), True))
+        return saida
+
+    def _atravessa(self, p, w, d: float, haste: float) -> list[tuple[str, float, float]]:
+        """[(peça, do começo ao fim)], em m a partir da cabeça: o que as retas em volta da haste cruzam. No eixo está o furo."""
+        a, b = _base(w)
+        anel = [p + NO_ANEL * d * (math.cos(t) * a + math.sin(t) * b) for t in np.arange(EM_VOLTA) * 2 * math.pi / EM_VOLTA]
+        pontas = np.array([q + z * w for q in anel for z in (-ANTES_DA_CABECA, haste)])
+        saida = []
+        for c in self._perto(pontas.min(axis=0), pontas.max(axis=0)):
+            if c.id in self.concreto:
+                continue
+            longe = float(np.linalg.norm(np.maximum(np.abs(c.lo - p), np.abs(c.hi - p)))) + 0.01        # as retas começam fora da peça
+            cortes = []
+            for q in anel:
+                zs = [h.distance * 2 * longe - longe for h in c.solido.ray_cast(tuple(q - longe * w), tuple(q + longe * w))]
+                cortes += [(z0, z1) for z0, z1 in zip(zs[::2], zs[1::2]) if z1 - z0 > 5e-4]
+            pilhas: list[list] = []
+            for z in sorted(cortes):
+                if pilhas and z[0] < max(x[1] for x in pilhas[-1]):
+                    pilhas[-1].append(z)
+                else:
+                    pilhas.append([z])
+            for pilha in pilhas:                         # a mesa inclinada dá medidas diferentes; a nervura ao lado, só uma ou duas retas
+                z0, z1 = np.median(np.array(pilha), axis=0)
+                if 3 * len(pilha) >= EM_VOLTA and z1 > -ANTES_DA_CABECA and z0 < haste:
+                    saida.append((c.id, float(z0), float(z1)))
+        return sorted(saida, key=lambda t: t[1:])
+
     def _perto(self, lo, hi) -> list[_Corpo]:
         return [self.corpos[k] for k in np.flatnonzero(np.all(self.lo < hi, axis=1) & np.all(self.hi > lo, axis=1))]
 
     def _anotar(self, tipo: str, pecas, texto: str, ponto, medida: float = 0.0, linhas=()) -> None:
-        pecas = tuple(sorted(set(pecas), key=lambda i: (i in {g.id for g in self.e.parafusos_metalicos}, self.nomes.get(i, ""), i)))
+        pecas = tuple(sorted(set(pecas), key=lambda i: (i in self.grupos, self.nomes.get(i, ""), i)))
         ponto = tuple(float(c) for c in ponto)
         self.achados.append(Caso(tipo, pecas, tuple(self.nomes.get(i, "") for i in pecas), texto, ponto, float(medida), tuple(linhas),
                                  ((float(medida), *(1000 * math.dist(ponto, self._referencia(i)) for i in pecas)),)))
@@ -475,7 +640,7 @@ class _Conferencia:
             return tuple(x.origem + x.s0 * x.R[:, 0])
         if i in self.por_id:
             return tuple(self.por_id[i][0].lo)
-        return next(tuple(map(float, g.lugares[0])) for g in self.e.parafusos_metalicos if g.id == i)
+        return tuple(map(float, self.grupos[i].lugares[0]))
 
     def casos(self) -> list[Caso]:
         self.choques()
@@ -592,7 +757,11 @@ class _Conferencia:
         for q in self.parafusos:
             g, ids = q.grupo, tuple(dict.fromkeys(t[0] for t in q.trechos))
             self.presos[g.id] |= set(ids)
-            if len(ids) < (1 if g.chumbador else 2):
+            if q.lido:
+                self._pega_lida(q, ids)
+                if not ids:
+                    continue
+            elif len(ids) < (1 if g.chumbador else 2):
                 if not any(np.all(q.cabeca > c.lo - pa.ALCANCE) and np.all(q.cabeca < c.hi + pa.ALCANCE) for c in sem_prisma):
                     self._anotar(PEGA, (g.id, *ids), f"prende só {self.nomes[ids[0]]}" if ids else "não atravessa peça nenhuma", q.cabeca)
                 if not ids:
@@ -602,6 +771,48 @@ class _Conferencia:
             self._bordas(q)
             if not self._choca(q):
                 self._montagem(q)
+
+    def _pega_lida(self, q: _Parafuso, ids: tuple[str, ...]) -> None:
+        """A do parafuso que veio pronto: a cabeça encosta, as peças se tocam, a haste passa da porca e cada peça tem o furo (D-3483)."""
+        from estructo.aco.fabricacao import PARAFUSOS
+        g, ponta = q.grupo, q.cabeca + q.haste * q.dir
+        lo, hi = np.minimum(q.cabeca, ponta) - q.d / 1000.0, np.maximum(q.cabeca, ponta) + q.d / 1000.0
+        ao_lado = any(np.all(lo < b) and np.all(hi > a) for a, b in self.abertas)          # a peça que falta na pilha pode ser a do sólido aberto
+        vaos, fim = [], 0.0
+        for _i, a, b in q.trechos:
+            vaos.append(a - fim)
+            fim = max(fim, b)
+        if len(q.trechos) < 2:                       # duas partes soldadas da mesma peça também são duas chapas apertadas
+            if not ao_lado:
+                self._anotar(PEGA, (g.id, *ids), f"prende só {self.nomes[ids[0]]}" if ids else "não atravessa peça nenhuma", q.cabeca,
+                             linhas=self._desenho(q))
+        elif max(vaos) > pa.FOLGA_NA_PEGA:
+            if not ao_lado:
+                onde = "entre a cabeça e a primeira peça" if vaos[0] == max(vaos) else "entre as peças que ele prende"
+                self._anotar(PEGA, (g.id, *ids), f"vão de {_mm(1000 * max(vaos))} {onde}", q.cabeca, 1000 * max(vaos), self._desenho(q))
+        elif (falta := 1000 * (q.espessura - q.haste) + PARAFUSOS[g.diametro][2]) > 0.5:
+            self._anotar(PEGA, (g.id, *ids), f"{g.comprimento} é curto para {_mm(1000 * q.espessura)} de pega: faltam {_mm(falta)}", q.cabeca, falta, self._desenho(q))
+        for i, a, b in q.trechos:
+            haste = _cilindro(q.cabeca, q.dir, 0.45 * q.d / 1000.0, a, min(b, q.haste), 12)
+            lo, hi = _caixa(haste)
+            for c in self.por_id[i]:
+                if not (np.all(c.lo < hi) and np.all(c.hi > lo)) or _tem_furo(c, q):
+                    continue
+                t, x = _em_comum(haste, c.solido)
+                if t >= _limite(c):
+                    self._anotar(CHOQUE, (g.id, i), "a peça não tem o furo do parafuso", np.mean(_caixa(x), axis=0), t, self._desenho(q))
+
+    def _desenho(self, q: _Parafuso) -> tuple:
+        """As arestas do parafuso lido e das chapas que ele fura, que a vista de trabalho não mostra; o do modelo já está nela."""
+        if not q.lido:
+            return ()
+        linhas = _arestas(self._inteiro(q))
+        for i, a, b in q.trechos:
+            p = q.cabeca + q.dir * (a + b) / 2
+            for c in self.por_id[i]:
+                if c.furos is not None and np.all(p > c.lo - 1e-3) and np.all(p < c.hi + 1e-3) and np.max(c.hi - c.lo) < CHAPA_NO_CASO:
+                    linhas += _arestas(c.solido)
+        return linhas
 
     def _bordas(self, q: _Parafuso) -> None:
         from shapely.geometry import Point
@@ -615,7 +826,7 @@ class _Conferencia:
                 aqui = Point(*w)
                 e = max((x.exterior.distance(aqui) for x in partes if x.contains(aqui)), default=None)
                 if e is not None and 1000 * e < minima - 0.5:
-                    self._anotar(BORDA, (q.grupo.id, i), f"furo a {_mm(1000 * e)} da borda; mínimo {_mm(minima)}", p, minima - 1000 * e)
+                    self._anotar(BORDA, (q.grupo.id, i), f"furo a {_mm(1000 * e)} da borda; mínimo {_mm(minima)}", p, minima - 1000 * e, self._desenho(q))
 
     def _secao(self, corpo: _Corpo, direcao, p) -> tuple[tuple[float, float], list]:
         """(o ponto no plano, os contornos cheios) do corte da peça no plano do furo."""
@@ -654,20 +865,27 @@ class _Conferencia:
         """O parafuso tem de entrar por um dos lados e a chave tem de girar em um deles, a porca ou a cabeça (D-3480)."""
         d, r = q.d / 1000.0, raio_da_chave(q.d) / 1000.0
         lados = [q.fora] if q.grupo.chumbador else [q.fora, (q.cabeca, -q.dir)]
-        dentro = next((x for o, w in lados for xs in self.prismas.values() for x in xs if x.vazio and _no_vazio(x, o + 0.5 * d * w)), None)
+        dentro = next((x for o, w in lados for x in self.tubos if _no_vazio(x, o + 0.5 * d * w)), None)
         if dentro is not None:
-            self._anotar(CHAVE, (q.grupo.id, dentro.id), "a porca ou a cabeça fica dentro do perfil fechado", q.cabeca, raio_da_chave(q.d))
+            self._anotar(CHAVE, (q.grupo.id, dentro.id), "a porca ou a cabeça fica dentro do perfil fechado", q.cabeca, raio_da_chave(q.d), self._desenho(q))
             return
         sobra = q.haste - q.espessura if not q.grupo.chumbador else q.haste
-        chave = [self._obstaculos(q, o, w, r, max(sobra, d) + d) for o, w in lados]
-        if all(chave):
+
+        def todos(raio: float, alto: float, outros: bool = True) -> list:
+            """O que atrapalha em cada lado; vazio quando um deles está livre, sem olhar o outro."""
+            saida = []
+            for o, w in lados:
+                if (x := self._obstaculos(q, o, w, raio, alto, outros)) is None:
+                    return []
+                saida.append(x)
+            return saida
+        if chave := todos(r, max(sobra, d) + d):
             melhor = min(chave, key=lambda x: x[0])
-            self._anotar(CHAVE, (q.grupo.id, *melhor[1]), f"a chave precisa de {_mm(1000 * r)} livres do eixo do parafuso", lados[0][0], melhor[0])
+            self._anotar(CHAVE, (q.grupo.id, *melhor[1]), f"a chave precisa de {_mm(1000 * r)} livres do eixo do parafuso", lados[0][0], melhor[0], self._desenho(q))
         elif not q.grupo.chumbador:
-            entrada = [self._obstaculos(q, o, w, 0.92 * d, q.haste + 0.63 * d, False) for o, w in lados]
-            if all(entrada):
+            if entrada := todos(0.92 * d, q.haste + 0.63 * d, False):
                 self._anotar(CHAVE, (q.grupo.id, *entrada[0][1]), f"o parafuso de {_mm(1000 * q.haste)} não entra por nenhum dos lados", lados[0][0],
-                             min(x[0] for x in entrada))
+                             min(x[0] for x in entrada), self._desenho(q))
 
     def _obstaculos(self, q: _Parafuso, o, w, raio: float, alto: float, outros: bool = True) -> tuple[float, set[str]] | None:
         """(mm invadidos, peças) no cilindro que tem de estar livre; None quando está."""
@@ -676,7 +894,7 @@ class _Conferencia:
             t, _x = _em_comum(s, c.solido)
             if t >= _limite(c):
                 pior, quais = max(pior, t), quais | {c.id}
-        for x in self.parafusos if outros else ():
+        for x in (self.parafusos[k] for k in np.flatnonzero(np.abs(self.cabecas - o).max(axis=1) < alto + 0.3)) if outros else ():
             if x is not q and abs(x.dir @ w) > pa.DIRETO:
                 for p in (x.cabeca, x.cabeca + x.espessura * x.dir):
                     v = p - o
@@ -702,10 +920,10 @@ class _Conferencia:
                     juntas = self._na_mesma_parede(a, b)
                     minimo = 2.7 * max(a.d, b.d)
                     if juntas and longe < MESMO_FURO:
-                        self._anotar(REPETIDA, ids, "dois parafusos no mesmo furo", meio[k])
+                        self._anotar(REPETIDA, (*ids, *juntas) if a.lido and b.lido else ids, "dois parafusos no mesmo furo", meio[k], linhas=self._desenho(a))
                     elif juntas and 1000 * longe < minimo - 0.5:
                         self._anotar(ESPACAMENTO, (*ids, *juntas), f"furos a {_mm(1000 * longe)} entre centros; mínimo {_mm(minimo)}", (meio[k] + meio[j]) / 2,
-                                     minimo - 1000 * longe)
+                                     minimo - 1000 * longe, self._desenho(a) + self._desenho(b))
                 elif (t := _em_comum(self._inteiro(a), self._inteiro(b)))[0] >= TOLERANCIA:
                     self._anotar(CHOQUE, ids, "um parafuso atravessa o outro", np.mean(_caixa(t[1]), axis=0), t[0], _arestas(t[1]))
 
@@ -732,8 +950,7 @@ class _Conferencia:
                     vizinhos[i].add(s.principal)
                     self._contato(s.principal, i)
         ancoradas = self.ancoradas
-        for g in self.e.parafusos_metalicos:
-            presas = self.presos.get(g.id, set())
+        for presas in self.presos.values():
             for i in presas:
                 vizinhos[i] |= presas - {i}
         treli = {i: k for k, t in enumerate(trelicas(self.e)) for i in t}

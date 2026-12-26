@@ -83,6 +83,6 @@ class JanelaRevisaoIFC(QDialog):
     def _escolheu(self) -> None:
         cria = self.outro.isChecked()
         self.barra.botao_aplicar.setText("Criar" if cria else "Atualizar")
-        pode = cria or bool(self.revisao.mudancas or self.revisao.refazem) or self.revisao.niveis_mudam
+        pode = cria or self.revisao.muda
         self.barra.botao_aplicar.setEnabled(pode)
         self.barra.motivo.setText("" if pode else "O edifício já está como o arquivo")

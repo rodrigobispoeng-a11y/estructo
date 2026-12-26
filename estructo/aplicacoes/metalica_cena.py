@@ -44,6 +44,7 @@ class Peca:
     furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
     elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
+    outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
 
     def __post_init__(self) -> None:
@@ -104,6 +105,7 @@ class DaBase:
     perna: float = 0.0                        # mm; 0: a mínima
     de_obra: bool = False
     contorno: bool = True
+    solda: str = ps.FILETE                    # o tipo
 
 
 @dataclass(eq=False)
@@ -172,11 +174,10 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
-                if lugar.elemento_id:
-                    cobre.add(lugar.elemento_id)
+                cobre.update(lugar.elementos)
                 q = Peca(peca.marca, peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
                          float(s.min()), float(s.max()), [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6])) for x in peca.partes for f in x.furos],
-                         lugar.elemento_id, forma=id(peca))
+                         lugar.elemento_id, forma=id(peca), outros=lugar.outros)
                 for c in q.corpos:
                     c.dono = q
                 q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6], f[7:]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
@@ -248,7 +249,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
     elementos = {fb.PILAR: pd.PILAR, fb.VIGA: pd.VIGA}
     for m in (*f.pilares, *f.vigas, *f.barras):
         for c in m.pecas:
-            if c.elemento_id in cobre or isinstance(c, px.Exata):
+            if c.elemento_id in cobre or isinstance(c, px.Exata) or c.funcao == fb.CANTONEIRA:
                 continue
             o, es, eu, ev = c.origem
             R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
@@ -362,7 +363,7 @@ def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
                 c = chapas[i]
                 for x in edificio.soldas_metalicas:
                     if i in x.ids:
-                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO)
+                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO, x.tipo)
                                                      for k in x.ids if k in pilares})
                 if g.graute > 0 and c.id not in com_grout and w[2] > 0.95:
                     com_grout.add(c.id)
@@ -451,6 +452,31 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
         cena.parafusos.append(Parafuso(p + a * d, d.copy(), r.parafuso, fb.comprimento_do_parafuso(r.parafuso, b - a), r.classe))
 
 
+def _cantoneiras_soltas(cena: Cena, edificio, f: fb.Fabricacao) -> None:
+    """MET.28d: a cantoneira parafusada dos dois lados tem marca própria e, na cena, vai com a viga que ela prende: o nó, as vistas e as plantas a
+    veem como as chapas soldadas nela."""
+    da_viga = {i: x.pecas[0] for x in edificio.ligacoes_metalicas if x.pecas for i in x.criadas.values()}
+    for m in f.barras:
+        for c in m.pecas:
+            if isinstance(c, px.Exata) or c.funcao != fb.CANTONEIRA:
+                continue
+            o, *eixos = c.origem
+            R, T = np.column_stack(eixos).astype(float), np.array(o, float)
+            corpo = corpo_do_perfil(c).movido(R, T)
+            meio = (corpo.caixa[0] + corpo.caixa[1]) / 2
+            donas = [q for q in cena.pecas if q.elemento_id == da_viga.get(c.elemento_id)]
+            if not donas:
+                continue
+            q = min(donas, key=lambda q: float(np.linalg.norm(q.ponto(min(max(q.local(meio)[0], q.s0), q.s1)) - meio)))      # o trecho em que ela encosta
+            corpo.dono, corpo.dados = q, c
+            q.corpos.append(corpo)
+            furos = [(T + R @ np.array([x.s, x.u, x.v]), R[:, "suv".index(x.eixo)], x.d) for x in c.furos]
+            q.furos += [(p, d) for p, d, _n in furos]
+            q.furados += [(corpo, p, d, n) for p, d, n in furos]
+            q.forma = (q.forma, m.marca, tuple(np.round(q.local(meio)).tolist()))
+            q.__post_init__()
+
+
 # --- a cena e os nós ----------------------------------------------------------------------------------------------------
 def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None) -> Cena:
     cena, cobre = Cena(), set()
@@ -468,6 +494,7 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
             for c in f.absorvidos:                           # MET.28c: o pilar soldado a uma chapa do modelo ainda tem a base dos critérios
                 o, *eixos = c.origem
                 _base_dos_criterios(cena, c, Peca("", c.elemento, c.perfil, np.column_stack(eixos).astype(float), np.array(o, float), [], *c.acabado), r)
+            _cantoneiras_soltas(cena, edificio, f)
         _parafusos_dos_furos(cena, furos, r, cena.pecas[n:])
     if r is not None:
         _blocos_que_faltam(cena, r)
@@ -504,6 +531,11 @@ class No:
     vigas: list                               # as que chegam
     parafusos: list
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
+    na_alma: list = field(default_factory=list)              # MET.28d: os que prendem na viga a cantoneira solta deste nó
+
+    @property
+    def todos(self) -> list:
+        return [*self.parafusos, *self.na_alma]
 
     @property
     def chave(self) -> int:
@@ -512,6 +544,9 @@ class No:
 
     def dos(self, viga: Peca) -> list:
         return [b for b in self.parafusos if any(x is viga for x in b.pecas)]
+
+    def da_alma(self, viga: Peca) -> list:
+        return [b for b in self.na_alma if any(x is viga for x in b.pecas)]
 
 
 def nos(cena: Cena) -> list[No]:
@@ -565,8 +600,16 @@ def nos(cena: Cena) -> list[No]:
             else:
                 tipo = EMENDA if len(vigas) == 1 and max(_da_ponta(apoio, ponto), _da_ponta(vigas[0], ponto)) < PERTO_DA_PONTA and \
                     abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
-            saida.append(No(tipo, apoio, vigas, parafusos, ponto))
+            saida.append(No(tipo, apoio, vigas, parafusos, ponto, _na_alma(cena, vigas, parafusos)))
     return saida
+
+
+def _na_alma(cena: Cena, vigas, parafusos) -> list:
+    """Os parafusos da outra aba das cantoneiras soltas que os do nó prendem no apoio: na cena elas são da viga, e eles só atravessam peças dela."""
+    def passa(b, c) -> bool:
+        return bool((c.caixa[0] <= np.maximum(b.p, b.p + b.d * b.mm) + 1.0).all() and (np.minimum(b.p, b.p + b.d * b.mm) - 1.0 <= c.caixa[1]).all())
+    soltas = [c for v in vigas for c in v.corpos if getattr(c.dados, "funcao", "") == fb.CANTONEIRA and any(passa(b, c) for b in parafusos)]
+    return [b for b in cena.parafusos if soltas and len(b.pecas) == 1 and any(b.pecas[0] is v for v in vigas) and any(passa(b, c) for c in soltas)]
 
 
 def _no_braco(p: Peca, ponto) -> bool:

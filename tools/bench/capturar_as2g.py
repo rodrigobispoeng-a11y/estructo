@@ -29,7 +29,9 @@ def main(pasta: str) -> None:
     saida.mkdir(parents=True, exist_ok=True)
     a = _Advance()
     galpao(a)
-    e = la.edificio(_gravar(a, tmp), "Galpão")[0]
+    crua = la.ler_sem_marcas(_gravar(a, tmp))
+    crua.barras = []                                          # as soltas: desde a AS.2i, as que se ligam são barras do modelo
+    e = la.montar(la.dar_marcas(crua), "Galpão")[0]
     j = JanelaPrincipal()
     j.resize(1360, 800)
     j.definir_projeto(Projeto(obra=Obra("Exemplo"), edificios=[e]))

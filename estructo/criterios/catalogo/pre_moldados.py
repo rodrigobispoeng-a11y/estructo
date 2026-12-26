@@ -5,7 +5,7 @@ diferenças para a NBR 9062:2017 na D-2781.
 """
 from __future__ import annotations
 
-from estructo.criterios.base import _DIM, DefinicaoCriterio
+from estructo.criterios.base import _DIM, _GLOBAL, DefinicaoCriterio
 from estructo.unidades import KN_POR_TF
 
 _G = "Pré-moldados"
@@ -41,6 +41,29 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.6j (D-2975): desligado, a viga solidarizada vai até o pilar nas cargas que vêm depois da solidarização
     DefinicaoCriterio("pre_moldados_solidarizada_no_consolo", "Pré-moldados: viga solidarizada apoia no consolo", _G,
                       False, 0.0, 0.0, "adimensional", "D-2975", _ESC, _DIM, tipo="sim/não"),
+    # PRE.7 (D-3610 a D-3612): rigidez, deslocamento e 2ª ordem do edifício pré-moldado
+    DefinicaoCriterio("pre_moldados_tipo_edificacao", "Pré-moldados: tipo da edificação, para a rigidez dos pilares e o deslocamento", _G,
+                      "Automático", 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.4.3.3, tabela 7; D-3611", _ESC, _GLOBAL, tipo="escolha",
+                      opcoes=("Automático", "Galpão", "Térreo com laje", "Um pavimento (mezanino)", "Vários pavimentos")),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_ate_1", "Pré-moldados: redução de rigidez dos pilares, galpão ou até um pavimento", _G,
+                      0.40, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_ate_4", "Pré-moldados: redução de rigidez dos pilares, vários pavimentos até 4", _G,
+                      0.55, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_mais_4", "Pré-moldados: redução de rigidez dos pilares, mais de 4 pavimentos", _G,
+                      0.70, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_vigas", "Pré-moldados: redução de rigidez das vigas armadas", _G,
+                      0.50, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_lajes", "Pré-moldados: redução de rigidez das lajes de painel alveolar e de vigota", _G,
+                      0.25, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_mulaxi", "Pré-moldados: majorar a rigidez axial dos pilares nos casos verticais", _G,
+                      False, 0.0, 0.0, "adimensional", "D-3610", _ESC, _GLOBAL, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_gama_z_inteiro", "Pré-moldados: γz inteiro nos horizontais com γz entre 1,20 e 1,30, sem o 0,95", _G,
+                      False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.1.2.12; D-3612", _ESC, _GLOBAL, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_alvenaria_encunhada", "Pré-moldados: alvenaria encunhada, com o deslocamento limitado pela NBR 6118", _G,
+                      False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.4.3.2; D-3611", _ESC, ("estabilidade global (γz)",), tipo="sim/não"),
+    # PRE.10 (ADR-0022, 4; D-3615): as etapas de montagem na envoltória
+    DefinicaoCriterio("pre_moldados_etapas_gama_f", "Pré-moldados: coeficiente γf das ações nas etapas de montagem", _G,
+                      1.2, 1.0, 1.5, "adimensional", "ADR-0022 e D-3615", _ESC, _GLOBAL),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),

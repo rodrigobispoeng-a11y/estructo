@@ -3183,8 +3183,17 @@ REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca", "painel
 
 
 def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar: str | None = None) -> Colocacao:
-    """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho.
-    `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela); `pilar`: na peça pré-moldada, o id do pilar do grupo."""
+    """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho. As posições mudadas no Tekla
+    entram como estão lá (TK.4c). `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela); `pilar`: na peça pré-moldada, o id do
+    pilar do grupo."""
+    c = _do_documento(doc, realista, inicio, pilar)
+    if not getattr(doc, "armadura_tekla", None):
+        return c
+    from estructo.colisao.armadura_tekla import aplicar
+    return aplicar(doc, c)
+
+
+def _do_documento(doc, realista: bool, inicio: float | None, pilar: str | None) -> Colocacao:
     tipo = (doc.aplicacao or {}).get("tipo")
     if tipo == "cortina":
         return _cortina(doc, inicio)

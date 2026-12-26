@@ -64,9 +64,9 @@ DICAS = {
     "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
                "de modelagem)"),
     "estaca_radier": ("Inserir estaca", "clique dentro do radier onde vai a estaca (os dados são os da última estaca dele)"),
-    "painel_no_elemento": ("Recortar no elemento", "clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+    "painel_no_elemento": ("Recortar no elemento", "clique o pilar, a viga, o muro ou o volume: os painéis em volta "
                            "passam a contorná-lo com a folga da janela"),
-    "recortar_painel": ("Recortar painel", "clique os vértices do recorte sobre os painéis alveolares e Enter (dois cantos opostos "
+    "recortar_painel": ("Recortar painel", "clique os vértices do recorte sobre os painéis e Enter (dois cantos opostos "
                         "e Enter: retângulo)"),
     "ajustar_ponta": ("Ajustar ponta", "clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai"),
 }
@@ -420,11 +420,11 @@ class ComandosModelador:
     def retirar_ajustes_dos_paineis(self) -> bool:
         """Das lajes escolhidas."""
         from estructo.modelo import ajustes_alveolares as aj
-        from estructo.modelo.elementos import ALVEOLAR
+        from estructo.modelo.elementos import LAJES_DE_PAINEIS
         e = self.j._edificio_de_trabalho()
-        lajes = [x.id for p in e.pavimentos for x in p.lajes if x.id in self.j._selecao_3d and x.tipo == ALVEOLAR] if e is not None else []
+        lajes = [x.id for p in e.pavimentos for x in p.lajes if x.id in self.j._selecao_3d and x.tipo in LAJES_DE_PAINEIS] if e is not None else []
         if not lajes:
-            self.avisar("Retirar ajustes: escolha primeiro as lajes alveolares", 5000)
+            self.avisar("Retirar ajustes: escolha primeiro as lajes de painéis", 5000)
             return False
         return self.executar("Retirar ajustes", lambda: aj.retirar(e, lajes))
 
@@ -1244,7 +1244,8 @@ class ComandosModelador:
                                  "(Dimensionar) e compare de novo")
             esforcos, relger, avisos = cv.ler_planta(pasta, planta)
             tev, av_tev = cv.ler_tev_planta(pasta, planta)
-            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev,
+                                                modelo_vi=e.modelo_estrutural == "VI")
             return comps, avisos + av_tev + mais
 
         def comparar_pilares(pasta):

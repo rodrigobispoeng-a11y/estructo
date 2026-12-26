@@ -462,7 +462,8 @@ def _secoes_gama_n(lance, esforcos, rotacao, metodo, gama_n, kw_lance):
     if gama_n == 1.0:
         return ss
     g = gama_n
-    entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g)
+    entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g,
+                       n_qp=None if e.n_qp is None else e.n_qp * g)
                for e in esforcos]
     sb, _ = analisar_lance_pilar_padrao(lance, entrada, rotacao, metodo=metodo, verificar=False, **kw_lance)
     gtxt = f"{g:.3f}".replace(".", ",")

@@ -290,6 +290,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
+        elif p.tipo == "Enchimento do cálice":    # PRE.14b
+            nome = f"{nome} enchimento do cálice"
         elif p.tipo == "Painel":
             nome = f"{nome} painel {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
@@ -449,20 +451,33 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelContainedInSpatialStructure(guid("cont:edif:" + edificio_id), dono, None, None, sem_andar, edif)
     for mat, els in por_material.items():
         if els:
-            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
+            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{_nome_do_material(mat)}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
 
 
+def _nome_do_material(mat) -> str:
+    return mat.ForProfileSet.Name if mat.is_a("IfcMaterialProfileSetUsage") else mat.Name
+
+
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o U como
-    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
+    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra. O de altura variável
+    (AS.4b) leva a seção do início e a do fim (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contorno, raios, vazio
+        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, na_altura, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
+        if p is not None and p.alturas:
+            pontas = [f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(
+                nome, None, materiais["aço"], f.create_entity(
+                    "IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=q.b / 1000.0, OverallDepth=q.h / 1000.0,
+                    WebThickness=q.tw / 1000.0, FlangeThickness=q.tf / 1000.0), None, None)], None) for q in (na_altura(p, 0.0), na_altura(p, 1.0))]
+            materiais[chave] = f.createIfcMaterialProfileSetUsageTapering(pontas[0], None, None, pontas[1], None)
+            por_material[materiais[chave]] = []
+            return materiais[chave]
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
         r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
         if p is not None and p.forma == "I":
@@ -476,9 +491,9 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
             def anel(xy):
                 pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
                 return f.createIfcPolyline([*pts, pts[0]])
-            furo = vazio(p)
-            secao = f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(contorno(p)), [anel(furo)]) if furo else \
-                f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(contorno(p)))
+            corpos = [f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(c.contorno), [anel(c.vazio)]) if c.vazio else
+                      f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(c.contorno)) for c in contornos(p)]
+            secao = corpos[0] if len(corpos) == 1 else f.createIfcCompositeProfileDef("AREA", nome, corpos, None)
         else:
             secao = f.create_entity("IfcProfileDef", ProfileType="AREA", ProfileName=nome)
         materiais[chave] = f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(
@@ -615,7 +630,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
-        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca"):
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca", "Enchimento do cálice"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
         da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
         if da_peca is not None:
@@ -815,11 +830,11 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
         grupos: dict = {}
         for p in solidos[eid]:
-            if p.tipo not in ("Estaca", "Capa"):
+            if p.tipo not in ("Estaca", "Capa", "Enchimento do cálice"):
                 grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
         colocadas = 0
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
-            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, getattr(p, "topo", p.z1))], float)      # sem o colarinho
             caixa = (pts.min(axis=0), pts.max(axis=0))
             if tipo_doc == "escada" and local is not None:
                 pe = _pe_da_escada(edificio, pav, _oc, eid, float(local[1][2] - local[0][2]))

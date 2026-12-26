@@ -379,6 +379,44 @@ def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:
     return avisos
 
 
+def _fck_dos_pilares_das_plantas(ed: EdificioPasta, edificio) -> list[str]:
+    """D-3687 (VI.11g7): o fck dos pilares por planta, da coluna «fck» do PILAR/SELEC.LST (no TQS o concreto dos pilares varia por
+    piso). Cada lance da listagem, de baixo para cima, é a ocorrência de planta a que ele chega, como em
+    `Pavimento.fck_pilares`. Fica no edifício o menor fck (`ler_fck`); a planta com outro ganha o seu. Pilar com outro
+    número de lances que o do Estructo fica de fora; ocorrências da mesma planta com fck diferentes: o menor, com aviso."""
+    from estructo.tqs import resultados_pilares as rp
+    from estructo.tqs.criterios_pasta import TOL_MPA
+    pasta = Path(ed.pasta) / "PILAR" / "SELEC.LST"
+    if not pasta.is_file():
+        return []
+    selec = rp.ler_selec(rp.ler_texto(pasta))
+    pisos = edificio.instancias()
+    lidos: dict[str, set[float]] = {}
+    for p in edificio.pilares:
+        ids = [i.pavimento_id for i in pisos]
+        if p.nasce_pavimento_id not in ids or p.morre_pavimento_id not in ids:
+            continue
+        nasce = ids.index(p.nasce_pavimento_id)
+        morre = len(ids) - 1 - ids[::-1].index(p.morre_pavimento_id)
+        lances = sorted(selec.get(p.nome, ()), key=lambda la: la.numero)
+        if len(lances) != morre - nasce:
+            continue
+        for pav_id, la in zip(ids[nasce + 1:morre + 1], lances):
+            if la.fck_mpa:
+                lidos.setdefault(pav_id, set()).add(float(la.fck_mpa))
+    avisos = []
+    for pav in edificio.pavimentos:
+        fcks = sorted(lidos.get(pav.id, ()))
+        if not fcks:
+            continue
+        if fcks[-1] - fcks[0] > TOL_MPA:
+            avisos.append(f"{pav.nome}: pilares com fck {', '.join(f'C{v:g}' for v in fcks)} no SELEC.LST; fica C{fcks[0]:g}, "
+                          "o menor (D-3687)")
+        if abs(fcks[0] - edificio.fck_do_pavimento(pav, pilares=True)) > TOL_MPA:
+            pav.fck_pilares = fcks[0]
+    return avisos
+
+
 def fck_dos_protendidos_do_tqs(edificio, avisos: list[str] | None = None) -> None:
     """OBRA-3 R02 (09/12/2026): o TQS não tem classe de concreto própria para os protendidos; a viga protendida
     (LDF «PROTENDIDA», D-1338) é calculada com o fck das vigas e lajes (VIGAS/ESTRIB.LST da Superior: «FCK = 400
@@ -394,6 +432,40 @@ def fck_dos_protendidos_do_tqs(edificio, avisos: list[str] | None = None) -> Non
         if len(fcks) > 1 and avisos is not None:
             avisos.append(f"vigas protendidas em plantas com fck {', '.join(f'C{v:g}' for v in fcks)}; a classe das "
                           f"vigas protendidas fica C{fcks[-1]:g} (a maior)")
+
+
+_COBR_SAPATA = re.compile(r"^\s*Cobrimento \(cm\)\s*=\s*([\d.]+)", re.M)
+
+
+def cobrimentos_dos_pilares_e_sapatas(ed: EdificioPasta, edificio) -> list[str]:
+    """D-3687 (VI.11g7): o cobrimento com que o TQS dimensionou, nas pastas sem a API: o dos pilares da coluna «Cobr» do
+    PILAR/SELEC.LST (o maior dos lances) e o das sapatas do «Cobrimento (cm)» da FUNDAC/DIMSAP.LST. Só o que difere do
+    cobrimento que o elemento já teria no Estructo (Tabela 7.2 pela CAA) vai para o elemento."""
+    from estructo.fundacoes.sapatas.calculo import materiais
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
+    from estructo.tqs import resultados_pilares as rp
+    avisos: list[str] = []
+    selec = Path(ed.pasta) / "PILAR" / "SELEC.LST"
+    if selec.is_file():
+        lidos = {nome: {la.cobrimento_cm for la in lances if la.cobrimento_cm} for nome, lances in rp.ler_selec(rp.ler_texto(selec)).items()}
+        mudou = set()
+        for p in edificio.pilares:
+            cobs = lidos.get(p.nome)
+            if cobs and abs(max(cobs) / 100.0 - cobrimento_do_pilar(edificio, p)) > 1e-6:
+                p.cobrimento = round(max(cobs) / 100.0, 6)
+                mudou.add(max(cobs))
+        if mudou:
+            avisos.append(f"pilares com cobrimento de {', '.join(f'{c:g}' for c in sorted(mudou))} cm, lido do SELEC.LST (D-3687)")
+    dimsap = Path(ed.pasta) / "FUNDAC" / "DIMSAP.LST"
+    m = _COBR_SAPATA.search(rp.ler_texto(dimsap)) if dimsap.is_file() else None
+    if m and float(m.group(1)) > 0:
+        cob = round(float(m.group(1)) / 100.0, 6)
+        mudou = [s for pav in edificio.pavimentos for s in pav.sapatas if abs(cob - materiais(edificio, s)[1]) > 1e-6]
+        for s in mudou:
+            s.cobrimento = cob
+        if mudou:
+            avisos.append(f"sapatas com cobrimento de {cob * 100:g} cm, lido da DIMSAP.LST (D-3687)")
+    return avisos
 
 
 def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
@@ -515,8 +587,10 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
             avisos.append(f"fck de vigas e lajes C{fck:g} na importação × C{ed.fck.vigas_lajes:g} no "
                           f"{ed.fck.origem_vigas_lajes} do TQS; vale o escolhido na importação")
     avisos += _fck_das_plantas(ed, edificio, fck_vigas_por_planta)
+    avisos += _fck_dos_pilares_das_plantas(ed, edificio)
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
+    avisos += cobrimentos_dos_pilares_e_sapatas(ed, edificio)
     avisos += modelo_do_porfor(ed.pasta, edificio)              # VI.2b (ADR-0016)
     from estructo.tqs.carrpor import vento_do_carrpor
     avisos += vento_do_carrpor(ed.pasta, edificio)              # D-1710: o vento do TQS sem a API (a API substitui)

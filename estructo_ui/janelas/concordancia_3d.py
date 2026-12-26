@@ -54,14 +54,20 @@ def recuar(encontros, i: int, no: np.ndarray, t: list[float]) -> np.ndarray:
     return r
 
 
-def afinar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: int) -> None:
+def afinar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: int, recuo: np.ndarray) -> None:
     """MET.33b: a mesa do U laminado engrossa para a alma, e a borda livre dela e a das abas da cantoneira acabam em curva, por dentro. Só a
-    face de dentro do corpo da chapa `i` muda; os `n` primeiros pontos dele são os de uma face, e os `n` seguintes, os da outra."""
+    face de dentro do corpo da chapa `i` muda; os `n` primeiros pontos dele são os de uma face, e os `n` seguintes, os da outra.
+    `recuo`: (n, 3) quanto o desenho já andou cada um para a chapa parar na face das outras."""
     for e, ar in encontros:
         if i not in e.chapas:
             continue
         k = e.chapas.index(i)
         t = tuple(g.pecas[c].t for c in e.chapas)
+        if e.inclina and i == e.chapas[0] < e.chapas[1]:     # a alma do U para na mesa, mais grossa ali que a nominal: cada face no nível dela
+            na_linha = np.isin(corpo.no[:n], ar)
+            for de, normal in ((0, g.pecas[i].normal), (n, -g.pecas[i].normal)):
+                x = np.sign(normal @ e.dirs[1][0]) * t[0] / 2
+                corpo.p[de:de + n][na_linha] += (e.face(1, x, t) - t[1] / 2) * e.dirs[0][0]
         arco = e.arco_da_ponta(k, t)
         if arco is None:
             continue
@@ -69,11 +75,14 @@ def afinar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: int) 
         de = 0 if g.pecas[i].normal @ dentro > 0 else n                                          # onde começam os pontos da face de dentro
         no = corpo.no[de:de + n]
         x = (nos[no] - nos[ar[0, 0]]) @ ao_longo
+        anda = recuo @ ao_longo
+        de_lado = np.zeros_like(nos)
+        de_lado[no] = recuo - np.outer(anda, ao_longo)
 
         def ponto(no: np.ndarray, ao: np.ndarray, h) -> np.ndarray:
-            r = np.multiply.outer(ao, ao_longo) + np.multiply.outer(h, dentro)  # noqa: B023
+            r = np.multiply.outer(ao, ao_longo) + np.multiply.outer(h, dentro) + de_lado[no]  # noqa: B023
             return nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
-        ate = np.minimum(x, arco[0, 0])
+        ate = np.minimum(x + anda, arco[0, 0])
         corpo.p[de:de + n] = ponto(no, ate - x, e.face(k, ate, t))
         # a borda livre: o arco sai da face de dentro e acaba na lateral, que passa a começar nele
         na_borda = np.zeros(len(corpo.p), bool)
@@ -117,13 +126,17 @@ def arredondar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: i
         if i not in e.chapas:
             continue
         k, tt = e.chapas.index(i), (t[e.chapas[0]], t[e.chapas[1]])
+        fecha = e.quina and i == max(e.chapas)               # na quina, a chapa que avança (`vista_ligacao._ate_a_face`): o canto de fora é dela
         if not e.dobra:
             na_linha = np.isin(corpo.no[da_malha], ar)
             for lado in (1.0, -1.0):
                 da_face = (da_malha[:, 0] < n) == (lado > 0)                                               # as duas faces, antes dos pontos das curvas
                 normal = lado * g.pecas[i].normal
                 dentro = any(normal @ v > 0.5 for v in e.dirs[1 - k])
-                fim = e.fim(k, tt) if dentro else -tt[1 - k] / 2 if e.quina else 0.0
+                if dentro:
+                    fim = e.fim(k, tt)
+                else:
+                    fim = (-1 if fecha else 1) * tt[1 - k] / 2 if e.quina else 0.0
                 h = e.face(k, fim, tt) if dentro and e.quina else tt[k] / 2
                 for m in np.flatnonzero(da_face & (na_linha.sum(axis=1) == 1)):
                     c = int(np.argmax(na_linha[m]))
@@ -131,14 +144,20 @@ def arredondar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: i
                     v = max(e.dirs[k], key=lambda v: (nos[ate] - nos[de]) @ v)  # noqa: B023
                     corpo.linhas[m, c] = ponto(np.array([de]), fim * v + normal * h)[0]
             fica &= ~na_linha.all(axis=1)
-        if k:
-            continue
         no, inv, vezes = np.unique(ar, return_inverse=True, return_counts=True)
         inv = inv.reshape(ar.shape)
         pontas = np.flatnonzero(vezes == 1)
+        if fecha and not e.dobra:
+            fora, para_dentro = -tt[1 - k] / 2 * e.dirs[k][0], e.dirs[1 - k][0]
+            canto = ponto(no, fora - tt[k] / 2 * para_dentro)
+            linhas += [canto[inv], np.column_stack([canto[pontas], ponto(no[pontas], fora + e.face(k, -tt[1 - k] / 2, tt) * para_dentro)])]
+        if k:
+            continue
         for dy in e.dirs[0]:
             for dx in e.dirs[1]:
-                cel = e.celulas(tt)
+                cel = e.celulas(tt, canto=False)
+                if not cel:
+                    continue
                 pts, qual = np.unique(np.round(np.concatenate(cel), 9), axis=0, return_inverse=True)
                 qual, onde = qual.reshape(-1), 0
                 idx = np.array([ponto(no, x * dx + y * dy) for x, y in pts])                              # (pontos da seção, nós)
@@ -152,11 +171,8 @@ def arredondar(corpo, i: int, encontros, g, nos: np.ndarray, d: np.ndarray, n: i
                 for (a, b), quantos in lados.items():
                     if quantos == 1:
                         faces.append(np.column_stack([idx[a][inv], idx[b][inv[:, ::-1]]]))
-                        if e.raio and _na_curva(pts[a], pts[b], e, tt) or e.quina and not e.dobra and min(pts[a].min(), pts[b].min()) < -1e-9 \
-                                and _por_fora(pts[a], pts[b], tt):
+                        if e.raio and _na_curva(pts[a], pts[b], e, tt):
                             linhas.append(np.column_stack([idx[a][pontas], idx[b][pontas]]))
-                if e.quina and not e.dobra:                                                               # a aresta do canto de fora
-                    linhas.append(idx[int(np.argmin(pts.sum(axis=1)))][inv])
     corpo.linhas = corpo.linhas[fica]
     if novos:
         corpo.p, corpo.no = np.concatenate([corpo.p, *novos]), np.concatenate([corpo.no, *dos_nos])
@@ -168,7 +184,3 @@ def _na_curva(a, b, e: cc.Encontro, t: tuple[float, float]) -> bool:
     centro = e.centro(t)
     ra, rb = np.linalg.norm(a - centro), np.linalg.norm(b - centro)
     return abs(ra - rb) < 1e-7 and any(abs(ra - r) < 1e-7 for r in (e.raio, e.raio + t[0]))
-
-
-def _por_fora(a, b, t: tuple[float, float]) -> bool:
-    return any(abs(a[k] + t[k] / 2) < 1e-7 and abs(b[k] + t[k] / 2) < 1e-7 for k in (0, 1))

@@ -26,10 +26,11 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
-        cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.GUARDA_CORPO: "Clique num piso metálico, para cercar as bordas livres e as aberturas dele, ou nas vigas e longarinas. A longarina traz as outras "
+                         "do mesmo lado da escada.",
         cj.PISO: "Na planta, marque dois cantos opostos, nos eixos das vigas em que o piso se apoia.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
-ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
+ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
 SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
 

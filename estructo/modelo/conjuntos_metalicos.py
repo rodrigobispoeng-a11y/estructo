@@ -65,6 +65,7 @@ PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
 EM_CIMA, COM_PLACA = "Soldado em cima", "Placa parafusada"
+BORDAS_E_ABERTURAS, SO_BORDAS, SO_ABERTURAS = "Bordas livres e aberturas", "Só bordas livres", "Só aberturas"        # AS.6d
 NA_ESCADA, SEM_CORRIMAO = "Nas longarinas de escada", "Sem"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
@@ -253,6 +254,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("variavel", "Sobrecarga", 3.0, "pressao", grupo="Carga nos degraus", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="Por área em planta. NBR 6120: 3,0 kN/m² com acesso público e 2,5 sem.")),
     GUARDA_CORPO: (
+        Parametro("onde", "No piso metálico", BORDAS_E_ABERTURAS, opcoes=(BORDAS_E_ABERTURAS, SO_BORDAS, SO_ABERTURAS), ajuda="Quando ele é lançado no piso. Fica "
+                  "aberto onde a escada chega e onde há outro piso, laje ou pilar."),
         _medida("altura", "Altura", 1.10, 0.50, 3.0, ajuda="Do piso, ou da borda dos degraus na vertical, ao topo do corrimão."),
         _medida("vao_poste", "Montantes a cada até", 1.20, 0.30, 3.0),
         _medida("vao_escada", "Na escada, a cada até", 0.80, 0.30, 3.0, ajuda="Na inclinação. A mesa da longarina em U costuma limitar o vão."),
@@ -263,10 +266,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("rodape", "Altura do rodapé", 100.0, "comprimento_armadura", minimo=0.0, maximo=300.0, casas=0, ajuda="Zero não põe."),
         Parametro("t_rodape", "Chapa do rodapé", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2),
         Parametro("lado", "Lado de quem usa", "À esquerda", opcoes=("À esquerda", "À direita"), ajuda="O do rodapé. De quem anda do começo ao fim da peça. Na escada "
-                  "da macro, é sempre o de dentro."),
+                  "da macro, é sempre o de dentro; no piso, o do piso."),
         Parametro("corrimao_baixo", "Corrimão mais baixo", NA_ESCADA, opcoes=(NA_ESCADA, SEM_CORRIMAO), ajuda="O que se segura ao subir, por dentro do guarda-corpo."),
         _medida("altura_baixo", "Altura dele", 0.92, 0.60, 1.00, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="NBR 9050: 0,92 m; saída de emergência: de 0,80 a 0,92 m."),
-        _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda."),
+        _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda. No piso ele fica no eixo da viga."),
         _perfil("corrimao", "Corrimão", "TC 42,20 × 3,00"), _perfil("montante", "Montantes", "TQ 50 × 3,00"),
         _perfil("travessa", "Travessas", "TC 33,70 × 2,00"),
         Parametro("fixacao", "No aço", COM_PLACA, opcoes=(COM_PLACA, EM_CIMA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada."),
@@ -401,6 +404,7 @@ class _Barras(dict):
         self.feito = None                     # AS.5: chapas, parafusos, soldas e cortes (`ligacoes_metalicas.Feito`), com as chaves das barras
         self.resumo = ""                      # para o painel
         self.avisos: list[str] = []
+        self.base: list[str] | None = None    # AS.6d: em que barras a macro acabou apoiada, quando é ela que as acha
 
     def por(self, chave: str, a, b, perfil: str, funcao: str, articulada: tuple[bool, bool] = (True, True), altura=None, **k) -> None:
         a, b = (tuple(round(float(c), 6) + 0.0 for c in p) for p in (a, b))
@@ -956,11 +960,14 @@ def inteiros(edificio, ids) -> list[str]:
     ids = set(ids)
     existem = {b.id for b in (*edificio.barras_metalicas, *edificio.chapas_metalicas)} if edificio.conjuntos_metalicos else set()
     saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection(_pecas_que_a_mostram(c))) and vivas <= ids]
+    pisos = {c.id for c in saida if c.tipo == PISO}
+    saida += [c for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and pisos.intersection(c.base) and all(c is not x for x in saida)]      # AS.6d: o lançado no piso vai com ele
+    ids_das_barras = [i for c in saida for i in c.barras.values() if i in existem and i not in ids]
     criadas = [i for c in saida for i in c.criadas.values() if i not in ids]                    # AS.5: as chapas vão com a macro
     if criadas:
         from estructo.modelo.pecas_soldadas import CAMPOS
         existem = {o.id for campo in CAMPOS for o in getattr(edificio, campo)}
-    return [*(c.id for c in saida if c.id not in ids), *(i for i in criadas if i in existem)]
+    return [*(c.id for c in saida if c.id not in ids), *ids_das_barras, *(i for i in criadas if i in existem)]
 
 
 def _nome_da_barra(conjunto: str, chave: str) -> str:
@@ -986,7 +993,18 @@ def _encosta(minhas, outras) -> bool:
     return bool((np.linalg.norm(p - a - t[..., None] * u, axis=2) <= folga).any())
 
 
+def no_piso(c: ConjuntoMetalico, conjuntos) -> bool:
+    """O guarda-corpo lançado num piso metálico, e não em vigas escolhidas."""
+    return any(x.tipo == PISO and x.id in c.base for x in conjuntos)
+
+
 def lancar(edificio, conjunto: ConjuntoMetalico):
+    """Como `lancar_so`, com o piso e o guarda-corpo que se encostam refeitos na mesma ação (AS.6d)."""
+    from estructo.modelo.guarda_corpo_no_piso import acompanhar
+    return acompanhar(edificio, lancar_so(edificio, conjunto))
+
+
+def lancar_so(edificio, conjunto: ConjuntoMetalico):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto."""
     from estructo.modelo import comandos as cm
@@ -1011,9 +1029,13 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
                 copy.replace(novo, criadas={**{f"{k} de antes": i for k, i in x.criadas.items()}, **novo.criadas}) if (novo := trocados.get(x.id)) else x
                 for x in edificio.conjuntos_metalicos]
         feitas = gerar(c, agora.values(), **do_edificio)
+        c.base = c.base if feitas.base is None else feitas.base
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}
-        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
+        # AS.6d: o guarda-corpo do piso cede o lugar ao da viga e se refaz em seguida (`acompanhar`)
+        cedem = {i for x in edificio.conjuntos_metalicos if x.tipo == GUARDA_CORPO and no_piso(x, edificio.conjuntos_metalicos) for i in x.barras.values()} \
+            if c.tipo == GUARDA_CORPO and not no_piso(c, edificio.conjuntos_metalicos) else set()
+        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus and i not in cedem}
         novas: dict[str, str] = {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
@@ -1039,7 +1061,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         conjunto.parametros = conferir(conjunto.tipo, conjunto.parametros)
         refazer(conjunto)
         for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM):
-            if outro.id == conjunto.id:
+            if outro.id == conjunto.id or outro.tipo == GUARDA_CORPO and no_piso(outro, edificio.conjuntos_metalicos):         # AS.6d: segue o piso
                 continue
             if outro.tipo in (*ENCOSTAM, PISO):              # do piso, o requadro que chega ao de outro (D-3742)
                 minhas = {i for i in outro.barras.values() if outro.tipo != PISO or i in antigas and antigas[i].funcao == bm.REQUADRO}

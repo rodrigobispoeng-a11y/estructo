@@ -36,18 +36,30 @@ def pisos(edificio) -> list:
     return [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo == PISO]
 
 
-def pecas(c, chapas: dict, vigas) -> list[tuple[str, object, object, list]]:
-    """[(chave, chapa, contorno em (s, t), faixas)] das peças da macro que ainda existem, com as vigas de agora embaixo delas."""
+def pecas(c, chapas: dict, vigas, edificio) -> list[tuple[str, object, object, list]]:
+    """[(chave, chapa, contorno em (s, t), faixas)] das peças da macro que ainda existem, com as vigas de agora embaixo delas. As faixas
+    saem da peça sem os recortes dos montantes: a faixa cortada passa a reação às vizinhas, que assentam na mesma viga (D-3744)."""
     from shapely.geometry import Polygon
 
+    from estructo.modelo import conjuntos_metalicos as cj
     from estructo.modelo import macros_piso as mp
-    saida = []
+    saida, feitos, folga = [], {}, cj.conferir(cj.PISO, c.parametros)["folga_pilar"] / 1000.0
+
+    def cortes(z: float, t: float) -> list:
+        nivel = round(z, 4), round(t, 5)
+        if nivel not in feitos:
+            feitos[nivel] = mp.dos_montantes(edificio, z, z + t)
+        return feitos[nivel]
     for k, i in c.criadas.items():
         if i in chapas and E_PECA.fullmatch(k):
             q = chapas[i]
             forma, O = Polygon(q.contorno), np.array(q.origem) - (0.0, 0.0, q.espessura / 2000.0)
             eixos = O, np.array(q.u), np.array(q.v), float(O[2])
-            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos))))
+            local = lambda p: (float((np.array((*p[:2], O[2])) - O) @ eixos[1]), float((np.array((*p[:2], O[2])) - O) @ eixos[2]))
+            formas = cortes(float(O[2]), q.espessura / 1000.0)
+            aberturas = [Polygon([local(p) for p in c.pontos[j:j + 4]]) for j in range(4, len(c.pontos), 4)] if formas else []
+            postes = [mp.em_volta(x, local, folga, aberturas) for x in formas]
+            saida.append((k, q, forma, mp.peca(k, forma, postes, aberturas, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos)).faixas))
     return saida
 
 
@@ -87,13 +99,19 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
         g, q = por_area(c, chapas, barras)
         linhas: dict[tuple, list] = {}
         perdido = 0.0
-        for _k, chapa, forma, fs in pecas(c, chapas, vigas):
+        for _k, chapa, forma, fs in pecas(c, chapas, vigas, edificio):
             todos = {(x.viga, x.s): x for f in fs for x in f.apoios}
+            O, d, w = np.array(chapa.origem[:2]), np.array(chapa.u[:2]), np.array(chapa.v[:2])
             if not todos:
-                perdido += forma.area
+                base = np.array(chapa.origem) - (0.0, 0.0, chapa.espessura / 2000.0)
+                deitada = mp.deitada_em(fs, vigas, base, np.array(chapa.u), np.array(chapa.v), float(base[2]))
+                if not deitada:
+                    perdido += forma.area
+                meio = (forma.bounds[1] + forma.bounds[3]) / 2                 # o pedaço que ficou em cima de uma viga pesa nela
+                for viga, s0, s1 in deitada:
+                    linhas.setdefault(viga, []).append((*(O + s * d + meio * w for s in (s0, s1)), forma.area / sum(b - a for _v, a, b in deitada)))
                 continue
             medida = sum(f.largura * (f.b - f.a) for f in fs)
-            O, d, w = np.array(chapa.origem[:2]), np.array(chapa.u[:2]), np.array(chapa.v[:2])
             for f in fs:
                 meio = (f.t0 + f.t1) / 2
                 quem = f.apoios or sorted(todos.values(), key=lambda x: (abs(x.s - (f.a + f.b) / 2) + max(0.0, x.t0 - meio, meio - x.t1), x.viga.id))[:1]

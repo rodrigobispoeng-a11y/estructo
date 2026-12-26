@@ -146,19 +146,14 @@ class _Recebe:
         return s * X + c * Z, c * X - s * Z
 
 
-def pilar_de_frente(p: Parametros) -> Barra:
-    """O pilar com a mesa de dentro, a que recebe a viga, na posição da de cima."""
-    return lt._virado(p.pilar) if p.mesa_de_baixo else p.pilar
-
-
 def _porta(p: Parametros) -> Barra:
     """A barra que recebe a chapa, com a mesa ligada na posição da de cima. A viga por cima do pilar liga-se pela de baixo."""
-    return lt._virado(p.viga) if p.portico.chapa == HORIZONTAL else pilar_de_frente(p)
+    return lt._virado(p.viga) if p.portico.chapa == HORIZONTAL else lt.pilar_de_frente(p)
 
 
 def _pilar_que_chega(p: Parametros) -> Barra:
     """O pilar cortado na chapa: a mesa de cima do sistema dela é a de fora do pórtico."""
-    return lt._virado(pilar_de_frente(p))
+    return lt._virado(lt.pilar_de_frente(p))
 
 
 def _do_lado(s: SecaoAco, k: int) -> tuple[float, float]:
@@ -372,7 +367,7 @@ def e_da_outra(nome: str) -> bool:
 def do_outro_lado(p: Parametros) -> DoOutroLado:
     """O pilar visto do outro lado: a mesa ligada é a de trás, que é a reta, e a altura dele é a que tem onde a outra viga chega. `Parametros.desnivel` conta entre os topos
     das duas vigas, cada um na face do pilar em que ela chega, com a mesa de trás a prumo; a inclinação da outra também conta daí."""
-    q, porta = p.portico, _Recebe(pilar_de_frente(p))
+    q, porta = p.portico, _Recebe(lt.pilar_de_frente(p))
     if p.outra.portico is None:
         raise LigacaoInvalida("faltam as medidas do joelho do outro lado")
     r = replace(p.outra.portico, angulo=p.outra.portico.angulo + math.degrees(porta.g), fim=q.fim, sobra_pilar=q.sobra_pilar, tampa=q.tampa, diagonal=0.0)
@@ -471,7 +466,7 @@ class _Par:
 def pares_de_enrijecedores(p: Parametros, la: DoOutroLado, fim=None) -> list[_Par]:
     """Os das duas vigas, no sistema da primeira. Os de cima e os de baixo que ficariam a menos de `ENTRE_ENRIJECEDORES` são um só, da mesa de uma viga à da outra (D-3697).
     `fim`: a reta em que o pilar acaba; junto da chapa de fechamento não há enrijecedor."""
-    s, r, o = pilar_de_frente(p).secao, _Recebe(pilar_de_frente(p)), la.p
+    s, r, o = lt.pilar_de_frente(p).secao, _Recebe(lt.pilar_de_frente(p)), la.p
     (_, ts), (_, ti) = _mesas(s)
     ligada, dentro, perto = s.h / 2 - ts, r.eixos[1], ENTRE_ENRIJECEDORES / 1000
     daqui, dela = {}, {}

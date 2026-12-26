@@ -1206,6 +1206,10 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _na_de_baixo(self) -> bool:
         return self._pode_ser_a_de_baixo() and self.mesa_de_baixo.isChecked()
 
+    def _a_outra_na_de_baixo(self) -> bool:
+        """Com vigas nas duas mesas do pilar, a que não está nos campos fica com a que sobra."""
+        return self._pode_ser_a_de_baixo() and not self.mesa_de_baixo.isChecked()
+
     def _entra(self) -> bool:
         return self.tipo.currentData() == lt.CHAPA_SIMPLES and self._apoio() == lt.ALMA and self.dentro.isChecked()
 
@@ -1287,6 +1291,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._la, self._casos_la, self._no_outro, self._trocando = p, list(casos.values()), outro, True
         try:
             self._marcar_lado(outro)
+            self.mesa_de_baixo.blockSignals(True)
+            self.mesa_de_baixo.setChecked(self._a_outra_na_de_baixo())
+            self.mesa_de_baixo.blockSignals(False)
             self._abrir_viga(q)
             self.escrever_casos(dela)
             self.casos_de_exemplo = exemplo
@@ -1354,10 +1361,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             return lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(),
                               mesa_de_baixo=self._na_de_baixo(), cone_outro=self._cone_outro())
         if self.mesmo_detalhe:
-            self._la = lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
+            self._la = lt.sugerir_igual_nas_duas(t, viga, pilar, apoio=apoio) if self._pode_ser_a_de_baixo() else \
+                lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
             self._la.enrijecedores = 0.0 if apoio == lt.ALMA else self._la.enrijecedores
             return self._la
-        la, casos = self._la, dict.fromkeys(self._casos(), (0.0,) * 6)
+        la, casos = replace(self._la, mesa_de_baixo=self._a_outra_na_de_baixo()), dict.fromkeys(self._casos(), (0.0,) * 6)
         if la.apoio != apoio:
             la = replace(la, desnivel=0.0, dentro=la.dentro and apoio == lt.ALMA)
         if manter and (la.tipo, la.apoio, la.pilar) == (t, apoio, pilar):                    # o que se digitou na outra fica, se ainda couber
@@ -1373,10 +1381,10 @@ class CalculadoraLigacaoMetalica(QWidget):
                 self._la = la_nova
                 return deste
         if self._no_outro:
-            p = lt.sugerir_outra(replace(lt.sugerir(t, la.viga, pilar, apoio=apoio, desnivel=la.desnivel, dentro=la.dentro), casos=casos), viga, self._desnivel())
+            p = lt.sugerir_outra(replace(lt.sugerir(t, la.viga, pilar, apoio=apoio, desnivel=la.desnivel, dentro=la.dentro, mesa_de_baixo=la.mesa_de_baixo), casos=casos), viga, self._desnivel())
             nova, deste = replace(p, outra=None), p.outra
         else:
-            p = lt.sugerir_outra(replace(lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra()), casos=casos), la.viga, la.desnivel)
+            p = lt.sugerir_outra(replace(lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(), mesa_de_baixo=self._na_de_baixo()), casos=casos), la.viga, la.desnivel)
             nova, deste = p.outra, replace(p, outra=None)
         # as medidas são novas; os materiais e o aperto continuam os que se escolheram para ela
         self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito),
@@ -1385,7 +1393,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _sugerir_joelhos(self, manter: bool, viga: lt.Barra, pilar: lt.Barra) -> lt.Parametros:
         """O mesmo que `_sugeridas`, no joelho: a segunda viga se mede com o pilar como na primeira."""
-        q, la, casos = self._portico(), self._la, dict.fromkeys(self._casos(), (0.0,) * 6)
+        q, la, casos = self._portico(), replace(self._la, mesa_de_baixo=self._a_outra_na_de_baixo()), dict.fromkeys(self._casos(), (0.0,) * 6)
         if self.mesmo_detalhe:
             self._la = po.sugerir(lt.JOELHO, viga, pilar, q)
             return self._la
@@ -1393,12 +1401,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         dela = la.portico or replace(q)
         if self._no_outro:
             um = self._com_o_pilar_dos_campos(replace(la, portico=dela))
-            um = replace(um, casos=casos) if fica else replace(po.sugerir(lt.JOELHO, la.viga, pilar, um.portico), casos=casos)
+            um = replace(um, casos=casos) if fica else replace(po.sugerir(lt.JOELHO, la.viga, pilar, um.portico, la.mesa_de_baixo), casos=casos)
             p = po.sugerir_outra(um, viga, self._desnivel(), q.angulo, q)
             nova, deste = replace(p, outra=None), p.outra
         else:
-            um = replace(po.sugerir(lt.JOELHO, viga, pilar, q), casos=casos)
-            p = replace(um, outra=replace(la, casos=casos))
+            um = replace(po.sugerir(lt.JOELHO, viga, pilar, q, self._na_de_baixo()), casos=casos)
+            p = replace(um, outra=replace(la, casos=casos, mesa_de_baixo=False))
             try:
                 if not fica:
                     raise lm.LigacaoInvalida("outro tipo ou outro pilar")
@@ -1414,7 +1422,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _ao_lado_da_outra(self, la: lt.Parametros, viga: lt.Barra) -> tuple[lt.Parametros, lt.Parametros]:
         """(as medidas usuais desta viga, a outra como está)"""
-        deste = lt.sugerir(la.tipo, viga, la.pilar, apoio=la.apoio, desnivel=self._desnivel(), dentro=self._entra())
+        deste = lt.sugerir(la.tipo, viga, la.pilar, apoio=la.apoio, desnivel=self._desnivel(), dentro=self._entra(), mesa_de_baixo=self._na_de_baixo())
         deste.enrijecedores = 0.0 if la.apoio == lt.ALMA else deste.enrijecedores
         return deste, la
 
@@ -1728,11 +1736,12 @@ class CalculadoraLigacaoMetalica(QWidget):
             return p
         if self.mesmo_detalhe:
             self._la = p
-        la = replace(self._com_o_pilar_dos_campos(self._la), casos=dict(zip(p.casos, self._casos_la)), tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento)
+        la = replace(self._com_o_pilar_dos_campos(self._la), casos=dict(zip(p.casos, self._casos_la)), tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento, no_x=p.no_x,
+                     mesa_de_baixo=self._a_outra_na_de_baixo())
         p, outra = (la, p) if self._no_outro else (p, la)
         if p.apoio == lt.ALMA:                                # atrás da alma está a outra viga
             p, outra = replace(p, enrijecedores=0.0), replace(outra, enrijecedores=0.0)
-        return replace(p, outra=outra)
+        return replace(p, outra=replace(outra, mesa_de_baixo=False))            # a mesa dela sai da de `p`
 
     def _deste_lado(self) -> lt.Parametros:
         """A viga dos campos, com a ligação dela."""

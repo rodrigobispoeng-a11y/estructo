@@ -64,7 +64,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
     if p.outra is not None:
-        d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
+        d["outra"] = guardar(replace(p.outra, mesa_de_baixo=False), limite, p.outra.vao or vao)          # a mesa dela sai da desta (`lt.na_outra_mesa`)
     return d
 
 
@@ -113,6 +113,7 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
         d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
+        d["outra"].pop("mesa_de_baixo", None)
 
 
 def montar(d: dict):

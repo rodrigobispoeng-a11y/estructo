@@ -587,13 +587,15 @@ def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | No
         from estructo.aco import ligacao_portico
         return ligacao_portico.sugerir_outra(p, viga, p.desnivel if desnivel is None else desnivel)
     viga, desnivel = viga or p.viga, p.desnivel if desnivel is None else desnivel
-    casos, igual = {c: (0.0,) * 6 for c in p.casos}, (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel
+    casos = {c: (0.0,) * 6 for c in p.casos}
+    igual = (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel and not (p.apoio == MESA and p.pilar.secao.mesas)
     p = replace(p, outra=None, enrijecedores=0.0 if p.apoio == ALMA else p.enrijecedores)
     if igual:
         o = replace(p, viga=viga, distancia=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)), furos_mesa=replace(p.furos_mesa, posicoes=list(p.furos_mesa.posicoes)))
     else:
         na_alma = p.apoio != MESA and p.tipo in (TOPO, CANTONEIRAS)
-        o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro)
+        o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro, na_outra_mesa(p))
+        o.mesa_de_baixo = False
         o.enrijecedores = p.enrijecedores and o.enrijecedores
         dz = 1000 * altura_da_outra(replace(p, outra=o))
         if na_alma:
@@ -838,6 +840,31 @@ def altura_da_outra(p: Parametros) -> float:
     return (p.viga.secao.h - p.outra.viga.secao.h) / 2 + (p.desnivel - p.outra.desnivel) / 1000
 
 
+def pilar_de_frente(p: Parametros) -> Barra:
+    """O pilar com a mesa que recebe a viga em primeiro lugar."""
+    return _virado(p.pilar) if p.mesa_de_baixo else p.pilar
+
+
+def na_outra_mesa(p: Parametros) -> bool:
+    """`mesa_de_baixo` da viga do outro lado: no pilar de mesas diferentes, a mesa dela é a que sobra."""
+    return p.apoio == MESA and p.pilar is not None and bool(p.pilar.secao.mesas) and not p.mesa_de_baixo
+
+
+def da_outra(p: Parametros) -> Parametros:
+    """A viga do outro lado do apoio vista do lado dela, como uma ligação só. Em `p.outra` a mesa do pilar não se diz: sai da de `p`."""
+    if p.tipo == JOELHO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.do_outro_lado(p).p
+    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos={c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}, outra=None,
+                   mesa_de_baixo=na_outra_mesa(p))
+
+
+def sugerir_igual_nas_duas(tipo: str, viga: Barra, pilar: Barra, **k) -> Parametros:
+    """Um detalhe só para as vigas dos dois lados: no pilar de mesas diferentes, o que cabe na mais estreita."""
+    cima, baixo = _mesas(pilar.secao)
+    return replace(sugerir(tipo, viga, pilar, mesa_de_baixo=baixo < cima, **k), mesa_de_baixo=False)
+
+
 def _conferir_a_outra(p: Parametros) -> None:
     if p.tipo not in COM_OUTRA:
         raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» não recebe viga do outro lado")
@@ -845,8 +872,6 @@ def _conferir_a_outra(p: Parametros) -> None:
         raise LigacaoInvalida("escolha o perfil da viga do outro lado")
     if set(p.outra.casos) - set(p.casos):
         raise LigacaoInvalida("a viga do outro lado tem esforços de um caso que a deste lado não tem")
-    if p.apoio == MESA and p.pilar.secao.mesas and p.tipo != JOELHO:
-        raise LigacaoInvalida("as mesas do pilar são diferentes, e a viga do outro lado ainda não entra na mesma conta: calcule uma por vez")
     if p.apoio == ALMA and (p.enrijecedores > 0 or p.outra.enrijecedores > 0):
         raise LigacaoInvalida("com viga dos dois lados da alma do pilar não há lugar para os enrijecedores atrás dela: tire-os")
 
@@ -854,8 +879,8 @@ def _conferir_a_outra(p: Parametros) -> None:
 def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     """A segunda viga e a ligação dela: montadas como as da primeira e giradas 180° em volta do eixo vertical, com o apoio em comum. Na alma do apoio, os
     parafusos que coincidem viram um só, que atravessa as chapas dos dois lados."""
-    casos = {c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}
-    o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos=casos, outra=None, viga=replace(p.outra.viga, nome=p.viga.nome))
+    o = da_outra(p)                                         # no pilar de mesas diferentes, a que sobra é a dela
+    o = replace(o, pilar=pilar_de_frente(o), mesa_de_baixo=False, viga=replace(o.viga, nome=p.viga.nome))
     b = Ligacao(casos=g.casos)
     try:
         montador(o, b)

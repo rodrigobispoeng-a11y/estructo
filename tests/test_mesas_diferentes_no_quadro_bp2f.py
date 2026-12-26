@@ -11,7 +11,6 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
-from estructo.aco import secoes as sc
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm

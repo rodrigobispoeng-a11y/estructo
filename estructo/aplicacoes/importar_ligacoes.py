@@ -50,7 +50,7 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
     if p.outra is not None and p.tipo == lt.JOELHO and p.portico.diagonal > 0:
         raise NaoVaiAo3D("com o mesmo detalhe nos dois lados do pilar, a diagonal do painel não vai ao 3D, que tem uma só: tire-a")
-    if p.outra is not None and parametros(replace(p, outra=None)) != parametros(_da_outra(p)):
+    if p.outra is not None and parametros(replace(p, outra=None)) != parametros(lt.da_outra(p)):
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
@@ -61,19 +61,13 @@ def parametros(p: lt.Parametros) -> dict:
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
 
 
-def _da_outra(p: lt.Parametros) -> lt.Parametros:
-    if p.tipo == lt.JOELHO:
-        return po.do_outro_lado(p).p
-    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None)
-
-
 def dos_lados(x: lgp.LigacaoDeProjeto) -> tuple[dict, dict]:
     """Os parâmetros da macro de cada lado do apoio (`LugarDaLigacao.lado`); iguais quando o detalhe é um só."""
     p = gd.ler(x.entrada)
     if not x.dois_detalhes:
         v = parametros(p)
         return v, v
-    return parametros(replace(p, outra=None)), parametros(_da_outra(p))
+    return parametros(replace(p, outra=None)), parametros(lt.da_outra(p))
 
 
 def _diametro(d: float) -> str:
@@ -268,13 +262,15 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         q = e.get(c)
         if q and perfil and q["perfil"] != perfil:
             return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
-    if agora.mesa_de_baixo != x.entrada.get("mesa_de_baixo", False):
+    p = gd.ler(x.entrada)
+    if agora.baixos and (p.outra is None or x.dois_detalhes):
+        return "a viga chega às duas mesas do pilar, e o cálculo tem uma"
+    if not agora.baixos and agora.mesa_de_baixo != (lt.na_outra_mesa(p) if lado else p.mesa_de_baixo):
         return "a viga chega à outra mesa do pilar, que é diferente"
     if agora.medidas and (difere := agora.difere(_como_no_calculo(e, agora))):
         return difere
     if agora.quadro is not None:
-        p = gd.ler(x.entrada)
-        p = _da_outra(p) if lado else p
+        p = lt.da_outra(p) if lado else p
         return agora.quadro.medidas(p.portico.chapa).difere(gp.Medidas.de(p))
     return ""
 
@@ -313,7 +309,7 @@ def _sairia_outro(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar], v: tuple
     if x.no not in lgp.DE_PORTICO:
         return ""
     p = gd.ler(x.entrada)
-    dos = replace(p, outra=None), _da_outra(p) if x.dois_detalhes else None
+    dos = replace(p, outra=None), lt.da_outra(p) if x.dois_detalhes else None
     return next((d for q in x.lugares if (d := lugares[tuple(q.pecas)].quadro.confere(dos[q.lado], v[q.lado]))), "")
 
 

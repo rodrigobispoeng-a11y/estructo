@@ -83,10 +83,9 @@ def g():
 
 def test_os_lugares_do_projeto_separam_as_duas_mesas(g):
     achados = [x for x in lp.lugares(g.e) if x.no == lgp.MESA]
-    cima, baixo = ([x for x in achados if x.mesa_de_baixo is lado] for lado in (False, True))
-    assert cima and baixo and all(len(x.pontas) == 1 for x in achados)
-    # o pilar do meio recebe a viga pelas duas mesas, que não são iguais
-    assert {x.motivo.split(":")[0] for x in lp.lugares(g.e) if not x.calculavel} == {f"chega às duas mesas do pilar {MONO}"}
+    cima, baixo = ([x for x in achados if x.mesa_de_baixo is lado and not x.baixos] for lado in (False, True))
+    assert cima and baixo and all(len(x.pontas) == (2 if x.baixos else 1) for x in achados)
+    assert all(x.calculavel for x in lp.lugares(g.e))
     lido = leitura(g)
     with pytest.raises(lm.LigacaoInvalida, match="mesmo tipo"):
         lj.nova(lido, [cima[0], baixo[0]])
@@ -96,26 +95,6 @@ def test_os_lugares_do_projeto_separam_as_duas_mesas(g):
     for x in novas:
         if x.no == lgp.MESA:
             assert {next(q for q in achados if q.pecas == tuple(y.pecas)).mesa_de_baixo for y in x.lugares} == {x.entrada.get("mesa_de_baixo", False)}
-
-
-def test_vigas_nas_duas_mesas_ficam_de_fora_com_o_motivo():
-    """Duas vigas separadas, uma em cada mesa do mesmo pilar: a conta de uma sem a outra erraria o painel da alma."""
-    from test_ligacoes_do_projeto_met29d import com_opostas
-    x = com_opostas(True)
-    antes = {q.pecas for par in lp.opostas(lp.lugares(x.e), lp.MESMO_PAINEL) for q, _k in par if q.no == lgp.MESA}
-    assert antes
-    for p in x.e.pilares:
-        for lance in p.lances:
-            lance.perfil = MONO
-    achados = {q.pecas: q for q in lp.lugares(x.e)}
-    assert all(not achados[i].calculavel and "duas mesas" in achados[i].motivo for i in antes)
-
-
-def test_a_calculadora_recusa_a_viga_na_outra_mesa_do_pilar():
-    p = lt.sugerir(lt.TOPO, gd.barra("Viga", VIGA, ACO), gd.barra("Pilar", MONO, ACO))
-    p.casos = {"A": (0, 0, -10, 0, 5, 0)}
-    with pytest.raises(lm.LigacaoInvalida, match="mesas do pilar são diferentes"):
-        lt.montar(lt.sugerir_outra(p))
 
 
 def test_vai_ao_3d_e_pilar_virado_desatualiza(g):

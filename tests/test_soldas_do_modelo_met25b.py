@@ -487,6 +487,58 @@ def test_viga_de_altura_variavel_no_enrijecedor():
     assert {y.motivo for y in _do_par(g, b, s, 120.0, 0.0)} == {sm.NADA_PRESO}
 
 
+def _segunda_viga(g, soldada: bool = True):
+    """Outra barra igual, do lado de lá do pilar."""
+    c = bm.BarraMetalica("B2", inicio=(-FACE, 0.0, 3.5), fim=(-2.0, 0.0, 3.5), perfil=W, funcao="Viga de cobertura", carga_permanente=10.0)
+    g.e.barras_metalicas.append(c)
+    if soldada:
+        _soldar(g, g.e.pilares[0].id, c.id, perna=8.0)
+    return c
+
+
+def _dos_dois_lados(g, s, momentos):
+    v = _verificador_falso(g, {i: ([0.0, 0.0, -50.0], [0.0, m, 0.0]) for i, m in momentos.items()})
+    return [x for x in v.todas_as_soldas() if x.solda_id == s.id]
+
+
+def test_vigas_iguais_dos_dois_lados():
+    """As duas mesas puxam com 399,6 kN: cada ponta do enrijecedor leva o excedente do seu lado, e a alma, a diferença, zero."""
+    g, b, s, _altura = _enrijecido()
+    c = _segunda_viga(g)
+    x = _dos_dois_lados(g, s, {b.id: 120.0, c.id: -120.0})[0]
+    solda = next(q for q in x.conferencias if q.titulo == "Metal da solda")
+    assert solda.sd == pytest.approx((120 / 0.3003 - FLEXAO) / 2 / (2 * (0.110 - R_HP) + 0.0095), rel=2e-3)
+
+
+def test_solda_direta_se_le_em_cada_ponta():
+    """A viga contínua tem o mesmo id dos dois lados do pilar: soldada à direita e com chapa de topo no meio à esquerda, só a direita desconta."""
+    g, b, _s, _altura = _enrijecido()
+    c = _segunda_viga(g, soldada=False)
+    c.id, c.inicio = b.id, (-FACE - 0.0125, 0.0, 3.5)
+    topo = _ret("CT", (-FACE, 0.0, 3.5), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.20, 0.36, 12.5, ps.ATRAS)
+    g.e.chapas_metalicas.append(topo)
+    _soldar(g, b.id, topo.id, perna=6.0)
+    v = _verificador_falso(g, {})
+    pilar = v.prismas[g.e.pilares[0].id][0]
+    assert len(v.prismas[b.id]) == 2
+    assert {round(float(m.prisma.R[0, 0])): m.soldada for m in v._mesas_no(pilar, 3.5 + 0.150)} == {1: True, -1: False}
+
+
+def test_enrijecedor_de_meia_altura_nao_esconde_a_forca():
+    g, b, s, _altura = _enrijecido()
+    c = _segunda_viga(g)
+    meia = 0.120                                                                     # só encosta na mesa da direita
+    for k, q in zip((1, -1), g.e.chapas_metalicas):
+        q.contorno = [(-0.055, -meia / 2), (0.055, -meia / 2), (0.055, meia / 2), (-0.055, meia / 2)]
+        q.origem = (0.123 - 0.0107 - meia / 2, *q.origem[1:])
+    # à esquerda, 3,3 kN que o pilar resiste: a sobrecarga da direita continua à vista
+    fraca = _dos_dois_lados(g, s, {b.id: 300.0, c.id: -1.0})
+    assert {x.situacao for x in fraca} == {sm.NAO_ATENDE}
+    # à esquerda, mais do que ele resiste e nenhum cordão que a receba
+    forte = _dos_dois_lados(g, s, {b.id: 300.0, c.id: -120.0})
+    assert {(x.situacao, x.motivo) for x in forte} == {(sm.SEM_CONTA, sm.SEM_CORDAO)}
+
+
 def test_enrijecedor_longe_da_mesa_fica_sem_esforco():
     g, b, s, _altura = _enrijecido(mz=0.08)
     feitas = [x for x in _verificador_falso(g, {b.id: ([20.0, 0.0, -50.0], [0.0, 60.0, 0.0])}).todas_as_soldas() if x.solda_id == s.id]

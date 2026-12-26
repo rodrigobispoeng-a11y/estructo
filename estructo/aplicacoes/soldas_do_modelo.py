@@ -34,6 +34,7 @@ SO_EM_I = "o desconto do que o pilar resiste sozinho vale para pilar I ou H"
 FORA_DA_ALMA = "a viga não está centrada na alma do pilar, e o que ele resiste sozinho não se desconta"
 SEM_SOLDA_DIRETA = "a mesa tracionada não está soldada no pilar, e o que ele resiste sozinho não se desconta"
 DESCONTADA = "leva o que a força da mesa da viga passa da resistência do pilar sem enrijecedor"
+SEM_CORDAO = "falta o cordão que receberia a força da mesa da viga: o enrijecedor não encosta na mesa ou na alma do pilar"
 DISPENSADO = "a mesa e a alma do pilar resistem sozinhas à força da mesa da viga"
 JUNTO_DA_MESA = 0.050            # m: o enrijecedor até aqui da mesa da viga recebe a força dela
 CENTRADA = 0.010                 # m: até aqui do meio da alma, a força da mesa conta como centrada nela
@@ -153,7 +154,8 @@ class Verificador:
                 if g.chumbador:
                     nos.append((CONCRETO,))
                 self.unioes += [_Uniao(a, b, np.array(lugar, float)) for a, b in pairwise(nos)]
-        self.soldadas = {frozenset((s.principal, i)) for s in self.e.soldas_metalicas for i in s.secundarias if self.das_soldas[(s.id, i)]}
+        # por ponta de barra: a viga contínua tem o mesmo id dos dois lados do pilar
+        self.soldadas = {(x, y[0]) for achados in self.das_soldas.values() for u, *_ in achados for x, y in ((u.a, u.b), (u.b, u.a))}
         self.de = defaultdict(list)
         for u in self.unioes:
             self.de[u.a].append(u)
@@ -290,7 +292,7 @@ class Verificador:
                 aqui = float(pilar.local(p.origem + na_face * p.R[:, 0] + v * p.R[:, 2])[0])
                 if abs(aqui - s) <= JUNTO_DA_MESA:
                     saida.append(_Mesa(no, p, lado, qual, aqui, p.origem + na_face * p.R[:, 0] + (v0 + v1) / 2 * p.R[:, 2], v1 - v0 - dela.tf / 1000,
-                                       dela.tf / 1000, abs(y) <= CENTRADA, frozenset((no[0], pilar.id)) in self.soldadas))
+                                       dela.tf / 1000, abs(y) <= CENTRADA, (no, pilar.id) in self.soldadas))
         return saida
 
     def _resistencias(self, pilar, mesas: list[_Mesa], T: dict[int, np.ndarray]) -> tuple[dict[int, list], str]:
@@ -302,13 +304,16 @@ class Verificador:
         if not all(m.centrada for m in mesas):
             return sem, FORA_DA_ALMA
         aco, motivo, saida = self.aco(pilar), "", dict(sem)
+        # do pé ao topo, também se o perfil muda no caminho
+        pontas = [float(pilar.local(p.origem + s * p.R[:, 0])[0]) for p in self.prismas[pilar.id] for s in (p.s0, p.s1)]
+        inteiro = max(pontas) - min(pontas)
         for lado, forca in T.items():
             if not (daqui := [m for m in mesas if m.lado == lado]):
                 continue
             s = min((m.s for m in daqui), key=lambda s: min(s - pilar.s0, pilar.s1 - s))
             v0, v1 = _alturas(pilar, s)
             secao = de_perfil(replace(pf.perfil(pilar.nome), h=1000 * (v1 - v0), alturas=())) if pilar.secao1 else de_perfil(pf.perfil(pilar.nome))
-            ln, ponta, destravado = min(m.tf for m in daqui), min(s - pilar.s0, pilar.s1 - s), pilar.s1 - pilar.s0
+            ln, ponta, destravado = min(m.tf for m in daqui), min(s - pilar.s0, pilar.s1 - s), inteiro
             puxa = fl.na_tracao(secao, aco, ln, ponta) if all(m.soldada for m in daqui) else None
             empurra = {par: fl.na_compressao(secao, aco, ln, ponta, destravado, par) for par in (False, True)}
             saida[lado] = [puxa if t > 0 else empurra[bool(outro < 0)] for t, outro in zip(forca, T[-lado])]
@@ -354,10 +359,10 @@ class Verificador:
                 por[1 if z >= faces[1] - tf - 0.002 else -1 if z <= faces[0] + tf + 0.002 else 0].append(c)
             for quais, F in (((1,), forcas[1]), ((-1,), forcas[-1]), ((1, -1), forcas[1] + forcas[-1])):
                 cordoes = por[quais[0] if len(quais) == 1 else 0]
-                if not cordoes and max(np.abs(sum(inteiras[lado] for lado in quais)).max(), np.abs(F).max()) > 1e-6:
-                    return None                              # sem o cordão que levaria a força, não há o que verificar aqui
-                if np.abs(F).max() < 1e-6:
+                if np.abs(F).max() < MIUDO:
                     continue
+                if not cordoes:
+                    raise cd.SemConta(SEM_CORDAO)
                 lista, k = cd.verificar(cd.Grupo(cordoes, g.da_chapa), s.tipo, perna, s.eletrodo, (self.aco(pilar), self.aco(chapa)), parte * F, 0.0 * F)
                 if lista and (melhor is None or lista[0].aproveitamento > melhor[0][0].aproveitamento):
                     melhor = lista, k, max(quais, key=lambda lado: float(np.linalg.norm(forcas[lado][k])))
@@ -420,8 +425,8 @@ class Verificador:
         if not pontas:
             try:
                 da_mesa = self._do_enrijecedor(s, a, b, feito, perna) if texto == NADA_PRESO else None
-            except cd.SemConta:
-                da_mesa = None
+            except cd.SemConta as erro:
+                return sem(SEM_CONTA, str(erro))
             if da_mesa is None or isinstance(da_mesa, str):
                 return sem(SEM_ESFORCO, da_mesa or texto)
             return pronta(*da_mesa)

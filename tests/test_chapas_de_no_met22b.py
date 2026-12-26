@@ -524,7 +524,7 @@ def test_chapas_de_no_nao_se_atravessam(caso, onde):
     else:
         p, e = _galpao()
         _tesoura(e, contorno=cj.PARALELOS, trelicado=caso, altura_apoio=1.0)
-    t = nt.completar(e, fb.regras(e, _com(p, e, "no_trelica", onde)), frozenset(), [[b for _k, b in bs] for *_, bs in fb.das_trelicas(e)])
+    t = fb.nos_da_fabricacao(e, _com(p, e, "no_trelica", onde))
     chapas = [c for c in t.edificio.chapas_metalicas if c.id in t.ids]
     assert chapas or (caso in ("Warren", "K", "X") and onde == nt.NO_BANZO)
     meios = {c.id: np.array([c.ponto(*q) for q in c.contorno]).mean(0) for c in chapas}

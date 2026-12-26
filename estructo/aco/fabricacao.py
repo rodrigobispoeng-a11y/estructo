@@ -1144,7 +1144,7 @@ def nos_da_fabricacao(edificio, criterios=()):
     """O edifício com as chapas de nó típicas (`nos_tipicos.Tipicos`)."""
     from estructo.aco import nos_tipicos as nt
     return nt.completar(edificio, regras(edificio, criterios), frozenset(px.exatas(edificio)[0]) if edificio.barras_metalicas else frozenset(),
-                        [[b for _k, b in barras] for _n, _t, barras in das_trelicas(edificio)])
+                        [[b for _k, b in barras] for _n, _t, barras in das_trelicas(edificio)], lambda perfil: _aco_do_perfil(edificio, criterios, perfil))
 
 
 def fabricacao(edificio, criterios=()) -> Fabricacao:

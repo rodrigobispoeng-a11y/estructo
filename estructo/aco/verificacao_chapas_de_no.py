@@ -5,12 +5,14 @@ fica numa lista à parte."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacoes as lg
 from estructo.aco.barra_carregada import Verificacao
+from estructo.aco.barras import Passo
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
@@ -36,7 +38,7 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
         for no in feito.nos:
             c = feito.chapas[no.chave]
             contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
-            onde = _apoios(no, contorno)
+            onde = apoios_da_chapa(no, contorno)
             if not onde or not all(b.ident in das_pecas for b in no.barras):
                 continue
             v.checar()
@@ -45,7 +47,7 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
     return saida, sorted({nomes[i] for i in das_pecas if not {(i, 0), (i, 1)} <= feitas})
 
 
-def _apoios(no, contorno) -> list[tuple]:
+def apoios_da_chapa(no, contorno) -> list[tuple]:
     """Os trechos do contorno da chapa que encostam na face de cada perfil: [(id, (a, b))]."""
     saida = []
     for i, g, face in no.apoios:
@@ -71,15 +73,26 @@ def _ate(a, b, e, limite: float) -> tuple:
     return (a, m) if s[0] < limite else (m, b)
 
 
-def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
-    from estructo.aco.verificacao_edificio import PerfilVerificado
+def da_conta(perfis: dict[str, str], feito, no, contorno, onde) -> cn.Chapa:
+    """A chapa como `chapa_de_no` a lê. `perfis`: id → perfil de quem a recebe; `onde`: de `apoios_da_chapa`."""
     c = feito.chapas[no.chave]
-    aco = buscar_aco(c.aco)
     lancada = next((s.perna for s in feito.soldas.values() if no.chave in s.secundarias), 0.0)
     # a mesma da prancha: `conjuntos_soldados.perna_minima` conta a parede mais grossa do perfil
     paredes = [max(q.tw, q.tf) for i, _t in onde if perfis.get(i) in pf.catalogo() for q in (pf.perfil(perfis[i]),)]
-    chapa = cn.Chapa(contorno, c.espessura, aco, tuple(t for _i, t in onde), lancada or lg.perna_minima(min(c.espessura, *paredes)))
-    achados, forcas, pontos = [], [], []
+    return cn.Chapa(contorno, c.espessura, buscar_aco(c.aco), tuple(t for _i, t in onde), lancada or lg.perna_minima(min(c.espessura, *paredes)))
+
+
+def _ate_a_minima(n: np.ndarray) -> float:
+    """NBR 8800, 6.1.5.2: a ligação se dimensiona para 45 kN pelo menos, no sentido da força que atua (D-3406). Aqui, por quanto multiplicar as da barra."""
+    maior = float(np.abs(n).max())
+    return cn.FORCA_MINIMA / maior if DESPREZIVEL < maior < cn.FORCA_MINIMA else 1.0
+
+
+def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
+    from estructo.aco.verificacao_edificio import PerfilVerificado
+    c = feito.chapas[no.chave]
+    chapa = da_conta(perfis, feito, no, contorno, onde)
+    achados, forcas, pontos, minimas = [], [], [], ()
     # as combinações são as mesmas em todas as barras do nó: a sucção local, que repete algumas, só existe nas terças
     for j, b in enumerate(no.barras, 1):
         k = pecas[b.ident]
@@ -87,14 +100,18 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
         n = n[np.arange(len(n)), np.abs(n).argmax(1)]        # a maior ao longo da barra, com o sinal
         nomes_c = v._nomes_da(k)  # noqa: SLF001
         p, aco_da_barra, _fator = v._com(k, "")  # noqa: SLF001
-        ponta = _ponta(b, p.perfil, aco_da_barra, chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
+        fator = _ate_a_minima(n)
+        n = fator * n
+        minima = (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()
+        ponta = ponta_na_conta(b, p.perfil, aco_da_barra, chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
         t, q = int(n.argmax()), int(n.argmin())
         for x in cn.da_barra(chapa, ponta, max(0.0, float(n[t])), max(0.0, -float(n[q]))):
-            achados.append((x, nomes[b.ident], nomes_c[q if x.titulo.startswith("Flambagem") or -n[q] > n[t] and x.titulo not in cn.SO_TRACAO else t]))
+            achados.append((replace(x, passos=minima + x.passos), nomes[b.ident], nomes_c[q if x.titulo.startswith("Flambagem") or -n[q] > n[t] and x.titulo not in cn.SO_TRACAO else t]))
         forcas.append(n[:, None] * np.array(b.direcao))
         pontos.append(b.eixo)
+        minimas = minimas or minima
     f = np.stack(forcas, 1)
-    achados += [(x, "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
+    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and len(no.barras) > 1 else ""), x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item,
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
     p = v.pecas[pecas[no.barras[0].ident]]
@@ -112,7 +129,7 @@ def _perfis(edificio) -> dict[str, str]:
     return {q.id: q.nome for q in prismas(edificio)}
 
 
-def _ponta(b, perfil: str, aco, chapa, parafusos) -> cn.Ponta:
+def ponta_na_conta(b, perfil: str, aco, chapa, parafusos) -> cn.Ponta:
     p = pf.perfil(perfil)
     if not b.furos:
         fora = p.h + p.b - b.largura                         # a outra medida do tubo retangular, na normal da chapa

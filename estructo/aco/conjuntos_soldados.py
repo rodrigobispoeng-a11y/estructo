@@ -18,7 +18,7 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
-PREFIXO_DA_CHAPA, PREFIXO_DO_CONJUNTO = "CH", "CJ"          # a chapa do modelo; o conjunto sem perfil
+PREFIXO_DA_CHAPA = "CH"          # a chapa do modelo
 PREFIXO_DA_GRADE = "GR"                                     # AS.5: o painel de grade de piso, que se compra pronto
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
@@ -192,6 +192,7 @@ class Soldado:
     composta: bool = False
     eixo_a_eixo: bool = False
     soldas: tuple[SoldaNoDetalhe, ...] = ()
+    onde: str = ""                                   # AS.2: o da peça principal
 
     def __post_init__(self) -> None:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
@@ -366,7 +367,8 @@ class Montagem:
             usadas |= {j for j, _q in todas if j in chapas}
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
-                                         tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas))
+                                         tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
+                                         getattr(x, "onde", i)))
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
@@ -423,22 +425,16 @@ class Montagem:
             self.m.f.avisos.append("soldas dos conjuntos sem verificação da resistência: confira na calculadora «Ligação metálica» antes de fabricar.")
 
     # -- as marcas
-    def marcar(self, usadas: set[str]) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
-        """[(marca, geometria, conjuntos iguais, peças)], com números que nenhuma outra peça usa."""
-        from estructo.aco.fabricacao import BARRA, PREFIXO_DA_FUNCAO
+    def marcar(self, marca) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
+        """[(marca, geometria, conjuntos iguais, peças)]. `marca`: a de um conjunto (AS.2)."""
         grupos: dict[tuple, list[Soldado]] = {}
         for x in self.soldados:
             grupos.setdefault(x.chave, []).append(x)
-        numeros: Counter = Counter()
         saida = []
         for xs in grupos.values():
             x = xs[0]
-            p = {pd.PILAR: "PL", pd.VIGA: "VG", BARRA: PREFIXO_DA_FUNCAO.get(x.funcao, "BR")}.get(x.elemento, PREFIXO_DO_CONJUNTO)
-            numeros[p] += 1
-            while f"{p}{numeros[p]}" in usadas:
-                numeros[p] += 1
             g = x.geometria()
-            g.peca.marca, g.peca.lugares = f"{p}{numeros[p]}", [y.lugar() for y in xs]
+            g.peca.marca, g.peca.lugares = marca(x), [y.lugar() for y in xs]
             saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas)
                                                 for y, lugar in zip(xs, g.peca.lugares)]))
         return saida

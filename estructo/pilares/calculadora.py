@@ -209,6 +209,9 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     usado (relatório de pilares, R.1)."""
     from dataclasses import replace
 
+    from estructo.pilares.obliqua import METODO_NM1R
+    from estructo.pilares.pilar_padrao import LAMBDA_MAX_ACOPLADO, LAMBDA_MAX_APROXIMADOS
+
     if d.forma == "circular":
         r, metodo = _calcular_circular(d, lance, esf), METODO_GERAL
     elif d.forma != "retangular":
@@ -219,6 +222,8 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
         esb = esbeltez_do_lance(lance)
     except (AttributeError, ValueError, ZeroDivisionError):
         esb = ()
+    if d.forma == "retangular" and esb and max(esb) > LAMBDA_MAX_APROXIMADOS:         # D-3510: o que o lance esbelto usou
+        metodo = METODO_NM1R if d.opcoes.esbelto_nm1r and max(esb) <= LAMBDA_MAX_ACOPLADO + 1e-9 else METODO_GERAL
     return replace(r, esbeltez=esb, metodo=metodo)
 
 

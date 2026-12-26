@@ -76,7 +76,8 @@ if __name__ == "__main__":
     ids = {x.nome: x.id for x in (*ed.chapas_metalicas, *ed.barras_metalicas)}
     patamar = next(n for n in ids if n.startswith("ES2.PT") and n[6:].isdigit())
     for nome, pecas, de in (("pe", ("ES1.PBE", "ES1.PBD", "ES1.DG1", "ES1.DG2"), (1, -1, 1)), ("topo", ("ES1.CTE", "ES1.CTD"), (1, -1, -1)),
-                            ("patamar", (patamar,), (1, 1, 1)), ("patamar-por-baixo", (patamar,), (1, 1, -1))):
+                            ("patamar", (patamar,), (1, 1, 1)), ("patamar-por-baixo", (patamar,), (1, 1, -1)),
+                            ("corrimao", ("GC1.ACS3", "GC1.APL3", "GC1.ACS4"), (-1, -1, 0.6))):
         v3.orientar(de)
         v3.enquadrar([ids[x] for x in pecas])
         QTest.qWait(500)
@@ -104,5 +105,7 @@ if __name__ == "__main__":
     degrau = next(p for p in r.perfis if p.tipo == "Degrau de escada")
     t.setHtml(relatorio.pagina_do_elemento(ctx, degrau.elemento_id))
     foto(janela, "degrau")
+    t.setHtml(relatorio.pagina_do_elemento(ctx, next(p for p in r.perfis if p.tipo == "Guarda-corpo").elemento_id))
+    foto(janela, "montante")
     sys.stdout.flush()
     os._exit(0)

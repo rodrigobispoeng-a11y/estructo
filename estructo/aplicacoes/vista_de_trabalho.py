@@ -14,6 +14,7 @@ from estructo.geometria.pecas_de_aco import lendo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
+from estructo.modelo.perfis_metalicos import linhas_do_lance
 from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar, vetorial
 
 Ponto2 = tuple[float, float]
@@ -204,7 +205,7 @@ def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple
             n = len(s.contorno)
             vs = [vista.no_plano((x, y, z))[:2] for z in (s.z0, s.z1) for x, y in s.contorno]
             pares = [(i, (i + 1) % n) for i in range(n)] + [(i + n, (i + 1) % n + n) for i in range(n)] \
-                + [(i, i + n) for i in range(n)]
+                + [(i, i + n) for i in linhas_do_lance(getattr(s, "perfil", ""), n)]
         pontos += vs
         arestas += [(vs[i], vs[j]) for i, j in pares if math.dist(vs[i], vs[j]) > 1e-6]
     if len(pontos) < 3:

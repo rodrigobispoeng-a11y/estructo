@@ -43,18 +43,19 @@ class _NaoCabe(Exception):
 
 
 # --- onde ele entra ----------------------------------------------------------------------------------------------------------------
-def _da_borda(p, lado: int, borda: float, y0: float, y1: float) -> list:
-    """As faixas da peça que acabam na borda cortada, entre as laterais da abertura."""
-    return [f for f in p.faixas if f.t1 > y0 + 1e-6 and f.t0 < y1 - 1e-6 and abs((f.a if lado else f.b) - borda) < 1e-4]
+def _da_borda(p, lado: int, q, y0: float, y1: float) -> list:
+    """As faixas da peça que a abertura `q` corta, entre as laterais dela."""
+    from shapely.geometry import Point
+    return [f for f in p.faixas if f.t1 > y0 + 1e-6 and f.t0 < y1 - 1e-6 and q.exterior.distance(Point(f.a if lado else f.b, (f.t0 + f.t1) / 2)) < 1e-4]
 
 
-def _pede(pecas, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool:
+def _pede(pecas, v: dict, lado: int, q, y0: float, y1: float) -> bool:
     """Se alguma peça fica solta nesta borda, ou em balanço além do que resiste."""
     from estructo.aco import pisos
     from estructo.aco.escadas import CRITERIOS
     proprio, ponta = pisos.peso_do_piso(v), 1 - lado                  # a peça de antes da abertura acaba nela; a de depois começa
     for p in pecas:
-        for f in _da_borda(p, lado, borda, y0, y1):
+        for f in _da_borda(p, lado, q, y0, y1):
             if f.pende[ponta]:
                 continue
             if not f.firme:
@@ -66,6 +67,30 @@ def _pede(pecas, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool
     return False
 
 
+def cercada(s, q) -> tuple[float, float, float, float] | None:
+    """O retângulo do requadro, em volta do que a abertura `q` toma do piso entre as bordas ao longo do vão (AS.6e, D-3746)."""
+    from shapely.geometry import box
+    x0, y0, x1, y1 = q.bounds
+    if y0 < 0.0 or y1 > s.T:
+        q = q.intersection(box(x0 - 1.0, 0.0, x1 + 1.0, s.T))
+    return None if q.is_empty else q.bounds
+
+
+def _alem_da_travessa(q, lado: int, borda: float, eixo: float, vao: float, y0: float, y1: float) -> float:
+    """m a mais na faixa da travessa pelo piso que passa da borda do retângulo até a da abertura, em média ao longo dela. A tira com o balanço c além
+    do eixo, num vão L, pesa nela L/2 + c + c²/(2L)."""
+    from shapely.geometry import LineString
+    x0, _y0, x1, _y1 = q.bounds
+    n, soma, c0 = max(20, math.ceil((y1 - y0) / 0.02)), 0.0, abs(borda - eixo)
+    for k in range(n):
+        t = y0 + (k + 0.5) * (y1 - y0) / n
+        corte = q.intersection(LineString([(x0 - 1.0, t), (x1 + 1.0, t)]))
+        if not corte.is_empty:
+            c = abs((corte.bounds[2] if lado else corte.bounds[0]) - eixo)
+            soma += c - c0 + (c * c - c0 * c0) / (2 * vao)
+    return soma / n
+
+
 def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
     """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `pecas`: as do piso
     sem os recortes dos montantes, que é por onde o «Automático» se decide (D-3745). `obstaculos(altura)`: o que `no_caminho` acha."""
@@ -74,19 +99,17 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
         return
     bordas = []
     for k, q in enumerate(s.aberturas, 1):
-        x0, y0, x1, y1 = q.bounds
-        y0, y1 = max(y0, 0.0), min(y1, s.T)
+        if (caixa := cercada(s, q)) is None:
+            continue
+        x0, y0, x1, y1 = caixa
         if y1 - y0 < mp.RETALHO:
             continue
-        if q.area < 0.99 * (q.bounds[2] - q.bounds[0]) * (q.bounds[3] - q.bounds[1]):
-            s.avisos.append(f"a abertura {k} está girada em relação ao vão do piso: o requadro dela não foi criado.")
-            continue
         for lado, borda in ((0, x0), (1, x1)):
-            if not 1e-3 < borda < s.S - 1e-3 or not any(_da_borda(p, lado, borda, y0, y1) for p in s.pecas):
+            if not 1e-3 < borda < s.S - 1e-3 or not any(_da_borda(p, lado, q, y0, y1) for p in s.pecas):
                 continue
             if any(x.s - x.viga.meia - 1e-6 <= borda <= x.s + x.viga.meia + 1e-6 and x.cobre(y0) and x.cobre(y1) for x in s.apoios):
                 continue                                             # a borda já está em cima de uma viga
-            if v["requadro"] == cj.SEMPRE or _pede(pecas, v, lado, borda, y0, y1):
+            if v["requadro"] == cj.SEMPRE or _pede(pecas, v, lado, q, y0, y1):
                 bordas.append((k, lado, borda, y0, y1))
     if not bordas:
         return
@@ -245,7 +268,7 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         travessa = BarraDoRequadro(chave(k, "T"), nome, (eixo, lados[0][0]), (eixo, lados[1][0]), tuple(quem for _t, quem in lados))
         vizinhos = [x.s for x in s.apoios if (x.s > eixo if lado else x.s < eixo) and x.cobre((y0 + y1) / 2)]
         vizinho = (min if lado else max)(vizinhos, default=eixo)
-        travessa.faixa = abs(borda - (vizinho + eixo) / 2)
+        travessa.faixa = abs(borda - (vizinho + eixo) / 2) + _alem_da_travessa(s.aberturas[k - 1], lado, borda, eixo, max(abs(vizinho - eixo), 0.05), y0, y1)
         barras.append(travessa)
         ocupado.append((k, box(eixo - larg / 2, lados[0][0] + meias[0], eixo + larg / 2, lados[1][0] - meias[1])))
         for _t, quem in lados:

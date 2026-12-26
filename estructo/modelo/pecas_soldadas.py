@@ -77,10 +77,47 @@ class ChapaMetalica:
     revisao: int = 0
     grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
     xadrez: bool = False                             # AS.6: o piso com relevo na face da frente; a espessura, uma de `XADREZ`, é a da base
+    # AS.6e: mm, a chapa da tira curvada em arco. O contorno é o arco visto pela borda da tira, e `espessura`, a largura dela
+    calandrada: float = 0.0
 
     @property
     def normal(self) -> Ponto3:
         return vetorial(self.u, self.v)
+
+    @property
+    def parede(self) -> float:
+        """mm, da chapa de que ela sai."""
+        return self.calandrada or self.espessura
+
+    @property
+    def arco(self) -> tuple[float, float]:
+        """(raio de fora em m, ângulo em rad) da tira curvada. O contorno é o arco de fora seguido do de dentro, de volta, e as duas pontas apontam
+        para o centro."""
+        m = len(self.contorno) // 2
+        (a, b), (c, d) = (self.contorno[0], self.contorno[-1]), (self.contorno[m - 1], self.contorno[m])
+        if m >= 5:                                                    # por três cantos do arco; as pontas podem estar no meio de um lado
+            p, q, r = (self.contorno[k] for k in (1, m // 2, m - 2))
+            x, y, z, w = q[0] - p[0], q[1] - p[1], r[0] - p[0], r[1] - p[1]
+            det, g, h = 2 * (x * w - y * z), x * x + y * y, z * z + w * w
+            if abs(det) < 1e-12:
+                return 0.0, 0.0                                       # não é um arco
+            centro = p[0] + (w * g - y * h) / det, p[1] + (x * h - z * g) / det
+        else:                                                         # poucos lados: onde as duas pontas se encontram
+            u, v = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
+            det = u[0] * v[1] - u[1] * v[0]
+            if abs(det) < 1e-12:
+                return 0.0, 0.0
+            k = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / det
+            centro = a[0] + k * u[0], a[1] + k * u[1]
+        fora = [(x - centro[0], y - centro[1]) for x, y in self.contorno[:m]]
+        giro = sum(math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]) for p, q in zip(fora, fora[1:]))
+        return max(math.hypot(*p) for p in fora), abs(giro)
+
+    @property
+    def desenvolvida(self) -> float:
+        """m, da tira curvada depois de aberta, na linha do meio dela."""
+        raio, giro = self.arco
+        return (raio - self.calandrada / 2000.0) * giro
 
     @property
     def faixa(self) -> tuple[float, float]:
@@ -117,6 +154,8 @@ class ChapaMetalica:
     def descricao(self) -> str:
         from estructo.unidades import formatar_numero
         a, b = self.medidas
+        if self.calandrada:
+            return "Calandrada " + " × ".join(formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (1000 * self.desenvolvida, self.espessura, self.calandrada))
         if self.grade:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
         return ("Xadrez " if self.xadrez else "") + " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
@@ -205,11 +244,13 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "grade", f"grade desconhecida ou com altura trocada ({c.grade})."
     if c.xadrez and (c.grade or c.espessura not in XADREZ):
         yield "xadrez", f"chapa xadrez fora das espessuras de tabela ({c.espessura:g} mm)."
+    if c.calandrada and (c.grade or c.xadrez or c.furos or not 0.0 < c.calandrada <= c.espessura):
+        yield "calandrada", "a chapa curvada não leva furo, grade nem relevo, e a largura dela é maior que a espessura."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
         yield "contorno", "contorno com menos de três pontos."
-    elif not Polygon(c.contorno).is_valid or min(c.medidas) < LADO_MINIMO:
+    elif not Polygon(c.contorno).is_valid or min((c.desenvolvida, c.espessura / 1000.0) if c.calandrada else c.medidas) < LADO_MINIMO:
         yield "contorno", "contorno que se cruza ou com menos de 10 mm de largura."
     elif not all(_numeros(f, 3) and f[2] > 0 for f in c.furos):
         yield "furos", "furo inválido."

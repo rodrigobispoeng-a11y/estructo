@@ -505,7 +505,9 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         raise SemNC("o contorno da chapa se cruza")
     avisos, chanfro = [], None
     furos = [(x, y, d) for x, y, d in c.furos]
-    if dobrada:
+    if getattr(c, "calandrada", 0.0):
+        avisos.append(f"calandrada com {c.calandrada:.0f} mm de raio externo: sai desenvolvida, plana")
+    elif dobrada:
         if parte is None or not _dobra_cheia(parte):
             raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
         if not c.linhas_de_dobra:

@@ -495,7 +495,7 @@ class _Ajustador:
         p = self.p
         if any("enrijecedores" in f for f in self._feitos):
             return True
-        if p.tipo not in COM_ENRIJECEDOR or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
+        if p.tipo not in COM_ENRIJECEDOR or p.apoio == lt.VIGA or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
             return False
         for self.k in sorted(range(len(self.lados)), key=lambda k: k != self.k):
             p = self.p

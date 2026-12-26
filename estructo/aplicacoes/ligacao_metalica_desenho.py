@@ -1304,10 +1304,12 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     no = _tem_chapa_de_no(g)
     _marcar_corte(f, q, ponto, vista)
     dois = _do_outro_lado(g)
+    marcas = [(vista, ponto)]
     if dois:
         do_outro, ponto_b = _corte_do_outro_lado(g)
         _marcar_corte(f, q, ponto_b, do_outro, "B")
-    embaixo = abs(vista.fundo[0]) > 0.99 and q.de(ponto)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3           # a letra do corte cai em cima do título
+        marcas.append((do_outro, ponto_b))
+    embaixo = any(abs(v.fundo[0]) > 0.99 and q.de(o)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3 for v, o in marcas)   # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)
     e = _Etiquetas(f, q, y_min=base - 0.5)

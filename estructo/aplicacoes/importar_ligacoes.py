@@ -141,7 +141,10 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
 
 
 def _topo(p: lt.Parametros) -> dict:
-    return {**_na_chapa_de_topo(p), **_enrijecer(p)}
+    if p.apoio != lt.VIGA:
+        return {**_na_chapa_de_topo(p), **_enrijecer(p)}
+    v = {**_na_chapa_de_topo(p), **_recortes(p)}
+    return {**v, "perna": _perna(p.solda_alma)} if p.recorte_cima and p.recorte_baixo else v              # sem mesas, só a alma se solda
 
 
 def _soldada(p: lt.Parametros) -> dict:

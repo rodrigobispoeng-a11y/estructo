@@ -303,9 +303,9 @@ class CalculadoraLigacaoMetalica(QWidget):
 
         mm = lambda lo, hi, v, casas=1: campo_numero(lo, hi, v, casas, "mm")  # noqa: E731
         self.t_chapa, self.t_tala = mm(3, 100, 16), mm(3, 100, 12.5)
-        self.sobra_sup, self.sobra_inf, self.sobra_lat = mm(0, 500, 10, 0), mm(0, 500, 10, 0), mm(0, 300, 10, 0)
-        self.sobra_sup.setToolTip("Quanto a chapa passa da mesa de cima da viga")
-        self.sobra_inf.setToolTip("Quanto a chapa passa da mesa de baixo da viga")
+        self.sobra_sup, self.sobra_inf, self.sobra_lat = mm(-1000, 500, 10, 0), mm(-1000, 500, 10, 0), mm(0, 300, 10, 0)
+        self.sobra_sup.setToolTip("Quanto a chapa passa da mesa de cima da viga; negativo do lado recortado, em que ela acaba antes do topo")
+        self.sobra_inf.setToolTip("Quanto a chapa passa da mesa de baixo da viga; negativo do lado recortado, em que ela acaba antes do fundo")
         self.altura_chapa, self.largura_chapa = mm(40, 2000, 200, 0), mm(30, 500, 90, 0)
         self.folga = mm(0, 50, 10, 0)
         self.folga.setToolTip("Entre a ponta da viga e o que fica na frente dela: a face ou a borda das mesas do pilar, a alma da viga de apoio, ou a outra ponta na emenda")

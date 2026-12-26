@@ -2071,7 +2071,8 @@ class _Gerador:
         """Largura e espessura da aba de cada lado (esquerda, direita do sentido do eixo), NBR 6118, item 14.6.2.2:
         b1 ≤ 0,1·a e ≤ 0,5·b2 (b2 = distância livre até a viga vizinha), b3 ≤ 0,1·a e ≤ b4 (balanço até o bordo
         livre); a = distância entre pontos de momento nulo, pelo vão ℓ entre os apoios da viga: ℓ (sem continuidade),
-        0,75·ℓ (um apoio contínuo), 0,60·ℓ (dois), 2·ℓ (balanço). "Máxima": sem o limite de 0,1·a. "Fixa":
+        0,75·ℓ (um apoio contínuo), 0,60·ℓ (dois), 2·ℓ (balanço). "Máxima": a largura da laje (0,5·b2 ou b4), sem o
+        limite de 0,1·a; com `portico_mesa_meia_distancia` = 0, 0,1·a (D-3950). "Fixa":
         `mesa_largura` total, repartida entre os lados com laje. Hipóteses em DUVIDAS D-53."""
         from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
         # vão entre os apoios da própria viga (pilares e vigas em que ela se apoia); vértices e encontros em que outra
@@ -2323,6 +2324,12 @@ class _Gerador:
                     limite = math.inf
                 else:
                     limite = 0.5 * distancia if vizinha else distancia
+                # D-3950: no TQS a largura máxima da viga só corta a mesa calculada; sem o limite da laje, a «Máxima» é
+                # 0,1·a, não uma aba infinita (rigidez NaN, o pórtico não saía)
+                if r.mesa == "Máxima" and math.isinf(limite):
+                    self.aviso("K2-MESA-MAXIMA", f"{v.nome}: mesa «Máxima» limitada a 0,1·a de cada lado, como o TQS "
+                               "(D-3950); para outra largura, use a mesa «Fixa»", v.id)
+                    limite = 0.1 * a
                 b = min(limite if r.mesa == "Máxima" else min(0.1 * a, limite), livre)
                 b_flexao = b
                 # D-1965: ao lado de nervurada, b1 ≤ 0,5·b2 com b2 = vão livre entre as nervuras paralelas à viga
@@ -3543,8 +3550,6 @@ def entrada_no_pilar_declarado(viga, eixo, s, pilar_id, poli) -> tuple[float, fl
 
 def _abas_ate(abas, limite: float) -> list[tuple[float, float]]:
     """As abas (largura, espessura) reduzidas na mesma proporção até a soma `limite`."""
-    if any(math.isinf(b) for b, _hf in abas):                        # a mesa «Máxima» chega aqui sem limite: a largura toda é dela
-        abas = [(limite if math.isinf(b) else 0.0, hf) for b, hf in abas]
     total = sum(b for b, _hf in abas)
     if total <= limite + pg.TOL:
         return abas

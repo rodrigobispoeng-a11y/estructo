@@ -209,6 +209,18 @@ def posicao_de(b: BarraMetalica) -> tuple:
     return () if valores == tuple(POSICAO.values()) else valores
 
 
+def posicao_no_sentido(b: BarraMetalica, outra: BarraMetalica) -> dict:
+    """Os campos da posição de `b` para valerem em `outra`, que pode correr no sentido contrário: a direita vira esquerda e o começo, fim."""
+    p = {c: getattr(b, c) for c in POSICAO}
+    if sum((f - i) * (g - h) for i, f, h, g in zip(b.inicio, b.fim, outra.inicio, outra.fim)) >= 0:
+        return p
+    p["ponta_inicio"], p["ponta_fim"] = p["ponta_fim"], p["ponta_inicio"]
+    antes, agora = (quadro_da_posicao(x.inicio, x.fim, x.angulo)[0] for x in (b, outra))
+    if sum(u * v for u, v in zip(antes, agora)) < 0:
+        p["pos_plano"], p["desloc_lateral"] = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(p["pos_plano"], p["pos_plano"]), -p["desloc_lateral"] + 0.0
+    return p
+
+
 def _manter_lugar(b: BarraMetalica, d) -> None:
     """Acha de novo a posição da barra de prumo que girou em planta, com o perfil a `d` da linha; das equivalentes, a de menor deslocamento."""
     direita, cima, quartos = quadro_da_posicao(b.inicio, b.fim, b.angulo)

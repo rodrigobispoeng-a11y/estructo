@@ -4,6 +4,7 @@ W 310 × 38,7: h = 310 mm, b = 165 mm. HP 250 × 62,0: h = 246 mm, b = 256 mm (G
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -656,3 +657,38 @@ def test_ferramentas_da_ia():
     assert b.desloc_lateral < 0.0
     with pytest.raises(cm.ComandoRecusado):
         cat.CATALOGO["posicionar_perfis"].funcao(e, [b.id], {"lado": 1})
+
+
+# copiada no sentido das terças, a macro refeita emenda com as tesouras de antes, que ficam alinhadas com as novas: por isso só movendo
+@pytest.mark.parametrize("eixo, apagar", [(((20.0, 0.0), (20.0, 1.0)), True), (((20.0, 0.0), (20.0, 1.0)), False), (((0.0, 20.0), (1.0, 20.0)), True)])
+def test_espelhar_a_macro_e_refaze_la_deixa_o_perfil_no_lugar(eixo, apagar):
+    """As terças em U presas de lado e com ponta: o eixo do perfil e as pontas são o reflexo das de antes, também depois de refazer a macro."""
+    from tests.test_macros_metalicas_met20d import _galpao as galpao_met20d
+    from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
+    _p, e = galpao_met20d()
+    t = _tesoura(e)
+    c = _por(e, cj.TERCAS, base=_superiores(t), perfil="U 200 × 75 × 4,75")
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA, lateral=0.02))
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), ponta_inicio=0.3))
+
+    def reflexo(q):
+        return (40.0 - q[0], q[1], q[2]) if eixo[0][0] else (q[0], 40.0 - q[1], q[2])
+
+    def pontas(b) -> tuple:
+        """As duas pontas do perfil montado, no eixo dele."""
+        d, x = bm.deslocamento(b), [(q - p) / b.comprimento for p, q in zip(b.inicio, b.fim)]
+        return tuple(sorted(tuple(round(p + s * k + a, 6) + 0.0 for p, k, a in zip(o, x, d)) for o, s in ((b.inicio, -b.ponta_inicio), (b.fim, b.ponta_fim))))
+    antes = sorted(tuple(sorted(tuple(round(v, 6) + 0.0 for v in reflexo(q)) for q in pontas(b))) for b in e.barras_metalicas if b.id in c.barras.values())
+    tudo = [x.id for x in (*e.barras_metalicas, *e.conjuntos_metalicos)]
+    ja = {x.id for x in e.conjuntos_metalicos}
+    cm.aplicar(e, cm.espelhar(e, tudo if apagar else [b.id for b in e.barras_metalicas], *eixo, apagar_originais=apagar))
+    c = next(x for x in e.conjuntos_metalicos if x.tipo == cj.TERCAS and (apagar or x.id not in ja))
+
+    def agora() -> list:
+        return sorted(pontas(b) for b in e.barras_metalicas if b.id in c.barras.values())
+    assert np.array(agora()) == pytest.approx(np.array(antes), abs=1e-5)
+    y = copy.deepcopy(c)
+    y.parametros["perfil"] = "U 200 × 75 × 3,00"
+    cm.aplicar(e, cj.lancar(e, y))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert np.array(agora()) == pytest.approx(np.array(antes), abs=1e-5)

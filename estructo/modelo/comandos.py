@@ -2179,7 +2179,7 @@ def _ligacoes_espelhadas(objetos: list, antes: dict, refletor) -> None:
             if isinstance(o, bm.BarraMetalica) and math.dist((*ponto(antes[o.id].inicio[:2]), antes[o.id].inicio[2]), o.inicio) > 1e-6:
                 trocadas.add(o.id)
     for x in objetos:
-        if isinstance(x, (lgm.LigacaoMetalica, ConjuntoMetalico)):
+        if isinstance(x, lgm.LigacaoMetalica) or hasattr(x, "recortes"):          # a escada também corta (AS.5)
             x.recortes = [(i, p, q, -v1, -v0) if i in viradas else (i, p, q, v0, v1) for i, p, q, v0, v1 in x.recortes]
             x.desvios = [(i, 1 - k if i in trocadas else k, d) for i, k, d in x.desvios]
 

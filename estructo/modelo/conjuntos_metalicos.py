@@ -842,14 +842,15 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
         # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
-        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas}
+        dadas = {i: bm.posicao_no_sentido(antigas[i], feitas.get(k, antigas[i])) for k, i in c.barras.items() if i in antigas}
+        posicoes = {tuple(v.values())[:4] for v in dadas.values()}
         comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha = antigas.get(c.barras.get(chave, ""))
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
-            for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
+            for campo, valor in (dadas[velha.id] if velha is not None else comum).items():
                 setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)

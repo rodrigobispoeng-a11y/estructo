@@ -119,7 +119,8 @@ def comparar(pasta, edificio, r, versao: str, projeto=None) -> tuple[dict, list[
             continue
         esforcos, relger, av = cv.ler_planta(pasta, planta)
         tev, av_tev = cv.ler_tev_planta(pasta, planta)
-        comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev,
+                                            modelo_vi=edificio.modelo_estrutural == "VI")
         for c in comps:
             c.nome = f"{planta} · {c.nome}"
         areas["Vigas"] += comps
@@ -231,7 +232,8 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
             continue
         esforcos, relger, _a = cv.ler_planta(pasta_tqs, planta)
         tev, _b = cv.ler_tev_planta(pasta_tqs, planta)
-        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev,
+                                            modelo_vi=edificio.modelo_estrutural == "VI")
         for c in comps:
             c.nome = f"{planta} · {c.nome}"
         variante += comps

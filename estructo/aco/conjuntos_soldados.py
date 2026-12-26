@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -28,7 +29,7 @@ MEIA_ALMA = 25.0                 # mm, do eixo da peça
 def faces_do_perfil(c) -> list[np.ndarray]:
     """As faces do perfil de um `fabricacao.Conjunto`, nos eixos dele, com os recortes das mesas: um prisma por trecho."""
     p = pf.perfil(c.perfil)
-    secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+    secao = [(u * 1000, v * 1000) for u, v in (bl.adensada(pf.contorno(p)) if c.bocas else pf.contorno(p))]
     ss = sorted({c.s0, c.s1, *(x for r in c.recortes for x in r[:2] if c.s0 < x < c.s1)})
     faces = []
     for a, b in zip(ss, ss[1:]):
@@ -38,8 +39,8 @@ def faces_do_perfil(c) -> list[np.ndarray]:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
         novas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
-        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) else ()):
-            if c.pontas[k] and s == meio:                    # MET.28: até o plano do corte
+        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) or c.bocas else ()):
+            if (c.pontas and c.pontas[k] or c.bocas and c.bocas[k]) and s == meio:       # MET.28: até o plano do corte; MET.34b: ou a boca de lobo
                 for f in novas:
                     na_ponta = np.abs(f[:, 0] - s) < 1e-6
                     f[na_ponta, 0] = [c.s_na_ponta(k, u, v) for _s, u, v in f[na_ponta]]

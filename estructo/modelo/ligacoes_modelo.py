@@ -68,6 +68,7 @@ class LigacaoMetalica:
     cortes: list = field(default_factory=list)               # [(peça, A, B, n)]: o perfil não existe de A a B; n, a normal do corte em A
     recortes: list = field(default_factory=list)             # [(peça, A, B, v0, v1)]: de A a B, sem a seção entre v0 e v1 (m, do centro)
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]: a barra encostada na face da chapa
+    bocas: list = field(default_factory=list)                # [(tubo, A, O, eixo, raio)]: o corte em A segue o cilindro do outro tubo (MET.34b)
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
@@ -213,6 +214,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("onde", "Parar", AUTOMATICO, opcoes=(AUTOMATICO, NA_FACE, ANTES_DAS_MESAS), grupo=CORTE, se=_RETO,
                   ajuda="Automático leva o perfil até a alma ou a mesa em que ele bate e para antes das mesas quando elas não deixam passar."),
         Parametro("angulo", "Ponta", NO_ANGULO, opcoes=(NO_ANGULO, NO_ESQUADRO), grupo=CORTE, se=_RETO),
+        Parametro("boca", "Boca de lobo no tubo", True, grupo=CORTE, se=_RETO,
+                  ajuda="A ponta do tubo acompanha a curva do tubo redondo em que ele chega. Vale para barras; desligada, a ponta sai plana."),
         _mm("folga", "Folga", 0.0, 0.0, 200.0, grupo=CORTE, ajuda="Entre o perfil cortado e a outra peça."),
         _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Vazio: o que a mesa da outra pede. Zero: sem recorte."),
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO),
@@ -276,6 +279,11 @@ class NoPerfil:
     cortes: list = field(default_factory=list)               # [(A, B, n)]
     recortes: list = field(default_factory=list)             # [(A, B, v0, v1)]
     desvios: dict = field(default_factory=dict)              # ponta → vetor
+    bocas: list = field(default_factory=list)                # [(A, O, eixo, raio)]
+
+    def boca_em(self, ponto, folga: float = 0.005):
+        """(O, eixo, raio) da boca de lobo cortada neste ponto do eixo (m), ou None."""
+        return next((resto for a, *resto in self.bocas if math.dist(a, ponto) < folga), None)
 
     def normal_em(self, ponto, direcao, folga: float = 0.005):
         """A normal, no sentido de `direcao`, do corte inclinado que acaba neste ponto do eixo (m); None no esquadro ou sem corte."""
@@ -297,6 +305,8 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
             saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d
+        for i, *boca in x.bocas:
+            saida.setdefault(i, NoPerfil()).bocas.append(tuple(boca))
     return saida
 
 
@@ -433,6 +443,7 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
                 apagados.append(cm.Entrada(i, t, "", k, o))
         x.criadas = novas
         x.cortes, x.recortes, x.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+        x.bocas = list(feito.bocas) if feito is not None else []
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -543,6 +554,7 @@ def _nos_pontos(x: LigacaoMetalica, ponto, vetor) -> None:
     x.cortes = [(i, ponto(a), ponto(b), vetor(n)) for i, a, b, n in x.cortes]
     x.recortes = [(i, ponto(a), ponto(b), v0, v1) for i, a, b, v0, v1 in x.recortes]
     x.desvios = [(i, k, vetor(d)) for i, k, d in x.desvios]
+    x.bocas = [(i, ponto(a), ponto(o), vetor(d), r) for i, a, o, d, r in x.bocas]
 
 
 def transladar(x: LigacaoMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
@@ -570,7 +582,7 @@ def virar_recortes(objetos) -> None:
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
-    for campo in ("cortes", "recortes", "desvios"):
+    for campo in ("cortes", "recortes", "desvios", "bocas"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])
 
 
@@ -579,7 +591,7 @@ def _em_tuplas(v):
 
 
 def construir_ligacao(dados: dict, construir) -> LigacaoMetalica:
-    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios") if isinstance(dados.get(k), list)}}
+    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios", "bocas") if isinstance(dados.get(k), list)}}
     return construir(LigacaoMetalica, dados, "ligação")
 
 
@@ -594,4 +606,6 @@ def validar_ligacoes(ligacoes) -> list[str]:
             erros.append(f"{nome}: tipo de ligação desconhecido.")
         if not all(ps._numeros(p, 3) for _i, a, b, n in x.cortes for p in (a, b, n)):  # noqa: SLF001
             erros.append(f"{nome}: corte inválido.")
+        if not all(ps._numeros(p, 3) for _i, a, o, d, _r in x.bocas for p in (a, o, d)) or any(not r > 0 for *_x, r in x.bocas):  # noqa: SLF001
+            erros.append(f"{nome}: boca de lobo inválida.")
     return erros

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, deslocamento_do_centroide, eixo_no_centroide,
                                         faixas_da_polilinha, solidos_do_pilar)
@@ -155,7 +156,6 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     if p is None or barra.comprimento <= pg.TOL:
         return []
     secao = _na_grade(contorno(p))
-    n = len(secao)
     oco = pg.area(vazio(p)) if vazio(p) else 0.0
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
@@ -179,7 +179,23 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
                                          vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
                                          volume_exato=_volume((vertices, faces)) - oco * math.dist(t.a, t.b), nome=barra.nome))
                 continue
-        tampa = [tuple(q) for q in triangular(secao)[1]]
+        bocas = [None if das_ligacoes is None else das_ligacoes.boca_em(p) for p in (t.a, t.b)]
+        falta = 0.0                                          # MET.34b: o que a boca de lobo tira do comprimento médio da parede
+        volta = secao
+        if any(bocas):
+            volta = bl.adensada(secao)
+            vertices = []
+            for boca, ponta, normal, fora in zip(bocas, (t.a, t.b), (t.na, t.nb), ([-c for c in x], x)):
+                pontos = [ponto(ponta, normal, u, w) for u, w in volta]
+                if boca is not None:
+                    andam = [float(a) for a in bl.recuos(p, volta, ponta, largura, altura, fora, boca)]
+                    pontos = [tuple(o + u * lg + w * al + a * f for o, lg, al, f in zip(ponta, largura, altura, fora))
+                              for (u, w), a in zip(volta, andam)]
+                    falta -= bl.recuo_medio(volta, andam)
+                vertices += pontos
+            vertices = tuple(vertices)
+        n = len(volta)
+        tampa = [tuple(q) for q in triangular(volta)[1]]
         faces = [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
         for i in range(n):
             j = (i + 1) % n
@@ -187,11 +203,11 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
         if not direto:
             faces = [q[::-1] for q in faces]
         arestas = tuple((i, (i + 1) % n) for i in range(n)) + tuple((i + n, (i + 1) % n + n) for i in range(n)) \
-            + (() if p.forma == "TC" else tuple((i, i + n) for i in range(n)))
+            + (() if p.forma == "TC" else tuple((i, i + n) for i in range(n) if volta is secao or volta[i] in secao))
         zs = [v[2] for v in vertices]
         saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
                                  vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
-                                 volume_exato=(pg.area(secao) - oco) * math.dist(t.a, t.b), nome=barra.nome))
+                                 volume_exato=(pg.area(secao) - oco) * (math.dist(t.a, t.b) - falta), nome=barra.nome))
     return saida
 
 

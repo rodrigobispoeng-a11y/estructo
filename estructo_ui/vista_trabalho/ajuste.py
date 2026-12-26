@@ -1,5 +1,5 @@
 """Ajuste dos perfis e chapas na vista de trabalho (MET.34, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): estender, SCU,
-enrijecer no SCU, copiar, copiar com ajuste e espelhar.
+enrijecer no SCU, copiar, copiar com ajuste, espelhar e girar (MET.34b).
 
 Cada ferramenta pede uma sequência de papéis (as peças, o limite, os destinos, os pontos). O painel mostra o que cada papel já tem; clicar nele
 volta a escolher. As contas são de `modelo.ajuste_de_pecas`.
@@ -27,16 +27,19 @@ from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.pecas import espessuras
 
 ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR = "aj_estender", "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar"
-FERRAMENTAS = (ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR)
-TITULOS = {ESTENDER: "Estender", SCU: "SCU", ENRIJECER: "Enrijecedor no SCU", COPIAR: "Copiar", COM_AJUSTE: "Copiar com ajuste", ESPELHAR: "Espelhar"}
+GIRAR = "aj_girar"
+FERRAMENTAS = (ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR, GIRAR)
+TITULOS = {ESTENDER: "Estender", SCU: "SCU", ENRIJECER: "Enrijecedor no SCU", COPIAR: "Copiar", COM_AJUSTE: "Copiar com ajuste", ESPELHAR: "Espelhar",
+           GIRAR: "Girar"}
 DESENHOS = {ESTENDER: "ajuste_estender", SCU: "ajuste_scu", ENRIJECER: "ajuste_enrijecedor", COPIAR: "copiar", COM_AJUSTE: "ajuste_copia",
-            ESPELHAR: "espelhar"}
+            ESPELHAR: "espelhar", GIRAR: "ajuste_girar"}
 DICAS = {ESTENDER: "Leva a ponta do perfil ou o lado da chapa até outra peça, até o plano do SCU ou por uma distância. O que passa é aparado.",
          SCU: "O sistema de coordenadas do usuário: origem, X, Y e Z. O enrijecedor, o limite e o espelho usam o plano dele.",
          ENRIJECER: "Enrijecedores no plano XY do SCU em cada perfil que ele atravessa, também inclinados.",
          COPIAR: "Cópias a uma distância ou por dois pontos, com as chapas, os parafusos, as soldas e as ligações das peças.",
          COM_AJUSTE: "Copia as chapas e os parafusos de um perfil para outros, ajustados à seção e ao comprimento de cada um.",
-         ESPELHAR: "Espelha as peças e o que está ligado nelas, por dois pontos ou por um plano do SCU."}
+         ESPELHAR: "Espelha as peças e o que está ligado nelas, por dois pontos ou por um plano do SCU.",
+         GIRAR: "Gira as peças ou faz cópias em volta de um eixo, em planta ou em pé, com o que está ligado nelas."}
 PECAS, LIMITE, REFERENCIA, DESTINOS, PONTOS, LUGAR = "pecas", "limite", "referencia", "destinos", "pontos", "lugar"
 NOMES = {PECAS: "Peças", LIMITE: "Limite", REFERENCIA: "Perfil de referência", DESTINOS: "Perfis de destino", PONTOS: "Pontos"}
 COMO = {(ESTENDER, LIMITE): "Clique na peça que é o limite.",
@@ -46,10 +49,13 @@ COMO = {(ESTENDER, LIMITE): "Clique na peça que é o limite.",
         (COPIAR, PECAS): "Clique nas peças para pôr e tirar.", (COPIAR, PONTOS): "Marque de onde e para onde.",
         (COM_AJUSTE, PECAS): "Clique nas chapas, nos parafusos ou nas barras do detalhe.",
         (COM_AJUSTE, REFERENCIA): "Clique no perfil em que o detalhe está.", (COM_AJUSTE, DESTINOS): "Clique nos perfis que recebem a cópia.",
-        (ESPELHAR, PECAS): "Clique nas peças para pôr e tirar.", (ESPELHAR, PONTOS): "Marque dois pontos da linha do espelho."}
+        (ESPELHAR, PECAS): "Clique nas peças para pôr e tirar.", (ESPELHAR, PONTOS): "Marque dois pontos da linha do espelho.",
+        (GIRAR, PECAS): "Clique nas peças para pôr e tirar.", (GIRAR, PONTOS): "Marque o centro do giro ou, no eixo por dois pontos, o começo e o fim dele."}
 OUTRA_PECA, NO_SCU, DISTANCIA = "Outra peça", "Plano XY do SCU", "Distância"
 DOIS_PONTOS, YZ, XZ, XY = "Dois pontos", "Plano YZ do SCU", "Plano XZ do SCU", "Plano XY do SCU"
-CONTAM_PONTOS = {2: qd.AJUSTE_2, 3: qd.AJUSTE_3}
+UM_PONTO, EIXO_2, EM_X, EM_Y, EM_Z = "Um ponto", "Dois pontos", "X do SCU", "Y do SCU", "Z do SCU"
+ENTRE, TOTAL, VOLTA = "Entre as cópias", "Da peça à última cópia", "Na volta inteira"
+CONTAM_PONTOS = {1: qd.AJUSTE_1, 2: qd.AJUSTE_2, 3: qd.AJUSTE_3}
 
 
 class PainelAjuste(QFrame):
@@ -86,7 +92,7 @@ class PainelAjuste(QFrame):
             self.linhas[nome] = (botao, texto)
         coluna.addLayout(papeis)
         self.caixas = {f: funcao() for f, funcao in ((ESTENDER, self._do_estender), (SCU, self._do_scu), (ENRIJECER, self._do_enrijecer),
-                                                     (COPIAR, self._do_copiar), (COM_AJUSTE, self._do_ajuste), (ESPELHAR, self._do_espelho))}
+                                                     (COPIAR, self._do_copiar), (COM_AJUSTE, self._do_ajuste), (ESPELHAR, self._do_espelho), (GIRAR, self._do_giro))}
         for caixa in self.caixas.values():
             coluna.addWidget(caixa)
         coluna.addWidget(self.resumo)
@@ -172,6 +178,23 @@ class PainelAjuste(QFrame):
         self.apagar = QCheckBox("Apagar as originais")
         return self._forma(("Espelho", self.plano), ("", self.apagar))
 
+    def _do_giro(self) -> QWidget:
+        self.eixo = CampoEscolha([(x, x) for x in (UM_PONTO, EIXO_2, EM_X, EM_Y, EM_Z)], UM_PONTO)
+        self.eixo.setToolTip("Um ponto: o eixo vertical no 3D e o perpendicular à vista no plano")
+        self.copias = QSpinBox(minimum=0, maximum=360, value=0, specialValueText="Nenhuma: gira as peças")
+        self.distribuir = CampoEscolha([(x, x) for x in (ENTRE, TOTAL, VOLTA)], ENTRE)
+        self.angulo_do_giro = CampoNumerico("angulo", math.radians(90.0), casas=3)
+        self.angulo_do_giro.setToolTip("Anti-horário para quem olha da ponta do eixo. Negativo, no sentido contrário")
+        self.avanco = CampoNumerico("comprimento", 0.0, casas=3)
+        self.avanco.setToolTip("O que se anda ao longo do eixo a cada giro, como na escada em caracol")
+        caixa = self._forma(("Eixo", self.eixo), ("Cópias", self.copias), ("Ângulo", self.distribuir), ("Medida", self.angulo_do_giro), ("Avanço", self.avanco))
+        self.forma_giro = caixa.layout()
+        return caixa
+
+    def passo_do_giro(self) -> float:
+        n, qual = self.copias.value(), self.distribuir.valor()
+        return self.angulo_do_giro.valor() if not n or qual == ENTRE else 2 * math.pi / (n + 1) if qual == VOLTA else self.angulo_do_giro.valor() / n
+
     # --- o que está à vista -------------------------------------------------------------------------------------------
     def _ao_mudar(self) -> None:
         self._mostrar_campos()
@@ -180,11 +203,17 @@ class PainelAjuste(QFrame):
     def _mostrar_campos(self) -> None:
         self.forma_estender.setRowVisible(self.distancia, self.ate.valor() == DISTANCIA)
         self.forma_estender.setRowVisible(self.folga, self.ate.valor() != DISTANCIA)
+        copia = self.copias.value() > 0
+        self.forma_giro.setRowVisible(self.distribuir, copia)
+        self.forma_giro.setRowVisible(self.angulo_do_giro, not copia or self.distribuir.valor() != VOLTA)
+        if self.ferramenta == GIRAR:
+            self.botao.setText("Copiar" if copia else "Girar")
 
     def papeis(self) -> tuple[str, ...]:
         """Os da ferramenta, na ordem em que se escolhem."""
         return {ESTENDER: (LIMITE, PECAS) if self.ate.valor() == OUTRA_PECA else (PECAS,), ENRIJECER: (PECAS,), COPIAR: (PECAS, PONTOS),
-                COM_AJUSTE: (PECAS, REFERENCIA, DESTINOS), ESPELHAR: (PECAS, PONTOS) if self.plano.valor() == DOIS_PONTOS else (PECAS,)}.get(self.ferramenta, ())
+                COM_AJUSTE: (PECAS, REFERENCIA, DESTINOS), ESPELHAR: (PECAS, PONTOS) if self.plano.valor() == DOIS_PONTOS else (PECAS,),
+                GIRAR: (PECAS, PONTOS) if self.eixo.valor() in (UM_PONTO, EIXO_2) else (PECAS,)}.get(self.ferramenta, ())
 
     def abrir(self, ferramenta: str) -> None:
         self.ferramenta = ferramenta
@@ -207,7 +236,7 @@ class PainelAjuste(QFrame):
 
     def valido(self) -> bool:
         return all(c.valido() for c in {ESTENDER: (self.distancia, self.folga), ENRIJECER: (self.largura, self.altura, self.chanfro),
-                                        COPIAR: self.vetor}.get(self.ferramenta, ()))
+                                        COPIAR: self.vetor, GIRAR: (self.angulo_do_giro, self.avanco)}.get(self.ferramenta, ()))
 
     def do_enrijecedor(self) -> dict:
         def mm(c):
@@ -281,11 +310,18 @@ class ModoAjuste:
         self.papel = papel
         if papel == PONTOS:
             self.escolhido[PONTOS] = []
-        self.quadro.definir_ferramenta(CONTAM_PONTOS[3 if self.ajuste == SCU else 2] if papel == PONTOS else qd.AJUSTE)
+        self.quadro.definir_ferramenta(CONTAM_PONTOS[self._quantos_pontos()] if papel == PONTOS else qd.AJUSTE)
         self._mostrar_ajuste()
+
+    def _quantos_pontos(self) -> int:
+        return 3 if self.ajuste == SCU else 1 if self.ajuste == GIRAR and self.painel_ajuste.eixo.valor() == UM_PONTO else 2
 
     def _campos_do_ajuste(self) -> None:
         papeis = self.painel_ajuste.papeis()
+        if PONTOS in papeis and self.ajuste == GIRAR and (n := len(self.escolhido[PONTOS])) and n != self._quantos_pontos() or \
+                self.papel == PONTOS and self.quadro.ferramenta != CONTAM_PONTOS[self._quantos_pontos()]:
+            self._usar_papel(PONTOS)                          # trocou o eixo: os pontos marcados não servem mais
+            return
         if papeis and self.papel not in papeis:
             self._usar_papel(next((p for p in papeis if not self.escolhido[p]), papeis[0]))
         elif self.ajuste == ESTENDER and self.painel_ajuste.ate.valor() == OUTRA_PECA and not self.escolhido[LIMITE]:
@@ -302,6 +338,8 @@ class ModoAjuste:
         self.definir_selecao(marcadas)
         textos = {p: self._nomes_de(e[p]) for p in (PECAS, LIMITE, REFERENCIA, DESTINOS)}
         textos[PONTOS] = f"{formatar_numero(math.dist(*e[PONTOS]), 3)} m" if len(e[PONTOS]) == 2 else "ou a distância abaixo" if self.ajuste == COPIAR else "nenhum"
+        if self.ajuste == GIRAR and e[PONTOS]:
+            textos[PONTOS] = "; ".join(formatar_numero(c, 3) for c in e[PONTOS][0]) + " m" + ("" if len(e[PONTOS]) == 1 else ", na direção do segundo")
         if self.ajuste == ESTENDER:
             textos[PECAS] = "Um clique, uma ponta"
         self.painel_ajuste.mostrar(self.papel, textos)
@@ -464,7 +502,8 @@ class ModoAjuste:
     def _mostrar_scu(self) -> None:
         """O ícone sai enquanto a ferramenta usa o SCU e depois que ele deixa os eixos do edifício."""
         usa = self.ajuste in (SCU, ENRIJECER) or self.ajuste == ESTENDER and self.painel_ajuste.ate.valor() == NO_SCU or \
-            self.ajuste == ESPELHAR and self.painel_ajuste.plano.valor() != DOIS_PONTOS or self.ajuste == COPIAR and self.painel_ajuste.eixos.valor() == "Do SCU"
+            self.ajuste == ESPELHAR and self.painel_ajuste.plano.valor() != DOIS_PONTOS or self.ajuste == COPIAR and self.painel_ajuste.eixos.valor() == "Do SCU" or \
+            self.ajuste == GIRAR and self.painel_ajuste.eixo.valor() in (EM_X, EM_Y, EM_Z)
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.scu = self.scu if usa or not self.scu_no_edificio else None
             quadro.scu_em_uso = usa
@@ -493,6 +532,18 @@ class ModoAjuste:
         u, v = {YZ: (s.v, s.normal), XZ: (s.u, s.normal), XY: (s.u, s.v)}[qual]
         return vt.VistaTrabalho("Espelho", s.origem, u, v)
 
+    def _eixo_do_giro(self) -> vt.VistaTrabalho:
+        s, qual, marcados = self.scu, self.painel_ajuste.eixo.valor(), self.escolhido[PONTOS]
+        if qual in (EM_X, EM_Y, EM_Z):
+            u, v = {EM_X: (s.v, s.normal), EM_Y: (s.normal, s.u), EM_Z: (s.u, s.v)}[qual]
+            return vt.VistaTrabalho("Eixo", s.origem, u, v)
+        if len(marcados) != self._quantos_pontos():
+            raise cm.ComandoRecusado("marque o centro do giro" if qual == UM_PONTO else "marque os dois pontos do eixo")
+        if qual == EIXO_2:
+            return aj.eixo_por_pontos(*marcados)
+        atras = self.vista.normal if not self.em_3d and self.vista is not None else (0.0, 0.0, 1.0)
+        return aj.eixo_por_pontos(marcados[0], [a + b for a, b in zip(marcados[0], atras)])
+
     def _diferenca_do_ajuste(self):
         """(diferença, motivos das que ficaram de fora); recusa vazia enquanto falta escolher."""
         p, e, fora, padroes = self.painel_ajuste, self.escolhido, [], self.projeto.padroes_titulo
@@ -506,6 +557,8 @@ class ModoAjuste:
             return nm.copiar(self.edificio, e[PECAS], self._vetor(), p.vezes.value(), padroes=padroes), fora
         if self.ajuste == COM_AJUSTE:
             return aj.copiar_com_ajuste(self.edificio, e[PECAS], e[REFERENCIA][0], e[DESTINOS], p.medir.valor(), fora, padroes), fora
+        if self.ajuste == GIRAR:
+            return aj.girar(self.edificio, e[PECAS], self._eixo_do_giro(), p.passo_do_giro(), p.copias.value(), p.avanco.valor(), padroes), fora
         return aj.espelhar(self.edificio, e[PECAS], self._espelho(), p.apagar.isChecked(), padroes), fora
 
     def _linhas_da_previa(self, dif) -> list:
@@ -525,6 +578,9 @@ class ModoAjuste:
             s = self._espelho()
             for x in do_piso:
                 linhas.append(tuple(tuple(c - 2 * s.no_plano(q)[2] * n for c, n in zip(q, s.normal)) for q in (x.a, x.b)))
+        elif do_piso and self.ajuste == GIRAR:
+            eixo, passo = self._eixo_do_giro(), self.painel_ajuste.passo_do_giro()
+            linhas += [tuple(aj.girado(eixo, q, k * passo) for q in (x.a, x.b)) for x in do_piso for k in range(1, max(1, self.painel_ajuste.copias.value()) + 1)]
         return linhas
 
     def _resumo_do_ajuste(self, dif, fora) -> str:
@@ -555,7 +611,8 @@ class ModoAjuste:
         if not self.executor(dif):
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
-        feito = {ENRIJECER: "Criado", COPIAR: "Copiado", COM_AJUSTE: "Copiado com ajuste", ESPELHAR: "Espelhado"}[self.ajuste]
+        feito = {ENRIJECER: "Criado", COPIAR: "Copiado", COM_AJUSTE: "Copiado com ajuste", ESPELHAR: "Espelhado",
+                 GIRAR: "Copiado" if self.ajuste == GIRAR and self.painel_ajuste.copias.value() else "Girado"}[self.ajuste]
         self.escolhido[DESTINOS] = []
         if self.ajuste == ESPELHAR:
             self.escolhido[PONTOS] = []

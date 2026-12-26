@@ -1335,6 +1335,18 @@ def espelhar_pecas_de_aco(edificio, ids: list[str], origem: list[float], eixo_x:
     return aj.espelhar(edificio, ids, _plano(origem, eixo_x, eixo_y), bool(apagar_originais))
 
 
+@registrar("girar_pecas_de_aco", MODELAGEM, "Gira as peças de aço `ids`, com o que está ligado nelas, de `angulo` graus em torno do eixo que passa em `origem` "
+           "(x, y, z em m) na `direcao`, anti-horário para quem olha da ponta dele. Com `vezes`, faz cópias a cada giro; `avanco` anda no eixo a cada uma.",
+           {"angulo": "graus", "avanco": "m"})
+def girar_pecas_de_aco(edificio, ids: list[str], origem: list[float], angulo: float, direcao: list[float] = (0.0, 0.0, 1.0), vezes: int = 0,
+                       avanco: float = 0.0):
+    import math
+
+    from estructo.modelo import ajuste_de_pecas as aj
+    eixo = aj.eixo_por_pontos(origem, [a + b for a, b in zip(origem, direcao)])
+    return aj.girar(edificio, ids, eixo, math.radians(float(angulo)), int(vezes), float(avanco))
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd

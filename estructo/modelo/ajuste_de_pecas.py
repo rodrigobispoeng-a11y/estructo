@@ -431,21 +431,124 @@ def espelhar(edificio, ids, plano: vt.VistaTrabalho, apagar_originais: bool = Fa
     return cm.Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
 
 
-def _refletir(x, ponto, vetor) -> None:
+def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
+    """Leva a peça por uma isometria; `espelho` False: a que só gira."""
     if isinstance(x, bm.BarraMetalica):
         altura, d = vetor(bm.eixos_locais(x.inicio, x.fim, x.angulo)[2]), vetor(bm.deslocamento(x))
         x.inicio, x.fim = ponto(x.inicio), ponto(x.fim)
-        x.angulo = bm.giro_para(x.inicio, x.fim, altura) + bm.giro_do_espelho(x.perfil)
+        x.angulo = bm.giro_para(x.inicio, x.fim, altura) + (bm.giro_do_espelho(x.perfil) if espelho else 0.0)
         x.angulo = math.remainder(x.angulo, 2 * math.pi) + 0.0
         if any(d):
             bm._manter_lugar(x, d)  # noqa: SLF001
     elif isinstance(x, ps.ChapaMetalica):
         x.origem, x.u, x.v = ponto(x.origem), vetor(x.u), vetor(x.v)
-        x.posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x.posicao, x.posicao)
+        if espelho:
+            x.posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x.posicao, x.posicao)
     elif isinstance(x, ps.ParafusosMetalicos):
         x.lugares, x.direcao = [ponto(p) for p in x.lugares], vetor(x.direcao)
     elif isinstance(x, lgm.LigacaoMetalica):
         lgm._nos_pontos(x, ponto, vetor)  # noqa: SLF001
+
+
+# --- girar e copiar em volta de um eixo ---------------------------------------------------------------------------------
+DE_ACO = ("BarraMetalica", "NoMetalico", "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica")
+
+
+def eixo_por_pontos(a, b) -> vt.VistaTrabalho:
+    """O eixo de giro de `a` para `b`: a normal de um plano qualquer atravessado nele."""
+    d = np.array(b, float) - np.array(a, float)
+    if float(np.linalg.norm(d)) < 1e-6:
+        raise cm.ComandoRecusado("os dois pontos do eixo são o mesmo")
+    d = _uni(d)
+    u = _uni(np.cross(np.eye(3)[int(np.argmin(np.abs(d)))], d))
+    return vt.VistaTrabalho("Eixo", _t(a), _t(u), _t(np.cross(d, u)))
+
+
+def girado(eixo: vt.VistaTrabalho, p, angulo: float, avanco: float = 0.0) -> tuple[float, float, float]:
+    """O ponto depois do giro de `angulo` em torno da normal de `eixo` e do avanço ao longo dela."""
+    n, o = np.array(eixo.normal, float), np.array(eixo.origem, float)
+    d, c, s = np.array(p, float) - o, math.cos(angulo), math.sin(angulo)
+    return _t(o + c * d + s * np.cross(n, d) + ((1 - c) * float(d @ n) + avanco) * n)
+
+
+def girar(edificio, ids, eixo: vt.VistaTrabalho, angulo: float, vezes: int = 0, avanco: float = 0.0, padroes=()):
+    """Gira as peças, ou faz `vezes` cópias delas, a cada `angulo` (rad) em torno da normal de `eixo`, anti-horário para quem olha da ponta dela.
+    `avanco` (m) anda ao longo do eixo a cada giro, como na escada em caracol. O que está soldado e ligado nas peças vai junto."""
+    from estructo.modelo import conjuntos_metalicos as cjm
+    from estructo.modelo import nos_metalicos as nm
+    n, o, vezes = np.array(eixo.normal, float), np.array(eixo.origem, float), int(vezes)
+    if vezes < 0 or abs(math.remainder(angulo, 2 * math.pi)) < 1e-9 and abs(avanco) < 1e-9:
+        raise cm.ComandoRecusado("informe o ângulo do giro")
+    if not ids:
+        raise cm.ComandoRecusado("escolha as peças a girar")
+    ids = com_o_que_vai_junto(edificio, ids)
+    de_pe = abs(n[2]) > 1 - 1e-9
+    ids += [i for i in nm.das_barras(edificio, ids) if i not in ids]
+    if de_pe:
+        ids += [i for i in cjm.inteiros(edificio, ids) if i not in ids]
+    if not de_pe or abs(avanco) > 1e-9:
+        fora = next((obj for i in ids for tipo, _p, _k, obj in [cm.localizar(edificio, i)] if tipo not in (*DE_ACO, *(("ConjuntoMetalico",) if de_pe else ()))), None)
+        if fora is not None:
+            raise cm.ComandoRecusado(f"{fora.nome} só gira em planta, em torno de um eixo vertical e sem avanço")
+    if vezes == 0 and de_pe and abs(avanco) < 1e-9:
+        return cm.girar(edificio, ids, tuple(o[:2].tolist()), angulo * math.copysign(1.0, n[2]))
+
+    def levar(x, k: int) -> None:
+        c, s = math.cos(k * angulo), math.sin(k * angulo)
+
+        def vetor(v):
+            v = np.array(v, float)
+            return _t(c * v + s * np.cross(n, v) + (1 - c) * float(v @ n) * n)
+
+        def ponto(p):
+            return girado(eixo, p, k * angulo, k * avanco)
+        if de_pe:
+            cm._girar_objeto(x, tuple(o[:2].tolist()), k * angulo * math.copysign(1.0, n[2]))  # noqa: SLF001
+            if abs(avanco) > 1e-9:
+                _subir(x, k * avanco * float(n[2]))
+        elif isinstance(x, nm.NoMetalico):                   # as cargas dele ficam nos eixos do edifício
+            x.ponto = ponto(x.ponto)
+        elif not isinstance(x, ps.SoldaMetalica):
+            _refletir(x, ponto, vetor, espelho=False)
+    if vezes == 0:
+        for i in ids:
+            macro = cjm.da_barra(edificio, i)
+            if macro is not None and macro.id not in ids:
+                raise cm.ComandoRecusado(f"{cm.localizar(edificio, i)[3].nome} é da macro {macro.nome}: solte a macro antes")
+        alterados = []
+        for i in ids:
+            tipo, pav, _k, obj = cm.localizar(edificio, i)
+            novo = copy.deepcopy(obj)
+            levar(novo, 1)
+            if novo != obj:
+                alterados.append(cm.Entrada(i, tipo, pav, antes=copy.deepcopy(obj), depois=novo))
+        return cm.Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+    from estructo.aplicacoes import vista_de_trabalho as av
+    depois, escolhidas = copy.deepcopy(edificio), [x for x in av.pecas(edificio) if x.id in ids]
+    for k in range(1, vezes + 1):
+        ja = {nm._chave(x.a, x.b) for x in av.pecas(depois)}  # noqa: SLF001
+        for x in escolhidas:
+            if nm._chave(*(girado(eixo, p, k * angulo, k * avanco) for p in (x.a, x.b))) in ja:  # noqa: SLF001
+                raise cm.ComandoRecusado(f"já existe uma peça onde cairia a cópia de {x.nome}")
+        dif = cm.copiar(edificio, ids, 0.0, 0.0, nomeador(depois, padroes, edificio), assentar=False)
+        nomes_das_macros(dif)
+        for e in dif.criados:
+            levar(e.objeto, k)
+            nm._acrescentar(depois, e, cm)  # noqa: SLF001
+    return cm.diferenca_entre(edificio, depois, f"Copiar {len(escolhidas)} peça(s) em volta de um eixo, {vezes} vez(es)")
+
+
+def _subir(x, dz: float) -> None:
+    if isinstance(x, bm.BarraMetalica):
+        bm.transladar(x, 0.0, 0.0, dz)
+    elif isinstance(x, (ps.ChapaMetalica, ps.ParafusosMetalicos)):
+        ps.transladar(x, 0.0, 0.0, dz)
+    elif isinstance(x, lgm.LigacaoMetalica):
+        lgm.transladar(x, 0.0, 0.0, dz)
+    elif hasattr(x, "ponto"):                                # o nó
+        x.ponto = _t((*x.ponto[:2], x.ponto[2] + dz))
+    elif hasattr(x, "pontos"):                               # a macro da estrutura
+        x.pontos = [_t((*p[:2], p[2] + dz)) for p in x.pontos]
 
 
 # --- copiar com ajuste --------------------------------------------------------------------------------------------------

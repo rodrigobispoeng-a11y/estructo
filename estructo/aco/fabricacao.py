@@ -18,6 +18,7 @@ from itertools import pairwise
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import boca_de_lobo as bl
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pecas_detalhadas as pd
@@ -145,6 +146,8 @@ class Conjunto:
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
+    bocas: tuple = ()            # MET.34b, só nas barras: (O, eixo, raio) em mm, nos eixos da peça, da boca de lobo de cada ponta, ou None
+    uma_ponta: bool = False      # MET.34b: com `eixo_a_eixo`, uma das pontas já é a da ligação
 
     @property
     def comprimento(self) -> float:
@@ -174,6 +177,10 @@ class Conjunto:
     def s_na_ponta(self, k: int, u: float, v: float) -> float:
         """Onde o perfil acaba neste ponto da seção: `s0` e `s1` são os da quina mais comprida da ponta cortada fora do esquadro."""
         s, n = (self.s0, self.s1)[k], self.pontas[k] if self.pontas else ()
+        if self.bocas and self.bocas[k]:
+            fora = 1.0 if k else -1.0
+            return s + fora * float(bl.recuos(pf.perfil(self.perfil), [(u, v)], (s, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (fora, 0.0, 0.0),
+                                              self.bocas[k], 1.0)[0])
         if not n:
             return s
         corre = [-(n[1] * 1000 * a + n[2] * 1000 * b) / n[0] for a, b in pf.contorno(pf.perfil(self.perfil))]
@@ -215,7 +222,9 @@ class Conjunto:
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
-                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas))
+                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas),
+                tuple(tuple(n(self.s_na_ponta(k, 1000 * u, 1000 * v) - a) for u, v in pf.contorno(pf.perfil(self.perfil))) if b else ()
+                      for k, b in enumerate(self.bocas)))
 
     @property
     def forma(self) -> tuple:
@@ -926,11 +935,15 @@ class _Montador:
             x = self.ligadas.get(b.id)
             for t in trechos_da_barra(b, x):
                 es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
-                prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
+                bocas = tuple(None if x is None or (y := x.boca_em(p)) is None else
+                              (tuple(1000 * _esc([c - d for c, d in zip(y[0], t.a)], q) for q in (es, eu, ev)), tuple(_esc(y[1], q) for q in (es, eu, ev)),
+                               1000 * y[2]) for p in (t.a, t.b))
+                feitas = [x is not None and any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b)]
                 self.prontos.append(_no_angulo(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), 0.0, math.dist(t.a, t.b) * 1000,
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
-                                             funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev)), (t.na, t.nb)))
+                                             funcao=b.funcao, eixo_a_eixo=not all(feitas), uma_ponta=any(feitas) and not all(feitas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+                                             bocas=bocas if any(bocas) else ()), (t.na, t.nb)))
 
     # -- marcas
     def montar(self) -> Fabricacao:

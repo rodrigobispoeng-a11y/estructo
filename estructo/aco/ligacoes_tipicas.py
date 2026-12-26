@@ -25,7 +25,7 @@ class Tipicas:
     edificio: object                                         # a cópia com as ligações; o próprio edifício quando não há nenhuma
     sem_topo: list[str] = field(default_factory=list)        # vigas engastadas que saíram com chapa simples
     sem_lugar: dict[tuple, str] = field(default_factory=dict)        # (viga, apoio) → por que nenhuma coube
-
+    porque: dict[str, list[str]] = field(default_factory=dict)      # e pelo nome da viga, para o aviso
 
 @dataclass
 class _Par:
@@ -59,6 +59,10 @@ def montar(edificio, r, cobertos=frozenset()) -> Tipicas:
             faltam += [(p, False) for p, _motivo in fora]
         else:
             saida.sem_lugar = {(p.viga.id, p.apoio.id): motivo for p, motivo in fora}
+            for p, motivo in fora:
+                texto = motivo.removeprefix(f"{p.viga.nome} com {p.apoio.nome}: ").rstrip(".")
+                if texto not in (lista := saida.porque.setdefault(p.viga.nome, [])):
+                    lista.append(texto)
             sem = {p.viga.nome for p, _motivo in fora}
             saida.sem_topo = [n for n in saida.sem_topo if n not in sem]
     saida.edificio = com

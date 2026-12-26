@@ -735,7 +735,7 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
             if w.forma == "TR":
                 f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         else:                                                # com a viga já soldada, a outra aba só se solda na montagem
-            f.soldar(f"SA{s}", apoio, [q[0] for q in feitas], v, uniao=ps.FABRICA if na_viga else ps.OBRA)
+            f.soldar(f"SA{s}", apoio, [q[0] for q in feitas], v, uniao=ps.FABRICA if na_viga else ps.OBRA, lados=v["lados_no_apoio"])
         recuo = v["folga"]
         f.cortar(viga, *e.corte(recuo), -e.X)
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):

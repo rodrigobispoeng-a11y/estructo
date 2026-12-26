@@ -50,15 +50,21 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
-    if p.tipo not in (lt.SOLDADA, lt.BASE) and (p.furos.atrito > 0 or p.furos_mesa.posicoes and p.furos_mesa.atrito > 0):
+    if _por_atrito(p):
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
-    if p.fw > FW_DO_3D and p.tipo != lt.CANTONEIRAS:         # sem solda nenhuma
+    if p.fw > FW_DO_3D and (p.tipo != lt.CANTONEIRAS or p.solda_na_viga or p.solda_no_apoio):         # as parafusadas não têm solda nenhuma
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
 
 
+def _por_atrito(p: lt.Parametros) -> bool:
+    cant = p.tipo == lt.CANTONEIRAS
+    return p.tipo not in (lt.SOLDADA, lt.BASE) and (p.furos.atrito > 0 and not (cant and p.solda_na_viga) or
+                                                    bool(p.furos_mesa.posicoes) and p.furos_mesa.atrito > 0 and not (cant and p.solda_no_apoio))
+
+
 def _da_outra(p: lt.Parametros) -> lt.Parametros:
-    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None)
+    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, outra=None, solda_na_viga=p.solda_na_viga, solda_no_apoio=p.solda_no_apoio)
 
 
 def dos_lados(x: lgp.LigacaoDeProjeto) -> tuple[dict, dict]:
@@ -159,22 +165,34 @@ def _simples(p: lt.Parametros) -> dict:
 
 
 def _cantoneiras(p: lt.Parametros) -> dict:
-    """MET.28d: as duas abas parafusadas, com os furos na mesma altura e do mesmo parafuso."""
+    """MET.28d: as abas parafusadas, com os furos na mesma altura e do mesmo parafuso. MET.28e: a soldada na viga leva o cordão em volta; a do apoio, só na ponta."""
     perfil = next((n for n in lgm.CANTONEIRAS_DO_CATALOGO if max(abs((q := pf.perfil(n)).b - p.largura_chapa), abs(q.tw - p.t_chapa)) < MESMA_CANTONEIRA), "")
     if not perfil:
         raise NaoVaiAo3D(f"a cantoneira de {p.largura_chapa:g} × {p.t_chapa:g} mm não está no catálogo".replace(".", ","))
-    xs, zs = _em_grade(p.furos.posicoes, "os parafusos da viga")
-    ys, no_apoio = _em_grade(p.furos_mesa.posicoes, "os parafusos do apoio")
-    if len(xs) != 1 or len(ys) != 2 or abs(ys[0] + ys[1]) > MM:
-        raise NaoVaiAo3D("as cantoneiras do 3D pedem uma coluna de parafusos na viga e uma de cada lado dela no apoio")
-    if len(zs) != len(no_apoio) or any(abs(a - b) > MM for a, b in zip(zs, no_apoio)):
-        raise NaoVaiAo3D("os parafusos das duas abas estão em alturas diferentes, e a macro tem uma só")
-    if (p.furos.d, p.furos.classe) != (p.furos_mesa.d, p.furos_mesa.classe):
-        raise NaoVaiAo3D("os parafusos da viga e do apoio são diferentes, e a macro só tem um")
     alto = p.chapa_z + p.altura_chapa / 2
-    return {**_recortes(p), "perfil": perfil, "altura": p.altura_chapa, "lado": lgm.DOIS_LADOS, "do_topo": round(500 * p.viga.secao.h - alto, 3), "folga": p.folga,
-            "aco": p.aco_chapa.nome, "na_viga": lgm.PARAFUSADA, "no_apoio": lgm.PARAFUSADA, "linhas": len(zs), "passos": _vaos(zs), "borda": round(alto - zs[-1], 3),
-            "furo_na_viga": xs[0], "entre_colunas": round(ys[1] - ys[0], 3), "diametro": _diametro(p.furos.d), "classe": _classe(p.furos)}
+    v = {**_recortes(p), "perfil": perfil, "altura": p.altura_chapa, "lado": lgm.DOIS_LADOS, "do_topo": round(500 * p.viga.secao.h - alto, 3), "folga": p.folga,
+         "aco": p.aco_chapa.nome, "na_viga": lgm.SOLDADA if p.solda_na_viga else lgm.PARAFUSADA, "no_apoio": lgm.SOLDADA if p.solda_no_apoio else lgm.PARAFUSADA}
+    if p.solda_na_viga or p.solda_no_apoio:
+        v.update(perna=_perna(p.solda_alma), lados=ps.CONTORNO, lados_no_apoio=ps.UM_LADO)
+    alturas = []
+    if not p.solda_na_viga:
+        xs, zs = _em_grade(p.furos.posicoes, "os parafusos da viga")
+        alturas.append(zs)
+        v["furo_na_viga"] = xs[0]
+    if not p.solda_no_apoio:
+        ys, zs = _em_grade(p.furos_mesa.posicoes, "os parafusos do apoio")
+        alturas.append(zs)
+        v["entre_colunas"] = round(ys[-1] - ys[0], 3)
+    if not p.solda_na_viga and len(xs) != 1 or not p.solda_no_apoio and (len(ys) != 2 or abs(ys[0] + ys[1]) > MM):
+        raise NaoVaiAo3D("as cantoneiras do 3D pedem uma coluna de parafusos na viga e uma de cada lado dela no apoio")
+    if len(alturas) == 2 and (len(alturas[0]) != len(alturas[1]) or any(abs(a - b) > MM for a, b in zip(*alturas))):
+        raise NaoVaiAo3D("os parafusos das duas abas estão em alturas diferentes, e a macro tem uma só")
+    if len(alturas) == 2 and (p.furos.d, p.furos.classe) != (p.furos_mesa.d, p.furos_mesa.classe):
+        raise NaoVaiAo3D("os parafusos da viga e do apoio são diferentes, e a macro só tem um")
+    if alturas:
+        f = p.furos if not p.solda_na_viga else p.furos_mesa
+        v.update(linhas=len(zs), passos=_vaos(zs), borda=round(alto - zs[-1], 3), diametro=_diametro(f.d), classe=_classe(f))
+    return v
 
 
 def _talas(p: lt.Parametros) -> dict:

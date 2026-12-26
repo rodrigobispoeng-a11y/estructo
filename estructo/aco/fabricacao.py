@@ -557,6 +557,7 @@ class _Montador:
         self.inclinadas: list = []                                            # MET.28c: (viga, trecho do eixo) das inclinadas e retas
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
+        self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
         self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
@@ -673,7 +674,7 @@ class _Montador:
             self.prontos.append(x)
         if sem_macro:
             self.f.avisos.append("vigas inclinadas sem lugar para a ligação típica: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
-                                 "crie a ligação pelas macros: " + ", ".join(dict.fromkeys(sem_macro)) + ".")
+                                 "crie a ligação pelas macros: " + self._com_motivo(sem_macro) + ".")
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
@@ -681,7 +682,20 @@ class _Montador:
                                  "pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
                                  + ", ".join(dict.fromkeys(self.sem_topo)) + ".")
         if self.sem_ligacao:
-            self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + ", ".join(dict.fromkeys(self.sem_ligacao)) + ".")
+            self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + self._com_motivo(self.sem_ligacao) + ".")
+
+    def _com_motivo(self, vigas: list[str]) -> str:
+        """Os nomes, cada um com o motivo quando a ligação típica foi tentada e não coube."""
+        saida = []
+        for n in dict.fromkeys(vigas):
+            m = dict.fromkeys([*self.tipicas.porque.get(n, ()), *self.porque.get(n, ())])
+            saida.append(f"{n} ({'; '.join(m)})" if m else n)
+        return "; ".join(saida)
+
+    def _sem(self, viga, motivo: str = "") -> None:
+        self.sem_ligacao.append(viga.nome)
+        if motivo:
+            self.porque.setdefault(viga.nome, []).append(motivo)
 
     def _na_alma_do_pilar(self, viga, q: _Quadro, L: float, ponta: int) -> bool:
         meia = _p(viga.perfil).h / 2
@@ -706,7 +720,7 @@ class _Montador:
             na_mesa, na_alma = _reto(_esc(d, apoio.ev)), _reto(_esc(d, apoio.eu))
             p = _p(pilar[1])
             if (viga.id, pilar[0]) in self.tipicas.sem_lugar:
-                self.sem_ligacao.append(viga.nome)
+                self._sem(viga)
                 return self.r.folga
             if not (na_mesa or na_alma) or p.forma not in ("I", "TR"):
                 self.oblicuas.append(viga.nome)
@@ -724,7 +738,7 @@ class _Montador:
         outra = self._viga_em(face, viga.id, z0, z1)
         if outra is None:
             if self._na_inclinada(face, viga.id, z0, z1):
-                self.sem_ligacao.append(viga.nome)
+                self._sem(viga)
             return 0.0
         i, apoio = outra
         if not _reto(_esc(d, apoio.eu)) or _p(apoio.perfil).forma != "I":
@@ -757,7 +771,7 @@ class _Montador:
         embaixo = 5.0 * math.ceil(((topo - w.h + w.tf) - z0 + FOLGA_DO_RECORTE) / 5.0 - 1e-9) if z0 < topo - w.h + w.tf + FOLGA_DO_RECORTE else 0.0
         comprimento = fora + FOLGA_DO_RECORTE
         if em_cima + embaixo > p.h - 100:
-            self.sem_ligacao.append(viga.nome)
+            self._sem(viga, "os recortes tiram quase toda a alma")
             return self.r.folga
         recuo = 0.0 if self.soldadas.juntas(viga.id, i) else self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
         q = g.dono
@@ -775,7 +789,7 @@ class _Montador:
         alto, baixo = p.h / 2 - max(em_cima, k), -p.h / 2 + max(embaixo, k)
         n, passo, borda = linhas_de_parafusos(alto - baixo, r.passo, r.borda, r.d)
         if not n or p.forma not in ("I", "U", "Ue"):
-            self.sem_ligacao.append(viga.nome)
+            self._sem(viga, "não cabe parafuso na alma" if p.forma in ("I", "U", "Ue") else "a chapa simples pede um perfil com alma: I, U ou Ue")
             return fora + r.folga
         if n == 1:
             self.f.avisos.append(f"{viga.nome}: só cabe um parafuso de {r.parafuso} na alma; use um diâmetro menor ou um perfil mais alto.")

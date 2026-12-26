@@ -129,8 +129,11 @@ class Parametros:
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
     vao: float | None = None                                # m, da viga, para a classe da rigidez
-    # a viga do outro lado do apoio, com a ligação dela: perfil, medidas, furos, recortes, esforços (nos mesmos casos) e `distancia`. O tipo, o apoio e `pilar`
-    # são os daqui, e `desnivel` conta do mesmo topo: o da viga de apoio ou, no pilar, o desta viga
+    # cantoneiras soldadas em vez de parafusadas, com a garganta `solda_alma`: na alma da viga, na ponta e nas bordas de cima e de baixo da aba; no apoio, na ponta
+    solda_na_viga: bool = False
+    solda_no_apoio: bool = False
+    # a viga do outro lado do apoio, com a ligação dela: perfil, medidas, furos, recortes, esforços (nos mesmos casos) e `distancia`. O tipo, o apoio, `pilar` e
+    # qual aba é soldada são os daqui, e `desnivel` conta do mesmo topo: o da viga de apoio ou, no pilar, o desta viga
     outra: Parametros | None = None
 
 
@@ -450,9 +453,10 @@ def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | No
     if igual:
         o = replace(p, viga=viga, distancia=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)), furos_mesa=replace(p.furos_mesa, posicoes=list(p.furos_mesa.posicoes)))
     else:
-        na_alma = p.apoio != MESA and p.tipo in (TOPO, CANTONEIRAS)
+        na_alma = p.apoio != MESA and (p.tipo == TOPO or p.tipo == CANTONEIRAS and not p.solda_no_apoio)
         o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro)
         o.enrijecedores = p.enrijecedores and o.enrijecedores
+        o.solda_na_viga, o.solda_no_apoio = p.solda_na_viga, p.solda_no_apoio
         dz = 1000 * altura_da_outra(replace(p, outra=o))
         if na_alma:
             p = (_casar_cantoneiras if p.tipo == CANTONEIRAS else _casar_chapas_de_topo)(p, o, dz)
@@ -649,7 +653,7 @@ def montar(p: Parametros) -> Ligacao:
     montador(p, g)
     if p.outra is not None:
         _outro_lado(p, g, montador)
-    if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
+    if p.tipo not in (SOLDADA, BASE) and not g.parafusos and not (p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio):
         raise LigacaoInvalida("a ligação não tem parafusos")
     return g
 
@@ -674,7 +678,7 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     """A segunda viga e a ligação dela: montadas como as da primeira e giradas 180° em volta do eixo vertical, com o apoio em comum. Na alma do apoio, os
     parafusos que coincidem viram um só, que atravessa as chapas dos dois lados."""
     casos = {c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}
-    o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos=casos, outra=None, viga=replace(p.outra.viga, nome=p.viga.nome))
+    o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos=casos, outra=None, solda_na_viga=p.solda_na_viga, solda_no_apoio=p.solda_no_apoio, viga=replace(p.outra.viga, nome=p.viga.nome))
     b = Ligacao(casos=g.casos)
     try:
         montador(o, b)
@@ -794,28 +798,43 @@ def _simples(p: Parametros, g: Ligacao) -> None:
 
 
 def _cantoneiras(p: Parametros, g: Ligacao) -> None:
-    """Duas cantoneiras de abas iguais, parafusadas na alma da viga e no apoio. Cada uma são duas chapas unidas no canto, sem o raio.
-    Do canto ao aperto do parafuso a aba dobra num trecho curto: ele vai à malha em faixas, para a charneira não sair rígida demais."""
+    """Duas cantoneiras de abas iguais, cada aba parafusada ou soldada na alma da viga e no apoio. Cada uma são duas chapas unidas no canto, sem o raio.
+    Do canto ao aperto do parafuso ou ao cordão a aba dobra num trecho curto: ele vai à malha em faixas, para a charneira não sair rígida demais."""
     face, t, sv = _apoiar(p, g), p.t_chapa / 1000, p.viga.secao
-    h, aba = p.altura_chapa / 1000, p.largura_chapa / 1000
+    h, aba, perna = p.altura_chapa / 1000, p.largura_chapa / 1000, math.sqrt(2) * p.solda_alma / 1000
+    largura = sv.tw + 2 * (aba + (perna if p.solda_no_apoio else 0.0))
     _conferir_altura(p, "a cantoneira")
-    _caber_entre_as_mesas(p, max(*(b for b, _ in _mesas(sv)), sv.tw + 2 * aba), "a viga com as cantoneiras")
+    _caber_entre_as_mesas(p, max(*(b for b, _ in _mesas(sv)), largura), "a viga com as cantoneiras")
     if aba <= 2 * t:
         raise LigacaoInvalida("a aba da cantoneira tem de ser maior que o dobro da espessura")
-    if not p.furos.posicoes or not all(any(k * y > 0 for y, _ in p.furos_mesa.posicoes) for k in (1, -1)):
-        raise LigacaoInvalida("as cantoneiras pedem parafusos na alma da viga e dos dois lados dela no pilar")
+    if not p.solda_na_viga and not p.furos.posicoes:
+        raise LigacaoInvalida("as cantoneiras pedem parafusos na alma da viga")
+    if not p.solda_no_apoio and not all(any(k * y > 0 for y, _ in p.furos_mesa.posicoes) for k in (1, -1)):
+        raise LigacaoInvalida("as cantoneiras pedem parafusos dos dois lados da viga, no apoio")
+    if p.solda_no_apoio and p.apoio == MESA and largura > p.pilar.secao.b + 1e-6:
+        raise LigacaoInvalida(f"a viga com as cantoneiras e os cordões ({1000 * largura:.0f} mm) não cabe na mesa do pilar, de {1000 * p.pilar.secao.b:.0f} mm")
     _ponta_da_viga(p, g, face + p.folga / 1000, face)
     alma, mesa, no = f"{p.viga.nome} alma", _no_apoio(p), "na viga de apoio" if p.apoio == VIGA else "no pilar"
     for k, lado in ((-1, "esq."), (1, "dir.")):
         canto = (face + t / 2) * X + k * (sv.tw + t) / 2 * Y + (p.chapa_z / 1000 - h / 2) * Z
-        furo_viga = min((x for x, _ in p.furos.posicoes), default=1000 * aba) / 1000 - t / 2
-        furo_pilar = min((k * y for y, _ in p.furos_mesa.posicoes if k * y > 0), default=1000 * aba) / 1000 - (sv.tw + t) / 2
-        for nome, v, outra, furo in (("na viga", X, alma, furo_viga), (no, k * Y, mesa, furo_pilar)):
+        aperto = 0.75 * p.furos.d / 1000
+        na_viga = (p.folga / 1000 if p.solda_na_viga else min((x for x, _ in p.furos.posicoes), default=1000 * aba) / 1000 - aperto) - t / 2
+        no_pilar = aba - t / 2 - FAIXA if p.solda_no_apoio else \
+            min((k * y for y, _ in p.furos_mesa.posicoes if k * y > 0), default=1000 * aba) / 1000 - (sv.tw + t) / 2 - aperto
+        for nome, v, outra, livre in (("na viga", X, alma, na_viga), (no, k * Y, mesa, no_pilar)):
             peca = f"Aba {nome}, {lado}"
-            g.pecas.append(Peca(peca, _faixas(canto, v, h * Z, furo - 0.75 * p.furos.d / 1000, aba - t / 2), t, p.aco_chapa, barra=f"Cantoneira {lado}"))
+            g.pecas.append(Peca(peca, _faixas(canto, v, h * Z, livre, aba - t / 2), t, p.aco_chapa, barra=f"Cantoneira {lado}"))
             g.contatos.append((outra, peca))
-    _parafusos(p.furos, g, face * X, X, Z, Y, ("Aba na viga, esq.", alma, "Aba na viga, dir."), "A")
-    for k, lado in ((-1, "esq."), (1, "dir.")):
+        ponta, de = canto + (aba - t / 2) * X, (p.folga / 1000 - t / 2) * X                 # na viga, o cordão começa na ponta dela
+        cordoes = [("na viga", alma, "ponta", ponta, ponta + h * Z, X), ("na viga", alma, "em cima", canto + de + h * Z, ponta + h * Z, Z),
+                   ("na viga", alma, "embaixo", canto + de, ponta, -Z)] if p.solda_na_viga else []
+        if p.solda_no_apoio:
+            quina = canto + k * (aba - t / 2) * Y
+            cordoes.append((no, mesa, "ponta", quina, quina + h * Z, k * Y))
+        g.soldas += [Solda(f"Aba {onde}, {lado}, {borda}", f"Aba {onde}, {lado}", na, a, b, fora, p.solda_alma, p.fw) for onde, na, borda, a, b, fora in cordoes]
+    if not p.solda_na_viga:
+        _parafusos(p.furos, g, face * X, X, Z, Y, ("Aba na viga, esq.", alma, "Aba na viga, dir."), "A")
+    for k, lado in ((-1, "esq."), (1, "dir.")) if not p.solda_no_apoio else ():
         deste = replace(p.furos_mesa, posicoes=[q for q in p.furos_mesa.posicoes if q[0] * k > 0])
         _parafusos(deste, g, np.zeros(3), Y, Z, -X, (f"Aba {no}, {lado}", mesa))
 

@@ -220,12 +220,14 @@ class _Ajustador:
         acima = [c for c in lt.CHAPAS_COMERCIAIS if c > t + 0.05]
         return bool(acima) and self._por(campo, next((c for c in acima if c >= vezes * t - 0.05), acima[-1]), motivo)
 
-    def _perna(self, campo: str, precisa: float, s: lm.Solda, de: lm.Peca, motivo: str) -> bool:
+    def _perna(self, campo: str, precisa: float, s: lm.Solda, de: lm.Peca, motivo: str, na_borda: bool = False) -> bool:
         """A perna que resiste, até a do cordão transversal que sozinho leva o escoamento da chapa: daí em diante quem cede é ela."""
         cordao = lig.filete(0.0, 1.0, 1.0, 90.0, s.fw).rd   # kN por mm de comprimento e de garganta
         teto = RAIZ2 * 1000 * de.t * de.aco.fy / lm.GAMA_A1 / 1000 / cordao
         atual = getattr(self.p, campo) * RAIZ2
         maxima = next((x for x in PERNAS if x >= teto - 0.05), PERNAS[-1])
+        if na_borda:                                        # na borda da aba a perna não passa da espessura dela
+            maxima = min(maxima, max(x for x in PERNAS if x <= max(lig.perna_maxima_na_borda(1000 * de.t), PERNAS[0]) + 0.05))
         nova = min(next((x for x in PERNAS if x >= precisa - 0.01), PERNAS[-1]), maxima)
         if nova <= atual + 0.05:
             return campo in self.feitos
@@ -400,7 +402,10 @@ class _Ajustador:
             c = v.conferencia
             if v.elemento in soldas:
                 self.k, campo = soldas[v.elemento]
-                self._por(campo, next(x for x in PERNAS if x >= c.rd - 0.01) / RAIZ2, "perna mínima do filete")
+                if c.maximo:
+                    self._por(campo, max(x for x in PERNAS if x <= c.rd + 0.01) / RAIZ2, "perna máxima na borda da aba")
+                else:
+                    self._por(campo, next(x for x in PERNAS if x >= c.rd - 0.01) / RAIZ2, "perna mínima do filete")
             elif c.titulo in ("Comprimento do bloco", "Largura do bloco"):
                 lado = "bloco_x" if (p.bloco_x >= p.bloco_y) == (c.titulo == "Comprimento do bloco") else "bloco_y"
                 self._por(lado, 50.0 * math.ceil(c.rd / 50 - 1e-6), motivo)
@@ -441,8 +446,8 @@ class _Ajustador:
             self.k = self._do_lado(v, g)
             if v.grupo == "Soldas":
                 s, (self.k, campo) = next(x for x in g.soldas if x.nome == v.elemento), soldas[v.elemento]
-                feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo) or \
-                    self._enrijecer(v, motivo, s.na)
+                feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo, na_borda := lm.de_borda(g, s)) or \
+                    na_borda and self._chapa("t_chapa", motivo) or self._enrijecer(v, motivo, s.na)
             elif v.grupo == "Parafusos":
                 feito = self._furo(v, g, pecas, motivo) if c.titulo.startswith("Pressão de contato") else \
                     self._fila_de_baixo(dos_parafusos, g, motivo) or self._parafuso(motivo)

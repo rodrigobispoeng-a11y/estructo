@@ -17,6 +17,7 @@ from estructo.aco import ligacoes_tipicas as lt
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import pecas_e_conjuntos as pc
 from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_modelo as lgm
 
@@ -173,3 +174,15 @@ def test_vigas_de_alturas_diferentes_no_mesmo_no_nao_sobrepoem_furos(g):
     for c in f.edificio.chapas_metalicas:
         q = [(x, y) for x, y, *_r in pa.furos_dos_parafusos(f.edificio, c)]
         assert all(math.dist(a, b) * 1000 > 21.0 for i, a in enumerate(q) for b in q[:i])
+
+
+@pytest.mark.parametrize("torta", [False, True])
+def test_o_aviso_diz_por_que_a_tipica_nao_coube(g, torta):
+    """MET.28e: parafuso de 1" numa viga de 76,2 mm. Duas bordas mínimas de 1,25 d somam 63,5; sem as duas mesas, de 6,9, a alma tem 62,4."""
+    pilar_u(g, math.pi)
+    g.v1.perfil = 'U 3" × 6,10'
+    if torta:
+        inclinar(g, g.v1, 1.2)
+    f = fb.fabricacao(g.e, [Criterio("metalicas_detalhe_parafuso", '1"', "edifício", g.e.id)])
+    aviso = next(a for a in f.avisos if "sem lugar para a ligação típica" in a)
+    assert "V1 (não cabe parafuso" in aviso and "V1 com" not in aviso

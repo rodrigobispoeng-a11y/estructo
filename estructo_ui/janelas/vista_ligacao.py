@@ -141,9 +141,10 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
         perto = [int(np.argmin(((nos - c) ** 2).sum(axis=1))) for c in (a, b)]
         perna, lado = s.garganta * 2 ** 0.5 / 1000, np.asarray(s.lado, float) / np.linalg.norm(s.lado)
-        fora = na.normal * (1.0 if na.normal @ (centros[s.de] - a) > 0 else -1.0)
+        de_borda = lm.de_borda(g, s)                                                                # a aba deitada na outra peça: o cordão sai da ponta dela
+        fora = na.normal * (1.0 if na.normal @ ((a - na.poligonos[0][0]) if de_borda else (centros[s.de] - a)) > 0 else -1.0)
         base = a - fora * (fora @ (a - na.poligonos[0][0]) - na.t / 2) - a                          # do pé na peça até a face da outra
-        o = lado * de.t / 2 + base
+        o = base + (0.0 if de_borda else de.t / 2) * lado
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida

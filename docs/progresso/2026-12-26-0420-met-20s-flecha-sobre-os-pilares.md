@@ -7,5 +7,4 @@
 - Pendências: D-3731 (barra por cima de outras vigas).
 - O balanço da terça, da longarina e da viga do pavimento com outra peça na ponta também se mede; antes ia pela corda entre as pontas dele.
 - Bloqueio: o revisor reprovou nas cinco rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que liberou a quinta. Os achados foram corrigidos, com teste; o último ficou sem nova revisão.
-
-AGUARDA VALIDAÇÃO: como liberar o MET.20s depois da quinta revisão.
+- O Eng. Rodrigo liberou a entrada na fila em 26/12/2026, sem nova revisão da última correção.

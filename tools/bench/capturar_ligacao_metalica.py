@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j) e a viga em assento ou por cima do apoio (MET.14k).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j e MET.14j2) e a viga em assento ou por cima do apoio (MET.14k).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|assento|gif_assento. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|contra_dois|contra_base_dois|contorno|gif_contra_dois|assento|gif_assento. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -252,6 +252,70 @@ def main(saida: Path, qual: str) -> None:
         foto(f"met-14j-{nome}-verificacao")
         if qual == "contra_redonda":
             c.exportador.exportar_pdf(str(saida / "met-14j-memorial.pdf"))
+        os._exit(0)
+    if qual in ("contra_dois", "contra_base_dois", lt.CONTORNO, "gif_contra_dois"):             # MET.14j2
+        def canto(dos_dois: bool) -> None:
+            c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPA_SIMPLES))
+            c.contra.com.setChecked(True)
+            c.dois_lados.setChecked(dos_dois)
+
+        def base() -> None:
+            c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+            c.contra.com.setChecked(True)
+            c.acrescentar_barra()
+
+        if qual != "gif_contra_dois":
+            if qual == lt.CONTORNO:
+                c.tipo.setCurrentIndex(c.tipo.findData(qual))
+            elif qual == "contra_dois":
+                canto(True)
+            else:
+                base()
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            nome = qual.replace("_", "-")
+            c.escolher_item(cx.CONTRA if qual == lt.CONTORNO else cj.BARRAS)
+            foto(f"met-14j2-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            foto(f"met-14j2-{nome}-verificacao")
+            c.exportador.exportar_pdf(str(saida / f"met-14j2-{nome}-memorial.pdf"))
+            os._exit(0)
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+
+        canto(False)
+        passo("Diagonal no canto da viga com o pilar", cx.CONTRA)
+        canto(True)
+        passo("«Vigas dos dois lados»: a outra começa com a mesma diagonal", cj.BARRAS)
+        c.trocar_lado(True)
+        c.barras.item(0, 2).setText("35")
+        c.acrescentar_barra()
+        passo("Do outro lado, outro ângulo e mais uma diagonal", cj.BARRAS)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c._preparar_animacao()
+        for k in range(17):
+            c._no_instante(cj.SUBIDA * k / 16 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 1.8 if k == 16 else 0.1)
+        c.modos.setCurrentIndex(0)
+        base()
+        passo("Na base, uma diagonal de cada lado do pilar", cj.BARRAS)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CONTORNO))
+        passo("Chapa horizontal em volta do pilar, nas almas das duas vigas", cx.CONTRA)
+        c.contra.segunda.setCurrentText("W 250 × 32,7")
+        passo("A segunda viga pode ser outra; os topos ficam no mesmo nível", cx.SEGUNDA)
+        gif.salvar(saida / "met-14j2-dois-lados.gif")
         os._exit(0)
     if qual == "gif_contra":                                # MET.14j: do canto à barra redonda, e o cruzamento
         from tools.bench.gif_da_janela import Gif

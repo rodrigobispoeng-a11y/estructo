@@ -420,6 +420,15 @@ class VistaLigacao(VistaMEF):
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
 
+    def olhar_de(self, d: tuple[float, float, float] | None) -> None:
+        """A câmera na direção `d` do modelo; sem ela, na de partida."""
+        self.vista_inicial()
+        if d is not None:
+            cam = self.ren.GetActiveCamera()
+            cam.SetPosition(*(np.array(cam.GetFocalPoint()) + 10.0 * np.array(d)))
+            cam.SetViewUp(0, 0, 1)
+            self.enquadrar()
+
     def girar(self, graus: float) -> None:
         """A câmera anda em volta da ligação, para a direita da tela."""
         self.ren.GetActiveCamera().Azimuth(graus)

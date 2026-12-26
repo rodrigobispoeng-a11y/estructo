@@ -15,7 +15,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "vizinhas")
 
 
 def barra(nome: str, perfil: str, aco: str) -> lt.Barra:
@@ -51,6 +51,9 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     for campo in ("bloco_dx", "bloco_dy"):          # os que nasceram depois só vão ao arquivo com valor: o resultado das antigas continua valendo
         if not d[campo]:
             del d[campo]
+    if p.vizinhas:
+        d["vizinhas"] = [[{"nome": v.nome, "x": v.x, "y": v.y, "giro": v.giro, "placa": list(v.placa) if v.placa else None,
+                           "chumbadores": [list(q) for q in v.chumbadores]} for v in no] for no in p.vizinhas]
     if p.outra is not None:
         d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
     return d
@@ -76,6 +79,8 @@ def ler(d: dict) -> lt.Parametros:
             campos = {f.name for f in fields(anc.Ancoragem)}
             aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
+        v["vizinhas"] = tuple(tuple(lt.Vizinha(q["nome"], q["x"], q["y"], q["giro"], q["placa"] and tuple(q["placa"]), tuple(map(tuple, q["chumbadores"])))
+                                    for q in no) for no in d.get("vizinhas", ()))
         if outra := d.get("outra"):
             v["outra"] = replace(ler(outra), vao=outra.get("vao", VAO))
         return lt.Parametros(**v)

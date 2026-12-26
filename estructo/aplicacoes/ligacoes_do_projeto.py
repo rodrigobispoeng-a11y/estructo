@@ -17,6 +17,7 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes import ajustar_ligacao as aj
+from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.modelo import ligacoes_projeto as lgp
@@ -150,6 +151,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     p = lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel)
     if (c := cb.juntos(q.concreto for q in lugares)) is not None:
         p = cb.sugerir(p, c)
+        p.vizinhas = bv.do_detalhe(leitura.edificio, lugares, leitura.lugares, leitura.edificio.ligacoes_projeto)
     if dif is not None:
         p.casos = {"": SEM_CARGA}
         p = lt.sugerir_outra(p, gd.barra("Viga", dif.perfis[1], aco(dif.perfis[1])), dif.desniveis[1])
@@ -204,6 +206,9 @@ def sugerir_grupos(leitura: Leitura, tolerancia: float = lp.SEMELHANTES) -> tupl
         x.nome = f"{lgp.PREFIXO}{k}"
         usados.add(x.nome)
         novas.append(x)
+    todos = leitura.por_pecas()
+    for x in (x for x in novas if x.no == lgp.BASE):             # agora com o detalhe de partida de todas
+        bv.por_na_entrada(x.entrada, bv.do_detalhe(leitura.edificio, [todos[tuple(q.pecas)] for q in x.lugares], leitura.lugares, [*fixas, *novas]))
     return novas, [x.id for x in saem]
 
 
@@ -401,6 +406,8 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             entrada[chave] = com_o_aco(entrada[chave], perfil)
     if (c := cb.juntos(q.concreto for q in lugares)) is not None:
         cb.por_na_entrada(entrada, c)
+    if y.no == lgp.BASE:
+        bv.por_na_entrada(entrada, bv.do_detalhe(leitura.edificio, lugares, leitura.lugares, leitura.edificio.ligacoes_projeto))
     if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})

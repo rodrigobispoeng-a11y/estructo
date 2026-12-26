@@ -91,6 +91,25 @@ class Chave:
     fy: float
 
 
+@dataclass(frozen=True)
+class AoLado:
+    """Outra placa de base no mesmo concreto: os cantos da placa e os chumbadores dela, em mm do centro desta placa (D-3554)."""
+    nome: str
+    placa: np.ndarray
+    chumbadores: np.ndarray
+
+    def divisa(self, lx: float, ly: float) -> tuple[np.ndarray, float]:
+        """(direção até a vizinha, distância do centro ao plano do meio entre as duas placas): cada base fica com o concreto do seu lado."""
+        from shapely.geometry import MultiPoint, box
+        from shapely.ops import nearest_points
+        a, b = (np.array(q.coords[0]) for q in nearest_points(box(-lx / 2, -ly / 2, lx / 2, ly / 2), MultiPoint(self.placa).convex_hull))
+        d = float(np.linalg.norm(b - a))
+        if d < 1e-6:
+            return np.zeros(2), 0.0
+        n = (b - a) / d
+        return n, float((a + b) / 2 @ n)
+
+
 @dataclass
 class Base:
     """A placa `placa` (no plano z, com a face de baixo em z = 0) sobre o bloco de concreto."""
@@ -111,12 +130,21 @@ class Base:
     mesa: tuple[float, float] | None = None                 # mm, largura e espessura da mesa do pilar
     dx: float = 0.0                                         # mm, do centro da placa ao do bloco
     dy: float = 0.0
+    vizinhas: tuple[tuple[AoLado, ...], ...] = ()           # as bases ao lado, em cada nó que usa este detalhe
 
     @property
     def razao_areas(self) -> float:
         """A2/A1 da Figura 20: contorno homotético à placa que cabe no bloco, com a inclinação de 2 para 1."""
         bx, by = self.bx - 2 * abs(self.dx), self.by - 2 * abs(self.dy)                    # o contorno tem o mesmo centro da placa
-        return max(1.0, min(bx / self.lx, by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly))) ** 2
+        ate = [bx / self.lx, by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly)]
+        for q in (q for no in self.vizinhas for q in no):                                 # os contornos de duas placas não se sobrepõem (EN 1992-1-1, 6.7)
+            n, meio = q.divisa(self.lx, self.ly)
+            ate.append(meio / float(abs(n) @ (self.lx / 2, self.ly / 2)) if n.any() else 1.0)
+        return max(1.0, min(ate)) ** 2
+
+    def ao_lado(self) -> list[tuple[np.ndarray, ...]]:
+        """Os chumbadores de cada base vizinha, em cada nó, do centro do bloco; um nó sem vizinha quando não há nenhuma."""
+        return [tuple(self.do_bloco(q.chumbadores) for q in no) for no in self.vizinhas if no] or [()]
 
     def faces(self, alem: float | None = None) -> tuple[float, float, float, float]:
         """mm, as faces do bloco (x0, x1, y0, y1) a partir do centro da placa; com `alem`, só até essa distância da borda dela, para desenhar."""
@@ -124,6 +152,16 @@ class Base:
         if alem is not None:
             r = [s * min(s * v, m / 2 + alem) for v, m, s in zip(r, (self.lx, self.lx, self.ly, self.ly), (-1, 1, -1, 1))]
         return tuple(r)
+
+    def a_vista(self) -> tuple[tuple[float, float, float, float], list[AoLado]]:
+        """Para desenhar: as faces até onde se vê o bloco, como em `faces`, e as bases ao lado que aparecem, do primeiro nó que tem vizinha."""
+        x0, x1, y0, y1 = self.faces(ALEM_DA_PLACA)
+        perto = [q for q in next((no for no in self.vizinhas if no), ()) if math.dist(q.placa.mean(axis=0), (0.0, 0.0)) < 3 * ALEM_DA_PLACA]
+        if perto:
+            (a, c), (b, d) = (f(np.concatenate([q.placa for q in perto]), axis=0) for f in (np.min, np.max))
+            f0, f1, f2, f3 = self.faces()
+            x0, x1, y0, y1 = max(f0, min(x0, a - 100)), min(f1, max(x1, b + 100)), max(f2, min(y0, c - 100)), min(f3, max(y1, d + 100))
+        return (x0, x1, y0, y1), perto
 
     def do_bloco(self, pos: np.ndarray) -> np.ndarray:
         """mm, do centro do bloco, de posições a partir do centro da placa."""
@@ -241,6 +279,8 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
             r.append((c.nome, minimo("Distância à mesa do pilar", x - b.pilar / 2, q.a1)))
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", min(dist), q.a2)))
+        if (d := anc.ate_a_vizinha(b, pos[i])) is not None:  # o plano do meio vale como a face do bloco de cada uma
+            r.append((c.nome, minimo("Distância ao chumbador da base vizinha", d, 2 * q.a3)))
     if b.chumbadores:
         q = max((TABELA_18[c.d] for c in b.chumbadores), key=lambda x: x.h1)
         nb = max(q.nb, max(b.lx, b.ly) + 2 * (q.a3 - q.a1))

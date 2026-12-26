@@ -142,10 +142,11 @@ class Ancoragem:
 # ------------------------------------------------------------------------------------------------ geometria do grupo
 @dataclass(frozen=True)
 class Grupo:
-    """Posições em mm, do centro do bloco de bx × by."""
+    """Posições em mm, do centro do bloco de bx × by. `vizinhos`: os chumbadores de cada uma das outras bases no mesmo bloco (D-3554)."""
     pts: np.ndarray
     bx: float
     by: float
+    vizinhos: tuple[np.ndarray, ...] = ()
 
     @property
     def bordas(self) -> tuple[float, ...]:
@@ -161,13 +162,16 @@ class Grupo:
         perto = [c for c in self.bordas if c < ccr]
         if len(perto) < 3:
             return hef
-        s = [v for v in self.espacamentos if v <= 2 * ccr]
+        ate_eles = [min(math.dist(p, q) for p in self.pts for v in self.vizinhos for q in v)] if self.vizinhos else []
+        s = [v for v in (*self.espacamentos, *ate_eles) if v <= 2 * ccr]
         return min(hef, hef * max([max(perto) / ccr, *(v / (2 * ccr) for v in s)]))
 
     def area(self, ccr: float) -> float:
+        """O que se projeta do cone dentro do bloco. Onde ele encontra o de outra base, cada uma fica com o lado mais perto dos chumbadores dela, todos
+        tomados como tracionados."""
         from shapely.geometry import box
         from shapely.ops import unary_union
-        return unary_union([box(x - ccr, y - ccr, x + ccr, y + ccr) for x, y in self.pts]).intersection(
+        return unary_union([_deste_lado(box(x - ccr, y - ccr, x + ccr, y + ccr), (x, y), (q for v in self.vizinhos for q in v)) for x, y in self.pts]).intersection(
             box(-self.bx / 2, -self.by / 2, self.bx / 2, self.by / 2)).area
 
     def psi_s(self, ccr: float) -> float:
@@ -175,6 +179,35 @@ class Grupo:
 
     def psi_ec(self, e, scr: float) -> float:
         return float(np.prod([1 / (1 + 2 * abs(v) / scr) for v in e]))
+
+
+def _deste_lado(area, p, vizinhos):
+    """A parte de `area` mais perto de `p` que de qualquer dos `vizinhos`."""
+    from shapely.geometry import Polygon
+    p = np.asarray(p, float)
+    x0, y0, x1, y1 = area.bounds
+    longe = 4 * math.hypot(x1 - x0, y1 - y0)
+    for q in vizinhos:
+        d = float(np.linalg.norm(q - p))
+        if d >= longe:
+            continue
+        n = (q - p) / d if d > 1e-6 else np.array([1.0, 0.0])
+        t, m = longe * np.array([-n[1], n[0]]), (p + q) / 2
+        area = area.intersection(Polygon([m + t, m - t, m - t - longe * n, m + t - longe * n]))
+    return area
+
+
+def _sem_a_vizinha(g: Grupo, ccr: float, ac: float) -> list[tuple]:
+    """O passo que mostra, na memória, a área antes de repartir com a base ao lado; nenhum quando os cones não se encontram."""
+    if not g.vizinhos:
+        return []
+    inteira = Grupo(g.pts, g.bx, g.by).area(ccr)
+    return [("Ac sem a base vizinha", inteira, "mm²")] if inteira > ac + 1.0 else []
+
+
+def ate_a_vizinha(b, p) -> float | None:
+    """mm, do chumbador em `p` ao mais próximo de outra base; None sem base ao lado."""
+    return min((math.dist(p, q) for no in b.vizinhas for v in no for q in v.chumbadores), default=None)
 
 
 def _passos(*itens) -> tuple[Passo, ...]:
@@ -193,8 +226,8 @@ def cone(a: Ancoragem, g: Grupo, fck: float, e=(0.0, 0.0), n: float = 0.0, ccr_s
     nrk, gama = n0 * ac / a0 * s * re * ec, GAMA_CONCRETO * a.gama_inst
     titulo, item = ("Cone de concreto", "EN 1992-4, 7.2.1.4") if ccr_sp is None else ("Fendilhamento", "EN 1992-4, 7.2.1.7")
     return Conferencia(titulo, item, n, nrk / gama, passos=_passos(
-        ("hef", hef, "mm"), ("k1", k1), ("N0Rk", n0, "kN"), ("ccr", ccr, "mm"), ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", s), ("ψre", re), ("ψec", ec),
-        ("γM", gama)))
+        ("hef", hef, "mm"), ("k1", k1), ("N0Rk", n0, "kN"), ("ccr", ccr, "mm"), *_sem_a_vizinha(g, ccr, ac), ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", s),
+        ("ψre", re), ("ψec", ec), ("γM", gama)))
 
 
 def aderencia(a: Ancoragem, fck: float) -> float:
@@ -267,7 +300,8 @@ def alavanca(a: Ancoragem, g: Grupo, fck: float, v: float, e=(0.0, 0.0)) -> Conf
 
 def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: float = 0.0) -> Conferencia:
     """7.2.2.5: a borda mais fraca entre as que o cortante empurra; todo ele vai na fila de chumbadores junto dela. `direcao` nula (só torção):
-    todas as bordas, com o cortante perpendicular a elas. Na borda de que ele se afasta fica só a parcela paralela, com ψα = 2."""
+    todas as bordas, com o cortante perpendicular a elas. Na borda de que ele se afasta fica só a parcela paralela, com ψα = 2. Com outras bases no bloco,
+    a ruptura que sai de uma leva as que estão entre ela e a borda, e cada uma fica com a sua parte: vale a pior das rupturas que levam esta (D-3554)."""
     pior = None
     for k, sinal in ((0, 1), (0, -1), (1, 1), (1, -1)):
         cos = 1.0 if direcao is None else sinal * float(direcao[k])
@@ -277,35 +311,51 @@ def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: fl
             if fv <= 1e-6 * v:
                 continue
         lado, trans = (g.bx, g.by) if k == 0 else (g.by, g.bx)
-        x = sinal * g.pts[:, k]
-        fila = np.sort(np.unique(np.round(g.pts[x > x.max() - 1.0, 1 - k], 3)))
-        c1 = lado / 2 - float(x.max())
-        ca, cb = trans / 2 - fila[-1], trans / 2 + fila[0]
-        if h < 1.5 * c1 and max(ca, cb) < 1.5 * c1:                                       # bloco estreito e raso, 7.2.2.5 (13)
-            s2 = max(np.diff(fila), default=0.0)
-            c1 = min(c1, max(max(ca, cb) / 1.5, h / 1.5, (s2 if s2 <= 3 * c1 else 0.0) / 3))
-        lf = min(a.hef, 12 * a.d) if a.d <= 24 else min(a.hef, max(8 * a.d, 300.0))
-        alfa, beta = 0.1 * math.sqrt(lf / c1), 0.1 * (a.d / c1) ** 0.2
-        v0 = (1.7 if a.fissurado else 2.4) * a.d ** alfa * lf ** beta * math.sqrt(fck) * c1 ** 1.5 / 1000
-        larg = _uniao([(max(y - 1.5 * c1, -trans / 2), min(y + 1.5 * c1, trans / 2)) for y in fila])
-        ac, a0 = larg * min(1.5 * c1, h), 4.5 * c1 * c1
-        ps, ph = min(1.0, 0.7 + 0.3 * min(ca, cb) / (1.5 * c1)), max(1.0, math.sqrt(1.5 * c1 / h))
+        filas = []                                                                        # (c1, posições ao longo da borda) desta base e das outras
+        for pts in (g.pts, *g.vizinhos):
+            x = sinal * pts[:, k]
+            filas.append((lado / 2 - float(x.max()), np.sort(np.unique(np.round(pts[x > x.max() - 1.0, 1 - k], 3)))))
+        r0, c1, lf, v0, ac, a0, ps, ph, n = min((r for c in {c for c, _ in filas if c >= filas[0][0]}
+                                                if (r := _da_borda(a, fck, h, trans, c, filas))), key=lambda r: r[0] / (1 + 2 * abs(e) / (3 * r[1])))
         pa = max(1.0, 1 / math.sqrt(cos * cos + sen * sen / 4)) if cos < 1 else 1.0
         pe = 1 / (1 + 2 * abs(e) / (3 * c1))
-        rd = v0 * ac / a0 * ps * ph * pa * pe / GAMA_CONCRETO
+        rd = r0 * pa * pe / GAMA_CONCRETO
         if pior is None or fv / rd > pior.aproveitamento:
             pior = Conferencia("Ruptura da borda do concreto", "EN 1992-4, 7.2.2.5", fv, rd, passos=_passos(
-                ("c1", c1, "mm"), ("lf", lf, "mm"), ("V0Rk,c", v0, "kN"), ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", ps), ("ψh", ph), ("ψα", pa), ("ψec", pe),
-                ("γM", GAMA_CONCRETO)))
+                ("c1", c1, "mm"), ("lf", lf, "mm"), ("V0Rk,c", v0, "kN"), *([("Bases na mesma ruptura", n)] if n > 1 else []),
+                ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", ps), ("ψh", ph), ("ψα", pa), ("ψec", pe), ("γM", GAMA_CONCRETO)))
     return pior
 
 
-def _uniao(faixas: list[tuple[float, float]]) -> float:
-    total, fim = 0.0, -math.inf
-    for a, b in sorted(faixas):
-        total += max(0.0, b - max(a, fim))
-        fim = max(fim, b)
-    return total
+def _da_borda(a: Ancoragem, fck: float, h: float, trans: float, c1: float, filas) -> tuple[float, ...] | None:
+    """(V0·Ac/A0·ψs·ψh em kN, c1, lf, V0, Ac, A0, ψs, ψh, bases) da ruptura que sai a `c1` da borda, de comprimento `trans`, na parte da primeira das `filas`.
+    A largura que várias bases disputam se divide por igual entre elas; None quando a ruptura das que estão a `c1` não chega à primeira."""
+    faixas = lambda ys, c: [(max(y - 1.5 * c, -trans / 2), min(y + 1.5 * c, trans / 2)) for y in ys]  # noqa: E731
+    na_ruptura = [i for i, (c, _) in enumerate(filas) if c <= c1]
+    juntas, novas = {0}, {0}
+    while novas:                                                                          # as que se encostam, de uma em uma, a partir desta
+        minhas = [f for i in novas for f in faixas(filas[i][1], c1)]
+        novas = {i for i in na_ruptura if i not in juntas and any(p < d and q < b for p, b in minhas for q, d in faixas(filas[i][1], c1))}
+        juntas |= novas
+    if not any(filas[i][0] == c1 for i in juntas):
+        return None
+    todas = np.unique(np.concatenate([filas[i][1] for i in juntas]))
+    ca, cb = trans / 2 - todas[-1], trans / 2 + todas[0]
+    if h < 1.5 * c1 and max(ca, cb) < 1.5 * c1:                                           # bloco estreito e raso, 7.2.2.5 (13)
+        s2 = max(np.diff(todas), default=0.0)
+        c1 = min(c1, max(max(ca, cb) / 1.5, h / 1.5, (s2 if s2 <= 3 * c1 else 0.0) / 3))
+    lf = min(a.hef, 12 * a.d) if a.d <= 24 else min(a.hef, max(8 * a.d, 300.0))
+    alfa, beta = 0.1 * math.sqrt(lf / c1), 0.1 * (a.d / c1) ** 0.2
+    v0 = (1.7 if a.fissurado else 2.4) * a.d ** alfa * lf ** beta * math.sqrt(fck) * c1 ** 1.5 / 1000
+    de_cada = [faixas(filas[i][1], c1) for i in sorted(juntas)]                           # a primeira é a desta base
+    cortes = np.unique([v for fs in de_cada for f in fs for v in f])
+    larg = 0.0
+    for p, q in zip(cortes, cortes[1:]):
+        dentro = [any(b <= (p + q) / 2 <= d for b, d in fs) for fs in de_cada]
+        larg += (q - p) / sum(dentro) if dentro[0] else 0.0
+    ac, a0 = larg * min(1.5 * c1, h), 4.5 * c1 * c1
+    ps, ph = min(1.0, 0.7 + 0.3 * min(ca, cb) / (1.5 * c1)), max(1.0, math.sqrt(1.5 * c1 / h))
+    return v0 * ac / a0 * ps * ph, c1, lf, v0, ac, a0, ps, ph, len(juntas)
 
 
 # ------------------------------------------------------------------------------------------------ da base
@@ -329,20 +379,22 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
             if not com_braco(a, b.argamassa):                                             # fletido, a tração já entrou no momento resistente
                 r.append(("Chumbadores", c.nome, Conferencia("Tração com cortante no aço", "EN 1992-4, 7.2.3", (n[i] / a.nrd_s) ** 2 + x.aproveitamento ** 2,
                                                             1.0, "")))
-    puxados, no_bloco = n > NULA, b.do_bloco(pos)
+    puxados, no_bloco, ao_lado = n > NULA, b.do_bloco(pos), b.ao_lado()
+    do_pior = lambda conta: max(map(conta, ao_lado), key=lambda c: c.aproveitamento)  # noqa: E731 — dos nós que usam o detalhe, o de vizinhas mais próximas
     tracao, corte = [], []
     if puxados.any():
-        g, total = Grupo(no_bloco[puxados], b.bx, b.by), float(n[puxados].sum())
+        total = float(n[puxados].sum())
+        g = lambda v: Grupo(no_bloco[puxados], b.bx, b.by, v)  # noqa: E731
         ex = n[puxados] @ pos[puxados] / total - pos[puxados].mean(axis=0)
-        tracao.append(cone(a, g, b.fck, ex, total))
+        tracao.append(do_pior(lambda v: cone(a, g(v), b.fck, ex, total)))
         if a.tipo == QUIMICO:
-            tracao.append(aderencia_e_cone(a, g, b.fck, ex, total))
+            tracao.append(do_pior(lambda v: aderencia_e_cone(a, g(v), b.fck, ex, total)))
         gama, ccr_sp = GAMA_CONCRETO * a.gama_inst, a.ccr_sp(b.altura)
         limite = (math.pi * a.d * a.hef * a.tau[a.fissurado] / 1000 if a.tipo == QUIMICO else isolado[0].rd * gama)
-        if (a.fendilhamento or not a.fissurado) and min(g.bordas) < 1.2 * ccr_sp:
-            tracao.append(cone(a, g, b.fck, ex, total, ccr_sp, limite))
+        if (a.fendilhamento or not a.fissurado) and min(g(ao_lado[0]).bordas) < 1.2 * ccr_sp:
+            tracao.append(do_pior(lambda v: cone(a, g(v), b.fck, ex, total, ccr_sp, limite)))
     if leva_corte and np.abs(v).sum() > NULA:
-        g, soma = Grupo(no_bloco, b.bx, b.by), v.sum(axis=0)
+        soma = v.sum(axis=0)
         q, braco = pos - pos.mean(axis=0), 0.0
         fv = float(np.linalg.norm(soma))
         torcao = abs(float((q[:, 0] * v[:, 1] - q[:, 1] * v[:, 0]).sum()))
@@ -352,7 +404,8 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
         else:                                                                             # quase só torção: a soma dos módulos, em qualquer direção
             fv = float(np.linalg.norm(v, axis=1).sum())
         ev = (0.0, 0.0) if direcao is None else (braco * abs(direcao[1]), braco * abs(direcao[0]))
-        corte += [alavanca(a, g, b.fck, fv, ev), borda(a, g, b.fck, b.altura, fv, direcao, braco)]
+        corte += [do_pior(lambda w: alavanca(a, Grupo(no_bloco, b.bx, b.by, w), b.fck, fv, ev)),
+                  do_pior(lambda w: borda(a, Grupo(no_bloco, b.bx, b.by, w), b.fck, b.altura, fv, direcao, braco))]
     r += [("Concreto", ELEMENTO, x) for x in tracao + corte]
     if tracao and corte:
         bn = max(x.aproveitamento for x in tracao + isolado)
@@ -378,6 +431,8 @@ def disposicoes(b) -> list[tuple[str, Conferencia]]:
         dist = [float(np.linalg.norm(pos[i] - q)) for j, q in enumerate(pos) if j != i]
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", fonte, min(dist), smin)))
+        if (d := ate_a_vizinha(b, pos[i])) is not None:
+            r.append((c.nome, minimo("Distância ao chumbador da base vizinha", fonte, d, smin)))
         if a.catalogo:
             r.append((c.nome, minimo("Embutimento mínimo", "EN 1992-4, 1.4", a.hef, 40.0)))
         if a.tipo == QUIMICO:

@@ -175,7 +175,8 @@ def _gancho(c: bp.Chumbador, z0: float, d: float) -> list:
 def _corpos_da_base(b: bp.Base) -> list[Corpo]:
     """Bloco, argamassa, chumbadores com a ponta do tipo deles e a placa de cisalhamento; não acompanham a deformada."""
     en, z = b.argamassa / 1000, np.array([0.0, 0.0, 1.0])
-    x0, x1, y0, y1 = (v / 1000 for v in b.faces(bp.ALEM_DA_PLACA))
+    visto, vizinhas = b.a_vista()
+    x0, x1, y0, y1 = (v / 1000 for v in visto)
     g0, g1, g2, g3 = (v / 1000 for v in b.faces(b.argamassa / 2))
     s = [_caixa((x0, y0, -en - b.altura / 1000), (x1, y1, -en), CONCRETO, "Bloco"), _caixa((g0, g2, -en), (g1, g3, 0.0), CONCRETO, "Argamassa")]
     vazio = np.zeros((0, 2), int)
@@ -203,6 +204,12 @@ def _corpos_da_base(b: bp.Base) -> list[Corpo]:
             prismas += _gancho(c, baixo, d)
         p, f, ln = _juntar(prismas)
         s.append(Corpo(CHUMBADORES, c.nome, p, f, ln, vazio))
+    for q in vizinhas:                                      # só o lugar delas: a placa e a cabeça dos chumbadores
+        chao = lambda pts: np.column_stack([np.asarray(pts) / 1000, np.zeros(len(pts))])  # noqa: E731
+        a = 2 * np.pi * np.arange(12) / 12
+        cabeca = 0.015 * np.column_stack([np.cos(a), np.sin(a), 0 * a])
+        p, f, ln = _juntar([_prisma(-en * z, b.t / 1000 * z, chao(q.placa)), *(_prisma(c + b.t / 1000 * z, c + (b.t / 1000 + 0.05) * z, cabeca) for c in chao(q.chumbadores))])
+        s.append(Corpo(CONCRETO, f"Base de {q.nome}, ao lado", p, f, ln, vazio))
     if b.chave is not None:
         t, w = b.chave.t / 2000, b.chave.largura / 2000
         s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, "Placa de cisalhamento"))

@@ -73,6 +73,24 @@ class Diagonal:
     pecas: int = 2
 
 
+@dataclass(frozen=True)
+class Vizinha:
+    """Outra base de pilar metálico no mesmo concreto (D-3554), em mm e graus: do pilar desta ao dela, nos eixos desta. Sem `placa`, ela tem este mesmo detalhe."""
+    nome: str
+    x: float
+    y: float
+    giro: float = 0.0                                       # do eixo x desta ao dela
+    placa: tuple[float, float] | None = None
+    chumbadores: tuple[tuple[float, float], ...] = ()       # nos eixos dela
+
+    def no_lugar(self, p: Parametros) -> bp.AoLado:
+        lx, ly = self.placa or (p.placa_x, p.placa_y)
+        c, s = math.cos(math.radians(self.giro)), math.sin(math.radians(self.giro))
+        leva = lambda q: np.asarray(q, float).reshape(-1, 2) @ np.array([[c, s], [-s, c]]) + (self.x, self.y)  # noqa: E731
+        return bp.AoLado(self.nome, leva([(-lx / 2, -ly / 2), (lx / 2, -ly / 2), (lx / 2, ly / 2), (-lx / 2, ly / 2)]),
+                         leva(self.chumbadores if self.placa else p.furos.posicoes))
+
+
 @dataclass
 class Parametros:
     tipo: str = TOPO
@@ -103,6 +121,7 @@ class Parametros:
     bloco_h: float = 800.0
     bloco_dx: float = 0.0                                   # do centro da placa ao do bloco
     bloco_dy: float = 0.0
+    vizinhas: tuple[tuple[Vizinha, ...], ...] = ()          # as bases ao lado, em cada nó que usa este detalhe
     fck: float = 25.0
     argamassa: float = 40.0
     cortante: str = bp.ATRITO
@@ -1058,6 +1077,10 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("as arruelas de dois chumbadores se sobrepõem: afaste-os")
     if p.embutimento > p.bloco_h - 50:
         raise LigacaoInvalida("o chumbador atravessa o bloco: aumente a altura do bloco ou diminua o embutimento")
+    vizinhas = tuple(tuple(v.no_lugar(p) for v in no) for no in p.vizinhas)
+    for v in (v for no in vizinhas for v in no):
+        if not v.divisa(p.placa_x, p.placa_y)[1]:
+            raise LigacaoInvalida(f"a placa de base bate na de {v.nome}, ao lado: faça uma placa só para os dois pilares ou diminua as placas")
     chave = None
     if p.cortante == bp.CHAVE:
         if p.chave_altura <= p.argamassa or p.chave_altura >= p.bloco_h:
@@ -1072,7 +1095,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
-        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy)
+        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy, vizinhas)
     H = t + max(1.1 * s.h, 0.25)
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
                 *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]

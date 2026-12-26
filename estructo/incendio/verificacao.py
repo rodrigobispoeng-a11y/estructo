@@ -442,7 +442,10 @@ def combinacoes_sem_vento(portico) -> set[str] | None:
 
 
 def _na_situacao(combinacao: str, sem_vento) -> bool:
-    """A combinação do lance vem com sufixo quando sai de outro par do pórtico («ELU1 (transição enrijecida)»)."""
+    """A combinação do lance vem com sufixo quando sai de outro par do pórtico («ELU1 (transição enrijecida)») e
+    com a posição da carga concentrada do piso («ELU1 com carga concentrada em V1 a 2,00 m», D-4220)."""
+    from estructo.analitico.carga_concentrada_piso import sem_a_posicao
+    combinacao = sem_a_posicao(combinacao)
     if sem_vento is None or combinacao in sem_vento:
         return True
     partes = combinacao.split(" (")

@@ -208,7 +208,7 @@ def test_ponta_curta_desce_direto_ou_fica_sem_verificar():
 
 
 def test_o_processamento_avisa_quem_nao_recebe():
-    """Pilar de concreto, tubulão e planta de cargas: o aviso traz os nomes e o valor e vai à Central."""
+    """Viga de concreto, tubulão e planta de cargas: o aviso traz os nomes e o valor e vai à Central."""
     from estructo.analitico import central
     from estructo.modelo import elementos as el
 
@@ -219,8 +219,7 @@ def test_o_processamento_avisa_quem_nao_recebe():
         return e, a, [d for d in s.diagnosticos if d.codigo == "K4-CARGA-CONCENTRADA-FORA"]
 
     def de_concreto(e):
-        for lance in e.pilares[0].lances:
-            lance.perfil = ""
+        e.pavimentos[-1].vigas[2].perfil = ""
 
     def com_tubulao(e):
         e.pavimentos[0].tubuloes.append(el.Tubulao("TB1", pilares=[e.pilares[0].id]))
@@ -228,5 +227,5 @@ def test_o_processamento_avisa_quem_nao_recebe():
     _e, a, (d,) = avisos(40.0)
     assert d.elemento_id == a.id and "40,0 kN não entra na planta de cargas." in d.mensagem and d.codigo in central.DO_GLOBAL
     e, _a, (d,) = avisos(40.0, de_concreto)
-    assert f"nas peças de concreto ({e.pilares[0].nome}) nem na planta de cargas" in d.mensagem
+    assert f"na flecha e na fissuração das vigas de concreto ({e.pavimentos[-1].vigas[2].nome}) nem na planta de cargas" in d.mensagem
     assert "nos tubulões (TB1), na interação solo-estrutura (recalques, estacas e sapatas em malha) nem na planta de cargas" in avisos(40.0, com_tubulao)[2][0].mensagem

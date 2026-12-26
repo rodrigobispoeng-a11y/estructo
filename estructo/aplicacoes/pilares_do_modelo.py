@@ -806,6 +806,7 @@ class PorticoResolvido(tuple):
         memória entre globais); os fatores prontos das vigas vão, como antes."""
         estado = dict(self.__dict__)
         estado.pop("favt_dos_porticos", None)
+        estado.pop("carga_concentrada_nas_vigas", None)                    # AS.9i4: refaz-se onde o pórtico chegar
         return estado
 
 
@@ -869,7 +870,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
+    from estructo.pilares.dimensionamento import lances_unidos, unir_lances_sem_travamento
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, dos_casos, combs, avisos = portico
     avisos = list(avisos)
@@ -895,6 +896,9 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
     if de_aco:
         esforcos = [x for x in esforcos if (x.pilar, x.lance.partition("#")[0]) not in de_aco]
+    from estructo.analitico import carga_concentrada_piso
+    esforcos += carga_concentrada_piso.nos_pilares(edificio, snap, combs, esforcos, cm.coeficientes_do_projeto(projeto, edificio)[0].gama_q,
+                                                   lances_unidos(projeto, edificio, esforcos))                                  # AS.9i4 (D-4220)
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return esforcos, avisos, len(resultados) > len(dos_casos)
 

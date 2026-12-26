@@ -357,7 +357,8 @@ def _secao_recortada(q, cos: float, recortes=(0.0, 0.0)) -> list:
     from shapely.geometry import Polygon, box
     h = pf.perfil(q.nome).h / 2
     resto = Polygon(pontos).intersection(box(-1e4, (-h + recortes[1]) / cos, 1e4, (h - recortes[0]) / cos))
-    return list(resto.exterior.coords)[:-1]
+    # no Ue pode sobrar um pedaço solto do enrijecedor da mesa: vale a parte da alma
+    return list(max((p for p in getattr(resto, "geoms", [resto]) if p.geom_type == "Polygon"), key=lambda p: p.area).exterior.coords)[:-1]
 
 
 def _conferir_furos(f: Feito, contorno, furos, d: float, minima: float | None = None) -> None:
@@ -396,6 +397,8 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida("as mesas da viga de apoio impedem a chapa de topo, e só se recorta o perfil com alma (I, U ou Ue)")
         if min(cima - f.auto["recorte_cima"], baixo - f.auto["recorte_baixo"]) < -FOLGA_DO_RECORTE:
             raise LigacaoInvalida("as mesas da viga batem nas da viga de apoio: aumente o recorte")
+        if (f.auto["recorte_cima"] or f.auto["recorte_baixo"]) and ate < x1 - 0.5:
+            raise LigacaoInvalida(f"o recorte acaba antes da ponta da mesa da viga de apoio, a {x1:.0f} mm da alma: aumente o comprimento dele")
         livre = -math.inf, math.inf
         if not e.em_pe:
             z0, z1 = _extensao(e.w, e, e.Z)
@@ -492,9 +495,14 @@ def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     if w.forma == "TC" or w.forma == "TR":
         return 0.0, 0.0
     z0, z1 = _extensao(e.w, e, e.Z)
+    # a viga inclinada sobe ou desce até passar as mesas do apoio
+    anda = e.tan * max(0.0, _extensao(e.w, e, e.X)[1])
     meia = p.h / 2 / e.cos
-    cima = _acima(meia - (z1 - w.tf) + FOLGA_DO_RECORTE) if meia > z1 - w.tf - FOLGA_DO_RECORTE and -meia < z1 else 0.0
-    baixo = _acima(z0 + w.tf + meia + FOLGA_DO_RECORTE) if -meia < z0 + w.tf + FOLGA_DO_RECORTE and meia > z0 else 0.0
+    alto, fundo = meia + max(anda, 0.0), -meia + min(anda, 0.0)
+    cima = _acima(alto - (z1 - w.tf) + FOLGA_DO_RECORTE) if alto > z1 - w.tf - FOLGA_DO_RECORTE and fundo < z1 else 0.0
+    baixo = _acima(z0 + w.tf - fundo + FOLGA_DO_RECORTE) if fundo < z0 + w.tf + FOLGA_DO_RECORTE and alto > z0 else 0.0
+    if p.forma == "Ue":                                      # o enrijecedor sai inteiro com a mesa
+        cima, baixo = (max(r, p.enrijecedor) if r else 0.0 for r in (cima, baixo))
     return cima, baixo
 
 

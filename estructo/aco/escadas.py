@@ -132,17 +132,18 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
     perfis = {portico.pecas[k].perfil for ks in lados for k in ks}
     if len(perfis) > 1:
         return falta("as longarinas têm perfis diferentes")
-    sumiram = [k for g in s.degraus if not g.patamar for k in (f"DG{g.k}", *((f"PE{g.k}", f"PD{g.k}") if v["prender"] == cj.PARAFUSADO else ()))
-               if c.criadas.get(k) not in (chapas if k[0] == "D" else grupos)]
-    if sumiram:
-        return falta("há degrau ou parafuso dele fora do modelo")
+    lisos, parafusado = [g.k for g in s.degraus if not g.patamar], v["prender"] == cj.PARAFUSADO
+    precisa = {f"DG{k}{x}" for k in lisos for x in ("", "F", "T", *("ED" if parafusado else ""))} | {f"SDG{k}" for k in lisos}
+    precisa |= {f"P{x}{k}" for k in lisos for x in "ED"} if parafusado else {"SDE1", "SDD1", *(k for k in c.criadas if k[:3] in ("SDE", "SDD"))}
+    if any(c.criadas.get(k) not in grupos for k in precisa):
+        return falta("há degrau, chapa, parafuso ou solda dele fora do modelo")
     # --- o degrau
     pecas = [chapas[i] for k, i in c.criadas.items() if i in chapas and (k == chave or k[:-1] == chave and k[-1] in "FTED")]
-    piso, aco, grade, preso = chapas[c.criadas[chave]], buscar_aco(v["aco"]), v["degrau"] == cj.DE_GRADE, v["prender"] == cj.PARAFUSADO
+    piso, aco, grade, preso = chapas[c.criadas[chave]], buscar_aco(v["aco"]), v["degrau"] == cj.DE_GRADE, parafusado
     ys = [q[1] for q in piso.contorno]
     t, frente = v["espessura"], _frente(v)
     largura = 1000 * (max(ys) - min(ys)) + (2 * t if grade else 0.0)
-    i = (degrau_de_grade(largura / 1000, t / 1000, frente / 1000, v["grade"]) if grade else degrau_de_chapa(largura / 1000, t / 1000, frente / 1000, aco))[0]
+    i = cg.inercia_da_grade(largura, v["grade"]) if grade else degrau_de_chapa(largura / 1000, t / 1000, frente / 1000, aco)[0]
     d = cg.Degrau(v["largura"], largura, _piso_do_degrau(v), frente, t, i, *(
         (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "")
     vao, b = d.vao, largura / 1000

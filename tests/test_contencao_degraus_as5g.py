@@ -13,6 +13,7 @@ from scipy.linalg import eig, eigh
 
 from estructo.aco import contencao_degraus as cg
 from estructo.aco import escadas as ed
+from estructo.aco import ligacoes as lg
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -54,24 +55,64 @@ def test_torcao_a_mao():
 
 def test_ligacao_parafusada_a_mao():
     """M = 0,2 kN·m e 0,019 de lado: em cada parafuso 200/22,625/2 + 19/190 = 4,520 kN; na lateral 4,520 · 22,625 = 102,3 kN·mm contra
-    79,19 · 6,35²/4 · 250/1,1 = 181,4; na alma 2π · 6,1²/4 · 250/1,1 = 13,28 kN; na solda 200000/(280 · 4,75) + 3 · 19000/280² = 151,1 N/mm."""
+    79,19 · 6,35²/4 · 250/1,1 = 181,4; na alma 2π · 6,1²/4 · 250/1,1 = 13,28 kN; na solda 200000/(280 · 4,75) + 3 · 19000/280² = 151,1 N/mm.
+    Com a reação de 4 kN: na solda mais 4 · 4000/280 = 57,1 em esquadro, 161,5; no parafuso 4 · (0,5 + 140/190) = 4,947 kN de corte."""
     c = _por_nome(cg.da_ligacao(CHAPA, 0.2, 0.019, A36, 6.1, 250.0))
-    assert c["Tração no parafuso"].sd == pytest.approx(4.520, rel=1e-3)
+    com = _por_nome(cg.da_ligacao(CHAPA, 0.2, 0.019, A36, 6.1, 250.0, 4.0))
+    assert com["Parafuso do degrau"].sd == pytest.approx(lg.combinados(4.520, 4.947, 12.7, lg.classe("ASTM A325")).sd, rel=2e-3)
+    assert com["Solda do degrau"].sd == pytest.approx(161.5, rel=1e-3)
     assert (c["Flexão da chapa lateral"].sd, c["Flexão da chapa lateral"].rd) == (pytest.approx(0.1023, rel=1e-3), pytest.approx(0.1814, rel=1e-3))
     assert c["Flexão da alma da longarina"].rd == pytest.approx(13.28, rel=1e-3)
     assert c["Solda do degrau"].sd == pytest.approx(151.1, rel=1e-3)
 
 
 def test_ligacao_da_grade_a_mao():
-    """Grade 25 × 5 / 30 × 100 de 280 mm: 9 portantes. Parafusada: 200000/(9 · 25²/3) = 106,7 N/mm. Soldada pelas frentes de 70 mm:
-    200000/(2 · 70²/3) = 61,2 N/mm e, na alma, 200/2/(2/3 · 70) = 2,143 kN."""
+    """Grade 25 × 5 / 30 × 100 de 280 mm: 9 portantes, e só elas chegam à lateral ou à alma. Solda: 3 · 200000/(9 · 25²) = 106,7 N/mm.
+    Na alma, o degrau soldado: 200 contra 280 · 6,1²/4 · 250/1,1 = 592 kN·mm."""
     g = replace(CHAPA, piso=25.0, frente=70.0, grade="25 × 5 / 30 × 100")
     assert _por_nome(cg.da_ligacao(g, 0.2, 0.0, A36, 6.1, 250.0))["Solda do degrau"].sd == pytest.approx(106.7, rel=1e-3)
     s = _por_nome(cg.da_ligacao(replace(g, lateral=0.0, entre=0.0, parafuso=0.0), 0.2, 0.0, A36, 6.1, 250.0))
-    assert s["Solda do degrau"].sd == pytest.approx(61.2, rel=1e-3) and s["Flexão da alma da longarina"].sd == pytest.approx(2.143, rel=1e-3)
-    # de lado: 100²/(12 · 200 · 9 · 25 · 5³/12) + 100 · 30/(12 · 200 · 9 · 6⁴/12) = 1,7778e-3 + 1,2860e-3 → 326,4 kN; · 1,0/2 = 163,2 kN·m/rad
-    # alma: D = 200 · 6,1³/10,92 = 4157; 190²/(2 · 0,01695 · 242,9²/4157) = 75 030 kN·mm; em série 51,4
-    assert cg.rigidez_de_lado(g, 242.9, 6.1) == pytest.approx(51.4, rel=2e-3)
+    assert s["Solda do degrau"].sd == pytest.approx(106.7, rel=1e-3)
+    assert (s["Flexão da alma da longarina"].sd, s["Flexão da alma da longarina"].rd) == (pytest.approx(0.2), pytest.approx(0.592, rel=1e-3))
+    # 9 · 5 · 25³/12 = 58 594 mm⁴
+    assert cg.inercia_da_grade(280.0, g.grade) == pytest.approx(5.8594e-8, rel=1e-4)
+
+
+def test_rigidez_de_lado_a_mao():
+    """Grade: 100²/(12 · 200 · 9 · 25 · 5³/12) + 100 · 30/(12 · 200 · 9 · 6⁴/12) = 1,7778e-3 + 1,2860e-3 → 326,4 kN; · 1,0/2 = 163,2 kN·m/rad.
+    Alma: D = 200 · 6,1³/10,92 = 4157; 0,01695 · 242,9²/4157 = 0,2406 mm/kN; lateral: 22,5³/(3 · 200 · 78,75 · 6,35³/12) = 0,0113;
+    190²/(2 · 0,2519) = 71 656 kN·mm; em série 49,79. Chapa: 6 · 2·10⁸ · 4,75 · 280³/12 → 10 427; o piso soma
+    22,625² · 35/(200 · 79,19 · 4,75³/12) = 0,1267 e a lateral 0,0114: 190²/(2 · 0,3787) = 47 663; em série 47,45."""
+    g = replace(CHAPA, piso=25.0, frente=70.0, grade="25 × 5 / 30 × 100")
+    assert cg.rigidez_de_lado(g, 242.9, 6.1) == pytest.approx(49.79, rel=2e-3)
+    assert cg.rigidez_de_lado(CHAPA, 242.9, 6.1) == pytest.approx(47.45, rel=2e-3)
+
+
+@pytest.mark.parametrize("vao", [1.0, 1.5, 2.0])
+def test_grade_so_com_as_portantes_fica_abaixo_da_grelha(vao):
+    """Grelha com as portantes, as duas frentes e as barras de ligação de 6 mm a cada 100 mm, à flexão: o giro contrário entra só nas pontas das
+    portantes, com as frentes soltas da ligação."""
+    n, e, div = 9, 2e8, round(vao / 0.05)
+    inercias = [4.75e-3 * 0.07 ** 3 / 12, *[5e-3 * 0.025 ** 3 / 12] * n, 4.75e-3 * 0.07 ** 3 / 12]
+    m = 2 * (div + 1)
+    K = np.zeros((m * (n + 2),) * 2)
+    for j, i in enumerate(inercias):
+        K[m * j:m * (j + 1), m * j:m * (j + 1)] += _viga(e * i, div, vao)[0]
+    ligacao = _viga(e * 0.006 ** 4 / 12, n + 1, 0.280)[0]
+    w, g = np.arange(0, 2 * n + 4, 2), np.arange(1, 2 * n + 4, 2)                    # os giros dela saem por condensação
+    so_w = ligacao[np.ix_(w, w)] - ligacao[np.ix_(w, g)] @ np.linalg.solve(ligacao[np.ix_(g, g)], ligacao[np.ix_(g, w)])
+    for no in range(1, div, 2):
+        ks = [m * j + 2 * no for j in range(n + 2)]
+        K[np.ix_(ks, ks)] += so_w
+    presos = [m * j + 2 * no for j in range(n + 2) for no in (0, div)]
+    giros = [m * j + 2 * no + 1 for j in range(1, n + 1) for no in (0, div)]
+    u = np.zeros(len(K))
+    u[giros] = [1.0, -1.0] * n
+    livres = np.setdiff1d(np.arange(len(K)), presos + giros)
+    u[livres] = np.linalg.solve(K[np.ix_(livres, livres)], -K[np.ix_(livres, giros)] @ u[giros])
+    achado = float((K @ u)[giros[::2]].sum())
+    conta = 2 * e * cg.inercia_da_grade(280.0, "25 × 5 / 30 × 100") / vao
+    assert conta <= achado * 1.0001 and achado < 4 * conta
 
 
 def test_o_par_a_mao():
@@ -176,6 +217,25 @@ def test_no_processamento(v):
     V = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
     maior = max(np.abs(V._esforcos(k)[..., 4]).max() for ch, i in c.barras.items() if ch[0] == "L" for k in V.da_peca(i))
     assert next(q.valor for q in r.passos if q.simbolo == "Msd") == pytest.approx(maior)
+
+
+def test_a_solda_na_longarina_so_pega_a_grade():
+    """A premissa da conta do degrau de grade soldado: as frentes ficam fora da solda da longarina."""
+    _p, e = _com_viga()
+    c = _escada(e, prender=cj.SOLDADO, degrau=cj.DE_GRADE)
+    chave = {i: k for k, i in c.criadas.items()}
+    solda = next(x for x in e.soldas_metalicas if x.id == c.criadas["SDE1"])
+    assert solda.secundarias and all(chave[i][:2] == "DG" and chave[i][2:].isdigit() for i in solda.secundarias)
+
+
+@pytest.mark.parametrize("prender, some", [(cj.PARAFUSADO, "DG3E"), (cj.PARAFUSADO, "DG3F"), (cj.PARAFUSADO, "PD4"), (cj.PARAFUSADO, "SDG3"), (cj.SOLDADO, "SDE1")])
+def test_peca_do_degrau_que_falta_avisa(prender, some):
+    p, e = _com_viga()
+    c = _escada(e, prender=prender)
+    for lista in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas"):
+        setattr(e, lista, [x for x in getattr(e, lista) if x.id != c.criadas[some]])
+    x, avisos = _travamento(p, e)
+    assert x is None and [a for a in avisos if "contenção lateral" in a and c.nome in a]
 
 
 def test_sem_travar_nao_ha_o_que_conferir_e_degrau_que_falta_avisa():

@@ -232,7 +232,7 @@ def aplicar(c, minhas: dict, paredes, barras, pilares, folgas=None) -> None:
         # a prévia da macro em edição não traz o lado que a gravada já tem
         gravada = next((p for p in paredes if p.id == c.id), None)
         if folgas:
-            velhas = (gravada or c).barras
+            velhas = cj._na_repeticao(c, (gravada or c).barras)  # noqa: SLF001
             por_parede = {}
             for k, i in velhas.items():
                 r = k.rpartition("|")[0]

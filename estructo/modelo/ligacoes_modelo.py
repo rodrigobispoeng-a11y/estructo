@@ -496,6 +496,7 @@ def ajustar_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
     from estructo.modelo import comandos as cm
+    dif = _sem_as_da_macro(edificio, dif)
     do_comando = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
@@ -528,6 +529,19 @@ def ajustar_ligacoes(edificio, dif):
     if not any(extra):
         return dif
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
+
+
+def _sem_as_da_macro(edificio, dif):
+    """A barra que a macro refeita não tem mais leva a ligação dela, como em `comandos.apagar`: a chapa não fica solta no ar."""
+    from estructo.modelo import comandos as cm
+    da_macro = {i for e in dif.alterados if e.tipo == "ConjuntoMetalico" for i in e.antes.barras.values()}
+    sairam = da_macro.intersection(e.id for e in dif.apagados)
+    ja = {e.id for e in dif.apagados}
+    ids = [i for i in sem_as_pecas(edificio, sairam) if i not in ja] if sairam else []
+    if not ids:
+        return dif
+    fora = cm.apagar(_depois(edificio, dif), ids)
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, fora.criados, fora.alterados, fora.apagados))
 
 
 def refazer(edificio, ids, descricao: str = "Refazer ligações"):

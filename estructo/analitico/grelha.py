@@ -155,6 +155,8 @@ JUNTO_DO_APOIO = 0.01    # m: a linha que cruza a viga dentro do pilar até aqui
 CRUZ_NO_FIM_DA_PONTA = 0.002   # m, D-2993: na OBRA-8 o .GRE do TQS guarda o nó no cruzamento a 1,00 e a 1,17 cm da face do
 #                                pilar (o fim da ponta de 1 cm) e não a 0,23, 0,73, 1,77 e 2,77 cm
 FURO_ENCOSTADO = 0.005  # m, da face da viga ao furo: até aí está encostado (D-3513, como em `portico`)
+LASCA_NA_QUINA = 0.20  # m: teto do grupo solto dentro da quina de duas vigas (D-3857; 0,074 na OBRA-6)
+CORDA_DA_QUINA = 0.25  # D-3856: a linha com até esta fração da corda da outra só raspa a quina do pilar (0,18 na OBRA-6)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 MOTIVO_MESMO_EIXO = "vigas_no_mesmo_eixo"             # D-2981: nó comum de duas vigas quase no mesmo eixo
 APOIOS_JUNTOS = 0.005    # m: apoios de duas vigas no mesmo pilar até esta distância são um nó só (D-2981)
@@ -5341,6 +5343,17 @@ class _Gerador:
                         v.mola_regra, coeficientes=tuple((g1, g2, k) for (g1, g2), k in soma.items()),
                         material_id=self.material, medidas_g11=tuple(medidas)))
                     continue
+            if len(achadas) == 2 and abs(achadas[0][0][0] * achadas[1][0][0] + achadas[0][0][1] * achadas[1][0][1]) < 1e-6:
+                # D-3856 (HIPÓTESE medida num pilar só, FOR0004M.GRE e FOR0005M.GRE do TQS V25 na OBRA-6, P7 19 × 40 girado de 27°):
+                # duas linhas perpendiculares da malha entram pelo mesmo nó, junto da quina do pilar girado. O TQS põe uma mola só, a
+                # da linha que corta o pilar (d = 0,41, k_z = E·b·d/L/4); a que só raspa a quina (0,07, `CORDA_DA_QUINA` da outra) não
+                # ganha mola. Com cordas parecidas não há medida: segue sem fórmula
+                cordas = [max((t1 for t0, t1 in _dentro(a, x[0], poli, borda=False) if abs(t0) <= NO_NA_FACE), default=0.0)
+                          for x in achadas]
+                if min(cordas) <= CORDA_DA_QUINA * max(cordas):
+                    self.aviso("K3-G11-QUINA", f"{pilar.nome}: duas linhas da malha no mesmo nó da face, uma só na quina do pilar; mola "
+                               "G11 da que corta o pilar (hipótese D-3856)", pilar.id)
+                    achadas = [achadas[cordas.index(max(cordas))]]
             if len(achadas) != 1:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
                            "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
@@ -6502,6 +6515,8 @@ class _Gerador:
                 continue
             if sum(math.dist(self.nos[x.no_i]["xyz"], self.nos[x.no_j]["xyz"]) for x in g) < LASCA_SOLTA:
                 tirar |= {x.id for x in g}
+            elif self._dentro_da_quina(g):
+                tirar |= {x.id for x in g}
             elif self._trecho_reto_entre_furos(g):
                 tirar |= {x.id for x in g}
                 isolados |= {x.id for x in g}
@@ -6518,10 +6533,32 @@ class _Gerador:
         nomes = {x.id: x.nome for x in self.pav.lajes}
         for e, n in sorted(por_laje.items()):
             self.aviso("K3-LASCA-SOLTA", f"{nomes.get(e, e)}: {n} barra(s) de lasca de laje sem "
-                       f"ligação (menos de {LASCA_SOLTA * 100:g} cm) fora da grelha (D-1425)", e)
+                       f"ligação (menos de {LASCA_SOLTA * 100:g} cm ou dentro da quina de uma viga) fora da grelha "
+                       "(D-1425, D-3857)", e)
         for e, n in sorted(por_laje_iso.items()):
             self.aviso("K3-TRECHO-ISOLADO", f"{nomes.get(e, e)}: {n} barra(s) de um trecho reto de laje preso entre "
                        f"furos, sem cruzamento nem apoio, fora da grelha (até {TRECHO_ISOLADO:g} m; D-2056)", e)
+
+    def _dentro_da_quina(self, grupo) -> bool:
+        """D-3857 (HIPÓTESE; OBRA-6, 04-ATICO, V302 com V318): na quina externa de duas vigas a cunha entre os retângulos dos trechos
+        chega a meia largura da viga, mais que `LASCA_SOLTA`. O grupo solto que cabe todo no círculo de meia largura em volta da quina
+        é concreto do encontro, não laje, e sai como a lasca da D-1425. Quina é o vértice interno do eixo de uma viga ou a ponta a que
+        outra viga também chega (a ponta livre não: fora dela não há concreto). Até `LASCA_NA_QUINA` de comprimento somado, e nunca
+        todas as barras de uma laje."""
+        if sum(math.dist(self.nos[x.no_i]["xyz"], self.nos[x.no_j]["xyz"]) for x in grupo) > LASCA_NA_QUINA:
+            return False
+        ids = {x.id for x in grupo}
+        lajes = {x.origem[0].elemento_id for x in grupo if x.origem}
+        if lajes - {b.origem[0].elemento_id for b in self.barras if b.tipo == "grelha_laje" and b.origem and b.id not in ids}:
+            return False
+        pts = [self.nos[n]["xyz"][:2] for x in grupo for n in (x.no_i, x.no_j)]
+        for v, r, eixo in self.vigas:
+            for k, q in enumerate(eixo):
+                if all(math.dist(p, q) <= r.b / 2 + pg.TOL for p in pts) and (0 < k < len(eixo) - 1 or any(
+                        pg.distancia_ponto_segmento(q, a, c) <= ro.b / 2 + pg.TOL
+                        for vo, ro, eo in self.vigas if vo.id != v.id for a, c in zip(eo, eo[1:]))):
+                    return True
+        return False
 
     def _trecho_reto_entre_furos(self, grupo) -> bool:
         """D-2056 (VI.10f5, OBRA-7 08-TIPO-03, L601 com `grelha_nervurada_celulas_tqs`): a nervura x = 39,775 passa

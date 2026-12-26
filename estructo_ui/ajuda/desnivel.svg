@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 170" width="360" height="170" font-family="Segoe UI, Arial, sans-serif" font-size="11">
+  <!-- Ilustração original do Estructo: convenção do desnível do topo (DFS), Eng. Rodrigo, 07/11/2026 -->
+  <rect x="0" y="0" width="360" height="170" fill="#FFFFFF"/>
+  <!-- nível do pavimento -->
+  <line x1="8" y1="62" x2="352" y2="62" stroke="#1E2633" stroke-width="1" stroke-dasharray="6 3"/>
+  <text x="10" y="56" fill="#1E2633">nível do pavimento</text>
+  <!-- elemento no nível (referência) -->
+  <rect x="150" y="62" width="60" height="34" fill="#D5D9DF" stroke="#1E2633"/>
+  <text x="180" y="112" fill="#4A5566" text-anchor="middle">DFS = 0</text>
+  <!-- DFS positivo: para baixo -->
+  <rect x="30" y="86" width="70" height="34" fill="#D5D9DF" stroke="#1E2633"/>
+  <line x1="112" y1="62" x2="112" y2="86" stroke="#B3261E" stroke-width="1.3"/>
+  <path d="M108 80 L112 86 L116 80" fill="none" stroke="#B3261E" stroke-width="1.3"/>
+  <line x1="104" y1="86" x2="120" y2="86" stroke="#B3261E" stroke-width="1"/>
+  <text x="65" y="138" fill="#1E2633" text-anchor="middle" font-weight="bold">DFS positivo</text>
+  <text x="65" y="152" fill="#1E2633" text-anchor="middle">topo abaixo do nível</text>
+  <text x="65" y="166" fill="#B3261E" text-anchor="middle">planta: −XX cm</text>
+  <!-- DFS negativo: para cima -->
+  <rect x="260" y="38" width="70" height="34" fill="#D5D9DF" stroke="#1E2633"/>
+  <line x1="248" y1="62" x2="248" y2="38" stroke="#1F6F8B" stroke-width="1.3"/>
+  <path d="M244 44 L248 38 L252 44" fill="none" stroke="#1F6F8B" stroke-width="1.3"/>
+  <line x1="240" y1="38" x2="256" y2="38" stroke="#1F6F8B" stroke-width="1"/>
+  <text x="295" y="138" fill="#1E2633" text-anchor="middle" font-weight="bold">DFS negativo</text>
+  <text x="295" y="152" fill="#1E2633" text-anchor="middle">topo acima do nível</text>
+  <text x="295" y="166" fill="#1F6F8B" text-anchor="middle">planta: +XX cm</text>
+</svg>

@@ -1,0 +1,466 @@
+"""O que aparece numa vista de trabalho e o que o lançamento cria nela (MET.20c). Sem Qt.
+
+A linha de cada barra é a do cálculo: eixo do pilar, topo da viga na altura do piso e eixo da barra solta. O corpo (a
+seção em verdadeira grandeza) vem dos sólidos do 3D projetados no plano.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from functools import cached_property
+
+from estructo.geometria import poligonos as pg
+from estructo.geometria.pecas_de_aco import lendo
+from estructo.modelo import barras_de_aco as ba
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
+from estructo.modelo.perfis_metalicos import linhas_do_lance
+from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
+
+Ponto2 = tuple[float, float]
+Ponto3 = tuple[float, float, float]
+PROFUNDIDADE = 0.30              # m para cada lado do plano: o que está dentro conta como sendo da vista
+TOL_NO_PLANO = 0.02              # m: a captura leva ao ponto real quando ele está a até isto do plano
+TOL_COTA = 0.02                  # m: o traço nesta distância da cota do pavimento é do pavimento
+TOL_PRUMO = 0.01                 # m
+AUTOMATICO, SO_BARRA = "Automático", "Barra"
+MODOS = (AUTOMATICO, SO_BARRA)
+CHAPA, PARAFUSOS = "Chapa", "Parafusos"                 # MET.25: peças de detalhe, sem linha de cálculo
+DETALHES = (CHAPA, PARAFUSOS)
+
+
+@dataclass(frozen=True)
+class Peca:
+    """Um trecho reto: lance de pilar, trecho de viga ou barra."""
+    id: str
+    tipo: str                    # "Pilar", "Viga", "Barra", "Chapa" ou "Parafusos"
+    nome: str
+    perfil: str
+    a: Ponto3
+    b: Ponto3
+    pavimento_id: str = ""
+
+
+@dataclass(frozen=True)
+class NaVista:
+    peca: Peca
+    situacao: str                # "no plano", "cruza" ou "fora"
+    a: Ponto2
+    b: Ponto2                    # na que cruza, igual a `a`: o ponto em que ela fura o plano
+    contorno: tuple[Ponto2, ...] = ()
+    arestas: tuple[tuple[Ponto2, Ponto2], ...] = ()
+
+
+@dataclass(frozen=True)
+class Referencia:
+    """Reta a·x + b·y = c do plano: o nível de um pavimento ou um eixo de locação."""
+    nome: str
+    tipo: str                    # "Nível" ou "Eixo"
+    a: float
+    b: float
+    c: float
+
+
+@dataclass(frozen=True)
+class Captura:
+    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Canto", "Face" ou "Sobre"
+    ponto: Ponto2
+    espaco: Ponto3
+    nome: str = ""
+
+
+@dataclass
+class Conteudo:
+    vista: VistaTrabalho
+    pecas: list[NaVista] = field(default_factory=list)
+    referencias: list[Referencia] = field(default_factory=list)
+    capturas: list[Captura] = field(default_factory=list)
+
+    @cached_property
+    def cantos(self) -> list[Captura]:
+        """MET.25: os cantos das peças no plano, para a chapa e os parafusos; só a barra não captura neles."""
+        por_ponto = {(round(q[0], 4), round(q[1], 4)): p.peca.nome for p in self.pecas if p.situacao != "fora" for a in p.arestas for q in a}
+        return [Captura("Canto", q, self.vista.no_espaco(*q), nome) for q, nome in por_ponto.items()]
+
+    @property
+    def caixa(self) -> tuple[float, float, float, float]:
+        ps = [q for p in self.pecas if p.situacao != "fora" for q in (*p.contorno, p.a, p.b)] \
+            or [q for p in self.pecas for q in (p.a, p.b)] or [(0.0, 0.0), (10.0, 6.0)]
+        xs, ys = zip(*ps)
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+# --- as peças do edifício -------------------------------------------------------------------------------------------
+def pecas(edificio) -> list[Peca]:
+    from estructo.geometria.solidos import _desnivel_auxiliar, eixo_no_centroide, solidos_do_pilar
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import pilar_inclinado as pi
+    saida = []
+    for pilar in edificio.pilares:
+        for s in solidos_do_pilar(edificio, pilar):
+            if s.z1 - s.z0 <= pg.TOL or pi.eh_inclinado(pilar):
+                continue
+            lance = pilar.lance(s.pavimento_id)
+            x, y = (round(c, 6) + 0.0 for c in pg.centroide(s.contorno))
+            saida.append(Peca(pilar.id, "Pilar", pilar.nome, lance.perfil if lance else "", (x, y, s.z0), (x, y, s.z1), s.pavimento_id))
+    for pav in edificio.pavimentos:
+        for inst in edificio.instancias_de(pav.id):
+            for viga in pav.vigas:
+                v = pt.ler(viga, pav.id, inst.indice)
+                if len(v.pontos) < 2:
+                    continue
+                nivel = inst.cota - _desnivel_auxiliar(edificio, pav.id, v)
+                pts = eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
+                total = sum(math.dist(p, q) for p, q in zip(pts, pts[1:])) or 1.0
+                fim, s, zs = v.dfs if v.dfs_fim is None else v.dfs_fim, 0.0, []
+                for k, p in enumerate(pts):
+                    s += math.dist(p, pts[k - 1]) if k else 0.0
+                    zs.append(nivel - v.dfs - (fim - v.dfs) * s / total)
+                saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id)
+                          for p, q, z, w in zip(pts, pts[1:], zs, zs[1:]) if math.dist(p, q) > pg.TOL]
+    saida += [Peca(b.id, "Barra", b.nome, b.perfil, b.inicio, b.fim) for b in edificio.barras_metalicas]
+    return saida
+
+
+def detalhes(edificio) -> list[Peca]:
+    """MET.25: as chapas e os grupos de parafusos. As pontas são as da caixa, só para saber onde a peça está."""
+    saida = []
+    for c in edificio.chapas_metalicas:
+        xs, ys = zip(*c.contorno)
+        saida.append(Peca(c.id, CHAPA, c.nome, "", c.ponto(min(xs), min(ys)), c.ponto(max(xs), max(ys))))
+    for g in edificio.parafusos_metalicos:
+        a, b = ([f(p[k] for p in g.lugares) for k in range(3)] for f in (min, max))
+        saida.append(Peca(g.id, PARAFUSOS, g.nome, "", tuple(a), tuple(b)))
+    return saida
+
+
+# --- a vista --------------------------------------------------------------------------------------------------------
+def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1) ou oculta com o conjunto dela (MET.26)."""
+    c = Conteudo(vista, referencias=referencias(edificio, vista))
+    solidos = vigas_prontas(edificio)
+    for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
+        (xa, ya, da), (xb, yb, db) = vista.no_plano(p.a), vista.no_plano(p.b)
+        if abs(da) <= profundidade and abs(db) <= profundidade:
+            situacao, a, b = "no plano", (xa, ya), (xb, yb)
+            if math.dist(a, b) <= TOL_NO_PLANO:                  # curta e perpendicular ao plano
+                situacao = "cruza"
+        elif min(da, db) <= profundidade and max(da, db) >= -profundidade and abs(da - db) > 1e-9:
+            t = min(1.0, max(0.0, da / (da - db)))
+            situacao = "cruza"
+            a = b = (xa + t * (xb - xa), ya + t * (yb - ya))
+        else:
+            situacao, a, b = "fora", (xa, ya), (xb, yb)
+        contorno, arestas = (), ()
+        reto = situacao == "cruza" and math.dist((xa, ya), (xb, yb)) <= 1e-6 * math.dist(p.a, p.b) + 1e-6
+        if situacao == "no plano" or reto:
+            contorno, arestas = _corpo(edificio, p, vista, solidos)
+        c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
+    das_chapas = [p for p in detalhes(edificio) if mostra is None or mostra(p)]
+    with lendo(edificio):
+        solidos.update((p.id, _solidos(edificio, p)) for p in das_chapas)
+    for p in das_chapas:
+        ds = [vista.no_plano(q)[2] for s in solidos[p.id] for q in s.vertices]
+        if ds and min(ds) <= profundidade and max(ds) >= -profundidade:
+            contorno, arestas = _corpo(edificio, p, vista, solidos)
+            xs, ys = zip(*contorno) if contorno else ((0.0,), (0.0,))
+            meio = (min(ys) + max(ys)) / 2
+            c.pecas.append(NaVista(p, "no plano", (min(xs), meio), (max(xs), meio), contorno, arestas))
+        else:
+            c.pecas.append(NaVista(p, "fora", vista.no_plano(p.a)[:2], vista.no_plano(p.b)[:2]))
+    c.capturas = _capturas(c, divisoes)
+    return c
+
+
+def referencias(edificio, vista: VistaTrabalho) -> list[Referencia]:
+    """Os níveis e os eixos de locação que cortam o plano."""
+    saida = []
+    for inst in edificio.instancias():
+        saida += _reta(vista, inst.nome, "Nível", (0.0, 0.0, inst.cota), (0.0, 0.0, 1.0))
+    for eixo in edificio.eixos:
+        if len(eixo.pontos) == 2 and math.dist(*eixo.pontos) > 1e-6:
+            (x0, y0), (x1, y1) = eixo.pontos
+            n = math.dist(*eixo.pontos)
+            saida += _reta(vista, eixo.nome, "Eixo", (x0, y0, 0.0), ((y0 - y1) / n, (x1 - x0) / n, 0.0))
+    return saida
+
+
+def _reta(vista, nome: str, tipo: str, ponto, normal) -> list[Referencia]:
+    a, b = escalar(normal, vista.u), escalar(normal, vista.v)
+    n = math.hypot(a, b)
+    if n < 1e-6:
+        return []                                                # paralelo à vista
+    return [Referencia(nome, tipo, a / n, b / n, escalar(normal, [p - o for p, o in zip(ponto, vista.origem)]) / n)]
+
+
+def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple[tuple, tuple]:
+    """Contorno e arestas dos sólidos da peça, projetados. Do pilar entra só o lance; da viga, o trecho mais próximo."""
+    from shapely.geometry import MultiPoint
+    pontos, arestas = [], []
+    for s in solidos_da_peca(edificio, peca, guardados):
+        if getattr(s, "vertices", ()):
+            vs = [vista.no_plano(p)[:2] for p in s.vertices]
+            pares = s.arestas
+        else:
+            n = len(s.contorno)
+            vs = [vista.no_plano((x, y, z))[:2] for z in (s.z0, s.z1) for x, y in s.contorno]
+            pares = [(i, (i + 1) % n) for i in range(n)] + [(i + n, (i + 1) % n + n) for i in range(n)] \
+                + [(i, i + n) for i in linhas_do_lance(getattr(s, "perfil", ""), n)]
+        pontos += vs
+        arestas += [(vs[i], vs[j]) for i, j in pares if math.dist(vs[i], vs[j]) > 1e-6]
+    if len(pontos) < 3:
+        return (), ()
+    casco = MultiPoint(pontos).convex_hull
+    unicas = {tuple(sorted(((round(a[0], 5), round(a[1], 5)), (round(b[0], 5), round(b[1], 5))))) for a, b in arestas}
+    return (tuple(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else ()), tuple(sorted(unicas))
+
+
+def solidos_da_peca(edificio, peca: Peca, guardados: dict) -> list:
+    """Do pilar, só os do lance; da viga, os do trecho. `guardados` evita refazer os do mesmo elemento."""
+    if peca.id not in guardados:
+        guardados[peca.id] = _solidos(edificio, peca)
+    meio, saida = [(a + b) / 2 for a, b in zip(peca.a, peca.b)], []
+    for s in guardados[peca.id]:
+        x0, y0, z0, x1, y1, z1 = s.caixa
+        if peca.tipo == "Pilar" and not z0 - 1e-6 <= meio[2] <= z1 + 1e-6:
+            continue
+        if peca.tipo == "Viga" and not (min(peca.a[2], peca.b[2]) - 2.0 <= z1 <= max(peca.a[2], peca.b[2]) + 0.5
+                                        and _perto_do_trecho(((x0 + x1) / 2, (y0 + y1) / 2), peca)):
+            continue
+        saida.append(s)
+    return saida
+
+
+def vigas_prontas(edificio) -> dict[str, list]:
+    """Os sólidos de todas as vigas de aço numa leitura só, para começar o `guardados` de `solidos_da_peca`."""
+    from estructo.geometria.solidos_metalicos import das_vigas
+    return {i: s for i, s in das_vigas(edificio).items() if s}
+
+
+def _solidos(edificio, peca: Peca) -> list:
+    from estructo.geometria.solidos import solidos_do_elemento
+    if peca.tipo == "Viga" and peca.perfil:
+        from estructo.geometria.solidos_metalicos import das_vigas
+        prontos = das_vigas(edificio, {peca.id}).get(peca.id)
+        if prontos:
+            return prontos
+    return solidos_do_elemento(edificio, peca.id)
+
+
+def _perto_do_trecho(ponto, peca: Peca) -> bool:
+    return _distancia_ao_segmento(ponto, peca.a[:2], peca.b[:2])[0] < 1.0
+
+
+def _distancia_ao_segmento(p, a, b) -> tuple[float, float]:
+    """(distância, fração do segmento) do ponto mais próximo."""
+    d2 = sum((y - x) ** 2 for x, y in zip(a, b))
+    t = 0.0 if d2 <= 0 else min(1.0, max(0.0, sum((q - x) * (y - x) for q, x, y in zip(p, a, b)) / d2))
+    return math.dist(p, [x + t * (y - x) for x, y in zip(a, b)]), t
+
+
+# --- capturas -------------------------------------------------------------------------------------------------------
+def _capturas(c: Conteudo, divisoes: int) -> list[Captura]:
+    saida, vistos = [], set()
+
+    def por(tipo: str, ponto, espaco=None, nome: str = "") -> None:
+        chave = (round(ponto[0], 3), round(ponto[1], 3))
+        if chave in vistos:
+            return
+        vistos.add(chave)
+        real = espaco is not None and abs(c.vista.no_plano(espaco)[2]) <= TOL_NO_PLANO
+        saida.append(Captura(tipo, tuple(ponto), tuple(espaco) if real else c.vista.no_espaco(*ponto), nome))
+    no_plano = [p for p in c.pecas if p.situacao == "no plano" and p.peca.tipo not in DETALHES]
+    for p in no_plano:
+        por("Extremo", p.a, p.peca.a, p.peca.nome)
+        por("Extremo", p.b, p.peca.b, p.peca.nome)
+    for p in c.pecas:
+        if p.situacao == "cruza":
+            por("Fura o plano", p.a, None, p.peca.nome)
+    retas = c.referencias
+    for i, r in enumerate(retas):
+        for s in retas[i + 1:]:
+            det = r.a * s.b - s.a * r.b
+            if abs(det) > 1e-6:
+                por("Cruzamento", ((r.c * s.b - s.c * r.b) / det, (r.a * s.c - s.a * r.c) / det), None, f"{r.nome} × {s.nome}")
+    for i, p in enumerate(no_plano):
+        for q in no_plano[i + 1:]:
+            if (x := _cruzam(p.a, p.b, q.a, q.b)) is not None:
+                por("Interseção", x, None, f"{p.peca.nome} × {q.peca.nome}")
+        for r in retas:
+            fa, fb = (r.a * x + r.b * y - r.c for x, y in (p.a, p.b))
+            if fa * fb < 0.0:
+                t = fa / (fa - fb)
+                por("Interseção", _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), f"{p.peca.nome} × {r.nome}")
+    for p in no_plano:
+        for k in range(1, max(1, divisoes)):
+            t = k / divisoes
+            por("Meio" if 2 * k == divisoes else "Divisão", _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), p.peca.nome)
+    return saida
+
+
+def _entre(a, b, t: float) -> tuple:
+    return tuple(x + t * (y - x) for x, y in zip(a, b))
+
+
+def _cruzam(a, b, c, d):
+    ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    det = ux * vy - uy * vx
+    if abs(det) <= 1e-9 * (math.hypot(ux, uy) * math.hypot(vx, vy) + 1e-12):
+        return None
+    t = ((c[0] - a[0]) * vy - (c[1] - a[1]) * vx) / det
+    s = ((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) / det
+    return _entre(a, b, t) if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= s <= 1 + 1e-9 else None
+
+
+def capturar(c: Conteudo, ponto: Ponto2, raio: float, no_corpo: bool = False) -> Captura | None:
+    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `no_corpo` (chapa e parafusos):
+    também os cantos e as faces das peças."""
+    perto = min((*c.capturas, *c.cantos) if no_corpo else c.capturas, key=lambda k: math.dist(k.ponto, ponto), default=None)
+    if perto is not None and math.dist(perto.ponto, ponto) <= raio:
+        return perto
+    if no_corpo:
+        faces = [(_distancia_ao_segmento(ponto, a, b), a, b, p.peca.nome) for p in c.pecas if p.situacao != "fora" for a, b in p.arestas]
+        if faces and (melhor := min(faces, key=lambda f: f[0][0]))[0][0] <= raio * 0.6:
+            q = _entre(*melhor[1:3], melhor[0][1])
+            return Captura("Face", q, c.vista.no_espaco(*q), melhor[3])
+    melhor = None
+    for p in c.pecas:
+        if p.situacao == "no plano" and p.peca.tipo not in DETALHES:
+            d, t = _distancia_ao_segmento(ponto, p.a, p.b)
+            if d <= raio * 0.6 and (melhor is None or d < melhor[0]):
+                melhor = (d, _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), p.peca.nome)
+    for r in c.referencias if melhor is None else ():
+        d = r.a * ponto[0] + r.b * ponto[1] - r.c
+        if abs(d) <= raio * 0.6 and (melhor is None or abs(d) < melhor[0]):
+            melhor = (abs(d), (ponto[0] - d * r.a, ponto[1] - d * r.b), None, r.nome)
+    if melhor is None:
+        return None
+    _d, q, espaco, nome = melhor
+    if espaco is None or abs(c.vista.no_plano(espaco)[2]) > TOL_NO_PLANO:
+        espaco = c.vista.no_espaco(*q)
+    return Captura("Sobre", tuple(q), tuple(espaco), nome)
+
+
+def peca_no_ponto(c: Conteudo, ponto: Ponto2, raio: float) -> Peca | None:
+    # a chapa e o parafuso ficam por cima do perfil: ganham dele no clique
+    dentro = [(0.0 if p.contorno and pg.ponto_no_poligono(ponto, p.contorno) != pg.FORA
+               else _distancia_ao_segmento(ponto, p.a, p.b)[0], -DETALHES.index(p.peca.tipo) - 1.0 if p.peca.tipo in DETALHES
+               else _distancia_ao_segmento(ponto, p.a, p.b)[0], k)
+              for k, p in enumerate(c.pecas) if p.situacao != "fora"]
+    melhor = min(dentro, default=None)
+    return c.pecas[melhor[2]].peca if melhor is not None and melhor[0] <= raio else None
+
+
+# --- coordenada digitada --------------------------------------------------------------------------------------------
+def ponto_digitado(texto: str, vista: VistaTrabalho, anterior: Ponto2 | None = None, cursor: Ponto2 | None = None) -> Ponto2:
+    """O ponto da vista escrito pelo usuário, em metros: «x;y» na vista, «x;y;z» do edifício, «@dx;dy» a partir do último
+    ponto, «L<ângulo» em graus a partir do último ponto e «L» na direção do cursor. ValueError com o motivo."""
+    t = texto.strip().replace(" ", "")
+    relativo = t.startswith("@")
+    t = t.lstrip("@")
+    if not t:
+        raise ValueError("digite a coordenada")
+    if (relativo or "<" in t or ";" not in t) and anterior is None:
+        raise ValueError("a medida relativa precisa do primeiro ponto")
+    if "<" in t:
+        comprimento, graus = (_numero(x) for x in t.split("<", 1))
+        ang = math.radians(graus)
+        return anterior[0] + comprimento * math.cos(ang), anterior[1] + comprimento * math.sin(ang)
+    valores = [_numero(x) for x in t.split(";")]
+    if len(valores) == 1:
+        if cursor is None or math.dist(cursor, anterior) < 1e-9:
+            raise ValueError("aponte a direção com o cursor")
+        k = valores[0] / math.dist(cursor, anterior)
+        return anterior[0] + k * (cursor[0] - anterior[0]), anterior[1] + k * (cursor[1] - anterior[1])
+    if len(valores) == 2:
+        return (anterior[0] + valores[0], anterior[1] + valores[1]) if relativo else (valores[0], valores[1])
+    if len(valores) == 3 and not relativo:
+        x, y, d = vista.no_plano(valores)
+        if abs(d) > TOL_NO_PLANO:
+            raise ValueError(f"o ponto está a {abs(d):.2f} m do plano da vista".replace(".", ","))
+        return x, y
+    raise ValueError("coordenada inválida")
+
+
+def _numero(t: str) -> float:
+    try:
+        v = float(t.replace(",", "."))
+    except ValueError:
+        raise ValueError(f"número inválido: {t or 'vazio'}") from None
+    if not math.isfinite(v):
+        raise ValueError(f"número inválido: {t}")
+    return v
+
+
+# --- lançamento -----------------------------------------------------------------------------------------------------
+def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO, perfil: str = "") -> str:
+    """O que o traço de `a` a `b` cria: "Pilar" quando é de prumo entre dois pavimentos, "Viga" quando corre na cota de um
+    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira)."""
+    if modo != AUTOMATICO or ba.familia_de(perfil) in ba.SO_DE_BARRA:
+        return "Barra"
+    if math.dist(a[:2], b[:2]) <= TOL_PRUMO:
+        plantas = _pavimentos_do_pilar(edificio, a[2], b[2])
+        return "Pilar" if plantas is not None else "Barra"
+    if abs(a[2] - b[2]) <= TOL_PRUMO and _na_cota(edificio, a[2]) is not None:
+        return "Viga"
+    return "Barra"
+
+
+def _na_cota(edificio, z: float):
+    return next((i for i in edificio.instancias() if abs(i.cota - z) <= TOL_COTA), None)
+
+
+def _pavimentos_do_pilar(edificio, z0: float, z1: float) -> tuple[str, str] | None:
+    """(nasce, morre). O pilar passa em todas as repetições de um pavimento: só vale o trecho que começa na primeira e
+    termina na última."""
+    baixo, alto = _na_cota(edificio, min(z0, z1)), _na_cota(edificio, max(z0, z1))
+    if baixo is None or alto is None or baixo.cota >= alto.cota:
+        return None
+    ultima = max(i.indice for i in edificio.instancias_de(alto.pavimento_id))
+    primeira_de_cima = max(i.indice for i in edificio.instancias_de(baixo.pavimento_id))
+    if alto.indice != ultima or baixo.pavimento_id != alto.pavimento_id and baixo.indice != primeira_de_cima:
+        return None
+    return (baixo.pavimento_id, alto.pavimento_id) if baixo.pavimento_id != alto.pavimento_id else None
+
+
+def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str = bm.FUNCOES[0], angulo: float = 0.0,
+           articulada: bool = False, so_tracao: bool = False, padroes=()) -> cm.Diferenca:
+    """A diferença que lança o perfil de `a` a `b` (x, y e cota). `angulo` em rad."""
+    from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+    a, b = (tuple(round(float(c), 6) for c in p) for p in (a, b))
+    if math.dist(a, b) < bm.COMPRIMENTO_MINIMO:
+        raise cm.ComandoRecusado("os dois pontos são quase o mesmo")
+    tipo = tipo_do_traco(edificio, a, b, modo, perfil)
+    padroes = list(padroes)
+    if tipo == "Pilar":
+        nasce, morre = _pavimentos_do_pilar(edificio, a[2], b[2])
+        ja = _pilar_ali(edificio, a, b)
+        if ja is not None:
+            raise cm.ComandoRecusado(f"o pilar {ja.nome} já está nesse trecho")
+        pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes, "Pilar"), [p.nome for p in edificio.pilares]), x=a[0], y=a[1],
+                         angulo=angulo, nasce_pavimento_id=nasce, morre_pavimento_id=morre, lances=[el.LancePilar("", perfil=perfil)])
+        el.sincronizar_perfil(pilar.lances[0])
+        return cm.criar(edificio, pilar)
+    if tipo == "Viga":
+        inst = _na_cota(edificio, a[2])
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        viga = el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes, "Viga"), [v.nome for v in pav.vigas]), pontos=[a[:2], b[:2]],
+                       perfil=perfil)
+        el.sincronizar_perfil(viga)
+        return cm.criar(edificio, viga, pav.id)
+    for x in edificio.barras_metalicas:
+        if min(math.dist(a, x.inicio) + math.dist(b, x.fim), math.dist(a, x.fim) + math.dist(b, x.inicio)) < 0.01:
+            raise cm.ComandoRecusado(f"a barra {x.nome} já está nesse lugar")
+    return cm.criar(edificio, bm.BarraMetalica(bm.proximo_nome(edificio), inicio=a, fim=b, perfil=perfil, funcao=funcao,
+                                               angulo=angulo, articulada_inicio=articulada, articulada_fim=articulada, so_tracao=so_tracao))
+
+
+def _pilar_ali(edificio, a, b):
+    z0, z1 = sorted((a[2], b[2]))
+    return next((p for p in edificio.pilares for q in pecas_do_pilar(edificio, p)
+                 if math.dist(q.a[:2], a[:2]) < 0.05 and min(q.b[2], z1) - max(q.a[2], z0) > 0.05), None)
+
+
+def pecas_do_pilar(edificio, pilar) -> list[Peca]:
+    return [p for p in pecas(edificio) if p.id == pilar.id]

@@ -1,0 +1,36 @@
+# Licenças registradas em docs/inventario/LICENCAS.md (item A.3)
+PySide6-Essentials==6.12.0
+# Renderer 3D (ADR-0005, aprovado em 09/11/2026)
+numpy==2.5.3
+vtk==9.5.2
+# Recorte dos encontros na vista 3D (J.1n, VIS-09); MIT, Clipper sob Boost Software License
+pyclipper==1.3.0.post6
+# União, diferença e interseção dos sólidos de volumetria (N.5, ADR-0020); Apache-2.0, só depende do numpy
+manifold3d==4.0.0
+# QR code do modelo 3D na folha das perspectivas (G.10b4); BSD-3, puro Python
+segno==1.6.6
+# Detalhes típicos importados de DXF (J.20b); MIT
+ezdxf==1.4.5
+# Solver linear de barras espaciais (ADR-0009, aprovado em 12/11/2026); BSD-3
+scipy==1.18.1
+# Curvas 2D de interação do pilar (U.12a, D-233); MIT
+pyqtgraph==0.13.7
+# Servidor MCP para controle por IA (ADR-0008, aceito em 12/11/2026); MIT, dependências permissivas (LICENCAS.md)
+mcp==2.3.0
+# PDF vetorial da folha (P.7f, 14/11/2026); BSD, dependências pillow (MIT-CMU/HPND) e charset-normalizer (MIT)
+reportlab==5.0.1
+# Acelerador em C do reportlab (EM.13, Eng. Rodrigo 13/12/2026 «Pode seguir com o acelerador»); BSD (ReportLab Inc.),
+# wheel abi3 para win_amd64, sem dependências; o reportlab o usa sozinho quando instalado (PDF igual, mais rápido)
+rl_accel==0.9.0
+# Marcadores (sumário lateral) no PDF do relatório completo (R.7b, 05/12/2026); BSD-3-Clause, puro Python, sem dependências
+pypdf==6.17.0
+# IFC das outras disciplinas na vista 3D da compatibilização (ADR-0014, Eng. Rodrigo 28/11/2026): LGPL-3.0 por import
+# dinâmico; traz shapely 2.2.0 (BSD-3, GEOS LGPL-2.1 dinâmica), lark 1.3.1 (MIT), isodate 0.7.2 (BSD-3). LICENCAS.md
+ifcopenshell==0.9.0.post1
+shapely==2.2.0
+lark==1.3.1
+isodate==0.7.2
+# Ray tracing das vistas 3D (Eng. Rodrigo 30/11/2026, cartão «Só o ray tracing»); BSD-3, traz drjit 1.5.0 (BSD-3).
+# A variante LLVM usa a biblioteca do LLVM da máquina se houver (Apache-2.0 com exceção LLVM); sem ela, a escalar
+mitsuba==3.9.1
+drjit==1.5.0

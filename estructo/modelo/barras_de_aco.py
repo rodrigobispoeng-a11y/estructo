@@ -1,0 +1,136 @@
+"""Vigas e pilares em perfil de aço (MET.20b): a escolha do perfil e os avisos do edifício. Sem Qt.
+
+O modelo guarda só o nome do perfil (`Viga.perfil`, `LancePilar.perfil`); as medidas vêm de `modelo.perfis_metalicos` e as
+propriedades, de `estructo.aco.secoes`.
+"""
+from __future__ import annotations
+
+from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.elementos import sincronizar_perfil
+
+CONCRETO = ""                          # no lugar da família: a barra sem perfil
+# as mais usadas em viga e pilar primeiro
+FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
+DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
+PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
+VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
+LISTA_MAXIMA = 12                      # nomes por aviso
+
+
+def familias(*atuais: str, de_barra: bool = False) -> tuple[str, ...]:
+    """As séries que as listas mostram: as de viga e pilar ou, `de_barra`, todas. `atuais`: as das peças."""
+    return pf.com_perfis(FAMILIAS if de_barra else DE_VIGA_E_PILAR, *atuais)
+
+
+def da_familia(familia: str, *atuais: str) -> tuple[str, ...]:
+    """Os que as listas mostram. `atuais`: os perfis das peças, que aparecem mesmo fora de uso (BP.1)."""
+    return tuple(p.nome for p in pf.oferecidos((familia,), *atuais))
+
+
+def familia_de(nome: str) -> str:
+    p = pf.catalogo().get(nome)
+    return p.familia if p is not None else CONCRETO
+
+
+def parecido(nome: str, familia: str) -> str:
+    """O perfil da família com a altura e a massa mais próximas das do perfil dado; sem ele, o primeiro dela."""
+    if familia == CONCRETO:
+        return ""
+    atual = pf.catalogo().get(nome)
+    if familia == pf.VARIAVEL:
+        return nome if atual is not None and atual.alturas else VARIAVEL_PADRAO
+    if atual is None:
+        return PADRAO["modelagem.viga"] if familia == pf.W_HP else next(iter(da_familia(familia)), "")
+    if atual.familia == familia:
+        return nome
+    perto = min(pf.oferecidos((familia,)), key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa)), default=None)
+    return perto.nome if perto is not None else ""
+
+
+def opcoes_da_familia(familia: str, perfil: str) -> list[str]:
+    """Os nomes para a lista da tela: na série sem tabela, só o perfil atual, que se muda pelas medidas (AS.4b)."""
+    return [perfil] if familia in COM_MEDIDAS else da_familia(familia)
+
+
+def so_de_barra(nome: str) -> str:
+    """Por que o perfil não vai em viga nem em pilar do pavimento; vazio nos que vão."""
+    familia = familia_de(nome)
+    return "" if familia not in SO_DE_BARRA else \
+        f"{'o perfil de altura variável' if familia == pf.VARIAVEL else 'a dupla cantoneira'} só se lança como barra, não como viga nem pilar"
+
+
+def de_aco(elemento) -> bool:
+    """A viga com perfil ou o pilar com perfil em algum lance."""
+    return bool(getattr(elemento, "perfil", "")) or any(lc.perfil for lc in getattr(elemento, "lances", ()))
+
+
+def _vigas(edificio):
+    return [v for pav in edificio.pavimentos for v in pav.vigas]
+
+
+def barras_do_edificio(edificio) -> list:
+    """Pilares, vigas e barras em perfil de aço."""
+    return [x for x in (*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas) if de_aco(x)]
+
+
+def trocar_perfis(edificio, trocas):
+    """MET.21b: a diferença que troca o perfil de várias peças de uma vez (um Ctrl+Z). `trocas`: {"id", "perfil", "pavimentos"}; os
+    pavimentos são os dos lances do pilar que mudam (sem eles, todos os de aço)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    novos: dict[str, dict] = {}
+    for t in trocas:
+        perfil = t["perfil"]
+        if perfil not in pf.catalogo():
+            raise cm.ComandoRecusado(f"perfil fora do catálogo: {perfil or 'vazio'}")
+        tipo, _pav, _k, obj = cm.localizar(edificio, t["id"])
+        if tipo not in ("Pilar", "Viga", "BarraMetalica") or not de_aco(obj):
+            raise cm.ComandoRecusado(f"{obj.nome} não é de perfil de aço")
+        if tipo != "BarraMetalica" and familia_de(perfil) in SO_DE_BARRA:
+            raise cm.ComandoRecusado(f"{obj.nome}: {so_de_barra(perfil)}")
+        if tipo != "Pilar":
+            novos[obj.id] = {"perfil": perfil}
+            continue
+        lances = novos.setdefault(obj.id, {"lances": copy.deepcopy(obj.lances)})["lances"]
+        for lance in lances:
+            if lance.perfil and (not t.get("pavimentos") or lance.pavimento_id in t["pavimentos"]):
+                lance.perfil = perfil
+                sincronizar_perfil(lance)
+    difs = [d for i, campos in novos.items() if not (d := cm.alterar(edificio, i, **campos)).sem_mudanca]
+    if not difs:
+        raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")
+    return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
+
+
+def trocas_de(edificio, antigo: str, novo: str) -> list[dict]:
+    """O argumento de `trocar_perfis` que põe `novo` onde está `antigo`."""
+    saida = []
+    for x in barras_do_edificio(edificio):
+        if not hasattr(x, "lances"):
+            if x.perfil == antigo:
+                saida.append({"id": x.id, "perfil": novo})
+        elif pavimentos := [lc.pavimento_id for lc in x.lances if lc.perfil == antigo]:
+            saida.append({"id": x.id, "perfil": novo, "pavimentos": pavimentos})
+    return saida
+
+
+def _nomes(elementos) -> str:
+    nomes = list(dict.fromkeys(x.nome for x in elementos))
+    resto = len(nomes) - LISTA_MAXIMA
+    return ", ".join(nomes[:LISTA_MAXIMA]) + (f" e mais {resto}" if resto > 0 else "")
+
+
+def avisos_da_central(projeto, edificio) -> list:
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    from estructo.modelo.pre_moldado import e_metalico
+    barras = [*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas]
+    aco = barras_do_edificio(edificio)
+    saida = []
+    if aco and not e_metalico(edificio):
+        saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
+    if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):
+        saida.append(("ACO-03", AVISO, "sem perfil de aço, tratados como concreto armado: " + _nomes(sem) + "."))
+    return [Aviso(c, g, m, None, ESTRUTURA_METALICA) for c, g, m in saida]

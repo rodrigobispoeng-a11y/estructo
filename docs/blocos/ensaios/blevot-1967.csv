@@ -1,0 +1,25 @@
+# Blévot e Frémy (1967), relatório final com anexos (CEBTP), anexo 4, colunas 1 a 18, blocos de 4 estacas em escala
+# real (série 4N, 8 blocos); geometria no texto do artigo (Annales ITBTP, 1967, p. 16-17): pilar 50 × 50, quatro
+# estacas quadradas 35 × 35 a 1,20 m entre eixos, h = 75 (bielas a ~45°) e 100 cm (~55°), apoios em Neoprene.
+# Unidades convertidas aqui (1 t = 9,80665 kN; 1 kg/cm² = 0,0980665 MPa; 1 kg/mm² = 9,80665 MPa):
+# - As_cm2 = 2·A' (A' = armadura de CADA lado, coluna 4; o modelo põe As/2 em cada fila); phi_mm do lado
+#   (4N3 e 4N3bis, barras mistas 2φ32+2φ25 e 2φ25+2φ20: bitola de mesma área por barra);
+# - segunda camada: malha («quadrillage», malha_cm2 e n_malha por direção) ou diagonais (diag_cm2 por diagonal);
+# - fc = resistência do cilindro (coluna 5-2); fct = 0,7 × tração na flexão do prisma (coluna 5-3; NBR 6118:2023,
+#   8.2.5);
+#   Ec não medido (Ecs da NBR com fc);
+# - fy, fu: o MENOR escoamento dos grupos de barras do bloco e a resistência do mesmo grupo (o modelo tem um aço só,
+#   D-714; colunas 6-2 e 6-4); d' = H − d estimado da coluna 7 (d do lado e d2 da segunda camada);
+# - Pu = carga de ruptura observada Qu (anexo 4, coluna 10); ruptura: o relatório diz que todos romperam por excesso
+#   de esforço na armadura inferior (texto da série 4N);
+# - L = B = 175 cm: HIPÓTESE D-714 (o relatório não dá a planta; 10 cm além da face das estacas, volume médio
+#   2,7 m³ contra «da ordem de 2,6 m³» do texto); estaca quadrada (D = lado).
+id;fonte;n_estacas;L_cm;B_cm;H_cm;e_cm;D_cm;ax_cm;ay_cm;As_cm2;d_linha_cm;phi_mm;fc_MPa;fy_MPa;fu_MPa;fct_MPa;Ec_GPa;Pu_kN;estaca_quadrada;ruptura;borda_cm;malha_cm2;n_malha;diag_cm2;phi2_mm;d_linha2_cm
+4N1;Blévot e Frémy 1967, anexo 4;4;175;175;75;120;35;50;50;64.34;7;32;36.5;271;394;2.25;;6865;1;tirante (barra lisa);;14.07;7;;16;10
+4N1bis;Blévot e Frémy 1967, anexo 4;4;175;175;75;120;35;50;50;40.00;6.5;25;40.0;434;749;2.71;;6570;1;tirante (barra nervurada);;8.24;7;;12;8.5
+4N2;Blévot e Frémy 1967, anexo 4;4;175;175;75;120;35;50;50;48.26;7;32;36.4;273;400;1.89;;5472;1;tirante (barra lisa);;;;19.63;25;12.5
+4N2bis;Blévot e Frémy 1967, anexo 4;4;175;175;75;120;35;50;50;30.00;6.5;25;33.5;465;761;2.57;;7247;1;tirante (barra nervurada);;;;12.84;20;10.5
+4N3;Blévot e Frémy 1967, anexo 4;4;175;175;100;120;35;50;50;51.80;7;28.7;33.5;246;364;2.05;;6374;1;tirante (barra lisa);;9.05;8;;12;10
+4N3bis;Blévot e Frémy 1967, anexo 4;4;175;175;100;120;35;50;50;32.84;6.5;22.9;48.3;421;670;2.33;;8826;1;tirante (barra nervurada);;6.57;8;;10;9
+4N4;Blévot e Frémy 1967, anexo 4;4;175;175;100;120;35;50;50;39.06;6;25;34.7;286;405;1.54;;7384;1;tirante (barra lisa);;;;19.63;25;11
+4N4bis;Blévot e Frémy 1967, anexo 4;4;175;175;100;120;35;50;50;25.68;6;20;41.5;477;796;2.43;;8581;1;tirante (barra nervurada);;;;12.84;20;9.5

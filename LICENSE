@@ -1,0 +1,12 @@
+Estructo
+Copyright (c) 2026 Rodrigo de Almeida Bispo. Todos os direitos reservados.
+
+Este software é proprietário e de uso comercial. Nenhuma parte dele pode ser copiada,
+modificada, distribuída, sublicenciada ou usada sem autorização prévia e por escrito do
+titular dos direitos.
+
+As bibliotecas de terceiros usadas pelo Estructo mantêm as próprias licenças, listadas em
+docs/inventario/LICENCAS.md (por exemplo, PySide6 sob LGPL-3.0).
+
+Decisão do Eng. Rodrigo de Almeida Bispo em 07/11/2026, que substitui a licença GPL-3.0
+adotada em 05/11/2026.

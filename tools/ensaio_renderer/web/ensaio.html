@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Ensaio three.js</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}canvas{display:block}</style>
+<script src="qwebchannel.js"></script>
+</head>
+<body>
+<script type="module">
+// Candidato 2 do ensaio (I.2, ADR-0005): three.js r170 (MIT) dentro do QWebEngine.
+import * as THREE from './three.module.min.js';
+THREE.ColorManagement.enabled = false;
+
+const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'high-performance'});
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0xffffff);
+document.body.appendChild(renderer.domElement);
+const gl = renderer.getContext();
+const cena = new THREE.Scene();
+const cenaIds = new THREE.Scene();
+cena.add(new THREE.AmbientLight(0xffffff, 0.6));
+const sol = new THREE.DirectionalLight(0xffffff, 0.8);
+sol.position.set(1, -2, 3);
+cena.add(sol);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 20000);
+camera.up.set(0, 0, 1);
+const alvoId = new THREE.WebGLRenderTarget(1, 1);
+let malha = null, malhaIds = null, posicoes = null;
+let ponte = null;
+
+// gl.finish() não espera a GPU no Chromium (processo de GPU separado); ler 1 pixel força o término do quadro
+const _px = new Uint8Array(4);
+function terminar() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _px); }
+function enviar(obj) { ponte.resultado(JSON.stringify(obj)); }
+function pos(cam) {
+  camera.position.set(...cam.olho); camera.lookAt(new THREE.Vector3(...cam.alvo));
+  camera.near = cam.perto; camera.far = cam.longe; camera.updateProjectionMatrix();
+}
+async function binario(url) { const r = await fetch(url); return await r.arrayBuffer(); }
+
+window.carregar = async (prefixo, cam) => {
+  const t0 = performance.now();
+  const [p, t, c] = await Promise.all([binario(prefixo + 'pos.bin'), binario(prefixo + 'tri.bin'), binario(prefixo + 'idcor.bin')]);
+  const geo = new THREE.BufferGeometry();
+  posicoes = new THREE.BufferAttribute(new Float32Array(p), 3);
+  posicoes.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posicoes);
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(t), 1));
+  malha = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: 0x9ea8b3, flatShading: true}));
+  malha.frustumCulled = false;
+  cena.add(malha);
+  const geoIds = new THREE.BufferGeometry();
+  geoIds.setAttribute('position', posicoes);
+  geoIds.setIndex(geo.index);
+  geoIds.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(c), 3, true));
+  malhaIds = new THREE.Mesh(geoIds, new THREE.MeshBasicMaterial({vertexColors: true}));
+  malhaIds.frustumCulled = false;
+  cenaIds.add(malhaIds);
+  pos(cam);
+  renderer.render(cena, camera); terminar();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  enviar({js_ms: performance.now() - t0, opengl: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+          webgl2: renderer.capabilities.isWebGL2, framebuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight]});
+};
+
+window.orbita = (cams) => {
+  const tempos = [];
+  for (const cam of cams) {
+    pos(cam);
+    const t = performance.now();
+    renderer.render(cena, camera); terminar();
+    tempos.push(performance.now() - t);
+  }
+  enviar({tempos});
+};
+
+window.editar = (inicioVertice, b64) => {
+  const t = performance.now();
+  const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+  const dados = new Float32Array(bytes.buffer);
+  posicoes.array.set(dados, inicioVertice * 3);
+  posicoes.clearUpdateRanges();
+  posicoes.addUpdateRange(inicioVertice * 3, dados.length);
+  posicoes.needsUpdate = true;
+  renderer.render(cena, camera); terminar();
+  enviar({js_ms: performance.now() - t});
+};
+
+let pixelAlvo = [0, 0];
+window.posicionar = (cam) => { pos(cam); renderer.render(cena, camera); terminar(); enviar({}); };
+
+window.prepararSelecao = (cam, alvo) => {
+  pos(cam);
+  renderer.render(cena, camera); terminar();
+  const v = new THREE.Vector3(...alvo).project(camera);
+  pixelAlvo = [Math.floor((v.x + 1) / 2 * innerWidth), Math.floor((1 - v.y) / 2 * innerHeight)];
+  enviar({pixel: pixelAlvo});
+};
+
+// Buffer de IDs: desenha só o pixel pedido (visão deslocada de 1 × 1) com a cor = índice do elemento + 1
+const _id = new Uint8Array(4);
+window.selecionarUm = () => {
+  const t = performance.now();
+  camera.setViewOffset(innerWidth, innerHeight, pixelAlvo[0], pixelAlvo[1], 1, 1);
+  renderer.setRenderTarget(alvoId);
+  renderer.setClearColor(0x000000);
+  renderer.clear();
+  renderer.render(cenaIds, camera);
+  renderer.readRenderTargetPixels(alvoId, 0, 0, 1, 1, _id);
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(0xffffff);
+  camera.clearViewOffset();
+  enviar({id: (_id[0] << 16 | _id[1] << 8 | _id[2]) - 1, js_ms: performance.now() - t});
+};
+
+window.cortar = (origem, normal) => {
+  const t = performance.now();
+  const n = new THREE.Vector3(...normal).normalize();
+  renderer.clippingPlanes = [new THREE.Plane(n, -n.dot(new THREE.Vector3(...origem)))];
+  renderer.render(cena, camera); terminar();
+  enviar({js_ms: performance.now() - t});
+};
+
+window.descarregar = () => {
+  cena.remove(malha); cenaIds.remove(malhaIds);
+  malha.geometry.dispose(); malhaIds.geometry.dispose(); malha.material.dispose(); malhaIds.material.dispose();
+  malha = malhaIds = posicoes = null;
+  renderer.render(cena, camera); terminar();
+  enviar({});
+};
+
+new QWebChannel(qt.webChannelTransport, canal => { ponte = canal.objects.ponte; ponte.pronto(); });
+</script>
+</body>
+</html>

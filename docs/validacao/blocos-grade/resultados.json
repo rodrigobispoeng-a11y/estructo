@@ -1,0 +1,3017 @@
+[
+ {
+  "id": "VG-01",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     -0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     -0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     0.75,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -1153.33,
+    "comprimento_m": 2.089
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.294
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E4",
+    "forca_kN": -274.23,
+    "comprimento_m": 2.194
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -587.72,
+    "comprimento_m": 1.736
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.39
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E1",
+    "forca_kN": -274.23,
+    "comprimento_m": 2.194
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": -587.72,
+    "comprimento_m": 1.736
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.39
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E4",
+    "forca_kN": -1153.33,
+    "comprimento_m": 2.089
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.294
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E1",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.294
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -1153.33,
+    "comprimento_m": 2.089
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.39
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -587.72,
+    "comprimento_m": 1.736
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -274.23,
+    "comprimento_m": 2.194
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E1",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.39
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": -587.72,
+    "comprimento_m": 1.736
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -274.23,
+    "comprimento_m": 2.194
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.294
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -1153.33,
+    "comprimento_m": 2.089
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": 246.84,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -702.39,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -227.58,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -227.58,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -702.39,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": 246.84,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E4",
+    "forca_kN": 443.76,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 609.39,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 443.76,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E5",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E5",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 4.803114445696366e-12,
+  "escora_max_compressao_kN": 0.0,
+  "avisos": [
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima",
+   "região nodal P1.1–P1.2 tracionada (246.8 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)",
+   "região nodal P1.3–P1.4 tracionada (246.8 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.75,
+    "tirantes_kN": 1828.18,
+    "escoras_kN": -0.0,
+    "solido_T_kN": 817.29,
+    "solido_M_kNm": 994.34,
+    "solido_z_T_m": 0.205
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.0,
+    "tirantes_kN": 1496.92,
+    "escoras_kN": -0.0,
+    "solido_T_kN": 1281.66,
+    "solido_M_kNm": 1247.06,
+    "solido_z_T_m": 0.377
+   }
+  ]
+ },
+ {
+  "id": "VG-02",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     -0.16,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     0.1333,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     -0.16,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     0.1333,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     0.75,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -1416.64,
+    "comprimento_m": 2.086
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": -87.45,
+    "comprimento_m": 2.292
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E4",
+    "forca_kN": -519.5,
+    "comprimento_m": 2.198
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -550.19,
+    "comprimento_m": 1.741
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.394
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E1",
+    "forca_kN": -10.92,
+    "comprimento_m": 2.187
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": -623.81,
+    "comprimento_m": 1.727
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.384
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E4",
+    "forca_kN": -828.36,
+    "comprimento_m": 2.094
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.299
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E1",
+    "forca_kN": -87.45,
+    "comprimento_m": 2.292
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -1416.64,
+    "comprimento_m": 2.086
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.394
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -550.19,
+    "comprimento_m": 1.741
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -519.5,
+    "comprimento_m": 2.198
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E1",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.384
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": -623.81,
+    "comprimento_m": 1.727
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -10.92,
+    "comprimento_m": 2.187
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.299
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -828.36,
+    "comprimento_m": 2.094
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": 232.25,
+    "comprimento_m": 0.293
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -969.18,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -218.58,
+    "comprimento_m": 0.42
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -218.58,
+    "comprimento_m": 0.42
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -330.38,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": 232.25,
+    "comprimento_m": 0.293
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 1017.93,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E4",
+    "forca_kN": 459.04,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 1017.93,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 637.98,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 459.04,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E5",
+    "forca_kN": 853.15,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 853.15,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": -44.47,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E5",
+    "forca_kN": -44.47,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 6.759875438386418e-12,
+  "escora_max_compressao_kN": 44.47,
+  "avisos": [
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima",
+   "região nodal P1.1–P1.2 tracionada (232.2 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)",
+   "região nodal P1.3–P1.4 tracionada (232.2 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)",
+   "biela E2–E4 tracionada (0.0 kN): revisar a topologia",
+   "biela E2–E6 tracionada (0.0 kN): revisar a topologia"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.75,
+    "tirantes_kN": 1871.08,
+    "escoras_kN": -31.45,
+    "solido_T_kN": 817.56,
+    "solido_M_kNm": 994.34,
+    "solido_z_T_m": 0.206
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.0,
+    "tirantes_kN": 1556.06,
+    "escoras_kN": -62.9,
+    "solido_T_kN": 1279.44,
+    "solido_M_kNm": 1247.06,
+    "solido_z_T_m": 0.376
+   }
+  ]
+ },
+ {
+  "id": "VG-03",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     -0.1463,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     0.1532,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     -0.1463,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     0.1532,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     -0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     0.75,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     0.75,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -957.49,
+    "comprimento_m": 2.09
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.295
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E4",
+    "forca_kN": -241.45,
+    "comprimento_m": 2.193
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -655.57,
+    "comprimento_m": 1.734
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.389
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E1",
+    "forca_kN": -307.3,
+    "comprimento_m": 2.195
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": -519.65,
+    "comprimento_m": 1.738
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.392
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E4",
+    "forca_kN": -1347.05,
+    "comprimento_m": 2.088
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E6",
+    "forca_kN": -1.94,
+    "comprimento_m": 2.293
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E1",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.295
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -957.49,
+    "comprimento_m": 2.09
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.389
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -655.57,
+    "comprimento_m": 1.734
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -241.45,
+    "comprimento_m": 2.193
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E1",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.392
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": -519.65,
+    "comprimento_m": 1.738
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -307.3,
+    "comprimento_m": 2.195
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": -1.94,
+    "comprimento_m": 2.293
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -1347.05,
+    "comprimento_m": 2.088
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": 250.96,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -550.36,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -226.2,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -226.2,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -853.57,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": 250.96,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 807.45,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E4",
+    "forca_kN": 452.99,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 807.45,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 627.72,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 452.99,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E5",
+    "forca_kN": 1039.74,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 1039.74,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E4",
+    "forca_kN": -26.52,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": -26.52,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E5",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 4.122001018993968e-12,
+  "escora_max_compressao_kN": 26.52,
+  "avisos": [
+   "força horizontal não absorvida pelo estaqueamento (estacas verticais sem rigidez transversal): prever estacas inclinadas, rigidez transversal ou travamento",
+   "força horizontal não absorvida levada às cabeças das estacas em partes iguais na treliça",
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima",
+   "região nodal P1.1–P1.2 tracionada (251.0 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)",
+   "região nodal P1.3–P1.4 tracionada (251.0 kN): fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)",
+   "biela E1–E5 tracionada (0.0 kN): revisar a topologia",
+   "biela E3–E5 tracionada (0.0 kN): revisar a topologia"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.75,
+    "tirantes_kN": 1847.19,
+    "escoras_kN": -18.76,
+    "solido_T_kN": 819.26,
+    "solido_M_kNm": 994.34,
+    "solido_z_T_m": 0.207
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.0,
+    "tirantes_kN": 1533.69,
+    "escoras_kN": -37.51,
+    "solido_T_kN": 1281.35,
+    "solido_M_kNm": 1247.06,
+    "solido_z_T_m": 0.377
+   }
+  ]
+ },
+ {
+  "id": "VG-04",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     -0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.15,
+     0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     -0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.15,
+     0.15,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E7",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E8",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E9",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     1.5,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -1281.04,
+    "comprimento_m": 2.414
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E2",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E4",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E7",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E8",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E9",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.762
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E1",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.762
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E4",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E7",
+    "forca_kN": -1281.04,
+    "comprimento_m": 2.414
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E8",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E9",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E1",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E2",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -1281.04,
+    "comprimento_m": 2.414
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E7",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.762
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E8",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E9",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E1",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.762
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E7",
+    "forca_kN": -189.82,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E8",
+    "forca_kN": -679.32,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E9",
+    "forca_kN": -1281.04,
+    "comprimento_m": 2.414
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -252.57,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E5",
+    "forca_kN": -252.57,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -252.57,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E5",
+    "forca_kN": -252.57,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": -630.52,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -630.52,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -629.15,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -629.15,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -630.52,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": -630.52,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E4",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E5",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E7",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E8",
+    "forca_kN": 914.09,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E6",
+    "j": "E9",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E7",
+    "j": "E8",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E8",
+    "j": "E9",
+    "forca_kN": 936.05,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E4",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E5",
+    "j": "E7",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E5",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E5",
+    "j": "E9",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E6",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 1.281383835533307e-11,
+  "escora_max_compressao_kN": 0.0,
+  "avisos": [
+   "estaca E5 sob o pilar P1: carga direta de 4 nó(s) do pilar (tg θ > 2), verificada como compressão localizada, não como biela da 22.3.1 (D-247)",
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.75,
+    "tirantes_kN": 2786.19,
+    "escoras_kN": -0.0,
+    "solido_T_kN": 1308.73,
+    "solido_M_kNm": 1543.64,
+    "solido_z_T_m": 0.225
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.75,
+    "tirantes_kN": 2786.19,
+    "escoras_kN": -0.0,
+    "solido_T_kN": 1308.73,
+    "solido_M_kNm": 1543.64,
+    "solido_z_T_m": 0.225
+   }
+  ]
+ },
+ {
+  "id": "VG-05",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.148,
+     -0.1488,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.1481,
+     0.1512,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.1519,
+     -0.1489,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.1518,
+     0.1511,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E7",
+    "tipo": "estaca",
+    "xyz_m": [
+     -1.5,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E8",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.0,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E9",
+    "tipo": "estaca",
+    "xyz_m": [
+     1.5,
+     1.5,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -1216.76,
+    "comprimento_m": 2.416
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E2",
+    "forca_kN": -637.51,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": -175.97,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E4",
+    "forca_kN": -633.31,
+    "comprimento_m": 2.008
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.218
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E7",
+    "forca_kN": -159.14,
+    "comprimento_m": 2.594
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.218
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E9",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.76
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E1",
+    "forca_kN": -150.99,
+    "comprimento_m": 2.595
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.22
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.761
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E4",
+    "forca_kN": -660.13,
+    "comprimento_m": 2.008
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E6",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.218
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E7",
+    "forca_kN": -1264.54,
+    "comprimento_m": 2.414
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E8",
+    "forca_kN": -676.88,
+    "comprimento_m": 2.006
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E9",
+    "forca_kN": -218.3,
+    "comprimento_m": 2.592
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E1",
+    "forca_kN": -162.31,
+    "comprimento_m": 2.595
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E2",
+    "forca_kN": -682.01,
+    "comprimento_m": 2.007
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -1296.19,
+    "comprimento_m": 2.413
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.221
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -698.76,
+    "comprimento_m": 2.005
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E7",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.762
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.219
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E9",
+    "forca_kN": -229.64,
+    "comprimento_m": 2.592
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E1",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.763
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.22
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -221.23,
+    "comprimento_m": 2.593
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.221
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -725.05,
+    "comprimento_m": 2.005
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E7",
+    "forca_kN": -204.38,
+    "comprimento_m": 2.594
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E8",
+    "forca_kN": -720.86,
+    "comprimento_m": 2.006
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E9",
+    "forca_kN": -1343.41,
+    "comprimento_m": 2.412
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -246.19,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E5",
+    "forca_kN": -250.51,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -253.88,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E5",
+    "forca_kN": -259.68,
+    "comprimento_m": 1.492
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": -621.12,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -623.08,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -626.6,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -630.64,
+    "comprimento_m": 0.424
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -633.09,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": -637.79,
+    "comprimento_m": 0.3
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 890.78,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E4",
+    "forca_kN": 877.86,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 923.16,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 904.86,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 974.9,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E5",
+    "forca_kN": 898.71,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E7",
+    "forca_kN": 897.29,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 929.45,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E8",
+    "forca_kN": 923.31,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E6",
+    "j": "E9",
+    "forca_kN": 994.31,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E7",
+    "j": "E8",
+    "forca_kN": 949.01,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E8",
+    "j": "E9",
+    "forca_kN": 981.36,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E4",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E4",
+    "j": "E8",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E5",
+    "j": "E7",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E5",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E5",
+    "j": "E9",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E6",
+    "j": "E8",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 8.259696383626073e-12,
+  "escora_max_compressao_kN": -0.0,
+  "avisos": [
+   "força horizontal não absorvida pelo estaqueamento (estacas verticais sem rigidez transversal): prever estacas inclinadas, rigidez transversal ou travamento",
+   "momento não absorvido pelo estaqueamento (1 ou 2 estacas, estacas alinhadas ou torção sem rigidez): prever travamento (D-210)",
+   "momento não absorvido pelas estacas (Mx = 0.0, My = 0.0, T = 60.0 kN·m) levado às vigas de travamento, fora da treliça (D-210)",
+   "força horizontal não absorvida levada às cabeças das estacas em partes iguais na treliça",
+   "estaca E5 sob o pilar P1: carga direta de 4 nó(s) do pilar (tg θ > 2), verificada como compressão localizada, não como biela da 22.3.1 (D-247)",
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima",
+   "biela E1–E5 tracionada (0.0 kN): revisar a topologia",
+   "biela E2–E4 tracionada (0.0 kN): revisar a topologia",
+   "biela E4–E8 tracionada (0.0 kN): revisar a topologia",
+   "biela E5–E7 tracionada (0.0 kN): revisar a topologia",
+   "biela E2–E6 tracionada (0.0 kN): revisar a topologia",
+   "biela E3–E5 tracionada (0.0 kN): revisar a topologia",
+   "biela E5–E9 tracionada (0.0 kN): revisar a topologia",
+   "biela E6–E8 tracionada (0.0 kN): revisar a topologia"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.75,
+    "tirantes_kN": 2833.96,
+    "escoras_kN": 0.0,
+    "solido_T_kN": 1291.75,
+    "solido_M_kNm": 1581.1,
+    "solido_z_T_m": 0.216
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.75,
+    "tirantes_kN": 2814.91,
+    "escoras_kN": 0.0,
+    "solido_T_kN": 1298.67,
+    "solido_M_kNm": 1566.12,
+    "solido_z_T_m": 0.22
+   }
+  ]
+ },
+ {
+  "id": "VG-06",
+  "nos": [
+   {
+    "id": "P1.1",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.1739,
+     -0.1,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.2",
+    "tipo": "pilar",
+    "xyz_m": [
+     -0.1739,
+     0.1,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.3",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.2146,
+     -0.1,
+     1.5394
+    ]
+   },
+   {
+    "id": "P1.4",
+    "tipo": "pilar",
+    "xyz_m": [
+     0.2146,
+     0.1,
+     1.5394
+    ]
+   },
+   {
+    "id": "E1",
+    "tipo": "estaca",
+    "xyz_m": [
+     -2.25,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E2",
+    "tipo": "estaca",
+    "xyz_m": [
+     -0.75,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E3",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.75,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E4",
+    "tipo": "estaca",
+    "xyz_m": [
+     2.25,
+     -1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E5",
+    "tipo": "estaca",
+    "xyz_m": [
+     -2.25,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E6",
+    "tipo": "estaca",
+    "xyz_m": [
+     -0.75,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E7",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.75,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E8",
+    "tipo": "estaca",
+    "xyz_m": [
+     2.25,
+     0.0,
+     0.0625
+    ]
+   },
+   {
+    "id": "E9",
+    "tipo": "estaca",
+    "xyz_m": [
+     -2.25,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E10",
+    "tipo": "estaca",
+    "xyz_m": [
+     -0.75,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E11",
+    "tipo": "estaca",
+    "xyz_m": [
+     0.75,
+     1.5,
+     0.0625
+    ]
+   },
+   {
+    "id": "E12",
+    "tipo": "estaca",
+    "xyz_m": [
+     2.25,
+     1.5,
+     0.0625
+    ]
+   }
+  ],
+  "barras": [
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E1",
+    "forca_kN": -1850.32,
+    "comprimento_m": 2.907
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E2",
+    "forca_kN": -712.44,
+    "comprimento_m": 2.115
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E3",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.235
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E5",
+    "forca_kN": -360.4,
+    "comprimento_m": 2.55
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E7",
+    "forca_kN": -602.57,
+    "comprimento_m": 1.745
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.84
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E10",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.252
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.1",
+    "j": "E11",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.365
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E2",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.252
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E3",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.365
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E5",
+    "forca_kN": -360.4,
+    "comprimento_m": 2.55
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E7",
+    "forca_kN": -602.57,
+    "comprimento_m": 1.745
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E8",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.84
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E9",
+    "forca_kN": -1850.32,
+    "comprimento_m": 2.907
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E10",
+    "forca_kN": -712.44,
+    "comprimento_m": 2.115
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.2",
+    "j": "E11",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.235
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E2",
+    "forca_kN": -735.75,
+    "comprimento_m": 2.252
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E3",
+    "forca_kN": -1189.94,
+    "comprimento_m": 2.104
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E4",
+    "forca_kN": -1307.64,
+    "comprimento_m": 2.878
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E5",
+    "forca_kN": -508.57,
+    "comprimento_m": 2.875
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E6",
+    "forca_kN": -586.2,
+    "comprimento_m": 1.767
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E8",
+    "forca_kN": -903.16,
+    "comprimento_m": 2.517
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E10",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.382
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E11",
+    "forca_kN": -280.62,
+    "comprimento_m": 2.242
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.3",
+    "j": "E12",
+    "forca_kN": -785.09,
+    "comprimento_m": 2.981
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E2",
+    "forca_kN": -0.0,
+    "comprimento_m": 2.382
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E3",
+    "forca_kN": -280.62,
+    "comprimento_m": 2.242
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E4",
+    "forca_kN": -785.09,
+    "comprimento_m": 2.981
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E5",
+    "forca_kN": -508.57,
+    "comprimento_m": 2.875
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E6",
+    "forca_kN": -586.2,
+    "comprimento_m": 1.767
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E8",
+    "forca_kN": -903.16,
+    "comprimento_m": 2.517
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E10",
+    "forca_kN": -735.75,
+    "comprimento_m": 2.252
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E11",
+    "forca_kN": -1189.94,
+    "comprimento_m": 2.104
+   },
+   {
+    "tipo": "biela",
+    "i": "P1.4",
+    "j": "E12",
+    "forca_kN": -1307.64,
+    "comprimento_m": 2.878
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.2",
+    "forca_kN": -947.97,
+    "comprimento_m": 0.2
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.3",
+    "forca_kN": -778.73,
+    "comprimento_m": 0.389
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.1",
+    "j": "P1.4",
+    "forca_kN": -799.79,
+    "comprimento_m": 0.437
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.3",
+    "forca_kN": -799.79,
+    "comprimento_m": 0.437
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.2",
+    "j": "P1.4",
+    "forca_kN": -778.73,
+    "comprimento_m": 0.389
+   },
+   {
+    "tipo": "nodal",
+    "i": "P1.3",
+    "j": "P1.4",
+    "forca_kN": -810.67,
+    "comprimento_m": 0.2
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E2",
+    "forca_kN": 1321.39,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E1",
+    "j": "E5",
+    "forca_kN": 891.07,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E3",
+    "forca_kN": 1830.6,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E2",
+    "j": "E6",
+    "forca_kN": 928.99,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E4",
+    "forca_kN": 1460.85,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E3",
+    "j": "E7",
+    "forca_kN": 991.94,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E4",
+    "j": "E8",
+    "forca_kN": 1057.5,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E6",
+    "forca_kN": 1458.85,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E5",
+    "j": "E9",
+    "forca_kN": 891.07,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E6",
+    "j": "E7",
+    "forca_kN": 2098.94,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E6",
+    "j": "E10",
+    "forca_kN": 928.99,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E7",
+    "j": "E8",
+    "forca_kN": 1460.85,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E7",
+    "j": "E11",
+    "forca_kN": 991.94,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E8",
+    "j": "E12",
+    "forca_kN": 1057.5,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E9",
+    "j": "E10",
+    "forca_kN": 1321.39,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E10",
+    "j": "E11",
+    "forca_kN": 1830.6,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "tirante",
+    "i": "E11",
+    "j": "E12",
+    "forca_kN": 1460.85,
+    "comprimento_m": 1.5
+   },
+   {
+    "tipo": "escora",
+    "i": "E1",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E5",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E5",
+    "j": "E10",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E6",
+    "j": "E9",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E2",
+    "j": "E7",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E6",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E6",
+    "j": "E11",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E7",
+    "j": "E10",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E3",
+    "j": "E8",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E4",
+    "j": "E7",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E7",
+    "j": "E12",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   },
+   {
+    "tipo": "escora",
+    "i": "E8",
+    "j": "E11",
+    "forca_kN": 0.0,
+    "comprimento_m": 2.121
+   }
+  ],
+  "residuo_kN": 1.4004914366734628e-11,
+  "escora_max_compressao_kN": -0.0,
+  "avisos": [
+   "solução elástica: o SLSQP não convergiu; as forças estão em equilíbrio, mas podem não ser as de energia mínima",
+   "biela E1–E6 tracionada (0.0 kN): revisar a topologia",
+   "biela E2–E5 tracionada (0.0 kN): revisar a topologia",
+   "biela E5–E10 tracionada (0.0 kN): revisar a topologia",
+   "biela E6–E9 tracionada (0.0 kN): revisar a topologia",
+   "biela E2–E7 tracionada (0.0 kN): revisar a topologia",
+   "biela E3–E6 tracionada (0.0 kN): revisar a topologia",
+   "biela E6–E11 tracionada (0.0 kN): revisar a topologia",
+   "biela E7–E10 tracionada (0.0 kN): revisar a topologia",
+   "biela E3–E8 tracionada (0.0 kN): revisar a topologia",
+   "biela E4–E7 tracionada (0.0 kN): revisar a topologia",
+   "biela E7–E12 tracionada (0.0 kN): revisar a topologia",
+   "biela E8–E11 tracionada (0.0 kN): revisar a topologia"
+  ],
+  "cortes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.0,
+    "tirantes_kN": 5760.14,
+    "escoras_kN": 0.0,
+    "solido_T_kN": 3055.67,
+    "solido_M_kNm": 3349.3,
+    "solido_z_T_m": 0.305
+   },
+   {
+    "eixo": "x",
+    "posicao_m": 1.5,
+    "tirantes_kN": 4382.54,
+    "escoras_kN": 0.0,
+    "solido_T_kN": 666.34,
+    "solido_M_kNm": 635.51,
+    "solido_z_T_m": 0.226
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.75,
+    "tirantes_kN": 3869.5,
+    "escoras_kN": 0.0,
+    "solido_T_kN": 1825.38,
+    "solido_M_kNm": 2102.34,
+    "solido_z_T_m": 0.232
+   }
+  ]
+ }
+]

@@ -1,0 +1,703 @@
+{
+ "formato": "estructo-layers-escritorio",
+ "versao": 1,
+ "descricao": "Layers do DXF das plantas no padrão do escritório (modelo LAYERS-DXF.dxf do Eng. Rodrigo, 20/12/2026): nome, cor, tipo de linha e espessura Padrão (a pena sai pela CTB). partes: objeto › parte do esquema de plotagem → layer; apelidos: layer do LAYERST.DAT ou interna → layer do modelo.",
+ "layers": [
+  {
+   "nome": "0",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "VIGAS",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PILNASC",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PILARES",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PILMOR",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PILHACH",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "NOMEVIGA",
+   "cor": 113,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "NOMEPIL",
+   "cor": 113,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "NOMELAJE",
+   "cor": 113,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "DIMVIGA",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "DIMPIL",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "DIMLAJE",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "LINCORTES",
+   "cor": 8,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PARSLAJE",
+   "cor": 30,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "SECVIGA",
+   "cor": 40,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TEXTOS",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "59",
+   "cor": 122,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACHURA",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "200",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0002",
+   "espessura": -3
+  },
+  {
+   "nome": "VIGAINV",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0001",
+   "espessura": -3
+  },
+  {
+   "nome": "EIXOS",
+   "cor": 170,
+   "tipo_linha": "ESTILO_TQS_0004",
+   "espessura": -3
+  },
+  {
+   "nome": "BLOCOEPS",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "COTAS",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "226",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "237",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "DIRLAJE",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "VAZIOS",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PILVAR",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "VIEWPORT",
+   "cor": 252,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3,
+   "plotavel": false,
+   "congelada": true
+  },
+  {
+   "nome": "DEFPOINTS",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3,
+   "plotavel": false
+  },
+  {
+   "nome": "HACHURA_GERAL",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FERRO",
+   "cor": 160,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "INDICACAO",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TITULOS",
+   "cor": 124,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "LINHAS",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACHURA_DFS",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FERROLONG",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACH",
+   "cor": 8,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "LINHACOTA",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACHURA_CONCRETO",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "DETALHES",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACHURA_SOLO",
+   "cor": 31,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3,
+   "cor_verdadeira": 14533786
+  },
+  {
+   "nome": "Objeto",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Trama",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Parede",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Laje",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Zona",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Escada",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Janela",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Porta",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Pilar",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Viga",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Linha",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Cotas de Nível",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Elevação",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Texto",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Plano de Corte",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Malha",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Guarda-Corpo",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "221",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "MET-PERFIS",
+   "cor": 150,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TEXTARM",
+   "cor": 50,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FERROCORTE",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "WSE",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "WSEHATC",
+   "cor": 141,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3,
+   "cor_verdadeira": 8770554
+  },
+  {
+   "nome": "TITEIXOS",
+   "cor": 201,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "73",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "SAPATAS",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FUROVIGA",
+   "cor": 253,
+   "tipo_linha": "ESTILO_TQS_0001",
+   "espessura": -3
+  },
+  {
+   "nome": "TEXTO_FURO",
+   "cor": 253,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "61",
+   "cor": 59,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "71",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "PROJEÇÃO",
+   "cor": 1,
+   "tipo_linha": "DASHED",
+   "espessura": -3
+  },
+  {
+   "nome": "TEXTOSREF",
+   "cor": 113,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "_Espessura 3",
+   "cor": 10,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "SECVIGA2",
+   "cor": 40,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "62",
+   "cor": 129,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "INSPIL",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  }
+ ],
+ "tipos_linha": {
+  "ESTILO_TQS_0001": {
+   "descricao": "-  -  -  -  -  -",
+   "padrao": [
+    1.0,
+    0.7,
+    -0.3
+   ]
+  },
+  "ESTILO_TQS_0002": {
+   "descricao": ". . . . . . . .",
+   "padrao": [
+    0.4,
+    0.1,
+    -0.3
+   ]
+  },
+  "ESTILO_TQS_0004": {
+   "descricao": "- .. - .. - ..",
+   "padrao": [
+    2.0,
+    0.5,
+    -0.4,
+    0.1,
+    -0.4,
+    0.1,
+    -0.5
+   ]
+  },
+  "DASHED": {
+   "descricao": "Dashed __ __ __ __ __ __ __ __ __ __ __ __ __ _",
+   "padrao": [
+    0.75,
+    0.5,
+    -0.25
+   ]
+  }
+ },
+ "partes": {
+  "Pilar": {
+   "contorno": "PILARES",
+   "preenchimento": "PILHACH",
+   "hachura_continua": "PILHACH",
+   "morre": "PILMOR",
+   "centro": "INSPIL",
+   "titulo": "NOMEPIL",
+   "dimensao": "DIMPIL",
+   "fundo_nasce": "PILNASC"
+  },
+  "Viga": {
+   "face": "VIGAS",
+   "oculta": "VIGAINV",
+   "preenchimento": "HACHURA_GERAL",
+   "eixo": "VIGAS",
+   "no": "VIGAS",
+   "apoio": "VIGAS",
+   "titulo": "NOMEVIGA",
+   "dimensao": "DIMVIGA",
+   "desnivel_negativo": "HACHURA_DFS",
+   "desnivel_positivo": "HACHURA_DFS",
+   "protendida": "HACHURA_GERAL",
+   "protendida_listras": "HACHURA_GERAL"
+  },
+  "Laje": {
+   "contorno": "VIGAS",
+   "preenchimento": "HACHURA_GERAL",
+   "titulo": "NOMELAJE",
+   "dimensao": "DIMLAJE",
+   "desnivel_negativo": "HACHURA_DFS",
+   "desnivel_positivo": "HACHURA_DFS",
+   "direcao": "DIRLAJE",
+   "paineis": "DIRLAJE",
+   "rampa": "HACHURA_GERAL",
+   "rampa_interrupcao": "INDICACAO"
+  },
+  "Abertura": {
+   "contorno": "VAZIOS",
+   "diagonais": "VAZIOS"
+  },
+  "Bordo": {
+   "linha": "VIGAS"
+  },
+  "Escada": {
+   "contorno": "VIGAS",
+   "degraus": "VIGAS"
+  },
+  "Cubeta": {
+   "contorno": "BLOCOEPS",
+   "interno": "BLOCOEPS",
+   "enchimento": "BLOCOEPS",
+   "enchimento_trelicada": "BLOCOEPS"
+  },
+  "Muro": {
+   "contorno": "VIGAS",
+   "preenchimento": "HACHURA_GERAL",
+   "base": "SAPATAS",
+   "titulo": "NOMEVIGA",
+   "dimensao": "DIMVIGA"
+  },
+  "Parede": {
+   "contorno": "PILARES",
+   "preenchimento": "PILHACH",
+   "titulo": "NOMEPIL",
+   "dimensao": "DIMPIL"
+  },
+  "Bloco": {
+   "contorno": "SAPATAS",
+   "preenchimento": "HACHURA_GERAL",
+   "concreto": "HACHURA_CONCRETO",
+   "estacas": "SAPATAS",
+   "titulo": "73",
+   "dimensao": "73"
+  },
+  "Sapata": {
+   "contorno": "SAPATAS",
+   "preenchimento": "HACHURA_GERAL",
+   "concreto": "HACHURA_CONCRETO",
+   "titulo": "73",
+   "dimensao": "73"
+  },
+  "Cortina": {
+   "contorno": "SAPATAS",
+   "preenchimento": "HACHURA_GERAL",
+   "estacas": "SAPATAS",
+   "titulo": "73",
+   "dimensao": "73"
+  },
+  "Sondagem": {
+   "contorno": "INDICACAO",
+   "preenchimento": "HACHURA_SOLO",
+   "titulo": "TEXTOS",
+   "dimensao": "TEXTOS"
+  },
+  "Furo de viga": {
+   "quadro": "FUROVIGA",
+   "titulo": "TEXTO_FURO"
+  },
+  "Consolo": {
+   "contorno": "PILARES",
+   "titulo": "NOMEPIL"
+  },
+  "Volumetria": {
+   "projecao": "PROJEÇÃO"
+  },
+  "Vizinho": {
+   "linha": "HACH"
+  },
+  "Eixo": {
+   "linha": "EIXOS",
+   "bolha": "EIXOS",
+   "texto": "TITEIXOS"
+  },
+  "Corte": {
+   "linha": "LINCORTES",
+   "texto": "226",
+   "secao": "SECVIGA"
+  },
+  "Cota": {
+   "linha": "COTAS",
+   "simbolo": "COTAS",
+   "texto": "COTAS"
+  },
+  "Texto": {
+   "texto": "TEXTOS"
+  },
+  "Nota": {
+   "caixa": "TEXTOS",
+   "texto": "TEXTOS"
+  },
+  "Nível": {
+   "simbolo": "LINHACOTA",
+   "texto": "LINHACOTA"
+  },
+  "Inclinação": {
+   "seta": "TEXTOS",
+   "texto": "TEXTOS"
+  },
+  "Título": {
+   "texto": "TITULOS",
+   "linha": "TITULOS",
+   "quadro": "TITULOS",
+   "limite": "TITULOS"
+  },
+  "Nuvem": {
+   "linha": "INDICACAO",
+   "texto": "INDICACAO"
+  },
+  "Chamada": {
+   "linha": "DETALHES",
+   "texto": "DETALHES"
+  },
+  "Tag": {
+   "forma": "TEXTOS",
+   "texto": "TEXTOS"
+  },
+  "Carga": {
+   "simbolo": "TEXTOS",
+   "texto": "TEXTOS"
+  }
+ },
+ "apelidos": {
+  "DESNIVEL": "HACHURA_DFS",
+  "ESCADAVISTA": "VIGAS",
+  "ESCADAPROJ": "PROJEÇÃO",
+  "FORPLASEXT": "BLOCOEPS",
+  "FORPLASINT": "BLOCOEPS",
+  "ESTACAS": "SAPATAS",
+  "BLOCOS": "SAPATAS",
+  "TUBULOES": "SAPATAS",
+  "TITCORTES": "226",
+  "NIVELELEV": "LINHACOTA",
+  "NIVELAJE": "LINHACOTA",
+  "PROJECOES": "PROJEÇÃO",
+  "PILREF": "PILARES",
+  "METALICA": "MET-PERFIS",
+  "COTEXTOS": "TEXTOS",
+  "DIVISAS": "INDICACAO",
+  "JUNTDILAT": "INDICACAO",
+  "CAPITEIS": "VIGAS",
+  "SENTLAJES": "DIRLAJE",
+  "BURACO": "VAZIOS",
+  "EIXO_PRINCIPAL": "EIXOS"
+ }
+}

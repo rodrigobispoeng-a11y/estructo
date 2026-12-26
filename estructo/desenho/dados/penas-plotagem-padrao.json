@@ -1,0 +1,23 @@
+{
+  "descricao": "Tabela de penas padrão da visualização de plotagem da planta de fôrmas (pedido de 11/11/2026). Cor em #RRGGBB e espessura impressa em mm, por elemento do desenho. Hipótese até o arquivo de penas do escritório (DUVIDAS D-62).",
+  "penas": {
+    "Pilar": {"cor": "#000000", "espessura_mm": 0.50},
+    "Viga": {"cor": "#000000", "espessura_mm": 0.35},
+    "Laje": {"cor": "#000000", "espessura_mm": 0.25},
+    "Bordo": {"cor": "#000000", "espessura_mm": 0.35},
+    "Abertura": {"cor": "#000000", "espessura_mm": 0.18},
+    "vizinho": {"cor": "#B0B0B0", "espessura_mm": 0.13},
+    "eixo": {"cor": "#000000", "espessura_mm": 0.13},
+    "texto": {"cor": "#000000", "espessura_mm": 0.18},
+    "titulo": {"cor": "#000000", "espessura_mm": 0.25},
+    "nivel": {"cor": "#000000", "espessura_mm": 0.18},
+    "dim_pilar": {"cor": "#000000", "espessura_mm": 0.18},
+    "hachura": {"cor": "#000000", "espessura_mm": 0.13},
+    "hachura_clara": {"cor": "#808080", "espessura_mm": 0.09},
+    "morre": {"cor": "#808080", "espessura_mm": 0.13},
+    "apoio": {"cor": "#000000", "espessura_mm": 0.18},
+    "apoio_circulo": {"cor": "#000000", "espessura_mm": 0.18},
+    "furo_viga": {"cor": "#000000", "espessura_mm": 0.18},
+    "marcador": {"cor": "#000000", "espessura_mm": 0.18}
+  }
+}

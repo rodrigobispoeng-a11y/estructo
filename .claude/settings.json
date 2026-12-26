@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(.venv/Scripts/python:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "PowerShell(python:*)",
+      "PowerShell(.venv\\Scripts\\python:*)",
+      "PowerShell(git status:*)",
+      "PowerShell(git diff:*)",
+      "PowerShell(git log:*)",
+      "PowerShell(git add:*)",
+      "PowerShell(git commit:*)",
+      "Read(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/**)",
+      "Edit(./**)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "PowerShell(git push:*)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/FNSvigas*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/SapCalc*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/FundaCalc*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/CalcPunc*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/Nokkentved*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/BlocoCalc*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/MuroCalc*/**)",
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/ProCalc*/**)"
+    ]
+  }
+}

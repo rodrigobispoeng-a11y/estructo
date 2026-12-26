@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "format": "MuroCalc",
+  "name": "Exemplo — muro em L de 3 trechos",
+  "author": "",
+  "alignment": {
+    "vertices": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 10.0,
+        "y": 0.0
+      }
+    ],
+    "closed": false
+  },
+  "segments": [
+    {
+      "name": "T1",
+      "typology": "CORTINA",
+      "fill_side": "left",
+      "base_level": 0.0,
+      "section": {
+        "wall_height": 3.0,
+        "t_top": 0.2,
+        "t_base": 0.2,
+        "tapered": false,
+        "base_height": 0.3,
+        "B": 2.0,
+        "a": 0.3,
+        "key": {
+          "enabled": false,
+          "width": 0.3,
+          "height": 0.3,
+          "position": 0.0
+        },
+        "travamento": {
+          "enabled": false,
+          "y": null,
+          "empuxo": "repouso",
+          "sequencia": "reaterro_apos"
+        }
+      },
+      "soil": {
+        "h_soil": 3.0,
+        "gamma": 21.0,
+        "gamma_sat": null,
+        "phi": 38.0,
+        "c": 50.0,
+        "delta": 20.0,
+        "beta": 0.0,
+        "q": 5.0,
+        "water_level": null,
+        "passive": false,
+        "h_front": 0.0,
+        "sigma_adm": 200.0,
+        "layers": []
+      },
+      "materials": {
+        "fck": 30.0,
+        "fyk": 500.0,
+        "exposure_class": "II",
+        "cover_soil": 0.045,
+        "cover_free": 0.03,
+        "gamma_c": 1.4,
+        "gamma_s": 1.15,
+        "concrete_weight": 25.0
+      },
+      "reinforcement": {
+        "stem_soil": {
+          "diameter": 10.0,
+          "spacing": 0.15
+        },
+        "stem_free": {
+          "diameter": 8.0,
+          "spacing": 0.2
+        },
+        "base_top": {
+          "diameter": 10.0,
+          "spacing": 0.15
+        },
+        "base_bottom": {
+          "diameter": 10.0,
+          "spacing": 0.15
+        },
+        "distribution": {
+          "diameter": 6.3,
+          "spacing": 0.2
+        }
+      },
+      "foundation": {
+        "type": "direct",
+        "piles": null
+      },
+      "foundation_soil": {
+        "mode": "sigma_adm",
+        "gamma": null,
+        "gamma_sat": null,
+        "phi": null,
+        "c": null,
+        "gamma_front": null,
+        "phi_front": null
+      },
+      "drainage": {
+        "situacao": "aterro",
+        "weep_holes": {
+          "enabled": true,
+          "diameter": 0.075,
+          "spacing": 1.5
+        },
+        "back_drain": {
+          "enabled": true,
+          "thickness": 0.3,
+          "top_gap": 0.3,
+          "sand_filter": true,
+          "sand_thickness": 0.1
+        },
+        "bottom_drain": {
+          "enabled": true,
+          "pipe_diameter": 0.1,
+          "gravel": 0.3
+        },
+        "waterproofing": true,
+        "geotextile": {
+          "enabled": false,
+          "weight_gm2": null,
+          "overlap": null,
+          "roll_width": null
+        }
+      },
+      "criteria": {
+        "method": "Rankine",
+        "fs_overturning": 2.0,
+        "fs_sliding": 1.5,
+        "fs_bearing": 3.0,
+        "e_max_ratio": 0.16666666666666666,
+        "gamma_g": 1.4,
+        "gamma_g_fav": 1.0,
+        "gamma_earth": 1.4,
+        "gamma_earth_fav": 1.0,
+        "gamma_q": 1.4,
+        "gamma_water": 1.4,
+        "gamma_water_fav": 1.0,
+        "psi1": 0.7,
+        "psi2": 0.6,
+        "acute_angle_min": 30.0,
+        "cortina": {
+          "metodo_ficha": "completo",
+          "seguranca": "Fp",
+          "Fp": 1.5,
+          "gamma_ficha": 1.4,
+          "sobreescavacao": true,
+          "sobreescavacao_fracao": 0.1,
+          "sobreescavacao_max": 0.5,
+          "mefp": false,
+          "mefp_gamma": 5.0,
+          "fs_hidraulica": 2.0,
+          "desloc_limite": 0.005,
+          "EI_fator": 0.7,
+          "tolerancia_verticalidade": 0.01,
+          "vao_livre_sem_vedacao": null,
+          "vao_livre_fracao_D": 0.3,
+          "delta_passivo": "coulomb_phi3",
+          "coesao_ativo": true,
+          "agua_fenda_camadas": "todas",
+          "passivo_3d": "weissenbach"
+        }
+      },
+      "cortina": {
+        "tipo": "ESPACADA",
+        "processo": "helice_continua",
+        "D": 0.6,
+        "D_primaria": null,
+        "s": 0.75,
+        "H": 6.2,
+        "arrasamento": null,
+        "ficha_modo": "calculada",
+        "ficha": 6.0,
+        "vedacao": {
+          "tipo": "nenhuma",
+          "espessura": 0.1,
+          "fck": 30.0,
+          "barras": {
+            "diameter": 8.0,
+            "spacing": 0.15
+          },
+          "cota_fim": null
+        },
+        "viga": {
+          "b": 0.7,
+          "h": 0.75,
+          "long_sup": {
+            "n": 6,
+            "diameter": 16.0
+          },
+          "long_inf": {
+            "n": 6,
+            "diameter": 16.0
+          },
+          "estribo": {
+            "diameter": 6.3,
+            "spacing": 0.1,
+            "ramos": 3
+          },
+          "pele": {
+            "n": 8,
+            "diameter": 12.5
+          }
+        },
+        "armadura": {
+          "n": 12,
+          "diameter": 20.0,
+          "espiral": {
+            "diameter": 10.0,
+            "passo": 0.125
+          },
+          "cobrimento": 0.045,
+          "comprimento_armado": null
+        },
+        "na_contido": null,
+        "na_escavado": null,
+        "provisoria": false,
+        "apoios": []
+      }
+    }
+  ]
+}

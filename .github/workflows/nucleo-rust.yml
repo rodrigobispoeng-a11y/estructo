@@ -1,0 +1,213 @@
+name: núcleo Rust
+# ADR-0017 (11/12/2026): compila o núcleo geométrico em Rust (`nucleo/`, PyO3 + maturin) no Linux e no Windows dos
+# runners hospedados do GitHub e roda o teste que compara, bit a bit, o núcleo com a referência em Python
+# (tests/test_nucleo_rust.py, com ESTRUCTO_EXIGIR_NUCLEO=1: sem o núcleo o teste falha em vez de pular).
+# Só roda quando muda o núcleo, a ponte em Python ou uma das funções de referência. A roda do Windows fica como
+# artefato (o instalador compila a sua no Predator; esta serve de conferência e de reserva) e, na main, é publicada na
+# versão "nucleo-windows" com a árvore git de nucleo/ (RR.2, 15/12/2026): o atalho (iniciar.ps1) a instala no
+# ambiente do app, que antes rodava sem o núcleo.
+on:
+  # RR.2b (15/12/2026): a fila mescla pelo GITHUB_TOKEN, e esse push não dispara workflows; a roda da main sai por
+  # esta conferência periódica (só compila quando a versão publicada é de outra árvore de nucleo/) ou à mão.
+  schedule:
+    - cron: "17,47 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - "nucleo/**"
+      - "estructo/geometria/nucleo.py"
+      - "estructo/geometria/poligonos.py"
+      - "estructo/geometria/encontros.py"
+      - "estructo/geometria/recorte_malha.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/geometry.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/design.py"
+      - "tests/test_nucleo_rust.py"
+      - "estructo/concreto/secao/integracao.py"
+      - "estructo/concreto/secao/materiais.py"
+      - "tests/test_nucleo_secao.py"
+      - "estructo/concreto/secao/equilibrio.py"
+      - "tests/test_newton_rust_pg46.py"
+      - "estructo/pilares/metodo_geral_obliquo.py"
+      - "tests/test_curvatura_rust_pg47.py"
+      - "tests/test_barra_nos_rust_pg48.py"
+      - "tests/test_barra_rust_g1c.py"
+      - "tests/test_elu_rust_g1c.py"
+      - "tests/test_nucleo_gil_m12.py"
+      - "estructo/concreto/secao/elu.py"
+      - "estructo/aplicacoes/laje_desenho.py"
+      - "tests/test_gd15_cortes_rust.py"
+      - "tests/test_copia_vazios_nucleo_iu_f150.py"
+      - "tests/test_recorte_nucleo_iu_f163.py"
+      - "estructo/analitico/grelha.py"
+      - "tests/test_grelha_rust_pg76.py"
+      - "estructo/vigas/flexao.py"
+      - "tests/test_flexao_rust_pg76.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/forma.py"
+      - "tests/test_sapata_rust_pg77.py"
+      - "estructo/lajes/esforcos.py"
+      - "estructo/pilares/verificacao.py"
+      - "tests/test_lajes_pilares_rust_pg78.py"
+      - "estructo/analitico/cargas.py"
+      - "tests/test_cargas_rust_pg79.py"
+      - "estructo/analitico/portico.py"
+      - "estructo/vigas/dimensionamento.py"
+      - "tests/test_envoltoria_rust_pg81.py"
+      - "estructo/lajes/esforcos_rpu.py"
+      - "tests/test_vazios_e_faixas_rust_pg82.py"
+      - "estructo/desenho/chamadas_tipicos.py"
+      - "tests/test_chamadas_rust_pg83.py"
+      - "estructo/aplicacoes/cabos_laje_desenho.py"
+      - "tests/test_planta_de_cabos_rust_pg84.py"
+      - "estructo/fundacoes/interacao/bases.py"
+      - "estructo/fundacoes/interacao/fonte.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/settlement.py"
+      - "tests/test_bacia_rapida_se10e.py"
+      - ".github/workflows/nucleo-rust.yml"
+  pull_request:
+    paths:
+      - "nucleo/**"
+      - "estructo/geometria/nucleo.py"
+      - "estructo/geometria/poligonos.py"
+      - "estructo/geometria/encontros.py"
+      - "estructo/geometria/recorte_malha.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/geometry.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/design.py"
+      - "tests/test_nucleo_rust.py"
+      - "estructo/concreto/secao/integracao.py"
+      - "estructo/concreto/secao/materiais.py"
+      - "tests/test_nucleo_secao.py"
+      - "estructo/concreto/secao/equilibrio.py"
+      - "tests/test_newton_rust_pg46.py"
+      - "estructo/pilares/metodo_geral_obliquo.py"
+      - "tests/test_curvatura_rust_pg47.py"
+      - "tests/test_barra_nos_rust_pg48.py"
+      - "tests/test_barra_rust_g1c.py"
+      - "tests/test_elu_rust_g1c.py"
+      - "tests/test_nucleo_gil_m12.py"
+      - "estructo/concreto/secao/elu.py"
+      - "estructo/aplicacoes/laje_desenho.py"
+      - "tests/test_gd15_cortes_rust.py"
+      - "tests/test_copia_vazios_nucleo_iu_f150.py"
+      - "tests/test_recorte_nucleo_iu_f163.py"
+      - "estructo/analitico/grelha.py"
+      - "tests/test_grelha_rust_pg76.py"
+      - "estructo/vigas/flexao.py"
+      - "tests/test_flexao_rust_pg76.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/forma.py"
+      - "tests/test_sapata_rust_pg77.py"
+      - "estructo/lajes/esforcos.py"
+      - "estructo/pilares/verificacao.py"
+      - "tests/test_lajes_pilares_rust_pg78.py"
+      - "estructo/analitico/cargas.py"
+      - "tests/test_cargas_rust_pg79.py"
+      - "estructo/analitico/portico.py"
+      - "estructo/vigas/dimensionamento.py"
+      - "tests/test_envoltoria_rust_pg81.py"
+      - "estructo/lajes/esforcos_rpu.py"
+      - "tests/test_vazios_e_faixas_rust_pg82.py"
+      - "estructo/desenho/chamadas_tipicos.py"
+      - "tests/test_chamadas_rust_pg83.py"
+      - "estructo/aplicacoes/cabos_laje_desenho.py"
+      - "tests/test_planta_de_cabos_rust_pg84.py"
+      - "estructo/fundacoes/interacao/bases.py"
+      - "estructo/fundacoes/interacao/fonte.py"
+      - "estructo/fundacoes/sapatas/sapatacalc/settlement.py"
+      - "tests/test_bacia_rapida_se10e.py"
+      - ".github/workflows/nucleo-rust.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: nucleo-rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  precisa:
+    # no agendamento e à mão: só segue se a versão «nucleo-windows» não é da árvore de nucleo/ da main
+    runs-on: ubuntu-latest
+    outputs:
+      compilar: ${{ steps.conferir.outputs.compilar }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: conferir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "compilar=sim" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          atual=$(git rev-parse HEAD:nucleo)
+          publicada=$(gh release download nucleo-windows -p nucleo-arvore.txt -O - 2>/dev/null | tr -d '[:space:]' || true)
+          if [ "$atual" = "$publicada" ]; then echo "compilar=nao" >> "$GITHUB_OUTPUT"; else echo "compilar=sim" >> "$GITHUB_OUTPUT"; fi
+
+  compilar-e-comparar:
+    needs: precisa
+    if: needs.precisa.outputs.compilar == 'sim'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      ESTRUCTO_EXIGIR_NUCLEO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: bibliotecas do Qt (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - name: Rust estável
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: dependências
+        run: python -m pip install -q -r requirements-dev.txt maturin==1.16.0
+      - name: compilar o núcleo
+        run: python -m maturin build --release -m nucleo/Cargo.toml -o dist-nucleo
+      - name: instalar a roda
+        shell: bash
+        run: python -m pip install --force-reinstall dist-nucleo/estructo_nucleo-*.whl
+      - name: textos das lajes × referência em numpy (GD.20)
+        run: python -m pytest -p no:cacheprovider tests/test_gd20_textos_rust.py
+      - name: núcleo × referência em Python (bit a bit)
+        run: python -m pytest -p no:cacheprovider tests/test_nucleo_rust.py tests/test_nucleo_secao.py tests/test_newton_rust_pg46.py tests/test_curvatura_rust_pg47.py tests/test_barra_nos_rust_pg48.py tests/test_barra_rust_g1c.py tests/test_elu_rust_g1c.py tests/test_nucleo_gil_m12.py tests/test_gd15_cortes_rust.py tests/test_copia_vazios_nucleo_iu_f150.py tests/test_recorte_nucleo_iu_f163.py tests/test_recorte_vizinhanca_iu_f161.py tests/test_cores_tqs_nucleo_ve19.py tests/test_hachuras_nucleo_ve20.py tests/test_cores_bytes_ve21.py tests/test_soma_combinacao_ve23.py tests/test_ve26_troca_paralela.py tests/test_ve31_deslocamentos_nucleo.py tests/test_elu_direcao_newton.py tests/test_secao_elu.py tests/test_caminho_pdf_em24.py tests/test_linhas_em_lote_em30.py tests/test_grelha_rust_pg76.py tests/test_flexao_rust_pg76.py tests/test_sapata_rust_pg77.py tests/test_lajes_pilares_rust_pg78.py tests/test_cargas_rust_pg79.py tests/test_envoltoria_rust_pg81.py tests/test_vazios_e_faixas_rust_pg82.py tests/test_chamadas_rust_pg83.py tests/test_planta_de_cabos_rust_pg84.py tests/test_bacia_rapida_se10e.py tests/test_integracao_rapida.py tests/test_encontros.py tests/test_recorte_malha.py tests/sapatacalc
+      - name: rótulos em bloco × posicionador do VTK (imagens; só no Linux, que tem OpenGL por software)
+        if: runner.os == 'Linux'
+        run: python -m pytest -p no:cacheprovider tests/test_ve29_rotulos_em_bloco.py
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: estructo_nucleo-windows
+          path: dist-nucleo/*.whl
+          retention-days: 30
+
+  publicar-roda-windows:
+    # RR.2: só na main, depois da comparação bit a bit; a versão é refeita a cada núcleo novo (marcada como prévia,
+    # para não virar a "última versão" do repositório).
+    needs: compilar-e-comparar
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nucleo-windows-publicar
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: estructo_nucleo-windows
+          path: roda
+      - name: publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git rev-parse HEAD:nucleo > nucleo-arvore.txt
+          gh release delete nucleo-windows --yes --cleanup-tag || true
+          gh release create nucleo-windows roda/*.whl nucleo-arvore.txt --target "$GITHUB_SHA" --prerelease \
+            --title "Núcleo Rust (Windows)" \
+            --notes "Roda do núcleo compilado no CI a partir de $GITHUB_SHA; instalada pelo iniciar.ps1."

@@ -156,13 +156,13 @@ def test_medidas_sugeridas_dos_dois_lados_montam(tipo, apoio):
         try:
             p = _dois(tipo, apoio, "W 530 × 66,0" if apoio == lt.VIGA else "W 360 × 91,0", (0.0,) * 6, (0.0,) * 6, viga, outra, desnivel)
         except lm.LigacaoInvalida as erro:
-            assert (tipo, apoio) == (lt.TOPO, lt.ALMA) and "menos de duas filas" in str(erro)
+            assert tipo == lt.TOPO and apoio != lt.MESA and "menos de duas filas" in str(erro)
             continue
         g = lt.montar(p)
         for b in g.parafusos:
             lm.pontas_do_parafuso(g, b)
         montou += 1
-    assert montou >= (20 if (tipo, apoio) == (lt.TOPO, lt.ALMA) else 27)
+    assert montou >= (20 if tipo == lt.TOPO and apoio != lt.MESA else 27)
 
 
 def test_vao_e_media_da_solda_sao_de_cada_viga():

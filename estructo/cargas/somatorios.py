@@ -296,7 +296,9 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
-    v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
+    from estructo.modelo.barras_metalicas import desenvolvimento
+    comp = desenvolvimento(barra)
+    v = secao(barra.perfil).area * comp
     s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:

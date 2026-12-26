@@ -70,17 +70,17 @@ def _preferidos(pecas) -> tuple[str, ...]:
     if len(pecas) == 1:
         return (lm.BASE,) if pecas[0][0] == ps.PILAR else ()
     if len(pecas) > 2:
-        return (lm.NO, lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA)
+        return (lm.NO, lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA)
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):
-        return lm.NO, lm.TALAS, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA
+        return lm.NO, lm.TALAS, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA
     em_pe = "P" in postura
     if postura == ["P", "P"]:
         return lm.EMENDA_TOPO, lm.TALAS
     if "I" in postura:
-        return (lm.JOELHO, lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA, lm.NO) if em_pe else \
-            (lm.CUMEEIRA, lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
-    return (lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA, lm.JOELHO, lm.NO) if em_pe else \
-        (lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
+        return (lm.JOELHO, lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.NO) if em_pe else \
+            (lm.CUMEEIRA, lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
+    return (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.JOELHO, lm.NO) if em_pe else \
+        (lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
 
 
 def _postura(tipo: str, o) -> str:

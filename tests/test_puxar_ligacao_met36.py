@@ -44,6 +44,15 @@ def test_alca_anda_de_5_em_5(g):  # noqa: F811
     assert alca(ed, "largura").puxada(11.0) == 185.0                                  # 165 + 2 × 11 = 187
 
 
+def test_cantoneiras_mudam_as_linhas_por_clique(g):  # noqa: F811
+    """MET.28d: a cantoneira se vê de ponta, sem alça; as linhas valem para a aba da viga e as duas do apoio."""
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    ed = abrir(g, x, "PA")
+    assert [c.chave for c in ed.contagens] == ["linhas"] and not ed.alcas
+    nova = px.mudar(g.e, x, ed, "linhas", 2)
+    assert [len(nova.feito.parafusos[k].lugares) for k in ("PF", "PA")] == [2, 4]
+
+
 @pytest.mark.parametrize("sobra, linhas", [(15, 3), (60, 4), (100, 4), (135, 4), (140, 5), (199, 5), (200, 6)])
 def test_linhas_acompanham_a_sobra(g, sobra, linhas):  # noqa: F811
     """Dentro do perfil ficam 3. Fora, uma linha de 60 mm (duas bordas) a 135, duas de 140 a 199 e três a partir de 40 + 2 × 60 + 40 = 200."""

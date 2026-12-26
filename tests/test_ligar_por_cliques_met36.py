@@ -13,7 +13,7 @@ def test_cada_par_de_pecas_ganha_a_ligacao_usual(g):  # noqa: F811
     assert lp.servem(g.e, [g.p1.id]) == [lgm.BASE]
     assert lp.servem(g.e, [g.v1.id]) == []                                            # a viga sozinha espera a segunda peça
     assert lp.servem(g.e, [g.p1.id, g.v1.id])[0] == lgm.TOPO                          # viga no pilar
-    assert lp.servem(g.e, [g.v1.id, g.v3.id])[0] == lgm.SIMPLES                       # viga na viga
+    assert lp.servem(g.e, [g.v1.id, g.v3.id])[:2] == [lgm.SIMPLES, lgm.CANTONEIRAS]   # viga na viga
     assert lp.servem(g.e, [g.v1.id, g.p1.id]) == lp.servem(g.e, [g.p1.id, g.v1.id])
     assert lp.servem(g.e, [g.p1.id, g.d1.id])[0] == lgm.NO                            # cantoneira do contraventamento no pilar
 

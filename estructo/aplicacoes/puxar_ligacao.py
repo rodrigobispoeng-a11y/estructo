@@ -30,7 +30,7 @@ PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLE
             lm.TALAS: ("largura", "altura", "na_mesa", "colunas", "posicao"), lm.NO: ("largura", "altura", "quantidade", "cobre"),
             lm.ENRIJECEDORES: ("largura", "altura", "posicao"), lm.JOELHO: _DO_PORTICO, lm.CUMEEIRA: _DO_PORTICO}
 NA_ALTURA = {"sobra_cima", "sobra_baixo", "altura"}           # mudam a altura em que cabem as linhas de parafusos
-CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.JOELHO: ("linhas",),
+CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
              lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",)}
 ROTULOS = {"linhas": "Linhas", "colunas": "Colunas", "na_mesa": "Na mesa", "na_largura": "Na largura", "no_comprimento": "No comprimento",
            "quantidade": "Por barra"}

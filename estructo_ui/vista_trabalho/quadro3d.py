@@ -7,6 +7,7 @@ e a roda aproxima no cursor. Um clique do direito larga o traço.
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import numpy as np
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
@@ -68,6 +69,7 @@ class Quadro3D(QWidget):
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
+        self.centro_de_gravidade: tuple | None = None         # AS.8: das peças escolhidas, em m
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -241,6 +243,7 @@ class Quadro3D(QWidget):
             self._cargas(p)
         self._nomes(p)
         self._destaque(p)
+        self._centro_de_gravidade(p)
         self._traco(p)
         self.editor.pintar(p)
         lgr.pintar_ordem(self, p, self._t)
@@ -357,7 +360,7 @@ class Quadro3D(QWidget):
                 p.setPen(qd._caneta(fina, 1.0))  # noqa: SLF001
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
-            p.drawLines(self._na_tela_em_bloco(np.array([(*x.peca.a, *x.peca.b) for x in pecas], dtype=float)))
+            p.drawLines(self._na_tela_em_bloco(np.array([(*a, *b) for x in pecas for a, b in pairwise(x.peca.linha)], dtype=float)))
         for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
             if id(x) in self._linhas and x.peca.id not in self.editor.esconde and (corpo or x.peca.id in self.selecao):
                 p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
@@ -476,6 +479,22 @@ class Quadro3D(QWidget):
         """Se o zoom já dá lugar aos rótulos; de mais longe só saem os dos escolhidos."""
         return self._mediana * self.camera.escala >= NOMES_PX
 
+    def _centro_de_gravidade(self, p) -> None:
+        """AS.8: o círculo de quatro quartos, dois cheios, por cima das peças."""
+        if self.centro_de_gravidade is None:
+            return
+        q, r = self._t(self.centro_de_gravidade), 9.0
+        caixa, cor = QRectF(q.x() - r, q.y() - r, 2 * r, 2 * r), QColor(CORES.texto)
+        p.setPen(qd._caneta(cor, 1.6))  # noqa: SLF001
+        p.setBrush(QColor(CORES.fundo_vista))
+        p.drawEllipse(caixa)
+        p.setBrush(cor)
+        for inicio in (0, 180):
+            p.drawPie(caixa, inicio * 16, 90 * 16)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        texto = "CG  " + "  ".join(f"{e} {formatar_numero(v, 3)}" for e, v in zip("xyz", self.centro_de_gravidade)) + " m"
+        self._texto(p, QPointF(q.x() + r + 6, q.y()), texto, cor)
+
     def _nomes(self, p) -> None:
         """Dos escolhidos sempre; dos outros, de perto, os que não caem sobre outro."""
         if self._girando:
@@ -492,6 +511,9 @@ class Quadro3D(QWidget):
                 continue
             a, b = self._t(x.peca.a), self._t(x.peca.b)
             tamanho = math.hypot(b.x() - a.x(), b.y() - a.y())
+            if x.peca.arco:                                # AS.4c: paralelo à corda, no meio do arco
+                sai = self._t(x.peca.em(0.5)) - (a + b) / 2
+                a, b = a + sai, b + sai
             if tamanho < 45 or not retangulo.contains((a + b) / 2):
                 continue
             cheio = f"{x.peca.nome}  {x.peca.perfil}" if x.peca.perfil else x.peca.nome
@@ -509,11 +531,11 @@ class Quadro3D(QWidget):
         m = p.fontMetrics()
         largura, altura = m.horizontalAdvance(texto), m.height()
         sai = self._saliencia(x, a, (nx, ny)) + 3 + altura / 2
-        for k in (0.5, 0.3, 0.7):
+        for k in (0.5, 0.3, 0.7) if not x.peca.arco else (0.5,):
             c = QPointF(a.x() + k * (b.x() - a.x()) + nx * sai, a.y() + k * (b.y() - a.y()) + ny * sai)
             pedacos = qd.Ocupados.girado(c, ang, largura, altura)
             if any(self._ocupados.toca(r) for r in pedacos):
-                if not dentro or k != 0.7:
+                if not dentro or k != 0.7 and not x.peca.arco:
                     continue
             for r in pedacos:
                 self._ocupados.append(r)
@@ -537,6 +559,9 @@ class Quadro3D(QWidget):
         direita, cima, _longe = self.camera.base()
         eixo = (n[0] * np.asarray(direita) - n[1] * np.asarray(cima)) * self.camera.escala
         pontos = np.concatenate([linhas[:, :3], linhas[:, 3:]]) - np.asarray(self.camera.alvo)
+        if x.peca.arco:                                     # só o que fica junto do texto, no meio do arco
+            meio = np.subtract(x.peca.em(0.5), self.camera.alvo)
+            pontos = pontos[np.linalg.norm(pontos - meio, axis=1) <= x.peca.comprimento / 8]
         return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
 
     def _traco(self, p) -> None:

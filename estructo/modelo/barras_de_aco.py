@@ -11,7 +11,7 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
@@ -52,8 +52,10 @@ def opcoes_da_familia(familia: str, perfil: str) -> list[str]:
 def so_de_barra(nome: str) -> str:
     """Por que o perfil não vai em viga nem em pilar do pavimento; vazio nos que vão."""
     familia = familia_de(nome)
-    return "" if familia not in SO_DE_BARRA else \
-        f"{'o perfil de altura variável' if familia == pf.VARIAVEL else 'a dupla cantoneira'} só se lança como barra, não como viga nem pilar"
+    if familia not in SO_DE_BARRA:
+        return ""
+    quem = "o perfil de altura variável só se lança" if familia == pf.VARIAVEL else pf.SO_DE_BARRA[pf.perfil(nome).forma]
+    return f"{quem} como barra, não como viga nem pilar"
 
 
 def de_aco(elemento) -> bool:

@@ -80,6 +80,7 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         self.conferencia = None                            # AS.1: a janela da conferência aberta sobre esta
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self.janela_posicao = None                                         # MET.32
+        self.janela_curva = None                                           # AS.4c
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -204,7 +205,11 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
+                ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
+                 "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta.", self.abrir_curva),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos),
+                ("listas", "Listas e lotes", "listas_aco", "Busca por propriedade, peso e centro de gravidade, lote e fase, e a lista de material em planilha.",
+                 self.abrir_listas_do_aco),            # AS.8
                 ("conferir", "Conferir modelo", "conferir_modelo_aco", "Procura choques, peças repetidas ou soltas e parafusos que não se montam.",
                  self.abrir_conferencia)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
@@ -250,7 +255,7 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
-                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
+                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira, os dois U e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
                                            "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
@@ -346,6 +351,7 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
     # --- vistas ---------------------------------------------------------------------------------------------------
     def recarregar(self) -> None:
         """As vistas e o desenho pelo modelo de agora."""
+        self.quadro_3d.centro_de_gravidade = None
         if self.conferencia is not None and not self._por_diferenca:
             self.conferencia.edificio = self.edificio
             self.conferencia.velho.show()                  # a janela Edifício troca tudo, sem dizer o quê
@@ -785,6 +791,17 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         self.janela_posicao.raise_()
         return self.janela_posicao
 
+    def abrir_curva(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção desta vista."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        self.usar(qd.SELECIONAR)
+        if self.janela_curva is None:
+            self.janela_curva = JanelaCurvar(self.edificio, self.selecao, self._executar_e_avisar, self)
+            self.janela_curva.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        self.janela_curva.show()
+        self.janela_curva.raise_()
+        return self.janela_curva
+
     def separar_escolhidas(self) -> bool:
         try:
             return self._executar_e_avisar(ps.separar(self.edificio, self.selecao))
@@ -863,6 +880,28 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         janela.pecasEscolhidas.connect(escolher)
         janela.show()
         return janela
+
+    def abrir_listas_do_aco(self):
+        """AS.8: busca, peso, lote, fase e planilha das peças de aço."""
+        from estructo_ui.janelas import listas_aco
+        janela = listas_aco.abrir(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao, getattr(self, "marca_do_modelo", None))
+
+        def escolher(ids) -> None:
+            self.definir_selecao(ids)
+            self.elementoClicado.emit("", True)
+        janela.pecasEscolhidas.connect(escolher)
+        janela.centroPedido.connect(self.mostrar_centro_de_gravidade)
+        return janela
+
+    def mostrar_centro_de_gravidade(self, ponto, ids) -> None:
+        """AS.8: as peças escolhidas no 3D, com o centro de gravidade; some quando a seleção ou o modelo muda."""
+        if not self.em_3d:
+            self.abrir_3d()
+        self.definir_selecao(ids)
+        self.quadro_3d.centro_de_gravidade = tuple(ponto)
+        self.quadro_3d.update()
+        self.raise_()
+        self.activateWindow()
 
     def abrir_conferencia(self):
         """AS.1: os choques e erros do modelo de aço; clicar num caso mostra o lugar no 3D."""
@@ -996,14 +1035,19 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.em_conjunto = em_conjunto
         existentes = {p.peca.id for p in (*self.quadro.conteudo.pecas, *getattr(self.quadro.conteudo, "detalhes", ()))}
+        antes = self.selecao
         self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
             i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))
+        if self.selecao != antes:
+            self.quadro_3d.centro_de_gravidade = None
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()
         self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
+        if self.janela_curva is not None:
+            self.janela_curva.definir_selecao(self.selecao)
 
     # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
     def ligar_propriedades(self, inspector) -> None:
@@ -1054,6 +1098,8 @@ class JanelaVistaTrabalho(enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.Mod
                 self.conferencia.modelo_mudou(diferenca)
             if self.janela_posicao is not None:
                 self.janela_posicao.recarregar()
+            if self.janela_curva is not None:
+                self.janela_curva.recarregar()
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

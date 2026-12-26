@@ -41,6 +41,7 @@ class Etapa:
     deformacao_plastica: np.ndarray                          # como em `Resultado`
     von_mises: np.ndarray
     ligadores: np.ndarray | None                             # (n, 3), kN
+    reacoes: np.ndarray                                      # (nós, 6), kN e kN·m
 
 
 @dataclass
@@ -286,7 +287,7 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
     trajeto: list[Etapa] = []
 
     def etapa(x: float, ux: np.ndarray) -> Etapa:
-        return Etapa(x, ux.reshape(-1, 6), *_nas_faces(s, casca), ligadores.forca_tentada() if ligadores is not None else None)
+        return Etapa(x, ux.reshape(-1, 6), *_nas_faces(s, casca), ligadores.forca_tentada() if ligadores is not None else None, _reacoes(s, sis, ux, x))
     menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
@@ -343,9 +344,13 @@ def _nas_faces(s, casca) -> tuple[np.ndarray, np.ndarray]:
     return ep, vm
 
 
+def _reacoes(s, sis, u, P) -> np.ndarray:
+    """(nós, 6) com `P` vezes a carga; as forças internas são as da última avaliação, que tem de ser em `u`."""
+    R = np.where(s.preso, sis.interna + sis.resto @ u - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
+    return R.reshape(-1, 6)
+
+
 def _resultado(m, s, sis, casca, u, P, parada, historico) -> Resultado:
     sis.avaliar(u, False)
-    interna = sis.interna + sis.resto @ u
-    R = np.where(s.preso, interna - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
     ep, vm = _nas_faces(s, casca)
-    return Resultado(m, s.g, P, parada, u.reshape(-1, 6), R.reshape(-1, 6), ep, vm, historico)
+    return Resultado(m, s.g, P, parada, u.reshape(-1, 6), _reacoes(s, sis, u, P), ep, vm, historico)

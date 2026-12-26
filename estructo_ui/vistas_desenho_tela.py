@@ -52,6 +52,11 @@ class ControleVistasDesenho:
                 QGuiApplication.restoreOverrideCursor()
         return self._obra[1]
 
+    def obra_pronta(self, edificio, obra) -> None:
+        """A que outra parte da janela já montou para o estado atual do modelo."""
+        if edificio is self.edificio:
+            self._obra = (edificio, obra)
+
     def modelo_mudou(self, so_elas: bool = False) -> None:
         if not so_elas:
             self._obra = None

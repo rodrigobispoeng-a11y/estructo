@@ -55,6 +55,7 @@ from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
@@ -358,6 +359,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.conjuntos = ControleConjuntos(self)         # MET.26
         self.grupos = ControleGrupos(self)               # MET.22g
         self.vistas_desenho = ControleVistasDesenho(self)
+        self.pecas_exatas = ControlePecasExatas(self)    # MET.22f
         self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -571,6 +573,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.pecas_exatas.modelo_mudou())
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
@@ -4505,6 +4508,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
+        self.pecas_exatas.diferenca(diferenca)       # MET.22f: antes das vistas, que voltam ao modelo o que mudou
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)

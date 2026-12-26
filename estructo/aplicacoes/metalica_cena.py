@@ -44,6 +44,7 @@ class Peca:
     furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
     elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
+    donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
 
     def __post_init__(self) -> None:
         self.caixa = (np.min([c.caixa[0] for c in self.corpos], 0), np.max([c.caixa[1] for c in self.corpos], 0)) if self.corpos else \
@@ -79,6 +80,7 @@ class Parafuso:
     pecas: list = field(default_factory=list)
     lado: np.ndarray | None = None            # o x de `forma`
     forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
+    do_modelo: bool = False                   # lançado no projeto: o 3D da tela já o tem
 
     @property
     def ø(self) -> float:
@@ -278,14 +280,15 @@ def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
     n = float(np.linalg.norm(d))
     es = d / n if n > 1.0 else np.array([1.0, 0.0, 0.0])
     eu = np.cross((0.0, 0.0, 1.0), es)
-    corpos = []
+    corpos, donos = [], []
     for _k, barra in x.barras:
         inteira = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento,
                               origem=(tuple(1000 * c for c in barra.inicio), *bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)))
         corpos += [corpo_do_perfil(c).movido(np.column_stack(c.origem[1:]), np.array(c.origem[0])) for c in x.cortadas.get(barra.id, (inteira,))]
+        donos += [barra.id] * (len(corpos) - len(donos))
     corpos += [vs.corpo(c.faces, pd.CHAPA, None, c) for c in x.chapas]
     T = np.array([a[0], a[1], min(p[2] for p in pontos)])
-    q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n, elementos=tuple(b.id for _k, b in x.barras))
+    q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n, elementos=tuple(b.id for _k, b in x.barras), donos=tuple(donos))
     for c in corpos:
         c.dono = q
     return q
@@ -333,7 +336,7 @@ def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
     for g in (g for g in edificio.parafusos_metalicos if g.chumbador):
         d = fb.PARAFUSOS[g.diametro][0]
         w = -np.array(g.direcao, float)                      # para fora do concreto
-        eixos = _eixos(w)
+        R = eixos(w)
         centro = 1000 * np.mean(np.array(g.lugares, float), axis=0)
         hexa = [(0.92 * d * math.cos(k * math.pi / 3), 0.92 * d * math.sin(k * math.pi / 3)) for k in range(6)]
         roda = [(1.3 * d * math.cos(k * math.pi / 8), 1.3 * d * math.sin(k * math.pi / 8)) for k in range(16)]
@@ -341,19 +344,19 @@ def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
             o, t = 1000 * np.array(p.cabeca if p.trechos else lugar, float), 1000 * p.espessura
             face = -(t + g.graute)                           # a do concreto, a partir do topo da chapa
             topo, fundo = face + pa.rosca_do_chumbador(g, t), face - g.embutimento
-            cena.arruelas.append(vs.prisma(roda, 0.0, 9.5, eixos, o, tipo=pd.CHAPA))
-            cena.porcas += [vs.prisma(hexa, z, z + alto, eixos, o, tipo=pd.PORCA) for z, alto in ((9.5, 0.98 * d), (9.5 + 0.98 * d, 0.62 * d))]
+            cena.arruelas.append(vs.prisma(roda, 0.0, 9.5, R, o, tipo=pd.CHAPA))
+            cena.porcas += [vs.prisma(hexa, z, z + alto, R, o, tipo=pd.PORCA) for z, alto in ((9.5, 0.98 * d), (9.5 + 0.98 * d, 0.62 * d))]
             pontos = [o + topo * w, o + fundo * w]
             if g.tipo == ps.GANCHO:
                 raio, r = pa.raio_do_gancho(g), centro - o
                 r = r - (r @ w) * w
-                r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1e-3 else eixos[:, 0]
+                r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1e-3 else R[:, 0]
                 pontos[1:] = [o + (fundo + d / 2 + raio * (1 - math.sin(a))) * w + raio * (1 - math.cos(a)) * r for a in (math.pi * k / 10 for k in range(11))]
                 pontos.append(pontos[-1] + 2 * d * w)
             elif g.tipo == ps.COM_PLACA:
                 lado = 2 * d
-                cena.ancoras += [vs.prisma([(-lado, -lado), (lado, -lado), (lado, lado), (-lado, lado)], fundo + d, fundo + d + 9.5, eixos, o, tipo=pd.CHAPA),
-                                 vs.prisma(hexa, fundo + 0.1 * d, fundo + d, eixos, o, tipo=pd.PORCA)]
+                cena.ancoras += [vs.prisma([(-lado, -lado), (lado, -lado), (lado, lado), (-lado, lado)], fundo + d, fundo + d + 9.5, R, o, tipo=pd.CHAPA),
+                                 vs.prisma(hexa, fundo + 0.1 * d, fundo + d, R, o, tipo=pd.PORCA)]
             cena.chumbadores.append(Chumbador(np.array(pontos), d, g.diametro))
             for i in (i for i in p.ids if i in chapas):
                 c = chapas[i]
@@ -383,7 +386,7 @@ ENCOSTADAS, CHAPA_GROSSA = 3.0, 110.0          # mm: a folga entre as que o para
 
 def aperto(p, d, pecas) -> tuple[float, float] | None:
     """Onde começa e acaba, ao longo de d a partir de p, o que o parafuso aperta: as chapas, almas e mesas encostadas que o eixo atravessa."""
-    R, trechos = _eixos(np.asarray(d, float)), []
+    R, trechos = eixos(np.asarray(d, float)), []
     for c in (c for q in pecas for c in q.corpos):
         m = (c.caixa[0] + c.caixa[1]) / 2 - p
         meia = (c.caixa[1] - c.caixa[0]) / 2
@@ -403,7 +406,7 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
 def _no_corpo(c: vs.Corpo, p) -> bool:
     """Dentro do sólido: um raio inclinado corta as faces um número ímpar de vezes."""
     d = np.array([0.36, 0.48, 0.8])
-    R, n = _eixos(d), 0
+    R, n = eixos(d), 0
     for f in c.faces:
         k = vs.normal(f)
         if abs(float(k @ d)) < 1e-9:
@@ -457,7 +460,10 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
     if f is not None:
         furos, n = _dos_criterios(cena, edificio, f, r, cobre), len(cena.pecas)
         if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
+            ja = len(cena.parafusos)
             _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos if "mm" not in b.comprimento])
+            for b in cena.parafusos[ja:]:
+                b.do_modelo = True
             _chumbadores_do_modelo(cena, edificio)
             for c in f.absorvidos:                           # MET.28c: o pilar soldado a uma chapa do modelo ainda tem a base dos critérios
                 o, *eixos = c.origem
@@ -596,11 +602,11 @@ LADOS_DO_FURO = 12
 CABECA, PORCA, SEXTAVADO = 0.625, 0.98, 1.625          # alturas e largura entre faces sobre o ø: parafuso sextavado pesado (ASME B18.2.6)
 
 
-def _eixos(d: np.ndarray, lado=None) -> np.ndarray:
+def eixos(d: np.ndarray, lado=None) -> np.ndarray:
     if lado is None:
-        lado = np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))
+        lado = vs.cruz(d, np.array((0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)))
         lado /= np.linalg.norm(lado)
-    return np.column_stack([lado, np.cross(d, lado), d])
+    return np.column_stack([lado, vs.cruz(d, lado), d])
 
 
 def _roda(n: int, raio: float) -> list:
@@ -609,7 +615,7 @@ def _roda(n: int, raio: float) -> list:
 
 def corpos_do_parafuso(b: Parafuso, pega: float) -> list:
     """O corpo que o arquivo deu ou a cabeça, a haste e a porca pela norma do parafuso; `pega` (mm): da cabeça à porca."""
-    R = _eixos(b.d, b.lado)
+    R = eixos(b.d, b.lado)
     if b.forma is not None:
         return [b.forma.movido(R, b.p, b)]
     sextavado = _roda(6, SEXTAVADO * b.ø / math.sqrt(3))
@@ -623,7 +629,7 @@ def corpos_do_chumbador(c: Chumbador) -> list:
     for a, b in zip(c.eixo, c.eixo[1:]):
         n = float(np.linalg.norm(b - a))
         if n > 0.1:
-            saida.append(vs.prisma(_roda(10, c.d / 2), 0.0, n, _eixos((b - a) / n), a, tipo=pd.CHUMBADOR, dono=c))
+            saida.append(vs.prisma(_roda(10, c.d / 2), 0.0, n, eixos((b - a) / n), a, tipo=pd.CHUMBADOR, dono=c))
     return saida
 
 
@@ -640,7 +646,7 @@ def aneis_dos_furos(p: Peca) -> list:
         segs = []
         for _c, ponto, d, ø, *onde in furos:
             onde = onde[0] if onde else ()
-            R = _eixos(d)
+            R = eixos(d)
             for n, f in planos:
                 h = float((f[0] - ponto) @ d)
                 if abs(float(n @ d)) > 0.99 and (any(abs(h - x) < 0.5 for x in onde) if onde else abs(h) < 80.0) and _na_face(f, ponto, R):

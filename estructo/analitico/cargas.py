@@ -53,6 +53,7 @@ from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
+from estructo.modelo import formas_nervura
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
@@ -137,6 +138,9 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                             s.vazios.get(laje.id) or [], s)
         if pp_nervurada is not None:                   # D-2355: o PP da nervurada fixo por seção, como o TQS
             cargas += pp_nervurada
+            if r.nervura.forma.volume_vazio > 0.0 and not formas_nervura.volume_da_tabela(r.nervura.forma):
+                diag.append(ct.Diagnostico("aviso", "K4-VOLUME-FORMA", f"{laje.nome}: o volume do vazio da tabela não é o da fôrma "
+                                           "desenhada; peso próprio pelo volume calculado (D-3858)", laje.id))
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
         por_area_nervurada = _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia,
                                                       tot_laje, s)
@@ -2489,7 +2493,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · e/2, a laje média da célula na metade do
       intereixo da seção (cada direção leva a metade; D-2358: o intereixo também na nervura de mesa mais larga junto
       da faixa de borda), com V o volume de um vazio da tabela do fabricante
-      (`FormaNervura.volume_vazio`; sem ele, o calculado, `volume_do_vazio`);
+      (`FormaNervura.volume_vazio`; sem ele, ou com o de outra fôrma (D-3858), o calculado, `volume_do_vazio`);
     - as demais barras (faixas maciças de borda): o resto, uniforme, de T = f · (somatório da laje com os vazios pelo
       volume da tabela), f = `grelha_pp_nervurada_fator_total_tqs` (1,01: a «carga lançada» do GREFOR.LST do TQS é
       1,010 × γ · o volume da listagem em 4 sondas de 4 a 13 módulos; origem não achada); com a D-2357 ligada, o
@@ -2517,7 +2521,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     v_calc = fn.volume_do_vazio(forma)
     if not v_calc or not forma.intereixo_x > 0.0 or not forma.intereixo_y > 0.0:
         return None
-    v_tab = forma.volume_vazio if forma.volume_vazio > 0.0 else v_calc
+    v_tab = fn.volume_da_tabela(forma) or v_calc
     gama = som.peso_especifico(projeto, edificio)
     gama_vazio = gama - float(getattr(n, "peso_enchimento", 0.0) or 0.0)
     celula = forma.intereixo_x * forma.intereixo_y

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, 
 from estructo.estilo3d import EXIBICOES, OPACO
 from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema.qt import icone
-from estructo_ui.vista3d.widget import Vista3D
+from estructo_ui.vista3d.widget import DICA_PECAS_EXATAS, Vista3D
 
 # fundo da vista quando o estilo do projeto deixa o fundo no Automático: o cinza claro padrão do Trimble Connect
 # (#EEEEEE, amostrado das capturas); o escuro do tema continua o do Estructo
@@ -1197,7 +1197,7 @@ class JanelaVista3D(QWidget):
         # render na folha de perspectivas (01/12/2026): `enviar_render(jpeg, largura, altura)` é posto por quem abriu a
         # janela (grava no projeto com desfazer e devolve o aviso, ou levanta ValueError)
         # com a caixa (ou o plano) de corte ligado, o render recorta as peças como a vista (01/12/2026)
-        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
+        d = DialogoRenderizar(self, self.vista.cena.desenhados(), self.vista.renderer.camera(),
                               enviar=getattr(self, "enviar_render", None),
                               corte=getattr(self.vista.renderer, "corte", None),
                               nervuras=getattr(self.vista.renderer, "nervuras", None))
@@ -1298,6 +1298,10 @@ class JanelaVista3D(QWidget):
         v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
                                   "pela situação do último processamento", marcavel=True))       # R.12
         self.acoes_barra["mapa"].setVisible(False)
+        v.botao_exatas = add(_botao(barra, "pecas_exatas", "parafusos", DICA_PECAS_EXATAS, v.menu_pecas_exatas()))
+        v.botao_exatas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.acoes_barra["pecas_exatas"].setVisible(False)
+        v.mostrar_botao_das_exatas = lambda mostrar: self.acoes_barra["pecas_exatas"].setVisible(mostrar)
         v.mostrar_botao_do_mapa = lambda: self.acoes_barra["mapa"].setVisible(True)
         proj = add(_botao(barra, "projecao", "ortogonal", "Projeção ortogonal (desmarcado: perspectiva)",
                           marcavel=True))

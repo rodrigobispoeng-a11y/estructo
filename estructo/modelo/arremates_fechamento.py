@@ -17,10 +17,12 @@ MENOR_PECA = 0.30           # m: resto de canto menor que isto fica com a peça 
 MESMO_CANTO = 0.5            # m entre os eixos de duas paredes que se encontram
 CUMEEIRA, LATERAIS, ALTO, CANTOS, CONTORNO = "Cumeeira", "Laterais", "Fechamento no alto", "Cantos", "Contorno das aberturas"
 CALHA, SUPORTE, PINGADEIRA, CONDUTOR = "Calha do beiral", "Suportes da calha", "Pingadeira", "Condutores"          # AS.9m
-DA_CALHA = (CALHA, SUPORTE, PINGADEIRA, CONDUTOR)
+ESCORA = "Escoras dos suportes da calha"                                                                            # AS.9q
+DE_BARRA = (SUPORTE, ESCORA)                                                                                       # em barra chata
+DA_CALHA = (CALHA, *DE_BARRA, PINGADEIRA, CONDUTOR)
 
 NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura",
-         CALHA: "Calha", SUPORTE: "Suporte da calha", PINGADEIRA: "Pingadeira", CONDUTOR: "Condutor"}
+         CALHA: "Calha", SUPORTE: "Suporte da calha", ESCORA: "Escora do suporte", PINGADEIRA: "Pingadeira", CONDUTOR: "Condutor"}
 
 
 @dataclass
@@ -45,7 +47,7 @@ class Arremate:
 
     @property
     def chapa(self) -> str:
-        if self.tipo == SUPORTE:
+        if self.tipo in DE_BARRA:
             return "barra chata"
         return f"chapa de aço {1000 * self.espessura:.2f} mm".replace(".", ",")
 

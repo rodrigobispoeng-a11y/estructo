@@ -1,6 +1,8 @@
 """AS.9m: GIF da calha do beiral: a escolha na janela da macro, a volta no canto em 3D e o lado de fora inclinado.
 
-QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/gif_as9m.py <arquivo.gif>"""
+QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/gif_as9m.py <arquivo.gif> [parede]
+
+Com `parede` (AS.9q): o suporte só na terça e escorado também na longarina."""
 import copy
 import math
 import os
@@ -23,6 +25,7 @@ if __name__ == "__main__":
     from estructo_ui.tema.qt import aplicar_tema
     from estructo_ui.vista3d.janela import JanelaVista3D
     from tools.bench.capturar_as9a import galpao
+    from tools.bench.capturar_as9m import na_parede
     app = QApplication([])
     aplicar_tema(app)
     letra, quadros, tempos = ImageFont.truetype("DejaVuSans.ttf", 20), [], []
@@ -35,13 +38,16 @@ if __name__ == "__main__":
         quadros.append(folha)
         tempos.append(ms)
 
-    def com(calha):
+    def com(calha, parede=False):
         projeto, ed = galpao()
         telha = next(c for c in ed.conjuntos_metalicos if c.tipo == cj.COBRIR)
         telha.parametros["calha"] = calha
+        if parede:
+            na_parede(ed, telha)
         return projeto, ed, telha
 
-    projeto, _ed, telha = com(cj.SEM_CALHA)
+    da_parede = "parede" in sys.argv[2:]
+    projeto, _ed, telha = com(cj.RETANGULAR, True) if da_parede else com(cj.SEM_CALHA)
     j = JanelaPrincipal()
     j.resize(1700, 1000)
     j.show()
@@ -49,8 +55,10 @@ if __name__ == "__main__":
     w = j.abrir_macro_metalica(cj.COBRIR)
     w.resize(1600, 930)
     w.abrir_vista(next(v for v in w.vistas if v.nome == "Cobertura"))
-    for calha, texto in ((cj.SEM_CALHA, "A telha da cobertura parte sem calha"), (cj.RETANGULAR, "Escolha a calha: a vazão e o suporte saem pela conta")):
-        telha.parametros = {**copy.deepcopy(telha.parametros), "calha": calha}
+    escolhas = (({"apoio": cj.SO_NA_TERCA}, "Suporte da calha preso só na terça"), ({"apoio": cj.NA_PAREDE}, "Escolha: na terça e na parede")) if da_parede else (
+        ({"calha": cj.SEM_CALHA}, "A telha da cobertura parte sem calha"), ({"calha": cj.RETANGULAR}, "Escolha a calha: a vazão e o suporte saem pela conta"))
+    for muda, texto in escolhas:
+        telha.parametros = {**copy.deepcopy(telha.parametros), **muda}
         w.abrir_macro(telha.id)
         for area in w.findChildren(QScrollArea):
             area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
@@ -61,9 +69,11 @@ if __name__ == "__main__":
     w.hide()
     j.hide()
     volta = [math.radians(225 + 45 * math.sin(2 * math.pi * k / 30)) for k in range(30)]
-    for calha, angulos, texto, ms in ((cj.SEM_CALHA, volta[:1], "Beiral sem calha", 1500), (cj.RETANGULAR, volta, "Calha, suportes, pingadeira e condutor no pilar", 120),
-                                      (cj.INCLINADA, volta[:1], "Lado de fora inclinado", 2000)):
-        v = JanelaVista3D(com(calha)[1])
+    cenas = ((cj.RETANGULAR, volta[:1], "Só na terça", 1800, False), (cj.RETANGULAR, volta, "A escora desce até a longarina do alto da parede", 120, True)) if da_parede else (
+        (cj.SEM_CALHA, volta[:1], "Beiral sem calha", 1500, False), (cj.RETANGULAR, volta, "Calha, suportes, pingadeira e condutor no pilar", 120, False),
+        (cj.INCLINADA, volta[:1], "Lado de fora inclinado", 2000, False))
+    for calha, angulos, texto, ms, parede in cenas:
+        v = JanelaVista3D(com(calha, parede)[1])
         v.resize(1100, 700)
         v.show()
         QTest.qWait(4000)

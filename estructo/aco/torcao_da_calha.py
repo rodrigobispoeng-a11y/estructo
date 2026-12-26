@@ -20,7 +20,8 @@ from estructo.modelo import cargas_da_calha
 
 NOME = "Torção com flexão"
 CASOS = ("Permanente", "Variável")
-RESOLVE = "A calha cheia torce esta terça mais do que ela aguenta. Troque o perfil dela por um tubo ou um I."
+RESOLVE = ("A calha cheia torce esta terça mais do que ela aguenta. Troque o perfil dela por um tubo ou um I, ou prenda o suporte da calha também na parede, com uma "
+           "linha de corrente nas terças.")
 
 
 class DaCalha:
@@ -47,6 +48,8 @@ class DaCalha:
         saida = []
         for c in cargas:
             braco = c.braco - tb.centro_de_torcao(s) * float(np.dot(largura, c.fora))
+            if c.empuxo:                                     # AS.9q: o do suporte escorado na parede, para fora, na altura do parafuso
+                braco += c.empuxo * (c.altura - tb.centro_de_torcao(s) * float(largura[2]))
             saida.append((float(np.subtract(c.ponto, comeco) @ rumo), (c.permanente * braco, c.variavel * braco)))
         return saida
 

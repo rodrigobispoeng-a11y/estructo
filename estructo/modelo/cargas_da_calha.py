@@ -1,7 +1,9 @@
 """A calha cheia na terça do beiral (AS.9p, D-3900). Sem Qt.
 
 Cada suporte entrega à terça o aço e a água da faixa de calha dele, no meio da calha. As forças saem do modelo de agora e não ficam gravadas nas barras: mudou a calha,
-a telha ou a terça, elas mudam junto. O aço vai no caso Permanente e a água no Variável, para não aliviar a sucção do vento."""
+a telha ou a terça, elas mudam junto. O aço vai no caso Permanente e a água no Variável, para não aliviar a sucção do vento.
+
+AS.9q (D-3901): com o suporte escorado na longarina, a terça recebe o peso no parafuso, rente à alma, e um empuxo para fora; a longarina, o mesmo empuxo para dentro."""
 from __future__ import annotations
 
 import math
@@ -20,16 +22,61 @@ class CargaDaCalha:
     """Um suporte: as forças para baixo, características, em kN."""
     macro: str
     barra: bm.BarraMetalica
-    ponto: tuple[float, float, float]         # o meio da calha, no prumo da força
+    ponto: tuple[float, float, float]         # o meio da calha, no prumo da força; com a escora, o parafuso do suporte na terça
     permanente: float
     variavel: float
     fora: tuple[float, float, float]          # da terça para a calha, na horizontal
+    empuxo: float = 0.0                       # AS.9q: kN para `fora`, na cota do ponto, por kN de peso
 
     @property
     def braco(self) -> float:
         """m na horizontal, do eixo do perfil da terça ao meio da calha."""
         a, _b = bm.eixo_montado(self.barra)
         return _escalar([p - q for p, q in zip(self.ponto, a)], self.fora)
+
+    @property
+    def por_kn(self) -> tuple[float, float, float]:
+        """A força nos eixos do edifício, com z para baixo, por kN de peso."""
+        return self.empuxo * self.fora[0], self.empuxo * self.fora[1], 1.0
+
+    @property
+    def altura(self) -> float:
+        """m do eixo do perfil da terça, na seção do suporte, ao ponto; para cima é positiva."""
+        a, b = bm.eixo_montado(self.barra)
+        d = [q - p for p, q in zip(a, b)]
+        t = _escalar([p - q for p, q in zip(self.ponto, a)], d) / _escalar(d, d)
+        return self.ponto[2] - a[2] - t * d[2]
+
+
+@dataclass(frozen=True)
+class EmpuxoDaCalha:
+    """AS.9q: o que um suporte empurra na longarina, em kN característicos."""
+    macro: str
+    barra: bm.BarraMetalica
+    ponto: tuple[float, float, float]         # na face de fora da longarina, na altura do eixo dela
+    permanente: float
+    variavel: float
+    sentido: tuple[float, float, float]       # da calha para dentro do edifício
+
+    @property
+    def por_kn(self) -> tuple[float, float, float]:
+        return self.sentido[0], self.sentido[1], 0.0
+
+
+def _na_altura(edificio, calha) -> list[tuple]:
+    """[(longarina, começo do eixo dela, meia largura para fora)] da altura em que os suportes desta calha escoram."""
+    b, saida = calha.beiral, []
+    for barra, (a, _fim), meia in fc.longarinas_da_parede(edificio, b.t, b.fora):
+        d = [p - q for p, q in zip(a, b.origem)]
+        if abs(d[2] - calha.z_da_longarina) < 0.01 and abs(_escalar(d, b.fora) + meia) <= fc.DO_BEIRAL:
+            saida.append((barra, a, meia))
+    return saida
+
+
+def _fora_da_barra(barra, p, t) -> float:
+    """m, ao longo de `t`, do ponto à ponta mais perto da barra; zero dentro dela."""
+    a, b = sorted(_escalar([x - y for x, y in zip(q, p)], t) for q in bm.eixo_montado(barra))
+    return max(a, -b, 0.0)
 
 
 def _barra_do_suporte(barras, p):
@@ -44,8 +91,14 @@ def _barra_do_suporte(barras, p):
 
 
 def do_edificio(edificio) -> tuple[list[CargaDaCalha], list[tuple[str, str]]]:
-    """(as cargas, [(id da macro, o que não chegou a terça nenhuma)])."""
-    cargas, falhas = [], []
+    """(as cargas nas terças, [(id da macro, o que não chegou a terça nenhuma)])."""
+    cargas, _empuxos, falhas = nas_barras(edificio)
+    return cargas, falhas
+
+
+def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[tuple[str, str]]]:
+    """(as cargas nas terças, os empuxos nas longarinas, as falhas)."""
+    cargas, empuxos, falhas = [], [], []
     tercas = None
     for c in edificio.conjuntos_metalicos:
         if c.tipo != cj.COBRIR or c.parametros.get("calha", cj.SEM_CALHA) == cj.SEM_CALHA:
@@ -57,19 +110,28 @@ def do_edificio(edificio) -> tuple[list[CargaDaCalha], list[tuple[str, str]]]:
             continue
         tercas = [b for b in edificio.barras_metalicas if b.funcao == "Terça"] if tercas is None else tercas
         for calha in calhas:
-            soltos = 0
+            soltos, b = 0, calha.beiral
+            x, z = calha.no_parafuso if calha.empuxo else (calha.x_da_forca, 0.0)
+            da_parede = _na_altura(edificio, calha) if calha.empuxo else []
             for t, aco, agua in calha.forcas_na_terca():
-                no_eixo = _soma(calha.beiral.origem, (t, calha.beiral.t))
+                no_eixo = _soma(b.origem, (t, b.t))
                 barra = _barra_do_suporte(tercas, no_eixo)
                 if barra is None:
                     soltos += 1
                     continue
-                cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (calha.x_da_forca, calha.beiral.fora)), aco, agua, calha.beiral.fora))
+                cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora, calha.empuxo))
+                if da_parede:
+                    longarina, a, meia = min(da_parede, key=lambda q, p=no_eixo: _fora_da_barra(q[0], p, b.t))
+                    na_face = _soma(a, (_escalar([p - q for p, q in zip(no_eixo, a)], b.t), b.t), (meia, b.fora))
+                    empuxos.append(EmpuxoDaCalha(c.nome, longarina, na_face, calha.empuxo * aco, calha.empuxo * agua, tuple(-k for k in b.fora)))
             if soltos:
                 falhas.append((c.id, f"{c.nome}: {soltos} suportes da calha sem terça; o peso deles não entra na análise"))
-    return cargas, falhas
+    return cargas, empuxos, falhas
 
 
 def assinatura(edificio) -> list:
     """Os números das cargas, para as assinaturas do processamento."""
-    return sorted([c.barra.id, *(round(x, 6) for x in (*c.ponto, *c.fora, c.permanente, c.variavel))] for c in do_edificio(edificio)[0])
+    cargas, empuxos, _falhas = nas_barras(edificio)
+    numeros = [(c.barra.id, *c.ponto, *c.fora, c.permanente, c.variavel, *([c.empuxo] if c.empuxo else ())) for c in cargas]
+    numeros += [(c.barra.id, *c.ponto, *c.sentido, c.permanente, c.variavel) for c in empuxos]
+    return sorted([ident, *(round(x, 6) for x in resto)] for ident, *resto in numeros)

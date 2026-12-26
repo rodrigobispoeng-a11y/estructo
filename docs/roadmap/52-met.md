@@ -178,6 +178,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   D-3496). Pronto; ok visual de 26/12/2026
 - [x] AS.2d IFC revisado atualiza o edifício: as peças que continuam ficam com a marca, os nomes, os desenhos e as cargas; a janela mostra o que mudou (D-3970 a
   D-3973). Pronto; ok visual de 26/12/2026
+- [x] AS.2e IFC exportado do Advance Steel: perfis extrudados com cortes e aberturas, marca do campo `Reference`, e leitura em menos de um minuto (D-3974 a D-3976)
+- [x] AS.2f Edifício lido do IFC: pilar no nível em que nasce, com o apoio dele, viga inclinada com as duas alturas e nome dos pavimentos do arquivo (D-3977 e D-3978)
+- [x] AS.2g Treliças, terças, U e cantoneiras do IFC no 3D do programa (D-3979)
+- [x] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
 
 **H. Segunda entrega**
 

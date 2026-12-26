@@ -1073,7 +1073,7 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d import estilo_bim as eb
         r = self.vista.renderer
         if hasattr(r, "definir_sombra"):
-            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados())
+            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados() + self.vista.cena.soltas_a_vista())
                              if self.detalhe_bim() and self.sombra_bim else ())
         self.vista.desenhar()
 
@@ -1384,7 +1384,7 @@ class JanelaVista3D(QWidget):
         if direcao is None:
             az, el = math.radians(AXON_AZIMUTE), math.radians(AXON_ELEVACAO)
             direcao = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
-        caixa = v.cena.caixa(v.cena.mostrados())
+        caixa = v.cena.caixa(v.cena.mostrados() + v.cena.soltas_a_vista())
         if caixa is None:
             return
         x0, y0, z0, x1, y1, z1 = caixa

@@ -162,3 +162,27 @@ def barras_consolo(r) -> tuple[list, list, set]:
             _prisma(nome, ((0.0, 0.0), (d.comprimento, d.h_misula), (d.comprimento, d.h), (0.0, d.h)), d.b, c)]
     contatos = {frozenset((i, j)) for a, b_ in AMARRADAS for i in grupos[a] for j in grupos[b_]}
     return barras, hosp, contatos
+
+
+# --- o detalhe do consolo do edifício (PRE.13o) ------------------------------------------------------------------------------
+def dados(r) -> dict:
+    """O que o detalhe guarda para «Ferros em 3D», em tipos simples. Com o consolo da face oposta (D-3702), as peças dele também, espelhadas."""
+    barras, hosp, contatos = barras_consolo(r)
+    lista = [[b.id, b.marca, float(b.bitola), b.uso, b.fechada, b.papel, b.so_choque, [[float(v) for v in p] for p in b.pontos]] for b in barras]
+    concreto = [[h.id, [[float(v) for v in p] for p in h.contorno], float(h.comprimento), float(h.cobrimento), h.papel] for h in hosp]
+    pares = sorted(sorted(c) for c in contatos)
+    if r.dados.oposto:
+        inteiras = {b.id for b in barras if b.id.split("#")[1].startswith(("tirante", "costura"))}
+        meio = -r.dados.pilar / 2.0
+        lista += [[f"{i}'", *campos, [[2 * meio - x, y, z] for x, y, z in pontos]] for i, *campos, pontos in lista if i not in inteiras]
+        pares += [[i if i in inteiras else f"{i}'" for i in par] for par in pares if not set(par) <= inteiras]
+        nome, contorno, *resto = concreto[-1]
+        concreto.append([f"{nome} (oposto)", [[2 * meio - x, z] for x, z in reversed(contorno)], *resto])
+    return {"nome": r.dados.nome, "barras": lista, "concreto": concreto, "contatos": pares}
+
+
+def colocar(d: dict) -> tuple[list, list, set]:
+    """(barras, concreto, contatos esperados) do que `dados` guardou."""
+    barras = [b3.Barra3D(i, tuple(map(tuple, pontos)), bitola=phi, uso=uso, fechada=fechada, papel=papel, marca=marca, elemento=d["nome"], so_choque=so_choque)
+              for i, marca, phi, uso, fechada, papel, so_choque, pontos in d["barras"]]
+    return barras, [_prisma(nome, map(tuple, contorno), *resto) for nome, contorno, *resto in d["concreto"]], {frozenset(c) for c in d["contatos"]}

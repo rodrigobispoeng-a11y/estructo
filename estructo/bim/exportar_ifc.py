@@ -760,6 +760,8 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             barras += b_est
             avisos += av_est
             continue
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "consolo":           # vão com a armadura do pilar (PRE.13f)
+            continue
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje":
             b_laj, av_laj = _barras_das_lajes(doc, solidos)
             barras += b_laj

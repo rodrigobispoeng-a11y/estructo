@@ -531,6 +531,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
     from estructo.aplicacoes import consolo_desenho as cd
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.colisao import consolo_3d
     from estructo.desenho.montagem import chave_natural
     nomes = {p.id: p for p in edificio.pavimentos}
     grupos: dict[tuple, list[ConsoloCalculado]] = {}
@@ -559,12 +560,14 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
         if maior.motivo:
             doc = imp.de_consolo(maior.dados, nome, maior.motivo, maior.consolo.id, maior.pavimento_id)
         else:
-            doc = cd.documento(replace(maior.resultado, dados=replace(maior.dados, nome=nome)), vezes)
+            desenhado = replace(maior.resultado, dados=replace(maior.dados, nome=nome))
+            doc = cd.documento(desenhado, vezes)
             doc.tipo = TIPO
             doc.aplicacao = {**doc.aplicacao, "tipo": "consolo", "elemento_id": maior.consolo.id,
                              "consolos": [x.consolo.nome for x in membros], "vigas": sorted({v for x in membros for v in x.vigas}),
                              "reacao_calculo": round(maior.reacao, 2),
-                             "aco": [["50A", i.phi, i.n, i.comprimento] for i in cd.itens(maior.resultado)], "objetos": [o.id for o in doc.objetos]}
+                             "aco": [["50A", i.phi, i.n, i.comprimento] for i in cd.itens(maior.resultado)],
+                             "modelo_3d": consolo_3d.dados(desenhado), "objetos": [o.id for o in doc.objetos]}
         doc.pavimento_id, doc.pasta = maior.pavimento_id, PASTA
         doc.multiplicador = vezes
         marcar_multiplicador(doc)

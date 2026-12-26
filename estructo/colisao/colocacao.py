@@ -1461,6 +1461,16 @@ def _viga_capa(doc) -> Colocacao:
     return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_capa")
 
 
+def _consolo(doc) -> Colocacao:
+    """PRE.13o: o consolo do edifício, com um trecho do pilar, como na calculadora."""
+    from estructo.colisao import consolo_3d
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("detalhe do consolo sem os dados para o 3D (refaça o detalhe)")
+    barras, hosp, contatos = consolo_3d.colocar(d)
+    return Colocacao(barras, hosp, {}, contatos, editavel=False, origem="consolo")      # o desenho não liga os objetos às posições
+
+
 def _painel_pi(doc) -> Colocacao:
     """PRE.13m: o painel π, com as duas nervuras e as telas."""
     from estructo.colisao import painel_pi_3d as p3
@@ -3165,7 +3175,7 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca, "tubulao": _estaca,
               "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
-              "cortina": _cortina, "viga_peca": _viga_peca, "painel_pi": _painel_pi, "viga_capa": _viga_capa}
+              "cortina": _cortina, "viga_peca": _viga_peca, "painel_pi": _painel_pi, "viga_capa": _viga_capa, "consolo": _consolo}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca", "painel_pi")

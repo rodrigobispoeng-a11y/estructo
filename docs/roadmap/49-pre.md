@@ -124,6 +124,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   (D-3704)
 - [x] PRE.13m Armadura do painel π em «Ferros em 3D», no IFC e no Viewer: nervuras, tela da mesa e tela da capa (D-3705)
 - [x] PRE.13n Armadura da capa da viga pré-moldada em «Ferros em 3D», no IFC e no Viewer (D-3706)
+- [x] PRE.13o «Ferros em 3D» a partir do detalhe do consolo do edifício (D-3707)
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações

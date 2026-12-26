@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from estructo.aco import torcao_barras as tb
+from estructo.aco import torcao_com_quebra as tq
 from estructo.aco import torcao_da_calha as tdc
 from estructo.aco.barras import NaoPrevisto
 from estructo.aco.secoes import SecaoAco, secao
@@ -56,7 +57,7 @@ class NaBorda:
     """`v`: o `Verificador` do edifício. Falso sem força horizontal em peça de aço do pórtico."""
 
     def __init__(self, v, edificio, com_vento: bool) -> None:
-        self._v, self._por_peca, self._feitas, self._flechas, self._giros = v, {}, {}, {}, {}
+        self._v, self._por_peca, self._feitas, self._flechas, self._giros, self._a_mais = v, {}, {}, {}, {}, {}
         self.avisos: list[str] = []
         self._partes: list[_Parte] = []
         self._do_elemento = defaultdict(list)
@@ -185,13 +186,13 @@ class NaBorda:
         return self._por_peca[k][i] if k in self._por_peca else np.zeros(6)
 
     # --- torção ---------------------------------------------------------------------------------------------------------
-    def _torques(self, ident: str, s: SecaoAco, comeco, rumo) -> list[list[tuple[np.ndarray, np.ndarray]]]:
+    def _torques(self, ident: str, s: SecaoAco, comeco, rumo, eixo: tq.Eixo | None = None) -> list[list[tuple[np.ndarray, np.ndarray]]]:
         """Por borda na peça, as formas: (posições no elemento, kN·m em torno do centro de torção)."""
         saida = []
         for p in self._partes:
             if p.f.apoio.id != ident:
                 continue
-            posicoes = (p.pontos - comeco) @ rumo
+            posicoes = (p.pontos - comeco) @ rumo if eixo is None else np.array([eixo.posicao(q) for q in p.pontos])
             braco = p.pontos[:, 2] - self._eixo(ident, s, p)
             elemento = self._v.pecas[self._do_elemento[ident][0]].elemento
             if isinstance(elemento, bm.BarraMetalica):       # na seção girada o centro de torção também sobe ou desce
@@ -208,7 +209,7 @@ class NaBorda:
         reta = (b - a)[:2]
         return a[2] + (p.pontos[:, :2] - a[:2]) @ reta / float(reta @ reta) * (b - a)[2]
 
-    def _vinculos(self, ident: str, comeco, rumo, comprimento: float) -> list[tuple[float, str]]:
+    def _vinculos(self, ident: str, comeco, rumo, comprimento: float, eixo: tq.Eixo | None = None) -> list[tuple[float, str]]:
         """O que segura o giro: as ligações das pontas da peça do contorno; na terça, como na torção da calha; na viga, o pilar que desce do nó e o apoio, e talvez as outras peças."""
         if ident in self._das_macros:
             return [(0.0, tb.PRESO), (comprimento, tb.PRESO)]
@@ -217,10 +218,11 @@ class NaBorda:
             return self._v._calha._vinculos(ident, comeco, rumo)  # noqa: SLF001
         saida, nos = [], {n for k in ks for b in self._v.pecas[k].barras for n in (b.no_i, b.no_j)}
         for n in nos:
-            outras = [b for b in j.outras(n, ident) if abs(float(np.dot(j.direcao(b), rumo))) < 0.98]
+            onde = float((np.array(j.xyz[n]) - comeco) @ rumo) if eixo is None else eixo.posicao(j.xyz[n])
+            outras = [b for b in j.outras(n, ident) if any(abs(float(np.dot(j.direcao(b), r))) < 0.98 for r in ([rumo] if eixo is None else eixo.rumos_em(onde)))]
             desce = any((b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in j.de_pilar) and min(j.xyz[b.no_i][2], j.xyz[b.no_j][2]) < j.xyz[n][2] - ABAIXO for b in outras)
             if outras or j.raiz(n) in j.apoiados:
-                saida.append((float((np.array(j.xyz[n]) - comeco) @ rumo), tb.PRESO if desce or j.raiz(n) in j.apoiados else tb.TALVEZ))
+                saida.append((onde, tb.PRESO if desce or j.raiz(n) in j.apoiados else tb.TALVEZ))
         if not saida:
             raise NaoPrevisto("nada segura o giro da peça")
         return sorted(saida)
@@ -236,23 +238,31 @@ class NaBorda:
                 if not tb.tem_conta(s):
                     raise NaoPrevisto("só verifica I de mesas iguais, U, Ue e tubo")
                 comeco, rumo, comprimento, aqui = self._v._calha._linha(k, ident, x)  # noqa: SLF001
-                j = self._v._juncoes  # noqa: SLF001
-                if any(abs(float(np.cross(np.array(j.xyz[n]) - comeco, rumo)[2])) > ABAIXO for q in self._do_elemento[ident] for b in self._v.pecas[q].barras for n in (b.no_i, b.no_j)):
-                    raise NaoPrevisto("a viga não é reta")
-                nos, soma, giro = self._vinculos(ident, comeco, rumo, comprimento), np.zeros((3, len(x))), np.zeros(len(x))
+                if (eixo := tq.da_viga(self._v, self._do_elemento[ident])) is not None:
+                    comprimento, aqui = eixo.comprimento, eixo.posicao(self._v._juncoes.xyz[p.barras[0].no_i]) + x  # noqa: SLF001
+                fletida = np.zeros(len(x))
+                nos, soma, giro = self._vinculos(ident, comeco, rumo, comprimento, eixo), np.zeros((3, len(x))), np.zeros(len(x))
                 gamas = [q.gama for q in self._partes if q.f.apoio.id == ident]
-                for formas, gama in zip(self._torques(ident, s, comeco, rumo), gamas, strict=True):
-                    uma = np.max([self._de_uma(s, comprimento, posicoes, torques, nos, aqui) for posicoes, torques in formas], axis=0)
-                    soma, giro = soma + uma[:3], giro + uma[3] / gama
+                for formas, gama in zip(self._torques(ident, s, comeco, rumo, eixo), gamas, strict=True):
+                    uma = np.max([self._de_uma(s, comprimento, posicoes, torques, nos, aqui, eixo) for posicoes, torques in formas], axis=0)
+                    soma, giro, fletida = soma + uma[:3], giro + uma[3] / gama, fletida + (uma[4] if eixo is not None else 0.0)
             except NaoPrevisto as motivo:
                 raise NaoPrevisto(f"torção {DA_BORDA}: {motivo}") from None
             self._feitas[k, p.perfil], self._giros[k, p.perfil] = soma, giro
+            # na viga com quebra, o Mx que a torção dá e o pórtico, que não conhece os vínculos incertos, não viu
+            self._a_mais[k, p.perfil] = max(0.0, float((fletida - (self._por_peca[k][:, 4] if k in self._por_peca else 0.0)).max())) if eixo is not None else 0.0
         return self._feitas[k, p.perfil]
 
+    def momento_da_quebra(self, k: int, p) -> float:
+        """kN·m de projeto a somar ao Mx da peça, depois de `direta`: zero na viga reta."""
+        return self._a_mais.get((k, p.perfil), 0.0)
+
     @staticmethod
-    def _de_uma(s: SecaoAco, comprimento: float, posicoes, torques, nos, x) -> np.ndarray:
-        """(bimomento, T de Saint-Venant, T do empenamento, giro em rad) × estação."""
+    def _de_uma(s: SecaoAco, comprimento: float, posicoes, torques, nos, x, eixo: tq.Eixo | None = None) -> np.ndarray:
+        """(bimomento, T de Saint-Venant, T do empenamento, giro em rad) × estação; na viga com quebra, também o Mx."""
         dele = [(min(max(float(q), 0.0), comprimento), float(t)) for q, t in zip(posicoes, torques)]
+        if eixo is not None:
+            return tq.esforcos(s, comprimento, eixo.quebras, dele, nos, x)
         if s.forma in tb.TUBOS:
             t = tdc.envoltoria_no_tubo(dele, nos, x)
             # quase sem empenamento: a distância em que ele se apaga fica em 1/200 da peça
@@ -278,14 +288,17 @@ class NaBorda:
             eixo = np.asarray(self._v._juncoes.direcao(p.barras[0]), float)  # noqa: SLF001
             lado = np.array([-eixo[1], eixo[0], 0.0]) / math.hypot(eixo[0], eixo[1])
             vaos = self._vaos(p)
+            quebrado = tq.da_viga(self._v, [k])
             _x, unicas, volta = np.unique(np.round(x, 6), return_index=True, return_inverse=True)     # na carga há uma estação de cada lado
             maior = np.zeros((len(self._partes), len(vaos), len(x)))
             for caso, n in casos:
                 r = resultados[caso]
-                w = np.array([np.asarray(cm.deslocamento_na_estacao(local, r, ests[i], com_momento=True)) @ np.array(r.eixos[ests[i].barra]) @ lado for i in unicas])
-                w = w[volta] / self._partes[n].gama
+                w = np.array([np.asarray(cm.deslocamento_na_estacao(local, r, ests[i], com_momento=True)) @ np.array(r.eixos[ests[i].barra]) for i in unicas])
+                w = (w @ lado if quebrado is None else quebrado.de_lado(w, np.array(x)[unicas], p.livre))[volta] / self._partes[n].gama
                 for v, (a, b, solta) in enumerate(vaos):
                     pa, pb = np.interp((a, b), x, w)
+                    if quebrado is not None:                 # o corpo rígido já saiu
+                        pa = pb = 0.0
                     reta = pb if solta == "i" else pa if solta == "j" else pa + (pb - pa) * (x - a) / (b - a)
                     maior[n, v] = np.maximum(maior[n, v], np.where((x >= a - 1e-6) & (x <= b + 1e-6), np.abs(w - reta), 0.0))
             self._flechas[k] = list(maior.sum(axis=0))

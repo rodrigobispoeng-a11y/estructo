@@ -6,6 +6,7 @@ função «Guarda-corpo» e ficam fora do pórtico; o peso delas chega ao apoio 
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, replace
 
@@ -15,7 +16,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
-from estructo.modelo.macros_escada import ALEM, CORTE, Z, _acima, _chumbar, falta_no_topo, piso_nas_longarinas
+from estructo.modelo.macros_escada import ALEM, CORTE, Z, _acima, _chumbar, cota_de_chegada, falta_no_topo, piso_nas_longarinas
 from estructo.modelo.perfis_metalicos import catalogo, perfil
 
 JUNTO = 0.05                             # m entre as pontas de dois apoios seguidos
@@ -27,6 +28,7 @@ LONGE_DO_JOELHO = 0.12                   # m
 LIVRE_DO_CORRIMAO = 0.040                # m, do montante ao corrimão mais baixo (NBR 9050, 6.9)
 FORA_DA_MESA = 0.005                     # m, o que o montante pode sobrar para fora da mesa do apoio
 ALEM_DO_POSTE = 0.05                     # m, em planta
+ALTURA_DO_SEGUNDO = 0.70                 # m, a outra altura do corrimão da escada (NBR 9050, 6.9)
 ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE, CHAPA_DO_SUPORTE = 45.0, 25.0, 6.35                 # mm, do L que segura o corrimão mais baixo
 ALTURA_DA_DE_BAIXO = 0.05                # m, do rodapé (ou do piso) ao eixo da travessa de baixo dos balaústres
 
@@ -43,6 +45,7 @@ class Apoio:
     largura: float = 0.0
     faltam: tuple[float, float] = (0.0, 0.0)                     # m sem aço em cada ponta do eixo
     lado: int = 0                        # de quem usa: 1 à esquerda, −1 à direita, 0 o do painel
+    chega: float | None = None           # na longarina de cima da escada, a cota do piso em que ela chega
 
     @property
     def virado(self) -> Apoio:
@@ -77,11 +80,12 @@ def ids_dos_apoios(c, conjuntos) -> set[str]:
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     ids, saida = ids_dos_apoios(c, conjuntos), []
-    pisos, lados, faltas = {}, {}, {}
+    pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in conjuntos:
         if x.tipo == cj.ESCADA and ids.intersection(x.barras.values()):
             pisos.update(piso_nas_longarinas(x, edificio))
             faltas.update(falta_no_topo(x, edificio))
+            chegam.update(cota_de_chegada(x, edificio))
             lados.update({i: -1 if k[1] == "E" else 1 for k, i in x.barras.items()})             # o lado de dentro
     for b in barras:
         if b.id not in ids or b.funcao == bm.GUARDA_CORPO or b.perfil not in catalogo():
@@ -91,7 +95,7 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             continue                                         # pilar, montante: o guarda-corpo corre na horizontal ou na escada
         alto = perfil(b.perfil).h / 2000 * b.comprimento / plano
         saida.append(Apoio(b.id, np.array(b.inicio, float), np.array(b.fim, float), alto, pisos.get(b.id, alto), b.perfil, perfil(b.perfil).b / 1000,
-                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0)))
+                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0), chegam.get(b.id)))
     if edificio is not None:
         from estructo.geometria.solidos import solidos_da_viga
         for pav in edificio.pavimentos:
@@ -308,7 +312,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         u = (np.array(saida[ch].fim) - np.array(saida[ch].inicio)) / saida[ch].comprimento
         f.cortar(ch, ponta - n * CORTE * u, ponta + n * ALEM * u, n * junto)
 
-    def corrida(chave, de, ate, acima, qual, da_ponta, na_ponta, y=0.0):
+    def corrida(chave, de, ate, acima, qual, da_ponta, na_ponta, y=0.0, q=q):
         """Os tubos paralelos ao piso de `de` a `ate`, com esquadria onde a inclinação muda; as pontas param a tantos metros do eixo do montante."""
         pedacos, feitas = q.pedacos(de, ate), []
         for k, (a, b, (z, m)) in enumerate(pedacos):
@@ -370,7 +374,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         f.de_fora.add(ident)
         f.soldar(f"{nome}SA{k}", ident, ms, {"perna": v["perna"], "lados": ps.CONTORNO}, ps.OBRA)
     if v["corrimao_baixo"] == cj.NA_ESCADA and any(x.lado for x in q.apoios):
-        _corrimao_baixo(f, q, v, nome, postes, meio_poste, d_topo, corrida, pares)
+        _corrimao_baixo(f, q, v, nome, postes, meio_poste, d_topo, corrida, pares, antes is None, depois is None)
     embaixo = v["rodape"] / 1000 + (SOBRE_O_PISO if v["rodape"] else 0.0)
     vaos = list(zip(postes, postes[1:]))
     if v["fechar"] == cj.TRAVESSAS_:
@@ -426,23 +430,54 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     return chega
 
 
-def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, d: float, corrida, pares: dict) -> None:
-    """O corrimão da escada (NBR 9050, 6.9; NBR 9077), do lado de dentro: um tubo igual ao de cima, com um suporte em L de chapa em cada montante.
-    Passa `ALEM_DO_POSTE` do primeiro e do último."""
+def _alem_da_escada(q: _Pano, de: float, ate: float, alem: float, antes: bool, depois: bool) -> tuple[_Pano, float, float]:
+    """A linha do piso com o trecho em nível que o corrimão mais baixo tem no pé e no topo da escada, e as novas pontas dele. No topo, só depois de
+    chegar à altura do piso de cima. `antes` e `depois`: se o pano acaba ali."""
+    linha = copy.copy(q)
+    quebras, retas = q.quebras[1:-1], list(q.retas)
+    inicio, fim = q.quebras[0], q.quebras[-1]
+    for livre, x, sinal in ((antes, q.apoios[0], -1.0), (depois, q.apoios[-1], 1.0)):
+        if not livre or not x.lado or alem <= 0.0:
+            continue
+        z, m = retas[0 if sinal < 0 else -1]
+        nivel = de if sinal < 0 else ate
+        if m * sinal > 1e-6 and x.chega is not None:
+            nivel = sinal * max(sinal * nivel, sinal * (x.chega - z) / m)
+        fora = min(nivel, 0.0) - alem if sinal < 0 else (nivel if abs(m) > 1e-6 else q.L) + alem             # contam do pé da longarina e do piso de cima
+        if abs(m) > 1e-6:
+            if sinal < 0:
+                quebras, retas = [nivel, *quebras], [(z + m * nivel, 0.0), *retas]
+            else:
+                quebras, retas = [*quebras, nivel], [*retas, (z + m * nivel, 0.0)]
+        if sinal < 0:
+            de = inicio = fora
+        else:
+            ate = fim = fora
+    linha.quebras, linha.retas = [inicio, *quebras, fim], retas
+    return linha, de, ate
+
+
+def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, d: float, corrida, pares: dict, antes: bool, depois: bool) -> None:
+    """O corrimão da escada (NBR 9050, 6.9; NBR 9077), do lado de dentro: um tubo igual ao de cima em cada altura, com um suporte em L de chapa em cada
+    montante. Passa `ALEM_DO_POSTE` do primeiro e do último e, onde a escada acaba, segue em nível."""
     y = q.lado * (meio_poste + LIVRE_DO_CORRIMAO + d / 2)
     if v["altura_baixo"] > v["altura"] - d:
         raise ConjuntoInvalido("o corrimão mais baixo ficou no de cima: baixe a altura dele")
+    if v["corrimao_70"] and v["altura_baixo"] < ALTURA_DO_SEGUNDO + 2 * d:
+        raise ConjuntoInvalido("os dois corrimãos mais baixos se tocam: suba o primeiro ou tire o de 0,70 m")
     de, ate = max(postes[0] - ALEM_DO_POSTE, 0.002), min(postes[-1] + ALEM_DO_POSTE, q.L - 0.002)
-    corrida("CI", de, ate, v["altura_baixo"] - d / 2, "corrimao", 0.0, 0.0, y)
-    pedacos = q.pedacos(de, ate)
-    de, eixo, meia, H = 1000 * meio_poste, 1000 * abs(y), HASTE_DO_SUPORTE / 2, ALTURA_DO_SUPORTE
-    for k, s in enumerate(postes, 1):
-        qual, embaixo = _fundo_do_tubo(pedacos, s, v["altura_baixo"] - d / 2, d)
-        f.chapa(f"{nome}CS{k}", q.ponto(s, 0.0, embaixo), q.lado * q.w, Z,
-                [(de, -H), (eixo + meia, -H), (eixo + meia, 0.0), (eixo - meia, 0.0), (eixo - meia, HASTE_DO_SUPORTE - H), (de, HASTE_DO_SUPORTE - H)],
-                CHAPA_DO_SUPORTE, v["aco"])
-        pares.setdefault(f"{nome}M{k}", []).append(f"{nome}CS{k}")
-        pares.setdefault(f"{nome}CI{'.' + str(qual + 1) if len(pedacos) > 1 else ''}", []).append(f"{nome}CS{k}")
+    linha, de, ate = _alem_da_escada(q, de, ate, v["alem"], antes, depois)
+    pedacos = linha.pedacos(de, ate)
+    borda, eixo, meia, H = 1000 * meio_poste, 1000 * abs(y), HASTE_DO_SUPORTE / 2, ALTURA_DO_SUPORTE
+    for tubo, suporte, altura in (("CI", "CS", v["altura_baixo"]), *((("CJ", "CU", ALTURA_DO_SEGUNDO),) if v["corrimao_70"] else ())):
+        corrida(tubo, de, ate, altura - d / 2, "corrimao", 0.0, 0.0, y, linha)
+        for k, s in enumerate(postes, 1):
+            qual, embaixo = _fundo_do_tubo(pedacos, s, altura - d / 2, d)
+            f.chapa(f"{nome}{suporte}{k}", q.ponto(s, 0.0, embaixo), q.lado * q.w, Z,
+                    [(borda, -H), (eixo + meia, -H), (eixo + meia, 0.0), (eixo - meia, 0.0), (eixo - meia, HASTE_DO_SUPORTE - H), (borda, HASTE_DO_SUPORTE - H)],
+                    CHAPA_DO_SUPORTE, v["aco"])
+            pares.setdefault(f"{nome}M{k}", []).append(f"{nome}{suporte}{k}")
+            pares.setdefault(f"{nome}{tubo}{'.' + str(qual + 1) if len(pedacos) > 1 else ''}", []).append(f"{nome}{suporte}{k}")
 
 
 def _no_canto(a: _Pano, b: _Pano) -> float:

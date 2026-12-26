@@ -118,6 +118,18 @@ def _piores(casos: list[Verificacao]) -> tuple[Verificacao, ...]:
     return tuple(sorted(por.values(), key=lambda v: -v.aproveitamento))
 
 
+def _balanco_do_corrimao(minhas: dict, pano: str, poste, vizinho) -> float:
+    """m do corrimão mais baixo que passa do montante `poste`, o último do lado oposto ao `vizinho`."""
+    eixo = np.array(poste.fim[:2]) - np.array(vizinho.fim[:2])
+    eixo, total = eixo / np.linalg.norm(eixo), 0.0
+    for k, b in minhas.items():
+        if k == f"{pano}CI" or k.startswith(f"{pano}CI."):
+            a, z = (float((np.array(q[:2]) - poste.fim[:2]) @ eixo) for q in (b.inicio, b.fim))
+            if abs(z - a) > 1e-6:
+                total += b.comprimento * max(0.0, max(a, z) - max(0.0, min(a, z))) / abs(z - a)
+    return total
+
+
 def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: float, faltas: dict, portico=None) -> list[tuple]:
     """[(barra, verificações, motivo)] do pior montante, com a base dele, e do corrimão."""
     from estructo.geometria.solidos_metalicos import trechos_da_barra
@@ -135,6 +147,7 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
     except cj.ConjuntoInvalido:                              # todos os apoios apagados: `cargas.guarda_corpos.soltos` avisa
         apoios = []
     chave_da, por_apoio, por_viga = {i: k for k, i in c.barras.items()}, {}, {}
+    balanco = no_suporte = 0.0                               # m do corrimão mais baixo além do montante, e o que o suporte dali leva
     for pano, lista in postes.items():
         lista = [b for _n, b in sorted(lista, key=lambda x: x[0])]
         # a força é por metro de corrimão: o vão é o inclinado, entre os topos dos montantes
@@ -144,6 +157,13 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
             # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
             meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
+            if vaos and k in (0, len(lista) - 1) and (alem := _balanco_do_corrimao(minhas, pano, b, lista[1 if k == 0 else -2])):
+                # o corrimão mais baixo passa em balanço do último montante: c + c²/(2·vão), com o braço dele
+                junto = vaos[0 if k == 0 else -1]
+                fora = alem + alem ** 2 / 2 / junto
+                balanco, no_suporte = max(balanco, alem), max(no_suporte, junto / 2 + fora)
+                lado = 0 if k == 0 else -1
+                meios[lado] = max(meios[lado], (junto / 2 + fora) * (1 - (v["altura"] - v["altura_baixo"]) / braco) - junto / 2)
             leva = meios[k] + meios[k + 1]
             if pior is None or leva * braco > pior[1] * pior[2]:
                 pior = (b, leva, braco)
@@ -163,7 +183,7 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("comprimento que o montante leva", leva, "m"), ba.Passo("altura da força", braco, "m")))))
         bases = []
         for b, leva, braco, x in por_apoio.values():
-            feitas, falta = le.do_montante(edificio, c, v, chave_da[b.id], b, x, gama * h * leva * braco, gama * h * leva, leva, pecas, aco_do_perfil, gama)
+            feitas, falta = le.do_montante(edificio, c, v, chave_da[b.id], b, x, gama * h * leva * braco, gama * h * leva, leva, pecas, aco_do_perfil, gama, no_suporte)
             bases += _conferidas(feitas, "Força horizontal")
             for texto in falta:
                 faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
@@ -177,8 +197,8 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
         saida[-1] = (*antes, _piores([*casos, *bases]), motivo)
     corrimao = next((b for k, b in minhas.items() if e_corrimao(k) and k.rpartition("CM")[0] == do_vao), None)
     if corrimao is not None and vao > 0.0 and h > 0.0:
-        saida.append((corrimao, vao, *_flexao(corrimao.perfil, aco_do_perfil(corrimao.perfil), gama * h * vao ** 2 / 8, vao, "Flexão do corrimão", vao / 2, (
-            ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("vão entre montantes", vao, "m")))))
+        saida.append((corrimao, vao, *_flexao(corrimao.perfil, aco_do_perfil(corrimao.perfil), gama * h * max(vao ** 2 / 8, balanco ** 2 / 2), vao, "Flexão do corrimão", vao / 2, (
+            ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("vão entre montantes", vao, "m"), *((ba.Passo("balanço do mais baixo", balanco, "m"),) if balanco else ())))))
     return saida
 
 

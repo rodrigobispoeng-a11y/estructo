@@ -406,7 +406,7 @@ def test_montante_da_escada_leva_o_vao_inclinado():
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
     s = _resolvida(e, c)
-    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.0)
     y = sorted(x.inicio[1] for k, x in _das(e, g).items() if mg.e_montante(k))
     # o maior vão em planta, levado à inclinação da escada: e/p
     inclinado = max(b - a for a, b in zip(y, y[1:])) * math.hypot(s.p, s.e) / s.p
@@ -608,7 +608,7 @@ def test_corrimao_a_92_cm_na_escada():
     g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     b = _das(e, g)
     baixos = {k: x for k, x in b.items() if k.startswith("CI")}
-    patamar = next(x for x in baixos.values() if abs(x.fim[2] - x.inicio[2]) < 1e-6)
+    pe, lance, patamar, _lance, topo = baixos.values()
     assert patamar.inicio[2] + 0.0211 == pytest.approx(s.lances[0] * s.e + 0.92, abs=1e-6)
     # 40 mm livres entre o montante e o tubo, do lado de dentro
     assert abs(patamar.inicio[0] - b["M1"].inicio[0]) == pytest.approx(0.025 + 0.040 + 0.0211)
@@ -616,9 +616,43 @@ def test_corrimao_a_92_cm_na_escada():
     postes = [k for k in b if mg.e_montante(k)]
     assert {f"CS{k[1:]}" for k in postes} <= set(g.criadas)
     assert sem_contato(e) == []
+    # 30 cm em nível além do pé da longarina e do piso de cima, este à altura dele
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    assert pe.inicio[1] == pytest.approx(dela.inicio[1] - 0.30) and pe.inicio[2] == pe.fim[2] == pytest.approx(lance.inicio[2])
+    assert topo.inicio[2] == topo.fim[2] == pytest.approx(6.0 + 0.92 - 0.0211, abs=1e-4) and topo.fim[1] - topo.inicio[1] == pytest.approx(0.30)
+    # a 70 cm, outro igual, com os suportes dele
+    for k, x in baixos.items():
+        outro = b[k.replace("CI", "CJ")]
+        assert [round(z, 6) for z in outro.inicio] == [round(z, 6) for z in (*x.inicio[:2], x.inicio[2] - 0.22)]
+    assert {f"CU{k[1:]}" for k in postes} <= set(g.criadas)
     # sobre viga de piso não há
     outro = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
     assert not any(k.startswith("CI") for k in outro.barras)
+
+
+def test_corrimao_em_balanco_na_ponta_da_escada():
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aco import escadas as esc
+    p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.60)
+    b = _das(e, g)
+    # no pé: do montante ao pé da longarina, na inclinação até 5 cm dele, e 60 cm em nível
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    recuo = b["M1"].inicio[1] - dela.inicio[1]
+    sobe = (dela.fim[2] - dela.inicio[2]) / (dela.fim[1] - dela.inicio[1])
+    balanco = 0.05 * math.hypot(1.0, sobe) + recuo - 0.05 + 0.60
+    assert esc._balanco_do_corrimao(b, "", b["M1"], b["M2"]) == pytest.approx(balanco, abs=1e-4)
+    n = max(int(k[1:]) for k in b if mg.e_montante(k))
+    no_topo = esc._balanco_do_corrimao(b, "", b[f"M{n}"], b[f"M{n - 1}"])
+    s = math.dist(b["M1"].fim, b["M2"].fim)
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    casos = {v.nome: v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes}
+    maior = max(balanco, no_topo)
+    # viga com balanço: M = q·c²/2 no último apoio, e a reação dele, q·(s/2 + c + c²/2s)
+    assert casos["Flexão do corrimão"].solicitante == pytest.approx(1.5 * maior ** 2 / 2, rel=1e-3)
+    assert next(q.valor for q in casos["Suporte do corrimão"].passos if q.simbolo == "F") == pytest.approx(1.5 * (s / 2 + maior + maior ** 2 / 2 / s), rel=0.01)
 
 
 def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
@@ -750,7 +784,7 @@ def test_braco_do_suporte_acompanha_a_inclinacao():
     from estructo.aco.materiais import aco
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
-    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.0)
     s = _resolvida(e, c)
     r = next(x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo")
     v = next(v for v in r.verificacoes if v.nome == "Suporte do corrimão")

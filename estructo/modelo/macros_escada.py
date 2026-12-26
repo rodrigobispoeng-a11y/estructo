@@ -535,6 +535,12 @@ def falta_no_topo(c, edificio) -> dict[str, float]:
     return {i: falta for k, i in c.barras.items() if k in (f"LE{len(s.trechos)}", f"LD{len(s.trechos)}")}
 
 
+def cota_de_chegada(c, edificio) -> dict[str, float]:
+    """id da longarina de cima de cada lado → cota do piso em que a escada chega."""
+    s = resolver(c, cj.conferir(cj.ESCADA, c.parametros), edificio)
+    return {i: float(s.O[2]) + s.H for k, i in c.barras.items() if k in (f"LE{len(s.trechos)}", f"LD{len(s.trechos)}")}
+
+
 def passo_dos_degraus(edificio) -> dict[str, float]:
     """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas em que isso foi pedido (D-3631)."""
     saida = {}

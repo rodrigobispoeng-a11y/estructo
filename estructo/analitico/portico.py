@@ -2006,16 +2006,23 @@ class _Gerador:
         repetição com a caixa dela, quando `r` tem a do trecho (PRE.6d, D-2920: a peça pré-moldada tem seção própria)."""
         self._mesa_so_dimensionamento = False
         self._abas_flexao = None
-        abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes or self.lances_da_planta(pav) else [(0.0, 0.0), (0.0, 0.0)]
+        self._so_alma_flexao = None
+        # a peça pré-moldada tem uma mesa só, a mesma na rigidez e na flexão: fica sem a do lance (D-3878)
+        com_lance = not peca.trabalha_como_peca(self.ed, r)
+        abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k, com_lance) if self._nivel_lajes or self.lances_da_planta(pav) else [(0.0, 0.0), (0.0, 0.0)]
         so_alma = self._mesa_so_dimensionamento
         flexao = self._abas_flexao
         limite = self.mesa_maxima_do_trecho(r, (sa + sb) / 2)
-        if so_alma and (inercia_do_trecho(r, (sa + sb) / 2) or {}).get("mesa", True):
+        so_alma_flexao = so_alma if self._so_alma_flexao is None else self._so_alma_flexao       # D-3878: a das lajes, sem o lance
+        limite_flexao = limite
+        if (so_alma or so_alma_flexao) and (inercia_do_trecho(r, (sa + sb) / 2) or {}).get("mesa", True):
             # D-3371: onde a rigidez já é a da alma (treliçada, unidirecional, furo da nervurada encostado na viga), a largura
             # máxima do «INE» não corta a mesa da capa na flexão (BCs do RELGER)
-            limite = math.inf
+            limite, limite_flexao = math.inf if so_alma else limite, math.inf if so_alma_flexao else limite
         if limite < math.inf:
-            abas, flexao = (None if x is None else _abas_ate(x, limite) for x in (abas, flexao))
+            abas = _abas_ate(abas, limite)
+        if limite_flexao < math.inf and flexao is not None:
+            flexao = _abas_ate(flexao, limite_flexao)
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
         if r.perfil:                                       # MET.20b2: sem a mesa da laje (a viga mista é da MET.23)
             return self.secao_de_aco(r.perfil), aco.altura_do_centroide(r.perfil), com_laje
@@ -2059,6 +2066,7 @@ class _Gerador:
                                                        alma.j_aproximado, tuple((n, ct.arred(x)) for n, x in dims))
             return ident, r.h / 2, com_laje
         so_flexao = ("inf_flexao",) if inf_flexao != nada and not (ie > 0 or id_ > 0) else ()    # as mesmas medidas, outra rigidez
+        so_flexao += tuple(n for n, _x in dims if n == "hf_esq_flexao")
         ident = ct.id_curto("S", "T", *so_flexao, *(ct.arred(x) for _n, x in dims))
         if ident not in self.secoes:
             j, aproximado = pr.j, True
@@ -2171,7 +2179,7 @@ class _Gerador:
                 lance = self.lance_que_chega(pav, r, q, n, d, L) if com_lance else None
                 if lance is not None:
                     do_lance = True
-                    lados.append((lance.s[1] - lance.s[0], False, lance.h, math.inf, math.inf))
+                    lados.append((lance.s[1] - lance.s[0], False, lance.h, math.inf, lance.s[1] - lance.s[0]))
                 else:
                     lados.append(None)
                 continue
@@ -2366,6 +2374,7 @@ class _Gerador:
             # D-3878: a flexão é a da viga sem o lance, com a espessura e a largura só das lajes
             so_alma, self._mesa_so_dimensionamento, self._abas_flexao = self._mesa_so_dimensionamento, False, None
             so_lajes = self.abas(pav, v, r, eixo, sa, sb, fundidas, k, com_lance=False)
+            self._so_alma_flexao = self._mesa_so_dimensionamento
             self._mesa_so_dimensionamento, self._abas_flexao = so_alma, self._abas_flexao or so_lajes
         return saida
 

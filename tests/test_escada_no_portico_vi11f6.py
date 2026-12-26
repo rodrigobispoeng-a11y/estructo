@@ -383,3 +383,10 @@ def test_lance_da_planta_mais_baixa_apoia_no_pilar_com_o_lance_ficticio(pe_direi
     molas = [secoes[b.secao_id].j for b in s.barras if b.origem and b.origem[0].elemento_id == "E1" and b.origem[0].motivo == "vi_laje_pilar_p1"]
     k_n = 4.0 * (0.35 * 0.18 ** 3 / 12.0) * 1.0 / 4.0
     assert molas and all(j / (0.10 * 2.4 * k_n) == pytest.approx(1.04, abs=0.01) for j in molas)       # × Eci do pilar / E da laje no pórtico (D-2628)
+
+
+def test_viga_de_mesa_maxima_so_com_o_lance():
+    """D-3878: a mesa «Máxima» sem o limite de 0,10 · a vai até o comprimento do lance em planta, 4,00 m, e não ao infinito."""
+    def maxima(ed, tipo):
+        next(v for v in tipo.vigas if v.id == "V4").mesa = "Máxima"
+    assert _secoes(_transferir(1, maxima), "V4") == {(4.0, 0.10)}

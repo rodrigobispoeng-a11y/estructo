@@ -74,7 +74,7 @@ def test_por_elementos_finitos(m, gj):
 
 @pytest.mark.parametrize(("gj", "m"), [(0.5, (1.0, 1.0, 1.0)), (6.0, (1.0, 1.0, 1.0)), (6.0, (1.0, 0.2, -0.5))])
 def test_dois_vaos_continuos(gj, m):
-    """Viga que passa pelo pilar: a conta de cada vão sozinho cobre a da viga inteira, com vãos iguais e momentos iguais no próprio valor."""
+    """Viga que passa pelo pilar: com vãos iguais, a conta do mais carregado sozinho cobre o pior da viga inteira."""
     onde, L = (1.0, 2.0, 3.0), 4.0
     segundo = tuple(0.6 * x for x in m)
     q = ta.esforcos(L, onde, [m], gj, 2.0)

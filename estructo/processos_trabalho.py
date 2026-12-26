@@ -337,6 +337,23 @@ def devolver_memoria() -> None:
             pass
 
 
+def programa_morto() -> bool:
+    """O processo que abriu este já terminou (falso no próprio programa). PRE.10b3: vale também quando ele morreu antes da pergunta, e no
+    Windows, onde `os.getppid` devolve o mesmo número depois da morte dele."""
+    import multiprocessing
+    pai = multiprocessing.parent_process()
+    if pai is None:
+        return False
+    if os.name == "posix":                       # com fork, os irmãos herdam o aviso do pai e o `is_alive` não o vê morrer
+        try:
+            os.kill(pai.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+    return not pai.is_alive()
+
+
 def soltando_memorias(tarefa):
     """Decorador das tarefas dos processos de trabalho: `soltar_memorias_de_conta` no fim de cada uma (PG.55)."""
     import functools

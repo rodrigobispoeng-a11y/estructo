@@ -457,6 +457,19 @@ def _centro_da_secao(edificio, pilar, pav):
     return pg.centroide(list(sec)) if sec else None
 
 
+def _sob_o_centro(pilar, pav, centro) -> list:
+    """As vigas (centro a até b/2 do eixo) ou as lajes (centro no contorno) da planta sob o pilar que nasce em «Viga» ou em «Laje»."""
+    if pilar.nasce_em == "Viga":
+        return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))]
+    return [lj for lj in pav.lajes if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA]
+
+
+def base_do_pilar(edificio, pilar, pav) -> list:
+    """PRE.9: as vigas ou as lajes que recebem o pilar que nasce em «Viga» ou em «Laje»."""
+    centro = _centro_da_secao(edificio, pilar, pav)
+    return _sob_o_centro(pilar, pav, centro) if centro is not None else []
+
+
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
     - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
@@ -488,12 +501,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
-    if pilar.nasce_em == viga:
-        return any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO
-                   for v in pav.vigas for a, b in _trechos(v))
-    if pilar.nasce_em == laje:
-        return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
-                   for lj in pav.lajes)
+    if pilar.nasce_em in (viga, laje):
+        return bool(_sob_o_centro(pilar, pav, centro))
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True

@@ -24,6 +24,9 @@ AS.4a: perfis compostos de dois iguais: a dupla cantoneira em T, com a chapa ent
 soldados pelas pontas das mesas. O caixão é um contorno com vazio, como os tubos. A dupla cantoneira são dois corpos: quem desenha ou
 exporta usa `contornos`, um por corpo; `contorno` dá a envolvente dela, com a folga preenchida.
 
+BP.1: `catalogo` soma aos de fábrica os perfis próprios do escritório e do projeto (`aco.biblioteca`), que são de uma das famílias de
+fábrica e levam a `categoria` do usuário. `oferecidos` são os que as listas e as buscas do mais leve mostram.
+
 AS.4b: o I soldado de altura variável não tem tabela: o nome traz as medidas (`nome_variavel`) e o catálogo o reconhece sem listá-lo. `h` é a
 maior altura e `alturas`, a do início e a do fim da barra; `na_altura` dá a seção num ponto dela.
 """
@@ -47,11 +50,15 @@ def _mm(v: float) -> str:
 
 
 DUPLA_CANTONEIRA = {t: f"Dupla cantoneira, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}        # uma série por chapa: trocar o perfil não a muda
+DUPLO_U = {t: f"Dois U laminados, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}
 CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
 VARIAVEL = "I soldado de altura variável"
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
-FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), CAIXAO_U, CAIXAO_UE, VARIAVEL)
+FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), CAIXAO_U, CAIXAO_UE, VARIAVEL)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
+DE_COSTAS = ("2L", "2UC")                       # dois perfis soltos, com a chapa entre as costas
+DO_PAR = {"2L": ("dupla cantoneira", "das duas cantoneiras"), "2UC": ("um par de U pelas costas", "dos dois U")}        # como as mensagens os chamam
+SO_DE_BARRA = {"2L": "a dupla cantoneira só se lança", "2UC": "os dois U pelas costas só se lançam"}
 
 # bitola, massa (kg/m), d, bf, tw, tf (mm), área (cm²)
 _W_HP = """\
@@ -232,8 +239,9 @@ _TUBO_CIRCULAR = """\
 @dataclass(frozen=True)
 class Perfil:
     """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "L" (na cantoneira h = b = aba),
-    "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro); nos compostos, "2L", "2U" e "2Ue", com `b` do conjunto.
-    `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: na dupla cantoneira, entre as costas das duas."""
+    "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro); nos compostos, "2L", "2UC" (dois U pelas costas), "2U" e "2Ue", com `b` do conjunto.
+    `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: nos de `DE_COSTAS`, entre as costas dos dois. `categoria`: a que o
+    usuário deu ao perfil próprio; vazia nos de fábrica. `raio`: do U laminado e da cantoneira próprios, entre as abas (0 = pela regra). `mesa`: a do U laminado próprio (`MESA_…`)."""
     nome: str
     familia: str
     forma: str
@@ -245,6 +253,9 @@ class Perfil:
     enrijecedor: float = 0.0
     area: float = 0.0
     folga: float = 0.0
+    categoria: str = ""
+    raio: float = 0.0
+    mesa: str = ""
     alturas: tuple[float, float] | tuple[()] = ()       # mm, no início e no fim da barra; só na altura variável
 
 
@@ -374,8 +385,8 @@ class _Catalogo(dict):
 
 
 @lru_cache(maxsize=1)
-def catalogo() -> dict[str, Perfil]:
-    """Todos os perfis pelo nome, na ordem de `FAMILIAS` e das tabelas."""
+def de_fabrica() -> dict[str, Perfil]:
+    """Os perfis das tabelas pelo nome, na ordem de `FAMILIAS` e das tabelas."""
     lista = []
     for linha in _linhas(_U_DOBRADO):
         medidas, pares = linha.split(": ")
@@ -411,16 +422,73 @@ def catalogo() -> dict[str, Perfil]:
         pares = pares.split()
         lista += [Perfil(f"TC {_v(d)} × {_v(t)}", TUBO_CIRCULAR, "TC", _n(d), _n(d), _n(t), _n(t), _n(m))
                   for t, m in zip(pares[::2], pares[1::2])]
-    lista += [replace(p, nome=f"2{p.nome} ({_mm(t)} mm)", familia=familia, forma="2L", b=2 * p.b + t, massa=2 * p.massa, area=2 * p.area, folga=t)
-              for t, familia in DUPLA_CANTONEIRA.items() for p in lista if p.familia == CANTONEIRA]
-    lista += [replace(p, nome=f"2{p.nome}", familia=familia, forma=f"2{p.forma}", b=2 * p.b, massa=2 * p.massa)
-              for um, familia in ((U_DOBRADO, CAIXAO_U), (UE_DOBRADO, CAIXAO_UE)) for p in lista if p.familia == um]
-    return _Catalogo((p.nome, p) for p in lista)
+    return {p.nome: p for p in (*lista, *compostos(lista))}
+
+
+def compostos(lista) -> list[Perfil]:
+    """AS.4a: as duplas cantoneiras, os dois U pelas costas e os caixões dos perfis da lista."""
+    duplas = [replace(p, nome=f"2{p.nome} ({_mm(t)} mm)", familia=familia, forma=forma, b=2 * p.b + t, massa=2 * p.massa, area=2 * p.area, folga=t)
+              for um, forma, series in ((CANTONEIRA, "2L", DUPLA_CANTONEIRA), (U_LAMINADO, "2UC", DUPLO_U)) for t, familia in series.items()
+              for p in lista if p.familia == um]
+    return duplas + [replace(p, nome=f"2{p.nome}", familia=familia, forma=f"2{p.forma}", b=2 * p.b, massa=2 * p.massa)
+                     for um, familia in ((U_DOBRADO, CAIXAO_U), (UE_DOBRADO, CAIXAO_UE)) for p in lista if p.familia == um]
+
+
+# --- perfis próprios (BP.1) ---------------------------------------------------------------------------------------------
+# Quem os lê, confere e guarda é `estructo.aco.biblioteca`; aqui fica só o catálogo somado, porque é daqui que todos o leem.
+_ATUAL: dict[str, Perfil] | None = None
+_FORA_DE_USO: frozenset[str] = frozenset()
+_AO_MUDAR: list = []
+
+
+def ao_mudar(limpar) -> None:
+    """`limpar()` roda quando os perfis próprios mudam: para as memórias que guardam conta pelo nome do perfil."""
+    _AO_MUDAR.append(limpar)
+
+
+def catalogo() -> dict[str, Perfil]:
+    """Todos os perfis pelo nome: os de fábrica e depois os próprios."""
+    if _ATUAL is None:
+        definir_proprios(())
+        from estructo.aco import biblioteca
+        biblioteca.herdar()                         # no processo de trabalho, os do programa que o abriu
+    return _ATUAL
+
+
+def definir_proprios(proprios, fora_de_uso=()) -> None:
+    """Troca os perfis próprios do catálogo e os nomes que as listas deixam de oferecer. Só `aco.biblioteca` chama."""
+    global _ATUAL, _FORA_DE_USO
+    proprios = list(proprios)
+    antes, fabrica = _ATUAL, de_fabrica()
+    _ATUAL = _Catalogo(fabrica | {p.nome: p for p in (*compostos(proprios), *proprios) if p.nome not in fabrica})
+    _FORA_DE_USO = frozenset(fora_de_uso)
+    if antes is not None:
+        opcoes.cache_clear()
+        for limpar in _AO_MUDAR:
+            limpar()
+
+
+def fora_de_uso(p: Perfil) -> bool:
+    """O composto acompanha o perfil de que é feito."""
+    return bool(_FORA_DE_USO) and nome_do_componente(p) in _FORA_DE_USO
+
+
+def oferecidos(familias, *atuais: str) -> list[Perfil]:
+    """Os perfis das famílias que as listas e as buscas mostram: sem os que o escritório tirou de uso, mas sempre com os `atuais`, os das peças.
+    Família inteira fora de uso: todos, para a lista não ficar vazia."""
+    todos = [p for p in catalogo().values() if p.familia in familias]
+    return [p for p in todos if p.nome in atuais or not fora_de_uso(p)] or todos
+
+
+def nome_do_componente(p: Perfil) -> str:
+    if not p.forma.startswith("2"):
+        return p.nome
+    return p.nome[1:].rpartition(" (")[0] if p.folga else p.nome[1:]
 
 
 def componente(p: Perfil) -> Perfil:
     """Um dos dois perfis do composto, como está no catálogo; o próprio perfil quando não é composto."""
-    return catalogo()[p.nome[1:].partition(" (")[0]] if p.forma.startswith("2") else p
+    return catalogo()[nome_do_componente(p)] if p.forma.startswith("2") else p
 
 
 def perfil(nome: str) -> Perfil:
@@ -455,7 +523,7 @@ def retangulos(p: Perfil) -> list[tuple[float, float, float, float]]:
     if p.forma.startswith("2"):
         um = componente(p)
         meio = (p.b - um.b) / 2000                           # do centro do conjunto ao de cada perfil
-        lados = [(x0 + meio, x1 + meio, -y1, -y0) for x0, x1, y0, y1 in retangulos(um)] if p.forma == "2L" else \
+        lados = [(x0 + meio, x1 + meio, -y1, -y0) for x0, x1, y0, y1 in retangulos(um)] if p.forma in DE_COSTAS else \
             [(-x1 + meio, -x0 + meio, y0, y1) for x0, x1, y0, y1 in retangulos(um)]
         return [*((-x1, -x0, y0, y1) for x0, x1, y0, y1 in lados), *lados]
     if p.forma == "L":
@@ -479,8 +547,8 @@ def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
         return [(-a, -y), (a, -y), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf)]
     if p.forma in ("TR", "2U", "2Ue"):
         return [(-x, -y), (x, -y), (x, y), (-x, y)]
-    if p.forma == "I":
-        a = tw / 2
+    if p.forma in ("I", "2UC"):
+        a = tw / 2 if p.forma == "I" else p.folga / 2000 + tw
         return [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf),
                 (-a, y - tf), (-a, -y + tf), (-x, -y + tf)]
     i = -x + tw
@@ -493,6 +561,9 @@ def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
 # MET.33: raios que os catálogos não trazem (D-3450)
 _POL = 25.4
 INCLINACAO_DA_MESA_U = 1 / 6                    # 16 2/3 %, a face de dentro da mesa do perfil U padrão americano
+# BP.2a: a mesa dos U próprios. Na DIN 1026-1 a espessura é a da metade da largura até 300 mm de altura, com 8 %, e a do meio do trecho
+# livre acima, com 5 %; o raio de dentro é a espessura da mesa e o da ponta, a metade. A UPE (DIN 1026-2) tem mesas paralelas.
+MESA_AMERICANA, MESA_UPN, MESA_PARALELA = "", "UPN", "UPE"
 # raio entre as abas da cantoneira, pela aba (mm). De 2" em diante, a distância k menos a espessura das tabelas do AISC; abaixo, o r1 da
 # ISO 657-1 na aba vizinha. O raio da ponta é a metade, como na ISO 657-1.
 _RAIO_DA_CANTONEIRA = ((25.4, 3.5), (31.75, 5.0), (38.1, 6.0), (63.5, 6.35), (101.6, 9.525), (152.4, 12.7), (math.inf, 15.875))
@@ -510,6 +581,19 @@ def raio_da_cantoneira(aba: float) -> float:
     return next(r for ate, r in _RAIO_DA_CANTONEIRA if aba <= ate + 0.01)
 
 
+def inclinacao_da_mesa(p: Perfil) -> float:
+    """A da face de dentro da mesa do U laminado."""
+    if p.mesa == MESA_UPN:
+        return 0.08 if p.h <= 300 else 0.05
+    return 0.0 if p.mesa == MESA_PARALELA else INCLINACAO_DA_MESA_U
+
+
+def espessura_da_mesa(p: Perfil, x: float) -> float:
+    """(m) A do U laminado a `x` metros da face de fora da alma."""
+    referencia = p.b / 2 if p.mesa == MESA_UPN and p.h <= 300 else (p.b + p.tw) / 2
+    return (p.tf + inclinacao_da_mesa(p) * (referencia - 1000 * x)) / 1000
+
+
 def raios(p: Perfil) -> tuple[float, float]:
     """(m) Entre a alma e a mesa, ou entre as abas, e o da ponta da mesa ou da aba; nos dobrados e nos tubos com costura, o de dentro e o
     de fora da dobra. (0, 0) nos soldados e no tubo redondo.
@@ -520,9 +604,15 @@ def raios(p: Perfil) -> tuple[float, float]:
     if p.forma.startswith("2"):
         return raios(componente(p))
     if p.familia == CANTONEIRA:
-        r = raio_da_cantoneira(p.b)
+        r = p.raio or raio_da_cantoneira(max(p.h, p.b))
         return r / 1000, min(r / 2, 0.9 * p.tf) / 1000
     if p.familia == U_LAMINADO:
+        if p.mesa == MESA_UPN:
+            return (p.raio or p.tf) / 1000, p.tf / 2000
+        if p.mesa == MESA_PARALELA:
+            return p.raio / 1000, 0.0
+        if p.categoria:                                      # o próprio: a regra com a alma dele, ou o raio informado
+            return (p.raio or p.tw + 0.1 * _POL) / 1000, 0.6 * p.tw / 1000
         alma = min(_n(q.split()[4]) for q in _linhas(_U_LAMINADO) if abs(_n(q.split()[2]) - p.h) < 0.01)
         return (alma + 0.1 * _POL) / 1000, 0.6 * alma / 1000
     if p.forma in ("U", "Ue", "TR"):
@@ -533,7 +623,7 @@ def raios(p: Perfil) -> tuple[float, float]:
 def contorno(p: Perfil) -> list[tuple[float, float]]:
     """Contorno anti-horário da seção real (m), com o centro da caixa na origem, alma vertical, o U aberto para +x e a cantoneira com o
     canto embaixo, à esquerda. Cada arco vai em cordas de até `PASSO_DO_ARCO`. Nos tubos e no caixão é o de fora: o furo está em `vazio`. Na
-    dupla cantoneira é a envolvente: os dois corpos estão em `contornos`."""
+    dupla cantoneira e nos dois U pelas costas é a envolvente: os dois corpos estão em `contornos`."""
     return list(_real(p)[0])
 
 
@@ -552,11 +642,13 @@ class Corpo:
 
 @lru_cache(maxsize=None)
 def contornos(p: Perfil) -> tuple[Corpo, ...]:
-    """Os corpos da seção real, na posição de `contorno`: dois na dupla cantoneira, com as mesas em cima, e um nos outros."""
-    if p.forma != "2L":
+    """Os corpos da seção real, na posição de `contorno`: dois nos de `DE_COSTAS`, na dupla cantoneira com as mesas em cima, e um nos outros."""
+    if p.forma not in DE_COSTAS:
         return (Corpo(*_real(p)),)
     um, _furo, linhas = _real(componente(p))
     n, meio = len(um), (p.b + p.folga) / 4000
+    if p.forma == "2UC":
+        return Corpo(tuple((-x - meio, y) for x, y in reversed(um)), (), frozenset(n - 1 - k for k in linhas)), Corpo(tuple((x + meio, y) for x, y in um), (), linhas)
     # a do lado direito: o canto passa para cima; virada de cabeça para baixo, a ordem dos pontos se inverte
     direita = tuple((x + meio, -y) for x, y in reversed(um))
     viradas = frozenset(n - 1 - k for k in linhas)
@@ -565,9 +657,9 @@ def contornos(p: Perfil) -> tuple[Corpo, ...]:
 
 @lru_cache(maxsize=None)
 def pecas_do_composto(p: Perfil) -> tuple[tuple[tuple[float, float], ...], ...]:
-    """O contorno (m) de cada um dos dois `componente`, no lugar dele na seção: as cantoneiras da dupla e, no caixão, o da esquerda e o da
-    direita. Vazio no perfil que não é composto."""
-    if p.forma == "2L":
+    """O contorno (m) de cada um dos dois `componente`, no lugar dele na seção: o da esquerda e o da direita. Vazio no perfil que
+    não é composto."""
+    if p.forma in DE_COSTAS:
         return tuple(c.contorno for c in contornos(p))
     if not p.forma.startswith("2"):
         return ()
@@ -589,6 +681,8 @@ def linhas_do_lance(nome: str, n: int) -> frozenset[int] | range:
 
 def distancia_k(p: Perfil) -> float:
     """(m) Da face de fora da mesa até onde a alma do I ou do U laminado volta a ser reta; nas outras formas, a espessura da mesa."""
+    if p.forma == "2UC":
+        p = componente(p)
     if p.forma != "I" and p.familia != U_LAMINADO:
         return p.tf / 1000
     face = p.tw / 2000 if p.forma == "I" else (p.tw - p.b / 2) / 1000
@@ -600,13 +694,14 @@ def _real(p: Perfil) -> tuple[tuple, tuple, frozenset]:
     if p.forma in ("2U", "2Ue"):
         return _caixao(p)
     vivo, furo, (r, r2) = contorno_vivo(p), vazio_vivo(p), raios(p)
-    if p.forma == "2L":
+    if p.forma in DE_COSTAS:
         return tuple(vivo), (), frozenset(range(len(vivo)))
     if not r:
         return tuple(vivo), tuple(furo), frozenset(() if p.forma == "TC" else range(len(vivo)))
-    if p.familia == U_LAMINADO:                              # a espessura do catálogo é a do meio do trecho livre da mesa
-        cai = INCLINACAO_DA_MESA_U * (p.b - p.tw) / 2000
-        vivo = [(x, y + {2: -cai, 3: cai, 4: -cai, 5: cai}.get(k, 0.0)) for k, (x, y) in enumerate(vivo)]
+    if p.familia == U_LAMINADO:                              # a mesa afina da raiz à ponta
+        ponta, raiz = espessura_da_mesa(p, p.b / 1000), espessura_da_mesa(p, p.tw / 1000)
+        y = p.h / 2000
+        vivo = [(x, {2: -y + ponta, 3: -y + raiz, 4: y - raiz, 5: y - ponta}.get(k, v)) for k, (x, v) in enumerate(vivo)]
         dentro, fora, dobras = (3, 4), (2, 5), ()
     elif p.forma == "L":
         dentro, fora, dobras = (3,), (2, 4), ()

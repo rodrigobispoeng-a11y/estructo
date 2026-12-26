@@ -23,9 +23,11 @@ from estructo.lajes.nervurada import TELAS_Q
 PASSO = 0.0005                          # m, entre os níveis tentados para a tela
 ANDA = 0.03                             # m, o mais que um fio anda de lado
 SOBE = 0.004                            # m, o mais que a tela sai do nível do desenho
+ENCOSTO = 1e-9                          # m, para o arredondamento não separar o que só se toca
 FIO_MINIMO = 0.10                       # m: pedaço menor, num recorte, não se põe
 MESA, CAPA = "TELA-MESA", "TELA-CAPA"
 CONECTOR = "CONECTOR"
+CANTONEIRA = "cantoneira"               # o `uso` da quina da cantoneira, que vai ao IFC e ao Viewer no lugar dela (PRE.23f)
 NA_VISTA = 0.0005                       # m
 
 
@@ -159,6 +161,20 @@ def cantoneiras(d: dict) -> list[hp.Prisma]:
     return saida
 
 
+def quinas(d: dict) -> list[b3.Barra3D]:
+    """PRE.23f: cada cantoneira pela quina de fora, para o IFC e o Viewer, com três pontos: as duas pontas dela, na borda da mesa e na face de
+    cima, e o fim da aba deitada na segunda ponta. A ordem das pontas põe a aba em pé para baixo no terceiro eixo."""
+    meia, aba, z = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1], d["altura"]
+    return [b3.Barra3D(f"{CANTONEIRA.upper()}#{k}", ((x + s * meia, y, z), (x - s * meia, y, z), (x - s * meia, y + s * aba, z)), bitola=aba * 1000.0,
+                       aco=b3.ACO_LISO, uso=CANTONEIRA, elemento=d["nome"]) for k, (x, y, s) in enumerate(_lugares(d), 1)]
+
+
+def secao_da_cantoneira() -> list[tuple[float, float]]:
+    """(m da quina ao longo da aba deitada, m para baixo), em volta."""
+    _c, a, e = jp.CANTONEIRA
+    return [(0.0, 0.0), (a, 0.0), (a, e), (e, e), (e, a), (0.0, a)]
+
+
 # --- as telas ---------------------------------------------------------------------------------------------------------------
 class _Obstaculos:
     """As barras das nervuras vistas ao longo de um fio: na projeção em que ele é um ponto, cada uma é uma linha com espessura."""
@@ -213,9 +229,15 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     for dz in niveis:
         for em_cima in ordens:
             zs = z + dz + em_cima * phi / 2, z + dz - em_cima * phi / 2
-            lugares = [_desviados(p, o.ocupado(q, phi / 2 + nervuras), phi / 2, faixa)
-                       for p, o, q, faixa in zip(postos, (transversais, ao_longo), zs, ((x0, x1), (y0, y1)))]
-            nota = sum(n for _l, n, _a in lugares), abs(dz), sum(a for _l, _n, a in lugares)
+            lugares, encostados = [], 0
+            for p, o, q, faixa in zip(postos, (transversais, ao_longo), zs, ((x0, x1), (y0, y1))):
+                com_folga = _desviados(p, o.ocupado(q, phi / 2 + nervuras), phi / 2, faixa)
+                if com_folga[1]:                                        # não cabe com as saliências: vale o que só encosta
+                    justo = _desviados(p, o.ocupado(q, phi / 2 - ENCOSTO), phi / 2, faixa)
+                    if justo[1] < com_folga[1]:
+                        com_folga, encostados = justo, encostados + 1
+                lugares.append(com_folga)
+            nota = sum(n for _l, n, _a in lugares), encostados, abs(dz), sum(a for _l, _n, a in lugares)
             if melhor is None or nota < melhor[0]:
                 melhor = nota, zs, [x[0] for x in lugares]
     nota, (zt, zl), (xs, ys) = melhor
@@ -223,7 +245,7 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     ocupado, firmes = (o.ocupado(zl, phi / 2 + nervuras) for o in (ao_longo, sem_estribos))
     ys = [_desviados([v], firmes, phi / 2, (y0, y1))[0][0] if any(a + 1e-9 < v < b - 1e-9 for a, b in ocupado) else v for v in ys]
     # no meio da mesa o cobrimento é o que ela dá dos dois lados
-    aceito = None if da_capa else min(d["cobrimento"], d["fora"], d["mesa"] / 2 - phi - nota[1]) - 1e-6
+    aceito = None if da_capa else min(d["cobrimento"], d["fora"], d["mesa"] / 2 - phi - nota[2]) - 1e-6
     fios: list[b3.Barra3D] = []
     for sigla, lugares, corta in (("T", xs, lambda v: ((v, y0 - 1.0), (v, y1 + 1.0))), ("L", ys, lambda v: ((x0 - 1.0, v), (x1 + 1.0, v)))):
         n, zz = 0, zt if sigla == "T" else zl

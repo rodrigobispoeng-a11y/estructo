@@ -37,6 +37,7 @@ class PrismaDeAco:
     n0: tuple | None = field(default=None, compare=False)      # a normal do corte em cada ponta, nos eixos da peça; None: no esquadro (MET.28)
     n1: tuple | None = field(default=None, compare=False)
     secao1: tuple = ()                               # AS.4b: o contorno em `s1`, com os mesmos vértices, na altura variável
+    empenada: bool = field(default=False, compare=False)       # MET.32f: a face entre duas arestas torce, e vai em dois triângulos, como no desenho
 
     def local(self, p) -> np.ndarray:
         return (np.asarray(p, float) - self.origem) @ self.R
@@ -50,11 +51,16 @@ class PrismaDeAco:
         for r, c in zip(retas, (self.n0, self.n1)):          # cada vértice corre na aresta dele até o plano do corte, que passa pelo eixo
             if c:
                 vs = r[:, 2]
-                meio = (vs.min() + vs.max()) / 2 if self.secao1 else 0.0
+                meio = (vs.min() + vs.max()) / 2 if self.secao1 and not self.empenada else 0.0
                 r = r - ((r - (r[0, 0], 0.0, meio)) @ np.array(c, float) / (aresta @ np.array(c, float)))[:, None] * aresta
             pontas.append(r)
         a, b = pontas
-        locais = [a, b, *(np.array([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]]) for i in range(n))]
+        lados = [(i, (i + 1) % n) for i in range(n)]
+        if self.empenada:                                    # a diagonal de `solidos_pecas._malha`: da borda esquerda, no começo, à direita, no fim
+            lados = [(i, j) if a[i, 1] > a[j, 1] else (j, i) for i, j in lados]
+            locais = [a, b, *(np.array(f) for i, j in lados for f in ((a[i], a[j], b[j]), (a[i], b[j], b[i])))]
+        else:
+            locais = [a, b, *(np.array([a[i], a[j], b[j], b[i]]) for i, j in lados)]
         return [f @ self.R.T + self.origem for f in locais]
 
     @cached_property
@@ -109,28 +115,49 @@ def do_trecho(ident: str, t, angulo: float, contorno, vazio, perfil: str) -> Pri
 
 
 def _da_viga_quebrada(viga, peca, h: float, secao, vazio) -> list[PrismaDeAco]:
-    """Um prisma por trecho reto da viga horizontal de eixo quebrado, cortado na bissetriz de cada dobra (MET.32e). `h`: m."""
+    """Um prisma por trecho reto da viga de eixo quebrado, cortado na bissetriz de cada dobra (MET.32e). Na inclinada, os cantos são os do
+    desenho: as duas bordas da mesa sobem o mesmo no trecho, a de dentro da dobra em menos metros, e a seção de uma ponta difere pouco da outra
+    (MET.32f). `h`: m."""
+    from estructo.geometria.solidos_metalicos import caimento
     contorno = np.array(peca.contorno, float)                # um lado, do início ao fim, e o outro de volta
     direita, esquerda = contorno[:len(contorno) // 2], contorno[len(contorno) // 2:][::-1]
-    eixo, corte = (direita + esquerda) / 2, esquerda - direita
+    corte = esquerda - direita
+    k = math.hypot(1.0, cai) if (cai := caimento(viga, peca)) else 1.0                          # a altura do perfil medida a prumo
+    topos = np.full(len(corte), peca.z1) if k == 1.0 else _topos(peca, direita, corte)
+    eixo = np.column_stack([(direita + esquerda) / 2, topos - k * h / 2])
+    fora, (u, v) = corte / np.linalg.norm(corte, axis=1)[:, None], np.array(secao, float).T
+    largura = float(u.max() - u.min())
     saida = []
-    for a, b, c0, c1 in zip(eixo, eixo[1:], corte, corte[1:]):
+    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
         comprimento = math.dist(a, b)
         if comprimento < 1e-6:
             continue
-        d = (b - a) / comprimento
-        R = np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]])
-        n0, n1 = ((float(np.dot(c, (-d[1], d[0]))), -float(c @ d), 0.0) for c in (c0, c1))
-        saida.append(PrismaDeAco(viga.id, np.array([*a, peca.z1 - h / 2]), R, secao, 0.0, comprimento, vazio, viga.perfil, n0, n1))
+        R = np.column_stack(bm.eixos_locais(a, b, 0.0))
+        n0, n1 = (tuple((np.array([c[1], -c[0], 0.0]) @ R).tolist()) for c in fora[i:i + 2])
+        s0, s1 = secao, ()
+        if k != 1.0:
+            p, q = (np.column_stack([np.outer(u / largura, corte[j]), k * v]) @ R + (s, 0.0, 0.0) for j, s in ((i, 0.0), (i + 1, comprimento)))
+            aresta = (q - p) / (q - p)[:, :1]                # por metro ao longo do eixo
+            s0, s1 = (tuple(map(tuple, (p + (s - p[:, :1]) * aresta)[:, 1:].tolist())) for s in (0.0, comprimento))
+        saida.append(PrismaDeAco(viga.id, a, R, s0, 0.0, comprimento, vazio, viga.perfil, n0, n1, s1, k != 1.0))
     return saida
+
+
+def _topos(peca, direita, corte) -> np.ndarray:
+    """m, a cota do topo do sólido desenhado em cada seção dele: a dos vértices que estão, em planta, na reta de uma borda à outra."""
+    q, saida = np.array(peca.vertices, float), []
+    for p, c in zip(direita, corte):
+        t = np.clip((q[:, :2] - p) @ c / float(c @ c), 0.0, 1.0)
+        saida.append(q[np.linalg.norm(q[:, :2] - p - t[:, None] * c, axis=1) < 1e-5, 2].max())
+    return np.array(saida)
 
 
 def prismas(edificio, ids=None, perto=None, inteiras: bool = False, quebradas: bool = False) -> list[PrismaDeAco]:
     """Os prismas das peças de aço. `ids`: só estas; `perto`: (mínimo, máximo) da caixa que interessa; `inteiras`: sem o que as ligações
-    cortam (MET.28); `quebradas`: também as vigas horizontais de eixo quebrado, em trechos."""
+    cortam (MET.28); `quebradas`: também as vigas de eixo quebrado, em trechos."""
     from estructo.aco.fabricacao import _retas_da_viga
     from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
-    from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, eixos_do_trecho, inclinada, reta_inclinada, trechos_da_barra
+    from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, eixos_do_trecho, reta_inclinada, trechos_da_barra
     from estructo.modelo.ligacoes_modelo import dos_perfis
     from estructo.modelo.perfis_metalicos import catalogo, contorno, contornos, na_altura
     cat = catalogo()
@@ -167,7 +194,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False, quebradas: b
         for prisma, a, b, d in _retas_da_viga(barras, vigas[i]):
             if a is None and (t := reta_inclinada(vigas[i], prisma, ligadas.get(i))) is not None:      # MET.28c
                 saida.append(do_trecho(i, t, 0.0, cs, vz, vigas[i].perfil))
-            elif a is None and quebradas and not inclinada(vigas[i], prisma):
+            elif a is None and quebradas:
                 saida += _da_viga_quebrada(vigas[i], prisma, cat[vigas[i].perfil].h / 1000.0, cs, vz)
             if a is not None:
                 o = np.array(a, float) / 1000.0 - (0.0, 0.0, cat[vigas[i].perfil].h / 2000.0)

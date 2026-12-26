@@ -108,11 +108,12 @@ def _ate_a_ligacao(v, cortes):
     return nova
 
 
-def inclinada(viga, prisma) -> bool:
-    """A viga tem as duas pontas em níveis diferentes na repetição de `prisma`."""
+def caimento(viga, prisma) -> float:
+    """m que a viga desce por metro em planta, na repetição de `prisma`; zero na horizontal."""
     from estructo.modelo import pavimento_tipo as pt
     v = pt.ler(viga, prisma.pavimento_id, prisma.ocorrencia)
-    return v.dfs_fim is not None and abs(v.dfs_fim - v.dfs) > 1e-6
+    queda = 0.0 if v.dfs_fim is None else float(v.dfs_fim) - float(v.dfs)
+    return queda / _comprimento(v.pontos) if abs(queda) > 1e-6 else 0.0
 
 
 def reta_inclinada(viga, prisma, x=None) -> Trecho | None:

@@ -629,7 +629,7 @@ def test_encostar_a_viga_que_dobra_junto_do_apoio(pontos, apoio, lado):
 
 def _de_eixo_quebrado(e, pontos=((0.0, 20.0), (4.0, 20.0), (8.0, 23.0)), **campos):
     """W 310 com o topo a 4,00 m; o segundo trecho sai a 3-4-5."""
-    v = el.Viga(nome="V9", pontos=list(pontos), perfil=W, **campos)
+    v = el.Viga(nome="V9", pontos=list(pontos), **{"perfil": W, **campos})
     e.pavimentos[1].vigas.append(v)
     return v
 
@@ -708,11 +708,101 @@ def test_encostar_uma_viga_de_eixo_quebrado_na_outra():
         assert abs(v.excentricidade) == pytest.approx(B / 2, abs=2e-6)
 
 
-def test_encostar_na_viga_inclinada_de_eixo_quebrado_e_recusada():
+def _que_sobe(e, **campos):
+    """A mesma viga subindo 0,10 m por metro: o topo vai de 3,90 m a 4,30 m na dobra e a 4,80 m no fim, com 4 + 5 = 9 m em planta."""
+    return _de_eixo_quebrado(e, dfs=0.1, dfs_fim=-0.8, **campos)
+
+
+def _topo_que_sobe(x, lado):
+    """Cota do topo na borda da mesa de `_que_sobe` (+1: de dentro da dobra, que encurta (B/2)·tan(φ/2) = B/6 em cada trecho), onde ela passa por x."""
+    d = -lado * B / 6
+    if x <= 4 + d:
+        return 3.9 + 0.4 * x / (4 + d)
+    return 4.3 + 0.5 * ((x - 4 - d) / 0.8) / (5 + d)
+
+
+K = math.hypot(1.0, 0.1)
+
+
+@pytest.mark.parametrize("perfil", [W, "L "])
+def test_trechos_da_viga_inclinada_de_eixo_quebrado(perfil):
+    """Os cantos dos trechos são os do sólido desenhado no 3D, e as cotas, as da conta à mão."""
+    from estructo.geometria.solidos_metalicos import das_vigas
+    from estructo.modelo.perfis_metalicos import catalogo
     _p, e = _galpao()
-    apoio, v = _de_eixo_quebrado(e, dfs=0.0, dfs_fim=-1.0), _viga(e, [(2.0, 18.0), (2.0, 22.0)])
-    with pytest.raises(cm.ComandoRecusado, match="inclinada de eixo quebrado"):
-        pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA)
+    v = _que_sobe(e, excentricidade=0.05, perfil=next(n for n in catalogo() if n.startswith(perfil)))
+    assert not pa.prismas(e, {v.id}, inteiras=True)
+    trechos = pa.prismas(e, {v.id}, inteiras=True, quebradas=True)
+    assert len(trechos) == 2
+    desenho, = das_vigas(e, {v.id}, True)[v.id]
+    cantos, desenho = np.concatenate([np.concatenate(q.faces[:2]) for q in trechos]), np.array(desenho.vertices)
+    longe = np.linalg.norm(cantos[:, None] - desenho[None], axis=2)
+    assert max(longe.min(0).max(), longe.min(1).max()) < 3e-6
+    for q, (z0, z1) in zip(trechos, ((3.9, 4.3), (4.3, 4.8))):
+        for face, z in zip(q.faces, (z0, z1)):
+            assert (face[:, 2].min(), face[:, 2].max()) == pytest.approx((z - v.h * K, z), abs=3e-6)
+
+
+@pytest.mark.parametrize("de_barra", [False, True])
+@pytest.mark.parametrize("x", [2.0, 4.0, 6.0])
+def test_encostar_em_cima_e_embaixo_da_viga_inclinada_de_eixo_quebrado(x, de_barra):
+    """A peça de nível atravessa o apoio: em cima toca a borda da mesa que está mais alta ali e, embaixo, a mais baixa."""
+    p, e = _galpao()
+    apoio = _que_sobe(e)
+    v = _barra(e, (x, 18.0, 4.0), (x, 24.0, 4.0), perfil=HP) if de_barra else _viga(e, [(x, 18.0), (x, 24.0)])
+    topos = _topo_que_sobe(x, 1), _topo_que_sobe(x, -1)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA))
+    assert _caixa(e, v.id)[0][2] == pytest.approx(max(topos), abs=2e-6)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EMBAIXO, 0.01))
+    assert _caixa(e, v.id)[1][2] == pytest.approx(min(topos) - H * K - 0.01, abs=2e-6)
+
+
+@pytest.mark.parametrize("de_barra", [False, True])
+@pytest.mark.parametrize("sobe", [0.0, 0.1])
+@pytest.mark.parametrize("trecho", [0, 1])
+def test_encostar_ao_lado_de_um_trecho_da_viga_inclinada_de_eixo_quebrado(trecho, sobe, de_barra):
+    """De nível ou subindo junto com o apoio, a peça toca a face do trecho, a B/2 do eixo; do lado de dentro da dobra ela atravessaria o outro."""
+    p, e = _galpao()
+    apoio = _que_sobe(e)
+    a, b = [((1.0, 20.0), (4.5, 20.0)), ((3.6, 19.7), (7.2, 22.4))][trecho]
+    comprimento, meio = math.dist(a, b), [4.3 - 0.125, 4.3 + 0.175][trecho]                      # a cota do topo do apoio no meio da peça
+    z0, z1 = (meio + s * sobe * comprimento / 2 for s in (-1, 1))
+    if de_barra:
+        v = _barra(e, (*a, z0 - H / 2), (*b, z1 - H / 2), perfil=HP)
+    else:
+        v = _viga(e, [a, b], dfs=4.0 - z0, dfs_fim=4.0 - z1 if sobe else None)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.A_DIREITA))
+    u = np.subtract(b, a) / comprimento
+    face = max(float(np.max((f[:, :2] - a) @ np.array((-u[1], u[0])))) for q in pa.prismas(e, {v.id}, inteiras=True) for f in q.faces[:2])
+    assert face == pytest.approx(-B / 2, abs=2e-6)
+    with pytest.raises(cm.ComandoRecusado, match="corre na direção"):
+        pp.encostar(e, [v.id], apoio.id, pp.A_ESQUERDA)
+
+
+def test_encostar_uma_viga_inclinada_de_eixo_quebrado_na_outra():
+    """As duas fazem a mesma dobra e sobem juntas: dos lados a face corre na face; em cima, a de cima fica 0,246·K acima, a prumo."""
+    p, e = _galpao()
+    apoio, v = _que_sobe(e), _viga(e, [(0.0, 20.0), (4.0, 20.0), (8.0, 23.0)], dfs=0.1, dfs_fim=-0.8)
+    for lado in (pp.A_DIREITA, pp.A_ESQUERDA):
+        _aplicar(p, pp.encostar(e, [v.id], apoio.id, lado))
+        assert abs(v.excentricidade) == pytest.approx(B / 2, abs=2e-6)
+    _aplicar(p, pp.posicionar(e, [v.id], pos_plano="Meio", desloc_lateral=0.0))
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA))
+    assert (v.dfs, v.dfs_fim) == pytest.approx((0.1 - 0.246 * K, -0.8 - 0.246 * K), abs=2e-6)
+
+
+def test_encostar_na_segunda_dobra_da_viga_inclinada_que_repete():
+    """O apoio repete a 4 e a 8 m e sobe 6,4 m nos 13 m dele: o último trecho fica mais perto do nível de 8 m, mas é da mesma repetição do segundo.
+    Em x = 8 m a peça toca a borda do último, que ali já correu B/6 dos 4 m + B/6 dele."""
+    p, e = _galpao()
+    e.pavimentos[1].repeticoes, e.pavimentos[2].cota = 2, 13.0
+    assert [i.cota for i in e.instancias_de(e.pavimentos[1].id)] == [4.0, 8.0]
+    apoio = _de_eixo_quebrado(e, [(0.0, 20.0), (4.0, 20.0), (8.0, 23.0), (12.0, 23.0)], dfs=3.2, dfs_fim=-3.2)
+    dobra = 0.8 + 6.4 * 9 / 13
+    borda = dobra + (7.2 - dobra) * (B / 6) / (4 + B / 6)
+    v = _viga(e, [(8.0, 18.0), (8.0, 26.0)], dfs=4.0 - dobra)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA))
+    assert 4.0 - v.dfs - 0.246 == pytest.approx(borda, abs=2e-6)
 
 
 @pytest.mark.parametrize(("da_viga", "da_repeticao"), [({"dfs": 0.5, "dfs_fim": -0.5}, {"dfs": 0.3}), ({}, {"dfs_fim": -0.5})])

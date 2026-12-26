@@ -323,7 +323,7 @@ def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> No
         return
     s0, tb, u0, u1, v0, v1 = base.caixa
     d = fb.PARAFUSOS[r.chumbador][0]
-    lado = 2 * r.borda_do_chumbador * 0.9
+    lado = fb.lado_da_arruela(d)
     eixos = np.column_stack([q.R[:, 1], q.R[:, 2], q.R[:, 0]])          # (u, v, s)
     cena.arruelas += [vs.prisma([(x.u - lado / 2, x.v - lado / 2), (x.u + lado / 2, x.v - lado / 2), (x.u + lado / 2, x.v + lado / 2),
                                  (x.u - lado / 2, x.v + lado / 2)], tb, tb + 9.5, eixos, q.T, tipo=pd.CHAPA) for x in base.furos]

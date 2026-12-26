@@ -380,6 +380,11 @@ class Fabricacao:
         return sum(m.peca.peso * m.quantidade for m in self.marcas) + avulsas
 
 
+def lado_da_arruela(d: float) -> float:
+    """mm: a arruela quadrada do chumbador, de 3 diâmetros, de 5 em 5."""
+    return 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
+
+
 # --- critérios --------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Regras:
@@ -1159,7 +1164,7 @@ class _Montador:
 
     def _arruela(self) -> Chapa:
         d, furo, _x = PARAFUSOS[self.r.chumbador]
-        lado = 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
+        lado = lado_da_arruela(d)
         return Chapa(ARRUELA, lado, lado, 9.5, self.r.aco_chapas, ((lado / 2, lado / 2, furo),)).forma
 
     def _conferir(self, m: Marca | None, x: Conjunto) -> None:

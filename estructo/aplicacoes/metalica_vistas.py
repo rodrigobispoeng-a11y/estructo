@@ -504,10 +504,10 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, por_fora: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão, no meio dele."""
+    vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -535,6 +535,18 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         texto = _mm(mm) if f.com_meio and mm < 1000.0 else f"{mm:.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
         vaos.append(((x + y) / 2, w, texto, w > (y - x) - 0.2 * f.mm))
+    if por_fora:
+        for k, para, ponta in ((0, -1.0, a), (len(vaos) - 1, 1.0, b))[:len(vaos)]:
+            _m, w, texto, sobe = vaos[k]
+            if not sobe:
+                continue
+            f.texto(N_COTA, texto, q(ponta + para * (w / 2 + 1.2 * f.mm), onde + fora * 1.5 * f.mm), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(ponta + para * f.mm, onde), q(ponta + para * (w + 1.6 * f.mm), onde)])
+            if oc is not None:
+                p0, p1 = q(ponta, onde), q(ponta + para * (w + 1.6 * f.mm), onde + fora * 2.8 * f.mm)
+                oc.caixa(min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1]))
+            vaos[k] = None
+        vaos = [v for v in vaos if v is not None]
     # o número fica no meio do trecho; o que não cabe, na outra fila, também no meio: só se afasta, por igual, de outro que encoste nele
     grupos: list[list] = []
     for m, w, _texto, sobe in vaos:

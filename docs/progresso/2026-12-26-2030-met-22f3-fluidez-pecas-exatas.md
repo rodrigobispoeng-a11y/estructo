@@ -1,4 +1,4 @@
-# MET.22f3: fluidez das peças exatas no 3D, medida no notebook (26/12/2026)
+## 26/12/2026 — MET.22f3: fluidez das peças exatas no 3D, medida no notebook
 
 - Medida nova: `tools/bench/medir_pecas_exatas.py` (prédio de aço gerado, ou um `.estructo`). A janela abre fora da área de trabalho; o giro sai sem a
   espera do monitor.

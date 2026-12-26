@@ -10,6 +10,8 @@ import copy
 import math
 from dataclasses import dataclass, field, replace
 
+import numpy as np
+
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import macros_piso as mp
@@ -64,8 +66,8 @@ def _pede(s, v: dict, lado: int, borda: float, y0: float, y1: float) -> bool:
 
 
 def por(s, v: dict, todas: list, obstaculos) -> None:
-    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `obstaculos(m)`: [(nome, contorno em (s, t))] do que
-    passa entre o piso e `m` embaixo da face de cima das vigas."""
+    """Põe o requadro em `s` (barras, apoios e as faixas refeitas) e o aviso do que não coube. `obstaculos(altura)`: o que
+    `no_caminho` acha."""
     from estructo.modelo.perfis_metalicos import perfil
     if v["requadro"] == cj.SEM_REQUADRO or not s.aberturas:
         return
@@ -117,6 +119,34 @@ def por(s, v: dict, todas: list, obstaculos) -> None:
         p.faixas = mp.faixas(p.forma, _embaixo(p.forma, s.apoios), deitam)
 
 
+def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, object, tuple]]:
+    """[(nome, contorno em (s, t), pontas do eixo)] do que ocupa os `altura` metros embaixo da face de cima das vigas. As pontas, só da barra solta:
+    a que termina no eixo de uma barra do requadro se liga nela. A barra conta inteira, sem os cortes das ligações, que mudam com a macro."""
+    from shapely.geometry import LineString, Point, Polygon
+
+    from estructo.geometria.solidos import solidos_da_viga, solidos_do_pilar
+    from estructo.modelo.perfis_metalicos import catalogo
+    z1 = float(s.O[2])
+    z0, cat, saida = z1 - altura, catalogo(), []
+    solidos = [(p.nome, solidos_do_pilar(edificio, p)) for p in edificio.pilares]
+    solidos += [(v.nome, solidos_da_viga(edificio, v, pav.id)) for pav in edificio.pavimentos for v in pav.vigas]
+    for nome, partes in solidos:
+        saida += [(nome, Polygon([s.local(p) for p in q.contorno]).convex_hull, ()) for q in partes
+                  if len(q.contorno) > 2 and q.z0 < z1 - 0.001 and q.z1 > z0 + 0.001]
+    for b in edificio.barras_metalicas:
+        if b.id in minhas or b.perfil not in cat:
+            continue
+        p, a, f = cat[b.perfil], np.array(b.inicio, float), np.array(b.fim, float)
+        larg, alt = ((abs(m * math.cos(b.angulo)) + abs(n * math.sin(b.angulo))) / 1000 for m, n in ((p.b, p.h), (p.h, p.b)))
+        deitada = math.dist(a[:2], f[:2]) / math.dist(a, f)
+        k = mp._na_espessura(a, f, z0 - alt / 2 * deitada + 0.001, z1 + alt / 2 * deitada - 0.001)  # noqa: SLF001
+        if len(k) == 2:
+            q = [s.local(x) for x in k]
+            forma = LineString(q).buffer(larg / 2, cap_style=2) if math.dist(*q) > 0.01 else Point(q[0]).buffer(max(larg, alt) / 2, cap_style=3)
+            saida.append((b.nome, forma, (s.local(a), s.local(f))))
+    return saida
+
+
 def _embaixo(forma, apoios) -> list:
     from shapely.geometry import box
     return [x for x in apoios if forma.intersection(box(x.s - x.viga.meia, x.t0, x.s + x.viga.meia, x.t1)).area > 1e-6]
@@ -129,7 +159,7 @@ def viga(s, b: BarraDoRequadro):
 
 # --- as barras ---------------------------------------------------------------------------------------------------------------------
 def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequadro], list[str]]:
-    from shapely.geometry import box
+    from shapely.geometry import LineString, Point, box
 
     from estructo.modelo.perfis_metalicos import perfil
     from estructo.modelo.trelicas_cobertura import TOL
@@ -149,14 +179,15 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         conta[(k, letra)] = conta.get((k, letra), 0) + 1
         return f"A{k}{letra}{conta[(k, letra)]}"
 
-    def vaga(k: int, s0, s1, t0, t1) -> None:
+    def vaga(k: int, s0, s1, t0, t1, a, b) -> None:
+        """Recusa a barra de eixo `a` a `b` cuja mesa, entre as dos apoios, não tem lugar."""
         caixa = box(s0, t0, s1, t1).buffer(-0.001)
         if any(q.intersection(painel).intersects(caixa) for q in s.aberturas):
             raise _NaoCabe("ele passaria por dentro de uma abertura")
         outra = next((n for n, q in ocupado if q.intersects(caixa)), None)
         if outra:
             raise _NaoCabe(f"ele esbarra no da abertura {outra}; junte as duas ou afaste-as")
-        choque = next((n for n, q in embaixo if q.intersects(caixa)), None)
+        choque = next((n for n, q, pontas in embaixo if q.intersects(caixa) and not any(LineString([a, b]).distance(Point(x)) < 0.02 for x in pontas)), None)
         if choque:
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:
@@ -184,12 +215,15 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
                         raise _NaoCabe("a viga ao lado dela é mais baixa que as barras; escolha um perfil mais baixo")
                     lados.append((tb, quem))
                     continue
-                vaga(k, m.s + m.viga.meia, n.s - n.viga.meia, t - larg / 2, t + larg / 2)
+                baixa = next((x.viga for x in (m, n) if x.viga.perfil and alt > perfil(x.viga.perfil).h + 5.0), None)
+                if baixa:
+                    raise _NaoCabe("a viga em que ele chega é mais baixa que as barras; escolha um perfil mais baixo")
+                vaga(k, m.s + m.viga.meia, n.s - n.viga.meia, t - larg / 2, t + larg / 2, (m.s, t), (n.s, t))
                 nova = BarraDoRequadro("", nome, (m.s, t), (n.s, t), (m.viga, n.viga))
                 novas.append((t, m.s, n.s, larg / 2, nova))
                 lados.append((t, nova))
             meias = [larg / 2 if isinstance(quem, BarraDoRequadro) else quem.meia for _t, quem in lados]
-            vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + meias[0], lados[1][0] - meias[1])
+            vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + meias[0], lados[1][0] - meias[1], (eixo, lados[0][0]), (eixo, lados[1][0]))
         except _NaoCabe as erro:
             recusas.append(f"o requadro não coube na borda da abertura {k}: {erro}.")
             continue
@@ -311,8 +345,6 @@ def _juntar(f, feito, chave: str, pontas) -> int:
 
 def _na_de_concreto(s, v: dict, f, b: BarraDoRequadro, ponta: int, apoio) -> None:
     """A placa de topo soldada na barra e chumbada na face da viga."""
-    import numpy as np
-
     from estructo.modelo import pecas_soldadas as ps
     from estructo.modelo.macros_escada import ALEM, _chumbar
     from estructo.modelo.perfis_metalicos import perfil

@@ -423,3 +423,45 @@ def test_viga_ao_lado_mais_baixa_que_o_perfil_escolhido():
     cm.aplicar(e, cm.criar(e, bm.BarraMetalica("B1", inicio=(0.0, 1.0, COTA - 0.074), fim=(1.5, 1.0, COTA - 0.074), perfil="W 150 × 13,0")))
     c = _por(e, cj.PISO, [*CANTOS, *_abertura(1.0, 1.1, 2.8, 1.9)], perfil_requadro="W 200 × 19,3")
     assert not _barras(e, c) and any("mais baixa que as barras" in a for a in _resolvido(e, c).avisos)
+
+
+def test_editar_o_piso_com_o_vizinho_e_com_barra_que_chega_no_requadro():
+    _p, e = _mezanino()
+    canto = lambda y0, y1: _abertura(0.0, y0, 6.0, y1)
+    um = _por(e, cj.PISO, [*canto(0.0, 2.0), *_abertura(1.0, 1.0, 3.2, 2.0)])
+    dois = _por(e, cj.PISO, [*canto(2.0, 4.0), *_abertura(1.0, 2.0, 3.2, 3.0)])
+    da = lambda c: next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert [len(_barras(e, da(c))) for c in (um, dois)] == [6, 4]
+    cm.aplicar(e, cj.lancar(e, _com(da(um), variavel=4.0)))
+    assert [len(_barras(e, da(c))) for c in (um, dois)] == [6, 4]
+    # a abertura do primeiro se afasta meio metro: o segundo perde as barras que eram dele e põe as suas
+    movida = _com(da(um))
+    movida.pontos[4:] = _abertura(1.0, 0.5, 3.2, 1.5)
+    d = cj.lancar(e, movida)
+    antes = {b.id: b for b in e.barras_metalicas}
+    cm.aplicar(e, d)
+    assert [len(_barras(e, da(c))) for c in (um, dois)] == [6, 6]
+    cm.reverter(e, d)
+    assert {b.id: b for b in e.barras_metalicas} == antes
+
+
+@pytest.mark.parametrize("a", [(0.0, 1.5, COTA - 0.074), (2.0, 1.5, COTA - 1.0)])
+def test_barra_que_chega_a_travessa_nao_a_tira(a):
+    _p, e = _mezanino()
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+    cm.aplicar(e, cm.criar(e, bm.BarraMetalica("B1", inicio=(0.95, 1.5, COTA - 0.074), fim=a, perfil="W 150 × 13,0")))
+    cm.aplicar(e, cj.lancar(e, _com(c, variavel=4.0)))
+    assert len(_barras(e, next(x for x in e.conjuntos_metalicos if x.id == c.id))) == 6
+
+
+def test_barra_que_atravessa_o_lugar_da_travessa_recusa():
+    _p, e = _mezanino()
+    cm.aplicar(e, cm.criar(e, bm.BarraMetalica("B1", inicio=(0.0, 1.5, COTA - 0.074), fim=(1.5, 1.5, COTA - 0.074), perfil="W 150 × 13,0")))
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+    assert "A1T1" in _barras(e, c) and len(_barras(e, c)) == 3 and any("esbarra em B1" in a for a in _resolvido(e, c).avisos)
+
+
+def test_perfil_mais_alto_que_a_viga_de_apoio_recusa():
+    _p, e = _mezanino()
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA], perfil_requadro="W 310 × 32,7")
+    assert not _barras(e, c) and any("mais baixa que as barras" in a for a in _resolvido(e, c).avisos)

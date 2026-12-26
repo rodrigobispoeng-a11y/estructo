@@ -1001,6 +1001,10 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         if c.tipo == PISO and c.id != conjunto.id:           # o que se refaz por causa de outro lê as barras de depois da mudança
             do_edificio["edificio"] = copy.copy(edificio)
             do_edificio["edificio"].barras_metalicas = list(agora.values())
+            # com os cortes de agora; as peças de antes ainda estão na lista e seguem sendo da macro
+            do_edificio["edificio"].conjuntos_metalicos = [
+                copy.replace(novo, criadas={**{f"{k} de antes": i for k, i in x.criadas.items()}, **novo.criadas}) if (novo := trocados.get(x.id)) else x
+                for x in edificio.conjuntos_metalicos]
         feitas = gerar(c, agora.values(), **do_edificio)
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}

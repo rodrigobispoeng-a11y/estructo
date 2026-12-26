@@ -371,7 +371,7 @@ def _obstaculos(edificio, minhas: set, z0: float, z1: float) -> list[tuple[str, 
             saida += [(v.nome, Polygon(q.contorno)) for q in solidos_da_viga(edificio, v, pav.id) if q.z0 < z1 - 0.001 and q.z1 > z0 + 0.010 and len(q.contorno) > 2]
     cat = catalogo()
     meia = lambda b: cat[b.perfil].h / 2000 if b.perfil in cat else 0.0
-    ids = {b.id: b for b in edificio.barras_metalicas if b.id not in minhas and max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
+    ids = {b.id: b for b in edificio.barras_metalicas if max(b.inicio[2], b.fim[2]) + meia(b) > z0 + 0.010 and min(b.inicio[2], b.fim[2]) - meia(b) < z1 - 0.001}
     chapas = {c.id: c for c in edificio.chapas_metalicas if c.id not in pisos and max(c.ponto(x, y)[2] for x, y in c.contorno) > z0 - 0.05}
     for q in prismas(edificio, {*ids, *chapas}) if ids or chapas else ():
         dentro = [p for f in q.faces for a, b in zip(f, np.roll(f, -1, 0)) for p in _na_espessura(a, b, z0 + 0.002, z1 - 0.002)]
@@ -421,12 +421,9 @@ def resolver(c, v: dict, edificio) -> Piso:
         if q.area > 1e-6:
             s.aberturas.append(q)
     furos = list(s.aberturas)
-    minhas = {*c.criadas.values(), *c.barras.values()}
-
-    def obstaculos(embaixo: float = 0.0) -> list[tuple[str, object]]:
-        return [(nome, Polygon([s.local(p) for p in q.exterior.coords])) for nome, q in _obstaculos(edificio, minhas, z - embaixo, z + s.t)]
-    for _nome, forma in obstaculos():
-        q = forma.buffer(v["folga_pilar"] / 1000.0, join_style=2)
+    minhas = set(c.criadas.values())
+    for _nome, forma in _obstaculos(edificio, minhas, z, z + s.t):
+        q = Polygon([s.local(p) for p in forma.exterior.coords]).buffer(v["folga_pilar"] / 1000.0, join_style=2)
         if q.intersects(box(0.0, 0.0, S, T)):
             furos.append(q)
     fora = unary_union(furos) if furos else None
@@ -446,7 +443,7 @@ def resolver(c, v: dict, edificio) -> Piso:
     if not s.pecas:
         raise ConjuntoInvalido("as aberturas tomam o piso inteiro")
     from estructo.modelo import requadro_piso
-    requadro_piso.por(s, v, todas, obstaculos)
+    requadro_piso.por(s, v, todas, lambda altura: requadro_piso.no_caminho(s, edificio, set(c.barras.values()), altura))
     _avisar(s, edificio, z, retalhos)
     return s
 

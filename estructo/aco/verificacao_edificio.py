@@ -127,7 +127,8 @@ class _Peca:
     lx: float = 0.0
     ly: float = 0.0
     trechos: list[tuple[float, float]] = field(default_factory=list)
-    livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
+    livre: str = ""                         # pontas sem apoio: "i", "j", "ij" ou ""
+    apoios: tuple[float, ...] = ()          # D-3731: abscissas (m) dos pilares por onde a barra passa
     lances: tuple[tuple[str, int], ...] = ()
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
 
@@ -160,6 +161,7 @@ class _Pecas:
                 for n in (b.no_i, b.no_j):
                     self.chegam[self.raiz(n)].append(b)
         self.apoiados = {self.raiz(v.no) for v in snap.vinculos}
+        self.presos_em_z = {self.raiz(v.no) for v in snap.vinculos if v.restricoes[2] or any(g == "UZ" for g, _ in v.molas)}
         self.banzos_de_pilar = banzos_de_pilar(edificio)
 
     def raiz(self, n: str) -> str:
@@ -313,7 +315,16 @@ class _Pecas:
         p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
         p.lb = {q: trechos[q][1] - trechos[q][0] for q in balanco}
 
+    def _descansa(self, no: str, ident: str) -> bool:
+        """Se o nó está preso na vertical ou em cima de um pilar; o pilar que nasce na barra é carga dela."""
+        z = self.xyz[self.raiz(no)][2]
+        return self.raiz(no) in self.presos_em_z or any(
+            (b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.banzos_de_pilar) and self.xyz[self._na_outra_ponta(b, no)][2] < z - 0.01
+            for b in self.outras(no, ident))
+
     def _comprimentos(self, p: _Peca, ident: str) -> None:
+        if ident not in self.banzos_de_pilar:
+            p.apoios = tuple(x for x, b in zip(p.x[1:-1], p.barras[1:]) if self._descansa(b.no_i, ident))
         if p.tipo in BANZOS:
             self._do_banzo(p, ident)
             return
@@ -333,7 +344,7 @@ class _Pecas:
         for ponta, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)):
             segue = [b for b in self.chegam[self.raiz(no)] if b.id not in {x.id for x in p.barras}]
             if not segue and self.raiz(no) not in self.apoiados:
-                p.livre = ponta
+                p.livre += ponta
                 a, b = p.trechos[0 if ponta == "i" else -1]
                 p.lb[0 if ponta == "i" else len(p.trechos) - 1] = b - a           # 5.4.2.3-b
         k = K_FLAMBAGEM[BALANCO] if p.livre else 1.0
@@ -604,15 +615,19 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
 
 def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha") -> None:
     """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
-    L = p.L * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
+    cortes = [0.0, *p.apoios, p.L]
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
-        reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * x / p.L
-        rel = np.abs(total - reta) * fator
-        k = int(rel.argmax())
-        if rel[k] > 1e-7:
-            pior.por(nome, rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[k]),
-                     "Tabela B.1")
+        for a, b in zip(cortes, cortes[1:]):                                      # D-3731: cada vão entre os pilares por onde a barra passa
+            i, j = "i" in p.livre and a == 0.0, "j" in p.livre and b == p.L
+            L = (b - a) * (2.0 if i or j else 1.0)                                # Tabela B.1, nota a
+            onde = np.flatnonzero((x > a - 1e-6) & (x < b + 1e-6))
+            de_a, de_b = np.interp((a, b), x, total)
+            rel = np.abs(total[onde] - (de_a if j else de_b if i else de_a + (de_b - de_a) * (x[onde] - a) / (b - a))) * fator
+            k = int(rel.argmax())
+            if rel[k] > 1e-7:
+                pior.por(nome, rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[onde[k]]),
+                         "Tabela B.1")
 
 
 class Verificador:

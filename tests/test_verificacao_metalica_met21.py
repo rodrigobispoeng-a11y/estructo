@@ -251,3 +251,69 @@ def test_o_pilar_que_ninguem_segura_de_lado_no_mezanino(no_topo):
     s = secao(e.pilares[0].lances[0].perfil)
     momentos = [v for q in lances for v in q.verificacoes if v.nome == ve.MX]
     assert momentos and all(v.resistente == pytest.approx(ba.flexao_x(s, GR50, 7.0, 1.0).rd) for v in momentos)
+
+
+# --- D-3731: a flecha da barra que passa por cima dos pilares ------------------------------------------------------------
+def _flecha_de(r, b):
+    return max((_v(q, "Flecha") for q in _de(r, b)), key=lambda v: v.aproveitamento)
+
+
+def test_barra_com_balanco_dos_dois_lados():
+    """Inteira de x = −3 a 9 sobre os pilares de x = 0 e 6: vale o balanço de 3 m, e não os 12 m de ponta a ponta."""
+    p, e = _galpao()
+    b = _barra(e, (-3.0, 0.0, 2.0), (9.0, 0.0, 2.0), carga_variavel=10.0)
+    v = _flecha_de(_verificar(p, e), b)
+    assert v.resistente == pytest.approx(2 * 3000 / 350)
+    p, e = _galpao()
+    partes = [_barra(e, (x0, 0.0, 2.0), (x1, 0.0, 2.0), carga_variavel=10.0) for x0, x1 in ((-3.0, 0.0), (0.0, 6.0), (6.0, 9.0))]
+    r = _verificar(p, e)
+    assert v.solicitante == pytest.approx(max(_v(_de(r, b)[0], "Flecha").solicitante for b in (partes[0], partes[2])), rel=1e-6)
+    assert v.aproveitamento == pytest.approx(max(_flecha_de(r, x).aproveitamento for x in partes), rel=1e-6)
+
+
+@pytest.mark.parametrize("inicio, fim, cortes", [(0.0, 12.0, (6.0,)), (0.0, 9.0, (6.0,)), (3.0, 12.0, (6.0,))])
+def test_barra_sobre_pilar_no_meio_vale_como_a_partida_nele(inicio, fim, cortes):
+    """Dois vãos, e vão com balanço de um lado só: a flecha é a mesma das barras partidas nos pilares."""
+    resultado = []
+    for pontos in ((inicio, fim), (inicio, *cortes, fim)):
+        p, e = _galpao()
+        bs = [_barra(e, (a, 0.0, 2.0), (b, 0.0, 2.0), carga_variavel=10.0) for a, b in zip(pontos, pontos[1:])]
+        r = _verificar(p, e)
+        resultado.append(max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento))
+    assert resultado[0].aproveitamento == pytest.approx(resultado[1].aproveitamento, rel=1e-6)
+    assert resultado[0].resistente == pytest.approx(resultado[1].resistente)
+
+
+def test_o_pilar_que_nasce_na_barra_nao_a_apoia():
+    """Viga de transição de 6 m com um pilar plantado no meio: o vão continua de 6 m."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 0.0, 4.0), (x, 5.0, 4.0))
+    b = _barra(e, (0.0, 2.5, 4.0), (6.0, 2.5, 4.0), carga_variavel=1.0)
+    m, c = e.pavimentos[1:]
+    e.pilares.append(el.Pilar(nome="P9", x=3.0, y=2.5, nasce_pavimento_id=m.id, morre_pavimento_id=c.id, nasce_em="Viga"))
+    e.pilares[-1].lances = [el.LancePilar(c.id, perfil=e.pilares[0].lances[0].perfil)]
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(6000 / 350)
+
+
+@pytest.mark.parametrize("a, vao", [(3.0, 6.0), (2.0, 6.0), (1.0, 6.0)])
+def test_flecha_dos_dois_balancos_a_mao(a, vao):
+    """Viga sobre dois apoios com balanços iguais e carga uniforme, por integração de E·I·y'' = M: ponta q·a·(3a³ + 6a²L − L³)/(24EI), com o
+    limite de 2a/350; meio q·L²·(5L² − 24a²)/(384EI), com L/350."""
+    q, ei, total = 10.0, 20000.0, vao + 2 * a
+    x = np.linspace(0.0, total, 721)
+    s = np.clip(x - a, 0.0, vao)
+    m0 = q * a ** 2 / 2
+    dentro = (q * s * (vao ** 3 - 2 * vao * s ** 2 + s ** 3) / 24 - m0 * s * (vao - s) / 2) / ei
+    giro = (q * vao ** 3 / 24 - m0 * vao / 2) / ei
+    d = np.maximum(np.maximum(a - x, x - a - vao), 0.0)
+    fora = q * d ** 2 * (6 * a ** 2 - 4 * a * d + d ** 2) / (24 * ei) - giro * d
+    pior_ = ve._Pior({})
+    combinacao = type("C", (), dict(parcelas=(("Q", 1.0),), nome="rara"))
+    ve._flecha(ve._Peca(None, "Barra", W, [], [0.0, a, a + vao, total], livre="ij", apoios=(a, a + vao)), {"Q": np.where(d > 0, fora, dentro) + 0.02},
+               [combinacao], x, 350.0, pior_)
+    v = pior_["Flecha"]
+    ponta, meio = q * a * (3 * a ** 3 + 6 * a ** 2 * vao - vao ** 3) / (24 * ei), q * vao ** 2 * (5 * vao ** 2 - 24 * a ** 2) / (384 * ei)
+    esperado = max((ponta, 2 * a), (meio, vao), key=lambda c: abs(c[0]) / c[1])                 # com 2 m vale o meio; com 1 e 3 m, a ponta
+    assert v.solicitante == pytest.approx(1000 * abs(esperado[0]), rel=1e-3) and v.resistente == pytest.approx(1000 * esperado[1] / 350)

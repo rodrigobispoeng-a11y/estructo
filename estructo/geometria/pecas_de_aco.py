@@ -82,6 +82,11 @@ class PrismaDeAco:
 
 
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
+    if c.aba:                                                                # AS.9u4: o L ao longo da dobra
+        ys, t, k = [y for _x, y in c.contorno], c.espessura / 1000.0, c.lado
+        a = max(x for x, _y in c.contorno)
+        secao = [(k * n, x) for n, x in ((0.0, 0.0), (c.aba, 0.0), (c.aba, t), (t, t), (t, a), (0.0, a))]
+        return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.v, c.normal, c.u]), tuple(secao[::k]), min(ys), max(ys))
     return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
 
 
@@ -366,13 +371,15 @@ def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float
 
 
 def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
-    furos = furos_da_chapa(edificio, chapa)
-    # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
-    fora = furos_na_borda(edificio, chapa) if furos else []
-    dentro = [f for f in furos if f not in fora]
-    aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
-    area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
-    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    pecas, area = [], chapa.area
+    for c in (chapa, chapa.outra_aba) if chapa.aba else (chapa,):
+        furos = furos_da_chapa(edificio, c)
+        # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
+        fora = furos_na_borda(edificio, c) if furos else []
+        dentro = [f for f in furos if f not in fora]
+        area -= sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
+        pecas.append((list(c.contorno), [_circulo(x, y, d / 2000.0) for x, y, d in dentro], c.ponto, *c.faixa))
+    return _solido(edificio, chapa, TIPO_CHAPA, pecas, area * chapa.espessura / 1000.0)
 
 
 def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:

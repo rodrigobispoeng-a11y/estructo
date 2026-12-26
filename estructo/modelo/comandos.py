@@ -399,7 +399,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "aba"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios"},
     "LigacaoDeProjeto": {"lugares"},
@@ -2124,6 +2124,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
+def _com_as_cantoneiras(comando):
+    """AS.9u4: por último, porque a macro das terças lança as barras de novo no fim do espelho."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return lgm.refazer_no_espelho(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_cantoneiras
 @_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:

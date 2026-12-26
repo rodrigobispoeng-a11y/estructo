@@ -23,12 +23,13 @@ from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
-            lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores", lgm.CANTONEIRA: "ligacao_cantoneira"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.CANTONEIRA: "Escolha o barrote ou a terça que termina e o perfil dobrado em que chega. Uma janela no 3D pega o contorno do vão de uma vez."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 
@@ -157,7 +158,7 @@ class ModoLigacoes:
         for nome, texto, desenho, dica, funcao in (            # MET.29
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),
-                ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem.",
+                ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem e as cantoneiras dos vãos da cobertura.",
                  self.importar_ligacoes)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
@@ -247,7 +248,7 @@ class ModoLigacoes:
             feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
-                previa = [(c.ponto(*a), c.ponto(*b)) for c in prontas if isinstance(c, ps.ChapaMetalica) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
+                previa = [(c.ponto(*a), c.ponto(*b)) for x in prontas if isinstance(x, ps.ChapaMetalica) for c in (x, x.outra_aba) if c is not None for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
             texto = _resumo(feito) if todas == 1 else f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if fora:
                 texto += f" {len(fora)} não couberam: {fora[0]}."

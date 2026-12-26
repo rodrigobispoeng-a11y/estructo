@@ -20,9 +20,11 @@ from estructo.modelo.elementos import _novo_id
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
-DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
+CANTONEIRA = "Cantoneira nas almas"                         # AS.9u4: a do contorno dos vãos da cobertura
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, CANTONEIRA)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV",
+            CANTONEIRA: "CD"}
+DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
@@ -31,6 +33,7 @@ MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
+PELAS_COSTAS, POR_DENTRO = "Pelas costas da alma", "Por dentro do perfil"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -74,9 +77,9 @@ DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '
 ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400")          # de `aco.materiais`, para chapas
 
 
-def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, **k) -> Parametro:
+def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, casas=1, **k) -> Parametro:
     """`padrao` None: a macro escolhe."""
-    return Parametro(chave, rotulo, padrao, "comprimento_armadura", minimo=minimo, maximo=maximo, casas=1, grupo=grupo, automatico=padrao is None, **k)
+    return Parametro(chave, rotulo, padrao, "comprimento_armadura", minimo=minimo, maximo=maximo, casas=casas, grupo=grupo, automatico=padrao is None, **k)
 
 
 def _conta(chave, rotulo, padrao, maximo=20, grupo=FURACAO, **k) -> Parametro:
@@ -192,6 +195,18 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+    CANTONEIRA: (                                                           # AS.9u4: as medidas vazias são as do cálculo (D-4040)
+        _chapa(4.75, casas=2), _mm("altura", "Altura", None, 30.0), _mm("aba_peca", "Aba na peça", None, 20.0, ajuda="Da dobra à ponta, por fora."),
+        _mm("aba_apoio", "Aba no apoio", None, 20.0, ajuda="Da dobra à ponta, por fora."),
+        _mm("folga", "Folga entre a peça e o apoio", 10.0, 0.0, 100.0, ajuda="Da ponta da peça à alma do apoio ou, do lado aberto dele, às mesas."), _ACO,
+        Parametro("lado", "Posição na peça", AUTOMATICO, opcoes=(AUTOMATICO, PELAS_COSTAS, POR_DENTRO), grupo=CHAPA,
+                  ajuda="Automático: pelas costas da alma ou, perto da ponta do apoio, do lado que se afasta dela."),
+        _mm("sobe", "Do meio da peça ao meio da cantoneira", None, -500.0, 500.0, ajuda="Vazio: no meio da altura em que as duas almas são planas."),
+        _mm("entre", "Entre os dois furos", None, 20.0, grupo=FURACAO, ajuda="Dois parafusos em cada aba, um em cima do outro."),
+        _mm("gramil", "Da dobra ao furo no apoio", 40.0, 15.0, 300.0, grupo=FURACAO),
+        _mm("borda_peca", "Do furo à ponta da peça", 40.0, 10.0, 300.0, grupo=FURACAO),
+        Parametro("diametro", "Diâmetro", '1/2"', opcoes=DIAMETROS, grupo=PARAFUSOS_),
+        Parametro("classe", "Tipo", "ASTM A307", opcoes=CLASSES, grupo=PARAFUSOS_)),
 }
 
 
@@ -429,6 +444,21 @@ def ajustar_ligacoes(edificio, dif):
     if not any(extra):
         return dif
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
+
+
+def refazer_no_espelho(edificio, dif):
+    """AS.9u4: o perfil U espelhado continua aberto para o mesmo lado da linha dele, e a cantoneira nas almas se refaz por ele.
+    A aba na peça, a altura e a distância entre os furos voltam a ser as automáticas, porque o apoio passa a mostrar o outro lado."""
+    alvo = {e.id for e in (*dif.criados, *dif.alterados) if getattr(e.objeto or e.depois, "tipo", "") == CANTONEIRA}
+    if not alvo:
+        return dif
+    from estructo.modelo import comandos as cm
+    depois = _depois(edificio, dif)
+    quais = [copy.deepcopy(x) for x in depois.ligacoes_metalicas if x.id in alvo]
+    for x in quais:
+        x.parametros.update(aba_peca=None, altura=None, entre=None)
+    extra = _refeitas(depois, quais)
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra)) if any(extra) else dif
 
 
 def refazer(edificio, ids, descricao: str = "Refazer ligações"):

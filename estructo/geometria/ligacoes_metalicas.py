@@ -58,10 +58,11 @@ class Feito:
         if texto not in self.avisos:
             self.avisos.append(texto)
 
-    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=()) -> None:
-        """`contorno` e `furos` em mm no plano do meio da espessura."""
+    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), aba: float = 0.0) -> None:
+        """`contorno` e `furos` em mm no plano do meio da espessura ou, com `aba`, no da face de fora da dobrada."""
         c = ps.ChapaMetalica(chave, origem=_t(origem), u=_t(u), v=_t(v), contorno=[(round(x / 1000, 7), round(y / 1000, 7)) for x, y in contorno],
-                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos])
+                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos],
+                             posicao=ps.FRENTE if aba else ps.CENTRADA, aba=round(aba / 1000, 7))
         for _campo, erro in ps._erros_da_chapa(c):  # noqa: SLF001
             raise LigacaoInvalida(erro.rstrip("."))
         self.chapas[chave] = c
@@ -1096,8 +1097,13 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
         f.soldar(f"S{_numero(k)}", ident, feitas, v)
 
 
+def _cantoneira(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.cantoneira_nas_almas import fazer
+    fazer(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores}
+            lm.ENRIJECEDORES: _enrijecedores, lm.CANTONEIRA: _cantoneira}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
@@ -1145,15 +1151,16 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
         return [nova(sorted(ids, key=ordem))]
     # a ponta de cada viga ou barra em cada apoio escolhido
+    from estructo.geometria.cantoneira_nas_almas import encontros as nas_almas
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
-    saida = []
+    saida, chega = [], nas_almas if tipo == lm.CANTONEIRA else _encontros
     with muitas(edificio, len(ids)):
         for i in ids:
             for j in ids:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
                     continue
                 try:
-                    achados = _encontros(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
+                    achados = chega(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
                 except LigacaoInvalida:
                     continue
                 if achados:

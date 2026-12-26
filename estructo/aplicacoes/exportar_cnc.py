@@ -39,9 +39,9 @@ class Linha:
     conjuntos: list[str] = field(default_factory=list)
 
 
-def _mm(v: float) -> str:
+def _mm(v: float, casas: int = 1) -> str:
     from estructo.unidades import formatar_numero
-    return formatar_numero(v, 1 if abs(v - round(v)) > 0.05 else 0)
+    return formatar_numero(v, casas if abs(v - round(v)) > 0.05 else 0)
 
 
 def _perfis_da(m: fb.Marca) -> list[tuple]:
@@ -87,12 +87,13 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
             _juntar(perfis.setdefault(marca, []), nova)
     saida = _com_nomes(perfis)
     usadas = {x.marca for x in saida}
+    do_modelo = {cs.chapa_exata(edificio, c) for c in edificio.chapas_metalicas if c.aba}           # AS.9u4: as dobradas, sempre um retângulo só com furos
     for c, marca in f.chapas.items():
         nome = marca if marca not in usadas else f"{marca}-CH"
-        nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=donos.get(c, []))
+        nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t, 2 if getattr(c, 'dobra', ()) else 1)}", c.aco, f.quantas[c], conjuntos=donos.get(c, []))
         try:
             iguais = partes.get(id(c)) or _das_avulsas(edificio, c)
-            nova.peca, nova.avisos = cp.da_chapa(nome, c, iguais[0] if iguais else None)
+            nova.peca, nova.avisos = cp.da_chapa(nome, c, iguais[0] if iguais else None, cheia=c in do_modelo)
             if len({cp._tem_chanfro(p) for p in iguais}) > 1:
                 nova.avisos.append("a marca tem chapas com e sem chanfro de solda; o arquivo é o da primeira")
         except cp.SemNC as e:

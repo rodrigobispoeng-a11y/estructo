@@ -2387,6 +2387,8 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
+    if any(o.obj.aba for o in objetos):                  # AS.9u4: a chapa dobrada em L
+        lados.append(Propriedade("dobrada", "Segunda aba", "Chapa", CALCULADO, calcular=lambda o: o.get("dobrada"), ajuda="A largura é a da primeira aba. As duas se medem por fora"))
     return DescricaoObjeto("Chapa metálica", "chapa_metalica", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
@@ -2423,6 +2425,8 @@ class AtributosChapaMetalica(_DetalheMetalico):
         from estructo.unidades import formatar_numero
         if chave in ("largura", "altura"):
             return self._lado(chave)
+        if chave == "dobrada":
+            return f"{formatar_numero(1000 * self.obj.aba, 1)} mm" if self.obj.aba else "—"
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
         if chave == "furos":
@@ -2436,9 +2440,11 @@ class AtributosChapaMetalica(_DetalheMetalico):
     def campos_de(self, alteracoes: dict) -> dict:
         campos = {c: v for c, v in alteracoes.items() if c in ("nome", "espessura", "aco", "posicao")}
         if self.retangular and {"largura", "altura"} & set(alteracoes):
-            # cresce para os dois lados: a chapa fica com o centro no lugar
+            # cresce para os dois lados: a chapa fica com o centro no lugar, e a dobrada, com a dobra
             k = [alteracoes.get(c, self._lado(c)) / self._lado(c) for c in ("largura", "altura")]
             meio = [(min(p[i] for p in self.obj.contorno) + max(p[i] for p in self.obj.contorno)) / 2 for i in (0, 1)]
+            if self.obj.aba:
+                meio[0] = 0.0
             campos["contorno"] = [tuple(round(meio[i] + (p[i] - meio[i]) * k[i], 6) for i in (0, 1)) for p in self.obj.contorno]
         return campos
 

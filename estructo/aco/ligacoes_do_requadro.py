@@ -188,7 +188,7 @@ def do_grupo(nome: str, lista, torcao) -> list:
     por: dict[tuple, list] = defaultdict(list)                       # as de mesmas medidas, com o desnível que tiverem
     for q, (c, r) in zip(certos, contas, strict=True):
         por[c.medidas, c.entre, q.aberto].append((q, c, r))
-    saida = [_juntar(nome, quais[0][1], [(q, r) for q, _c, r in quais], leitor.d, id(quais[0][0]) in torcao.seguram) for quais in por.values()]
+    saida = [_juntar(nome, quais, leitor.d, id(quais[0][0]) in torcao.seguram) for quais in por.values()]
     return saida + [ve.LigacaoVerificada(ps[0].id, f"Ligações de {nome}", ve.LIGACAO_DO_VAO, "Cantoneira", ACO, 0.0, (0.0, 0.0), 0.0, (), motivo=motivo,
                                          banzos=tuple(dict.fromkeys(p.id for p in ps[1:])), quantos=len(ps)) for motivo, ps in sem_conta.items()]
 
@@ -206,8 +206,9 @@ def _mais_fina(certos: list, conta) -> list:
     return feitos[1] if feitos else []
 
 
-def _juntar(nome: str, c: lr.Cantoneira, quais, d, segura: bool) -> object:
-    pior, quem = {}, {}
+def _juntar(nome: str, grupo, d, segura: bool) -> object:
+    """`grupo`: [(encontro, cantoneira, verificações)] com as mesmas medidas."""
+    c, quais, pior, quem = grupo[0][1], [(q, r) for q, _c, r in grupo], {}, {}
     for q, r in quais:
         for chave, x in r.items():
             if chave not in pior or x.aproveitamento > pior[chave].aproveitamento:
@@ -224,4 +225,5 @@ def _juntar(nome: str, c: lr.Cantoneira, quais, d, segura: bool) -> object:
               SEGURA if segura else NAO_SEGURA)
     ids = tuple(dict.fromkeys(q.peca.id for q in (critico, *(q for q, _r in quais))))
     return ve.LigacaoVerificada(ids[0], f"Ligações de {nome}", ve.LIGACAO_DO_VAO, f"Cantoneira {c.medidas} mm", ACO, c.altura, (0.0, 0.0), 0.0, (),
-                                verificacoes=verificacoes, avisos=avisos, banzos=ids[1:], quantos=len(quais))
+                                verificacoes=verificacoes, avisos=avisos, banzos=ids[1:], quantos=len(quais),
+                                lugares=tuple((q.peca.id, q.apoio.id, x) for q, x, _r in grupo), parafuso=(d.diametro, d.classe, d.borda))

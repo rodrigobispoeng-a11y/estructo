@@ -2192,6 +2192,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.definir_selecao(self._selecao_3d)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.definir_selecao(self._selecao_3d)
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -4522,6 +4524,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6435,6 +6439,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if len(janela.selecao) == 1 and janela.pode_enrijecer(ident):              # MET.36b
+            menu.addAction(icone("ligacao_enrijecedores"), "Enrijecedor aqui", lambda: janela.enrijecer_aqui(ident))
         janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))
@@ -6481,6 +6487,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
+        return janela
+
+    def abrir_listas_do_aco(self):
+        """AS.8: busca, peso, lote, fase e planilha das peças de aço."""
+        from estructo_ui.janelas import listas_aco
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = listas_aco.abrir(self.projeto, e, self._executar_dominio, self, self._selecao_3d, self._marca_do_modelo)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
+
+        def no_3d(ponto, ids) -> None:
+            if (vista := self.abrir_nos_e_barras()) is not None:
+                vista.mostrar_centro_de_gravidade(ponto, ids)
+        janela.centroPedido.connect(no_3d)
         return janela
 
     def abrir_exportar_cnc(self, marcas=()):

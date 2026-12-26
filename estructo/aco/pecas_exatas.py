@@ -336,6 +336,8 @@ class Geometria:
     peca: pd.PecaDetalhada
     chapas: list = field(default_factory=list)            # [(ParteDetalhada, ChapaExata)]
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
+    curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
+    curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:
@@ -369,6 +371,7 @@ class Exata:
     funcao: str = ""
     eixo_a_eixo: bool = False
     soldas: tuple = ()                               # MET.25: [conjuntos_soldados.SoldaNoDetalhe] do conjunto soldado no modelo
+    onde: str = ""                                   # AS.8: o elemento e o trecho da peça principal, como no `fabricacao.Conjunto`
 
     @property
     def elemento_id(self) -> str:
@@ -406,6 +409,10 @@ class Exata:
     @property
     def comprimento(self) -> float:
         return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
+
+    @property
+    def curva(self):
+        return self.geometria.curva
 
     @property
     def peso(self) -> float:

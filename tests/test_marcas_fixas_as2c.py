@@ -100,9 +100,9 @@ def test_detalhe_que_recebeu_nos_de_outro_fica_a_refazer(numerado):
     h.executar(cm.alterar(e, vigas[0].id, perfil="W 310 × 52,0"))
     h.executar(np_.numerar(e, p.criterios))
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    h.executar(cm.alterar(e, vigas[0].id, perfil="W 310 × 38,7"))                # volta ao que era: os nós 04 a 06 passam a 01 a 03
+    h.executar(cm.alterar(e, vigas[0].id, perfil="W 310 × 38,7"))                # volta ao que era: os nós 11 a 13 passam a 01 a 03, e as chapas de nó 14 e 15 a 05 e 06
     obra = md.montar(e, p.criterios)
-    assert obra.nomes.passaram == [("DET. 04", "DET. 01", 1), ("DET. 05", "DET. 02", 1), ("DET. 06", "DET. 03", 1)]
+    assert obra.nomes.passaram == [(f"DET. {de}", f"DET. {para:02d}", 1) for de, para in ((11, 1), (12, 2), (13, 3), (14, 5), (15, 6))]
     h.executar(np_.numerar(e, p.criterios))
     assert {"Detalhe 01", "Detalhe 02", "Detalhe 03"} <= {d.nome for d in e.documentos if d.desatualizado}
     assert not md.montar(e, p.criterios).nomes.avisos()
@@ -219,11 +219,11 @@ def test_torre_sem_pilares_fica_com_o_numero(numerado):
     p, e, h = numerado
     torre = _Coisa(pilares=[], vigas=[_peca("v1"), _peca("v2")], numero=1)
     nomes = nm.fixar(e, [torre], [], [])
-    assert torre.numero == 4
+    assert torre.numero == 11
     e.numeracao_metalica[0].marcas = [m for m in e.numeracao_metalica[0].marcas if m.classe not in nm.NOMES] + nm.guardar(e, nomes)
     for _ in range(2):
         nomes = nm.fixar(e, [torre], [], [])
-        assert torre.numero == 4 and not nomes.avisos()
+        assert torre.numero == 11 and not nomes.avisos()
 
 
 def test_torre_que_troca_todos_os_pilares_fica_com_o_numero():

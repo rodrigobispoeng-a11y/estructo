@@ -112,7 +112,8 @@ def test_viga_em_viga_com_recorte(posicao, cima):
     a, z = (0.0, Y, Z), (6.0, Y, Z)
     g = obra(("VX", a, z, "IV 300/600 × 200 × 8 × 12,5", posicao), ("VA", (0.0, Y - 3, Z), (0.0, Y + 3, Z), PILAR, posicao))
     x, = fazer(g, lgm.SIMPLES, g.VX, g.VA)
-    (_i, a0, a1, v0, v1), = x.recortes
+    (_i, a0, a1, v0, v1, raio), = x.recortes
+    assert 0 < raio <= 0.020
     assert v1 - v0 == pytest.approx(0.035) and (v0 > 0) is cima
     assert a1[0] == pytest.approx(0.325 / 2 + 0.010, abs=1e-6)
     m = next(m for m in fb.fabricacao(g.e).marcas if g.VX.id in m.elementos)
@@ -131,7 +132,8 @@ def test_chapa_de_topo_em_viga_com_recorte(posicao, cima):
     c, passa = cantos(chapa(g, x, "CH")), 0.30115 + 0.015
     assert (c[:, 0].min(), c[:, 0].max()) == pytest.approx((0.007, 0.023), abs=1e-6)
     assert (c[:, 2].min(), c[:, 2].max()) == pytest.approx((Z - passa, Z - 0.040) if cima else (Z + 0.040, Z + passa), abs=1e-6)
-    (_i, a0, _a1, v0, v1), = x.recortes
+    (_i, a0, _a1, v0, v1, raio), = x.recortes
+    assert 0 < raio <= 0.020
     assert a0[0] == pytest.approx(0.023, abs=1e-6) and v1 - v0 == pytest.approx(0.035) and (v0 > 0) is cima
 
 

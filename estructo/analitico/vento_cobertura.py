@@ -201,10 +201,11 @@ def _caibros(edificio, u) -> list[tuple[float, float, float, float, float]]:
     for b in edificio.barras_metalicas:
         if b.funcao not in CAIBROS:
             continue
-        (t0, s0, z0), (t1, s1, z1) = sorted(((p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1], p[2]) for p in (b.inicio, b.fim)),
-                                            key=lambda p: p[1])
-        if s1 - s0 > 0.05 and abs(t1 - t0) <= 0.1 * (s1 - s0):
-            saida.append(((t0 + t1) / 2, s0, z0, s1, z1))
+        linha = bm.linha(b)                                  # a curva, em trechos (AS.4c)
+        for pontas in zip(linha, linha[1:]):
+            (t0, s0, z0), (t1, s1, z1) = sorted(((p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1], p[2]) for p in pontas), key=lambda p: p[1])
+            if s1 - s0 > 0.05 and abs(t1 - t0) <= 0.1 * (s1 - s0):
+                saida.append(((t0 + t1) / 2, s0, z0, s1, z1))
     return saida
 
 

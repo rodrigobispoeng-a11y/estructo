@@ -390,7 +390,8 @@ def test_balanco_da_terca_sobre_viga_que_muda_de_direcao(funcao, perfil_da_viga)
     for y in (0.0, 5.0):
         for (x0, z0), (x1, z1) in zip(perfil_da_viga, perfil_da_viga[1:]):
             _barra(e, (x0, y, z0), (x1, y, z1), funcao=funcao)
-    x, z = perfil_da_viga[1][0] / 2, (perfil_da_viga[0][1] + perfil_da_viga[1][1]) / 2
+    (xa, za), (xb, zb) = perfil_da_viga[len(perfil_da_viga) // 2 - 1:][:2]        # no arco, o trecho que não chega a pilar
+    x, z = (xa + xb) / 2, (za + zb) / 2
     outro = 12.0 - x
     tercas = [_barra(e, (u, -3.0, z), (u, 5.0, z), perfil="W 150 × 13,0", funcao="Terça", carga_variavel=1.0) for u in (x, outro)]
     _barra(e, (x, -3.0, z), (outro, -3.0, z), perfil="W 150 × 13,0")

@@ -519,3 +519,60 @@ def test_as_duas_razoes_do_balanco_somadas_ficam_do_lado_seguro(nome, graus):
             x, n, m = _diagramas(comprimento, a, carga, ponta)
             mcr = pc.momento_critico_do_balanco(s, comprimento / a, comprimento, x, np.maximum(n, 0.0), m)
             assert fator * (max(0.0, -n.min()) / ncr + np.abs(m).max() / mcr) >= 0.999
+
+
+def _momento_critico_da_reta_com_o_arco(s, reta, raio, graus, sobe, partes=60):
+    """MN·m no engaste, com carga morta por metro: a mesma energia, w(0) = 0, nas componentes de w em eixos fixos, por elementos finitos de Hermite
+    na linha de curvatura variável (reta no engaste, arco para a ponta)."""
+    from scipy.linalg import eigh
+    total = reta + raio * math.radians(graus)
+    h, u = total / partes, np.linspace(0.0, total, 6001)
+
+    def giro(v):
+        return np.where(v > reta, sobe * (v - reta) / raio, 0.0)
+
+    def soma(y):
+        return np.concatenate([[0.0], np.cumsum((y[1:] + y[:-1]) / 2 * np.diff(u))])
+    x = soma(np.cos(giro(u)))
+    m = soma(x)[-1] - soma(x) - x * (total - u)
+    n = 2 * (partes + 1)
+    k, kg = np.zeros((2 * n, 2 * n)), np.zeros((2 * n, 2 * n))
+    for e in range(partes):
+        onde = np.r_[2 * e:2 * e + 4, n + 2 * e:n + 2 * e + 4]
+        for z, p in zip(*np.polynomial.legendre.leggauss(4)):
+            r, p = (z + 1) / 2, p * h / 2
+            v = (e + r) * h
+            f = np.array([1 - 3 * r * r + 2 * r ** 3, h * (r - 2 * r * r + r ** 3), 3 * r * r - 2 * r ** 3, h * (r ** 3 - r * r)])
+            d = np.array([-6 * r + 6 * r * r, h * (1 - 4 * r + 3 * r * r), 6 * r - 6 * r * r, h * (3 * r * r - 2 * r)]) / h
+            c = np.array([-6 + 12 * r, h * (-4 + 6 * r), 6 - 12 * r, h * (6 * r - 2)]) / h ** 2
+            co, se, nada = math.cos(giro(v)), math.sin(giro(v)), np.zeros(4)
+            torce, flete = np.r_[d * co, d * se], np.r_[-d * se, d * co]
+            empena = np.r_[c * co, c * se] + (sobe / raio if v > reta else 0.0) * flete
+            wx, wz, dx, dz = np.r_[f, nada], np.r_[nada, f], np.r_[d, nada], np.r_[nada, d]
+            forca = -(total - v)
+            k[np.ix_(onde, onde)] += p * (E * s.iy * np.outer(flete, flete) + G * s.j * np.outer(torce, torce) + E * s.cw * np.outer(empena, empena))
+            kg[np.ix_(onde, onde)] += p * (np.interp(v, u, m) * (np.outer(wz, dx) - np.outer(wx, dz)) + np.outer(forca * wz, co * wx + se * wz)
+                                           - forca * se * (np.outer(wx, wx) + np.outer(wz, wz)))
+    livres = [i for i in range(2 * n) if i not in (0, n)]
+    k, kg = k[np.ix_(livres, livres)], kg[np.ix_(livres, livres)]
+    return m[0] / eigh((kg + kg.T) / 2, k, eigvals_only=True)[-1]
+
+
+@pytest.mark.parametrize("reta, raio, graus", [(3, 4, 45), (5, 6, 40), (4, 2, 60), (6, 15, 8)])
+@pytest.mark.parametrize("lado", [bm.ABAIXO, bm.ACIMA])
+def test_a_reta_que_segue_num_balanco_curvo_nao_passa_do_critico(reta, raio, graus, lado):
+    s, sobe = secao(W), 1 if lado == bm.ABAIXO else -1
+    classico = _momento_critico_da_reta_com_o_arco(dataclasses.replace(s, cw=0.0), 3.9999, 1.0, 0.006, 1)
+    assert classico == pytest.approx(12.85 / 2 * math.sqrt(E * s.iy * G * s.j) / 4.0, rel=3e-3)       # Timoshenko e Gere, 6.4
+    a = math.radians(graus)
+    p, e = _galpao()
+    f, _m, c = e.pavimentos
+    k = el.Pilar(nome="P20", x=30, y=0, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+    k.lances = [el.LancePilar(z.id, perfil=HP) for z in e.pavimentos[1:]]
+    e.pilares.append(k)
+    b = _barra(e, (30, 0, 2), (30 + reta, 0, 2), perfil=W, carga_variavel=2.0)
+    _barra(e, (30 + reta, 0, 2), (30 + reta + raio * math.sin(a), 0, 2 + sobe * raio * (1 - math.cos(a))), perfil=W, flecha=raio * (1 - math.cos(a / 2)),
+           curva_para=lado, carga_variavel=2.0)
+    q, = _de(_verificar(p, e), b)
+    assert q.verificado, q.motivo
+    assert _v(q, "Flexão no plano da alma (Mx)").resistente <= 1000 * _momento_critico_da_reta_com_o_arco(s, reta, raio, graus, sobe) / 1.1

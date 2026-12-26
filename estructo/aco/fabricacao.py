@@ -32,7 +32,7 @@ BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"   
 PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI"}
 PREFIXO_DO_CONJUNTO = {cj.TESOURA: "TS", cj.PILAR: "PT"}
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
-PERTO = 0.6                       # m: de uma peça à ponta livre de um perfil curvo
+PERTO_DA_PONTA = 0.6            # m: de uma peça à ponta livre de um perfil curvo
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
              '7/8"': (22.2, 24.0, 32.5), '1"': (25.4, 27.0, 36.0), '1 1/4"': (31.8, 34.0, 45.5), '1 1/2"': (38.1, 42.0, 52.0),
              '1 3/4"': (44.5, 48.0, 62.0), '2"': (50.8, 54.0, 70.0)}
@@ -937,8 +937,8 @@ class _Montador:
             self.pecas_da_vista = [(q.id, list(q.linha)) for q in pecas(self.e)]
         p = bm.ponto_em(b, 0.0 if k == 0 else bm.desenvolvimento(b))
         baixo = min(r[2] for _i, linha in self.pecas_da_vista for r in linha)
-        return (p[2] > baixo + PERTO and not any(any(n.presos or ()) and math.dist(n.ponto, p) < PERTO for n in self.e.nos_metalicos)
-                and not any(distancia(p, u, v) < PERTO for i, linha in self.pecas_da_vista if i != b.id for u, v in pairwise(linha)))
+        return (p[2] > baixo + PERTO_DA_PONTA and not any(any(n.presos or ()) and math.dist(n.ponto, p) < PERTO_DA_PONTA for n in self.e.nos_metalicos)
+                and not any(distancia(p, u, v) < PERTO_DA_PONTA for i, linha in self.pecas_da_vista if i != b.id for u, v in pairwise(linha)))
 
     def montar_barras(self) -> None:
         """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162) ou como as ligações do modelo as

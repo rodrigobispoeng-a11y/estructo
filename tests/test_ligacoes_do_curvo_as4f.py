@@ -202,6 +202,14 @@ def test_a_ponta_livre_da_marquise_nao_segura_o_nc(g, nivel, sai, para):
     assert max(peca.curva.n, key=abs) > 0                                          # na folha, a curva fica para cima
 
 
+@pytest.mark.parametrize("fim, sai", [(4.877, False), (4.70, False), (4.0, True)])
+def test_a_ponta_perto_de_outra_peca_pede_a_ligacao(g, fim, sai):
+    """Encostada na face do segundo pilar, ou a 30 cm do eixo dele, falta a ligação; a 1 m, a ponta é livre."""
+    g.arco.fim = (0.0, fim, 5.0)
+    fazer(g, lgm.TOPO, g.arco, g.p1)
+    assert (_nc(g).peca is not None) is sai
+
+
 def test_a_barra_reta_volta_ao_arco(g):
     """Ida e volta: o ponto a `s` do meio e `w` do eixo na reta, posto no arco pela fórmula do círculo."""
     from estructo.aco.peca_curva import da_barra

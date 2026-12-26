@@ -594,6 +594,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                                   balanco=K_FLAMBAGEM[BALANCO] if p.livre or p.linha_livre else 1.0,
                                   tracao_dentro=-math.copysign(1.0, sum(u * v for u, v in zip(arco.n, altura))),       # My > 0 traciona a face +z
                                   livre_no_comeco=p.livre == "i")
+    linha = 0.0                                                                   # m: o Lb da linha com o arco; 0 fora dela
     if p.giro:                                                                    # a reta que segue num arco flamba junto com ele
         fora, curvada = p.ly if p.giro_na_alma else p.lx, secao(p.perfil)
         k = K_FLAMBAGEM[BALANCO] if p.linha_livre else 1.0
@@ -602,11 +603,13 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         if k * p.giro > pc.CURVA_FORTE:
             raise ba.NaoPrevisto("segue num perfil curvo sem contenção lateral, que gira em volta da corda (D-3505)")
         maior = pc.comprimento_de_flambagem(curvada, p.giro_na_alma, fora, fora / (k * p.giro))
+        # também na flexão: a emenda não segura de lado (D-3505); com a curva no plano das mesas, vale a linha estendida
+        linha = pc.comprimento_destravado(curvada, fora, fora / (k * p.giro)) if p.giro_na_alma else p.ly
         p = replace(p, **{"ly" if p.giro_na_alma else "lx": maior})
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
-    lb = max(b - a for a, b in p.trechos)
+    lb = linha or max(b - a for a, b in p.trechos)
     r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4), round(p.L, 4))
     tol = 1e-3                                                                    # kN e kN·m
     if s.forma == "L":
@@ -666,7 +669,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b), em_cima)
+                rd = _rd_mx(s, aco, dobrado, round(linha or b - a, 4), 1.0 if linha else _cb(x, mx[c], a, b), em_cima)
                 razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
                     k = int(np.where(aqui, mxa[c], -1.0).argmax())

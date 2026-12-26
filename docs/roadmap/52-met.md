@@ -168,6 +168,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   pode ficar reta, 3D e pranchas com a inclinação real, pórtico em trechos, verificação pelo Anexo G, pesos e IFC (D-3503). Pronto com ok visual
 - [x] AS.4c [validação] Perfil curvo (calandrado): janela «Curvar perfil» com flecha ou raio e lado, pórtico sobre o arco, verificação com os
   efeitos da curvatura, 3D, vistas, IFC e pranchas com corda, flecha, raio e desenvolvimento (D-3505 a D-3507). Pronto com ok visual
-- [ ] AS.4f Terças, contraventamento e mãos-francesas automáticos sobre viga em arco; ligação e CNC do perfil curvo (D-3506, D-3507)
+- [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
+      automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
+- [ ] AS.4g Barras retas emendadas em linha: o Lb da flexão pela emenda solta (D-3508)
 - [ ] AS.4e Ligações do I de altura variável: joelho, cumeeira, base e emenda, e as chapas dele no CNC (D-3504)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

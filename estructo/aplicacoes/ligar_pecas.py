@@ -20,6 +20,7 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.ENRIJECEDORES: ("Clique na peça 
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
+             lm.SOBRE: ("Clique no apoio: o pilar ou a viga de baixo", "Clique na viga que passa por cima"),
              **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA}, "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 

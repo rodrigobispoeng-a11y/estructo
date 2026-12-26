@@ -179,10 +179,11 @@ def test_o_ajuste_engrossa_a_aba_que_dobra():
     assert ass.ASSENTO in {m.o_que for m in a.mudancas}
 
 
-@pytest.mark.parametrize("qual", ["cantoneira parafusada", "topo do pilar"])
-def test_o_3d_da_estrutura_recusa_com_o_motivo(qual):
+def test_a_viga_sobre_o_apoio_ainda_nao_se_importa():
+    """O assento se importa desde a MET.14k3; a viga sobre o apoio espera o nó dela no projeto (MET.14k5)."""
     with pytest.raises(il.NaoVaiAo3D, match="ainda não tem macro"):
-        il.parametros(_p(qual))
+        il.parametros(_p("topo do pilar"))
+    assert il.parametros(_p("cantoneira parafusada"))["projecao"] == _p("cantoneira parafusada").assento.projecao
 
 
 def test_o_cordao_de_cima_afasta_a_viga():

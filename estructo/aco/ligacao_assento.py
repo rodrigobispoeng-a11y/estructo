@@ -91,7 +91,8 @@ def tem_trava(q: Assento) -> bool:
 
 def outra_viga(p: lt.Parametros) -> lt.Barra:
     """A segunda viga em cima do apoio, com o aço da primeira."""
-    return lt.barra_do_perfil(p.viga.nome + lt.OUTRO, p.assento.outra or p.viga.secao.nome, p.viga.aco)
+    nome = p.viga.nome + lt.OUTRO
+    return lt.barra_do_perfil(nome, p.assento.outra, p.viga.aco) if p.assento.outra else replace(p.viga, nome=nome)
 
 
 def meio_do_contato(p: lt.Parametros) -> float:

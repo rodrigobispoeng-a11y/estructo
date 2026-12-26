@@ -355,3 +355,58 @@ def test_o_detalhe_calculado_do_apoio_vai_ao_3d():
     vista = [(1000 * q[0], 1000 * (q[2] - g.z)) for q in contorno3d(chapa(g, m, "CH"))]
     calculada = [(1000 * q[0], 1000 * q[2]) for q in lt.montar(gd.ler(ligacao.entrada)).peca(lt.CHAPA_DE_NO).poligonos[0]]
     assert min(Polygon(vista).hausdorff_distance(Polygon([(a, s * b) for a, b in calculada])) for s in (1, -1)) < 4.0
+
+
+# --- os avisos do canto em perfil I ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("curvo", (True, False))
+def test_o_banzo_que_nao_cabe_entre_as_mesas_do_apoio_e_choque(curvo):
+    """W 150 × 22,5 preso na alma de outro: entre as mesas cabem 152 − 2·6,6 = 138,8 mm, e a mesa do banzo tem 152. Cada ponta entra 6,6 mm na mesa do
+    montante. Com o montante girado, o banzo chega na mesa dele e não há choque. Vale no banzo reto."""
+    for giro, bate in ((0.0, True), (math.pi / 2, False)):
+        g = tesoura(superior_curvo=PERFIL_I) if curvo else tesoura(contorno=cj.DUAS_AGUAS, banzo_superior=PERFIL_I)
+        g.b["M1"].angulo = giro
+        if not curvo:                                          # o banzo reto só se prende no montante que passa dele
+            x, y, z = max((g.b["M1"].inicio, g.b["M1"].fim), key=lambda q: q[2])
+            g.b["M1"].inicio, g.b["M1"].fim = min((g.b["M1"].inicio, g.b["M1"].fim), key=lambda q: q[2]), (x, y, z + 0.4)
+        par = {g.b["BS1"].id, g.b["M1"].id}
+
+        def choques():
+            return [c for c in cf.conferir(g.e, par) if c.tipo == cf.CHOQUE and set(c.pecas) == par]
+        assert not choques()                                   # sem a ligação, é o encontro no nó
+        fazer(g, lgm.TOPO, g.b["BS1"], g.b["M1"])
+        assert bool(choques()) is bate
+        if bate:
+            assert choques()[0].texto.startswith("parte em comum de ") and "6,6 mm" in choques()[0].texto
+
+
+def test_o_canto_em_perfil_i_sai_como_ligacao_sem_verificacao():
+    from estructo.aco import relatorio as ra
+    from estructo.aplicacoes import importar_ligacoes as il
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.modelo import ligacoes_iguais as lgi
+    g = tesoura(superior_curvo=PERFIL_I)
+
+    def da_folha():
+        docs, avisos = md.documentos(g.e)
+        return " ".join(o.anotacao.texto for d in docs for o in d.objetos if o.anotacao is not None), " ".join(avisos)
+
+    def do_relatorio():
+        perfis = SimpleNamespace(perfis=[], avisos=[], sem_verificacao=[], reprovados=[])
+        return ra.pagina(SimpleNamespace(resultado=SimpleNamespace(metalicas=perfis), edificio=g.e, projeto=None))
+    assert not lgi.cantos_sem_calculo(g.e) and "SEM VERIFICAÇÃO:" not in da_folha()[0]
+    fazer(g, lgm.TOPO, g.b["BS1"], g.b["M1"])
+    fazer(g, lgm.NO, g.b["M1"], g.b["BS1"], g.b["D1"])
+    canto, = lgi.cantos_sem_calculo(g.e)
+    assert (canto.banzo, canto.apoio, [x.tipo for x in canto.macros]) == (g.b["BS1"].id, g.b["M1"].id, [lgm.TOPO, lgm.NO])
+    quais = "CT1 e CN1 (TS1-BS1 com TS1-M1)"
+    folha, avisos = da_folha()
+    assert "LIGAÇÃO SEM VERIFICAÇÃO: posição 1 com a 3." in folha and quais in avisos
+    assert quais in do_relatorio()
+    assert [quais in a.mensagem for a in il.avisos_da_central(g.projeto, g.e) if a.codigo == "ACO-08"] == [True]
+
+
+def test_o_apoio_em_tubo_nao_leva_o_aviso_do_perfil_i():
+    from estructo.modelo import ligacoes_iguais as lgi
+    g = tesoura()
+    fazer(g, lgm.NO, g.b["M1"], g.b["BS1"], g.b["D1"])
+    assert not lgi.cantos_sem_calculo(g.e) and lgi.texto_sem_calculo(g.e) == ""

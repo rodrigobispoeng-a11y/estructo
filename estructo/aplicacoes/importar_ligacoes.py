@@ -20,6 +20,7 @@ from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, aco_do_perfil, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_portico as gp
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -540,6 +541,13 @@ SEM_CALCULO = {A_DIMENSIONAR: "a calcular", NAO_ATENDE: "não atende", DESATUALI
 
 
 def avisos_da_central(projeto, edificio) -> list:
+    """As ligações do 3D sem cálculo aceito."""
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    sem = lgi.texto_sem_calculo(edificio)
+    return _dos_porticos(projeto, edificio) + ([Aviso("ACO-08", AVISO, sem, None, ESTRUTURA_METALICA)] if sem else [])
+
+
+def _dos_porticos(projeto, edificio) -> list:
     """Os joelhos e as cumeeiras do 3D que não são um detalhe calculado, em dia e que atende: as medidas de partida da macro são só as usuais."""
     from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
     macros = [m for m in edificio.ligacoes_metalicas if m.tipo in lgm.DE_PORTICO]

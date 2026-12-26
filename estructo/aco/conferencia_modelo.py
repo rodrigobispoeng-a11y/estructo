@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.ligacoes_modelo import DE_PONTA
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
 SOLTA, SEM_LIGACAO, SEM_CONTATO = "Peça solta", "Encontro sem ligação", "Solda sem contato"
@@ -558,9 +559,11 @@ class _Conferencia:
                     else:
                         self._anotar(SEM_LIGACAO, (i,), "sem placa de base nem chumbador", p)
         nos = _juntos(nos)
+        # a macro já parou uma peça na outra: o que sobra em comum não é o encontro no nó, é a mesa que não cabe entre as do apoio (D-4060)
+        cortadas = {frozenset(x.pecas[:2]) for x in self.e.ligacoes_metalicas if x.tipo in DE_PONTA and not x.problema}
         for a, b, t, x in self.nas_pontas:
             meio = np.mean(_caixa(x), axis=0)
-            if not (a in treli and treli[a] == treli.get(b) or any({a, b} <= ids and float(np.linalg.norm(meio - p)) <= 2 * ALCANCE for p, ids in nos)):
+            if frozenset((a, b)) in cortadas or not (a in treli and treli[a] == treli.get(b) or any({a, b} <= ids and float(np.linalg.norm(meio - p)) <= 2 * ALCANCE for p, ids in nos)):
                 self._choque(a, b, t, x)
         for p, ids in nos:
             self._anotar(SEM_LIGACAO, ids, "se encontram sem solda nem parafuso", p)

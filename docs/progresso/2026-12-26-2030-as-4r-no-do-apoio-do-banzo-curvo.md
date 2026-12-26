@@ -9,5 +9,7 @@
 - Pendências: cálculo do canto em perfil I e do banzo inferior sobre o pilar; cantoneira do contraventamento na posição certa também no telhado reto.
 - Revisão independente: 1ª rodada reprovada (a conferência deixava de acusar a chapa dentro do tubo que a recebe; o plano da chapa do contraventamento
   dependia da ordem das barras), corrigida com teste. Capturas por `tools/bench/capturar_as4r.py`, no cartão ao Eng. Rodrigo.
+- Depois do cartão: a conferência acusa o banzo em I que atravessa as mesas do apoio, e o canto em perfil I sai como ligação sem verificação na prancha,
+  no relatório e na Central (ACO-08).
 
-AGUARDA VALIDAÇÃO: ok visual do nó do apoio e da chapa do contraventamento no banzo curvo.
+Ok visual do nó do apoio e da chapa do contraventamento: aprovado pelo Eng. Rodrigo no cartão em 26/12 20h00 UTC, antes da nota «LIGAÇÃO SEM VERIFICAÇÃO» na prancha, mostrada a ele depois.

@@ -66,6 +66,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import KN_POR_TF
@@ -139,6 +140,8 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
         return [], f.avisos
     if obra.verificadas:
         f.avisos = [x for x in (*(x for x in f.avisos if x != fb.SEM_RESISTENCIA), lv.aviso(obra.verificadas)) if x]
+    if sem := lgi.texto_sem_calculo(edificio):
+        f.avisos.append(sem)
     o = obra.o
     itens = inventario(obra)
     pedidos = [x for x in itens if escolha is None or x.nome in escolha.desenhos]
@@ -391,6 +394,13 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
+def _nota_sem_calculo(edificio, x: fb.Trelica, numero: dict) -> str:
+    """AS.4r: o apoio do banzo curvo em perfil I, que se desenha e ainda não se calcula, pelas posições do quadro."""
+    pos = {b.id: numero[id(b)] for _k, b in x.barras}
+    onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(edificio) if c.banzo in pos)
+    return f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar." if onde else ""
+
+
 def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     """A tesoura ou o pilar treliçado no plano dele: as barras com o número da posição e o quadro ao lado."""
     from shapely.geometry import Polygon
@@ -485,6 +495,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
             (x0, y0 - 2.0 * t), alinhar="esquerda")
     for k, nota in enumerate(dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.pedacos_da(b)), 1):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 4.0 * k) * t), alinhar="esquerda")
+    if nota := _nota_sem_calculo(o.edificio, x, numero):
+        f.texto(N_QUADRO, nota, (x0, f.caixa()[1] - 2.5 * t), alinhar="esquerda")
     topo = f.caixa()[3]
     _cabecalho(f, marca, x.tipo, f"ESCALA 1:{f.escala}   {_dec(x.peso)} kg/conj   TOTAL {_dec(marca.quantidade * x.peso)} kg", x0, topo + 7.0 * t)
     return _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elementos=marca.elementos, pecas=[y.nome for y in marca.pecas], quantidade=marca.quantidade,

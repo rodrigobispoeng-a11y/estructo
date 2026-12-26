@@ -45,7 +45,7 @@ from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import (APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
+from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
                                        plantas_do_pilar, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_do_pilar, fck_final_da_peca
@@ -2192,7 +2192,7 @@ class _Gerador:
                 else:
                     lados.append(None)
                     continue
-            if (rl.tipo in ("Treliçada", "Alveolar") and self.p("portico_mesa_capa_nervurada") >= 0.5
+            if (rl.tipo in ("Treliçada", *LAJES_DE_PAINEIS) and self.p("portico_mesa_capa_nervurada") >= 0.5
                     and self.p("grelha_mesa_trelicada_retangular") >= 0.5):
                 # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
                 # retangular dos dois lados, como o FOR0004M.GRE do TQS V26 na obra-padrão (V1, V2, V3, V5 e V6 do
@@ -2262,7 +2262,7 @@ class _Gerador:
                 self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
                            "rigidez, como o TQS (D-2551)", v.id)
                 self._mesa_so_dimensionamento = True
-            so_na_flexao = (rl.tipo in ("Treliçada", "Alveolar") and self.p("portico_mesa_capa_nervurada") >= 0.5
+            so_na_flexao = (rl.tipo in ("Treliçada", *LAJES_DE_PAINEIS) and self.p("portico_mesa_capa_nervurada") >= 0.5
                             and self.p("grelha_mesa_trelicada_retangular") >= 0.5) or (
                 rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
                 and getattr(getattr(rl.nervura, "forma", None), "tipo", "") == "unidirecional")

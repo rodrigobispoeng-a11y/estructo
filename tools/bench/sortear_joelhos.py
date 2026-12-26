@@ -2,7 +2,8 @@
 
 python tools/bench/sortear_joelhos.py <primeira semente> <última>
 
-O que vale sempre: a ação recusada não muda nada; refazer logo depois não muda nada; nenhuma peça é de duas ligações; a ligação tem peças ou o motivo."""
+O que vale sempre: a ação recusada não muda nada; refazer logo depois não muda nada; nenhuma peça é de duas ligações; a ligação tem peças ou o motivo;
+criar, mudar ou vincular um joelho não tira as peças do que estava bom."""
 import copy
 import random
 import sys
@@ -24,7 +25,7 @@ def _uma_acao(g, r, op: str, vigas) -> bool:
     from estructo.modelo import ligacoes_modelo as lgm
     ligacoes = g.e.ligacoes_metalicas
     if op == "criar":
-        por(g, r.choice(vigas), **r.choice(({}, {"diagonal": True}, {"espessura": 19.0})))
+        por(g, r.choice(vigas), **r.choice(({}, {}, {"diagonal": True}, {"espessura": 19.0}, {"sobra_cima": 80.0}, {"enrijecer": False})))
     elif op == "mover":
         ident = r.choice(vigas[1:]).id
         b = next(b for b in g.e.barras_metalicas if b.id == ident)
@@ -52,7 +53,7 @@ def sortear(semente: int) -> tuple[list[str], str]:
     from estructo.modelo import comandos as cm
     from estructo.modelo import ligacoes_modelo as lgm
     r, g, feitas = random.Random(semente), dois_vaos(), []
-    vigas = [g.V2, g.V3] + [_mais_uma(g, f"X{k}", r.choice((-1, 1)), H - r.choice((0.0, 0.3, 0.5, 0.9, 3.0))) for k in range(2)]
+    vigas = [g.V2, g.V3] + [_mais_uma(g, f"X{k}", r.choice((-1, 1)), H - r.choice((0.0, -0.25, 0.1, 0.3, 0.5, 0.9, 3.0))) for k in range(2)]
     for _ in range(PASSOS):
         op, antes = r.choice(["criar"] * 4 + ["mover"] * 3 + ["mudar", "apagar", "vincular"]), copy.deepcopy(_estado(g))
         try:
@@ -64,6 +65,9 @@ def sortear(semente: int) -> tuple[list[str], str]:
             if _estado(g) != antes:
                 return feitas, "a ação recusada mudou o modelo"
             continue
+        bons = {x.id for x in antes[0] if not x.problema}
+        if op in ("criar", "mudar", "vincular") and any(x.id in bons and x.problema and not x.mestre for x in g.e.ligacoes_metalicas):
+            return feitas, "a ação aceita tirou as peças de um joelho que estava bom"
         ids = [i for x in g.e.ligacoes_metalicas for i in x.criadas.values()]
         if len(ids) != len(set(ids)):
             return feitas, "uma peça é de duas ligações"

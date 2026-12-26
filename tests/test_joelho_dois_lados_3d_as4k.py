@@ -263,6 +263,28 @@ def test_a_mestre_muda_mesmo_com_a_escrava_do_outro_lado_sem_caber():
     assert "mais de 60°" in b.problema and not b.criadas and b.parametros["espessura"] == 25.0
 
 
+@pytest.mark.parametrize("desce, valores", [(0.1, {"sobra_cima": 80.0}), (-0.25, {})])
+def test_o_joelho_novo_que_bateria_nos_parafusos_do_antigo_e_recusado(desce, valores):
+    g = dois_vaos(desce=desce)
+    a = por(g, g.V2, **valores)
+    antes = _estado(g)
+    with pytest.raises(cm.ComandoRecusado, match=f"{a.nome}, do outro lado do pilar, deixaria de caber: a cabeça ou a porca"):
+        por(g, g.V3)
+    assert _estado(g) == antes
+
+
+def test_mudar_o_que_esta_de_fora_nao_tira_o_que_esta_bom():
+    g = dois_vaos()
+    a, b = por(g, g.V2), por(g, g.V3)
+    _trocar(g, "barras_metalicas", g.V3.id, inicio=(2 * V, Y, H - 0.30), fim=(3 * V, Y, H + S - 0.30))
+    assert _ligacao(g, b).problema
+    try:
+        comando(g, lgm.lancar(g.e, replace(_ligacao(g, b), parametros={**b.parametros, "espessura": 25.0})))
+    except cm.ComandoRecusado:
+        pass
+    assert not _ligacao(g, a).problema and _pecas(g, a) and lgm.refazer(g.e, [g.C2.id]) is None
+
+
 def test_a_escrava_mais_antiga_sai_e_continua_fora_quando_a_mestre_muda():
     """A escrava vem antes na lista: refazer depois não troca uma pela outra."""
     g = dois_vaos()
@@ -275,7 +297,7 @@ def test_a_escrava_mais_antiga_sai_e_continua_fora_quando_a_mestre_muda():
     assert lgm.refazer(g.e, [g.C2.id]) is None
 
 
-@pytest.mark.parametrize("semente", [3, 36, 57, 101])
+@pytest.mark.parametrize("semente", [36, 209, 600, 627])
 def test_acoes_ao_acaso_no_mesmo_pilar(semente):
     """Confere em cada passo: recusa não muda nada, refazer não muda nada, nenhuma peça repetida (`tools/bench/sortear_joelhos.py`)."""
     import sys

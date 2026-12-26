@@ -409,14 +409,25 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                     soltas |= saem
                     continue
                 if not novas_fora:
-                    break
+                    derruba = _que_derrubam(edificio, aqui, [x for x, feito in pares if feito is not None])
+                    if not derruba:
+                        break
+                    das_escravas = {i: motivo for i, motivo in derruba.items() if i in {x.id for x in escravas}}
+                    if das_escravas:
+                        soltas |= das_escravas
+                        continue
+                    if puladas is None:
+                        x = next(x for x in vivas if x.id in derruba)
+                        raise LigacaoInvalida(derruba[x.id])
+                    fora += [Pulada(motivo, i) for i, motivo in derruba.items()]
+                    soltas = {}
+                    continue
                 saem = _nao_cabem(edificio, [*vivas, *escravas], {q.id: str(q) for q in novas_fora}, {*sem, *soltas})
                 if puladas is None:
                     x = next(x for x in vivas if x.id == novas_fora[0].id)
                     raise LigacaoInvalida(saem[x.id])
                 fora += [Pulada(saem[q.id], q.id) for q in novas_fora if q.id in saem]
-                if not de_novo:
-                    break                            # senão, a que já existia fica como está, e as outras têm de contar com as peças dela; o joelho do outro lado, sem as da que saiu
+                # a que já existia fica como está, e as outras têm de contar com as peças dela; o joelho do outro lado, sem as da que saiu
                 soltas = {}
             if puladas is not None:
                 puladas += fora
@@ -493,6 +504,23 @@ def _escravas_que_saem(edificio, alvo, falhas: dict[str, str], escravas: set[str
             if y is not x or opostos(edificio, x, alvo):
                 saem[y.id] = _porque(edificio, alvo, y, falhas[x.id], sem)[1]
     return saem
+
+
+def _que_derrubam(edificio, aqui, novas) -> dict[str, str]:
+    """Dos joelhos do comando, já em `aqui`, os que fariam o do outro lado do pilar, que está bom, deixar de caber: a peça de um pode bater nos parafusos do outro."""
+    dados = {x.id for x in novas}
+    bons = [y for y in edificio.ligacoes_metalicas if y.tipo == JOELHO and not y.problema and y.id not in dados]
+    if not bons:
+        return {}
+    from estructo.geometria.ligacoes_portico import opostos
+    motivos = {}
+    for x in novas:
+        for y in opostos(aqui, x, bons) if x.tipo == JOELHO else ():
+            sem_ela = {**{z.id: z.problema for z in aqui.ligacoes_metalicas if z.problema}, x.id: "fora desta conta"}
+            y1, feito = _refeita(_acumulador(aqui, [y]), copy.deepcopy(y))
+            if feito is None and _refeita(_acumulador(aqui, [y], sem_ela), copy.deepcopy(y))[1] is not None:
+                motivos[x.id] = f"{y.nome}, do outro lado do pilar, deixaria de caber: {y1.problema}"
+    return motivos
 
 
 def _acumulador(edificio, refeitas=(), fora=None):
@@ -587,10 +615,10 @@ def ajustar_ligacoes(edificio, dif):
     if not ids:
         return dif
     extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids])
-    if dados and any(e.tipo == "LigacaoMetalica" and e.depois.tipo == JOELHO and e.depois.problema for e in extra[1]):
-        # o do outro lado não coube com o do comando: os dois entram na mesma escolha
-        ids |= {x.id for x in dados}
-        extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids])
+    if dados and any(e.tipo == "LigacaoMetalica" and e.depois.tipo == JOELHO and e.depois.problema and not e.antes.problema for e in extra[1]):
+        # o do outro lado não coube com o do comando: os dois entram na mesma escolha, e o que já estava bom tem a vez
+        bons = {x.id for x in edificio.ligacoes_metalicas if not x.problema}
+        extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids | {x.id for x in dados}], {x.id for x in dados} - bons)
     if not any(extra):
         return dif
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
@@ -607,23 +635,55 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
     return cm.Diferenca(descricao, edificio.id, *extra) if any(extra) else None
 
 
-def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
+def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
-    fora: dict[str, str] = {}
     with muitas(edificio, len(alvo)):
-        while True:
-            pares, edificio_ = [], _acumulador(edificio, alvo, fora)
-            for x in alvo:
-                pares.append((replace(copy.deepcopy(x), problema=fora[x.id]), None) if x.id in fora else _refeita(edificio_, copy.deepcopy(x)))
-            falhas = {x.id: x.problema for x, feito in pares if feito is None and x.tipo == JOELHO and x.id not in fora}
-            saem = _nao_cabem(edificio, alvo, falhas, fora) if falhas else {}
-            fora |= saem
-            if not saem or len(alvo) == 1:
-                break                                # senão, o joelho do outro lado se refaz sem o que saiu
-    for x, feito in pares:
-        if feito is None:
-            x.problema = fora.get(x.id, x.problema)
+        pares = _conta(edificio, alvo, alvo, {})
+        fora: dict[str, str] = {}
+        vistas: set[str] = set()
+        for x, feito in pares:
+            if feito is None and x.tipo == JOELHO and x.id not in vistas:
+                ids = {x.id} | _do_outro_lado((edificio,), [x])
+                vistas |= ids
+                if len(grupo := [y for y in alvo if y.id in ids]) > 1:
+                    fora |= _quem_sai(edificio, alvo, grupo, por_ultimo)
+        if fora:
+            pares = _conta(edificio, alvo, alvo, fora)
+        for x, feito in pares:
+            if feito is None and x.tipo == JOELHO and x.id not in fora:
+                x.problema = _porque(edificio, alvo, x, x.problema)[1]           # o do outro lado pode não estar em `alvo`
     return _diferenca(edificio, pares)
+
+
+def _conta(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
+    """[(ligação, o que ela gera)] de `quais`, que são de `alvo`, sem as que estão em `fora`: estas ficam com o motivo e sem peças."""
+    pares, edificio_ = [], _acumulador(edificio, alvo, fora)
+    for x in quais:
+        pares.append((replace(copy.deepcopy(x), problema=fora[x.id]), None) if x.id in fora else _refeita(edificio_, copy.deepcopy(x)))
+    return pares
+
+
+def _quem_sai(edificio, alvo, grupo, por_ultimo=()) -> dict[str, str]:
+    """Dos joelhos que disputam o mesmo trecho do pilar, os que saem, com o motivo. Os que estavam bons têm a vez; os que estavam sem peças, e depois os de
+    `por_ultimo`, só voltam se não tirarem nenhum deles (D-3697)."""
+    def falhas(fora) -> dict[str, str]:
+        return {x.id: x.problema for x, feito in _conta(edificio, alvo, grupo, fora) if feito is None and x.id not in fora}
+
+    def motivo(x, sem, ruins) -> str:
+        return _porque(edificio, alvo, x, ruins.get(x.id) or next(iter(ruins.values())), sem)[1]
+    esperam = sorted((x for x in grupo if x.problema or x.id in por_ultimo), key=lambda x: x.id in por_ultimo)
+    fora = {x.id: "fora desta conta" for x in esperam}
+    while ruins := falhas(fora):
+        fora |= _nao_cabem(edificio, alvo, ruins, fora)
+    for x in [*(x for x in grupo if x.id in fora and x not in esperam), *esperam]:               # o que saiu por causa de outro que também saiu volta
+        sem = {i: m for i, m in fora.items() if i != x.id}
+        if not falhas(sem):
+            fora = sem
+    for x in grupo:                                      # o motivo diz com quem ela disputa no fim, e não quem saiu no caminho
+        if x.id in fora:
+            sem = {i: m for i, m in fora.items() if i != x.id}
+            fora[x.id] = motivo(x, sem, falhas(sem))
+    return fora
 
 
 def _refeita(edificio_, x: LigacaoMetalica) -> tuple:

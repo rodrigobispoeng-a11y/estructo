@@ -18,11 +18,6 @@ from estructo_ui.tema.qt import pintar
 
 PAPEL = Qt.ItemDataRole.UserRole
 COLUNAS = ("Peças", "O que foi achado", "Lugares")
-NOMES = 4                                            # peças escritas na linha; as outras ficam na dica
-
-
-def _resumo(nomes) -> str:
-    return ", ".join(nomes[:NOMES]) + (f" e mais {len(nomes) - NOMES}" if len(nomes) > NOMES else "")
 
 
 class JanelaConferirModelo(QDialog):
@@ -133,7 +128,7 @@ class JanelaConferirModelo(QDialog):
             a.addTopLevelItem(pai)
             pai.setFirstColumnSpanned(True)
             for c in do_tipo:
-                no = QTreeWidgetItem([_resumo(c.nomes), c.texto + (" (ignorado)" if c.ignorado else ""), str(c.lugares) if c.lugares > 1 else ""])
+                no = QTreeWidgetItem([cma.resumo_dos_nomes(c.nomes), c.texto + (" (ignorado)" if c.ignorado else ""), str(c.lugares) if c.lugares > 1 else ""])
                 no.setData(0, PAPEL, c)
                 no.setToolTip(0, ", ".join(c.nomes))
                 no.setTextAlignment(2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -155,7 +150,7 @@ class JanelaConferirModelo(QDialog):
         n = len(self.casos) - ignorados
         texto = "Nenhum caso achado." if not n else "1 caso para ver." if n == 1 else f"{n} casos para ver."
         self.resumo.setText(texto + (f" {ignorados} ignorado{'s' if ignorados > 1 else ''}." if ignorados else "")
-                            + (f" Fora da conferência, por terem o sólido aberto: {_resumo(self.nao_fecham)}." if self.nao_fecham else ""))
+                            + (f" {cma.fora_da_conferencia(self.nao_fecham)}." if self.nao_fecham else ""))
 
     def _mostrar(self, item) -> None:
         if item is None:

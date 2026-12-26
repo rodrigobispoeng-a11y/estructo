@@ -28,7 +28,6 @@ from estructo_ui.tema.qt import pintar
 
 PAPEL = Qt.ItemDataRole.UserRole
 COLUNAS = ("Marca", "Situação", "Peça", "Descrição", "Quant.", "O que mudou")
-A_REVER = (nu.MUDOU, nu.SEM_MARCA, np_.FORA)
 
 
 def _tabela(colunas) -> QTableWidget:

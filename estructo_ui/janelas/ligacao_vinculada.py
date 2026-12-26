@@ -256,6 +256,8 @@ class LigacaoVinculada(QObject):
             return
         nomes = lj.nomes_dos_lugares(e, [q.pecas for q in self.x.lugares])
         sobre = f" · sobre {', '.join(c.do_modelo[:3])}" + (f" e mais {len(c.do_modelo) - 3}" if len(c.do_modelo) > 3 else "") if c.do_modelo else ""
+        ao_lado = list(dict.fromkeys(v.nome for no in c.vizinhas for v in no))
+        sobre += f", ao lado da base de {', '.join(ao_lado[:3])}" + (f" e mais {len(ao_lado) - 3}" if len(ao_lado) > 3 else "") if ao_lado else ""
         nos = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
         y = self._pronta()
         texto = [f"<b>{self.x.nome}</b> · {len(nomes)} nó{'s' if len(nomes) > 1 else ''}: {nos} · {ESFORCOS[y.origem if y else self.x.origem]}{sobre}"]
@@ -295,7 +297,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in cb.CAMPOS), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais

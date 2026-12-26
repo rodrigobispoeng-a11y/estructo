@@ -30,6 +30,7 @@ class Concreto:
     altura: float
     fck: float
     abaixo: float = 0.0
+    fundacao: str = ""                                      # o id dela; vazio no que junta várias
 
     def campos(self) -> dict[str, float]:
         """Como a calculadora os recebe."""
@@ -53,7 +54,7 @@ def sob_o_pe(edificio, ident: str, pe, alma) -> tuple[Concreto | None, str]:
     if margens is None:
         return None, f"o pilar não está sobre o topo de {f.nome}"
     return Concreto((f.nome,), margens, math.floor(1000 * float(getattr(f, "altura", None) or f.comprimento) + 1e-6),
-                    float(f.fck if f.fck is not None else edificio.fck_fundacoes), 1000 * float(f.desnivel_topo)), ""
+                    float(f.fck if f.fck is not None else edificio.fck_fundacoes), 1000 * float(f.desnivel_topo), f.id), ""
 
 
 def _topo(edificio, pavimento_id: str, f) -> list[tuple[float, float]]:

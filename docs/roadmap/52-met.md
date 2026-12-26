@@ -118,7 +118,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20p Placa de base e chumbadores na sapata detalhada com a viga alavanca, e a largura da viga no concreto da base (D-3556)
 - [ ] MET.20r Flexão da placa de base pela chapa de nó do contraventamento, com a força até os chumbadores (D-3558); chapa de nó com seis chumbadores ou mais (D-3559)
 - [x] MET.20s Sapata de divisa afastada da face do pilar metálico, para a placa de base e os chumbadores caberem dentro da divisa (D-3557)
-- [ ] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4)
+- [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)

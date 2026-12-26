@@ -97,6 +97,34 @@ def no_bloco(bloco, pecas, placas, folgas_3d: bool = False) -> list[Choque]:
     return [conferir(barras_bloco(bloco, list(pecas), folgas_3d)[0], p, bloco.altura, bloco.cobrimento) for p in placas]
 
 
+def na_estaca(placas, altura: float, estaca, dados: dict, cabeca: float = 0.0) -> float:
+    """Quanto os chumbadores entram no círculo das barras da estaca que sobem no bloco, em mm (MET.20t, D-3755); 0 quando passam livres. O giro da gaiola não se controla na
+    obra: conta o círculo inteiro, e não a posição de cada barra. `estaca`: a do contrato do bloco; `dados`: a armação do detalhe dela, em cm;
+    `cabeca`: a cota dela (m)."""
+    sobe, r = min(dados["arranque"] / 100, altura), dados["r_bar"] / 100
+    alfa, beta = math.radians(estaca.inclinacao), math.radians(estaca.azimute)
+    u, v = (math.cos(alfa) * math.cos(beta), math.cos(alfa) * math.sin(beta), math.sin(alfa)), (-math.sin(beta), math.cos(beta), 0.0)      # normais ao eixo da estaca
+
+    def no_eixo(q):
+        d = (q[0] - estaca.x, q[1] - estaca.y, q[2] - cabeca)
+        return math.sumprod(u, d), math.sumprod(v, d)
+    falta = 0.0
+    for c in (c for p in placas for b in barras(p, altura) for c in b3.capsulas(b)):
+        a, z = sorted((c.a, c.b), key=lambda q: q[2])
+        if a[2] > sobe + c.raio:
+            continue
+        if z[2] > sobe + c.raio:                             # só o pedaço à altura dos arranques
+            t = (sobe + c.raio - a[2]) / (z[2] - a[2])
+            z = tuple(p + t * (q - p) for p, q in zip(a, z))
+        (ax, ay), (zx, zy) = no_eixo(a), no_eixo(z)
+        dx, dy = zx - ax, zy - ay
+        n = dx * dx + dy * dy
+        t = min(1.0, max(0.0, -(ax * dx + ay * dy) / n)) if n > 0 else 0.0
+        perto, longe = math.hypot(ax + t * dx, ay + t * dy), max(math.hypot(ax, ay), math.hypot(zx, zy))
+        falta = max(falta, c.raio + b3.diametro_envolvente(dados["phi_l"]) / 2000 - max(0.0, perto - r, r - longe))
+    return 1000 * falta
+
+
 def topo_da_viga_alavanca(d, d2=None):
     """O concreto no nível do topo da viga (m, x a partir da divisa): a viga e as sapatas que chegam à altura dela (na chanfrada, só a viga)."""
     from shapely.geometry import box
@@ -146,11 +174,45 @@ def _do_documento(aplicacao: str) -> tuple[Choque, ...]:
     return tuple(no_bloco(b, pecas_de_documento_antigo(app["pecas"]), [q for p in b.pilares for q in p.placas_no_bloco()], bool(app.get("folgas_3d", False))))
 
 
+@lru_cache(maxsize=256)
+def _no_arranque(bloco: str, armacoes: tuple[str, ...]) -> tuple[float, ...]:
+    """`na_estaca` de cada estaca do bloco; `armacoes`: os dados da armação de cada uma, na ordem delas, vazios na que não tem detalhe."""
+    from estructo.fundacoes.blocos.contrato import bloco_de_dict
+    b = bloco_de_dict(json.loads(bloco))
+    placas = [q for p in b.pilares for q in p.placas_no_bloco()]
+    return tuple(na_estaca(placas, b.altura, e, json.loads(a), b.z_cabeca) if a else 0.0 for e, a in zip(b.estacas, armacoes, strict=True))
+
+
+def _estacas_do_detalhe(edificio, doc, armacoes: dict[int, str]) -> list[str]:
+    """O aviso das estacas do bloco `doc` (ou dos iguais, «B1=B2») com as barras no caminho do chumbador."""
+    from estructo.desenho.locacao_estacas import numeros_das_estacas
+    numeros, nomes = numeros_das_estacas(edificio), (doc.nome or "").split("=")
+    batem, circulos = [], set()
+    for b in (b for pav in edificio.pavimentos if pav.id == doc.pavimento_id for b in pav.blocos if b.nome in nomes):
+        dela = [numeros.get((b.id, i)) for i in range(len(b.estacas))]
+        if len(dela) != len(doc.aplicacao["dados"]["estacas"]):
+            continue                                         # o bloco mudou depois do detalhe
+        for n, f in zip(dela, _no_arranque(json.dumps(doc.aplicacao["dados"], sort_keys=True), tuple(armacoes.get(n, "") for n in dela))):
+            if f > 0:
+                batem.append(n)
+                dados = json.loads(armacoes[n])
+                circulos.add((round(20 * dados["r_bar"]), round(min(10 * dados["arranque"], 1000 * float(doc.aplicacao["dados"]["altura"])))))
+    if not batem:
+        return []
+    onde = "".join(f", num círculo de {d} mm de diâmetro e até {z} mm do fundo dele" for d, z in circulos) if len(circulos) == 1 else ""
+    varias, nomes = len(batem) > 1, [f"E{n}" for n in sorted(batem)]
+    quais = " e ".join([", ".join(nomes[:-1]), nomes[-1]]) if varias else nomes[0]
+    return [f"os chumbadores podem bater nas barras {'das estacas' if varias else 'da estaca'} {quais} que sobem no bloco{onde}, conforme o giro da armação. "
+            "Encurte ou desloque os chumbadores, ou marque na obra a posição das barras da estaca"]
+
+
 def avisos_da_central(projeto, edificio) -> list:
     """Um aviso por detalhe de sapata ou bloco em que o chumbador bate na armadura ou passa do cobrimento embaixo."""
     from estructo import avisos as av
     from estructo.aplicacoes.conferencia_armadura import _elemento_do_detalhe
-    saida = []
+    saida, armacoes = [], {n: json.dumps(d.aplicacao["dados"], sort_keys=True) for d in getattr(edificio, "documentos", None) or ()
+                           if isinstance(d.aplicacao, dict) and d.aplicacao.get("tipo") == "estaca" and {"r_bar", "arranque", "phi_l"} <= set(d.aplicacao.get("dados") or ())
+                           for n in d.aplicacao.get("numeros") or ()}
     for doc in getattr(edificio, "documentos", None) or ():
         app = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
         if not _placas_do_documento(app):
@@ -171,6 +233,8 @@ def avisos_da_central(projeto, edificio) -> list:
                               f"sobram {min(longos):.0f} mm de concreto embaixo do chumbador, menos que o cobrimento")
             if any(c.fora for c in choques):
                 textos.append("a placa de base passa do topo da viga alavanca. Alargue a viga ou mude a placa")
+            if app["tipo"] == "bloco" and armacoes:
+                textos += _estacas_do_detalhe(edificio, doc, armacoes)
         if textos:
             el, pav = _elemento_do_detalhe(edificio, doc)
             saida += [av.Aviso(CODIGO, av.AVISO, f"{doc.nome}: {t}.", el, av.DETALHES, pav) for t in textos]

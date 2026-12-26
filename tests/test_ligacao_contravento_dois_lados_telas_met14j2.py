@@ -33,6 +33,17 @@ def test_detalhe_dos_dois_lados(la):
     _sem_numeros_sobrepostos(p)
 
 
+def test_detalhe_com_nomes_que_comecam_iguais():
+    """O começo da barra redonda e o da cantoneira distam diferente do encontro dos eixos: cada cota é a da sua."""
+    a = _no_canto([_l("D1", 45), _l("D2", -30)], (80.0, -60.0))
+    b = _no_canto([_l("Diagonal", 45), _l("Diagonal 2", -30)], (80.0, -60.0))
+    numeros = lambda p: sorted(x for x in _textos(p) if x.replace(",", "").isdigit())  # noqa: E731
+    assert numeros(a) == numeros(b)
+    b = lt.sugerir_outra(b)
+    b.outra.casos = {"ELU 1": (0.0,) * 8}
+    assert _textos(b)
+
+
 def test_detalhe_da_base_com_os_dois_lados():
     p = cv.sugerir(lt.sugerir(lt.BASE, None, PILAR), [_l("D1", 50), _l("D2", 125)])
     p.casos = {"ELU 1": (-300.0, 0.0, 0.0, 0.0, 0.0, 0.0, 80.0, -60.0)}
@@ -120,9 +131,16 @@ def test_so_um_dos_lados_com_diagonal(calc):
 def test_o_tipo_que_nao_leva_diagonal_tira_as_dos_dois_lados(calc):
     c = calc
     _dos_dois(c)
+    c.trocar_lado(True)
+    c.casos.item(0, 7).setText("-3")
+    c.trocar_lado(False)
     _tipo(c, lt.CHAPAS_DE_MESA)
     p = c.dados()
     assert p.contra is None and p.outra.contra is None and len(next(iter(p.outra.casos.values()))) == 6
+    assert c.atualizar_previa(), c.erro.text()
+    _tipo(c, lt.CHAPA_SIMPLES)                                # ao voltar, voltam as dos dois lados
+    p = c.dados()
+    assert p.contra is not None and [d.angulo for d in p.outra.diagonais] == [45] and next(iter(p.outra.casos.values()))[6] == pytest.approx(-29.42, abs=0.01)
     assert c.atualizar_previa(), c.erro.text()
 
 

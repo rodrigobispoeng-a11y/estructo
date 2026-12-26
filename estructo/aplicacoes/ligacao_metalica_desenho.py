@@ -1194,9 +1194,9 @@ def _de_lado(g: lm.Ligacao) -> np.ndarray:
     return Y if g.contraventos and abs(next(p for p in g.pecas if p.nome.startswith(lt.CHAPA_DE_NO)).normal[0]) > 0.9 else X
 
 
-def _e_da_barra(nome: str, barra: str) -> bool:
-    """Se a peça é da barra ou da ponta dela; «D1» não leva as de «D1 (outro lado)»."""
-    return nome.startswith(f"{barra} ") and (lt.OUTRO in nome) is (lt.OUTRO in barra)
+def _e_da_barra(g: lm.Ligacao, p: lm.Peca, barra: str) -> bool:
+    """Se a peça é da barra ou da ponta dela, que leva o nome dela. O nome de uma barra pode ser o começo do de outra: vale o mais comprido."""
+    return (p.barra or max((e.barra for e in g.extremos if p.nome.startswith(f"{e.barra} ")), key=len, default="")) == barra
 
 
 def _corte_da_planta(g: lm.Ligacao) -> float:
@@ -1211,7 +1211,7 @@ def _corte_da_planta(g: lm.Ligacao) -> float:
 
 def _sem_as_diagonais(g: lm.Ligacao, corpos: list[Solido]) -> list[Solido]:
     """No corte, as diagonais do contraventamento sairiam de través: elas estão na elevação."""
-    fora = {p.nome for p in g.pecas if any(_e_da_barra(p.nome, b) for b in g.contraventos)}
+    fora = {p.nome for p in g.pecas if any(_e_da_barra(g, p, b) for b in g.contraventos)}
     fora |= {b.nome for b in g.parafusos if fora & set(b.pecas)}
     return [c for c in corpos if c.nome not in fora]
 
@@ -1271,7 +1271,7 @@ def _do_outro_lado(g: lm.Ligacao) -> bool:
     ate = min(abs(float(e.origem[0])) for e in g.extremos if not e.preso and e.barra not in g.contraventos)          # a chapa de nó maior alonga o trecho da viga dela
     forma = lambda p, k: (p.grupo, round(p.t, 5), tuple(sorted(tuple(round(min(float(x), ate), 4) + 0.0 for x in c * k) for pol in (*p.poligonos, *p.aberturas) for c in pol)))
     apoio = {e.barra for e in g.extremos if e.preso}
-    fora = {p.nome for p in g.pecas if p.nome.startswith(lt.CHAPA_DE_NO) or any(_e_da_barra(p.nome, b) for b in g.contraventos)}           # as diagonais estão na elevação
+    fora = {p.nome for p in g.pecas if p.nome.startswith(lt.CHAPA_DE_NO) or any(_e_da_barra(g, p, b) for b in g.contraventos)}           # as diagonais estão na elevação
     la, ca = (sorted(forma(p, k) for p in g.pecas if p.barra not in apoio and p.nome not in fora and not p.nome.startswith("Enrijecedor") and (lt.OUTRO in p.nome) is sim)
               for sim, k in ((True, gira), (False, np.ones(3))))
     if la != ca:
@@ -1303,7 +1303,7 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         return Vista(X, Y, corte=-z), z * Z
     if _tem_chapa_de_no(g) or _no_ar(g):
         u, _, n = solta.eixos
-        dela = {p.nome for p in g.pecas if p.barra == solta.barra or _e_da_barra(p.nome, solta.barra)}
+        dela = {p.nome for p in g.pecas if p.barra == solta.barra or _e_da_barra(g, p, solta.barra)}
         c = min((b for b in g.parafusos if dela & set(b.pecas)), key=lambda b: float(u @ b.centro))
         s = float(u @ c.centro) + c.d / 1000
         return Vista(n if g.deitada else Y, -Y if g.deitada else n, corte=-s, ate=0.06), solta.origem + (s - float(u @ solta.origem)) * u
@@ -1587,7 +1587,7 @@ def _cotar_as_barras(f: _Prancha, g: lm.Ligacao, q: _Quadro, barras: list[lm.Ext
         return next((s for tracos in ((True, False) if cruzam else (False,)) for s in np.arange(0.4 if cruzam else 0.9, 3.0, 0.15) if not suja(s, tracos)), 0.9)
 
     for e in barras:
-        u, dela, pt = e.eixos[0], [p for p in g.pecas if _e_da_barra(p.nome, e.barra)], np.asarray(e.aplicacao, float)
+        u, dela, pt = e.eixos[0], [p for p in g.pecas if _e_da_barra(g, p, e.barra)], np.asarray(e.aplicacao, float)
         comeco = min(float((c - pt) @ u) for p in dela for pol in p.poligonos for c in pol)
         a, b, c = q.de(pt), q.de(pt + comeco * u), q.de(e.origem)
         f.eixo(a, c)
@@ -1924,7 +1924,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     # o corte ao lado, na mesma altura quando é a mesma direção para cima
     if no:                                                  # só a barra cortada, a chapa e os parafusos dela
         barra = next(e.barra for e in g.extremos if not e.preso)
-        dela = {p.nome for p in g.pecas if p.barra == barra or _e_da_barra(p.nome, barra) or p.nome == lt.CHAPA_DE_NO or _no_ar(g) and not _tem_chapa_de_no(g)}
+        dela = {p.nome for p in g.pecas if p.barra == barra or _e_da_barra(g, p, barra) or p.nome == lt.CHAPA_DE_NO or _no_ar(g) and not _tem_chapa_de_no(g)}
         dela |= {b.nome for b in g.parafusos if (dela - {lt.CHAPA_DE_NO}) & set(b.pecas)}
         projetar(vista, [c for c in corpos if c.nome in dela])
     else:

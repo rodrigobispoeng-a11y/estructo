@@ -444,6 +444,11 @@ class Contorno:
     segunda: float                                          # o eixo da segunda viga acima do da primeira; os topos no mesmo nível
 
 
+def _da_ponta(c: Contravento) -> float:
+    """m, do pilar à ponta das vigas: a chapa nunca começa antes delas."""
+    return min(DA_PONTA, c.recorte / 1000)
+
+
 def contorno_do_pilar(p: lt.Parametros) -> Contorno:
     """A menor chapa que cobre a barra e chega aos dois cordões, recortada a `recorte` do pilar, com o canto do recorte em arco."""
     from shapely.geometry import MultiPoint, box
@@ -469,6 +474,8 @@ def contorno_do_pilar(p: lt.Parametros) -> Contorno:
         if not -x.h / 2 + ti + sobra <= e <= x.h / 2 - ts - sobra:
             raise LigacaoInvalida(f"na altura escolhida a chapa bate na mesa da viga «{nome}»: aproxime-a do meio da alma")
     hx, hz = (s.h / 2, larga(s)) if c.apoio == lt.MESA else (larga(s), s.h / 2)
+    if larga(b) > hx + _da_ponta(c) and larga(a) > hz + _da_ponta(c):
+        raise LigacaoInvalida("as mesas das duas vigas se encontram junto do pilar: use vigas de mesa mais estreita ou um pilar maior")
     q, longe = _na_chapa(_da_chapa(p), d, np.zeros(3), d.angulo), 9.0
     cheio = box(-longe, -longe, larga(b), longe).union(box(-longe, -longe, longe, larga(a))).union(box(-hx, -hz, hx, hz).buffer(max(0.0, g - c.folga / 1000 + 0.001)))
     while _contorno(q, 1.0).distance(cheio) < c.folga / 1000 - 1e-9:
@@ -492,7 +499,7 @@ def montar_contorno(p: lt.Parametros, g: Ligacao) -> None:
     b, q, a2 = Ligacao(casos=g.casos), _da_chapa(p), c.segunda
     e1, e2 = c.no_z / 1000 * Y, (c.no_z / 1000 - t.segunda) * Y          # aqui +Y é para baixo
     (hx, hz), (x0, z0) = t.pilar, t.comeco
-    for barra, eixo, larga, ini, fim, desce in ((p.viga, X, Z, hx + DA_PONTA, x0 + c.na_viga / 1000 + p.viga.secao.h, e1), (a2, Z, X, hz + DA_PONTA, z0 + c.no_pilar / 1000 + a2.secao.h, e2)):
+    for barra, eixo, larga, ini, fim, desce in ((p.viga, X, Z, hx + _da_ponta(c), x0 + c.na_viga / 1000 + p.viga.secao.h, e1), (a2, Z, X, hz + _da_ponta(c), z0 + c.no_pilar / 1000 + a2.secao.h, e2)):
         de, ate = ini * eixo + desce, fim * eixo + desce
         b.pecas += lt.perfil_i(barra, de, ate, larga, -Y)
         eixos = np.array([eixo, np.cross(-Y, eixo), -Y])

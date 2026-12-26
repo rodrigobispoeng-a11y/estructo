@@ -213,6 +213,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
+        self._contra_la = None                                # o contraventamento do outro lado e as forças dele, enquanto o tipo não o leva
         self._com_o_outro, self._do_outro_lado = False, {}  # MET.14k: na viga por cima do apoio, os textos do outro lado enquanto ela não segue
         self._no_outro = False                                # se os campos são os da viga do outro lado
         self.casos_da_oposta = None                           # na ligação do projeto, quem sabe os esforços da outra viga: casos → (casos, os dela)
@@ -1259,7 +1260,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                         self._marcar_dois_lados(True)
                         return
                 p = self._deste_lado()
-                self._la, self._casos_la = None, []
+                self._la, self._casos_la, self._contra_la = None, [], None
                 self._preenchendo, antes = True, self._preenchendo
                 self.lado.setCurrentIndex(0)
                 self._preenchendo = antes
@@ -1345,7 +1346,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             return cv.sugerir(lt.Parametros(tipo=t, viga=viga, pilar=pilar, contra=self.contra.contra(t)), self._diagonais(), onde=self.contra.apoio.currentData())
         if t == lt.CRUZAMENTO:
             return cv.sugerir(lt.Parametros(tipo=t), self._diagonais(), self.contra.como.currentData())
-        if self._dois() and self._algum_contravento():
+        if self._dois() and (self._algum_contravento() or self._contra_la and self._pode_contraventar()):
             return self._sugeridas_com_as_diagonais(manter)
         if self._com_contravento():
             p = lt.sugerir(t, viga, pilar, apoio=apoio, dentro=self._entra())
@@ -1359,7 +1360,12 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _sugeridas_com_as_diagonais(self, manter: bool) -> lt.Parametros:
         """As vigas dos dois lados como se não houvesse chapa de nó e, sobre elas, a de cada lado. A do outro fica como está enquanto a viga e o apoio dela ficam."""
         antes = self._la
+        if antes.contra is None and self._contra_la and self._pode_contraventar():                # o tipo voltou a levá-lo
+            contra, diagonais, forcas = self._contra_la
+            self._casos_la = [(*v[:6], *(forcas[i] if i < len(forcas) else (0.0,) * len(diagonais))) for i, v in enumerate(self._casos_la)]
+            antes = replace(antes, contra=contra, diagonais=diagonais)
         self._la = replace(antes, contra=None, diagonais=[])
+        self._contra_la = None
         try:
             p = self._sugeridas_dos_dois(manter)
             if self._com_contravento():
@@ -1367,7 +1373,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             if antes.contra is not None and self._pode_contraventar():
                 fica = manter and (self._la.tipo, self._la.apoio, self._la.pilar, self._la.viga) == (antes.tipo, antes.apoio, antes.pilar, antes.viga)
                 self._la = replace(self._la, contra=antes.contra, diagonais=antes.diagonais) if fica else cv.sugerir(self._la, antes.diagonais, onde=self._apoio())
-            else:                                             # o tipo de agora não leva as diagonais
+            elif antes.contra is not None:                    # o tipo de agora não leva as diagonais
+                self._contra_la = antes.contra, antes.diagonais, [v[6:] for v in self._casos_la]
                 self._casos_la = [v[:6] for v in self._casos_la]
         except lm.LigacaoInvalida:
             self._la = antes
@@ -1424,7 +1431,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         """As medidas usuais para o tipo e os perfis escolhidos, nos campos. `manter`: o que se digitou na viga do outro lado."""
         t = self.tipo.currentData()
         if self._la is not None and t not in lt.DOS_DOIS_LADOS:                              # o tipo novo não recebe a outra viga
-            self._la, self._casos_la, self._no_outro = None, [], False
+            self._la, self._casos_la, self._contra_la, self._no_outro = None, [], None, False
             self._marcar_lado(False)
             self._marcar_dois_lados(False)
         self._trocar_barras()
@@ -1518,6 +1525,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         primeira. `limite` em % e `vao` em m."""
         self._preenchendo = self._enquadrar = True
         self.livres.abrir(p)
+        self._contra_la = None
         self._la, self._casos_la, self._no_outro = p.outra, [p.outra.casos.get(c, (0.0,) * (6 + len(p.outra.diagonais))) for c in p.casos] if p.outra is not None else [], False
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)

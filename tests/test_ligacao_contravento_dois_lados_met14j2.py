@@ -197,3 +197,31 @@ def test_a_macro_do_3d_recusa_a_chapa_de_no_de_qualquer_lado():
     for q in (p, so_la):
         with pytest.raises(il.NaoVaiAo3D, match="chapa de contraventamento"):
             il.parametros(q)
+
+
+def test_as_mesas_das_duas_vigas_nao_se_cruzam():
+    """HP 250 × 62 (246 × 256 mm), com as vigas a 10 mm dele: mesas de 305 mm (W 310 × 97) têm 152,5 mm de cada lado, mais que 123 + 10 e que 128 + 10. As de 165 mm têm 82,5 e cabem."""
+    assert lt.montar(_contorno())
+    larga = _b("W 310 × 97,0", "V1")
+    with pytest.raises(lm.LigacaoInvalida, match="se encontram junto do pilar"):
+        cv.sugerir(lt.Parametros(tipo=lt.CONTORNO, viga=larga, pilar=_b(PILAR, "Pilar"), contra=cv.Contravento(segunda=replace(larga, nome="V2"))), [_diagonal(45)])
+
+
+@pytest.mark.parametrize("recorte", [5.0, 10.0, 25.0])
+def test_o_cordao_fica_todo_na_alma_da_viga(recorte):
+    p = _contorno()
+    p.contra.recorte = recorte
+    g = lt.montar(cv.sugerir(p, p.diagonais))
+    for k, v in enumerate(("V1", "V2")):
+        alma = g.peca(f"{v} alma").poligonos[0][:, k]
+        for s in (s for s in g.soldas if s.na == f"{v} alma"):
+            assert alma.min() - 1e-9 <= min(s.a[k], s.b[k]) and max(s.a[k], s.b[k]) <= alma.max()
+
+
+def test_o_nome_de_uma_diagonal_pode_ser_o_comeco_do_da_outra():
+    p = _dos_dois([_diagonal(45, "Diagonal"), _redonda(-45, "Diagonal 2")], [_redonda(45, "Diagonal"), _diagonal(-45, "Diagonal 2")])
+    g = lt.montar(p)
+    donos = {x.barra for x in g.pecas if x.barra.startswith("Diagonal")}
+    assert donos == {"Diagonal", "Diagonal 2", "Diagonal" + LA, "Diagonal 2" + LA} == set(g.contraventos)
+    assert all(x.nome.startswith(f"{x.barra} ") for x in g.pecas if x.barra in donos)
+    assert {f"Diagonal 2 {cv.PONTA}", f"Diagonal{LA} {cv.PONTA}"} <= {x.nome for x in g.pecas}

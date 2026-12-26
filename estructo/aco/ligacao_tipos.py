@@ -818,7 +818,8 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     dz, gira = altura_da_outra(p) * Z, np.diag([-1.0, -1.0, 1.0])
     do_apoio = {q.nome for q in b.pecas if q.barra == p.pilar.nome}
     da_viga = lambda barra: p.viga.nome + OUTRO if barra == p.viga.nome else barra and barra + OUTRO  # noqa: E731
-    dona = lambda q: next((x for x in (p.viga.nome, *b.contraventos) if q.barra == x or x in b.contraventos and q.nome.startswith(f"{x} ")), "")  # noqa: E731
+    diagonais = sorted(b.contraventos, key=len, reverse=True)                    # o nome de uma pode ser o começo do da outra
+    dona = lambda q: q.barra if q.barra in (p.viga.nome, *diagonais) else next((x for x in diagonais if q.nome.startswith(f"{x} ")), "")  # noqa: E731
     novo = {q.nome: q.nome if q.nome in do_apoio else dona(q) + OUTRO + q.nome[len(dona(q)):] if dona(q) else q.nome + OUTRO for q in b.pecas}
     if p.apoio == MESA:                                     # a mesa ligada de uma viga é a de trás da outra
         de_ca, de_la = (f"{p.pilar.nome} {m}" for m in MESAS_DO_PILAR)
@@ -834,7 +835,7 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     g.contraventos += tuple(da_viga(x) for x in b.contraventos)
     g.tirantes += [replace(x, peca=novo[x.peca], barra=da_viga(x.barra)) for x in b.tirantes]
     parafusos = [replace(q, centro=leva(q.centro), eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas)) for q in b.parafusos]
-    da_diagonal = lambda q: next((x for x in b.contraventos if q.nome.startswith(f"{x}-")), "")  # noqa: E731
+    da_diagonal = lambda q: next((x for x in diagonais if q.nome.startswith(f"{x}-")), "")  # noqa: E731
     _parafusos_do_outro_lado(p, g, [q for q in parafusos if not da_diagonal(q)])
     g.parafusos += [replace(q, nome=x + OUTRO + q.nome[len(x):]) for q in parafusos if (x := da_diagonal(q))]
 

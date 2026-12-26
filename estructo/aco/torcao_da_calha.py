@@ -213,7 +213,7 @@ def verificar(s: SecaoAco, aco: Aco, comprimento: float, direta: np.ndarray, raz
 
     def passos(c: int, k: int) -> tuple[ba.Passo, ...]:
         torcao = (ba.Passo("TSd", float(livre[c, k]), "kN·m", "D-3900"),) if s.forma in tb.TUBOS else (
-            ba.Passo(f"bimomento {de}", float(bim[c, k]), "kN·m²", "D-3900" if DA_CALHA in de else "D-4041"), ba.Passo("T de Saint-Venant", float(livre[c, k]), "kN·m"),
+            ba.Passo(f"bimomento {de}", float(bim[c, k]), "kN·m²", "D-3900" if DA_CALHA in de else "D-4041" if "peças do vão" in de else "D-4044"), ba.Passo("T de Saint-Venant", float(livre[c, k]), "kN·m"),
             ba.Passo("T do empenamento", float(empenada[c, k]), "kN·m"))
         return (*torcao, *(p for p in da_conta if p.simbolo != "a"), ba.Passo("Nsd/Nrd", float(axial[c, k])), ba.Passo("ΣMsd/Mrd", float(fletida[c, k])), ba.Passo("ΣVsd/Vrd", float(corte[c, k])))
     return soma, passos

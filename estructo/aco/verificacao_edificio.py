@@ -24,6 +24,7 @@ from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
 from estructo.aco import viga_mista as vmi
 from estructo.aco import torcao_da_calha as tdc
+from estructo.aco.forca_na_borda import DA_BORDA, NA_COBERTURA, NO_PISO, NaBorda
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -895,11 +896,12 @@ def _por_torcao(pior: _Pior, conta, calha: _DaCalha, s: SecaoAco, nomes: list[st
         pior.por(tdc.NOME, soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "8800, 5.5.2.2" if s.forma in tdc.tb.TUBOS else "8800, 5.5.2.3", passos(c, k))
 
 
-def _se_torce(pior, calha) -> list[str]:
-    """AS.9p e AS.9u3: o que fazer quando a peça não aguenta a torção da calha ou das peças do vão."""
+def _se_torce(pior, calha, tipo: str) -> list[str]:
+    """AS.9p, AS.9u3 e AS.9u6: o que fazer quando a peça não aguenta a torção da calha ou das peças do vão."""
     if calha is None or all(n not in pior or pior[n].ok for n in (tdc.NOME, tg.NOME)):
         return []
-    return [RESOLVE_NO_VAO if d == DO_VAO else tdc.RESOLVE for d in calha.de]
+    na_borda = NA_COBERTURA if tipo in ("Terça", bm.BARROTE, "Viga de cobertura", "Banzo") else NO_PISO
+    return [RESOLVE_NO_VAO if d == DO_VAO else na_borda if d == DA_BORDA else tdc.RESOLVE for d in calha.de]
 
 
 def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) -> dict | None:
@@ -955,7 +957,7 @@ class Verificador:
     def __init__(self, projeto, edificio, portico, checar=None):
         """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
         self.snap, self.resultados = snap, resultados = portico[0], portico[1]
-        self.checar = checar or (lambda: None)
+        self.checar, self._projeto = checar or (lambda: None), projeto
         self._v = lambda chave: cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
         um = next(iter(resultados.values()))
         self._juncoes = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS)
@@ -1010,7 +1012,7 @@ class Verificador:
         self._so_tracao(edificio)
         self._trelicados(edificio)
         self._travamento = tv.Travamento(self)
-        self.avisos += self._travamento.avisos
+        self.avisos += self._travamento.avisos + self.na_borda.avisos
 
     def _com_succao(self, de_qual: dict[str, str]) -> None:
         """D-3110: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""
@@ -1379,7 +1381,7 @@ class Verificador:
             some = np.concatenate([some, some[self._repetidas]]) if k in self._acrescimo else some
             esf[..., 0] -= np.outer(some * razao, dentro)
         if k not in self._do_conjunto:
-            return esf
+            return self.na_borda.somar(k, esf) if self.na_borda else esf
         menos, mais = esf.copy(), esf.copy()                     # a curvatura do pilar treliçado pode ser para os dois lados
         for dentro, posicao, valor in self._do_conjunto[k]:
             valor = np.where(dentro, valor[:, None] if valor.ndim == 1 else valor, 0.0)
@@ -1389,7 +1391,8 @@ class Verificador:
             else:
                 for x in (menos, mais):
                     x[..., posicao] += np.where(x[..., posicao] < 0, -valor, valor)
-        return np.concatenate([menos, mais])
+        esf = np.concatenate([menos, mais])
+        return self.na_borda.somar(k, esf) if self.na_borda else esf
 
     def _lineares(self, k: int) -> np.ndarray:
         """As combinações da peça, na ordem de `_nomes_da`."""
@@ -1449,7 +1452,7 @@ class Verificador:
                 calha, da_telha = self._da_calha(k, p, aco)
                 if calha is not None:
                     pior = {**pior, **self._torcao_na_continua(k, p, aco, calha)}
-                    notas = [*notas, *_se_torce(pior, calha), *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
+                    notas = [*notas, *_se_torce(pior, calha, p.tipo), *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
                 notas += da_telha
                 mais = self._de_travamento(k, p, aco)
                 return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
@@ -1460,7 +1463,7 @@ class Verificador:
                 esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
             calha, da_telha = self._da_calha(k, p, aco)
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos, self._alem(p, self._estacoes[k][1], esforcos[..., 4]), calha)
-            notas = [*notas, *_se_torce(pior, calha), *da_telha, *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
+            notas = [*notas, *_se_torce(pior, calha, p.tipo), *da_telha, *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
             if vao is not None:
                 com_a_laje, mais_notas, dados["costura"] = self._verificar_mista(k, p, aco, vao, fator)
                 pior.update(com_a_laje)
@@ -1494,12 +1497,26 @@ class Verificador:
         return self._telha_conta[chave]
 
     @cached_property
+    def na_borda(self):
+        """AS.9u6: a força horizontal do guarda-corpo e o vento na parede da borda dos vãos."""
+        return NaBorda(self, self.edificio, vento.ligado(self._projeto, self.edificio) and vento_cobertura.ligado(self.edificio))
+
+    @cached_property
     def torcao_dos_vaos(self):
         from estructo.aco.torcao_do_requadro import DosVaos
         return DosVaos(self)
 
     def _da_calha(self, k: int, p: _Peca, aco: Aco, decidir: bool = True) -> tuple[_DaCalha | None, list[str]]:
-        """A torção da calha e a das peças do contorno dos vãos (D-4041), somadas em módulo, e as notas."""
+        """A torção da calha, a das peças do contorno dos vãos (D-4041) e a da força horizontal na borda deles (D-4044), somadas em módulo, e as notas."""
+        calha, notas = self._com_os_vaos(k, p, aco, decidir)
+        if (da_borda := self.na_borda.direta(k, p, self._estacoes[k][1]) if self.na_borda else None) is None:
+            return calha, notas
+        direta, notas = np.repeat(da_borda[:, None], len(self._nomes_da(k)), axis=1), [*notas, *self.na_borda.notas(p)]
+        if calha is None:
+            return _DaCalha(direta, de=(DA_BORDA,)), notas
+        return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, de=(*calha.de, DA_BORDA)), notas
+
+    def _com_os_vaos(self, k: int, p: _Peca, aco: Aco, decidir: bool) -> tuple[_DaCalha | None, list[str]]:
         calha, notas = self._so_da_calha(k, p, aco, decidir)
         dos_vaos, mais = self.torcao_dos_vaos.na_peca(k, p, self._estacoes[k][1], len(self._nomes_da(k)))
         if dos_vaos is None:

@@ -108,7 +108,10 @@ class _Leitor:
             raise NaoPrevisto("a peça não chega no esquadro do apoio")
         k, i, f = self.onde[b.id]
         esf = v.esforcos_com_succao(k)[:, i if j.raiz(b.no_i) == no else f]
-        if np.abs(esf[:, 3:]).max() > MOMENTO_NA_PONTA:
+        momentos = np.abs(esf[:, 3:])
+        if v.na_borda:                                                               # AS.9u6: a torção da força horizontal na borda entra em `DosVaos.na_ligacao`
+            momentos[:, 0] -= v.na_borda.na_estacao(k, i if j.raiz(b.no_i) == no else f)[3]
+        if momentos.max() > MOMENTO_NA_PONTA:
             raise NaoPrevisto("a ponta da peça tem momento e a ligação é articulada: articule a ponta da barra")
         peca, apoio = (j.elementos[q.origem[0].elemento_id] for q in (b, do_apoio))
         cima = em_pe if em_pe[2] >= 0 else -em_pe
@@ -181,10 +184,10 @@ def do_grupo(nome: str, lista, torcao) -> list:
             except (NaoPrevisto, ValueError) as motivo:
                 sem_conta[str(motivo)].append(peca)
     torcao.seguram |= {id(q) for q in certos}
-    contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ponta(q), torcao.torque(q)))
+    contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ligacao(q), torcao.torque(q)))
     if not all(x.ok for _c, r in contas for x in r.values()):
         torcao.seguram -= {id(q) for q in certos}
-        contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ponta(q)))
+        contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ligacao(q)))
     por: dict[tuple, list] = defaultdict(list)                       # as de mesmas medidas, com o desnível que tiverem
     for q, (c, r) in zip(certos, contas, strict=True):
         por[c.medidas, c.entre, q.aberto].append((q, c, r))

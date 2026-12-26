@@ -18,5 +18,7 @@ conjuntos soldados e nos cortes deles (`FOLGA_MM`). As outras folhas da metálic
 
 **Testes:** `tests/test_trabalho_em_chapas_as7.py` (contas à mão da linha média, dos cantos e dos furos) e `tests/test_chapas_na_tela_as7.py`.
 
-**Pendências:** ok visual. AS.7b: furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção do desenho com dobras
+**Pendências:** AS.7b: furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção do desenho com dobras
 não paralelas. Dúvidas D-3530 a D-3532.
+
+- VALIDADO por Eng. Rodrigo em 26/12/2026 (08h49, Cuiabá): ok visual da barra «Chapas» e das folhas com a cota interrompida antes do desenho.

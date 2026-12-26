@@ -10,4 +10,4 @@
 - Exemplo do galpão de altura variável da AS.4b, com 6 kN/m nas vigas: 8 bases num detalhe só (placa 260 × 560 × 25, quatro chumbadores de 1 1/4"), com 99 % nos chumbadores depois de «Ajustar até passar».
 - Dependência nova: nenhuma.
 - Hipóteses na D-3960. Pendência: ao juntar com a pilha das placas de base (#2539 e #2562), a leitura das barras na fundação passa a ser a de lá.
-- Espera o ok visual do Eng. Rodrigo.
+- Ok visual do Eng. Rodrigo em 26/12/2026, no cartão com as capturas.

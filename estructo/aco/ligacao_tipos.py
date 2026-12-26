@@ -566,6 +566,9 @@ def _alma_na_emenda(p: Parametros, h: float, tf: float) -> tuple[float, float]:
 def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | None = None) -> Parametros:
     """`p` com a viga do outro lado. A ligação dela é a mesma, quando o perfil e a altura são os mesmos; senão, a usual da viga, com os parafusos que
     atravessam a alma do apoio no lugar dos de `p`. Dos de `p` saem as filas que bateriam nas mesas da outra viga."""
+    if p.tipo == JOELHO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.sugerir_outra(p, viga, p.desnivel if desnivel is None else desnivel)
     viga, desnivel = viga or p.viga, p.desnivel if desnivel is None else desnivel
     casos, igual = {c: (0.0,) * 6 for c in p.casos}, (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel
     p = replace(p, outra=None, enrijecedores=0.0 if p.apoio == ALMA else p.enrijecedores)

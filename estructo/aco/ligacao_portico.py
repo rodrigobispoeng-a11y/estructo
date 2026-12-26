@@ -329,6 +329,17 @@ class DoOutroLado:
         return limites_da_chapa(self.p, c) if self.p.portico.parafusada else bordas(self.p, c)
 
 
+def juntar(p: Parametros, outra: Parametros, desnivel: float) -> Parametros:
+    """Os joelhos das duas mesas do pilar, cada um lido como de um lado só, na mesma conta. `desnivel`: mm, do topo da outra viga ao desta, para cima."""
+    q = replace(outra.portico, angulo=outra.portico.angulo - math.degrees(_Recebe(p.pilar).g))
+    return replace(p, desnivel=0.0, outra=replace(outra, outra=None, desnivel=desnivel, portico=q))
+
+
+def e_da_outra(nome: str) -> bool:
+    """Se a peça vem com a outra viga; os enrijecedores do pilar são da ligação toda."""
+    return OUTRO in nome and not nome.startswith(("Enrijecedor inferior ", "Enrijecedor superior "))
+
+
 def do_outro_lado(p: Parametros) -> DoOutroLado:
     """O pilar visto do outro lado: a mesa ligada é a de trás, que é a reta, e a altura dele é a que tem onde a outra viga chega. `Parametros.desnivel` conta entre os topos
     das duas vigas, cada um na face do pilar em que ela chega, com a mesa de trás a prumo; a inclinação da outra também conta daí."""
@@ -758,15 +769,17 @@ def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float = 0.
         o.portico.angulo, o.enrijecedores = angulo, p.enrijecedores and o.enrijecedores
     o.desnivel, o.casos = desnivel, casos
     p = replace(p, outra=o)
-    _livrar_dos_enrijecedores(p)
+    livrar_dos_enrijecedores(p)
     return p
 
 
-def _livrar_dos_enrijecedores(p: Parametros) -> None:
-    """Muda de lugar, 5 mm de cada vez, a fila de parafusos que bateria num enrijecedor, e a chapa cresce com ela quando preciso."""
+def livrar_dos_enrijecedores(p: Parametros, desta: bool = True, da_outra: bool = True) -> None:
+    """Muda de lugar, 5 mm de cada vez, a fila de parafusos que bateria num enrijecedor, e a chapa cresce com ela quando preciso. `desta` e `da_outra`: em que lados."""
     la = do_outro_lado(p)
     pares = pares_de_enrijecedores(p, la)
     for q, c, alturas in ((p, barra_na_chapa(p), [(1000 * float(x.c[2]), x.t) for x in pares]), (p.outra, barra_na_chapa(la.p), [(1000 * float(la.traz(x.a)[2]), x.t) for x in pares])):
+        if not (da_outra if q is p.outra else desta) or not q.portico.parafusada:
+            continue
         d, um = q.furos.d, replace(la.p, furos=q.furos) if q is p.outra else p
         linhas, feitas = sorted({z for _, z in q.furos.posicoes}), {}
         mesas = [1000 * z for z in _mesas_na_chapa(um, c)] + [1000 * c.z(c.x0, v) for v in _fora(c.barra.secao)[:2]]

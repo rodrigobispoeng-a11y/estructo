@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
@@ -399,8 +399,9 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                         continue
                     _acumular(aqui, *pares[-1])
                 fora += novas_fora
-                if not any(q.id in existentes for q in novas_fora):
-                    break                            # senão, a que já existia fica como está, e as outras têm de contar com as peças dela
+                joelhos = {x.id for x in ligacoes if x.tipo == JOELHO}
+                if not any(q.id in existentes or q.id in joelhos for q in novas_fora):
+                    break                            # senão, a que já existia fica como está, e as outras têm de contar com as peças dela; o joelho do outro lado, sem as da que saiu
             if puladas is not None:
                 puladas += fora
         if not pares:
@@ -426,6 +427,9 @@ def _acumulador(edificio, refeitas=()):
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
+    # os joelhos dos dois lados do pilar montam-se juntos: cada um lê os parâmetros do outro (AS.4k)
+    agora = {x.id: replace(x, problema="") for x in refeitas}
+    novo.ligacoes_metalicas = [agora.pop(x.id, x) for x in edificio.ligacoes_metalicas] + list(agora.values())
     return novo
 
 
@@ -496,8 +500,10 @@ def ajustar_ligacoes(edificio, dif):
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
-    # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
+    # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns; o joelho novo muda os enrijecedores e a ponta do pilar do que já estava
+    mudaram |= {i for e in dif.criados if e.tipo == "LigacaoMetalica" and e.objeto.tipo == JOELHO for i in e.objeto.pecas}
     mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    mudaram |= {i for x in podem if x.tipo == JOELHO and mudaram.intersection(x.pecas) for i in x.pecas[:2]}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
     if not alvo:
         return dif

@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes import ajustar_ligacao as aj
@@ -87,7 +88,7 @@ def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     """Se algum nó da ligação tem viga também do outro lado do apoio e ela não está na conta: porque é de outra ligação, porque o detalhe é um só e ela tem outro
     perfil ou outro nível, ou porque os esforços foram digitados só para um lado (D-3262)."""
-    if x.no not in lgp.NO_APOIO:
+    if x.no not in lgp.COM_OPOSTA:
         return False
     lado = {tuple(q.pecas): q.lado for q in x.lugares}
     dela = lambda pares: {frozenset(((a.pecas, i), (b.pecas, j))) for (a, i), (b, j) in pares if a.pecas in lado or b.pecas in lado}  # noqa: E731
@@ -149,7 +150,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         p = lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel, cone_outro=x.cone_outro)
     if dif is not None:
         p.casos = {"": SEM_CARGA}
-        p = lt.sugerir_outra(p, dif.medida(1).barra("Viga", aco(dif.perfis[1])), dif.desniveis[1])
+        p = _com_a_outra(p, dif, aco(dif.perfis[1]))
     principal, da_outra = (pilar if x.no == lgp.BASE else viga), p.outra and {"perfil": p.outra.viga.secao.nome, "aco": p.outra.viga.aco.nome}
     p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
@@ -163,6 +164,10 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     if dif is None and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
     return entrada, origem
+
+
+def _com_a_outra(p: lt.Parametros, dif: lp.DoisLados, aco: str) -> lt.Parametros:
+    return lp.com_o_outro_joelho(p, dif, aco) if dif.joelhos else lt.sugerir_outra(p, dif.medida(1).barra("Viga", aco), dif.desniveis[1])
 
 
 def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) -> lgp.LigacaoDeProjeto:
@@ -271,7 +276,7 @@ def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple
     elif dif is not None and not tinha:
         limite, vao, aco = y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO), lp.aco_do_perfil(leitura.projeto, leitura.edificio, dif.perfis[1])
         p = replace(gd.ler(y.entrada), outra=None)
-        p = lt.sugerir_outra(p, dif.medida(1).barra("Viga", aco), dif.desniveis[1])
+        p = _com_a_outra(p, dif, aco)
         p.outra.vao = vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]])
         y.entrada = gd.guardar(p, limite, vao)
 
@@ -280,7 +285,9 @@ def _um_lado(entrada: dict, lado: int) -> dict:
     """Só a viga de um dos lados, com o detalhe e os esforços dela."""
     e = copy.deepcopy(entrada)
     outra = e.pop("outra")
-    if lado:
+    if lado and e["tipo"] == lt.JOELHO:              # a conta de um lado só tem a mesa de trás do pilar, que é a da frente da outra, a prumo
+        e = gd.guardar(replace(po.do_outro_lado(gd.ler(entrada)).p, desnivel=0.0), e.get("limite", gd.LIMITE), outra.get("vao", gd.VAO))
+    elif lado:
         e = {**e, **outra, "desnivel": outra.get("desnivel", 0.0) if e.get("apoio") == lt.VIGA else 0.0}
     com_carga = {k: v for k, v in e["casos"].items() if any(v)}                # os que só carregavam a outra não dizem nada desta
     e["casos"] = com_carga or e["casos"]
@@ -317,7 +324,7 @@ def com_a_oposta(leitura: Leitura, x: lgp.LigacaoDeProjeto, casos: dict) -> tupl
 def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.LigacaoDeProjeto:
     """Todas com o detalhe da primeira e os esforços de todas, também os digitados nas outras. A da viga oposta de outro perfil ou nível entra com o detalhe
     que já tinha, se as duas couberem juntas com ele."""
-    if len({x.no for x in ligacoes}) != 1 or len({_perfis(x) for x in ligacoes}) != 1 and ligacoes[0].no not in lgp.NO_APOIO:
+    if len({x.no for x in ligacoes}) != 1 or len({_perfis(x) for x in ligacoes}) != 1 and ligacoes[0].no not in lgp.COM_OPOSTA:
         raise lm.LigacaoInvalida("só se juntam ligações do mesmo tipo de nó e com os mesmos perfis")
     y = com_lugares(leitura, ligacoes[0], [q.pecas for x in ligacoes for q in x.lugares])
     lado = {tuple(q.pecas): q.lado for q in y.lugares}
@@ -342,6 +349,8 @@ def _com_o_detalhe(y: lgp.LigacaoDeProjeto, x: lgp.LigacaoDeProjeto) -> bool:
     outra.pop("outra", None)
     if y.entrada.get("apoio") == lt.ALMA:
         outra["enrijecedores"] = 0.0
+    if y.no == lgp.JOELHO:                           # o ângulo se conta com o pilar como na primeira viga
+        outra["portico"]["angulo"] = y.entrada["outra"]["portico"]["angulo"]
     entrada = {**y.entrada, "outra": outra}
     try:
         g = gd.montar(entrada)
@@ -401,10 +410,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     if y.no == lgp.EMENDA:
         _acertar_o_outro_lado(entrada, lugares[0])
     if lugares[0].quadro is not None:
-        p = gd.ler(entrada)
-        q = lugares[0].quadro.acertar(p)
-        if q is not p:
-            entrada = gd.guardar(q, entrada.get("limite", gd.LIMITE), entrada.get("vao", gd.VAO))
+        entrada = _acertar_os_quadros(entrada, dif if dois else None, lugares[0])
     if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
@@ -421,6 +427,24 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
     y.entrada = entrada
     return y
+
+
+def _acertar_os_quadros(entrada: dict, dif: lp.DoisLados | None, x: lp.Lugar) -> dict:
+    """Com os ângulos, as alturas e o lugar dos esforços do modelo, nos dois lados quando cada viga tem o seu detalhe."""
+    p = gd.ler(entrada)
+    if dif is None:                                  # um detalhe só: o da oposta é o mesmo
+        um = replace(p, outra=None)
+        q = x.quadro.acertar(um)
+        if q is um:
+            return entrada
+        q = replace(q, outra=p.outra and replace(q, casos=p.outra.casos, vao=p.outra.vao))
+    else:
+        partes = replace(p, outra=None), po.do_outro_lado(p).p
+        novas = [no.acertar(q) for no, q in zip(dif.joelhos, partes)]
+        if all(a is b for a, b in zip(novas, partes)):
+            return entrada
+        q = po.juntar(novas[0], replace(novas[1], vao=p.outra.vao), p.outra.desnivel)
+    return gd.guardar(q, entrada.get("limite", gd.LIMITE), entrada.get("vao", gd.VAO))
 
 
 def _com_a_medida(b: dict, m: lp.Medida, aco: str) -> dict:

@@ -18,6 +18,7 @@ from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco.apoio_marinheiro import SOMA, NoPortico, somar
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -686,6 +687,8 @@ class Verificador:
         self.pecas = self._juncoes.todas()
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
+        self._da_escada: dict[int, tuple] = {}                   # peça → (mínimo, máximo) do que a escada marinheiro soma, por estação (AS.10c)
+        self.marinheiros = NoPortico(edificio, snap, self._gamas_das_escadas())
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
@@ -699,7 +702,7 @@ class Verificador:
                                "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
-        grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
+        grupos = [(b.id, self.marinheiros.estacoes(b.id, cm.estacoes(snap, b.id, 8))) for p in self.pecas for b in p.barras]
         preparo: dict = {}
         blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
         self._nomes = [c.nome for c in self.ultimas]
@@ -722,6 +725,21 @@ class Verificador:
         self._com_succao(de_qual)
         self._so_tracao(edificio)
         self._trelicados(edificio)
+        self._com_marinheiros(grupos)
+
+    def _gamas_das_escadas(self) -> dict:
+        from estructo.aco import escadas
+        return {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}
+
+    def _com_marinheiros(self, grupos) -> None:
+        """D-3810: as peças que seguram uma escada marinheiro repetem cada combinação com a força de quem sobe."""
+        if not self.marinheiros:
+            return
+        g = 0
+        for k, p in enumerate(self.pecas):
+            if p.elemento.id in self.marinheiros.elementos:
+                self._da_escada[k] = self.marinheiros.envoltoria(p.elemento.id, grupos[g:g + len(p.barras)])
+            g += len(p.barras)
 
     def _com_succao(self, de_qual: dict[str, str]) -> None:
         """D-3110: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""
@@ -740,7 +758,8 @@ class Verificador:
 
     def _nomes_da(self, k: int) -> list[str]:
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
-        return nomes * 2 if k in self._do_conjunto else nomes
+        nomes = nomes * 2 if k in self._do_conjunto else nomes
+        return nomes + [n + SOMA for n in nomes] * 2 if k in self._da_escada else nomes
 
     def _raras_da(self, k: int) -> list:
         return self.raras + self._raras_locais if k in self._acrescimo else self.raras
@@ -962,7 +981,12 @@ class Verificador:
         return w
 
     def _esforcos(self, k: int) -> np.ndarray:
-        """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
+        """Combinação × estação × (N, Vy, Vz, T, My, Mz), na ordem de `_nomes_da`."""
+        esf = self._do_portico(k)
+        return np.concatenate([esf, somar(esf, *self._da_escada[k])]) if k in self._da_escada else esf
+
+    def _do_portico(self, k: int) -> np.ndarray:
+        """Com as diagonais em X só à tração, sem quem sobe nas escadas marinheiro."""
         esf = self._lineares(k)
         if k in self._x:
             some = self._compressao_que_some(k)
@@ -1042,7 +1066,7 @@ class Verificador:
     def resultado(self) -> ResultadoMetalicas:
         from estructo.aco import escadas                                                    # AS.5: fora do pórtico
         locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
-                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos, self)
+                                   self._gamas_das_escadas(), self.avisos, self)
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
                                   + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, self.avisos)
 

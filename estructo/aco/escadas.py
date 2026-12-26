@@ -349,7 +349,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     for c in macros:
         if c.tipo == cj.MARINHEIRO:                          # AS.10
             from estructo.aco import marinheiro
-            saida += marinheiro.verificar(edificio, c, aco_do_perfil, v_, faltas)
+            saida += marinheiro.verificar(edificio, c, aco_do_perfil, v_, faltas, portico)
             continue
         if c.tipo == cj.HELICOIDAL:                          # AS.10b
             from estructo.aco import helicoidal

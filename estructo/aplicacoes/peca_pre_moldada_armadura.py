@@ -12,6 +12,7 @@ import itertools
 import math
 from dataclasses import dataclass, replace
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
@@ -209,6 +210,10 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     armado.armada.avisos += _avisos_das_ligacoes(arranjo, ligacoes, cintamento) + _avisos_do_contato(armado.armada.contatos)
     if bc.encontram_barras(ligacoes.bainhas, arranjo, dados.b, dados.h, dados.cobrimento, max(phi_t, recuo_mm)):
         armado.armada.avisos.append("a bainha da armadura da capa encontra uma barra longitudinal do pilar: afaste as barras da capa ou mude o número de barras do pilar")
+    a = al.do_pilar(peca, *dados.fases, dados.cobrimento, arranjo, max(phi_t, recuo_mm), pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))
+    armado.armada.alca, armado.armada.sem_alca, armado.armada.alcas_fora = a            # PRE.23g
+    armado.peca = replace(peca, alcas_fora=a[2])
+    armado.armada.avisos += al.aviso(armado.armada.sem_alca)
     if casos:
         armado.armada.dados_montagem = montagem
         armado.armada.montagem = pmt.verificar(arranjo, dados, max(phi_t, recuo_mm), montagem, casos)
@@ -310,7 +315,7 @@ def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=
 def assinatura(p: PilarArmado) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a = p.armada
-    return (p.peca.forma, a.fck, p.fck_fases, a.dados.cobrimento, a.arranjo, a.estribo_mm,
+    return (p.peca.forma, a.fck, p.fck_fases, a.dados.cobrimento, a.arranjo, a.estribo_mm, a.alca and a.alca.medidas, a.sem_alca, a.alcas_fora,
             tuple((b.inicio, b.comprimento_cm) for b in a.barras),
             tuple((round(f.s0, 4), round(f.s1, 4), f.espacamento_cm, f.quantidade, f.cinta_mm) for f in a.faixas))
 
@@ -362,6 +367,9 @@ def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
     if com_forma:
         _forma_ao_lado(d, edificio, [m.peca for m in membros], criterios)
+    if primeiro.armada.alca is not None:
+        x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
+        al.detalhe(d, primeiro.armada.alca, primeiro.armada.dados.h, x0 / d.m, y0 / d.m - 0.9)
     _notas(d, edificio, primeiro)
     nome = "=".join(m.peca.nome for m in membros)
     proprios = {n for n, _t in pdt.NIVEIS}
@@ -586,6 +594,8 @@ def _notas(d, edificio, p: PilarArmado) -> None:
               f"Aço: CA-50; estribos {_acos_dos_estribos(p)}; cobrimento {n(dados.cobrimento * 100)} cm",
               (f"Içamento: alças a {n(saque.apoio * 100, 0)} cm das pontas; furo de levantamento a "
                f"{n(levantamento.apoio * 100, 0)} cm do topo"),
+              *al.notas(a.alca, a.sem_alca, "com o laço ao longo do pilar" + (
+                  f", a {n(a.alcas_fora * 100)} cm do meio da face, uma de cada lado, por causa do furo" if a.alcas_fora else "")),
               f"Tolerâncias: comprimento ± {n(comprimento)} mm; seção {n(menos)} e + {n(mais)} mm"]
     if len(a.barras) > 1:
         linhas.append(f"Emenda das barras longitudinais: traspasse de {a.traspasse_cm} cm")

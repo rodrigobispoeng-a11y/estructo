@@ -144,7 +144,7 @@ def _barras_do_edificio(e):
 def test_janela_abre_e_o_documento_antigo_pede_para_refazer(vigas):
     doc = copy.deepcopy(vigas.documentos[0])
     c = co.do_documento(doc)
-    assert c.origem == "viga_peca" and all(c.grupos[b.id] for b in c.barras)
+    assert c.origem == "viga_peca" and all(c.grupos[b.id] for b in c.barras if b.marca)      # as alças não têm número
     del doc.aplicacao["modelo_3d"]
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)

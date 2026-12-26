@@ -254,3 +254,21 @@ def test_joelho_nas_duas_mesas_na_tela(qapp, qtbot):
     lt.montar(j.dados())
     j.trocar_lado(True)
     assert j.mesa_de_baixo.isChecked() and gd.guardar(j.dados()) == antes
+
+
+def test_na_ligacao_do_projeto_a_mesa_vem_do_modelo(qapp, qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo.aco import biblioteca as bb
+    g, atual = com_mono(com_opostas(True, W25)), bb.do_escritorio()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(g.projeto)
+    bb.usar(atual)
+    novas, _ = lj.sugerir_grupos(leitura(g))
+    x = next(x for x in novas if x.dois_detalhes)
+    j.ligacoes.guardar(x)
+    c = j.ligacoes.abrir(x.id).calc
+    assert not c.mesa_de_baixo.isHidden() and not c.mesa_de_baixo.isEnabled() and not c.mesa_de_baixo.isChecked()
+    c.trocar_lado(True)
+    assert c.mesa_de_baixo.isChecked()
+    c.close()

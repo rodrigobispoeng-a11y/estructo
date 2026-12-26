@@ -45,7 +45,10 @@ def main(saida: Path, partes=("joelho", "mesas", "3d")) -> None:
     def foto(janela, nome: str = "", gif: int = 0) -> None:
         """`gif`: ms na animação."""
         janela.raise_()
-        QTest.qWait(700)
+        QTest.qWait(1800 if gif else 700)                      # a prévia espera 0,3 s e refaz a malha
+        if hasattr(janela, "vista") and hasattr(janela.vista, "girar"):          # sem gerenciador de janelas, a tela guarda o quadro anterior
+            janela.vista.girar(0)
+            QTest.qWait(400)
         arquivo = saida / f"{nome or 'quadro-' + partes[0]}.png"
         app.primaryScreen().grabWindow(janela.winId()).save(str(arquivo))
         if gif:
@@ -60,7 +63,7 @@ def main(saida: Path, partes=("joelho", "mesas", "3d")) -> None:
         for q, _t in quadros:
             fundo = Image.new("RGB", (1280, maior), "white")
             fundo.paste(q, (0, 0))
-            telas.append(fundo.quantize(128, dither=Image.Dither.NONE))
+            telas.append(fundo.quantize(256, Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE))
         telas[0].save(saida / f"{nome}.gif", save_all=True, append_images=telas[1:], duration=[t for _q, t in quadros], loop=0)
         quadros.clear()
 

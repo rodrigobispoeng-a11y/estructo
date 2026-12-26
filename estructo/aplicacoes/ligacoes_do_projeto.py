@@ -295,14 +295,14 @@ def por_nos(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.LigacaoDeP
     """`x` com mais estes nós, ainda sem ligação, e os esforços deles (MET.29f). A macro que já segue o detalhe de `x` no 3D passa a ser a do nó."""
     todos, seguem = leitura.por_pecas(), lgi.seguem_o_projeto(leitura.edificio)
     listas = [tuple(q) for q in listas]
-    entram, iguais = [todos.get(q) for q in listas], {todos[tuple(q.pecas)].perfis for q in x.lugares if tuple(q.pecas) in todos}
-    if any(q is None or not q.calculavel or q.no != x.no or q.perfis not in iguais for q in entram):
+    entram, dela = [todos.get(q) for q in listas], [todos[tuple(q.pecas)] for q in x.lugares if tuple(q.pecas) in todos]
+    if any(q is None or not q.calculavel or q.no != x.no or not any(lp.mesmas_barras(q, r) for r in dela) for q in entram):
         raise lm.LigacaoInvalida(f"em {x.nome} só entram nós do mesmo tipo e com os mesmos perfis")
     y = com_lugares(leitura, x, [*(q.pecas for q in x.lugares), *listas])
     do_lado = {q.lado: q.macro for q in reversed(y.lugares) if q.macro}
     for q in y.lugares:
-        dela, macro = seguem.get(tuple(q.pecas), (None, None))
-        if not q.macro and dela is not None and dela.id == x.id and lgi.mestre_de(leitura.edificio, macro.id).id == do_lado.get(q.lado):
+        ligacao, macro = seguem.get(tuple(q.pecas), (None, None))
+        if not q.macro and ligacao is not None and ligacao.id == x.id and lgi.mestre_de(leitura.edificio, macro.id).id == do_lado.get(q.lado):
             q.macro = macro.id                       # a que segue o outro lado se refaz na importação
     return y
 

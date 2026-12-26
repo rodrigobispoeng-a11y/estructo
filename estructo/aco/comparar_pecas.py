@@ -251,6 +251,15 @@ def _das_chapas(a: dict, b: dict) -> list[Diferenca]:
     return saida
 
 
+def _do_recorte(r) -> tuple[float, float, float]:
+    """Comprimento, altura e raio do canto, ao milímetro. A ficha de antes da MET.29g não tem o raio: a peça dela saiu com o canto vivo."""
+    return round(r[1] - r[0], 0), round(r[3] - r[2], 0), round(r[4], 0) if len(r) > 4 else 0.0
+
+
+def _texto_do_recorte(r, com_raio: bool) -> str:
+    return _medidas(r[:2]) + ("" if not com_raio else f", raio de {_mm(r[2])} mm" if r[2] else ", canto vivo")
+
+
 def comparar(a: dict, b: dict) -> list[Diferenca]:
     """O que a segunda ficha tem de diferente da primeira; vazia quando os números das duas são os mesmos."""
     saida = [Diferenca("Função", a["funcao"], b["funcao"])] if a.get("funcao") != b.get("funcao") else []
@@ -261,9 +270,10 @@ def comparar(a: dict, b: dict) -> list[Diferenca]:
     elif a.get("partes") and b.get("partes"):
         fixa = _virada(a["partes"], GIROS[0])
         saida += min((_entre(fixa, _virada(b["partes"], g)) for g in GIROS), key=len)
-        ra, rb = (sorted([round(r[1] - r[0], 0), round(r[3] - r[2], 0)] for r in x.get("recortes", ())) for x in (a, b))
+        ra, rb = (sorted(map(_do_recorte, x.get("recortes", ()))) for x in (a, b))
         if ra != rb:
-            saida.append(Diferenca("Recortes", *("; ".join(map(_medidas, r)) or SO_AQUI for r in (ra, rb))))
+            com_raio = any(r[2] for r in (*ra, *rb))
+            saida.append(Diferenca("Recortes", *("; ".join(_texto_do_recorte(r, com_raio) for r in rs) or SO_AQUI for rs in (ra, rb))))
         sa, sb = Counter(a.get("soldas", ())), Counter(b.get("soldas", ()))
         if sa != sb:
             saida.append(Diferenca("Soldas", *("; ".join(f"{n}× {t}" for t, n in (x - y).items()) or SO_AQUI for x, y in ((sa, sb), (sb, sa)))))

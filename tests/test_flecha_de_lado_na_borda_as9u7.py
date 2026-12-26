@@ -11,7 +11,7 @@ from estructo.aco import torcao_barras as tb
 from estructo.aco.secoes import secao
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import Criterio
-from tests.test_aberturas_cobertura_as9d import VAO, _com_vao
+from tests.test_aberturas_cobertura_as9d import VAO, _cantos, _com_vao
 from tests.test_forca_na_borda_dos_vaos_as9u6 import BRACO, GUARDA, W, _k, _piso
 from tests.test_ligacao_requadro_as9u import _verificador
 from tests.test_macros_metalicas_met20d import _das
@@ -74,7 +74,7 @@ def test_na_cobertura_a_parede_se_move_no_topo_dela():
     v = _verificador(p, e)
     k = _k(v, _das(e, c)["T1"].id)
     x = v._estacoes[k][1]
-    alto, lado = _de(v, k, fb.NO_ALTO), v.na_borda._flecha_de_lado(k)
+    alto, lado = _de(v, k, fb.NO_ALTO), v.na_borda._flecha_de_lado(k)[0]
     assert alto.solicitante == pytest.approx((lado + 0.9 * v.na_borda._giro(k, v.pecas[k], x)).max() * 1e3, rel=1e-6)
     # sem γ, 1,4: a parte que passa de uma metade à outra é antimétrica e não move o meio, que fica com a da força uniforme; a terça a 10 % tira 1 % (cos² α)
     forca, ei = v.na_borda._partes[0].forcas[0].sum() / 1.4, E_ACO * secao(v.pecas[k].perfil).iy
@@ -99,3 +99,27 @@ def test_o_limite_e_criterio():
     p.criterios[:] = [c for c in p.criterios if c.chave != "metalicas_movimento_na_borda"] + [Criterio("metalicas_movimento_na_borda", 125.0, "edifício", e.id)]
     v = _verificador(p, e)
     assert _de(v, _k(v, _das(e, a)["T1"].id), fb.NO_ALTO).resistente == pytest.approx(16.0)
+
+
+def test_o_barrote_que_sobe_com_a_agua_usa_a_altura_no_mesmo_ponto():
+    """O barrote de 3 m sobe 0,30 m; o corrimão sobe com ele e fica a 1,10 + 0,10 do eixo em toda parte."""
+    p, e, _t, c = _com_vao(VAO, borda_baixo=cj.GUARDA_CORPO_NA_BORDA)
+    v = _verificador(p, e)
+    ident = _das(e, c)["B1"].id
+    k = _k(v, ident) if v.na_borda.na_peca(ident) else _k(v, _das(e, c)["B2"].id)
+    x = v._estacoes[k][1]
+    movimento = v.na_borda._flecha_de_lado(k)[0] + 1.20 * v.na_borda._giro(k, v.pecas[k], x)
+    assert _de(v, k, fb.NO_ALTO).solicitante == pytest.approx(movimento.max() * 1e3, rel=1e-3)
+
+
+def test_na_terca_com_transpasse_cada_vao_tem_o_limite_dele():
+    """Três vãos de 5 m numa peça só: 5000/250 = 20 mm, e não 15000/250 = 60. A flecha de lado é a da mesma terça contínua com as pontas emendadas, a menos de 30 %."""
+    def da_terca(apoio):
+        p, e, _t, _c = _com_vao(_cantos(1.5, 4.5, 6.5, 8.5), tercas={"apoio": apoio}, **GUARDA)
+        v = _verificador(p, e)
+        ks = [k for k, q in enumerate(v.pecas) if v.na_borda.na_peca(q.elemento.id) and q.tipo == "Terça" and q.rotulo.startswith("TR1-2")]
+        return v, max((_de(v, k, fb.FLECHA_DE_LADO) for k in ks), key=lambda q: q.aproveitamento), max((_de(v, k, fb.NO_ALTO) for k in ks), key=lambda q: q.aproveitamento)
+    v, lado, alto = da_terca(cj.COM_TRANSPASSE)
+    assert any(q.continua is not None for q in v.pecas) and (lado.resistente, alto.resistente) == pytest.approx((20.0, 20.0))
+    _v, da_outra, _alto = da_terca(cj.CONTINUAS)
+    assert lado.solicitante == pytest.approx(da_outra.solicitante, rel=0.3)

@@ -16,6 +16,7 @@ from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.pecas_soldadas import UM_LADO
 from estructo.tekla import perfis as tp
 from estructo.tekla.atualizar_componentes import TOL_ESPESSURA, _difere, _valor, sem_pecas
 from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla
@@ -134,6 +135,21 @@ GRUPOS: dict[str, tuple[tuple[tuple[str, ...], Callable], ...]] = {
 }
 
 
+# as soldas da ligação em cada componente (`w1_size`…): a numeração é de cada um, vista no Tekla mudando uma por vez
+SOLDAS = {144: (1, 2, 3), 146: (5,), 1042: (1, 2), 1003: (1, 2, 3)}
+
+
+def _soldas_do(numero: int) -> Callable:
+    def soldas(v, _c) -> dict:
+        lados = ("",) if v.get("lados") == UM_LADO else ("", "2")       # cada lado do filete se guarda à parte
+        return {f"w{n}_size{lado}": float(v["perna"]) for n in SOLDAS[numero] for lado in lados}
+    return soldas
+
+
+def grupos_do(tipo: str, numero: int) -> tuple:
+    return (*GRUPOS.get(tipo, ()), *(((("perna",), _soldas_do(numero)),) if numero in SOLDAS else ()))
+
+
 def em_lista(atributos: dict) -> list[dict]:
     """Com o tipo de cada um: o componente guarda à parte inteiros, medidas e textos."""
     return [{"nome": k, "tipo": "i" if isinstance(x, int) else "d" if isinstance(x, float) else "s", "valor": x} for k, x in atributos.items()]
@@ -149,6 +165,7 @@ class Mudanca:
     atributos: dict
     texto: str
     base: dict
+    solda: bool = False                                      # a perna da solda vai também
 
 
 @dataclass
@@ -188,7 +205,7 @@ class Componentes:
         motivos = {}
         for m in self.mudancas:
             r, lido = respostas.get(m.guid) or {}, lidos.get(m.guid)
-            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or _diferenca(self.edificio, m.alvo, lido)
+            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or _diferenca(self.edificio, m.alvo, lido, m.solda)
             if motivo:
                 motivos[m.guid] = motivo
                 if r.get("antes"):
@@ -288,7 +305,7 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     else:
         ps = [p for p in diferem if _difere(p, base[p.chave], aqui[p.chave]) and p.chave not in pendentes]
     como_esta = _gerar(c.edificio, _com(meu, la))
-    grupos = GRUPOS.get(meu.tipo, ())
+    grupos = grupos_do(meu.tipo, par.lido.feito.numero)
     faz = {k for chaves, _f in grupos for k in chaves}
     vao = [p for p in ps if p.chave in faz]
     tudo = {**la, **{p.chave: valores[p.chave] for p in ps}}
@@ -315,7 +332,7 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     except (lm.LigacaoInvalida, cmd.ComandoRecusado) as erro:
         c.avisos.append(f"Ligação {meu.nome}: a mudança ({texto(vao)}) não foi, porque com o que há no Tekla ela não se faz: {erro}.")
         return
-    c.mudancas.append(Mudanca(par.guid, alvo, _com(meu, la), pendentes, atributos, texto(vao), base))
+    c.mudancas.append(Mudanca(par.guid, alvo, _com(meu, la), pendentes, atributos, texto(vao), base, any(p.chave == "perna" for p in vao)))
 
 
 def _gerar(edificio, x):
@@ -343,7 +360,7 @@ def _perna(edificio, x) -> float | None:
     return None if s is None else s.perna or perna_minima(edificio, s.principal, s.secundarias[:1])
 
 
-def _diferenca(edificio, alvo, lido) -> str | None:
+def _diferenca(edificio, alvo, lido, solda: bool = False) -> str | None:
     """Por que o componente, lido depois de mudado, não é a ligação `alvo`; None quando é."""
     x = lido.ligacao if lido is not None else None
     if x is None or x.tipo != alvo.tipo:
@@ -363,6 +380,8 @@ def _diferenca(edificio, alvo, lido) -> str | None:
             return "os parafusos dele ficaram noutra posição"
         if (q.diametro, q.classe) != (r.diametro, r.classe):
             return "o parafuso dele é outro"
+    if solda and abs(float(x.parametros.get("perna") or 0.0) - float(alvo.parametros["perna"])) > TOL_ESPESSURA:
+        return "a solda dele não mudou como aqui"
     return None
 
 

@@ -2,7 +2,9 @@
 o componente virou, e depois o apaga e vê o que o «Atualizar pelo Tekla» oferece. Antes, muda um atributo por vez e anota o que cada um move, para
 conferir a tabela de `enviar_componentes`. Não salva o modelo e só tira o que pôs.
 
-    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar]
+    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda]
+
+`--segunda` (TK.5e): a perna da solda, as talas das mesas, a viga inclinada e a numeração das soldas dos componentes que faltam.
 """
 import copy
 import json
@@ -16,6 +18,7 @@ from tekla_componentes_mudados import LISTAS, so_o_meu
 
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo.barras_metalicas import BarraMetalica
 from estructo.tekla import enviar_componentes as ec
 from estructo.tekla import ponte_windows as ponte
 from estructo.tekla.atualizar import planejar
@@ -40,6 +43,19 @@ CASOS = (
     (77, "Splice connection", "emenda", ({"t_alma": 16.0},), (*({f"tpl{n}": 17.0} for n in range(1, 7)), {"nb": 3, "lbd": "77 77"}, {"nw": 2, "lwd": "78"})),
 )
 
+TODAS_AS_SOLDAS = [{f"w{n}_size": 11.0} for n in range(1, 11)]
+PERNA = ({"perna": 9.0},)
+LINHAS_INCLINADAS = {144: {"linhas": 3, "passos": "80; 90", "borda": 40.0}, 146: {"linhas": 2, "passos": "90", "borda": 45.0, "altura": 180.0, "do_topo": 60.0}}
+SEGUNDA = (
+    *((n, nome, caso, PERNA, ()) for n, nome, caso in ((144, "End plate", "na alma"), (144, "End plate", "na mesa"), (146, "Shear plate simple", "na alma"),
+                                                       (1042, "Base plate", "base"), (1003, "Stiffeners", "enrijecedor"))),
+    *((n, nome, "inclinada", (LINHAS_INCLINADAS[n],), ({**DE_CIMA, "lba": 100.0},)) for n, nome in ((144, "End plate"), (146, "Shear plate simple"))),
+    (77, "Splice connection", "emenda", ({"t_alma": 16.0}, {"t_mesa": 16.0}), tuple({f"tpl{n}": 17.0} for n in (2, 3, 6, 7, 8, 9, 10))),
+    *((n, nome, caso, (), TODAS_AS_SOLDAS) for n, nome, caso in (
+        (128, "Welded column with stiffeners", "na mesa"), (31, "Welded column", "na mesa"), (29, "End plate", "na alma"), (101, "End plate", "na alma"),
+        (103, "Shear plate", "na alma"), (35, "Shear plate simple", "na alma"), (1004, "Base plate", "base"))),
+)
+
 
 class DoTeste:
     """A ponte, sem o que já estava no modelo."""
@@ -59,8 +75,9 @@ def medidas(lido, guid) -> dict:
         r[f"chapa {k}"] = [p["perfil"], p["material"], [round(x, 1) for x in (*p["minimo"], *p["maximo"])]]
     for k, b in enumerate(dele["parafusos"], start=1):
         r[f"parafusos {k}"] = [b["diametro"], b["norma"], sorted([round(x, 1) for x in q] for q in b["pontos"])]
+    nome = {p["guid"]: f"chapa {k}" for k, p in enumerate(dele["pecas"], start=1)}
     for k, s in enumerate(dele["soldas"], start=1):
-        r[f"solda {k}"] = [s["perna"], s["perna_embaixo"], s["contorno"]]
+        r[f"solda {k}"] = [s["perna"], s["perna_embaixo"], s["contorno"], [nome.get(s[q], "perfil") for q in ("principal", "secundaria")]]
     return r
 
 
@@ -76,6 +93,14 @@ def sondar(do_teste, guid, sondas, passos) -> None:
         do_teste.componentes({"componentes": [{"guid": guid, "atributos": r.get("antes") or []}]})
     volta = medidas(do_teste.ler(), guid)
     print("  depois das sondas:", "como era" if volta == era else f"DIFERENTE {volta}", flush=True)
+
+
+def talas_das_mesas(passos) -> None:
+    """Põe na tabela, só nesta rodada, os atributos que a sonda viu mudar a espessura das chapas da emenda sem criar outras."""
+    achados = [next(iter(p["sonda"])) for p in passos if "sonda" in p and p["mudou"] and all(
+        k.startswith("chapa") and a and b for k, (a, b) in p["mudou"].items()) and any("17" in b[0] and "17" not in a[0] for a, b in p["mudou"].values())]
+    print("  talas das mesas:", achados, flush=True)
+    ec.GRUPOS[lm.TALAS] = (*ec.GRUPOS[lm.TALAS], (("t_mesa",), lambda v, _c: {n: float(v["t_mesa"]) for n in achados}))
 
 
 def pelo_estructo(do_teste, aqui, mudancas, catalogo, passos) -> None:
@@ -111,15 +136,21 @@ def main():
     pasta = ponte.pasta_do_tekla()
     exe, tudo, catalogo, do_teste = tc.programa(pasta), [], ponte.catalogo(), DoTeste(antes)
     try:
-        e = tc.edificio()
+        e, casos = tc.edificio(), SEGUNDA if "--segunda" in sys.argv else CASOS
+        x = tc.X0 + 6
+        e.barras_metalicas.append(BarraMetalica("I1", id=tc.MEU + "I1", inicio=(x, 0.0, 1.0), fim=(x + 3, 0.0, 2.0), perfil="W 310 × 38,7"))
         envio = edificio_para_tekla(e, catalogo)
         envio.pop("malha")
         ponte.gravar(casar(envio, edificio_para_tekla(e), lido))
         base = ponte.ler()
-        for numero, nome, caso, mudancas, sondas in CASOS:
+        for numero, nome, caso, mudancas, sondas in casos:
             inicio, passos = time.perf_counter(), []
             tudo.append({"numero": numero, "caso": caso, "passos": passos})
-            principal, outras, ponto = tc.ligadas(tc.minhas(base), caso)
+            if caso == "inclinada":
+                de = {q: next(p["guid"] for p in tc.minhas(base).values() if p["id"].startswith(f"{tc.MEU}{q}:")) for q in ("P2", "I1")}
+                principal, outras, ponto = de["P2"], [de["I1"]], None
+            else:
+                principal, outras, ponto = tc.ligadas(tc.minhas(base), caso)
             posto = tc.chamar(exe, pasta, "por", {"numero": numero, "nome": nome, "detalhe": ponto is not None, "principal": principal, "secundarias": outras,
                                                   "ponto": ponto})
             print(numero, nome, posto, flush=True)
@@ -128,6 +159,8 @@ def main():
             aqui, avisos = tekla_para_edificio(leitura)
             print("  aqui:", [(x.nome, x.tipo, x.parametros) for x in aqui.ligacoes_metalicas] or avisos, flush=True)
             etapas = [] if "--sem-sondar" in sys.argv else [lambda g=posto["guid"], q=sondas, p=passos: sondar(do_teste, g, q, p)]
+            if numero == 77 and "--segunda" in sys.argv:
+                etapas.append(lambda p=passos: talas_das_mesas(p))
             if aqui.ligacoes_metalicas:
                 etapas.append(lambda e=aqui, q=mudancas, p=passos: pelo_estructo(do_teste, e, q, catalogo, p))
             for etapa in etapas:

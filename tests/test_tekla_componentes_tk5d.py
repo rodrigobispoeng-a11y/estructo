@@ -36,6 +36,10 @@ def refazer(tipo, v, a, h_viga):
     n = dict(v)
     if "tpl1" in a:
         n["t_alma" if tipo == lgm.TALAS else "espessura"] = a["tpl1"]
+    if n_soldas := {lgm.TOPO: 3, lgm.BASE: 1, lgm.ENRIJECEDORES: 3}.get(tipo):         # a perna lida é a menor das soldas do componente
+        n["perna"] = min(a.get(f"w{k}_size{lado}", v["perna"]) for k in range(1, n_soldas + 1) for lado in ("", "2"))
+    if tipo == lgm.SIMPLES:
+        n["perna"] = min(a.get(f"w5_size{lado}", v["perna"]) for lado in ("", "2"))
     if "mat" in a:
         n["aco"] = ACOS[a["mat"]]
     if "diameter" in a:
@@ -182,16 +186,16 @@ def test_o_que_ficou_diferente_volta(g):
 
 
 def test_sem_atributo_conhecido_diz_o_que_mudar(g):
-    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0, perna=6.0)
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0, chanfro=0.0)
     novo, y = importado(g.e, x)
-    novo, y = com(novo, y, espessura=22.0, perna=9.0)
+    novo, y = com(novo, y, espessura=22.0, chanfro=20.0)
     t = Tekla(g.e, x)
     dados, feito = enviar(novo, t)
     assert feito["componentes"] == 1 and t.ligacao().parametros["espessura"] == 22.0
     [aviso] = [a for a in dados["avisos"] if y.nome in a]
-    assert "não recebe daqui" in aviso and "6 mm → 9 mm; mude no Tekla" in aviso
+    assert "não recebe daqui" in aviso and "0 mm → 20 mm; mude no Tekla" in aviso
     r = novo.ponte_tekla["componentes"]["C0"]["parametros"]
-    assert (r["espessura"], r["perna"]) == (22.0, 6.0)                      # a perna continua a ser uma mudança só daqui
+    assert (r["espessura"], r["chanfro"]) == (22.0, 0.0)                    # o chanfro continua a ser uma mudança só daqui
 
 
 def test_mudou_no_tekla_outra_medida(g):
@@ -413,12 +417,36 @@ def test_componente_que_a_ligacao_nao_refaz_diz_a_mudanca_daqui(g):
 
 
 def test_perna_automatica_diz_a_medida(g):
-    """Chapa de 16 com alma de 5,8 mm: a menor espessura pede filete mínimo de 3 mm (NBR 8800, tabela 10: até 6,35 mm, 3 mm)."""
+    """Na viga soldada, cujas soldas o componente numera de um jeito que não se conhece."""
     from estructo.aco.conjuntos_soldados import perna_minima
-    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, espessura=16.0, perna=9.0)
+    [x] = fazer(g, lgm.VIGA_SOLDADA, g.v1, g.p1, perna=9.0)
     novo, y = importado(g.e, x)
     novo, y = com(novo, y, perna=None)
     dados, _feito = enviar(novo, Tekla(g.e, x))
     [aviso] = [a for a in dados["avisos"] if y.nome in a]
     [s] = [q for q in novo.soldas_metalicas if q.id in y.criadas.values()]
     assert f"perna do filete 9 mm → {perna_minima(novo, s.principal, s.secundarias):g} mm; mude no Tekla" in aviso
+
+
+@pytest.mark.parametrize("tipo, pecas, nomes", ((lgm.TOPO, ("v1", "p1"), {"w1_size", "w1_size2", "w2_size", "w2_size2", "w3_size", "w3_size2"}),
+                                                (lgm.SIMPLES, ("v3", "v1"), {"w5_size", "w5_size2"}), (lgm.BASE, ("p1",), {"w1_size", "w1_size2", "w2_size", "w2_size2"}),
+                                                (lgm.ENRIJECEDORES, ("v1",), {"w1_size", "w1_size2", "w2_size", "w2_size2", "w3_size", "w3_size2"})))
+def test_perna_da_solda(g, tipo, pecas, nomes):
+    """TK.5e: os números de cada solda são os vistos no Tekla 2025, mudando um atributo por vez."""
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas), perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=9.0)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert feito.get("componentes") == 1, (dados["avisos"], feito["avisos"])
+    assert {a["nome"]: a["valor"] for a in t.chamadas[0]["componentes"][0]["atributos"]} == dict.fromkeys(nomes, 9.0)
+    assert t.ligacao().parametros["perna"] == 9.0
+    em_dia(novo, t.ler())
+
+
+def test_perna_que_o_componente_ignora_volta(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, perna=9.0)
+    _dados, feito = enviar(novo, Tekla(g.e, x, surdo=("w2_size2",)))
+    assert "componentes" not in feito and "a solda dele não mudou como aqui" in feito["avisos"][0] and "voltou ao que era" in feito["avisos"][0]

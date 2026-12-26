@@ -99,6 +99,7 @@ class Feito:
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
+    corre: list = field(default_factory=list)                # MET.36c: (prismas, começo, eixo, comprimento em m) da peça em que «posicao» se mede
     nos: list = field(default_factory=list)                  # `ChapaDeNo`, para a verificação da resistência
 
     def objetos(self) -> dict:
@@ -1138,6 +1139,7 @@ def _linhas(obra: _Obra, ident: str) -> list[tuple]:
 def _posicao(obra: _Obra, ident: str, v: dict, f: Feito, trechos, inicio, eixo) -> float:
     """m, do começo da peça à emenda ou ao enrijecedor."""
     faixas = [(float((q.origem + q.s0 * eixo - inicio) @ eixo), float((q.origem + q.s1 * eixo - inicio) @ eixo)) for q in trechos]
+    f.corre.append((trechos, inicio, eixo, max(b for _a, b in faixas)))
     if obra.tipo(ident) == ps.PILAR and len(faixas) > 1 and obra.x.tipo in lm.DE_EMENDA:
         meio = faixas[0][1] + 0.5                            # acima do primeiro piso, como no critério
     else:
@@ -1878,9 +1880,13 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
     ident = obra.x.pecas[0]
     for k, (trechos, inicio, eixo) in enumerate(_linhas(obra, ident)):
         s0 = _posicao(obra, ident, v, f, trechos, inicio, eixo)
+        if v["posicao"] is None:                             # o grupo fica no meio; a posição é sempre a do primeiro
+            s0 -= (v["quantidade"] - 1) / 2 * v["passo"] / 1000.0
+            if k == 0:
+                f.auto["posicao"] = 1000 * s0
         feitas = []
         for j in range(v["quantidade"]):
-            s = s0 + (j * v["passo"] / 1000.0 if v["posicao"] is not None else (j - (v["quantidade"] - 1) / 2) * v["passo"] / 1000.0)
+            s = s0 + j * v["passo"] / 1000.0
             q = next((q for q in trechos if (q.origem + q.s0 * eixo - inicio) @ eixo - 1e-6 <= s <= (q.origem + q.s1 * eixo - inicio) @ eixo + 1e-6), None)
             if q is None:
                 raise LigacaoInvalida("há enrijecedor fora da peça ou dentro de um apoio")

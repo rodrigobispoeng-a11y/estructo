@@ -28,6 +28,7 @@ QUINA = 0.5                        # seno do ângulo: acima, o canto é vivo; ab
 FINA = 1.10                      # o contato é a ponta de uma chapa se um lado dele é a espessura dela
 ABERTA = 15.5                    # graus: até 15 (D-3691) a borda no esquadro ainda encosta na mesa inclinada da altura variável (D-3418); o meio grau é do arredondamento
 FRESTA = 1.6                     # mm: a abertura na raiz do filete que passa disto se desconta da perna (AWS D1.1)
+SEM_CANTO = "as duas peças terminam juntas e não sobra canto para o filete"
 FRESTA_MAXIMA = 5.0              # mm: acima, o AWS D1.1 não aceita o filete sem encher a raiz
 
 
@@ -45,6 +46,7 @@ class Regiao:
     faces: tuple                                     # os dois polígonos, no mesmo plano
     na_ponta: tuple[bool, bool]                      # a face é a do corte do perfil ou da chapa?
     abertura: float = 0.0                            # graus entre as duas faces: a borda da chapa na mesa inclinada
+    quina: object = None                             # `ponta_inclinada.Quina`: só uma quina da borda toca a face (D-3928)
 
     @property
     def normal(self) -> np.ndarray:
@@ -66,9 +68,11 @@ class Cordao:
     sobreposta: bool = False
     abertura: float = 0.0                            # graus que o diedro da solda passa de 90, no lado mais aberto
     fresta: float = 0.0                              # mm, na raiz
+    limite: float = 0.0                              # mm: a maior perna que cabe ali; 0: não limita
 
     def garganta(self, perna: float) -> float:
         """mm do filete, da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado fechado seria maior, e fica a do aberto."""
+        perna = min(perna, self.limite or perna)
         return (perna - (self.fresta if self.fresta > FRESTA else 0.0)) * math.cos(math.radians((90.0 + self.abertura) / 2))
 
     @property
@@ -376,7 +380,7 @@ def grupos(a, b, lados: str) -> list[Grupo]:
                 op += novo
     saida = [Grupo(cs, da_chapa) for op in opcoes if (cs := [c for c in op if c.comprimento > MENOR])]
     if not saida:
-        raise SemConta("as duas peças terminam juntas e não sobra canto para o filete")
+        raise SemConta(SEM_CANTO)
     for g in saida:
         g.aviso = "trechos sem canto para o filete, fora da conta" if sem_canto and lados == ps.CONTORNO else ""
     return saida

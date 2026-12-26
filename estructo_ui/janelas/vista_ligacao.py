@@ -69,10 +69,10 @@ def _juntar(partes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.concatenate(p), np.concatenate(f), np.concatenate(ln)
 
 
-def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], quinas: set[frozenset[int]] = frozenset()) -> list[np.ndarray]:
+def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=frozenset()) -> list[np.ndarray]:
     """Quanto cada nó de cada peça anda, só no desenho, para ela parar na face da outra. Na malha as chapas de um perfil encontram-se nos planos
     médios; com a espessura, a alma entraria meia mesa adentro. A que termina no meio de outra recua até a face dela; na quina, em que as duas
-    terminam, uma recua e a outra avança e fecha o canto. `quinas`: os pares em que a curva do perfil já o fecha (MET.33)."""
+    terminam, uma recua e a outra avança e fecha o canto. `menos`: os pares de peças que ficam como estão."""
     r = [np.zeros((len(no), 3)) for no in pecas]
 
     def lados(i: int, j: int, x0: np.ndarray) -> float:
@@ -82,7 +82,7 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], quinas:
     for i, a in enumerate(g.pecas):
         for j in range(i + 1, len(g.pecas)):
             b, comuns = g.pecas[j], np.intersect1d(pecas[i], pecas[j], assume_unique=True)
-            if not len(comuns) or frozenset((i, j)) in quinas or abs(a.normal @ b.normal) > 0.95:
+            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > 0.95:
                 continue
             la, lb = lados(i, j, nos[comuns[0]]), lados(j, i, nos[comuns[0]])
             for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
@@ -101,8 +101,10 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
-    biseis, encontros, espessuras = lm.biseis(g), c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
-    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], {frozenset(e.chapas) for e, _ar in encontros if e.quina})
+    biseis = lm.biseis(g)
+    encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
+    das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
+    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
@@ -110,8 +112,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         n = len(no)
         h = p.normal * p.t / 2 + lm.no_bisel(nos[no], biseis.get(p.nome, []))      # a ponta inclinada acaba rente à face em que se solda
         h = h + np.cross(d[no, 3:], h)
-        recuo = recuos[i] + c3.recuar(encontros, i, no, espessuras)
-        x = nos[no] + d[no, :3] + recuo + np.cross(d[no, 3:], recuo)
+        r = recuos[i] + c3.recuar(encontros, i, no, espessuras)
+        x = nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
         ar = np.concatenate([inv[:, [k, (k + 1) % 4]] for k in range(4)])
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)

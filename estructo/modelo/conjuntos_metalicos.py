@@ -851,6 +851,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
             for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
                 setattr(b, campo, valor)
+            b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

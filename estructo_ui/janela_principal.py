@@ -2402,7 +2402,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui import enchimentos_planta as ench          # P.14
         from estructo_ui import paineis_planta as pap               # PRE.8
         planta.enchimentoConcluido.connect(lambda lajes, p=planta: (
-            pap if p.rotulo_enchimento == pap.ROTULO else ench).distribuir(self, p, lajes))
+            pap if p.rotulo_enchimento in pap.ROTULOS else ench).distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
         planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
@@ -3033,6 +3033,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 pavs = [self._pavimento_do_objeto(o) for o in objetos]
                 adaptadores = [atributos(o, pav, self._edificio_do_pavimento(pav)) if alveolar else atributos(o, pav)
                                for o, pav in zip(objetos, pavs, strict=True)]
+                if alveolar and classe is Laje:
+                    for a in adaptadores:
+                        a.criterios = tuple(getattr(self.projeto, "criterios", ()) or ())
                 if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
@@ -6695,6 +6698,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         from estructo_ui import paineis_planta as pap                # PRE.8
         r.definir_acao("lajes.alveolar", lambda: pap.abrir(self))
+        r.definir_acao("lajes.pi", lambda: pap.abrir(self, pi=True))
         from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
         r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

@@ -154,6 +154,11 @@ class _Lote:
         self.forca = np.zeros((n, 3))
         self.rigidez_inicial = self.avaliar(np.zeros(int(self.gl.max()) + 1), True)[1]
 
+    def podem(self) -> np.ndarray:
+        """Onde a rigidez pode não ser zero: a direção normal não se mistura com as transversais."""
+        normal, corte = self.b[:, 0] != 0.0, (self.b[:, 1:] != 0.0).any(axis=1)
+        return normal[:, :, None] & normal[:, None, :] | corte[:, :, None] & corte[:, None, :]
+
     def rigidez_do_estado(self) -> np.ndarray:
         """A rigidez elástica do último estado aceito: haste puxada, contato fechado e corte; aberto não segura."""
         C = np.zeros((len(self.forca), 3, 3))

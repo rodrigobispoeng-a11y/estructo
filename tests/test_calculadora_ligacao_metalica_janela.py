@@ -627,7 +627,7 @@ def _entra(g, corpos) -> dict[tuple[str, str], float]:
     peso = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1)
     d, r = [], {}
     for c in (c for c in corpos if c.grupo in (vl.PERFIS, vl.CHAPAS)):
-        p, n = g.peca(c.nome), len(np.unique(c.no))                       # depois dos nós dela vêm os das curvas do perfil (MET.33)
+        p, n = g.peca(c.nome), len(np.unique(c.no))               # os nós da malha; os pontos das curvas vêm depois
         q = c.faces[(c.faces < n).all(axis=1)]
         plano = np.linalg.svd(p.normal[None])[2][1:]
         regiao = shapely.union_all(shapely.polygons(c.p[q] @ plano.T)).buffer(-3e-4)

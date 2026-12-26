@@ -6,7 +6,7 @@ cruzamento dos planos médios, x ao longo da mesa e y ao longo da alma, em m.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -28,7 +28,12 @@ def da_ligacao(p) -> dict[str, tuple[float, bool]]:
     """O raio de cada barra dos `Parametros` da ligação e o das cantoneiras dela, pelo nome."""
     barras = [b for b in (p.viga, p.pilar, *(d.barra for d in p.diagonais)) if b is not None]
     aba = (pf.raio_da_cantoneira(p.largura_chapa) / 1000, False)
-    return {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
+    raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
+    if p.outra is not None:                                  # a viga do outro lado do apoio (MET.29b)
+        from estructo.aco.ligacao_tipos import OUTRO
+        raios |= {nome + OUTRO: r for nome, r in da_ligacao(replace(p.outra, outra=None, pilar=None)).items()}
+        raios[p.viga.nome + OUTRO] = da_secao(p.outra.viga.secao)
+    return raios
 
 
 def celulas(raio: float, dobra: bool, tx: float, ty: float, quina: bool) -> list[np.ndarray]:

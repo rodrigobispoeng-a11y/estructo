@@ -53,3 +53,10 @@ def test_viga_em_t_nao_tem_a_mesa_de_baixo(tipo, contra):
     with pytest.raises(lm.LigacaoInvalida, match="perfil T"):
         p = lt.sugerir(tipo, viga, pilar)
         cv.sugerir(p, [_diagonal(45)]) if contra else lt.montar(p)
+
+
+def test_enrijecedor_do_pilar_so_na_mesa_da_viga_em_t():
+    p = lt.sugerir(lt.TOPO, gd.barra("Viga", WT, ACO), gd.barra("Pilar", "HP 250 × 62,0", ACO))
+    p.enrijecedores, p.casos = 10.0, {"A": (0.0, 0.0, -20.0, 0.0, 0.0, 0.0)}
+    nomes = [x.nome for x in lt.montar(p).pecas if "nrijecedor" in x.nome]
+    assert nomes and all("superior" in x for x in nomes)

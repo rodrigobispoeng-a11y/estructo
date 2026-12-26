@@ -13,6 +13,7 @@ import copy
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.aco.materiais import NomesDosAcos
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
 from estructo.modelo.elementos import _novo_id
@@ -79,7 +80,7 @@ CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE = "Chapa", "Furos: quantidade e posiÃ
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
-ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400")          # de `aco.materiais`, para chapas
+ACOS = NomesDosAcos(("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400"))          # para chapas
 
 
 def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, **k) -> Parametro:

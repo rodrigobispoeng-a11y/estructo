@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import uuid
 
+from estructo.tekla.curvas import completar
 from estructo.tekla.marca import marca
 
 MAXIMO_DE_ENVIOS = 50
@@ -47,6 +48,8 @@ def pecas_do_modelo(guardado: dict, lido: dict) -> dict[str, dict]:
 def identificar(lido: dict, pecas: dict[str, dict]) -> dict:
     """A leitura com cada peça reconhecida pelo GUID (`vinculo`: os ids que o edifício guarda). A cópia feita no Tekla leva junto a identificação
     da original: aqui ela a perde (fica em `id_alheio` e `tipo_alheio`), e vale como peça feita lá."""
+    itens = {i["nome"]: i for i in lido.get("perfis", ())}
+    lido = {**lido, "pecas": [completar(p, itens.get(p.get("perfil"))) for p in lido.get("pecas", ())]}
     donos = {i: g for g, d in pecas.items() for i in d["ids"]}
     por_id: dict[str, list[dict]] = {}
     for p in lido.get("pecas", ()):

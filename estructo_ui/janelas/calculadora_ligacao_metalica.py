@@ -1989,10 +1989,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             maximo = 100 * g.limite if qual == DEFORMACAO else max(float(x.max()) for x in nas_pecas(c.von_mises).values())
             campo = {g.pecas[i].nome: x for i, x in nas_pecas(v).items()}
         self.vista.mostrar(lista, uso, campo, titulo, self.ver_malha.isChecked() and r is not None, maximo)
-        forcas = {}
-        if c is not None and self.ver_forcas.isChecked():
-            forcas = {k: f"{k}: " + self._valor(t, "kN") for k, t in e.tracoes.items()}
-        self.vista.escrever({x.nome: t for x in lista if x.grupo in (vl.PARAFUSOS, vl.CHUMBADORES) and (t := forcas.get(x.nome))})
+        com_forcas = c is not None and self.ver_forcas.isChecked()
+        self.vista.escrever({k: f"{k}: " + self._valor(t, "kN") for k, t in e.tracoes.items()} if com_forcas else {})
 
     # --- animação ----------------------------------------------------------------------------------------------------
     def _animar(self, sim: bool) -> None:

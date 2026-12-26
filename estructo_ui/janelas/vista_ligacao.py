@@ -290,6 +290,11 @@ def valores_nos_nos(nos: int, quads: np.ndarray, peca: np.ndarray, v: np.ndarray
     return r
 
 
+def com_etiqueta(lista: list[Corpo], textos) -> list[Corpo]:
+    """Os parafusos e chumbadores com texto em `textos`. Uma barra pode ter o nome de um deles (B1)."""
+    return [c for c in lista if c.grupo in (PARAFUSOS, CHUMBADORES) and c.nome in textos]
+
+
 class VistaLigacao(VistaMEF):
     pecaClicada = Signal(str, str)                          # grupo, nome
 
@@ -401,7 +406,7 @@ class VistaLigacao(VistaMEF):
 
     def escrever(self, textos: dict[str, str]) -> None:
         """Um texto ao lado de cada parafuso dado."""
-        ps = [c for c in self.lista if c.nome in textos]
+        ps = com_etiqueta(self.lista, textos)
         a = self._textos("rotulos", cena.com_textos(np.array([c.p[:12].mean(axis=0) for c in ps]).reshape(-1, 3), [f" {textos[c.nome]} " for c in ps]),
                          COR_LETRA, 15)
         tp = a.GetMapper().GetLabelTextProperty()

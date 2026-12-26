@@ -689,6 +689,17 @@ def test_o_desenho_da_ponta_nao_entra_na_conta(redesenhada):
     assert nb.guardar(outra, q.nos) is None and lj.reler(_leitura(p, e), replace(x, entrada=outra)).entrada["nos"] == x.entrada["nos"]
 
 
+def test_a_forca_do_chumbador_nao_vai_para_a_barra_de_mesmo_nome(redesenhada):
+    """Chumbadores e barras metálicas são numerados de B1 em diante: a etiqueta fica só junto do chumbador."""
+    _p, _e, x = redesenhada
+    q = gd.ler(x.entrada)
+    no, = q.nos
+    q = replace(q, nos=(replace(no, barras=tuple(replace(b, nome=f"B{k + 1}") for k, b in enumerate(no.barras))),))
+    vl, _g, corpos = _corpos_da_vista(q)
+    assert {(vl.PERFIS, "B1"), (vl.CHUMBADORES, "B1")} <= {(c.grupo, c.nome) for c in corpos}
+    assert [(c.grupo, c.nome) for c in vl.com_etiqueta(corpos, {"B1": "x", "B2": "y"})] == [(vl.CHUMBADORES, "B1"), (vl.CHUMBADORES, "B2")]
+
+
 # --- a tela -------------------------------------------------------------------------------------------------------------
 def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
     pytest.importorskip("PySide6")

@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929 e D-4000).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -147,6 +147,9 @@ def nivel_da_chapa(pilar, chapa, z: float) -> float:
     """m, onde o meio da chapa de través corta o pilar, na altura `z` da seção dele: na chapa inclinada muda de uma mesa à outra."""
     n, (s, _y, zc) = chapa.R[:, 0] @ pilar.R, meio_da_chapa(pilar, chapa)
     return float(s - n[2] * (z - zc) / n[0])
+
+
+SO_UMA_QUINA = "a chapa inclinada só toca a outra peça por uma quina, e a força dela nesse lugar ainda não se confere"
 
 
 class Verificador:
@@ -663,6 +666,7 @@ class Verificador:
         """(conferências, caso, aviso) da solda de uma ponta da mesa da mísula (D-3929) ou da alma dela (D-4000), ou (situação, motivo); None se não é
         uma delas."""
         from estructo.aplicacoes import alma_da_misula as am
+        from estructo.aplicacoes import misula_na_alma as na
         from estructo.aplicacoes import solda_da_misula as dm
         lida = dm.forca(self, a, b, u.ponto)
         if lida is None and (da_alma := am.forca(self, a, b)) is not None:
@@ -690,7 +694,15 @@ class Verificador:
             return SEM_CONTA, str(erro)
         lista = max(feitas, key=lambda x: x[0][0].aproveitamento)
         # cada conferência com as forças da combinação que a governa
-        return [replace(c, passos=(*(lig.Passo(nome, abs(float(x[k])), "kN") for nome, x in valores), *c.passos)) for c, k in lista], nomes[lista[0][1]], aviso
+        prontas = [(replace(c, passos=(*(lig.Passo(nome, abs(float(x[k])), "kN") for nome, x in valores), *c.passos)), nomes[k]) for c, k in lista]
+        try:                                         # na alma do pilar, ela mesma se dobra com a força das mesas (D-4002)
+            if no_pilar := na.conferir(self, a, b, u.ponto):
+                # a mesa não passa a força por igual à alma flexível: o esforço por metro sobe na largura que conta
+                prontas = [(replace(c, sd=c.sd / no_pilar[2]) if c.unidade == "kN/m" else c, caso) for c, caso in prontas]
+                prontas, aviso = sorted([*prontas, *no_pilar[0]], key=lambda x: -x[0].aproveitamento), "; ".join(x for x in (aviso, no_pilar[1]) if x)
+        except cd.SemConta as erro:
+            return SEM_CONTA, str(erro)
+        return [c for c, _caso in prontas], prontas[0][1], aviso
 
     def _do_proprio_enrijecedor(self, pilar, chapa, T, limites, contato, lados: int) -> tuple[list[lig.Conferencia], int] | None:
         """A resistência e a altura da chapa do enrijecedor (NBR 8800, 5.7.9.1 a 5.7.9.4; D-3920), a força primeiro, e a combinação que a governa; None se
@@ -799,11 +811,15 @@ class Verificador:
                     self.uma(s, i)
         return chapa.id in self._com_a_mesa
 
+    def _so_a_quina(self, a: str, b: str) -> bool:
+        """Se as peças se tocam pela quina de uma chapa inclinada, num lugar que `_contato` não conta, como a parede do tubo."""
+        return any(pi.regioes(p, q) for p in self.prismas.get(a, ()) for q in self.prismas.get(b, ()))
+
     def _uma(self, s: ps.SoldaMetalica, i: str) -> SoldaVerificada:
         quem = (s.principal, i)
         achados = self.das_soldas.get((s.id, i), [])
         if not achados:
-            return SoldaVerificada(s.id, quem, SEM_CONTA, "as duas peças não se encostam")
+            return SoldaVerificada(s.id, quem, SEM_CONTA, SO_UMA_QUINA if self._so_a_quina(s.principal, i) else "as duas peças não se encostam")
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
         return replace(pior_, linhas=tuple(x for _u, _a, _b, rs, feito in achados for x in self._linhas(rs, feito)))
@@ -866,6 +882,9 @@ class Verificador:
             if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
+                from estructo.aplicacoes import misula_na_alma as na
+                if da_mesa is None and texto == NADA_PRESO and na.serve_a_misula(self, pilar, chapa):
+                    texto = na.NA_MISULA
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
         melhor = None

@@ -109,7 +109,7 @@ def abrir(edificio, x: lm.LigacaoMetalica, parametros: dict, peca: str) -> Edica
 def completar(edificio, x: lm.LigacaoMetalica, ed: Edicao) -> Edicao:
     """As alças, as cotas e as contagens da peça de `ed`."""
     peca, feito = ed.peca, ed.feito
-    if peca in feito.chapas and peca.startswith("M") and x.tipo in lm.DE_PORTICO:
+    if peca in feito.chapas and peca.startswith("M") and x.tipo in (*lm.DE_PORTICO, lm.VIGA_SOLDADA):
         ed.peca = da_alma = peca.replace("MM", "MA", 1)      # a mesa da mísula se mede pela alma dela
         if da_alma in feito.chapas:
             _da_misula(edificio, x, ed)

@@ -70,6 +70,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
 FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje",
                  "linhas_cotagem_cabos")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
+FCK_MAXIMO_VIGAS_LAJES_TQS = 50.0   # MPa: maior fck de vigas e lajes com que o TQS V26.8 grava o edifício (D-3685)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
 ELEMENTOS_COBRIMENTO = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
@@ -779,6 +780,15 @@ def _pela_caixa(edificio, ids, angulo: float) -> bool:
     return not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9)
 
 
+def _circular_sem_ficticio(edificio, s) -> bool:
+    """D-3686 (rodada EST-OP-CAR-F1): sapata sob um só pilar circular, sem o fictício lido de um LDF. Sem o pilar fictício o
+    FXEXTME para na fundação; com ele, no quadrado D × D, o edifício processa inteiro. O pilar segue circular nas plantas."""
+    if len(s.pilares) != 1 or (getattr(s, "dados_tqs", None) or {}).get("ficticio"):
+        return False
+    pil = next((p for p in edificio.pilares if p.id == s.pilares[0]), None)
+    return pil is not None and pil.forma == "Circular"
+
+
 def _face(estacas, contorno) -> float:
     """Menor distância do eixo de uma estaca às faces do contorno do bloco (sistema local). PB.8b (rodada
     EST-PB8B-OBRA-1N, B18 triangular): pela caixa envolvente saía 38,92 cm, e o original tem DisF 35 (a distância às
@@ -920,7 +930,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo)
+                                      or _circular_sem_ficticio(edificio, s),
                                      _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
@@ -1646,6 +1657,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # com vigas e lajes abaixo de C35, mesmo com a verificação de fck desligada
         avisos.append(f"CAA {edificio.caa_projeto} com vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício "
                       f"abaixo de C{FCK_MINIMO_CAA_TQS:g} nessa classe; suba o fck ou revise a CAA antes de enviar")
+    if fck_vl > FCK_MAXIMO_VIGAS_LAJES_TQS:
+        avisos.append(f"Vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício acima de "
+                      f"C{FCK_MAXIMO_VIGAS_LAJES_TQS:g} nelas (os pilares podem passar); reduza o fck antes de enviar")
     _escadas(edificio, projeto, plantas, avisos)
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros

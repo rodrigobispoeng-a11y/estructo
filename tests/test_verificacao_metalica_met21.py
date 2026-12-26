@@ -382,6 +382,50 @@ def test_terca_sobre_vigas_de_cobertura_nao_e_balanco():
     assert all(_v(q, "Flecha").resistente == pytest.approx(6000 / 250) for q in _de(_verificar(p, e), b))
 
 
+@pytest.mark.parametrize("funcao, perfil_da_viga", [("Barra", ((0.0, 7.0), (6.0, 7.6), (12.0, 7.0))),
+                                                   ("Viga de cobertura", ((0.0, 7.0), (3.0, 7.8), (6.0, 8.0), (9.0, 7.8), (12.0, 7.0)))], ids=["duas águas", "arco"])
+def test_balanco_da_terca_sobre_viga_que_muda_de_direcao(funcao, perfil_da_viga):
+    """Terças com testeira nas pontas, sobre vigas em trechos: a flecha é a descida da ponta em relação à viga, tirada dos nós do pórtico."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        for (x0, z0), (x1, z1) in zip(perfil_da_viga, perfil_da_viga[1:]):
+            _barra(e, (x0, y, z0), (x1, y, z1), funcao=funcao)
+    x, z = perfil_da_viga[1][0] / 2, (perfil_da_viga[0][1] + perfil_da_viga[1][1]) / 2
+    outro = 12.0 - x
+    tercas = [_barra(e, (u, -3.0, z), (u, 5.0, z), perfil="W 150 × 13,0", funcao="Terça", carga_variavel=1.0) for u in (x, outro)]
+    _barra(e, (x, -3.0, z), (outro, -3.0, z), perfil="W 150 × 13,0")
+    snap = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    resultados = cm.resolver_casos(snap)
+    verificador = ve.Verificador(p, e, (snap, resultados))
+    v = _flecha_de(verificador.resultado(), tercas[0])
+    nos = {round(n.y, 3): n.id for n in snap.nos if abs(n.x - x) < 1e-6 and abs(n.z - z) < 1e-6}
+    descidas = [sum(f * (resultados[c].deslocamentos[nos[0.0]][2] - resultados[c].deslocamentos[nos[-3.0]][2]) for c, f in rara.parcelas)
+                for rara in verificador.raras]
+    assert v.resistente == pytest.approx(6000 / 250) and v.solicitante == pytest.approx(1000 * max(map(abs, descidas)), rel=1e-6)
+
+
+def test_viga_do_pavimento_articulada_no_pilar_e_apoiada_noutra_viga_nao_e_balanco():
+    """A viga que passa do pilar, articulada nele, até uma viga que se apoia em outras: sem momento no pilar, a ponta está apoiada; vale o vão."""
+    from estructo.modelo import elementos as el
+    p, e = _galpao()
+    m = e.pavimentos[1]
+    m.vigas.append(el.Viga(nome="VB", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil=W))
+    f, _m, c = e.pavimentos
+    for k, x in enumerate((0.0, 6.0)):
+        q = el.Pilar(nome=f"P{7 + k}", x=x, y=2.5, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+        q.lances = [el.LancePilar(z.id, perfil=e.pilares[0].lances[0].perfil) for z in (m, c)]
+        e.pilares.append(q)
+    vm = el.Viga(nome="VM", pontos=[(0.0, 2.5), (6.0, 2.5), (9.0, 2.5)], perfil=W)
+    m.vigas.append(vm)
+
+    def limite():
+        return max(_v(q, "Flecha").resistente for q in _verificar(p, e).perfis if q.nome == "VM vão 2")
+    continua = limite()
+
+    vm.articulacoes = [{"s": 6.0, "lado": "inicio", "flexao": 0.0, "flexao_vertical": 0.0, "flexao_lateral": 1.0, "torcao": 1.0, "translacao": 1.0}]
+    assert continua == pytest.approx(6000 / 350) and limite() == pytest.approx(3000 / 350)
+
+
 def test_o_pilar_pendurado_na_barra_nao_a_apoia():
     """Barra entre os topos dos pilares, com um pilar que nasce numa viga do mezanino e sobe até ela: o vão continua de 5 m."""
     from estructo.modelo import elementos as el

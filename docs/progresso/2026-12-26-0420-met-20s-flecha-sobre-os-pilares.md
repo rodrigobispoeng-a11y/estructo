@@ -6,6 +6,6 @@
 - Com a main de 26/12 (PR 2401), a barra com a função Pilar também conta como pilar, com teste.
 - Pendências: D-3731 (barra por cima de outras vigas).
 - O balanço da terça, da longarina e da viga do pavimento com outra peça na ponta também se mede; antes ia pela corda entre as pontas dele.
-- Bloqueio: o revisor reprovou nas quatro rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que o limite de três pede. Os achados foram corrigidos, com teste; o último ficou sem nova revisão.
+- Bloqueio: o revisor reprovou nas cinco rodadas; a quarta foi feita sem o ok do Eng. Rodrigo, que liberou a quinta. Os achados foram corrigidos, com teste; o último ficou sem nova revisão.
 
-AGUARDA VALIDAÇÃO: mais uma rodada de revisão do MET.20s.
+AGUARDA VALIDAÇÃO: como liberar o MET.20s depois da quinta revisão.

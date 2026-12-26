@@ -1382,6 +1382,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo).
     `juntas`: pares {rampa, patamar} que se encontram na mesma cota (D-2910). `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
     feitas = set()
+    guardadas = []                                 # (laje que guarda o negativo, a vizinha, o lado dela)
     for inteira in sorted(res.lajes.values(), key=lambda x: x.nome):
         if inteira.armacao is None:
             continue
@@ -1397,6 +1398,17 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             feitas.add(mr.chave_do_apoio(lb, lado_b))
             so_nas_faixas = None                   # D-2552: faixas maciças em que o negativo fica
             por_faixa = None                       # D-2643: as camadas do apoio da bidirecional, cada uma com as regiões dela
+            topos = topos or {}
+            desnivel = 0.0 if par_id in juntas else abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
+            # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
+            capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
+            if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
+                novas = _negativos_no_desnivel(res, inteira, lp, lado, lb, lado_b, desnivel, topos, par, vigas, ancoragem, dict(
+                    dobra_viga_minima_cm=dobra_viga, negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo, fracao_vao=fracao,
+                    dobra_no_vao=dobra_vao))
+                _guardar_continuidade(novas, lp, lado, lb, lado_b)
+                guardadas.append((inteira, lb, lado_b))
+                continue
             if lp.trelicada is not None:
                 # fatia 5: treliçada com treliçada, só nas vigas onde as vigotas das duas se apoiam (D-448)
                 ta, tb = lp.trelicada, lb.trelicada
@@ -1413,7 +1425,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                                       papel=dm.NEGATIVA_CONTINUIDADE, faixas=faixas)
                 except tl.ErroTrelicada as erro:
                     # 08/12/2026: a recusa é da laje, não do pavimento (OBRA-13 03-COBERTURA perdia todas as lajes)
-                    lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    inteira.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
                     lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     continue
             elif lp.nervurada is not None or lb.nervurada is not None:
@@ -1444,27 +1456,27 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                             continue
                         cam = so_nas_faixas[0]
                 except ValueError as erro:           # `ErroTrelicada` e o Md que não cabe na faixa maciça
-                    lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    inteira.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
                     lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     continue
             else:
                 def dimensionar(ma, mb=0.0, a=(lp.painel, lado), b=(lb.painel, lado_b)):
                     return dm.dimensionar_continuidade(*a, ma, *b, mb, par)
 
-                cam = dimensionar(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
+                try:
+                    cam = dimensionar(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
+                except ValueError as erro:           # a recusa é da laje, não do pavimento (D-4170)
+                    inteira.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
+                    continue
                 linhas = fap.linhas_do_apoio(lp.momentos.faixas.get(lado, []), lb.momentos.faixas.get(lado_b, []))
-                degrau = 0.0 if par_id in juntas else abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
-                # na viga de desnível o negativo são duas barras ancoradas nela (D-1166): fica o pico
                 # a recortada fica com o pico: as faixas do apoio só se armam na retangular (`_pelas_faixas`)
-                if percentuais is not None and linhas and not isinstance(lp, mr.Parte) and not (
-                        desnivel_minimo is not None and degrau >= desnivel_minimo - 1e-9 and degrau > 1e-3):
+                if percentuais is not None and linhas and not isinstance(lp, mr.Parte):
                     apoio = fap.agrupar(linhas, percentuais, dm.md_minimo(max(lp.painel.h, lb.painel.h), par))
                     cam = dimensionar(apoio.md)
                     fap.homogeneizar(apoio, cam, dimensionar, par.faixas_largura_minima, par.faixas_economia_minima)
                     lp.momentos.apoios[lado] = apoio
             lp.dimensionamento.camadas += por_faixa or [cam]
-            # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
-            capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
             anc_m = 0.0
             if ancoragem and not capa:
                 from estructo.concreto import ancoragem as anc
@@ -1473,64 +1485,90 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 anc_m = max(anc.lb_nec(par.fck, c.bitola, min(c.as_necessaria / c.as_efetiva, 1.0) if c.as_efetiva > 0 else 1.0,
                                        1.0, "CA-60" if par.fyk >= 600 else "CA-50", True)
                             for c in (cam, *(agrupado.lados.values() if agrupado is not None else ()))) / 1000.0
-            topos = topos or {}
-            desnivel = 0.0 if par_id in juntas else abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
-            if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
-                # FR.4c (procedimento França 9504, D-1166): duas barras ancoradas na viga de desnível
-                from estructo.concreto import ancoragem as anc
-                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
-                # a barra fica no topo da viga: má aderência (9.3.1, η1 = 0,7), CONSERVADOR (D-1166)
-                lb_viga = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
-                                     False) / 1000.0
-                novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cam, par.cobrimento, lb_viga,
-                                                       dobra_viga, submultiplo, minimo, fracao,
-                                                       dobra_no_vao=dobra_vao, ancoragem=anc_m)
-                lp.avisos.append(f"{lado}: desnível de {desnivel * 100:g} cm com {ap.vizinha}; negativo em duas barras "
-                                 f"ancoradas na viga {ap.viga} (procedimento França 9504)")
-                # a dobra dentro da viga tem de caber até o fundo dela (cobrimento de baixo), partindo do topo de
-                # cada laje (D-1166)
-                h_v, dfs_v = (vigas or {}).get(ap.viga_id, (None, 0.0))
-                if h_v is not None:
-                    for q, lid, nome in zip(novas, (lp.laje_id, ap.vizinha_id), (lp.nome, ap.vizinha)):
-                        livre = dfs_v + h_v - 2 * ap.cobrimento - topos.get(lid, 0.0)
-                        dobra = max(q.trechos[0], q.trechos[2]) / 100
-                        if dobra > livre + 1e-9:
-                            lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo de {nome} na viga {ap.viga} "
-                                             f"passa do fundo dela ({livre * 100:.0f} cm livres); rever a ancoragem")
-            else:
-                novas = [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo,
-                                               fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m) for c in por_faixa or [cam]]
-                if so_nas_faixas is not None:
-                    nv.restringir_as_faixas(novas[0], so_nas_faixas[1])
-                elif capa and not por_faixa:
-                    # D-2643: a faixa da bidirecional junto da viga; D-2552: o que falta nas faixas maciças da unidirecional
-                    # além do negativo que cruza a viga
-                    junto, falta = [], None
-                    try:
-                        junto = _falta_junto_da_viga(lp, lado, lb, lado_b, par, cam.as_efetiva)
-                        falta = _fora_das_regioes(
-                            _negativo_nas_faixas(lp, lado, lb, lado_b, cam.direcao, par, existente=cam.as_efetiva), junto)
-                    except ValueError as erro:
-                        lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
-                    lp.dimensionamento.camadas += junto
-                    novas += [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo, fracao,
-                                                    dobra_no_vao=False) for c in junto]
-                    novas += _so_nas_faixas_da_continuidade(lp, lado, lb, [falta] if falta is not None else [], par,
-                                                            submultiplo, minimo, fracao)
-                if capa and not por_faixa:                 # D-2558: o capitel da unidirecional, por metro
-                    existente = 0.0 if so_nas_faixas is not None else cam.as_efetiva
-                    try:
-                        faltam = _negativos_dos_capiteis(((lp, lado), (lb, lado_b)), cam.direcao, par, existente)
-                    except ValueError as erro:
-                        lp.erro, faltam = f"{lado}: continuidade com {ap.vizinha}: {erro}", []
-                    novas += _so_nas_faixas_da_continuidade(lp, lado, lb, faltam, par, submultiplo, minimo, fracao)
-            mr.aparar_continuidade(novas, lp, lado, lb, lado_b)
-            for pos in novas:
-                pos.marca = len(lp.armacao.posicoes) + 1
-                lp.armacao.posicoes.append(pos)
-            novos = [f"{c.papel} {lado}: {a}" for c in por_faixa or [cam] for a in c.avisos] + am.avisos_corte_dobra(novas)
-            lp.avisos += novos
+            novas = [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo,
+                                           fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m) for c in por_faixa or [cam]]
+            if so_nas_faixas is not None:
+                nv.restringir_as_faixas(novas[0], so_nas_faixas[1])
+            elif capa and not por_faixa:
+                # D-2643: a faixa da bidirecional junto da viga; D-2552: o que falta nas faixas maciças da unidirecional
+                # além do negativo que cruza a viga
+                junto, falta = [], None
+                try:
+                    junto = _falta_junto_da_viga(lp, lado, lb, lado_b, par, cam.as_efetiva)
+                    falta = _fora_das_regioes(
+                        _negativo_nas_faixas(lp, lado, lb, lado_b, cam.direcao, par, existente=cam.as_efetiva), junto)
+                except ValueError as erro:
+                    inteira.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                lp.dimensionamento.camadas += junto
+                novas += [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo, fracao,
+                                                dobra_no_vao=False) for c in junto]
+                novas += _so_nas_faixas_da_continuidade(lp, lado, lb, [falta] if falta is not None else [], par,
+                                                        submultiplo, minimo, fracao)
+            if capa and not por_faixa:                 # D-2558: o capitel da unidirecional, por metro
+                existente = 0.0 if so_nas_faixas is not None else cam.as_efetiva
+                try:
+                    faltam = _negativos_dos_capiteis(((lp, lado), (lb, lado_b)), cam.direcao, par, existente)
+                except ValueError as erro:
+                    inteira.erro, faltam = f"{lado}: continuidade com {ap.vizinha}: {erro}", []
+                novas += _so_nas_faixas_da_continuidade(lp, lado, lb, faltam, par, submultiplo, minimo, fracao)
+            lp.avisos += [f"{c.papel} {lado}: {a}" for c in por_faixa or [cam] for a in c.avisos]
+            _guardar_continuidade(novas, lp, lado, lb, lado_b)
+            guardadas.append((inteira, lb, lado_b))
         mr.fechar_continuidade(inteira)
+    # a laje recusada não é desenhada, nem os negativos comuns que ela guarda: a vizinha avisa (D-4170)
+    for dona, lb, lado_b in guardadas:
+        if dona.erro is not None:
+            lb.avisos.append(f"{lado_b}: continuidade com {dona.nome} sem o negativo ({dona.nome} recusada)")
+
+
+def _guardar_continuidade(novas: list, lp, lado: str, lb, lado_b: str) -> None:
+    """As posições do negativo de continuidade na armação de `lp`, com as marcas seguintes."""
+    mr.aparar_continuidade(novas, lp, lado, lb, lado_b)
+    for pos in novas:
+        pos.marca = len(lp.armacao.posicoes) + 1
+        lp.armacao.posicoes.append(pos)
+    lp.avisos += am.avisos_corte_dobra(novas)
+
+
+def _negativos_no_desnivel(res, inteira, lp, lado: str, lb, lado_b: str, desnivel: float, topos: dict, par, vigas, ancoragem: bool,
+                           como_armar: dict) -> list:
+    """FR.4c (procedimento França 9504, D-1166): as duas barras ancoradas na viga de desnível, cada uma com o momento e a altura da laje
+    dela (D-4170). A laje em que o momento não cabe é recusada; a outra fica com a barra dela."""
+    from estructo.concreto import ancoragem as anc
+    aco = "CA-60" if par.fyk >= 600 else "CA-50"
+    ap = lp.painel.apoios[lado]
+    cams, na_viga, na_laje = [], [], []
+    for q, la, dona, outra in ((lp, lado, inteira, lb), (lb, lado_b, res.lajes[ap.vizinha_id], lp)):
+        try:
+            cam = dm.dimensionar_no_desnivel(q.painel, la, q.momentos.negativo.get(la, 0.0), par)
+        except ValueError as erro:
+            dona.erro, cam = f"{la}: negativo na viga de desnível {ap.viga}, com {outra.nome}: {erro}", None
+        cams.append(cam)
+        if cam is None:
+            na_viga.append(0.0)
+            na_laje.append(0.0)
+            continue
+        q.dimensionamento.camadas.append(cam)
+        q.avisos += [f"{cam.papel} {la}: {a}" for a in cam.avisos]
+        razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+        # a barra fica no topo da viga: má aderência (9.3.1, η1 = 0,7), CONSERVADOR (D-1166)
+        na_viga.append(anc.lb_nec(par.fck, cam.bitola, razao, 1.0, aco, False) / 1000.0)
+        na_laje.append(anc.lb_nec(par.fck, cam.bitola, razao, 1.0, aco, True) / 1000.0 if ancoragem else 0.0)
+    novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cams, par.cobrimento, na_viga, ancoragens=na_laje, **como_armar)
+    lp.avisos.append(f"{lado}: desnível de {desnivel * 100:g} cm com {ap.vizinha}; negativo em duas barras "
+                     f"ancoradas na viga {ap.viga} (procedimento França 9504)")
+    # a dobra dentro da viga tem de caber até o fundo dela (cobrimento de baixo), partindo do topo de cada laje (D-1166)
+    h_v, dfs_v = (vigas or {}).get(ap.viga_id, (None, 0.0))
+    if h_v is not None:
+        com_barra = [q for q, cam in ((lp, cams[0]), (lb, cams[1])) if cam is not None]
+        for pos, q in zip(novas, com_barra):
+            livre = dfs_v + h_v - 2 * ap.cobrimento - topos.get(q.laje_id, 0.0)
+            dobra = max(pos.trechos[0], pos.trechos[2]) / 100
+            if dobra > livre + 1e-9:
+                lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo de {q.nome} na viga {ap.viga} "
+                                 f"passa do fundo dela ({livre * 100:.0f} cm livres); rever a ancoragem")
+    return novas
+
 
 def _so_nas_faixas_da_continuidade(lp, lado, lb, faltam, par, submultiplo, minimo, fracao) -> list:
     """As posições das camadas de `faltam` [(camada, faixas)] sobre a viga do `lado`, cada uma só nas faixas dela."""

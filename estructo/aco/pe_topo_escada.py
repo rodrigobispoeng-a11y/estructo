@@ -16,6 +16,7 @@ from estructo.aco.ligacoes_escada import PARABOLT, cordao, placa_rigida
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 
 CHUMBADORES = {**PARABOLT, '3/4"': 20.0}
+PSI0 = 0.7
 SEM_BORDA = 1000.0                       # mm: o piso de concreto do pé, além da placa (D-3639)
 
 
@@ -63,31 +64,33 @@ def topo_no_aco(f, zs: list[float], alto: float, borda: float, da_alma: float, d
     """A chapa soldada na alma da viga e parafusada na da longarina. `zs`: altura dos furos na chapa de altura `alto`; `borda`: do furo à ponta da
     chapa; `da_alma` e `do_eixo`: do furo à solda e ao eixo da viga, onde o pórtico tem a articulação; `alma`: (espessura, fu) da longarina;
     `viga`: (espessura, fy) da alma da viga. Os parafusos levam o momento até o eixo da viga e a chapa, o deles até a solda: a favor da segurança,
-    cada peça trabalha com a articulação do lado oposto a ela."""
+    cada peça trabalha com a articulação do lado oposto a ela. A força de través flete a chapa no lado fraco."""
     from estructo.aco.fabricacao import PARAFUSOS
     d, furo, _porca = PARAFUSOS[diametro]
-    h, v = math.hypot(float(f[0]), float(f[1])), abs(float(f[2]))
+    h, lado, v = (abs(float(x)) for x in f)
     n, meio, classe = len(zs), sum(zs) / len(zs), lg.classe("ASTM A325")
     ip, longe = sum((z - meio) ** 2 for z in zs), max(abs(z - meio) for z in zs)
     m = v * do_eixo
     fv = math.hypot(v / n, h / n + m * longe / ip)
     lf = min(borda, min(zs), alto - max(zs)) - furo / 2
     passos = (Passo("V", v, "kN"), Passo("H", h, "kN"), Passo("braço", do_eixo, "mm"), Passo("parafusos", n))
-    c = lg.corte(fv, d, classe)
-    saida = [Conferencia("Parafusos do topo", c.item, c.sd, c.rd, passos=(*passos, *c.passos))]
+    c = lg.combinados(lado / n, fv, d, classe)
+    saida = [Conferencia("Parafusos do topo", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos))]
     for nome, esp, fu, livre in (("Pressão no furo da chapa do topo", t, aco.fu, lf), ("Pressão no furo da longarina no topo", *alma, borda - furo / 2)):
         c = lg.contato(fv, livre, d, esp, fu)
         saida.append(Conferencia(nome, c.item, c.sd, c.rd, passos=c.passos))
     liquida = t * (alto - n * (furo + 2.0))
     vrd = min(0.6 * aco.fy * t * alto / GAMA_A1, 0.6 * aco.fu * liquida / GAMA_A2) / 1e3
-    mc = v * da_alma / 1e3
+    mc, fraco = v * da_alma / 1e3, lado * da_alma / 1e3
     saida.append(Conferencia("Cortante na chapa do topo", "6.5.5", v, vrd, passos=(Passo("t", t, "mm"), Passo("altura", alto, "mm"), Passo("An", liquida, "mm²"))))
     saida.append(Conferencia("Flexão da chapa do topo", "5.5.1.2", mc / (t * alto * alto / 6 * aco.fy / GAMA_A1 / 1e6) + h / (min(
-        aco.fy * t * alto / GAMA_A1, aco.fu * liquida / GAMA_A2) / 1e3), 1.0, "", passos=(Passo("M", mc, "kN·m"), Passo("N", h, "kN"), Passo("braço", da_alma, "mm"))))
+        aco.fy * t * alto / GAMA_A1, aco.fu * liquida / GAMA_A2) / 1e3) + fraco / (t * t * alto / 6 * aco.fy / GAMA_A1 / 1e6), 1.0, "", passos=(
+            Passo("M", mc, "kN·m"), Passo("M no lado fraco", fraco, "kN·m"), Passo("N", h, "kN"), Passo("braço", da_alma, "mm"))))
     abaixo = alto - min(zs)                                                      # a linha dos furos rasga até a borda de cima ou a de baixo: simétrica
     c = lg.rasgamento_em_bloco(v, abaixo * t, (abaixo - (n - 0.5) * (furo + 2.0)) * t, (borda - (furo + 2.0) / 2) * t, aco.fy, aco.fu)
     saida.append(Conferencia("Rasgamento da chapa do topo", c.item, c.sd, c.rd, passos=c.passos))
-    q = math.hypot(1000 * v / (2 * alto), 1000 * h / (2 * alto) + 3e6 * mc / alto ** 2)
+    # no lado fraco, um filete puxa e o outro aperta, com a espessura da chapa de braço
+    q = math.hypot(1000 * v / (2 * alto), 1000 * h / (2 * alto) + 3e6 * mc / alto ** 2 + 1e6 * fraco / (alto * t), 1000 * lado / (2 * alto))
     saida.append(cordao("Solda da chapa do topo", q, perna, fw, Passo("V", v, "kN"), Passo("H", h, "kN"), Passo("M", mc, "kN·m"), Passo("comprimento", 2 * alto, "mm")))
     # a força que puxa a alma da viga: uma faixa de mesa a mesa, espalhada a 45°, tão larga quanto o vão dela: H·d/4 ≤ d·tw²/4·fy/γa1
     saida.append(Conferencia("Flexão da alma da viga do topo", "5.4.2", h, viga[0] ** 2 * viga[1] / GAMA_A1 / 1e3, passos=(Passo("tw", viga[0], "mm"), Passo("fy", viga[1], "MPa"))))
@@ -165,6 +168,18 @@ def _dois_lados(t: float, longe: float, da_ponta: float, perto: float, comprimen
     return Conferencia("Flexão da chapa lateral do degrau", "6.3.5.3", ft, ao_piso.rd + a_ponta.rd, passos=(
         Passo("t", t, "mm"), Passo("ao piso", longe, "mm"), Passo("Rd nessa direção", ao_piso.rd, "kN"), Passo("à frente", da_ponta, "mm"),
         Passo("Rd nessa direção", a_ponta.rd, "kN")))
+
+
+def longarina_com_corrimao(mx: float, m_variavel: float, dm: float, bimomento: float, n: float, s, aco: Aco) -> Conferencia:
+    """5.5.2.3, pela teoria da elasticidade, na longarina que os degraus seguram contra o giro. `mx`: do pórtico, com `m_variavel` da sobrecarga; `dm`: do
+    binário vertical com que os degraus seguram a força no corrimão; `bimomento` (kN·m²), do montante no meio de dois degraus; `n`: o axial da
+    flexão do conjunto de lado. A sobrecarga ou a força no corrimão, a que não for a principal, entra com ψ0 = 0,7 (NBR 8681)."""
+    empena = bimomento / (s.h - s.tf) / (s.tf * s.b ** 2 / 6) / 1000             # cada mesa fletida de lado
+    axial, wx, tensao = n / s.area / 1000, s.wx * 1000, aco.fy / GAMA_A1
+    casos = [(mx + PSI0 * dm) / wx + PSI0 * (empena + axial), (mx - (1 - PSI0) * m_variavel + dm) / wx + empena + axial]
+    return Conferencia("Longarina com a força no corrimão", "5.5.2.3", max(casos), tensao, "MPa", passos=(
+        Passo("Mx do pórtico", mx, "kN·m"), Passo("Mx da sobrecarga", m_variavel, "kN·m"), Passo("Mx do corrimão", dm, "kN·m"), Passo("ψ0", PSI0),
+        Passo("σ do empenamento", empena, "MPa"), Passo("σ do axial", axial, "MPa")))
 
 
 def alma_no_degrau(m: float, parte: float, comprimento: float, tw: float, fu: float) -> Conferencia:

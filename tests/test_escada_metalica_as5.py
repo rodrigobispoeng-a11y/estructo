@@ -575,7 +575,7 @@ def test_ligacoes_na_verificacao_e_na_central():
     piores = {v.nome for v in montante.verificacoes if v.aproveitamento > 1.0}
     assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
-    assert any("flexão da alma do apoio" in x for x in textos)
+    assert any(f"{g.nome}-M" in x and " %" in x for x in textos)
     # o pé e o topo saem do pórtico: nada fica sem verificação
     assert not any("sem verificação" in x for x in textos)
     pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
@@ -591,7 +591,9 @@ def test_ligacoes_na_verificacao_e_na_central():
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
+    # a longarina de U 8" não vence os 10 m, com ou sem guarda-corpo; as ligações atendem
+    fora = [v.nome for v in next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes if v.aproveitamento > 1.0]
+    assert fora == ["Longarina com a força no corrimão"]
 
 
 def test_corrimao_a_92_cm_na_escada():

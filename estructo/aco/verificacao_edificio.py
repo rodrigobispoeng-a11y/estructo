@@ -1028,7 +1028,7 @@ class Verificador:
     def resultado(self) -> ResultadoMetalicas:
         from estructo.aco import escadas                                                    # AS.5: fora do pórtico
         locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
-                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos, self if self.pecas else None)
+                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos, self)
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
                                   + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, self.avisos)
 

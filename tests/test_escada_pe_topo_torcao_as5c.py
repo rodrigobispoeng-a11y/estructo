@@ -8,6 +8,7 @@ import pytest
 
 from estructo.aco import pe_topo_escada as pt
 from estructo.aco import verificacao_edificio as ve
+from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.materiais import aco
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -74,14 +75,24 @@ def test_topo_na_viga_de_aco_a_mao():
     # três parafusos de 5/8" a 40 mm um do outro, furo a 35 mm da ponta, 60 mm até a solda e 65 até o eixo da viga
     r = pt.topo_no_aco((2.0, 0.0, -30.0), [35.0, 75.0, 115.0], 150.0, 35.0, 60.0, 65.0, 9.5, '5/8"', 5.0, 485.0, (5.59, 400.0), (6.1, 345.0), A36)
     # M = 30 · 65 = 1950 kN·mm; Σz² = 2 · 40² = 3200; H = 1950 · 40/3200 + 2/3 = 25,04; V = 10
-    assert _uma(r, "Parafusos do topo").sd == pytest.approx(math.hypot(1950 * 40 / 3200 + 2 / 3, 10.0))
+    ab = math.pi * (PARAFUSOS['5/8"'][0]) ** 2 / 4
+    assert _uma(r, "Parafusos do topo").sd == pytest.approx((1950 * 40 / 3200 + 2 / 3) ** 2 / (0.4 * ab * 825 / 1350) ** 2 + 100 / (0.4 * ab * 825 / 1350) ** 2)
     # solda dos dois lados: 30000/300 na vertical; 2000/300 + 3 · 1,8e6/150² = 246,7 na horizontal
     assert _uma(r, "Solda da chapa do topo").sd == pytest.approx(math.hypot(100.0, 2000 / 300 + 240.0))
     # chapa: M = 30 · 60 = 1,8 kN·m; W = 9,5 · 150²/6 = 35625 mm³ → 8,097 kN·m; axial de 2 kN na menor entre a bruta e a líquida
-    from estructo.aco.fabricacao import PARAFUSOS
     furo = PARAFUSOS['5/8"'][1] + 2.0
     n_rd = min(250 * 9.5 * 150 / 1.10, 400 * 9.5 * (150 - 3 * furo) / 1.35) / 1000
     assert _uma(r, "Flexão da chapa do topo").sd == pytest.approx(1.8 / (35625 * 250 / 1.10 / 1e6) + 2.0 / n_rd)
+    # cortante: 0,6 · 250 · 9,5 · 150/1,10 ou, na líquida, 0,6 · 400 · An/1,35
+    v_rd = min(0.6 * 250 * 9.5 * 150 / 1.10, 0.6 * 400 * 9.5 * (150 - 3 * furo) / 1.35) / 1000
+    assert _uma(r, "Cortante na chapa do topo").rd == pytest.approx(v_rd)
+    # rasgamento: 115 mm da ponta ao último furo, com dois furos e meio, e 35 mm até a borda, com meio
+    rd = (min(0.6 * 400 * (115 - 2.5 * furo), 0.6 * 250 * 115) + 400 * (35 - furo / 2)) * 9.5 / 1.35 / 1000
+    assert _uma(r, "Rasgamento da chapa do topo").rd == pytest.approx(rd)
+    # 4 kN de través fletem a chapa no lado fraco: 0,24 kN·m em W = 9,5² · 150/6 = 2256 mm³ → 0,5128 kN·m; na solda, 0,24e6/(150 · 9,5)
+    de_lado = pt.topo_no_aco((2.0, 4.0, -30.0), [35.0, 75.0, 115.0], 150.0, 35.0, 60.0, 65.0, 9.5, '5/8"', 5.0, 485.0, (5.59, 400.0), (6.1, 345.0), A36)
+    assert _uma(de_lado, "Flexão da chapa do topo").sd - _uma(r, "Flexão da chapa do topo").sd == pytest.approx(0.24 / (2256.25 * 250 / 1.10 / 1e6))
+    assert _uma(de_lado, "Solda da chapa do topo").sd == pytest.approx(math.hypot(100.0, 2000 / 300 + 240.0 + 240000 / 1425, 4000 / 300))
     # alma da viga puxada: 6,1² · 345/1,10 = 11,67 kN
     assert _uma(r, "Flexão da alma da viga do topo").rd == pytest.approx(11.67, rel=1e-3)
 
@@ -159,7 +170,7 @@ def test_torcao_entra_no_resultado_e_o_piso_dispensa():
 @pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
 def test_longarina_e_segura_pelos_degraus(prender):
     p, e = _com_viga()
-    c = _escada(e, prender=prender)
+    c = _escada(e, prender=prender, longarina='U 12" × 30,80')
     _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     _v, r = _resolver(p, e)
     x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
@@ -187,3 +198,77 @@ def test_a_chapa_do_topo_esta_soldada_na_viga():
     viga = e.pavimentos[-1].vigas[-1].id
     soldas = [x for x in e.soldas_metalicas if x.principal == viga]
     assert {i for x in soldas for i in x.secundarias} == {c.criadas["CTE"], c.criadas["CTD"]}
+
+
+def _porticos(vaos, perfil: str):
+    """Um pórtico de dois pilares e uma viga para cada vão, com o guarda-corpo pedido."""
+    from estructo.modelo import Edificio, Material, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    pavs = [Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Piso", 3.4, 3.4, "Cobertura")]
+    e = Edificio("Teste", "Residencial", pavimentos=pavs)
+    do_pilar = {"perfil": "HP 250 × 62,0"} if perfil else {}
+    for k, vao in enumerate(vaos):
+        dois = [el.Pilar(nome=f"P{2 * k + n}", x=x, y=5.0 * k, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
+                         lances=[el.LancePilar(pavs[1].id, **do_pilar)]) for n, x in enumerate((0.0, vao), 1)]
+        e.pilares.extend(dois)
+        medidas = {"perfil": perfil} if perfil else {"b": 0.40}
+        pavs[1].vigas.append(el.Viga(nome=f"V{k + 1}", pontos=[(0.0, 5.0 * k), (vao, 5.0 * k)], apoios=[q.id for q in dois], **medidas))
+    _por(e, cj.GUARDA_CORPO, base=[v.id for v in pavs[1].vigas])
+    return _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
+
+
+def test_torcao_em_cada_viga_de_apoio():
+    def torcao(vaos):
+        _v, r = _porticos(vaos, VIGA)
+        return next(v.aproveitamento for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Torção na viga de apoio")
+    # o montante mais carregado está na viga de 5 m, e a torção governa na de 8
+    assert torcao((5.0, 8.0)) == pytest.approx(torcao((8.0,)), rel=0.02) and torcao((5.0,)) < 0.8 * torcao((8.0,))
+
+
+def test_torcao_na_viga_de_concreto_e_avisada_sem_peca_de_aco():
+    v, r = _porticos((5.0,), "")
+    assert v.pecas == [] and any("viga de concreto" in a for a in r.avisos)
+
+
+def test_longarina_com_a_forca_no_corrimao_a_mao():
+    s = secao('U 8" × 17,10')
+    c = pt.longarina_com_corrimao(16.0, 8.0, 8.0, 0.06, 9.0, s, A36)
+    # mesa: 0,06/0,1937 = 0,3098 kN·m em 9,5 · 57,4²/6 = 5217 mm³ → 59,4 MPa; axial: 9 kN na área
+    empena, axial = 60000 / 0.1937 / 5216.7, 9.0 / s.area / 1000
+    com_sobrecarga = (16.0 + 0.7 * 8.0) / s.wx / 1000 + 0.7 * (empena + axial)
+    com_corrimao = (16.0 - 0.3 * 8.0 + 8.0) / s.wx / 1000 + empena + axial
+    assert com_corrimao > com_sobrecarga and c.sd == pytest.approx(com_corrimao, rel=2e-3) and c.rd == pytest.approx(250 / 1.10)
+
+
+def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():
+    from estructo.modelo.macros_escada import resolver
+    p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    _v, r = _resolver(p, e)
+    def corte(r):
+        return next(v.solicitante for x in r.perfis if x.nome == f"{c.nome}-pé" for v in x.verificacoes if v.nome == "Chumbadores do pé: cortante no chumbador")
+    antes = corte(r)
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    v, r = _resolver(p, e)
+    s = resolver(c, cj.conferir(c.tipo, c.parametros), e)
+    # 1,5 kN/m na inclinação: um quarto do total em cada ponta de cada longarina, em 4 chumbadores
+    lado = 1.5 * math.dist(*s.nos) / 4 / 4
+    assert antes < 0.2 and corte(r) == pytest.approx(math.hypot(lado, _horizontal(v, c) / 4), rel=0.05)
+
+
+def _horizontal(v, c):
+    return max(float((f[:, 0] ** 2 + f[:, 1] ** 2).max()) ** 0.5 for k in ("LE1", "LD1") for _n, f in [v.no_apoio(c.barras[k], False)])
+
+
+def test_a_solda_no_degrau_fora_do_eixo():
+    p, e = _com_viga()
+    c = _escada(e, prender=cj.SOLDADO)
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    from estructo.aco.escadas import _fora_do_eixo
+    barras, chapas = {b.id: b for b in e.barras_metalicas}, {x.id: x for x in e.chapas_metalicas}
+    from estructo.modelo.macros_escada import resolver
+    s = resolver(c, cj.conferir(c.tipo, c.parametros), e)
+    # as frentes ficam a meio degrau, na horizontal, do eixo inclinado: (p + bocel − t)/2 · sen θ
+    pontos = [[x + y for x, y in zip(chapas[c.criadas[k]].origem, (0.0, 0.0, 0.025))] for k in ("DG2F", "DG2T")]
+    meia = (s.p + s.bocel - 0.00475) / 2
+    assert _fora_do_eixo(c, barras, pontos) == pytest.approx(1000 * meia * s.e / math.hypot(s.e, s.p), rel=0.03)

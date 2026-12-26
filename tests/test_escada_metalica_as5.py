@@ -392,7 +392,7 @@ def test_as_tres_linhas_do_guarda_corpo_sao_verificadas():
     comps = (2.7, 2.7, 5.1)                                   # menos 0,15 em cada ponta: 1 vão de 2,40 m; na terceira, 2 de 2,40 m
     barras = [bm.BarraMetalica(f"B{k}", inicio=(0.0, -5.0 - 3 * k, 6.0), fim=(c, -5.0 - 3 * k, 6.0), perfil=VIGA, funcao="Viga de cobertura") for k, c in enumerate(comps)]
     e.barras_metalicas.extend(barras)
-    g = _por(e, cj.GUARDA_CORPO, base=[b.id for b in barras], vao_poste=2.4)
+    g = _por(e, cj.GUARDA_CORPO, base=[b.id for b in barras], vao_poste=2.4, ponta=0.15)
     assert sum(map(mg.e_montante, g.barras)) == 2 + 2 + 3
     assert _do_montante(e, g) == (pytest.approx(2.4), pytest.approx(2.4))
     # só a terceira com vão grande: é ela que governa
@@ -587,8 +587,8 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert f"{c.nome}-topo" in relatorio.pagina(ctx) and "0,00 m" not in relatorio.pagina_do_elemento(ctx, pontas[f"{c.nome}-topo"].elemento_id)
     # nesta escada de 10 m a força do corrimão de lado passa da chapa do topo; o resto do pé e do topo atende
     assert [(n, v.nome) for n, x in pontas.items() for v in x.verificacoes if v.aproveitamento > 1.0] == [(f"{c.nome}-topo", "Flexão da chapa do topo")]
-    # com placa e a 1,30 m ainda não; com o vão de partida, de 0,80 m na inclinação, passa 3 % pelo corrimão além do pé da
-    # escada, que o montante da ponta segura; com esse montante a 10 cm da ponta, em vez de 15, atende
+    # com placa e a 1,30 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende; com o montante da ponta a 15 cm
+    # dela, em vez dos 10 de partida, passa 3 %, pelo corrimão além do pé da escada
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA
     cm.aplicar(e, cj.lancar(e, m))
@@ -597,12 +597,13 @@ def test_ligacoes_na_verificacao_e_na_central():
     assert mesa.aproveitamento > 1.2
     m = copy.deepcopy(m)
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
+    m.parametros["ponta"] = 0.15
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     mesa = next(v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Flexão da mesa do apoio")
     assert 1.0 < mesa.aproveitamento < 1.05
     m = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == g.id))
-    m.parametros["ponta"] = 0.10
+    m.parametros["ponta"] = cj.padroes(cj.GUARDA_CORPO)["ponta"]
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
@@ -760,7 +761,7 @@ def test_montante_afastado_do_eixo_da_viga():
 
     def mesa_com(desvio, **v):
         _p, e = _com_viga()
-        _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], desvio=desvio, **v)
+        _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], desvio=desvio, ponta=0.15, **v)
         r = ed.verificar(e, lambda _n: aco("ASTM A572 Gr. 50"))[0]
         return next(x for x in r.verificacoes if x.nome == "Flexão da mesa do apoio")
     # soldado: a 40 mm do eixo as duas paredes ficam na mesma aba (15 e 65 mm; alma de 5,8), que leva o momento inteiro

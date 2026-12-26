@@ -23,6 +23,12 @@ def carregar(janela) -> None:
         bb.usar(b)
 
 
+def mudar(janela, fazer) -> None:
+    """BP.3: a mudança que a IA propôs e o engenheiro aceitou. ValueError ou OSError: nada muda."""
+    bb.mudar(caminho_da_biblioteca(janela.preferencias), fazer)
+    janela._ao_selecionar()                                  # as listas de perfis do painel Propriedades
+
+
 def trocar_no_edificio(janela, antigo: str, novo: str) -> bool:
     """Troca o perfil das peças do edifício de trabalho, num passo de desfazer."""
     from estructo.modelo import barras_de_aco as ba

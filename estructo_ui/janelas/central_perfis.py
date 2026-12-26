@@ -104,7 +104,7 @@ class ModeloPerfis(QAbstractTableModel):
         return None
 
     def flags(self, i):
-        marca = i.column() == _USO and pode_tirar_de_uso(self.perfis[i.row()])
+        marca = i.column() == _USO and bb.pode_tirar_de_uso(self.perfis[i.row()])
         return super().flags(i) | (Qt.ItemFlag.ItemIsUserCheckable if marca else Qt.ItemFlag.NoItemFlags)
 
     def setData(self, i, valor, papel=Qt.ItemDataRole.EditRole):  # noqa: N802
@@ -127,10 +127,6 @@ class ModeloPerfis(QAbstractTableModel):
     def repintar(self) -> None:
         if self.perfis:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.perfis) - 1, len(self.colunas) - 1))
-
-
-def pode_tirar_de_uso(p: pf.Perfil) -> bool:
-    return not p.categoria and p.nome == pf.nome_do_componente(p)
 
 
 class TabelaPropriedades(QTableWidget):
@@ -451,14 +447,10 @@ class CentralDePerfis(QDialog):
     def mudar(self, fazer) -> bool:
         """`fazer(biblioteca)` sobre a versão atual do arquivo, que é gravada e passa a valer."""
         try:
-            b = bb.abrir(self.caminho)
-            fazer(b)
-            bb.gravar(b, self.caminho)
+            bb.mudar(self.caminho, fazer)
         except (ValueError, OSError) as erro:
             QMessageBox.warning(self, "Perfis e materiais", f"Não foi possível gravar a biblioteca do escritório:\n{erro}")
             return False
-        bb.fixar()
-        bb.usar(b)
         self.mudou = True
         self.aviso.setText("")
         return True
@@ -556,7 +548,7 @@ class CentralDePerfis(QDialog):
         self.origem.setText("" if p is None else f"{p.familia}, tabela publicada" if not p.categoria and p.nome == pf.nome_do_componente(p)
                             else p.familia if not p.categoria else f"{PROJETO}, {p.familia}" if p.nome in so_projeto
                             else f"{ESCRITORIO}, {p.categoria}")
-        fabrica = [x for x in sel if pode_tirar_de_uso(x)]
+        fabrica = [x for x in sel if bb.pode_tirar_de_uso(x)]
         self.copiar.setEnabled(len(sel) == 1 and (bool(p.categoria) or bool(fabrica)))
         self.editar.setEnabled(len(sel) == 1 and p.nome in no_escritorio)
         self.apagar.setEnabled(bool(sel) and all(x.nome in no_escritorio for x in sel))
@@ -570,7 +562,7 @@ class CentralDePerfis(QDialog):
     # --- uso ------------------------------------------------------------------------------------------------------
     def marcar_uso(self, nomes: list[str], em_uso: bool) -> bool:
         def fazer(b: bb.Biblioteca) -> None:
-            b.fora_de_uso = sorted(set(b.fora_de_uso) - set(nomes) if em_uso else {*b.fora_de_uso, *nomes})
+            b.fora_de_uso = bb.com_uso(b.fora_de_uso, nomes, em_uso)
         feito = self.mudar(fazer)
         if feito:
             self.modelo.repintar()
@@ -580,7 +572,7 @@ class CentralDePerfis(QDialog):
         return feito
 
     def alternar_uso(self) -> None:
-        sel = [p for p in self.selecionados() if pode_tirar_de_uso(p)]
+        sel = [p for p in self.selecionados() if bb.pode_tirar_de_uso(p)]
         self.marcar_uso([p.nome for p in sel], all(map(pf.fora_de_uso, sel)))
 
     # --- categorias -----------------------------------------------------------------------------------------------

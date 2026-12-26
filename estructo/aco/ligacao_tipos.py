@@ -1176,10 +1176,11 @@ def _cantoneiras(p: Parametros, g: Ligacao) -> None:
         na_viga = (p.folga / 1000 if p.solda_na_viga else min((x for x, _ in p.furos.posicoes), default=1000 * aba) / 1000 - aperto) - t / 2
         no_pilar = aba - t / 2 - FAIXA if p.solda_no_apoio else \
             min((k * y for y, _ in p.furos_mesa.posicoes if k * y > 0), default=1000 * aba) / 1000 - (sv.tw + t) / 2 - aperto
-        for nome, v, outra, livre in (("na viga", X, alma, na_viga), (no, k * Y, mesa, no_pilar)):
+        for nome, v, outra, livre, soldada in (("na viga", X, alma, na_viga, p.solda_na_viga), (no, k * Y, mesa, no_pilar, p.solda_no_apoio)):
             peca = f"Aba {nome}, {lado}"
             g.pecas.append(Peca(peca, _faixas(canto, v, h * Z, livre, aba - t / 2), t, p.aco_chapa, barra=f"Cantoneira {lado}"))
-            g.contatos.append((outra, peca))
+            if not soldada:                                     # como na referência, a aba soldada não conta o encosto na alma: ele aliviava o cordão de cima (D-3422)
+                g.contatos.append((outra, peca))
         ponta, de = canto + (aba - t / 2) * X, (p.folga / 1000 - t / 2) * X                 # na viga, o cordão começa na ponta dela
         cordoes = [("na viga", alma, "ponta", ponta, ponta + h * Z, X), ("na viga", alma, "em cima", canto + de + h * Z, ponta + h * Z, Z),
                    ("na viga", alma, "embaixo", canto + de, ponta, -Z)] if p.solda_na_viga else []

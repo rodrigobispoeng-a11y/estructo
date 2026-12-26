@@ -97,3 +97,36 @@ def test_cantos_do_enrijecedor_e_do_recorte():
     v.recorte_raio = 30                                     # 35 menos a mesa de 10,7
     with pytest.raises(lm.LigacaoInvalida, match="raio"):
         lt.montar(v)
+
+
+# --- viga em viga, lidos em 26/12/2026 (D-3422, D-3670): IPE 300 com recorte na alma de uma IPE 400, topos iguais, S275, M16 8.8, V = 100 kN --------------
+def _na_viga(tipo, **mais):
+    return lm.calcular(lt.montar(lt.Parametros(
+        tipo=tipo, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("A1", IPE400, S275), apoio=lt.VIGA, aco_chapa=S275, recorte_cima=25, recorte_comprimento=100,
+        recorte_raio=0, fw=427.62, solda_alma=5 / 2 ** 0.5, casos={"LC1": (0, 0, -100, 0, 0, 0)}, **mais)), rigidez=False)
+
+
+def _soldas(r, trecho):
+    return sorted(100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete" and trecho in v.elemento)
+
+
+def test_chapa_de_topo_em_viga_com_viga():
+    r = _na_viga(lt.TOPO, t_chapa=10, sobra_sup=-35, sobra_inf=15, sobra_lat=0, solda_mesa=5 / 2 ** 0.5,
+                 furos=lt.Furacao(16, "8.8", 2, [(y, z) for z in (-50, 20, 90) for y in (-45, 45)]))
+    assert sorted(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx([34.39, 34.39, 34.98, 34.98, 35.53, 35.53], rel=0.01)
+    assert sorted(_aproveitamentos(r, "Pressão de contato")) == pytest.approx([20.77, 20.77, 21.10, 21.10, 26.80, 26.80], rel=0.01)
+    assert max(_soldas(r, "")) == pytest.approx(32.69, rel=0.03)
+
+
+@pytest.mark.parametrize("no_apoio, na_viga_cype", [(False, (23.48, 31.35, 36.21)), (True, (23.40, 30.46, 36.16))])
+def test_cantoneiras_soldadas_em_viga_com_viga(no_apoio, na_viga_cype):
+    """2 L 80 × 8 com 180 mm. Os três cordões de cada cantoneira, do menor para o maior: na ponta, em cima e embaixo. O encosto da aba na alma, que a referência não
+    conta na peça soldada, punha 21,8 e 46,6 % em cima e embaixo."""
+    r = _na_viga(lt.CANTONEIRAS, t_chapa=8, largura_chapa=80, altura_chapa=180, folga=10, solda_na_viga=True, solda_no_apoio=no_apoio, furos=lt.Furacao(),
+                 furos_mesa=lt.Furacao(16, "8.8", 2, [(y, z) for z in (-60, 0, 60) for y in (-55, 55)]))
+    assert _soldas(r, "na viga, esq.") == pytest.approx(na_viga_cype, rel=0.09)
+    if no_apoio:
+        assert max(_soldas(r, "na viga de apoio")) == pytest.approx(44.56, rel=0.07)
+    else:
+        assert sorted(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx([34.72, 34.74, 34.90, 34.91, 35.29, 35.29], rel=0.01)
+        assert max(_aproveitamentos(r, "Pressão de contato")) == pytest.approx(28.13, rel=0.01)

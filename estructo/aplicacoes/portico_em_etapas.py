@@ -67,6 +67,9 @@ def resolvido(projeto, edificio, quem, extras, antes_das_grelhas, arquivo: str, 
 
 def _fechar(projeto, edificio, portico, arquivo, no_fim) -> None:
     pt.soltar_memorias_de_conta()
+    if portico.com_extras:
+        from estructo.aplicacoes import etapas_no_calculo as ec
+        ec.com_etapas(projeto, edificio, portico)                # PRE.10
     if no_fim is not None:
         no_fim(projeto, edificio, portico)
     pt.soltar_memorias_de_conta()

@@ -61,6 +61,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.1.2.12; D-3612", _ESC, _GLOBAL, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_alvenaria_encunhada", "Pré-moldados: alvenaria encunhada, com o deslocamento limitado pela NBR 6118", _G,
                       False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.4.3.2; D-3611", _ESC, ("estabilidade global (γz)",), tipo="sim/não"),
+    # PRE.10 (ADR-0022, 4; D-3615): as etapas de montagem na envoltória
+    DefinicaoCriterio("pre_moldados_etapas_gama_f", "Pré-moldados: coeficiente γf das ações nas etapas de montagem", _G,
+                      1.2, 1.0, 1.5, "adimensional", "ADR-0022 e D-3615", _ESC, _GLOBAL),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),

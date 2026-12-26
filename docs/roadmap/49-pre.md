@@ -83,6 +83,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.9b Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa. Feito em 25/12/2026; ok visual no PR
 - [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
   dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
+  - [x] PRE.10a Cálculo de cada etapa e envoltória em vigas, pilares, sapatas e blocos; tempo e memória medidos. Feito em 26/12/2026: D-3615
+  - [ ] PRE.10b Resultados por etapa na janela de estabilidade e no visualizador de esforços; radier pela envoltória; menos tempo e memória
+  - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**
 

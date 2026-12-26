@@ -433,10 +433,12 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)
         esforcos = [replace(e, avisos=e.avisos + tuple(a for a in extra if a not in e.avisos)) for e in esforcos]
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    das_etapas = ec.diagramas_da_viga(portico, pavimento_id, viga_id)          # PRE.10: a envoltória com as etapas de montagem
     if len(esforcos) == 1:
-        return esforcos[0]
+        return replace(esforcos[0], diagramas=esforcos[0].diagramas + das_etapas) if das_etapas else esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
-                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas)
+                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas) + das_etapas
     avisos = tuple(a for e in esforcos for a in e.avisos)
     return EsforcoViga(viga_id, esforcos[0].origem, diagramas,
                        f"{esforcos[0].identificacao}; ocorrências {', '.join(map(str, ocorrencias))}", avisos)

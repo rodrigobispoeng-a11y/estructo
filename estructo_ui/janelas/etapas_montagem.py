@@ -22,7 +22,6 @@ from estructo_ui.tema.qt import pintar
 COR = {em.SOLIDARIZADO: "#3E9F52", em.MONTADO: "#E0A12B"}
 CORES_REGIAO = ("#2F7FC1", "#D9822B", "#7A5CC9", "#2E9E8F", "#C2487A", "#8A9A2B", "#5B6B7B", "#B0532A")
 SEM_ETAPAS = "«Sugerir etapas» monta a tabela com até dois pavimentos ou 12 m por vez."
-SO_ACABADA = "O processamento ainda usa só a estrutura acabada."                # PRE.10 processa as etapas
 DICA_FRACAO = "Parte da carga que já age nesta etapa, além do peso próprio das peças e da laje, que age sempre."
 FRACOES = (("permanente", "Permanente"), ("variavel", "Variável"), ("vento", "Vento"), ("temperatura", "Temp. e\nretração"))
 
@@ -268,7 +267,7 @@ class JanelaEtapasMontagem(QDialog):
     def _mostrar_recado(self) -> None:
         erros = [t for _c, t in em.validar(self.edificio)]
         linhas = erros or [t for _c, t in em.avisos(self.edificio, self.principal.projeto.criterios)]
-        self.recado.setText("\n".join([SO_ACABADA, *(f"{t[0].upper()}{t[1:]}" for t in linhas)] if self.dados.etapas else [SO_ACABADA, SEM_ETAPAS]))
+        self.recado.setText("\n".join(f"{t[0].upper()}{t[1:]}" for t in linhas) if self.dados.etapas else SEM_ETAPAS)
         pintar(self.recado, lambda: f"color:{CORES.vermelho if erros else CORES.ambar if linhas and self.dados.etapas else CORES.texto_secundario};")
 
     def _botoes(self) -> None:

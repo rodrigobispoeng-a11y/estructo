@@ -533,6 +533,40 @@ def test_duas_que_passam_e_uma_que_termina_no_no():
     assert len(avisos) == 1 and "V1 × V3" in avisos[0] and "defina no TQS" in avisos[0]
 
 
+def _avisos_do_no(*vigas):
+    mt.cruzamentos(list(vigas), "Cima", avisos := [])
+    return avisos
+
+
+def test_no_com_escolha_que_deixa_viga_sem_apoio_ou_invertida_avisa():
+    """D-3797: a V3 se apoia na V2 por escolha e a V1 passa pelo mesmo ponto: a V1 e a V2 recebem a V3, e o aviso pede quem recebe
+    quem entre elas. Com a V3 no eixo da V1, só a V2 a recebe e a V1 fica apoiada na ponta da V2, com aviso. Quando
+    a V2, que passa, se apoia só na V1 por escolha, a V3, no prolongamento da V1, fica sem apoio definido, com aviso."""
+    passa = _viga("V1", (0, 0), (600, 0), h=60.0)
+    v2, v3 = _viga("V2", (300, 0), (300, 300)), _viga("V3", (300, -300), (300, 0), apoios=["V2"])
+    assert _papeis(passa, v2, v3) == {("V2", "V3"), ("V1", "V3")}
+    (a,) = _avisos_do_no(passa, v2, v3)
+    assert "V1 × V2" in a and "as duas recebem" in a
+    ponta = _viga("V3", (600, 0), (300, 0), h=60.0, apoios=["V2"])                # no eixo da V1: só a V2 a recebe
+    baixa = _viga("V1", (600, 0), (0, 0), h=40.0)
+    v2 = _viga("V2", (0, -300), (300, 0), h=60.0)
+    assert _papeis(baixa, v2, ponta) == {("V2", "V3"), ("V2", "V1")}
+    (a,) = _avisos_do_no(baixa, v2, ponta)
+    assert "a V1 passa e ficou apoiada na V2" in a
+    a = _avisos_do_no(_viga("V1", (0, 0), (300, 0), h=60.0), _viga("V3", (300, 0), (600, 0), h=60.0),
+                      _viga("V2", (300, -300), (300, 300), h=40.0, apoios=["V1"]))
+    assert len(a) == 1 and "a V3 fica sem apoio definido" in a[0]
+
+
+def test_aviso_diz_mais_alta_so_da_mais_alta():
+    """D-991: a V1 (h 60) recebe a V2 (h 40) no canto, com o aviso da mais alta; a V2 escolhida para receber a V4 (h 30), com a V1 no
+    mesmo canto, não ganha esse texto."""
+    v1, v2 = _viga("V1", (0, 0), (300, 0), h=60.0), _viga("V2", (300, 0), (300, 300), h=40.0)
+    assert "V1 (mais alta) recebe V2" in _avisos_do_no(v1, v2)[0]
+    v4 = _viga("V4", (300, 0), (600, 100), h=30.0, apoios=["V2"])
+    assert not any("V2 (mais alta) recebe V1" in a for a in _avisos_do_no(v1, v2, v4))
+
+
 def test_escolha_entre_vigas_no_mesmo_eixo_vale_no_no_com_outras():
     """D-3797 (OBRA-12): a V7 (h 110) continua a V6 (h 30) e se apoia nela por escolha; a V17 chega no mesmo ponto. A V6 recebe as duas."""
     assert _papeis(_viga("V6", (0, 0), (300, 0), h=30.0), _viga("V7", (300, 0), (600, 0), h=110.0, apoios=["V6"]),
@@ -575,6 +609,22 @@ def test_viga_que_anda_inteira_vai_so_de_lado():
     assert novas[1]["pontos"] == [pytest.approx((0.0, 100.0)), pytest.approx((400.0, 100.0))]
     assert novas[2]["pontos"] == [(0, 0), (0, 300)] and not any("deixaram" in a for a in avisos)
     assert {("V3", "V2"), ("V4", "V2")} <= {s[2:4] for s in mt.cruzamentos(novas, "Cima", [])}
+
+
+def test_encontro_perdido_no_ajuste_avisa(monkeypatch):
+    """D-3795: a V5 leva a V6 junto; sem isso (a V6 fica a 3 cm dela) o aviso tem de aparecer."""
+    v = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (0, 400), (600, 400)), _viga("V3", (300, -500), (300, 0)),
+         _viga("V4", (300, 400), (300, 900)), _viga("V5", (303, 0), (303, 400)), _viga("V6", (303, 200), (600, 200))]
+    monkeypatch.setattr(mt, "_levar", lambda w, pontos, *_: w.update(pontos=pontos))
+    _novas, avisos = mt.unir_nos_proximos(v, [], "Cima")
+    assert any("V5 × V6 deixaram de se encontrar" in a for a in avisos)
+
+
+def test_ponta_que_ja_esta_no_no_de_destino_fica():
+    """D-3795: a V7 já chega na V5 no nó (400; 470); a V9, a 0,6 cm, vai até ele e a V7 não sai do lugar."""
+    v = [_viga("V5", (400, 0), (400, 700)), _viga("V7", (400, 470), (800, 470)), _viga("V9", (400, 470.6), (600, 350))]
+    novas, avisos = mt.unir_nos_proximos(v, [], "Cima")
+    assert [n["pontos"][0] for n in novas] == [(400, 0), (400, 470), pytest.approx((400, 470))] and not any("deixaram" in a for a in avisos)
 
 
 def test_unir_nos_proximos_termina():

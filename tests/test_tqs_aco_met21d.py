@@ -309,6 +309,21 @@ def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, err
     assert feitas == chamadas
 
 
+def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path):
+    """D-3850: 4 pilares com 10.000 tf na grelha (40.022,41 tf), sem o cálculo da carga deles, é erro; com ele, ou com 431,60 tf, não."""
+    m, _ = _modulos()
+    linha = " Somatória de cargas verticais.(barras). {:>9.2f} tf      (só vigas)\r\n"
+    for nome, texto in (("Boa", linha.format(431.6)), ("Ruim", linha.format(40022.41)),
+                        ("Torre", " ***001 AVISO: Lançando carga de  12000.00 tf      do pilar P  201 na viga V  203\r\n"
+                                  + linha.format(12100.0))):
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "GREFOR.LST").write_bytes(texto.encode("cp1252"))
+    erro = m.carga_provisoria(tmp_path)
+    assert erro.startswith("Ruim:") and "10.000 tf" in erro and "Boa" not in erro and "Torre" not in erro
+    (tmp_path / "Ruim" / "GREFOR.LST").unlink()
+    assert m.carga_provisoria(tmp_path) is None
+
+
 # --- achados da revisão -----------------------------------------------------------------------------------------------
 W = "SEC 'W 310 x 38,7' MAT 'ASTM A572 50 345MPa'"
 

@@ -508,6 +508,11 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
             par = (na, nb) if (na, nb) in resolvidos else (nb, na) if (nb, na) in resolvidos else None
             if par:
                 saida.append((round(x, 4), round(y, 4)) + par)
+            if par and not escolha and ponta_a != ponta_b and par[1] == (nb if ponta_a else na):
+                avisos.append(f"{planta}: {onde}: a {par[1]} passa e ficou apoiada na {par[0]}, que termina ali e já recebe outra; "
+                              "confira no TQS (D-3797)")
+            if not par and papel.get(na) == papel.get(nb) == "R":
+                avisos.append(f"{planta}: cruzamento {onde}: as duas recebem outra viga no mesmo nó; defina no TQS quem recebe quem")
             if escolha or ponta_a != ponta_b:
                 continue
             if par and _rigidez(va if par[0] == na else vb) > _rigidez(vb if par[0] == na else va):
@@ -528,11 +533,10 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                 else:
                     avisos.append(f"{planta}: cruzamento {onde} sem apoio escolhido no Estructo e vigas iguais; defina no TQS quem "
                                   "recebe quem")
-            elif not par and not ponta_a and papel.get(na) == papel.get(nb) == "R":
-                avisos.append(f"{planta}: cruzamento {onde}: as duas recebem outra viga no mesmo nó; defina no TQS quem recebe quem")
-            elif not par and (na not in papel or nb not in papel):
-                avisos.append(f"{planta}: cruzamento {onde} com outras vigas no mesmo nó; defina no TQS em quem se apoia a "
-                              f"{na if na not in papel else nb}")
+        for v in {q["nome"]: q for p in pares for q in p[:2]}.values():
+            if v["nome"] not in papel and papel:
+                avisos.append(f"{planta}: a {v['nome']} fica sem apoio definido no nó ({x:g}; {y:g}), com outras vigas; defina no TQS "
+                              "(D-3797)")
         dos_pares = {n for q in pares for n in ((q[0]["nome"], q[1]["nome"]), (q[1]["nome"], q[0]["nome"]))}
         saida += [(round(x, 4), round(y, 4), *par) for par in sorted(resolvidos - dos_pares)]
     return saida
@@ -759,7 +763,7 @@ def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> t
             u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
             ao_longo = d[0] * u[0] + d[1] * u[1]
             d = (d[0] - ao_longo * u[0], d[1] - ao_longo * u[1])
-        _levar(w, [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])], vigas, pilares, [v])
+        _levar(w, [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])], vigas, pilares, [v], fica[1])
         avisos.append(f"{planta}, {w['nome']}: {'ponta' if pontas else 'eixo'} a {math.hypot(*d):.1f} cm do nó vizinho na "
                       f"{v['nome']}, levada até ele: o TQS para com vão tão curto (D-3795)")
     for v in vigas:
@@ -776,7 +780,8 @@ def _pares_que_se_encontram(vigas: list[dict], pilares: list[tuple]) -> set[tupl
     return {(q[0]["nome"], q[1]["nome"]) for _, pares in _encontros(vigas, pilares) for q in pares}
 
 
-def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], paradas: list[dict]) -> None:
+def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], paradas: list[dict],
+           destino: tuple) -> None:
     """Troca os pontos da viga e leva junto as pontas, fora de pilar, das vigas que chegam nela, no mesmo lugar do trecho; as vigas
     que chegam nessas também, para nenhum encontro se perder. As `paradas` não andam."""
     trechos = list(zip(w["pontos"], w["pontos"][1:], pontos, pontos[1:]))
@@ -789,12 +794,12 @@ def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], parad
         for k in (0, len(novos) - 1):
             q = novos[k]
             tr = next((x for x in trechos if _dist_segmento(q, x[0], x[1]) <= TOL_NO), None)
-            if tr and not _no_pilar(*q, pilares):
+            if tr and not _no_pilar(*q, pilares) and math.dist(q, destino) > 0.1:      # a que já está no nó de destino fica
                 a, b, a2, b2 = tr
                 t = min(math.dist(a, q) / (math.dist(a, b) or 1.0), 1.0)
                 novos[k] = (a2[0] + t * (b2[0] - a2[0]), a2[1] + t * (b2[1] - a2[1]))
         if max(math.dist(p, q) for p, q in zip(novos, z["pontos"])) > 1e-9:
-            _levar(z, novos, vigas, pilares, paradas)
+            _levar(z, novos, vigas, pilares, paradas, destino)
 
 
 def _comprimento(v: dict) -> float:
@@ -2695,7 +2700,26 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False, pl
     if SEGUNDO_PLANO and hasattr(vigia, "minimizadas") and not vigia.minimizadas:
         print("AVISO: o lote do TQS rodou sem nenhuma janela minimizada pela vigia; confira se ela reconheceu o lote "
               "(caixas de erro podem ter ficado na tela)")
-    return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
+    erro = erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
+    return erro or (carga_provisoria(pasta_tqs) if plantas_prontas and pasta_tqs else None)
+
+
+def carga_provisoria(pasta_tqs) -> str | None:
+    """D-3850: a etapa de plantas do lote calcula, nas vigas de transição, a carga do pilar que nasce nelas (CTFMOM, «Lançando
+    carga de … do pilar … na viga …» no GREFOR.LST). Com as plantas prontas ela não roda, e cada pilar desses entra na grelha com
+    10.000 tf provisórias, que estragam a grelha, o pórtico e os pilares sem nenhum erro no TQS."""
+    ruins = []
+    for lst in sorted(Path(pasta_tqs).glob("*/GREFOR.LST")):
+        texto = lst.read_bytes().decode("cp1252", errors="replace")
+        somas = [float(x) for x in re.findall(r"cargas verticais\.*\(barras\)\.*\s+(-?[\d.]+)\s*tf", texto)]
+        if max(map(abs, somas), default=0.0) >= CARGA_PROVISORIA_TF and "Lançando carga" not in texto:
+            ruins.append(lst.parent.name)
+    return (f"{', '.join(ruins)}: a carga do pilar que nasce em viga entrou com o valor provisório do TQS (10.000 tf); não use os "
+            "resultados deste edifício. Abra-o no TQS, corrija a planta em que a extração de formas para e processe pelo gerenciador, "
+            "ou ache as peças com o conserta_formas.py (D-3850)") if ruins else None
+
+
+CARGA_PROVISORIA_TF = 10000.0
 
 
 def processar_planta_a_planta(erro_do_lote: str, TQSExec, nome: str, pasta_tqs, plantas: list[str], **opcoes):

@@ -46,7 +46,7 @@ class Peca:
     nome: str
     perfil: str
     aco: str
-    comprimento: float           # mm, com as chapas das pontas
+    comprimento: float           # mm, com as chapas das pontas; no perfil curvo, o desenvolvimento do eixo
     peso: float                  # kg
     centro: tuple[float, float, float] | None      # m
     pavimento: str = ""
@@ -181,8 +181,8 @@ class _Leitor:
                 perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000),)
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
-            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a, peso=x.peso,
-                                   centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo))
+            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
+                                   peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo))
         return saida
 
     def soltas(self) -> list[Peca]:

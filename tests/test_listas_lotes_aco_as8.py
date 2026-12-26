@@ -186,6 +186,36 @@ def test_barra_deslocada_da_linha():
     assert x.centro == pytest.approx((2.25, 2.0, 3.0 - 0.155), abs=1e-4) and x.peso == pytest.approx(38.7 * 4.5, rel=1e-3)
 
 
+def test_barra_curva():
+    """Corda de 6 m com flecha de 1 m: R = 5 m, meio ângulo φ = asen(0,6), centro do arco em z = −2 e desenvolvimento de 10φ = 6,4350 m. O setor de
+    revolução tem o centro a (sen φ / φ) · ∫r² dA / ∫r dA = (sen φ / φ) · (R + I / (A·R)) do centro do arco; W 310 × 38,7: I = 8.581 cm⁴, A = 49,7 cm²."""
+    from tests.test_peca_curva_as4c import _obra
+    _p, e, b = _obra()
+    [x] = [x for x in _confere_a_soma(e) if x.ids == (b.id,)]
+    des = 10 * math.asin(0.6)
+    raio = 0.6 / math.asin(0.6) * (5 + 8581e-8 / (49.7e-4 * 5))
+    assert x.centro == pytest.approx((3.0, 0.0, raio - 2.0), abs=5e-3)              # os trechos retos do desenho cortam o arco
+    assert x.peso == pytest.approx(38.7 * des, rel=1e-3)
+    assert [q.comprimento for q in x.perfis] == pytest.approx([1000 * des]) and x.comprimento == pytest.approx(1000 * des)
+    assert x.pintura == pytest.approx(fb.perimetro("W 310 × 38,7") * des, rel=1e-3)
+
+
+def test_barra_curva_com_chapa_de_topo():
+    """AS.4f: a chapa entra no peso e puxa o centro para a ponta dela; o perfil é cortado no desenvolvimento, até a face da chapa."""
+    from tests.test_ligacoes_do_curvo_as4f import FACE, fazer, lgm
+    from tests.test_ligacoes_do_curvo_as4f import g as arco_nos_pilares
+    g = arco_nos_pilares.__wrapped__()
+    fazer(g, lgm.TOPO, g.arco, g.p1, espessura=16.0)
+    [x] = [x for x in _confere_a_soma(g.e) if g.arco.id in x.ids]
+    [ch], [q] = x.chapas, x.perfis
+    # o eixo do arco (R = 6,5 m, corda de 5 m) da face da chapa, a FACE + 16 mm do pilar, até a ponta livre; a fibra de cima do corte passa um pouco dele
+    eixo = 6500 * (math.asin(2.5 / 6.5) + math.asin((2.5 - FACE - 0.016) / 6.5))
+    assert eixo < q.comprimento < eixo + 155 * 0.42 and x.comprimento == pytest.approx(q.comprimento)
+    assert x.centro[0] == pytest.approx(0.0, abs=1e-6)
+    meio = (FACE + 0.016 + 5.0) / 2                              # do perfil sozinho, a menos da ponta no esquadro
+    assert x.centro[1] == pytest.approx((q.peso * meio + ch.peso * (FACE + 0.008)) / x.peso, abs=0.02)
+
+
 def test_tesoura_cortada_pelas_ligacoes(tesoura):  # noqa: F811
     """O pedaço que vai embora fica do lado do nó: o centro da treliça se afasta dele e a planilha corta a barra no comprimento menor."""
     g = tesoura

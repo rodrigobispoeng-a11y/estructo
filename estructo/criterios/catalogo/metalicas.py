@@ -54,6 +54,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_flecha_viga", "flecha das vigas, vão dividido por", 350.0, 100.0, 1000.0, "NBR 8800:2024, Tabela B.1"),
     _numero("metalicas_flecha_cobertura", "flecha das terças e vigas de cobertura, vão dividido por", 250.0, 100.0, 1000.0,
             "NBR 8800:2024, Tabela B.1"),
+    _numero("metalicas_movimento_na_borda", "movimento do corrimão ou do alto da parede na borda dos vãos, vão da peça dividido por", 250.0, 50.0, 1000.0, "D-4045"),
     DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse", _G, '1/2"', 0.0, 0.0, "adimensional",
                       "D-3068", _ESC, _DIM, tipo="escolha", opcoes=(SEM_PARAFUSO, *(nome for nome, _d in DIAMETROS))),
     DefinicaoCriterio("metalicas_terca_parafuso_classe", "Metálicas: classe do parafuso das terças", _G, "ASTM A307", 0.0, 0.0, "adimensional",

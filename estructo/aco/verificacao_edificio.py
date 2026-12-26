@@ -24,7 +24,7 @@ from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
 from estructo.aco import viga_mista as vmi
 from estructo.aco import torcao_da_calha as tdc
-from estructo.aco.forca_na_borda import DA_BORDA, NA_COBERTURA, NO_PISO, NaBorda
+from estructo.aco.forca_na_borda import DA_BORDA, NA_COBERTURA, NO_ALTO, NO_PISO, SE_MOVE, NaBorda
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -1277,6 +1277,16 @@ class Verificador:
         for nome, w in self._descidas_da(k, p):
             _flecha(p, w, self._raras_da(k), x, limite, pior, fator, nome)
 
+    def _de_lado(self, k: int, p: _Peca, notas: list[str]) -> dict[str, Verificacao]:
+        """D-4045: a flecha de lado e o movimento no alto da borda do vão, com a força horizontal em serviço. O que fazer, se não passa, vai a `notas`."""
+        pior = _Pior()
+        if self.na_borda and p.tipo not in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) and secao(p.perfil).forma != "L":
+            for q in self.na_borda.em_servico(k, p, self._limite_da_flecha(p)):
+                pior.por(*q)
+        if NO_ALTO in pior and not pior[NO_ALTO].ok and not {NO_PISO, NA_COBERTURA} & set(notas):
+            notas.append(SE_MOVE)
+        return pior
+
     def _limite_da_flecha(self, p: _Peca) -> float:
         return self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
 
@@ -1461,7 +1471,8 @@ class Verificador:
                 if calha is not None:
                     pior = {**pior, **self._torcao_na_continua(k, p, aco, calha)}
                     notas = [*notas, *_se_torce(pior, calha, p.tipo), *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
-                notas += da_telha
+                notas = [*notas, *da_telha]
+                pior = {**pior, **self._de_lado(k, p, notas)}
                 mais = self._de_travamento(k, p, aco)
                 return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
             vao, dados["sem_laje"] = self._mista(k, p, aco) if self._sob_laje else (None, "")
@@ -1480,6 +1491,7 @@ class Verificador:
                 if porque := dados["sem_laje"]:
                     notas = [*notas, f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."]
                 self._por_flecha(k, p, fator, pior)
+            pior.update(self._de_lado(k, p, notas))
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
         mais = self._de_travamento(k, p, aco)

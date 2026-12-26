@@ -44,6 +44,10 @@ def _maior(v, ident: str) -> np.ndarray:
     return np.max([v.na_borda.na_estacao(k, i) for i in range(len(v._estacoes[k][1]))], axis=0)
 
 
+def _razao(x, nome: str) -> float:
+    return next(q.aproveitamento for q in x.verificacoes if q.nome == nome)
+
+
 # --- onde a força age -------------------------------------------------------------------------------------------------
 def test_no_piso_a_forca_age_na_altura_do_corrimao():
     _p, e, a = _piso(**GUARDA)
@@ -161,14 +165,14 @@ def test_a_viga_de_apoio_e_o_requadro_dizem_o_que_fazer():
     p, e, a = _piso(_cantos(0.0, 2.0, 1.5, 3.5), **GUARDA)
     por, b = {x.elemento_id: x for x in _verificador(p, e).resultado().perfis}, _das(e, a)
     viga = next(x for x in por.values() if x.nome == "V1")
-    assert viga.verificacoes[0].nome == "Torção com flexão" and fb.NO_PISO in viga.avisos
+    assert _razao(viga, "Torção com flexão") > 1 and fb.NO_PISO in viga.avisos
     assert any("torção de até 0,37 tf·m" in n for n in por[b["B1"].id].avisos)            # 3 × 1,4495 × 5/6 = 3,62 kN·m
 
 
 def test_o_piso_que_segura_tira_a_torcao():
     livre, preso = (next(x for x in _verificador(p, e).resultado().perfis if x.elemento_id == _das(e, a)["B1"].id)
                     for p, e, a in (_piso(**GUARDA), _piso(**GUARDA, piso_segura=True)))
-    assert livre.verificacoes[0].nome == "Torção com flexão" and livre.verificacoes[0].aproveitamento > 1
+    assert _razao(livre, "Torção com flexão") > 1
     assert "Torção com flexão" not in {q.nome for q in preso.verificacoes}
 
 
@@ -178,7 +182,7 @@ def test_o_tubo_aguenta_o_que_o_perfil_aberto_nao():
     v = _verificador(p, e)
     k = _k(v, _das(e, a)["B1"].id)
     aberto, tubo = ({q.nome: q.aproveitamento for q in v.peca(k, perfil).verificacoes} for perfil in (W, "TQ 200 × 6,30"))
-    assert aberto["Torção com flexão"] > 1 > max(tubo.values())
+    assert aberto["Torção com flexão"] > 1 > max(tubo.values()) and "Torção com flexão" not in tubo
     bim, livre, _empenada = v.na_borda.direta(k, v._com(k, "TQ 200 × 6,30")[0], np.array([0.0]))
     assert (bim[0], livre[0]) == pytest.approx((0.0, 2.025), rel=1e-6)
 

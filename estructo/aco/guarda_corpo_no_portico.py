@@ -12,6 +12,7 @@ import numpy as np
 from estructo.aco import torcao_barras as tb
 from estructo.aco.apoio_marinheiro import NoPortico, barras_do_portico
 from estructo.aco.secoes import secao
+from estructo.modelo import perfis_metalicos as pf
 
 RETA = 0.9999                            # cosseno entre dois trechos da mesma viga
 ABAIXO = 0.05                            # m: o pilar segura a viga quando desce mais que isto do nó
@@ -83,7 +84,7 @@ class DoCorrimao(NoPortico):
     def _tem_conta(self, ident: str) -> bool:
         ks = self._do_elemento[ident]
         s = secao(self._pecas[ks[0]].perfil)
-        return ident not in self._tortas and s.forma in tb.ABERTAS and tb.tem_conta(s) and len({self._pecas[k].perfil for k in ks}) == 1 and \
+        return ident not in self._tortas and not pf.perfil(s.nome).alturas and s.forma in tb.ABERTAS and tb.tem_conta(s) and len({self._pecas[k].perfil for k in ks}) == 1 and \
             self._pecas[ks[0]].elemento.nome not in self._juncoes.emendadas and bool(self._vinculos(ident)[1])
 
     def _a_parte(self, n: int, peca) -> bool:

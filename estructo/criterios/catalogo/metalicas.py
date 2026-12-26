@@ -7,6 +7,8 @@ from estructo.criterios.base import _DIM, DefinicaoCriterio
 _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
 _ACOS = tuple(a.nome for a in ACOS)
+SIM, NAO = "Sim", "Não"
+EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
 
 
@@ -56,6 +58,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
     DefinicaoCriterio("metalicas_travamento_lateral", "Metálicas: travamento lateral das barras", _G, VAO_INTEIRO, 0.0, 0.0, "adimensional",
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
+    DefinicaoCriterio(EXCENTRICIDADE, "Metálicas: excentricidade das barras deslocadas no pórtico", _G, SIM, 0.0, 0.0,
+                      "adimensional", "D-3390", _ESC, _DIM, tipo="escolha", opcoes=(SIM, NAO)),
     _numero("metalicas_gama_peso_proprio", "γ do peso próprio do aço", 1.25, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),
     _numero("metalicas_gama_permanente", "γ das outras permanentes", 1.50, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),
     _numero("metalicas_gama_variavel", "γ das variáveis", 1.50, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),

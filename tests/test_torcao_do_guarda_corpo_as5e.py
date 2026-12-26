@@ -199,6 +199,17 @@ def test_barra_que_continua_noutra_sem_apoio_fica_em_aviso():
     assert any("torção que ele causa em B1" in a for a in r.avisos)
 
 
+def test_viga_de_altura_variavel_fica_em_aviso():
+    from estructo.modelo.perfis_metalicos import nome_variavel
+    p, e = _modelo(4.0, com_guarda=False)
+    e.pavimentos[-1].vigas.clear()
+    b = bm.BarraMetalica(nome="B1", inicio=(0.0, 0.0, 3.4), fim=(4.0, 0.0, 3.4), perfil=nome_variavel(300, 450, 200, 6.3, 12.5), funcao="Barra")
+    e.barras_metalicas.append(b)
+    _por(e, cj.GUARDA_CORPO, base=[b.id])
+    _v, r = _resolver(p, e)
+    assert _torcao(r, "B1") is None and any("torção que ele causa em B1, de até" in a for a in r.avisos)
+
+
 def test_vao_quebrado_varia_pouco_a_pouco():
     """Estações e montantes a décimos de milímetro uns dos outros não estragam a conta."""
     valores = [_torcao(_resolver(*_modelo(v))[1]).aproveitamento for v in (5.17, 5.1705, 5.18, 5.32, 5.3287, 5.33, 5.4982, 5.50, 5.7807)]

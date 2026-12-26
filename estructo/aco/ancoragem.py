@@ -29,6 +29,11 @@ ELEMENTO = "Ancoragem"
 NULA = 0.01                                                 # kN
 
 
+def pino_de_dobramento(d: float, fyb: float) -> float:
+    """mm, o diâmetro interno da dobra (NBR 6118, 9.4.2.3, conforme o aço)."""
+    return d * ((8 if fyb >= 500 else 5) if d >= 20 else 5 if fyb >= 500 else 4)
+
+
 @dataclass(frozen=True)
 class Parabolt:
     """Valores de avaliação técnica: mm e kN, concreto C20/25."""
@@ -75,7 +80,7 @@ class Ancoragem:
     @property
     def pino(self) -> float:
         """Diâmetro interno da dobra do gancho (NBR 6118, 9.4.2.3, conforme o aço)."""
-        return self.d * ((8 if self.aco.fyb >= 500 else 5) if self.d >= 20 else 5 if self.aco.fyb >= 500 else 4)
+        return pino_de_dobramento(self.d, self.aco.fyb)
 
     @property
     def reto(self) -> float:
@@ -84,9 +89,9 @@ class Ancoragem:
 
     @property
     def alongado(self) -> float:
-        """mm de haste que se alongam dentro do bloco, com a força inteira: metade do embutimento quando a tração passa por aderência ao longo dele,
-        e no parabolt, sem aderência, o embutimento até os 8 diâmetros da EN 1993-1-8 (D-3058)."""
-        return min(self.hef, 8 * self.d) if self.tipo == PARABOLT else self.hef / 2
+        """mm de haste que se alongam dentro do bloco, com a força inteira: 8 diâmetros (EN 1993-1-8, 6.2.6.12), ou o embutimento, se menor. No programa
+        de referência a força do gancho não muda com o comprimento nem com a forma da ponta (D-3058)."""
+        return min(self.hef, 8 * self.d)
 
     @property
     def nrk_s(self) -> float:

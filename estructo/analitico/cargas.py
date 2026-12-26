@@ -58,6 +58,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.perfis_metalicos import perfil
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 MOTIVO_MOMENTO_ESCADA = "momento_escada"      # K.9d4: o momento concentrado que a escada leva à barra; a transferência o sobe
@@ -828,7 +829,14 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             continue
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
         totais[(barra.id, "Permanente")] += dos_guarda_corpos.get(barra.id, 0.0)
-        cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
+        partes = _partes_por_intervalo(soltas[barra.id])
+        if perfil(barra.perfil).alturas:                                                         # AS.4b: o peso acompanha a altura
+            area = {s.id: s.area for s in snap.secoes}
+            pesos = {b.id: area[b.secao_id] for b in soltas[barra.id]}
+            soma = sum(f * pesos[b] for b, f in partes)
+            peso = {(barra.id, "PP"): totais.pop((barra.id, "PP"))}
+            cargas += _distribuir(geo, barra, 1, [(b, f * pesos[b] / soma) for b, f in partes], peso, barra.nome, diag)
+        cargas += _distribuir(geo, barra, 1, partes, totais, barra.nome, diag)
     da_helicoidal = _helicoidais_no_portico(edificio, snap, geo, vigas, lances, soltas, diag)                                     # AS.10d (D-3719)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)

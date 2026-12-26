@@ -171,7 +171,7 @@ class NoPortico:
                     if torcao > SEM_MOMENTO and p.tipo != "Pilar":
                         self.nas_pontas[p.elemento.nome] = max(self.nas_pontas.get(p.elemento.nome, 0.0), torcao)
                     # na emenda de dois perfis o empenamento de um passa ao outro, e o limite de cada um deixa de valer
-                    if torcao > SEM_MOMENTO and (len({pecas[q].perfil for q in ks}) > 1 or p.elemento.nome in emendadas or not tb.tem_conta(secao(p.perfil))):
+                    if torcao > SEM_MOMENTO and (len({pecas[q].perfil for q in ks}) > 1 or p.elemento.nome in emendadas or not tb.tem_conta(secao(p.perfil)) or pf.perfil(p.perfil).alturas):
                         self.sem_torcao[p.elemento.nome] = max(self.sem_torcao.get(p.elemento.nome, 0.0), torcao)
         return saida
 

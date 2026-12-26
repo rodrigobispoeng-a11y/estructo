@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import pytest
 from test_ligacoes_do_projeto_met29 import carregar, entrada, galpao
+from test_ligacoes_do_projeto_met29d import com_opostas, com_viga_em_viga
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import nos_metalicos as nm
 
@@ -234,7 +236,7 @@ def test_esforcos_novos_entram_mesmo_com_outro_campo_ilegivel(j, qtbot, monkeypa
     aberta.calc.alturas.setText("abc")
     assert aberta.entrada() is None
     _trocar_casos(j, x, novos)
-    qtbot.waitUntil(lambda: aberta._casos_da_tela() == novos)
+    qtbot.waitUntil(lambda: aberta._casos_da_tela()[0] == novos)
     aberta.calc.alturas.setText(certo)
     assert aberta.calc.calcular()
     y = j.ligacoes.ligacao(x.id)
@@ -290,8 +292,76 @@ def test_ligacao_que_nao_se_le_nao_se_calcula(j, qtbot):
 def test_a_lista_avisa_a_viga_dos_dois_lados(j, qtbot):
     lista = j.ligacoes.abrir_lista()
     lista.sugerir_bt.click()
+    qtbot.waitUntil(lambda: lista.vazia.isHidden())
+    com = [x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada]
+    assert com and lista.nota.isHidden()                    # as duas vigas estão na conta
+    y = lj.copy.deepcopy(com[0])
+    del y.entrada["outra"]
+    assert j.ligacoes.guardar(y)
     qtbot.waitUntil(lambda: not lista.nota.isHidden())
-    assert "dos dois lados do pilar" in lista.nota.text()
+    assert lista.nota.text().startswith(f"{y.nome}: há viga do outro lado do apoio fora da conta")
+
+
+def test_calculadora_ligada_mostra_as_duas_vigas_com_um_detalhe_so(j, qtbot, monkeypatch):
+    """MET.29b: mudar a chapa de um lado muda a dos dois; os esforços são de cada um, e o Calcular guarda os dois."""
+    from estructo.aco import ligacao_mef as lm
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
+    aberta = j.ligacoes.abrir(x.id)
+    calc = aberta.calc
+    assert calc.dois_lados.isChecked() and calc.dois_lados.isEnabled() and not aberta.mudada and not calc.apoio.isEnabled()
+    calc.trocar_lado(True)
+    assert not aberta.mudada and not calc.rebaixo.isVisibleTo(calc)
+    calc.t_chapa.setValue(calc.t_chapa.value() + 6)
+    calc.casos.item(0, 3).setText("-9,9")
+    monkeypatch.setattr(lm, "calcular", lambda g, avanco=None: _aprovado(g))
+    monkeypatch.setattr(calc, "_mostrar", lambda r: None)
+    assert calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    um, *_ = y.entrada["casos"]
+    assert y.entrada["t_chapa"] == y.entrada["outra"]["t_chapa"] == x.entrada["t_chapa"] + 6
+    assert y.entrada["outra"]["casos"][um][2] == pytest.approx(-9.9 * 9.80665) and y.entrada["casos"] == x.entrada["casos"]
+    assert y.origem == lgp.DIGITADOS and calc.mesmo_detalhe
+    # os esforços novos do projeto chegam aos dois lados com o outro nos campos
+    z = lj.copy.deepcopy(y)
+    z.entrada["casos"] = {"ELU novo": [0.0, 0.0, -91.0, 0.0, 47.0, 0.0]}
+    gd.por_a_outra(z.entrada, {"ELU novo": [0.0, 0.0, -31.0, 0.0, -17.0, 0.0]})
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    assert j.ligacoes.guardar(z)
+    qtbot.waitUntil(lambda: aberta._casos_da_tela() == (z.entrada["casos"], gd.casos_da_outra(z.entrada)))
+    assert aberta.mudada and calc._no_outro
+    # sem par nos nós, não há o que ligar
+    so = next(x for x in edificio(j).ligacoes_projeto if x.no == lgp.MESA and "outra" not in x.entrada)
+    outra = j.ligacoes.abrir(so.id).calc
+    assert not outra.dois_lados.isEnabled() and not outra.dois_lados.isChecked()
+
+
+def test_desligar_e_religar_a_outra_viga_nao_troca_os_esforcos_dela(j):
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
+    aberta = j.ligacoes.abrir(x.id)
+    aberta.calc.dois_lados.setChecked(False)
+    assert "outra" not in aberta.entrada()
+    aberta.calc.dois_lados.setChecked(True)
+    assert not aberta.mudada and gd.casos_da_outra(aberta.entrada()) == gd.casos_da_outra(x.entrada)
+
+
+def test_a_outra_viga_que_sai_do_projeto_nao_leva_a_edicao_do_detalhe(j, qtbot):
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
+    aberta = j.ligacoes.abrir(x.id)
+    calc, y = aberta.calc, lj.copy.deepcopy(x)
+    calc.trocar_lado(True)
+    t = calc.t_chapa.value() + 6
+    calc.t_chapa.setValue(t)
+    gd.por_a_outra(y.entrada, {})
+    assert j.ligacoes.guardar(y)
+    qtbot.waitUntil(lambda: not calc._dois())
+    assert calc.t_chapa.value() == t and aberta.entrada()["casos"] == y.entrada["casos"] and "outra" not in aberta.entrada() and not calc.dois_lados.isChecked()
+    assert "As vigas do pilar mudaram" in calc.faixa.texto.text()
+    assert j.ligacoes.guardar(lj.copy.deepcopy(x))
+    qtbot.waitUntil(calc._dois)
+    assert calc.t_chapa.value() == t and gd.casos_da_outra(aberta.entrada()) == gd.casos_da_outra(x.entrada) and calc.atualizar_previa()
 
 
 def test_casos_digitados_mudam_a_origem(j, qtbot):
@@ -308,15 +378,64 @@ def test_casos_digitados_mudam_a_origem(j, qtbot):
     assert lista.atualizar_esforcos() and j.ligacoes.ligacao(x.id).origem == lgp.DO_PORTICO
 
 
-def test_no_que_a_calculadora_nao_trata_diz_o_motivo(qtbot):
+def com_projeto(qtbot, g):
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal()
     qtbot.addWidget(j)
-    j.definir_projeto(galpao(girado=False).projeto)
-    e = edificio(j)
-    nos = [n for n in nm.nos(e) if n.ponto[2] > 3.0][:1]
+    j.definir_projeto(g.projeto)
+    return j
+
+
+def test_no_que_a_calculadora_nao_trata_diz_o_motivo(qtbot):
+    g = galpao()
+    for q in g.e.pilares:
+        for lance in q.lances:
+            lance.perfil = 'U 6" × 12,20'
+    j = com_projeto(qtbot, g)
+    nos = [n for n in nm.nos(edificio(j)) if n.ponto[2] > 3.0][:1]
     [(texto, _f, pode), *_] = j.ligacoes.opcoes_do_no(nos)
-    assert not pode and "chega à alma do pilar" in texto and "macro" in texto
+    assert not pode and "só tem apoio de perfil I ou H" in texto and "macro" in texto
+
+
+def test_criar_no_no_as_duas_opostas_diferentes(qtbot):
+    """MET.29d: no nó com W 310 de um lado e W 250 do outro o menu oferece uma ligação só, e a calculadora abre com as duas, cada uma com o seu detalhe."""
+    j = com_projeto(qtbot, com_opostas(True))
+    e = edificio(j)
+    nos = [n for n in nm.nos(e) if abs(n.ponto[0] - 6.0) < 0.3 and abs(n.ponto[1]) < 0.3 and 2.0 < n.ponto[2] < 4.5]
+    [(texto, criar, pode)] = j.ligacoes.opcoes_do_no(nos)
+    assert pode and "e mais 1" in texto
+    criar()
+    [x] = e.ligacoes_projeto
+    calc = next(iter(j.ligacoes.calculadoras.values())).calc
+    assert x.dois_detalhes and not calc.mesmo_detalhe and not calc.dois_lados.isEnabled() and not calc.desnivel.isEnabled()
+    assert calc.viga.currentText() == "W 310 × 38,7"
+    calc._espera.stop()
+    calc.resultado = object()                               # como depois de calcular: ver a outra viga não muda a ligação
+    calc.trocar_lado(True)
+    assert calc.viga.currentText() == "W 250 × 32,7" and not calc._espera.isActive()
+    calc.resultado = None
+    j.ligacoes.fechar()
+
+
+@pytest.mark.parametrize("projeto, no", [(lambda: galpao(False), lgp.ALMA), (com_viga_em_viga, lgp.VIGA)])
+def test_a_lista_cria_e_leva_ao_3d_a_viga_na_alma_e_a_viga_em_viga(qtbot, projeto, no):
+    g = projeto()
+    for v in g.e.pavimentos[1].vigas:
+        v.cargas = [el.CargaAplicada(valor=5.0)]
+    j = com_projeto(qtbot, g)
+    e = edificio(j)
+    lista = j.ligacoes.abrir_lista()
+    lista.sugerir_bt.click()
+    qtbot.waitUntil(lambda: lista.vazia.isHidden())
+    dele = [x for x in e.ligacoes_projeto if x.no == no]
+    assert dele and all(x.origem == lgp.DO_PORTICO for x in dele)
+    assert all("mesa" not in item_da(lista, x.nome).text(2) and "na alma" in item_da(lista, x.nome).text(2) for x in dele)
+    for x in dele:
+        aprovar(j, x)
+    qtbot.waitUntil(lista.importar_bt.isEnabled)
+    lista.importar_bt.click()
+    assert all(il.situacao(e, x, j.ligacoes.chave()).nome == il.NO_3D for x in e.ligacoes_projeto if x.no == no)
+    j.ligacoes.fechar()
 
 
 def test_projeto_trocado_fecha_as_telas(j, qtbot):

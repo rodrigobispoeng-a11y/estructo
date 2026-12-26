@@ -43,6 +43,8 @@ RETO = math.radians(1.0)        # a viga que chega ao pilar ou à viga fora do e
 PERTO = 0.03                    # m
 DENSIDADE = 7850e-9             # kg/mm³
 POLEGADA = 25.4
+SEM_RESISTENCIA = ("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação metálica» "
+                   "antes de fabricar.")
 
 
 # --- o que se fabrica -------------------------------------------------------------------------------------------------
@@ -151,8 +153,10 @@ class Conjunto:
     funcao: str = ""
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
+    lado: int = 1                # MET.28c: para que lado de u fica a alma do U; -1 na peça lida da outra ponta
     onde: str = ""               # AS.2: o elemento e o trecho dele, para a numeração reconhecer a peça
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
+    alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
 
     @property
     def comprimento(self) -> float:
@@ -164,8 +168,72 @@ class Conjunto:
         return (min([self.s0, *(p.caixa[0] for p in self.partes)]), max([self.s1, *(p.caixa[1] for p in self.partes)]))
 
     @property
+    def seccao_media(self) -> pf.Perfil:
+        """O perfil ou, na altura variável, o da altura média da peça, que dá o peso e a pintura."""
+        p = pf.perfil(self.perfil)
+        if not p.alturas:
+            return p
+        (h0, _c0), (h1, _c1) = self.variacao
+        return pf.na_altura(replace(p, alturas=(h0, h1)), 0.5)
+
+    @property
+    def variacao(self) -> tuple:
+        """`alturas`; na peça que não as traz (a barra de treliça), as do perfil inteiro. Vazio na altura constante."""
+        return self.alturas or tuple((h, 0.0) for h in pf.perfil(self.perfil).alturas)
+
+    def em(self, s: float) -> tuple[float, float]:
+        """(altura, v do meio) da seção variável na abscissa `s`."""
+        (h0, c0), (h1, c1) = self.variacao
+        t = (s - self.s0) / self.comprimento
+        return h0 + (h1 - h0) * t, c0 + (c1 - c0) * t
+
+    def eixos_dos_cortes(self, secao) -> tuple[float, float]:
+        """A abscissa em que o corte de cada ponta passa pelo eixo: a peça vai até o vértice mais comprido, em `s0` e em `s1`."""
+        saida = []
+        for k, (ponta, s) in enumerate(zip(self.pontas or ((), ()), (self.s0, self.s1))):
+            e = s
+            for _ in range(8 if ponta and self.variacao else 1 if ponta else 0):
+                e = s - (-1.0, 1.0)[k] * _sobra(ponta, k, secao, *self._no_eixo_da_ponta(e))
+            saida.append(e)
+        return saida[0], saida[1]
+
+    def _no_eixo_da_ponta(self, s: float) -> tuple:
+        if not self.variacao:
+            return ()
+        (h0, c0), (h1, c1) = self.variacao
+        return pf.perfil(self.perfil).h, self.em(s)[0], (h1 - h0) / self.comprimento, (c1 - c0) / self.comprimento
+
+    def normais_das_mesas(self) -> tuple:
+        """Nos eixos da peça, a da mesa de v menor e a da outra: na altura variável elas não estão no esquadro do eixo."""
+        if not self.variacao:
+            return (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)
+        (h0, c0), (h1, c1) = self.variacao
+        saida = []
+        for lado in (-0.5, 0.5):
+            m = (c1 - c0 + lado * (h1 - h0)) / self.comprimento
+            saida.append((-m / math.hypot(1.0, m), 0.0, 1.0 / math.hypot(1.0, m)))
+        return tuple(saida)
+
+    def direcao_do_furo(self, f: Furo) -> tuple[float, float, float]:
+        """Nos eixos da peça: o da mesa inclinada é no esquadro dela (AS.4h)."""
+        if f.eixo == "v" and self.variacao:
+            return self.normais_das_mesas()[f.v > self.em(f.s)[1]]
+        return {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}[f.eixo]
+
+    def afunilado(self, pontos):
+        """Os pontos (s, u, v) da peça com a maior altura constante levados à altura de cada seção: a mesa acompanha a inclinação e a alma
+        encolhe. Sem mudança no perfil de altura constante."""
+        if not self.variacao:
+            return pontos
+        import numpy as np
+        p = np.array(pontos, float)
+        h, c = self.em(p[..., 0])
+        p[..., 2] = c + np.sign(p[..., 2]) * (h / 2 - (pf.perfil(self.perfil).h / 2 - np.abs(p[..., 2])))
+        return p
+
+    @property
     def peso_do_perfil(self) -> float:
-        return pf.perfil(self.perfil).massa * self.comprimento / 1000.0
+        return self.seccao_media.massa * self.comprimento / 1000.0
 
     @property
     def peso(self) -> float:
@@ -173,7 +241,7 @@ class Conjunto:
 
     @property
     def pintura(self) -> float:
-        return perimetro(self.perfil) * self.comprimento / 1000.0 + sum(p.chapa.pintura for p in self.partes)
+        return perimetro_da_secao(self.seccao_media) * self.comprimento / 1000.0 + sum(p.chapa.pintura for p in self.partes)
 
     def ponto(self, s: float, u: float, v: float) -> tuple[float, float, float]:
         o, es, eu, ev = self.origem
@@ -196,7 +264,11 @@ class Conjunto:
         o, es, eu, ev = self.origem
         neg = lambda e: tuple(-x for x in e)
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
+        pontas = tuple(n and ((n[0], n[1], -n[2]) if k == 1 else (n[0], -n[1], -n[2])) for n in (self.pontas[::-1] if k == 1 else self.pontas))
+        alturas = tuple((h, fv * c) for h, c in self.variacao)
         return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem,
+                       perfil=pf.invertido(self.perfil) if k == 1 else self.perfil, alturas=alturas[::-1] if k == 1 else alturas,
+                       pontas=pontas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
                        recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
@@ -209,21 +281,38 @@ class Conjunto:
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
-        return (self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
+        return (self.elemento, self.funcao, self.perfil, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
+                n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
-                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)))
+                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
+                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else (),
+                self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1)
 
     @property
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
-        return min(self._virado(k)._chave() for k in (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0)))
+        return min(self._virado(k)._chave() for k in ((0, 1, 2) if self.variacao else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
+
+
+def _sobra(n, k: int, secao, cheia: float = 0.0, altura: float = 0.0, dh: float = 0.0, dc: float = 0.0) -> float:
+    """mm que a ponta `k`, cortada no plano de normal `n`, passa do eixo no vértice mais comprido. Na altura variável, `secao` é a da altura `cheia`, e na
+    ponta a peça tem `altura`, que cresce `dh` por mm com o meio dela a subir `dc`: cada vértice corre na mesa dele (AS.4h)."""
+    saida = [0.0]
+    for u, v in secao:
+        lado = math.copysign(1.0, v)
+        v, m = (lado * (altura / 2 - cheia / 2 + abs(v)), dc + lado * dh / 2) if cheia else (v, 0.0)
+        saida.append((-1.0, 1.0)[k] * -(n[1] * u + n[2] * v) / (n[0] + n[2] * m))
+    return max(saida)
 
 
 def perimetro(nome: str) -> float:
-    """m, o contorno de fora da seção."""
-    c = pf.contorno(pf.perfil(nome))
-    return sum(math.dist(a, b) for a, b in zip(c, [*c[1:], c[0]]))
+    """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
+    return perimetro_da_secao(pf.na_altura(pf.perfil(nome), 0.5))
+
+
+def perimetro_da_secao(p: pf.Perfil) -> float:
+    return sum(math.dist(a, b) for c in pf.contornos(p) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]))
 
 
 @dataclass
@@ -235,10 +324,18 @@ class Trelica:
     elemento: str = TRELICA
     chapas: list = field(default_factory=list)               # as do modelo soldadas nela (`conjuntos_soldados._Parte`)
     onde: str = ""
+    cortadas: dict[str, list[Conjunto]] = field(default_factory=dict)      # MET.28c: id da barra que as ligações cortam → os pedaços dela
+
+    def comprimento_da(self, barra) -> float:
+        """m: o de corte da barra que as ligações cortam; o de eixo a eixo das outras."""
+        return sum(c.comprimento for c in self.cortadas[barra.id]) / 1000.0 if barra.id in self.cortadas else barra.comprimento
+
+    def peso_da(self, barra) -> float:
+        return pf.perfil(barra.perfil).massa * self.comprimento_da(barra)
 
     @property
     def peso(self) -> float:
-        return sum(bm.massa(b) for _k, b in self.barras) + sum(c.chapa.peso for c in self.chapas)
+        return sum(self.peso_da(b) for _k, b in self.barras) + sum(c.chapa.peso for c in self.chapas)
 
     @property
     def forma(self) -> tuple:
@@ -246,7 +343,8 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim))))) for k, b in self.barras)),
+        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
+                                                  tuple(c._chave()[4:6] + c._chave()[-3:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
 
@@ -305,6 +403,7 @@ class Fabricacao:
     avulsas: Counter = field(default_factory=Counter)                         # das já detalhadas: chapa solta → quantidade
     avisos: list[str] = field(default_factory=list)
     do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
+    absorvidos: list = field(default_factory=list)    # as peças dos critérios que viraram parte de um conjunto do modelo (a placa de base continua nelas)
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
@@ -497,7 +596,10 @@ def _cantos(contorno) -> list:
 
 def _retas_da_viga(prismas, viga):
     """[(prisma, ponta inicial, ponta final em mm no topo, direção)] das barras retas e horizontais."""
+    from estructo.modelo import pavimento_tipo as pt
+    do_tipo = viga
     for p in prismas:
+        viga = pt.ler(do_tipo, p.pavimento_id, p.ocorrencia)           # a repetição pode ter outra inclinação
         c = _cantos(p.contorno)
         if len(c) != 4 or viga.dfs_fim is not None and abs(viga.dfs_fim - viga.dfs) > 1e-6:
             yield p, None, None, None
@@ -542,6 +644,7 @@ class _Montador:
         self.pilares: dict[str, _Quadro] = {}
         self.lances: dict[str, list[tuple[float, float, str]]] = {}          # pilar → (z0, z1, perfil) em mm
         self.vigas: dict[str, list[tuple[_Quadro, float, object]]] = {}       # viga → [(quadro, comprimento entre faces, prisma)]
+        self.inclinadas: list = []                                            # MET.28c: (viga, trecho do eixo) das inclinadas e retas
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
         self.sem_topo: list[str] = []
@@ -579,12 +682,15 @@ class _Montador:
             self.f.avisos.append("pilares inclinados, sem detalhe de fabricação: " + ", ".join(inclinados) + ".")
 
     def ler_vigas(self) -> None:
-        from estructo.geometria.solidos_metalicos import das_vigas
+        from estructo.geometria.solidos_metalicos import das_vigas, reta_inclinada
         por_viga = das_vigas(self.e)
         tortas = []
         for pav in self.e.pavimentos:
             for v in pav.vigas:
                 for prisma, a, b, d in _retas_da_viga(por_viga.get(v.id, ()), v):
+                    if a is None and (t := reta_inclinada(v, prisma, self.ligadas.get(v.id))) is not None:
+                        self.inclinadas.append((v, t))
+                        continue
                     if a is None:
                         tortas += [v.nome] if v.id not in self.cobertos else []
                         continue
@@ -592,7 +698,7 @@ class _Montador:
                     q = _Quadro((a[0], a[1], a[2] - h / 2), (*d, 0.0), (-d[1], d[0], 0.0), (0.0, 0.0, 1.0), v.perfil)
                     self.vigas.setdefault(v.id, []).append((q, math.dist(a, b), prisma))
         if tortas:
-            self.f.avisos.append("vigas inclinadas ou com o eixo quebrado, sem detalhe de fabricação: " + ", ".join(dict.fromkeys(tortas)) + ".")
+            self.f.avisos.append("vigas com o eixo quebrado ou curvo, sem detalhe de fabricação: " + ", ".join(dict.fromkeys(tortas)) + ".")
 
     def _pilar_em(self, ponto, z0: float, z1: float) -> tuple[str, str] | None:
         """(id, perfil) do pilar em cuja face está o ponto."""
@@ -616,6 +722,20 @@ class _Montador:
                     return i, q
         return None
 
+    def _na_inclinada(self, ponto, propria: str, z0: float, z1: float) -> bool:
+        """O ponto está na alma de uma viga inclinada (MET.28c)? Só a macro faz essa ligação."""
+        for viga, t in self.inclinadas:
+            a, b = ([1000 * c for c in p] for p in (t.a, t.b))
+            d = [q - p for p, q in zip(a[:2], b[:2])]
+            L = math.hypot(*d)
+            k = _esc([p - q for p, q in zip(ponto, a[:2])], d) / L ** 2
+            p = _p(viga.perfil)
+            longe = abs((ponto[0] - a[0]) * d[1] - (ponto[1] - a[1]) * d[0]) / L
+            z, meia = a[2] + k * (b[2] - a[2]), p.h / 2 * math.hypot(1.0, (b[2] - a[2]) / L)
+            if viga.id != propria and -5 <= k * L <= L + 5 and longe <= p.tw / 2 + 1000 * PERTO and z + meia > z0 + 1 and z - meia < z1 - 1:
+                return True
+        return False
+
     def ligar(self) -> None:
         por_id = {v.id: v for pav in self.e.pavimentos for v in pav.vigas}
         prontas = []
@@ -631,6 +751,20 @@ class _Montador:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
+        sem_macro = []
+        for viga, t in self.inclinadas:
+            # a ponta livre não pede ligação; a que chega a um apoio, sim. As duas já saem com o comprimento de corte
+            x = replace(self._cortado(VIGA, viga, t, self.ligadas.get(viga.id)), eixo_a_eixo=False)
+            h = _p(viga.perfil).h / 2
+            for p, solta in zip((t.a, t.b), self._pontas_soltas(viga.id, t)):
+                p = [1000 * c for c in p]
+                if solta and (self._pilar_em(p, p[2] - h, p[2] + h) or self._viga_em(p, viga.id, p[2] - h, p[2] + h)
+                              or self._na_inclinada(p, viga.id, p[2] - h, p[2] + h)):
+                    sem_macro += [viga.nome] if viga.id not in self.cobertos else []
+            self.prontos.append(x)
+        if sem_macro:
+            self.f.avisos.append("vigas inclinadas que chegam ao apoio sem a ligação: saem cortadas a prumo na face dele, sem chapas nem parafusos; "
+                                 "crie a ligação pelas macros: " + ", ".join(dict.fromkeys(sem_macro)) + ".")
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
@@ -677,6 +811,8 @@ class _Montador:
             return self._simples(viga, g, pilar[0], pilar[1], apoio, onde, fora, 0.0, 0.0, p.tw if onde == "alma" else p.tf)
         outra = self._viga_em(face, viga.id, z0, z1)
         if outra is None:
+            if self._na_inclinada(face, viga.id, z0, z1):
+                self.sem_ligacao.append(viga.nome)
             return 0.0
         i, apoio = outra
         if not _reto(_esc(d, apoio.eu)) or _p(apoio.perfil).forma != "I":
@@ -836,7 +972,11 @@ class _Montador:
         # emendas: acima do nível em que o perfil muda ou em que a barra passaria do comprimento de fornecimento
         cortes, inicio = [], 0.0
         macro = self.ligadas.get(pilar.id)                   # MET.28: a placa de base e as emendas lançadas no modelo valem no lugar das típicas
-        faixas = sorted(tuple(sorted((1000 * a[2] - q.origem[2], 1000 * b[2] - q.origem[2]))) for a, b, _n in macro.cortes) if macro else []
+        faixas = []
+        if macro:                                            # e a do topo o corta ou estica (AS.4h)
+            from estructo.geometria.solidos_metalicos import faixas_do_pilar
+            em_z, (_lancado, novo) = faixas_do_pilar(macro.cortes, lances[-1][1] / 1000)
+            faixas, topo = sorted((1000 * a - q.origem[2], 1000 * b - q.origem[2]) for a, b in em_z), 1000 * novo - q.origem[2]
         pe = max((b for a, b in faixas if a < 0.0), default=None)
         dela = [(a, b) for a, b in faixas if a > 0.0]
         for (_a, b, nome), (_c, d, seguinte) in pairwise(lances) if not dela else ():
@@ -893,7 +1033,6 @@ class _Montador:
     def montar_barras(self) -> None:
         """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162) ou como as ligações do modelo as
         cortam (MET.28)."""
-        from estructo.geometria.solidos_metalicos import trechos_da_barra
         por_id = {b.id: b for b in self.e.barras_metalicas}
         nas_trelicas: set[str] = set()
         for c in self.e.conjuntos_metalicos:
@@ -906,24 +1045,53 @@ class _Montador:
                     grupos.setdefault(r, []).append((resto, por_id[i]))
             for r, barras in grupos.items():
                 nas_trelicas |= {b.id for _k, b in barras}
-                self.trelicas.append(Trelica(c.nome + (f".{r}" if len(grupos) > 1 else ""), c.tipo, barras, onde=c.id + (f"{mf.SEPARADOR}{r}" if r else "")))
+                cortadas = {b.id: self._pedacos(b) for _k, b in barras if (x := self.ligadas.get(b.id)) and x.cortes and b.perfil in pf.catalogo()}
+                self.trelicas.append(Trelica(c.nome + (f".{r}" if len(grupos) > 1 else ""), c.tipo, barras, cortadas=cortadas,
+                                             onde=c.id + (f"{mf.SEPARADOR}{r}" if r else "")))
         for b in self.e.barras_metalicas:
             if b.id in nas_trelicas or b.perfil not in pf.catalogo():
                 continue
-            x = self.ligadas.get(b.id)
-            for t in trechos_da_barra(b, x):
-                es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
-                R = [es, eu, ev]
-                # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
-                normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
-                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(b.perfil)))) if abs(n[0]) < 0.99999 else 0.0
-                          for k, n in ((-1, normais[0]), (1, normais[1]))]
-                prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
-                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
-                                             recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
-                                                             1000 * r[3]) for r in (x.recortes if x else ())),
-                                             funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
+            self.prontos += self._pedacos(b)
+
+    def _pedacos(self, b) -> list[Conjunto]:
+        """A barra como as ligações do modelo a cortam: um conjunto por pedaço."""
+        from estructo.geometria.solidos_metalicos import trechos_da_barra
+        x = self.ligadas.get(b.id)
+        return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
+
+    def _pontas_soltas(self, ident: str, t) -> tuple[bool, bool]:
+        """Quais pontas do trecho nenhuma ligação do modelo corta."""
+        x = self.ligadas.get(ident)
+        return tuple(x is None or not any(math.dist(p, _no_eixo(c, t)) < 0.005 for a, z, _n in x.cortes for c in (a, z)) for p in (t.a, t.b))
+
+    def _cortado(self, elemento: str, peca, t, x, angulo: float = 0.0, funcao: str = "") -> Conjunto:
+        """Um trecho reto em qualquer posição, com as pontas no esquadro do corte de cada uma."""
+        from estructo.geometria.solidos_metalicos import eixos_do_trecho
+        es, eu, ev = R = bm.eixos_locais(t.a, t.b, angulo) if elemento != BARRA else eixos_do_trecho(peca, t)
+        p, reta = pf.perfil(peca.perfil), [1000 * (q - r) for q, r in zip(t.b, t.a)]
+        comprimento = _esc(reta, es)                         # na altura variável `s` corre na linha lançada, e o meio da seção se afasta dela (AS.4b)
+        # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
+        normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
+        secao = [(1000 * u, 1000 * v) for u, v in pf.contorno(p)]
+        h0, h1, sobe = pf.na_altura(p, t.t0).h, pf.na_altura(p, t.t1).h, _esc(reta, ev)
+        varia = lambda h: (p.h, h, (h1 - h0) / comprimento, sobe / comprimento) if p.alturas else ()  # noqa: E731
+        sobras = [_sobra(n, k, secao, *varia((h0, h1)[k])) if abs(n[0]) < 0.99999 else 0.0 for k, n in enumerate(normais)]
+        s0, s1 = -sobras[0], comprimento + sobras[1]
+        alturas = ()
+        if p.alturas:
+            alturas = tuple((h0 + (h1 - h0) * s / comprimento, sobe * s / comprimento) for s in (s0, s1))
+        recortes = []
+        for r in x.recortes if x else ():
+            p0, p1 = ([1000 * _esc([p - q for p, q in zip(c, t.a)], e) for e in R] for c in r[:2])
+            a, b = sorted((p0[0], p1[0]))
+            # os do outro pedaço e, na viga, os das outras repetições do pavimento ficam com eles
+            if b > s0 and a < s1 and (elemento != VIGA or abs(p0[2]) < 5.0):
+                # o que começa no corte pega a sobra oblíqua toda
+                a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
+                recortes.append((a, b, 1000 * r[2], 1000 * r[3]))
+        return Conjunto(elemento, peca.id, peca.nome, peca.perfil, self.aco(peca.perfil), s0, s1, recortes=tuple(recortes), funcao=funcao,
+                        eixo_a_eixo=any(self._pontas_soltas(peca.id, t)), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+                        pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas)
 
     # -- marcas
     def montar(self) -> Fabricacao:
@@ -978,8 +1146,7 @@ class _Montador:
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
                             "suportes das terças.")
         if f.ligacoes or f.bases:
-            f.avisos.append("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação "
-                            "metálica» antes de fabricar.")
+            f.avisos.append(SEM_RESISTENCIA)
         return f
 
     def _marcar(self, pecas: list) -> list[Marca]:
@@ -1062,7 +1229,7 @@ class _Montador:
             f.quantas.update(c.chapa for c in t.chapas)
         f.quantas.update(self.soldadas.soltas)
         f.avulsas = f.avulsas + self.soldadas.soltas
-        f.trocados = self.soldadas.substituidos
+        f.trocados, f.absorvidos = self.soldadas.substituidos, self.soldadas.absorvidos
         f.formas_do_modelo = self.soldadas.formas
         return saida
 

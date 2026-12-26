@@ -10,7 +10,6 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo import perfis_metalicos as pf
 
 CONJUNTOS, INDIVIDUAIS, PARAFUSOS = "Conjuntos de fábrica", "Peças individuais", "Parafusos e chumbadores"
 GRUPOS = (CONJUNTOS, INDIVIDUAIS, PARAFUSOS)
@@ -63,7 +62,7 @@ def _partes(f: fb.Fabricacao, x) -> list[Item]:
         por: dict[str, list] = {}
         for _k, b in x.barras:
             por.setdefault(b.perfil, []).append(b)
-        return [*(Item("", ps.BARRA, n, _classe(n), len(bs), sum(b.comprimento for b in bs) / len(bs) * pf.perfil(n).massa) for n, bs in por.items()),
+        return [*(Item("", ps.BARRA, n, _classe(n), len(bs), sum(map(x.peso_da, bs)) / len(bs)) for n, bs in por.items()),
                 *_das_chapas(f, (c.chapa for c in x.chapas))]
     if isinstance(x, px.Exata):
         return [*(Item("", "Perfil", f"{p.nome}, {_mm(p.comprimento)} mm", _classe(p.nome), 1, p.peso) for _q, p in x.geometria.perfis),

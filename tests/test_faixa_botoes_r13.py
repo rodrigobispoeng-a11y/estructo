@@ -49,7 +49,7 @@ def test_menu_so_depois_de_todos_so_no_icone(qtbot):
     assert any(g.compacto for g in _grupos(r)) and not any(g.recolhido for g in _grupos(r))
     g = next(g for g in _grupos(r) if g.compacto)
     assert all(b.toolTip() for b in g.botoes.values())          # sem o nome à vista, a dica diz qual é
-    r.ajustar_grupos(inteiros + 200)                            # largura em que todos cabem inteiros
+    r.ajustar_grupos(2 * inteiros)                               # largura de sobra, por mais botões que a aba ganhe
     assert not any(g.compacto or g.recolhido for g in _grupos(r))
 
 

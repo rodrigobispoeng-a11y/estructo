@@ -17,6 +17,7 @@ from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
@@ -1722,7 +1723,7 @@ class AtributosSapata:
             us, vs = [q[0] for q in s.contorno], [q[1] for q in s.contorno]
             return (max(us) - min(us)) if chave == "b" else (max(vs) - min(vs))
         if chave == "pilares":
-            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            nomes = {p.id: p.nome for p in (pilares_da_fundacao(self.edificio) if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in s.pilares) or "—"
         if chave == "vigas":
             return ", ".join(f"{v.nome} {100 * v.b:.0f}×{100 * v.h:.0f}" for v in s.vigas_rigidez) or "—"
@@ -1837,7 +1838,7 @@ class AtributosTubulao(AtributosSapata):
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         if chave == "pilares":
-            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            nomes = {p.id: p.nome for p in (pilares_da_fundacao(self.edificio) if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in self.obj.pilares) or "—"
         return getattr(self.obj, chave, padrao)
 
@@ -2267,6 +2268,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
           for p in _propriedades_do_perfil(edificio, objetos)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         *pontas,
+        Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d
+                    ajuda="A macro que criou a barra. Os parâmetros dela mudam na vista de trabalho, com um clique na barra"),
         Propriedade("comprimento", "Comprimento", "Pontas", CALCULADO, calcular=lambda o: o.get("comprimento")),
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
@@ -2300,6 +2303,10 @@ class AtributosBarraMetalica:
             return f"{formatar_numero(self.obj.comprimento, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
+        if chave == "macro":
+            from estructo.modelo.conjuntos_metalicos import da_barra
+            macro = da_barra(self.edificio, self.obj.id)
+            return f"{macro.nome} ({macro.tipo.lower()})" if macro is not None else "—"
         return getattr(self.obj, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:

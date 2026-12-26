@@ -95,22 +95,25 @@ def pagina(ctx) -> str:
         por_tipo[p.tipo].append(p)
     corpo = ["<h1>Perfis de aço</h1>", "<p class='sub'>NBR 8800:2024 e, nos perfis dobrados, NBR 14762:2010. " + escape(mensagem(r).partition(": ")[2]) + ".</p>"]
     corpo += [f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(a)}</span></p>" for a in r.avisos if not a.startswith("S6-")]
-    ordem = {"Pilar": 0, "Viga": 1}
+    ordem = {"Pilar": 0, "Pilar treliçado": 1, "Viga": 1.5}
     for tipo, lista in sorted(por_tipo.items(), key=lambda t: (ordem.get(t[0], 2), t[0])):
         linhas, com_local = [], any(p.local for p in lista)
         for p in sorted(lista, key=_ordem):
             v = p.verificacoes[0] if p.verificacoes else None
             linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
-                           escape(v.nome + (f" ({v.modo.lower()})" if v.modo and v.nome != "Flecha" else "")) if v else escape(p.motivo or "Sem esforço"),
+                           escape(v.nome + (f" ({v.modo.lower()})" if v.modo and not v.nome.startswith("Flecha") else "")) if v else escape(p.motivo or "Sem esforço"),
                            _aproveitamento(v), _situacao(p)])
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
                   rr._tabela(["Peça", *(["Pavimento"] if com_local else []), "Perfil", "Aço", "L (m)", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
                              ["left"] * (4 if com_local else 3) + ["center", "left", "left", "left"])]
-    from estructo.analitico import vento, vento_cobertura as vcb
+    from estructo.analitico import vento, vento_cobertura as vcb, vento_paredes as vpa
     projeto = getattr(ctx, "projeto", None)
     for titulo, ventos in vcb.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
         corpo += ["<h2>Vento na cobertura</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.2)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
+    for titulo, ventos in vpa.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
+        corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
+                  rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
@@ -118,23 +121,31 @@ def pagina(ctx) -> str:
     return rr._pagina("".join(corpo))
 
 
-PLURAL = {"Pilar": "Pilares", "Viga": "Vigas", "Barra": "Barras", "Contraventamento": "Contraventamentos", "Terça": "Terças",
-          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
+PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
+          "Contraventamento": "Contraventamentos", "Terça": "Terças",
+          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
+
+
+def _comprimentos(p: PerfilVerificado) -> str:
+    kl = [f"{_n(v)} m" for v in p.flambagem]
+    if p.banzos:
+        return f"KL na largura = {kl[0]}; na outra direção = {kl[1]}"
+    return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
 
 
 def pagina_do_elemento(ctx, elemento_id: str) -> str:
     """Todas as verificações do elemento, com a conta das resistências."""
     from estructo import relatorios_resultados as rr
     r = getattr(ctx.resultado, "metalicas", None)
-    lista = [p for p in r.perfis if p.elemento_id == elemento_id] if r is not None else []
+    lista = [p for p in r.perfis if p.e_de(elemento_id)] if r is not None else []
     nome = escape(nome_do_elemento(ctx, elemento_id))
     if not lista:
         return rr._pagina(f"<h1>{nome}</h1><p>Sem verificação de perfil de aço no último processamento.</p>")
     corpo = [f"<h1>{nome}</h1>"]
     for p in sorted(lista, key=lambda p: p.nome):
         corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m; KLx = {_n(p.flambagem[0])} m; KLy = {_n(p.flambagem[1])} m; "
-                  f"distância entre travamentos laterais Lb = {_n(p.destravado)} m. {_situacao(p)}</p>"]
+                  f"<p class='sub'>L = {_n(p.comprimento)} m; {_comprimentos(p)}. {_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

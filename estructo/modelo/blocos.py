@@ -14,6 +14,7 @@ import math
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo.conjuntos_metalicos import perfis_do_pilar, pilares_da_fundacao
 
 FYK_PADRAO = 500.0                       # MPa, CA-50 (NBR 7480), o aço das armaduras do edifício
 ELEMENTO_COBRIMENTO = "em contato com o solo"   # linha da NBR 6118, tabela 7.2, usada para o bloco
@@ -84,7 +85,7 @@ def secao_no_bloco(edificio, pilar, pavimento_id: str, bloco) -> list[tuple[floa
 def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
     """`contrato.PilarNoBloco` de cada pilar do bloco (hipótese do cabeçalho, D-216)."""
     from estructo.fundacoes.blocos.contrato import PilarNoBloco
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     saida = []
     for ident in bloco.pilares:
         pilar = por_id.get(ident)
@@ -92,7 +93,9 @@ def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
             raise ValueError(f"{bloco.nome}: pilar inexistente ({ident or 'vazio'})")
         secao = [para_local(bloco, q) for q in secao_no_bloco(edificio, pilar, pavimento_id, bloco)]
         cx, cy = pg.centroide(secao)
-        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0))
+        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0,
+                                  tuple(tuple((u - cx, v - cy) for u, v in (para_local(bloco, q) for q in c))
+                                        for c in perfis_do_pilar(edificio, pilar, pavimento_id))))
     return tuple(saida)
 
 
@@ -221,7 +224,7 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilar repetido."))
     if edificio is None or pavimento is None:
         return p
-    por_id = {x.id: x for x in edificio.pilares}
+    por_id = {x.id: x for x in pilares_da_fundacao(edificio)}
     for ident in pilares:
         pilar = por_id.get(ident)
         if pilar is None:
@@ -347,7 +350,7 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         raise ValueError("escolha ao menos um pilar")
     if not _positivo(diametro):
         raise ValueError("diâmetro da estaca deve ser positivo")
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     pilares = []
     for ident in ids_pilares:
         p = por_id.get(ident)

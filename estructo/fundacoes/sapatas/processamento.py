@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 
 @dataclass
@@ -257,7 +258,7 @@ def calcular_corrida(projeto, edificio, pavimento_id: str, sapata, combinacoes=N
     from estructo.fundacoes.sapatas import calculo as sk
     from estructo.fundacoes.sapatas import corrida as cr
     from estructo.modelo.blocos import cobrimento_do_bloco
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     item = CorridaProcessada(sapata.id, sapata.nome, pavimento_id,
                              pilar_nome=", ".join(nomes.get(i, i) for i in sapata.pilares))
     try:
@@ -514,7 +515,7 @@ def linha(edificio, s) -> tuple:
     sap = next(x for x in pav.sapatas if x.id == s.sapata_id)
     if isinstance(s, CorridaProcessada):
         return _linha_corrida(sap, s)
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     pilares = ", ".join(nomes.get(i, i) for i in sap.pilares)
     xs = [x for x, _y in sap.contorno]
     ys = [y for _x, y in sap.contorno]

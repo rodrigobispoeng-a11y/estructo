@@ -274,19 +274,20 @@ def dimensionar(d: DadosPainel) -> PainelArmado:
     if 0.0 < d.capa < minima - 1e-9:
         raise PainelNaoAtende(f"a capa precisa de {minima * 100:.1f} cm ou mais, para a tela caber dentro dela".replace(".", ",", 1))
     try:
-        phi_t = pv.BITOLAS_ESTRIBO[0]
-        while True:
-            r = _com_estribo(d, _viga(d), phi_t)
-            if r.estribo_mm <= phi_t + 1e-9:
+        phi_t = phi_min = pv.BITOLAS_ESTRIBO[0]
+        while True:                                          # o estribo mais grosso, também o das pontas, recua as barras (D-3623)
+            r = _com_estribo(d, _viga(d), phi_t, phi_min)
+            grosso = max(r.estribo_mm, pv.mais_grosso_das_pontas(r.pontas))
+            if grosso <= phi_t + 1e-9:
                 return r
-            phi_t = r.estribo_mm
+            phi_t, phi_min = grosso, r.estribo_mm
     except PainelNaoAtende:
         raise
     except ValueError as erro:                                    # da viga, da ponta e do concreto fora da faixa da norma
         raise PainelNaoAtende(str(erro)) from erro
 
 
-def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
+def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float, phi_min: float) -> PainelArmado:
     s = v.secao
     area, _uc, vc, inercia, *_ = _poligono(list(s.contorno))
     em_cima, em_baixo = pv._comprimido(s.contorno, s.h, True), pv._comprimido(s.contorno, s.h, False)
@@ -351,7 +352,7 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
     if sem_vc:
         da_capa = _asw_inteiro(vsd, H - baixo.prof_cg / 100.0)
     pontas = tuple(_acima_das_barras(p, baixo) for p in pv._pontas(com_construcao, baixo, util, phi_t, None, da_capa))
-    adotado, faixas = pv._estribos(com_construcao, util, pontas, phi_t, None, ligacao)
+    adotado, faixas = pv._estribos(com_construcao, util, pontas, phi_min, None, ligacao)
     if sem_vc:
         adotado, faixas = _sem_vc(faixas, adotado, H - baixo.prof_cg / 100.0)
     saque = tuple(pu.flexao_simples(c, s.h, n, d.fck_saque)[0] for c, n in

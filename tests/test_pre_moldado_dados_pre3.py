@@ -170,6 +170,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_inercia_lajes", "pre_moldados_mulaxi", "pre_moldados_gama_z_inteiro",
                                                "pre_moldados_alvenaria_encunhada", "pre_moldados_etapas_gama_f",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
+                                               "pre_moldados_consolo_cobrimento_no_estribo",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma",
                                                "pre_moldados_escala_secao", "pre_moldados_alca_viga", "pre_moldados_alca_viga_iguala",

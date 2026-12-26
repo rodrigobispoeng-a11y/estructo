@@ -69,6 +69,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_consolo_hk_min", "Pré-moldados: força horizontal mínima no consolo, fração da vertical", _G,
                       0.165, 0.0, 1.0, "adimensional", "D-2252 e D-2833", _ESC, _DIM),
+    # D-3700: desligado, o cobrimento é o do tirante e o estribo por cima dele fica com a bitola a menos
+    DefinicaoCriterio("pre_moldados_consolo_cobrimento_no_estribo", "Pré-moldados: cobrimento do consolo medido até o estribo, com o tirante por baixo dele", _G,
+                      True, 0.0, 0.0, "adimensional", "D-3700 (NBR 6118:2023, 7.4.7)", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_comprimento_maximo", "Pré-moldados: comprimento máximo da peça", _G,
                       12.0, 3.0, 60.0, "comprimento", "D-2786 e D-2974 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,

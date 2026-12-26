@@ -37,18 +37,21 @@ def da_secao(s: SecaoAco) -> Curva:
         return Curva(s.raio)
     r, fora = pf.raios(p)
     dobra = p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-    return Curva(r, dobra, pf.INCLINACAO_DA_MESA_U if p.familia == pf.U_LAMINADO else 0.0,
+    return Curva(r, dobra, pf.inclinacao_da_mesa(p) if p.familia == pf.U_LAMINADO else 0.0,
                  fora if p.familia in (pf.U_LAMINADO, pf.CANTONEIRA) else 0.0)
 
 
 def da_ligacao(p) -> dict[str, Curva]:
     """As curvas de cada barra dos `Parametros` da ligação e as das cantoneiras dela, pelo nome."""
-    barras = [b for b in (p.viga, p.pilar, *(d.barra for d in p.diagonais)) if b is not None]
+    barras = [b for b in (p.viga, p.pilar, p.contra and p.contra.segunda, *(d.barra for d in p.diagonais)) if b is not None]
     r = pf.raio_da_cantoneira(p.largura_chapa) / 1000
     aba = Curva(r, ponta=r / 2)
     raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
     if p.assento is not None:                                # as cantoneiras de assento e de trava (MET.14k)
         from estructo.aco import ligacao_assento as ass
+        if p.assento.duas:
+            b = ass.outra_viga(p)
+            raios[b.nome] = da_secao(b.secao)
         for nome, lado in ((ass.ASSENTO, min(p.assento.projecao, p.assento.altura)), (ass.TRAVA, p.assento.trava_aba)):
             r = pf.raio_da_cantoneira(lado) / 1000
             raios[nome] = Curva(r, ponta=r / 2)

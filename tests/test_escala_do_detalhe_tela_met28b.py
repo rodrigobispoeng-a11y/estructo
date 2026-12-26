@@ -118,6 +118,10 @@ def test_no_editor_com_edicao_a_escala_nao_perde_a_edicao(tela, monkeypatch):
 def test_salvar_e_verificar_ajusta_a_folha_numa_acao_so(tela, monkeypatch):
     from estructo.desenho import folha as fl
     j, e = tela
+    # sem os dois cruzamentos do X (MET.22b7), que enchem a folha: com ela cheia, a folha avisa, como em `test_escala_do_detalhe_met28b.py`
+    dos_x = {d.id for d in e.documentos if d.nome in ("Detalhe 08", "Detalhe 09")}
+    e.vistas_folha[:] = [v for v in e.vistas_folha if v.documento_id not in dos_x]
+    assert len(dos_x) == 2
 
     def fazer(janela):
         assert janela.trocar_escala(5)

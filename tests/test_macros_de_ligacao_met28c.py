@@ -31,6 +31,13 @@ def g():
     return galpao()
 
 
+@pytest.fixture
+def sem_tipicas(monkeypatch):
+    """Só o corte: sem a ligação típica que os critérios passaram a pôr na viga inclinada e no pilar U (MET.28d)."""
+    from estructo.aco import ligacoes_tipicas as lt
+    monkeypatch.setattr(lt, "montar", lambda edificio, *_a: lt.Tipicas(edificio))
+
+
 def pilar_u(g, angulo: float):
     """O P3, em que a V1 acaba, vira um U: em 180° ele abre para a viga; em 0°, dá as costas."""
     for lance in g.p3.lances:
@@ -48,7 +55,7 @@ def volume(faces) -> float:
 
 
 # --- a viga na alma do pilar U ------------------------------------------------------------------------------------------
-def test_a_viga_vai_ate_a_chapa_na_alma_do_u(g):
+def test_a_viga_vai_ate_a_chapa_na_alma_do_u(g, sem_tipicas):
     pilar_u(g, math.pi)
     assert caixa(g, g.v1)[3] == pytest.approx(12.0)                                 # o eixo lançado acaba no centro do pilar
     [x] = fazer(g, lgm.TOPO, g.v1, g.p3)
@@ -74,7 +81,7 @@ def test_pelas_costas_do_u_nao_sobra_um_toco_dentro_dele(g):
 
 
 # --- a viga inclinada ---------------------------------------------------------------------------------------------------
-def test_viga_inclinada_fabricada_com_as_pontas_a_prumo(g):
+def test_viga_inclinada_fabricada_com_as_pontas_a_prumo(g, sem_tipicas):
     """V2 desce 1,2 m em 12: tan θ = 0,1. Entre as almas, 6000 − 10,5 mm em planta; no eixo, vezes 1,004988; o perfil cortado a prumo passa
     do eixo h/2 · tan θ = 15,5 mm em cada ponta."""
     inclinar(g, g.v2, 1.2)
@@ -91,10 +98,10 @@ def test_viga_inclinada_fabricada_com_as_pontas_a_prumo(g):
         assert xs.max() - xs.min() == pytest.approx(5989.5, abs=0.1)
         area = 1e6 * pg.area(pf.contorno(pf.perfil(p.perfil)))
         assert volume(cs.faces_do_perfil(p)) == pytest.approx(area * 5989.5 * math.sqrt(1.01), rel=1e-4)
-    assert any("sem a ligação" in a and "V2" in a for a in f.avisos)
+    assert any("sem lugar para a ligação típica" in a and "V2" in a for a in f.avisos)
 
 
-def test_a_mesma_viga_virada_tem_a_mesma_marca_e_a_que_sobe_outra(g):
+def test_a_mesma_viga_virada_tem_a_mesma_marca_e_a_que_sobe_outra(g, sem_tipicas):
     inclinar(g, g.v1, 1.2)
     g.v2.pontos = [(12.0, 5.0), (6.0, 5.0), (0.0, 5.0)]                              # desce para o outro lado: a mesma peça, girada
     inclinar(g, g.v2, 1.2)
@@ -131,7 +138,7 @@ def test_as_duas_pontas_da_viga_inclinada_na_mesma_alma_dividem_os_parafusos(g):
     assert not any("cortando a borda" in a or "não se encostam" in a for a in fb.fabricacao(g.e).avisos)
 
 
-def test_emenda_da_viga_inclinada_e_no_esquadro_do_perfil(g):
+def test_emenda_da_viga_inclinada_e_no_esquadro_do_perfil(g, sem_tipicas):
     """As talas pedem as pontas paralelas: o corte é perpendicular ao eixo. A folga de 10 mm no eixo dá 10 · cos θ em planta; a mesa de cima
     adianta h/2 · sen θ e a de baixo atrasa o mesmo."""
     inclinar(g, g.v2, 1.2)
@@ -158,7 +165,7 @@ def test_viga_inclinada_apoiada_em_viga(g):
     pontos = np.array([p.ponto(*q) for face in cs.faces_do_perfil(p) for q in face])
     assert pontos[:, 1].min() == pytest.approx(12.9, abs=0.1)
     locais = np.vstack(cs.faces_do_perfil(p))
-    assert locais[locais[:, 0] < r[1] - 1.0][:, 2].max() <= r[2] + 0.1
+    assert locais[locais[:, 0] < r[1] - 10.0 - 1.0][:, 2].max() <= r[2] + 0.1
 
 
 def test_viga_no_apoio_inclinado_recorta_pela_altura_dele_ali(g):
@@ -180,7 +187,7 @@ def test_viga_quebrada_continua_recusada(g):
     assert any("eixo quebrado" in a and "V2" in a for a in fb.fabricacao(g.e).avisos)
 
 
-def test_repeticao_com_outra_inclinacao(g):
+def test_repeticao_com_outra_inclinacao(g, sem_tipicas):
     """O mezanino repetido, com a V2 inclinada só numa das repetições: 2 barras inclinadas e 2 horizontais, nos dois sentidos da exceção."""
     from estructo.modelo import pavimento_tipo as pt
     g.mez.repeticoes = 2
@@ -193,7 +200,7 @@ def test_repeticao_com_outra_inclinacao(g):
         assert np.array(alturas) == pytest.approx(np.array(sorted((s.caixa[2], s.caixa[5]) for s in das_vigas(g.e, {g.v2.id})[g.v2.id])), abs=2e-3)
 
 
-def test_vigas_u_inclinadas_espelhadas_tem_marcas_diferentes(g):
+def test_vigas_u_inclinadas_espelhadas_tem_marcas_diferentes(g, sem_tipicas):
     """Uma sobe e a outra desce, com a alma do mesmo lado: por giro não coincidem, só por espelho. A lançada ao contrário é a mesma peça."""
     def formas():
         return [{p.forma for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == v.id and any(p.pontas)} for v in (g.v1, g.v2)]
@@ -254,11 +261,18 @@ def test_o_peso_da_trelica_desconta_o_pedaco_cortado(tesoura):
     ao_corte = float(np.subtract(c[1], d.inicio) @ eixo)
     fica = max(ao_corte, d.comprimento - ao_corte)                                  # o lado que não vai para o nó
     assert 0.02 < d.comprimento - fica < 0.6
-    # encostada na chapa, a ponta anda 23 mm para o lado: 1216,14 mm no eixo viram √(1216,14² + 23²) = 1216,36, e a ponta oblíqua soma menos de 0,5
-    assert fica < t.comprimento_da(d) < math.hypot(fica, 0.0232) + 0.0005
+    # encostada na chapa, a barra anda 23 mm para o lado inteira, sem entortar (MET.29h): a ponta dela é a do corte da macro, medida no eixo
+    def pontas(x):
+        [p] = x.cortadas[d.id]
+        return sorted(float((np.array(p.ponto(s, 0.0, 0.0)) / 1000 - d.inicio) @ eixo) for s in (p.s0, p.s1))
+    k = 0 if ao_corte < d.comprimento / 2 else 1
+    assert pontas(t)[k] == pytest.approx(ao_corte, abs=1e-6)
+    # a outra ponta segue cortada na face do banzo, como antes da macro (MET.22b)
+    assert pontas(t)[1 - k] == pytest.approx(pontas(g.antes)[1 - k], abs=1e-6)
+    assert t.comprimento_da(d) == pytest.approx(pontas(t)[1] - pontas(t)[0], abs=1e-6) and t.comprimento_da(d) < fica
     das_chapas = sum(q.chapa.peso for q in t.chapas)
     massa = pf.perfil(d.perfil).massa
-    assert t.peso == pytest.approx(g.antes.peso - massa * (d.comprimento - fica) + das_chapas, abs=0.005)
+    assert t.peso == pytest.approx(g.antes.peso - massa * (g.antes.comprimento_da(d) - t.comprimento_da(d)) + das_chapas, abs=0.005)
     assert t.forma != g.antes.forma
 
 
@@ -273,7 +287,7 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     corte = f"{1000 * t.comprimento_da(d):.0f}"
     folha = next(x for x in md.documentos(g.e)[0] if x.nome == f.trelicas[0].marca)
     textos = [o.anotacao.texto for o in folha.objetos if o.anotacao is not None]
-    assert corte in [s.replace(".", "") for s in textos] and "COMPRIMENTO (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
+    assert corte in [s.replace(".", "") for s in textos] and "CORTE (mm)" in textos and not any(s.startswith("* de eixo a eixo") for s in textos)
     assert all(f.chapas[c.chapa] in textos for c in t.chapas) and t.chapas
     [corpo] = [c for (_k, b), c in zip(t.barras, _da_trelica("TS1", t).corpos) if b.id == d.id]
     v = np.vstack(corpo.faces)
@@ -283,9 +297,13 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     assert sum(p.quantidade * p.peso for p in item.partes) == pytest.approx(t.peso, abs=0.01)
 
 
-def test_a_trelica_sem_corte_nao_muda(tesoura):
+def test_a_trelica_sem_ligacao_no_modelo_sai_cortada_na_face_dos_banzos(tesoura):
+    """MET.22b: sem ligação lançada, só as barras da alma encurtam; os banzos ficam inteiros."""
     t = tesoura.antes
-    assert not t.cortadas and t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * b.comprimento for b in tesoura.barras.values()))
+    assert set(t.cortadas) == {b.id for b in tesoura.barras.values()} and not t.chapas
+    for b in tesoura.barras.values():
+        assert t.comprimento_da(b) == pytest.approx(b.comprimento, abs=1e-6) if b.funcao.startswith("Banzo") else t.comprimento_da(b) < b.comprimento - 0.01
+    assert t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * t.comprimento_da(b) for b in tesoura.barras.values()))
 
 
 # --- as pranchas --------------------------------------------------------------------------------------------------------

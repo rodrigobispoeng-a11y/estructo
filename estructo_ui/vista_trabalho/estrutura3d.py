@@ -22,6 +22,7 @@ from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
@@ -339,7 +340,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -382,11 +383,13 @@ class Modo3D:
             ja = next((q for q in atuais if math.dist(p, q) <= nm.MESMO_NO), None)
             atuais.remove(ja) if ja is not None else atuais.append(p)
         self.quadro_3d.nos_escolhidos = atuais
+        self._largar_solda()                                # MET.36b
         self.definir_selecao(())
         self.elementoClicado.emit("", False)
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
+        self.vai_ao_grupo = ""
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
             return
@@ -394,6 +397,7 @@ class Modo3D:
             self._nos_escolhidos(pontos, somando)
             return
         self.quadro_3d.nos_escolhidos = []
+        self._largar_solda()
         self.definir_selecao(self.selecao | set(ids) if somando else ids)
         self.elementoClicado.emit("", False)
 

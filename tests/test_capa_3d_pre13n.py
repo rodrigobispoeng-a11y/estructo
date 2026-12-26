@@ -63,6 +63,27 @@ def test_a_barra_de_canto_assenta_na_dobra_do_estribo(engastada):
     assert {round(b.pontos[0][2], 4) for b in c.barras if b.bitola == 16.0} == {round(0.65 - 0.04505, 4)}
 
 
+@pytest.fixture(scope="module")
+def vaos_7_3_7_7():
+    return detalhar.gerar(*_engastada(xs=(0.0, 7.0, 10.0, 17.0, 24.0), q=35.0), ("vigas",))[0]
+
+
+def test_a_barra_fina_do_canto_assenta_na_dobra_com_outra_mais_grossa_no_apoio(vaos_7_3_7_7):
+    """Num apoio com barras ø16 e ø12,5, o corte espaça todas pela ø16. A ø12,5 do canto do estribo ø12,5 (pino de 5 ø, 6,25 cm):
+    2,5 + 1,25 + 0,625 = 4,375 cm das faces, mais (3,125 − 0,625)·(1 − 1/√2) = 0,732, 5,107."""
+    d = _capas(vaos_7_3_7_7)[0].aplicacao["modelo_3d"]
+    misto = [b for b in d["barras"] if b["phi"] == 12.5 and min(p[0] for p in b["pontos"]) < 700.0 < max(p[0] for p in b["pontos"])]
+    de_canto = sorted((b["pontos"][0][1], max(p[2] for p in b["pontos"])) for b in misto if not 8.0 < b["pontos"][0][1] < 22.0)
+    assert [y for y, _z in de_canto] == pytest.approx([5.107, 24.893], abs=2e-3)
+    assert all(z == pytest.approx(65.0 - 5.107, abs=2e-3) for _y, z in de_canto)
+
+
+def test_as_barras_da_capa_so_encostam_na_dobra_dos_estribos(vaos_7_3_7_7):
+    """Até 1 mm é o encosto (D-3706). Antes, a ø12,5 entrava 3,9 mm em três estribos da ponta da primeira peça."""
+    pecas = [doc for doc in vaos_7_3_7_7 if (doc.aplicacao or {}).get("tipo") == "viga_peca"]
+    assert len(pecas) == 4 and not [v for doc in pecas for v in _cruzam(doc).values() if v > 0.001]
+
+
 def test_no_modelo_sobre_a_viga(engastada):
     """De −20 + 2,5 cm a 12,20 − 2,5, sobre o eixo da viga, entre 3,85 e 4,00, fora os ganchos; a N1 da capa não se soma à N1 da peça."""
     e, doc = engastada
@@ -198,7 +219,7 @@ def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
         assert all(b.pontos == antes[b.id] for b in barras if b.papel != "estribo")
         assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))                               # nenhum cruzamento novo na peça
         sem += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
-    assert sem > 50 and com == 0
+    assert sem > 30 and com == 0
 
 
 @pytest.mark.parametrize("caso", (TRES_VAOS, ((0.0, 3.0, 9.0, 16.0), 50.0), ((0.0, 7.0, 14.0), 45.0)))

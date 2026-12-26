@@ -69,7 +69,7 @@ class PainelMacro(QFrame):
     fechar = Signal()
     listar = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
-    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
+    AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)

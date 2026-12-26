@@ -62,6 +62,13 @@ def _perfil(obj, tipo: str, pavimento_id: str) -> str:
     return str(getattr(obj, "perfil", "") or "") if tipo in ("Pilar", "Viga", "Barra metálica") else ""
 
 
+def _vaos_extremos(barra) -> str:
+    """MET.9k: o perfil do primeiro e do último vão da terça com transpasse, quando é outro."""
+    from estructo.modelo.barras_metalicas import pecas_da_linha
+    nome = pecas_da_linha(barra)[0][2]
+    return nome if nome != barra.perfil else ""
+
+
 def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     """Frase curta do elemento, como o engenheiro diria ao cliente («Pilar retangular 20 × 40 cm»)."""
     if tipo == "Estaca":
@@ -77,7 +84,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     perfil = _perfil(obj, tipo, pavimento_id)
     if perfil:                                             # MET.20
         nome = getattr(obj, "funcao", "Barra") if tipo == "Barra metálica" else tipo
-        return f"{nome} em perfil {perfil}"
+        extremo = _vaos_extremos(obj) if tipo == "Barra metálica" else ""
+        return f"{nome} em perfil {perfil}" + (f", vãos extremos em {extremo}" if extremo else "")
     if tipo == "Pilar":
         lance = _lance(obj, pavimento_id)
         forma = str(getattr(obj, "forma", "") or "Retangular")
@@ -142,6 +150,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
     """chave «elemento|pavimento» → ficha do elemento (grupos de linhas rótulo/valor) para o painel do viewer.
     `pecas_por_chave`: chave → prismas exibidos desse elemento nesse pavimento (todas as ocorrências)."""
     from estructo.desenho import quantitativos_planta as qp
+    from estructo.modelo.elementos import LAJE_PI
     try:
         quant = {(q.pavimento_id, q.elemento_id): q for q in qp.quantitativos_por_elemento(edificio)}
     except Exception:          # modelo incompleto: a ficha sai sem a fôrma
@@ -172,7 +181,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
             linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
         if paineis:
             linhas_q = [("Capa e faixas moldadas no local", f"{_n(concreto, 3)} m³"),
-                        (f"Painéis alveolares ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
+                        (f"{'Painéis π' if getattr(obj, "tipo", "") == LAJE_PI else 'Painéis alveolares'} ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
         if q is not None and q.forma > 1e-9 and not perfil:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
         if repeticoes > 1 and not perfil and tipo != "Fechamento":

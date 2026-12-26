@@ -100,7 +100,7 @@ class Chapa:
 
 
 def _redondo(c: Chapa) -> Chapa:
-    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1),
+    return replace(c, largura=round(c.largura, 1), altura=round(c.altura, 1), t=round(c.t, 3),       # o resto da subtração não faz outra chapa
                    furos=tuple(tuple(round(x, 1) + 0.0 for x in f) for f in c.furos))
 
 
@@ -408,8 +408,8 @@ def _p(nome: str):
 
 def _raio(nome: str) -> float:
     """mm, da mesa ao começo da parte plana da alma."""
-    from estructo.aco.secoes import secao
-    return secao(nome).raio * 1000.0 if _p(nome).familia == pf.W_HP else lg.perna_minima(_p(nome).tw)
+    p = _p(nome)
+    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO) else lg.perna_minima(p.tw)
 
 
 def _aco_do_perfil(edificio, criterios, nome: str) -> str:
@@ -900,13 +900,13 @@ class _Montador:
             x = self.ligadas.get(b.id)
             for t in trechos_da_barra(b, x):
                 es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
-                R = [es, eu, ev]
+                R, perfil = [es, eu, ev], t.perfil or b.perfil
                 # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
                 normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
-                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(b.perfil)))) if abs(n[0]) < 0.99999 else 0.0
+                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(perfil)))) if abs(n[0]) < 0.99999 else 0.0
                           for k, n in ((-1, normais[0]), (1, normais[1]))]
                 prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
-                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
+                self.prontos.append(Conjunto(BARRA, b.id, b.nome, perfil, self.aco(perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
                                              funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),

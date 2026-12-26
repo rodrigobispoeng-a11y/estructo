@@ -8,6 +8,8 @@ _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
 _ACOS = tuple(a.nome for a in ACOS)
 SEM_PARAFUSO = "Não verificar"
+CHAPA_AUTOMATICA = "Automática"
+CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
@@ -52,13 +54,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_flecha_viga", "flecha das vigas, vão dividido por", 350.0, 100.0, 1000.0, "NBR 8800:2024, Tabela B.1"),
     _numero("metalicas_flecha_cobertura", "flecha das terças e vigas de cobertura, vão dividido por", 250.0, 100.0, 1000.0,
             "NBR 8800:2024, Tabela B.1"),
-    DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse", _G, '1/2"', 0.0, 0.0, "adimensional",
+    DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse e dos suportes", _G, '1/2"', 0.0, 0.0, "adimensional",
                       "D-3068", _ESC, _DIM, tipo="escolha", opcoes=(SEM_PARAFUSO, *(nome for nome, _d in DIAMETROS))),
     DefinicaoCriterio("metalicas_terca_parafuso_classe", "Metálicas: classe do parafuso das terças", _G, "ASTM A307", 0.0, 0.0, "adimensional",
                       "D-3068", _ESC, _DIM, tipo="escolha", opcoes=tuple(CLASSES)),
     _numero("metalicas_terca_parafusos_ponta", "parafusos em cada ponta do transpasse", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafusos_suporte", "parafusos da terça em cada suporte", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafuso_borda", "do parafuso à ponta da terça (mm)", 40.0, 15.0, 300.0, "D-3068"),
+    DefinicaoCriterio("metalicas_suporte_chapa", "Metálicas: chapa do suporte das terças de perfil dobrado", _G, CHAPA_AUTOMATICA, 0.0, 0.0,
+                      "adimensional", "D-3324", _ESC, _DIM, tipo="escolha",
+                      opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
+    _numero("metalicas_suporte_folga", "da viga à terça, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
     _escolha("escala_viga", "escala dos conjuntos de viga, a maior", "5", ("5", "10", "15", "20", "25")),

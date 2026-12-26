@@ -52,6 +52,7 @@ class BarraMetalica:
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
     transpasses: tuple[tuple[float, float, float], ...] = ()
+    chapa_extremo: float = 0.0       # MET.9k, mm: a do primeiro e do último perfil da linha com transpasse, se for mais grossa; zero: a do perfil
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -113,6 +114,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
             isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
             for t in b.transpasses):
         erro("transpasses", "transpasse inválido.")
+    if not isinstance(b.chapa_extremo, (int, float)) or isinstance(b.chapa_extremo, bool) or not math.isfinite(b.chapa_extremo) or b.chapa_extremo < 0.0:
+        erro("chapa_extremo", "chapa dos vãos extremos inválida.")
     return saida
 
 
@@ -129,6 +132,40 @@ def perfis_da_linha(b: BarraMetalica) -> list[tuple[float, float]]:
     apoios = sorted(t for t in b.transpasses if 0.0 < t[0] < L)
     inicios = [0.0, *(max(0.0, x - antes) for x, antes, _depois in apoios)]
     return list(zip(inicios, [*(min(L, x + depois) for x, _antes, depois in apoios), L]))
+
+
+def perfil_extremo(nome: str, chapa: float) -> str:
+    """D-3323: o perfil dobrado das mesmas medidas de fora com a `chapa` (mm) pedida ou, sem ela no catálogo, a seguinte mais grossa; na falta das
+    duas, a mais grossa que houver. Nunca mais fina que a do próprio perfil."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(nome)
+    if p is None or chapa <= p.tw + 1e-9:
+        return nome
+    serie = chapas_mais_grossas(nome)
+    return next((n for t, n in serie if t >= chapa - 1e-9), serie[-1][1] if serie else nome)
+
+
+def chapas_mais_grossas(nome: str) -> list[tuple[float, str]]:
+    """(chapa em mm, perfil) do catálogo com a forma, a altura e a mesa do perfil dobrado e a chapa mais grossa; vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, catalogo
+    p = catalogo().get(nome)
+    if p is None or p.familia not in (U_DOBRADO, UE_DOBRADO):
+        return []
+    return sorted((q.tw, q.nome) for q in catalogo().values() if (q.familia, q.h, q.b) == (p.familia, p.h, p.b) and q.tw > p.tw + 1e-9)
+
+
+def pecas_da_linha(b: BarraMetalica, perfil: str = "") -> list[tuple[float, float, str]]:
+    """(de onde, até onde, perfil) de cada peça de fábrica da barra. Com três ou mais, a primeira e a última podem ter a chapa mais grossa.
+    `perfil`: no lugar do da barra."""
+    trechos, nome = perfis_da_linha(b), perfil or b.perfil
+    extremo = perfil_extremo(nome, b.chapa_extremo) if len(trechos) > 2 else nome
+    return [(i, j, extremo if k in (0, len(trechos) - 1) else nome) for k, (i, j) in enumerate(trechos)]
+
+
+def rotulo_do_perfil(b: BarraMetalica) -> str:
+    """O perfil da barra e, na terça com a chapa mais grossa nas pontas, a espessura dela."""
+    extremo = pecas_da_linha(b)[0][2]
+    return b.perfil if extremo == b.perfil else f"{b.perfil} (extremos: {extremo.rsplit(' × ', 1)[1]})"
 
 
 def transpasses_na_nova_posicao(b: BarraMetalica, inicio, fim) -> tuple[tuple[float, float, float], ...]:
@@ -306,15 +343,11 @@ def proximo_nome(edificio) -> str:
     return f"{PREFIXO}{k}"
 
 
-def massa(barra) -> float:
-    """kg, pela massa por metro do catálogo e pelo comprimento do perfil, com os transpasses e o que as pontas avançam ou recuam."""
+def massa(barra, nome: str = "") -> float:
+    """kg, pela massa por metro do catálogo, com os transpasses e o que as pontas avançam ou recuam. `nome`: outro perfil no lugar do da barra."""
     from estructo.modelo.perfis_metalicos import perfil
-    return perfil(barra.perfil).massa * comprimento_de_perfil(barra)
-
-
-def comprimento_de_perfil(barra) -> float:
-    """m de perfil: o da barra montada mais os transpasses."""
-    return comprimento_montado(barra) + sum(j - i for i, j in trechos_duplos(barra))
+    pecas = pecas_da_linha(barra, nome)
+    return sum(perfil(n).massa * (j - i) for i, j, n in pecas) + perfil(pecas[0][2]).massa * barra.ponta_inicio + perfil(pecas[-1][2]).massa * barra.ponta_fim
 
 
 def pares_em_x(edificio) -> dict[str, str]:

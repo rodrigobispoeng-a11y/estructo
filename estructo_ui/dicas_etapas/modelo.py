@@ -33,7 +33,7 @@ DICAS = {
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
-                             "chapas para o corte.",
+                             "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
                          "vento da folha. " + CTRL_Z,
@@ -132,11 +132,13 @@ DICAS = {
     "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
     "lajes.alveolar": "Escolha o painel do fabricante, a capa e a direção; depois clique as lajes e Enter. Os painéis apoiam na "
                       "viga até o eixo dela ou passam direto, e saem recortados nos pilares e nas aberturas.",
-    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+    "lajes.pi": "Escolha a seção π (duplo T), a capa e a direção; depois clique as lajes e Enter. Os painéis saem em concreto armado, "
+                "com as barras, os estribos e as telas calculados.",
+    "lajes.painel_no_elemento": "A janela pede a folga; depois clique o pilar, a viga, o muro ou o volume: os painéis em volta "
                                 "passam a contorná-lo. O recorte acompanha o elemento quando ele anda. " + CTRL_Z,
-    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis alveolares e Enter; dois cantos opostos fazem um "
+    "lajes.recortar_painel": "Clique os vértices do recorte sobre os painéis e Enter; dois cantos opostos fazem um "
                              "retângulo. " + CTRL_Z,
-    "lajes.ajustar_ponta": "Clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
+    "lajes.ajustar_ponta": "Clique no painel, perto da ponta que vai mudar, e depois até onde ela vai: encurta ou estica "
                            "sobre a viga. " + CTRL_Z,
     "lajes.retirar_ajustes": "Tira os recortes e as pontas ajustadas das lajes escolhidas: os painéis voltam à distribuição "
                              "automática. " + CTRL_Z,

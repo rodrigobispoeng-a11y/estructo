@@ -929,4 +929,7 @@ def test_fabricacao_da_escada_com_chumbador_no_pe():
     _p, e = _com_viga()
     _escada(e, degrau=cj.DE_GRADE)
     cena = md.montar(e).cena
-    assert any(b.comprimento.endswith(" mm") and b.mm > 50.0 for b in cena.parafusos)
+    # os quatro de cada placa entram como chumbadores, e não como parafusos em polegadas
+    lugares = [p for g in e.parafusos_metalicos if g.chumbador for p in g.lugares]
+    achados = [c for c in cena.chumbadores if any(math.dist(c.eixo[0][:2] / 1000, p[:2]) < 0.001 for p in lugares)]
+    assert len(achados) == len(lugares) == 8 and not any("mm" in b.comprimento for b in cena.parafusos)

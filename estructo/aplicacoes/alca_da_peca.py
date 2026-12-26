@@ -62,17 +62,30 @@ def do_pilar(peca, saque, levantamento, cobrimento: float, arranjo, recuo_mm: fl
     topo = cobrimento + (recuo_mm + arranjo.bitola_mm) / 1000.0
     desce = _entre_os_grampos(_inteira(ai.descida(t.h, topo)), t.b, t.h, cobrimento, arranjo, recuo_mm)
     tubos = _tubos(peca, levantamento.apoio)
+
+    def lugar(tubos):
+        """(alça, desvio), ou None: a perna inteira ou, sem lugar ao lado, uma barra mais grossa que pare antes do tubo mais longe que der."""
+        perto = {round(abs(s - onde) - d / 2 - CONCRETO_NO_FURO, 6) for s in (alca, peca.comprimento - alca) for onde, _e, _x, d, _n in tubos}
+        for ate in (math.inf, *sorted(perto, reverse=True)):
+            try:
+                a = _da_peca(peca, alca, desce, saque.fck, angulo, ate=ate)
+            except ai.SemAlca:
+                if ate == math.inf:
+                    raise
+                return None
+            fora = _entre_os_tubos(a, peca, alca, tubos, cobrimento, arranjo, recuo_mm)
+            if fora is not None:
+                return a, fora
+        return None
     try:
-        a = _da_peca(peca, alca, desce, saque.fck, angulo)
-        fora = _entre_os_tubos(a, peca, alca, tubos, cobrimento, arranjo, recuo_mm)
+        achado = lugar(tubos)
     except ai.SemAlca as erro:
         return None, str(erro), 0.0
-    if fora is None:                                    # sem lugar ao lado deles: uma barra mais grossa, de perna curta, que pare antes
-        perto, nome = min((abs(s - onde) - d / 2 - CONCRETO_NO_FURO, n) for s in (alca, peca.comprimento - alca) for onde, _e, _x, d, n in tubos)
-        try:
-            a, fora = _da_peca(peca, alca, desce, saque.fck, angulo, ate=perto), 0.0
-        except ai.SemAlca:
-            return None, f"as pernas dela encontram {nome}: mude a distância da alça nos critérios", 0.0
+    if achado is None:                                  # o nome de quem, sozinho, impede; sem um só, os dois
+        nomes = list(dict.fromkeys(n for *_r, n in tubos))
+        nome = next((n for n in nomes if lugar([x for x in tubos if x[-1] != n])), " e ".join(nomes))
+        return None, f"as pernas dela encontram {nome}: mude a distância da alça nos critérios", 0.0
+    a, fora = achado
     for c in cnp.do_pilar(peca):
         u0, u1 = c.na_vista("u")
         meio, meia = (t.u0 + t.u1) / 2, abs(fora) + a.phi / 2000.0
@@ -96,7 +109,7 @@ def _entre_os_tubos(a: ai.Alca, peca, alca: float, tubos, cobrimento: float, arr
     meio, laterais = (t.u0 + t.u1) / 2, []             # (u do meio, sinal da alça, distância livre)
     for s, sinal in ((alca, 1.0), (peca.comprimento - alca, -1.0)):
         for onde, eixo, posicao, d, _nome in tubos:
-            if abs(onde - s) >= a.alcance + d / 2 + CONCRETO_NO_FURO:
+            if abs(onde - s) >= a.alcance + d / 2 + CONCRETO_NO_FURO - TOL:
                 continue
             if eixo == "v":
                 laterais.append((posicao - meio, sinal, d / 2 + folga))

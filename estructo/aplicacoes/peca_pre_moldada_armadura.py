@@ -297,7 +297,8 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
 
 def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=None, ligacoes=None) -> dict[str, list]:
     """{id do pilar: [peça armada, ou o motivo, em texto, da que este cálculo não cobre]}, para o memorial dos pilares pedidos."""
-    lista = [x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)]
+    lista = nas_pecas([x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)],
+                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
     pilares, reacoes = {p.id: p for p in edificio.pilares}, reacoes_montagem.reacoes(edificio, criterios) if lista else {}
     saida: dict[str, list] = {}
     for peca in lista:

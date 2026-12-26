@@ -19,6 +19,7 @@ from test_viga_peca_unica_pre16c import _dados
 from estructo import memoria as me
 from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import detalhar, memorias
+from estructo.aplicacoes import ligacoes_do_pilar as lp
 from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import pilares_do_modelo as pm
@@ -128,6 +129,21 @@ def test_pilar_com_as_bainhas_da_viga_no_caminho():
             for t in c.bainhas:
                 assert min(_entre_segmentos(*i, *t.pontos) for i in zip(x.pontos, x.pontos[1:])) >= (x.bitola + t.bitola) / 2000.0
     assert vistos
+
+
+def test_o_memorial_do_pilar_ve_as_mesmas_bainhas_da_prancha():
+    p, e = _engastada()
+    for q in e.pilares:
+        q.desnivel_topo = -1.0
+    pil, vigas = pp.processar(p, e), {}
+    docs, _avisos = detalhar.gerar(p, e, ("pilares", "vigas"), pilares=pil, grelhas=vigas)
+    ligacoes = lp.do_modelo(p, e, vigas)
+    pecas = pa.pecas_da_memoria(e, pil.esforcos, p.criterios, ligacoes=ligacoes)
+    na_prancha = [" ".join(_textos(d)) for d in docs if d.aplicacao["tipo"] == pa.APLICACAO]
+    assert len(pecas) == 3
+    for (armada,) in pecas.values():
+        texto = next(t for t in na_prancha if armada.nome in t)
+        assert (armada.sem_alca in texto) if armada.sem_alca else (f"ø {pdt.texto_bitola(armada.alca.phi)} em aço liso" in texto)
 
 
 def _entre_segmentos(a, b, c, d, n=60) -> float:

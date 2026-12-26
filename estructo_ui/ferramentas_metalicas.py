@@ -16,7 +16,7 @@ FORA_IDS = frozenset({
     "analise.nlfg", "armaduras.escada",
     # Calculadoras de elementos de concreto (as de fundação e contenção ficam)
     "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.laje", "calculadora.furo_viga",
-    "calculadora.consolo", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
+    "calculadora.consolo", "calculadora.dente", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
     "calculadora.escada_especial", "calculadora.reservatorio", "calculadora.viga_protendida",
     "calculadora.laje_protendida",
     # TQS: a ponte só conhece barra de concreto (MET.21); importar uma obra cria outro edifício e fica

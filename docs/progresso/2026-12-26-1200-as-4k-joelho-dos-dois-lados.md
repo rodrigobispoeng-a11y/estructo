@@ -6,6 +6,7 @@
 - «Ligações do projeto» junta os dois joelhos do pilar na mesma ligação, com os esforços da mesma combinação. As vigas iguais têm um detalhe só, e as diferentes, um para cada.
 - O detalhe em DXF ganha o corte B-B na segunda viga quando ela é diferente. Vigas iguais ficam com um corte só.
 - Teste mudado de propósito: o pilar com joelho dos dois lados, antes recusado com o motivo, agora se calcula. Continuam recusados a terceira viga no mesmo painel e o joelho junto de viga de outra ligação.
+- Criar ou mudar um joelho que tiraria o do outro lado, ou pôr a terceira viga no mesmo trecho, é recusado com o motivo.
 - O joelho que deixa de caber sai sozinho, com o motivo, e o do outro lado continua no 3D.
 - Conferido à mão nos testes: simetria das duas vigas, retas das mesas, posição das chapas no 3D, cortante no painel com momentos iguais e contrários, e áreas das chapas do 3D iguais às do cálculo.
 - Dependência nova: nenhuma.

@@ -290,6 +290,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
+        elif p.tipo == "Enchimento do cálice":    # PRE.14b
+            nome = f"{nome} enchimento do cálice"
         elif p.tipo == "Painel":
             nome = f"{nome} painel {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
@@ -628,7 +630,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
-        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca"):
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca", "Enchimento do cálice"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
         da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
         if da_peca is not None:
@@ -828,11 +830,11 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
         grupos: dict = {}
         for p in solidos[eid]:
-            if p.tipo not in ("Estaca", "Capa"):
+            if p.tipo not in ("Estaca", "Capa", "Enchimento do cálice"):
                 grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
         colocadas = 0
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
-            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, getattr(p, "topo", p.z1))], float)      # sem o colarinho
             caixa = (pts.min(axis=0), pts.max(axis=0))
             if tipo_doc == "escada" and local is not None:
                 pe = _pe_da_escada(edificio, pav, _oc, eid, float(local[1][2] - local[0][2]))

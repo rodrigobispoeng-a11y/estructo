@@ -13,3 +13,4 @@
 - Botões e campos numéricos desabilitados ficam cinza em todas as telas.
 - Dependência nova: nenhuma.
 - Pendências: AS.4k (joelho com viga dos dois lados do pilar e base a partir das «Ligações do projeto»).
+- Ok visual do Eng. Rodrigo em 26/12/2026, no cartão com as capturas.

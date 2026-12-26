@@ -670,7 +670,7 @@ def _quem_sai(edificio, alvo, grupo, por_ultimo=()) -> dict[str, str]:
         return {x.id: x.problema for x, feito in _conta(edificio, alvo, grupo, fora) if feito is None and x.id not in fora}
 
     def motivo(x, sem, ruins) -> str:
-        return _porque(edificio, alvo, x, ruins.get(x.id) or next(iter(ruins.values())), sem)[1]
+        return _porque(edificio, alvo, x, ruins.get(x.id) or next(iter(ruins.values()), x.problema or fora[x.id]), sem)[1]
     esperam = sorted((x for x in grupo if x.problema or x.id in por_ultimo), key=lambda x: x.id in por_ultimo)
     fora = {x.id: "fora desta conta" for x in esperam}
     while ruins := falhas(fora):

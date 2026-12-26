@@ -465,7 +465,7 @@ def _solda(f: _Folha, r, canto) -> None:
 
 def _tabela(f: _Folha, nome: str, pos, canto, vezes: int = 1) -> None:
     """A tabela de ferros e o resumo pelo módulo único (`tabela_aco`)."""
-    posicoes = [ferros.Posicao(nome, n, "50A", i.phi, i.n * vezes, i.comprimento) for n, i in pos]
+    posicoes = [ferros.Posicao(nome, n, getattr(i, "aco", "50A"), i.phi, i.n * vezes, i.comprimento) for n, i in pos]
     t = tabela_aco.desenho([(nome, ferros.tabela_ferros(posicoes))], ferros.resumo_aco(posicoes), f.pt(canto), ESCALA)
     for linha in t.linhas:
         f._add(vd.N_TEXTOS, primitiva=linha)

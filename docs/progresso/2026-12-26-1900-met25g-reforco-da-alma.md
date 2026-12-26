@@ -11,3 +11,5 @@ Testes: `tests/test_reforco_da_alma_met25g.py`, com as contas à mão.
 Obras já processadas: processe de novo as «Estruturas metálicas».
 
 Pendências: chapa de reforço com a borda na inclinação do pilar de altura variável; chapa de reforço contra a força localizada das mesas (5.7.6.4).
+
+Tela aprovada pelo Eng. Rodrigo em 26/12/2026.

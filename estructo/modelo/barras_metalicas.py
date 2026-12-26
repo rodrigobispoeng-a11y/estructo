@@ -18,6 +18,7 @@ FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", 
            "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira")
 CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA = FUNCOES[-5:]
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
+COM_CONTRAFLECHA = ("Viga", "Barra", "Viga de cobertura")               # AS.9l: também o tipo da viga do pavimento
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
@@ -59,11 +60,19 @@ class BarraMetalica:
     desloc_altura: float = 0.0       # m, para cima
     ponta_inicio: float = 0.0        # m que o perfil passa da ponta da linha; negativo, para antes dela
     ponta_fim: float = 0.0
+    contraflecha: float = 0.0        # AS.9l: m, para cima no meio do vão, de fábrica
 
     @property
     def comprimento(self) -> float:
         """Da linha lançada; o do perfil é `comprimento_montado`."""
         return math.dist(self.inicio, self.fim)
+
+
+def erro_na_contraflecha(valor, comprimento: float) -> str:
+    """AS.9l: da barra ou da viga de aço; vazio quando serve."""
+    if not isinstance(valor, (int, float)) or not math.isfinite(valor) or valor < 0.0:
+        return "contraflecha inválida."
+    return "contraflecha maior que 1/100 do comprimento." if comprimento and valor > comprimento / 100 else ""
 
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
@@ -107,6 +116,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("posicao", "deslocamento do perfil inválido ou maior que 5 m.")
     elif validos and b.comprimento >= COMPRIMENTO_MINIMO > comprimento_montado(b):
         erro("posicao", "as pontas recuadas deixam o perfil com menos de 5 cm.")
+    if texto := erro_na_contraflecha(b.contraflecha, b.comprimento if validos else 0.0):
+        erro("contraflecha", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
     if not isinstance(b.transpasses, tuple) or not all(

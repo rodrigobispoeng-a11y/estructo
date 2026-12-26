@@ -61,6 +61,7 @@ class Trecho:
     ao_longo: bool = False                    # a peça corre ao longo das nervuras
     desvios: tuple[float, ...] = ()           # só nela: m do eixo da peça a cada pino da linha
     chapas: tuple[Onda, ...] = ()             # só nela: as ondas em volta da peça, em t da face
+    escorada: bool = False                    # AS.9l: a peça fica escorada até a cura
 
     @property
     def quantos(self) -> int:
@@ -100,6 +101,7 @@ class DoVao:
     macro: str = ""
     motivo: str = ""
     borda: float = math.inf                   # m, do pino mais de fora à borda da laje
+    escorada: bool = False
 
 
 def na_linha(d: float, quantos: int) -> list[float]:
@@ -220,7 +222,7 @@ def _ao_longo(edificio, c, v: dict, n: int, face, todas, avisos: list) -> list[T
         x0, x1 = a.no_eixo(a.t0, a.t1)
         saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, 0.0, 0.0, 0.0, v["laje"], produto.nome, v["fck"], d, v["conector_h"],
                             max(quantos, 1), v["conector_ao_longo"], _espalhadas(x0, x1, v["conector_ao_longo"]) if desvios else (), (antes is None, depois is None),
-                            com, True, desvios, tuple(chapas)))
+                            com, True, desvios, tuple(chapas), bool(v["vigas_escoradas"])))
     return saida
 
 
@@ -253,7 +255,8 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                     em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate] if de_aco else []
                     saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, (s[i] - pontas[i], pontas[i + 1] - s[i]), largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
-                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), de_aco))
+                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), de_aco,
+                                        escorada=bool(v["vigas_escoradas"])))
             saida += _ao_longo(edificio, c, v, n, face, _como_esta(v, areas), avisos)
     saida = _sem_repetir(_sem_os_dois_sentidos(saida))
     avisos += [(t.macro_id, f"{t.macro}: {t.linha} {'pino' if t.linha == 1 else 'pinos'} por nervura não {'cabe' if t.linha == 1 else 'cabem'} na mesa de {t.apoio.nome}")
@@ -335,7 +338,7 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
     laje = Laje(b=sum(menor), tc=t.altura - produto.altura, hf=produto.altura, fck=min(x.fck for x in dele), hef=t.altura - produto.concreto,
                 assimetria=2 * max(menor) / sum(menor), nervura=passo_da_nervura(produto) - produto.crista - produto.rampa, d=t.d, hcs=t.hcs, linha=t.linha,
                 passo=t.passo, ao_longo=t.ao_longo, alcance=max(y.alcance for y in dele))
-    return DoVao(laje, tuple(sorted(x - a for y in dele for x in y.linhas if a + NO_APOIO <= x <= b - NO_APOIO)), da_obra(da_peca, a, b), macro, borda=borda)
+    return DoVao(laje, tuple(sorted(x - a for y in dele for x in y.linhas if a + NO_APOIO <= x <= b - NO_APOIO)), da_obra(da_peca, a, b), macro, borda=borda, escorada=all(t.escorada for t in dele))
 
 
 def da_obra(da_peca: list[Trecho], a: float, b: float) -> tuple:
@@ -368,5 +371,6 @@ def _dos_dois_lados(aqui: list[Trecho], vao: float) -> tuple[float, float]:
 
 def assinatura(edificio) -> list:
     """Os números da verificação, para as assinaturas do processamento."""
-    return sorted([t.apoio.id, t.apoio.ocorrencia, t.produto, t.linha, t.mista, t.ao_longo, *t.bordas, *(round(x, 6) for x in (
-        t.x0, t.x1, *t.lados, t.largura, t.chapa, t.concreto, t.altura, t.fck, t.d, t.hcs, t.passo, *t.linhas, *t.desvios))] for t in trechos(edificio)[0])
+    linhas = sorted(([t.apoio.id, t.apoio.ocorrencia, t.produto, t.linha, t.mista, t.ao_longo, *t.bordas, *(round(x, 6) for x in (
+        t.x0, t.x1, *t.lados, t.largura, t.chapa, t.concreto, t.altura, t.fck, t.d, t.hcs, t.passo, *t.linhas, *t.desvios))], t.escorada) for t in trechos(edificio)[0])
+    return [[*q, "escorada"] if escorada else q for q, escorada in linhas]

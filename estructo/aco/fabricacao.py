@@ -145,6 +145,7 @@ class Conjunto:
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
+    contraflecha: float = 0.0    # AS.9l: mm, no meio do vão
 
     @property
     def comprimento(self) -> float:
@@ -201,7 +202,7 @@ class Conjunto:
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
-        return (self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
+        return (*([self.contraflecha] if self.contraflecha else []), self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)))
@@ -617,7 +618,7 @@ class _Montador:
             if s1 - s0 < 50:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
-            self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
+            self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1, contraflecha=self._contraflecha(viga, q, L))
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
@@ -631,6 +632,17 @@ class _Montador:
         meia = _p(viga.perfil).h / 2
         pilar = self._pilar_em(q.mundo(L if ponta else 0.0, 0.0, 0.0), q.origem[2] - meia, q.origem[2] + meia)
         return pilar is not None and _reto(_esc(q.es, self.pilares[pilar[0]].eu))
+
+    def _contraflecha(self, viga, q: _Quadro, L: float) -> float:
+        """AS.9l: mm, no meio do vão; a peça com uma ponta solta é balanço e sai reta."""
+        if not viga.contraflecha:
+            return 0.0
+        z1 = q.origem[2] + _p(viga.perfil).h / 2
+        z0 = z1 - _p(viga.perfil).h
+        if all(self._pilar_em(f, z0, z1) or self._viga_em(f, viga.id, z0, z1) for f in (q.mundo(0.0, 0.0, 0.0), q.mundo(L, 0.0, 0.0))):
+            return round(1000 * viga.contraflecha, 1)
+        self.f.avisos.append(f"{viga.nome}: o trecho com uma ponta sem apoio sai sem a contraflecha.")
+        return 0.0
 
     def _ponta(self, viga, q: _Quadro, L: float, ponta: int) -> float:
         """Prende a ponta da viga no apoio e devolve quanto o perfil recua da face dele."""
@@ -808,9 +820,9 @@ class _Montador:
         f.parafusos[(r.parafuso, comprimento, r.classe)] += n
 
     # -- os conjuntos
-    def _conjunto(self, elemento: str, ident: str, nome: str, q: _Quadro, s0: float, s1: float, funcao: str = "") -> None:
+    def _conjunto(self, elemento: str, ident: str, nome: str, q: _Quadro, s0: float, s1: float, funcao: str = "", contraflecha: float = 0.0) -> None:
         self.prontos.append(Conjunto(elemento, ident, nome, q.perfil, self.aco(q.perfil), s0, s1, tuple(q.partes), tuple(q.furos),
-                                     tuple(q.recortes), funcao, origem=(q.origem, q.es, q.eu, q.ev)))
+                                     tuple(q.recortes), funcao, origem=(q.origem, q.es, q.eu, q.ev), contraflecha=contraflecha))
 
     def montar_pilares(self) -> None:
         por_id = {p.id: p for p in self.e.pilares}
@@ -910,7 +922,8 @@ class _Montador:
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
                                              funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
+                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras)),
+                                             contraflecha=round(1000 * b.contraflecha, 1) if b.funcao in bm.COM_CONTRAFLECHA else 0.0))
 
     # -- marcas
     def montar(self) -> Fabricacao:
@@ -968,6 +981,9 @@ class _Montador:
             self.f.avisos.append("mudaram no modelo depois do detalhe lido do IFC e agora seguem os critérios: " + ", ".join(sorted(fora)) + ".")
         if any(pd.vencidos(self.e, d) for d in self.e.detalhamentos_metalicos):
             self.f.avisos.append("os parafusos do IFC saíram com as peças mudadas ou apagadas; confira as ligações das vizinhas que elas prendiam.")
+        retas = {v.nome for p in self.e.pavimentos for v in p.vigas if v.contraflecha and v.id in self.cobertos}
+        if retas:                                                # AS.9l
+            self.f.avisos.append("têm contraflecha no modelo, e a folha com o detalhe lido do IFC não a mostra: " + ", ".join(sorted(retas)) + ".")
         vizinhos = {nomes[x.apoio_id] for x in self.f.ligacoes if x.apoio_id in self.cobertos and x.apoio_id in nomes}
         if vizinhos:
             self.f.avisos.append("recebem viga detalhada pelos critérios, mas saem com as chapas e os furos do IFC; confira a ligação: "

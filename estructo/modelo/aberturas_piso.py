@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras, _escalar, _soma, _unitario
 
@@ -41,6 +42,7 @@ class VaoDoPiso:
     juntos: tuple[str, ...] = ()              # os nomes deles
     apoios: tuple[tuple[float, float], ...] = ()             # s das vigas antes e depois, em t0 e em t1
     nas_vigas: tuple[bool, bool, bool, bool] = (False,) * 4  # se t0, t1, s0 e s1 já estão sobre uma viga
+    lados: tuple[tuple[str, str], ...] = ()                  # AS.9u5: (a chave do lado na macro, "t0", "t1", "s0" ou "s1")
 
     @property
     def largura(self) -> float:
@@ -138,7 +140,7 @@ def _no_plano(c, nome: str, pontos, o, t, s, n, lados) -> VaoDoPiso | None:
     if t0 < -FORA or s0 < -FORA or t1 > lados[0] + FORA or s1 > lados[1] + FORA:
         raise ConjuntoInvalido(f"{nome} passa da borda da área: o vão fica dentro de uma área só")
     v = {**cj.padroes(cj.VAZAR), **c.parametros}
-    return VaoDoPiso(nome, c.id, max(t0, 0.0), min(t1, lados[0]), max(s0, 0.0), min(s1, lados[1]), v)
+    return VaoDoPiso(nome, c.id, max(t0, 0.0), min(t1, lados[0]), max(s0, 0.0), min(s1, lados[1]), v, lados=tuple(bv.onde_cai(pontos, t, s).items()))
 
 
 # --- o que o vão pede -----------------------------------------------------------------------------------------------
@@ -173,7 +175,7 @@ def _classificar(vaos: list[VaoDoPiso], com_concreto: bool, lados, donos) -> lis
         largura = g[1] - g[0]
         faltam = None in vigas[i] or min(g[0], lados[0] - g[1]) < largura / 2 - 1e-6                      # no balanço ou sem laje ao lado para o reforço
         classe = SEM_REFORCO if largura <= PEQUENO + 1e-6 else REFORCO if com_concreto and largura <= MEDIO + 1e-6 and not faltam else REQUADRO
-        if x.v["requadro"] == cj.SEMPRE:
+        if x.v["requadro"] == cj.SEMPRE or x.v["requadro"] == cj.PELA_LARGURA and bv.tem(x.v):                     # a parede na borda não fica sobre a laje cortada
             classe = REQUADRO
         elif x.v["requadro"] == cj.NUNCA and classe == REQUADRO:
             classe = SEM_REQUADRO
@@ -244,6 +246,9 @@ def barras(conjunto, v: dict, edificio) -> _Barras:
         if conjunto.id in face.falhas:
             raise ConjuntoInvalido(face.falhas[conjunto.id])
         achados.update((x.nome, (x, face)) for x in face.domos if x.id == conjunto.id)
+    if bv.tem(v):
+        for x, face in achados.values():
+            bv.do_piso(edificio, face, x)                    # recusa a parede sem altura
     nomes = {nome: r for r, nome, _p in cantos(conjunto)}
     if faltam := [n for n in nomes if n not in achados]:
         raise ConjuntoInvalido(f"não há steel deck nem painel na horizontal em {', '.join(faltam[:4])}: marque o vão em planta, no nível da área")
@@ -267,6 +272,8 @@ def resumo(edificio, conjunto) -> str:
                 com = [n for n in x.juntos if n != x.nome]
                 saida[x.nome] = (f"{num(x.largura, 2)} m de través às chapas por {num(x.comprimento, 2)} m ao longo delas" + (f"; com {', '.join(com)} conta como um vão de {num(largura, 2)} m" if com else "")
                                  + f". {x.classe}.")
+                if bv.tem(x.v):
+                    saida[x.nome] += "\n" + bv.texto(bv.do_piso(edificio, face, x), x.v)
     linhas = list(dict.fromkeys(saida.values())) + [texto for nomes, texto in entre_areas(das_areas(edificio, conjunto)) if set(nomes) & set(saida)]
     if feitas:
         linhas.append(f"{len(feitas)} barras, {num(sum(bm.massa(b) for b in feitas.values()), 0)} kg. {da_ligacao(edificio, conjunto.barras.values())}")
@@ -359,7 +366,7 @@ def avisos_da_face(face, da_obra) -> list[str]:
             saida.append(f"{x.nome}: o requadro não está no lugar ({', '.join(faltam)}). Abra a macro da abertura e aplique de novo.")
         if x.classe == SEM_REQUADRO:
             saida.append(f"{x.nome}: vão de {num(x.grupo[1] - x.grupo[0], 2)} m de través às chapas sem requadro. A laje em volta dele não foi verificada.")
-    return saida
+    return saida + bv.avisos((x.nome, x.v, x.abre) for x in face.domos)
 
 
 def avisos(edificio) -> list[str]:
@@ -386,6 +393,6 @@ def avisos(edificio) -> list[str]:
         faltam = [n for _r, n, _p in cantos(c) if n not in achados] if len(c.pontos) == 4 else [c.nome]
         if c.id in falhas or faltam:
             saida.append(f"{c.nome} não vale mais: {falhas.get(c.id, 'não há steel deck nem painel nesse lugar')}. O vão não é recortado na laje nem descontado da carga. "
-                         "Mude ou apague a abertura.")
-    saida += [texto for _nomes, texto in entre_areas(areas)]
+                         "Mude ou apague a abertura." + bv.fora_da_conta(c.parametros, faltam))
+    saida += [texto for _nomes, texto in entre_areas(areas)] + bv.em_dobro(edificio, aberturas)
     return list(dict.fromkeys(saida))

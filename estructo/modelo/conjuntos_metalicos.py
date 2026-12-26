@@ -58,6 +58,9 @@ FOLHA_EM_PE, FOLHA_NOS_LADOS, SEM_FOLHA = "Em cima e embaixo", "Nos lados", "Vã
 ATE_AS_VIZINHAS, INTEIRAS = "Entre as longarinas vizinhas", "Do pé ao alto da parede"
 IGUAIS, OUTRAS = "Iguais às terças", "Escolher"
 PELA_LARGURA, SEMPRE, NUNCA = "Pela largura do vão", "Sempre", "Sem requadro"        # AS.9s
+LIVRE, PAREDE, GUARDA_CORPO_NA_BORDA = "Nada", "Parede", "Guarda-corpo"             # AS.9u5
+BORDAS = ("borda_baixo", "borda_cima", "borda_esquerda", "borda_direita")
+OUTRA_PAREDE = "Outra"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
@@ -154,6 +157,25 @@ _COM_CALHA = (("calha", (RETANGULAR, INCLINADA)),)
 _NO_RINCAO = (("rincao", (RETANGULAR,)),)
 _COM_AGUA = ((("calha", "rincao"), (RETANGULAR, INCLINADA)),)           # AS.9o: vale para a do beiral e para a de entre as águas
 _COM_PINOS = (*_NO_DECK, ("viga_mista", (True,)))
+
+
+def _na_borda(altura: float, ajuda: str) -> tuple[Parametro, ...]:
+    """AS.9u5 (D-4043): o que há em cada lado do vão. Os lados são os da vista em que ele foi marcado."""
+    from estructo.cargas.alvenarias import ALVENARIAS
+    grupo, com_parede, com_guarda = "Na borda do vão", ((BORDAS, (PAREDE,)),), ((BORDAS, (GUARDA_CORPO_NA_BORDA,)),)
+    lados = zip(BORDAS, ("Embaixo", "Em cima", "À esquerda", "À direita"))
+    return (*(Parametro(k, rotulo, LIVRE, opcoes=(LIVRE, PAREDE, GUARDA_CORPO_NA_BORDA), grupo=grupo,
+                        ajuda="Como na vista em que o vão foi marcado. O peso vai à peça desse lado.") for k, rotulo in lados),
+            Parametro("parede", "Parede", ALVENARIAS[0].descricao, opcoes=(*(a.descricao for a in ALVENARIAS), OUTRA_PAREDE), grupo=grupo, se=com_parede,
+                      ajuda="Peso da NBR 6120:2019, com 2 cm de revestimento por face nas de bloco."),
+            Parametro("parede_peso", "Peso da parede", 1.0, "pressao", grupo=grupo, minimo=0.0, maximo=50.0, casas=2, se=(*com_parede, ("parede", (OUTRA_PAREDE,))),
+                      ajuda="Por área de parede."),
+            _medida("parede_altura", "Altura da parede" + ("" if altura else " (0 = até o piso de cima)"), altura, 0.0, 20.0, grupo=grupo, se=com_parede, ajuda=ajuda),
+            Parametro("guarda_peso", "Peso do guarda-corpo", 0.30, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
+                      ajuda="Por metro de borda. De vidro ou de alvenaria pesa mais: confira."),
+            Parametro("guarda_uso", "Carga de uso na borda", 2.0, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
+                      ajuda="0,2 tf/m (2 kN/m) é a da NBR 6120:2019 para a borda de terraços com guarda-corpo. A força horizontal no corrimão não entra."))
+
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     TESOURA: (
@@ -291,6 +313,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _perfil("perfil_barrote", "Barrotes", "Ue 200 × 75 × 25 × 2,65", se=(("pecas", (OUTRAS,)),)),
         Parametro("peso", "Peso do que fecha o vão", 0.15, "pressao", grupo="Carga", minimo=0.0, maximo=50.0, casas=2,
                   ajuda="Domo, claraboia, alçapão ou exaustor, por área, com a gola. A telha e a sobrecarga vêm da macro das terças."),
+        *_na_borda(1.0, "Do pé ao alto, na vertical."),
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=200, grupo="Repetir"),
         _medida("afastamento", "Afastamento", 5.0, -200.0, grupo="Repetir", ajuda="Entre os centros, ao longo das terças. Negativo vai para o outro lado.")),
     COBRIR: (
@@ -365,8 +388,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("andar", "Mover na horizontal", 0.0, -200.0, 200.0), _medida("subir", "Mover na vertical da vista", 0.0, -200.0, 200.0),
         Parametro("requadro", "Requadro de aço", PELA_LARGURA, opcoes=(PELA_LARGURA, SEMPRE, NUNCA), grupo="Reforço",
                   ajuda="Pela largura de través às chapas: até 30 cm, nada; até 70 cm, armadura na laje; acima disso, barras de viga a viga em volta do vão. "
-                        "O painel sem concreto pede requadro acima de 30 cm."),
+                        "O painel sem concreto pede requadro acima de 30 cm. A parede e o guarda-corpo na borda também pedem."),
         _perfil("perfil", "Requadro", "W 200 × 15,0", se=(("requadro", (PELA_LARGURA, SEMPRE)),)),
+        *_na_borda(0.0, "Zero usa a distância entre os dois pisos do edifício, sem descontar a viga de cima."),
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=200, grupo="Repetir"),
         _medida("afastamento", "Afastamento", 3.0, -200.0, grupo="Repetir", ajuda="De um piso ao outro. Negativo desce.")),
 }

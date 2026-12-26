@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.modelo.etapas_montagem import EtapaMontagem, RegiaoMontagem, ler_lista
 from estructo.normas.durabilidade_6118 import Cobrimento
 from estructo.normas.pre_moldados_9062 import (ELEMENTOS, FABRICACOES, FCK_MINIMO_TRANSITORIO, PRE_MOLDADO,
                                                cobrimento_minimo)
@@ -40,6 +41,8 @@ class PreMoldado:
     ac_ate_045: bool = False              # relação água/cimento ≤ 0,45 (NBR 9062 9.2.1.1)
     cobrimentos: dict[str, float] = field(default_factory=dict)      # elemento → mm adotado; ausente = o mínimo
     justificativa_cobrimento: str = ""
+    regioes: list[RegiaoMontagem] = field(default_factory=list)      # PRE.9: regiões e etapas de montagem (`modelo.etapas_montagem`)
+    etapas: list[EtapaMontagem] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os concretos como dicionários; campo desconhecido = TypeError (arquivo inválido)
@@ -47,6 +50,7 @@ class PreMoldado:
             valor = getattr(self, elemento)
             if isinstance(valor, dict):
                 setattr(self, elemento, ConcretoPeca(**valor))
+        self.regioes, self.etapas = ler_lista(self.regioes, RegiaoMontagem), ler_lista(self.etapas, EtapaMontagem)
 
 
 def e_pre_moldado(edificio) -> bool:
@@ -85,7 +89,8 @@ def sem_dados_inativos(dados: dict) -> dict:
     if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
         dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
-        return dados
+        pre = dados.get("pre_moldado")               # PRE.9: sem regiões nem etapas, a assinatura de antes delas
+        return {**dados, "pre_moldado": {k: v for k, v in pre.items() if v or k not in ("regioes", "etapas")}} if isinstance(pre, dict) else dados
     fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
     return {k: v for k, v in dados.items() if k not in fora}
 
@@ -164,8 +169,9 @@ def validar(edificio) -> list[tuple[str, str]]:
         return [("pre_moldado", "dados de pré-moldado inválidos.")]
     if not e_pre_moldado(edificio):
         return []
+    from estructo.modelo import etapas_montagem
     from estructo.normas.materiais_6118 import fck_em_faixa_indefinida
-    erros = []
+    erros = etapas_montagem.validar(edificio)
     for elemento in ELEMENTOS:
         peca, nome, base = getattr(dados, elemento), PLURAL[elemento], f"pre_moldado.{elemento}"
         if peca.fabricacao not in FABRICACOES:
@@ -229,15 +235,18 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
+    from estructo.analitico import estabilidade_pre_moldada as estabilidade
     from estructo.avisos import AVISO, ERRO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
+    from estructo.modelo import etapas_montagem
     from estructo.modelo import ligacao_calculada as ligacao
     from estructo.modelo import pecas_alveolares as alveolares
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
+        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios) + estabilidade.avisos(edificio, criterios) \
+        + etapas_montagem.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
     return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else ERRO if codigo in alveolares.NAO_ATENDEM else AVISO, mensagem, None,
                   PRE_MOLDADOS) for codigo, mensagem in linhas]

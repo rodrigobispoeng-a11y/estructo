@@ -510,7 +510,7 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                 saida.append((round(x, 4), round(y, 4)) + par)
             if escolha or ponta_a != ponta_b:
                 continue
-            if par and _rigidez(va) != _rigidez(vb):
+            if par and _rigidez(va if par[0] == na else vb) > _rigidez(vb if par[0] == na else va):
                 # canto em L fora de pilar (ponta de balanço que recebe a viga de borda): o TQS também deixa o nó
                 # indefinido; vai pela regra do X (D-991, estendida ao L como hipótese, com aviso)
                 avisos.append(f"{planta}: canto {onde} fora de pilar; {par[0]} (mais alta) recebe {par[1]} (D-991 estendida ao L, "
@@ -528,6 +528,8 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                 else:
                     avisos.append(f"{planta}: cruzamento {onde} sem apoio escolhido no Estructo e vigas iguais; defina no TQS quem "
                                   "recebe quem")
+            elif not par and not ponta_a and papel.get(na) == papel.get(nb) == "R":
+                avisos.append(f"{planta}: cruzamento {onde}: as duas recebem outra viga no mesmo nó; defina no TQS quem recebe quem")
             elif not par and (na not in papel or nb not in papel):
                 avisos.append(f"{planta}: cruzamento {onde} com outras vigas no mesmo nó; defina no TQS em quem se apoia a "
                               f"{na if na not in papel else nb}")
@@ -569,9 +571,9 @@ def _rigidez(v: dict) -> tuple[float, float]:
 
 def _apoios_do_no(pares: list[tuple]) -> tuple[set, dict]:
     """D-3797: os apoios (quem recebe, quem apoia) de um nó e o papel de cada viga nele. No TQS cada viga recebe ou se apoia
-    no nó, nunca as duas coisas, então o nó é decidido inteiro, sem depender da ordem das vigas: a escolha do Estructo, o encontro
-    em T (a que termina se apoia na que passa), a mais alta e, por fim, a que sobrou se apoia em quem já recebe (OBRA-4,
-    V802 × V803 × V811: sem isso o TQS para com «Cruzamento da viga V811 indefinido»)."""
+    no nó, nunca as duas coisas, então o nó é decidido inteiro, sem depender da ordem das vigas: a escolha do Estructo, a mais alta
+    das que passam (D-991), o encontro em T (a que termina se apoia na que passa), a mais alta das que terminam e, por fim, a que
+    sobrou se apoia em quem já recebe (OBRA-4, V802 × V803 × V811: sem isso o TQS para com «Cruzamento da viga V811 indefinido»)."""
     no_no = {v["nome"]: v for p in pares for v in p[:2]}
     # pela viga, não pelo par: a escolha entre duas no mesmo eixo não tem encontro calculado (OBRA-12, V7 que continua a V6)
     ordem = [(0, 0.0, 0.0, r, a) for a, v in no_no.items() for r in v.get("apoios", ()) if r in no_no]
@@ -580,20 +582,20 @@ def _apoios_do_no(pares: list[tuple]) -> tuple[set, dict]:
             continue
         a, b = va["nome"], vb["nome"]
         if ponta_a != ponta_b:
-            ordem.append((1, 0.0, 0.0, *((b, a) if ponta_a else (a, b))))
+            ordem.append((2, 0.0, 0.0, *((b, a) if ponta_a else (a, b))))
         elif _rigidez(va) != _rigidez(vb):
             maior, menor = (va, vb) if _rigidez(va) > _rigidez(vb) else (vb, va)
-            ordem.append((2, *(-x for x in _rigidez(maior)), maior["nome"], menor["nome"]))
+            ordem.append((3 if ponta_a else 1, *(-x for x in _rigidez(maior)), maior["nome"], menor["nome"]))
     papel, saida = {}, set()
     for *_, recebe, apoia in sorted(ordem):
         if papel.get(recebe, "R") == "R" and papel.get(apoia, "A") == "A":
             papel[recebe], papel[apoia] = "R", "A"
             saida.add((recebe, apoia))
-    for va, vb, *_ in pares:
-        for r, a in ((va["nome"], vb["nome"]), (vb["nome"], va["nome"])):
-            if papel.get(r) == "R" and a not in papel:
-                papel[a] = "A"
-                saida.add((r, a))
+    sobras = [(tuple(-x for x in _rigidez(r)), r["nome"], a["nome"]) for p in pares for r, a in (p[:2], p[1::-1])]
+    for _, r, a in sorted(sobras):
+        if papel.get(r) == "R" and a not in papel:
+            papel[a] = "A"
+            saida.add((r, a))
     return saida, papel
 
 
@@ -718,6 +720,7 @@ def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> t
     nenhum). A ponta da viga que chega vai para o nó vizinho; a que só cruza anda inteira; o vértice próprio sai. Só mexe
     na cópia que vai ao TQS e devolve um aviso por mudança."""
     vigas, avisos = [dict(v, pontos=[tuple(q) for q in v["pontos"]]) for v in vigas], []
+    antes = _pares_que_se_encontram(vigas, pilares)
     feitos: set[tuple] = set()                          # cada viga anda uma vez por causa da mesma vizinha: não oscila
     while True:
         curto = next(((v, i) for v in vigas for i in range(len(v["pontos"]) - 1)
@@ -751,6 +754,11 @@ def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> t
                 continue
         w, d = anda[2], (fica[1][0] - anda[1][0], fica[1][1] - anda[1][1])
         pontas = [k for k in (0, len(w["pontos"]) - 1) if math.dist(w["pontos"][k], anda[1]) <= TOL_NO]
+        if not pontas:                              # inteira, só de lado: ao longo do eixo ela soltaria as próprias pontas
+            a, b = min(zip(w["pontos"], w["pontos"][1:]), key=lambda t: _dist_segmento(anda[1], *t))
+            u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
+            ao_longo = d[0] * u[0] + d[1] * u[1]
+            d = (d[0] - ao_longo * u[0], d[1] - ao_longo * u[1])
         _levar(w, [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])], vigas, pilares, [v])
         avisos.append(f"{planta}, {w['nome']}: {'ponta' if pontas else 'eixo'} a {math.hypot(*d):.1f} cm do nó vizinho na "
                       f"{v['nome']}, levada até ele: o TQS para com vão tão curto (D-3795)")
@@ -759,7 +767,13 @@ def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> t
             if 0.1 < y[0] - x[0] < TOL_VAO_CURTO_CM and not _no_pilar(*x[1], pilares) and not _no_pilar(*y[1], pilares):
                 avisos.append(f"{planta}, {v['nome']}: ficou um vão de {y[0] - x[0]:.1f} cm em ({x[1][0]:g}; {x[1][1]:g}); o TQS pode "
                               "parar com ele (D-3795)")
+    for a, b in sorted(antes - _pares_que_se_encontram(vigas, pilares)):
+        avisos.append(f"{planta}: {a} × {b} deixaram de se encontrar com o ajuste dos vãos curtos; confira no TQS (D-3795)")
     return vigas, avisos
+
+
+def _pares_que_se_encontram(vigas: list[dict], pilares: list[tuple]) -> set[tuple[str, str]]:
+    return {(q[0]["nome"], q[1]["nome"]) for _, pares in _encontros(vigas, pilares) for q in pares}
 
 
 def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], paradas: list[dict]) -> None:
@@ -769,7 +783,7 @@ def _levar(w: dict, pontos: list, vigas: list[dict], pilares: list[tuple], parad
     w["pontos"] = pontos
     paradas = [*paradas, w]
     for z in vigas:
-        if any(z is x for x in paradas):
+        if any(z is x for x in paradas) or int(z.get("nivel_auxiliar") or 0) != int(w.get("nivel_auxiliar") or 0):
             continue
         novos = list(z["pontos"])
         for k in (0, len(novos) - 1):

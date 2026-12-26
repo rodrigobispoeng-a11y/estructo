@@ -637,7 +637,7 @@ class _Montagem:
     def _chapa_soldada(self, pontas, por_tras: bool = False) -> bool:
         """`por_tras`: o perfil que recebe a chapa está encostado de lado nela, que o atravessa de borda a borda."""
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)],
-                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
+                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
         for lado in (lm.AUTOMATICO, lm.FRENTE, lm.ATRAS):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado})

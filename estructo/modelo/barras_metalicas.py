@@ -18,10 +18,10 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa")
-CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
-FECHAMENTO = (LONGARINA, MONTANTE)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA = FUNCOES[-5:]
+FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
@@ -58,6 +58,9 @@ class BarraMetalica:
     revisao: int = 0
     so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
+    transpasses: tuple[tuple[float, float, float], ...] = ()
+    chapa_extremo: float = 0.0       # MET.9k, mm: a do primeiro e do último perfil da linha com transpasse, se for mais grossa; zero: a do perfil
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -77,6 +80,8 @@ class BarraMetalica:
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
+    if isinstance(dados.get("transpasses"), list):
+        dados["transpasses"] = tuple(tuple(t) if isinstance(t, list) else t for t in dados["transpasses"])
     return construir(BarraMetalica, dados, "barra")
 
 
@@ -118,7 +123,88 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("curva", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if not isinstance(b.transpasses, tuple) or not all(
+            isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
+            for t in b.transpasses):
+        erro("transpasses", "transpasse inválido.")
+    if not isinstance(b.chapa_extremo, (int, float)) or isinstance(b.chapa_extremo, bool) or not math.isfinite(b.chapa_extremo) or b.chapa_extremo < 0.0:
+        erro("chapa_extremo", "chapa dos vãos extremos inválida.")
     return saida
+
+
+def trechos_duplos(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) a terça tem dois perfis encaixados."""
+    L = b.comprimento
+    trechos = ((max(0.0, x - antes), min(L, x + depois)) for x, antes, depois in b.transpasses)
+    return sorted((i, j) for i, j in trechos if j - i > 1e-6)
+
+
+def perfis_da_linha(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) vai cada perfil da terça com transpasse, um por vão; sem transpasse, a barra inteira, no arco pelo
+    desenvolvimento dele."""
+    L = desenvolvimento(b)
+    apoios = sorted(t for t in b.transpasses if 0.0 < t[0] < L)
+    inicios = [0.0, *(max(0.0, x - antes) for x, antes, _depois in apoios)]
+    return list(zip(inicios, [*(min(L, x + depois) for x, _antes, depois in apoios), L]))
+
+
+def perfil_extremo(nome: str, chapa: float) -> str:
+    """D-3323: o perfil dobrado das mesmas medidas de fora com a `chapa` (mm) pedida ou, sem ela no catálogo, a seguinte mais grossa; na falta das
+    duas, a mais grossa que houver. Nunca mais fina que a do próprio perfil."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(nome)
+    if p is None or chapa <= p.tw + 1e-9:
+        return nome
+    serie = chapas_mais_grossas(nome)
+    return next((n for t, n in serie if t >= chapa - 1e-9), serie[-1][1] if serie else nome)
+
+
+def chapas_mais_grossas(nome: str) -> list[tuple[float, str]]:
+    """(chapa em mm, perfil) do catálogo com a forma, a altura e a mesa do perfil dobrado e a chapa mais grossa; vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, catalogo
+    p = catalogo().get(nome)
+    if p is None or p.familia not in (U_DOBRADO, UE_DOBRADO):
+        return []
+    return sorted((q.tw, q.nome) for q in catalogo().values() if (q.familia, q.h, q.b) == (p.familia, p.h, p.b) and q.tw > p.tw + 1e-9)
+
+
+def pecas_da_linha(b: BarraMetalica, perfil: str = "") -> list[tuple[float, float, str]]:
+    """(de onde, até onde, perfil) de cada peça de fábrica da barra. Com três ou mais, a primeira e a última podem ter a chapa mais grossa.
+    `perfil`: no lugar do da barra."""
+    trechos, nome = perfis_da_linha(b), perfil or b.perfil
+    extremo = perfil_extremo(nome, b.chapa_extremo) if len(trechos) > 2 else nome
+    return [(i, j, extremo if k in (0, len(trechos) - 1) else nome) for k, (i, j) in enumerate(trechos)]
+
+
+def rotulo_do_perfil(b: BarraMetalica) -> str:
+    """O perfil da barra e, na terça com a chapa mais grossa nas pontas, a espessura dela."""
+    extremo = pecas_da_linha(b)[0][2]
+    return b.perfil if extremo == b.perfil else f"{b.perfil} (extremos: {extremo.rsplit(' × ', 1)[1]})"
+
+
+def transpasses_na_nova_posicao(b: BarraMetalica, inicio, fim) -> tuple[tuple[float, float, float], ...]:
+    """Os transpasses de `b` com as pontas em `inicio` e `fim`. Encurtada ou esticada, cada um fica no lugar dele no espaço e sai o que caiu
+    fora; a que só mudou de lugar os leva junto. Se ela muda de direção, a ponta que andou de lado continua no plano do apoio dela, e os outros
+    apoios guardam a proporção: é exato com as tesouras em planos paralelos, e levar uma ponta de cada vez volta às abscissas de partida."""
+    L, novo = b.comprimento, math.dist(inicio, fim)
+    if not b.transpasses or min(L, novo) < COMPRIMENTO_MINIMO:
+        return b.transpasses
+    if math.dist(inicio, b.fim) + math.dist(fim, b.inicio) < math.dist(inicio, b.inicio) + math.dist(fim, b.fim) - _MESMO_PONTO:
+        return tuple(sorted((round(novo - s, 6), depois, antes) for s, antes, depois in transpasses_na_nova_posicao(b, fim, inicio)))    # invertida
+    if abs(novo - L) < 1e-6:
+        return b.transpasses
+    x = [(q - p) / L for p, q in zip(b.inicio, b.fim)]
+    s0, s1 = (sum((c - o) * u for c, o, u in zip(p, b.inicio, x)) for p in (inicio, fim))
+    lado0, lado1 = (math.dist(p, [o + s * u for o, u in zip(b.inicio, x)]) for p, s in ((inicio, s0), (fim, s1)))
+    if novo - (s1 - s0) > 1e-6:                         # mudou de direção
+        s0 = 0.0 if abs(s0) <= lado0 else s0
+        s1 = L if abs(s1 - L) <= lado1 else s1
+        if s1 - s0 < COMPRIMENTO_MINIMO:
+            s0, s1 = 0.0, L
+    escala = novo / (s1 - s0)
+    postos = [((s - s0) * escala, antes, depois) for s, antes, depois in b.transpasses]
+    return tuple(sorted((round(s, 6), min(antes, s), min(depois, novo - s)) for s, antes, depois in postos
+                        if _MESMO_PONTO < s < novo - _MESMO_PONTO))
 
 
 def erro_da_curva(b: BarraMetalica) -> str:
@@ -382,10 +468,11 @@ def proximo_nome(edificio) -> str:
     return f"{PREFIXO}{k}"
 
 
-def massa(barra) -> float:
-    """kg, pela massa por metro do catálogo e pelo comprimento do perfil, com o que as pontas avançam ou recuam."""
+def massa(barra, nome: str = "") -> float:
+    """kg, pela massa por metro do catálogo, com os transpasses e o que as pontas avançam ou recuam. `nome`: outro perfil no lugar do da barra."""
     from estructo.modelo.perfis_metalicos import perfil
-    return perfil(barra.perfil).massa * comprimento_montado(barra)
+    pecas = pecas_da_linha(barra, nome)
+    return sum(perfil(n).massa * (j - i) for i, j, n in pecas) + perfil(pecas[0][2]).massa * barra.ponta_inicio + perfil(pecas[-1][2]).massa * barra.ponta_fim
 
 
 def pares_em_x(edificio) -> dict[str, str]:
@@ -412,6 +499,22 @@ def _cruzam(p, q) -> bool:
 
 
 # --- comandos: mover, girar, espelhar -------------------------------------------------------------------------------
+def giro_do_espelho(perfil: str) -> float:
+    """MET.34: o giro a mais que põe a seção no lugar da refletida. O U refletido é o próprio U de cabeça para baixo, e a cantoneira de abas
+    iguais, ela girada de 90°. A de abas desiguais não tem par: fica com a posição das abas trocada, e a tela avisa."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    if p is None or p.forma not in ("U", "Ue", "L"):
+        return 0.0
+    return math.pi if p.forma != "L" else math.pi / 2 if abs(p.b - p.h) < 0.1 else 0.0
+
+
+def tem_espelho(perfil: str) -> bool:
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    return p is None or p.forma != "L" or abs(p.b - p.h) < 0.1
+
+
 def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
     b.inicio, b.fim = (tuple(c + d for c, d in zip(p, (dx, dy, dz))) for p in (b.inicio, b.fim))
 
@@ -423,7 +526,7 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     p0 = ponto((0.0, 0.0))
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        b.angulo = -b.angulo
+        b.angulo = math.remainder(-b.angulo + giro_do_espelho(b.perfil), 2 * math.pi) + 0.0
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
         b.curva_para = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.curva_para, b.curva_para)
@@ -432,6 +535,8 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
+        if espelho:                                     # a largura refletida é a contrária da que o quadro da seção pede
+            b.angulo = math.remainder(b.angulo + giro_do_espelho(b.perfil) + math.pi, 2 * math.pi) + 0.0
         if any(d):
             q = ponto(d[:2])
             _manter_lugar(b, (q[0] - p0[0], q[1] - p0[1], 0.0))

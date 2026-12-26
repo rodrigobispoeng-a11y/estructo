@@ -607,6 +607,9 @@ class Cena3D:
         # D-2913: a ponta da rampa de escada segue o topo do patamar em que chega; só entra se o sólido dela mudou
         rampas = {x.id for pav in self.edificio.pavimentos for x in pav.lajes if tem_rampa(x)
                   and any(y.id in afetados for y in pav.lajes)}
+        from estructo.geometria import solidos_fechamento as sf
+        chapas = sf.afetados(self.edificio, diferenca)                              # AS.9a: a telha segue a terça
+        afetados |= chapas
         from estructo.modelo.consolos import hospedados
         from estructo.modelo.pre_moldado import e_pre_moldado
         afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
@@ -618,6 +621,8 @@ class Cena3D:
             cantos, indice = _vizinhanca(self.por_elemento)
         # PRE.4c: a ponta da viga pré-moldada fica na face do apoio; mudou o apoio, a peça vizinha também muda
         simples = {ident: solidos_do_elemento(self.edificio, ident) for ident in afetados}
+        if chapas:
+            simples.update(sf.de_fechamentos(self.edificio, chapas))
         mexidos = [p for prismas in (*antes.values(), *simples.values()) for p in prismas]
         perto = vigas_perto(self.edificio, mexidos) - afetados
         pecas = das_vigas(self.edificio, afetados | perto)

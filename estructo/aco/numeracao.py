@@ -34,7 +34,9 @@ def assinatura(forma) -> str:
 
 def da_chapa(c) -> tuple:
     """A forma da `fabricacao.Chapa` ou da `pecas_exatas.ChapaExata` em campos escolhidos: campo novo na classe não muda as assinaturas."""
-    return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()))
+    trabalho = tuple(getattr(c, x, ()) for x in ("dobras", "bordas", "oblongos"))          # AS.7: só na chapa trabalhada; a simples guarda a marca que tem
+    return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
+            *(trabalho if any(trabalho) else ()))
 
 
 @dataclass

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from estructo.aco import fabricacao as fb
+from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
 from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes import ligacoes_verificadas as lv
@@ -25,6 +26,7 @@ from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
+from estructo.aplicacoes import metalica_gabarito as mg
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import metalica_nos as mn
@@ -37,6 +39,7 @@ from estructo.aplicacoes.metalica_folha import (
     CONJUNTOS,
     ESCALA_DA_LISTA,
     ESCALAS_DE_PECA,
+    GABARITO,
     ITEM,
     LIGACOES,
     LINHA_MM,
@@ -134,6 +137,7 @@ class Escolha:
     """O que o «Gerar detalhamento» emite quando não é a estrutura inteira: ids das vistas criadas e nomes dos outros desenhos."""
     vistas: frozenset = frozenset()
     desenhos: frozenset = frozenset()
+    inteira: bool = False         # MET.34c: a estrutura inteira e, além dela, os gabaritos de `desenhos`
 
 
 def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: dict | None = None,
@@ -150,9 +154,12 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     o = obra.o
     o.norte = norte
     itens = inventario(obra)
+    gabaritos = _gabaritos_pedidos(edificio, escolha)
+    escolha = None if escolha is not None and escolha.inteira else escolha
     pedidos = [x for x in itens if escolha is None or x.nome in escolha.desenhos]
     docs = _montagem_pedida(obra, None if escolha is None else {x.nome for x in pedidos if x.grupo in (GRUPO_MONTAGEM, GRUPO_LIGACOES)})
     escalas = _escalas(edificio, criterios)
+    docs += [mg.documento(*x.dados) for x in itens if x.grupo == GRUPO_GABARITOS and x.nome in gabaritos]
     for x in pedidos:
         if x.grupo == GRUPO_CONJUNTOS:
             k, m = x.dados
@@ -180,9 +187,16 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     return docs + criadas.documentos, [*avisos, *criadas.avisos]
 
 
-GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS = (
-    "Plantas e elevações de montagem", "Ligações e bases típicas", "Peças e conjuntos", "Chapas", "Chumbadores", "Simbologia e lista de material")
-GRUPOS = (GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS)
+def _gabaritos_pedidos(edificio, escolha: Escolha | None) -> set[str]:
+    """O gabarito ocupa folha em tamanho real: sai só quando se pede e, depois de desenhado, acompanha o modelo com a estrutura inteira."""
+    ja = {d.nome for d in edificio.documentos if (d.aplicacao or {}).get(GABARITO)} if escolha is None or escolha.inteira else set()
+    return ja | (set(escolha.desenhos) if escolha is not None else set())
+
+
+GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_GABARITOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS = (
+    "Plantas e elevações de montagem", "Ligações e bases típicas", "Peças e conjuntos", "Gabaritos de tubo, em 1:1",
+    "Chapas", "Chumbadores", "Simbologia e lista de material")
+GRUPOS = (GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_GABARITOS, GRUPO_CHAPAS, GRUPO_CHUMBADORES, GRUPO_LISTAS)
 
 
 @dataclass(frozen=True)
@@ -216,6 +230,9 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.perfil}", frozenset(soldadas | set(m.elementos)), (k, m)))
     for k, m in enumerate(f.trelicas):
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.tipo}", frozenset(m.elementos), (k, m), True))
+    for k, m in enumerate(f.barras):
+        if feitos := gt.do_conjunto(m.peca):
+            saida.append(Item(GRUPO_GABARITOS, mg.nome(m.marca), f"{m.quantidade}× {m.peca.perfil}", frozenset(m.elementos), (m, feitos, k)))
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
         saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))

@@ -14,11 +14,13 @@ from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.cotas_metalica import comeco_da_chamada
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
 QUADRO = "Quadro de nós"
+GABARITO = "gabarito"            # em `aplicacao`: o desenho em tamanho real da ponta do tubo (MET.34c)
 ITEM = "item"                    # em `aplicacao`: o item do inventário («Plantas de montagem») de que o desenho faz parte
 N_PERFIL, N_CHAPA, N_FURO, N_OCULTA, N_MARCA, N_CORTE, N_EIXO, N_QUADRO, N_CONCRETO, N_CHUMBADOR, N_SUBTITULO, N_SOLDA = (
     225, 232, 233, 240, 235, 241, 236, 242, 231, 234, 227, 237)
@@ -249,7 +251,7 @@ def _espalhar(xs, passo) -> list[float]:
 def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
-    secoes = [[(u * 1000, v * 1000) for u, v in anel] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
+    secoes = [[(u * 1000, v * 1000) for u, v in (bl.adensada(anel) if c.bocas else anel)] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
@@ -285,7 +287,7 @@ def _arestas(c: fb.Conjunto):
         borda = [(fora, nivel), *canto, (dentro, mesa)]
         saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
-    if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
+    if any(c.pontas) or c.bocas or c.variacao:                                       # AS.4b, MET.28 e MET.34b
         inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
         saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida

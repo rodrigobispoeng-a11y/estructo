@@ -472,10 +472,12 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, por_fora: bool = False) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, por_fora: bool = False,
+             alem: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo."""
+    vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo; com
+    `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -532,9 +534,11 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             s += w + 0.8 * f.mm
     for m, w, texto, sobe in vaos:
         if sobe:
-            d, lugar = 3.6 * f.mm, lugares.pop(0)
-            f.texto(N_COTA, texto, q(lugar, onde + fora * (1.5 * f.mm + d)), angulo=ang)
-            f.prim(N_COTA, "Linha", [q(m, onde), q(lugar, onde + fora * (d + 0.1 * f.mm))])
+            d, lado, lugar = 3.6 * f.mm, fora, lugares.pop(0)
+            if alem and pes:
+                d, lado = 1.8 * f.mm, 1.0 if onde > next(iter(pes.values())) else -1.0
+            f.texto(N_COTA, texto, q(lugar, onde + lado * (1.5 * f.mm + d)), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(m, onde), q(lugar, onde + lado * (d + 0.1 * f.mm))])
         else:
             f.texto(N_COTA, texto, q(m, onde + fora * 1.5 * f.mm), angulo=ang)
         if oc is not None:

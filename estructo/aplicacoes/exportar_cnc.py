@@ -1,7 +1,7 @@
 """Exportar para CNC (MET.31): das marcas da fabricação aos arquivos das máquinas, uma peça simples por arquivo. Sem Qt.
 
-Saem o NC (DSTV, `.nc1`) dos perfis e das chapas, o DXF das chapas, com a marca no nome do arquivo e a quantidade da obra dentro dele, e a lista
-dos conjuntos com as peças de cada um (`.xsr`) para o programa de produção. O que
+Saem o NC (DSTV, `.nc1`) dos perfis e das chapas, o DXF das chapas e o do gabarito das pontas de tubo (MET.34c), com a marca no nome do arquivo e a
+quantidade da obra dentro dele, e a lista dos conjuntos com as peças de cada um (`.xsr`) para o programa de produção. O que
 não sai aparece na lista com o motivo: nunca se grava uma peça com medida que não é a de fabricação.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from estructo.aco import cnc_dxf
 from estructo.aco import cnc_pecas as cp
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
+from estructo.aco import gabarito_tubo as gt
 from estructo.aco import lista_mis as lm
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import ligacoes_modelo as lgm
@@ -29,6 +30,7 @@ from estructo.modelo import perfis_metalicos as pf
 
 NC, DXF, LISTA = "nc", "dxf", "lista"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
+GABARITOS = "DXF gabaritos"
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
 SEM_RASGO = "falta o rasgo da chapa de nó: abra a ligação deste tubo no modelo e confirme, para ela ser refeita"
 TRELICA = "as barras da treliça ainda não têm marca própria; o corte de cada uma está no quadro de posições da prancha dela"
@@ -61,6 +63,14 @@ class Linha:
     massa: float = 0.0                               # kg de uma peça, como na lista de peças da prancha
     pintura: float = 0.0                             # m² de uma peça
     lugares: list[NoConjunto] = field(default_factory=list)
+    gabaritos: list[gt.Gabarito] = field(default_factory=list)       # das pontas de tubo cortadas fora do esquadro
+
+    @property
+    def sai(self) -> bool:
+        return self.peca is not None or bool(self.gabaritos)
+
+    def arquivos(self, formatos: Collection[str]) -> int:
+        return (sum((f, self.chapa) in PASTAS for f in formatos) if self.peca is not None else 0) + (DXF in formatos and bool(self.gabaritos))
 
 
 def _mm(v: float) -> str:
@@ -137,7 +147,8 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         for c, n in Counter(chapas).items():
             donos.setdefault(c, []).append(replace(conjunto, n=n, principal=c is maior or c == maior))
         for k, (marca, nome, aco, comprimento, corpo, raio) in enumerate(barras):
-            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)])
+            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)],
+                         gabaritos=gt.do_conjunto(m.peca) if isinstance(m.peca, fb.Conjunto) else [])
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
             elif not faltam.isdisjoint(m.elementos):
@@ -202,7 +213,7 @@ def _nao_detalhadas(edificio, f: fb.Fabricacao) -> list[Linha]:
 def _juntar(mesmas: list[Linha], nova: Linha) -> None:
     """A mesma peça simples em dois conjuntos soma na quantidade."""
     for x in mesmas:
-        if x.descricao == nova.descricao and x.avisos == nova.avisos and _igual(x.peca, nova.peca):
+        if x.descricao == nova.descricao and x.avisos == nova.avisos and x.gabaritos == nova.gabaritos and _igual(x.peca, nova.peca):
             x.quantidade += nova.quantidade
             for d in nova.lugares:                             # duas iguais no mesmo conjunto
                 k = next((k for k, y in enumerate(x.lugares) if y.numero == d.numero), None)
@@ -347,16 +358,23 @@ def gravar(escolhidas: Collection[Linha], pasta, formatos: Collection[str] = (NC
     da obra no cabeçalho. `todas`: as linhas da obra, de onde a lista completa os conjuntos das escolhidas."""
     r, usados, feitos = Gravados(), set(), {}
     for x in escolhidas:
-        if x.peca is None:
+        if not x.arquivos(formatos):
             continue
-        p = replace(x.peca, ordem=ordem, gravacoes=[])
-        if marcar and not cp.gravar_marca(p):
-            r.sem_marca.append(x.marca)
         nome, k = _arquivo(x.marca), 1
         while nome.lower() in usados:                          # o Windows não distingue maiúsculas
             k += 1
             nome = f"{_arquivo(x.marca)}_{k}"
         usados.add(nome.lower())
+        if x.gabaritos and DXF in formatos:
+            destino = Path(pasta) / GABARITOS
+            destino.mkdir(parents=True, exist_ok=True)
+            gt.exportar_dxf(x.marca, x.descricao, x.quantidade, x.gabaritos, destino / f"{nome}.dxf")
+            r.arquivos.append(destino / f"{nome}.dxf")
+        if x.peca is None:
+            continue
+        p = replace(x.peca, ordem=ordem, gravacoes=[])
+        if marcar and not cp.gravar_marca(p):
+            r.sem_marca.append(x.marca)
         for formato in formatos:
             sub = PASTAS.get((formato, x.chapa))
             if sub is None:

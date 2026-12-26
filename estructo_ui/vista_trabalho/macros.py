@@ -15,8 +15,10 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
-            cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes"}
+            cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
+            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
+          cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -24,8 +26,12 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.COBERTURA: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
+        cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
+        cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
+        cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
+        cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
-ESCOLHA = {cj.CORRENTES: "Escolha terças."}
+ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento."}
 
 
 class _CampoPerfil(QWidget):
@@ -61,8 +67,9 @@ class PainelMacro(QFrame):
     soltar = Signal()
     apagar = Signal()
     fechar = Signal()
+    listar = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
-    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
+    AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -98,7 +105,10 @@ class PainelMacro(QFrame):
         self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
         coluna.addWidget(self.resumo)
+        self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
+        self.botao_lista.clicked.connect(self.listar)
         coluna.addLayout(botoes)
+        coluna.addWidget(self.botao_lista)
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def abrir(self, tipo: str, conjunto=None) -> None:
@@ -109,9 +119,12 @@ class PainelMacro(QFrame):
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
         self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
-        self.como.setText(self.AO_MUDAR if conjunto is not None else self.COMO[tipo])
+        chapas = tipo in cj.SEM_BARRAS
+        self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
+                          else self.AO_MUDAR)
+        self.botao_lista.setVisible(chapas)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None)
+        self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)
         self._mostrar_os_que_valem()
 
@@ -219,6 +232,7 @@ class PainelMacro(QFrame):
                 self._calado, antes = True, self._calado
                 campo.trocar_opcoes([(o, o) for o in lista], v[p.chave] if v[p.chave] in lista else lista[0])
                 self._calado = antes
+                v[p.chave] = campo.valor()                   # a lista seguinte pode depender desta
         valem = self.fonte.valendo(self.tipo, self.valores())
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)

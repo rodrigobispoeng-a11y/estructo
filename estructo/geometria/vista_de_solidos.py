@@ -12,6 +12,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.geometria.guardados import Guardados
+
 VIVA = math.cos(math.radians(20.0))          # as faces que se encontram com menos do que isto são uma superfície só
 QUADROS = 6_000_000                          # do mapa de profundidades, no máximo
 
@@ -56,41 +58,65 @@ class Linha:
 
 
 def normal(p: np.ndarray) -> np.ndarray:
-    q = p - p[0]
-    n = np.cross(q, np.roll(q, -1, 0)).sum(0)
-    t = np.linalg.norm(n)
+    q = (p - p[0]).tolist()
+    x = y = z = 0.0
+    for (a0, a1, a2), (b0, b1, b2) in zip(q, (*q[1:], q[0])):          # MT.1: o produto vetorial à mão, com as mesmas contas do numpy
+        x += a1 * b2 - a2 * b1
+        y += a2 * b0 - a0 * b2
+        z += a0 * b1 - a1 * b0
+    n = np.array([x, y, z])
+    t = math.sqrt(n.dot(n))
     return n / t if t > 1e-9 else n
 
 
-def corpo(faces, tipo: str = "", dono=None, dados=None, vazios=None) -> Corpo:
+def corpo(faces, tipo: str = "", dono=None, dados=None, vazios=None, quais=None) -> Corpo:
+    """`quais`: o `_quais_arestas` das mesmas faces noutro lugar."""
     faces = [np.asarray(f, float) for f in faces]
-    vivas, lisas = _arestas(faces)
+    vivas, lisas = _arestas(faces, _quais_arestas(faces) if quais is None else quais)
     return Corpo(faces, vivas, tipo, dono, dados, vazios=vazios or {}, lisas=lisas)
 
 
-def _arestas(faces) -> tuple[np.ndarray, tuple | None]:
-    """(as arestas que se desenham sempre, as lisas para `Corpo.lisas`)."""
-    lados, exatos = defaultdict(list), {}
-    for f in faces:
-        n = normal(f)
+_DO_PRISMA = Guardados(1 << 10)                 # MT.1: parafusos e chumbadores repetem o mesmo prisma em centenas de lugares
+
+
+def _quais_arestas(faces) -> tuple[list, list]:
+    """Onde estão, nas faces, as arestas que se desenham sempre [(face, vértice)] e as lisas [(face, vértice, uma face, a outra, sentido)]."""
+    lados, exatos, normais = defaultdict(list), {}, []
+    for i, f in enumerate(faces):
+        normais.append(normal(f))
         ks = list(map(tuple, np.round(f, 1).tolist()))
         for k in range(len(f)):
             a, b = ks[k], ks[(k + 1) % len(f)]
             if a != b:
                 chave = (a, b) if a < b else (b, a)
-                lados[chave].append((n, a < b))
-                exatos[chave] = (f[k], f[(k + 1) % len(f)])      # o arredondado só junta as faces; a linha é a do vértice
-    vivas, lisas, normais = [], [], []
+                lados[chave].append((i, a < b))
+                exatos[chave] = (i, k)                           # o arredondado só junta as faces; a linha é a do vértice
+    vivas, lisas = [], []
     for k, ns in lados.items():
-        if len(ns) < 2 or any(abs(float(ns[0][0] @ m)) < VIVA for m, _s in ns[1:]):
+        m = normais[ns[0][0]]
+        if len(ns) < 2 or any(abs(float(m @ normais[j])) < VIVA for j, _s in ns[1:]):
             vivas.append(exatos[k])
         elif len(ns) == 2:
-            (m, a), (n, b) = ns
-            n = n if a != b else -n                      # faces vizinhas percorrem a aresta em sentidos contrários
+            (i, a), (j, b) = ns                              # faces vizinhas percorrem a aresta em sentidos contrários
+            n = normais[j] if a != b else -normais[j]
             if 1e-6 < float(np.linalg.norm(m - n)) < 1.0:
-                lisas.append(exatos[k])
-                normais.append((m, n))
-    return np.array(vivas, float).reshape(-1, 2, 3), (np.array(lisas, float), np.array(normais)) if lisas else None
+                lisas.append((*exatos[k], i, j, a != b))
+    return vivas, lisas
+
+
+def _arestas(faces, quais) -> tuple[np.ndarray, tuple | None]:
+    """(as arestas que se desenham sempre, as lisas para `Corpo.lisas`)."""
+    vivas, lisas = quais
+
+    def aresta(i: int, k: int) -> tuple:
+        f = faces[i]
+        return f[k], f[(k + 1) % len(f)]
+    fixas = np.array([aresta(*x) for x in vivas], float).reshape(-1, 2, 3)
+    if not lisas:
+        return fixas, None
+    normais = {i: normal(faces[i]) for x in lisas for i in x[2:4]}
+    return fixas, (np.array([aresta(i, k) for i, k, *_r in lisas], float),
+                   np.array([(normais[i], normais[j] if contrarios else -normais[j]) for _f, _k, i, j, contrarios in lisas]))
 
 
 def prisma(contorno, a: float, b: float, R=None, T=None, **k) -> Corpo:
@@ -99,9 +125,11 @@ def prisma(contorno, a: float, b: float, R=None, T=None, **k) -> Corpo:
     n = len(base)
     baixo, alto = base + (0.0, 0.0, a), base + (0.0, 0.0, b)
     faces = [baixo, alto, *(np.array([baixo[i], baixo[(i + 1) % n], alto[(i + 1) % n], alto[i]]) for i in range(n))]
-    if R is not None:
-        faces = [f @ np.asarray(R).T + np.asarray(T) for f in faces]
-    return corpo(faces, **k)
+    quais = _DO_PRISMA((tuple(map(tuple, contorno)), a, b), lambda: _quais_arestas(faces))
+    if R is None:
+        return corpo(faces, quais=quais, **k)
+    faces = [f @ np.asarray(R).T + np.asarray(T) for f in faces]
+    return corpo(faces, quais=quais, **k)
 
 
 # --- corte por planos -------------------------------------------------------------------------------------------------
@@ -293,7 +321,7 @@ def _profundidades(faces, lo, hi, q: float) -> np.ndarray:
         a, b = -n[0] / n[2] * q, -n[1] / n[2] * q
         c = float(f[0, 2]) - a * x[0] - b * y[0]
         js = np.arange(j0, j1 + 1)
-        xi, yi, xj, yj = x, y, np.roll(x, -1), np.roll(y, -1)
+        xi, yi, xj, yj = x, y, np.concatenate((x[1:], x[:1])), np.concatenate((y[1:], y[:1]))
         cruza = (yi[None] > js[:, None]) != (yj[None] > js[:, None])
         with np.errstate(divide="ignore", invalid="ignore"):
             onde = np.where(cruza, xi[None] + (js[:, None] - yi[None]) * (xj - xi)[None] / np.where(yj == yi, 1.0, yj - yi)[None], np.inf)

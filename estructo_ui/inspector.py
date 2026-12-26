@@ -36,6 +36,7 @@ LARGURA_PROPRIEDADES = 320  # AB.6: px do painel Propriedades no modelador (ante
 # M7 (2º diagnóstico de desempenho, 13/12/2026): montar o painel do pilar (50 campos) levava 60–90 ms a cada seleção e a
 # cada comando na OBRA-7. Os painéis montados ficam guardados pela forma (as mesmas propriedades, unidades e opções) e
 # a seleção seguinte só troca os valores; os menos usados saem.
+MUITAS = 20                       # objetos a partir dos quais o espelho não os lê de novo
 PAINEIS_GUARDADOS = 6
 
 
@@ -281,6 +282,7 @@ class Inspector(QWidget):
         self._regras_ocultos: list = []
         self.figura: FiguraElemento | None = None
         self.descricao: DescricaoObjeto | None = None
+        self.valores: dict[str, Any] | None = None
         self.objetos: list[dict[str, Any]] = []
         self.painel_externo: QWidget | None = None
         self.rodape_externo: QWidget | None = None
@@ -304,7 +306,7 @@ class Inspector(QWidget):
         """Um painel pronto de outra tela (as propriedades da folha, pedido de 14/11/2026), sem Aplicar/Cancelar;
         `rodape` fica fixo embaixo, fora da rolagem (a marcação vermelha de atualizar). Painel e rodapé continuam do
         dono: trocar a seleção devolve-os sem apagar (o rodapé volta a ser filho do painel)."""
-        self.descricao, self.objetos = None, []
+        self.descricao, self.objetos, self.valores = None, [], None
         self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -371,7 +373,7 @@ class Inspector(QWidget):
 
     def limpar(self, titulo: str = "Nada selecionado", dica: str | None = None) -> None:
         self._soltar_painel()
-        self.descricao, self.objetos = None, []
+        self.descricao, self.objetos, self.valores = None, [], None
         self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -395,14 +397,16 @@ class Inspector(QWidget):
     def espelhar(self, outro: Inspector) -> None:
         """MET.27: o mesmo objeto que `outro` mostra, com os valores do modelo."""
         if outro.descricao is not None:
-            self.mostrar(outro.descricao, outro.objetos, outro.titulo.text())
+            muitas = len(outro.objetos) > MUITAS                 # MT.1: `outro` acabou de ler as mesmas
+            self.mostrar(outro.descricao, outro.objetos, outro.titulo.text(), outro.valores if muitas else None)
         elif outro.painel_externo is not None:           # as propriedades da folha ficam no lugar delas
             self.limpar("Folha aberta no modelador", "Volte ao modelo na janela principal para ver as propriedades da peça aqui.")
         else:
             self.limpar(outro.titulo.text(), outro.dica.text())
         self.cartao.repetir(outro.cartao)
 
-    def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
+    def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str, valores: dict | None = None) -> None:
+        """`valores`: os de `valores_comuns`, quando já estão à mão."""
         self._soltar_painel()
         self.descricao, self.objetos = descricao, list(objetos)
         self.cartao.mostrar(None)                 # quem seleciona põe o do elemento novo
@@ -410,7 +414,7 @@ class Inspector(QWidget):
         self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
         self.subtitulo.setText(descricao.tipo if len(objetos) == 1 and descricao.tipo != titulo else "")
         self.dica.hide()
-        valores = valores_comuns(descricao, objetos)
+        self.valores = valores = valores_comuns(descricao, objetos) if valores is None else valores
         forma = self._forma(descricao, objetos)
         no_lugar = forma is not None and self._painel is not None and self._painel[0] == forma \
             and self.conteudo_da_rolagem() is self._painel[1].conteudo

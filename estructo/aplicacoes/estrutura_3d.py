@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
+
+import numpy as np
 
 from estructo.aplicacoes import vista_de_trabalho as av
-from estructo.geometria.pecas_de_aco import lendo
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo.consistencia_planta import memorizado
 from estructo.modelo.perfis_metalicos import linhas_do_lance
 
 Ponto2 = tuple[float, float]
@@ -16,6 +20,7 @@ EIXOS = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 HORIZONTAL, FRENTE, LADO = "Horizontal (XY)", "De pé em X (XZ)", "De pé em Y (YZ)"
 PLANOS = {HORIZONTAL: 2, FRENTE: 1, LADO: 0}         # nome → eixo perpendicular
 PASSOS = (0.01, 0.05, 0.10, 0.25, 0.50, 1.0, 5.0, 10.0)
+_ARESTAS, _LINHAS = Guardados(1 << 14), Guardados(1 << 14)                        # MT.1
 PASSO_PX = 7.0                                       # o arredondamento do cursor anda pelo menos isto na tela
 
 
@@ -48,6 +53,12 @@ class Camera:
 
     def fundo(self, p) -> float:
         return _escalar(_somar(p, self.alvo, -1.0), self.base()[2])
+
+    def em_bloco(self, pontos: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """`na_tela` (n × 2) e `fundo` (n) de muitos pontos (n × 3) de uma vez (MT.1)."""
+        d = np.asarray(pontos, float).reshape(-1, 3) - np.asarray(self.alvo, float)
+        direita, cima, longe = (d[:, 0] * e[0] + d[:, 1] * e[1] + d[:, 2] * e[2] for e in self.base())
+        return np.column_stack([self.largura / 2 + self.escala * direita, self.alto / 2 - self.escala * cima]), longe
 
     def raio(self, q: Ponto2) -> tuple[Ponto3, Ponto3]:
         """A linha de visada do ponto da tela: (um ponto dela, a direção)."""
@@ -106,6 +117,12 @@ class Item:
     """A peça na forma que a janela lê das vistas planas."""
     peca: av.Peca
     arestas: tuple = ()              # do perfil, no espaço
+    caixa: tuple | None = None       # (mínimos, máximos) das arestas, em seis números
+
+    @property
+    def linhas(self) -> np.ndarray | None:
+        """As arestas em n × 6; None sem corpo."""
+        return _LINHAS(id(self.arestas), lambda: np.array(self.arestas, float).reshape(-1, 6), (self.arestas,)) if self.arestas else None
 
 
 @dataclass(frozen=True)
@@ -124,6 +141,46 @@ class Estrutura:
     apoiam: frozenset[int] = frozenset()        # posição em `nos` dos que o cálculo apoia sozinho
     detalhes: list[Item] = field(default_factory=list)      # MET.26: chapas e parafusos, que se escolhem mas não dão captura
 
+    # MT.1: o que o cursor consulta a cada movimento, uma vez por estrutura
+    @cached_property
+    def dos_nos(self) -> np.ndarray:
+        return np.array([n.ponto for n in self.nos], float).reshape(-1, 3)
+
+    @cached_property
+    def das_pecas(self) -> np.ndarray:
+        """As pontas de cada peça (n × 6)."""
+        return np.array([(*x.peca.a, *x.peca.b) for x in self.pecas], float).reshape(-1, 6)
+
+    @cached_property
+    def das_caixas(self) -> np.ndarray:
+        """A caixa (mínimos, máximos) de cada peça e, depois, de cada detalhe (n × 6): o eixo e o corpo."""
+        eixos = np.array([(*x.peca.a, *x.peca.b) for x in (*self.pecas, *self.detalhes)], float).reshape(-1, 6)
+        corpos = np.array([x.caixa or (np.inf,) * 3 + (-np.inf,) * 3 for x in (*self.pecas, *self.detalhes)], float).reshape(-1, 6)
+        a, b = eixos[:, :3], eixos[:, 3:]
+        return np.column_stack([np.minimum(np.minimum(a, b), corpos[:, :3]), np.maximum(np.maximum(a, b), corpos[:, 3:])])
+
+    @cached_property
+    def dos_detalhes(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """As linhas (m × 6) dos detalhes com corpo, a posição de cada um em `detalhes` e onde começam as linhas dele."""
+        com = [k for k, x in enumerate(self.detalhes) if x.arestas]
+        linhas = [self.detalhes[k].linhas for k in com]
+        return np.concatenate(linhas) if linhas else np.zeros((0, 6)), np.array(com, int), np.cumsum([0, *map(len, linhas)])[:-1]
+
+    @cached_property
+    def _divididas(self) -> dict:
+        return {}
+
+    def divisoes(self, n: int) -> list[tuple[str, Ponto3, str]]:
+        """(tipo, ponto, peça) das divisões das barras em `n` partes."""
+        if n not in self._divididas:
+            self._divididas[n] = [("Meio" if 2 * i == n else "Divisão", tuple(round(c, 6) for c in av._entre(x.peca.a, x.peca.b, i / n)),  # noqa: SLF001
+                                   x.peca.nome) for x in self.pecas for i in range(1, max(1, n))]
+        return self._divididas[n]
+
+    @cached_property
+    def cruzamentos(self) -> list[tuple[Ponto2, str]]:
+        return _cruzamentos(self)
+
     @property
     def pontos(self) -> list[Ponto3]:
         ps = [n.ponto for n in self.nos]
@@ -132,9 +189,27 @@ class Estrutura:
         return ps or [(x, y, n.cota) for n in self.niveis or [Nivel("", 0.0)] for x, y in ((0.0, 0.0), (12.0, 10.0))]
 
 
-def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
-    """`mostra`: Peca → False na que está em layer oculto (IU.LM1): ela sai com os nós que são só dela."""
-    pecas, guardados = av.pecas(edificio), av.vigas_prontas(edificio) if com_perfis else {}
+def estrutura(edificio, com_perfis: bool = True, mostra=None, solidos=None) -> Estrutura:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1): ela sai com os nós que são só dela. `solidos`: os `prontos` já lidos."""
+    with memorizado({}):                   # MT.1: os lances de cada pilar uma vez só
+        return so_o_que_aparece(_estrutura(edificio, com_perfis, solidos), mostra)
+
+
+def so_o_que_aparece(e: Estrutura, mostra) -> Estrutura:
+    """A estrutura inteira já lida, com o que está nos layers ligados."""
+    if mostra is None:
+        return e
+    pecas = [x for x in e.pecas if mostra(x.peca)]
+    ids = {x.peca.id for x in pecas}
+    ficam = [k for k, n in enumerate(e.nos) if not n.pecas or ids.intersection(n.pecas)]
+    return Estrutura(pecas, [e.nos[k] for k in ficam], e.niveis, e.eixos, e.base, frozenset(i for i, k in enumerate(ficam) if k in e.apoiam),
+                     [x for x in e.detalhes if mostra(x.peca)])
+
+
+def _estrutura(edificio, com_perfis: bool, solidos=None) -> Estrutura:
+    if solidos is None:
+        solidos = av.prontos(edificio) if com_perfis else {}
+    pecas, guardados = av.pecas(edificio), solidos
     nos, niveis = nm.nos(edificio, pecas), {}
     for i in edificio.instancias():
         niveis.setdefault(round(i.cota, 4), Nivel(i.nome, i.cota))
@@ -142,22 +217,21 @@ def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
     chegam = {x.id: x for x in edificio.barras_metalicas}
     apoiam = frozenset(k for k, n in enumerate(nos) if abs(n.ponto[2] - base) <= nm.MESMO_NO and any(
         i not in chegam or chegam[i].funcao not in bm.PASSAM for i in n.pecas) and (n.guardado is None or n.guardado.presos is None))
-    if mostra is not None:
-        vistas = [p for p in pecas if mostra(p)]
-        ids = {p.id for p in vistas}
-        ficam = [k for k, n in enumerate(nos) if not n.pecas or ids.intersection(n.pecas)]
-        pecas, nos, apoiam = vistas, [nos[k] for k in ficam], frozenset(i for i, k in enumerate(ficam) if k in apoiam)
     eixos = [(x.nome, *x.pontos) for x in edificio.eixos if len(x.pontos) == 2 and math.dist(*x.pontos) > 1e-6]
-    with lendo(edificio):
-        detalhes = [Item(p, _arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis and (mostra is None or mostra(p))]
-    return Estrutura([Item(p, _arestas(edificio, p, guardados) if com_perfis else ()) for p in pecas], nos,
+    detalhes = [Item(p, *_arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis]
+    return Estrutura([Item(p, *(_arestas(edificio, p, guardados) if com_perfis else ())) for p in pecas], nos,
                      sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam, detalhes)
 
 
 def _arestas(edificio, peca, guardados) -> tuple:
-    """As linhas do corpo da peça no espaço."""
+    """As linhas do corpo da peça no espaço e a caixa delas."""
+    solidos = av.solidos_da_peca(edificio, peca, guardados)
+    return _ARESTAS(tuple(map(id, solidos)), lambda: _dos_solidos(solidos), tuple(solidos))
+
+
+def _dos_solidos(solidos) -> tuple:
     saida = []
-    for s in av.solidos_da_peca(edificio, peca, guardados):
+    for s in solidos:
         if getattr(s, "vertices", ()):
             saida += [(tuple(s.vertices[i]), tuple(s.vertices[j])) for i, j in s.arestas]
         else:
@@ -166,7 +240,10 @@ def _arestas(edificio, peca, guardados) -> tuple:
             for i, (x, y) in enumerate(s.contorno):
                 u, v = s.contorno[(i + 1) % n]
                 saida += [((x, y, s.z0), (u, v, s.z0)), ((x, y, s.z1), (u, v, s.z1)), *([((x, y, s.z0), (x, y, s.z1))] if i in de_pe else [])]
-    return tuple(saida)
+    if not saida:
+        return (), None
+    pontos = np.array(saida, float).reshape(-1, 3)
+    return tuple(saida), (*pontos.min(0).tolist(), *pontos.max(0).tolist())
 
 
 # --- o cursor -------------------------------------------------------------------------------------------------------
@@ -176,6 +253,25 @@ class Apontado:
     tipo: str = ""                   # "Nó", "Meio", "Divisão", "Cruzamento", "Sobre", "Eixo X/Y/Z" ou "" no ponto livre
     nome: str = ""
     eixo: int | None = None          # do traço preso a um eixo do edifício
+
+
+def mais_perto(camera: Camera, pontos: np.ndarray, q: Ponto2, raio: float) -> int | None:
+    """A posição do ponto mais perto do cursor; entre os que caem juntos na tela, o da frente."""
+    if not len(pontos):
+        return None
+    na_tela, fundo = camera.em_bloco(pontos)
+    ds = np.hypot(na_tela[:, 0] - q[0], na_tela[:, 1] - q[1])
+    achados = [(round(ds[k] / 3.0), fundo[k], k) for k in np.flatnonzero(ds <= raio).tolist()]
+    return min(achados)[2] if achados else None
+
+
+def _ate_as_linhas(camera: Camera, linhas: np.ndarray, q: Ponto2) -> tuple[np.ndarray, np.ndarray]:
+    """(distância em pixels, fração da linha) do cursor a cada linha (n × 6), como `_distancia_ao_segmento`."""
+    a, b = camera.em_bloco(linhas[:, :3])[0], camera.em_bloco(linhas[:, 3:])[0]
+    d = b - a
+    d2 = (d * d).sum(axis=1)
+    t = np.clip(((np.array(q) - a) * d).sum(axis=1) / np.where(d2 > 0.0, d2, 1.0), 0.0, 1.0)
+    return np.hypot(*(np.array(q) - a - t[:, None] * d).T), t
 
 
 def _arredondar(v: float, passo: float) -> float:
@@ -188,17 +284,13 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
     anterior; um ponto sobre a barra; ou o plano livre, com a medida arredondada. `preso` (Shift) só anda em X, Y ou Z."""
     def perto(pontos, r):
         """O mais perto do cursor; entre os que caem juntos na tela, o da frente."""
-        achados = [(round(math.dist(camera.na_tela(p), q) / 3.0), camera.fundo(p), k) for k, p in enumerate(pontos)
-                   if math.dist(camera.na_tela(p), q) <= r]
-        return min(achados)[2] if achados else None
+        return mais_perto(camera, np.asarray(pontos, float), q, r)
     if not preso:
-        k = perto([n.ponto for n in e.nos], raio)
+        k = perto(e.dos_nos, raio)
         if k is not None:
             return Apontado(e.nos[k].ponto, "Nó", e.nos[k].nome)
-        marcas = [("Meio" if 2 * i == divisoes else "Divisão", tuple(round(c, 6) for c in av._entre(x.peca.a, x.peca.b, i / divisoes)),  # noqa: SLF001
-                   x.peca.nome) for x in e.pecas for i in range(1, max(1, divisoes))]
         z = anterior[2] if anterior is not None and plano == HORIZONTAL else cota
-        marcas += [("Cruzamento", (*p, z), nome) for p, nome in _cruzamentos(e)]
+        marcas = e.divisoes(divisoes) + [("Cruzamento", (*p, z), nome) for p, nome in e.cruzamentos]
         k = perto([m[1] for m in marcas], raio)
         if k is not None:
             return Apontado(marcas[k][1], marcas[k][0], marcas[k][2])
@@ -217,14 +309,11 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
             if alvo is None:
                 alvo = _arredondar(t, camera.passo)
             return Apontado(tuple(round(c, 6) + 0.0 for c in _somar(anterior, EIXOS[i], alvo)), f"Eixo {'XYZ'[i]}", nome, i)
-    sobre = None
-    for x in e.pecas if not preso else ():
-        a, b = camera.na_tela(x.peca.a), camera.na_tela(x.peca.b)
-        d, t = av._distancia_ao_segmento(q, a, b)  # noqa: SLF001
-        if d <= 0.5 * raio and (sobre is None or d < sobre[0]):
-            sobre = d, t, x.peca
-    if sobre is not None:
-        _d, t, peca = sobre
+    if not preso and e.pecas:
+        ds, ts = _ate_as_linhas(camera, e.das_pecas, q)
+        k = int(np.argmin(ds))
+    if not preso and e.pecas and ds[k] <= 0.5 * raio:
+        t, peca = float(ts[k]), e.pecas[k].peca
         comprimento = math.dist(peca.a, peca.b)
         t = min(1.0, _arredondar(t * comprimento, camera.passo) / comprimento)
         return Apontado(tuple(round(c, 6) for c in av._entre(peca.a, peca.b, t)), "Sobre", peca.nome)  # noqa: SLF001
@@ -258,35 +347,55 @@ def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
 
 def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True) -> av.Peca | None:
     """A peça sob o cursor; entre as que se cobrem, a da frente. `detalhes`: também as chapas e os parafusos (de longe não se desenham)."""
-    perto = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes if detalhes else ()) if x.arestas
-                and (d := min(av._distancia_ao_segmento(q, camera.na_tela(a), camera.na_tela(b))[0] for a, b in x.arestas)) <= raio / 2]  # noqa: SLF001
-    if perto:                                            # MET.26: a chapa e o parafuso, pequenos, ganham da barra
-        return e.detalhes[min(perto)[2]].peca
+    linhas, donos, comeco = e.dos_detalhes if detalhes else (None, (), None)
+    if len(donos):                                       # MET.26: a chapa e o parafuso, pequenos, ganham da barra
+        ds = np.minimum.reduceat(_ate_as_linhas(camera, linhas, q)[0], comeco)
+        perto = [(ds[i], camera.fundo(linhas[comeco[i], :3].tolist()), int(donos[i])) for i in np.flatnonzero(ds <= raio / 2).tolist()]
+        if perto:
+            return e.detalhes[min(perto)[2]].peca
+    if not e.pecas:
+        return None
+    ds, ts = _ate_as_linhas(camera, e.das_pecas, q)
     achados = []
-    for k, x in enumerate(e.pecas):
-        d, t = av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))  # noqa: SLF001
-        if d <= raio:
-            achados.append((round(d / 3.0), camera.fundo(av._entre(x.peca.a, x.peca.b, t)), k))  # noqa: SLF001
+    for k in np.flatnonzero(ds <= raio).tolist():
+        peca = e.pecas[k].peca
+        achados.append((round(ds[k] / 3.0), camera.fundo(av._entre(peca.a, peca.b, float(ts[k]))), k))  # noqa: SLF001
     return e.pecas[min(achados)[2]].peca if achados else None
+
+
+def _na_caixa(camera: Camera, linhas: np.ndarray, caixa, corta: bool) -> np.ndarray:
+    """De cada linha (n × 6), se está dentro da caixa da tela; com `corta`, se passa por ela."""
+    a, b = camera.em_bloco(linhas[:, :3])[0], camera.em_bloco(linhas[:, 3:])[0]
+    lo, hi = np.array(caixa[:2]), np.array(caixa[2:])
+    if not corta:
+        return ((np.minimum(a, b) >= lo) & (np.maximum(a, b) <= hi)).all(axis=1)
+    d = b - a
+    parada = np.abs(d) < 1e-12
+    div = np.where(parada, 1.0, d)
+    t0, t1 = (lo - a) / div, (hi - a) / div
+    entra, sai = np.minimum(t0, t1), np.maximum(t0, t1)
+    fora = parada & ((a < lo) | (a > hi))
+    entra, sai = np.where(parada, 0.0, entra), np.where(parada, 1.0, sai)
+    return ~fora.any(axis=1) & (np.maximum(entra.max(axis=1), 0.0) <= np.minimum(sai.min(axis=1), 1.0))
 
 
 def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2, detalhes: bool = True) -> tuple[list[str], list[Ponto3]]:
     """(peças, nós) dentro da janela; da direita para a esquerda, também as peças que ela corta, como no CAD."""
-    from shapely.geometry import LineString, box
-    caixa, corta = box(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])), q[0] < p[0]
+    caixa, corta = (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])), q[0] < p[0]
     ids, fora = {}, set()
-    for x in e.pecas:
-        linha = LineString([camera.na_tela(x.peca.a), camera.na_tela(x.peca.b)])
-        if linha.intersects(caixa) if corta else linha.within(caixa):
+    for x, dentro in zip(e.pecas, _na_caixa(camera, e.das_pecas, caixa, corta).tolist()):
+        if dentro:
             ids[x.peca.id] = None
         else:
             fora.add(x.peca.id)
-    for x in e.detalhes if detalhes else ():                                 # MET.26
-        linhas = [LineString([camera.na_tela(a), camera.na_tela(b)]) for a, b in x.arestas]
-        if linhas and (any if corta else all)(y.intersects(caixa) if corta else y.within(caixa) for y in linhas):
-            ids[x.peca.id] = None
-    return [i for i in ids if corta or i not in fora], \
-        [n.ponto for n in e.nos if all(min(a, b) <= c <= max(a, b) for a, b, c in zip(p, q, camera.na_tela(n.ponto)))]
+    linhas, donos, comeco = e.dos_detalhes if detalhes else (None, (), None)
+    if len(donos):                                       # MET.26
+        juntar = np.logical_or if corta else np.logical_and
+        dentro = juntar.reduceat(_na_caixa(camera, linhas, caixa, corta), comeco)
+        ids.update((e.detalhes[k].peca.id, None) for k in donos[dentro].tolist())
+    na_tela = camera.em_bloco(e.dos_nos)[0]
+    dentro = ((na_tela >= caixa[:2]) & (na_tela <= caixa[2:])).all(axis=1)
+    return [i for i in ids if corta or i not in fora], [e.nos[k].ponto for k in np.flatnonzero(dentro).tolist()]
 
 
 # --- coordenada digitada e lançamento -------------------------------------------------------------------------------

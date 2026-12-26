@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLi
 from estructo.aco import conferencia_modelo as cma
 from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.aplicacoes.solidos_prontos import SolidosProntos
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -78,9 +79,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self.janela_posicao = None                                         # MET.32
         self._montar()
+        self._solidos, self._depois_do_comando = SolidosProntos(), []
+        self._pegas = None                       # as dos parafusos, até o modelo mudar
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
-        self._refazer.timeout.connect(self.recarregar)
+        self._refazer.timeout.connect(self._reler_o_tocado)
         self.recarregar()
         inicial = next((v for v in self.vistas if v.grupo in (vt.EIXO, vt.ALINHAMENTO)), self.vistas[0] if self.vistas else None)
         if inicial is not None:
@@ -342,7 +345,13 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     # --- vistas ---------------------------------------------------------------------------------------------------
     def recarregar(self) -> None:
-        """As vistas e o desenho pelo modelo de agora."""
+        """As vistas e o desenho pelo modelo de agora, lido por inteiro."""
+        self._solidos.esquecer()
+        self._pegas = None
+        self._reler_o_tocado()
+
+    def _reler_o_tocado(self) -> None:
+        """O mesmo, com os sólidos só do que as diferenças tocaram (MT.1)."""
         if self.conferencia is not None and not self._por_diferenca:
             self.conferencia.edificio = self.edificio
             self.conferencia.velho.show()                  # a janela Edifício troca tudo, sem dizer o quê
@@ -371,6 +380,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         elif self.vista is not None and self.vista.grupo != vt.PLANTA and self.vistas:
             self.vista = self.vistas[0]                    # a vista aberta deixou de existir
         self._mostrar()
+        depois, self._depois_do_comando = self._depois_do_comando, []
+        for fazer in depois:
+            self.quadro.depois_de_pintar(fazer)
 
     def _abrir_item(self, item) -> None:
         dado = item.data(0, PAPEL)
@@ -389,7 +401,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
 
-    def _mostrar(self, enquadrar: bool = False) -> None:
+    def _mostrar(self, enquadrar: bool = False, so_layers: bool = False) -> None:
+        if not so_layers:
+            self._lida = None
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
@@ -401,7 +415,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return
         if self.vista is None:
             return
-        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra()), enquadrar)
+        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra(),
+                                                solidos=self._solidos.ler(self.edificio)), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
         if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
             macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
@@ -782,7 +797,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     # --- o conjunto da peça (MET.26) ----------------------------------------------------------------------------------
     def _anexadas(self):
-        achado = cp.anexadas(self.edificio, self.selecao)
+        if self._pegas is None:                       # MT.2e: ler as pegas do galpão custa mais que o resto do comando
+            self._pegas = cp.pegas_dos_parafusos(self.edificio)
+        achado = cp.anexadas(self.edificio, self.selecao, self._pegas)
         if not achado.ids:
             self.usar(qd.SELECIONAR)
             self.avisar("Escolha uma peça de aço e repita o comando.")
@@ -795,11 +812,15 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.usar(qd.SELECIONAR)
         ids = frozenset(i for i in achado.ids if self.layers is None or self.layers.escolhivel(i))
         self.conjunto.ids = ids if len(ids) > 1 else frozenset()             # a peça sozinha não é conjunto
-        self.definir_selecao(ids)
-        self.conjuntoEscolhido.emit(ids)
+        self.quadro.clicando(self._escolher_conjunto, ids)
         fora = len(achado.ids) - len(ids)
         self.avisar(f"{achado.texto}." + (f" {fora} fora da seleção, em layer oculto ou bloqueado." if fora else ""))
         return True
+
+    def _escolher_conjunto(self, ids) -> None:
+        """MT.2f: dentro de `clicando`, o quadro com o conjunto sai antes da árvore, do painel e das outras telas."""
+        self.definir_selecao(ids)
+        self.conjuntoEscolhido.emit(ids)
 
     def ocultar_conjunto(self) -> bool:
         achado = self._anexadas()
@@ -814,7 +835,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         achado = self._anexadas()
         if not achado.ids:
             return False
-        self.mudar_layers("isolar_pecas", achado.ids)
+        self.quadro.clicando(self.mudar_layers, "isolar_pecas", achado.ids)
         self.selecionar_conjunto()
         self.avisar(f"Isolado: {achado.texto}. «Reexibir» traz o resto de volta.")
         return True
@@ -979,7 +1000,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()
-        self._reler.start(0)
+        if self.quadro.no_clique:            # MT.1: o painel Propriedades entra junto com o do modelador, depois do quadro
+            self.quadro.depois_de_pintar(lambda: self._reler.start(0))
+        else:
+            self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
 
@@ -1017,7 +1041,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         return None if layers is None or not layers.estado.esconde else lambda p: layers.visivel(p.id, p.tipo)
 
     def layers_mudaram(self) -> None:
-        self._mostrar()
+        self._mostrar(so_layers=True)                      # MT.2: o modelo é o mesmo que está na tela
 
     def avisar(self, texto: str) -> None:
         self.statusBar().showMessage(texto, 8000)
@@ -1026,12 +1050,22 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def aplicar(self, diferenca) -> None:
         """Uma diferença do modelo, desta janela ou de outra tela. Várias seguidas refazem o desenho uma vez."""
         if not diferenca.edificio_id or diferenca.edificio_id == self.edificio.id:
+            self._lida = None
+            self._solidos.mudou(diferenca)
+            self._pegas = None
             self._por_diferenca = True
             self._refazer.start(0)
             if self.conferencia is not None:
                 self.conferencia.modelo_mudou(diferenca)
             if self.janela_posicao is not None:
                 self.janela_posicao.recarregar()
+
+    def depois_do_comando(self, fazer) -> None:
+        """`fazer` depois do quadro com o resultado do comando (MT.1); sem mudança a mostrar, depois do próximo quadro."""
+        if self._refazer.isActive():
+            self._depois_do_comando.append(fazer)
+        else:
+            self.quadro.depois_de_pintar(fazer)
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

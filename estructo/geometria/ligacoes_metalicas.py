@@ -116,8 +116,9 @@ MUITAS = 4                       # ligações: daí em diante compensa ler o edi
 def muitas(edificio, quantas: int):
     """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só."""
     from estructo.geometria.pecas_de_aco import prismas
-    antes = getattr(_LIDAS, "por_id", None)
+    antes, pecas = getattr(_LIDAS, "por_id", None), getattr(_LIDAS, "pecas", None)
     if antes is None and quantas > MUITAS:
+        _LIDAS.pecas = {i: q for i, q in ps.pecas(edificio).items() if q[0] != ps.CHAPA}         # MT.1: só as chapas mudam enquanto ele vale
         chapas, _LIDAS.por_id = {c.id for c in edificio.chapas_metalicas}, {}
         for q in prismas(edificio, inteiras=True):
             if q.id not in chapas:
@@ -125,7 +126,40 @@ def muitas(edificio, quantas: int):
     try:
         yield
     finally:
-        _LIDAS.por_id = antes
+        _LIDAS.por_id, _LIDAS.pecas = antes, pecas
+
+
+class PorLugar:
+    """MT.1: os parafusos e as chapas de um edifício em cubos de `LADO` m, para cada ligação de um lote ver só o que está em volta dela."""
+    LADO = 0.5
+
+    def __init__(self, edificio) -> None:
+        self.cubos: dict[tuple, dict[str, object]] = {}
+        self.de: dict[str, list[tuple]] = {}
+        self.por((*edificio.parafusos_metalicos, *edificio.chapas_metalicas))
+
+    @classmethod
+    def _cubo(cls, p) -> tuple:
+        return tuple([math.floor(c / cls.LADO) for c in p])
+
+    def por(self, objetos) -> None:
+        for o in objetos:
+            parafusos = isinstance(o, ps.ParafusosMetalicos)
+            self.de[o.id] = [(parafusos, *self._cubo(p)) for p in (o.lugares if parafusos else [o.origem])]
+            for c in self.de[o.id]:
+                self.cubos.setdefault(c, {})[o.id] = o
+
+    def tirar(self, ids) -> None:
+        for i in ids:
+            for c in self.de.pop(i, ()):
+                self.cubos[c].pop(i, None)
+
+    def perto(self, parafusos: bool, pontos, raio: float) -> list:
+        """Os grupos com parafuso, ou as chapas com a origem, na caixa dos pontos com `raio` m de folga (e alguns de perto dela)."""
+        ps_ = np.asarray(pontos, float).reshape(-1, 3)
+        (x0, y0, z0), (x1, y1, z1) = self._cubo(ps_.min(0) - raio), self._cubo(ps_.max(0) + raio)
+        return list({i: o for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)
+                     for i, o in self.cubos.get((parafusos, x, y, z), {}).items()}.values())
 
 
 class _Obra:
@@ -134,7 +168,9 @@ class _Obra:
     def __init__(self, edificio, x: lm.LigacaoMetalica) -> None:
         from estructo.geometria.pecas_de_aco import prismas
         self.e, self.x = edificio, x
-        self.todas = ps.pecas(edificio)
+        self.todas = getattr(_LIDAS, "pecas", None)
+        if self.todas is None or any(i not in self.todas for i in x.pecas):
+            self.todas = ps.pecas(edificio)
         if not x.pecas or any(i not in self.todas for i in x.pecas):
             raise LigacaoInvalida("uma das peças desta ligação não existe mais")
         self.de: dict[str, list] = {i: [] for i in x.pecas}
@@ -151,6 +187,13 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
             if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.NO, lm.ENRIJECEDORES):
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó e os enrijecedores avulsos ainda não a aceitam (D-3696)")
+
+    def perto(self, parafusos: bool, pontos, raio: float) -> list:
+        """Os parafusos ou as chapas do edifício a até `raio` m destes pontos; com poucas ligações, todos."""
+        por_lugar = getattr(self.e, "_por_lugar", None)
+        if por_lugar is None:
+            return self.e.parafusos_metalicos if parafusos else self.e.chapas_metalicas
+        return por_lugar.perto(parafusos, pontos, raio)
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -285,8 +328,9 @@ def _encontros(obra: _Obra, viga: str, apoio: str, ler: bool = False) -> list[_E
             dentro = min(1.0, (q.s1 - q.s0) / 2)
             if q.secao1:
                 ponta = _meio_em(q, float(q.local(ponta)[0]))
-            p = ponta - dentro * fora
-            batidas = [(ts[0][0], w) for w in obra.de[apoio] if (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
+            p, longe = ponta - dentro * fora, ponta + ALEM * fora
+            lo, hi = np.minimum(p, longe) - 0.001, np.maximum(p, longe) + 0.001
+            batidas = [(ts[0][0], w) for w in obra.de[apoio] if (w.caixa[0] <= hi).all() and (w.caixa[1] >= lo).all() and (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
             batidas = [b for b in batidas if -1e-6 <= b[0] <= dentro + ALEM]
             if not batidas:
                 continue
@@ -518,14 +562,15 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             f.vista = Vista(contorno, furos, [[(a, b / e.cos) for a, b in e.secao(t)]], "Chapa de topo, vista da viga")
 
 
-def _outros_parafusos(obra: _Obra, f: Feito, direcao) -> list:
+def _outros_parafusos(obra: _Obra, f: Feito, direcao, lugares) -> list:
+    """Os das outras ligações, nesta direção, em volta dos `lugares`."""
     meus = set(obra.x.criadas.values())
-    return [p for g in (*obra.e.parafusos_metalicos, *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
+    return [p for g in (*obra.perto(True, lugares, 0.21), *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
 
 
 def _acerto(obra: _Obra, f: Feito, lugares, e: _Encontro) -> float:
     """mm a subir a chapa da viga inclinada que segue do outro lado da alma, para os mesmos parafusos prenderem as duas (D-3420)."""
-    outros = np.array(_outros_parafusos(obra, f, e.X), float).reshape(-1, 3)
+    outros = np.array(_outros_parafusos(obra, f, e.X, lugares), float).reshape(-1, 3)
     d = [(outros - p) @ np.column_stack([e.X, e.Y, e.Z]) * 1000 for p in lugares]
     perto = [q[(np.abs(q[:, 0]) < 120) & (np.abs(q[:, 1]) < 2) & (np.abs(q[:, 2]) < ACERTO)] for q in d]
     if not perto or any(len(q) != 1 for q in perto):
@@ -542,7 +587,7 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao) -> list:
         w = [a - b for a, b in zip(p, o)]
         s = sum(a * b for a, b in zip(w, d))
         return abs(s) < 0.12 and math.dist(w, [s * c for c in d]) < 0.002
-    outros = _outros_parafusos(obra, f, direcao)
+    outros = _outros_parafusos(obra, f, direcao, lugares)
     faltam = [p for p in lugares if not any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros)]
     if len(faltam) < len(lugares):
         return faltam
@@ -560,7 +605,10 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
     a, u, h = e.w.R[:, 0], e.w.R[:, 1], e.w.R[:, 2]
     largura, meia, real = math.floor((w.b - w.tw) / 2), math.floor(w.h - 2 * w.tf) / 2, e.apoio
     minhas = set(obra.x.criadas.values())
-    outras = [c for c in (*obra.e.chapas_metalicas, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
+    da_mesa = e.p(0.0, 0.0, 0.0)
+    da_mesa = da_mesa + ((e.w.origem - da_mesa) @ u) * u + ((e.w.origem - da_mesa) @ h) * h                 # no eixo do pilar
+    perto = obra.perto(False, [da_mesa], ((1.0 if real is None else 1.5) * w.h + p.h / e.cos) / 1000.0)    # na altura variável, o meio da seção se afasta do eixo
+    outras = [c for c in (*perto, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
     feitas = []
     for nome, nivel in (("C", p.h / 2 - p.tf / 2), ("B", -p.h / 2 + p.tf / 2)):
         ponto = e.p(0.0, 0.0, nivel / e.cos)
@@ -1334,11 +1382,10 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     todas = ps.pecas(edificio)
     ids = [i for i in dict.fromkeys(ids) if i in todas and todas[i][0] != ps.CHAPA]
     v = {**lm.padroes(tipo), **(parametros or {})}
-    nomes: list[str] = []
+    nomes = lm.proximos_nomes(edificio, tipo)
 
     def nova(pecas) -> lm.LigacaoMetalica:
-        nomes.append(lm.proximo_nome(edificio, tipo, nomes))
-        return lm.LigacaoMetalica(nomes[-1], tipo, list(pecas), dict(v))
+        return lm.LigacaoMetalica(next(nomes), tipo, list(pecas), dict(v))
     if not ids:
         return []
     if tipo == lm.ENRIJECEDORES:
@@ -1366,8 +1413,8 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     saida = []
     with muitas(edificio, len(ids)):
-        for i in ids:
-            for j in ids:
+        for i, perto in _vizinhas(ids):
+            for j in perto:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
                     continue
                 try:
@@ -1377,6 +1424,17 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
                 if achados:
                     saida.append(nova([i, j]))
     return saida
+
+
+def _vizinhas(ids) -> list[tuple[str, list[str]]]:
+    """MT.1: de cada peça, as que têm algum perfil ao alcance da ponta dela, na ordem dada; poucas peças ficam todas com todas."""
+    lidas = getattr(_LIDAS, "por_id", None)
+    if lidas is None:
+        return [(i, ids) for i in ids]
+    com = [i for i in ids if lidas.get(i)]                          # a que não tem perfil reto não dá ligação
+    baixo, alto = (np.array([f([q.caixa[k] for q in lidas[i]], axis=0) for i in com]).reshape(-1, 3) for k, f in ((0, np.min), (1, np.max)))
+    folga = ALEM + 0.01
+    return [(i, [com[k] for k in np.flatnonzero(np.all((baixo[n] - folga <= alto) & (baixo <= alto[n] + folga), axis=1))]) for n, i in enumerate(com)]
 
 
 def _perto(a, b) -> bool:

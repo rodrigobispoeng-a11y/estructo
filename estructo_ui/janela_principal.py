@@ -470,6 +470,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
         self.vistas_de_trabalho: list = []   # MET.20c: janelas das vistas de trabalho
+        self._vista_do_comando, self._modelador_atrasado = None, []      # MT.1: `_na_vista_de_trabalho`
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
@@ -2672,7 +2673,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     return corte, dono
         return None, None
 
+    _metalicas_da_selecao: dict | None = None
+
     def _elemento_fora_da_arvore(self, ident: str):
+        if self._metalicas_da_selecao is not None and ident in self._metalicas_da_selecao:
+            return self._metalicas_da_selecao[ident]
         from estructo.modelo import cargas_internas as ci
         from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
         if ci.carga_do_id(ident) is not None:          # 23/11/2026: carga de dentro da laje ou da viga
@@ -2789,6 +2794,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
+        self._modelador_em_dia()
         from estructo.modelo import trechos_viga
         self._selecao_pendente = None              # IU.F115: a seleção de agora vence a que esperava o quadro
         with trechos_viga.memoria():               # IU.F114: os vãos de cada viga uma vez por seleção
@@ -2826,12 +2832,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         plantas = self._plantas()
         if planta is None:
             planta = next((p for p in plantas if getattr(p, "_clique_de_selecao", False)), None)
-        canvas = getattr(planta, "canvas", None)
+        # MT.1: o clique na vista de trabalho e na Estrutura 3D espera o quadro delas
+        canvas = getattr(planta, "canvas", None) or next((j.quadro for j in getattr(self, "vistas_de_trabalho", ()) if j.quadro.no_clique), None)
         if canvas is None or not hasattr(canvas, "depois_de_pintar") or not canvas.isVisible():
             return False
         ids = frozenset(ids)
-        dados = {i: self._dado_do_elemento(i) for i in ids}
-        fora = frozenset(i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None)
+        metalicas = {x.id for e in (self.projeto.edificios if self.projeto else ()) for x in (*e.barras_metalicas, *e.chapas_metalicas, *e.parafusos_metalicos)} \
+            if len(ids) > 8 else frozenset()                      # MT.2e: a janela de seleção pega o galpão inteiro
+        dados = {i: self._dado_do_elemento(i) for i in ids - metalicas}
+        fora = ids & metalicas | {i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None}
         # a mesma conta de `_sincronizar_selecao_3d` (o que a árvore marcaria), feita sem percorrer a árvore
         selecao = frozenset(d[-1] for d in dados.values() if d is not None and d[0] in ("pilar", "viga")) | fora
         self._fora_da_arvore = fora
@@ -2855,6 +2864,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self._selecionar_do_3d_agora(ids)
 
     def _selecionar_do_3d_agora(self, ids) -> None:
+        # MT.1: com muitas peças, um índice no lugar de procurar cada uma no edifício
+        self._metalicas_da_selecao = {x.id: x for e in self.projeto.edificios for x in (*e.barras_metalicas, *e.chapas_metalicas, *e.parafusos_metalicos)} \
+            if self.projeto is not None and len(ids) > 20 else None
+        try:
+            self._selecionar_na_arvore(ids)
+        finally:
+            self._metalicas_da_selecao = None
+
+    def _selecionar_na_arvore(self, ids) -> None:
         from PySide6.QtCore import QItemSelection, QItemSelectionModel
         ids = frozenset(ids)
         if ids:                                      # outra seleção solta o ícone do plano de corte (revisão)
@@ -4501,6 +4519,28 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if shiboken6.isValid(vista):
                 vista.definir_previa(list(previa.prismas) if previa is not None else [])
 
+    def _na_vista_de_trabalho(self, janela, comando, *args):
+        """MT.1: o comando dado na vista de trabalho aparece primeiro nela; a planta e o 3D do modelador, que estão atrás, logo depois do quadro."""
+        self._vista_do_comando = janela
+        try:
+            return comando(*args)
+        finally:
+            self._vista_do_comando = None
+
+    def _modelador_em_dia(self) -> None:
+        """As diferenças que a planta e as vistas 3D do modelador ainda não receberam, na ordem dos comandos."""
+        while self._modelador_atrasado:
+            diferenca = self._modelador_atrasado.pop(0)
+            if shiboken6.isValid(self.vista_principal):
+                self.vista_principal.aplicar_diferenca(diferenca)
+            for janela in self.janelas_3d:
+                if shiboken6.isValid(janela):
+                    janela.vista.aplicar(diferenca)
+            for i in range(1, self.abas_centrais.count()):
+                aba = self.abas_centrais.widget(i)
+                if isinstance(aba, EditorEmConstrucao):
+                    aba.aplicar_diferenca(diferenca)
+
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
@@ -4509,19 +4549,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
-        if shiboken6.isValid(self.vista_principal):
-            self.vista_principal.aplicar_diferenca(diferenca)
-        for janela in self.janelas_3d:
-            if shiboken6.isValid(janela):
-                janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
-        for i in range(1, self.abas_centrais.count()):
-            aba = self.abas_centrais.widget(i)
-            if isinstance(aba, EditorEmConstrucao):
-                aba.aplicar_diferenca(diferenca)
+        self._modelador_atrasado.append(diferenca)
+        em_uso = self._vista_do_comando
+        if em_uso is not None and self.SELECAO_DEPOIS_DO_QUADRO and em_uso.isVisible():
+            em_uso.depois_do_comando(self._modelador_em_dia)
+            QTimer.singleShot(200, self._modelador_em_dia)       # sem quadro (janela coberta): mesmo assim
+        else:
+            self._modelador_em_dia()
         mudados = {e.tipo for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)}
         if "GrupoOrganizador" in mudados:            # MET.22g
             self._grupos_nas_vistas(next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None))
@@ -4535,6 +4573,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.pedir_preparo_das_folhas()   # EM.9: os desenhos novos das folhas em segundo plano
         if self._conferencia_adiada():
             return
+        self._modelador_em_dia()
         self._atualizar_marcadores(self._memo_consistencia)
 
     # MS.5d (12/12/2026, Eng. Rodrigo: conferência «como o TQS, em segundo plano»; a Central «não precisa ser
@@ -4932,6 +4971,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
         if self._so_configuracao_sem_3d(_indice):
             return
+        self._modelador_atrasado.clear()               # a cena inteira vem do modelo de agora
         self._aplicar_estilo_planta()
         import json
         for planta in self._plantas():                 # J.14c: esquema de plotagem desfeito ou refeito
@@ -6403,9 +6443,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do, conjunto=self.conjuntos.marcado)
+        def daqui(comando):
+            return lambda *a: self._na_vista_de_trabalho(janela, comando, *a)
+        janela = JanelaVistaTrabalho(self.projeto, e, daqui(self._executar_dominio), layers_de=self.layers.do, conjunto=self.conjuntos.marcado)
         janela.mudar_layers = lambda acao, ids=None, ed=e: self.layers.aplicar(acao, ids, ed)          # MET.26
-        janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
+        janela.desfazer, janela.refazer = daqui(self.desfazer_modelo), daqui(self.refazer_modelo)
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.marca_do_modelo = self._marca_do_modelo                         # AS.2

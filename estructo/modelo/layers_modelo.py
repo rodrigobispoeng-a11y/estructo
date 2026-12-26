@@ -362,6 +362,16 @@ class LayersDoEdificio:
                 return False
         return self.ligado(layer)
 
+    def invisiveis(self, elementos) -> set[str]:
+        """Dos (id, tipo), os que não são `visivel`; o mapa e o estado lidos uma vez só (MT.2)."""
+        estado = self.estado
+        if not estado.esconde:
+            return set()
+        if estado.pecas or estado.so_pecas or estado.dos_grupos:
+            return {i for i, tipo in elementos if not self.visivel(i, tipo)}
+        mapa, fora = self.mapa, estado.fora
+        return {i for i, tipo in elementos if do_id(i, mapa, tipo) in fora}
+
     def bloqueado(self, ident: str, tipo: str = "") -> bool:
         estado = self.estado
         return bool(estado.bloqueados) and self.layer(ident, tipo) in estado.bloqueados or bool(estado.presos) and self._dono(ident) in estado.presos

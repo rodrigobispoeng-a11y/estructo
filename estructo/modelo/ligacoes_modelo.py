@@ -10,6 +10,7 @@ Nada disto entra no cálculo: o pórtico continua com as peças de eixo a eixo, 
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -331,11 +332,14 @@ def das_pecas(edificio, ids) -> list[LigacaoMetalica]:
     return [x for x in edificio.ligacoes_metalicas if ids.intersection(x.pecas)]
 
 
+def proximos_nomes(edificio, tipo: str, fora=()):
+    """Os nomes livres do tipo, um atrás do outro."""
+    usados = {x.nome for x in edificio.ligacoes_metalicas} | set(fora)
+    return (nome for k in itertools.count(1) if (nome := f"{PREFIXOS[tipo]}{k}") not in usados)
+
+
 def proximo_nome(edificio, tipo: str, fora=()) -> str:
-    usados, k = {x.nome for x in edificio.ligacoes_metalicas} | set(fora), 1
-    while f"{PREFIXOS[tipo]}{k}" in usados:
-        k += 1
-    return f"{PREFIXOS[tipo]}{k}"
+    return next(proximos_nomes(edificio, tipo, fora))
 
 
 def inteiras(edificio, ids) -> list[str]:
@@ -371,7 +375,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     """A diferença que cria as ligações ou, das que já estão no edifício, que as refaz com os parâmetros dados. Com `puladas`, a que não cabe fica
     de fora e o motivo entra na lista; sem ela, a primeira que não cabe recusa tudo. As escravas da mestre que muda se refazem junto (MET.29e); a que não
     cabe com o detalhe novo fica sem chapas e com o motivo em `problema`."""
-    from estructo.geometria.ligacoes_metalicas import gerar, muitas
+    from estructo.geometria.ligacoes_metalicas import MUITAS, PorLugar, gerar, muitas
     from estructo.modelo import comandos as cm
     from estructo.modelo.ligacoes_iguais import a_refazer
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
@@ -388,6 +392,8 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
                 aqui = _acumulador(edificio, [*vivas, *escravas])
+                if len(vivas) + len(escravas) > MUITAS:
+                    aqui._por_lugar = PorLugar(aqui)
                 for x in ligacoes:
                     if x.id in sem:
                         continue
@@ -435,6 +441,9 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     minhas = set(x.criadas.values())
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
+    if (por_lugar := getattr(edificio, "_por_lugar", None)) is not None:
+        por_lugar.tirar(minhas)
+        por_lugar.por((*feito.parafusos.values(), *feito.chapas.values()))
 
 
 def _nomes(nomes) -> str:
@@ -521,8 +530,10 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 
 
 def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
-    from estructo.geometria.ligacoes_metalicas import muitas
+    from estructo.geometria.ligacoes_metalicas import MUITAS, PorLugar, muitas
     pares, edificio_ = [], _acumulador(edificio, alvo)
+    if len(alvo) > MUITAS:
+        edificio_._por_lugar = PorLugar(edificio_)
     with muitas(edificio, len(alvo)):
         for x in alvo:
             pares.append(_refeita(edificio_, copy.deepcopy(x)))

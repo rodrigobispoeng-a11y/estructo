@@ -10,6 +10,10 @@
 **Oráculo** (`tests/test_tekla_armaduras_volta.py`): as barras lidas são mudadas à mão, e a tabela, os cortes e o lugar das barras no 3D são conferidos contra
 as quantidades contadas no teste. Também o conflito, o detalhe de três pilares, o pilar em duas pranchas, o arquivo salvo e o desfazer.
 
+**Conferido no Tekla 2025** (`tools/bench/tekla_armaduras_mudadas.py`, 26/12, modelo de teste, sem salvar): 659 barras enviadas em 105 grupos e lidas iguais.
+Mudadas lá, a bitola da S3 N1, o espaçamento da S3 N2 e a bitola da P12 N2 vieram ao detalhe. A B3 N2, apagada, foi listada e voltou com «Refazer também…».
+O reenvio deixou as mudadas como estavam. Comparar leva 2 s sem armadura mudada e de 11 a 14 s com alguma. Na primeira rodada, o roteiro em PowerShell travou o
+canal do Tekla; agora ele muda o modelo em C#.
+
 **Pendências**
-- Conferir no Tekla de verdade: `tools/bench/tekla_armaduras_mudadas.py`, em modelo de teste.
 - TK.4d: forma e comprimento, estribos em mais de uma faixa e armaduras feitas no Tekla.

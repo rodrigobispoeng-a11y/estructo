@@ -86,6 +86,9 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 
 ## Conferência
 
+TK.4c: `tools/bench/tekla_armaduras_mudadas.py` envia 659 barras, muda quatro posições no Tekla, traz as três que cabem no detalhe e lista a apagada; o último
+envio e a última leitura não têm diferença.
+
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O
 segundo envio não refaz nenhuma.
 

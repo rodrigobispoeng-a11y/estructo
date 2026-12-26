@@ -4,6 +4,8 @@ Cada barra vai de nó a nó pelo eixo lançado. A ponta que cai no pilar, na vig
 quando o nó não está no ponto lançado; a viga e o pilar ganham nó onde a barra chega no meio do vão. Duas barras que só se cruzam
 também se ligam, salvo o contraventamento e o tirante, que passam um pelo outro, e as peças secundárias da MET.20e (corrente, longarina,
 montante de fechamento e mão-francesa), que só se ligam pelas pontas.
+
+No perfil curvo (AS.4c) as abscissas correm pelo arco, e a barra se parte em trechos retos.
 """
 from __future__ import annotations
 
@@ -30,7 +32,8 @@ SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
-PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável
+PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável, e retos, na curva
+NO_ARCO = 0.001              # m: até onde a linha partida se afasta do arco, para achar o que cruza com ele
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
@@ -51,6 +54,14 @@ def _menos(a, b):
 def _em(a, b, s):
     n = math.dist(a, b)
     return tuple(x + (y - x) * s / n for x, y in zip(a, b))
+
+
+def _partida(b) -> list:
+    """Os vértices da linha da barra, com a curva partida até ficar a `NO_ARCO` do arco."""
+    arco = bm.arco(b)
+    if arco is None:
+        return [b.inicio, b.fim]
+    return arco.pontos(math.ceil(arco.abertura / (2 * math.acos(max(0.0, 1.0 - NO_ARCO / arco.raio)))))
 
 
 def _abscissa(p, a, b) -> float:
@@ -83,7 +94,7 @@ class BarrasSoltas:
         from estructo.modelo.perfis_metalicos import catalogo
         self.barras = [b for b in sorted(gerador.ed.barras_metalicas, key=ordem_estavel)
                        if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO]
-        self.cortes: dict[str, list[float]] = {b.id: [0.0, b.comprimento] for b in self.barras}
+        self.cortes: dict[str, list[float]] = {b.id: [0.0, bm.desenvolvimento(b)] for b in self.barras}
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
@@ -107,8 +118,8 @@ class BarrasSoltas:
         cotas = [i.cota for i in self.g.instancias]
         for b in self.barras:
             for n in self.guardados:
-                s = _abscissa(n.ponto, b.inicio, b.fim)
-                if math.dist(n.ponto, _em(b.inicio, b.fim, s)) <= FOLGA:
+                s = bm.abscissa_de(b, n.ponto)
+                if math.dist(n.ponto, bm.ponto_em(b, s)) <= FOLGA:
                     self._corte(b, s)
             if b.funcao == bm.PILAR and abs(b.fim[2] - b.inicio[2]) > CURTA:          # o vento de cada piso precisa de um nó
                 for z in cotas:
@@ -129,24 +140,28 @@ class BarrasSoltas:
                         self.g._cotas_escada[pilar.id].append(z)
 
     def _entre_barras(self) -> None:
-        caixas = np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras])
+        linhas = [_partida(b) for b in self.barras]
+        caixas = np.array([[*map(min, *q), *map(max, *q)] for q in linhas])
         for i, p in enumerate(self.barras):
             perto = ((caixas[i + 1:, :3] <= caixas[i, 3:] + FOLGA) & (caixas[i + 1:, 3:] >= caixas[i, :3] - FOLGA)).all(axis=1)
-            for q in (self.barras[i + 1 + k] for k in np.flatnonzero(perto)):
+            for j in (i + 1 + int(k) for k in np.flatnonzero(perto)):
+                q = self.barras[j]
                 for um, outro in ((p, q), (q, p)):           # a ponta de uma no meio da outra
                     if outro.funcao in bm.FECHAMENTO and um.funcao not in CHEGAM_AO_FECHAMENTO or \
                             outro.funcao in bm.PASSAM and um.funcao in bm.SECUNDARIAS:             # a corrente que cai no cruzamento do X
                         continue
                     for ponta in (um.inicio, um.fim):
-                        s = _abscissa(ponta, outro.inicio, outro.fim)
-                        if math.dist(ponta, _em(outro.inicio, outro.fim, s)) <= FOLGA:
+                        s = bm.abscissa_de(outro, ponta)
+                        if math.dist(ponta, bm.ponto_em(outro, s)) <= FOLGA:
                             self._corte(outro, s)
                 if p.funcao in bm.NAO_CRUZAM or q.funcao in bm.NAO_CRUZAM:
                     continue
-                achado = _mais_perto(p.inicio, p.fim, q.inicio, q.fim)
-                if achado is not None and achado[2] <= FOLGA:
-                    self._corte(p, achado[0])
-                    self._corte(q, achado[1])
+                for a, b in zip(linhas[i], linhas[i][1:]):
+                    for c, d in zip(linhas[j], linhas[j][1:]):
+                        achado = _mais_perto(a, b, c, d)
+                        if achado is not None and achado[2] <= FOLGA:
+                            self._corte(p, bm.abscissa_de(p, _em(a, b, achado[0])))
+                            self._corte(q, bm.abscissa_de(q, _em(c, d, achado[1])))
         self._nas_mesas()
 
     def _nas_mesas(self) -> None:
@@ -155,36 +170,37 @@ class BarrasSoltas:
 
         def longe(b, x: float) -> tuple[float, bool]:        # da ponta ao eixo do perfil, e se ela está na altura dele
             t = bm.fracao(b, x)
-            d = math.dist(ponta, _soma(_em(b.inicio, b.fim, x), bm.deslocamento(b, t)))
+            d = math.dist(ponta, _soma(bm.ponto_em(b, x), bm.deslocamento(b, t)))
             return d, d <= na_altura(perfil(b.perfil), t).h / 2000 + FOLGA
         for m in self.barras if cheias else ():
             if m.funcao != bm.MAO:
                 continue
             ponta, s = (m.inicio, 0.0) if m.inicio[2] < m.fim[2] else (m.fim, m.comprimento)
-            perto = [(d, k, x) for k, b in enumerate(cheias) for x in (_abscissa(ponta, b.inicio, b.fim),) for d, dentro in (longe(b, x),) if dentro]
+            perto = [(d, k, x) for k, b in enumerate(cheias) for x in (bm.abscissa_de(b, ponta),) for d, dentro in (longe(b, x),) if dentro]
             if perto:
                 _d, k, x = min(perto)
                 self.na_mesa[(m.id, s)] = (cheias[k], self._corte(cheias[k], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
-        cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA
+        cruza, linha = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA, _partida(b)
         for prisma in prismas:
             centro = pg.centroide(prisma.contorno)
             contorno = _alargado(prisma.contorno, FOLGA)
-            abscissas = [0.0, b.comprimento]
+            abscissas = [0.0, bm.desenvolvimento(b)]
             if cruza and math.dist(b.inicio[:2], b.fim[:2]) > pg.TOL:
-                u = _menos(b.fim[:2], b.inicio[:2])
-                t = sum(x * y for x, y in zip(_menos(centro, b.inicio[:2]), u)) / sum(x * x for x in u)
-                if 0.0 < t < 1.0:
-                    abscissas.append(t * b.comprimento)
+                for p, q in zip(linha, linha[1:]):
+                    u = _menos(q[:2], p[:2])
+                    t = sum(x * y for x, y in zip(_menos(centro, p[:2]), u)) / max(sum(x * x for x in u), pg.TOL ** 2)
+                    if 0.0 < t < 1.0:
+                        abscissas.append(bm.abscissa_de(b, _em(p, q, t * math.dist(p, q))))
             for s in abscissas:
-                p = _em(b.inicio, b.fim, s)
+                p = bm.ponto_em(b, s)
                 if not prisma.z0 - FOLGA <= p[2] <= prisma.z1 + FOLGA or pg.ponto_no_poligono(p[:2], contorno) == pg.FORA:
                     continue
                 s = self._corte(b, s)
                 if (b.id, s) in self.no_pilar:
                     continue
-                z = _em(b.inicio, b.fim, s)[2]
+                z = bm.ponto_em(b, s)[2]
                 z = next((c for c in (prisma.z0, prisma.z1) if abs(c - z) <= CURTA), z)
                 self.no_pilar[(b.id, s)] = (pilar.id, ct.arred(z))
                 if ct.arred(z) not in self.g._cotas_escada[pilar.id]:
@@ -249,12 +265,11 @@ class BarrasSoltas:
                 rotula_i, rotula_j = (_ROTULA, _DESLIZA) if b.inicio[2] < b.fim[2] else (_DESLIZA, _ROTULA)
             elif b.funcao == bm.LONGARINA and b.articulada_inicio:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
-            altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
             pecas = bm.pecas_da_linha(b)
             variavel = bool(perfil(b.perfil).alturas)
 
             def no_eixo(s, b=b):                             # MET.32 (D-3390): da linha ao eixo do perfil
-                p = _em(b.inicio, b.fim, s)
+                p = bm.ponto_em(b, s)
                 return _soma(p, bm.deslocamento(b, bm.fracao(b, s))) if excentricas else p
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
@@ -263,7 +278,8 @@ class BarrasSoltas:
                 perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas
-                g.barra("portico", ni, nj, altura, g.secao_de_aco(perfis[0], ct.arred(bm.fracao(b, (s0 + s1) / 2)) if variavel else None), g.material_do_aco(),
+                g.barra("portico", ni, nj, bm.eixos_em(b, (s0 + s1) / 2)[2],
+                        g.secao_de_aco(perfis[0], ct.arred(bm.fracao(b, (s0 + s1) / 2)) if variavel else None), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else
@@ -293,7 +309,7 @@ class BarrasSoltas:
         g, definidos, sem_base = self.g, {}, []
         presos = {v.no: v for v in g.vinculos}
         for n in self.guardados:
-            perto = min(((math.dist(n.ponto, _em(b.inicio, b.fim, s)), nos[(b.id, s)]) for b in self.barras for s in self.cortes[b.id]),
+            perto = min(((math.dist(n.ponto, bm.ponto_em(b, s)), nos[(b.id, s)]) for b in self.barras for s in self.cortes[b.id]),
                         default=(math.inf, ""))
             no = perto[1] if perto[0] <= CURTA + FOLGA else g._nos_pilar_escada.get(self.no_no_pilar.get(n.id)) or self._no_da_viga(n.ponto)
             if no is None:
@@ -329,7 +345,7 @@ class BarrasSoltas:
         for b in self.barras:
             if b.funcao in SEM_CRUZAR:
                 continue
-            for s, p in ((0.0, b.inicio), (b.comprimento, b.fim)):
+            for s, p in ((0.0, b.inicio), (bm.desenvolvimento(b), b.fim)):
                 no = nos[(b.id, s)]
                 if no in self.livres and no not in self.no_chao and no not in definidos and abs(p[2] - base) <= FOLGA:
                     self.no_chao.add(no)
@@ -394,13 +410,15 @@ class BarrasSoltas:
         g.vinculos = [v for v in g.vinculos if v.no not in nos] + [replace(antes, id=ct.id_curto("V", centro), no=centro)]
 
     def _partir_variaveis(self) -> None:
-        """AS.4b: nós ao longo da barra de altura variável, com a seção do meio de cada trecho."""
+        """Nós ao longo da barra de altura variável (AS.4b), com a seção do meio de cada trecho, e da curva (AS.4c), com o eixo da corda dele."""
         for b in self.barras:
-            if not perfil(b.perfil).alturas:
+            arco = bm.arco(b)
+            if arco is None and not perfil(b.perfil).alturas:
                 continue
+            quantos = PEDACOS if arco is None else bm.pedacos(arco.abertura, PEDACOS)
             cortes = sorted(self.cortes[b.id])
             for s0, s1 in zip(cortes, cortes[1:]):
-                n = max(1, math.ceil((s1 - s0) * PEDACOS / b.comprimento - 1e-6))
+                n = max(1, math.ceil((s1 - s0) * quantos / bm.desenvolvimento(b) - 1e-6))
                 self.cortes[b.id] += [ct.arred(s0 + (s1 - s0) * k / n) for k in range(1, n)]
 
     def _medidas_das_vigas(self) -> dict:
@@ -428,17 +446,19 @@ class BarrasSoltas:
                      for n, o in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)))
 
     def _cruzar_vigas(self, b) -> None:
+        linha = _partida(b)
         for _k, p, q, (meia, abaixo, acima) in list(self._das_vigas()):
-            achado = _mais_perto((*b.inicio[:2], 0.0), (*b.fim[:2], 0.0), (*p[:2], 0.0), (*q[:2], 0.0)) \
-                if math.dist(b.inicio[:2], b.fim[:2]) > pg.TOL else None
-            if achado is None:
-                continue
-            s = achado[0] * b.comprimento / math.dist(b.inicio[:2], b.fim[:2])
-            if -abaixo <= _em(b.inicio, b.fim, s)[2] - _em(p, q, achado[1])[2] <= acima:
-                self._corte(b, s)
+            for a, c in zip(linha, linha[1:]):
+                plano = math.dist(a[:2], c[:2])
+                achado = _mais_perto((*a[:2], 0.0), (*c[:2], 0.0), (*p[:2], 0.0), (*q[:2], 0.0)) if plano > pg.TOL else None
+                if achado is None:
+                    continue
+                aqui = _em(a, c, achado[0] * math.dist(a, c) / plano)
+                if -abaixo <= aqui[2] - _em(p, q, achado[1])[2] <= acima:
+                    self._corte(b, bm.abscissa_de(b, aqui))
 
     def _no(self, b, s: float, planta: str, indice: int) -> str:
-        g, p = self.g, _em(b.inicio, b.fim, s)
+        g, p = self.g, bm.ponto_em(b, s)
         pilar = self.no_pilar.get((b.id, s))
         if pilar is not None and pilar in g._nos_pilar_escada:
             return g._nos_pilar_escada[pilar]
@@ -528,7 +548,7 @@ def partes_do_peso(barra, barras) -> list[tuple[str, float]]:
 
 def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil, com os transpasses, e as cargas por metro da barra."""
-    n = barra.comprimento
+    n = bm.desenvolvimento(barra)
     peso = sum(aco.peso_por_metro(p) * (b - a) for a, b, p in bm.pecas_da_linha(barra))
     return {"PP": peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 

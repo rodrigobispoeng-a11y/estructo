@@ -238,14 +238,14 @@ def test_fabricacao_da_continua():
     _por(p, e)
     F = fb.fabricacao(e)
     pecas = [m for m in F.barras if m.peca.perfil == _tercas(e)[0].perfil]
-    assert [m.quantidade for m in pecas] == [1, 1]
-    for m in pecas:
-        assert m.peca.comprimento == pytest.approx(6640.0, abs=0.1) and not m.peca.eixo_a_eixo
+    # os dois são a mesma peça, um de cabeça para baixo e lido da outra ponta (MET.22b)
+    assert [m.quantidade for m in pecas] == [2]
+    x = pecas[0].peca
+    assert x.comprimento == pytest.approx(6640.0, abs=0.1) and not x.eixo_a_eixo
     # do lado de fora: 40; o suporte a 6040; as pontas do transpasse a 40 da ponta de cada perfil
-    um, outro = (sorted({(round(q.s), round(q.v)) for q in m.peca.furos}) for m in pecas)
-    assert um == [(s, v) for s in (40, 5480, 6040, 6600) for v in (-40, 40)]
-    assert outro == [(s, v) for s in (40, 600, 1160, 6600) for v in (-40, 40)]
-    assert all(len(m.peca.furos) == 8 for m in pecas)
+    furos = sorted({(round(q.s), round(q.v)) for q in x.furos})
+    assert furos in ([(s, v) for s in lado for v in (-40, 40)] for lado in ((40, 5480, 6040, 6600), (40, 600, 1160, 6600)))
+    assert len(x.furos) == 8
     assert sum(F.parafusos.values()) == 2 * 3 + 4
 
 

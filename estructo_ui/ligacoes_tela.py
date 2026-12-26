@@ -132,7 +132,7 @@ class ControleLigacoes(QObject):
         novas, saem = lj.sugerir_grupos(lida, tolerancia)
         if not novas:
             self.avisar("Todos os nós que a calculadora trata já têm ligação." if any(x.calculavel for x in lida.lugares) else
-                        "Não achei nós que a calculadora trate: pé de pilar, viga no pilar ou em outra viga e emenda, com perfis I ou H.")
+                        "Não achei nós que a calculadora trate: pé de pilar, viga no pilar ou em outra viga e emenda, com perfis I ou H, e nó de treliça.")
             return False
         if not self.guardar(novas, f"Sugerir {len(novas)} ligações" if len(novas) > 1 else f"Sugerir {novas[0].nome}", saem):
             return False

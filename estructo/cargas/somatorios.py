@@ -297,7 +297,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
-    comp, metros = barra.comprimento, defaultdict(float)
+    from estructo.modelo.barras_metalicas import desenvolvimento
+    comp, metros = desenvolvimento(barra), defaultdict(float)
     for a, b, nome in pecas_da_linha(barra):
         metros[nome] += b - a
     for nome in sorted(metros, key=lambda n: n != barra.perfil):                 # MET.9k: na terça, o dos vãos extremos à parte

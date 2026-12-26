@@ -258,6 +258,10 @@ def _ate_a_face(edificio, x, linhas, giro: float, prismas, eixo: int, sinal: flo
                 achado = longe, p, prisma, bm.quadro_da_posicao(a, b, giro)
     longe, p, prisma, quadro = achado
     direcao = np.array(quadro[eixo]) * sinal
+    if getattr(x, "flecha", 0.0):                            # AS.4c: o perfil se afasta no raio que passa pelo encontro
+        arco = bm.arco(x)
+        s, direcao = arco.abscissa(p), tuple(sinal * c for c in bm.quadro_da_posicao(x.inicio, x.fim, giro)[eixo])
+        p, direcao = arco.em(s), np.array(arco.girar(direcao, arco.angulo(s)))
     normal = _conferir_apoio(edificio, x, prisma, direcao, longe)
     face = max(float(np.max(f @ normal)) for f in prisma.faces[:2])
     return (face - float(np.dot(p, normal))) / float(direcao @ normal)
@@ -315,7 +319,9 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
     for tipo, x in escolha:
         a_prumo = 1.0
         if tipo == "BarraMetalica":
-            t = _ate_a_face(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, 0 if posicao == "pos_plano" else 1, sinal)
+            linha = bm.linha(x)
+            t = _ate_a_face(edificio, x, [(a, b, 0.0, 0) for a, b in zip(linha, linha[1:])], x.angulo, prismas,
+                            0 if posicao == "pos_plano" else 1, sinal)
         elif posicao == "pos_plano":
             t = _ate_a_face(edificio, x, _linhas_da_viga(edificio, x, True), 0.0, prismas, 0, sinal)
         else:

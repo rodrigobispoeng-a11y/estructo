@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from itertools import pairwise
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.modelo import vistas_desenho as vd
+from estructo.modelo.barras_metalicas import linha
 from estructo.modelo.vistas_trabalho import escalar
 from estructo_ui.tema import CORES
 
@@ -41,7 +43,7 @@ class MapaDaVista(QWidget):
     def definir_edificio(self, edificio) -> None:
         self.linhas = [(a, b, True) for x in edificio.eixos for a, b in zip(x.pontos, x.pontos[1:])]
         self.linhas += [(a, b, False) for p in edificio.pavimentos for v in p.vigas for a, b in zip(v.pontos, v.pontos[1:])]
-        self.linhas += [(b.inicio[:2], b.fim[:2], False) for b in edificio.barras_metalicas]
+        self.linhas += [(p[:2], q[:2], False) for b in edificio.barras_metalicas for p, q in pairwise(linha(b))]
         self.pilares = [(p.x, p.y) for p in edificio.pilares]
         self.update()
 

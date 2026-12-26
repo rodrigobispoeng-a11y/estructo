@@ -195,7 +195,7 @@ def inventario(obra: Obra) -> list[Item]:
     for x in obra.lajes:                                                                # AS.9j
         saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos)))
         if quantos := sum(t.quantos for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.macro_id == x.macro.id and t.face == x.numero):
-            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in x.face.donos)))
+            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in [*x.face.donos, *x.face.paralelas])))
     if obra.lajes:
         saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoios, bordas e transpasse, com as fixações"))
         saida.append(Item(GRUPO_LIGACOES, dk.TIPICOS, "Perspectiva, pino, costura e pilar"))

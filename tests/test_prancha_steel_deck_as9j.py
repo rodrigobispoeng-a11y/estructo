@@ -82,7 +82,7 @@ def test_cortes_da_laje():
 
 def test_planta_dos_pinos():
     """5 m de viga têm 18 nervuras de 273,3 mm: um pino em cada uma, em cinco vigas."""
-    p, e = _em_areas((-0.2, 12.2, {"viga_mista": True}))
+    p, e = _em_areas((-0.2, 12.2, {"viga_mista": True, "conector_linha_ao_longo": 0}))
     t = _textos(_doc(e, p, "Pinos da laje de steel deck - PN1"))
     assert t.count("1x A CADA 273,3") == 5 and t.count("(18x)") == 5
     assert "LEGENDA DOS PINOS" in t and "90 pinos" in t and "28,6 kg" in t
@@ -95,7 +95,7 @@ def test_pinos_que_nao_cabem_na_mesa_ou_no_concreto():
     from estructo.modelo import vigas_mistas as mistas
 
     def avisos(a, b, linha):
-        _p, e = _em_areas((a, b, {"viga_mista": True, "conector_linha": linha}))
+        _p, e = _em_areas((a, b, {"viga_mista": True, "conector_linha": linha, "conector_linha_ao_longo": 0}))
         o = type("O", (), {"edificio": e})
         x, = al.do_edificio(e)
         return dk.pinos_a_verificar(o, x, [t for t in mistas.trechos(e)[0] if t.linhas])
@@ -197,10 +197,10 @@ def test_viga_de_concreto_no_apoio():
     for v in e.pavimentos[-1].vigas:
         if v.nome in ("V2", "V6"):
             v.perfil, v.b, v.h = "", 0.20, 0.50
-    e.pavimentos[-1].vigas[3].perfil = ""                                        # V4, na borda ao longo das chapas
+    e.pavimentos[-1].vigas[2].perfil = ""                                        # V3, na borda ao longo das chapas
     doc = _doc(e, p, "Cortes da laje de steel deck")
     t = _textos(doc)
-    assert "V2  20×50" in t and "V6  20×50" in t and any(x.startswith("V4  ") and "×" in x for x in t)
+    assert "V2  20×50" in t and "V6  20×50" in t and any(x.startswith("V3  ") and "×" in x for x in t)
 
 
 def test_pavimentos_com_perfis_diferentes_nao_se_juntam():

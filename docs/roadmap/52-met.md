@@ -121,7 +121,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual
 - [x] AS.9g Viga mista com pinos (NBR 8800:2024, Anexo L): concretagem sem escora, interação parcial, flecha, pinos no 3D, no IFC, na lista e na
   prancha (D-3679 a D-3682). Pronto com ok visual
-- [ ] AS.9h Viga mista: contraflecha, viga escorada, viga principal com nervura paralela, viga contínua, vibração (Anexo I)
+- [x] AS.9h Viga mista ao longo das nervuras do steel deck: pinos na onda baixa, carga das vigas que chegam na concretagem, planta dos pinos e cortes C e D
+  (D-3800 a D-3803). Pronto com ok visual
+- [ ] AS.9l Viga mista: contraflecha, viga escorada, viga contínua, vibração (Anexo I)
 - [ ] AS.9i Carga concentrada e punção na laje de steel deck
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual

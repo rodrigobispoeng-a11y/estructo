@@ -1,4 +1,5 @@
-"""Viga mista biapoiada com a laje de steel deck atravessada nela, sem escora (AS.9g, D-3679 a D-3682): NBR 8800:2024, Anexo L. Sem Qt.
+"""Viga mista biapoiada com a laje de steel deck, sem escora: NBR 8800:2024, Anexo L. As nervuras atravessam a viga (AS.9g, D-3679 a D-3682) ou
+correm ao longo dela (AS.9h, D-3800 a D-3803). Sem Qt.
 
 Antes da cura o perfil trabalha sozinho; depois, com a laje, pela interação que os pinos com cabeça dão. Distâncias em m, forças em kN, momentos em
 kN·m, tensões em MPa. Os itens são os do índice da norma (L.1 a L.4); no texto do anexo eles aparecem como L.5 a L.8.
@@ -18,6 +19,8 @@ from estructo.aco.secoes import SecaoAco
 
 GAMA_CS, FU_PINO = 1.25, 415.0                # L.4.2.1.1; ruptura do pino com cabeça (D-3680)
 RP_ATRAVESSADA = 0.60                         # L.4.2.1.3 c: o pino do lado fraco da nervura, a favor da segurança
+RP_AO_LONGO = 0.75                            # L.4.2.1.3 b2
+NERVURA_LARGA = 1.5                           # bF/hF de L.4.2.1.2 a3 e c2
 RG = {1: 1.00, 2: 0.85}                       # L.4.2.1.2; três ou mais, 0,70
 SEM_ESCORA = 0.85                             # cp
 FSD = 500 / 1.15
@@ -39,6 +42,8 @@ class Laje:
     hcs: float                                # altura dele depois de soldado
     linha: int                                # pinos na mesma nervura
     passo: float                              # entre linhas de pinos
+    ao_longo: bool = False                    # as nervuras correm ao longo da viga
+    alcance: float = 0.0                      # ao longo: do eixo da viga à face do pino mais de fora
 
     @property
     def altura(self) -> float:
@@ -75,6 +80,20 @@ class Obra:
     aco: float
     concreto: float
     sobrecarga: float
+
+    @property
+    def ultima(self) -> float:
+        return OBRA_ACO * self.aco + OBRA_VARIAVEL * (self.concreto + self.sobrecarga)
+
+
+@dataclass(frozen=True)
+class Chegada(Obra):
+    """A reação de uma viga que chega em x0, em kN nominais, espalhada em 1 mm. `trava`: ela prende a mesa de lado."""
+    trava: bool = True
+
+    @classmethod
+    def em(cls, x: float, aco: float, concreto: float, sobrecarga: float, trava: bool = True) -> Chegada:
+        return cls(x - 0.0005, x + 0.0005, 1000 * aco, 1000 * concreto, 1000 * sobrecarga, trava)
 
 
 @dataclass(frozen=True)
@@ -125,7 +144,11 @@ def resistencia_do_pino(d: float, fck: float, rg: float, rp: float) -> float:
 
 
 def por_linha(laje: Laje) -> float:
-    """kN da linha de pinos numa nervura."""
+    """kN da linha de pinos."""
+    if laje.ao_longo:
+        # a nervura estreita só tem Rg para um pino; com mais, o menor da norma (D-3800)
+        rg = 1.00 if laje.nervura >= NERVURA_LARGA * laje.hf - 1e-9 else 0.85 if laje.linha == 1 else 0.70
+        return laje.linha * resistencia_do_pino(laje.d, laje.fck, rg, RP_AO_LONGO)
     return laje.linha * resistencia_do_pino(laje.d, laje.fck, RG.get(laje.linha, 0.70), RP_ATRAVESSADA)
 
 
@@ -173,9 +196,14 @@ def inercia_efetiva(s: SecaoAco, inercia: float, eta: float) -> float:
     return s.ix + math.sqrt(min(eta, 1.0)) * (inercia - s.ix)
 
 
-def biapoiada(vao: float, cargas, ei: float, partes: int = 400) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(momento, cortante, descida) em `partes` + 1 pontos do vão, com as cargas (x0, x1, kN/m)."""
-    x = np.linspace(0.0, vao, partes + 1)
+def pontos_do_vao(vao: float, cargas, partes: int = 400) -> np.ndarray:
+    """As seções da conta: `partes` iguais e onde cada carga começa e acaba."""
+    return np.unique(np.clip([*np.linspace(0.0, vao, partes + 1), *(x for a, b, _q in cargas for x in (a, b))], 0.0, vao).round(9))
+
+
+def biapoiada(vao: float, cargas, ei: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(momento, cortante, descida) em `pontos_do_vao`, com as cargas (x0, x1, kN/m)."""
+    x = pontos_do_vao(vao, cargas)
     m, v = np.zeros_like(x), np.zeros_like(x)
     for a, b, q in cargas:
         p, dentro = q * (b - a), np.clip(x - a, 0.0, b - a)
@@ -184,7 +212,7 @@ def biapoiada(vao: float, cargas, ei: float, partes: int = 400) -> tuple[np.ndar
         m += r * x - q * dentro * (np.maximum(x - a, 0.0) - dentro / 2)
 
     def integral(f):
-        return np.concatenate([[0.0], np.cumsum((f[1:] + f[:-1]) / 2)]) * vao / partes
+        return np.concatenate([[0.0], np.cumsum((f[1:] + f[:-1]) / 2 * np.diff(x))])
     w = -integral(integral(m)) / ei
     return m, v, w - w[-1] * x / vao
 
@@ -193,14 +221,18 @@ def biapoiada(vao: float, cargas, ei: float, partes: int = 400) -> tuple[np.ndar
 def disposicoes(s: SecaoAco, laje: Laje) -> list[tuple[str, float, float, str]]:
     """(nome, o que se pede, o que há, item), em mm; atende quando há o que se pede. Os máximos entram com o sinal trocado."""
     ht, d = laje.altura, laje.d
-    lista = [("Altura da nervura (máxima)", -75.0, -laje.hf * 1000, "L.2.6.1 a"), ("Largura da nervura", 50.0, laje.nervura * 1000, "L.2.6.1 b"),
+    nervura, folga = (50.0 + 4000 * d * (laje.linha - 1), "L.2.6.3 c") if laje.ao_longo else (50.0, "L.2.6.1 b")
+    maximo = 8 * ht if laje.ao_longo else min(8 * ht, 0.915)
+    lista = [("Altura da nervura (máxima)", -75.0, -laje.hf * 1000, "L.2.6.1 a"), ("Largura da nervura", nervura, laje.nervura * 1000, folga),
              ("Pino acima da fôrma", 40.0, (laje.hcs - laje.hf) * 1000, "L.2.6.1 d"), ("Concreto sobre a fôrma", 50.0, laje.tc * 1000, "L.2.6.1 e"),
              ("Cobrimento do pino", 10.0, (ht - laje.hcs) * 1000, "L.4.1"), ("Altura do pino", 4000 * d, laje.hcs * 1000, "L.4.1"),
              ("Espaçamento dos pinos (mínimo)", 4000 * d, laje.passo * 1000, "L.4.3.4"),
-             ("Espaçamento dos pinos (máximo)", -min(8 * ht, 0.915) * 1000, -laje.passo * 1000, "L.4.3.3")]
-    if laje.linha > 1:
-        lista += [("Mesa para os pinos da linha", ((laje.linha - 1) * 4 + 1) * d * 1000, s.b * 1000, "L.4.3.4"),
-                  ("Diâmetro do pino fora da alma (máximo)", -2500 * s.tf, -d * 1000, "L.4.4.1")]
+             ("Espaçamento dos pinos (máximo)", -maximo * 1000, -laje.passo * 1000, "L.4.3.3")]
+    mesa = max(((laje.linha - 1) * 4 + 1) * d, 2 * laje.alcance)
+    if mesa > d + 1e-9:
+        lista.append(("Mesa para os pinos da linha", mesa * 1000, s.b * 1000, "L.4.3.4"))
+    if mesa - d > s.tw + 1e-9:                                                     # o eixo do pino fora da alma
+        lista.append(("Diâmetro do pino fora da alma (máximo)", -2500 * s.tf, -d * 1000, "L.4.4.1"))
     return lista
 
 
@@ -210,12 +242,36 @@ def _atende(nome: str, pede: float, ha: float, item: str) -> Verificacao:
     return Verificacao(nome, ha if maximo else pede, pede if maximo else ha, "mm", razao, "—", "", None, item)
 
 
-def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float) -> Resultado:
-    """`linhas`: abscissas das linhas de pinos; `momentos`: combinação última × estação `x`, positivos com a laje comprimida."""
+def _concretagem(s: SecaoAco, aco: Aco, x: np.ndarray, m: np.ndarray, travas) -> list[tuple[ba.Resistencia, int]]:
+    """(a resistência, a seção de maior momento) de cada trecho entre travamentos; sem `travas`, a fôrma trava a viga inteira."""
+    if travas is None:
+        return [(ba.flexao_x(s, aco, 0.0), int(m.argmax()))]
+    saida, cortes = [], sorted({0.0, float(x[-1]), *travas})
+    for a, b in zip(cortes, cortes[1:]):
+        dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
+        pico = float(m[dentro].max())
+        cb = ba.fator_cb(pico, *(float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3)))
+        saida.append((ba.flexao_x(s, aco, b - a, cb), int(np.where(dentro, m, -1.0).argmax())))
+    return saida
+
+
+def _superficies(s: SecaoAco, laje: Laje) -> list[tuple[float, float]]:
+    """(área comprimida entre as seções de corte, área de concreto cortada por metro), em m² e mm²/m (L.1.3.5 e Figura L.2)."""
+    if not laje.ao_longo:
+        return [(s.b * laje.tc, 2 * laje.hef * 1000)]                               # d-d, sem contar a fôrma nem a armadura longitudinal
+    cabeca = 1.6 * laje.d + (laje.linha - 1) * 4 * laje.d
+    # e-e ao lado da mesa, sem contar o concreto dentro da nervura, e c-c em volta dos pinos
+    return [(s.b * laje.tc, 2 * laje.tc * 1000), (cabeca * laje.hcs, (2 * laje.hcs + cabeca) * 1000)]
+
+
+def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float,
+              travas=None) -> Resultado:
+    """`linhas`: abscissas das linhas de pinos; `momentos`: combinação última × estação `x`, positivos com a laje comprimida. `travas`: onde a viga está
+    presa de lado na concretagem; None, a fôrma a prende no vão inteiro (L.2.3.2 a)."""
     r, linhas, x = Resultado(), np.sort(np.asarray(linhas, dtype=float)), np.asarray(x, dtype=float)
     momentos = np.maximum(momentos, 0.0)
     cada, completa = por_linha(laje), interacao_completa(s, aco, laje)
-    apoiado = ba.flexao_x(s, aco, 0.0)                                              # a fôrma presa à mesa a trava de lado (L.2.3.2 a)
+    apoiado = ba.flexao_x(s, aco, 0.0)                                              # depois da cura a laje a trava de lado
 
     def dos_lados(onde: float) -> tuple[float, float]:
         antes = np.searchsorted(linhas, onde - 1e-6)
@@ -234,11 +290,11 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
     minimo = eta_minimo(aco.fy, vao, float(momentos[c, k] / mrd[k]))
     r.verificacoes.append(Verificacao(INTERACAO, minimo, eta, "", minimo / eta if eta > 0 else math.inf, nomes[c], "", float(x[k]), "L.2.3.1.1.2"))
     # a fase de concretagem, só com o perfil
-    m, v, _w = biapoiada(vao, [(q.x0, q.x1, OBRA_ACO * q.aco + OBRA_VARIAVEL * (q.concreto + q.sobrecarga)) for q in obra], 1.0)
-    vrd = ba.cortante_y(s, aco)
-    onde = np.linspace(0.0, vao, len(m))
-    for nome, valores, rd, un, item in ((OBRA, m, apoiado, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), vrd, "kN", "5.4.3")):
-        i = int(valores.argmax())
+    cargas = [(q.x0, q.x1, q.ultima) for q in obra]
+    m, v, _w = biapoiada(vao, cargas, 1.0)
+    vrd, onde = ba.cortante_y(s, aco), pontos_do_vao(vao, cargas)
+    preso, i = max(_concretagem(s, aco, onde, m, travas), key=lambda q: m[q[1]] / q[0].rd)
+    for nome, valores, i, rd, un, item in ((OBRA, m, i, preso, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), int(abs(v).argmax()), vrd, "kN", "5.4.3")):
         r.verificacoes.append(Verificacao(nome, float(valores[i]), rd.rd, un, float(valores[i] / rd.rd), "Concretagem", rd.modo, float(onde[i]), item, rd.passos))
     # serviço: antes da cura, só o perfil; depois, o permanente e a parte quase permanente com 3n
     m0, _v, w0 = biapoiada(vao, [(q.x0, q.x1, q.aco + q.concreto) for q in obra], E * 1000 * s.ix)
@@ -256,13 +312,17 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
             antes = next((y for y in r.verificacoes if y.nome == v.nome), None)
             if antes is None or v.aproveitamento > antes.aproveitamento:
                 r.verificacoes = [y for y in r.verificacoes if y is not antes] + [v]
-    # a laje ao lado da viga, na seção d-d da Figura L.2, sem contar a fôrma nem a armadura longitudinal
-    ablc, acv, xm = s.b * laje.tc * laje.tensao, 2 * laje.hef * 1000, float(x[k])
-    vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in zip(lados, (xm, vao - xm)) if lm > 1e-6), default=0.0)
-    maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
-    r.verificacoes.append(Verificacao(COSTURA, vsd, maximo, "kN/m", vsd / maximo, "—", "", None, "L.1.3.4"))
-    falta = vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C
-    r.costura = max(falta / FSD * 1000 / 2, 0.001 * laje.tc * 1e6)                  # a de cima corta os dois lados: As = 2·At
+    # a laje ao lado da viga; a armadura de costura corta os dois lados: As = 2·At
+    xm, cortes = float(x[k]), []
+    r.costura = (0.002 if laje.ao_longo else 0.001) * laje.tc * 1e6                 # L.1.3.6
+    for comprimida, acv in _superficies(s, laje):
+        ablc = comprimida * laje.tensao
+        vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in zip(lados, (xm, vao - xm)) if lm > 1e-6), default=0.0)
+        maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
+        cortes.append((vsd / maximo, vsd, maximo))
+        r.costura = max(r.costura, (vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C) / FSD * 1000 / 2)
+    razao, vsd, maximo = max(cortes)
+    r.verificacoes.append(Verificacao(COSTURA, vsd, maximo, "kN/m", razao, "—", "", None, "L.1.3.4"))
     r.verificacoes += [v for v in (_atende(*q) for q in disposicoes(s, laje)) if not v.ok]
     return r
 

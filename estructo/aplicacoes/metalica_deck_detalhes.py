@@ -65,6 +65,23 @@ def onda(produto, a: float, b: float) -> list[tuple[float, float]]:
     return list(LineString(pontos).intersection(Polygon([(a, -1), (b, -1), (b, hf + 1), (a, hf + 1)])).coords)
 
 
+def ondas_no_corte(produto, chapas, t: float, a: float, b: float) -> list[list[tuple[float, float]]]:
+    """As chapas cortadas entre `a` e `b` (mm), com o zero em `t` (m) da face e cada onda no lugar dela."""
+    saida = []
+    for c in sorted(chapas, key=lambda c: c.de):
+        de, ate, fase = (1000 * (k - t) for k in (c.de, c.ate, c.fase))
+        if min(ate, b) - max(de, a) > 1.0:
+            saida.append([(u + fase, v) for u, v in onda(produto, max(de, a) - fase, min(ate, b) - fase)])
+    return saida
+
+
+def _baixa_perto(x: al.DaArea, chapas, t: float) -> float:
+    """O meio da onda baixa mais perto de `t`, em mm a partir dele."""
+    p = mistas.passo_da_nervura(x.produto)
+    c = next((c for c in chapas if c.de <= t <= c.ate), chapas[0])
+    return -1000 * ((t - c.fase + p / 2) % p - p / 2)
+
+
 def _ao_longo(f: _Folha, produto, a: float, b: float, subir: float = 0.0, tracejada: bool = False) -> None:
     """A chapa vista ao longo das nervuras: a mesa de baixo, a de cima e os vincos."""
     hf = produto.altura * 1000
@@ -184,25 +201,37 @@ class _Corte:
             f.anel(mv.N_CHUMBADOR, [(u, z - barra.phi / 2), (v, z - barra.phi / 2), (v, z + barra.phi / 2), (u, z + barra.phi / 2)])
         _nota(self.f, [dk.texto_da_barra(self.x, barra)], (onde * ESCALA - 8.0, z), (onde, self.alto + 9.0), 1.0)
 
-    def pinos(self, a) -> list[float]:
-        """Os pinos com cabeça do apoio, tracejados dentro do concreto. Devolve onde estão."""
+    def pinos(self, ident: str, eixo: float = 0.0, lado: float = 1.0) -> list[float]:
+        """Os pinos com cabeça da viga, com o eixo dela em `eixo` (mm), tracejados dentro do concreto. `lado`: -1 quando o corte olha para o começo da
+        área. Devolve onde estão. A viga comum a duas áreas pode ter os pinos na outra."""
         f, x = self.f, self.x
-        t = next((t for t in mistas.trechos(self.o.edificio)[0] if t.macro_id == x.macro.id and t.apoio.id == a.id and t.linhas), None)
-        if t is None:
+        t = min((t for t in mistas.trechos(self.o.edificio)[0] if t.apoio.id == ident and t.linhas), key=lambda t: t.macro_id != x.macro.id, default=None)
+        meu = next((a for a in x.face.paralelas if a.id == ident), None)
+        if t is None or t.macro_id != x.macro.id and not (t.ao_longo and meu):
             return []
-        xs, d, h = [u * 1000 for u in mistas.na_linha(t.d, t.linha)], t.d * 1000, t.hcs * 1000
+        us = t.na_secao
+        if t.macro_id != x.macro.id:                                          # medidos na outra área, que pode correr ao contrário
+            origem, outra = x.face.no_espaco(0.0, 0.0, 0.0), self._face(t)
+            para_t = x.face.no_espaco(1.0, 0.0, 0.0) - origem
+            us = [float((outra.no_espaco(*p, 0.0) - origem) @ para_t) - meu.s for p in t.pontos(outra)[:t.linha]]
+        xs, d, h = sorted(eixo + lado * u * 1000 for u in us), t.d * 1000, t.hcs * 1000
         cabeca, alta = (v * 1000 for v in mistas.CABECAS[t.d])
         for u in xs:
             f.anel(mv.N_CHUMBADOR, [(u - cabeca / 2, h - alta), (u + cabeca / 2, h - alta), (u + cabeca / 2, h), (u - cabeca / 2, h)])
             for s in (-d / 2, d / 2):
                 mv.reta_tracejada(f, mv.N_CHUMBADOR, (u + s, 0.0), (u + s, h - alta), (1.8, 0.7))
             f.anel(mv.N_CHUMBADOR, [(u - d / 2 - 4, 0.0), (u + d / 2 + 4, 0.0), (u + d / 2 + 4, 7.0), (u - d / 2 - 4, 7.0)])
-        _nota(f, [f"{len(xs)} × " * (len(xs) > 1) + f"PINO ø{x.valores['conector_d']} × {_mm(h)}", "+ ANEL CERÂMICO"], (xs[0] - 3, h - alta - 12), (-8.0, self.alto + 15.0), -1.0)
+        _nota(f, [f"{len(xs)} × " * (len(xs) > 1) + f"PINO ø{x.valores['conector_d']} × {_mm(h)}", "+ ANEL CERÂMICO"], (xs[0] - 3, h - alta - 12), (min(-8.0, xs[0] / ESCALA - 4.0), self.alto + 15.0), -1.0)
         return xs
 
-    def forma(self, a: float, meia: float = 0.0) -> None:
-        """A chamada da fôrma, por baixo dela. `meia`: a meia largura do apoio, que o texto não pode cruzar."""
-        _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, 0.0), (a / ESCALA - (18.0 if meia > 80 else 10.0), -5.5), 1.0)
+    def _face(self, t):
+        from estructo.modelo import cargas_steel_deck as csd
+        return next(fs[t.face] for c, _v, fs in csd.horizontais(self.o.edificio) if c.id == t.macro_id)
+
+    def forma(self, a: float, meia: float = 0.0, ate: float = 1e9, y: float = 0.0) -> None:
+        """A chamada da fôrma, por baixo dela. `meia`: a meia largura do apoio, que o texto não pode cruzar; `ate`: onde ele acaba, em mm de papel;
+        `y`: a altura da chapa ali."""
+        _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, y), (min(a / ESCALA - (18.0 if meia > 80 else 10.0), ate - 38.0), -5.5), 1.0)
 
     def contencao(self, x: float, direita: float, tampa: bool, na_viga: bool, peca=None) -> None:
         """A contenção do concreto na borda em `x`, a cinta e as chamadas, à direita."""
@@ -234,7 +263,8 @@ def cortes(o, todas):
     tipos: dict[tuple, list[al.DaArea]] = {}
     for x in todas:
         tipos.setdefault((x.produto.nome, x.valores["laje"], x.tela, x.phi, x.passo, x.valores["viga_mista"], x.valores["conector_d"], x.valores["conector_h"],
-                          x.valores["conector_linha"], tuple(sorted({(a.phi, a.passo) for a in x.apoios if a.balanco}))), []).append(x)
+                          x.valores["conector_linha"], x.valores["conector_linha_ao_longo"],
+                          tuple(sorted({(a.phi, a.passo) for a in x.apoios if a.balanco}))), []).append(x)
     y = 0.0
     for xs in tipos.values():
         nomes = ", ".join(dict.fromkeys(a.macro.nome for a in xs))
@@ -247,7 +277,7 @@ def cortes(o, todas):
 
 def _do_tipo(f: _Folha, o, xs, y: float) -> float:
     """Os cortes do tipo, três por fila; cada um sai da primeira área que o tem. Devolve o fundo."""
-    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(xs), _emenda(o, xs)) if c]
+    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
     fundo, x0 = y, 0.0
     for k, (titulo, x, fazer, esquerda) in enumerate(largos):
         if k and k % 3 == 0:
@@ -285,7 +315,7 @@ def _apoio_interno(xs):
 
 def _apoiado(c: _Corte, a, peca, meia: float, direita: float, texto: float = -14.0) -> None:
     """Os pinos e os parafusos dos dois lados da alma."""
-    pinos = c.pinos(a)
+    pinos = c.pinos(a.id)
     u = min(meia - 14.0, _longe((meia - 14.0, meia / 2), pinos) if pinos else meia - 14.0)
     _prender(c.f, peca, (-u, u) if direita > u + 20 else (-u,))
     _nota(c.f, _na_mesa(peca), (-u - 1, -14.0), (texto if peca.perfil else min(texto, -meia / ESCALA - 4.0), -12.0), -1.0)
@@ -322,44 +352,76 @@ def _ponta(xs):
 
 
 def _ao_lado(o, xs):
-    x = next((x for x in xs if dk.lado_livre(x)), None)
-    if x is None:
+    livres = [x for x in xs if dk.lado_livre(x)]
+    if not livres:
         return None
+    x = next((x for x in livres if dk._na_onda_baixa(x, dk.lado_livre(x))), livres[0])
     esq = -1.5 * mistas.passo_da_nervura(x.produto) * 1000 - 60
+    # no começo da área a borda é uma costura; no fim, a onda para onde a chapa foi cortada
+    lt, no_fim = x.face.regiao.bounds[2], dk.lado_livre(x) == "fim"
 
     def fazer(c: _Corte) -> None:
         f = c.f
         v = dk._viga_da_borda(o, x)
         meia = _viga(f, v[0], v[0].nome, -v[1]) if v else 0.0
-        f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda(c.produto, esq, 0.0)])
+        for linha in ondas_no_corte(c.produto, [mistas.Onda(0.0, lt, 0.0)], lt, esq, 0.0) if no_fim else [onda(c.produto, esq, 0.0)]:
+            f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in linha])
+        presa = bool(v) and -v[1] - meia < -ABA / 2 and 22.0 - ABA + 8.0 < meia - v[1]     # a contenção cai na mesa da viga
+        if v:
+            lado = 1.0 if no_fim else -1.0
+            pinos = [lado * (u + v[1]) for u in c.pinos(v[0].id, -v[1], lado)]
+            fixar = sorted(lado * u - v[1] for u in _na_onda(c, x, v[0], [mistas.Onda(0.0, lt, 0.0)], lt - v[1] if no_fim else v[1], pinos))
+            fixar = [u for u in fixar if esq < u < -ABA - 10.0]
+            if fixar and not presa:
+                _prender(f, v[0], fixar)
+                _nota(f, _na_mesa(v[0]), (fixar[0] - 1, -14.0), (fixar[0] / ESCALA - 6.0, -12.0), -1.0)
         c.concreto(esq, 0.0, (True, False))
-        c.tela([(esq + 15, -25.0)], esq + 60)
-        c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, bool(v) and -v[1] - meia < -ABA / 2, v[0] if v else None)
+        c.tela([(esq + 15, -25.0)], esq + 40)
+        c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, presa, v[0] if v else None)
         c.altura(esq)
-        c.forma(esq + 60)
+        c.forma(esq + 60, ate=(-v[1] - meia) / ESCALA - 5.0 if v else 1e9, y=c.hf)
     return "CORTE C - BORDA AO LONGO DAS CHAPAS", x, fazer, -esq
 
 
-def _paralela(xs):
-    x = next((x for x in xs if any(a.paralela for a in x.apoios)), None)
-    if x is None:
+def _paralela(o, xs):
+    def dos_lados(viga, chapas) -> list[float]:
+        """A laje de cada lado da viga; na borda comum a duas áreas, ela segue na vizinha, se for igual."""
+        return [min(MEIO, d * 1000) for d in (viga.s - min(c.de for c in chapas), max(c.ate for c in chapas) - viga.s)]
+    achadas = []
+    for x in xs:
+        for barra in (a for a in x.apoios if a.paralela):
+            viga = next(a for a in x.face.paralelas if a.nome == barra.nome)
+            chapas = mistas.ondas_na_viga(o.edificio, x.macro, x.numero, viga)
+            if min(dos_lados(viga, chapas)) > ABA:                            # com laje de outro tipo de um lado, este corte não a mostraria
+                achadas.append((x, barra, viga, chapas))
+    if not achadas:
         return None
-    barra = next(a for a in x.apoios if a.paralela)
-    viga = next(a for a in x.face.paralelas if a.nome == barra.nome)
+    x, barra, viga, chapas = max(achadas, key=lambda v: min(dos_lados(*v[2:])))
 
     def fazer(c: _Corte) -> None:
         f, peca = c.f, viga.peca(c.o.edificio)[0]
-        esq, direita = (MEIO if d < 0.05 else min(MEIO, d * 1000) for d in (barra.s, x.face.regiao.bounds[2] - barra.s))
+        esq, direita = dos_lados(viga, chapas)
         _viga(f, peca, viga.nome, 0.0)
-        f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in onda(c.produto, -esq, direita)])
-        _prender(f, peca, (-32.0, 32.0))
-        _nota(f, _na_mesa(peca), (-33.0, -14.0), (-14.0, -12.0), -1.0)
+        for linha in ondas_no_corte(c.produto, chapas, viga.s, -esq, direita):
+            f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in linha])
+        fixar = _na_onda(c, x, peca, chapas, viga.s, c.pinos(viga.id))
+        if fixar:
+            _prender(f, peca, fixar)
+            _nota(f, _na_mesa(peca), (fixar[0] - 1, -14.0), (min(-14.0, fixar[0] / ESCALA - 6.0), -12.0), -1.0)
         c.concreto(-esq, direita)
-        y = c.tela([(-esq + 15, direita - 15)], -esq + 60)
+        y = c.tela([(-esq + 15, direita - 15)], -esq + (60 if esq == MEIO else 20))
         c.barra(barra, max(-esq + 15, -barra.antes * 1000), min(direita - 15, barra.depois * 1000), y, 14.0)
         c.altura(-esq)
-        c.forma(-esq + 60)
+        c.forma(-esq + 60, ate=-4.0)
     return "CORTE D - VIGA AO LONGO DAS CHAPAS", x, fazer, MEIO
+
+
+def _na_onda(c: _Corte, x: al.DaArea, peca, chapas, t: float, pinos) -> list[float]:
+    """Onde a chapa prende na mesa da viga ao longo dela: na parte plana da onda baixa, longe da costura e dos pinos. Uma de cada lado, se couberem."""
+    meia = (pf.perfil(peca.perfil).b if peca.perfil else peca.b * 1000) / 2 - 10.0
+    meio, plana = _baixa_perto(x, chapas, t), mistas.baixa(x.produto) * 500 - 10.0
+    livres = [meio + k for k in (-plana, plana, -32.0, 32.0, -24.0, 24.0) if abs(meio + k) <= meia and all(abs(meio + k - p) >= 22.0 for p in pinos)]
+    return sorted({q[0] for lado in (-1, 1) if (q := [k for k in livres if lado * (k - meio) > 0])})
 
 
 def emenda(o, x: al.DaArea):
@@ -522,7 +584,7 @@ def _solda_do_pino(f: _Folha, o, x: al.DaArea, a, x0: float, y: float) -> float:
     _viga(f, peca, a.nome, 0.0)
     _ao_longo(f, c.produto, -m, m)
     c.concreto(-m, m)
-    xs = c.pinos(a) or [0.0]
+    xs = c.pinos(a.id) or [0.0]
     d = _pino(x)[0] * 1000
     alvo = f.p((xs[-1] + d / 2, 2.0))
     px, py, t = f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm, f.t

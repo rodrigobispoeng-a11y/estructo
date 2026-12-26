@@ -241,6 +241,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.34d Boca de lobo da viga do pavimento em tubo; gabarito do tubo que está num conjunto soldado
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026
+- [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
+  (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
+- [ ] AS.7b Furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção com dobras não paralelas
 
 **H. Segunda entrega**
 

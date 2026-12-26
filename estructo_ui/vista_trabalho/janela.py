@@ -37,6 +37,7 @@ from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aju
 from estructo_ui.vista_trabalho import alcas as al
+from estructo_ui.vista_trabalho import chapas as ch
 from estructo_ui.vista_trabalho import enrijecer as enr
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import ligacoes as lg
@@ -62,7 +63,7 @@ ALCA_3D = "Clique o destino da ponta, ou digite x;y;z, @dx;dy;dz ou a distância
 PERTO_DA_VISTA = 0.6         # m: chapa paralela à vista e mais longe que isto só aparece no quadro da posição
 
 
-class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
@@ -128,6 +129,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.M
         self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_do_ajuste(grupo))
+        self.addToolBar(self._barra_das_chapas(grupo))
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_ligacoes(grupo))
         self.addToolBarBreak()
@@ -159,6 +161,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.M
         self.painel.hide()
         self._montar_painel_da_ligacao()
         self._montar_painel_do_ajuste()
+        self._montar_painel_das_chapas()
         self.painel_pecas = pn.PainelPecas()               # MET.25
         self.painel_pecas.mudou.connect(self.quadro.update)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
@@ -194,7 +197,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.M
         direita = QWidget()
         self.lado_direito = QVBoxLayout(direita)
         self.lado_direito.setContentsMargins(0, 0, 0, 0)
-        for painel in (self.propriedades, self.painel, self.painel_ligacao, self.painel_ajuste, self.painel_nos, self.painel_pecas):
+        for painel in (self.propriedades, self.painel, self.painel_ligacao, self.painel_ajuste, self.painel_chapas, self.painel_nos, self.painel_pecas):
             self.lado_direito.addWidget(painel, 1)
         divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
@@ -514,7 +517,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.M
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
         self._largar_ligacao()
         self._largar_ajuste()
-        if ferramenta in aju.FERRAMENTAS:
+        if ferramenta in (*aju.FERRAMENTAS, *ch.FERRAMENTAS):
             self._usar_ajuste(ferramenta)
             return
         if ferramenta in lgm.TIPOS:
@@ -1210,9 +1213,9 @@ class JanelaVistaTrabalho(aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.M
         """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada, o nó escolhido e a ligação, que já tem as medidas
         da chapa escolhida."""
         criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
-            not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden()
+            not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden() or not self.painel_chapas.isHidden()
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
-        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden())
+        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden() and self.painel_chapas.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------

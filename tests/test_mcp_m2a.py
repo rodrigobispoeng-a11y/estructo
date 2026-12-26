@@ -346,6 +346,8 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "numerar_pecas", "trocar_marca", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
                          "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
                          "espelhar_pecas_de_aco", "girar_pecas_de_aco",                    # idem, em test_ajuste_de_pecas_met34
+                         "dividir_chapas", "juntar_chapas", "dobrar_chapa", "criar_aba_na_chapa", "desdobrar_chapas",
+                         "chanfrar_cantos_da_chapa", "chanfrar_lados_da_chapa", "alongar_furos_da_chapa", "ampliar_chapas",      # idem, em test_trabalho_em_chapas_as7
                          "unir_pecas", "copiar_para_pavimentos",     # IU.TM2: em test_edicao_especial_iu_tm2
                          "definir_lote_fase", "salvar_busca_de_aco", "apagar_busca_de_aco",      # idem, em test_listas_lotes_aco_as8
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
@@ -379,6 +381,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "numerar_pecas", "trocar_marca", "escolher_peca_principal",
                               "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
                               "espelhar_pecas_de_aco", "girar_pecas_de_aco",
+                              "dividir_chapas", "juntar_chapas", "dobrar_chapa", "criar_aba_na_chapa", "desdobrar_chapas",
+                              "chanfrar_cantos_da_chapa", "chanfrar_lados_da_chapa", "alongar_furos_da_chapa", "ampliar_chapas",
                               "dividir_pecas", "unir_pecas", "ajustar_ponta", "cortar_pecas", "copiar_para_pavimentos",
                               "definir_lote_fase", "salvar_busca_de_aco", "apagar_busca_de_aco",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",

@@ -1371,6 +1371,76 @@ def espelhar_pecas_de_aco(edificio, ids: list[str], origem: list[float], eixo_x:
     return aj.espelhar(edificio, ids, _plano(origem, eixo_x, eixo_y), bool(apagar_originais))
 
 
+@registrar("dividir_chapas", MODELAGEM, "Corta as chapas de aço `ids` pela linha que passa nos pontos `a` e `b` (x, y, z em m), na perpendicular a elas, "
+           "com `folga` em m tirada entre as partes. Os furos e as soldas ficam na parte de cada um.", {"folga": "m"})
+def dividir_chapas(edificio, ids: list[str], a: list[float], b: list[float], folga: float = 0.0):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.dividir(edificio, ids, lambda c: tc.linha_por_pontos(c, a, b), float(folga))
+
+
+@registrar("juntar_chapas", MODELAGEM, "Junta chapas de aço `ids` encostadas, de mesma espessura e aço, numa só, com o nome da primeira. As que se "
+           "encontram em ângulo viram uma chapa dobrada, com `raio` interno em mm (sem ele, 1,5 vez a espessura).", {"raio": "mm"})
+def juntar_chapas(edificio, ids: list[str], raio: float | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.juntar(edificio, ids, None if raio is None else float(raio))
+
+
+@registrar("dobrar_chapa", MODELAGEM, "Dobra a chapa de aço `id` na linha dos pontos `a` e `b` (x, y, z em m, no plano dela). `angulo` em graus, positivo "
+           "para a frente; `raio` interno em mm (sem ele, 1,5 vez a espessura). Sai do lugar a parte menor ou, com `outra_parte`, a maior.",
+           {"angulo": "°", "raio": "mm"})
+def dobrar_chapa(edificio, id: str, a: list[float], b: list[float], angulo: float = 90.0, raio: float | None = None, outra_parte: bool = False):  # noqa: A002
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.dobrar(edificio, id, tc.linha_por_pontos(tc._chapa(edificio, id), a, b),  # noqa: SLF001
+                     float(angulo), None if raio is None else float(raio), bool(outra_parte))
+
+
+@registrar("criar_aba_na_chapa", MODELAGEM, "Uma aba dobrada no lado `lado` (de 0, na ordem do contorno) da chapa de aço `id`. `altura` por fora em m; "
+           "`angulo` em graus, positivo para a frente; `raio` interno em mm; `recuo` em m, de cada ponta do lado. `manter_medida` conserva a "
+           "medida da chapa por fora.", {"altura": "m", "angulo": "°", "raio": "mm", "recuo": "m"})
+def criar_aba_na_chapa(edificio, id: str, lado: int, altura: float, angulo: float = 90.0, raio: float | None = None, recuo: float = 0.0,  # noqa: A002
+                       manter_medida: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.criar_aba(edificio, id, int(lado), float(altura), float(angulo), None if raio is None else float(raio), float(recuo), bool(manter_medida))
+
+
+@registrar("desdobrar_chapas", MODELAGEM, "Tira as dobras das chapas de aço `ids`; cada uma volta a ser plana, com o contorno aberto.")
+def desdobrar_chapas(edificio, ids: list[str]):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.desdobrar(edificio, ids)
+
+
+@registrar("chanfrar_cantos_da_chapa", MODELAGEM, "Corta os cantos salientes das chapas de aço `ids`. `tipo`: Reto, Arredondado ou Côncavo; `medida` em m (no "
+           "reto, ao longo do lado, com `outra` no lado seguinte; nos outros, o raio). `cantos`: os números deles, de 0; sem eles, todos.",
+           {"medida": "m", "outra": "m"})
+def chanfrar_cantos_da_chapa(edificio, ids: list[str], tipo: str = "Reto", medida: float = 0.02, outra: float | None = None, cantos: list[int] | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.chanfrar_cantos(edificio, ids, tipo, float(medida), None if outra is None else float(outra),
+                              None if cantos is None else {i: [int(k) for k in cantos] for i in ids})
+
+
+@registrar("chanfrar_lados_da_chapa", MODELAGEM, "Abre o chanfro de solda nos lados das chapas de aço `ids`. `angulo` em graus, `nariz` em mm; `face`: Frente, "
+           "Atrás ou Dois lados. `lados`: os números deles, de 0; sem eles, todos. `tirar` desfaz.", {"angulo": "°", "nariz": "mm"})
+def chanfrar_lados_da_chapa(edificio, ids: list[str], angulo: float = 45.0, nariz: float = 2.0, face: str = "Frente", lados: list[int] | None = None,
+                            tirar: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.chanfrar_lados(edificio, ids, float(angulo), float(nariz), face, None if lados is None else {i: [int(k) for k in lados] for i in ids}, bool(tirar))
+
+
+@registrar("alongar_furos_da_chapa", MODELAGEM, "Troca os furos redondos das chapas de aço `ids` por oblongos. `tipo`: Pouco alongado ou Muito alongado (NBR "
+           "8800:2024, Tabela 14), Comprimento (com `comprimento` total em mm) ou Redondo. `angulo` em graus, a partir do eixo x da chapa. A resistência "
+           "da ligação com o furo alongado não é verificada.", {"angulo": "°", "comprimento": "mm"})
+def alongar_furos_da_chapa(edificio, ids: list[str], tipo: str = "Pouco alongado", angulo: float = 0.0, comprimento: float = 0.0):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.alongar_furos(edificio, ids, tipo, float(angulo), float(comprimento))
+
+
+@registrar("ampliar_chapas", MODELAGEM, "Leva o contorno das chapas de aço `ids` para fora, à `distancia` em m; negativa encolhe. Os furos ficam no lugar.",
+           {"distancia": "m"})
+def ampliar_chapas(edificio, ids: list[str], distancia: float):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.ampliar(edificio, ids, float(distancia))
+
+
 @registrar("girar_pecas_de_aco", MODELAGEM, "Gira as peças de aço `ids`, com o que está ligado nelas, de `angulo` graus em torno do eixo que passa em `origem` "
            "(x, y, z em m) na `direcao`, anti-horário para quem olha da ponta dele. Com `vezes`, faz cópias a cada giro; `avanco` anda no eixo a cada uma.",
            {"angulo": "graus", "avanco": "m"})

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+from collections import Counter
 from dataclasses import fields
 from typing import Any
 
@@ -2468,7 +2469,12 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
             Propriedade("espessura", "Comprimento", "Cantoneira", NUMERO, grandeza="comprimento_armadura", minimo=10.0, maximo=PEDACO_MAXIMO, casas=1),
             dataclasses.replace(aco, grupo="Cantoneira"),
             Propriedade("massa", "Massa", "Cantoneira", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"), *fabricacao))
-    aviso = "" if all(o.retangular for o in objetos) else "Chapa por contorno: as medidas da caixa"
+    aviso = "" if all(o.retangular for o in objetos) else "Chapa dobrada: as medidas da chapa aberta" if all(o.obj.dobras for o in objetos) else \
+        "Chapa por contorno: as medidas da caixa"
+    trabalho = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.get(c), ajuda=a) for c, r, a in (          # AS.7
+        ("dobras", "Dobras", "Ângulo e raio interno; a barra «Chapas» da vista de trabalho dobra e tira as dobras"),
+        ("bordas", "Chanfro de solda", "Lados chanfrados, ângulo e nariz"), ("oblongos", "Furos oblongos", "Largura × comprimento"))
+        if any(getattr(o.obj, c) for o in objetos)]
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
@@ -2480,6 +2486,7 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         aco,
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
+        *trabalho,
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
         *fabricacao))
 
@@ -2491,7 +2498,7 @@ class AtributosChapaMetalica(_DetalheMetalico):
     @property
     def retangular(self) -> bool:
         xs, ys = (sorted({round(p[k], 5) for p in self.obj.contorno}) for k in (0, 1))
-        return len(self.obj.contorno) == 4 and len(xs) == len(ys) == 2
+        return len(self.obj.contorno) == 4 and len(xs) == len(ys) == 2 and not self.obj.dobras
 
     def _lado(self, chave: str) -> float:
         cs = [p[("largura", "altura").index(chave)] for p in self.obj.contorno]
@@ -2510,7 +2517,15 @@ class AtributosChapaMetalica(_DetalheMetalico):
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
         if chave == "furos":
-            return str(len(furos_da_chapa(self.edificio, self.obj)) or "—")
+            return str(len(furos_da_chapa(self.edificio, self.obj)) + len(self.obj.oblongos) or "—")
+        if chave == "dobras":
+            return "; ".join(f"{formatar_numero(d[4], 0 if d[4] == int(d[4]) else 1)}° R{formatar_numero(d[5], 0 if d[5] == int(d[5]) else 1)}" for d in self.obj.dobras) or "—"
+        if chave == "bordas":
+            por = Counter((a, nariz, face) for _k, a, nariz, face in self.obj.bordas)
+            return "; ".join(f"{n} {'lado' if n == 1 else 'lados'}, {a:g}°, nariz {nariz:g}, {face.lower()}".replace(".", ",") for (a, nariz, face), n in por.items()) or "—"
+        if chave == "oblongos":
+            por = Counter((d, comp) for _x, _y, d, comp, _g in self.obj.oblongos)
+            return "; ".join(f"{n} de {d:g} × {comp:g} mm".replace(".", ",") for (d, comp), n in por.items()) or "—"
         if chave == "classe":
             return ps.classe(self.edificio, self.obj.id)
         if chave == "conjunto":

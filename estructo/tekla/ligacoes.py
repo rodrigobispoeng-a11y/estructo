@@ -39,7 +39,15 @@ def chapas(envio) -> None:
     por_id = {c.id: c for c in e.chapas_metalicas}
     dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.chumbador])
     dos_parafusos = so_com_parafusos(e, [g for g in e.parafusos_metalicos if not g.chumbador])
+    dobradas = [c.nome for c in por_id.values() if c.dobras]             # AS.7: o contorno aberto não é o da peça no espaço
+    if dobradas:
+        envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
+    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and (c.bordas or c.oblongos)]
+    if sem_trabalho:
+        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos: {', '.join(sorted(sem_trabalho))}.")
     for c in por_id.values():
+        if c.dobras:
+            continue
         meio = sum(c.faixa) / 2
         # o parafuso do Tekla já fura a chapa; aqui vão os outros furos
         parafusos = furos_dos_parafusos(dos_parafusos, c)

@@ -266,9 +266,9 @@ def _ate_a_peca(edificio, de, fora, alvo: str, ate_a_ponta: float) -> float:
 
 
 def _trechos_ou_chapa(edificio, ident: str) -> list:
-    from estructo.geometria.pecas_de_aco import da_chapa
+    from estructo.geometria.pecas_de_aco import trechos_da_chapa
     tipo, obj = _peca(edificio, ident)
-    return [da_chapa(obj)] if tipo == ps.CHAPA else _trechos(edificio, ident)
+    return trechos_da_chapa(obj) if tipo == ps.CHAPA else _trechos(edificio, ident)
 
 
 def _estender_chapa(edificio, c, lado: int, alvo: str, plano, distancia, folga: float):
@@ -461,7 +461,7 @@ def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
     elif isinstance(x, ps.ChapaMetalica):
         x.origem, x.u, x.v = ponto(x.origem), vetor(x.u), vetor(x.v)
         if espelho:
-            x.posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x.posicao, x.posicao)
+            ps.virar(x)
     elif isinstance(x, ps.ParafusosMetalicos):
         x.lugares, x.direcao = [ponto(p) for p in x.lugares], vetor(x.direcao)
     elif isinstance(x, lgm.LigacaoMetalica):
@@ -699,6 +699,8 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
     if a.forma != b.forma:
         raise cm.ComandoRecusado(f"o perfil é {_FORMAS.get(b.forma, b.forma)}, e o de referência, {_FORMAS.get(a.forma, a.forma)}")
     if isinstance(x, ps.ChapaMetalica):
+        if x.dobras:
+            raise cm.ComandoRecusado(f"{x.nome} é dobrada e não se ajusta a outra seção: use «Copiar»")
         pts = [a.local(x.ponto(*p)) for p in x.contorno]
         n = np.array(x.normal) @ a.R
         meio = np.mean(pts, axis=0)
@@ -720,9 +722,10 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         u, v = (_uni(b.R @ (np.array(e) @ a.R)) for e in (x.u, x.v))
         o = np.array(novos[0]) - x.contorno[0][0] * u - x.contorno[0][1] * v
         contorno = [(round(float((p - o) @ u), 7) + 0.0, round(float((p - o) @ v), 7) + 0.0) for p in novos]
-        if x.furos:                                          # os furos guardam o espaçamento e andam com o meio da chapa
+        if x.furos or x.oblongos:                            # os furos guardam o espaçamento e andam com o meio da chapa
             dx, dy = (sum(p[k] for p in contorno) / len(contorno) - sum(p[k] for p in x.contorno) / len(contorno) for k in (0, 1))
             x.furos = [(fx + dx, fy + dy, d) for fx, fy, d in x.furos]
+            x.oblongos = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.oblongos]
         x.origem, x.u, x.v, x.contorno = _t(o), _t(u), _t(v), contorno
         _conferir_chapa(x)
     elif isinstance(x, ps.ParafusosMetalicos):

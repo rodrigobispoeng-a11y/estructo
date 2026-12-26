@@ -138,6 +138,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.igualar_pedido = False
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
+        self.edicao_do_pedido = None           # o que se desenhou para o `juntar_pedido`: volta se o modelo recusar
         self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
         self.furo_pedido = None
         self.corte_pedido = None
@@ -375,6 +376,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
+        outro = doc.id != self.original.id
         self.original, self.refeitos = doc, ()
         self.vista.abrir(copy.deepcopy(doc))
         if hasattr(self, "preparar_documento_no_editor"):
@@ -391,6 +393,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             if hasattr(self, refazer):
                 getattr(self, refazer)()
         self.vista.documentoMudou.emit()
+        if outro and hasattr(self, "_laje_estado"):
+            self.planta_trocada()
 
     def estado_da_janela(self) -> tuple:
         """Geometria, maximizada e zoom/centro do desenho: a outra planta abre onde esta estava, como a troca de nível

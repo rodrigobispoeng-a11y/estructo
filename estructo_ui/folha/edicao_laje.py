@@ -132,6 +132,16 @@ class EdicaoLaje:
         self._laje_estado["faixas"] = True
         self.redesenhar_faixas()
 
+    def planta_trocada(self) -> None:
+        """Outra planta na mesma janela: as faixas passam à face dela (positivas ou negativas), como ao abrir, e o que
+        estava desligado continua desligado."""
+        from estructo.lajes import visualizar as lv
+        e, doc = self._laje_estado, self.vista.doc
+        e["tipo"] = lv.face_do_documento(doc)
+        if not e["armaduras"]:                             # o filtro olha o documento: o de antes não serve
+            self.vista.ocultar_objetos(lambda o: lv.e_armadura(doc, o))
+        self.redesenhar_faixas()
+
     def redesenhar_faixas(self) -> None:
         from estructo.lajes import processamento as lp
         from estructo.lajes import visualizar as lv

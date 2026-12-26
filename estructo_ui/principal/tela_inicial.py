@@ -1604,6 +1604,8 @@ class TelaInicialMixin:
                 base = self._detalhe_do_calculo(edificio, doc)
             if base is not None:
                 self._reaplicar = (doc.id, base, editado)
+        desenhada = getattr(janela, "edicao_do_pedido", None)
+        edicoes = self._edicoes_da_viga(edificio, doc)
         # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
         # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
         pilha = self.pilha_desfazer
@@ -1626,6 +1628,8 @@ class TelaInicialMixin:
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if not feito and desenhada is not None and self._edicoes_da_viga(edificio, doc) == edicoes:
+            janela.desfazer_desenho(desenhada)       # o gravado tem a barra que a viga recusou: ela sai do desenho
         if getattr(janela, "abrir_3d_depois", False):     # «Gerar elevação e detalhamento dos cabos» (11/12/2026)
             janela.abrir_3d_depois = False
             if feito and hasattr(janela, "abrir_3d"):
@@ -1656,6 +1660,12 @@ class TelaInicialMixin:
         if feito and avisos_reaplicacao and hasattr(janela, "mensagem"):
             janela.mensagem.setText("; ".join(avisos_reaplicacao))
         return feito
+
+    @staticmethod
+    def _edicoes_da_viga(edificio, doc) -> list | None:
+        """As edições da armadura gravadas na viga do detalhe; None se ele não é de viga."""
+        viga_id = doc.aplicacao.get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        return next((list(v.edicoes_armadura) for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
 
     def _detalhe_do_calculo(self, edificio, doc):
         """O detalhe que o cálculo desenha agora (a base da reaplicação quando o gravado já tinha edição); None se o

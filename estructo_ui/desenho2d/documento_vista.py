@@ -1103,6 +1103,7 @@ class VistaDocumento(VistaDesenho2D):
             if self.ao_criar is not None and (criados or any(
                     e.depois is not None and e.depois.ferro is not None for e in dif.alterados)):
                 self.ao_criar(dif)
+                feito = bool(self.historico.desfazer_pilha) and self.historico.desfazer_pilha[-1] is dif    # recusada: voltou
         return feito
 
     def _refazer_desenho(self, dif: cd.DiferencaDocumento, tocados: set) -> None:

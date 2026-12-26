@@ -1228,6 +1228,8 @@ class VistaFolha(VistaDesenho2D):
             self.selecionada = ""
             self.selecionadas = []
         self.redesenhar()
+        if ok:
+            self.selecaoMudou.emit("")                    # a escala do desenho apagado não fica na barra
         return bool(ok)
 
     def _apagar_varias(self) -> bool:

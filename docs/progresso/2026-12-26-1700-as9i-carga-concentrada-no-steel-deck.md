@@ -9,6 +9,6 @@
 
 **Testes:** `tests/test_carga_concentrada_deck_as9i.py`, com as contas à mão.
 
-**Pendências:** ok visual. A pilha do steel deck entra antes. Fila: AS.9l2 (vibração), AS.9l3 (viga contínua).
+**Pendências:** visual aprovado pelo Eng. Rodrigo em 26/12. A pilha do steel deck entra antes. Fila: AS.9l2 (vibração), AS.9l3 (viga contínua).
 
 Capturas: `docs/capturas/AS.9i-*.png`, por `tools/bench/capturar_as9i.py`.

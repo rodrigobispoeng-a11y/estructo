@@ -154,8 +154,13 @@ def no_portico(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot
     avisos = [f"Carga concentrada do piso: {', '.join(sorted(fora))} não está no pórtico e não a recebe."] if fora else []
     if not casos:
         return None, {}, avisos
-    return replace(snap, casos=tuple(casos), cargas=(), cargas_concentradas=tuple(cargas), cargas_nodais=(), cargas_de_superficie=(), engastamentos=(),
-                   deformacoes_impostas=(), hash=""), nomes, avisos
+    return replace(_so_com_casos(snap, casos), cargas_concentradas=tuple(cargas)), nomes, avisos
+
+
+def _so_com_casos(snap: ct.AnalysisSnapshot, casos) -> ct.AnalysisSnapshot:
+    """O modelo sem carga nenhuma, com estes `casos`."""
+    return replace(snap, casos=tuple(casos), cargas=(), cargas_concentradas=(), cargas_nodais=(), cargas_de_superficie=(), engastamentos=(),
+                   deformacoes_impostas=(), hash="")
 
 
 DIRECOES = tuple(d for d in itertools.product((-1.0, 0.0, 1.0), repeat=3) if any(d))      # de N, Mx e My na base de um pilar
@@ -166,9 +171,15 @@ def _da_sobrecarga(c, tipos: dict) -> float:
     return max((f for n, f in c.parcelas if tipos.get(n) in (cb.VARIAVEL, sr.TIPO)), default=0.0)
 
 
+def _fatores_das(combs, tipos: dict, gama: float, psi1: float) -> list[float]:
+    """O fator da sobrecarga em cada combinação; sem sobrecarga nenhuma no modelo, `gama` no ELU, 1 na característica e `psi1` na frequente (D-4129)."""
+    f = [_da_sobrecarga(c, tipos) for c in combs]
+    return f if any(f) else [{cb.ELU: gama, cb.CARACTERISTICA: 1.0, cb.FREQUENTE: psi1}.get(c.finalidade, 0.0) for c in combs]
+
+
 def grupos_da_fundacao(edificio) -> list[set[str]]:
-    """Os pilares que se verificam juntos: os do mesmo bloco ou sapata, os das duas sapatas da viga alavanca e cada um dos outros."""
-    grupos = [set(f.pilares) for pav in edificio.pavimentos for f in (*pav.blocos, *pav.sapatas)]
+    """Os pilares que se verificam juntos: os do mesmo bloco, sapata ou tubulão, os das duas sapatas da viga alavanca e cada um dos outros."""
+    grupos = [set(f.pilares) for pav in edificio.pavimentos for f in (*pav.blocos, *pav.sapatas, *pav.tubuloes)]
     por_sapata = {s.id: set(s.pilares) for pav in edificio.pavimentos for s in pav.sapatas}
     grupos += [por_sapata.get(v.sapata_divisa, set()) | por_sapata.get(v.equilibrio, {v.equilibrio}) for pav in edificio.pavimentos for v in pav.vigas_alavanca]
     juntos: list[set[str]] = []
@@ -202,9 +213,7 @@ def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: 
         return [], {}, {}
     resolver, casos = ResolvedorDeCasos(minimo=0), [c.id for c in local.casos]
     por_caso = cm.acoes_na_fundacao(local, {c: resolver(local, c) for c in casos}, [cm.CombinacaoAnalise(c, cb.ELU, ((c, 1.0),)) for c in casos])
-    fatores_ = [_da_sobrecarga(c, tipos) for c in combs]
-    if not any(fatores_):
-        fatores_ = [{cb.ELU: gama, cb.CARACTERISTICA: 1.0, cb.FREQUENTE: psi1}.get(c.finalidade, 0.0) for c in combs]
+    fatores_ = _fatores_das(combs, tipos, gama, psi1)
     grupos = grupos_da_fundacao(edificio)
     do_grupo = [(g, set(_que_pedem(casos, por_caso, g))) for g in grupos]
     novas, mais = [], {}
@@ -343,10 +352,65 @@ def nas_vigas(edificio, portico) -> NasVigas | None:
     return pronta
 
 
+@dataclass(frozen=True)
+class Movel:
+    """A força para quem lê o modelo inteiro resolvido, e não só as peças (D-4222, D-4223): os casos dela já estão nos resultados do modelo."""
+    nomes: dict[str, str]                     # {caso: a posição por extenso}
+    fatores: dict[str, float]                 # {combinação: o fator da sobrecarga nela}
+
+    def repetidas(self, combs, casos) -> list:
+        """Cada uma das `combs` com sobrecarga com cada um dos `casos`."""
+        return [replace(c, nome=f"{c.nome} com {self.nomes[k]}", parcelas=(*c.parcelas, (k, f))) for c in combs if (f := self.fatores.get(c.nome)) for k in casos]
+
+
+def movel(projeto, edificio, combs, snap, nas: NasVigas) -> Movel:
+    from estructo.analitico import combinacoes as cm
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    return Movel(nas.nomes, {c.nome: f for c, f in zip(combs, _fatores_das(combs, _tipos(snap), coef.gama_q, psi[1]))})
+
+
+def com_os_casos(edificio, portico) -> tuple:
+    """(o pórtico resolvido com mais um caso por posição, nas mesmas combinações; a `NasVigas` dele). Sem carga concentrada, (`portico`, None)."""
+    from estructo.aplicacoes.pilares_do_modelo import PorticoResolvido
+    nas = nas_vigas(edificio, portico)
+    if nas is None:
+        return portico, None
+    com = PorticoResolvido((nas.snap, {**portico[1], **nas.resultados}, *portico[2:]))
+    com.carga_concentrada_nas_vigas = nas
+    return com, nas
+
+
+def na_grelha(projeto, edificio, pavimento_id: str, snap: ct.AnalysisSnapshot, nas: NasVigas) -> tuple[ct.AnalysisSnapshot, dict]:
+    """(a grelha `snap` da planta com os casos da força, os resultados deles): a normal dos pilares que nascem nela, do pórtico, em cada posição."""
+    from estructo.analitico import pilares_nascendo as pn
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    from estructo.modelo import Criterio
+    casos = tuple(replace(c, conjunto_id=snap.casos[0].conjunto_id) for c in nas.casos)
+    pela_normal = replace(projeto, criterios=[*(c for c in projeto.criterios if c.chave != "grelha_transicao_normal_portico"),
+                                              Criterio("grelha_transicao_normal_portico", 1.0)])
+    local = pn.carregar(pela_normal, edificio, _so_com_casos(snap, casos), pavimento_id, 1, None, pn.normais_do_portico(edificio, (nas.snap, nas.resultados)))
+    resolver = ResolvedorDeCasos(minimo=0)
+    return replace(snap, casos=(*snap.casos, *casos)), {c.id: replace(resolver(local, c.id), hash_snapshot=snap.hash) for c in casos}
+
+
+def na_interacao(edificio, m: Movel, nas: NasVigas, combs) -> tuple[dict[str, tuple], tuple]:
+    """({id do bloco, do tubulão ou da sapata: as combinações de ELU e características a mais dele}, as características a mais da bacia de recalques) na
+    interação solo-estrutura: de cada fundação, as posições dos extremos (D-4129); na bacia, a de maior normal em cada uma (D-4223)."""
+    from estructo.analitico import combinacoes as cm
+    casos = [c.id for c in nas.casos]
+    por_caso = cm.acoes_na_fundacao(nas.snap, nas.resultados, nas.unitarias)
+    caracteristicas = [c for c in combs if c.finalidade == cb.CARACTERISTICA]
+    uteis = [c for c in combs if c.finalidade == cb.ELU] + caracteristicas
+    por_id = {f.id: tuple(m.repetidas(uteis, _que_pedem(casos, por_caso, set(f.pilares)))) for pav in edificio.pavimentos
+              for f in (*pav.blocos, *pav.tubuloes, *pav.sapatas) if f.pilares}
+    normais = [{k: sum(por_caso[k][p].N for p in g if p in por_caso[k]) for k in casos} for g in grupos_da_fundacao(edificio)]
+    maiores = {max(n, key=n.get) for n in normais if max(n.values()) > DESPREZIVEL}
+    return por_id, tuple(m.repetidas(caracteristicas, [k for k in casos if k in maiores]))
+
+
 def quem_nao_recebe(projeto, edificio) -> list[tuple[str, str]]:
     """[(id da macro, aviso)]: as peças que se dimensionam sem a carga concentrada. Ela está na verificação dos perfis de aço, nos pilares e nas vigas
-    de concreto e nas ações das sapatas, dos blocos e das brocas, fora dos casos do pórtico."""
-    from estructo.fundacoes.radier import lajes_radier
+    de concreto, nas sapatas, nos blocos, nas brocas, no radier, nos tubulões e na interação solo-estrutura, fora dos casos do pórtico."""
     from estructo.modelo import barras_de_aco as ba
     from estructo.modelo import elementos as el
     from estructo.unidades import formatar_numero as num
@@ -360,13 +424,10 @@ def quem_nao_recebe(projeto, edificio) -> list[tuple[str, str]]:
     pelo_portico = esforcos_do_portico(projeto, edificio)
     consolos = [c for p in edificio.pavimentos for c in p.consolos]
     saida = []
-    tubuloes = [t for p in edificio.pavimentos for t in p.tubuloes]
-    fundacoes = any(p.sapatas or p.blocos or p.tubuloes for p in edificio.pavimentos)
     for ident, (nome, forca) in por_macro.items():
         pecas = ([f"nas vigas protendidas ({ba._nomes(com_cabos)})"] if com_cabos else []) + \
             ([f"{'na flecha e na fissuração das' if pelo_portico else 'nas'} vigas de concreto ({ba._nomes(armadas)})"] if armadas else []) + \
-            ([f"nos consolos ({ba._nomes(consolos)})"] if consolos else []) + (["no radier"] if lajes_radier(edificio) else []) + \
-            ([f"nos tubulões ({ba._nomes(tubuloes)})"] if tubuloes else []) + (["na interação solo-estrutura (recalques, estacas e sapatas em malha)"] if fundacoes else []) + ["na planta de cargas"]
+            ([f"nos consolos ({ba._nomes(consolos)})"] if consolos else []) + ["na planta de cargas"]
         onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
         saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
     return saida

@@ -306,7 +306,7 @@ def _casos(modelo, combinacao: str | None, molas: str | None) -> list[tuple[str,
     from estructo.fundacoes.blocos.cargas import CARACTERISTICA
     if not modelo.elementos and not modelo.rasas:
         raise ValueError("Nenhuma fundação ficou com as molas do solo: não há bacia de recalques.")
-    nomes = [combinacao] if combinacao is not None else [c.nome for c in modelo.combinacoes if c.finalidade == CARACTERISTICA]
+    nomes = [combinacao] if combinacao is not None else [c.nome for c in (*modelo.combinacoes, *modelo.da_bacia) if c.finalidade == CARACTERISTICA]
     if not nomes:
         raise ValueError("O edifício não tem combinações características.")
     return [(c, m) for m in (modelo.modelos if molas is None else (molas,)) for c in nomes]
@@ -343,7 +343,7 @@ def preparar(modelo) -> None:
     """SE.10d: a conta de todas as combinações de serviço de uma vez, com o mapa até a última linha de `LONGE`; depois, `calcular` só escolhe os
     casos e apara o mapa na `margem`. Perto das fundações a malha é a de sempre, mais as linhas do retângulo delas."""
     _casos(modelo, None, None)                                      # os erros de sempre
-    todos = _guardado(modelo, PREPARADOS, lambda: _Recalques(modelo, [(c.nome, m) for m in modelo.modelos for c in de_servico(modelo)]))
+    todos = _guardado(modelo, PREPARADOS, lambda: _Recalques(modelo, [(c.nome, m) for m in modelo.modelos for c in (*de_servico(modelo), *modelo.da_bacia)]))
     for chave, r in list(modelo._guardados.items()):                # os de quem perguntou antes (avisos, recalque das sapatas em malha): sem as
         if chave[0] == "recalques" and r.linhas is None and set(r.casos) <= set(todos.casos):   # `linhas`, cada folga refaria o mapa
             modelo._guardados[chave] = todos.so([todos.casos.index(c) for c in r.casos])

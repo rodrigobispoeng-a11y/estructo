@@ -181,8 +181,13 @@ def _do_radier(projeto, edificio, pav, laje, portico, combs, furos, criterio) ->
     snap, resultados = portico[:2]
     if edificio.modelo_estrutural != "VI":
         from estructo.vigas import processamento as vp
+        from estructo.analitico import carga_concentrada_piso as ccp
+        nas = ccp.nas_vigas(edificio, portico)
         proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
         snap, resultados = proc.snapshot, proc.resultados
+        if nas is not None:
+            snap, da_forca = ccp.na_grelha(projeto, edificio, pav.id, snap, nas)
+            resultados = {**resultados, **da_forca}
     ids = [v.no for v in snap.vinculos if any(o.motivo == MOTIVO_BASE_ELASTICA and o.elemento_id == laje.id for o in v.origem)]
     if not ids or not combs:
         raise ValueError("sem molas do solo no modelo")

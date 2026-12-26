@@ -671,7 +671,7 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
     with muitas(edificio, len(alvo)):
-        pares = _conta(edificio, alvo, alvo, {})
+        pares = _contas_das_ligacoes(edificio, alvo, alvo, {})
         fora: dict[str, str] = {}
         vistas: set[str] = set()
         for x, feito in pares:
@@ -681,14 +681,14 @@ def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
                 if len(grupo := [y for y in alvo if y.id in ids]) > 1:
                     fora |= _quem_sai(edificio, alvo, grupo, por_ultimo)
         if fora:
-            pares = _conta(edificio, alvo, alvo, fora)
+            pares = _contas_das_ligacoes(edificio, alvo, alvo, fora)
         for x, feito in pares:
             if feito is None and x.tipo == JOELHO and x.id not in fora:
                 x.problema = _porque(edificio, alvo, x, x.problema)[1]           # o do outro lado pode não estar em `alvo`
     return _diferenca(edificio, pares)
 
 
-def _conta(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
+def _contas_das_ligacoes(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
     """[(ligação, o que ela gera)] de `quais`, que são de `alvo`, sem as que estão em `fora`: estas ficam com o motivo e sem peças."""
     pares, edificio_ = [], _acumulador(edificio, alvo, fora)
     for x in quais:
@@ -700,7 +700,7 @@ def _quem_sai(edificio, alvo, grupo, por_ultimo=()) -> dict[str, str]:
     """Dos joelhos que disputam o mesmo trecho do pilar, os que saem, com o motivo. Os que estavam bons têm a vez; os que estavam sem peças, e depois os de
     `por_ultimo`, só voltam se não tirarem nenhum deles (D-3697)."""
     def falhas(fora) -> dict[str, str]:
-        return {x.id: x.problema for x, feito in _conta(edificio, alvo, grupo, fora) if feito is None and x.id not in fora}
+        return {x.id: x.problema for x, feito in _contas_das_ligacoes(edificio, alvo, grupo, fora) if feito is None and x.id not in fora}
 
     def motivo(x, sem, ruins) -> str:
         return _porque(edificio, alvo, x, ruins.get(x.id) or next(iter(ruins.values()), x.problema or fora[x.id]), sem)[1]

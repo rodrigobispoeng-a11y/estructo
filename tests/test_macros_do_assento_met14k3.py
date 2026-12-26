@@ -447,3 +447,11 @@ def test_furo_padrao_do_parafuso_de_uma_e_meia_nao_e_alargado():
     """O furo padrão de 1 1/2" é de 42 mm no 3D, com 3,9 mm de folga; o alargado, na calculadora, tem mais."""
     assert not la._alargado(38.1, 1.5) and not la._alargado(38.1, 3.9) and la._alargado(38.1, 8.0)  # noqa: SLF001
     assert not la._alargado(19.05, 1.95) and la._alargado(19.05, 5.0)  # noqa: SLF001
+
+
+def test_folga_maior_passa_a_cantoneira_a_aba_seguinte():
+    """Com 10 mm de folga a aba é a de 5" (127). Com 20, os furos se afastam 10 mm, e a de 137 não existe: a seguinte é a de 6" (152,4)."""
+    g = cena()
+    x, = fazer(g, lgm.ASSENTO, g.V1, g.C1, folga=20.0)
+    c = caixa(chapa(g, x, "CL"))
+    assert c[3] - c[0] == pytest.approx(0.1524, abs=2e-4) and c[5] - c[2] == pytest.approx(0.1524, abs=2e-4)

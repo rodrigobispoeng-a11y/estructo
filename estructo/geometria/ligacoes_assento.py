@@ -102,7 +102,10 @@ def medidas(tipo: str, v: dict, e: Encontro, auto: dict | None = None) -> lt.Par
             if v[chave] is not None:
                 setattr(dela, campo, float(v[chave]))
     if q.como == ass.CANTONEIRA and tipo == lm.ASSENTO:     # o catálogo tem as de abas iguais
-        q.altura = q.projecao = max(q.altura, q.projecao) if v["projecao"] is None else q.projecao
+        if v["projecao"] is None:
+            pede = max(q.altura, q.projecao)                # a folga maior afasta os furos: passa à aba comercial seguinte
+            q.projecao = next((a for a in lt.ABAS_COMERCIAIS if a >= pede - 0.05), pede)
+        q.altura = q.projecao
         auto["projecao"] = q.projecao
     if q.calco and abs(p.t_chapa - e.vao) > 1000 * ENCAIXE:
         raise LigacaoInvalida(f"entre as duas vigas há {e.vao:.1f} mm, e o calço pedido tem {p.t_chapa:.1f} mm: mude a altura da viga ou deixe a espessura vazia".replace(".", ","))

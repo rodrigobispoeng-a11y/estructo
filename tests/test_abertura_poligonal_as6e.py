@@ -216,10 +216,10 @@ def test_a_travessa_do_lado_obliquo_leva_a_carga_dela():
 def test_o_balanco_pesa_na_barra_da_beira_pelo_braco():
     """Peça de 0 a 2,00 m com apoios em 0,50 e 1,50: cada ponta de 0,50 leva 0,50²/(2·1,00) = 0,125 m do outro apoio, e as duas se anulam. Com a ponta
     só de um lado, o da beira fica com c + L/2 + c²/(2L)."""
-    assert pc._dos_balancos([0.5, 1.5], 0.0, 2.0) == pytest.approx([0.0, 0.0])
-    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.5) == pytest.approx([-0.125, 0.125])
-    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.10) == [0.0, 0.0]           # a beira na mesa do apoio
-    assert pc._dos_balancos([0.0], -1.0, 1.0) == [0.0]
+    assert pc._dos_balancos([0.5, 1.5], 0.0, 2.0, [True, True]) == pytest.approx([0.0, 0.0])
+    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.5, [True, True]) == pytest.approx([-0.125, 0.125])
+    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.10, [True, True]) == [0.0, 0.0]           # a beira na mesa do apoio
+    assert pc._dos_balancos([0.0], -1.0, 1.0, [True, True]) == [0.0]
 
 
 @pytest.mark.parametrize("y, r", [(0.399, 0.40), (0.3999, 0.40), (0.40, 0.40), (0.2985, 0.30), (0.99625 - 0.4001, 0.40)])
@@ -333,3 +333,35 @@ def test_propriedades_da_chapa_curvada():
     lidas = {p.rotulo: p.calcular(o) for p in je.descricao_chapa_metalica([o]).propriedades if p.grupo == "Chapa" and p.calcular}
     assert {k: lidas[k] for k in ("Espessura", "Comprimento aberta", "Largura", "Raio externo")} == \
         {"Espessura": "4,75 mm", "Comprimento aberta": "1.244,2 mm", "Largura": "130,0 mm", "Raio externo": "400,0 mm"}
+
+
+def test_tira_pendurada_nao_faz_braco():
+    """Passarela de 6,00 × 1,00 m, vigas em x = 0, 3 e 6 m, e uma barra em pé na viga da ponta. A tira que a barra tirou da viga se pendura nas vizinhas
+    (D-3662), sem aliviar a primeira viga: ela leva meio vão, 1,50 m × 1,00 m × 3 kN/m² = 4,50 kN de sobrecarga."""
+    assert pc._dos_balancos([0.0, 3.0], 0.0, 5.884, [True, False]) == [0.0, 0.0]
+    _p, e = _mezanino((0.0, 3.0, 6.0))
+    e.barras_metalicas.append(bm.BarraMetalica("B1", inicio=(6.0, 0.5, 0.0), fim=(6.0, 0.5, 6.0), perfil="W 200 × 46,1", funcao="Barra"))
+    c = _por(e, cj.PISO, _abertura(0.0, 0.0, 6.0, 1.0))
+    assert any(any(f.pende) for q in _resolvido(e, c).pecas for f in q.faixas)
+    primeira = next(v.id for v in e.pavimentos[1].vigas if v.nome == "V1")
+    assert sum(x.total("Variável") for x in pc.cargas(e) if x.id == primeira) == pytest.approx(4.50, abs=0.03)
+
+
+@pytest.mark.parametrize("pontos", [
+    [(3.00, 0.40), (3.65, 0.0), (4.05, 0.35)], [(3.00, 3.60), (3.65, 4.0), (4.05, 3.65)],
+    [(3.00, 0.59625), (3.65, 0.99625), (4.05, 0.64625)], [(2.6, 0.5), (3.1, 0.0), (3.6, 0.5), (3.1, 0.99625)]])
+def test_vertice_que_encosta_na_borda_ou_na_junta(pontos):
+    """O vértice exatamente na borda do piso ou da peça: ela se abre 4 mm ali, e o rodapé segue as bordas da abertura."""
+    _p, e, c = _piso(pontos)
+    assert all(_de_cima(q).is_valid for q in _pecas(e, c).values())
+    assert not any(_de_cima(q).intersection(_furo(c)).area > 1e-6 for q in _pecas(e, c).values())
+    # em cada canto de ângulo A sobram t/tan A da chapa que passa, com a ponta em esquadro, e t/sen A + t/tan A da que encosta nela;
+    # onde o vértice toca a borda (canto obtuso ou reto), só os 2 mm de cada lado da fenda
+    t, n, total = 0.00475, len(pontos), 0.0
+    for k, b in enumerate(pontos):
+        a, d = pontos[k - 1], pontos[(k + 1) % n]
+        total += math.dist(a, b)
+        A = abs(math.remainder(math.atan2(a[1] - b[1], a[0] - b[0]) - math.atan2(d[1] - b[1], d[0] - b[0]), 2 * math.pi))
+        if A < math.pi / 2 - 1e-9:
+            total -= t / math.sin(A) + 2 * t / math.tan(A)
+    assert sum(q.medidas[0] for q in _rodapes(e, c).values()) == pytest.approx(total, abs=0.02)

@@ -155,10 +155,18 @@ class Faixa:
     @property
     def balancos(self) -> list[tuple[float, float]]:
         """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura nem a que fica em cima de uma viga ao longo do vão."""
-        v = [] if self.na_mesa else self.vaos
+        v = self.vaos
         pontas = [(v[0][0] - self.a, v[0][1] - v[0][0]), (self.b - v[-1][1], v[-1][1] - v[-1][0])] if v else []
-        na_viga = [_dentro(a, b, self.pisa) for a, b in ((self.a, v[0][0]), (v[-1][1], self.b))] if v else []
-        return [x for x, pende, deita in zip(pontas, self.pende, na_viga) if not pende and not deita]
+        return [x for x, livre in zip(pontas, self.em_balanco) if livre]
+
+    @property
+    def em_balanco(self) -> list[bool]:
+        """Em cada ponta: se o que passa do último apoio fica mesmo em balanço, sem se pendurar nem se deitar em cima de uma viga ao longo do vão."""
+        v = [] if self.na_mesa else self.vaos
+        if not v:
+            return [False, False]
+        na_viga = [_dentro(a, b, self.pisa) for a, b in ((self.a, v[0][0]), (v[-1][1], self.b))]
+        return [not pende and not deita for pende, deita in zip(self.pende, na_viga)]
 
 
 def _dentro(a: float, b: float, trechos) -> bool:
@@ -666,15 +674,29 @@ def _sem_fio(g) -> list:
     if _so_retas(g):
         return [g]
     miolo = g.buffer(-FIO / 2, join_style=2)
-    if miolo.geom_type == "Polygon" and not miolo.is_empty and Polygon([(round(x, 5), round(y, 5)) for x, y in g.exterior.coords]).is_valid:
-        return [g]
+    if miolo.geom_type == "Polygon" and not miolo.is_empty:
+        return [_sem_fenda(g)]
     partes = [x.buffer(FIO / 2 + 1e-7, join_style=2).intersection(g) for x in getattr(miolo, "geoms", [miolo]) if not x.is_empty]
     saida = []
     for x in partes:                                         # no ponto em que se tocam, a quina de uma não passa por cima da outra
         for y in saida:
             x = x.difference(y)
         saida.append(max(getattr(x, "geoms", [x]), key=lambda y: y.area))
-    return [x.simplify(1e-5) for x in saida]
+    return [_sem_fenda(x.simplify(1e-5)) for x in saida]
+
+
+def _sem_fenda(g):
+    """A peça que dá a volta na abertura e se encontra num ponto da borda abre ali `FIO`, em vez de se tocar."""
+    from shapely.geometry import Point, Polygon
+    from shapely.validation import explain_validity
+    for _k in range(8):
+        lido = explain_validity(Polygon([(round(x, 5), round(y, 5)) for x, y in g.exterior.coords]))
+        if "[" not in lido:
+            break
+        onde = Point(*map(float, lido.split("[")[1].rstrip("]").split()))
+        g = g.difference(onde.buffer(FIO / 2, cap_style=3))
+        g = max(getattr(g, "geoms", [g]), key=lambda x: x.area)
+    return g
 
 
 def _sem_postes(pecas, postes, folga: float) -> list:

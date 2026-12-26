@@ -1238,14 +1238,15 @@ def _no_lugar(nova, antigas) -> tuple:
 
 def _no_requadro(nova, antigas) -> tuple:
     """Como `_no_lugar`, para as barras do requadro do piso: em planta, porque o eixo desce com a altura do perfil; `antigas`: [(barra, perfil de origem, se tem o nome
-    da `nova`)]. Fora do lugar, a de mesmo nome."""
+    da `nova`)]. A de mesmo nome é a mesma peça do vão, onde quer que ele esteja; sem ela, a que estava no lugar."""
+    if mesmas := [(b, b.perfil if origem and b.perfil != origem else "") for b, origem, mesma in antigas if mesma]:
+        return mesmas[0]
+
     def em_planta(b):
         return replace(b, inicio=(*b.inicio[:2], 0.0), fim=(*b.fim[:2], 0.0))
     no_nivel = [(b, origem) for b, origem, _k in antigas if abs(b.inicio[2] - nova.inicio[2]) < 1.0]
     achada, trocado = _no_lugar(em_planta(nova), [(em_planta(b), origem) for b, origem in no_nivel])
-    if achada is not None:
-        return next(b for b, _o in no_nivel if b.id == achada.id), trocado
-    return next(((b, b.perfil if origem and b.perfil != origem else "") for b, origem, mesma in antigas if mesma), (None, ""))
+    return (next(b for b, _o in no_nivel if b.id == achada.id), trocado) if achada is not None else (None, "")
 
 
 def _cargas_da_macro(edificio, origem, c: ConjuntoMetalico) -> dict[str, dict[str, float]]:
@@ -1423,7 +1424,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, or
             if _lugar(b) in ocupados:
                 continue
             if c.tipo == VAZAR:
-                velha, trocado = _no_requadro(b, [(antigas[i], _perfil_de_origem(de_antes, k), k == chave) for k, i in de_antes.barras.items() if i in antigas])
+                velha, trocado = _no_requadro(b, [(antigas[i], _perfil_de_origem(de_antes, k), k == chave) for k, i in de_antes.barras.items()
+                                                      if i in antigas and i not in novas.values() and (k == chave or k not in feitas)])
                 if velha is not None:                     # AS.9s: a macro não dá carga; a que está na barra foi posta à mão
                     b.carga_permanente, b.carga_variavel = velha.carga_permanente, velha.carga_variavel
                 if trocado and manter:

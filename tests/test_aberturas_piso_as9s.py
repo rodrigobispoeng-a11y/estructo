@@ -230,6 +230,32 @@ def test_a_carga_posta_a_mao_no_requadro_fica():
         assert {k: b.carga_permanente for k, b in _das(e, c).items()} == {"B1": 3.0, "B2": 0.0, "T1": 0.0, "T2": 0.0}
 
 
+@pytest.mark.parametrize("vao, mudanca", [(_cantos(2.0, 4.0, 2.5, 4.5), {"subir": -2.0}), (_cantos(1.0, 2.5, 1.5, 3.5), {"andar": 1.5})])
+@pytest.mark.parametrize("peca", ["B1", "B2", "T1", "T2"])
+def test_o_vao_que_anda_da_largura_dele_nao_troca_a_carga_de_barra(vao, mudanca, peca):
+    """A barra nova cai no lugar de outra do mesmo requadro: a carga segue a de mesmo nome, uma vez só."""
+    _p, e, _c, (a,) = _piso(vao)
+    cm.aplicar(e, cm.alterar(e, _das(e, a)[peca].id, carga_permanente=3.0))
+    c = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == a.id))
+    c.parametros = {**c.parametros, **mudanca}
+    cm.aplicar(e, cj.lancar(e, c))
+    assert {k: b.carga_permanente for k, b in _das(e, c).items() if b.carga_permanente} == {peca: 3.0}
+
+
+@pytest.mark.parametrize("na_viga", [True, False])
+def test_o_requadro_mais_alto_que_a_viga_continua_apoiado(na_viga):
+    """W 530 × 66,0 entre vigas W 200 × 15,0: o eixo dele fica 16 cm abaixo do delas, com a mesma face de cima."""
+    from estructo.analitico.solver.snapshot import resolver_snapshot
+    p, e, (a,) = _com_vigas_de_borda(GRANDE, meio="W 200 × 15,0")
+    if na_viga:
+        e.barras_metalicas.remove(next(b for b in e.barras_metalicas if b.nome == "M6"))
+        _viga(e, 6.0)
+    for k in ("B1", "B2"):
+        cm.aplicar(e, cm.alterar(e, _das(e, a)[k].id, perfil="W 530 × 66,0"))
+    r = resolver_snapshot(_portico_carregado(p, e), "Variável")
+    assert sum(x[2] for x in r.reacoes.values()) == pytest.approx(56 * Q, rel=1e-4)
+
+
 def test_o_balanco_que_sobra_depois_do_vao_carrega_a_viga():
     """Vigas em 6 e em 11, a chapa até 11,5 e um vão de 2 m de través entre x = 9 e x = 11. Ali a laje de 11 a 11,5 só tem a viga em 11, que leva o 1 m² dela inteiro:
     de resto, a carga é a de 57,5 − 4 = 53,5 m²."""
@@ -351,6 +377,18 @@ def test_o_vao_colado_na_viga_impede_a_mista():
     v6 = next(v for v in e.pavimentos[-1].vigas if v.nome == "V6")
     x = mistas.do_vao(next(ts for (i, _o), ts in mistas.por_peca(e).items() if i == v6.id), 0.0, 5.0)
     assert "6 diâmetros" in x.motivo
+    # com duas áreas que se encontram na viga, o vão de uma delas também conta
+    _p, e = _galpao()
+    _viga(e, 6.0)
+    for x0 in (0.0, 6.0):
+        _deck(e, _cantos(x0, x0 + 6.0, 0.0, 5.0), viga_mista=True, sentido=cj.HORIZONTAL_DA_VISTA)
+    v6 = next(v for v in e.pavimentos[-1].vigas if v.nome == "V6")
+
+    def da_v6():
+        return mistas.do_vao(next(ts for (i, _o), ts in mistas.por_peca(e).items() if i == v6.id), 0.0, 5.0)
+    assert da_v6().motivo == ""
+    _por(e, cj.VAZAR, _cantos(5.65, 5.95, 1.5, 1.8), normal=(0.0, 0.0, 1.0))
+    assert "6 diâmetros" in da_v6().motivo
 
 
 def test_a_travessa_nao_leva_pino():

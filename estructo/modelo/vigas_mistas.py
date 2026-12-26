@@ -45,6 +45,7 @@ class Trecho:
     passo: float
     linhas: tuple[float, ...]                 # onde há pinos
     bordas: tuple[bool, bool] = (False, False)              # a laje da área acaba deste lado
+    vaos: tuple[bool, bool] = (False, False)                # AS.9s: ou acaba num vão, que nenhuma área ao lado cobre
     mista: bool = True                        # falso: a área vizinha sem pinos, que só pesa na concretagem
 
     @property
@@ -133,7 +134,7 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                     no_vao = [x < y - 1e-9 for x, y in zip(lados, inteiros)]
                     saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
-                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0 or no_vao[0], i == len(s) - 1 or no_vao[1]), de_aco))
+                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), tuple(no_vao), de_aco))
     return _sem_repetir(saida), list(dict.fromkeys(avisos))
 
 
@@ -184,6 +185,7 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
         if aqui:
             if len([t for t in todos if t.x0 <= (x0 + x1) / 2 <= t.x1]) == 1:                 # com outra área ao lado a laje segue
                 borda = min([borda, *(x for x, acaba in zip(aqui[0].lados, aqui[0].bordas) if acaba)])
+            borda = min([borda, *(x for t in aqui for x, acaba in zip(t.lados, t.vaos) if acaba)])
             larguras.append((min(vao / 8, sum(t.lados[0] for t in aqui)), min(vao / 8, sum(t.lados[1] for t in aqui))) if len(aqui) == 1 else
                             _dos_dois_lados(aqui, vao))
         else:

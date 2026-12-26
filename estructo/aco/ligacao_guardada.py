@@ -5,10 +5,11 @@ Perfis e aços vão pelo nome, para o projeto acompanhar o catálogo. Campo que 
 from __future__ import annotations
 
 import copy
-from dataclasses import fields, replace
+from dataclasses import asdict, fields, replace
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_portico import Portico
@@ -16,7 +17,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "livres", "cortes")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
@@ -55,6 +56,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
+    d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
     if p.outra is not None:
         d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
     return d
@@ -85,6 +87,9 @@ def ler(d: dict) -> lt.Parametros:
         if q := d.get("portico"):
             campos = {f.name for f in fields(Portico)}
             v["portico"] = Portico(**{**{k: x for k, x in q.items() if k in campos}, "misula_perfil": secao(q["misula_perfil"]) if q.get("misula_perfil") else None})
+        for nome, tipo in (("livres", ll.Enrijecedor), ("cortes", ll.Corte)):
+            campos = {f.name for f in fields(tipo)}
+            v[nome] = [tipo(**{k: q for k, q in x.items() if k in campos}) for x in d.get(nome, ())]
         return lt.Parametros(**v)
     except (KeyError, StopIteration, TypeError, ValueError) as erro:
         raise LigacaoInvalida(f"a ligação guardada não se lê mais: {erro}") from None
@@ -104,7 +109,7 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
     if casos:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
-        d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
+        d["outra"] = {**copy.deepcopy({k: v for k, v in d.items() if k not in ("livres", "cortes")}), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 
 def montar(d: dict):

@@ -19,7 +19,7 @@ def piso():
         for x in (3.0, 6.0, 9.0):
             c.vigas.append(el.Viga(nome=f"V{len(c.vigas) + 1}", pontos=[(x, y), (x, y + 5.0)], perfil="W 200 × 15,0" if k == 2 else "W 310 × 28,3",
                                    articulacoes=[dict(a) for a in ARTICULADA]))
-        _por(e, cj.AREA, [(0.0, y, H), (12.0, y, H), (12.0, y + 5, H), (0.0, y + 5, H)], normal=(0.0, 0.0, 1.0), espessura="0,95 mm",
+        _por(e, cj.AREA, [(-0.2, y, H), (12.2, y, H), (12.2, y + 5, H), (-0.2, y + 5, H)], normal=(0.0, 0.0, 1.0), espessura="0,95 mm",
              sentido=cj.HORIZONTAL_DA_VISTA, viga_mista=True)
     return p, e
 

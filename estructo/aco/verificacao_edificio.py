@@ -832,6 +832,7 @@ class Verificador:
                                "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
         self._psi2 = cm.coeficientes_do_projeto(projeto, edificio)[1][2]
         self._tipos = {c.id: c.tipo or cm.TIPO_DO_CASO.get(c.id, cb.VARIAVEL) for c in snap.casos}
+        self.edificio = edificio
         self._sob_laje = mistas.por_peca(edificio, peso_especifico(projeto, edificio)) if edificio.conjuntos_metalicos else {}        # AS.9g
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
@@ -1144,6 +1145,8 @@ class Verificador:
         s, esf = secao(p.perfil), self._esforcos(k)
         if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return None, "o perfil é dobrado"
+        if mistas.laje_de_concreto(self.edificio, da_peca[0]):
+            return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
         if porque := vmi.fora(s, aco, vao.laje):
             return None, porque
         if self._juncoes.eixos[p.barras[0].id][2][2] < 0.99:
@@ -1189,7 +1192,12 @@ class Verificador:
                           self._psi2, self._limite_da_flecha(p))
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
-        return {v.nome: v for v in r.verificacoes}, [
+        borda = []
+        if vao.borda < mistas.LACO:                                               # L.1.3.7: metade da força dos pinos
+            laco = f"{0.5 * vmi.por_linha(vao.laje) / vmi.FSD * 10 / vao.laje.passo:.2f}".replace(".", ",")
+            borda = [f"Borda da laje a menos de 30 cm dos pinos: armadura em laço de {laco} cm²/m (CA-50) em volta deles, 2,5 cm ou mais abaixo do topo do "
+                     "pino (L.1.3.7)."]
+        return {v.nome: v for v in r.verificacoes}, [*borda,
             f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, sem escora. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
             "da fôrma (L.1.3.4 e L.1.3.6).",
             "Prenda a fôrma à mesa a cada 45 cm ou menos (L.2.6.2 b). A vibração do piso (Anexo I) não entra na conta."], r.costura

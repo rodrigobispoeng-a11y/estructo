@@ -188,7 +188,8 @@ class JanelaLajeMista(QDialog):
         self.vigas = _so_leitura(_tabela(VIGAS, 4))
         por: dict[str, list] = {}
         for t in mistas.trechos(self.edificio)[0]:
-            por.setdefault(t.apoio.id, []).append(t)
+            if t.mista:
+                por.setdefault(t.apoio.id, []).append(t)
         linhas, tons = [], []
         for ident, ts in por.items():
             t = next((t for t in ts if t.linhas), ts[0])
@@ -197,10 +198,10 @@ class JanelaLajeMista(QDialog):
             governa = f"{pior.verificacoes[0].nome}, {num(100 * pior.aproveitamento, 0)} %" if pior else "—"
             falta = next((p.sem_laje for p in dela if p.sem_laje), "")
             bom = bool(dela) and all(p.ok for p in dela)
-            situacao = "Não processada" if not dela else f"Só o perfil: {falta}" if falta else "Atende" if bom else "Não atende"
+            situacao = "Não processada" if not dela else f"Só o perfil{'' if bom else ', não atende'}: {falta}" if falta else "Atende" if bom else "Não atende"
             linhas.append((t.apoio.nome, t.apoio.peca(self.edificio)[0].perfil, str(sum(x.quantos for x in ts)),
                            f"{t.linha} {'pino' if t.linha == 1 else 'pinos'} {t.pino.removeprefix('Pino com cabeça ')} a cada {num(100 * t.passo, 1)} cm", governa, situacao))
-            tons.append(_cor(bom or not dela or bool(falta), not dela or bool(falta)))
+            tons.append(_cor(bom or not dela, not dela or bool(falta)))
         _escrever(self.vigas, linhas, (2,), lambda i, k: tons[i] if k == 5 else None)
         texto = ("Ligue «Vigas mistas com a laje» na macro do steel deck para lançar os pinos." if not linhas else
                  "NBR 8800:2024, Anexo L: viga biapoiada, sem escora, com interação parcial. " +

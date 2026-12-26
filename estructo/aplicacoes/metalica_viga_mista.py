@@ -34,7 +34,8 @@ MEIA_LAJE = 450.0            # mm mostrados de cada lado da viga
 NOTAS = ("Pinos com cabeça de aço com ruptura de 415 MPa ou mais, soldados por arco elétrico à mesa através da fôrma; qualificar a solda antes (AWS D1.1).",
          "Prender a fôrma à mesa a cada 45 cm ou menos.",
          "Vigas calculadas sem escoramento durante a concretagem.",
-         "Armadura de costura (CA-50) em cima da fôrma, atravessando a viga, com a área do relatório Perfis de aço.")
+         "Armadura de costura (CA-50) em cima da fôrma, atravessando a viga, com a área do relatório Perfis de aço.",
+         "Com a borda da laje a menos de 30 cm, armadura em laço em volta dos pinos, com a área do mesmo relatório.")
 
 
 def _perfil(edificio, t) -> str:

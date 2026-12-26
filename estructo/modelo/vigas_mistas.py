@@ -15,7 +15,10 @@ from estructo.modelo import produtos_fechamento as pr
 CABECAS = {0.0127: (0.0254, 0.0071), 0.0159: (0.0317, 0.0079), 0.01905: (0.0317, 0.0095)}        # m: diâmetro e altura da cabeça (AWS D1.1, tipo B)
 ACO = 7850.0                 # kg/m³
 NO_APOIO = 0.05              # m: a nervura a menos disto da ponta da viga não recebe pino
+NA_LAJE = 0.15               # m: o contorno da laje pode parar na face da viga
 SEM_LAJE = 0.30              # m: o que pode faltar de laje em cada ponta do vão (a folga da borda e a largura do pilar)
+BORDA = 6                    # diâmetros do pino até a borda da laje (L.1.3.7)
+LACO = 0.30                  # m: com a borda mais perto do que isto, armadura em laço
 OBRA = 1.0                   # kN/m², a sobrecarga da concretagem (N.4.1.3)
 
 
@@ -25,6 +28,7 @@ class Trecho:
     macro_id: str
     macro: str
     face: int
+    pavimento_id: str
     apoio: fc.Apoio
     x0: float
     x1: float
@@ -40,6 +44,8 @@ class Trecho:
     linha: int
     passo: float
     linhas: tuple[float, ...]                 # onde há pinos
+    bordas: tuple[bool, bool] = (False, False)              # a laje da área acaba deste lado
+    mista: bool = True                        # falso: a área vizinha sem pinos, que só pesa na concretagem
 
     @property
     def quantos(self) -> int:
@@ -67,6 +73,7 @@ class DoVao:
     obra: tuple = ()
     macro: str = ""
     motivo: str = ""
+    borda: float = math.inf                   # m, do pino mais de fora à borda da laje
 
 
 def na_linha(d: float, quantos: int) -> list[float]:
@@ -96,13 +103,16 @@ def _nervuras(produto: pr.Produto, cada: int, t0: float, t1: float) -> list[floa
 def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[str, str]]]:
     """(os trechos com pinos, [(id da macro, a peça que os pinos não alcançam)])."""
     saida, avisos = [], []
+    if not any(c.parametros.get("viga_mista") for c in edificio.conjuntos_metalicos):
+        return saida, avisos
     for c, v, faces in csd.horizontais(edificio):
-        if not v["viga_mista"] or v["linha"] != pr.DECK:
+        if v["linha"] != pr.DECK:
             continue
+        mista = v["viga_mista"]
         produto, _variante = pr.do_painel(v)
         q = csd.por_area(v, gama)
         for n, face in enumerate(faces):
-            avisos += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e fica sem pinos") for nome in face.obliquas]
+            avisos += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e fica sem pinos") for nome in face.obliquas] if mista else []
             comprimento = float(face.s[-1])
             for f in csd.faixas(face):
                 if len(f.apoios) < 2:
@@ -114,10 +124,10 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                     largura = m * f.largura / (ate - de)
                     x0, x1 = a.no_eixo(de, ate)
                     # a borda da nervura do apoio: a ponta da peça, não o corte da faixa
-                    em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate]
-                    saida.append(Trecho(c.id, c.nome, n, a, x0, x1, (s[i] - pontas[i], pontas[i + 1] - s[i]), largura, q.chapa * largura, q.concreto * largura,
+                    em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate] if mista else []
+                    saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, (s[i] - pontas[i], pontas[i + 1] - s[i]), largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
-                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t))))
+                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), mista))
     return _sem_repetir(saida), avisos
 
 
@@ -127,7 +137,7 @@ def _sem_repetir(todos: list[Trecho]) -> list[Trecho]:
     saida = []
     for t in todos:
         antes = donos.setdefault((t.apoio.tipo, t.apoio.id, t.apoio.ocorrencia), [])
-        outros = [o for o in antes if (o.macro_id, o.face) != (t.macro_id, t.face)]
+        outros = [o for o in antes if o.mista and (o.macro_id, o.face) != (t.macro_id, t.face)]
         antes.append(t)
         saida.append(replace(t, linhas=tuple(x for x in t.linhas if not any(o.x0 - 1e-6 <= x <= o.x1 + 1e-6 for o in outros))) if outros else t)
     return saida
@@ -145,14 +155,17 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
     from estructo.aco.viga_mista import Laje, Obra
     vao = b - a
     dele = [t for t in da_peca if min(t.x1, b) - max(t.x0, a) > 1e-3]
+    todos, dele = dele, [t for t in dele if t.mista]
     if not dele:
         return DoVao()
     macro = ", ".join(dict.fromkeys(t.macro for t in dele))
     marcas = sorted({a, b, *(min(max(x, a), b) for t in dele for x in (t.x0, t.x1))})
-    larguras, falta = [], []
+    larguras, falta, borda = [], [], math.inf
     for x0, x1 in zip(marcas, marcas[1:]):
         aqui = [t for t in dele if t.x0 <= (x0 + x1) / 2 <= t.x1]
         if aqui:
+            if len([t for t in todos if t.x0 <= (x0 + x1) / 2 <= t.x1]) == 1:                 # com outra área ao lado a laje segue
+                borda = min([borda, *(x for x, acaba in zip(aqui[0].lados, aqui[0].bordas) if acaba)])
             larguras.append((min(vao / 8, sum(t.lados[0] for t in aqui)), min(vao / 8, sum(t.lados[1] for t in aqui))) if len(aqui) == 1 else
                             _dos_dois_lados(aqui, vao))
         else:
@@ -164,12 +177,26 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
     menor, t = min(larguras, key=sum), dele[0]
     if sum(menor) < 1e-6:
         return DoVao(macro=macro, motivo="não há laje ao lado da viga")
+    borda -= max(na_linha(t.d, t.linha))
+    if borda < BORDA * t.d - 1e-6:                                            # L.1.3.7
+        return DoVao(macro=macro, motivo=f"a borda da laje fica a menos de 6 diâmetros do pino ({600 * t.d:.1f} cm); leve a área para além da viga".replace(".", ","))
     produto = pr.PRODUTOS[t.produto]
     laje = Laje(b=sum(menor), tc=t.altura - produto.altura, hf=produto.altura, fck=min(x.fck for x in dele), hef=t.altura - produto.concreto,
                 assimetria=2 * max(menor) / sum(menor), nervura=passo_da_nervura(produto) - produto.crista - produto.rampa, d=t.d, hcs=t.hcs, linha=t.linha,
                 passo=t.passo)
-    obra = tuple(Obra(max(x.x0, a) - a, min(x.x1, b) - a, x.chapa, x.concreto, OBRA * x.largura) for x in dele)
-    return DoVao(laje, tuple(sorted(x - a for y in dele for x in y.linhas if a + NO_APOIO <= x <= b - NO_APOIO)), obra, macro)
+    obra = tuple(Obra(max(x.x0, a) - a, min(x.x1, b) - a, x.chapa, x.concreto, OBRA * x.largura) for x in todos)
+    return DoVao(laje, tuple(sorted(x - a for y in dele for x in y.linhas if a + NO_APOIO <= x <= b - NO_APOIO)), obra, macro, borda=borda)
+
+
+def laje_de_concreto(edificio, t: Trecho) -> bool:
+    """Há laje do lançamento de concreto apoiada na peça: o peso dela na concretagem não se separa."""
+    from shapely.geometry import LineString, Polygon
+    pav = next((p for p in edificio.pavimentos if p.id == (t.apoio.pavimento_id or t.pavimento_id)), None)
+    lajes = [x for x in pav.lajes if len(x.contorno) > 2] if pav is not None else []
+    if not lajes:
+        return False
+    linha = LineString(t.apoio.peca(edificio)[1])
+    return any(Polygon(x.contorno).buffer(NA_LAJE).intersection(linha).length > SEM_LAJE for x in lajes)
 
 
 def _dos_dois_lados(aqui: list[Trecho], vao: float) -> tuple[float, float]:
@@ -181,5 +208,5 @@ def _dos_dois_lados(aqui: list[Trecho], vao: float) -> tuple[float, float]:
 
 def assinatura(edificio) -> list:
     """Os números da verificação, para as assinaturas do processamento."""
-    return sorted([t.apoio.id, t.apoio.ocorrencia, t.produto, t.linha, *(round(x, 6) for x in (
+    return sorted([t.apoio.id, t.apoio.ocorrencia, t.produto, t.linha, t.mista, *t.bordas, *(round(x, 6) for x in (
         t.x0, t.x1, *t.lados, t.largura, t.chapa, t.concreto, t.altura, t.fck, t.d, t.hcs, t.passo, *t.linhas))] for t in trechos(edificio)[0])

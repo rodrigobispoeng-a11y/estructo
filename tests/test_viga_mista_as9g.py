@@ -246,8 +246,8 @@ def test_a_viga_biapoiada_sai_mista_e_as_outras_dizem_por_que():
     aco_ = 77 * secao("W 200 × 15,0").area + 3 * 11.12 * 9.80665e-3
     assert obra.solicitante == pytest.approx((1.15 * aco_ + 1.30 * 3 * (25 * 0.1125 + 1.0)) * 25 / 8, rel=2e-3)
     assert any("costura" in a for a in v6.avisos)
-    v1 = com["V1"]                                            # ligada aos pilares: volta ao perfil sozinho
-    assert any("não considerada: as pontas não estão articuladas" in a for a in v1.avisos) and not any("mista" in v.nome for v in v1.verificacoes)
+    v1 = com["V1"]                                            # na borda da laje: volta ao perfil sozinho
+    assert any("não considerada: a borda da laje" in a for a in v1.avisos) and not any("mista" in v.nome for v in v1.verificacoes)
     area.parametros["viga_mista"] = False
     sem = _perfis(p, e)
     assert not any("mista" in v.nome for v in sem["V6"].verificacoes)
@@ -385,13 +385,14 @@ def test_relatorio_e_central():
 
     from estructo.aco import relatorio as ra
     from estructo.modelo import barras_de_aco as ba
-    p, e, area = _piso()
+    p, e = _em_areas((-0.2, 12.2, {}))                       # a laje passa da V1, que é ligada aos pilares
+    area = e.conjuntos_metalicos[-1]
     r = _resultado(p, e)
     v6 = next(q for q in r.perfis if q.nome == "V6")
     assert v6.costura == pytest.approx(75.0) and "articuladas" in next(q for q in r.perfis if q.nome == "V1").sem_laje
     html = ra.pagina(N(projeto=p, edificio=e, resultado=N(metalicas=r)))
     assert "<h2>Vigas mistas</h2>" in html and "0,75 cm²/m" in html
-    aviso, = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.SEM_LAJE]
+    aviso, = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.SEM_LAJE and "articuladas" in a.mensagem]
     assert "V1" in aviso.mensagem and "as pontas não estão articuladas" in aviso.mensagem and "V6" not in aviso.mensagem
     # a viga torta em relação às chapas fica sem pinos, e a Central diz antes de processar
     from estructo.modelo import elementos as el
@@ -411,4 +412,85 @@ def test_aba_das_vigas_mistas(qapp):
     assert linhas["V6"][1:4] == ["W 200 × 15,0", "18", '1 pino ø3/4" × 125 mm a cada 27,3 cm'] and linhas["V6"][-1] == "Não processada"
     j = JanelaLajeMista(p, e, lambda _n: None, metalicas=_resultado(p, e))
     linhas = {j.vigas.item(i, 0).text(): [j.vigas.item(i, k).text() for k in range(j.vigas.columnCount())] for i in range(j.vigas.rowCount())}
-    assert linhas["V6"][-1] == "Não atende" and "Flecha" in linhas["V6"][-2] and linhas["V1"][-1].startswith("Só o perfil")
+    assert linhas["V6"][-1] == "Não atende" and "Flecha" in linhas["V6"][-2] and linhas["V1"][-1].startswith("Só o perfil, não atende: ")
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+def _area(e, x0, x1, y0=0.0, y1=5.0, **v):
+    from estructo.modelo import conjuntos_metalicos as cj
+    from tests.test_macros_metalicas_met20d import H, _por
+    return _por(e, cj.AREA, [(x0, y0, H), (x1, y0, H), (x1, y1, H), (x0, y1, H)], normal=(0.0, 0.0, 1.0),
+                **{"sentido": cj.HORIZONTAL_DA_VISTA, "espessura": "0,95 mm", "viga_mista": True, **v})
+
+
+def _em_areas(*areas, **v):
+    p, e, area = _piso(**v)
+    e.conjuntos_metalicos.remove(area)
+    for a in areas:
+        _area(e, *a[:-1], **a[-1])
+    return p, e
+
+
+def test_a_laje_vizinha_sem_pinos_pesa_na_concretagem():
+    """O concreto do outro lado também é lançado antes da cura; a largura efetiva conta só a laje com pinos."""
+    p, e = _em_areas((0.0, 6.0, {}), (6.0, 12.0, {}))
+    com = _perfis(p, e)["V6"]
+    p, e = _em_areas((0.0, 6.0, {}), (6.0, 12.0, {"viga_mista": False}))
+    sem = _perfis(p, e)["V6"]
+    assert _de(sem, vm.OBRA).solicitante == pytest.approx(_de(com, vm.OBRA).solicitante, rel=1e-6)
+    assert _de(sem, vm.MOMENTO).resistente < _de(com, vm.MOMENTO).resistente
+    assert _de(sem, vm.FLECHA).solicitante > _de(com, vm.FLECHA).solicitante
+
+
+def test_laje_de_concreto_na_viga_volta_ao_perfil():
+    from estructo.modelo import elementos as el
+    p, e = _em_areas((0.0, 6.0, {}))
+    antes = _perfis(p, e)["V5"]
+    assert antes.costura
+    e.pavimentos[-1].lajes.append(el.Laje(nome="L1", contorno=[(0.0, 5.0), (3.0, 5.0), (3.0, 0.0), (0.0, 0.0)], espessura=0.10))
+    v5 = _perfis(p, e)["V5"]
+    assert "laje de concreto" in v5.sem_laje and not v5.costura
+
+
+def test_viga_na_borda_da_laje():
+    """L.1.3.7: seis diâmetros até a borda; a menos de 30 cm, laço para metade da força dos pinos."""
+    p, e = _em_areas((3.0, 12.0, {}))
+    v5 = _perfis(p, e)["V5"]
+    assert "borda da laje" in v5.sem_laje and "11,4 cm" in v5.sem_laje
+    p, e = _em_areas((2.8, 12.0, {}))
+    v5 = _perfis(p, e)["V5"]
+    pino = vm.resistencia_do_pino(0.01905, 25, 1.0, 0.60)
+    laco = 0.5 * pino / (500 / 1.15) * 10 / (0.82 / 3)                       # cm²/m
+    assert v5.costura and any("laço" in a and f"{laco:.2f} cm²/m".replace(".", ",") in a for a in v5.avisos)
+    p, e = _em_areas((2.6, 12.0, {}))
+    assert not any("laço" in a for a in _perfis(p, e)["V5"].avisos)
+    p, e = _em_areas((0.0, 3.0, {}), (3.0, 12.0, {}))                         # a laje segue na outra área
+    v5 = _perfis(p, e)["V5"]
+    assert v5.costura and not any("laço" in a for a in v5.avisos)
+
+
+def test_viga_lancada_ao_contrario_com_pinos_assimetricos():
+    from estructo.modelo import elementos as el
+    saida = []
+    for volta in (False, True):
+        p, e = _em_areas((0.0, 12.0, 0.0, 3.0, {}), (0.0, 12.0, 3.0, 5.0, {"conector_passo": 2}))
+        # laje igual nas duas, com o passo diferente: não se junta
+        assert "diferentes" in _perfis(p, e)["V6"].sem_laje
+        p, e = _em_areas((0.0, 12.0, 0.0, 4.8, {}))                           # 20 cm sem laje só na ponta de cima
+        v = next(v for v in e.pavimentos[-1].vigas if v.nome == "V6")
+        if volta:
+            v.pontos = v.pontos[::-1]
+            v.articulacoes = [dict(a) for a in ARTICULADA]
+        saida.append(_perfis(p, e)["V6"])
+    a, b = saida
+    assert isinstance(v, el.Viga) and a.costura and b.costura
+    for nome in (vm.MOMENTO, vm.OBRA, vm.FLECHA, vm.TENSAO):
+        assert _de(a, nome).aproveitamento == pytest.approx(_de(b, nome).aproveitamento, rel=1e-6)
+    assert _de(a, vm.OBRA).x == pytest.approx(5.0 - _de(b, vm.OBRA).x, abs=0.02)
+
+
+def test_duas_areas_ao_longo_da_viga_nao_repetem_pinos():
+    from estructo.modelo import vigas_mistas as mo
+    _p, e = _em_areas((0.0, 6.0, {}), (6.0, 12.0, {}))
+    v6 = [t for t in mo.trechos(e)[0] if t.apoio.nome == "V6"]
+    assert len(v6) == 2 and sum(t.quantos for t in v6) == 18

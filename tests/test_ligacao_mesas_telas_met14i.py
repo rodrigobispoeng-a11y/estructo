@@ -171,11 +171,18 @@ def test_com_duas_vigas_a_escolha_das_mesas_fica(calc, de, para):
     assert calc.atualizar_previa(), calc.erro.text()
 
 
-def test_reforco_convive_com_enrijecedor_livre_na_viga(calc):
+def test_reforco_recusa_enrijecedor_livre_no_pilar_com_aviso(calc):
     calc.acrescentar_livre("enrijecedor")
+    assert calc.dados().livres[0].barra == "Pilar"
     calc.chapas_de_mesa.reforco.setValue(9.5)
-    na_viga = all(e.barra != "Pilar" for e in calc.dados().livres)
-    assert calc.atualizar_previa() is na_viga
+    assert not calc.atualizar_previa() and "não recebe cortes nem enrijecedores livres" in calc.erro.text()
+
+
+def test_perna_minima_que_nao_cabe_volta_como_motivo():
+    """Perna de 3 mm com 4 mm de cada lado; a mínima, de 5, pediria 6: o ajuste diz o que falta em vez de cair."""
+    p = _p()
+    p.mesas.solda, p.mesas.largura_sup, p.mesas.largura_inf = 3 / math.sqrt(2), 157.0, 173.0
+    assert "não deixa lugar para o cordão" in aj._Ajustador(p).acertar()
 
 
 def test_memorial_conta_a_tampa_e_o_reforco(calc):

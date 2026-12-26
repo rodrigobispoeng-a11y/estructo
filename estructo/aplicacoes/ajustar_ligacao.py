@@ -427,9 +427,14 @@ class _Ajustador:
 
     def _construtivas(self, motivo: str) -> str:
         """Leva ao mínimo a perna, o embutimento e o bloco; devolve o que não sabe levar."""
-        for _ in range(20):                                  # cada passo acerta uma medida
-            pecas, soldas = self._donos()
-            falhas = [v for v in lm._disposicao(self._montar()) if not v.conferencia.ok]  # noqa: SLF001
+        for passo in range(20):                              # cada um acerta uma medida
+            try:
+                pecas, soldas = self._donos()
+                falhas = [v for v in lm._disposicao(self._montar()) if not v.conferencia.ok]  # noqa: SLF001
+            except lm.LigacaoInvalida as erro:
+                if passo == 0:                              # a entrada já não montava
+                    raise
+                return str(erro)
             if not falhas:
                 return ""
             v, p = falhas[0], self.p

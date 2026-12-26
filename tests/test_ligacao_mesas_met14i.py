@@ -214,6 +214,21 @@ def test_tampa_sugerida_monta_em_mesa_estreita_e_larga(viga, como):
     assert all(v.conferencia.ok for v in lm._disposicao(lt.montar(p)))
 
 
+@pytest.mark.parametrize("viga, pilar", [("W 250 × 17,9", "W 360 × 122,0"), ("W 200 × 26,6", "W 250 × 89,0"), ("W 310 × 21,0", "W 360 × 122,0")])
+def test_tampa_grossa_sugerida_deixa_lugar_para_a_chapa_simples(viga, pilar):
+    """A tampa acompanha a mesa do pilar; numa viga baixa, a chapa simples perde filas até acabar abaixo dela. Os cordões do pilar cumprem a perna mínima."""
+    p = lt.sugerir(lt.CHAPAS_DE_MESA, _b(viga), _b(pilar, "Pilar"), mesas=ms.Mesas(ms.SOLDADAS, tampa=1.0))
+    p.casos = {"A": (0.0, 0.0, 0.0, 0.0, 10.0, 0.0)}
+    assert p.furos.posicoes and all(v.conferencia.ok for v in lm._disposicao(lt.montar(p)))
+
+
+def test_reforco_convive_com_enrijecedor_livre_na_viga():
+    p = _p(ms.SOLDADAS)
+    p.reforco = 9.5
+    p.livres.append(liv.Enrijecedor("Viga", 200.0, 200.0))
+    assert any(q.nome.startswith("Reforço") for q in lt.montar(p).pecas)
+
+
 def test_folga_maior_leva_furos_e_chapas():
     """De 10 para 15 mm: tudo o que conta da face do pilar anda 5 mm e as distâncias à ponta da viga não mudam."""
     p = _p(ms.PARAFUSADAS)

@@ -123,7 +123,7 @@ def _soldar_na_viga(p: lt.Parametros, g: Ligacao, k: int, x0: float, x1: float) 
     """A chapa estreita leva filetes nas bordas dela, dos lados e na ponta; a mais larga que a mesa, nas bordas da mesa."""
     nome, larg, (bm, tm) = CHAPA_DE[k], _largura(p, k), lt._mesas(p.viga.secao)[0 if k > 0 else 1]
     mesa, sobra = f"{p.viga.nome} {'mesa superior' if k > 0 else 'mesa inferior'}", (p.mesas.solda * math.sqrt(2) + 1) / 1000
-    if abs(larg - bm) / 2 < sobra:
+    if abs(larg - bm) / 2 < sobra - 1e-9:
         raise LigacaoInvalida(f"«{nome}» tem quase a largura da mesa da viga ({1000 * bm:.0f} mm) e não deixa lugar para o cordão: faça-a ao menos "
                               f"{math.ceil(2000 * sobra)} mm mais estreita ou mais larga")
     if x1 < x0 + 0.040:
@@ -237,7 +237,7 @@ def sugerir(viga: lt.Barra, pilar: lt.Barra, d_max: float = 22.2, como: str = PA
     p.tipo, q = lt.CHAPAS_DE_MESA, Mesas(como=como)
     p.t_tala = lt._chapa(tf)
     p.solda_mesa = max(5.0, float(round(0.7 * (tf if como == DIRETAS else p.t_tala)))) / raiz
-    perna = max(5.0, min(8.0, math.floor(lig.perna_maxima_na_borda(min(p.t_tala, tf)))))
+    perna = float(max(3, min(8, math.floor(lig.perna_maxima_na_borda(min(p.t_tala, tf))))))
     q.solda = perna / raiz
     passo = 2 * (perna + 6)
     if como == PARAFUSADAS:
@@ -267,6 +267,17 @@ def _sugerir_a_tampa(p: lt.Parametros, q: Mesas, d: float, borda: float, entre: 
     s = p.pilar.secao
     q.tampa, q.balanco = lt._chapa(max(1000 * s.tf, p.t_tala)), 100.0
     q.nervura = lt._chapa(max(6.3, 1000 * s.tw))
+    # os cordões do pilar na tampa pedem a perna mínima dela, e a chapa simples acaba antes: perde filas e, se não basta, a tampa afina
+    p.solda_mesa = max(p.solda_mesa, lig.perna_minima(min(q.tampa, 1000 * s.tf)) / math.sqrt(2))
+    p.solda_alma = max(p.solda_alma, lig.perna_minima(min(q.tampa, 1000 * s.tw)) / math.sqrt(2))
+    cabe = lambda t: p.chapa_z + p.altura_chapa / 2 <= 500 * p.viga.secao.h - t - p.solda_alma * math.sqrt(2)  # noqa: E731
+    while not cabe(q.tampa) and len(p.furos.posicoes) > 1:
+        zs = sorted(z for _, z in p.furos.posicoes)
+        passo_z = zs[1] - zs[0]
+        p.furos.posicoes = [(p.furos.posicoes[0][0], z + passo_z / 2) for z in zs[:-1]]
+        p.altura_chapa -= passo_z
+    if not cabe(q.tampa):
+        q.tampa = max((t for t in lt.CHAPAS_COMERCIAIS if t >= p.t_tala - 0.05 and cabe(t)), default=q.tampa)
     x = 5.0 * math.ceil((1000 * s.tf + 0.9 * d + 14) / 5)
     fim = 1000 * s.h - x
     xs = [x + k * entre for k in range(4) if x + k * entre <= fim + 1e-6]

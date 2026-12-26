@@ -444,6 +444,15 @@ def test_perna_da_solda(g, tipo, pecas, nomes):
     em_dia(novo, t.ler())
 
 
+@pytest.mark.parametrize("numero, tipo, nomes", ((29, lgm.TOPO, (1, 2, 3)), (101, lgm.TOPO, (1,)), (103, lgm.SIMPLES, (1,)), (31, lgm.VIGA_SOLDADA, (4, 5, 6)),
+                                                 (1004, lgm.BASE, (1, 2, 3)), (128, lgm.VIGA_SOLDADA, ()), (35, lgm.SIMPLES, ())))
+def test_soldas_de_cada_componente(numero, tipo, nomes):
+    """Os números vistos na rodada de 26/12 no Tekla 2025. O 128 é de penetração, e o 35 não fez peça nenhuma: neles a perna fica na lista."""
+    do_grupo = [f for chaves, f in ec.grupos_do(tipo, numero) if chaves == ("perna",)]
+    feitos = {k: v for f in do_grupo for k, v in f({"perna": 7.0, "lados": "Dois lados"}, None).items()}
+    assert feitos == {f"w{n}_size{lado}": 7.0 for n in nomes for lado in ("", "2")}
+
+
 def test_perna_que_o_componente_ignora_volta(g):
     [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
     novo, y = importado(g.e, x)

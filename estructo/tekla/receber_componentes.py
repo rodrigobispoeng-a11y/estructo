@@ -478,6 +478,8 @@ def _simples(r, obra, f: Feito) -> dict:
     fora = 0.0 if entre_mesas else fora
     if folga is None:
         f.notas.append("a folga da viga não se mediu e ficou 10 mm")
+        if xs[0] < fora + 10.0:                                # o parafuso está entre as mesas do pilar, e a viga também
+            entre_mesas, fora = True, 0.0
     folga = _r(folga - fora) if folga is not None else 10.0
     v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "dentro": entre_mesas,
          "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce)), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),

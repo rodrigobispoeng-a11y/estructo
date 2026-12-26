@@ -18,6 +18,7 @@ from estructo.mef import analise as an
 from estructo.mef import flambagem as fb
 from estructo.mef import malha as mm
 from estructo.mef import plasticidade as pl
+from estructo.mef.frontal import Frentes
 from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
 
 LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente (EN 1993-1-5, C.8)
@@ -59,9 +60,10 @@ class Resultado:
 
 
 class Sistema:
-    """Os GL livres com a parcela linear fixa e as não lineares, somadas num padrão fixo de matriz (CSC)."""
+    """Os GL livres com a parcela linear fixa e as não lineares, somadas num padrão fixo de matriz (CSC). `em_frentes`: fatora por `frontal`, mais
+    rápido na matriz simétrica (MT.1); onde ela não é definida positiva, segue a fatoração de sempre."""
 
-    def __init__(self, s: an.Montagem, parcelas: list, f: np.ndarray) -> None:
+    def __init__(self, s: an.Montagem, parcelas: list, f: np.ndarray, em_frentes: bool = False) -> None:
         self.s, self.parcelas, self.f, self.n = s, parcelas, f, len(f)
         self.zero = [p.avaliar(np.zeros(self.n), True)[1] for p in parcelas]
         inicial = sum((an._espalhar(p.gl, k, self.n) for p, k in zip(parcelas, self.zero) if getattr(p, "no_modelo", True)),
@@ -71,7 +73,8 @@ class Sistema:
         nl, nn = len(s.il), self.n // 6
         c, no = s.kl.tocoo(), s.il // 6
         pos = np.empty(nn, int)
-        pos[_dissecar(s.g.nos, sp.coo_matrix((np.ones(c.nnz), (no[c.row], no[c.col])), shape=(nn, nn)).tocsr())] = np.arange(nn)
+        blocos = _dissecar(s.g.nos, sp.coo_matrix((np.ones(c.nnz), (no[c.row], no[c.col])), shape=(nn, nn)).tocsr())
+        pos[np.concatenate(blocos)] = np.arange(nn)
         ordem = np.argsort(6 * pos[no] + s.il % 6)
         self.il = il = s.il[ordem]
         self.base = (s.kl[ordem][:, ordem] - inicial[il][:, il]).tocsr()                         # livres, com as molas dos apoios
@@ -79,11 +82,12 @@ class Sistema:
         novo[il] = np.arange(nl)
         li = np.concatenate([np.repeat(novo[p.gl], p.gl.shape[1], axis=1).ravel() for p in parcelas])
         co = np.concatenate([np.tile(novo[p.gl], (1, p.gl.shape[1])).ravel() for p in parcelas])
-        self.ok = (li >= 0) & (co >= 0)
+        self.ok = np.flatnonzero((li >= 0) & (co >= 0) & np.concatenate([_podem(p).ravel() for p in parcelas]))
         b = self.base.tocoo()
         chave, self.pos = np.unique(np.concatenate([co[self.ok], b.col]).astype(np.int64) * nl
                                     + np.concatenate([li[self.ok], b.row]), return_inverse=True)
         self.ind, self.ptr, self.fixo = chave % nl, np.searchsorted(chave // nl, np.arange(nl + 1)), b.data
+        self.frentes = Frentes(self.ind, self.ptr, np.searchsorted(pos[il // 6], np.cumsum([0, *map(len, blocos)]))) if em_frentes else None
 
     def avaliar(self, u: np.ndarray, matriz: bool = True):
         """(forças internas nos livres, tangente dos livres ou None)."""
@@ -119,7 +123,9 @@ class Sistema:
                 rz, antes = falta @ z, rz
                 p = z + rz / antes * p
         self.aproveitar = not (self.lu is not None and self.aproveitar)          # não bastou agora: a próxima fatora direto
-        self.lu = _fatorar(K)
+        self.lu = self.frentes.fatorar(K.data) if self.frentes is not None else None
+        if self.lu is None:
+            self.lu = _fatorar(K)
         x = None if self.lu is None else self.lu.solve(r)
         return x if x is not None and np.isfinite(x).all() else None
 
@@ -175,6 +181,11 @@ class Sistema:
         return max(p.deformacao() for p in self.parcelas)
 
 
+def _podem(p) -> np.ndarray:
+    """As posições da tangente da parcela que podem deixar de ser zero em algum estado (MT.1)."""
+    return p.podem() if hasattr(p, "podem") else np.ones((*p.gl.shape, p.gl.shape[1]), bool)
+
+
 def _fatorar(K):
     """LU na ordem dada (a da dissecção), com o pivô na diagonal; None se a matriz é singular."""
     try:
@@ -183,9 +194,10 @@ def _fatorar(K):
         return None
 
 
-def _dissecar(nos: np.ndarray, vizinhos: sp.csr_matrix, folha: int = 24) -> np.ndarray:
+def _dissecar(nos: np.ndarray, vizinhos: sp.csr_matrix, folha: int = 24) -> list[np.ndarray]:
     """Ordem dos nós por dissecção aninhada (George, 1973) pelas coordenadas: cada parte divide-se em duas por um separador, que vai
-    para o fim. Com dezenas de nós por parafuso e o contato entre duas chapas, enche a fatoração quatro vezes menos que o grau mínimo."""
+    para o fim, um bloco por folha e por separador. Com dezenas de nós por parafuso e o contato entre duas chapas, enche a fatoração quatro
+    vezes menos que o grau mínimo."""
     marca = np.zeros(len(nos))
     saida, pilha = [], [(np.arange(len(nos)), False)]
     while pilha:                                                  # em ordem inversa: separador, uma metade, a outra
@@ -208,7 +220,7 @@ def _dissecar(nos: np.ndarray, vizinhos: sp.csr_matrix, folha: int = 24) -> np.n
             saida.append(k)
         else:
             pilha += [(melhor[1], False), (melhor[2], False), (melhor[3], True)]
-    return np.concatenate(saida[::-1])
+    return saida[::-1]
 
 
 def _cascas(s: an.Montagem, acos: dict[str, pl.AcoPlastico]) -> pl.CascaPlastica:
@@ -264,7 +276,7 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
     if not np.any(f[s.il]):
         raise ModeloInvalido(f"«{nome}» não tem carga")
     casca = _cascas(s, acos)
-    sis = Sistema(s, [casca, *(ligadores.lotes if ligadores is not None else ())], f)
+    sis = Sistema(s, [casca, *(ligadores.lotes if ligadores is not None else ())], f, em_frentes=True)
     u, du = np.zeros((2, len(f)))
     try:
         du[s.il] = nu._resolver_sistema(s.kl, f[s.il], "auto")[0]      # acusa o mecanismo

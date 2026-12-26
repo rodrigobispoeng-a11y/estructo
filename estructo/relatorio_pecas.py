@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from html import escape
 
+from estructo.lajes import diafragma_pre as dgp
 from estructo.lajes import paineis_pi as lpi
 from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_alveolares as pa
@@ -49,6 +50,8 @@ def pagina(ctx) -> str:
         corpo.append("<h2>Armadura dos painéis π</h2>")
         corpo.append(_tabela(["Posição", "Vão (m)", "Embaixo", "Em cima", "Estribos", "Telas da mesa e da capa", "Contraflecha (cm)", "Situação"],
                              [_do_pi(p) for p in do_pi], ALINHAR))
+    if paineis or do_pi:
+        corpo += _do_diafragma(getattr(ctx.resultado, "diafragmas", None), _tabela)
     if vigotas:
         corpo.append("<h2>Vigotas treliçadas</h2>")
         corpo.append(_tabela(["Vigota", "Peças", "Laje", "Treliça", "Comprimento (m)", "Volume (m³)", "Peso (kgf)", "Total (tf)"],
@@ -66,6 +69,28 @@ def pagina(ctx) -> str:
     corpo.append(_notas("Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
                         "Volume e peso de uma peça, sem descontar os furos; peso com 25 kN/m³ (NBR 6118, 8.2.2)."))
     return _pagina("".join(corpo))
+
+
+def _do_diafragma(lista, tabela) -> list[str]:
+    """PRE.23i: o vento na laje de painéis, como viga deitada (D-4101)."""
+    corpo = ["<h2>Vento no diafragma da laje</h2>"]
+    if lista is None:
+        return [*corpo, "<p>Depende do pórtico: rode o processamento global.</p>"]
+    n = pc._numero
+    linhas = [[escape(d.nome), d.direcao, *(["—"] * 7 if d.motivo else [
+        n(d.forca / KN_POR_TF), n(d.vd / KN_POR_TF), f"{n(d.junta / KN_POR_TF)} / {n(d.dispensa / KN_POR_TF)}", n(d.tela) if d.tela else "—",
+        n(d.md / KN_POR_TF), n(d.borda), f"{escape(d.pilar)}: {n(d.ligacao)}" if d.pilar else "—"]), escape(dgp.situacao(d)[:1].upper() + dgp.situacao(d)[1:])] for d in lista]
+    return [*corpo, tabela(["Pavimento", "Vento", "Força no piso (tf)", "Vd (tf)", "Junta / dispensa (tf/m)", "Tela nas juntas (cm²/m)", "Md (tf·m)",
+                            "Aço em cada borda (cm²)", "Aço do piso ao pilar (cm²)", "Situação"], linhas, ["left", *["center"] * 8, "left"]),
+            *(["<p>Vigas entre os pedaços da laje:</p><ul>", *(f"<li>{escape(d.nome)}, vento a {d.direcao}: {escape(dgp.da_viga(d))}.</li>" for d in lista if d.viga), "</ul>"]
+              if any(d.viga for d in lista) else []),
+            *(["<p>Sem capa, o graute das juntas da laje alveolar ou os conectores das mesas da π levam a força, com as juntas fechadas por aço corrido em volta "
+               "do piso: o das bordas e o dos pilares vai na viga de contorno ou numa cinta concretada no local, com barras também na ponta dos painéis, "
+               "sobre as vigas do meio, para a força da junta. O detalhe está na prancha «Armadura do diafragma»; ali não entram as chapas da ponta da π nem o piso que mistura lajes com e "
+               "sem capa.</p>"] if any(d.tem_sem_capa for d in lista) else []),
+            "<p>A laje leva o vento da fachada aos pilares como viga deitada, com o piso rígido no plano. A tela das juntas soma-se à que a capa já tem; "
+            "o aço das bordas é corrido de ponta a ponta, na capa ou nas vigas de contorno ligadas de vão a vão, dos dois lados; o do pilar liga a laje a ele. "
+            + ("O desaprumo está somado ao vento, como no pórtico. " if any(d.com_desaprumo for d in lista) else "") + "Aço CA-50.</p>"]
 
 
 def _da_vigota(v) -> list[str]:

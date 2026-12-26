@@ -2195,11 +2195,11 @@ def _linhas_dos_paineis(contornos, apoios) -> tuple[tuple[Ponto, ...], ...]:
 
 
 def dimensao_da_laje(laje) -> str:
-    """«h=12»; na laje de painéis, o painel mais a capa: «h=20+5»."""
+    """«h=12»; na laje de painéis, o painel mais a capa, se houver: «h=20+5»."""
     from estructo.modelo.elementos import LAJES_DE_PAINEIS
     n = getattr(laje, "nervura", None)
     if laje.tipo in LAJES_DE_PAINEIS and n is not None and n.painel is not None:
-        return f"h={_cm(n.painel.altura)}+{_cm(n.capa)}"
+        return f"h={_cm(n.painel.altura)}" + (f"+{_cm(n.capa)}" if n.capa > 0.0 else "")
     return f"h={_cm(laje.espessura)}"
 
 

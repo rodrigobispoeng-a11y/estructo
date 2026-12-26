@@ -3945,6 +3945,8 @@ class _Gerador:
         """D-3894: a inércia da seção `s` quando veio do cadastro da fôrma (não é a das medidas), 0 na geométrica."""
         from estructo.modelo import formas_nervura as fn
         capa = self._nerv["capa"]
+        if not capa > 0.0:                                 # painel pré-moldado sem capa (D-4109): a seção é a dele
+            return s.inercia
         medidas = fn.FormaNervura("", "", "unidirecional", s.altura_total - capa, s.largura_mesa, s.largura_mesa - s.bw_inferior,
                                   s.largura_mesa - s.bw_superior)
         geometrica = fn.secao_da_nervura(medidas, "x", capa)

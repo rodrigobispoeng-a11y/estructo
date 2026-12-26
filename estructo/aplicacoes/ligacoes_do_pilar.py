@@ -50,7 +50,7 @@ def _de_traves(edificio, viga, entrada, apoio, pilar, s: float) -> float:
     return max(min(meio + alma / 2.0, max(do_pilar)) - max(meio - alma / 2.0, min(do_pilar)), 0.0)
 
 
-def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[str, LigacoesDoPilar]:
+def do_modelo(projeto, edificio, grelhas=None, processar: bool = True, diafragmas=None) -> dict[str, LigacoesDoPilar]:
     """{id do pilar: ligações} dos pilares que recebem viga pré-moldada no consolo ou no topo. `grelhas`: as do global; a que falta é
     processada aqui e guardada nele; sem `processar` (o memorial), os pilares saem só com o aviso da falta."""
     if not e_pre_moldado(edificio):
@@ -91,22 +91,34 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
             _ponto, (ux, uy) = ponto_na_viga(viga, min(max(s, 0.0), comprimento))
             eixo = _eixo(math.atan2(uy, ux) - pilar.angulo)
             topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, _de_traves(edificio, viga, entrada, a, pilar, s)))
-    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas) if processar else {}      # o memorial não tem o que dizer delas
+    bainhas, esperas = do_piso(projeto, edificio, grelhas, diafragmas) if processar else ({}, {})      # o memorial não tem o que dizer delas
     for k, dele in bainhas.items():
         avisos.setdefault(k, []).extend(bc.conferir(dele))
     return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())),
-                               tuple(armados.get(k, ())))
-            for k in {**tirantes, **topo, **avisos}}
+                               tuple(armados.get(k, ())), esperas.get(k, ()))
+            for k in {**tirantes, **topo, **avisos, **esperas}}
 
 
-def bainhas_dos_pilares(projeto, edificio, grelhas) -> dict[str, list]:
-    """{id do pilar: [`BainhaDaCapa`]} pelas vigas já calculadas em `grelhas`."""
+def bainhas_dos_pilares(projeto, edificio, grelhas, diafragmas=None) -> dict[str, list]:
+    """{id do pilar: [`BainhaDaCapa`]} pelas vigas já calculadas em `grelhas` e, com os `diafragmas` do global, as da ligação do piso (PRE.23j)."""
+    return do_piso(projeto, edificio, grelhas, diafragmas)[0]
+
+
+def do_piso(projeto, edificio, grelhas, diafragmas=None) -> tuple[dict[str, list], dict[str, tuple]]:
+    """(`bainhas_dos_pilares`, {id do pilar que termina no piso: as `EsperaDoTopo` dele} (PRE.23o))."""
     from estructo.aplicacoes.viga_pre_moldada_armadura import bainhas_da_capa
     processadas = {k: (proc, vp) for proc in grelhas.values() for k, vp in (getattr(proc, "vigas", None) or {}).items()}
     saida: dict[str, list] = {}
     for b in bainhas_da_capa(projeto, edificio, processadas):
         saida.setdefault(b.pilar_id, []).append(b)
-    return {k: bc.juntar(v) for k, v in saida.items()}
+    saida = {k: bc.juntar(v) for k, v in saida.items()}
+    if not diafragmas:
+        return saida, {}
+    from estructo.lajes import diafragma_armadura as da
+    pisos = da.do_edificio(projeto, edificio, diafragmas, saida)
+    for k, v in da.bainhas(pisos).items():
+        saida[k] = [*saida.get(k, ()), *v]
+    return saida, da.esperas(pisos)
 
 
 def _com_capa(edificio, criterios) -> list:
@@ -115,10 +127,11 @@ def _com_capa(edificio, criterios) -> list:
     return [pav for pav in edificio.pavimentos if pav.id in com]
 
 
-def nas_pecas(pecas, bainhas) -> list:
-    """As peças com as bainhas da armadura da capa na fôrma dos pilares."""
+def nas_pecas(pecas, bainhas, esperas=None) -> list:
+    """As peças com as bainhas da armadura da capa e as barras que saem do topo (PRE.23o) na fôrma dos pilares."""
     saida = []
     for p in pecas:
         dele = [b for b in bainhas.get(p.elemento_id, ()) if b.cabe] if p.cota_base is not None else ()
+        p = replace(p, esperas=tuple(do_topo)) if (do_topo := (esperas or {}).get(p.elemento_id)) and p.cota_base is not None else p
         saida.append(replace(p, bainhas=tuple((round(b.cota - p.cota_base, 4), b.eixo, b.posicao, b.diametro) for b in dele)) if dele else p)
     return saida

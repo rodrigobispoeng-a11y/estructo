@@ -56,6 +56,7 @@ class SoldaVerificada:
     perna: float = 0.0                               # mm
     resistencia: float = 0.0                         # kN do metal da solda, com a força no centro dela
     avisos: tuple[str, ...] = ()
+    linhas: tuple = ()                               # MET.25e: ((x, y, z), (x, y, z)) de cada trecho, m, para o 3D
 
     @property
     def pendente(self) -> bool:
@@ -398,7 +399,17 @@ class Verificador:
         if not achados:
             return SoldaVerificada(s.id, quem, SEM_CONTA, "as duas peças não se encostam")
         feitas = [self._no_contato(s, quem, *x) for x in achados]
-        return min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
+        pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
+        return replace(pior_, linhas=tuple(x for _u, _a, _b, rs, feito in achados for x in self._linhas(rs, feito)))
+
+    @staticmethod
+    def _linhas(rs, feito) -> list[tuple]:
+        """Os cordões do contato; sem eles (penetração parcial, borda sem canto), o contorno do encosto."""
+        if not isinstance(feito, str):
+            pontos = [(c.a, c.b) for c in feito[0].cordoes]
+        else:
+            pontos = [(r.ponto(a), r.ponto(b)) for r in rs for a, b in pairwise(r.poligono.exterior.coords)]
+        return [(tuple(a.tolist()), tuple(b.tolist())) for a, b in pontos]
 
     def _no_contato(self, s, quem, u, a, b, rs, feito) -> SoldaVerificada:
         if isinstance(feito, str):

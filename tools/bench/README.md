@@ -93,6 +93,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `igual_diagramas.py` | hash dos atores e das cenas do visualizador de esforços em 360 casos, para comparar dois ramos (VE.1–VE.3) | `python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>` |
 | `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
 | `puncao_arranjo_tqs.py` | barras de punção desenhadas pelo TQS por pilar do EST-OP-LAJES-PUN: posição, direção e passo (D-3022) | `python -m tools.bench.puncao_arranjo_tqs <ARC####.DWG> [pilar ...]` |
+| `residuo_com_deslocamentos_tqs.py` | impõe nos nós dos pilares do pórtico do Estructo os deslocamentos do FOR0001.RSX e lista o resíduo de cada nó: aponta a peça que difere do TQS sem o efeito das vizinhas (VI.11j6) | `residuo_com_deslocamentos_tqs.py montar <pasta> <pórtico.pkl> [critério=valor]` e `... comparar <pasta> <pórtico.pkl> [mínimo]` |
 
 ## Cuidados que já custaram medidas erradas
 

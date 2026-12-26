@@ -194,7 +194,7 @@ def _gerar(p, e, nomes=None):
 
 def test_chapas_uma_por_folha_em_a4_e_o_resto_como_sempre(obra):
     p, e, o = obra
-    n = sum(x.grupo == md.GRUPO_CHAPAS for x in md.inventario(o))
+    n = sum(x.grupo in (md.GRUPO_CHAPAS, md.GRUPO_CHUMBADORES) for x in md.inventario(o))
     p.criterios_pranchas.arranjo_metalicas = {mf.CHAPAS: ["individual", "A4"]}
     cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
     r = _gerar(p, e)

@@ -72,7 +72,7 @@ def test_corrente_da_folha_lida_de_volta_da_os_mesmos_numeros(folhas):
         doc = folhas[nome]
         for grupo in {o.conjunto for o in doc.objetos if o.conjunto.startswith(cm.COTA + " ")}:
             objetos = [o for o in doc.objetos if o.conjunto == grupo]
-            escritos = sorted(o.anotacao.texto for o in objetos if o.anotacao is not None and o.anotacao.texto.isdigit())
+            escritos = [x for o in objetos if o.anotacao is not None and (x := o.anotacao.texto.replace(",", ".")).replace(".", "", 1).isdigit()]   # 32,5 na viga
             c = cm.corrente_de(doc, objetos[0].id)
             medidos = sorted(cm.distancia(doc, *x.anotacao.pontos[:2], x.anotacao.orientacao) for x in cm.trechos(c.pontos, c.direcao, c.posicao, c.nivel))
             assert medidos == pytest.approx(sorted(map(float, escritos)), abs=0.51), (nome, grupo)       # a folha arredonda ao mm

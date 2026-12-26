@@ -409,7 +409,7 @@ class _Mao:
         textos = [o.anotacao for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
         if len(linhas) < 3 or len(textos) != len(linhas) - 1:
             return None
-        medidos = [tuple(q[0]) for q in linhas[1:]]
+        medidos = [cm.ponto_medido(tuple(q[0]), tuple(q[1]), self.escala / 1000.0) for q in linhas[1:]]
         zero = next((k for k, t in enumerate(textos) if t.texto == "0"), None)
         if zero is None or any(not re.fullmatch(r"[\d,]+", t.texto) for t in textos):
             return None

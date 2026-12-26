@@ -112,10 +112,23 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
     return saida
 
 
-def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
+def _candidatos(perfil: str, altura_maxima: float | None, com_pares: bool = False) -> list[pf.Perfil]:
+    """`com_pares`: o banzo que recebe duas cantoneiras em U por dentro das mesas, que só muda para outro com a mesma largura entre elas (MET.37)."""
     atual = pf.perfil(perfil)
-    return sorted((p for p in (pf.mesmas_alturas(atual) if atual.alturas else pf.oferecidos((atual.familia,), perfil))
-                   if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
+    if atual.alturas:
+        todos = pf.mesmas_alturas(atual)
+    elif atual.familia == pf.PAR_EM_U:                        # as duas cantoneiras em U continuam com a largura de dentro do banzo
+        todos = [p for p in pf.pares_da_largura(atual.b) if p.nome == perfil or not pf.fora_de_uso(p)]
+    else:
+        todos = pf.oferecidos((atual.familia,), perfil)
+    if com_pares:
+        todos = [p for p in todos if abs(pf.largura_interna(p) - pf.largura_interna(atual)) <= 0.1]
+    return sorted((p for p in todos if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
+
+
+def recebem_pares(edificio) -> set[str]:
+    """Os ids dos banzos com duas cantoneiras em U por dentro das mesas (MET.37)."""
+    return {b.id for _par, banzos in ba.pares_e_banzos(edificio) for b in banzos}
 
 
 def _pior(verificados) -> float | None:
@@ -159,6 +172,8 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
     if not grupos:
         proposta.impedimento = "Nenhuma peça em perfil de aço na escolha."
         return proposta
+    com_pares = recebem_pares(copia_ed)
+    recebe = [bool(com_pares & set(g.alvos)) for g in grupos]
     parados: set[int] = set()                        # grupos que ficam como estão
     condicao = " ".join(t for t in (f"até {formatar_numero(altura_maxima * 100, 1)} cm" if altura_maxima else "",
                                     f"com até {formatar_numero(aproveitamento * 100, 0)} %" if aproveitamento < 1.0 else "") if t)
@@ -201,12 +216,12 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
             else:
                 avisar(f"Volta {volta}: {g.tipo.lower()} {g.novo}")
                 minima = pf.perfil(g.novo).massa if volta > VOLTAS_LIVRES else 0.0
-                melhor = _mais_leve(v, ks, _candidatos(g.atual, altura_maxima), aproveitamento, minima)
+                melhor = _mais_leve(v, ks, _candidatos(g.atual, altura_maxima, recebe[n]), aproveitamento, minima)
                 if melhor:
                     if melhor != g.novo:
                         mudou.append((g, melhor))
                     continue
-                g.motivo = sem_perfil
+                g.motivo = sem_perfil + (", com a mesma largura entre as mesas, por causa das cantoneiras em U" if recebe[n] else "")
             parados.add(n)
             if g.muda:
                 mudou.append((g, g.atual))
@@ -228,7 +243,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
         for n, g in enumerate(grupos):
             if n in parados:
                 continue
-            leves = [c for c in _candidatos(g.atual, altura_maxima) if c.massa < pf.perfil(g.novo).massa - 1e-9 and (n, c.nome) not in tentados]
+            leves = [c for c in _candidatos(g.atual, altura_maxima, recebe[n]) if c.massa < pf.perfil(g.novo).massa - 1e-9 and (n, c.nome) not in tentados]
             leve = _mais_leve(v, pecas[n], leves, aproveitamento, 0.0)
             if not leve:
                 continue
@@ -259,5 +274,7 @@ def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     novos = [p.nome for p in reprovam if p.elemento_id not in trocados and not p.banzos]
     saida = [f"Pilares treliçados que deixam de atender à flambagem do conjunto: {', '.join(inteiros)}. Mantenha o banzo ou a diagonal de "
              "agora."] if inteiros else []
-    return saida + [f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
-            + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + "."] if novos else []
+    if novos:
+        saida.append(f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
+                     + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + ".")
+    return saida

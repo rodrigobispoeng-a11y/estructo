@@ -66,7 +66,8 @@ CATEGORIAS_DE_FABRICA = (
     ("Soldados", (("Colunas CS", (pf.SOLDADO["CS"],)), ("Vigas-coluna CVS", (pf.SOLDADO["CVS"],)), ("Vigas VS", (pf.SOLDADO["VS"],)))),
     ("Dobrados a frio", (("U simples", (pf.U_DOBRADO,)), ("U enrijecido (Ue)", (pf.UE_DOBRADO,)))),
     ("Tubos", (("Quadrados e retangulares", (pf.TUBO_RETANGULAR,)), ("Circulares", (pf.TUBO_CIRCULAR,)))),
-    ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
+    ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Duas cantoneiras em U", (pf.PAR_EM_U,)),
+                   ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
                    ("Caixão de dois U", (pf.CAIXAO_U,)),
                    ("Caixão de dois Ue", (pf.CAIXAO_UE,)))),
 )

@@ -477,6 +477,7 @@ def test_folha_da_dobrada(g):  # noqa: F811
 def test_a_cota_para_antes_do_desenho(g):  # noqa: F811
     """Pedido do Eng. Rodrigo de 26/12/2026: nenhuma linha de cota encosta no contorno da chapa nem na seção da dobra."""
     from estructo.aplicacoes import metalica_conjuntos as mj
+    from estructo.desenho import cotas_metalica as ct
     c = deitada(g, furos=[(0.05, 0.05, 21.0), (0.05, 0.15, 21.0)])
     g.h.executar(tc.criar_aba(g.e, c.id, 1, 0.100, 90.0, 12.0, 0.02, 0.02))
     d = folha_da_chapa(g, achar(g, c.id))
@@ -485,7 +486,7 @@ def test_a_cota_para_antes_do_desenho(g):  # noqa: F811
     pecas = [q for nivel, q in linhas if nivel == mj.N_CHAPA]
     cotas = [q for nivel, q in linhas if nivel == mj.N_COTA]
     assert len(pecas) >= 2 and len(cotas) > 20
-    assert min(p.distance(q) for p in pecas for q in cotas) == pytest.approx(mj.FOLGA_MM * d.escala / 1000, rel=0.01)
+    assert min(p.distance(q) for p in pecas for q in cotas) == pytest.approx(ct.FOLGA_DA_CHAMADA_MM * d.escala / 1000, rel=0.01)
 
 
 # --- pela IA ------------------------------------------------------------------------------------------------------------

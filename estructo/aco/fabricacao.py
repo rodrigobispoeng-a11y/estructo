@@ -488,9 +488,11 @@ class Fabricacao:
     do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
     absorvidos: list = field(default_factory=list)    # as peças dos critérios que viraram parte de um conjunto do modelo (a placa de base continua nelas)
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
+    fora_das_mesas: set = field(default_factory=set)  # MET.37: nomes das barras em duas cantoneiras em U que não encostam nas mesas do banzo
     chapas_de_no: set = field(default_factory=set)    # as marcas das típicas dos contraventamentos (MET.22b)
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
+    pontos: dict = field(default_factory=dict)        # MET.37: id da barra solta → (início, fim), mm: os pontos de trabalho com que ela foi cortada
     edificio: object = None                           # MET.28d: o edifício com as ligações típicas que as macros montam (`ligacoes_tipicas`)
     numeracao: nu.Numerador | None = None             # AS.2: de onde veio cada marca
 
@@ -505,6 +507,11 @@ class Fabricacao:
     def peso(self) -> float:
         avulsas = sum(c.peso * n for c, n in self.quantas.items() if c.prefixo == ARRUELA) + sum(c.peso * n for c, n in self.avulsas.items())
         return sum(m.peca.peso * m.quantidade for m in self.marcas) + avulsas
+
+
+def lado_da_arruela(d: float) -> float:
+    """mm: a arruela quadrada do chumbador, de 3 diâmetros, de 5 em 5."""
+    return 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
 
 
 # --- critérios --------------------------------------------------------------------------------------------------------
@@ -1173,6 +1180,7 @@ class _Montador:
         for b in self.e.barras_metalicas:
             if b.id in nas_trelicas or b.perfil not in pf.catalogo():
                 continue
+            self.f.pontos[b.id] = tuple(tuple(1000 * c for c in p) for p in (b.inicio, b.fim))
             self.prontos += self._pedacos(b)
 
     def _pedacos(self, b) -> list[Conjunto]:
@@ -1323,6 +1331,10 @@ class _Montador:
         if cruzam := sorted(set(self.tipicos.sem_cruzamento)) if self.tipicos is not None else []:
             self.f.avisos.append("barras que se cruzam, com o cruzamento a detalhar à parte: " + ", ".join(cruzam[:6])
                                  + (f" e mais {len(cruzam) - 6}" if len(cruzam) > 6 else "") + ".")
+        if fora := sorted(self.tipicos.fora_das_mesas) if self.tipicos is not None else []:
+            self.f.fora_das_mesas = set(fora)
+            self.f.avisos.append("duas cantoneiras em U que não encostam nas mesas do banzo, cortadas na face dele: " + ", ".join(fora[:6])
+                                 + (f" e mais {len(fora) - 6}" if len(fora) > 6 else "") + ". Use o par com a altura entre as mesas do banzo.")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")
@@ -1393,7 +1405,7 @@ class _Montador:
 
     def _arruela(self) -> Chapa:
         d, furo, _x = PARAFUSOS[self.r.chumbador]
-        lado = 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
+        lado = lado_da_arruela(d)
         return Chapa(ARRUELA, lado, lado, 9.5, self.r.aco_chapas, ((lado / 2, lado / 2, furo),)).forma
 
     def _conferir(self, m: Marca | None, x: Conjunto) -> None:

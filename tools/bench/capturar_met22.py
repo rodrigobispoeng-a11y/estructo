@@ -25,7 +25,7 @@ def main(pasta: Path, tesoura: bool) -> None:
     pasta.mkdir(parents=True, exist_ok=True)
     if tesoura:
         from tests.test_macros_metalicas_met20d import _completo
-        p, e, *_ = _completo()
+        p, e, *_ = _completo(alma="Automática")
     else:
         p, e = galpao()
     r = ed.estrutura_metalica(p, e)

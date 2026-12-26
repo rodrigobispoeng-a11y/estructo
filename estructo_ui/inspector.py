@@ -501,6 +501,7 @@ class Inspector(QWidget):
             campo = self.campos[chave]
             if isinstance(campo, CampoNumerico):
                 campo.definir_valor(None)
+                campo.marcar_como_original()              # vazio porque não se aplica, não porque foi apagado
             campo.setEnabled(False)
             campo.setToolTip("Não se aplica a esta forma")
         # J.9: com uma ocorrência do tipo escolhida, o que não varia por ocorrência fica à vista e travado

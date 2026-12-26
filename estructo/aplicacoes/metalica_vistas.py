@@ -29,7 +29,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
-from estructo.desenho.cotas_metalica import COTA, MARCA
+from estructo.desenho.cotas_metalica import COTA, MARCA, comeco_da_chamada
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -472,10 +472,12 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, alem: bool = False) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, por_fora: bool = False,
+             alem: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão; com `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
+    vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo; com
+    `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -495,25 +497,49 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             f.prim(N_COTA, "Linha", [q(v, onde - 1.2 * f.mm), q(v, onde + 1.2 * f.mm)])
         else:
             s = 1.0 if onde > pe else -1.0
-            f.prim(N_COTA, "Linha", [q(v, pe), q(v, onde + s * 1.2 * f.mm)])
-    subiu = 0
+            fim = q(v, onde + s * 1.2 * f.mm)
+            f.prim(N_COTA, "Linha", [comeco_da_chamada(q(v, pe), fim, f.mm), fim])
+    vaos = []
     for x, y in pairwise(vs_):
         mm = abs(medidas[y] - medidas[x]) if medidas else 1000 * (y - x)
         texto = _mm(mm) if f.com_meio and mm < 1000.0 else f"{mm:.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
-        m = (x + y) / 2
-        if len(vs_) == 2 and y - x > 6 * w:                  # o total fora do meio, onde passa o eixo do centro
-            m = x + 0.42 * (y - x)
-        if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
-            subiu += 1
-            d, lado = 3.6 * f.mm, fora
-            if alem and pes and x in pes:
-                d, lado = 1.8 * f.mm, 1.0 if onde > pes[x] else -1.0
-            deslocado = m + (0.5 * w + 0.5 * f.mm) * (-1 if subiu % 2 else 1)
-            f.texto(N_COTA, texto, q(deslocado, onde + lado * (1.5 * f.mm + d)), angulo=ang)
-            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + lado * (d + 0.1 * f.mm))])
+        vaos.append(((x + y) / 2, w, texto, w > (y - x) - 0.2 * f.mm))
+    if por_fora:
+        for k, para, ponta in ((0, -1.0, a), (len(vaos) - 1, 1.0, b))[:len(vaos)]:
+            _m, w, texto, sobe = vaos[k]
+            if not sobe:
+                continue
+            f.texto(N_COTA, texto, q(ponta + para * (w / 2 + 1.2 * f.mm), onde + fora * 1.5 * f.mm), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(ponta + para * f.mm, onde), q(ponta + para * (w + 1.6 * f.mm), onde)])
+            if oc is not None:
+                p0, p1 = q(ponta, onde), q(ponta + para * (w + 1.6 * f.mm), onde + fora * 2.8 * f.mm)
+                oc.caixa(min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1]))
+            vaos[k] = None
+        vaos = [v for v in vaos if v is not None]
+    # o número fica no meio do trecho; o que não cabe, na outra fila, também no meio: só se afasta, por igual, de outro que encoste nele
+    grupos: list[list] = []
+    for m, w, _texto, sobe in vaos:
+        if not sobe:
+            continue
+        grupos.append([[m], [w]])
+        while len(grupos) > 1 and _de_ponta_a_ponta(grupos[-2], f.mm)[1] + 0.8 * f.mm > _de_ponta_a_ponta(grupos[-1], f.mm)[0]:
+            ms, ws = grupos.pop()
+            grupos[-1] = [[*grupos[-1][0], *ms], [*grupos[-1][1], *ws]]
+    lugares = []
+    for g in grupos:
+        s = _de_ponta_a_ponta(g, f.mm)[0]
+        for w in g[1]:
+            lugares.append(s + w / 2)
+            s += w + 0.8 * f.mm
+    for m, w, texto, sobe in vaos:
+        if sobe:
+            d, lado, lugar = 3.6 * f.mm, fora, lugares.pop(0)
+            if alem and pes:
+                d, lado = 1.8 * f.mm, 1.0 if onde > next(iter(pes.values())) else -1.0
+            f.texto(N_COTA, texto, q(lugar, onde + lado * (1.5 * f.mm + d)), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(m, onde), q(lugar, onde + lado * (d + 0.1 * f.mm))])
         else:
-            subiu = 0
             f.texto(N_COTA, texto, q(m, onde + fora * 1.5 * f.mm), angulo=ang)
         if oc is not None:
             p0, p1 = q(m - w / 2, onde), q(m + w / 2, onde + fora * 2.8 * f.mm)
@@ -524,6 +550,13 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         for v in vs_:
             if (pes or {}).get(v) is not None:
                 oc.reta(q(v, pes[v]), q(v, onde))
+
+
+def _de_ponta_a_ponta(grupo, mm: float) -> tuple[float, float]:
+    """O começo e o fim dos números do grupo, encostados e centrados no meio dos trechos deles."""
+    ms, ws = grupo
+    meio, w = sum(ms) / len(ms), sum(ws) + 0.8 * mm * (len(ws) - 1)
+    return meio - w / 2, meio + w / 2
 
 
 def _som(a, b):

@@ -22,6 +22,7 @@ from estructo.modelo import lotes_aco as la
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.marcas_fixas import SEPARADOR
+from estructo.modelo.perfis_metalicos import escrito, separado
 
 SEM_LUGAR = "do arquivo IFC, sem o lugar"
 NO_NIVEL = 100.0                 # mm: a peça que passa isto do nível do pavimento já é do de cima
@@ -159,12 +160,12 @@ class _Leitor:
             if isinstance(x, fb.Trelica):
                 c, alto = self.trelica(x)
                 barras = [b for _k, b in x.barras]
-                perfis = tuple(Perfil(b.perfil, self.aco(b.perfil), 1000 * metros, peso, self.pele(b.perfil) * metros)
-                               for b in barras for metros, peso in ([(c.comprimento / 1000, c.peso_do_perfil) for c in x.cortadas.get(b.id, ())]
-                                                                or [(x.comprimento_da(b), x.peso_da(b))]))
+                perfis = tuple(Perfil(um, self.aco(b.perfil), 1000 * metros, peso / n, self.pele(b.perfil) * metros / n)
+                               for b in barras for um, n in (separado(b.perfil),) for metros, peso in ([(c.comprimento / 1000, c.peso_do_perfil) for c in x.cortadas.get(b.id, ())]
+                                                                or [(x.comprimento_da(b), x.peso_da(b))]) for _k in range(n))
                 pontas = np.array([p for b in barras for p in (b.inicio, b.fim)], float)
                 vao = 1000 * max(float(np.hypot(*np.ptp(pontas[:, :2], axis=0))), float(np.ptp(pontas[:, 2])))
-                saida.append(self.nova(x.onde, alto, marca=m.marca, funcao=x.tipo, nome=x.nome, perfil=", ".join(dict.fromkeys(b.perfil for b in barras)),
+                saida.append(self.nova(x.onde, alto, marca=m.marca, funcao=x.tipo, nome=x.nome, perfil=", ".join(dict.fromkeys(escrito(b.perfil) for b in barras)),
                                        aco=", ".join(dict.fromkeys(p.aco for p in perfis)), comprimento=vao, peso=x.peso, centro=_m(c),
                                        ids=tuple(b.id for b in barras) + tuple(q.dono for q in x.chapas if q.dono), perfis=perfis,
                                        chapas=tuple(q.chapa for q in x.chapas), de_eixo=any(b.id not in x.cortadas for b in barras)))
@@ -178,10 +179,11 @@ class _Leitor:
                 onde = x.onde or x.elemento_id or f"{pd.AVULSA} {m.marca}"           # a do arquivo sem elemento: pela marca e pela ordem dela
             else:
                 c, alto = self.conjunto(x)
-                perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000),)
+                um, n = separado(x.perfil)
+                perfis = (Perfil(um, x.aco, x.comprimento, x.peso_do_perfil / n, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000 / n),) * n
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
-            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
+            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=escrito(x.perfil), aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
                                    peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo))
         return saida
 

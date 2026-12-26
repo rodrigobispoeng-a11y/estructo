@@ -280,9 +280,7 @@ def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
     eu = np.cross((0.0, 0.0, 1.0), es)
     corpos = []
     for _k, barra in x.barras:
-        inteira = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento,
-                              origem=(tuple(1000 * c for c in barra.inicio), *bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)))
-        corpos += [corpo_do_perfil(c).movido(np.column_stack(c.origem[1:]), np.array(c.origem[0])) for c in x.cortadas.get(barra.id, (inteira,))]
+        corpos += [corpo_do_perfil(c).movido(np.column_stack(c.origem[1:]), np.array(c.origem[0])) for c in x.pedacos_da(barra)]
     corpos += [vs.corpo(c.faces, pd.CHAPA, None, c) for c in x.chapas]
     T = np.array([a[0], a[1], min(p[2] for p in pontos)])
     q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n, elementos=tuple(b.id for _k, b in x.barras))

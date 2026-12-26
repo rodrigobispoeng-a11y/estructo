@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QWidget
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import quadro as qd
@@ -523,6 +524,8 @@ class Quadro3D(QWidget):
         if x.peca.arco:                                     # só o que fica junto do texto, no meio do arco
             meio = np.subtract(x.peca.em(0.5), self.camera.alvo)
             pontos = pontos[np.linalg.norm(pontos - meio, axis=1) <= x.peca.comprimento / 8]
+            if not len(pontos):                             # o tubo circular só tem as arestas das pontas
+                pontos = (meio + pf.perfil(x.peca.perfil).h / 2000 * eixo / np.linalg.norm(eixo))[None]
         return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
 
     def _traco(self, p) -> None:

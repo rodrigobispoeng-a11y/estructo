@@ -28,6 +28,7 @@ from estructo.modelo.perfis_metalicos import na_altura, perfil
 MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
 SEM_CRUZAR = bm.PASSAM
+BANZOS = ("Banzo", "Banzo inferior")
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
@@ -337,6 +338,8 @@ class BarrasSoltas:
             cortes = sorted(self.cortes[b.id])
             for s0, s1 in zip(cortes, cortes[1:]):
                 n = max(1, math.ceil((s1 - s0) * quantos / bm.desenvolvimento(b) - 1e-6))
+                if arco is not None and b.funcao in BANZOS:           # D-3736: um nó no meio do painel, onde a força do banzo se afasta mais da corda
+                    n = 2 * math.ceil(n / 2)
                 self.cortes[b.id] += [ct.arred(s0 + (s1 - s0) * k / n) for k in range(1, n)]
 
     def _medidas_das_vigas(self) -> dict:

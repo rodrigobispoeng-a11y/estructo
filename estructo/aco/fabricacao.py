@@ -330,8 +330,17 @@ class Trelica:
     cortadas: dict[str, list[Conjunto]] = field(default_factory=dict)      # MET.28c: id da barra que as ligações cortam → os pedaços dela
 
     def comprimento_da(self, barra) -> float:
-        """m: o de corte da barra que as ligações cortam; o de eixo a eixo das outras."""
-        return sum(c.comprimento for c in self.cortadas[barra.id]) / 1000.0 if barra.id in self.cortadas else barra.comprimento
+        """m: o de corte da barra que as ligações cortam; o de eixo a eixo das outras, que no banzo curvo é o desenvolvimento (AS.4m)."""
+        return sum(c.comprimento for c in self.cortadas[barra.id]) / 1000.0 if barra.id in self.cortadas else bm.desenvolvimento(barra)
+
+    def pedacos_da(self, barra) -> list[Conjunto]:
+        """O perfil no lugar: os pedaços em que as ligações cortam a barra ou ela inteira, de eixo a eixo."""
+        if barra.id in self.cortadas:
+            return self.cortadas[barra.id]
+        if barra.flecha:
+            return [_curvo(barra)]
+        return [Conjunto(BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento,
+                         origem=(tuple(1000 * c for c in barra.inicio), *bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)))]
 
     def peso_da(self, barra) -> float:
         return pf.perfil(barra.perfil).massa * self.comprimento_da(barra)
@@ -346,10 +355,19 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
+        def curva(b):                                        # AS.4m: vazia na barra reta, que guarda a assinatura de antes
+            return tuple(dist(p) for p in (bm.ponto_em(b, bm.desenvolvimento(b) / 2),)) if b.flecha else ()
+        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))) + curva(b),
                                                   tuple(c._chave()[4:6] + c._chave()[-3:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
+
+
+def _curvo(b, ligada=None) -> Conjunto:
+    """AS.4c: o perfil curvo inteiro, nos eixos da peça."""
+    curva, origem = da_barra(b, ligada)
+    s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
+    return Conjunto(BARRA, b.id, b.nome, b.perfil, "", s0, s1, funcao=b.funcao, origem=origem, curva=curva)
 
 
 @dataclass
@@ -1075,10 +1093,8 @@ class _Montador:
         from estructo.geometria.solidos_metalicos import pontas_cortadas, trechos_da_barra
         x = self.ligadas.get(b.id)
         if b.flecha:                                         # AS.4c
-            curva, origem = da_barra(b, x)
-            s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
             solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
-            return [Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=solta, origem=origem, curva=curva)]
+            return [replace(_curvo(b, x), aco=self.aco(b.perfil), eixo_a_eixo=solta)]
         return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
 
     def _pontas_soltas(self, ident: str, t) -> tuple[bool, bool]:

@@ -165,6 +165,7 @@ class _Peca:
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # pontas sem apoio: "i", "j", "ij" ou ""
     apoios: tuple[float, ...] = ()          # D-3731: abscissas (m) dos pilares por onde a barra passa
+    da_trelica: tuple[float, ...] = ()      # D-3736: abscissas (m) do primeiro e do último nó da alma no banzo curvo
     sem_pilar: str = ""                     # D-3731: as pontas "i" e "j" que não descansam num pilar nem num nó preso
     vaos: tuple[_Vao, ...] = ()             # D-3731: os da linha inteira que passam pela peça
     lances: tuple[tuple[str, int], ...] = ()
@@ -358,15 +359,19 @@ class _Pecas:
     def _do_banzo(self, p: _Peca, ident: str) -> None:
         """D-3141: o banzo contínuo flamba entre os nós da alma no plano da treliça e, fora dele, entre as linhas de terças ou escoras que chegam
         a um nó de contraventamento; com o critério de travamento nas peças, entre todas as que chegam a ele."""
-        _x, largura, altura = self.eixos[p.barras[0].id]
+        eixos = [self.eixos[b.id] for b in p.barras]                             # no banzo curvo a altura gira com o arco (D-3736)
         nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
         comprimentos, livres = {}, []
+        if getattr(p.elemento, "flecha", 0.0):
+            da_alma = [x for x, no in zip([*p.x[:-1], p.L], nos) if any(self.funcao(o) in ALMA for o in self.outras(no, ident))]
+            p.da_trelica = (da_alma[0], da_alma[-1]) if len(da_alma) > 1 else ()
         for k in (0, len(nos) - 1):
             segue = [b for b in self.chegam[self.raiz(nos[k])] if b.id not in {x.id for x in p.barras}]
             livres.append(not segue and self.raiz(nos[k]) not in self.apoiados)
-        for nome, eixo in (("x", altura), ("y", largura)):
+        for nome, qual in (("x", 2), ("y", 1)):
             presos = [0.0, p.L]
             for k in range(1, len(nos) - 1):
+                eixo = eixos[k][qual]
                 # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
                 if any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
                        and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o))
@@ -781,7 +786,7 @@ class _Pecas:
         """D-3730: o banzo que continua noutra barra na mesma reta, fora de um nó da treliça, fica sem verificação."""
         ids = {x.id for x in p.barras}
         for no, b in ((p.barras[0].no_i, p.barras[0]), (p.barras[-1].no_j, p.barras[-1])):
-            segue = self._seguinte(no, b, ids)
+            segue = self._seguinte(no, b, ids, arcos=True)
             if segue is not None and segue.origem[0].elemento_id != p.elemento.id \
                     and not self._emenda_apoiada(p, no, b, segue):
                 p.motivo = EMENDADA
@@ -1065,7 +1070,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                                   axial_de_viga=AXIAL_DE_VIGA, giro=p.giro,
                                   balanco=K_FLAMBAGEM[BALANCO] if p.livre or p.linha_livre else 1.0,
                                   tracao_dentro=-math.copysign(1.0, sum(u * v for u, v in zip(arco.n, altura))),       # My > 0 traciona a face +z
-                                  livre_no_comeco=p.livre == "i")
+                                  livre_no_comeco=p.livre == "i", no_plano=(p.lx if bm.na_altura_da_secao(p.elemento) else p.ly) if p.tipo in BANZOS else None)
     linha = 0.0                                                                   # m: o Lb da linha com o arco; 0 fora dela
     if p.giro:                                                                    # a reta que segue num arco flamba junto com ele
         fora, curvada = p.ly if p.giro_na_alma else p.lx, secao(p.perfil)
@@ -1236,6 +1241,15 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
             L = vao * (2.0 if p.livre else 1.0)                                   # Tabela B.1, nota a
             reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * na_corda / vao
             casos.append((np.arange(len(x)), reta, L))
+            # D-3736: entre os pilares e entre as pontas do treliçado, que são coisas diferentes na treliça em balanço, e o beiral além deles
+            for onde in dict.fromkeys((p.apoios, p.da_trelica)) if p.tipo in BANZOS else ():
+                if not onde:
+                    continue
+                cs, ws = np.interp(onde, x, na_corda), np.interp(onde, x, total)
+                casos.append((np.arange(len(x)), np.interp(na_corda, cs, ws), float(cs[-1] - cs[0])) if len(cs) > 1 else casos[0])
+                for fora, k, balanco in ((na_corda < cs[0], 0, cs[0]), (na_corda > cs[-1], -1, vao - cs[-1])):
+                    if fora.any():
+                        casos.append((np.flatnonzero(fora), ws[k], 2.0 * balanco))
         extras, da_linha = np.split(extras, [sum(1 + (v.fim is not None) for v in p.vaos)])
         extras = iter(extras)
         for v in p.vaos:

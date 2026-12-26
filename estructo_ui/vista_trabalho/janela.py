@@ -527,9 +527,14 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def _barras_de(self, conjunto) -> list:
         return list(cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio)).values())
 
+    @staticmethod
+    def _tracos(barras) -> list:
+        """As retas da prévia; a barra curva, em trechos."""
+        return [(b.inicio, b.fim) for b in cj.em_retas(barras)]
+
     def _previa_de(self, conjunto) -> list:
         try:
-            return [(b.inicio, b.fim) for b in self._barras_de(conjunto)]
+            return self._tracos(self._barras_de(conjunto))
         except cj.ConjuntoInvalido:
             return []
 
@@ -544,7 +549,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                     raise cj.ConjuntoInvalido("corrija os valores marcados")
                 barras = self._barras_de(conjunto)
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
-                previa = [(b.inicio, b.fim) for b in barras] if pode else []
+                previa = self._tracos(barras) if pode else []
                 resumo = f"{len(barras)} barras, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."

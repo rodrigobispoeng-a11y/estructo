@@ -70,14 +70,14 @@ def tensao_transversal(s: SecaoAco, no_alma: bool, raio: float, sn: np.ndarray, 
     """MPa: a flexão da parede perpendicular ao raio com a força radial σ·t/R, na superfície dela. `sn`, `sx` e `sy`: as tensões do axial e dos
     momentos nas duas direções.
 
-    Mesa do I em balanço: 6·(σ·t/R)·c²/2/t² = 3·σ·c²/(R·t). Placa apoiada nos dois lados, de largura w: momento w²/8 da parte constante e w²/62,4 da
+    Mesa do I em balanço: 6·(σ·t/R)·c²/2/t² = 3·σ·c²/(R·t); a parte do momento na outra direção cresce da alma à ponta e dá 2·σ·c²/(R·t). Placa apoiada nos dois lados, de largura w: momento w²/8 da parte constante e w²/62,4 da
     que varia de +σ a −σ. Tubo circular: anel com a força p·sen φ, momento p·r²/4 (Brazier); a parte do axial se equilibra na membrana."""
     if s.forma == "TC":
         r = (s.h - s.tw) / 2
         return 1.5 * (sx if no_alma else sy) * r * r / (raio * s.tw)
     if s.forma == "I" and no_alma:
         c = (s.b - s.tw) / 2
-        return 3.0 * (sn + sx) * c * c / (raio * s.tf)
+        return (3.0 * (sn + sx) + 2.0 * sy) * c * c / (raio * s.tf)
     w, t = (s.h - 2 * s.tf, s.tw) if s.forma == "I" else (s.b - s.tw, s.tf) if no_alma else (s.h - s.tf, s.tw)
     constante, varia = (sn, sx) if s.forma == "I" else (sn + sx, sy) if no_alma else (sn + sy, sx)
     return 6.0 * w * w / (raio * t) * (constante / 8 + varia / (36 * math.sqrt(3)))
@@ -138,19 +138,20 @@ def exigir_previsto(s: SecaoAco, no_alma: bool, raio: float) -> None:
 
 
 def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray, *, raio: float, no_alma: bool, desenvolvimento: float, lx: float,
-              ly: float, trechos, viga: bool, axial_de_viga: float) -> list[str]:
+              ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0) -> list[str]:
     """Como `verificacao_edificio._verificar_peca`, com a curva. `raio`: do eixo do perfil; `no_alma`: a curva no plano da alma; `lx`, `ly` e
-    `trechos` medidos ao longo do arco. Devolve os avisos."""
+    `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda. Devolve os avisos."""
     exigir_previsto(s, no_alma, raio)
     n, vx, vy, mx, my, t = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5], np.abs(esf[..., 3])
     dentro, fora = (lx, ly) if no_alma else (max(lx, ly), lx)
 
     def curva(comprimento: float) -> float:
-        """O raio do trecho; no que segue reto além do arco, a curvatura se distribui no comprimento."""
-        angulo = min(comprimento, desenvolvimento) / raio
+        """O raio do trecho; no que segue além do arco, reto ou noutros arcos, a curvatura se distribui no comprimento."""
+        angulo = min(comprimento, desenvolvimento) / raio + (giro if comprimento > desenvolvimento * (1 + 1e-6) else 0.0)
         if angulo > CURVA_FORTE:
             raise ba.NaoPrevisto("trecho em semicírculo sem contenção lateral no meio: ele gira em volta da corda (D-3505)")
         return comprimento / angulo
+    lado = ly if ly > desenvolvimento * (1 + 1e-6) else 0.0                       # a emenda não segura de lado: vale a linha inteira
     equivalente = comprimento_de_flambagem(s, no_alma, fora, curva(fora))
     lex, ley = (dentro, equivalente) if no_alma else (equivalente, dentro)
     avisos = []
@@ -170,7 +171,8 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
         return avisos
     b1x, b1y = (1.0 / (1.0 - nc / v) for v in ne)                                 # C.2.2, com a carga no vão (Cm = 1)
     mxa, mya = np.abs(mx) * b1x[:, None], np.abs(my) * b1y[:, None]
-    sn, sx, sy = np.abs(n) / s.area / ba.KN, mxa / s.wx / ba.KN, mya / s.wy / ba.KN
+    lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos, lado) if s.forma == "I" else np.zeros_like(t)
+    sn, sx, sy = np.abs(n) / s.area / ba.KN, mxa / s.wx / ba.KN, (mya + 2 * np.minimum(lateral, 1e6)) / s.wy / ba.KN
     paredes = reducao_das_paredes(s, aco, no_alma, raio, sn, sx, sy)
     axial = np.zeros_like(n)
     for parte, nome, item, r in ((n, "Compressão", "5.3", lambda: ba.compressao(s, aco, lex, ley)), (-n, "Tração", "5.2", lambda: ba.tracao(s, aco))):
@@ -194,7 +196,8 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
             aqui = (x >= a - 1e-9) & (x <= b + 1e-9)
             if not aqui.any() or mxa[:, aqui].max() <= _TOL:
                 continue
-            lb = comprimento_destravado(s, b - a, curva(b - a)) if no_alma else b - a
+            livre = lado or b - a
+            lb = comprimento_destravado(s, livre, curva(livre)) if no_alma else livre
             rd = ba.flexao_x(s, aco, lb)                                         # Cb = 1: o do trecho reto não vale na curva
             resiste = rd.rd * paredes * (face if no_alma else 1.0)
             razao = np.where(aqui, mxa / resiste, 0.0)
@@ -210,7 +213,6 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
         c, k = np.unravel_index(razao_y.argmax(), razao_y.shape)
         pior.por(MY, mya[c, k], resiste[c, k], "kN·m", nomes[c], r_my.modo, float(x[k]), "5.4.2 e Anexo D", r_my.passos)
     if s.forma == "I":
-        lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos)
         if lateral.max() > _TOL:
             razao_t = lateral / (r_my.rd / 2 * paredes)
             c, k = np.unravel_index(razao_t.argmax(), razao_t.shape)
@@ -235,13 +237,13 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
     return avisos
 
 
-def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos) -> np.ndarray:
+def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos, lado: float) -> np.ndarray:
     """kN·m em cada mesa do I, entre contenções a Lb: a torção inteira vira um par de cortantes T/h0 nas mesas, com momento até T·Lb/(2·h0). Na
     curva em planta, também a força M/h0 da mesa que se desvia, M/(h0·R) por metro, numa viga biapoiada: M·Lb²/(8·R·h0), com o acréscimo
     1/(1 − M/Mcr) da mesa comprimida que se afasta."""
     h0, saida = s.h - s.tf, np.zeros_like(t)
     for a, b in trechos:
-        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), b - a
+        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), lado or b - a
         if not aqui.any():
             continue
         lateral = t[:, aqui].max(axis=1) * lb / (2 * h0)

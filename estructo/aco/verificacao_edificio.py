@@ -135,6 +135,9 @@ class _Peca:
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
     lances: tuple[tuple[str, int], ...] = ()
+    giro: float = 0.0                       # rad: dos perfis curvos em que a peça segue sem outra que a segure (AS.4c)
+    giro_na_alma: bool = True               # se a curva deles fica no plano da alma
+    linha_livre: bool = False               # a linha em que ela segue termina sem apoio
 
     @property
     def L(self) -> float:
@@ -371,9 +374,14 @@ class _Pecas:
                 b = seguem[0]
                 outras.add(b.id)
                 trecho = cm._comprimento(self.snap, b)  # noqa: SLF001
+                e = self.elementos.get(b.origem[0].elemento_id)
+                if getattr(e, "flecha", 0.0) and (solta_de_lado or not bm.na_altura_da_secao(e)):          # AS.4c
+                    p.giro += trecho / bm.arco_montado(e).raio
+                    p.giro_na_alma = bm.na_altura_da_secao(e)
                 linha["x"] += trecho
                 linha["y"] += trecho if solta_de_lado else 0.0
                 no = b.no_j if self.raiz(b.no_i) == self.raiz(no) else b.no_i
+        p.linha_livre = livre
         if len(outras) > len(p.barras):
             k = K_FLAMBAGEM[BALANCO] if livre else 1.0
             p.lx = max(p.lx, k * linha["x"])
@@ -578,12 +586,20 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA)
         return pior, []
     if getattr(p.elemento, "flecha", 0.0):                                        # AS.4c
-        if p.livre:
+        if p.livre or p.linha_livre:
             raise ba.NaoPrevisto("perfil curvo com uma ponta livre (D-3505)")
         pior = _Pior()
         return pior, pc.verificar(pior, secao(p.perfil), aco, nomes, x, esf, raio=bm.arco_montado(p.elemento).raio, no_alma=bm.na_altura_da_secao(p.elemento),
                                   desenvolvimento=p.L, lx=round(p.lx, 4), ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga",
-                                  axial_de_viga=AXIAL_DE_VIGA)
+                                  axial_de_viga=AXIAL_DE_VIGA, giro=p.giro)
+    if p.giro:                                                                    # a reta que segue num arco flamba junto com ele
+        fora, curvada = p.ly if p.giro_na_alma else p.lx, secao(p.perfil)
+        if p.linha_livre or curvada.forma not in ("I", "TR", "TC") or curvada.mesas:
+            raise ba.NaoPrevisto("segue num perfil curvo que não se verifica (D-3505)")
+        if p.giro > pc.CURVA_FORTE:
+            raise ba.NaoPrevisto("segue num perfil curvo sem contenção lateral, que gira em volta da corda (D-3505)")
+        maior = pc.comprimento_de_flambagem(curvada, p.giro_na_alma, fora, fora / p.giro)
+        p = replace(p, **{"ly" if p.giro_na_alma else "lx": maior})
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []

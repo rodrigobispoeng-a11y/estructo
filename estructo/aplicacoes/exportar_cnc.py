@@ -83,7 +83,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         for marca, nome, aco, comprimento, corpo in _perfis_da(m):
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca])
             if m.peca.eixo_a_eixo:
-                nova.avisos.append(EIXO_A_EIXO if not m.peca.curva else CURVA)
+                nova.avisos.append(CURVA if m.peca.curva is not None and marca == m.marca else EIXO_A_EIXO)
             else:
                 try:
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)

@@ -234,3 +234,72 @@ def test_a_curva_que_segue_reta_flamba_com_ela():
     r = _verificar(p, e)
     total = 10 * math.radians(30) + 5.0
     assert _de(r, arco)[0].flambagem[0] == pytest.approx(total, rel=2e-3) and _de(r, reta)[0].flambagem[0] == pytest.approx(total, rel=2e-3)
+
+
+# --- a barra que segue noutro arco ---------------------------------------------------------------------------------------
+def _entre_pilares(raio: float, graus: float, partes: int, reta: float = 0.0, pilares: int = 2):
+    """Arco de `graus` em planta de pórtico, lançado em `partes` barras tangentes entre dois pilares; `reta`: trecho tangente a mais na ponta."""
+    p, e = _galpao()
+    f, _m, c = e.pavimentos
+    a = math.radians(graus)
+    pts = [(30 + raio * (math.sin(-a / 2 + a * k / partes) + math.sin(a / 2)), 0.0, 2 + raio * (math.cos(-a / 2 + a * k / partes) - math.cos(a / 2)))
+           for k in range(partes + 1)]
+    for k, x in enumerate((pts[0][0], pts[-1][0])[:pilares]):
+        q = el.Pilar(nome=f"P{20 + k}", x=x, y=0.0, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)
+        q.lances = [el.LancePilar(z.id, perfil=HP) for z in e.pavimentos[1:]]
+        e.pilares.append(q)
+    bs = [_barra(e, u, v, flecha=raio * (1 - math.cos(a / partes / 2)), perfil=TC, carga_variavel=2.0) for u, v in zip(pts, pts[1:])]
+    if reta:
+        fim = pts[-1]
+        bs.append(_barra(e, fim, (fim[0] + reta * math.cos(a / 2), 0.0, fim[2] - reta * math.sin(a / 2)), perfil=TC, carga_variavel=2.0))
+    return p, e, bs
+
+
+@pytest.mark.parametrize("partes", [2, 3])
+def test_o_arco_lancado_em_partes_resiste_como_o_inteiro(partes):
+    """A peça física é a mesma: dividir o arco em barras tangentes, sem nada que as segure na emenda, não muda a resistência à compressão. Compara-se
+    sem a redução pelas paredes, que depende do momento em cada barra."""
+    def sem_as_paredes(r, b) -> float:
+        v = _v(_de(r, b)[0], "Compressão")
+        return v.resistente / next(q.valor for q in v.passos if q.simbolo == "Redução pelas paredes")
+    p, e, (b,) = _entre_pilares(3.0, 120, 1)
+    inteiro = sem_as_paredes(_verificar(p, e), b)
+    p, e, bs = _entre_pilares(3.0, 120, partes)
+    r = _verificar(p, e)
+    for b in bs:
+        assert sem_as_paredes(r, b) == pytest.approx(inteiro, rel=1e-6)
+
+
+def test_semicirculo_em_duas_barras_tambem_gira_em_volta_da_corda():
+    p, e, bs = _entre_pilares(3.0, 180, 2)
+    q, = _de(_verificar(p, e), bs[0])
+    assert not q.verificado and "semicírculo" in q.motivo
+
+
+def test_marquise_com_a_ponta_reta_continua_sem_verificacao():
+    p, e, (arco, reta) = _entre_pilares(6.0, 40, 1, reta=1.0, pilares=1)
+    r = _verificar(p, e)
+    assert all(not _de(r, b)[0].verificado and "D-3505" in _de(r, b)[0].motivo for b in (arco, reta))
+
+
+def test_a_reta_que_segue_num_arco_flamba_com_ele():
+    """Comprimento equivalente maior que o físico: a força crítica da linha com um arco é menor que a da linha reta de mesmo comprimento."""
+    p, e, bs = _entre_pilares(6.0, 60, 1, reta=2.0)
+    e.pilares[-1].x = bs[-1].fim[0]
+    q, = _de(_verificar(p, e), bs[-1])
+    linha = bm.desenvolvimento(bs[0]) + 2.0
+    s = secao(TC)
+    b, c = pc.rigidezes(s, True, linha)
+    leq = math.pi * math.sqrt(b / pc.forca_critica(b, c, s.r0, linha, linha / math.radians(60)))
+    assert leq > linha
+    assert _v(q, "Compressão").resistente == pytest.approx(ba.compressao(s, aco(q.aco), linha, leq).rd, rel=2e-2)
+
+
+def test_mesa_do_i_com_momento_nos_dois_planos():
+    """Balanço da mesa, da alma à ponta: q(y) = σ(y)·t/R, com σ(y) = σx + σy·y/c. Momento no engaste por soma de faixas, σt = 6·m/t²."""
+    s, raio = secao(W), 3.0
+    c, sx, sy, n = (s.b - s.tw) / 2, 72.0, 113.0, 4000
+    y = (np.arange(n) + 0.5) * c / n
+    m = ((sx + sy * y / c) * s.tf / raio * y).sum() * c / n
+    achado = pc.tensao_transversal(s, True, raio, np.array([0.0]), np.array([sx]), np.array([sy]))[0]
+    assert achado == pytest.approx(6 * m / s.tf ** 2, rel=1e-5)

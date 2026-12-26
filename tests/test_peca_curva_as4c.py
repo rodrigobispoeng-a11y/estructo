@@ -121,13 +121,35 @@ def test_prancha_da_peca_curva(lado, r):
     assert "'6435**'" in lista and "comprimento desenvolvido" in lista
 
 
-def test_tekla_e_cnc_dizem_por_que_ficou_de_fora(tmp_path):
+def test_tekla_e_cnc_dizem_por_que_ficou_de_fora():
     from estructo.aplicacoes import exportar_cnc as ec
     from estructo.tekla.enviar import edificio_para_tekla
     p, e, b = _obra()
     aviso, = (a for a in edificio_para_tekla(e)["avisos"] if "curv" in a)
     assert b.nome in aviso
-    assert "curvo" in ec.CURVA
+    linha, = (x for x in ec.linhas(e, p.criterios) if "6.435" in x.descricao or "6435" in x.descricao)
+    assert linha.avisos == [ec.CURVA] and linha.peca is None
+
+
+def test_a_volta_do_tekla_nao_traz_a_reta_de_antes():
+    from tests.test_tekla_atualizar import _aplicar, _ler, edificio_metalico
+    for identificada in (True, False):
+        e = edificio_metalico()
+        b = next(b for b in e.barras_metalicas if b.nome == "B4")
+        b.funcao, b.so_tracao = "Barra", False
+        lido, quantas = _ler(e, identificada), len(e.barras_metalicas)
+        b.flecha = 0.3
+        linhas = repr(_aplicar(e, lido)[1].linhas)
+        assert len(e.barras_metalicas) == quantas and b.flecha == 0.3 and "B4: aqui o perfil é curvo" in linhas
+
+
+def test_acha_a_peca_perto_do_meio_do_arco():
+    """Corda de 12 m e flecha de 3 m em planta: a chapa que encosta no meio do arco precisa achar o perfil ali, longe da corda."""
+    from estructo.geometria import pecas_de_aco as pa
+    _p, e = _galpao()
+    b = _barra(e, (0.0, 0.0, 2.0), (12.0, 0.0, 2.0), flecha=3.0, curva_para=bm.DIREITA)
+    meio = np.array((6.0, -3.0, 2.0))
+    assert b.id in {x.id for x in pa.prismas(e, perto=(meio - 0.2, meio + 0.2))}
 
 
 def test_soldada_na_curva_usa_o_desenvolvimento():

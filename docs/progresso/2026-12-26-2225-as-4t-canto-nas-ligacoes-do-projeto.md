@@ -10,4 +10,6 @@
 - Roteiro: `tools/bench/capturar_as4t.py`.
 - Revisão independente: três erros corrigidos com teste (a viga curva calculada ficava no aviso; a reimportação que não cabia num canto apagava uma das chapas dele; treliça em
   tubo do outro lado do apoio passava sem motivo), mais o pé curto da chapa de nó no 3D e um caso governante a mais, o que traciona cada linha de parafusos.
-- Pendências: ok visual; comparar um caso com o CYPE Connect.
+- Pendências: comparar um caso com o CYPE Connect.
+
+Validação: aprovado pelo Eng. Rodrigo no cartão em 26/12/2026, 22h54 UTC.

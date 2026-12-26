@@ -7,3 +7,6 @@
 - Comando `metalica.escada_helicoidal` no grupo «Aço» e na vista de trabalho. Capturas: `tools/bench/capturar_as10b.py`.
 
 Pendência: AS.10d (ligação da chegada e forças da escada nos dois pisos).
+
+- Revisão independente, 1ª rodada: reprovado. Entraram a punção da parede do poste e do montante, a conta das duas nervuras juntas, a recusa do primeiro degrau
+  encostado na placa do pé e a do degrau de cima no corrimão. O poste de partida passou a TC 141,30 × 6,30.

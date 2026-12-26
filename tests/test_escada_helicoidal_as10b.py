@@ -143,7 +143,18 @@ def test_recusas():
         _escada(e, por_volta=20)
     with pytest.raises(cm.ComandoRecusado, match="tubo redondo"):
         _escada(e, montante="TQ 50 × 3,00")
+    with pytest.raises(cm.ComandoRecusado, match="placa do pé"):
+        _escada(e, graute=50.0)                              # 187,5 − 126,35 = 61 mm de fundo contra 19 + 50 = 69
+    with pytest.raises(cm.ComandoRecusado, match="bate no corrimão"):
+        _escada(e, chegada=math.pi)
     assert not e.barras_metalicas
+
+
+def test_o_primeiro_degrau_passa_por_cima_da_placa_do_pe():
+    _p, e = _galpao(2)
+    c = _escada(e)
+    q = {k: pa.da_chapa(x).caixa for k, x in _pecas(e, c).items() if k in ("PB", "RB1A", "RB1B", "EX1A")}
+    assert min(q[k][0][2] for k in ("RB1A", "RB1B", "EX1A")) - q["PB"][1][2] == pytest.approx(0.1875 - 0.12635 - 0.044, abs=1e-6)
 
 
 def test_aviso_de_altura_livre():
@@ -196,7 +207,8 @@ def test_area_dos_degraus_e_equilibrio():
     # pela do círculo de raio 0,80, que a contém
     g = s.degraus[0]
     area = sum(a for _n, a in x.areas[1])
-    assert area == pytest.approx(g.meia * (0.80 ** 2 - 0.07065 ** 2), rel=1e-6) and area > 0.80 ** 2 * math.sin(g.meia) * math.cos(g.meia) - 0.07065 ** 2 * g.meia
+    # meia fatia: (27,6923° + 0,0375 rad)/2 = 0,26041 rad; 0,26041 · (0,64 − 0,004991) = 0,16536 m²
+    assert area == pytest.approx(0.16536, rel=1e-4) and area > 0.80 ** 2 * math.sin(g.meia) * math.cos(g.meia) - 0.07065 ** 2 * g.meia
     _nome, _r, q = x.casos()[0]
     _f, r = resolver(x.m, [{n: tuple(y) for n, y in q.items()}])
     total = 3.0 * sum(a for k in x.areas for _n, a in x.areas[k])
@@ -242,10 +254,25 @@ def test_solda_e_parede_do_poste_a_mao():
     c = ah.duas_linhas("", f, 120.0, 9.5, 6.0, 485.0)
     assert c.sd == pytest.approx(math.hypot(625.0, 16.667), rel=1e-4) and c.rd == pytest.approx(0.6 * 485 * 6 * math.sqrt(0.5) / 1.35)
     # TC 141,30 × 4,75, η = 120/141,3 = 0,8493: N = 5 · 290 · 4,75² · 1,2123/1,10 = 36,06 kN; M = 0,120 · 36,06 = 4,327 kN·m
-    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.0)
+    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 9.5, 40.0, 290.0, 0.0)[0]
     assert c.sd == pytest.approx(3.0 / 4.327, rel=1e-3)
     # com meia tensão no poste, kp = 1 − 0,3 · 0,5 · 1,5 = 0,775
-    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.5).sd == pytest.approx(3.0 / 4.327 / 0.775, rel=1e-3)
+    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 9.5, 40.0, 290.0, 0.5)[0].sd == pytest.approx(3.0 / 4.327 / 0.775, rel=1e-3)
+
+
+def test_puncao_e_par_de_nervuras_a_mao():
+    """TC 141,30 × 4,75 com fy 290: a chapa de 120 × 9,5 com 3 kN·m puxa 6 · 3e6/120² = 1.250 N/mm na ponta e a parede aguenta
+    2 · 4,75 · 290/√3/1,10 = 1.446 N/mm. O par de 45,5 mm, β = 0,322: 4 + 20 · 0,322² = 6,074 no lugar de 5."""
+    f = np.array([[0.0, 0.0, 4.0, 0.0, 3.0, 0.0]])
+    p = secao("TC 141,30 × 4,75")
+    q = ah.parede_do_tubo("Parede do poste", f, p, 120.0, 9.5, 40.0, 290.0, 0.0)[1]
+    assert q.titulo == "Punção na parede do poste" and (q.sd, q.rd) == (pytest.approx(1250.0), pytest.approx(1446.0, abs=0.5))
+    par = ah.parede_no_par("", f, f, p, 120.0, 45.5, 290.0, 0.0)
+    assert par.sd == pytest.approx(6.0 / (4.327 * 6.074 / 5), rel=1e-3)
+    # a escada de 1,80 m com parede de 4,75 não passa na punção
+    _p, e = _galpao(2)
+    r = _verificar(e, _escada(e, diametro_total=1.80, poste="TC 141,30 × 4,75"))["EH1-degrau"]
+    assert next(x for x in r.verificacoes if x.nome == "Punção na parede do poste na nervura").aproveitamento > 1.0
 
 
 def test_montante_a_mao():

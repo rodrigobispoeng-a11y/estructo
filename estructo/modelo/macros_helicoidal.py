@@ -21,6 +21,7 @@ NA_PRUMADA = 0.10                        # m: o quanto o pé e o topo podem sair
 LIVRE_EM_CIMA = 2.10                     # m, do piso ao que passa por cima (D-3714)
 PISO_NO_MEIO = 0.18                      # m, na metade da largura do degrau: menos que isto a macro recusa
 ESPELHO_MINIMO = 0.12                    # m
+ACIMA_DA_PLACA = 0.005                   # m, do primeiro degrau à placa do pé
 ALEM_DA_NERVURA = 10.0                  # mm
 ESQUADRIA = 0.30                         # m para lá da ponta, no que se corta
 CORTE = 1e-6
@@ -140,12 +141,16 @@ def resolver(c, v: dict) -> Helicoidal:
         raise ConjuntoInvalido("as nervuras se encontram no poste: use um poste mais grosso")
     if alt > e - 0.02:
         raise ConjuntoInvalido("as nervuras são mais altas que o espelho")
+    if e - alt < (v["t_pe"] + v["graute"]) / 1000 + ACIMA_DA_PLACA:
+        raise ConjuntoInvalido("o primeiro degrau encosta na placa do pé: diminua o graute, a placa ou a altura das nervuras")
     livre = math.inf
     for i, g in enumerate(degraus):
         for q in degraus[i + 1:]:
             volta = 2 * math.pi * round((sum(q.nervuras[::len(q.nervuras) - 1]) - sum(g.nervuras[::len(g.nervuras) - 1])) / 2 / (2 * math.pi))
             if volta and min(q.nervuras[-1] - volta, g.nervuras[-1]) - max(q.nervuras[0] - volta, g.nervuras[0]) > passa + 1e-6:
                 livre = min(livre, q.z - alt - g.z)
+    if v["guarda"] and livre < v["altura_gc"] + e:           # o corrimão sobe um espelho de um montante ao outro
+        raise ConjuntoInvalido("o degrau ou a chegada de cima bate no corrimão: diminua a chegada ou aumente os degraus por volta")
     s = Helicoidal(O, x, 1.0 if v["sentido"] == cj.ANTI_HORARIO else -1.0, H, e, giro, R, r0, alt, H + (v["altura_gc"] if v["guarda"] else 0.05), degraus, livre)
     if livre < LIVRE_EM_CIMA - 1e-6:
         s.avisos.append(f"só {_br(livre)} m livres embaixo de um degrau; o costume é {_br(LIVRE_EM_CIMA)} m. Aumente os degraus por volta.")

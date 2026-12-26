@@ -321,7 +321,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("espelho", "Espelhos até", 0.19, 0.15, 0.22, casas=3),
         Parametro("por_volta", "Degraus por volta", 13, minimo=8, maximo=30, ajuda="Menos degraus dão mais piso e menos altura livre por baixo."),
         Parametro("chegada", "Chegada", math.pi / 4, "angulo", minimo=math.pi / 9, maximo=math.pi, casas=1, ajuda="Ângulo do patamar no nível do piso de cima."),
-        _perfil("poste", "Poste", "TC 141,30 × 4,75"),
+        _perfil("poste", "Poste", "TC 141,30 × 6,30"),
         _medida("sobrepoe", "Um sobre o outro", 0.03, 0.0, 0.10, casas=3, grupo="Degraus", ajuda="Quanto a frente do degrau passa sobre o de baixo, na borda de fora."),
         Parametro("t_piso", "Chapa do piso", 6.35, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus"),
         Parametro("h_nervura", "Altura das nervuras", 120.0, "comprimento_armadura", minimo=40.0, maximo=180.0, casas=0, grupo="Degraus",

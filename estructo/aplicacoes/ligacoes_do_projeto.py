@@ -543,7 +543,7 @@ def ajustar(x: lgp.LigacaoDeProjeto, avanco=None, concreto: cb.Concreto | None =
         novos = nb.do_detalhe(leitura.projeto, leitura.edificio, _lugares_de(leitura, x), a.parametros).nos
         if nb.iguais(a.parametros.nos, novos) or sum(len(n.barras) for n in novos) != sum(len(n.barras) for n in a.parametros.nos):
             break
-        p = replace(a.parametros, nos=nb.com_forcas(novos, nb.forcas(a.parametros.nos)))
+        p = replace(a.parametros, nos=nb.com_as_forcas_de(a.parametros.nos, novos))
     a = replace(a, mudancas=mudancas, analises=analises, partida=partida)
     if a.ok:
         y.entrada = gd.guardar(a.parametros, limite, vao)

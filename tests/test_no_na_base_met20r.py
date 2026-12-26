@@ -445,6 +445,72 @@ def test_quando_as_duas_diagonais_mudam_a_forca_sai_e_a_lista_diz():
     assert nb._pares(no(antes), no(depois), a_que_sobra=True) == [None, None]
     assert nb._pares(no(antes), no((antes[1], depois[1])), a_que_sobra=True) == [1, 0]
     assert nb._pares(no(antes), no((antes[1], depois[1]))) == [1, None]
+    # nomes: duas que mudaram seguem o nome, menos quando cada uma ficou mais perto da outra; o nome que passou para outra barra não vale
+    assert nb._pares(no(antes), no((barra("b", 0.55, 0.0, 0.835), barra("a", 0.85, 0.0, 0.527)))) == [1, 0]
+    assert nb._pares(no(antes), no((barra("a", 0.55, 0.0, 0.835), barra("b", 0.85, 0.0, 0.527))), a_que_sobra=True) == [None, None]
+    assert nb._pares(no(antes), no((barra("a", 0.6, 0.0, 0.8), barra("b", 0.85, 0.0, 0.527))), a_que_sobra=True) == [None, None]
+    assert nb._pares(no(antes), no((barra("a", 0.6, 0.0, 0.8), barra("b", 0.8, 0.0, 0.6)))) == [1, 0]
+
+
+def _redesenhar(e, x, z_da_baixa):
+    """As duas diagonais do pé da ligação `x`, apagadas e lançadas de novo com os nomes trocados, como quando a alta é a primeira a voltar."""
+    pe = next(q for q in e.pilares if q.id == x.lugares[0].pecas[0])
+    minhas = [b for b in e.barras_metalicas if b.funcao == "Contraventamento" and math.dist(b.inicio[:2], (pe.x, pe.y)) < 0.1]
+    um, outro = minhas
+    um.nome, outro.nome = outro.nome, um.nome
+    for b in minhas:
+        b.perfil = "TC 101,60 × 3,00"
+        if b.fim[2] < 5.0:
+            b.fim = (*b.fim[:2], z_da_baixa)
+    return {("baixa" if b.fim[2] < 5.0 else "alta"): b.nome for b in minhas}
+
+
+@pytest.fixture
+def redesenhada():
+    p, e = galpao()
+    pe = next(q for q in e.pilares if q.nome == "P2")
+    uma = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento")
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
+    for k, z in (("B12", 2.5), ("B13", 7.0)):
+        b = copy.deepcopy(uma)
+        b.id, b.nome, b.inicio, b.fim = k, k, (pe.x, pe.y, 0.0), (pe.x + 6.0, pe.y, z)
+        e.barras_metalicas.append(b)
+    lida = _leitura(p, e)
+    x = lj.nova(lida, _bases(lida, "P2"))
+    x.origem, x.nome, x.entrada["casos"] = lgp.DIGITADOS, "LG1", {"ELU 1": [40.0, -50.0, 0.0, 0.0, 0.0, 2.0]}
+    nomes = [b.nome for n in gd.ler(x.entrada).nos for b in n.barras]
+    nb.guardar(x.entrada, nb.com_forcas(gd.ler(x.entrada).nos, {"ELU 1": tuple({"B12": 66.0, "B13": -11.0}[n] for n in nomes)}))
+    return p, e, x
+
+
+def test_redesenhar_com_os_nomes_trocados_nao_troca_as_forcas(redesenhada):
+    """O nome livre volta a ser usado: a baixa era B12 e passa a B13. No mesmo lugar, a força fica com ela, e o pilar continua com a mesma parcela da reação."""
+    p, e, x = redesenhada
+    antes = lt.montar(gd.ler(x.entrada)).extremos
+    nomes = _redesenhar(e, x, 2.5)
+    assert nomes == {"baixa": "B13", "alta": "B12"}
+    y = lj.reler(_leitura(p, e), x)
+    assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == {"B13": 66.0, "B12": -11.0}
+    assert not nb.mudaram_de_direcao(x.entrada, y.entrada)
+    for a, b in zip(antes, lt.montar(gd.ler(y.entrada)).extremos):
+        assert b.esforcos["ELU 1"] == pytest.approx(a.esforcos["ELU 1"], abs=0.5)
+
+
+@pytest.mark.parametrize("z", [2.2, 2.9])
+def test_redesenhar_com_os_nomes_trocados_e_outra_inclinacao_recusa(redesenhada, z):
+    """Nome e direção se contradizem: atualizar recusa, em vez de adivinhar de quem é a força."""
+    p, e, x = redesenhada
+    _redesenhar(e, x, z)
+    with pytest.raises(lm.LigacaoInvalida, match="mudou ou saiu"):
+        lj.reler(_leitura(p, e), x)
+
+
+def test_a_diagonal_que_so_muda_de_inclinacao_leva_a_forca(redesenhada):
+    p, e, x = redesenhada
+    e.barras_metalicas[-2].fim = (*e.barras_metalicas[-2].fim[:2], 2.9)
+    y = lj.reler(_leitura(p, e), x)
+    assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == {"B12": 66.0, "B13": -11.0}
+    assert nb.mudaram_de_direcao(x.entrada, y.entrada)
 
 
 def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():

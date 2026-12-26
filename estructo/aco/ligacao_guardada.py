@@ -16,29 +16,33 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "cone_outro")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name != "barra")
 
 
-def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
+def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0, reta: str = lt.CIMA) -> lt.Barra:
     a = buscar_aco(aco)
-    return lt.barra_do_perfil(nome, perfil, Aco(a.nome, a.fy, a.fu), ponta, comprimento, altura)
+    return lt.barra_do_perfil(nome, perfil, Aco(a.nome, a.fy, a.fu), ponta, comprimento, altura, reta)
+
+
+def da_barra(b: lt.Barra | None) -> dict | None:
+    if b is None:
+        return None
+    return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome, **({"ponta": b.ponta, "comprimento": b.comprimento} if b.comprimento else {}),
+            **({"reta": b.reta} if b.comprimento and b.reta != lt.CIMA else {}),
+            **({"altura": round(1000 * b.secao.h, 2)} if b.comprimento and abs(b.secao.h - na_altura(b.secao.nome, float(b.ponta)).h) > 5e-5 else {})}
 
 
 def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     """`limite` em % e `vao` em m, os da análise; o vão da viga do outro lado é o dela, em `p.outra`."""
-    def das(b):
-        if b is None:
-            return None
-        return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome, **({"ponta": b.ponta, "comprimento": b.comprimento} if b.comprimento else {}),
-                **({"altura": round(1000 * b.secao.h, 2)} if b.comprimento and abs(b.secao.h - na_altura(b.secao.nome, float(b.ponta)).h) > 5e-5 else {})}
-
     def dos(f):
         return {"d": f.d, "classe": f.classe, "folga": f.folga, "atrito": f.atrito, "posicoes": [list(q) for q in f.posicoes]}
     if p.tipo in lt.SEM_VIGA:                        # o que o tipo não usa fica no padrão: a tela o preenche com qualquer coisa
         p = replace(p, viga=None)
     if p.tipo not in lt.COM_PILAR:
         p = replace(p, pilar=None)
+    if p.tipo not in lt.EMENDAS:
+        p = replace(p, cone_outro=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
     if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS):
@@ -47,11 +51,13 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if a is not None:
         a = replace(a, nrk_p=a.nrk_p if a.tipo == anc.PARABOLT else 0.0, tau=a.tau if a.tipo == anc.QUIMICO else anc.Ancoragem.tau)
     d = {f.name: getattr(p, f.name) for f in fields(p) if f.name not in ESPECIAIS}
-    d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
+    d.update(viga=da_barra(p.viga), pilar=da_barra(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
     if p.tipo == lt.TRELICA:
-        d["diagonais"] = [{**das(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
+        d["diagonais"] = [{**da_barra(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
+    if p.cone_outro is not None:
+        d["cone_outro"] = p.cone_outro
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
@@ -65,14 +71,14 @@ def ler(d: dict) -> lt.Parametros:
     v = {k: x for k, x in d.items() if k in conhecidos and k not in ESPECIAIS}
 
     def da(x):
-        return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0)) if x else None
+        return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0), x.get("reta", lt.CIMA)) if x else None
 
     def dos(x):
         campos = {f.name for f in fields(lt.Furacao)}
         return lt.Furacao(**{**{k: q for k, q in x.items() if k in campos}, "posicoes": [tuple(q) for q in x.get("posicoes", ())]}) if x else lt.Furacao()
     try:
         v.update(viga=da(d.get("viga")), pilar=da(d.get("pilar")), furos=dos(d.get("furos")), furos_mesa=dos(d.get("furos_mesa")),
-                 casos={k: tuple(x) for k, x in d.get("casos", {}).items()},
+                 casos={k: tuple(x) for k, x in d.get("casos", {}).items()}, cone_outro=d.get("cone_outro"),
                  diagonais=[lt.Diagonal(da(x), **{c: x[c] for c in DA_DIAGONAL if c in x}) for x in d.get("diagonais", ())])
         if d.get("aco_chapa"):
             a = buscar_aco(d["aco_chapa"])

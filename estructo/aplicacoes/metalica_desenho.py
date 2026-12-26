@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
@@ -24,6 +24,7 @@ from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import sapata_desenho as sd
@@ -91,14 +92,16 @@ class Obra:
     bases: list
     lugares: list                 # metalica_criadas.Lugar de cada nó
     verificadas: dict             # {detalhe: ligacoes_verificadas.Verificacao} (MET.22c)
+    nomes: nm.Nomes = field(default_factory=nm.Nomes)
 
     @property
     def cena(self) -> mc.Cena:
         return self.o.cena
 
 
-def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str = "") -> Obra | None:
-    """None: o edifício ainda não tem peças de aço. `modelo`: a chave do pórtico, para saber se as ligações dimensionadas estão em dia."""
+def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str = "", do_zero: bool = False) -> Obra | None:
+    """None: o edifício ainda não tem peças de aço. `modelo`: a chave do pórtico, para saber se as ligações dimensionadas estão em dia. `do_zero`:
+    sem os nomes guardados dos nós (AS.2b)."""
     f = f or fb.fabricacao(edificio, criterios)
     if not f.marcas:
         return None
@@ -108,11 +111,12 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
     ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
-    mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
-    o.escalas = ms.escolhidas(edificio, ligacoes, bases)
+    nomes = nm.fixar(edificio, torres, ligacoes, bases, do_zero)                     # AS.2b
+    mn.nomear(cena, ligacoes)
+    o.escalas = ms.escolhidas(edificio, ligacoes, bases, nomes.numerada)
     lugares = mk.lugares(edificio, ligacoes, bases)
-    return Obra(o, niveis, torres, ligacoes, bases, lugares, lv.verificacoes(edificio, criterios, lugares, modelo))
+    return Obra(o, niveis, torres, ligacoes, bases, lugares, lv.verificacoes(edificio, criterios, lugares, modelo), nomes)
 
 
 @dataclass(frozen=True)
@@ -155,10 +159,11 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
     ms.marcar(docs, o, obra.ligacoes, obra.bases)
+    avisos = [*f.avisos, *obra.nomes.avisos()]
     if not vistas:
-        return docs, f.avisos
+        return docs, avisos
     criadas = mk.desenhos(o, o.cena, vistas, obra.lugares, {x.nome for x in itens})
-    return docs + criadas.documentos, [*f.avisos, *criadas.avisos]
+    return docs + criadas.documentos, [*avisos, *criadas.avisos]
 
 
 GRUPO_MONTAGEM, GRUPO_LIGACOES, GRUPO_CONJUNTOS, GRUPO_CHAPAS, GRUPO_LISTAS = (

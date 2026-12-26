@@ -6,10 +6,12 @@ dela, u na largura, v na altura), em mm.
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -28,6 +30,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_OCULTA,
     N_PERFIL,
     N_QUADRO,
+    N_SOLDA,
     N_SUBTITULO,
     SUBTITULO_MM,
     _documento,
@@ -893,6 +896,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
+    simbolos = {} if simples else _soldas_do_editor(o, peca)
+    com_simbolo = simbolos_de_solda(f, vistas, simbolos)
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
@@ -903,7 +908,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
-    elif (soldas := _soldas(o, peca)):
+    elif (soldas := _soldas(o, peca, com_simbolo)):
         notas += soldas
     k = 0
     for nota in notas:
@@ -914,7 +919,6 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if tr.cortes:                                            # sem trecho interrompido, o desenho já mede a peça
         f.vistas += [v.do_editor() for v, _qual in vistas]
         f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
-    simbolos = {} if simples else _soldas_do_editor(o, peca)
     doc = _documento(f, nome_do_perfil(marca.marca) if simples else marca.marca, CONJUNTOS, (1500 if simples else 1000) + ordem, marca=marca.marca,
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
                      pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
@@ -969,13 +973,57 @@ def _soldas_do_editor(o, c) -> dict:
     return saida
 
 
-def _soldas(o, c) -> list[str]:
-    """As notas de solda (`_lista_de_soldas`). As lidas de um projeto de fabricação trazem a solda dele."""
+def _encosto(caixa, dela, folga: float) -> tuple | None:
+    """Onde a caixa da peça encontra a do perfil na vista (o canto do cordão está nele); None se não se tocam."""
+    x0, y0, x1, y1 = max(caixa[0], dela[0]), max(caixa[1], dela[1]), min(caixa[2], dela[2]), min(caixa[3], dela[3])
+    if x1 - x0 < -folga or y1 - y0 < -folga:
+        return None
+    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
+def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict) -> set[str]:
+    """MET.25b: um símbolo de solda (AWS A2.4) por marca, na vista e no canto do encosto em que há mais espaço; devolve as marcas que o têm. A
+    marca que se repete na peça leva «TÍP.» na cauda."""
+    from estructo.aplicacoes import metalica_editor as me
+    if not especificacoes:
+        return set()
+    folha = SimpleNamespace(escala=f.escala, objetos=f.objetos)
+    ocupado, lugares, quantas = me._ocupado(folha), {}, Counter(vistas[0][0].d.nomes)
+    for v, qual in vistas:
+        w0, w1 = v.largura([v.d.corpos[0]])
+        (xa, ya), (xb, yb) = v.p(float(v.d.corpos[0].caixa[0][0]), w0), v.p(float(v.d.corpos[0].caixa[1][0]), w1)
+        perfil = min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb)
+        for q in v.pecas(especificacoes):
+            if "solda" in q and (onde := _encosto(q["caixa"], perfil, 4.0 / 1000)) is not None:
+                lugares.setdefault(q["marca"], []).append((0.0 if qual == "alma" else 0.8, onde))
+    feitas = set()
+    for nome, onde in lugares.items():
+        espec = copy.deepcopy(especificacoes[nome])
+        if quantas[nome] > 1:
+            espec["cauda"] = "\n".join(x for x in ("TÍP.", espec["cauda"]) if x)
+        melhor = None
+        for pena, (x0, y0, x1, y1) in onde:
+            for ponta in dict.fromkeys(((x1, y0), (x0, y0), (x1, y1), (x0, y1))):
+                d = DesenhoPlanta(tipo="Solda", id=dd._novo_id(), pontos=[ponta, ponta], conteudo=espec, altura_texto=2.0)
+                valor, joelho = me.melhor_lugar(folha, d, ocupado, 3.0)
+                if melhor is None or valor + pena < melhor[0] - 1e-9:
+                    melhor = valor + pena, d, joelho
+        _v, d, joelho = melhor
+        d.pontos = [d.pontos[0], joelho]
+        me.reservar(folha, d, ocupado)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=d))
+        feitas.add(nome)
+    return feitas
+
+
+def _soldas(o, c, fora=frozenset()) -> list[str]:
+    """As notas das soldas sem símbolo no desenho (`fora`: as marcas que o têm). As lidas de um projeto de fabricação trazem a solda dele."""
     from estructo.modelo import pecas_soldadas as ps
     soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:
-        por.setdefault((s.tipo, s.lados, s.eletrodo), {})[o.f.chapas.get(s.peca) or str(s.peca)] = s.perna
+        if (nome := o.f.chapas.get(s.peca) or str(s.peca)) not in fora:
+            por.setdefault((s.tipo, s.lados, s.eletrodo), {})[nome] = s.perna
     notas = []
     for (tipo, lados, eletrodo), pecas in por.items():
         onde = {ps.CONTORNO: " EM TODO O CONTORNO", ps.DOIS_LADOS: " NOS DOIS LADOS", ps.UM_LADO: " EM UM LADO"}[lados]

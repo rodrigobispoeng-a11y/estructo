@@ -150,7 +150,7 @@ def test_importar_leva_o_recorte_e_a_chapa():
     """W 200 na V1 (W 310): 9,7 + 10 → 20 mm em cima; (165 − 5,8)/2 + 10 = 89,6 → 90 de comprimento."""
     g = com_viga_em_viga()
     lugar = na_v1(g)[0]
-    assert lt.TOPO in lp.cabem(lgp.VIGA, *lugar.perfis, 0.0)[0] and lp.tipo_de_partida(lugar, None) == lt.CHAPA_SIMPLES
+    assert lt.TOPO in lp.cabem(lgp.VIGA, lugar.medida(0), lugar.medida(1), 0.0)[0] and lp.tipo_de_partida(lugar, None) == lt.CHAPA_SIMPLES
     p = na_entrada(lgp.VIGA, lt.TOPO, W20, W31)
     x = dimensionada_no(g, lgp.VIGA, p, [lugar.pecas])
     assert not importar(g).fora and il.situacao(g.e, x := do_projeto(g, x.id)).nome == il.NO_3D

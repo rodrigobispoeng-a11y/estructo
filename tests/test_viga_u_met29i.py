@@ -268,4 +268,4 @@ def test_detalhe_em_dxf(livre):
 
 
 def test_o_motivo_da_viga_u_que_nao_cabe_e_o_da_chapa_simples():
-    assert "parte reta da alma" in lp.cabem(lgp.ALMA, "U 50 × 20 × 2,00", "W 150 × 13,0", 0.0)[1]
+    assert "parte reta da alma" in lp.cabem(lgp.ALMA, lp.Medida("U 50 × 20 × 2,00"), lp.Medida("W 150 × 13,0"), 0.0)[1]

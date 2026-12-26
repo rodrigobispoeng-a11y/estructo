@@ -15,4 +15,4 @@ Obras já processadas: processe de novo as «Estruturas metálicas». Nós que a
 
 Pendências: chapa de topo do pilar como enrijecedor da mesa de cima; mísula na força das mesas; macro que lança a chapa de reforço no 3D.
 
-AGUARDA VALIDAÇÃO: o ok visual do quadro novo do relatório.
+Tela aprovada pelo Eng. Rodrigo em 26/12/2026.

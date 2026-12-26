@@ -297,7 +297,8 @@ def test_na_misula_curta_a_solda_da_alma_nao_leva_a_forca_da_mesa(longe):
     _soldar(g, b.id, alma.id, perna=5.0)
     _soldar(g, p.id, alma.id, perna=5.0)
     da_alma, da_mesa = _soldar(g, alma.id, mesa.id, perna=5.0), _soldar(g, p.id, mesa.id, tipo=ps.TOTAL)
-    assert _verificar(g, da_alma, b=b).situacao == sm.SEM_ESFORCO
+    from estructo.aplicacoes import alma_da_misula as am
+    assert _verificar(g, da_alma, b=b).avisos[-1] == am.DA_MESA_INTEIRA          # desde a MET.25l; antes, «Sem esforço»
     assert _verificar(g, da_mesa, b=b).situacao == sm.ATENDE
 
 

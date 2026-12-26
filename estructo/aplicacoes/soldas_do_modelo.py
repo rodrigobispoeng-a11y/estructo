@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928 e D-3929).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929 e D-4000).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -653,23 +653,37 @@ class Verificador:
         return todas, caso, f"{DA_MESA}: {motivo}" if limite is None else f"{DESCONTADA} ({limite.nome}, {limite.item})"
 
     def _da_misula(self, s, u: _Uniao, a, b, grupos: list[cd.Grupo], perna: float):
-        """(conferências, caso, aviso) da solda de uma ponta da mesa da mísula (D-3929), ou (situação, motivo); None se não é uma delas."""
+        """(conferências, caso, aviso) da solda de uma ponta da mesa da mísula (D-3929) ou da alma dela (D-4000), ou (situação, motivo); None se não é
+        uma delas."""
+        from estructo.aplicacoes import alma_da_misula as am
         from estructo.aplicacoes import solda_da_misula as dm
         lida = dm.forca(self, a, b, u.ponto)
-        if lida is None:
+        if lida is None and (da_alma := am.forca(self, a, b)) is not None:
+            if isinstance(da_alma, str):
+                return SEM_CONTA, da_alma
+            # atrás do cordão a alma segue até a mesa; na ponta em bico dela a medida daria quase zero, e quem limita é a parede da alma
+            so_a_outra = (lambda f: (0.0, f[1])) if da_alma.alma is a else (lambda f: (f[0], 0.0))
+            grupos = [cd.Grupo([*(replace(c, fundos=so_a_outra(c.fundos)) for c in g.cordoes), *da_alma.junto], g.da_chapa, g.aviso) for g in grupos]
+            nomes, F, aviso = da_alma.nomes, da_alma.F, da_alma.aviso
+            Ms = [da_alma.em(g.centro) for g in grupos]
+            valores = da_alma.passos
+        elif lida is None:
             return None
-        if isinstance(lida, str):
+        elif isinstance(lida, str):
             return SEM_CONTA, lida
-        nomes, F, no_eixo, cosseno = lida
-        if np.abs(no_eixo).max() < MIUDO:
+        else:
+            nomes, F, no_eixo, cosseno = lida
+            aviso, Ms = dm.DA_MISULA, [0.0 * F for _g in grupos]
+            valores = dm.passos(no_eixo, cosseno)
+        if np.abs(F).max() < MIUDO:
             return SEM_ESFORCO, SEM_FORCA
         try:
-            feitas = [cd.verificar(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, 0.0 * F) for g in grupos]
+            feitas = [cd.com_as_combinacoes(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, M) for g, M in zip(grupos, Ms)]
         except cd.SemConta as erro:
             return SEM_CONTA, str(erro)
-        lista, k = max(feitas, key=lambda x: x[0][0].aproveitamento)
-        passos = lig.Passo("Força da mesa no eixo da viga", abs(float(no_eixo[k])), "kN"), lig.Passo("Força ao longo da mesa", abs(float(no_eixo[k])) / cosseno, "kN")
-        return [replace(c, passos=(*passos, *c.passos)) for c in lista], nomes[k], dm.DA_MISULA
+        lista = max(feitas, key=lambda x: x[0][0].aproveitamento)
+        # cada conferência com as forças da combinação que a governa
+        return [replace(c, passos=(*(lig.Passo(nome, abs(float(x[k])), "kN") for nome, x in valores), *c.passos)) for c, k in lista], nomes[lista[0][1]], aviso
 
     def _do_proprio_enrijecedor(self, pilar, chapa, T, limites, contato, lados: int) -> tuple[list[lig.Conferencia], int] | None:
         """A resistência e a altura da chapa do enrijecedor (NBR 8800, 5.7.9.1 a 5.7.9.4; D-3920), a força primeiro, e a combinação que a governa; None se

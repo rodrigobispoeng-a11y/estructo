@@ -394,6 +394,12 @@ def fator_do_comprido(comprimento: float, perna: float) -> float:
 
 def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco, Aco], F: np.ndarray, M: np.ndarray) -> tuple[list[lig.Conferencia], int]:
     """As conferências de todas as combinações, da pior para a melhor, e o índice da combinação da pior. `F` e `M` (n × 3) no centro do grupo."""
+    feitas = com_as_combinacoes(g, tipo, perna, eletrodo, acos, F, M)
+    return [c for c, _i in feitas], feitas[0][1] if feitas else 0
+
+
+def com_as_combinacoes(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco, Aco], F: np.ndarray, M: np.ndarray) -> list[tuple[lig.Conferencia, int]]:
+    """As de `verificar`, cada uma com o índice da combinação que a governa."""
     filete = tipo == ps.FILETE
     if tipo == ps.PARCIAL:
         raise SemConta("penetração parcial sem a garganta efetiva")
@@ -432,7 +438,7 @@ def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco,
             pior(modulo, rd, "Peça atrás da solda, ao corte", "6.5.5", lambda j, lado=lado, a=a: (
                 Passo("t", g.cordoes[j].fundos[lado], "mm"), Passo("fy", a.fy, "MPa"), Passo("fu", a.fu, "MPa")))
     achadas.sort(key=lambda x: -x[0])
-    return [c for _u, _i, c in achadas], achadas[0][1] if achadas else 0
+    return [(c, i) for _u, i, c in achadas]
 
 
 def resistencia_do_metal_da_solda(g: Grupo, perna: float, eletrodo: str) -> float:

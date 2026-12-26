@@ -333,7 +333,7 @@ def texto_do_conector(armado: pp.PainelArmado) -> str:
     if x is None:
         return ""
     if x.espacamento <= 0.0:
-        return "NÃO DIMENSIONADO: a mesa não leva a carga da montagem"
+        return "NÃO DIMENSIONADO: ele não leva a carga da montagem"
     n = len(x.posicoes(armado.dados.comprimento))
     return f"{n} em cada borda, com 2 ø{_n(jp.PHI, 1)} de {math.ceil(x.ancoragem * 100 - 1e-6)} cm a 45°"
 
@@ -368,7 +368,7 @@ def _do_conector(a: pp.PainelArmado) -> list[str]:
         return []
     antes = "antes da capa" if a.dados.capa > 0.0 else "sem capa"
     if x.espacamento <= 0.0:
-        return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e a mesa leva {_n(x.rd_vertical)} kN em cada um: não serve"]
+        return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e cada um leva {_n(x.rd_vertical)} kN: não serve"]
     return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes}, {_n(x.vd)} ≤ "
             f"{_n(x.rd_vertical)} kN no mais carregado; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
 

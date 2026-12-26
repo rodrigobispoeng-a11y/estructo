@@ -10,7 +10,8 @@ carga (teste); a exceção, o painel estreito e baixo de vão longo, está na D-
 O conector nivela as mesas e as segura antes de a capa endurecer: cantoneira na borda da mesa, com a aba deitada rente à face de cima e
 duas barras CA-50 a 45° em planta soldadas na aba em pé, e uma chapinha soldada na obra sobre as duas abas. O esforço é o da capa fresca e da sobrecarga de construção num painel só; sem capa, também o do uso
 final. Resistências por conector:
-- na vertical, punção na borda da mesa, no contorno a 2·d da chapa (NBR 6118:2023, 19.5.3.2);
+- na vertical, o menor entre a punção na borda da mesa, no contorno a 2·d da cantoneira (NBR 6118:2023, 19.5.3.2), e a flexão plástica da aba e
+  da chapinha, com a força de um filete apoiada na quina da outra cantoneira e a junta mais aberta;
 - ao longo da junta, o menor entre os filetes da chapinha e As·fyd·cos 45° de uma perna, a tracionada (Cao e Naito, PCI Journal, primavera de 2009, tabela 3, conector A).
 
 Unidades: m, kN e MPa; bitola em mm.
@@ -25,12 +26,15 @@ from estructo.concreto import ancoragem as anc
 LIMITE_DA_JUNTA = 0.15               # × fctd
 CANTONEIRA = (0.15, 0.04, 0.005)     # m: ao longo da junta, abas e espessura
 CHAPINHA = (0.10, 0.06, 0.008)       # m: a de ligação, posta na obra: ao longo da junta, a largura e a espessura
-JUNTA = 0.01                         # m, entre as mesas; a chapinha serve de 0 a 2 cm
+JUNTA = 0.01                         # m, entre as mesas; a chapinha serve de 0 a `JUNTA_MAXIMA`
+JUNTA_MAXIMA = 0.02                  # m
+FYD_CHAPA = 250.0 / 1.10             # MPa, A36 (NBR 8800:2024, 5.4.2)
 PHI = 10.0                           # mm, as duas pernas
 SOLDA = 0.005                        # m, perna do filete da chapinha
 FW = 485.0                           # MPa, eletrodo E70
 GAMA_W2 = 1.35                       # NBR 8800:2024, 6.2.5
 FYD_PERNA = 500.0 / anc.GAMA_S
+FORCA_DA_PERNA = math.pi * (PHI / 2000.0) ** 2 * FYD_PERNA * 1000.0      # kN, a que a solda dela na cantoneira tem de levar
 DA_PONTA = 0.40                      # m, da ponta do painel ao primeiro conector, no mínimo
 PASSO_MINIMO = 0.30                  # m
 
@@ -75,10 +79,12 @@ def conector(v: float, mesa: float, as_cm2: float, fck: float, maximo: float) ->
     contorno = CANTONEIRA[0] + math.pi * 2.0 * d
     rho = min(as_cm2 * 1e-4 / d, 0.02)
     tau = 0.13 * min(1.0 + math.sqrt(0.20 / d), 2.0) * (100.0 * rho * fck) ** (1.0 / 3.0)
-    vertical = tau * 1000.0 * contorno * d
-    perna = math.pi * (PHI / 2000.0) ** 2 * FYD_PERNA * 1000.0 * math.cos(math.pi / 4.0)
+    braco = (CHAPINHA[1] + JUNTA_MAXIMA) / 2.0
+    aco = min(comprimento * espessura ** 2 / 4.0 for comprimento, _largura, espessura in (CANTONEIRA, CHAPINHA)) * FYD_CHAPA * 1000.0 / braco
+    vertical = min(tau * 1000.0 * contorno * d, aco)
+    perna = FORCA_DA_PERNA * math.cos(math.pi / 4.0)
     # os dois filetes, ao longo da junta, ficam a uma largura de chapinha um do outro: cada um leva a força e o momento F·largura/2
     filete = 0.6 * FW / GAMA_W2 * 1000.0 * 0.707 * SOLDA * CHAPINHA[0] / math.hypot(1.0, 3.0 * CHAPINHA[1] / CHAPINHA[0])
     leva = vertical / v if v > 0.0 else math.inf                        # m de junta
-    passo = min(maximo, math.floor(min(leva, 2.0 * (leva - DA_PONTA)) / 0.05 + 1e-9) * 0.05) if math.isfinite(leva) else maximo
-    return Conector(round(passo, 3) if passo >= PASSO_MINIMO - 1e-9 else 0.0, v, vertical, min(perna, filete), anc.lb(fck, PHI) / 1000.0)
+    passo = math.floor(min(leva, 2.0 * (leva - DA_PONTA)) / 0.05 + 1e-9) * 0.05 if math.isfinite(leva) else maximo
+    return Conector(round(min(passo, maximo), 3) if passo >= PASSO_MINIMO - 1e-9 else 0.0, v, vertical, min(perna, filete), anc.lb(fck, PHI) / 1000.0)

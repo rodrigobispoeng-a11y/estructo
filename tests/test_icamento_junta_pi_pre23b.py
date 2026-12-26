@@ -135,10 +135,12 @@ def test_metade_da_carga_cobre_a_grelha_de_paineis_articulados():
 # --- conector ---------------------------------------------------------------------------------------
 def test_conector_na_montagem(armado):
     """Capa fresca e construção num painel só: 1,2 × (1,25 + 2,0) × 1,25 = 4,875 kN/m. Na borda da mesa de 5 cm, d = 2,5: contorno de 15 + π × 5 =
-    30,7 cm; ρ = 1,96/2,5 % = 0,784 %; 0,13 × 2 × (0,784 × 28)^(1/3) = 0,728 MPa; × 30,7 × 2,5 = 5,59 kN. 5,59/4,875 = 1,147 → a cada 1,10 m."""
+    30,7 cm; ρ = 1,96/2,5 % = 0,784 %; 0,13 × 2 × (0,784 × 28)^(1/3) = 0,728 MPa; × 30,7 × 2,5 = 5,59 kN. A aba de 15 × 0,5 cm leva 0,9375 cm³ × 22,73 =
+    21,3 kN·cm; com o braço de 3 + 1 cm, 5,33 kN, o menor. 5,33/4,875 = 1,09 → a cada 1,05 m."""
     c = armado.conector
-    assert c.v == pytest.approx(4.875) and c.rd_vertical == pytest.approx(5.59, abs=0.01) and c.espacamento == pytest.approx(1.10)
-    assert c.vd == pytest.approx(4.875 * 1.10) and c.vd <= c.rd_vertical < c.v * (c.espacamento + 0.05)
+    assert c.v == pytest.approx(4.875) and c.rd_vertical == pytest.approx(5.33, abs=0.01) and c.espacamento == pytest.approx(1.05)
+    assert jp.conector(4.875, 0.04, 1.96, 28.0, 1.5).rd_vertical < 4.9                      # na mesa de 4 cm manda a punção
+    assert c.vd == pytest.approx(4.875 * 1.05) and c.vd <= c.rd_vertical < c.v * (c.espacamento + 0.05)
     # ø10 CA-50 no C40: 10/4 × 434,8/(2,25 × 0,21 × 40^(2/3)/1,4) = 275 mm no C40; o concreto da montagem é o C28: 349 mm
     assert c.ancoragem == pytest.approx(2.5 * 434.78 / (2.25 * 0.21 * 28 ** (2 / 3) / 1.4) / 1000, rel=1e-3)
 
@@ -199,6 +201,7 @@ def test_conector_que_nao_serve_e_criterio_desligado():
     assert jp.conector(30.0, 0.05, 1.96, 28.0, 1.5).espacamento == 0.0
     assert pp.dimensionar(replace(VIZINHO, passo_do_conector=0.0)).conector is None and pp.dimensionar(DADOS).conector is None
     assert pp.dimensionar(replace(VIZINHO, passo_do_conector=0.8)).conector.espacamento == pytest.approx(0.8)
+    assert pp.dimensionar(replace(VIZINHO, passo_do_conector=0.2)).conector.espacamento == pytest.approx(0.2)
 
 
 # --- no edifício ------------------------------------------------------------------------------------

@@ -51,9 +51,11 @@ O calço do 134 e a ligação na alma do pilar ficam de fora.
 
 Chapa de topo: Double plate (50), Partial stiff end plate (65), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112).
 
-## MET.14j Contraventamentos
+## MET.14j Contraventamentos (feito em 26/12/2026)
 
 Emendas: Turnbuckle connection (126) · Contraventamento: Simple bolt connection (5), Bracing cross (19), Traction bar (52), Gusseted cross (62), Std bracing connection (67), Portal bracing (105), Central gusset (169), Windbracing (1), Windbracing 2 (16), Windbrace connection (110) · Contraventamento de canto: Corner bolted gusset (57), Wraparound gusset (58), Heavy brace (165).
+
+Três arranjos: chapa de nó soldada no canto, com cantoneira, U ou barra redonda; cruzamento do X com chapa no meio ou com um parafuso; barra redonda com chapa de ponta e esticador. Ficam de fora a chapa que contorna o pilar (58), as nervuras na chapa (165) e a cantoneira entre a chapa e o pilar (opção do 57).
 
 ## MET.14k Apoio por assento
 

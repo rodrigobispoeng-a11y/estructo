@@ -17,6 +17,7 @@ from estructo.aco.secoes import secao
 from estructo.analitico import cargas, portico
 from estructo.analitico import combinacoes as cm
 from estructo.modelo import Criterio
+from estructo.modelo import barras_metalicas as bm
 from tests.test_barras_no_portico_met20c2 import _barra
 from tests.test_vistas_de_trabalho_met20c import W, _galpao
 
@@ -318,7 +319,12 @@ def test_a_transversal_que_so_liga_dois_balancos_nao_os_apoia(x):
     for b in sum(pares, []):
         q, = _de(r, b)
         assert q.destravado == pytest.approx(9.0) and q.flambagem == pytest.approx((18.9, 18.9))
-        assert _v(q, "Flecha").resistente == pytest.approx(18000 / 350)
+    ponta = max(_v(q, "Flecha").aproveitamento for b in sum(pares, []) for q in _de(r, b))
+    p, e = _galpao()
+    inteiras = [_barra(e, (12.0, y, 2.0), (21.0, y, 2.0), carga_variavel=0.3) for y in (0.0, 5.0)]
+    _barra(e, (x, 0.0, 2.0), (x, 5.0, 2.0))
+    r = _verificar(p, e)
+    assert ponta >= max(_v(_de(r, b)[0], "Flecha").aproveitamento for b in inteiras) * (1 - 1e-6)
 
 
 def test_a_viga_entre_pilares_apoia_a_emenda():
@@ -330,14 +336,30 @@ def test_a_viga_entre_pilares_apoia_a_emenda():
     assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([4.0, 4.0]) and not any("emendadas" in t for t in r.avisos)
 
 
-def test_a_viga_apoiada_em_vigas_dos_dois_lados_tambem_apoia():
+@pytest.mark.parametrize("rotuladas, lb", [(True, 1.5), (False, 3.0)])
+def test_sobre_viga_que_se_apoia_em_vigas(rotuladas, lb):
+    """As articuladas na emenda só podem descarregar na viga contínua; as contínuas ficam na dúvida e contam a linha inteira."""
     p, e = _galpao()
     for x in (0.0, 6.0):
         _barra(e, (x, 0.0, 2.0), (x, 5.0, 2.0))
-    _barra(e, (0.0, 2.5, 2.0), (6.0, 2.5, 2.0))
-    a, b = _em_partes(e, (3.0, 1.0, 2.0), (3.0, 4.0, 2.0), (0.5,), carga_variavel=1.0)
+    for y in (1.0, 2.5, 4.0):
+        _barra(e, (0.0, y, 2.0), (6.0, y, 2.0))
+    a = _barra(e, (3.0, 1.0, 2.0), (3.0, 2.5, 2.0), articulada_inicio=rotuladas, articulada_fim=rotuladas, carga_variavel=1.0)
+    b = _barra(e, (3.0, 2.5, 2.0), (3.0, 4.0, 2.0), articulada_inicio=rotuladas, articulada_fim=rotuladas, carga_variavel=1.0)
     r = _verificar(p, e)
-    assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([1.5, 1.5])
+    assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([lb, lb])
+
+
+@pytest.mark.parametrize("perfil, lb", [("W 610 × 155,0", math.hypot(3.0, 2.5)), ("W 610 × 101,0", math.hypot(6.0, 5.0))])
+def test_a_rigidez_decide_entre_duas_vigas_de_pilar_a_pilar(perfil, lb):
+    """As duas em diagonal, com o mesmo vão: I/L³ da W 610 × 155 passa de 10 vezes o da W 310 × 38,7 (1295 / 85,8 = 15); o da × 101, não (9)."""
+    p, e = _galpao()
+    razao = secao(perfil).ix / secao(W).ix
+    assert (razao > 10.0) == (lb < 5.0)
+    _barra(e, (0.0, 5.0, 2.0), (6.0, 0.0, 2.0), perfil=perfil)
+    partes = _em_partes(e, (0.0, 0.0, 2.0), (6.0, 5.0, 2.0), (0.5,), carga_variavel=1.0)
+    r = _verificar(p, e)
+    assert [_de(r, b)[0].destravado for b in partes] == pytest.approx([lb, lb])
 
 
 def test_a_viga_do_meio_nao_se_apoia_nas_vizinhas():
@@ -356,3 +378,113 @@ def test_a_viga_do_meio_nao_se_apoia_nas_vizinhas():
     pior = max(_v(q, ve.MX).aproveitamento for q in partes)
     assert _v(inteira, ve.MX).aproveitamento <= pior * (1 + 1e-6)                        # com Cb = 1, nunca a favor
     assert max(_v(q, "Flecha").aproveitamento for q in partes) == pytest.approx(_v(inteira, "Flecha").aproveitamento, rel=0.01)
+
+
+# --- MET.20r: a barra emendada em linha sem pilar na emenda (D-3730) ----------------------------------------------------
+Z = 2.0
+
+
+def _com_emenda(a, m, b, *vizinhas, **campos):
+    """Duas barras em linha, de `a` a `m` e de `m` a `b`, com as `vizinhas` (início, fim, campos)."""
+    p, e = _galpao()
+    rotula = campos.pop("rotula", False)
+    partes = [_barra(e, a, m, articulada_fim=rotula, carga_variavel=5.0, **campos), _barra(e, m, b, articulada_inicio=rotula, carga_variavel=5.0, **campos)]
+    for u, v, *c in vizinhas:
+        _barra(e, u, v, **(c[0] if c else {}))
+    return p, e, _verificar(p, e), partes
+
+
+ROTULADA = dict(articulada_inicio=True, articulada_fim=True)
+VAO = (0.0, 0.0, Z), (3.0, 0.0, Z), (6.0, 0.0, Z)
+SOBRE_VIGA = (3.0, 2.5, Z), (6.0, 2.5, Z), (9.0, 2.5, Z)
+NO_PISO = (3.0, 0.0, Z), (3.0, 2.5, Z), (3.0, 5.0, Z)                 # entre duas vigas, com secundárias até as vigas de borda
+BORDAS = [((0.0, y, Z), (6.0, y, Z)) for y in (0.0, 5.0)] + [((x, 0.0, Z), (x, 5.0, Z)) for x in (0.0, 6.0)]
+
+
+@pytest.mark.parametrize("linha, vizinhas", [
+    (VAO, ()),
+    (VAO, (((3.0, 0.0, Z), (3.0, 1.0, Z)),)),                                             # a transversal que não chega a nada
+    (((12.0, 0.0, Z), (17.0, 0.0, Z), (21.0, 0.0, Z)), ()),                               # balanço
+    (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (3.0, 2.5, Z), ROTULADA), ((3.0, 2.5, Z), (6.0, 2.5, Z), ROTULADA))),
+    (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (6.0, 2.5, Z)))),
+    (VAO, (((3.0, 0.0, Z), (3.0, 0.0, 3.0), dict(funcao="Pilar")),)),
+    (VAO, (((3.0, 0.0, Z), (3.0, 1.0, Z), dict(funcao="Diagonal")),)),
+    (VAO, (((3.0, 0.0, Z), (3.0, 5.0, Z), dict(funcao="Banzo inferior")), ((0.0, 5.0, Z), (3.0, 5.0, Z)), ((3.0, 5.0, Z), (6.0, 5.0, Z)))),
+], ids=["vão", "transversal solta", "balanço", "piso rotulado", "piso contínuo", "pilar plantado", "diagonal solta", "tesoura apoiada na emenda"])
+def test_emendada_sem_apoio_certo_nao_ganha_da_inteira(linha, vizinhas):
+    """Partida, a barra nunca passa com mais folga do que lançada inteira, na flexão e na flecha."""
+    _p, _e, r, partes = _com_emenda(*linha, *vizinhas)
+    p, e = _galpao()
+    inteira = _barra(e, linha[0], linha[2], carga_variavel=5.0)
+    for u, v, *c in vizinhas:
+        _barra(e, u, v, **(c[0] if c else {}))
+    q0, = _de(_verificar(p, e), inteira)
+    qs = [_de(r, b)[0] for b in partes]
+    assert [q.destravado for q in qs] == pytest.approx([q0.comprimento] * 2) and any("emendadas" in a for a in r.avisos)
+    for nome in (ve.MX, "Flecha"):
+        assert max(_v(q, nome).aproveitamento for q in qs) >= _v(q0, nome).aproveitamento * (1 - 1e-6)
+
+
+@pytest.mark.parametrize("linha, vizinhas, campos", [
+    (((0.0, 0.0, Z), (6.0, 0.0, Z), (12.0, 0.0, Z)), (), {}),                             # no pilar
+    (SOBRE_VIGA, (((6.0, 0.0, Z), (6.0, 5.0, Z)),), {}),                                  # sobre a viga de pilar a pilar
+    (((0.0, 2.5, Z), (6.0, 2.5, Z), (12.0, 2.5, Z)), [((x, 0.0, Z), (x, 5.0, Z)) for x in (0.0, 6.0, 12.0)], dict(rotula=True)),
+], ids=["pilar", "viga", "viga, rotuladas"])
+def test_emendada_no_apoio_continua_verificada(linha, vizinhas, campos):
+    _p, _e, r, partes = _com_emenda(*linha, *vizinhas, **campos)
+    assert all(not _de(r, b)[0].motivo and _de(r, b)[0].verificacoes for b in partes)
+
+
+@pytest.mark.parametrize("funcao", ["Terça", bm.LONGARINA, "Banzo", "Banzo inferior", "Viga de cobertura"])
+def test_emendada_sem_apoio_em_cada_funcao(funcao):
+    """Também com uma transversal de 1 m, solta na outra ponta, no nó da emenda. O banzo fora de um nó da treliça não se verifica."""
+    for vizinhas in ((), (((3.0, 0.0, Z), (3.0, 1.0, Z)),)):
+        _p, _e, r, partes = _com_emenda(*VAO, *vizinhas, funcao=funcao)
+        qs = [q for b in partes for q in _de(r, b)]
+        assert all(q.motivo == ve.EMENDADA if funcao in ve.BANZOS else q.destravado == pytest.approx(6.0) for q in qs)
+
+
+def test_emenda_em_no_preso_so_de_lado():
+    from estructo.modelo import nos_metalicos as nm
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], carga_variavel=5.0), _barra(e, VAO[1], VAO[2], carga_variavel=5.0)]
+    e.nos_metalicos.append(nm.NoMetalico("N1", ponto=VAO[1], vinculo=nm.OUTRO, restricoes=(False, True, False, False, False, False)))
+    r = _verificar(p, e)
+    assert [_de(r, b)[0].destravado for b in partes] == pytest.approx([6.0, 6.0])
+
+
+def test_escora_articulada_na_cumeeira_continua_verificada():
+    """As duas águas não ficam na mesma reta, mas as vigas não giram no nó e recebem as escoras."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        _barra(e, (0.0, y, Z), (3.0, y, 2.3))
+        _barra(e, (3.0, y, 2.3), (6.0, y, Z))
+    escoras = [_barra(e, (3.0, a, 2.3), (3.0, b, 2.3), articulada_inicio=True, articulada_fim=True, carga_variavel=1.0) for a, b in ((-3.0, 0.0), (0.0, 5.0))]
+    _barra(e, (3.0, -3.0, 2.3), (0.0, 0.0, 3.0))
+    r = _verificar(p, e)
+    assert [_de(r, b)[0].destravado for b in escoras] == pytest.approx([3.0, 5.0])
+
+
+@pytest.mark.parametrize("montante", [False, True])
+def test_tesoura_de_traves_nao_segura_o_banzo_emendado(montante):
+    """Nem pelo banzo que chega de través, nem pelo montante de prumo da ponta dela."""
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], funcao="Banzo", carga_variavel=5.0), _barra(e, VAO[1], VAO[2], funcao="Banzo", carga_variavel=5.0)]
+    _barra(e, (3.0, 0.0, Z), (3.0, 5.0, Z), funcao="Banzo inferior")
+    if montante:
+        _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 3.0), funcao="Montante")
+        _barra(e, (3.0, 0.0, 3.0), (3.0, 5.0, Z), funcao="Banzo")
+    for a, b in ((0.0, 3.0), (3.0, 6.0)):
+        _barra(e, (a, 5.0, Z), (b, 5.0, Z))
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].motivo == ve.EMENDADA for b in partes)
+
+
+def test_banzo_partido_no_no_da_trelica_continua_verificado():
+    """Treliça de banzos paralelos: o montante de prumo leva ao outro banzo, no mesmo plano."""
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], funcao="Banzo inferior"), _barra(e, VAO[1], VAO[2], funcao="Banzo inferior")]
+    _barra(e, (0.0, 0.0, 3.0), (6.0, 0.0, 3.0), funcao="Banzo")
+    _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 3.0), funcao="Montante")
+    r = _verificar(p, e)
+    assert not any(_de(r, b)[0].motivo for b in partes)

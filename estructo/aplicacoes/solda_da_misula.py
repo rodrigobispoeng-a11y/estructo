@@ -33,6 +33,13 @@ class Mesa:
     qual: int                    # 1 em cima da viga, −1 embaixo
     fundo: np.ndarray            # o meio da borda junto do apoio
     ponta: np.ndarray            # o da outra, junto da viga
+    almas: tuple = ()            # as da mísula, também prismas
+
+    @property
+    def ao_longo(self) -> np.ndarray:
+        """O eixo da mesa, no sentido do da viga."""
+        u = self.ponta - self.fundo
+        return u / np.linalg.norm(u) * (1 if u @ self.viga.R[:, 0] > 0 else -1)
 
 
 def _mesa(viga, chapa) -> Mesa | None:
@@ -55,13 +62,14 @@ def _mesa(viga, chapa) -> Mesa | None:
 def mesas(v, viga) -> list[Mesa]:
     """As das mísulas da viga: a chapa inclinada presa numa alma, que por sua vez está presa na viga. Numa solda só podem vir as
     peças das duas vigas do nó: valem os pares (`pares`)."""
-    saida = []
+    saida: dict[str, Mesa] = {}
     for i in sorted(v.pares[viga.id]):
         for alma in v.prismas.get(i, ()):
             if alma.nome or abs(alma.R[:, 0] @ viga.R[:, 1]) < 0.95:
                 continue
-            saida += [m for j in sorted(v.pares[i] - {viga.id}) for c in v.prismas.get(j, ()) if (m := _mesa(viga, c)) is not None]
-    return list({m.chapa.id: m for m in saida}.values())
+            for m in (m for j in sorted(v.pares[i] - {viga.id}) for c in v.prismas.get(j, ()) if (m := _mesa(viga, c)) is not None):
+                saida[m.chapa.id] = replace(m, almas=(*(saida[m.chapa.id].almas if m.chapa.id in saida else ()), alma))
+    return list(saida.values())
 
 
 def _da_solda(v, a, b, onde: np.ndarray) -> tuple[Mesa, bool] | None:
@@ -71,7 +79,7 @@ def _da_solda(v, a, b, onde: np.ndarray) -> tuple[Mesa, bool] | None:
             continue
         for i in sorted({x for j in v.pares[chapa.id] for x in v.pares[j]}):
             for viga in v.prismas.get(i, ()):
-                if not viga.nome or (m := next((m for m in mesas(v, viga) if m.chapa is chapa), None)) is None:
+                if not viga.nome or (m := next((m for m in mesas(v, viga) if m.chapa is chapa), None)) is None or any(x is outra for x in m.almas):
                     continue
                 lugar = m.ponta if outra is viga else m.fundo
                 if abs(float((onde - lugar) @ m.sai)) <= NO_LUGAR:
@@ -79,11 +87,16 @@ def _da_solda(v, a, b, onde: np.ndarray) -> tuple[Mesa, bool] | None:
     return None
 
 
+def do_outro_lado(v, m: Mesa) -> list[Mesa]:
+    """As mesas das mísulas do outro lado da viga, no mesmo apoio."""
+    return [x for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and abs(float((x.fundo - m.fundo) @ m.sai)) < MESMO_APOIO]
+
+
 def _oposta(v, m: Mesa, s: float) -> float:
     """m, a altura do meio da mesa do outro lado, na viga ou na mísula dela, na abscissa `s` do apoio."""
     v0, v1 = sm.alturas(m.viga, s)
     tf = pf.perfil(m.viga.nome).tf / 2000
-    outras = [float(m.viga.local(x.fundo)[2]) for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and abs(float((x.fundo - m.fundo) @ m.sai)) < MESMO_APOIO]
+    outras = [float(m.viga.local(x.fundo)[2]) for x in do_outro_lado(v, m)]
     return max([v1 - tf, *outras]) if m.qual < 0 else min([v0 + tf, *outras])
 
 
@@ -93,7 +106,7 @@ def _parcela(m: Mesa, F, M, o, centro, parte_n: float, parte_m: float) -> np.nda
     return parte_n * (F @ m.viga.R[:, 0]) + mesa.do_momento(F, M, o)
 
 
-def _da_barra(v, m: Mesa, onde: np.ndarray) -> Mesa | None:
+def da_barra(v, m: Mesa, onde: np.ndarray) -> Mesa | None:
     """A mesma mesa, vista da barra da viga que passa pelo ponto `onde`: a emenda pode cair dentro da mísula. None se nenhuma, alinhada com ela, chega lá."""
     def passa(q) -> float:                           # m, do ponto à ponta da barra; zero, dentro dela
         s = float(q.local(onde)[0])
@@ -112,7 +125,7 @@ def _da_barra(v, m: Mesa, onde: np.ndarray) -> Mesa | None:
     return replace(m, viga=q, qual=m.qual if q.R[:, 2] @ m.viga.R[:, 2] > 0 else -m.qual)
 
 
-def _na_secao(v, m: Mesa, s: float):
+def na_secao(v, m: Mesa, s: float):
     """(combinações, F, M, o ponto, o fundo e o topo da seção) da ação do resto da viga na seção `s` dela; None se o pórtico não a tem. Lida ali mesmo, e não na ponta da
     barra: a viga pode passar pelo apoio."""
     X, Y = m.sai, m.viga.R[:, 1]
@@ -126,10 +139,10 @@ def _na_secao(v, m: Mesa, s: float):
     return nomes, valores[:, :3] @ eixos, valores[:, 3:] @ eixos, o, v0, v1
 
 
-def _no_apoio(v, m: Mesa):
+def no_apoio(v, m: Mesa):
     """(combinações, a força na mesa junto do apoio); None se o pórtico não tem a viga."""
     s, _y, alto = m.viga.local(m.fundo)
-    if (lida := _na_secao(v, m, float(s))) is None:
+    if (lida := na_secao(v, m, float(s))) is None:
         return None
     nomes, F, M, o, _v0, _v1 = lida
     outro = _oposta(v, m, float(s))
@@ -140,7 +153,7 @@ def _no_apoio(v, m: Mesa):
 def _na_ponta(v, m: Mesa):
     """O mesmo onde a mesa encontra a viga: σ·A dela na seção da viga com ela, que é o M·Q/I mais a parte da normal."""
     s = float(m.viga.local(m.ponta)[0])
-    if (lida := _na_secao(v, m, s)) is None:
+    if (lida := na_secao(v, m, s)) is None:
         return None
     nomes, F, M, o, v0, v1 = lida
     secao, t = v.secao(m.viga, s), m.chapa.s1 - m.chapa.s0
@@ -157,14 +170,13 @@ def forca(v, a, b, onde: np.ndarray):
     if (achada := _da_solda(v, a, b, onde)) is None:
         return None
     m, na_viga = achada
-    no_fundo, junto = _da_barra(v, m, m.fundo), _da_barra(v, m, m.ponta)
+    no_fundo, junto = da_barra(v, m, m.fundo), da_barra(v, m, m.ponta)
     if no_fundo is None or na_viga and junto is None:
         return FORA_DA_BARRA
-    lidas = [_no_apoio(v, no_fundo), *([_na_ponta(v, junto)] if na_viga else [])]
+    lidas = [no_apoio(v, no_fundo), *([_na_ponta(v, junto)] if na_viga else [])]
     if any(x is None for x in lidas):
         return sm.FORA_DO_PORTICO
-    u = m.ponta - m.fundo
-    u = u / np.linalg.norm(u) * (1 if u @ m.viga.R[:, 0] > 0 else -1)
+    u = m.ao_longo
     cosseno = float(u @ m.viga.R[:, 0])
     if na_viga and junto.viga.R[:, 0] @ m.viga.R[:, 0] < 0:          # cada parcela sai no eixo da barra em que foi lida
         lidas[1] = lidas[1][0], -lidas[1][1]
@@ -173,3 +185,8 @@ def forca(v, a, b, onde: np.ndarray):
     nomes = [n for x in lidas for n in x[0]]
     no_eixo = np.concatenate([x[1] for x in lidas])
     return nomes, np.outer(no_eixo / cosseno, u), no_eixo, cosseno
+
+
+def passos(no_eixo: np.ndarray, cosseno: float) -> tuple:
+    """((nome, kN por combinação), …) para a memória."""
+    return ("Força da mesa no eixo da viga", no_eixo), ("Força ao longo da mesa", no_eixo / cosseno)

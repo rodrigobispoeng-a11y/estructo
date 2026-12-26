@@ -29,6 +29,7 @@ from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import carga_concentrada_piso as ccp
 from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
+from estructo.analitico.solver.casos import ResolvedorDeCasos
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.cargas.somatorios import peso_especifico
@@ -892,8 +893,8 @@ class Verificador:
             i += len(ests)
         self._do_conjunto: dict[int, list] = {}                  # peça → (estações, posição no esforço, acréscimo por combinação)
         self._com_succao(de_qual)
-        self._com_carga_concentrada(edificio, grupos)
         self._so_tracao(edificio)
+        self._com_carga_concentrada(edificio, grupos, preparo)
         self._trelicados(edificio)
         self._travamento = tv.Travamento(self)
         self.avisos += self._travamento.avisos
@@ -913,49 +914,81 @@ class Verificador:
         self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
 
-    def _com_carga_concentrada(self, edificio, grupos) -> None:
+    def _com_carga_concentrada(self, edificio, grupos, preparo: dict) -> None:
         """AS.9i2 (D-4123): as combinações com sobrecarga se repetem com a carga concentrada do piso, uma posição por vez, com o fator da sobrecarga.
-        De cada peça ficam as posições que dão os maiores esforços dela."""
+        De cada peça ficam as posições que mais pedem dela; as peças que dependem umas das outras (o X só à tração com a borda dele e o pilar treliçado)
+        levam as mesmas."""
+        self._resolvidos_moveis: dict = {}
         self._moveis: dict[int, tuple[list[str], np.ndarray]] = {}                # peça → (casos, caso × estação × 6)
         local, self._nomes_moveis, avisos = ccp.no_portico(edificio, self.snap)
         self.avisos += avisos
         if local is None:
             return
-        self._portico_movel = (local, cm.resolver_casos(local))
-        casos = [c.id for c in local.casos]
-        blocos = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._portico_movel[1][c], grupos)) for c in casos])
         self._f_ultimas, self._f_raras = (np.array([self._da_sobrecarga(c) for c in cs]) for cs in (self.ultimas, self.raras))
         if not self._f_ultimas.any():                                             # sem sobrecarga nenhuma no modelo
             self._f_ultimas[:], self._f_raras[:] = self._v("metalicas_gama_variavel"), 1.0
-        i = 0
-        for k, p in enumerate(self.pecas):
-            meu = blocos[:, i:i + len(self._estacoes[k][0])]
-            i += meu.shape[1]
-            if p.continua is not None or p.motivo or np.abs(meu).max() <= 1e-3:
-                continue
-            base = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
-            escolhidos = set()
-            for q in range(6):
-                pico = np.unravel_index(np.abs(base[..., q]).argmax(), base.shape[:2])[1]
-                for v in (meu[..., q], meu[:, [pico], q]):
-                    escolhidos |= {int(np.unravel_index(f(v), v.shape)[0]) for f in (np.argmax, np.argmin) if np.abs(v).max() > 1e-3}
-            self._moveis[k] = [casos[c] for c in sorted(escolhidos)], meu[sorted(escolhidos)]
+        self._com_sobrecarga = np.flatnonzero(self._f_ultimas)
+        self._movel, self._resolver_movel = local, ResolvedorDeCasos(minimo=0)
+        casos = [c.id for c in local.casos]
+        blocos = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._resolver_movel(local, c), grupos, preparo)) for c in casos])
+        dela, i = [], 0
+        for k in range(len(self.pecas)):
+            dela.append(blocos[:, i:i + len(self._estacoes[k][0])])
+            i += dela[-1].shape[1]
+        sem = [p.rotulo for p, meu in zip(self.pecas, dela) if p.continua is not None and np.abs(meu).max() > 1e-3]
+        if sem:
+            self.avisos.append(f"A carga concentrada do piso não entra na verificação das terças contínuas: {', '.join(sem[:12])}.")
+        juntas: dict[int, set[int]] = {k: {k} for k, p in enumerate(self.pecas) if p.continua is None}
+        onde = {p.elemento.id: k for k, p in enumerate(self.pecas)}
+        for ks in (*(({k, d}) for k, d in self._x.items()), *({k, d} for k, bordas in self._borda.items() for _q, d, _r in bordas),
+                   *({onde[x.id] for x in (*q.banzos, *(y[0] for y in q.alma)) if x.id in onde} for q in pilares_trelicados(edificio)[0])):
+            ks = {k for k in ks if k in juntas}
+            todas = set().union(*(juntas[k] for k in ks))
+            for k in todas:
+                juntas[k] = todas
+        escolhidos = {k: self._posicoes_que_pedem(k, dela[k]) for k in juntas}
+        for k, grupo in juntas.items():
+            if quais := sorted(set().union(*(escolhidos[j] for j in grupo))):
+                self._moveis[k] = [casos[c] for c in quais], dela[k][quais]
+
+    def _posicoes_que_pedem(self, k: int, meu: np.ndarray) -> set[int]:
+        """As posições da carga (linhas de `meu`) dos extremos de cada esforço e, em cada combinação, a de maior soma de axial com flexão."""
+        if np.abs(meu).max() <= 1e-3:
+            return set()
+        base, saida = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0)), set()
+        for q in range(6):
+            pico = np.unravel_index(np.abs(base[..., q]).argmax(), base.shape[:2])[1]
+            for v in (meu[..., q], meu[:, [pico], q]):
+                saida |= {int(np.unravel_index(f(v), v.shape)[0]) for f in (np.argmax, np.argmin) if np.abs(v).max() > 1e-3}
+        p, aco, _f = self._com(k, "")
+        s = secao(p.perfil)
+        escoa, lb = aco.fy / ba.GAMA_A1 * 1e3, max(y - x for x, y in p.trechos)
+        nt, my, nc, mx = s.area * escoa, s.wy * escoa, s.area * escoa, s.wx * escoa
+        dobrado = pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
+        fixas = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4))
+        nt, nc, my = (r.rd if hasattr(r := fixas.get(chave), "rd") else v for chave, v in (("T", nt), ("C", nc), ("MY", my)))
+        try:
+            mx = _rd_mx(s, aco, dobrado, round(lb, 4), 1.0).rd
+        except ba.NaoPrevisto:
+            pass
+        for c in self._com_sobrecarga:
+            esf = base[c] + self._f_ultimas[c] * meu                              # posição × estação × 6
+            axial = np.where(esf[..., 0] < 0, -esf[..., 0] / nc, esf[..., 0] / nt)
+            flexao = np.abs(esf[..., 4]) / mx + np.abs(esf[..., 5]) / my
+            uso = (axial + flexao if dobrado else np.where(axial >= 0.2, axial + 8 / 9 * flexao, axial / 2 + flexao)).max(axis=1)
+            saida.add(int(uso.argmax()))
+        return saida
 
     def _da_sobrecarga(self, c) -> float:
         return max((f for n, f in c.parcelas if self._tipos.get(n) == cb.VARIAVEL), default=0.0)
 
-    def _nomes_da(self, k: int) -> list[str]:
+    def _nomes_simples(self, k: int) -> list[str]:
+        """As combinações da peça: as do edifício, as repetidas com a sucção local e as repetidas com a carga concentrada."""
         nomes = self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
-        nomes = nomes * 2 if k in self._do_conjunto else nomes
-        if k not in self._moveis:
-            return nomes
-        com = np.flatnonzero(self._fatores_moveis(k))
-        return [*nomes, *(f"{nomes[i]} com {self._nomes_moveis[c]}" for c in self._moveis[k][0] for i in com)]
+        return [*nomes, *(f"{self._nomes[i]} com {self._nomes_moveis[c]}" for c in self._moveis[k][0] for i in self._com_sobrecarga)] if k in self._moveis else nomes
 
-    def _fatores_moveis(self, k: int) -> np.ndarray:
-        """O fator da carga concentrada em cada combinação da peça, na ordem de `_sem_moveis`."""
-        f = np.concatenate([self._f_ultimas, self._f_ultimas[self._repetidas]]) if k in self._acrescimo else self._f_ultimas
-        return np.tile(f, 2) if k in self._do_conjunto else f
+    def _nomes_da(self, k: int) -> list[str]:
+        return self._nomes_simples(k) * (2 if k in self._do_conjunto else 1)
 
     def _raras_da(self, k: int) -> list:
         raras = self.raras + self._raras_locais if k in self._acrescimo else self.raras
@@ -1069,7 +1102,7 @@ class Verificador:
         return presos, livre
 
     def _somar_ao_conjunto(self, c, q, ks, onde, achados) -> None:
-        nb, nc = len(ks), len(self._nomes)
+        nb, nc = len(ks), len(achados[0][1]) if achados else 0
 
         def somar(k, dentro, posicao, valor):
             if dentro.any() and np.abs(valor).max() > 1e-9:
@@ -1114,6 +1147,7 @@ class Verificador:
                      flambagem=(0.0, 0.0), destravado=0.0, barras=(), banzos=tuple(x.id for x in q.banzos))
         if motivo:
             return PerfilVerificado(**dados, motivo=motivo)
+        nomes = self._nomes_simples(ks[0])
         maiores = [max(t.kl for t in c.trechos if t.eixo == e) for e in range(len(q.h))]
         dados["flambagem"] = (maiores[0], maiores[1] if len(maiores) > 1 else self.pecas[ks[0]].ly)
         pior, area, rd0, rd1 = _Pior(), 0.0, 0.0, math.inf
@@ -1136,7 +1170,7 @@ class Verificador:
             passos = (ba.Passo("KL", t.kl, "m"), ba.Passo("Ne sem a alma", t.ne, "kN", "EN 1993-1-1, 6.4.2"),
                       ba.Passo("Sv", t.sv, "kN", "EN 1993-1-1, 6.4"), ba.Passo("Ne", t.ncr, "kN", "5.3.6.4"), ba.Passo("λ0", lam0, "", "5.3.3.2"),
                       ba.Passo("χ", chi, "", "5.3.3.1"), ba.Passo("Rd dos banzos sem flambagem", rd0, "kN"))
-            pior.por("Compressão do conjunto", n[i], chi * rd0, "kN", self._nomes[i], f"Flambagem no plano do treliçado{plano}", None, "5.3.6.4", passos,
+            pior.por("Compressão do conjunto", n[i], chi * rd0, "kN", nomes[i], f"Flambagem no plano do treliçado{plano}", None, "5.3.6.4", passos,
                      math.inf if fora.any() else None)
             pior.por("Esbeltez", math.pi * math.sqrt(E * 1e3 * sum(secao(x.perfil).area for x in q.banzos) / t.ncr), 200.0, "", "—", "", None, "5.3.7")
             banzo = n / len(ks) + (m1 + curva + mais) / (q.h[t.eixo] * c.lados)
@@ -1144,7 +1178,7 @@ class Verificador:
             passos = (ba.Passo("N", float(n[i]), "kN"), ba.Passo("M do pórtico", float(m1[i]), "kN·m"),
                       ba.Passo("M da curvatura inicial", float(curva[i]), "kN·m", "EN 1993-1-1, 6.4.1"),
                       ba.Passo("M da 2ª ordem do pilar", float(mais[i]), "kN·m", "EN 1993-1-1, 6.4.1"))
-            pior.por("Banzo mais comprimido", banzo[i], rd1, "kN", self._nomes[i], "Com a curvatura inicial e a 2ª ordem do pilar", None, "5.3",
+            pior.por("Banzo mais comprimido", banzo[i], rd1, "kN", nomes[i], "Com a curvatura inicial e a 2ª ordem do pilar", None, "5.3",
                      passos, math.inf if fora.any() else None)
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda v: (v.nome == "Esbeltez" and v.ok, -v.aproveitamento))))
 
@@ -1363,19 +1397,14 @@ class Verificador:
         if w is not None and k in self._acrescimo:
             w.update(_descidas(p, *self._local, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._local[1]))], ests, para))
         if w is not None and k in self._moveis:
-            w.update(_descidas(p, *self._portico_movel, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._moveis[k][0]))], ests, para))
+            casos = self._moveis[k][0]
+            for n in casos:
+                if n not in self._resolvidos_moveis:
+                    self._resolvidos_moveis[n] = self._resolver_movel(self._movel, n)
+            w.update(_descidas(p, self._movel, self._resolvidos_moveis, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in casos))], ests, para))
         return w
 
     def _esforcos(self, k: int) -> np.ndarray:
-        """Combinação × estação × (N, Vy, Vz, T, My, Mz), na ordem de `_nomes_da`."""
-        esf = self._sem_moveis(k)
-        if k not in self._moveis:
-            return esf
-        f = self._fatores_moveis(k)
-        com = np.flatnonzero(f)
-        return np.concatenate([esf, *(esf[com] + f[com, None, None] * caso for caso in self._moveis[k][1])])
-
-    def _sem_moveis(self, k: int) -> np.ndarray:
         """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
         esf = self._lineares(k)
         if k in self._x:
@@ -1384,7 +1413,8 @@ class Verificador:
             esf[..., 0] = np.where(frouxa[:, None], 0.0, np.maximum(esf[..., 0] + some[:, None], 0.0))
         for dentro, diagonal, razao in self._borda.get(k, ()):
             some = self._compressao_que_some(diagonal)
-            some = np.concatenate([some, some[self._repetidas]]) if k in self._acrescimo else some
+            n = len(self._nomes)                                 # as da sucção local ficam entre as do edifício e as da carga concentrada
+            some = np.concatenate([some[:n], some[self._repetidas] if k in self._acrescimo else some[:0], some[n:] if k in self._moveis else some[:0]])
             esf[..., 0] -= np.outer(some * razao, dentro)
         if k not in self._do_conjunto:
             return esf
@@ -1402,9 +1432,13 @@ class Verificador:
     def _lineares(self, k: int) -> np.ndarray:
         """As combinações da peça, na ordem de `_nomes_da`."""
         esf = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
-        if k not in self._acrescimo:
-            return esf
-        return np.concatenate([esf, esf[self._repetidas] + np.tensordot(self._fatores_locais, self._acrescimo[k], axes=(1, 0))])
+        com = [esf]
+        if k in self._acrescimo:
+            com.append(esf[self._repetidas] + np.tensordot(self._fatores_locais, self._acrescimo[k], axes=(1, 0)))
+        if k in self._moveis:
+            f = self._f_ultimas[self._com_sobrecarga, None, None]
+            com += [esf[self._com_sobrecarga] + f * caso for caso in self._moveis[k][1]]
+        return np.concatenate(com) if len(com) > 1 else esf
 
     def _compressao_que_some(self, k: int) -> np.ndarray:
         """Por combinação, a compressão média da diagonal mais comprimida do X de `k`."""

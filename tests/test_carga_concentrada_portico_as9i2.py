@@ -77,14 +77,13 @@ def test_viga_principal_e_pilares_recebem_a_carga(com_e_sem):
 
 def test_equilibrio_de_cada_posicao(com_e_sem):
     """A soma das reações verticais de cada caso é a força."""
-    from dataclasses import replace  # noqa: F401
     (com, onde), _sem = com_e_sem
-    local, resultados = com._portico_movel  # noqa: SLF001
+    local = com._movel  # noqa: SLF001
     pes = [k for n, k in onde.items() if n.startswith("P")]
     casos = [c.id for c in local.casos]
     assert len(casos) == len(com._nomes_moveis) and len(casos) > 20  # noqa: SLF001
     for c in casos[::7]:
-        soma = sum(cm.esforcos_em_bloco(local, resultados[c], [(com.pecas[k].barras[0].id, cm.estacoes(local, com.pecas[k].barras[0].id, 2))])[0][0] for k in pes)
+        soma = sum(cm.esforcos_em_bloco(local, com._resolver_movel(local, c), [(com.pecas[k].barras[0].id, cm.estacoes(local, com.pecas[k].barras[0].id, 2))])[0][0] for k in pes)
         assert abs(soma) == pytest.approx(P, rel=1e-3)
 
 
@@ -94,6 +93,53 @@ def test_flecha_a_mao(com_e_sem):
     (com, onde), (sem, _o) = com_e_sem
     a, b = (next(q for q in v.peca(onde["V6"]).verificacoes if q.nome == "Flecha").solicitante for v in (com, sem))
     assert a - b == pytest.approx(1000 * P * 125 / (48 * 200e6 * secao("W 310 × 28,3").ix), rel=0.03)       # com a deformação por cortante do pórtico
+
+
+def _todas_as_posicoes(monkeypatch):
+    monkeypatch.setattr(ve.Verificador, "_posicoes_que_pedem", lambda self, k, meu: set(range(len(meu))))
+
+
+def _verificados(p, e):
+    s = cg.carregar_portico(p, e, po.gerar(p, e))
+    return {q.nome: q for q in ve.verificar(p, e, (s, cm.resolver_casos(s))).perfis}
+
+
+def test_as_posicoes_escolhidas_governam_como_todas(monkeypatch):
+    p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=50.0)
+    e.vento.v0 = 45.0
+    escolhidas = _verificados(p, e)
+    _todas_as_posicoes(monkeypatch)
+    for nome, q in _verificados(p, e).items():
+        if q.verificacoes:
+            assert escolhidas[nome].aproveitamento == pytest.approx(q.aproveitamento, rel=2e-3), nome
+
+
+def test_pilar_trelicado_com_a_carga():
+    """O pilar inteiro também a recebe: sob a viga principal, mais P·γ de compressão, no máximo."""
+    from estructo.modelo import conjuntos_metalicos as cj
+    from tests.test_macros_metalicas_met20d import H, _por
+
+    def pilar(carga):
+        p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=carga)
+        _por(e, cj.PILAR, [(6.0, 0.0, 0.0), (6.0, 0.0, H)])
+        q = next(q for q in _verificados(p, e).values() if q.tipo == ve.PILAR_TRELICADO)
+        return next(v for v in q.verificacoes if v.nome == "Compressão do conjunto")
+    com, sem = pilar(40.0), pilar(0.0)
+    assert "carga concentrada em" in com.combinacao and 0.5 * 1.5 * 40 < com.solicitante - sem.solicitante < 1.05 * 1.5 * 40
+
+
+def test_diagonal_so_a_tracao_nao_trabalha_a_compressao():
+    from estructo.modelo import barras_metalicas as bm
+    from tests.test_macros_metalicas_met20d import H
+    p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=40.0)
+    for a, b in (((0.0, 0.0, 0.0), (12.0, 0.0, H)), ((12.0, 0.0, 0.0), (0.0, 0.0, H))):
+        e.barras_metalicas.append(bm.BarraMetalica(nome=f"B{len(e.barras_metalicas) + 1}", inicio=a, fim=b, perfil="TC 88,90 × 3,00", funcao="Contraventamento",
+                                                   articulada_inicio=True, articulada_fim=True, so_tracao=True))
+    s = cg.carregar_portico(p, e, po.gerar(p, e))
+    v = ve.Verificador(p, e, (s, cm.resolver_casos(s)))
+    assert len(v._x) == 2  # noqa: SLF001
+    k = min(v._x)  # noqa: SLF001
+    assert k in v._moveis and v._lineares(k)[..., 0].min() < -0.5 and v._esforcos(k)[..., 0].min() >= -1e-6  # noqa: SLF001
 
 
 def test_a_viga_mista_tambem():
@@ -128,6 +174,12 @@ def test_balanco_com_a_carga_na_ponta_a_mao():
     com, sem = bd.dimensionar(q=_q(), carga=cc.Carga(2.0, 0.10, 0.10), **Q), bd.dimensionar(q=_q(), **Q)
     assert com.md - sem.md == pytest.approx(7.92, rel=1e-6) and com.vd - sem.vd == pytest.approx(1.2 * 1.5 * 2 / 0.25, rel=1e-6)
     assert bd.aco(com.phi, com.passo) > bd.aco(sem.phi, sem.passo) and com.dentro > sem.dentro and com.ok
+
+
+def test_contato_maior_que_o_balanco_a_mao():
+    """Contato de 1,2 m no balanço de 0,6: metade da força, com braço de 0,3 m. 1,2·1,5·(4/2)/0,25·0,3 = 4,32 kN·m/m."""
+    com, sem = bd.dimensionar(q=_q(), carga=cc.Carga(4.0, 1.20, 0.10), **Q), bd.dimensionar(q=_q(), **Q)
+    assert com.md - sem.md == pytest.approx(4.32, rel=1e-6)
 
 
 def test_flecha_da_ponta_a_mao():

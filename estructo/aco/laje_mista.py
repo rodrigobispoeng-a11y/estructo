@@ -294,9 +294,9 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
                 if x.nome not in piores or x.aproveitamento > piores[x.nome].aproveitamento:
                     piores[x.nome] = x
             laje.sem_verificar += [f"{onde}: {t}" for t in r.avisos]
-            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta só a carga por área; "
-                              + ("parede ou guarda-corpo na ponta não entra." if carga is None else "parede ou guarda-corpo na ponta não entra; a carga concentrada entra."))
-        elif carga is not None and ponta - carga.ao_longo / 2 - mesa > ht - d.cg / 1000:              # mais perto, ela desce direto na viga
+            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta "
+                              f"{'só a carga por área' if carga is None else 'a carga por área e a concentrada'}; parede ou guarda-corpo na ponta não entra.")
+        elif carga is not None and ponta - min(carga.ao_longo, ponta) / 2 - mesa > ht - d.cg / 1000:              # mais perto, ela desce direto na viga
             laje.sem_verificar.append(f"a carga concentrada na ponta de {100 * ponta:.0f} cm além da viga, sem armadura negativa".replace(".", ","))
     laje.itens += piores.values()
     if tc > 0:                                                # N.3.2.1.2

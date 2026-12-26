@@ -97,8 +97,9 @@ def dimensionar(produto, ht: float, fck: float, cobrimento: float, wk: float, te
     # kN/m na largura em que o concreto a espalha e, para a flecha, abrindo mais um braço até o apoio
     ponta, braco, na_flecha = 0.0, 0.0, 0.0
     if carga is not None:
-        bm, braco = cc.espalhada(carga, ht - produto.altura), balanco - carga.ao_longo / 2
-        ponta, na_flecha = carga.forca / bm, carga.forca / (bm + braco)
+        fora = min(carga.ao_longo, balanco)                                 # o contato que cabe no balanço; o resto cai no vão
+        bm, braco, forca = cc.espalhada(carga, ht - produto.altura), balanco - fora / 2, carga.forca * fora / carga.ao_longo
+        ponta, na_flecha = forca / bm, forca / (bm + braco)
         qd = qd if carga.com_a_sobrecarga else qd - gama_n(ht) * lm.USO_VARIAVEL * q.sobrecarga
     pd = gama_n(ht) * lm.USO_VARIAVEL * ponta
     md = qd * balanco ** 2 / 2 + pd * braco

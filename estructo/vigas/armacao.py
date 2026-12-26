@@ -1728,7 +1728,7 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
     cobrem a decalada; dentro, a grossa. D-2745: a grossa começa antes de xa o que faltar para as barras dali, cada uma
     pela fração já ancorada (9.4.2.5), cobrirem a decalada; e passa ℓb do eixo de cada apoio em que as finas não somam a
     As adotada dele (cálculo ou mínima; o TQS leva essa As inteira ao apoio). Se com isso ela entra no apoio extremo,
-    vai até a ponta com o gancho calculado, sem barra fina ali. No apoio extremo a ponta fina leva o gancho calculado
+    vai até a ponta com o gancho calculado, sem barra fina ali. D-3708: a grossa reta mais curta que o próprio ℓb não sai. No apoio extremo a ponta fina leva o gancho calculado
     para φf (As,calc = As,ef) e só vale se ele ancorar; na ponta livre do balanço, a perna mínima. Escolhe a φf de menor
     massa e só troca quando a massa cai pelo menos `ESCALONAR_KG_MIN`; desfaz se a conferência (`descobertos`) achar trecho de cima sem
     cobertura fora dos que já havia."""
@@ -1841,7 +1841,8 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             g0 = min([comeco_da_grossa(b, phi_f, xa, l0, 0)] + [x - lb_g for x in sem_as])
             g1 = max([comeco_da_grossa(b, phi_f, xb, l0, 1)] + [x + lb_g for x in sem_as])
             g0, g1 = ate_a_ponta(b, g0, g1)
-            curta = b.s0 + 1e-6 < g0 and g1 < b.s1 - 1e-6 and g1 - g0 < lb_g - 1e-6
+            com_gancho = (g0 <= b.s0 + 1e-6 and b.gancho_e) or (g1 >= b.s1 - 1e-6 and b.gancho_d)
+            curta = g1 - g0 < lb_g - 1e-6 and not com_gancho
             if curta:                                 # D-3708: não chega ao próprio ℓb e não trabalha; ℓb para cada lado do trecho
                 g0, g1 = ate_a_ponta(b, xa - lb_g, xb + lb_g)
             pecas = [replace(b, s0=g0, s1=g1, gancho_e=b.gancho_e if g0 <= b.s0 + 1e-6 else 0.0,

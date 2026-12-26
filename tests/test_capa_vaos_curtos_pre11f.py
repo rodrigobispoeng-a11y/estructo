@@ -30,10 +30,16 @@ def _lb(phi: float) -> float:
     return phi / 4000.0 * (500.0 / 1.15) / (2.25 * 0.7 * 0.21 * 30.0 ** (2 / 3) / 1.4)
 
 
-def test_nenhuma_barra_mais_curta_que_a_ancoragem(monkeypatch):
+@pytest.mark.parametrize("xs, q", (((0.0, 3.0, 6.0, 12.0), 45.0), ((0.0, 3.0, 6.0, 12.0), 50.0), ((0.0, 2.5, 5.5, 11.5), 70.0),
+                                   ((0.0, 3.0, 6.0, 13.0, 18.0), 50.0), ((0.0, 2.5, 8.5, 15.5), 70.0), ((0.0, 3.0, 7.0, 10.5, 17.5), 50.0)))
+def test_nenhuma_barra_mais_curta_que_a_ancoragem(monkeypatch, xs, q):
+    _doc, capa = _capa(monkeypatch, xs, q)
+    assert all(b.s1 - b.s0 > _lb(b.phi) for b in capa.armacao.barras if b.papel == am.PRINCIPAL)
+
+
+def test_o_p2_fica_so_com_as_finas(monkeypatch):
     _doc, capa = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
     principais = [b for b in capa.armacao.barras if b.papel == am.PRINCIPAL]
-    assert all(b.s1 - b.s0 > _lb(b.phi) for b in principais)
     assert Counter((b.qtd, b.phi) for b in principais if "P2" in b.descricao) == {(4, 10.0): 1}
 
 
@@ -74,5 +80,6 @@ def test_sem_as_vizinhas_a_grossa_sai_com_a_ancoragem_dos_dois_lados(monkeypatch
         return saida if tem else [*saida, (am.SUPERIOR, 4.79, 4.82, 0.0, 0.0, 0.0)]
     monkeypatch.setattr(am, "descobertos", exige_a_grossa)
     _doc, capa = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
+    fim = max(b.s1 for b in capa.armacao.barras if b.phi == 10.0 and b.descricao.startswith("negativo de P2"))
     (grossa,) = [b for b in capa.armacao.barras if b.phi == 12.5 and b.descricao.startswith("negativo de P2")]
-    assert grossa.s0 == pytest.approx(4.79 - _lb(12.5), abs=0.01) and grossa.s1 == pytest.approx(4.986, abs=0.001)
+    assert grossa.s0 == pytest.approx(4.79 - _lb(12.5), abs=0.01) and grossa.s1 == pytest.approx(fim, abs=1e-6)

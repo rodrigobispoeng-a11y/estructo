@@ -185,6 +185,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
     if "nos" in opcoes.camadas and cena.marcas:
         pts, cel = vtkPoints(), vtkCellArray()
         for m in cena.marcas:
+            if m.elementos and m.elementos <= ocultos:       # nó que ficou sem nenhuma peça à mostra
+                continue
             cel.InsertNextCell(1)
             cel.InsertCellPoint(pts.InsertNextPoint(*m.p))
         poly = vtkPolyData()
@@ -442,6 +444,9 @@ class VistaAnalitica3D(Vista3D):
         return ""
 
 
+PRIMEIRO_CASO = ""        # a janela abre no primeiro caso de carga
+
+
 class JanelaModeloAnalitico(QWidget):
     """Janela do modelo analítico: lista de modelos (pórtico e grelhas), objetos, camadas, controles e diagnósticos."""
     fechada = Signal(object)
@@ -599,15 +604,19 @@ class JanelaModeloAnalitico(QWidget):
             self._cache[chave] = va.gerar_modelo(self.projeto, self.edificio, chave)
         self.snapshot = self._cache[chave]
         casos = list(va.montar([self.snapshot], eixos=False).casos)     # S.7a: também os das cascas
+        escolhido = self.caso.currentData() if self.caso.count() else PRIMEIRO_CASO
         self.caso.blockSignals(True)
         self.caso.clear()
         self.caso.addItem("Nenhum", None)
         for c in casos:
             self.caso.addItem(c, c)
-        self.caso.setCurrentIndex(1 if casos else 0)
+        # o caso escolhido (ou «Nenhum») continua, se o modelo novo também tem; senão, o primeiro
+        self.caso.setCurrentIndex(0 if escolhido is None or not casos else
+                                  casos.index(escolhido) + 1 if escolhido in casos else 1)
         self.caso.blockSignals(False)
         self.vista.opcoes.caso = self.caso.currentData()
         self.vista.opcoes.ocultos = set()
+        self._barra_clicada("", "")                 # o escolhido era do modelo de antes
         self.diagnosticos.clear()
         nomes = self._nomes()
         for d in self.snapshot.diagnosticos:

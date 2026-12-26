@@ -1125,6 +1125,15 @@ class JanelaVista3D(QWidget):
         else:
             self.vista.desenhar()
 
+    def definir_fundo_do_tema(self, escuro: bool | None = None) -> None:
+        """O tema mudou (as cores) ou a preferência de fundo (`escuro`). No Detalhe BIM o fundo continua o do estilo, e o novo
+        aparece quando ele sai."""
+        if self._escuro_antes_do_bim is not None:
+            if escuro is not None:
+                self._escuro_antes_do_bim = escuro
+            escuro = None
+        self.vista.definir_fundo_escuro(self.vista.renderer.escuro if escuro is None else escuro)
+
     sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
     _escuro_antes_do_bim: bool | None = None       # o fundo a devolver quando o estilo Detalhe BIM sair
 

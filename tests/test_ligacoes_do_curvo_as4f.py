@@ -15,6 +15,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import curvar_perfis as cp
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from tests.test_macros_de_ligacao_met28 import chapa, fazer, furos, galpao
 from tests.test_vistas_de_trabalho_met20c import W
 
@@ -49,7 +50,7 @@ def test_viga_curva_soldada_termina_no_plano_da_face(g):
     x, _y = fazer(g, lgm.VIGA_SOLDADA, g.arco, g.p1), fazer(g, lgm.VIGA_SOLDADA, g.arco, g.e.pilares[3])
     s, v = _vertices(g)
     pontas = v[np.abs(v[:, 1] - FACE) < 1e-6]
-    n = len(v) // 17
+    n = len(pf.contorno(pf.perfil(W)))
     assert v[:, 1].min() == pytest.approx(FACE, abs=1e-6) and v[:, 1].max() == pytest.approx(5.0 - FACE, abs=1e-6) and len(pontas) == n
     # cada fibra segue no círculo dela: a mesa de cima, a h/2 do eixo, chega à face em R + h/2; a de baixo, em R − h/2
     assert pontas[:, 2].max() == pytest.approx(_no_circulo(FACE, R + 0.155)[0], abs=1e-6)

@@ -22,6 +22,7 @@ from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, des
 
 PEDACOS_DO_ARCO = 16     # no mínimo, na peça curva do 3D (AS.4c)
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
+NO_ARCO = 0.001                  # m: o que os trechos retos do perfil curvo se afastam dele; menos que a folga até a qual as peças se soldam (AS.4p)
 ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
 
@@ -245,6 +246,12 @@ def no_plano(arco, p, n) -> float:
     return a
 
 
+def pedacos_do_arco(abertura: float, raio: float, minimo: int = PEDACOS_DO_ARCO) -> int:
+    """Em quantos trechos retos se parte o perfil curvo de `raio` (m), para eles não se afastarem do arco mais que `NO_ARCO`."""
+    from estructo.modelo.barras_metalicas import pedacos
+    return max(pedacos(abertura, minimo), math.ceil(abs(abertura) / (2 * math.acos(1 - NO_ARCO / raio)) - 1e-6))
+
+
 def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]:
     """AS.4c: os `n` trechos retos entre pontos do arco, cortados no raio que os separa e, nas pontas, no plano da ligação. As frações são do arco
     `inteiro`, sem os cortes."""
@@ -257,12 +264,13 @@ def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
-    o que as ligações cortam (MET.28). O perfil curvo, em trechos retos."""
-    from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais, pedacos
+    o que as ligações cortam (MET.28). O perfil curvo, em trechos retos que se afastam do arco até `NO_ARCO`."""
+    from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais
     from estructo.modelo.perfis_metalicos import catalogo
     if barra.flecha:
         arco, cortes = arco_cortado(barra, x)
-        return _trechos_do_arco(arco, pedacos(arco.abertura, 8), arco_montado(barra), cortes)
+        n = pedacos_do_arco(arco.abertura, arco.raio, 8)
+        return _trechos_do_arco(arco, n, arco_montado(barra), cortes)
     a, b = (np.array(p, float) for p in eixo_montado(barra))
     giro = 0.0
     if x is not None and x.desvios:
@@ -366,7 +374,7 @@ def _no_arco(barra, ligada, pav: str, reta) -> Prisma:
     from estructo.modelo import barras_metalicas as bm
     secao, faces, ao_contrario, arestas, area = reta
     curva, (origem, x, largura, altura) = curva_da_barra(barra, ligada)
-    n, m = len(secao), bm.pedacos(curva.abertura, PEDACOS_DO_ARCO)
+    n, m = len(secao), pedacos_do_arco(curva.abertura, curva.raio / 1000)
     aneis = [(curva.seccao(1000 * secao, k / m) @ np.array([x, largura, altura]) + origem) / 1000 for k in range(m + 1)]
     direto = sum(p * q for p, q in zip(bm._vetorial(largura, altura), x)) > 0.0
 

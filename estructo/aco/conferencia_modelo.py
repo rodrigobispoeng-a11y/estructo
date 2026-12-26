@@ -157,10 +157,9 @@ def _vazio_do_arco(barra, ligada, vazio):
     from manifold3d import Manifold, OpType
 
     from estructo.aco.peca_curva import da_barra
-    from estructo.geometria.solidos_metalicos import PEDACOS_DO_ARCO
-    from estructo.modelo.barras_metalicas import pedacos
+    from estructo.geometria.solidos_metalicos import pedacos_do_arco
     curva, (origem, *eixos) = da_barra(barra, ligada)
-    m = pedacos(curva.abertura, PEDACOS_DO_ARCO)
+    m = pedacos_do_arco(curva.abertura, curva.raio / 1000.0)
     aneis = [(curva.seccao(1000.0 * np.array(vazio), t) @ np.array(eixos) + origem) / 1000.0 for t in (-0.01, *(k / m for k in range(m + 1)), 1.01)]
     return Manifold.batch_boolean([Manifold.hull_points(np.vstack(par)) for par in zip(aneis, aneis[1:])], OpType.Add)
 

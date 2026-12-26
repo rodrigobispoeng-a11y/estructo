@@ -62,6 +62,7 @@ LAYERS = (
     Layer("longarinas", "Longarinas de fechamento", ACO, "#6D4C41"),
     Layer("montantes_fechamento", "Montantes de fechamento", ACO, "#A1887F"),
     Layer("maos_francesas", "Mãos-francesas", ACO, "#C0CA33"),
+    Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
@@ -86,7 +87,7 @@ SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes
 DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça": "tercas", "Viga de cobertura": "vigas_cobertura",
              "Banzo": "banzos", "Banzo inferior": "banzos_inferiores", "Montante": "montantes", "Diagonal": "diagonais", "Tirante": "tirantes",
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
-             bm.MAO: "maos_francesas"}
+             bm.MAO: "maos_francesas", bm.OMBREIRA: "ombreiras"}
 
 # lista do pavimento → layer; pilares, vigas, lajes e desenhos dependem do elemento
 _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "furos_viga", "volumetria": "volumetria", "escadas": "escadas",

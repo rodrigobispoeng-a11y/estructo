@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import replace
+from functools import wraps
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import SolidoMalha
@@ -421,6 +422,17 @@ def _soltos(p) -> list:
                     furos=tuple(tuple(f.coords)[:-1] for f in q.interiors), emendas=frozenset()) for k, q in enumerate(partes, start=1)]
 
 
+def _lendo_uma_vez(funcao):
+    """MT.2d: as peças de aço, as ligações e os furos lidos uma vez para o envio inteiro."""
+    @wraps(funcao)
+    def com_as_pecas_lidas(edificio, *args, **kwargs):
+        from estructo.geometria.pecas_de_aco import lendo
+        with lendo(edificio):
+            return funcao(edificio, *args, **kwargs)
+    return com_as_pecas_lidas
+
+
+@_lendo_uma_vez
 def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) -> dict:
     """`catalogo`: o do Tekla do usuário (`PonteTekla catalogo`), para os nomes de perfis e materiais."""
     from estructo.geometria.encontros import recortar_encontros

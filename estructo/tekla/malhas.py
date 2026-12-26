@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import shapely
 from shapely.geometry import MultiPoint, Polygon
 from shapely.ops import unary_union
 
@@ -37,13 +38,15 @@ def _faces(v, t) -> list[tuple[np.ndarray, float]]:
     n, area, t = n[bons] / area[bons][:, None], area[bons], t[bons]
     d = np.einsum("ij,ij->i", n, v[t[:, 0]])
     planos: list[list] = []
+    # MT.2d: os planos já achados em colunas, para comparar cada triângulo com todos de uma vez; o parafuso tem dezenas
+    ns, ds, soma = np.empty((len(d), 3)), np.empty(len(d)), 0
     for k in np.argsort(-area):
-        for q in planos:
-            if q[0] @ n[k] > 1 - 1e-8 and abs(q[1] - d[k]) < TOL:
-                q[2] += area[k]
-                break
+        achados = np.flatnonzero((np.abs(ds[:soma] - d[k]) < TOL) & (ns[:soma] @ n[k] > 1 - 1e-8))
+        if len(achados):
+            planos[achados[0]][2] += area[k]
         else:
             planos.append([n[k], d[k], area[k]])
+            ns[soma], ds[soma], soma = n[k], d[k], soma + 1
     planos.sort(key=lambda q: -q[2])
     return [(q[0], float(q[1])) for q in planos]
 
@@ -82,8 +85,9 @@ def _montar(v, t, z, cortes, centro) -> list[Placa]:
     x = x / np.linalg.norm(x)
     y = np.cross(z, x)
     plano = np.column_stack([v @ x, v @ y])
-    partes = [q for q in (Polygon(plano[k]) for k in t) if q.area > 1e-9]
-    visto = unary_union([q.buffer(FRESTA, join_style="mitre") for q in partes]).buffer(-FRESTA, join_style="mitre").simplify(TOL)
+    partes = shapely.polygons(plano[t])
+    partes = partes[shapely.area(partes) > 1e-9]
+    visto = unary_union(shapely.buffer(partes, FRESTA, quad_segs=16, join_style="mitre")).buffer(-FRESTA, join_style="mitre").simplify(TOL)
     casca = MultiPoint(plano).convex_hull.simplify(TOL)
     if abs(casca.area - visto.area) < 1e-4 * casca.area:
         visto = casca                                                  # sem os pontos a mais que a união dos triângulos deixa

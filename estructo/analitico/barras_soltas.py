@@ -83,7 +83,7 @@ class BarrasSoltas:
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
-        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
+        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa ou do requadro → (a barra em que chega, abscissa)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -158,6 +158,25 @@ class BarrasSoltas:
             if perto:
                 _d, k, x = min(perto)
                 self.na_mesa[(m.id, s)] = (cheias[k][0], self._corte(cheias[k][0], x))
+        self._do_requadro()
+
+    def _do_requadro(self) -> None:
+        """AS.9s: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
+        from estructo.modelo.perfis_metalicos import perfil
+        for m in self.barras:
+            if m.funcao != bm.REQUADRO:
+                continue
+            for ponta, s in ((m.inicio, 0.0), (m.fim, m.comprimento)):
+                perto = []
+                for k, b in enumerate(self.barras):
+                    if b is m or b.funcao in bm.PASSAM:
+                        continue
+                    q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
+                    if math.dist(ponta[:2], q[:2]) <= FOLGA and abs(ponta[2] - q[2]) <= perfil(b.perfil).h / 2000 + FOLGA:
+                        perto.append((math.dist(ponta, q), k, x))
+                if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó
+                    _d, k, x = min(perto)
+                    self.na_mesa[(m.id, s)] = (self.barras[k], self._corte(self.barras[k], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
         cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA

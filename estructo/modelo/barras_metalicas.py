@@ -15,10 +15,11 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE = FUNCOES[-6:]       # AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote", "Requadro de piso")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE = FUNCOES[-7:-1]       # AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura
+REQUADRO = FUNCOES[-1]                        # AS.9s: as barras em volta do vão do piso, com a face de cima na das vigas
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, REQUADRO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento

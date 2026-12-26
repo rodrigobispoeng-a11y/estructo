@@ -36,6 +36,7 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _tracejar,
 )
+from estructo.modelo import aberturas_piso as ap
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas as mistas
@@ -60,7 +61,8 @@ def areas(edificio, gama: float = 25.0) -> list[al.DaArea]:
 
 def _forma(edificio, x: al.DaArea) -> tuple:
     return (tuple(np.round(x.face.regiao.exterior.coords, 3).ravel()), tuple((a.nome, a.peca(edificio)[0].perfil, round(a.s, 3), round(a.t0, 3), round(a.t1, 3)) for a in [*x.face.donos, *x.face.paralelas]),
-            tuple(x.apoios), round(x.borda, 2))
+            tuple(x.apoios), round(x.borda, 2), tuple((v.classe, *(round(k, 3) for k in (v.t0, v.t1, v.s0, v.s1))) for v in x.face.domos),
+            tuple(a.peca(edificio)[0].perfil for a in (*x.face.travessas, *x.face.barrotes)))
 
 
 def nome_da_planta(x: al.DaArea, todas) -> str:
@@ -96,8 +98,8 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         if t.macro_id == x.macro.id and t.face == x.numero:
             pinos[t.apoio.id] = pinos.get(t.apoio.id, 0) + t.quantos
     da_viga = {}
-    paralelas = {id(a) for a in face.paralelas}
-    for a in [*face.donos, *face.paralelas]:
+    paralelas = {id(a) for a in (*face.paralelas, *face.barrotes)}
+    for a in [*face.donos, *face.paralelas, *face.travessas, *face.barrotes]:
         qa = _da_barra(q, a, id(a) in paralelas)
         perfil = a.peca(o.edificio)[0].perfil
         meia = pf.perfil(perfil).b / 2000 if perfil else 0.10
@@ -118,6 +120,15 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     fora = -1.0 if em_x else 1.0
     mv.corrente(f, direcao_t, lado + fora * 9.0 * f.mm, em_x, oc=oc)
     mv.corrente(f, [direcao_t[0], direcao_t[-1]], lado + fora * 16.0 * f.mm, em_x, oc=oc)
+    _cotas_dos_vaos(f, oc, face, q, em_x, caixa, lt, ls)
+    dos_vaos = _vaos(f, oc, face, q)
+    _barras_dos_vaos(f, oc, x, q)
+
+    def marcas_das_vigas() -> None:
+        for a, meia, perfil, t0, t1 in da_viga.values():
+            qa = _da_barra(q, a, id(a) in paralelas)
+            n = pinos.get(a.id, 0)
+            mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), qa(t0, a.s), qa(t1, a.s), meia)
     # os eixos que passam na área
     dela = [(n, p, d) for n, p, d in eixos if _toca(p, d, laje)]
     if dela:
@@ -132,12 +143,18 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         marca = marcas[c]
         w, h = _largura(marca, sd.TEXTO_MM) * f.mm / 2 + 0.6 * f.mm, 1.5 * f.mm
         w, h = (w, h) if em_x else (h, w)
-        lugares = [q(min(ts) + k * (max(ts) - min(ts)), _s_da_marca(face, c)) for k in (0.5, 0.3, 0.7)]
+        ao_lado = (0.0, -1.5 * f.mm, 1.5 * f.mm, -3.0 * f.mm, 3.0 * f.mm) if face.domos else (0.0,)
+        lugares = [q(min(ts) + k * (max(ts) - min(ts)), _s_da_marca(face, c) + d) for d in ao_lado for k in (0.5, 0.3, 0.7)]
         onde = min(lugares, key=lambda p: oc.peso((p[0] - w, p[1] - h, p[0] + w, p[1] + h)))
         f.texto(N_MARCA, marca, onde, angulo=0.0 if em_x else math.pi / 2)
         oc.caixa(onde[0] - w, onde[1] - h, onde[0] + w, onde[1] + h)
+    if face.domos:                                           # com vãos, o que tem mais lugares possíveis é que desvia da marca da viga
+        marcas_das_vigas()
+        _textos_dos_vaos(f, oc, x, q)
+        for texto, alvo in dos_vaos:
+            mv.chamada_livre(f, oc, [texto], alvo, nivel=N_QUADRO)
     # as barras sobre os apoios: uma de cada grupo, com o trecho em que se repetem
-    evitar = [0.04 * ls + 12.5 * f.mm, *(a.s for a in face.donos)] + [_s_da_marca(face, c) for c in chapas]
+    evitar = [0.04 * ls + 12.5 * f.mm, *(a.s for a in face.donos), *(s for v in face.domos for s in np.linspace(v.s0, v.s1, 9))] + [_s_da_marca(face, c) for c in chapas]
     _marcas_dos_cortes(f, oc, x, q, lt, ls, evitar)
     mesas = {(a.nome, round(a.s, 3)): meia for a, meia, *_r in da_viga.values()}
     barras = []
@@ -161,22 +178,29 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         oc.reta(b0, b1)
         mv.seta_cheia(f, N_QUADRO, b1, b0)
         mv.seta_cheia(f, N_QUADRO, b0, b1)
-        barras.append((a, qa, texto, w, comeca))
-    for k, (a, qa, texto, w, comeca) in enumerate(barras):
+        outro = a.s - mesa - 4.5 * f.mm - w
+        dois = face.domos and not a.paralela and not a.balanco and outro > 0 and comeca + w < ls                        # AS.9s: o texto foge do vão
+        barras.append((a, qa, texto, w, (comeca, outro) if dois else (comeca,)))
+    for k, (a, qa, texto, w, comecos) in enumerate(barras):
         # entre as posições possíveis, a do texto mais livre; nas que atravessam as chapas, logo depois de uma junta
         prefere = a.t0 + (a.t1 - a.t0) * (0.30 if k % 2 else 0.42)
         possiveis = np.linspace(0.05, 0.95, 37) * (a.t1 - a.t0) + a.t0 if a.paralela else [j + 2.5 * f.mm for j in juntas if a.t0 < j + 2.5 * f.mm < a.t1] or [prefere]
-        meio = min(possiveis, key=lambda t: (round(_ocupacao(f, oc, qa, w, t, comeca), 2) + abs(t - prefere) / (a.t1 - a.t0)))
+        if len(comecos) > 1:
+            possiveis = [*possiveis, *(t for t in np.linspace(0.05, 0.95, 37) * (a.t1 - a.t0) + a.t0 if min(abs(t - j) for j in juntas) > 2.0 * f.mm)]
+
+        def custo(onde) -> float:
+            t, comeca = onde
+            passa = oc.cruza(qa(t, a.s - a.antes), qa(t, a.s + a.depois)) if face.domos else 0
+            return round(_ocupacao(f, oc, qa, w, t, comeca), 2) + passa + abs(t - prefere) / (a.t1 - a.t0) + 0.5 * comecos.index(comeca)
+        meio, comeca = min(((t, c) for t in possiveis for c in comecos), key=custo)
         p0, p1 = qa(meio, a.s - a.antes), qa(meio, a.s + a.depois)
         f.prim(N_FURO, "Linha", [p0, p1])
         oc.reta(p0, p1)
         onde, angulo, fim = _ao_lado_da_barra(f, qa, w, meio, comeca)
         f.texto(N_MARCA, texto, onde, angulo=angulo)
         oc.caixa(*np.minimum(onde, fim) - 6.0 * f.mm, *np.maximum(onde, fim) + 6.0 * f.mm)
-    for a, meia, perfil, t0, t1 in da_viga.values():
-        qa = _da_barra(q, a, id(a) in paralelas)
-        n = pinos.get(a.id, 0)
-        mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), qa(t0, a.s), qa(t1, a.s), meia)
+    if not face.domos:
+        marcas_das_vigas()
     for c in finas:
         ts = [k[0] for k in c.contorno]
         mv.chamada_livre(f, oc, [marcas[c]], q((min(ts) + max(ts)) / 2, _s_da_marca(face, c)))
@@ -236,9 +260,12 @@ def _mais_livre(candidatos, evitar, basta: float) -> float:
 
 def _s_da_marca(face, c) -> float:
     """A marca da chapa fica no vão mais largo entre os apoios que ela atravessa."""
-    ss = [k[1] for k in c.contorno]
-    livres = sorted({min(ss), max(ss), *(a.s for a in face.donos if min(ss) < a.s < max(ss))})
-    s0, s1 = max(zip(livres, livres[1:]), key=lambda k: round(k[1] - k[0], 3))
+    ts, ss = ([k[i] for k in c.contorno] for i in (0, 1))
+    vaos = [v for v in face.domos if min(v.t1, max(ts)) - max(v.t0, min(ts)) > 0.01]                      # AS.9s: nem dentro do vão
+    livres = sorted({min(ss), max(ss), *(s for s in (*(a.s for a in face.donos), *(s for v in vaos for s in (v.s0, v.s1))) if min(ss) < s < max(ss))})
+    s0, s1 = max(zip(livres, livres[1:]), key=lambda k: (not any(v.s0 <= sum(k) / 2 <= v.s1 for v in vaos), round(k[1] - k[0], 3)))
+    if vaos and s1 - s0 < 1.0:                               # ao lado do vão, longe da marca da travessa
+        return s0 + (0.42 if any(abs(s1 - v.s0) < 1e-6 for v in vaos) else 0.58) * (s1 - s0)
     return s0 + 0.62 * (s1 - s0)
 
 
@@ -257,6 +284,87 @@ def _ao_lado_da_barra(f: _Folha, q, w: float, t: float, s: float):
         angulo += math.pi if angulo < 0 else -math.pi
     acima = np.array([-math.sin(angulo), math.cos(angulo)]) * 1.8 * f.mm
     return tuple(a + d * w / 2 + acima), angulo, a
+
+
+def _cotas_dos_vaos(f: _Folha, oc: mv.Ocupado, face, q, em_x: bool, caixa, lt: float, ls: float) -> None:
+    """AS.9s: as bordas dos vãos, nos dois lados em que não há outra cota: ao longo das chapas e de través."""
+    if not face.domos:
+        return
+    def sem_repetir(xs):
+        saida = []
+        for k in sorted(xs):
+            if not saida or k - saida[-1] > 1e-3:
+                saida.append(k)
+        return saida
+    eixo, outro = (0, 1) if em_x else (1, 0)
+    ao_longo = sem_repetir(q(0.0, s)[eixo] for s in (0.0, ls, *(s for v in face.domos for s in (v.s0, v.s1))))
+    de_traves = sem_repetir(q(t, 0.0)[outro] for t in (0.0, lt, *(t for v in face.domos for t in (v.t0, v.t1))))
+    mv.corrente(f, ao_longo, caixa[1] - 9.0 * f.mm if em_x else caixa[2] + 13.0 * f.mm, not em_x, oc=oc)
+    mv.corrente(f, de_traves, caixa[2] + 13.0 * f.mm if em_x else caixa[1] - 9.0 * f.mm, em_x, oc=oc)
+
+
+def _vaos(f: _Folha, oc: mv.Ocupado, face, q) -> list[tuple]:
+    """Desenha os vãos. Devolve [(nome e medidas, onde a chamada chega)] daqueles em que o texto não coube."""
+    soltas = []
+    for v in face.domos:
+        pontas = [np.array(q(t, s)) for t, s in ((v.t0, v.s0), (v.t1, v.s1), (v.t0, v.s1), (v.t1, v.s0))]
+        if texto := mv.vao_na_planta(f, oc, N_OCULTA, N_QUADRO, v.nome, pontas):
+            soltas.append((texto, tuple((pontas[0] + pontas[1]) / 2)))
+    return soltas
+
+
+def _barras_dos_vaos(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q) -> None:
+    """AS.9s: a armadura em volta dos vãos médios."""
+    for r in x.reforcos:
+        for qa, todas in ((q, r.longas), (lambda s, t: q(t, s), r.curtas)):
+            for k, a, b in todas:
+                f.prim(N_FURO, "Linha", [qa(k, a), qa(k, b)])
+                oc.reta(qa(k, a), qa(k, b))
+
+
+def _textos_dos_vaos(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q) -> None:
+    """A posição ao longo de uma barra de cada lado do vão ou, sem lugar, numa chamada."""
+    for r in x.reforcos:
+        t0, t1, s0, s1 = r.vao
+        for longa, todas, phi, dentro in ((True, r.longas, r.phi, (t0 + t1) / 2), (False, r.curtas, r.phi_traves, (s0 + s1) / 2)):
+            qa = q if longa else (lambda s, t: q(t, s))
+            for lado in (min, max):
+                deste = [k for k in todas if (k[0] < dentro) == (lado is min)]
+                if not deste:
+                    continue
+                k, a, b = lado(deste)
+                texto = f"{len(deste)} {_do_vao(x, r, longa)} ø{_bitola(phi)} C={_mm((b - a) * 100)}"
+                w, sinal = _largura(texto, sd.TEXTO_MM) * f.mm / 2, -1.0 if lado is min else 1.0
+                p, d = np.array(qa(k, a)), np.array(qa(k, b)) - np.array(qa(k, a))
+                para_fora = np.array(qa(k + sinal, a)) - p
+                angulo = 0.0 if abs(d[0]) > abs(d[1]) else math.pi / 2
+                d = d / np.linalg.norm(d)
+                lugares = [p + d * u * (b - a) + para_fora * 1.8 * f.mm for u in np.linspace(0.5, 0.86, 13) for u in (u, 1 - u) if w < min(u, 1 - u) * (b - a)]
+
+                def caixa(m, w=w, d=d):
+                    meia = np.abs(d) * w + (1 - np.abs(d)) * 1.4 * f.mm
+                    return (*(m - meia), *(m + meia))
+                onde = min(lugares, key=lambda m: oc.peso(caixa(m)), default=None)
+                if onde is None or oc.peso(caixa(onde)) >= 1.0:
+                    mv.chamada_livre(f, oc, [texto], min((tuple(p + d * u * (b - a)) for u in (0.9, 0.1)), key=lambda m: m[0]) if longa else tuple(p + d * 0.92 * (b - a)))
+                    continue
+                f.texto(N_MARCA, texto, tuple(onde), angulo=angulo)
+                oc.caixa(*caixa(onde))
+
+
+def _do_vao(x: al.DaArea, r, longa: bool) -> str:
+    """A posição da barra de um vão, depois das que ficam sobre as vigas."""
+    return next(n for n, chave in _posicoes_dos_vaos(x) if chave == _barra_do_vao(r, longa))
+
+
+def _barra_do_vao(r, longa: bool) -> tuple:
+    phi, todas = (r.phi, r.longas) if longa else (r.phi_traves, r.curtas)
+    return longa, phi, round(todas[0][2] - todas[0][1], 3)
+
+
+def _posicoes_dos_vaos(x: al.DaArea) -> list[tuple]:
+    ja = len(dict.fromkeys(_barra(a) for a in x.apoios))
+    return [(f"N{ja + k}", chave) for k, chave in enumerate(dict.fromkeys(_barra_do_vao(r, longa) for r in x.reforcos for longa in (True, False) if longa or r.curtas), 1)]
 
 
 def texto_da_barra(x: al.DaArea, a: al.NoApoio) -> str:
@@ -345,6 +453,22 @@ def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls
         corte("C", *(((lt - meio, s), (lt + fora, s)) if lado == "fim" else ((meio, s), (-fora, s))))
 
 
+def _notas_dos_vaos(x: al.DaArea) -> list[str]:
+    por = {c: ", ".join(v.nome for v in x.face.domos if v.classe == c) for c in (ap.SEM_REFORCO, ap.REFORCO, ap.REQUADRO, ap.SEM_REQUADRO)}
+    ns = [[n for n, chave in _posicoes_dos_vaos(x) if chave[0] == longa] for longa in (True, False)]
+    saida = []
+    if antes := ", ".join(v.nome for v in x.face.domos if v.classe in (ap.SEM_REFORCO, ap.REFORCO)):
+        saida.append(f"{antes}: deixar a caixa do vão na concretagem e cortar a fôrma só depois da cura do concreto.")
+    if por[ap.REFORCO]:
+        saida.append(f"{por[ap.REFORCO]}: {', '.join(ns[0])} dentro das nervuras ao lado do vão, a {_mm(x.cobrimento * 100)} cm do fundo, de viga a viga"
+                     + (f"; {', '.join(ns[1])} apoiada na fôrma com espaçador de 2 cm." if ns[1] else "."))
+    if por[ap.REQUADRO]:
+        saida.append(f"{por[ap.REQUADRO]}: requadro de aço montado antes da fôrma, que se fixa nele. A ligação das barras não foi dimensionada.")
+    if x.face.domos and x.apoios:
+        saida.append("A barra sobre a viga e a tela que o vão cortar repõem-se dos dois lados dele, com a mesma seção.")
+    return saida
+
+
 def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: float) -> None:
     mm = f.mm
     linhas = [[i.marca, str(i.quantidade), i.produto, _mm(i.largura * 1000), _mm(i.comprimento * 1000), i.corte if i.corte != fc.CONECTOR else "-", _dec(i.massa, 1)] for i in itens]
@@ -355,6 +479,10 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
         k = (posicao(x, a), a.phi, a.comprimento)
         por[k] = por.get(k, 0) + a.quantos * x.vezes
     linhas = [[n, f"ø{_bitola(phi)} CA-50", str(k), _mm(c * 100), _dec(k * c, 1), _dec(k * c * math.pi / 4e6 * phi ** 2 * al.ACO, 1)] for (n, phi, c), k in por.items()]
+    for n, chave in _posicoes_dos_vaos(x):
+        longa, phi, c = chave
+        k = x.vezes * sum(len(r.longas if longa else r.curtas) for r in x.reforcos if (longa or r.curtas) and _barra_do_vao(r, longa) == chave)
+        linhas.append([n, f"ø{_bitola(phi)} CA-50", str(k), _mm(c * 100), _dec(k * c, 1), _dec(k * c * math.pi / 4e6 * phi ** 2 * al.ACO, 1)])
     linhas.append([f"TELA {x.tela}", "CA-60", "-", "-", f"{_dec(x.area * x.vezes, 1)} m²", _dec(x.massa_tela * x.vezes, 1)])
     _d, y = tabela(f, x0, y - 9.0 * mm, "ARMADURA DA LAJE", (("POSIÇÃO", 24), ("AÇO", 24), ("QUANT.", 16), ("C (cm)", 16), ("TOTAL (m)", 22), ("kg", 18)), linhas,
                    f"TOTAL {_dec((x.massa_tela + x.massa_barras) * x.vezes, 1)} kg")
@@ -370,6 +498,7 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
              *(["Barras N em cima, junto da tela, atravessando as vigas."] if x.apoios else []),
              *([f"{', '.join(fissura)}: controle da fissura, sem contar na resistência."] if fissura else []),
              *(["A armadura do balanço é resistente e conta só a carga por área; parede ou guarda-corpo na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
+             *_notas_dos_vaos(x),
              *([f"Planta girada {_dec(giro, 1)}° para as chapas saírem na horizontal."] if giro else []),
              *(f"VERIFICAR: {a}." for a in x.avisos),
              "Fixar as chapas em todos os apoios antes da concretagem e não acumular concreto.",

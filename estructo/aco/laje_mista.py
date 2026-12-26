@@ -368,9 +368,12 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
             comprimento = float(face.s[-1])
             fiadas = fc.fiadas(0.0, comprimento, face.apoios, maximo, v["recobrimento"])
             for faixa in csd.faixas(face):
-                apoios = [min(max(a.s, 0.0), comprimento) for a in faixa.apoios]
+                apoios = [faixa.s0 + x for x in faixa.posicoes]
                 for s0, s1 in fiadas:
-                    pontas = [x for x, borda in ((s0 + meia, s0 <= 1e-9), (s1 - meia, s1 >= comprimento - 1e-9)) if not borda]
+                    s0, s1 = max(s0, faixa.s0), min(s1, faixa.s1)            # AS.9s: a chapa acaba na borda do vão com requadro
+                    if s1 - s0 <= v["recobrimento"] + 1e-9:
+                        continue
+                    pontas = [x for x, borda in ((s0 + meia, s0 <= faixa.s0 + 1e-9), (s1 - meia, s1 >= faixa.s1 - 1e-9)) if not borda]
                     dela = [a - s0 for a in apoios if s0 - 1e-9 <= a <= s1 + 1e-9]
                     if any(min((abs(x - a) for a in apoios), default=1.0) > fc.NA_LINHA for x in pontas):
                         faltou.append("a chapa com emenda fora dos apoios")

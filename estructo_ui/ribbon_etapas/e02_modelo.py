@@ -51,6 +51,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
                             _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
                                palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.abertura_piso", "Vão no piso", "macro_abertura_piso",                # AS.9s
+                               palavras=("abertura", "shaft", "furo", "escada", "elevador", "alçapão", "requadro", "steel deck", "laje", "painel Wall", "macro")),
                             _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.laje_mista", "Laje de steel deck", "laje_mista",                     # AS.9f
                                palavras=("laje mista", "concretagem", "escora", "catálogo", "Metform", "tabela", "sobrecarga")),

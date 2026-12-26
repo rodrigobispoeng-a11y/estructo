@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.analitico import aguas_pluviais as ap
 from estructo.modelo import aberturas_cobertura as ac
+from estructo.modelo import aberturas_piso
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import encosto_longarinas as el
@@ -49,12 +50,15 @@ class Face:
     bordas: list = field(default_factory=list)
     cantos: list = field(default_factory=list)
     vaos: list = field(default_factory=list)
-    domos: list = field(default_factory=list)                # AS.9d: no telhado, o `VaoDaCobertura` de cada um dos `vaos`
+    domos: list = field(default_factory=list)                # AS.9d: no telhado, o `VaoDaCobertura` de cada um dos `vaos`; na área, o `VaoDoPiso` (AS.9s)
     calha: object = None                      # AS.9m: a do beiral
     rincao: object = None                     # AS.9o: a de entre esta água e a vizinha; fica na primeira das duas
     obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
     paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
+    travessas: list = field(default_factory=list)            # AS.9s: as do requadro dos vãos, em que as chapas também se apoiam
+    barrotes: list = field(default_factory=list)             # as do requadro ao longo das chapas, como as `paralelas`
+    falhas: dict = field(default_factory=dict)               # id da abertura → por que ela não vale nesta área
 
     def __post_init__(self) -> None:
         self._p, self._n = np.array(self.pontos, dtype=float), np.array(self.normais, dtype=float)
@@ -694,6 +698,7 @@ def areas(edificio, c, v: dict) -> list[Face]:
     a, b, _c, d = c.pontos
     if min(math.dist(a, b), math.dist(a, d)) < 0.3:
         raise ConjuntoInvalido("marque dois cantos opostos da área")
+    aberturas = [x for x in edificio.conjuntos_metalicos if x.tipo == cj.VAZAR]
     u, w = _unitario([q - p for p, q in zip(a, b)]), _unitario([q - p for p, q in zip(a, d)])
     lados, n = (math.dist(a, b), math.dist(a, d)), bm._vetorial(u, w)  # noqa: SLF001
     n = n if n[2] > 1e-6 or abs(n[2]) <= 1e-6 and _escalar(n, c.normal) >= 0 else tuple(-x + 0.0 for x in n)
@@ -705,10 +710,37 @@ def areas(edificio, c, v: dict) -> list[Face]:
         # as chapas atravessam os apoios que mais correm na área; sem apoio, o lado menor
         em_u = {cj.HORIZONTAL_DA_VISTA: True, cj.VERTICAL_DA_VISTA: False}.get(v["sentido"], total[0] > total[1] if any(total) else lados[0] < lados[1])
         s, t, ls, lt, apoios, paralelas = (u, w, *lados, *nos_eixos) if em_u else (w, u, *lados[::-1], *nos_eixos[::-1])
-        faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, box(0.0, 0.0, lt, ls),
+        regiao, achados = box(0.0, 0.0, lt, ls), None
+        if aberturas and abs(n[2]) > 1 - 1e-3:               # AS.9s
+            tortas = lambda t0, s0, t1, s1, o=o, em_u=em_u: _obliquas(edificio, o, u, w, n, lados, (s0, t0, s1, t1) if em_u else (t0, s0, t1, s1))  # noqa: E731
+            achados = aberturas_piso.na_face(aberturas, v["linha"] == pr.DECK, o, t, s, n, (lt, ls), apoios, paralelas, tortas)
+            for x in achados.vaos:
+                resta = regiao.difference(box(x.t0, x.s0, x.t1, x.s1))
+                if resta.geom_type != "Polygon" or max(abs(p - q) for p, q in zip(resta.bounds, regiao.bounds)) > 1e-6:
+                    achados.falhas[x.id] = f"{x.nome} divide a área em duas ou tira um lado inteiro dela: mude os cantos da área"
+                    continue
+                regiao = resta
+            achados.vaos = [x for x in achados.vaos if x.id not in achados.falhas]
+        faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, regiao,
                            _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios, paralelas=paralelas, obliquas=_obliquas(edificio, o, u, w, n, lados),
                            pavimento_id=bm.pavimento_da_cota(edificio, max(o[2], _soma(o, (ls, s))[2]))))
+        if achados is not None:
+            _abrir_a_area(faces[-1], achados, edificio)
     return faces
+
+
+def _abrir_a_area(face: Face, achados, edificio) -> None:
+    """AS.9s: os vãos e as barras do requadro deles na face."""
+    face.domos, face.falhas = achados.vaos, achados.falhas
+    face.vaos = [(x.t0, x.t1, x.s0, x.s1) for x in achados.vaos]
+    for x in achados.vaos:
+        travessas, barrotes = aberturas_piso.da_face(face, x, edificio.barras_metalicas)
+        face.travessas += travessas
+        face.barrotes += barrotes
+    if achados.vaos:                                         # o contorno que cai na borda da área já está no perímetro dela
+        face.arremates[ar.CONTORNO] = face.regiao.length - face.arremates["Perímetro"]
+        if face.arremates[ar.CONTORNO] <= 1e-6:
+            del face.arremates[ar.CONTORNO]
 
 
 def _pecas_sob_a_area(edificio):
@@ -748,9 +780,10 @@ def _apoios_da_area(edificio, o, u, w, n, lados) -> tuple[list[Apoio], list[Apoi
     return saida
 
 
-def _obliquas(edificio, o, u, w, n, lados) -> list[str]:
+def _obliquas(edificio, o, u, w, n, lados, caixa=None) -> list[str]:
+    """`caixa`: só as que cruzam este retângulo em (u, w)."""
     from shapely.geometry import LineString, box
-    dentro, saida = box(NA_LINHA, NA_LINHA, lados[0] - NA_LINHA, lados[1] - NA_LINHA), []
+    dentro, saida = box(*caixa) if caixa else box(NA_LINHA, NA_LINHA, lados[0] - NA_LINHA, lados[1] - NA_LINHA), []
     for p, q, folga, _tipo, peca, *_ in _pecas_sob_a_area(edificio):
         w0, w1 = ([a - b for a, b in zip(z, o)] for z in (p, q))
         a, b = ((_escalar(x, u), _escalar(x, w)) for x in (w0, w1))
@@ -797,6 +830,8 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
     if conjunto.tipo == cj.COBRIR:
         saida += ac.sem_lugar(edificio)
+    if conjunto.tipo == cj.AREA:                             # AS.9s
+        saida += [a for f in p.faces for a in (*(f"{texto[0].upper()}{texto[1:]}." for texto in f.falhas.values()), *aberturas_piso.avisos_da_face(f, edificio.barras_metalicas))]
     if p.prfv:
         if p.faixa_de_luz > LUZ_MAXIMA + 5e-4:
             saida.append(f"A telha translúcida ocupa {num(100 * p.faixa_de_luz, 0)} % da cobertura; o fabricante indica de 10 a 20 %.")

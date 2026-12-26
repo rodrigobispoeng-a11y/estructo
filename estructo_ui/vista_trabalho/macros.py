@@ -16,9 +16,10 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area"}
+            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.VAZAR: "macro_abertura_piso"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura",
-          cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
+          cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck", cj.VAZAR: "Vão no piso"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -31,6 +32,7 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
+        cj.VAZAR: "Na planta do piso, marque dois cantos opostos do vão, dentro de uma área de steel deck ou de painel.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento."}
 
@@ -130,7 +132,7 @@ class PainelMacro(QFrame):
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR) and not chapas)        # sem a macro a parede e as terças se fechariam
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR) and not chapas)        # sem a macro a parede, as terças e a laje se fechariam
         self.botao_apagar.setVisible(conjunto is not None)
         self._mostrar_os_que_valem()
 

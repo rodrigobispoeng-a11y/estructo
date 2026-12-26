@@ -6,7 +6,7 @@ N.3.2.1.2), com o balanço das bordas equilibrado pelo primeiro vão. A soma das
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import conjuntos_metalicos as cj
@@ -25,6 +25,17 @@ class Faixa:
     t1: float
     apoios: tuple[fc.Apoio, ...]              # em ordem de s, um por linha
     largura: float                            # m de laje que ela carrega: a sua e a das lascas vizinhas
+    s0: float                                 # onde a laje começa e acaba: na borda da área ou na de um vão com requadro (AS.9s)
+    s1: float
+
+    @property
+    def comprimento(self) -> float:
+        return self.s1 - self.s0
+
+    @property
+    def posicoes(self) -> list[float]:
+        """Dos apoios, a partir de `s0`."""
+        return [min(max(a.s, self.s0), self.s1) - self.s0 for a in self.apoios]
 
 
 @dataclass(frozen=True)
@@ -76,33 +87,47 @@ def _um_por_linha(apoios) -> tuple[fc.Apoio, ...]:
 
 
 def faixas(face: fc.Face) -> list[Faixa]:
-    _t0, _s0, lt, _ls = face.regiao.bounds
+    lt, abertos = face.regiao.bounds[2], [x for x in face.domos if x.abre]
     cortes = [0.0]
-    for t in sorted({t for a in face.donos for t in (a.t0, a.t1)}):
+    for t in sorted({*(t for a in face.donos for t in (a.t0, a.t1)), *(t for x in abertos for t in (x.t0, x.t1))}):
         if cortes[-1] + fc.NA_LINHA < t < lt - fc.NA_LINHA:
             cortes.append(t)
     cortes.append(lt)
     saida: list[Faixa] = []
     for a, b in zip(cortes, cortes[1:]):
-        apoios = _um_por_linha(x for x in face.donos if x.t0 < (a + b) / 2 < x.t1)
-        antes = saida[-1] if saida else None
-        if antes and antes.apoios == apoios:
-            saida[-1] = Faixa(antes.t0, b, apoios, antes.largura + b - a)
-        else:
-            saida.append(Faixa(a, b, apoios, b - a))
+        aqui = [x for x in (*face.donos, *face.travessas) if x.t0 < (a + b) / 2 < x.t1]
+        for s0, s1 in _entre_os_vaos([x for x in abertos if x.t0 < (a + b) / 2 < x.t1], float(face.s[-1])):
+            apoios = _um_por_linha(x for x in aqui if s0 - fc.NA_LINHA <= x.s <= s1 + fc.NA_LINHA)
+            antes = next((k for k, f in enumerate(saida) if f.t1 == a and (f.apoios, f.s0, f.s1) == (apoios, s0, s1)), None)
+            if antes is not None:
+                saida[antes] = replace(saida[antes], t1=b, largura=saida[antes].largura + b - a)
+            else:
+                saida.append(Faixa(a, b, apoios, b - a, s0, s1))
     for k, f in enumerate(saida):                            # as lascas
         if len(f.apoios) < 2 and f.t1 - f.t0 < LASCA:
-            vizinhas = [j for j in (k - 1, k + 1) if 0 <= j < len(saida) and len(saida[j].apoios) > 1]
+            vizinhas = [j for j, x in enumerate(saida) if len(x.apoios) > 1 and (x.t1 == f.t0 or x.t0 == f.t1) and x.s0 < f.s1 and f.s0 < x.s1]
             for j in vizinhas:
-                saida[j] = Faixa(saida[j].t0, saida[j].t1, saida[j].apoios, saida[j].largura + (f.t1 - f.t0) / len(vizinhas))
+                saida[j] = replace(saida[j], largura=saida[j].largura + (f.t1 - f.t0) / len(vizinhas))
             if vizinhas:
-                saida[k] = Faixa(f.t0, f.t1, f.apoios, 0.0)
+                saida[k] = replace(f, largura=0.0)
     return [f for f in saida if f.largura > 0.0]
+
+
+def _entre_os_vaos(vaos, comprimento: float) -> list[tuple[float, float]]:
+    """Os trechos de laje ao longo das chapas, sem os vãos."""
+    saida, s = [], 0.0
+    for x in sorted(vaos, key=lambda x: x.s0):
+        if x.s0 - s > 1e-6:
+            saida.append((s, x.s0))
+        s = max(s, x.s1)
+    return [*saida, (s, comprimento)] if comprimento - s > 1e-6 else saida
 
 
 def reacoes(posicoes, comprimento: float) -> list[float]:
     """m de laje que cada apoio recebe de uma faixa de 1 m com carga uniforme em [0, comprimento]: vãos simplesmente apoiados, e o balanço
     de cada ponta em equilíbrio com o vão vizinho."""
+    if len(posicoes) == 1:                                   # AS.9s: a ponta que sobra entre a viga e o vão
+        return [comprimento]
     r = [0.0] * len(posicoes)
     for i, (a, b) in enumerate(zip(posicoes, posicoes[1:])):
         r[i] += (b - a) / 2
@@ -158,15 +183,13 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
             continue
         q = por_area(v, gama)
         for face in faces:
-            comprimento = float(face.s[-1])
             falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
             for f in faixas(face):
-                if len(f.apoios) < 2:
-                    falhas.append((c.id, f"{c.nome}: {num(f.largura * comprimento, 1)} m² sem duas vigas ou barras de apoio; a carga dessa parte "
+                if len(f.apoios) < 2 and not (f.apoios and face.domos and f.comprimento <= LASCA + 1e-6):
+                    falhas.append((c.id, f"{c.nome}: {num(f.largura * f.comprimento, 1)} m² sem duas vigas ou barras de apoio; a carga dessa parte "
                                          "não entra na análise"))
                     continue
-                posicoes = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
-                for a, m in zip(f.apoios, reacoes(posicoes, comprimento)):
+                for a, m in zip(f.apoios, reacoes(f.posicoes, f.comprimento)):
                     de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
                     fator = f.largura / (ate - de)
                     cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))

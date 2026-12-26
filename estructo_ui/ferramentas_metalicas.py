@@ -34,7 +34,7 @@ SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", 
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
                             "metalica.posicao",
                             "metalica.abertura", "metalica.abertura_cobertura", "metalica.telhas", "metalica.telhas_parede",
-                            "metalica.steel_deck", "metalica.lista_chapas", "metalica.laje_mista",      # MET.20h e AS.9a
+                            "metalica.steel_deck", "metalica.abertura_piso", "metalica.lista_chapas", "metalica.laje_mista",      # MET.20h, AS.9a e AS.9s
                             "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29 e 32
 
 

@@ -70,6 +70,20 @@ A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
+### De volta (TK.4c)
+
+`ler` devolve cada `SingleRebar` e `RebarGroup` com o eixo de cada barra (`GetRebarGeometries`), a peça, a posição, o aço e a bitola. Malhas e conjuntos
+de barras do Tekla não são lidos. `ESTRUCTO_GEO` de cada armadura guarda como ela foi enviada: grupos da peça, posição, aço, bitola, quantidade, centro e
+comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
+
+`estructo/tekla/receber_armaduras.py` liga cada barra à posição do detalhe de onde saiu e a muda no desenho (D-3650). O que veio fica em
+`DocumentoDesenho.armadura_tekla`, que o 3D do detalhe usa enquanto a posição não for editada.
+
+## Roteiros que mudam o modelo
+
+Escreva em C#, compilado por `ponte_windows.programa(pasta, fonte)`. No PowerShell, o bloco de script do `AssemblyResolve` é chamado numa thread do Tekla
+sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12/2026, com `tekla_mudar_armadura`).
+
 ## Ligações metálicas (TK.5)
 
 | Estructo | Tekla |
@@ -98,6 +112,9 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
   `lba` cresce para baixo; negativo é acima do topo. No 1003, `tpl1` e `tpl2` são os dois lados. No 77, `tpl1` são as talas da alma, `tpl2` a de fora da mesa de cima e `tpl6` as
   de dentro dela; `tpl4` e `tpl5` põem calços.
 - Soldas (`w1_size`…): no 29 e no 144, `w1` a `w3`; no 101 e no 103, `w1`; no 31, `w4` a `w6` (a viga) e `w3` (os enrijecedores); no 1004, `w1` a `w3`; no 146, `w5_size` é a da chapa no apoio, só um dos lados; no 1042, `w1_size` são todas; no 1003, `w1` a `w3`, duas a duas. O Tekla às vezes troca a ordem das peças ao refazer.
+- Na viga inclinada, a chapa do 146 é um paralelogramo: os lados a prumo e as bordas de cima e de baixo paralelas à viga. As bordas e `lba` são medidas perpendiculares à viga, e os
+  espaçamentos dos furos, na vertical (D-3820). A viga é cortada a prumo, com a folga na horizontal.
+- O 128 solda a viga ao pilar em bisel (`WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT`, dos dois lados, sem medida), a 2 mm da mesa, e faz cortes de acesso na alma (D-3821).
 - A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
 - `tools/bench/tekla_componentes_daqui.py` muda um atributo por vez, anota o que cada um move e depois envia mudanças feitas no Estructo (TK.5d).
@@ -107,6 +124,9 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
 
 ## Conferência
+
+TK.4c: `tools/bench/tekla_armaduras_mudadas.py` envia 659 barras, muda quatro posições no Tekla, traz as três que cabem no detalhe e lista a apagada; o último
+envio e a última leitura não têm diferença.
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O
 segundo envio não refaz nenhuma.

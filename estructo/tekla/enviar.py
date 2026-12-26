@@ -400,18 +400,17 @@ class _Envio:
         from estructo.modelo.ligacoes_modelo import dos_perfis
         from estructo.modelo.perfis_metalicos import catalogo
         ligadas, cat = dos_perfis(self.e), catalogo()
-        secao = {b.perfil: (cat[b.perfil].b / 1000.0, cat[b.perfil].h / 1000.0) for b in self.e.barras_metalicas}
         for b in self.e.barras_metalicas:
             if self.composto(b, b.perfil):
                 continue
-            pav = bm.pavimento_da_barra(self.e, b)
+            pav, diagonal = bm.pavimento_da_barra(self.e, b), math.hypot(cat[b.perfil].b, cat[b.perfil].h) / 1000.0
             for k, t in enumerate(trechos_da_barra(b, ligadas.get(b.id)), start=1):      # TK.5: sem o que as ligações cortam
                 x, largura, altura = bm.eixos_locais(t.a, t.b, b.angulo)
                 pontas, planos = [t.a, t.b], []
                 for i, (p, n, fora) in enumerate(((t.a, t.na, -1.0), (t.b, t.nb, 1.0))):
                     cos = sum(q * r for q, r in zip(n, x))
                     if cos < 0.99999:                                    # a ponta esquadrejada: a barra passa do plano, e ele a corta
-                        sobra = fora * (math.hypot(*secao[b.perfil]) / 2 * math.sqrt(max(0.0, 1 - cos * cos)) / cos + FOLGA)
+                        sobra = fora * (diagonal / 2 * math.sqrt(max(0.0, 1 - cos * cos)) / cos + FOLGA)
                         pontas[i] = tuple(q + sobra * r for q, r in zip(p, x))
                         planos.append([_p3(*p), [round(fora * q, 9) + 0.0 for q in n]])
                 self.pecas.append({"id": f"{b.id}:{pav}:1" + (f":{k}" if k > 1 else ""), "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",

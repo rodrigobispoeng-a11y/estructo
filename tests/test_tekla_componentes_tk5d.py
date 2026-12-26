@@ -6,11 +6,12 @@ import copy
 
 import pytest
 from test_macros_de_ligacao_met28 import fazer, galpao
-from test_tekla_componentes_tk5b import do_tekla
+from test_tekla_componentes_tk5b import _inclinada, do_tekla
 from test_tekla_componentes_tk5c import atualizar, com, em_dia, importado, novas_pecas, quantas
 
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import enviar_componentes as ec
 from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
@@ -19,6 +20,7 @@ from estructo.tekla.vinculo import depois_do_envio, pecas_do_modelo
 from estructo_ui.comandos_tekla import resumo_envio
 
 EM_BRANCO = -2147483648
+COS_DA_INCLINADA = 3 / 10 ** 0.5            # a viga de teste sobe 1 m em 3 m
 ACOS = {"A36": "ASTM A36", "A572-GR.50": "ASTM A572 Gr. 50"}
 
 
@@ -37,9 +39,11 @@ def refazer(tipo, v, a, h_viga):
     if "tpl1" in a:
         n["t_alma" if tipo == lgm.TALAS else "espessura"] = a["tpl1"]
     if n_soldas := {lgm.TOPO: 3, lgm.BASE: 1, lgm.ENRIJECEDORES: 3}.get(tipo):         # a perna lida é a menor das soldas do componente
-        n["perna"] = min(a.get(f"w{k}_size{lado}", v["perna"]) for k in range(1, n_soldas + 1) for lado in ("", "2"))
+        n["perna"] = min(a.get(f"w{k}_size{lado}", v["perna"] or 0.0) for k in range(1, n_soldas + 1) for lado in ("", "2"))
     if tipo == lgm.SIMPLES:
-        n["perna"] = min(a.get(f"w5_size{lado}", v["perna"]) for lado in ("", "2"))
+        n["perna"] = min(a.get(f"w5_size{lado}", v["perna"] or 0.0) for lado in ("", "2"))
+    if v.get("solda") == ps.TOTAL:                                          # a medida escrita não faz filete
+        n["perna"] = None
     if "mat" in a:
         n["aco"] = ACOS[a["mat"]]
     if "diameter" in a:
@@ -53,6 +57,8 @@ def refazer(tipo, v, a, h_viga):
         if tipo == lgm.TOPO:
             n.update(sobra_cima=a["rb1"] - a["lba"], sobra_baixo=altura - h_viga - (a["rb1"] - a["lba"]))
         elif tipo == lgm.SIMPLES:
+            if v["inclinada"]:                                              # as bordas são perpendiculares à viga, e a altura, a prumo
+                altura = grupo + (a["rb1"] + a["rb2"]) / COS_DA_INCLINADA
             n.update(do_topo=a["lba"] - a["rb1"], altura=altura)
     if "lwa" in a and tipo == lgm.SIMPLES:                                  # numa viga de apoio, a viga começa a uma folga da alma
         n.update(colunas=a["nw"], borda_h=a["lwa"], largura=a["rw1"] + sum(vaos(a.get("lwd", ""))) + a["lwa"] + v["folga"])
@@ -359,15 +365,15 @@ def test_mudanca_pequena_vai_e_e_conferida(g, muda):
     em_dia(novo, t.ler())
 
 
-def test_primeiro_parafuso_da_chapa_simples_inclinada(g):
-    """Viga com 1 m de subida em 3 m: a altura do perfil na face do apoio é h/cos, e o topo dela sobe h/2·(1/cos − 1)."""
+def test_primeiro_parafuso_da_chapa_simples_inclinada():
+    """Visto no Tekla em 26/12: na viga de 1 m em 3 m, com `lba` = 100 o 1º furo fica a 994,7 + 80 = 1.074,7, isto é, 100/cos abaixo do topo da viga na prumada dele."""
     from types import SimpleNamespace
-
-    from estructo.modelo import perfis_metalicos as pf
-    encontro = SimpleNamespace(cos=3 / 10 ** 0.5, q=SimpleNamespace(nome="W 310 × 38,7"))
-    c = SimpleNamespace(encontro=lambda: encontro)
-    a = ec._linhas_da_simples({"linhas": 2, "passos": "90", "borda": 40.0, "altura": 170.0, "do_topo": 40.0}, c)
-    assert pf.perfil("W 310 × 38,7").h == 310.0 and a["lba"] == pytest.approx(80.0 + 155.0 * (10 ** 0.5 / 3 - 1), abs=0.01) and a["rb2"] == 40.0
+    cos = 3 / 10 ** 0.5
+    c = SimpleNamespace(encontro=lambda: SimpleNamespace(cos=cos))
+    topo_no_furo = 1000.0 + 50.25 / 3 + 155.0 / cos
+    do_topo = (topo_no_furo - 1074.7) * cos - 35.0                       # da chapa, com a borda de 35
+    a = ec._linhas_da_simples({"linhas": 3, "passos": "80", "borda": 35.0, "altura": 160.0 + 70.0 / cos, "do_topo": do_topo, "inclinada": True}, c)
+    assert a["lba"] == pytest.approx(100.0, abs=0.05) and a["rb2"] == pytest.approx(35.0, abs=0.01) and a["lbd"] == "80 80"
 
 
 def test_automatico_igual_ao_componente_nao_e_mudanca(g):
@@ -451,6 +457,58 @@ def test_soldas_de_cada_componente(numero, tipo, nomes):
     do_grupo = [f for chaves, f in ec.grupos_do(tipo, numero) if chaves == ("perna",)]
     feitos = {k: v for f in do_grupo for k, v in f({"perna": 7.0, "lados": "Dois lados"}, None).items()}
     assert feitos == {f"w{n}_size{lado}": 7.0 for n in nomes for lado in ("", "2")}
+
+
+def test_tipo_da_solda_mudado_aqui_fica_na_lista(g):
+    """TK.5h: não se conhece o atributo do tipo da solda."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, solda=ps.TOTAL)
+    t = Tekla(g.e, x)
+    dados, _feito = enviar(novo, t)
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    assert "tipo de solda Filete → Penetração total; mude no Tekla" in aviso and not t.chamadas and nada_dela(dados, y)
+
+
+def test_filete_no_lugar_da_penetracao_nao_segura_o_resto(g):
+    """O tipo não vai, e a perna sem ele não faz nada lá: as duas ficam na lista, e a espessura vai."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, solda=ps.TOTAL)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, solda=ps.FILETE, perna=8.0, espessura=25.0)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    assert "tipo de solda Penetração total → Filete" in aviso and "perna do filete" in aviso and "8 mm" in aviso
+    assert feito.get("componentes") == 1 and not feito["avisos"] and t.ligacao().parametros["espessura"] == 25.0
+    assert not any(a["nome"].startswith("w") and "size" in a["nome"] for a in t.chamadas[0]["componentes"][0]["atributos"])
+
+
+@pytest.mark.parametrize("sentido", (1, -1))
+def test_chapa_inclinada_mudada_aqui_muda_o_componente(g, sentido):
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, dentro=True, inclinada=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, borda=40.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, linhas=3, passos="70", borda=35.0, do_topo=45.0, altura=None)
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    assert feito.get("componentes") == 1 and not feito["avisos"], (dados["avisos"], feito["avisos"])
+    p = t.ligacao().parametros
+    assert (p["linhas"], p["borda"], p["do_topo"]) == (3, 35.0, 45.0) and p["altura"] == pytest.approx(140.0 + 70.0 / COS_DA_INCLINADA, abs=0.02)
+    em_dia(novo, t.ler())
+
+
+@pytest.mark.parametrize("aqui, la, diz, solda", (
+    ({"perna": 8.0}, {"solda": ps.TOTAL}, "Conflito", ps.FILETE),          # a perna mudada aqui não se perde calada
+    ({"solda": ps.TOTAL}, {"perna": 9.0}, "Não veio", ps.TOTAL),                  # a de lá não conta aqui
+    ({}, {"solda": ps.TOTAL}, "Muda", ps.TOTAL)))
+def test_tipo_da_solda_e_perna_mudados_dos_dois_lados(g, aqui, la, diz, solda):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, _y = com(novo, y, **aqui)
+    de_la, z = com(g.e, x, **la)
+    r = atualizar(novo, do_tekla(de_la, z))
+    dela = [q for q in r.linhas if y.nome in str(q)]
+    assert [q[0] for q in dela] == [diz], r.linhas
+    assert novo.ligacoes_metalicas[0].parametros["solda"] == solda
 
 
 def test_perna_que_o_componente_ignora_volta(g):

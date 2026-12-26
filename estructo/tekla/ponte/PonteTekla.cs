@@ -344,6 +344,7 @@ static class Executor
                 catch (Exception erro) { avisos.Add(p.Name + " (" + p.Identifier.GUID + "): " + erro.Message); }
             }
             r["pecas"] = pecas;
+            r["armaduras"] = Armaduras(m, avisos);
             var parafusos = new List<object>();
             foreach (BoltGroup b in Todos<BoltGroup>(m))
                 try { parafusos.Add(Parafusos(b)); }
@@ -382,6 +383,29 @@ static class Executor
             return r;
         }
         finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    // TK.4c: as barras do modelo, cada uma com o eixo como está agora; as malhas e os conjuntos de barras do Tekla só se contam em "outros"
+    static List<object> Armaduras(Model m, List<object> avisos)
+    {
+        var lista = new List<object>();
+        ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Reinforcement) });
+        while (en.MoveNext())
+        {
+            Reinforcement r = en.Current as Reinforcement;
+            if (!(r is SingleRebar || r is RebarGroup) || r.Father == null) continue;
+            try
+            {
+                ArrayList feitas = r.GetRebarGeometries(false);
+                var barras = new List<object>();
+                if (feitas != null)
+                    foreach (RebarGeometry g in feitas) barras.Add(g.Shape.Points.Cast<Point>().Select(q => (object)P(q)).ToList());
+                lista.Add(new Dictionary<string, object> { { "guid", r.Identifier.GUID.ToString() }, { "peca", r.Father.Identifier.GUID.ToString() }, { "id", Uda(r, ID) },
+                    { "base", Uda(r, BASE_G) }, { "nome", r.Name }, { "aco", r.Grade }, { "bitola", r is RebarGroup ? ((RebarGroup)r).Size : ((SingleRebar)r).Size }, { "barras", barras } });
+            }
+            catch (Exception erro) { avisos.Add("Armadura " + r.Name + " (" + r.Identifier.GUID + "): " + erro.Message); }
+        }
+        return lista;
     }
 
     // --- gravação ---------------------------------------------------------------------------------------------------
@@ -806,7 +830,7 @@ static class Executor
         }
         object[] grupos = L(d, "barras");
         conta["pecas"] = (int)conta["pecas"] + 1;
-        if (antigas.Count == grupos.Length && antigas.All(r => Uda(r, ID) == S(d, "marca")))
+        if (S(d, "refazer") != "True" && antigas.Count == grupos.Length && antigas.All(r => Uda(r, ID) == S(d, "marca")))
         {
             conta["iguais"] = (int)conta["iguais"] + 1;
             return;
@@ -828,6 +852,7 @@ static class Executor
             r.StartPointOffsetValue = r.EndPointOffsetValue = 0.0;
             if (!Por(r, b)) { recusadas++; continue; }
             r.SetUserProperty(ID, S(d, "marca"));
+            r.SetUserProperty(BASE_G, S(b, "base"));            // como foi enviado, para saber se mudou no Tekla
             conta["grupos"] = (int)conta["grupos"] + 1;
             conta["barras"] = (int)conta["barras"] + L(b, "espacos").Length + 1;
             if (!NoEixo(r, b)) fora++;

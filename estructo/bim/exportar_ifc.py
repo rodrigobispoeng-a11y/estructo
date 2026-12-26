@@ -762,10 +762,10 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     return None
 
 
-def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[BarraIFC], list[str]]:
+def barras_do_edificio(edificio, prismas, nomes: dict[str, str], donos: list | None = None) -> tuple[list[BarraIFC], list[str]]:
     """As barras dos documentos de detalhamento do edifício (`Edificio.documentos`), cada documento ligado ao elemento
     de mesmo nome (P1, V3, S2…) e posicionado pela caixa dos hospedeiros contra a dos sólidos do elemento na vista 3D.
-    Devolve (barras, avisos)."""
+    Devolve (barras, avisos). `donos` (TK.4c): recebe, por documento, (id dele, índice da primeira barra)."""
     import numpy as np
 
     from estructo.colisao import colocacao as co
@@ -780,6 +780,8 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         solidos.setdefault(p.elemento_id, []).append(p)
     barras, avisos, feitos = [], [], set()
     for doc in getattr(edificio, "documentos", ()) or ():
+        if donos is not None:
+            donos.append((doc.id, len(barras)))
         nome = str(getattr(doc, "nome", "") or "")
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
             b_est, av_est = _barras_das_estacas(doc, prismas)

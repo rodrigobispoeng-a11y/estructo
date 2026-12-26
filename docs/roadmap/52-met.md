@@ -150,4 +150,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   (D-3191). Pronto com ok visual
 - [x] AS.1 Conferir o modelo de aço: choques entre perfis, chapas e parafusos, peças repetidas, soltas ou sem ligação, e parafusos sem pega, perto da
   borda ou sem espaço para a chave; lista com o lugar no 3D e «Ignorar» (pedido do Eng. Rodrigo, 25/12/2026; D-3480 e D-3481). Pronto com ok visual
-- [ ] AS.1b Conferir o modelo de aço: aviso na emissão quando houver casos abertos; choque do aço com o concreto; peças lidas de IFC
+- [x] AS.1b Conferir o modelo de aço: choque do aço com o concreto (D-3482), peças lidas de IFC, parafusos em viga de aço inclinada, uma linha na
+  Central e a pergunta ao emitir folha da estrutura metálica com casos abertos. Pronto com ok visual
+- [ ] AS.1c Conferir o modelo de aço: parafusos lidos de IFC; furo da laje em volta do pilar de aço, para poder comparar os dois

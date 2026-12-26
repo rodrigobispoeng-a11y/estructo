@@ -1203,6 +1203,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linha de bordo no furo)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11g4 (25/12/2026; D-3513): poço rente à V5 no FOR0004M.GRE do EST-OP-NUCLEO (TQS V26.8)
+    DefinicaoCriterio("grelha_laje_ate_o_furo_encostado",
+                      "Grelha: trecho da laje maciça do eixo da viga ao furo encostado nela (1, como o TQS; 0 = sem barra)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE do EST-OP-NUCLEO; D-3513)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # VI.11e6c (24/12/2026; D-192, D-1070 e D-2337): laje lisa maciça com bordo livre no .GRE do TQS V25 (EST-OP-LAJES-PUN)
     DefinicaoCriterio("grelha_bordo_livre_tqs",
                       "Grelha: malha da maciça junto do bordo livre como o TQS (1, padrão): sem barra sobre o próprio bordo, "
@@ -2392,6 +2398,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
     "grelha_bordo_livre_tqs": ("Análise", "Lajes"),
+    "grelha_laje_ate_o_furo_encostado": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

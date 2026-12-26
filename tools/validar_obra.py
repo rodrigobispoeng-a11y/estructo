@@ -74,7 +74,7 @@ def _pavimento(edificio, planta: str):
     return next((p for p in edificio.pavimentos if normalizar_nome(p.nome) == alvo), None)
 
 
-def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
+def comparar(pasta, edificio, r, versao: str, projeto=None) -> tuple[dict, list[str], str]:
     """{área: [ComparacaoViga]}, avisos e o texto da estabilidade."""
     from estructo.tqs import comparar_cargas as cc
     from estructo.tqs import comparar_fundacoes as cf
@@ -127,7 +127,8 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None:
         try:
             selec, lispil, carpil, av = cp.ler_pilares(pasta)
-            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio))   # D-1882
+            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio),    # D-1882
+                                        na_bitola=cp.na_bitola_de(projeto, edificio) if projeto is not None else None)
             folgas = {}
             if r.pilares.portico is not None:            # D-2353: caso 1 × soma dos casos do próprio TQS
                 try:
@@ -316,7 +317,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
 
     _log("comparando")
     t = time.perf_counter()
-    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao, projeto)
     tempos["comparar"] = time.perf_counter() - t
     if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
         _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")

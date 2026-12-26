@@ -1392,6 +1392,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             p = self._sugeridas(manter)
         except lm.LigacaoInvalida as erro:
             self._limpar()
+            marcar_desatualizado(self.estado)              # a faixa e as cores do 3D eram do cálculo de antes
+            self.redesenhar()
             self._avisar(f"⚠ {_frase(erro)}")
             return
         self._preenchendo = self._enquadrar = True
@@ -1602,7 +1604,10 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.casos.setItem(i, j + 1, item)
 
     def acrescentar_caso(self) -> None:
-        self._escrever_caso(f"ELU {self.casos.rowCount() + 1}", [0.0] * (self.casos.columnCount() - 1))
+        nomes, n = {self._texto(self.casos, i, 0) for i in range(self.casos.rowCount())}, self.casos.rowCount() + 1
+        while f"ELU {n}" in nomes:                         # tirado um caso do meio, o número seguinte já existe
+            n += 1
+        self._escrever_caso(f"ELU {n}", [0.0] * (self.casos.columnCount() - 1))
         self._casos_la.append((0.0,) * 6)
         self._casos_mudaram()
 

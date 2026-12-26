@@ -115,12 +115,14 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
             f.prim(pd.N_ALCA, "Círculo", [ponto(s, t)], raio=ALCA_MM * mm)
     conector = peca.armado.conector if peca.armado is not None else None
     vizinhos = [Polygon(x.contorno).buffer(lpa.ENCOSTA, join_style=2) for x in n.paineis if x is not q]
-    for s in conector.posicoes(c) if conector is not None else ():
-        for t in (-m.largura / 2.0, m.largura / 2.0):
-            a, b = ponto(s - jp.CANTONEIRA[0] / 2, t), ponto(s + jp.CANTONEIRA[0] / 2, t)
-            if any(x.contains(LineString([a, b])) for x in vizinhos):
-                dentro = math.copysign(CONECTOR_MM * mm, -t)
-                f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + jp.CANTONEIRA[0] / 2, t + dentro), ponto(s - jp.CANTONEIRA[0] / 2, t + dentro)], fechada=True)
+    def no_painel(anel):
+        return [((x - xa) * u[0] + (y - ya) * u[1], (y - ya) * u[0] - (x - xa) * u[1]) for x, y in anel]
+    meia, bordas = jp.CANTONEIRA[0] / 2, ((-m.largura / 2.0, 1.0), (m.largura / 2.0, -1.0))
+    da_peca = Polygon(no_painel(q.contorno), [no_painel(x) for x in q.furos])
+    for s, t, sentido in jp.nas_bordas(da_peca, conector, c, bordas).lugares if conector is not None else ():
+        a, b, dentro = ponto(s - meia, t), ponto(s + meia, t), t + sentido * CONECTOR_MM * mm
+        if any(x.contains(LineString([a, b])) for x in vizinhos):
+            f.prim(pd.N_PINO, "Polilinha", [a, b, ponto(s + meia, dentro), ponto(s - meia, dentro)], fechada=True)
     giro = math.remainder(n.angulo, 180.0)
     giro = giro if giro > -90.0 + 1e-9 else 90.0
     a = math.radians(giro)

@@ -47,6 +47,12 @@ class DefinirEtapas(QUndoCommand):
         self._por(self.antes)
 
 
+def peca_principal(peca: str) -> str:
+    """A peça do 3D de que `peca` faz parte: os enchimentos («laje#cubeta:k@planta#repetição») vão com a laje."""
+    parte, separador, onde = peca.rpartition(SEPARADOR_PECA)
+    return f"{parte.partition('#')[0]}{separador}{onde}" if separador and "#" in parte else peca
+
+
 def _botao(texto: str, nome: str, ao_clicar, dica: str = "") -> QPushButton:
     b = QPushButton(texto)
     b.setObjectName(nome)
@@ -404,10 +410,9 @@ class JanelaEtapasMontagem(QDialog):
         etapa = self.dados.etapas[k] if k < len(self.dados.etapas) else None
         cor = {c: QColor(v).getRgbF()[:3] for c, v in COR.items()}
         cores = {peca: cor[s] for peca, s in em.situacoes(self.principal.projeto, self.edificio, etapa).items()}
-        for elemento in cena.por_elemento:                 # os enchimentos («laje#cubeta:k») vão com a laje
+        for elemento in cena.por_elemento:
             for peca in cena.pecas_de(elemento):
-                parte, _, onde = peca.rpartition(SEPARADOR_PECA)
-                if "#" in parte and (c := cores.get(f"{parte.partition('#')[0]}{SEPARADOR_PECA}{onde}")) is not None:
+                if (c := cores.get(peca_principal(peca))) is not None:
                     cores[peca] = c
         return cores
 

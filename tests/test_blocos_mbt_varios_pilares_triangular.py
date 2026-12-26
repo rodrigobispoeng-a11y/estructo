@@ -72,16 +72,16 @@ def test_triangulo_como_o_tqs(d, h, a, b, feq, z, angulo, a_s):
     assert math.degrees(math.atan2(z, c)) == pytest.approx(angulo, abs=0.1)                                 # a geometria da listagem
     x_z = braco_tqs(bl, _elu({"P": Esforcos(N=1.2 * feq * TF)}, False).carregamento, h, 0.9, 0.0, c_biela=c)
     assert x_z[1] == pytest.approx(z, rel=0.01)
-    assert mb.tirante_triangular(bl, [carga], 1.2, 0.9, h) == pytest.approx(a_s * FYD_TQS, rel=0.02)
+    assert mb.tirante_poligonal(bl, [carga], 1.2, 0.9, h) == pytest.approx(a_s * FYD_TQS, rel=0.02)
 
 
 def test_os_tres_lados_recebem_o_tirante_e_a_trelica_fica_como_piso():
     bl = _triangulo(0.90, 0.50, 0.30, 0.30)
     y0 = -0.90 / math.sqrt(3) / 2
-    nec = mb.nos_tres_lados(bl, Necessidades(1.0, 1.0, (Faixa("x", y0, 3.0),), 0.5, 4.0, 5.0), 4.1)
+    nec = mb.nos_lados(bl, Necessidades(1.0, 1.0, (Faixa("x", y0, 3.0),), 0.5, 4.0, 5.0), 4.1)
     assert [f.as_cm2 for f in nec.faixas] == [4.1] and [v.as_cm2 for v in nec.lados] == [4.1] * 3
     assert (nec.as_uniforme_x, nec.as_uniforme_y) == pytest.approx((4.0 * 4.1 / 3.0, 5.0 * 4.1 / 3.0))
-    maior = mb.nos_tres_lados(bl, Necessidades(1.0, 1.0, (Faixa("x", y0, 6.0),), 0.5, 4.0, 5.0), 4.1)
+    maior = mb.nos_lados(bl, Necessidades(1.0, 1.0, (Faixa("x", y0, 6.0),), 0.5, 4.0, 5.0), 4.1)
     assert [f.as_cm2 for f in maior.faixas] == [6.0]
 
 

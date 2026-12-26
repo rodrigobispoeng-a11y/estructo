@@ -13,7 +13,7 @@ import os
 import pickle
 import time
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import etapas_montagem as em
@@ -311,12 +311,30 @@ def tem_etapas(edificio) -> bool:
     return e_pre_moldado(edificio) and bool(edificio.pre_moldado.etapas)
 
 
-def portico_da_etapa(x):
-    """O `PorticoResolvido` do edifício da etapa (`projeto_da_etapa`), com as grelhas dela soltas no fim; as do modelo ficam."""
+def portico_da_etapa(x, extras: bool = True):
+    """O `PorticoResolvido` do edifício da etapa (`projeto_da_etapa`), com as grelhas dela soltas no fim; as do modelo ficam. `extras` False:
+    sem o enrijecido e o VTN, para quem só mostra."""
     from estructo.analitico import grelha
     from estructo.aplicacoes import pilares_do_modelo as pm
     with grelha.mesas_da_etapa():
-        return pm.portico_resolvido(x.projeto, x.edificio, x.etapa.nome, etapa=x.etapa)
+        return pm.portico_resolvido(x.projeto, x.edificio, x.etapa.nome, extras=extras, etapa=x.etapa)
+
+
+def para_consulta(projeto, edificio, etapa_id: str) -> tuple:
+    """(snapshot, resultados, combinações, avisos) do pórtico da etapa, com os elementos pelos ids do modelo, para mostrar os esforços."""
+    etapa = next((e for e in edificio.pre_moldado.etapas if e.id == etapa_id), None)
+    if etapa is None:
+        raise ValueError("a etapa de montagem não existe mais no modelo.")
+    x = projeto_da_etapa(projeto, edificio, etapa)
+    snap, resultados, combinacoes, avisos = portico_da_etapa(x, extras=False)
+
+    def no_modelo(objeto):
+        return replace(objeto, origem=tuple(replace(o, elemento_id=x.no_modelo(o.elemento_id)) for o in objeto.origem))
+    if x.elementos:
+        listas = {f.name: tuple(no_modelo(o) for o in lista) for f in fields(snap)
+                  if isinstance(lista := getattr(snap, f.name), tuple) and lista and hasattr(lista[0], "origem")}
+        snap = replace(snap, **listas)
+    return snap, resultados, list(combinacoes), list(avisos)
 
 
 def calcular(projeto, edificio, etapa, snap_modelo) -> CalculoDaEtapa:

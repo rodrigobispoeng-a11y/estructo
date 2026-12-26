@@ -21,8 +21,8 @@ from estructo.modelo.comandos import criar
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade
 from estructo_ui.janelas.durabilidade import SubstituirDurabilidade
 from estructo_ui.janelas.projeto import AssistenteNovoProjeto
-from estructo_ui.navegador import EditorEmConstrucao
-from estructo_ui.principal.comum import TIPOS_SELECIONAVEIS
+from estructo_ui.navegador import EditorEmConstrucao, alvo_do_item
+from estructo_ui.principal.comum import TIPOS_SELECIONAVEIS, _edificio_do_local
 from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.tema.qt import icone
 from pathlib import Path
@@ -67,6 +67,7 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        self._marcar_processamentos(e, r)
         if pavimento and r.cancelado:
             return r                   # G.9: os Relatórios e as grelhas guardadas continuam os do último global
         assinaturas_antes = (getattr(self, "assinaturas_global", None) or {}).get(e.id)
@@ -89,6 +90,7 @@ class ProcessamentoMixin:
         self.resultado_global = (e.id, r, titulo, duracao)
         if not r.cancelado:
             self._conferir_tabela_de_cargas(e)
+            self._marcar_processamentos(e, r)          # a tabela de cargas desatualizada muda a revisão, não o modelo
         # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
         from estructo.analitico import memoria_grelhas as mg
         mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
@@ -96,6 +98,75 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    # atributo da janela com os processamentos → campo do `ResultadoGlobal`; os das vigas são por pavimento, os outros por edifício
+    PROCESSAMENTOS_DO_EDIFICIO = {"processamentos_pilares": "pilares", "processamentos_sapatas": "sapatas",
+                                  "processamentos_blocos": "blocos", "processamentos_radier": "radiers"}
+
+    def _marcar_processamentos(self, e, r) -> None:
+        """A marca do modelo de cada processamento guardado agora: um global seguinte de outros grupos não o deixa em dia."""
+        marcas, marca = self.__dict__.setdefault("_marcas_processamentos", {}), self._marca_do_calculo()
+        for pav_id in r.vigas:
+            marcas["processamentos_vigas", pav_id] = marca
+        for nome, campo in self.PROCESSAMENTOS_DO_EDIFICIO.items():
+            if getattr(r, campo, None) is not None:
+                marcas[nome, e.id] = marca
+
+    def processamento_desatualizado(self, nome: str, chave: str) -> bool:
+        """O modelo mudou depois do processamento guardado em `nome` (id do pavimento ou do edifício)."""
+        marca = getattr(self, "_marcas_processamentos", {}).get((nome, chave))
+        return self.modelo_mudou_depois_do_resultado() if marca is None else marca != self._marca_do_calculo()
+
+    def _avisar_processamento_antigo(self, nome: str, chave: str, do_que: str) -> bool:
+        """Antes de mostrar um resultado guardado: se o modelo mudou depois, a barra de estado e a lista do processamento dizem."""
+        if not self.processamento_desatualizado(nome, chave):
+            return False
+        texto = f"O modelo mudou depois do processamento {do_que}: os valores mostrados são os de antes. Processe de novo (F5)"
+        self.statusBar().showMessage(texto, 12000)
+        self.lista_processamento.addItem(texto)
+        return True
+
+    def _largar_processamentos_com_erro(self, e, r) -> None:
+        """O grupo ou pavimento que deu erro não mostra o resultado do processamento anterior como se fosse o de agora."""
+        for pav_id in r.erros_vigas:
+            self.processamentos_vigas.pop(pav_id, None)
+        for nome, campo in self.PROCESSAMENTOS_DO_EDIFICIO.items():
+            if {"radiers": "radier"}.get(campo, campo) in r.erros and getattr(r, campo, None) is None:
+                getattr(self, nome).pop(e.id, None)
+
+    def _esquecer_processamentos(self) -> None:
+        """Outro projeto (ou o mesmo arquivo aberto de novo, com os mesmos IDs): os resultados eram do modelo anterior."""
+        from estructo_ui.folha.vista_folha import AbaFolha
+        for nome in ("processamentos_vigas", *self.PROCESSAMENTOS_DO_EDIFICIO, "relatorios_estabilidade", "assinaturas_global",
+                     "globais_nlfg", "chaves_recalques", "_marcas_processamentos", "_calculos_muro", "_calculos_cortina",
+                     "_calculos_sapata"):
+            guardados = self.__dict__.get(nome)
+            if guardados:
+                setattr(self, nome, {})
+        self.resultado_global = self._contexto_do_painel = None
+        janela, self.janela_relatorio_global = getattr(self, "janela_relatorio_global", None), None
+        if janela is not None and shiboken6.isValid(janela):
+            janela.close()
+        for i in range(self.abas_centrais.count() - 1, 0, -1):   # a folha é do edifício anterior; o modelador troca de edifício
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, AbaFolha):
+                self._remover_aba(i)
+
+    def _modelador_no_edificio_novo(self) -> None:
+        """O modelador que ficou aberto mostra o edifício de trabalho do projeto novo: a aba leva o nome dele, e só uma fica."""
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        alvo = alvo_do_item(("pavimento", e.id, self.pavimento_atual), self._rotulos) if e is not None and self.pavimento_atual else None
+        abertas = [aba for aba in map(self.abas_centrais.widget, range(1, self.abas_centrais.count()))
+                   if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador]
+        if alvo is None or not abertas:
+            return
+        for aba in abertas[1:]:
+            self._remover_aba(self.abas_centrais.indexOf(aba))
+        aba = abertas[0]
+        aba.alvo = alvo
+        i = self.abas_centrais.indexOf(aba)
+        self.abas_centrais.setTabText(i, f"Modelador • {_edificio_do_local(alvo.local)}")
+        self.abas_centrais.setTabToolTip(i, f"{alvo.editor} • {alvo.local}")
 
     def _guardar_para_nlfg(self, e, r, da_analise) -> None:
         """NLFG.2: (assinatura do modelo, pilares, vigas) do último global, se ele deu os dois até o fim. Não servem os
@@ -574,6 +645,7 @@ class ProcessamentoMixin:
         self.atualizar_central(mostrar=False)
         modelo_mudou = False        # RR.5: as alturas de bloco (D-428) mudam o modelo depois da Central refeita
         estado, mensagens = "ok", []
+        self._largar_processamentos_com_erro(e, r)
         for pav_id, erro in r.erros_vigas.items():
             self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
             estado = "erro"
@@ -590,7 +662,7 @@ class ProcessamentoMixin:
                 estado = "aviso"
         if r.vigas:
             vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
-                                                         for pid, pp in self.processamentos_vigas.items()
+                                                         for pid, pp in self.processamentos_vigas.items() if pid in nomes
                                                          for vp in pp.vigas.values()])
             grelhas = {p.nome: (*self.processamentos_vigas[p.id].snapshot.diagnosticos,
                                 *self.processamentos_vigas[p.id].deslocamentos_absurdos)
@@ -896,6 +968,7 @@ class ProcessamentoMixin:
             return None
         self.janela_resultados_radier = janela = JanelaResultadosRadier(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_radier", e.id, "dos radiers")
         return janela
 
     def mostrar_resultados_blocos(self):
@@ -906,6 +979,7 @@ class ProcessamentoMixin:
             return self.dimensionar_blocos(mostrar=True) if e is not None else None
         self.janela_resultados_blocos = janela = JanelaResultadosBlocos(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_blocos", e.id, "dos blocos")
         return janela
 
     def dimensionar_blocos(self, mostrar: bool = True):
@@ -953,6 +1027,7 @@ class ProcessamentoMixin:
             return self.dimensionar_sapatas(mostrar=True) if e is not None else None
         self.janela_resultados_sapatas = janela = JanelaResultadosSapatas(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_sapatas", e.id, "das sapatas")
         return janela
 
     def mostrar_resultados_pilares(self):
@@ -963,6 +1038,7 @@ class ProcessamentoMixin:
             return self.dimensionar_pilares(mostrar=True) if e is not None else None
         self.janela_resultados_pilares = janela = JanelaResultadosPilares(proc, e.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_pilares", e.id, "dos pilares")
         return janela
 
     def mostrar_resultados_vigas(self):
@@ -974,6 +1050,7 @@ class ProcessamentoMixin:
         pav = next(p for p in e.pavimentos if p.id == proc.pavimento_id)
         self.janela_resultados_vigas = janela = JanelaResultadosVigas(proc, pav.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return janela
 
     def mostrar_somatorio_cargas(self) -> None:
@@ -1020,6 +1097,8 @@ class ProcessamentoMixin:
         if hasattr(self, "esperar_salvamento_automatico"):
             self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
+        if projeto is not self.projeto:
+            self._esquecer_processamentos()
         self.projeto, self.caminho_projeto = projeto, caminho
         from estructo.aco import biblioteca as perfis_proprios
         perfis_proprios.assumir(projeto)   # BP.1: valem as medidas que vieram no arquivo
@@ -1051,6 +1130,7 @@ class ProcessamentoMixin:
         self._limpar_pilhas()
         self._recarregar_3d()                            # janelas 3D do modelador: o edifício do projeto novo
         self.atualizar_estado_do_projeto()
+        self._modelador_no_edificio_novo()
         self.arvore.selectionModel().clearSelection()
         self._ao_selecionar()
         self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)   # filtro e referências não passam de um projeto a outro

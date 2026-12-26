@@ -186,3 +186,5 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23e Laje π: alça ao espaçamento mínimo das barras de baixo e conectores fora de recorte e furo com a carga conferida, na prancha, na montagem e no 3D (D-3883)
 - [ ] PRE.23f Laje π: cantoneira do conector no IFC e no Viewer; em «Ferros em 3D», fio longitudinal da tela da mesa a 0,5 mm do estribo na nervura larga (20/24)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)
+- [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
+- [ ] PRE.23j Diafragma: barras de borda e ligação com o pilar nas pranchas; desaprumo; laje sem capa pelos conectores

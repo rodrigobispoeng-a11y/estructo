@@ -22,6 +22,7 @@ from estructo.aco import dobrados as do
 from estructo.aco import monossimetricas as mono
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco import torcao_barras as tb
+from estructo.aco import torcao_ignorada
 from estructo.aco.apoio_marinheiro import NO_CORRIMAO, OS_DOIS, SOMA, SOMAS, NoPortico, somar
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.guarda_corpo_no_portico import DoCorrimao
@@ -1041,11 +1042,18 @@ def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: b
     return []
 
 
+def _fracoes(p: _Peca) -> tuple[float, float]:
+    """As das pontas da peça no perfil de altura variável."""
+    if not pf.perfil(p.perfil).alturas:
+        return 0.0, 1.0
+    return tuple(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
+
+
 def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, direta=None) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `direta`: (bimomento, T livre, T do
     empenamento) por estação, da torção do guarda-corpo apoiado na peça (D-3724)."""
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
-        pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
+        pior, (de, ate) = _Pior(), _fracoes(p)
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA, destravados=p.lb)
         return pior, []
@@ -1632,6 +1640,8 @@ class Verificador:
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
+        if texto := torcao_ignorada.aviso(p.perfil, aco, p.L, self._nomes_da(k), self._esforcos(k), pior.values(), _fracoes(p)):      # D-4140
+            notas = [*notas, texto]
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))),
                                 avisos=tuple(notas))
 
@@ -1685,8 +1695,9 @@ class Verificador:
         from estructo.aco import escadas                                                    # AS.5: fora do pórtico
         locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
                                    self._gamas_das_escadas(), self.avisos, self)
-        return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, self.avisos)
+        pecas = [self.peca(k) for k in range(len(self.pecas))]
+        return ResultadoMetalicas(pecas + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais,
+                                  self.avisos + torcao_ignorada.geral(pecas))
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

@@ -45,7 +45,9 @@ def curva_carga_flecha(proc, projeto, edificio, no_id: str | None = None, ocorre
     from estructo import criterios as cr
     from estructo.vigas import processamento as vp
     from estructo.vigas import servico as sv
+    from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    proc = ccp.na_flecha(projeto, edificio, proc, vp._dados_das_vigas(proc), ocorrencia)              # D-4226
     qp = hp.qp_de_flecha(proc.combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("sem combinação quase permanente")

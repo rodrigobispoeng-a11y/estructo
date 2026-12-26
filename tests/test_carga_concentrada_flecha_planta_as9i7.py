@@ -12,8 +12,9 @@ from estructo.analitico import flechas_grelha as fg
 from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.fundacoes import planta_cargas as pc
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.modelo import Criterio
+from estructo.modelo import Criterio, Pavimento
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import elementos as el
 from estructo.unidades import KN_POR_TF
 from estructo.vigas import processamento as pv
 from estructo.vigas.esforcos import ELS_FREQ
@@ -138,15 +139,81 @@ def test_planta_com_o_pior_de_todas_as_posicoes(planta):
     assert all(tem[c] == direta[c] for c in simples)                                      # casos e combinações escolhidos ficam como eram
 
 
-def test_o_aviso_so_na_viga_que_apoia_barra_solta():
+# --- a força que chega à viga por fora da grelha da planta ----------------------------------------------------------
+def _ganho_na_frequente(preparar, nome="V3", k=-1, ocorrencia=1):
+    """(kN·m que a força soma ao maior momento da frequente, a viga com ela, a obra)."""
+    m = []
+    for carga in (0.0, P):
+        p, e = _obra(carga, soltas=True)
+        preparar(e)
+        proc = pv.processar_pavimento(p, e, e.pavimentos[k].id, ocorrencia, portico=pdm.portico_resolvido(p, e))
+        v = next(v for v in proc.vigas.values() if v.nome == nome)
+        assert v.erro is None and ccp.quem_nao_recebe(p, e) == []
+        m.append(max(max(d.m) for d in pv.esforco_de_servico(proc, v.viga_id, v, ocorrencia, p, e).do_tipo(ELS_FREQ)))
+    return m[1] - m[0], v, (p, e, proc)
+
+
+def test_barra_solta_sobre_outra_barra():
+    """Barras soltas em y = 1, 2,5 e 4 sobre outras duas, em x = 3 e 9, que se apoiam em V3 e V4. Com a força na de y = 1, a 0,55 m da ponta dela, V3
+    recebe 0,8 · P: a parte 5,45/6 em x = 3 e o resto em x = 9. No meio do vão, onde está o maior momento, as duas somam ψ1 · 0,8 · P · 3/2."""
+    def preparar(e):
+        pav, z = e.pavimentos[-1], e.pavimentos[-1].cota
+        del pav.vigas[4:]
+        for x in (3.0, 9.0):
+            e.barras_metalicas.append(bm.BarraMetalica(nome=f"P{x:.0f}", inicio=(x, 0.0, z), fim=(x, 5.0, z), perfil="W 310 × 28,3", articulada_inicio=True, articulada_fim=True))
+        for y in (1.0, 2.5, 4.0):
+            e.barras_metalicas.append(bm.BarraMetalica(nome=f"S{y}", inicio=(3.0, y, z), fim=(9.0, y, z), perfil="W 310 × 28,3", articulada_inicio=True, articulada_fim=True))
+        area = next(c for c in e.conjuntos_metalicos if c.parametros.get("carga_concentrada") is not None)
+        area.pontos = [(3.5 if q[0] < 6 else 8.5, 1.0 if q[1] < 2 else 4.0, q[2]) for q in area.pontos]
+    ganho, v, (p, e, _proc) = _ganho_na_frequente(preparar)
+    psi1 = cm.coeficientes_do_projeto(p, e)[1][1]
+    _nome, ((x0, p0), (x1, p1)) = v.carga_de_fora[0]
+    assert (x0, p0, x1, p1) == pytest.approx((3.0, 0.8 * P * 5.45 / 6, 9.0, 0.8 * P * 0.55 / 6), rel=0.01)
+    assert ganho == pytest.approx(psi1 * 0.8 * P * 3 / 2, rel=0.05)
+    assert v.flechas and v.carga_de_fora
+
+
+def test_piso_repetido_com_a_laje_so_na_segunda_ocorrencia():
+    """O serviço sai da primeira ocorrência, e a força, da segunda: soma o mesmo ψ1 · P · L/4 da laje na própria ocorrência."""
+    def preparar(e):
+        pav = e.pavimentos[-1]
+        pav.repeticoes = 2
+        cotas = [i.cota for i in e.instancias_de(pav.id)]
+        for c in e.conjuntos_metalicos:
+            c.pontos = [(q[0], q[1], q[2] + cotas[1] - cotas[0]) for q in c.pontos]
+    ganho, _v, (p, e, _proc) = _ganho_na_frequente(preparar)
+    assert ganho == pytest.approx(cm.coeficientes_do_projeto(p, e)[1][1] * P * L / 4, rel=0.03)
+
+
+def test_pilar_que_nasce_na_viga():
+    """VT articulada, com o P9 no meio dela e a laje no piso de cima: soma ψ1 · N · L/4, com N a normal do P9 pela força, do pórtico."""
+    def preparar(e):
+        cob = e.pavimentos[-1]
+        piso = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
+        e.pavimentos.insert(1, piso)
+        cob.pe_direito = 3.0
+        for q in e.pilares:
+            el.sincronizar_lances(e, q)
+            for lance in q.lances:
+                lance.perfil, lance.b, lance.h = "", 0.4, 0.4
+        piso.vigas.append(el.Viga("VT", b=0.3, h=1.0, pontos=[(0.0, 0.0), (L, 0.0)],
+                                  articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": L, "lado": "fim", "flexao": 0.0}]))
+        q = el.Pilar("P9", x=6.0, y=0.0, nasce_pavimento_id=piso.id, morre_pavimento_id=cob.id, nasce_em="Viga")
+        el.sincronizar_lances(e, q)
+        for lance in q.lances:
+            lance.b = lance.h = 0.3
+        e.pilares.append(q)
+    ganho, v, (p, e, proc) = _ganho_na_frequente(preparar, "VT", 1)
+    portico = pdm.portico_resolvido(p, e)
+    nas = ccp.nas_vigas(e, portico)
+    normal = max(x.N for x in cm.esforcos_de_pilares(nas.snap, nas.resultados, nas.unitarias) if x.pilar == e.pilares[-1].id)
+    assert normal > 0.3 * P and ganho == pytest.approx(cm.coeficientes_do_projeto(p, e)[1][1] * normal * L / 4, rel=0.03)
+    qps = [c.nome for c in ccp.na_flecha(p, e, proc, pv._dados_das_vigas(proc), 1).combinacoes if c.finalidade == cb.QUASE_PERMANENTE]        # noqa: SLF001
+    assert len(qps) == 2 and "concentrada" in qps[1] and v.flechas
+
+
+def test_o_aviso_so_com_as_vigas_pela_grelha():
     p, e = _obra(P)
     assert ccp.quem_nao_recebe(p, e) == []
-    pav = e.pavimentos[-1]
-    for v in list(pav.vigas[4:]):                                                           # as secundárias de aço viram barras soltas
-        a, b = v.pontos[0], v.pontos[-1]
-        pav.vigas.remove(v)
-        e.barras_metalicas.append(bm.BarraMetalica(nome=f"B{v.nome}", inicio=(*a, pav.cota), fim=(*b, pav.cota), perfil="W 310 × 28,3"))
-    (_i, texto), = ccp.quem_nao_recebe(p, e)
-    assert "na flecha e na fissuração das vigas de concreto (V3, V4)" in texto and "planta" not in texto
     p.criterios = [Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA)]
     assert "não entra nas vigas de concreto (V1" in ccp.quem_nao_recebe(p, e)[0][1]

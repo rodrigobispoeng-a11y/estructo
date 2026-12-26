@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import aco, grelha, secao_peca
+from estructo.analitico import aco, carga_concentrada_piso, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
@@ -64,6 +64,7 @@ class VigaProcessada:
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
     flechas_da_peca: tuple = ()                    # PRE.11c: ((nome da peça, `peca_flecha.FlechaDaPeca`), ...), do detalhe por peça
     bainhas_da_capa: tuple | None = None           # PRE.13b: (chave do modelo, as `modelo.bainhas_da_capa.BainhaDaCapa` da viga)
+    carga_de_fora: tuple = ()                      # D-4226: a carga concentrada do piso que chega por fora da grelha (`carga_concentrada_piso.de_fora_da_grelha`)
     icamentos_da_peca: tuple = ()                  # PRE.11d: ((nome da peça, `peca_icamento.Icamento`), ...)
 
     @property
@@ -593,7 +594,9 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
-        vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
+        vp.esforco, do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
+        if do_portico:
+            vp.carga_de_fora = carga_concentrada_piso.de_fora_da_grelha(edificio, proc, portico, vp.entrada, ocorrencia)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)
@@ -828,21 +831,26 @@ def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int |
     esforco = vp.esforco
     if esforco is None or getattr(proc, "snapshot", None) is None:
         return esforco
-    concentrada = ccp.na_grelha_das_vigas(edificio, proc)
+    concentradas = [n for n in (ccp.na_grelha_das_vigas(edificio, proc), ccp.na_grelha_de_fora(proc, [vp])) if n is not None]
     ja_tem = bool(esforco.do_tipo(ELS_FREQ))
-    if ja_tem and concentrada is None:
+    if ja_tem and not concentradas:
         return esforco
+
+    def ler(snap):
+        return lt.esforco_do_solver(snap, proc.resultados, proc.combinacoes, viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
     try:
-        grelha = lt.esforco_do_solver(concentrada.snap if concentrada else proc.snapshot, proc.resultados, proc.combinacoes, viga_id,
-                                      ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
-        if concentrada:
-            freq = [c for c in proc.combinacoes if c.finalidade == cb.FREQUENTE]
-            fatores = ccp._fatores_das(proc.combinacoes, ccp._tipos(proc.snapshot), 0.0, cm.coeficientes_do_projeto(projeto, edificio)[1][1])
-            com_ela = concentrada.diagramas(grelha.do_tipo(ELS_FREQ), viga_id, ocorrencia, vp.entrada.eixo,
-                                            {c.nome: f for c, f in zip(proc.combinacoes, fatores) if c in freq})
-            grelha = replace(grelha, diagramas=com_ela if ja_tem else grelha.diagramas + com_ela)
+        grelha = ler(proc.snapshot)
     except (lt.ErroLeitura, ValueError, KeyError):
         return esforco
+    if concentradas:
+        psi1 = cm.coeficientes_do_projeto(projeto, edificio)[1][1]
+        fatores = {c.nome: f for c, f in zip(proc.combinacoes, ccp._fatores_das(proc.combinacoes, ccp._tipos(proc.snapshot), 0.0, psi1)) if c.finalidade == cb.FREQUENTE}
+        try:
+            com_ela = [d for n in concentradas for d in n.diagramas(ler(n.snap).do_tipo(ELS_FREQ), viga_id, ocorrencia, vp.entrada.eixo, fatores)]
+        except (lt.ErroLeitura, ValueError, KeyError) as erro:
+            vp.avisos.append(f"abertura de fissuras sem a carga concentrada do steel deck ({erro})")
+            com_ela = []
+        grelha = replace(grelha, diagramas=(*(() if ja_tem else grelha.diagramas), *com_ela))
     if vp.entrada.inclinacao:                     # rampa: abscissas da grelha em verdadeira grandeza (D-417)
         grelha = esf.em_verdadeira_grandeza(grelha, 1.0 / math.cos(vp.entrada.inclinacao))
     freq = grelha.do_tipo(ELS_FREQ)

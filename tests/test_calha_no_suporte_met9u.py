@@ -18,7 +18,7 @@ from estructo.mef import plasticidade as pl
 from estructo.modelo import cargas_da_calha as cc
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_aco_suporte_terca_met9j import FLAT, PONTA, UE, _passos, _um
-from tests.test_carga_da_calha_as9p import _galpao, _verificador
+from tests.test_carga_da_calha_as9p import _do_beiral, _galpao, _verificador
 
 CF = aco("NBR 6649/6650 CF-26")
 
@@ -39,10 +39,11 @@ def test_o_momento_dobra_a_chapa_e_puxa_o_parafuso():
 
 
 def test_um_parafuso_so():
-    """A alma apoia na chapa a meia altura plana dela: 194,7/4... a tração é M sobre meia metade da alma plana, h − 2·(t + r) = 200 − 4·2,65 (r = t) sobre 2."""
-    from estructo.aco import dobrados as do
-    v = _um(pontas=(replace(PONTA, parafusos=1),), da_calha=[[0.05]])
-    assert _passos(v[st.PARAFUSOS])["Tração no parafuso"] == pytest.approx(0.05 / (do.alma_plana(UE) / 2))
+    """O parafuso fica a 110 mm da solda e a chapa vai a 180: a calha empurra o alto da terça contra ela, com 70 mm de braço, menos que os 94,7 de meia alma plana.
+    0,05/0,07 = 0,7143 kN; com a chapa a 140, 0,05/0,03 = 1,6667 kN."""
+    um = (replace(PONTA, parafusos=1),)
+    assert _passos(_um(pontas=um, da_calha=[[0.05]])[st.PARAFUSOS])["Tração no parafuso"] == pytest.approx(0.05 / 0.07)
+    assert _passos(_um(replace(FLAT, altura=0.14), um, da_calha=[[0.05]])[st.PARAFUSOS])["Tração no parafuso"] == pytest.approx(0.05 / 0.03)
 
 
 def test_duas_tercas_somam_na_chapa_e_cada_uma_no_seu_parafuso():
@@ -51,8 +52,15 @@ def test_duas_tercas_somam_na_chapa_e_cada_uma_no_seu_parafuso():
     assert _passos(v[st.CHAPA])["M fora do plano"] == pytest.approx(0.15) and _passos(v[st.PARAFUSOS])["Tração no parafuso"] == pytest.approx(1.25)
 
 
-def test_com_nervura_e_na_mesa():
-    """A nervura de 60 mm leva o momento com 2/3 dela: 0,2/0,04 = 5 kN em 180 mm. Na mesa, a mesma conta de um `t` que dê o mesmo momento."""
+def test_na_mesa_de_quem_recebe():
+    """Mesa de tubo ou U: o mesmo aproveitamento de 0,2/0,21 = 0,95238 kN ao longo da viga, a 210 mm da solda, que dá os mesmos 0,2 kN·m."""
+    from tests.test_mesa_do_suporte_met9o import U75
+    calha, forca = (_um(faces=(U75,), gira=False, **k)[st.FACE] for k in ({"da_calha": [[0.2]]}, {"t": 0.2 / 0.21}))
+    assert _passos(calha)["M fora do plano"] == pytest.approx(0.2) and calha.aproveitamento == pytest.approx(forca.aproveitamento) and calha.aproveitamento > 0.1
+
+
+def test_com_nervura():
+    """A nervura de 60 mm leva o momento com 2/3 dela: 0,2/0,04 = 5 kN em 180 mm."""
     s = replace(FLAT, nervura=st.Nervura(0.0063, 0.06, 0.18))
     dupla = tuple(replace(PONTA, x=x) for x in (-0.04, 0.04))
     v = st.verificar(s, dupla, np.zeros((1, 2)), np.zeros((1, 2)), np.zeros((1, 2)), ["C1"], da_calha=[[0.1, 0.1]])
@@ -97,7 +105,7 @@ def test_a_alma_fica_abaixo_do_colapso():
         q = [(6 * s * gira / b ** 2, lado / b, 0.0) for s in (-1, 1)]
         m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em((comp, 0, z)), m.ponto_em((comp, b, z)), *q))
     fator = nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(CF.fy, 200.0)}, ate=8.0, limite=0.05, precisao=0.01).fator
-    assert 1.0 < fator < 6.0
+    assert 1.5 < fator < 3.0
 
 
 # --- o que chega a cada apoio -----------------------------------------------------------------------------------------
@@ -235,3 +243,30 @@ def test_vaos_alternados_levam_o_momento_da_combinacao_deles():
 def test_sem_calha_a_leitura_nao_muda():
     p, e, _t = _galpao(cj.SEM_CALHA)
     assert all(n.da_calha is None for n in sd._Leitor(_verificador(p, e)).nos() if isinstance(n, sd._NoDeApoio))
+
+
+def test_longarina_avulsa_do_mesmo_perfil_nao_entra_no_grupo_da_terca(monkeypatch):
+    """Fora das macros o grupo é o perfil: a terça e a longarina dele não se misturam."""
+    from types import SimpleNamespace
+    from estructo.modelo import barras_metalicas as bm
+    p, e, _t = _galpao(cj.SEM_CALHA)
+    v, vistos = _verificador(p, e), []
+    a, b = (sd._SemConta([SimpleNamespace(id=x, perfil=UE.nome)], "x") for x in "ab")
+    monkeypatch.setattr(sd._Leitor, "nos", lambda self: [a, b])
+    monkeypatch.setattr(sd.cj, "da_barra", lambda ed, i: None)
+    monkeypatch.setattr(sd, "_do_grupo", lambda g, *_: vistos.append(g) or sd._Conta(g, (0.0, 0.0), [], [], [], 0.0, ""))
+    for x, funcao in (("a", "Terça"), ("b", bm.LONGARINA)):
+        v._juncoes.elementos[x] = SimpleNamespace(funcao=funcao)
+    sd.suportes(v)
+    assert [(g.tipo, g.nos) for g in vistos] == [(sd.lgm.SUPORTE, [a]), (sd.lgm.SUPORTE_DA_LONGARINA, [b])]
+
+
+def test_terca_de_altura_variavel_no_beiral_fica_sem_verificacao():
+    """O Anexo G não traz a torção da calha: melhor sem conta do que aprovada sem ela."""
+    from estructo.modelo import perfis_metalicos as pf
+    perfil = "IV 200/250 × 100 × 4,75 × 6,3"
+    assert pf.perfil(perfil).alturas
+    p, e, _t = _galpao(perfil=perfil)
+    v = _verificador(p, e)
+    r = v.peca(_do_beiral(v, e))
+    assert "calha" in r.motivo and not r.verificacoes

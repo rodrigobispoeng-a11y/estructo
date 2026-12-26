@@ -944,6 +944,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `alem` (AS.9n): as abscissas e os
     momentos Mx com os do trecho que continua na outra peça, para o Cb. `calha` (AS.9p): (bimomento, T livre, T do empenamento) × combinação × estação."""
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
+        if calha is not None:
+            raise ba.NaoPrevisto("torção da calha do beiral: não verifica perfil de altura variável")
         pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA, destravados=p.lb)

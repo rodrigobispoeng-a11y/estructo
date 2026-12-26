@@ -528,10 +528,10 @@ def suportes(v) -> list:
         if leitor.j.elementos[n.tercas[0].id].funcao == bm.LONGARINA:
             de_lado = isinstance(n, _NoDeApoio) and n.entre is not None
             nome = f"longarinas do {nome}" if macro is not None else f"longarinas {n.tercas[0].perfil}"
-            grupos.setdefault((chave, de_lado), _Grupo(nome + (", pilares de lado" if de_lado else ""), lgm.SUPORTE_DA_LONGARINA)).nos.append(n)
+            grupos.setdefault((chave, lgm.SUPORTE_DA_LONGARINA, de_lado), _Grupo(nome + (", pilares de lado" if de_lado else ""), lgm.SUPORTE_DA_LONGARINA)).nos.append(n)
         else:
             com_calha = isinstance(n, _NoDeApoio) and n.da_calha is not None and n.da_calha.any()      # poucos: não engrossam a chapa das outras
-            grupos.setdefault((chave, com_calha), _Grupo(nome + (", beiral com calha" if com_calha else ""))).nos.append(n)
+            grupos.setdefault((chave, lgm.SUPORTE, com_calha), _Grupo(nome + (", beiral com calha" if com_calha else ""))).nos.append(n)
     contas = []
     for g in grupos.values():
         v.checar()

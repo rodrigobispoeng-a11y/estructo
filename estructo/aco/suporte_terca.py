@@ -420,13 +420,18 @@ def _tracao_liquida(s: Suporte, pontas: Sequence[Ponta], normal, anotar) -> None
     anotar("Tração na linha de furos", np.maximum(-normal, 0.0), rd, "kN", "8800, 5.2.2", "Ruptura da seção líquida")
 
 
-def _tracao(q: Ponta, t, calha) -> np.ndarray:
-    """No parafuso mais puxado (kN), pela força ao longo da viga, que entra pela mesa de cima e gira o grupo, e pelo momento da calha."""
+def _tracao(s: Suporte, q: Ponta, t, calha) -> np.ndarray:
+    """No parafuso mais puxado (kN), pela força ao longo da viga, que entra pela mesa de cima e gira o grupo, e pelo momento da calha.
+    Com um parafuso só, a calha pode empurrar o alto da terça contra a chapa, que acima dele é curta: vale o menor dos dois braços (D-3778)."""
     n = q.parafusos
     y = (np.arange(n) - (n - 1) / 2) * q.passo
     # com um parafuso só, a alma apoia na chapa meia altura dela abaixo dele
-    pela_volta = 1 / (min(map(do.alma_plana, q.perfis)) / 2) if n == 1 else y.max() / float((y ** 2).sum())
-    return np.abs(t) / n + (np.abs(t) * q.h / 2 + calha) * pela_volta
+    if n == 1:
+        apoio = min(map(do.alma_plana, q.perfis)) / 2
+        pela_volta, da_calha = 1 / apoio, 1 / min(apoio, s.altura - float(_alturas(s, q)[0]))
+    else:
+        pela_volta = da_calha = y.max() / float((y ** 2).sum())
+    return np.abs(t) * (1 / n + q.h / 2 * pela_volta) + calha * da_calha
 
 
 def _alma_da_terca(q: Ponta, calha, anotar) -> None:
@@ -449,7 +454,7 @@ def _ate_o_parafuso(s: Suporte, q: Ponta, t, calha, anotar) -> None:
     n = s.nervura
     braco, z = abs(abs(q.x) - n.x) - n.espessura / 2, _alturas(s, q)
     faixa = min(braco, s.nervura.altura - z[-1]) + min(braco, q.passo / 2 if q.parafusos > 1 else z[0])
-    tracao, mrd = _tracao(q, t, calha), faixa * s.espessura ** 2 / 4 * s.aco.fy / GAMA_A1 * KN
+    tracao, mrd = _tracao(s, q, t, calha), faixa * s.espessura ** 2 / 4 * s.aco.fy / GAMA_A1 * KN
     anotar(ATE_O_PARAFUSO, tracao * braco / n.quantas, mrd, "kN·m", "8800, 5.4.2", "Flexão da chapa com a tração do parafuso", lambda k: (
         Passo("Tração no parafuso", float(tracao[k]), "kN"), Passo("Braço até a nervura", braco * 1000, "mm"), Passo("Faixa", faixa * 1000, "mm")))
 
@@ -460,7 +465,7 @@ def _parafusos(s: Suporte, q: Ponta, p, t, a, m, calha, anotar) -> None:
     n, passo, d = q.parafusos, q.passo, q.diametro
     y = (np.arange(n) - (n - 1) / 2) * passo
     a = np.abs(a) + (n * m * y.max() / float((y ** 2).sum()) if n > 1 else 0.0)             # no mais afastado, como se todos levassem o mesmo
-    corte, tracao = np.hypot(p, a) / n, _tracao(q, t, calha)
+    corte, tracao = np.hypot(p, a) / n, _tracao(s, q, t, calha)
     r_corte = pt.corte(d, q.classe)
     r_tracao = 0.75 * math.pi * d ** 2 / 4 * pt.fub(q.classe, d) / pt.GAMA_PARAFUSO * KN     # 14762, 10.3.6
     anotar(PARAFUSOS, (corte / r_corte.rd) ** 2 + (tracao / r_tracao) ** 2, 1.0, "", "14762, 10.3.8", "Tração e corte no parafuso", lambda k: (

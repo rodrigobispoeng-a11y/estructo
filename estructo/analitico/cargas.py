@@ -56,6 +56,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
+from estructo.modelo.conjuntos_metalicos import HELICOIDAL
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
 
@@ -820,8 +821,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: {fora[0].funcao.lower()} sem apoio conhecido ({len(fora)} barras); o peso fica fora do pórtico. "
                                    "Some-o na carga permanente do apoio", fora[0].id))
     for macro, q in guarda_corpos.em_parede(edificio):                                           # AS.10 (D-3712)
-        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{macro.nome}: escada marinheiro presa na parede; os {q:.2f} kN dela ficam fora do pórtico. "
-                                   "Some-os na carga da parede", macro.id))
+        onde, alvo = ("sobre o piso", "do piso, com a sobrecarga") if macro.tipo == HELICOIDAL else ("presa na parede", "da parede")
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{macro.nome}: {macro.tipo.lower()} {onde}; os {q:.2f} kN dela ficam fora do pórtico. "
+                                   f"Some-os na carga {alvo}", macro.id))
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
         if barra.funcao in FORA_DO_PORTICO:                                                         # AS.5 (D-3633): pesa no apoio
             continue

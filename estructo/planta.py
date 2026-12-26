@@ -3680,7 +3680,7 @@ def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
 
 
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0, "furo_viga": 2.0,
-                    "consolo": 2.0}
+                    "consolo": 2.4}                       # a da seção do pilar (Eng. Rodrigo, 26/12/2026)
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 
 

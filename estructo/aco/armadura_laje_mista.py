@@ -154,7 +154,17 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
     for i, x in enumerate(saida):
         _barras(edificio, saida, plano, ao_lado[i], i, gama)
     _nas_paralelas(saida, plano, ao_lado)
+    for x in saida:
+        if x.distribuicao is not None and _sobra(x) < 0:
+            x.avisos.append(f"a armadura de distribuição encosta na armadura de cima: a laje precisa de mais {num(math.ceil(-_sobra(x) / 5) * 0.5, 1)} cm")
     return saida
+
+
+def _sobra(x: DaArea) -> float:
+    """mm livres entre as barras de distribuição e as de cima (tela e, por baixo dela, as barras N)."""
+    from estructo.aco.carga_concentrada_deck import SOBRE_A_FORMA
+    em_cima = 1000 * x.cobrimento + 2 * TELAS_Q[x.tela][0] + max((a.phi for a in x.apoios), default=0.0)
+    return 1000 * (x.valores["laje"] - x.produto.altura - SOBRE_A_FORMA) - em_cima - x.distribuicao.phi
 
 
 def _aco(x: DaArea) -> float:

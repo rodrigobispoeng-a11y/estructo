@@ -285,6 +285,8 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
             if r is None:
                 laje.sem_verificar.append(f"{onde}: sem a armadura negativa")
                 continue
+            if carga is not None:
+                laje.sem_verificar.append(f"{onde}: a carga concentrada na ponta")
             itens = [Item(SERVICO, "Momento negativo no balanço", r.md, r.mrd, "kN·m/m", "NBR 6118, 17.2.2"),
                      Item(SERVICO, "Força cortante no balanço", r.vd, r.vrd, "kN/m", "N.3.1.3"),
                      Item(SERVICO, "Flecha do balanço", r.flecha * 1000, r.limite * 1000, "mm", "N.3.2.2")]
@@ -292,7 +294,8 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
                 if x.nome not in piores or x.aproveitamento > piores[x.nome].aproveitamento:
                     piores[x.nome] = x
             laje.sem_verificar += [f"{onde}: {t}" for t in r.avisos]
-            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta só a carga por área; parede, guarda-corpo na ponta e carga concentrada não entram.")
+            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta só a carga por área; "
+                              + ("parede ou guarda-corpo na ponta não entra." if carga is None else "parede, guarda-corpo na ponta e carga concentrada não entram."))
     laje.itens += piores.values()
     if tc > 0:                                                # N.3.2.1.2
         laje.notas.append(f"Tela de retração com pelo menos {1000 * tc:.0f} mm²/m em cada direção (N.3.2.1.2); a adotada está na prancha.")
@@ -402,7 +405,7 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
             if (x.fase, x.nome) not in piores or x.aproveitamento > piores[x.fase, x.nome].aproveitamento:
                 piores[x.fase, x.nome] = x
         barras = max((laje.distribuicao for laje in lajes if laje.distribuicao is not None), key=lambda b: b.area, default=None)
-        da_carga = [cc.nota(carga, barras)] if carga is not None and lajes else []
+        da_carga = [cc.nota(carga, barras, [x for x in piores.values() if x.fase == cc.FASE])] if carga is not None and lajes else []
         saida.append(DoEdificio(
             c.id, c.nome, produto.nome, variante.nome, v["laje"], v["escoras"], tuple(sorted(piores.values(), key=lambda x: ((CONCRETAGEM, SERVICO, cc.FASE).index(x.fase), -x.aproveitamento))),
             _sem_repetir([*faltou, *(t for laje in lajes for t in laje.sem_verificar)]), _sem_repetir([*da_carga, *(t for laje in lajes for t in laje.notas)]),

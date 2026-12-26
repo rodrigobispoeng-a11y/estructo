@@ -45,10 +45,15 @@ class Distribuicao:
         return math.pi / 4 * (self.phi / 10) ** 2 / self.passo if self.phi else 0.0
 
 
-def nota(c: Carga, barras: Distribuicao | None) -> str:
+def nota(c: Carga, barras: Distribuicao | None, itens) -> str:
+    """O que a laje diz da carga. `itens`: as verificações dela, da área toda."""
     texto = f"Carga de {num(c.forca, 1)} kN em {num(100 * c.ao_longo, 0)} × {num(100 * c.atraves, 0)} cm, na pior posição de cada vão, " \
-            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga"
-    return f"{texto}. " + (f"Armadura de distribuição {texto_das_barras(barras)} (N.6.3)." if barras is not None else "Dispensa armadura de distribuição (N.6.3.3).")
+            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga. Não entram a carga no balanço nem a punção junto de borda livre ou de vão."
+    if not itens:
+        return texto
+    if barras is not None:
+        return f"{texto} Armadura de distribuição {texto_das_barras(barras)} (N.6.3)."
+    return f"{texto} " + ("Dispensa armadura de distribuição (N.6.3.3)." if all(x.ok for x in itens) else "A laje não passa nem com armadura de distribuição.")
 
 
 def texto_das_barras(b: Distribuicao) -> str:
@@ -103,11 +108,12 @@ def escolher(precisa: float) -> Distribuicao | None:
     return Distribuicao(phi, s, precisa)
 
 
-def _itens(produto: Produto, d: DadosDeck, c: Carga, vao: float, ht: float, fck: float, qd: float, sobrecarga: float, barras: Distribuicao | None):
-    """(verificações, o que faltou) com a largura que `barras` permite: None, só a espalhada (N.6.3.3)."""
+def _itens(produto: Produto, d: DadosDeck, c: Carga, vao: float, ht: float, fck: float, qd: float, sobrecarga: float, barras: Distribuicao | None,
+           teto: float = math.inf):
+    """(verificações, o que faltou) com `barras` e a largura até `teto`, a mesma que as dimensionou: sem elas, só a espalhada (N.6.3.3)."""
     tc, df, fd = ht - produto.altura, ht - d.cg / 1000, lm.USO_VARIAVEL * c.forca
     bm = espalhada(c, tc)
-    teto = math.inf if barras is not None and barras.area >= SEM_TETO * tc * 1e4 - 1e-9 else TETO * tc / ht
+    teto = min(teto, math.inf if barras is not None and barras.area >= SEM_TETO * tc * 1e4 - 1e-9 else TETO * tc / ht)
 
     def be(lp, momento):
         return np.minimum(largura(bm, lp, vao, momento) if barras is not None else bm, teto)
@@ -122,7 +128,8 @@ def _itens(produto: Produto, d: DadosDeck, c: Carga, vao: float, ht: float, fck:
         x = np.linspace(0.0, vao, 81)[:, None]
         por_metro = fd / be(perto, True)
         v = qd * vao / 2 + por_metro * (1 - perto / vao)
-        m = (qd * x * (vao - x) / 2 + por_metro * np.where(x <= perto, x * (1 - perto / vao), perto * (1 - x / vao))).max(axis=0)
+        m = np.maximum((qd * x * (vao - x) / 2 + por_metro * np.where(x <= perto, x * (1 - perto / vao), perto * (1 - x / vao))).max(axis=0),
+                       qd * perto * (vao - perto) / 2 + por_metro * perto * (1 - perto / vao))                                       # e debaixo da carga
         resiste = np.array([lm.cisalhamento_longitudinal(d, ht, 4 * ls) for ls in m / v])                                 # N.3.1.2.2 c
         k = int((v / np.maximum(resiste, 1e-9)).argmax())
         itens.append(lm.Item(FASE, "Cisalhamento longitudinal", float(v[k]), float(resiste[k]), "kN/m", "N.3.1.2 e N.6.2"))
@@ -154,7 +161,7 @@ def verificar(produto: Produto, d: DadosDeck, c: Carga, vao: float, ht: float, f
         barras = escolher(max(minimo, aco_transversal(md, tc, fck)))
         if barras is None:
             continue
-        itens, faltou = _itens(*dados, barras)
+        itens, faltou = _itens(*dados, barras, teto)
         if max(x.aproveitamento for x in itens) < max(x.aproveitamento for x in melhor[0]) - 1e-9:
             melhor = itens, faltou, barras
         if all(x.ok for x in itens):

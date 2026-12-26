@@ -558,7 +558,7 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
                 "conta os traspasses."] if x.distribuicao is not None else []),
              *(["Barras N em cima, junto da tela, atravessando as vigas."] if x.apoios else []),
              *([f"{', '.join(fissura)}: controle da fissura, sem contar na resistência."] if fissura else []),
-             *(["A armadura do balanço é resistente e conta só a carga por área; parede ou guarda-corpo na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
+             *(["A armadura do balanço é resistente e conta só a carga por área; parede, guarda-corpo ou carga concentrada na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
              *([GIRADA.format(_dec(giro, 1))] if giro else []),
              *(f"VERIFICAR: {a}." for a in x.avisos),
              "Fixar as chapas em todos os apoios antes da concretagem e não acumular concreto.",

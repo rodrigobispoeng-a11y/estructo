@@ -82,14 +82,14 @@ def test_carga_pequena_dispensa_armadura():
 def test_carga_maior_com_armadura_a_mao():
     itens, _faltou, barras = _roda(12.0)
     x = _por_nome(itens)
-    # ø6,3 c/20 = 1,559 cm²/m passa de 0,2 % de 75 mm (1,5): a largura não tem o teto de 1,35 m (N.6.2.2)
+    # o aço saiu para a largura com o teto de 2,7·75/150 = 1,35 m (N.6.2.2), e a laje é verificada com ela
     assert (barras.phi, barras.passo) == (6.3, 0.20)
-    assert x["Momento positivo"].solicitante == pytest.approx(QD * 9 / 8 + 18 * 3 / 4 / 1.75, rel=1e-6)
+    assert x["Momento positivo"].solicitante == pytest.approx(QD * 9 / 8 + 18 * 3 / 4 / 1.35, rel=1e-6)
     # a posição mais próxima do apoio: 112,28 + 50 mm
     lp = 0.16228
     assert x["Força cortante vertical"].solicitante == pytest.approx(QD * 1.5 + 18 * (1 - lp / 3) / (0.25 + lp * (1 - lp / 3)), rel=1e-6)
     ei = 200e6 * lm.inercia_mista(MF75, D125, 0.15, 25.0)
-    assert x["Flecha"].solicitante == pytest.approx(1000 * (12 * 27 / (48 * ei * 1.75) + 5 * 2.5 * 81 / (384 * ei)), rel=1e-6)
+    assert x["Flecha"].solicitante == pytest.approx(1000 * (12 * 27 / (48 * ei * 1.35) + 5 * 2.5 * 81 / (384 * ei)), rel=1e-6)
 
 
 def test_teto_da_largura():
@@ -106,14 +106,9 @@ def test_cisalhamento_longitudinal_com_o_vao_de_cisalhamento_da_carga():
     d = replace(D125, m=150.0, k=0.02)
     itens, faltou = cc._itens(MF75, d, cc.Carga(10.0, 0.10, 0.10), 3.0, 0.15, 25.0, 0.0, 0.0, None)
     x = _por_nome(itens)["Cisalhamento longitudinal"]
-    lps = np.linspace(0.16228, 1.5, 41)
-    grade = np.linspace(0, 3, 81)
-    pior = 0.0
-    for lp in lps:
-        v = 15 * (1 - lp / 3) / 0.25
-        m = max((15 / 0.25) * (z * (1 - lp / 3) if z <= lp else lp * (1 - z / 3)) for z in grade)
-        pior = max(pior, v / (112.28 / 1.25 * (150 * 1771 / (1000 * 1000 * m / v) + 0.02)))
-    assert not faltou and x.aproveitamento == pytest.approx(pior, rel=1e-6)
+    lps = np.linspace(0.16228, 1.5, 5000)
+    pior = (15 * (1 - lps / 3) / 0.25 / (112.28 / 1.25 * (150 * 1771 / (1000 * 1000 * lps) + 0.02))).max()
+    assert not faltou and x.aproveitamento == pytest.approx(pior, rel=1e-3)
 
 
 def test_carga_sozinha_sem_a_sobrecarga():
@@ -124,6 +119,44 @@ def test_carga_sozinha_sem_a_sobrecarga():
 def test_carga_que_nao_passa_nem_com_armadura():
     itens, _f, _b = _roda(200.0)
     assert not all(x.ok for x in itens)
+
+
+def test_o_aco_e_o_da_largura_usada():
+    """Achado da revisão: C40, 13 cm, vão de 2 m, contato de 20 × 50 cm. tc = 55 mm: teto de 2,7·55/130 = 1,1423 m; ø6,3 c/20 já passa de 0,2 %
+    (1,1 cm²/m), mas saiu para 1,1423 m, e não para os 1,61 m sem teto."""
+    dados = MF75, D125, cc.Carga(16.0, 0.20, 0.50), 2.0, 0.13, 40.0, 0.1435, 25 * (0.13 - 0.0375), 1.0, 2.5
+    itens, _f, b = cc.verificar(*dados)
+    qd = 1.25 * 0.1435 + 1.35 * 2.3125 + 1.5 + 3.75
+    usada = 24 * 2 / 4 / (_por_nome(itens)["Momento positivo"].solicitante - qd * 4 / 8)
+    assert cc.aco_transversal(cc.momento_transversal(24.0, usada, 2.0, 0.20), 0.055, 40.0) <= b.area + 1e-9
+
+
+def test_a_nota_so_dispensa_quando_a_laje_passa():
+    p, e, area = _edificio(carga_concentrada=1.0)
+    assert "Dispensa armadura" in " ".join(lm.do_edificio(e)[0].notas)
+    area.parametros["carga_concentrada"] = 300.0
+    texto = " ".join(lm.do_edificio(e)[0].notas)
+    assert "Dispensa" not in texto and "Não entram a carga no balanço" in texto
+    assert "Dispensa" not in cc.nota(CONTATO, None, []) and "nem com armadura" in cc.nota(CONTATO, None, _roda(200.0, d=D125)[0])
+
+
+def test_no_balanco_a_carga_sai_nao_verificada():
+    def laje(carga):
+        return lm.verificar(MF75, D125, 4.0, [0.6, 3.6], 0.15, 25.0, 0.1435, 2.8125, 1.0, 2.5, balanco=_balanco, carga=carga)
+    com, sem = laje(CONTATO), laje(None)
+    assert any("carga concentrada na ponta" in t for t in com.sem_verificar) and not any("concentrada" in t for t in [*sem.sem_verificar, *sem.notas])
+
+
+def _balanco(ponta, vao):
+    from types import SimpleNamespace
+    return SimpleNamespace(md=1.0, mrd=2.0, vd=1.0, vrd=2.0, flecha=0.001, limite=0.004, avisos=[])
+
+
+def test_barras_que_encostam_na_tela():
+    p, e, _a = _edificio(carga_concentrada=5.0)
+    assert not any("encosta" in t for t in al.do_edificio(e)[0].avisos)
+    p, e, _a = _edificio(carga_concentrada=5.0, laje=0.125)
+    assert any("encosta" in t for t in al.do_edificio(e)[0].avisos)
 
 
 # --- no edifício ----------------------------------------------------------------------------------------------------

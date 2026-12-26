@@ -166,7 +166,7 @@ def test_solda_do_caixao_na_tela(qtbot):
     assert len(r.soldas) == 2 and r.ok == (r.critica.colapso.fator >= 1 and max(s.aproveitamento for s in r.soldas) <= 1)
 
 
-def _colapso_de_mentira(mod, fatores, e, modos, primeiro, avanco=None):
+def _colapso_de_mentira(mod, fatores, e, modos, primeiro, avanco=None, ajudante=None):
     """Escoa no meio do primeiro vão."""
     onde = np.abs(mod.malha.nos[mod.malha.quads, 0].mean(axis=1) - 1.5) < 0.1
     return pf.Colapso(1.2, 1.1, pf.NAO_EQUILIBROU, np.zeros((len(mod.malha.nos), 6)), np.zeros(len(onde)), np.where(onde, 0.01, 0.0), ((0.0, 0.0), (1.2, 0.01)))

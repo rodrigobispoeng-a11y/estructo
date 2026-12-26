@@ -219,6 +219,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and catalogo()[x].alturas:
+            raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
             if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or p.inteiro and x != int(x):
                 raise ConjuntoInvalido(f"{p.rotulo}: valor inválido")
@@ -330,6 +332,8 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
                 saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)), n if deitada else None)
+                if nome == "BI" and not deitada and perfil.startswith("2L"):          # AS.4a: as costas para dentro da tesoura, como no de cima
+                    saida[f"{r}{nome}{k}"].angulo = math.pi
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:
             if papel == "Montante":
@@ -484,12 +488,12 @@ def pilares_da_fundacao(edificio) -> list:
 
 
 def contornos_dos_banzos(q: PilarTrelicado) -> list[list[tuple[float, float]]]:
-    """O contorno de cada banzo na planta."""
-    from estructo.modelo.perfis_metalicos import contorno, perfil
+    """O contorno de cada banzo na planta; os dois, no de dupla cantoneira."""
+    from estructo.modelo.perfis_metalicos import contornos, perfil
     saida = []
     for b in q.banzos:
         _x, larg, alt = bm.eixos_locais(b.inicio, b.fim, b.angulo)
-        saida.append([_soma(b.inicio, (u, larg), (v, alt))[:2] for u, v in contorno(perfil(b.perfil))])
+        saida += [[_soma(b.inicio, (u, larg), (v, alt))[:2] for u, v in c.contorno] for c in contornos(perfil(b.perfil))]
     return saida
 
 
@@ -847,6 +851,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
             for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
                 setattr(b, campo, valor)
+            b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

@@ -11,7 +11,6 @@ from estructo.aplicacoes.metalica_folha import (
     SUBTITULO_MM,
     _documento,
     _Folha,
-    _mm,
 )
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import perfis_metalicos as pf

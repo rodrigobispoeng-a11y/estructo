@@ -259,7 +259,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), CORES.fundo_vista, CORES.texto,
                 c.giro, c.altura, c.escala, c.alvo, id(self.conteudo), self.selecao, tuple(self.nos_escolhidos), tuple(self.previa), tuple(self.marcados),
                 frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_nos, self.mostrar_cargas, self._girando,
-                self.mostrar_rotulos, self.em_conjunto)
+                self.em_conjunto, self.mostrar_rotulos, tuple(self.cores.items()))
 
     def _pintar_fundo(self) -> QPixmap:
         """A estrutura com malha, níveis, nós, cargas e nomes, sem o que acompanha o cursor."""

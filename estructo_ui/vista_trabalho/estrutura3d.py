@@ -486,5 +486,5 @@ class Modo3D:
         self.quadro_3d.soltar_alca(p) if self.quadro_3d.alca is not None else self.quadro_3d.marcar(p)
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
-        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"]) == "Barra":
+        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":
             valores["funcao"] = e3.funcao_do_traco(self.edificio, a, b, valores["funcao"])

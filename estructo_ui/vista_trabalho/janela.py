@@ -21,11 +21,11 @@ from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import edicao_especial as ee
 from estructo.modelo import conjunto_de_pecas as cp
 from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo import edicao_especial as ee
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
@@ -115,6 +115,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_pecas(grupo))
+        self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_do_ajuste(grupo))
         self.addToolBarBreak()
@@ -129,8 +130,8 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
         self.quadro_plano = qd.QuadroVista()
         self.quadro_plano.pontosMarcados.connect(self._pontos_marcados)
         self.quadro_plano.pecaClicada.connect(self._peca_clicada)
-        self.quadro_plano.menuPedido.connect(self.menuPedido)
         self._ligar_alcas()
+        self.quadro_plano.menuPedido.connect(self.menuPedido)
         self.quadro_plano.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_plano.rotulo_do_traco = self._rotulo_do_traco
         self.quadro_plano.previa_do_traco = lambda a, b: self._previa_de(self._nova_macro([a, b]))
@@ -252,7 +253,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
-                                       "pavimento vira viga, e o resto vira barra. Só barra: tudo vira barra.")
+                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
                                            "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
@@ -261,6 +262,12 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
             rotulo = QLabel(f"  {texto} ")
             barra.addWidget(rotulo)
             barra.addWidget(self.campos[chave])
+            if chave == "perfil":                            # AS.4b: a série sem tabela
+                botao = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")
+                botao.clicked.connect(self.editar_medidas)
+                self.acao_medidas = barra.addWidget(botao)
+        self.campos["perfil"].escolhaAlterada.connect(self._mostrar_medidas)
+        self._mostrar_medidas()
         self.botao_aplicar = QToolButton(text="Aplicar aos escolhidos", enabled=False,
                                          toolTip="Leva a série e o perfil acima aos elementos escolhidos; nas barras, também a "
                                                  "função, os extremos e o giro.")
@@ -280,6 +287,28 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
             botao.clicked.connect(funcao)
             barra.addWidget(botao)
         return barra
+
+    def _mostrar_medidas(self, _valor=None) -> None:
+        com_medidas = self.campos["familia"].valor() in ba.COM_MEDIDAS
+        self.acao_medidas.setVisible(com_medidas)
+        self.campos["perfil"].setMinimumWidth(200 if com_medidas else 150)
+
+    def editar_medidas(self) -> None:
+        from estructo_ui.janelas.perfil_variavel import JanelaPerfilVariavel
+        janela = JanelaPerfilVariavel(self.campos["perfil"].valor(), self)
+        if janela.exec():
+            self.definir_perfil(janela.nome())
+
+    def definir_perfil(self, nome: str) -> None:
+        """O perfil das próximas peças."""
+        self._mostrar_perfil(nome)
+        self.campos["perfil"].escolhaAlterada.emit(nome)
+
+    def _mostrar_perfil(self, nome: str) -> None:
+        familia = ba.familia_de(nome)
+        self.campos["familia"].definir_valor(familia)
+        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.opcoes_da_familia(familia, nome)], nome)
+        self._mostrar_medidas()
 
     def _botoes_da_vista(self) -> QHBoxLayout:
         linha = QHBoxLayout()
@@ -677,7 +706,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
     def _rotulo_do_traco(self, a, b) -> str:
         v = self._valores()
         self._funcao_no_3d(a, b, v)
-        tipo = av.tipo_do_traco(self.edificio, a, b, v["modo"])
+        tipo = av.tipo_do_traco(self.edificio, a, b, v["modo"], v["perfil"])
         if self.em_3d and tipo == "Barra" and v["funcao"] != bm.FUNCOES[0]:
             tipo = f"Barra ({v['funcao'].lower()})"
         return f"{tipo}  {formatar_numero(math.dist(a, b), 3)} m"
@@ -689,7 +718,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
             return False
         giro = v["angulo"] or 0.0
         self._funcao_no_3d(a, b, v)
-        if v["funcao"] == TERCA and not self.em_3d and not self.vista.vertical and av.tipo_do_traco(self.edificio, a, b, v["modo"]) == "Barra":
+        if v["funcao"] == TERCA and not self.em_3d and not self.vista.vertical and av.tipo_do_traco(self.edificio, a, b, v["modo"], v["perfil"]) == "Barra":
             normal = self.vista.normal
             giro += bm.giro_para(a, b, normal if normal[2] > 0 else tuple(-c for c in normal))       # de pé sobre a água
         try:
@@ -835,7 +864,9 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
 
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self)
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao)
+        if (marca := getattr(self, "marca_do_modelo", None)) is not None:
+            janela.acompanhar(marca)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         def escolher(ids) -> None:
@@ -918,9 +949,7 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
             return
         perfil = obj.lances[0].perfil if tipo == "Pilar" and obj.lances else getattr(obj, "perfil", "")
         if perfil:
-            familia = ba.familia_de(perfil)
-            self.campos["familia"].definir_valor(familia)
-            self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], perfil)
+            self._mostrar_perfil(perfil)
         if tipo == "BarraMetalica":
             self.campos["funcao"].definir_valor(obj.funcao)
             self.campos["extremos"].definir_valor(SO_TRACAO if obj.so_tracao else int(obj.articulada_inicio and obj.articulada_fim))
@@ -941,30 +970,6 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
         self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
-
-    # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
-    def ligar_propriedades(self, inspector) -> None:
-        """`inspector`: o painel Propriedades do modelador, que esta janela repete enquanto houver peça escolhida aqui."""
-        self._de_propriedades = inspector
-        inspector.trocou.connect(self._reler.start)
-
-    def _ler_propriedades(self) -> None:
-        if self._de_propriedades is None:
-            return
-        if self.selecao:
-            self.propriedades.espelhar(self._de_propriedades)
-        else:
-            self.propriedades.limpar(dica="Clique num perfil ou numa peça para ver as propriedades.")
-        self._mostrar_ou_nao_propriedades()
-
-    def _mostrar_ou_nao_propriedades(self) -> None:
-        """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada, o nó escolhido e a ligação, que já tem as medidas
-        da chapa escolhida."""
-        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
-            not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden()
-        self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
-        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden())
-        self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- alças e cota da peça escolhida (IU.TM3) ----------------------------------------------------------------------
     def _ligar_alcas(self) -> None:
@@ -1008,6 +1013,32 @@ class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindo
         self.definir_selecao({ident})
         self.elementoClicado.emit(ident, False)
         return True
+
+    # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
+    def ligar_propriedades(self, inspector) -> None:
+        """`inspector`: o painel Propriedades do modelador, que esta janela repete enquanto houver peça escolhida aqui."""
+        self._de_propriedades = inspector
+        inspector.trocou.connect(self._reler.start)
+        self.propriedades.conjuntosAlterados.connect(lambda c: (inspector.definir_conjuntos(c), inspector.conjuntosAlterados.emit(c)))      # IU.TM1
+        self.propriedades.aviso.connect(inspector.aviso)
+
+    def _ler_propriedades(self) -> None:
+        if self._de_propriedades is None:
+            return
+        if self.selecao:
+            self.propriedades.espelhar(self._de_propriedades)
+        else:
+            self.propriedades.limpar(dica="Clique num perfil ou numa peça para ver as propriedades.")
+        self._mostrar_ou_nao_propriedades()
+
+    def _mostrar_ou_nao_propriedades(self) -> None:
+        """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada, o nó escolhido e a ligação, que já tem as medidas
+        da chapa escolhida."""
+        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
+            not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden()
+        self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
+        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden())
+        self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------
     @property

@@ -117,3 +117,20 @@ def test_janela_da_vista_fechada_nao_atrapalha_a_principal(principal, qtbot):
     qtbot.wait(50)
     j._selecionar_do_3d({e.pilares[0].id})
     assert j.inspector.titulo.text() == e.pilares[0].nome
+
+
+def test_tipos_diferentes_juntos_e_o_conjunto_salvo_aqui_ficam_iguais_aos_do_modelador(principal, qtbot):
+    """IU.TM1 com MET.27: a cópia mostra o comum aos tipos, aplica em todos num Ctrl+Z, e salva e copia para o painel do modelador."""
+    j, e = principal
+    vista = j.abrir_vista_de_trabalho()
+    vista.usar(qd.SELECIONAR)
+    p, pilar, viga = vista.propriedades, e.pilares[0], e.pavimentos[-1].vigas[0]
+    vista._peca_clicada(pilar.id, False)
+    vista._peca_clicada(viga.id, True)
+    qtbot.waitUntil(lambda: len(p.partes) == 2, timeout=3000)
+    assert p.titulo.text() == j.inspector.titulo.text() == "2 elementos" and list(p.campos) == list(j.inspector.campos)
+    valores = p.valores_do_painel()
+    p.salvar_conjunto("Da vista", valores or {"x": 1})
+    assert [c.nome for c in j.inspector.conjuntos] == ["Da vista"]
+    p.copiar_propriedades(avisar=False)
+    assert j.inspector.copiado is p.copiado

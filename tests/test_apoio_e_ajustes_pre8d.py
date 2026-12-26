@@ -266,7 +266,7 @@ def test_ferramentas_na_planta(qtbot, monkeypatch):
     assert planta.itens_paineis[0].path() != antes                                # a planta mostra o recorte na hora
     assert area(pav.lajes[0].nervura.paineis[1]) == pytest.approx(6.0 - 0.20, abs=1e-5)
     j.registro.executar("lajes.ajustar_ponta")
-    planta.desenhoPedido.emit("AjustarPontaPainel", "", [(4.0, 4.5), (4.0, 4.2)])
+    planta.desenhoPedido.emit("AjustarPonta", "", [(4.0, 4.5), (4.0, 4.2)])
     assert caixa(pav.lajes[0].nervura.paineis[2])[1::2] == (0.0, 4.2)
     j._selecionar_do_3d([pav.lajes[0].id])
     j._aplicar_propriedades({"nervura_ate": al.ENTRADA})

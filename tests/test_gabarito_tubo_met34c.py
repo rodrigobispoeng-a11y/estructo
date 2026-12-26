@@ -135,6 +135,6 @@ def test_nas_janelas(g):  # noqa: F811
     janela = JanelaExportarCNC(g.projeto, g.e)
     janela.marcar(lambda x: bool(x.gabaritos))
     [x] = janela.escolhidas()
-    assert x.peca is None and janela.contagem.text().startswith("1 peças, 1 arquivos")
+    assert x.peca is None and janela.contagem.text().startswith("1 peça, 1 arquivo;")
     janela.faces.mostrar(None, "", x.gabaritos)
     assert not janela.faces.grab().isNull()

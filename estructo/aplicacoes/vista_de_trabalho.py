@@ -11,9 +11,11 @@ from functools import cached_property
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.pecas_de_aco import lendo
+from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
+from estructo.modelo.perfis_metalicos import linhas_do_lance
 from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
 
 Ponto2 = tuple[float, float]
@@ -62,7 +64,8 @@ class Referencia:
 
 @dataclass(frozen=True)
 class Captura:
-    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Perpendicular", "Direção da peça", "Canto", "Face" ou "Sobre"
+    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Perpendicular", "Direção da peça",
+                                 # "Canto", "Face" ou "Sobre"
     ponto: Ponto2
     espaco: Ponto3
     nome: str = ""
@@ -204,7 +207,7 @@ def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple
             n = len(s.contorno)
             vs = [vista.no_plano((x, y, z))[:2] for z in (s.z0, s.z1) for x, y in s.contorno]
             pares = [(i, (i + 1) % n) for i in range(n)] + [(i + n, (i + 1) % n + n) for i in range(n)] \
-                + [(i, i + n) for i in range(n)]
+                + [(i, i + n) for i in linhas_do_lance(getattr(s, "perfil", ""), n)]
         pontos += vs
         arestas += [(vs[i], vs[j]) for i, j in pares if math.dist(vs[i], vs[j]) > 1e-6]
     if len(pontos) < 3:
@@ -332,13 +335,14 @@ def na_direcao(ponto, fixo, origem):
 def capturar(c: Conteudo, ponto: Ponto2, raio: float, fixo: Ponto2 | None = None, origem: Ponto2 | None = None,
              no_corpo: bool = False) -> Captura | None:
     """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `fixo`: de onde o traço sai, que dá o
-    pé da perpendicular nas barras. `origem`: a ponta que se move, que com `fixo` dá a direção da peça (IU.TM3). `no_corpo` (chapa e parafusos): também os cantos e
-    as faces das peças."""
+    pé da perpendicular nas barras. `origem`: a ponta que se move, que com `fixo` dá a direção da peça (IU.TM3).
+    `no_corpo` (chapa e parafusos): também os cantos e as faces das peças."""
     perto = min((*c.capturas, *c.cantos) if no_corpo else c.capturas, key=lambda k: math.dist(k.ponto, ponto), default=None)
     if perto is not None and math.dist(perto.ponto, ponto) <= raio:
         return perto
     if fixo is not None:
-        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas) if p.situacao == "no plano" and (q := pe_da_perpendicular(fixo, p.a, p.b))]
+        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas)
+               if p.situacao == "no plano" and p.peca.tipo not in DETALHES and (q := pe_da_perpendicular(fixo, p.a, p.b))]
         if pes and min(pes)[0] <= raio:
             _d, k, q = min(pes)
             return Captura("Perpendicular", q, c.vista.no_espaco(*q), c.pecas[k].peca.nome)
@@ -419,10 +423,10 @@ def _numero(t: str) -> float:
 
 
 # --- lançamento -----------------------------------------------------------------------------------------------------
-def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO) -> str:
+def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO, perfil: str = "") -> str:
     """O que o traço de `a` a `b` cria: "Pilar" quando é de prumo entre dois pavimentos, "Viga" quando corre na cota de um
-    pavimento e "Barra" no resto."""
-    if modo != AUTOMATICO:
+    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira)."""
+    if modo != AUTOMATICO or ba.familia_de(perfil) in ba.SO_DE_BARRA:
         return "Barra"
     if math.dist(a[:2], b[:2]) <= TOL_PRUMO:
         plantas = _pavimentos_do_pilar(edificio, a[2], b[2])
@@ -456,7 +460,7 @@ def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str =
     a, b = (tuple(round(float(c), 6) for c in p) for p in (a, b))
     if math.dist(a, b) < bm.COMPRIMENTO_MINIMO:
         raise cm.ComandoRecusado("os dois pontos são quase o mesmo")
-    tipo = tipo_do_traco(edificio, a, b, modo)
+    tipo = tipo_do_traco(edificio, a, b, modo, perfil)
     padroes = list(padroes)
     if tipo == "Pilar":
         nasce, morre = _pavimentos_do_pilar(edificio, a[2], b[2])

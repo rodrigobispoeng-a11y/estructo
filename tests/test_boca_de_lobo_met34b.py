@@ -74,7 +74,7 @@ def test_folga_mesmo_diametro_e_tubo_quadrado(g):  # noqa: F811
     canto = math.sqrt(R ** 2 - (45.0 - 2.65) ** 2)
     assert min(y for y, _z in ponta) == pytest.approx(canto, abs=1e-3) and max(y for y, _z in ponta) == pytest.approx(R, abs=0.05)
     [s] = solidos_do_elemento(g.e, quadrado.id)
-    assert fechada(s) and len(s.arestas) == 2 * len(ponta) + 4
+    assert fechada(s) and len(s.arestas) == 2 * len(ponta) + 8          # ao longo do tubo, as linhas em que cada canto arredondado começa e acaba
 
 
 def test_no_no_cada_tubo_se_corta_no_banzo(g):  # noqa: F811

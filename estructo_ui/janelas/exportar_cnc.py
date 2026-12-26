@@ -1,8 +1,9 @@
 """MET.31: «Exportar para CNC» — escolher as peças da estrutura metálica, conferir o contorno e os furos de cada uma e gravar os arquivos da
-máquina (NC no padrão DSTV e DXF das chapas). A janela não muda o modelo."""
+máquina (NC no padrão DSTV e DXF das chapas) e a lista de peças para o programa de produção. A janela não muda o modelo."""
 from __future__ import annotations
 
 import math
+from itertools import groupby
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
@@ -101,10 +102,19 @@ class FacesDaPeca(QWidget):
             g.setPen(QColor(CORES.texto_secundario))
             furos = sum(f.face == face for f in self.peca.furos)
             g.drawText(QRectF(self.MARGEM, y, w, self.TITULO), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       f"{nomes[face]}" + (f", {furos} furo{'s' if furos > 1 else ''}" if furos else ""))
+                       f"{nomes[face]}" + (f", {furos} furo{'s' if furos > 1 else ''}" if furos else "") + (self._dobras() if face == "v" else ""))
             y += self.TITULO
             self._face(g, face, altura, escala, y)
             y += altura * escala + self.ENTRE
+
+    def _dobras(self) -> str:
+        """Ângulo e raio de cada linha de dobra, na ordem em que aparecem."""
+        from estructo.unidades import formatar_numero as n
+        partes = [f"{n(abs(d.angulo), 1).removesuffix(',0')}° para {'cima' if d.angulo > 0 else 'baixo'}, raio {n(d.raio, 1).removesuffix(',0')}"
+                  for d in self.peca.dobras]
+        varias, juntas = len(partes) > 1, [(x, len(list(xs))) for x, xs in groupby(partes)]
+        partes = [f"{vezes} × {x}" if vezes > 1 else x for x, vezes in juntas]
+        return f"; {'dobras' if varias else 'dobra'}: " + "; ".join(partes) if partes else ""
 
     def _gabaritos(self, g: QPainter) -> None:
         """MET.34c: as pontas do tubo abertas no papel, lado a lado e na mesma escala."""
@@ -158,6 +168,11 @@ class FacesDaPeca(QWidget):
         cheio.setAlpha(46)
         g.setBrush(cheio)
         g.drawPath(corpo)
+        if face == "v" and self.peca.dobras:
+            caneta.setStyle(Qt.PenStyle.DashDotLine)
+            g.setPen(caneta)
+            for d in self.peca.dobras:
+                g.drawLine(QPointF(d.x1, d.y1), QPointF(d.x2, d.y2))
         g.restore()
 
     @staticmethod
@@ -258,7 +273,9 @@ class JanelaExportarCNC(QDialog):
                              toolTip="O gabarito é a ponta do tubo aberta no papel, em tamanho real, para enrolar no tubo e riscar o corte")
         self.gravar = QCheckBox("Gravar a marca na peça", objectName="cncMarca",
                                 toolTip="Pede à máquina para escrever a marca na alma ou na chapa, longe dos furos")
-        for c in (self.nc, self.dxf, self.gravar):
+        self.lista = QCheckBox("Lista de peças para a produção (MIS, .xsr)", checked=True, objectName="cncLista",
+                               toolTip="Os conjuntos das peças marcadas, com as peças, as quantidades, o peso e a pintura de cada um")
+        for c in (self.nc, self.dxf, self.lista, self.gravar):
             opcoes.addWidget(c)
         opcoes.addStretch(1)
         coluna.addLayout(opcoes)
@@ -286,7 +303,7 @@ class JanelaExportarCNC(QDialog):
         t.currentCellChanged.connect(lambda r, *_: self._ver(r))
         t.itemChanged.connect(lambda *_: self._atualizar())
         self.pasta.textChanged.connect(lambda *_: self._atualizar())
-        for c in (self.nc, self.dxf):
+        for c in (self.nc, self.dxf, self.lista):
             c.toggled.connect(lambda *_: self._atualizar())
         # o que ainda não foi verificado não vai para a fábrica em silêncio
         por_conferir = [a[:1].upper() + a[1:] for a in fabrica.avisos if any(x in a for x in ("sem verificação", "sem o furo", "cortando a borda"))]
@@ -313,13 +330,13 @@ class JanelaExportarCNC(QDialog):
         return [x for r, x in enumerate(self.linhas) if x.sai and self.tabela.item(r, 0).checkState() == Qt.CheckState.Checked]
 
     def formatos(self) -> tuple[str, ...]:
-        return tuple(f for f, c in ((ec.NC, self.nc), (ec.DXF, self.dxf)) if c.isChecked())
+        return tuple(f for f, c in ((ec.NC, self.nc), (ec.DXF, self.dxf), (ec.LISTA, self.lista)) if c.isChecked())
 
     def _atualizar(self) -> None:
         xs, formatos = self.escolhidas(), self.formatos()
-        arquivos = sum(x.arquivos(formatos) for x in xs)
+        arquivos = sum(x.arquivos(formatos) for x in xs) + (ec.LISTA in formatos and any(x.peca is not None for x in xs))
         fora = sum(not x.sai for x in self.linhas)
-        self.contagem.setText(f"{len(xs)} peças, {arquivos} arquivos" + (f"; {fora} não {'saem' if fora > 1 else 'sai'}" if fora else ""))
+        self.contagem.setText(f"{len(xs)} peça{'' if len(xs) == 1 else 's'}, {arquivos} arquivo{'' if arquivos == 1 else 's'}" + (f"; {fora} não {'saem' if fora > 1 else 'sai'}" if fora else ""))
         self.botao.setEnabled(bool(arquivos and self.pasta.text().strip()))
 
     def escolher_pasta(self) -> None:
@@ -330,13 +347,15 @@ class JanelaExportarCNC(QDialog):
     def exportar(self) -> ec.Gravados | None:
         pasta = self.pasta.text().strip()
         try:
-            r = ec.gravar(self.escolhidas(), pasta, self.formatos(), self.gravar.isChecked(), self.edificio.nome)
+            r = ec.gravar(self.escolhidas(), pasta, self.formatos(), self.gravar.isChecked(), self.edificio.nome, self.linhas)
         except OSError as erro:
             self.aviso.setText(f"Não foi possível gravar em «{pasta}»: {erro.strerror or erro}. Escolha outra pasta.")
             return None
         url = QUrl.fromLocalFile(pasta).toString()
-        texto = f"{len(r.arquivos)} arquivos gravados em <a href=\"{url}\">{pasta}</a>."
+        texto = f"{len(r.arquivos)} {'arquivo gravado' if len(r.arquivos) == 1 else 'arquivos gravados'} em <a href=\"{url}\">{pasta}</a>."
         if r.sem_marca:
             texto += " A marca não coube e não será gravada em: " + ", ".join(r.sem_marca) + "."
+        if r.fora_da_lista:
+            texto += " A lista de peças não traz, por falta da medida de fabricação: " + ", ".join(r.fora_da_lista) + "."
         self.aviso.setText(texto)
         return r

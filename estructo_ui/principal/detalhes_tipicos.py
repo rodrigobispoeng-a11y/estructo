@@ -1029,9 +1029,9 @@ class DetalhesTipicosMixin:
                 for nome in vars(antes):                                        # o modelo só muda pelo comando
                     setattr(x, nome, copy.deepcopy(getattr(antes, nome)))
             entradas.append(cm.Entrada(x.id, tipo, pav, antes=antes, depois=depois))
-        feito = bool(self._executar_dominio(cm.Diferenca("Alterar propriedades", e.id, alterados=tuple(entradas))))
+        feito = self._executar_dominio(cm.Diferenca("Alterar propriedades", e.id, alterados=tuple(entradas)))
         self._ao_selecionar()
-        return feito
+        return bool(feito)
 
     def _aplicar_nervura(self, objetos, campos: dict) -> bool:
         """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""

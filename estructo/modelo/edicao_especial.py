@@ -79,6 +79,14 @@ def _livre_de_macro(edificio, barra) -> None:
         raise cm.ComandoRecusado(f"{barra.nome} é da macro {macro.nome}, que a refaria inteira: solte a macro antes")
 
 
+def _sem_ligacao_nem_solda(edificio, pecas) -> None:
+    """MET.25 e MET.28: a ligação e a solda valem para a peça inteira; no pedaço, ficariam na ponta errada ou presas a uma peça que saiu."""
+    presas = {i for x in edificio.ligacoes_metalicas for i in x.pecas} | {i for x in edificio.soldas_metalicas for i in x.ids}
+    for o in pecas:
+        if o.id in presas:
+            raise cm.ComandoRecusado(f"{o.nome} tem ligação ou solda: apague-a antes e lance de novo depois")
+
+
 def _mudar_barra(edificio, barra, **campos) -> cm.Diferenca:
     _livre_de_macro(edificio, barra)
     return cm.alterar(edificio, barra.id, **campos)
@@ -100,6 +108,7 @@ def dividir(edificio, ids: Iterable[str], partes: int = 0, distancia: float | No
     """Divide cada viga ou barra em `partes` iguais ou, com `distancia`, em duas, a essa distância da ponta inicial (ou da
     final, com `do_fim`). O primeiro pedaço fica com o nome."""
     vigas, barras = _separar(edificio, ids)
+    _sem_ligacao_nem_solda(edificio, [*(v for lista in vigas.values() for v in lista), *barras])
 
     def cortes(objeto) -> list[float]:
         total = comprimento(objeto)
@@ -165,8 +174,7 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
 
     def campos(s0: float, s1: float) -> dict:
         return {"inicio": ponto(s0), "fim": ponto(s1), "articulada_inicio": barra.articulada_inicio and s0 <= TOL,
-                "articulada_fim": barra.articulada_fim and s1 >= total - TOL,
-                "ponta_inicio": barra.ponta_inicio if s0 <= TOL else 0.0, "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0}      # MET.32
+                "articulada_fim": barra.articulada_fim and s1 >= total - TOL}
     dif = _mudar_barra(edificio, barra, **campos(*pedacos[0]))
     criados = []
     for s0, s1 in pedacos[1:]:
@@ -181,6 +189,7 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
 def unir(edificio, ids: Iterable[str]) -> cm.Diferenca:
     """Une as vigas, ou as barras, que se encontram pela ponta numa só; fica a de menor número."""
     vigas, barras = _separar(edificio, ids)
+    _sem_ligacao_nem_solda(edificio, [*(v for lista in vigas.values() for v in lista), *barras])
     if barras and vigas:
         raise cm.ComandoRecusado("escolha só vigas ou só barras metálicas para unir")
     if barras:
@@ -236,17 +245,14 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
             raise cm.ComandoRecusado(f"{b.nome} não está na mesma reta de {fica.nome}")
         if abs(sum(p * q for p, q in zip(bm.eixos_locais(b.inicio, b.fim, b.angulo)[2], altura))) < 1.0 - 1e-6:
             raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm giros da seção diferentes: iguale antes de unir")
-        if math.dist(bm.deslocamento(b), bm.deslocamento(fica)) > 1e-6:                             # MET.32
-            raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} ficam em posições diferentes em relação à linha: iguale antes de unir")
-        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio, b.ponta_inicio), (abscissa(b.fim), b.fim, b.articulada_fim, b.ponta_fim)))
+        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio), (abscissa(b.fim), b.fim, b.articulada_fim)))
         trechos.append((pontas[0], pontas[1], b))
     trechos.sort(key=lambda t: t[0][0])
     for (_a, fim, b), (inicio, _b, c) in zip(trechos, trechos[1:]):
         if abs(inicio[0] - fim[0]) > bm._MESMO_PONTO:  # noqa: SLF001
             raise cm.ComandoRecusado(f"{b.nome} e {c.nome} precisam se encontrar pela ponta")
     primeira, ultima = trechos[0][0], trechos[-1][1]
-    dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
-                     ponta_inicio=primeira[3], ponta_fim=ultima[3])
+    dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2])
     indices = {b.id: k for k, b in enumerate(edificio.barras_metalicas)}
     saem = tuple(cm.Entrada(b.id, "BarraMetalica", "", indices[b.id], b) for b in barras if b is not fica)
     return cm.Diferenca(f"Unir {len(barras)} barras em {fica.nome}", edificio.id, alterados=dif.alterados, apagados=saem)
@@ -508,6 +514,7 @@ def _cortar(edificio, ids, cruza, dentro, nomear) -> cm.Diferenca:
             saem = _que_saem(viga.pontos, cruza, dentro)
             if saem:
                 n += 1
+                _sem_ligacao_nem_solda(edificio, [viga])
                 _tirar_da_viga(leve, pav_id, viga.id, saem, nomear)
         difs.append(_diferenca(edificio, leve, pav_id, ""))
     nomes, novas = _nomes_de_barra(edificio), 0
@@ -516,6 +523,7 @@ def _cortar(edificio, ids, cruza, dentro, nomear) -> cm.Diferenca:
         if not saem:
             continue
         n += 1
+        _sem_ligacao_nem_solda(edificio, [barra])
         razao = barra.comprimento / math.dist(barra.inicio[:2], barra.fim[:2])
         ficam = _que_ficam([(u * razao, v * razao) for u, v in saem], barra.comprimento, barra.nome)
         dif = _barra_em_pedacos(edificio, barra, ficam, nomes, novas)

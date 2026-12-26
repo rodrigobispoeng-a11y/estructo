@@ -268,6 +268,14 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self._entregar()
         self.update()
 
+    def _ponto_na_tela(self, ponto) -> QPointF:
+        return self.na_tela(self.conteudo.vista.no_plano(ponto)[:2])
+
+    def _destino(self):
+        if self._cursor is None:
+            return None
+        return self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
+
     def _entregar(self) -> None:
         prontos, self.marcados = self.marcados, []
         self.pontosMarcados.emit(self.ferramenta, prontos)
@@ -283,14 +291,6 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.fechar_contorno():
             return
         super().keyPressEvent(ev)
-
-    def _ponto_na_tela(self, ponto) -> QPointF:
-        return self.na_tela(self.conteudo.vista.no_plano(ponto)[:2])
-
-    def _destino(self):
-        if self._cursor is None:
-            return None
-        return self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
 
     def _texto_do_cursor(self) -> str:
         x, y, z = self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)

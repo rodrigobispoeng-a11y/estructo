@@ -52,8 +52,9 @@ SO_DO_CONCRETO = ("b", "h", "forma", "mesa", "mesa_largura", "viga_faixa", "retr
                   "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao")
 
 
-def _propriedades_do_perfil(edificio, objetos) -> tuple:
-    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil."""
+def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
+    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil. `em_barra`: com as séries que não vão em viga nem
+    em pilar."""
     from estructo.modelo import barras_de_aco as ba
     from estructo.modelo.pre_moldado import e_metalico
     nomes = [n for o in objetos if isinstance(n := o.get("perfil"), str)]
@@ -61,10 +62,33 @@ def _propriedades_do_perfil(edificio, objetos) -> tuple:
         return ()
     familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
     return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.FAMILIAS))),
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))),
+                        opcoes=tuple((n, n) for f in familias for n in (dict.fromkeys(x for x in nomes if ba.familia_de(x) == f) if f in ba.COM_MEDIDAS
+                                                                        else ba.da_familia(f)))),
+            *(_medidas_do_perfil() if nomes and all(ba.familia_de(n) in ba.COM_MEDIDAS for n in nomes) else ()),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
+
+
+def _medidas_do_perfil() -> tuple:
+    """AS.4b: o I de altura variável não tem tabela; as medidas se digitam."""
+    from estructo.modelo.perfis_metalicos import MEDIDAS_VARIAVEL
+    return tuple(Propriedade(f"medida_{k}", campo[0].upper() + campo[1:], "Seção", NUMERO, grandeza="comprimento_armadura", minimo=de, maximo=ate,
+                             casas=2, ajuda="A altura varia em linha reta entre as duas pontas da barra" if k < 2 else "")
+                 for k, (campo, (de, ate)) in enumerate(MEDIDAS_VARIAVEL.items()))
+
+
+def _com_medidas(perfil: str, alteracoes: dict) -> str:
+    """O perfil com as medidas mudadas no painel."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.perfis_metalicos import medidas_do_variavel, nome_variavel
+    medidas = medidas_do_variavel(perfil)
+    if not medidas:
+        return perfil
+    try:
+        return nome_variavel(*(alteracoes.get(f"medida_{k}", v) for k, v in enumerate(medidas)))
+    except ValueError as e:
+        raise cm.ComandoRecusado(str(e)) from None
 
 
 def _texto_do_grupo(edificio, objeto) -> str:
@@ -591,7 +615,7 @@ CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t != el.ALVEOLAR])),
+    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t not in el.LAJES_DE_PAINEIS])),
     Propriedade("espessura", "Altura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
@@ -637,8 +661,18 @@ DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
 ))
 
 
+# PRE.23: o π não tem tabela do fabricante nem passa direto pelo apoio
+DESCRICAO_LAJE_PI = DescricaoObjeto("Laje", "laje_pi", (
+    *(dataclasses.replace(p, opcoes=_opcoes(("Até o eixo da viga", "Entrada fixa")), ajuda="Até onde o painel vai sobre a viga.")
+      if p.chave == "nervura_ate" else p for p in DESCRICAO_LAJE_ALVEOLAR.propriedades if p.grupo != "Tabela do fabricante"),
+    Propriedade("nervura_verificacao", "Verificação", "Armadura", CALCULADO, calcular=lambda o: o.get("nervura_verificacao")),
+))
+
+
 def descricao_alveolar(lajes) -> DescricaoObjeto:
     """PRE.8b: com a mesma tabela em todas as `lajes`, a armação dela se escolhe no painel."""
+    if lajes and all(x.tipo == el.LAJE_PI for x in lajes):
+        return DESCRICAO_LAJE_PI
     tabelas = [x.nervura.tabela for x in lajes]
     if not tabelas or tabelas[0] is None or any(t != tabelas[0] for t in tabelas[1:]):
         return DESCRICAO_LAJE_ALVEOLAR
@@ -2100,6 +2134,7 @@ class AtributosDesenho:
 class AtributosLaje(_NaOcorrencia):
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"
+    criterios: tuple = ()                   # do projeto, para a verificação da laje π
 
     def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None, edificio=None) -> None:
         self.laje, self.pavimento, self.edificio = laje, pavimento, edificio
@@ -2109,6 +2144,21 @@ class AtributosLaje(_NaOcorrencia):
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
+
+    def _verificacao_do_pi(self) -> str:
+        """PRE.23: o painel mais desfavorável, com a armadura calculada na hora."""
+        from estructo.lajes import paineis_pi as lpi
+        if self.edificio is None or self.pavimento is None:
+            return "—"
+        paineis = []
+        for i in self.edificio.instancias_de(self.pavimento.id):
+            if not self.na_ocorrencia() or i.indice == self.ocorrencia:
+                v = lpi.verificar(self.edificio, self.pavimento.id, i.indice, self.criterios).get(self.laje.id)
+                paineis += v.paineis if v is not None else []
+        p = lpi.VerificacaoPi(paineis).pior
+        if p is None or p.motivo:
+            return f"NÃO VERIFICADA: {p.motivo if p else 'sem painéis'}"
+        return f"Atende, {100 * p.aproveitamento:.0f} % em {p.peca.nome}" if p.ok else f"NÃO ATENDE: {p.peca.nome}, {p.peca.texto_da_falta}"
 
     def _verificacao_alveolar(self) -> str:
         """PRE.8b: o resultado do painel mais desfavorável da laje, na ocorrência escolhida ou em todas."""
@@ -2153,7 +2203,7 @@ class AtributosLaje(_NaOcorrencia):
                 from estructo.modelo.tabelas_alveolares import nome_da_tabela
                 return nome_da_tabela(n.tabela) if n.tabela is not None else "Nenhuma"
             if chave == "nervura_verificacao":
-                return self._verificacao_alveolar()
+                return self._verificacao_do_pi() if self.laje.tipo == el.LAJE_PI else self._verificacao_alveolar()
             if chave == "nervura_paineis":
                 return str(len(n.paineis))
             if chave == "nervura_forma":
@@ -2265,7 +2315,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
-          for p in _propriedades_do_perfil(edificio, objetos)),
+          for p in _propriedades_do_perfil(edificio, objetos, em_barra=True)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
                     ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
@@ -2303,12 +2353,15 @@ class AtributosBarraMetalica:
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         from estructo.modelo.barras_metalicas import comprimento_montado, massa
+        from estructo.modelo.perfis_metalicos import medidas_do_variavel
         from estructo.unidades import formatar_numero
         ponta, _, k = chave.partition("_")
         if ponta in ("inicio", "fim") and k.isdigit():
             return float(getattr(self.obj, ponta)[int(k)])
         if chave == "perfil_familia":
             return _familia_do_perfil(self)
+        if ponta == "medida":
+            return (medidas_do_variavel(self.obj.perfil) or (padrao,) * 5)[int(k)]
         if chave == "comprimento":
             return f"{formatar_numero(comprimento_montado(self.obj), 3)} m"
         if chave == "massa":
@@ -2334,6 +2387,8 @@ class AtributosBarraMetalica:
                                                                    "perfil", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
+            if any(c.startswith("medida_") for c in alteracoes):
+                campos["perfil"] = _com_medidas(campos.get("perfil", o.obj.perfil), alteracoes)
             for ponta in ("inicio", "fim"):
                 p = tuple(alteracoes.get(f"{ponta}_{k}", getattr(o.obj, ponta)[k]) for k in range(3))
                 if p != tuple(getattr(o.obj, ponta)):

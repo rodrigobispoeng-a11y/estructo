@@ -26,14 +26,14 @@ COMANDOS_PONTO_MODELADOR = {
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
     "estaca_radier": ("EstacaRadier", "", 1),             # Lajes › Inserir estaca (SE.5b): o ponto dentro do radier
-    "painel_no_elemento": ("PainelNoElemento", "", 1),    # Lajes › Recortar no elemento (PRE.8d): o pilar, a viga, o muro
-    "recortar_painel": ("RecortarPainel", "", 10 ** 6),   # Lajes › Recortar painel: vértices e Enter
-    "ajustar_ponta_painel": ("AjustarPontaPainel", "", 2),  # Lajes › Ajustar ponta: a ponta do painel e até onde ela vai
     # IU.TM2: Modelo › Modificar, nas peças escolhidas
-    "ajustar_ponta": ("AjustarPonta", "", 2),             # os dois pontos da linha
+    "ajustar_pecas": ("AjustarPecas", "", 2),             # os dois pontos da linha
     "cortar_linha": ("CortarLinha", "", 3),               # os dois pontos da linha e o lado que sai
     "cortar_poligono": ("CortarPoligono", "", 10 ** 6),   # o contorno e Enter
     "cortar_peca": ("CortarPeca", "", 1),                 # a peça que corta
+    "painel_no_elemento": ("PainelNoElemento", "", 1),    # Lajes › Recortar no elemento (PRE.8d): o pilar, a viga, o muro
+    "recortar_painel": ("RecortarPainel", "", 10 ** 6),   # Lajes › Recortar painel: vértices e Enter
+    "ajustar_ponta": ("AjustarPonta", "", 2),             # Lajes › Ajustar ponta: a ponta do painel e até onde ela vai
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono", "recortar_painel", "cortar_poligono")
@@ -68,17 +68,17 @@ DICAS = {
                        "a fôrma, a capa e o ângulo da origem, com os enchimentos redistribuídos"),
     "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
                "de modelagem)"),
-    "ajustar_ponta": ("Ajustar ponta", "clique dois pontos da linha: a ponta mais perto de cada peça escolhida vai até ela, encurtando ou estendendo"),
+    "ajustar_pecas": ("Ajustar ponta", "clique dois pontos da linha: a ponta mais perto de cada peça escolhida vai até ela, encurtando ou estendendo"),
     "cortar_linha": ("Cortar por linha", "clique dois pontos da linha e depois o lado que sai das peças escolhidas"),
     "cortar_poligono": ("Cortar por contorno", "clique os vértices do contorno e Enter (dois cantos e Enter: retângulo); o que "
                         "fica dentro dele sai das peças escolhidas"),
     "cortar_peca": ("Cortar por peça", "clique no pilar, na viga ou na laje que corta: o pedaço das peças escolhidas dentro dela sai"),
     "estaca_radier": ("Inserir estaca", "clique dentro do radier onde vai a estaca (os dados são os da última estaca dele)"),
-    "painel_no_elemento": ("Recortar no elemento", "clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+    "painel_no_elemento": ("Recortar no elemento", "clique o pilar, a viga, o muro ou o volume: os painéis em volta "
                            "passam a contorná-lo com a folga da janela"),
-    "recortar_painel": ("Recortar painel", "clique os vértices do recorte sobre os painéis alveolares e Enter (dois cantos opostos "
+    "recortar_painel": ("Recortar painel", "clique os vértices do recorte sobre os painéis e Enter (dois cantos opostos "
                         "e Enter: retângulo)"),
-    "ajustar_ponta_painel": ("Ajustar ponta", "clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai"),
+    "ajustar_ponta": ("Ajustar ponta", "clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular",
@@ -89,10 +89,10 @@ COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", 
                     "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
                     "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier",
+                    "ajustar_pecas": "editar.ajustar_ponta", "cortar_linha": "editar.cortar", "cortar_poligono": "editar.cortar",
+                    "cortar_peca": "editar.cortar",
                     "painel_no_elemento": "lajes.painel_no_elemento", "recortar_painel": "lajes.recortar_painel",
-                    "ajustar_ponta_painel": "lajes.ajustar_ponta",
-                    "ajustar_ponta": "editar.ajustar_ponta", "cortar_linha": "editar.cortar", "cortar_poligono": "editar.cortar",
-                    "cortar_peca": "editar.cortar"}
+                    "ajustar_ponta": "lajes.ajustar_ponta"}
 
 
 def campos_chamada_detalhe(desenhos) -> dict:
@@ -165,7 +165,7 @@ class ComandosModelador:
         r.definir_acao("lajes.estaca_radier", lambda: self.iniciar_ponto("estaca_radier"))
         r.definir_acao("lajes.painel_no_elemento", self.iniciar_painel_no_elemento)          # PRE.8d
         r.definir_acao("lajes.recortar_painel", lambda: self.iniciar_ponto("recortar_painel"))
-        r.definir_acao("lajes.ajustar_ponta", lambda: self.iniciar_ponto("ajustar_ponta_painel"))
+        r.definir_acao("lajes.ajustar_ponta", lambda: self.iniciar_ponto("ajustar_ponta"))
         r.definir_acao("lajes.retirar_ajustes", self.retirar_ajustes_dos_paineis)
         r.definir_acao("lajes.estacas_radier", self.estacas_do_radier)
         r.definir_acao("fundacoes.vigas_rigidez", self.vigas_de_rigidez)        # SE.3f2
@@ -212,13 +212,13 @@ class ComandosModelador:
             return self.inserir_broca(planta, tuple(pontos[0]))
         if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier", "EstacaRadier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
-        if tipo in ("PainelNoElemento", "RecortarPainel", "AjustarPontaPainel"):
+        if tipo in ("PainelNoElemento", "RecortarPainel", "AjustarPonta"):
             return self.ajuste_de_painel(planta, tipo, [tuple(p) for p in pontos])
         if tipo == "ArticularTrecho":
             return self.articular_trecho(planta, tuple(pontos[0]))
         if tipo == "Ligacao9062":
             return self.ligacao_pre_moldada(planta, tuple(pontos[0]))
-        if tipo in ("AjustarPonta", "CortarLinha", "CortarPoligono", "CortarPeca"):
+        if tipo in ("AjustarPecas", "CortarLinha", "CortarPoligono", "CortarPeca"):
             return self.especial.na_planta(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
@@ -428,7 +428,7 @@ class ComandosModelador:
             return False
         if tipo == "RecortarPainel":
             return self.executar("Recortar painel", lambda: aj.recortar_painel(e, pav_id, pontos))
-        if tipo == "AjustarPontaPainel":
+        if tipo == "AjustarPonta":
             return self.executar("Ajustar ponta", lambda: aj.ajustar_ponta(e, pav_id, pontos[0], pontos[1]))
         ident = aj.elemento_no_ponto(e, pav_id, pontos[0])
         if ident is None:
@@ -440,11 +440,11 @@ class ComandosModelador:
     def retirar_ajustes_dos_paineis(self) -> bool:
         """Das lajes escolhidas."""
         from estructo.modelo import ajustes_alveolares as aj
-        from estructo.modelo.elementos import ALVEOLAR
+        from estructo.modelo.elementos import LAJES_DE_PAINEIS
         e = self.j._edificio_de_trabalho()
-        lajes = [x.id for p in e.pavimentos for x in p.lajes if x.id in self.j._selecao_3d and x.tipo == ALVEOLAR] if e is not None else []
+        lajes = [x.id for p in e.pavimentos for x in p.lajes if x.id in self.j._selecao_3d and x.tipo in LAJES_DE_PAINEIS] if e is not None else []
         if not lajes:
-            self.avisar("Retirar ajustes: escolha primeiro as lajes alveolares", 5000)
+            self.avisar("Retirar ajustes: escolha primeiro as lajes de painéis", 5000)
             return False
         return self.executar("Retirar ajustes", lambda: aj.retirar(e, lajes))
 
@@ -1264,7 +1264,8 @@ class ComandosModelador:
                                  "(Dimensionar) e compare de novo")
             esforcos, relger, avisos = cv.ler_planta(pasta, planta)
             tev, av_tev = cv.ler_tev_planta(pasta, planta)
-            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev,
+                                                modelo_vi=e.modelo_estrutural == "VI")
             return comps, avisos + av_tev + mais
 
         def comparar_pilares(pasta):

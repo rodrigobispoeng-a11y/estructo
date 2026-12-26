@@ -10,6 +10,8 @@ import math
 
 import numpy as np
 
+from estructo.modelo.perfis_metalicos import raios
+
 NA_PAREDE = 5                    # pontos da espessura em que se procura o toque
 PASSO = 8                        # partes em que se divide cada face do tubo retangular
 SEM_FOLGA = 1.0 + 1e-6           # o tubo do mesmo diâmetro encosta de lado; o arredondamento não pode tirá-lo do cilindro
@@ -25,7 +27,7 @@ def adensada(secao) -> list[tuple[float, float]]:
     lado = max(max(abs(u), abs(v)) for u, v in pontos)
     saida = []
     for (u0, v0), (u1, v1) in zip(pontos, [*pontos[1:], pontos[0]]):
-        n = max(1, min(PASSO, math.ceil(math.hypot(u1 - u0, v1 - v0) / lado * PASSO / 1.2 - 1e-9))) if len(pontos) < 40 else 1
+        n = max(1, min(PASSO, math.ceil(math.hypot(u1 - u0, v1 - v0) / lado * PASSO / 1.2 - 1e-9)))
         saida += [(u0 + (u1 - u0) * k / n, v0 + (v1 - v0) * k / n) for k in range(n)]
     return saida
 
@@ -48,13 +50,19 @@ def ate_o_cilindro(pontos, fora, boca) -> np.ndarray:
 
 
 def recuos(perfil, uv, ponta, largura, altura, fora, boca, k: float = 0.001) -> np.ndarray:
-    """O que cada ponto (u, v) do contorno anda da seção que passa em `ponta` até o corte. `k`: da unidade do catálogo, mm, para a das medidas."""
-    uv = np.asarray(uv, float).reshape(-1, 2)
+    """O que cada ponto (u, v) do contorno, de fora ou do furo, anda da seção que passa em `ponta` até o corte. `k`: da unidade do catálogo, mm, para a das medidas."""
+    # o ponto de fora e o de dentro da parede, na perpendicular dela: no canto do tubo retangular, na direção do centro do arco
+    uv, r = np.asarray(uv, float).reshape(-1, 2), raios(perfil)[1] * 1000
+    miolo = np.array([0.0, 0.0] if perfil.forma == "TC" else [perfil.b / 2 - r, perfil.h / 2 - r]) * k
+    r = (perfil.b / 2 if perfil.forma == "TC" else r) * k
+    centro = np.clip(uv, -miolo, miolo)
+    sai = (uv - centro) / np.linalg.norm(uv - centro, axis=1)[:, None]
     if perfil.forma == "TC":
-        de_dentro = uv * (1.0 - 2.0 * perfil.tw / perfil.b)
-    else:
-        meia = np.array([perfil.b / 2 - perfil.tw, perfil.h / 2 - perfil.tf]) * k
-        de_dentro = np.clip(uv, -meia, meia)
+        uv, de_dentro = centro + r * sai, centro + (r - perfil.tw * k) * sai
+    else:                                                    # o ponto no plano da face fica nela até a quina viva: é como o papel do gabarito a abre
+        meia, t = np.array([perfil.b, perfil.h]) / 2 * k, np.array([perfil.tw, perfil.tf]) * k
+        na_face = (np.abs(uv) > meia - 1e-6 * k).any(axis=1)[:, None]
+        uv, de_dentro = np.where(na_face, uv, centro + r * sai), np.where(na_face, np.clip(uv, t - meia, meia - t), centro + (r - perfil.tw * k) * sai)
     base = np.array([largura, altura], float)
     tocam = [ate_o_cilindro(np.asarray(ponta, float) + (uv + t * (de_dentro - uv)) @ base, fora, boca) for t in np.linspace(0.0, 1.0, NA_PAREDE)]
     return np.min(tocam, axis=0)

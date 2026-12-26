@@ -55,6 +55,7 @@ from estructo.geometria.solidos import caixa_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
                                        pendura_a_viga, secoes_ao_longo, so_compatibiliza, trechos_ao_longo, trechos_do_pilar)
@@ -1391,7 +1392,7 @@ class _Gerador:
             c = pg.centroide(contorno)
             for v, r, eixo in self.vigas:
                 s = _abscissa(eixo, c)
-                if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3:
+                if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3 or preso_no_lado(contorno, eixo, r, lance.perfil):         # D-4165
                     self.estacoes[v.id].append((self._no_da_viga_no_pilar(v, eixo, s, contorno), "pilar_nascendo",
                                                 False))
 

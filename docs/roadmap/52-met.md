@@ -184,6 +184,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
 - [x] AS.2i Treliças, terças, balanços e anéis do IFC como barras do modelo, no pórtico (D-4160 a D-4163)
 - [x] AS.2j Peças do IFC apoiadas face com face, montante entre duas diagonais, vigas curvas em planta e anel de viga (D-4164)
+- [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
 
 **H. Segunda entrega**
 

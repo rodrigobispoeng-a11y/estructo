@@ -457,17 +457,21 @@ def _centro_da_secao(edificio, pilar, pav):
     return pg.centroide(list(sec)) if sec else None
 
 
-def _sob_o_centro(pilar, pav, centro) -> list:
-    """As vigas (centro a até b/2 do eixo) ou as lajes (centro no contorno) da planta sob o pilar que nasce em «Viga» ou em «Laje»."""
+def _que_recebem(edificio, pilar, pav, centro) -> list:
+    """As vigas (centro a até b/2 do eixo ou, no aço, o perfil encostado no lado dela, D-4165) ou as lajes (centro no contorno) da planta que
+    recebem o pilar que nasce em «Viga» ou em «Laje»."""
     if pilar.nasce_em == "Viga":
-        return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))]
+        from estructo.modelo.apoio_no_lado import preso_no_lado
+        secao, perfil = _secoes(edificio, pav)[pilar.id], pilar.lances[0].perfil if pilar.lances else ""
+        return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))
+                or preso_no_lado(secao, v.pontos, v, perfil)]
     return [lj for lj in pav.lajes if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA]
 
 
 def base_do_pilar(edificio, pilar, pav) -> list:
     """PRE.9: as vigas ou as lajes que recebem o pilar que nasce em «Viga» ou em «Laje»."""
     centro = _centro_da_secao(edificio, pilar, pav)
-    return _sob_o_centro(pilar, pav, centro) if centro is not None else []
+    return _que_recebem(edificio, pilar, pav, centro) if centro is not None else []
 
 
 def apoio_do_pilar(edificio, pilar) -> bool:
@@ -475,7 +479,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
       lançada (D-276, decisão do Eng. Rodrigo de 14/11/2026); em outra planta, só com a altura da fundação preenchida
       (D-523, 23/11/2026: sapata do TQS numa planta intermediária);
-    - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
+    - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição, ou o perfil encosta no lado de
+      uma viga de aço (D-4165);
     - Laje: o centro fica numa laje da planta (contorno fechado);
     - Pilar, sapata, bloco, tubulão ou cortina: o apoio é reconhecido sozinho (D-276): uma sapata ou um bloco da planta
       que lista o pilar; outro pilar com seção na planta logo abaixo contendo o centro ou com área em comum com a seção
@@ -502,7 +507,7 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
     if pilar.nasce_em in (viga, laje):
-        return bool(_sob_o_centro(pilar, pav, centro))
+        return bool(_que_recebem(edificio, pilar, pav, centro))
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True

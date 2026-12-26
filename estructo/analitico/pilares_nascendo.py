@@ -41,6 +41,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
@@ -217,7 +218,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     if not pilares and not tirantes:
         return snap
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) / 2 for v in pav.vigas}
+    lidas = {v.id: pt.ler(v, pavimento_id, ocorrencia) for v in pav.vigas}
+    largura = {i: float(r.b) / 2 for i, r in lidas.items()}
     vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
     barras_laje = [b for b in snap.barras if b.tipo == "grelha_laje"]
     geo = cg._Geometria(snap)
@@ -235,10 +237,12 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
             continue
         perto = []
         em_laje = pilar.nasce_em == "Laje"
+        no_lado = set() if em_laje or pilar in tirantes else \
+            {i for i, r in lidas.items() if preso_no_lado(_secao_da_base(edificio, pilar), r.pontos, r, pilar.lances[0].perfil)}          # D-4165
         for b in (barras_laje if em_laje else vigas):
             t, p3, d = cg._projecao(geo, b.id, c)
             # IP.2 (D-1371): na laje, a barra mais perto do centro, a até meia malha da grelha (ALCANCE_LAJE)
-            if d <= (ALCANCE_LAJE if em_laje else largura.get(b.origem[0].elemento_id, 0.0) + 1e-3):
+            if d <= (ALCANCE_LAJE if em_laje else largura.get(b.origem[0].elemento_id, 0.0) + 1e-3) or b.origem[0].elemento_id in no_lado:
                 perto.append((round(d, 9), b.id, t, p3))
         if not perto and em_laje:
             diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-SEM-LAJE", f"{pilar.nome}: nasce em laje, mas nenhuma "
@@ -358,13 +362,13 @@ def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[f
         c = centro_da_base(edificio, pilar)
         if not trechos or c is None:
             continue
-        base = trechos[0].base
+        base, secao = trechos[0].base, _secao_da_base(edificio, pilar)
         pav = next((p for p in edificio.pavimentos if p.id == base.pavimento_id), None)
         sob_o_pilar = []                # [(chave, vão, a viga só apoia ali em outra?)]
         for v in (pav.vigas if pav is not None else ()):
             r = pt.ler(v, base.pavimento_id, base.indice)
             pontos = [tuple(map(float, q)) for q in r.pontos]
-            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3:
+            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3 and not preso_no_lado(secao, pontos, r, pilar.lances[0].perfil):
                 continue
             sob_o_pilar.append(((v.id, base.indice), *_vao_que_recebe(edificio, pav, v, pontos, pilar, c, entradas)))
         # a que só apoia ali sai quando outra recebe o pilar; sem outra (a viga de apoio não passa sob o centro do

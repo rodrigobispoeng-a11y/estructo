@@ -12,6 +12,7 @@ from estructo.aplicacoes import revisar_ifc as ri
 from estructo.bim import leitura_aco_ifc as la
 from estructo.modelo import Obra, Projeto
 from estructo.modelo import comandos as cm
+from estructo.modelo import consistencia_planta as cp
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -399,3 +400,51 @@ def test_a_base_que_desce_leva_o_nome_e_o_tipo(tmp_path):
     r, e = _revisar(e, _emendados(), tmp_path)
     assert [(p.nome, p.cota, p.tipo) for p in e.pavimentos] == [("Topo dos blocos", 0.0, "Fundação"), ("Nível 2", 3.0, "Tipo"), ("Nível 1", 6.0, "Cobertura")]
     assert _pilar(e, 0.0, 0.0, "Nível 2")[0].nasce_em == NO_PILAR and _codigos(e) == []
+
+
+# --- AS.2k: o pilar preso no lado da viga (D-4165) ----------------------------------------------------------------------
+AO_LADO = 185.0                       # mm: menos que a meia mesa da viga (82,5) mais a meia seção do pilar (103 ou 108): as faces se encostam
+
+
+@pytest.mark.parametrize("topos, nivel", [((3000.0, 6000.0), 1), ((3000.0, 6000.0, 9000.0), 2)])
+@pytest.mark.parametrize("abaixo, y, apoio", [(150.0, AO_LADO, NA_VIGA), (0.0, AO_LADO, NA_VIGA), (-310.0, AO_LADO, NA_VIGA),
+                                              (320.0, AO_LADO, SOLO), (150.0, AO_LADO + 10.0, SOLO)])
+def test_pilar_preso_no_lado_da_viga(tmp_path, topos, nivel, abaixo, y, apoio):
+    """O pé fica `abaixo` do fundo da viga de 310 mm (até 300 mm vale) ou à altura dela, e as faces têm de se encostar."""
+    a = _Advance()
+    _dois_andares(a, topos)
+    pe = topos[nivel - 1] - 310.0 - abaixo
+    a.pilar(topos[-1] - pe, (3000.0, y, pe))
+    e = _montar(a, tmp_path)
+    p, nasce, morre, _lances = _pilar(e, 3.0, y / 1000)
+    assert p.nasce_em == apoio and morre == f"Nível {len(topos)}"
+    if apoio == NA_VIGA:
+        assert nasce == f"Nível {nivel}" and _codigos(e) == []
+        assert [v.nome for v in cp.base_do_pilar(e, p, e.pavimentos[nivel])] == ["V1"]
+
+
+def test_viga_de_concreto_nao_recebe_pilar_no_lado(tmp_path):
+    a = _Advance()
+    _dois_andares(a)
+    a.pilar(3460.0, (3000.0, AO_LADO, 2540.0))
+    e = _montar(a, tmp_path)
+    assert _codigos(e) == []
+    e.pavimentos[1].vigas[0].perfil = ""
+    assert _codigos(e) == ["C-05"]
+
+
+def test_reler_poe_o_pilar_na_viga_que_o_segura(tmp_path):
+    """O edifício lido antes da AS.2k tinha o pilar no solo, no nível de baixo do pé."""
+    a = _Advance()
+    _dois_andares(a, (3000.0, 6000.0, 9000.0))
+    a.pilar(3460.0, (3000.0, AO_LADO, 5540.0))
+    e = _montar(a, tmp_path)
+    p = _pilar(e, 3.0, AO_LADO / 1000)[0]
+    p.nasce_pavimento_id, p.nasce_em, ident = e.pavimentos[1].id, SOLO, p.id
+    p.lances = [el.LancePilar(x.id, perfil=p.lances[0].perfil) for x in e.pavimentos[2:]]
+    d = e.detalhamentos_metalicos[0]
+    d.assinaturas[ident] = pd.assinatura(e, p)
+    assert _codigos(e) == ["C-05"]
+    _r, e = _revisar(e, a, tmp_path)
+    p, nasce, _morre, lances = _pilar(e, 3.0, AO_LADO / 1000)
+    assert (p.id, nasce, p.nasce_em, lances) == (ident, "Nível 2", NA_VIGA, ["Nível 3"]) and _codigos(e) == []

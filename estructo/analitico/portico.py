@@ -48,6 +48,7 @@ from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
+from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
                                        pendura_a_viga, plantas_do_pilar, so_compatibiliza, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
@@ -1179,7 +1180,9 @@ class _Gerador:
                         cobre = viga.b / 2 - perto[0]
                         quanto = (f"cobre {cobre * 100:.0f} cm da seção" if cobre >= 0.005
                                   else "encosta na face")                                    # D-1845
-                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{pilar.nome}: nasce preso no lado da {viga.nome}, ligado a ela por trecho "
+                                   "rígido (D-4165)" if preso_no_lado(poli, eixo, viga, self._perfil_que_nasce(pilar, no)) else
+                                   f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
                                    "(eixo fora dela); apoiada nele por trecho rígido (como o TQS, D-1525/D-1845)",
                                    pilar.id)
             # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
@@ -1230,6 +1233,10 @@ class _Gerador:
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora,
                                           centro=centro))
         return saida
+
+    def _perfil_que_nasce(self, pilar, no) -> str:
+        """O perfil do pilar que nasce em viga no nó `no`; vazio no de concreto e no que só passa por ele."""
+        return pilar.lances[0].perfil if pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == no else ""
 
     def estacoes_nas_fundacoes(self, eixo, viga, pav, pilares, ja) -> list[_Estacao]:
         """VI.10b3g (D-1853, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS, barra 66): o baldrame V23 começa na borda do bloco B3

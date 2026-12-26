@@ -103,3 +103,83 @@ def test_na_grelha_do_pavimento_vale_a_mesma_regra(dfs, do_tqs, apoio, ligadas):
     assert len([b for b in s.barras if b.tipo == "grelha_viga"]) >= (4 if ligadas else 2)
     nos = [{n for b in s.barras if b.origem and b.origem[0].elemento_id == v.id for n in (b.no_i, b.no_j)} for v in (vc, vd)]
     assert bool(nos[0] & nos[1]) is ligadas
+
+
+def _comuns(s, va, vb):
+    nos = [{n for b in s.barras if b.origem and b.origem[0].elemento_id == v.id for n in (b.no_i, b.no_j)} for v in (va, vb)]
+    return nos[0] & nos[1]
+
+
+def _cruz(ponta_x=0.0, dfs=1.20, x=3.0, pilares=((0.0, 2.0), (6.0, 2.0), (3.0, 0.0), (3.0, 4.0)), vb=None, apoio=False):
+    ed = Edificio("Cruz", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
+    fund, piso = ed.pavimentos
+    for i, (px, py) in enumerate(pilares, start=1):
+        _pilar(ed, f"P{i}", px, py, fund, fund)
+    va = el.Viga("VA", b=0.20, h=0.50, pontos=[(0.0, 2.0), (6.0, 2.0)])
+    vb = el.Viga("VB", b=0.20, h=0.50, pontos=vb or [(3.0, 0.0), (3.0, 4.0)], dfs=dfs, apoios=[va.id] if apoio else [])
+    piso.vigas += [va, vb]
+    return Projeto(edificios=[ed]), ed, piso, va, vb
+
+
+def test_na_grelha_a_divisao_das_barras_no_cruzamento_nao_liga_as_duas():
+    """VA e VB partidas a cada 1 m, com o cruzamento em (3; 2), que é ponto de divisão das duas. Cada uma é biapoiada com pilares que a grelha
+    prende só em Z ou por mola: a flecha da VA é a mesma de quando ela está sozinha."""
+    from estructo.analitico import cargas
+    from estructo.analitico.solver import snapshot as ss
+    flechas = []
+    for com_vb in (True, False):
+        proj, ed, piso, va, vb = _cruz()
+        if not com_vb:
+            piso.vigas.remove(vb)
+        s = _gerar(proj, ed, piso)
+        assert not s.erros
+        assert not _comuns(s, va, vb)
+        r = ss.resolver_snapshot(cargas.carregar_grelha(proj, ed, s, piso.id), "PP")
+        nos = {n for b in s.barras if b.origem and b.origem[0].elemento_id == va.id for n in (b.no_i, b.no_j)}
+        flechas.append(min(r.deslocamentos[n][2] for n in nos))
+    assert flechas[0] == pytest.approx(flechas[1], rel=1e-6)
+
+
+@pytest.mark.parametrize("rodada, ligadas", [(1, 0), (2, 8)])
+def test_grelha_da_sonda_como_o_tqs(rodada, ligadas):
+    """Lido no FOR0003M.GRE dos dois edifícios de sonda: nenhuma das 20 cruzes da 1ª rodada tem nó comum, e 8 das 43 da 2ª. Com o lançamento lido
+    do TQS (apoio descartado onde há distância livre), a grelha do Estructo dá as mesmas."""
+    import math
+    from tools import sonda_vigas_em_niveis_tqs as sonda
+    proj = sonda.projeto(rodada)
+    (ed,) = proj.edificios
+    piso = ed.pavimentos[1]
+    folga = {(round(x, 3), round(y, 3)): f for x, y, _t, _h, f in sonda.modulos(rodada)}
+    for v in piso.vigas:                       # o LDF que volta do TQS só guarda o apoio que ele aceitou
+        for (x, y), f in folga.items():
+            if f > 1e-6 and v.apoios and min(math.dist(p, (x, y)) for p in v.pontos) < 5.0:
+                v.apoios = []
+    proj.criterios.append(Criterio("vigas_canto_desenhado_liga", 0.0, "edifício", ed.id))
+    s = _gerar(proj, ed, piso)
+    dir_ = {}
+    for b in s.barras:
+        if b.tipo == "grelha_viga":
+            a, c = s.no(b.no_i), s.no(b.no_j)
+            for n in (b.no_i, b.no_j):
+                dir_.setdefault(n, set()).add("x" if abs(a.x - c.x) > abs(a.y - c.y) else "y")
+    n = sum(any(d == {"x", "y"} and math.dist((s.no(i).x, s.no(i).y), q) < 0.02 for i, d in dir_.items()) for q in folga)
+    assert n == ligadas
+
+
+@pytest.mark.parametrize("vb, pilares", [([(3.0, 0.0), (3.0, 2.15)], ((0.0, 2.0), (6.0, 2.0), (3.0, 0.0))),       # a ponta passa 15 cm do eixo
+                                         ([(3.0, 0.0), (3.0, 3.0)], ((0.0, 2.0), (6.0, 2.0), (3.0, 0.0)))])      # balanço de 1 m
+def test_viga_com_um_pilar_so_nao_se_solta_no_lancamento(vb, pilares):
+    proj, ed, piso, va, b = _cruz(dfs=0.55, vb=vb, pilares=pilares)
+    assert _comuns(_gerar(proj, ed, piso), va, b)
+    s = portico.gerar(proj, ed)
+    assert not s.erros
+    assert any(o.tipo == "elo_rigido" for o in s.barras) or _comuns(s, va, b)
+
+
+@pytest.mark.parametrize("dfs, criterio, apoios", [(0.50, 1.0, 3), (0.70, 1.0, 2), (0.70, 0.0, 3)])
+def test_o_dimensionamento_nao_conta_o_apoio_que_a_analise_soltou(dfs, criterio, apoios):
+    from estructo.vigas import entrada as en, processamento as pr
+    proj, ed, piso, _va, vb = _cruz(dfs=dfs, apoio=True)
+    proj.criterios.append(Criterio("portico_vigas_sem_contato_soltas", criterio, "edifício", ed.id))
+    ent = en.entrada_da_viga(ed, piso.id, vb.id, folga_solta=pr.folga_das_vigas_soltas(proj, ed))
+    assert len(ent.apoios) == apoios

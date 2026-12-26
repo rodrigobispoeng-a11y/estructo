@@ -571,13 +571,25 @@ def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: 
     return esforco, False
 
 
+def folga_das_vigas_soltas(projeto, edificio) -> float | None:
+    """D-3917: a distância livre que ainda liga duas vigas; None quando a análise não solta as que têm apoio declarado (critério
+    desligado, ou edifício lido do TQS, em que o apoio do LDF vale)."""
+    from estructo import criterios as cr
+
+    def valor(k):
+        return float(cr.valor_efetivo(k, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor)
+    if valor("portico_vigas_sem_contato_soltas") < 0.5 or valor("vigas_canto_desenhado_liga") < 0.5:
+        return None
+    return valor("portico_vigas_sem_contato_folga")
+
+
 def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
                  figuras: list | None = None) -> None:
     """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
     do pavimento (`entrada.figuras_ativas`), calculadas uma vez para a planta (PG.23)."""
     pavimento_id = pav.id
     try:
-        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras, folga_solta=folga_das_vigas_soltas(projeto, edificio))
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)

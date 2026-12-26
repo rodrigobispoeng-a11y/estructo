@@ -947,8 +947,11 @@ class _Gerador:
         topo = float(r.dfs) + (float(r.dfs_fim) - float(r.dfs)) * t
         return topo < float(outra.dfs) + float(outra.h) - pg.TOL and float(outra.dfs) < topo + float(r.h) - pg.TOL
 
-    def _nos_da(self, viga_id: str) -> str:
-        """O grupo de nós da viga: o comum da grelha ou, na inclinada separada da plana (D-2998), o próprio dela."""
+    def _nos_da(self, viga_id: str, p=None) -> str:
+        """O grupo de nós da viga: o comum da grelha ou, na inclinada separada da plana (D-2998), o próprio dela. No ponto `p` em que ela
+        passa solta por outra (D-3917), um grupo à parte: a divisão da barra ou o vértice das duas ali não pode virar nó comum."""
+        if p is not None and any(math.dist(p, q) <= self.precisao for q in self._cruzamentos_soltos.get(viga_id, ())):
+            return f"solta|{viga_id}"
         return f"rampa|{viga_id}" if viga_id in self._rampas_separadas else ""
 
     # --- S.7d: muro integrado como apoio linear rígido em Z (D-193) ------------------------------------------------
@@ -1329,6 +1332,7 @@ class _Gerador:
         dados = {v.id: (v, r, eixo) for v, r, eixo in self.vigas}
         ids = sorted(dados)
         self.pares_elo: list = []
+        self._cruzamentos_soltos = defaultdict(list)
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
                 va, ra, ea = dados[a]
@@ -1336,8 +1340,10 @@ class _Gerador:
                 desenhado = self.p("vigas_canto_desenhado_liga") >= 0.5
                 achados = _encontros_de_vigas(ra, rb, desenhado)
                 if achados and self.p("portico_vigas_sem_contato_soltas") >= 0.5:      # D-3917: o .GRE da sonda também não tem o nó
-                    achados = _encontros_ligados(achados, ra, rb, desenhado, self.p("portico_vigas_sem_contato_folga"),
+                    ligados = _encontros_ligados(achados, ra, rb, desenhado, self.p("portico_vigas_sem_contato_folga"),
                                                  [poli for _p, poli, _c in self.pilares])
+                    self._cruzamentos_soltos[b] += [e[0] for e in achados if e not in ligados]
+                    achados = ligados
                 for ponto, forma, ponta_de in achados:
                     if a in self._rampas_separadas and not self._alturas_se_tocam(ra, ea, rb, ponto) or \
                             b in self._rampas_separadas and not self._alturas_se_tocam(rb, eb, ra, ponto):
@@ -4082,7 +4088,7 @@ class _Gerador:
         # nó da viga no cruzamento: estação da viga (o nó é o mesmo que `barras_das_vigas` cria nesse ponto)
         s_x = borda + (s_ap - borda) * math.dist(x, _ponto_em(eixo, borda)) / max(abs(s_ap - borda), pg.TOL)
         self.estacoes[v.id].append((s_x, "laje", False))
-        no_x = self.no(x[0], x[1], ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"), self._nos_da(v.id))
+        no_x = self.no(x[0], x[1], ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"), self._nos_da(v.id, x))
         origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}_pilar")
         if no_x != no_face:
             self.barra("grelha_laje", no_face, no_x, self.secao(largura, r.espessura), self.material, [origem], fj,
@@ -4177,7 +4183,7 @@ class _Gerador:
                         continue
                     self.estacoes[v.id].append((s_x, "laje", False))
                     pontos.append((t, self.no(x[0], x[1], ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1,
-                                                                            "viga"), self._nos_da(v.id))))
+                                                                            "viga"), self._nos_da(v.id, x))))
                 pontos.sort(key=lambda tp: tp[0])
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}_pilar")
                 for (_t0, n0), (_t1, n1) in zip(pontos, pontos[1:]):
@@ -4883,7 +4889,7 @@ class _Gerador:
             x, y = _ponto_em(eixo, s)
         self.estacoes[v.id].append((s, "laje", False))
         zona = self.zona(v.id, s)
-        return zona if zona is not None else self.no(x, y, origem_no, self._nos_da(v.id))
+        return zona if zona is not None else self.no(x, y, origem_no, self._nos_da(v.id, (x, y)))
 
     def vigota_alem_do_pilar(self, laje, q, d, sentido, direcao) -> dict | None:
         """D-1976 (hipótese medida, OBRA-9; FOR0004M.GRE e FOR0005M.GRE do TQS V22): a vigota da treliçada (ou a
@@ -5851,7 +5857,7 @@ class _Gerador:
                 else:
                     s_no = s
                     x, y = _ponto_em(eixo, s)
-                    no = self._no_comum.get((v.id, ct.arred(s))) or self.no(x, y, origem_no, self._nos_da(v.id))
+                    no = self._no_comum.get((v.id, ct.arred(s))) or self.no(x, y, origem_no, self._nos_da(v.id, (x, y)))
                 self.no_de_estacao[(v.id, ct.arred(s))] = no
                 if pontos and pontos[-1][1] == no:
                     pontos[-1][2] = pontos[-1][2] or rot
@@ -5889,7 +5895,7 @@ class _Gerador:
                 mudas = [m for m, _b, _h in secoes_ao_longo(r)[1:] if sa + pg.TOL < m < sb - pg.TOL
                          and self.zona(v.id, m) is None]
                 cortes = _divididos([sa, *mudas, sb], self.p("grelha_barra_maxima"))
-                nos_c = [na, *(self.no(*_ponto_em(eixo, s), origem_no, self._nos_da(v.id)) for s in cortes[1:-1]), nb]
+                nos_c = [na, *(self.no(*q, origem_no, self._nos_da(v.id, q)) for q in (_ponto_em(eixo, s) for s in cortes[1:-1])), nb]
                 for s_c, n_c in zip(cortes, nos_c):
                     abscissas.setdefault(n_c, s_c)
                 for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):
@@ -6349,7 +6355,7 @@ class _Gerador:
             # apoio pilar 202» e «Viga 309 apoio pilar 202»)
             chave = self.nos[no]["apoio"] if self.nos[no]["apoio"].startswith(f"{v.id}|") else ""
             novo = self.no(*_ponto_em(eixo, s_novo), ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"),
-                           apoio=chave and chave + "|rigido" or self._nos_da(v.id))
+                           apoio=chave and chave + "|rigido" or self._nos_da(v.id, _ponto_em(eixo, s_novo)))
             self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no, novo), "elo_rigido", no, novo,
                                                  (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
                                                  None, None, None, None, (), "", (origem,)))

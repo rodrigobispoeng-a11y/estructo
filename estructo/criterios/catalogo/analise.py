@@ -1476,7 +1476,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (VI.11j4, D-3899: FOR0004M, FOR0005M e FOR0006M.GRE da OBRA-6)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_cruzamento_toco_pilar_viga",
-                      "Grelha: nó no cruzamento com o toco da laje entre a face do pilar e a viga, até 10 cm "
+                      "Grelha: nó no cruzamento com o toco da laje entre a face do pilar e a viga, até 10 cm mais a ponta plastificada "
                       "(1 = sim, como o TQS; 0 = vale a distância mínima à ponta)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11j6, D-4082: FOR0005M e FOR0006M.GRE da OBRA-6)",

@@ -415,7 +415,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
         vp = pv.VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         try:
-            vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+            vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id, folga_solta=pv.folga_das_vigas_soltas(projeto, edificio))
             guardada = getattr(anterior, "protensao", None) if portico is None else None
             if getattr(guardada, "elu", None) is not None:
                 vp.esforco, do_portico, natureza_elu = anterior.esforco, True, guardada.natureza_elu

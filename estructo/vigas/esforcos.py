@@ -29,7 +29,7 @@ TOL = 1e-9
 # VI.10b7 (C1b, D-1227): só os saltos de pelo menos esta fração do maior salto dentro do apoio somam na reação; os
 # menores são a carga distribuída da viga (ou da barra de laje) no trecho dentro do pilar
 FRACAO_SALTO_APOIO = 0.25
-FOLGA_DO_NO = 1e-3            # m, D-4085: estação no eixo da viga de apoio (a precisão dos nós da malha)
+FOLGA_DO_NO = 2e-3            # m, D-4085: estação no eixo da viga de apoio (`grelha_precisao_nos`, a precisão para igualar nós)
 
 
 def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6, cargas=(), no_eixo: bool = False) -> float | None:

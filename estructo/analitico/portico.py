@@ -4005,10 +4005,29 @@ def _sem_contato_na_altura(ra, rb, ponto, folga: float = 0.0) -> bool:
     return topo_a > fundo_b + folga + pg.TOL or topo_b > fundo_a + folga + pg.TOL
 
 
+def _pilares_da_viga(r, pilares) -> int:
+    """Quantos dos contornos `pilares` o corpo da viga alcança: o eixo a até meia largura deles (D-3917)."""
+    eixo = [tuple(q) for q in r.pontos]
+    n = 0
+    for poli in pilares:
+        poli = list(poli)
+        perto = any(pg.distancia_ponto_segmento(q, a, b) <= r.b / 2 + pg.TOL for q in poli for a, b in zip(eixo, eixo[1:]))
+        n += perto or any(pg.ponto_no_poligono(q, poli) != pg.FORA for q in (*eixo, _ponto_em(eixo, _abscissa(eixo, pg.centroide(poli)))))
+    return n
+
+
+def passa_solta(ra, rb, folga: float, pilares) -> bool:
+    """D-3917, no lançamento do Estructo: as vigas se encontram em planta e a análise não as liga. O dimensionamento (`vigas.entrada`)
+    pergunta aqui, para não contar como apoio a viga que a análise soltou."""
+    achados = _encontros_de_vigas(ra, rb, True)
+    return bool(achados) and not _encontros_ligados(achados, ra, rb, True, folga, pilares)
+
+
 def _encontros_ligados(achados, ra, rb, desenhado: bool, folga: float, pilares) -> list:
     """D-3917: os encontros (`_encontros_de_vigas`) em que o TQS liga as duas vigas, medidos na EST-NIVEIS-SONDA e na SONDA2 (V26.8, 26/12/2026).
-    - Com distância livre na altura, nem o apoio declarado liga. No lançamento do Estructo a ponta sem pilar continua ligada: solta
-      ela não teria apoio nenhum. No edifício lido do TQS (`desenhado` falso) o apoio do LDF já é o que o TQS aceitou.
+    - Com distância livre na altura, nem o apoio declarado liga. No lançamento do Estructo só se soltam as vigas que têm cada uma dois
+      pilares ou mais: as outras (ponta em T ou que passa do eixo, canto) ficariam sem apoio ou em balanço, e continuam ligadas. No
+      edifício lido do TQS (`desenhado` falso) o apoio do LDF já é o que o TQS aceitou.
     - O cruzamento em X sem quem recebe e quem apoia («N» nas duas) não liga nem com as duas no mesmo nível. No lançamento do Estructo a
       mais alta recebe (D-991), como a ponte manda ao TQS."""
     declarado = rb.id in (ra.apoios or ()) or ra.id in (rb.apoios or ())
@@ -4020,7 +4039,7 @@ def _encontros_ligados(achados, ra, rb, desenhado: bool, folga: float, pilares) 
         if any(_distancia_a_regiao(q, poli, ()) <= max(ra.b, rb.b) / 2 + pg.TOL for poli in pilares):
             liga = True          # no pilar (ou com o eixo a até meia largura da face) cada uma vai ao nó dele, na altura que for
         elif _sem_contato_na_altura(ra, rb, q, folga):
-            liga = desenhado and bool(ponta)
+            liga = desenhado and (bool(ponta) or min(_pilares_da_viga(ra, pilares), _pilares_da_viga(rb, pilares)) < 2)
         else:
             liga = desenhado or forma != "X"
         if liga:

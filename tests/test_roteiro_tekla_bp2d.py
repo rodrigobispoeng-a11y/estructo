@@ -63,3 +63,11 @@ def test_perfis_na_volta(roteiro):
     e = roteiro.edificio()
     volta, _avisos = tekla_para_edificio({**leitura(edificio_para_tekla(e)), "malhas": []})
     assert roteiro.perfis_de(volta) == roteiro.perfis_de(e) and sum(roteiro.perfis_de(e).values()) == 18
+
+
+def test_viga_em_cantoneira_vai_pela_linha_do_meio(roteiro):
+    """Medido no Tekla 2025 em 26/12/2026: na cantoneira o Y da peça corre na largura, e o lançamento pela linha de cima a desloca meia aba para o
+    lado e meia para cima. As outras seções seguem pela linha de cima."""
+    vigas = {p["id"].split(":")[0]: p for p in edificio_para_tekla(roteiro.edificio())["pecas"] if p["classe"] == "Viga" and p["tipo"] == "Viga"}
+    assert (vigas["PERF-V1"]["meia_altura"], vigas["PERF-V2"]["meia_altura"]) == (100.0, 200.0)
+    assert not vigas["PERF-V3"].get("meia_altura") and vigas["PERF-V3"]["inicio"][2] == pytest.approx(4000.0 - 75.0)

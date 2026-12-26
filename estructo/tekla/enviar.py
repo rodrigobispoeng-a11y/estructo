@@ -373,9 +373,12 @@ class _Envio:
                 n = (n0 + n1) / 2
                 ini, fim = (*_de_volta(u, s0, n), cota(s0)), (*_de_volta(u, s1, n), cota(s1))
                 from estructo.modelo.barras_metalicas import eixos_locais
+                from estructo.modelo import perfis_metalicos as pm
                 _x, largura, altura = eixos_locais(ini, fim)
+                # a cantoneira vai pela linha do meio: o Y dela no Tekla corre na largura, e lá o lançamento pela de cima a tira do lugar
+                pelo_topo = abs(ini[2] - fim[2]) < 1e-6 and pm.perfil(viga.perfil).forma != "L"
                 self.por(p, p.id, "Viga", {"classe": "Viga", **_aco(viga.perfil, ini, fim, altura, largura, self.catalogo, self.criterios),
-                                           **({"meia_altura": _pelo_topo(viga.h)} if abs(ini[2] - fim[2]) < 1e-6 else {})})
+                                           **({"meia_altura": _pelo_topo(viga.h)} if pelo_topo else {})})
 
     def _nivel(self, p, viga) -> float:
         from estructo.geometria.solidos import _desnivel_auxiliar

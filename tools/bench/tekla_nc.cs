@@ -2,7 +2,6 @@
 //   TeklaNC PASTA MODELO_NC GUID [GUID...]
 using System;
 using System.IO;
-using System.Reflection;
 using System.Text;
 using Tekla.Structures.Model;
 using Tekla.Structures.Model.Operations;
@@ -16,8 +15,8 @@ static class TeklaNC
         string bin = Environment.GetEnvironmentVariable("ESTRUCTO_TEKLA_BIN") ?? "";
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
         {
-            string arquivo = Path.Combine(bin, new AssemblyName(e.Name).Name + ".dll");
-            return File.Exists(arquivo) ? Assembly.LoadFrom(arquivo) : null;
+            string arquivo = Path.Combine(bin, new System.Reflection.AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
         };
         try { return Gerar(a); }
         catch (Exception erro) { Console.Error.WriteLine(erro); return 1; }
@@ -31,8 +30,10 @@ static class TeklaNC
         {
             string pasta = Path.Combine(a[0], (k - 1).ToString()) + Path.DirectorySeparatorChar;
             Directory.CreateDirectory(pasta);
-            bool ok = Operation.CreateNCFilesByPartId(a[1], pasta, m.GetIdentifierByGUID(a[k]));
-            Console.WriteLine((k - 1) + " " + a[k] + " " + (ok ? "gerado" : "recusado"));
+            string dstv;
+            bool ok = Operation.CreateNCFilesByPartId(a[1], pasta, m.GetIdentifierByGUID(a[k]), out dstv, false, "", false, "");
+            // o Tekla recusa a peça fora da numeração; aqui não se numera, porque isso muda as marcas do modelo todo
+            Console.WriteLine((k - 1) + " " + a[k] + " " + (ok ? "gerado" : "recusado") + "\n" + dstv);
         }
         return 0;
     }

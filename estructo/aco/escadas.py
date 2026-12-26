@@ -22,7 +22,7 @@ from estructo.aco.secoes import secao
 from estructo.cargas import forca_no_corrimao as fc
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo.macros_escada import peso
+from estructo.modelo.macros_escada import _frente, peso
 
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
@@ -58,14 +58,47 @@ def _conferidas(lista, combinacao: str) -> list[Verificacao]:
     return [Verificacao(x.titulo, x.sd, x.rd, x.unidade, x.aproveitamento, combinacao, "", None, x.item, x.passos) for x in lista]
 
 
-def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao, permanente, aco_do_perfil, faltas) -> list[Verificacao]:
-    """A ligação numa ponta: a força concentrada junto da longarina, na borda da frente do piso, ou a carga distribuída."""
+def _altura(chapa) -> float:
+    ys = [q[1] for q in chapa.contorno]
+    return max(ys) - min(ys)
+
+
+def _atras(piso) -> tuple[float, float]:
+    """m, da borda da frente do piso à de trás, à direita e à esquerda de quem sobe: iguais, menos no degrau que acompanha a viga de viés."""
+    q = [y for _x, y in piso.contorno]
+    return (q[5], q[4]) if len(q) == 8 else (q[3], q[2]) if len(q) == 4 else (max(q), max(q))
+
+
+def _de_vies(piso) -> bool:
+    a, b = _atras(piso)
+    return abs(a - b) > 1e-4
+
+
+def _degrau_comum(c, chapas, grade: bool) -> tuple[str, float] | None:
+    """(chave, m de altura da frente) do degrau que se verifica: o segundo, que não tem o canto recortado, ou o primeiro, se a placa do pé encurtou a frente dele
+    (D-3729) ou se o segundo é o da chegada de viés."""
+    def frente(chave):
+        chapa = chapas.get(c.criadas.get(chave + "F"))
+        return _altura(chapa) + (0.0 if grade else chapas[c.criadas[chave]].espessura / 1000) if chapa is not None else math.inf
+    tem = [k for k in ("DG2", "DG1") if c.criadas.get(k) in chapas]
+    if not tem:
+        return None
+    if len(tem) == 2 and _de_vies(chapas[c.criadas["DG2"]]):
+        tem = ["DG1"]
+    chave = "DG1" if len(tem) == 2 and frente("DG1") < frente("DG2") - 1e-4 else tem[0]
+    pedida = _frente(cj.conferir(cj.ESCADA, c.parametros)) / 1000
+    return chave, frente(chave) if frente(chave) < pedida - 1e-4 else pedida
+
+
+def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao, permanente, aco_do_perfil, faltas, lado: str = "E", carga: float = 0.0) -> list[Verificacao]:
+    """A ligação numa ponta: a força concentrada junto da longarina, na borda da frente do piso, ou a carga distribuída, em `carga` m quando o degrau é mais largo que
+    a ligação."""
     longarina = next((barras[i] for k, i in c.barras.items() if k[0] == "L" and i in barras), None)
     if longarina is None:
         faltas.setdefault(("Escada metálica", "ligação do degrau; a longarina não está no modelo"), []).append(c.nome)
         return []
     s, aco, casos = secao(longarina.perfil), buscar_aco(v["aco"]), []
-    lateral, grupo = chapas.get(c.criadas.get(chave + "E")), grupos.get(c.criadas.get("PE" + chave[2:]))
+    lateral, grupo = chapas.get(c.criadas.get(chave + lado)), grupos.get(c.criadas.get(f"P{lado}{chave[2:]}"))
     furos, borda = None, 0.0
     if v["prender"] == cj.PARAFUSADO and (lateral is None or grupo is None):
         faltas.setdefault(("Escada metálica", "ligação do degrau; a chapa lateral ou os parafusos não estão no modelo"), []).append(c.nome)
@@ -84,26 +117,27 @@ def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao
         locais = [na_chapa(p) for p in grupo.lugares]
         furos = [x - min(xs) for x, _y in locais]
         borda = min(min(x - min(xs), max(xs) - x, y - min(ys), max(ys) - y) for x, y in locais)
-    for nome, forca, q in (("Concentrada de 2,5 kN", v_["gama_variavel"] * CONCENTRADA, 0.0), ("Distribuída", 0.0, v["variavel"] * largura)):
+    for nome, forca, q in (("Concentrada de 2,5 kN", v_["gama_variavel"] * CONCENTRADA, 0.0), ("Distribuída", 0.0, v["variavel"] * (carga or largura))):
         resto = permanente + v_["gama_variavel"] * q * vao / 2
         casos += _conferidas(le.do_degrau(v, forca, resto, 1000 * largura, piso.espessura, furos, borda, (1000 * s.tw, aco_do_perfil(longarina.perfil).fu), aco), nome)
     return casos
 
 
 def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | None:
-    """O degrau comum da escada: o segundo, que não tem o canto recortado."""
-    from estructo.modelo.macros_escada import _frente
+    """O degrau comum da escada e, na chegada de viés, também o último, que é mais largo."""
     v = cj.conferir(cj.ESCADA, c.parametros)
-    chave = next((k for k in ("DG2", "DG1") if c.criadas.get(k) in chapas), None)
-    if chave is None:
+    achou = _degrau_comum(c, chapas, v["degrau"] == cj.DE_GRADE)
+    if achou is None:
         return None
+    chave, frente = achou
+    v["frente"] = 1000 * frente
     pecas = [chapas[i] for k, i in c.criadas.items() if i in chapas and (k == chave or k[:-1] == chave and k[-1] in "FTED")]
     piso = chapas[c.criadas[chave]]
-    xs, ys = zip(*piso.contorno)
     t = v["espessura"] / 1000
     grade = v["degrau"] == cj.DE_GRADE
-    largura, vao = max(ys) - min(ys) + (2 * t if grade else 0.0), v["largura"]
-    aco, frente = buscar_aco(v["aco"]), _frente(v) / 1000
+    fundo, das_frentes = max(y for _x, y in piso.contorno), 2 * t if grade else 0.0
+    largura, vao = (min(_atras(piso)) if _de_vies(piso) else fundo) + das_frentes, v["largura"]
+    aco = buscar_aco(v["aco"])
     proprio, fixa = peso(pecas) / vao, v["permanente"] * largura                # kN/m
     casos = []
     for nome, q, p in (("Distribuída", v["variavel"] * largura, 0.0), ("Concentrada de 2,5 kN", 0.0, CONCENTRADA)):
@@ -117,20 +151,42 @@ def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | 
         casos.append(Verificacao("Flecha do degrau", flecha, 1000 * vao / v_["flecha_viga"], "mm", flecha * v_["flecha_viga"] / (1000 * vao), nome, "", vao / 2, "Tabela B.1"))
     casos += _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao,
                               (v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * fixa) * vao / 2, aco_do_perfil, faltas)
-    return piso, chave, vao, aco, casos
+    return piso, chave, vao, aco, casos + _ultimo_degrau(c, v, v_, chapas, grupos, barras, largura, vao, aco, aco_do_perfil, faltas)
+
+
+def _ultimo_degrau(c, v, v_, chapas, grupos, barras, largura, vao, aco, aco_do_perfil, faltas) -> list[Verificacao]:
+    """O degrau que acompanha a viga de viés (D-3727): a carga da ponta mais larga no degrau todo, contra a seção do comum, e a ligação de cada lado."""
+    fim = f"DG{max(int(k[2:]) for k, i in c.criadas.items() if k[:2] == 'DG' and k[2:].isdigit() and i in chapas)}"
+    piso, t, grade, frente = chapas[c.criadas[fim]], v["espessura"] / 1000, v["degrau"] == cj.DE_GRADE, v["frente"] / 1000
+    if not _de_vies(piso):
+        return []
+    maior, nome, casos = max(_atras(piso)) + (2 * t if grade else 0.0), "Último degrau", []
+    proprio = peso([chapas[i] for k, i in c.criadas.items() if i in chapas and (k == fim or k[:-1] == fim and k[-1] in "FTEDR")]) / vao
+    fixo = v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * v["permanente"] * maior
+    md = (fixo + v_["gama_variavel"] * v["variavel"] * maior) * vao ** 2 / 8
+    i, w, passos = degrau_de_grade(largura, t, frente, v["grade"]) if grade else degrau_de_chapa(largura, t, frente, aco)
+    flecha, rd = 5000 * (proprio + (v["permanente"] + v["variavel"]) * maior) * vao ** 4 / 384 / (E * 1000 * i), w * aco.fy * 1000 / GAMA_A1
+    casos.append(Verificacao("Flexão do degrau", md, rd, "kN·m", md / rd, nome, "", vao / 2, "5.4.2", (*passos, ba.Passo("largura da carga", maior, "m"))))
+    casos.append(Verificacao("Flecha do degrau", flecha, 1000 * vao / v_["flecha_viga"], "mm", flecha * v_["flecha_viga"] / (1000 * vao), nome, "", vao / 2, "Tabela B.1"))
+    for lado in "ED":
+        lateral = chapas.get(c.criadas.get(fim + lado))
+        presa = min(largura, max(x for x, _y in lateral.contorno)) if lateral is not None else largura
+        casos += [replace(x, combinacao=nome) for x in _ponta_do_degrau(c, v, v_, chapas, grupos, barras, fim, piso, presa, vao, fixo * vao / 2, aco_do_perfil, faltas, lado, maior)]
+    return casos
 
 
 def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | None:
     """(escada resolvida, piso, aço, `Degrau`, reação permanente e variável, kN) do degrau comum, com todas as peças da ligação no modelo."""
     from estructo.aco.fabricacao import PARAFUSOS
-    from estructo.modelo.macros_escada import _frente, _piso_do_degrau, resolver
+    from estructo.modelo.macros_escada import _piso_do_degrau, resolver
     try:
         s = resolver(c, v, edificio)
     except cj.ConjuntoInvalido:
         return falta("aplique a macro de novo")
-    chave = next((k for k in ("DG2", "DG1") if c.criadas.get(k) in chapas), None)
-    if chave is None:
+    achou = _degrau_comum(c, chapas, v["degrau"] == cj.DE_GRADE)
+    if achou is None:
         return falta("um degrau ou uma longarina não está no modelo")
+    chave = achou[0]
     lisos, parafusado = [g.k for g in s.degraus if not g.patamar], v["prender"] == cj.PARAFUSADO
     precisa = {f"DG{k}{x}" for k in lisos for x in ("", "F", "T", *("ED" if parafusado else ""))} | {f"SDG{k}" for k in lisos}
     precisa |= {f"P{x}{k}" for k in lisos for x in "ED"} if parafusado else {"SDE1", "SDD1", *(k for k in c.criadas if k[:3] in ("SDE", "SDD"))}
@@ -140,9 +196,8 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     # --- o degrau
     pecas = [chapas[i] for k, i in c.criadas.items() if i in chapas and (k == chave or k[:-1] == chave and k[-1] in "FTED")]
     piso, aco, grade, preso = chapas[c.criadas[chave]], buscar_aco(v["aco"]), v["degrau"] == cj.DE_GRADE, parafusado
-    ys = [q[1] for q in piso.contorno]
-    t, frente = v["espessura"], _frente(v)
-    largura = 1000 * (max(ys) - min(ys)) + (2 * t if grade else 0.0)
+    t, frente = v["espessura"], 1000 * achou[1]
+    largura = 1000 * (min(_atras(piso)) if _de_vies(piso) else max(y for _x, y in piso.contorno)) + (2 * t if grade else 0.0)
     i = cg.inercia_da_grade(largura, v["grade"]) if grade else degrau_de_chapa(largura / 1000, t / 1000, frente / 1000, aco)[0]
     # as frentes soldadas nas pontas: escada de chapa lançada antes da AS.5i não tem
     presas = [{x for k, y in c.criadas.items() if y in grupos and k.startswith("SL" if parafusado else "SD") and k[-1 if parafusado else 2] == lado for x in grupos[y].secundarias}
@@ -153,8 +208,8 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     pernas = {grupos[y].perna for k, y in c.criadas.items() if y in grupos and k.startswith(("SDG", "SL") if parafusado else ("SDE", "SDD"))}
     d = cg.Degrau(v["largura"], largura, _piso_do_degrau(v), frente, t, i, *(
         (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "", fechado, min(pernas, default=0.0))
-    vao, b = d.vao, largura / 1000
-    permanente = v_["gama_peso_proprio"] * peso(pecas) + v_["gama_permanente"] * v["permanente"] * b * vao
+    vao, b = d.vao, largura / 1000 + s.largura * abs(s.tan)                    # de viés, a carga do último na ponta mais larga (D-3727)
+    permanente = v_["gama_peso_proprio"] * peso(pecas) * 1000 * b / largura + v_["gama_permanente"] * v["permanente"] * b * vao
     return s, piso, aco, d, (permanente / 2, v_["gama_variavel"] * max(v["variavel"] * b * vao / 2, CONCENTRADA))
 
 
@@ -204,7 +259,6 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
     """(piso, vão, aço, verificações) da força `q` (kN/m, de cálculo) no corrimão por dentro da escada (D-3723). `postes`: [(montante, m de corrimão, altura)]."""
     from estructo.aco import corrimao_na_escada as cr
     from estructo.aco.verificacao_edificio import MX
-    from estructo.modelo.macros_escada import _frente
     v = cj.conferir(cj.ESCADA, c.parametros)
     feito = _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta)
     if feito is None:
@@ -236,21 +290,21 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
             do_piso = max(do_piso, *(float(np.abs(portico._esforcos(n)[..., 4]).max()) for n in portico.da_peca(i)))  # noqa: SLF001
     def sem(peca: str) -> bool:                              # a placa do pé ou a chapa do topo: sem ela nada prende o giro da ponta
         return any(c.criadas.get(peca + lado) not in chapas for lado in "ED")
-    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q, (sem("PB"), sem("CT")))
+    ultimo = tuple(replace(d, largura=b, entre=b - 2 * cg.DA_BORDA if d.lateral else 0.0)
+                   for b in (min(d.largura, 1000 * (s.fundo(s.degraus[-1], lado) - s.degraus[-1].x + s.bocel)) for lado in (-1, 1)))
+    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q, (sem("PB"), sem("CT")), ultimo)
     flexao = max((x.aproveitamento for k in todas for x in portico.peca(k).verificacoes if x.nome == MX), default=0.0)
     g, p = v_["gama_permanente"] * dela.carga_permanente + v_["gama_peso_proprio"] * sec.area * PESO_ESPECIFICO, v_["gama_variavel"] * dela.carga_variavel
     largura, grade = d.largura / 1000, v["degrau"] == cj.DE_GRADE
-    frente = _frente(v) / 1000
+    frente = d.frente / 1000
     w = (degrau_de_grade(largura, d.t / 1000, frente, v["grade"]) if grade else degrau_de_chapa(largura, d.t / 1000, frente, aco))[1]
     na_ponta = cg.inercia_da_grade(d.largura, v["grade"]) / (d.piso / 2000) if grade else w
     # no vão: a distribuída inteira, sem ψ0, e a força no corrimão inteira; ou a concentrada na borda da frente
     fixa = 2 * reacao[0] * d.vao / 8
-    md = fixa + v_["gama_variavel"] * v["variavel"] * largura * d.vao ** 2 / 8
+    md = fixa + v_["gama_variavel"] * v["variavel"] * (largura + s.largura * abs(s.tan)) * d.vao ** 2 / 8
     na_frente = degrau_de_grade(min(DA_FRENTE, largura), d.t / 1000, frente, v["grade"])[1] if grade else w
     concentrada = (fixa, v_["gama_variavel"] * CONCENTRADA * d.vao / 4, na_frente)
     aco_da_longarina = aco_do_perfil(sec.nome)
-    estreito = min(d.largura, 1000 * (s.fundo(s.degraus[-1]) - s.degraus[-1].x + s.bocel))
-    ultimo = replace(d, largura=estreito, entre=estreito - 2 * cg.DA_BORDA if d.lateral else 0.0)
     travessa = (next(iter(travessas.values()))[0], aco_do_perfil(next(iter(travessas.values()))[0].nome).fy, do_piso) if travessas else None
     casos = cr.conferir(esf, sec, aco_da_longarina.fy, flexao, p / (g + p) if g + p > 0.0 else 0.0, d, w, na_ponta, md, concentrada, reacao, travessa, aco, ultimo)
     return piso, d.vao, aco, _conferidas(casos, "Força no corrimão")
@@ -333,14 +387,14 @@ def _solda(edificio, pecas, ident) -> tuple[float, float] | None:
     return (x.perna or perna_minima(edificio, x.principal, x.secundarias), le.eletrodo(x.eletrodo)) if x is not None else None
 
 
-def _extremas(nomes, forcas: np.ndarray, eixos: np.ndarray, do_corrimao: tuple[float, float]):
+def _extremas(nomes, forcas: np.ndarray, eixos: np.ndarray, do_corrimao: tuple[float, float], traves=(0.0, 1.0)):
     """As combinações com a maior e a menor força em cada um dos `eixos` e a maior resultante, sem e com a força no corrimão: (de través, o
-    vertical, para cima e para baixo)."""
+    vertical), nos dois sentidos. `traves`: a direção de través, nos dois primeiros eixos."""
     f = forcas @ eixos.T
     quais = {int(k) for k in (*f.argmax(axis=0), *f.argmin(axis=0), np.linalg.norm(f, axis=1).argmax(), np.linalg.norm(f[:, :2], axis=1).argmax())}
     saida = [(nomes[k], f[k]) for k in sorted(quais)]
     if any(do_corrimao):
-        saida += [(f"{nomes[k]} e corrimão", f[k] + (0.0, do_corrimao[0], sinal * do_corrimao[1])) for k in sorted(quais) for sinal in (1.0, -1.0)]
+        saida += [(f"{nomes[k]} e corrimão", f[k] + (a * do_corrimao[0] * traves[0], a * do_corrimao[0] * traves[1], b * do_corrimao[1])) for k in sorted(quais) for a in (1.0, -1.0) for b in (1.0, -1.0)]
     return saida
 
 
@@ -441,7 +495,11 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
         if viga is None or chapa is None or grupo is None or solda is None:
             falta("ligação do topo, que não está no modelo")
             continue
-        forcas, (lx, ly) = _extremas(*portico.no_apoio(barra[1].id, True), eixos, do_corrimao), _lados(chapa)
+        vies = math.atan(s.tan)
+        # na chapa da viga de concreto, as forças vão para a normal da face e ao longo dela
+        cos, seno = (1.0, 0.0) if viga.aco else (math.cos(vies), math.sin(vies))
+        da_face = np.array([cos * s.d - seno * s.w, seno * s.d + cos * s.w, (0.0, 0.0, 1.0)])
+        forcas, (lx, ly) = _extremas(*portico.no_apoio(barra[1].id, True), da_face, do_corrimao, (-seno, cos)), _lados(chapa)
         if viga.aco:
             perfil_da_viga = next((x.perfil for q in edificio.pavimentos for x in q.vigas if x.id == viga.id), "") or getattr(barras.get(viga.id), "perfil", "")
             sv, furos = secao(perfil_da_viga), _na_chapa(chapa, grupo.lugares)
@@ -449,7 +507,7 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
             for nome, f in forcas:
                 saida.setdefault("topo", (chapa, []))[1].extend(_conferidas(pt.topo_no_aco(
                     f, [y + ly / 2 for _x, y in furos], ly, lx - do_furo, do_furo, do_furo + 1000 * (viga.eixo - viga.alma), chapa.espessura, grupo.diametro, *solda,
-                    (1000 * p.tw, aco_do_perfil(barra[1].perfil).fu), (1000 * sv.tw, aco_do_perfil(perfil_da_viga).fy), aco), nome))
+                    (1000 * p.tw, aco_do_perfil(barra[1].perfil).fu), (1000 * sv.tw, aco_do_perfil(perfil_da_viga).fy), aco, vies), nome))
         elif d is None:
             falta(f"ligação do topo; não há dado de catálogo para chumbadores de {v['chumbador']}")
         else:
@@ -459,11 +517,11 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
             centro = np.asarray(chapa.origem, float) + ly / 2000 * np.asarray(chapa.v, float)
             sobra = min(viga.topo - centro[2], centro[2] - viga.fundo)
             pontas = min(math.dist(centro[:2], q[:2]) for q in (x.pontos[0], x.pontos[-1]))
-            bloco = (2000 * float(sobra), 2000 * pontas, 2000 * (viga.eixo - viga.face))
+            bloco = (2000 * float(sobra), 2000 * pontas, 2000 * (viga.eixo - viga.face) * cos)
             for nome, f in forcas:
                 saida.setdefault("topo", (chapa, []))[1].extend(_conferidas(pt.topo_no_concreto(
-                    f, furos, (ly, lx), chapa.espessura, 1000 * p.b, 1000 * p.h / math.hypot(rumo[0], rumo[1]), 1000 * (viga.eixo - viga.face), *solda, d,
-                    grupo.embutimento, bloco, fck, aco), nome))
+                    f, furos, (ly, lx), chapa.espessura, 1000 * p.b / cos, 1000 * p.h / math.hypot(rumo[0], rumo[1]), 1000 * (viga.eixo - viga.face) * cos, *solda, d,
+                    grupo.embutimento, bloco, fck, aco, vies), nome))
     return [(chapa, nome, casos) for nome, (chapa, casos) in saida.items()]
 
 
@@ -473,7 +531,7 @@ def _no_apoio(edificio, c, v, chave: str, montante, apoio, leva: float, m: float
     if not apoio.perfil:
         return [], _no_concreto(edificio, apoio.id, v)
     s, aco = secao(apoio.perfil), aco_do_perfil(apoio.perfil)
-    if s.forma not in ("I", "U", "Ue"):
+    if s.forma not in ("I", "U", "Ue") or apoio.costas:      # na alma do U, a flexão dela está na ligação (D-3728)
         return [], _na_viga(portico, apoio, v)
     antes, _m, k = chave.rpartition("M")
     placa = pecas.get(c.criadas.get(f"{antes}PL{k}"))

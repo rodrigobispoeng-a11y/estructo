@@ -520,7 +520,7 @@ def test_frentes_da_grade_soldadas_nas_pontas(prender, tras):
 @pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
 @pytest.mark.parametrize("pe", [(6.0, -8.0, 0.0), (6.0, -1.0, 5.4)])
 def test_solda_das_frentes_so_onde_encostam(topo, ultimo, prender, pe):
-    """No último degrau, a traseira passa da ponta da longarina (viga no topo) ou cai na chegada (sem apoio). A outra escada tem três espelhos."""
+    """No último degrau, a traseira recua para a ligação do topo na viga de aço e encosta na longarina no concreto e sem apoio. A outra escada tem três espelhos."""
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga() if topo == "aço" else _galpao(2)
@@ -535,9 +535,9 @@ def test_solda_das_frentes_so_onde_encostam(topo, ultimo, prender, pe):
     todas = {f"DG{k}{x}" for k in lisos for x in "FT"}
     ultima = f"DG{lisos[-1]}T"
     assert all(presas.count(x) == vezes for x in todas - {ultima})
-    # no aço, a traseira recua com o canto recortado do piso; no concreto, a longarina para na chapa do topo, antes dela, e a lateral não
+    # no aço, a traseira recua com o canto recortado do piso; no concreto, o degrau para na chapa do topo, como a longarina (D-3727)
     piso = next(x for x in e.chapas_metalicas if x.id == c.criadas[ultima[:-1]])
-    solta = len(piso.contorno) > 4 if topo == "aço" else topo == "concreto" and prender == cj.SOLDADO
+    solta = len(piso.contorno) > 4
     assert presas.count(ultima) == (0 if solta else vezes)
     if topo != "livre" and not pe[2]:                         # a curta não tem piso no pé: só a geometria
         assert not [a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos if "frentes da grade" in a]

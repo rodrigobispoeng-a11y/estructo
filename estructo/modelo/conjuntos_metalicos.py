@@ -56,7 +56,7 @@ DE_CHAPA, DE_GRADE = "Chapa", "Grade"
 PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
-EM_CIMA, COM_PLACA = "Soldado em cima", "Placa parafusada"
+EM_CIMA, COM_PLACA, NA_ALMA = "Soldado em cima", "Placa parafusada", "Na alma do U"
 NA_ESCADA, SEM_CORRIMAO = "Nas longarinas de escada", "Sem"
 A_DIREITA, A_ESQUERDA, NA_FRENTE, ATRAS = "À direita da linha", "À esquerda da linha", "Na frente da vista", "Atrás da vista"
 NA_PAREDE, NO_PERFIL, COM_GAIOLA, SEM_GAIOLA = "Na parede", "No perfil", "Com gaiola", "Sem gaiola"
@@ -259,18 +259,19 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                 ajuda="Entre as peças do fechamento. Aberto fica só o corrimão."),
         Parametro("rodape", "Altura do rodapé", 100.0, "comprimento_armadura", minimo=0.0, maximo=300.0, casas=0, ajuda="Zero não põe."),
         Parametro("t_rodape", "Chapa do rodapé", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2),
-        Parametro("lado", "Lado de quem usa", "À esquerda", opcoes=("À esquerda", "À direita"), ajuda="O do rodapé. De quem anda do começo ao fim da peça. Na escada "
+        Parametro("lado", "Lado de quem usa", "À esquerda", opcoes=("À esquerda", "À direita"), se=(("fixacao", (COM_PLACA, EM_CIMA)),), ajuda="O do rodapé. De quem anda do começo ao fim da peça. Na escada "
                   "da macro, é sempre o de dentro."),
         Parametro("corrimao_baixo", "Corrimão mais baixo", NA_ESCADA, opcoes=(NA_ESCADA, SEM_CORRIMAO), ajuda="O que se segura ao subir, por dentro do guarda-corpo."),
         _medida("altura_baixo", "Altura dele", 0.92, 0.60, 1.00, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="NBR 9050: 0,92 m; saída de emergência: de 0,80 a 0,92 m."),
         Parametro("corrimao_70", "Outro a 0,70 m", True, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="A segunda altura da NBR 9050 para escadas."),
         _medida("alem", "Passar do fim da escada", 0.30, 0.0, 1.0, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="Em nível, no pé e no topo. NBR 9050: 0,30 m."),
-        _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda."),
+        _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, se=(("fixacao", (COM_PLACA, EM_CIMA)),), ajuda="Positivo leva o montante para a esquerda."),
         Parametro("piso_segura", "O piso segura a viga", False, ajuda="Laje, steel deck ou grade presa na viga de apoio, que não a deixa girar. Sem isto, a "
                   "viga leva sozinha a flexão de lado e a torção da força no corrimão."),
         _perfil("corrimao", "Corrimão", "TC 42,20 × 3,00"), _perfil("montante", "Montantes", "TQ 50 × 3,00"),
         _perfil("travessa", "Travessas", "TC 33,70 × 2,00"),
-        Parametro("fixacao", "No aço", COM_PLACA, opcoes=(COM_PLACA, EM_CIMA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada."),
+        Parametro("fixacao", "No aço", COM_PLACA, opcoes=(COM_PLACA, EM_CIMA, NA_ALMA), grupo="Fixação", ajuda="Na viga de concreto é sempre placa chumbada. Na alma: por fora da "
+                  "viga U, com quatro parafusos nas costas dela; quem usa fica do lado das mesas."),
         Parametro("t_placa", "Espessura da placa", 12.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Fixação"),
         Parametro("perna", "Perna da solda do montante", 5.0, "comprimento_armadura", minimo=3.0, maximo=16.0, casas=1, grupo="Fixação"),
         Parametro("diametro", "Parafusos e chumbadores", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Fixação"),

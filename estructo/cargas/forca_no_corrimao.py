@@ -88,6 +88,9 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
         for k, (_n, chave, b) in enumerate(lista):
             trechos = trechos_da_barra(b, cortes.get(b.id))
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
+            apoio = _apoio_de(apoios, np.array(b.inicio, float))
+            if apoio is not None and apoio.costas:           # na alma do U: até o meio da placa, que fica no eixo da viga
+                braco = b.fim[2] - float(apoio.a[2] + apoio.b[2]) / 2
             # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
             meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
             if not vaos and (inteiro := max((sum(t.comprimento for t in tubos) for tubos in baixos.get(pano, [])), default=0.0)):
@@ -100,7 +103,7 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
                 saida.balanco, saida.no_suporte = max(saida.balanco, alem), max(saida.no_suporte, junto / 2 + fora)
                 lado = 0 if k == 0 else -1
                 meios[lado] = max(meios[lado], (junto / 2 + fora) * (1 - (v["altura"] - v["altura_baixo"]) / braco) - junto / 2)
-            saida.lista.append(Montante(b, chave, meios[k] + meios[k + 1], braco, _apoio_de(apoios, np.array(b.inicio, float))))
+            saida.lista.append(Montante(b, chave, meios[k] + meios[k + 1], braco, apoio))
         if vaos and max(vaos) > saida.vao:
             saida.vao, saida.pano_do_vao = max(vaos), pano
     return saida

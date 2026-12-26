@@ -2806,8 +2806,41 @@ def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool)
     return arq
 
 
+def usar_pacote_da_instalacao(raiz: Path = Path(r"C:\TQSW"), destino: Path | None = None) -> Path | None:
+    """D-3781: o pacote `TQS` deste Python pode ser o de outra versão do TQS, mesmo que o pip mostre a versão certa (a troca
+    V26 → V25 regravou os arquivos). O pacote antigo monta sem erro, mas perde a fôrma da nervurada e da treliçada no LDF
+    e o FXEXTME para. Se os arquivos instalados não são os do tqs-*.whl da instalação, extrai o .whl numa pasta à parte e
+    a põe na frente; o Python do usuário não muda. Devolve a pasta usada, ou None se não precisou."""
+    import importlib.util
+    import os
+    import zipfile
+    whl = max((raiz / "EXEC" / "Python").glob("tqs-*.whl"), key=lambda p: p.stat().st_mtime, default=None)
+    if whl is None:
+        return None
+    achado = importlib.util.find_spec("TQS")
+    atual = Path(achado.origin).parent if achado is not None and achado.origin else None
+    with zipfile.ZipFile(whl) as z:
+        modulos = [n for n in z.namelist() if re.fullmatch(r"TQS/\w+\.py", n)]
+        if not modulos or (atual is not None and all((atual / Path(n).name).is_file()
+                                                     and (atual / Path(n).name).read_bytes() == z.read(n) for n in modulos)):
+            return None
+        base = destino or Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Estructo" / "pacote-tqs"
+        pasta = base / f"{whl.stem}-{whl.stat().st_mtime_ns}"
+        for n in modulos:
+            alvo = pasta / n
+            if not alvo.is_file() or alvo.read_bytes() != z.read(n):
+                alvo.parent.mkdir(parents=True, exist_ok=True)
+                alvo.write_bytes(z.read(n))
+    sys.path.insert(0, str(pasta))
+    importlib.invalidate_caches()
+    print(f"pacote TQS deste Python diferente do da instalação: usando o {whl.name}, extraído em {pasta} (D-3781)")
+    return pasta
+
+
 def importar_tqs():
     """O pacote `TQS` do Python do TQS; se este Python não o enxerga, procura nas pastas vizinhas do executável."""
+    if "TQS" not in sys.modules:
+        usar_pacote_da_instalacao()
     try:
         from TQS import TQSBuild, TQSExec, TQSModel
         return TQSBuild, TQSModel, TQSExec

@@ -700,11 +700,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == METALICAS:
-                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço")
+                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço e das soldas")
                 voltar_portico()
                 try:
-                    from estructo.aco import verificacao_edificio as ve
-                    r.metalicas = ve.verificar(projeto, edificio, portico, checar=checar)
+                    from estructo.aplicacoes import soldas_do_modelo as sdm
+                    r.metalicas = sdm.com_os_perfis(projeto, edificio, portico, checar=checar)
                 except Cancelado:
                     raise
                 except Exception as erro:            # noqa: BLE001
@@ -768,8 +768,10 @@ def chave_do_portico(projeto, edificio) -> str | None:
     import hashlib
     import json
     from dataclasses import asdict, fields
+    from estructo.aco import biblioteca
     from estructo.modelo import revisoes
     try:
+        biblioteca.sincronizar(projeto)          # BP.1: as medidas dos perfis próprios entram na chave
         resto = {f.name: getattr(projeto, f.name) for f in fields(projeto) if f.name not in _FORA_DA_CHAVE}
         texto = json.dumps({k: asdict(v) if hasattr(v, "__dataclass_fields__") else
                             [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]
@@ -827,6 +829,11 @@ def _guardado(projeto, edificio, chave):
     if portico is not None:
         guardar_portico(chave, portico)
     return portico
+
+
+def portico_da_sessao(projeto, edificio):
+    """MET.25b: o pórtico do modelo como está agora, se já está na memória; None sem ele. Não resolve nem lê o disco."""
+    return _PORTICOS.get(chave_do_portico(projeto, edificio))
 
 
 def _portico_do_ultimo_global(projeto, edificio):

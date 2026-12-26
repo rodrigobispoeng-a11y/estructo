@@ -1,12 +1,12 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import ACOS, CLASSES, DIAMETROS
+from estructo.aco.materiais import CLASSES, DIAMETROS, NomesDosAcos
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
-_ACOS = tuple(a.nome for a in ACOS)
+_ACOS = NomesDosAcos()
 SEM_PARAFUSO = "Não verificar"
 CHAPA_AUTOMATICA = "Automática"
 NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"

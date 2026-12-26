@@ -71,3 +71,13 @@ def test_desenho_antigo_pede_para_refazer(docs):
     del doc.aplicacao["modelo_3d"]
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)
+
+
+def test_aviso_do_consolo_de_pilar_moldado_no_local(docs):
+    """PRE.13q: C1 é do P1, C2 e C3 do P2, C4 do P3. Só com o P1 moldado no local, só o C1 fica sem as barras no modelo."""
+    from estructo.geometria.solidos_pecas import solidos_do_edificio
+    e = copy.deepcopy(docs[0])
+    e.documentos = list(docs[1].values())
+    e.pilares[0].moldada_no_local = True
+    barras, avisos = barras_do_edificio(e, [x for lista in solidos_do_edificio(e).values() for x in lista], {})
+    assert barras == [] and avisos == ["Cobertura C1: armadura do consolo fora do modelo (P1: moldado no local; ela está só no detalhe)"]

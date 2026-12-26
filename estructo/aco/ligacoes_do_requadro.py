@@ -19,7 +19,6 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.criterios.catalogo.metalicas import SEM_PARAFUSO
 from estructo.modelo import barras_metalicas as bm
-from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 
 ACO = "ASTM A36"
@@ -27,6 +26,8 @@ ESPESSURAS = (0.00475, 0.0063, 0.008)
 FORA_DO_ESQUADRO = 0.09                      # cosseno: a peça até cerca de 5° da perpendicular ao apoio
 MOMENTO_NA_PONTA = 0.02                      # kN·m: acima disto a ponta não conta como articulada
 SOBREPOSTAS = "a peça chega perto demais da ponta do barrote e as cantoneiras se sobrepõem: afaste a borda do vão da terça ou encoste-a nela"
+SEGURA = "A ligação segura o giro da terça ou do barrote de apoio: a cantoneira e os parafusos levam também o momento da força até o centro de torção dele. Aperte os parafusos na montagem."
+NAO_SEGURA = "A ligação não aguenta segurar o giro da terça ou do barrote de apoio. A torção que ela causa está na verificação dele, em «Torção com flexão»."
 SO_DOBRADOS = "a ligação do contorno do vão só é calculada entre perfis U e Ue dobrados"
 
 
@@ -133,31 +134,26 @@ class _Leitor:
                     fora |= {id(q), id(ponta)}
         return [(p, a, SOBREPOSTAS if id(q) in fora else q) for p, a, q in lista]
 
-    def verificar(self, q: _Encontro, espessura: float) -> tuple[lr.Cantoneira, dict]:
-        d = self.d
+    def verificar(self, q: _Encontro, espessura: float, torcao=0.0, segura=None) -> tuple[lr.Cantoneira, dict]:
+        """`torcao`: a da ponta da peça, por combinação. `segura`: o momento com que a ligação impede o giro do apoio; as duas pontas da peça o dividem em mais força na altura dela."""
+        d, (n, lado, v) = self.d, np.abs(q.forcas.T)
         c = self.cantoneira(q, espessura)
-        return c, lr.verificar(c, q.secoes[0], q.acos[0], q.secoes[1], q.acos[1], d.diametro, d.classe, d.borda, *q.forcas.T, q.nomes)
+        if segura is None:
+            segura = 0.0
+        else:
+            v = v + 2 * segura / q.peca.comprimento
+        return c, lr.verificar(c, q.secoes[0], q.acos[0], q.secoes[1], q.acos[1], d.diametro, d.classe, d.borda, n, lado, v, q.nomes, torcao, segura)
 
 
 def ligacoes(v) -> list:
     """`v`: o `Verificador` do edifício. Uma `LigacaoVerificada` por abertura e tamanho de cantoneira."""
-    if not any(p.tipo == bm.BARROTE for p in v.pecas):
-        return []
-    leitor, grupos = _Leitor(v), defaultdict(list)
-    for peca, apoio, q in leitor.encontros():
-        # a abertura dona do barrote do encontro
-        macro = next((m for m in (cj.da_barra(v.edificio, x.id) for x in (peca, apoio) if x is not None) if m is not None and m.tipo == cj.ABRIR), None)
-        grupos[macro.nome if macro is not None else "barrotes avulsos"].append((peca, q))
-    saida = []
-    for nome, lista in grupos.items():
-        v.checar()
-        saida += _do_grupo(nome, lista, leitor)
-    return saida
+    return v.torcao_dos_vaos.ligacoes
 
 
-def _do_grupo(nome: str, lista, leitor: _Leitor) -> list:
-    sem_conta: dict[str, list] = defaultdict(list)
-    certos = []
+def do_grupo(nome: str, lista, torcao) -> list:
+    """`lista`: [(peça, encontro ou por que não se calcula)] de uma abertura. `torcao`: o `DosVaos`, que fica sabendo que encontros seguram o giro do apoio. A espessura é a menor em
+    que todas passam segurando o giro; se nenhuma chega, a torção fica com o apoio, e a ligação leva só a que o barrote lhe entrega."""
+    leitor, sem_conta, certos = torcao.leitor, defaultdict(list), []
     for peca, q in lista:
         if leitor.d.diametro <= 0:
             sem_conta[f"o critério do parafuso das terças está em «{SEM_PARAFUSO}»"].append(peca)
@@ -169,23 +165,33 @@ def _do_grupo(nome: str, lista, leitor: _Leitor) -> list:
                 certos.append(q)
             except (NaoPrevisto, ValueError) as motivo:
                 sem_conta[str(motivo)].append(peca)
+    contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, segura=torcao.torque(q)))
+    if all(x.ok for _c, r in contas for x in r.values()):
+        torcao.seguram |= {id(q) for q in certos}
+    else:
+        contas = _mais_fina(certos, lambda q, t: leitor.verificar(q, t, torcao.na_ponta(q)))
+    por: dict[tuple, list] = defaultdict(list)                       # as de mesmas medidas, com o desnível que tiverem
+    for q, (c, r) in zip(certos, contas, strict=True):
+        por[c.medidas, c.entre, q.aberto].append((q, c, r))
+    saida = [_juntar(nome, quais[0][1], [(q, r) for q, _c, r in quais], leitor.d, id(quais[0][0]) in torcao.seguram) for quais in por.values()]
+    return saida + [ve.LigacaoVerificada(ps[0].id, f"Ligações de {nome}", ve.LIGACAO_DO_VAO, "Cantoneira", ACO, 0.0, (0.0, 0.0), 0.0, (), motivo=motivo,
+                                         banzos=tuple(dict.fromkeys(p.id for p in ps[1:])), quantos=len(ps)) for motivo, ps in sem_conta.items()]
+
+
+def _mais_fina(certos: list, conta) -> list:
+    """As contas na menor espessura em que todas passam, ou na que chega mais perto."""
     feitos = []
     for t in ESPESSURAS if certos else ():
-        contas = [leitor.verificar(q, t) for q in certos]
+        contas = [conta(q, t) for q in certos]
         pior = max((x.aproveitamento for _c, r in contas for x in r.values()), default=0.0)
         if not feitos or pior < feitos[0] - 1e-9:
             feitos = [pior, contas]
         if pior <= 1.0 + 1e-6:
             break
-    por: dict[tuple, list] = defaultdict(list)                       # as de mesmas medidas, com o desnível que tiverem
-    for q, (c, r) in zip(certos, feitos[1] if feitos else (), strict=True):
-        por[c.medidas, c.entre, q.aberto].append((q, c, r))
-    saida = [_juntar(nome, quais[0][1], [(q, r) for q, _c, r in quais], leitor.d) for quais in por.values()]
-    return saida + [ve.LigacaoVerificada(ps[0].id, f"Ligações de {nome}", ve.LIGACAO_DO_VAO, "Cantoneira", ACO, 0.0, (0.0, 0.0), 0.0, (), motivo=motivo,
-                                         banzos=tuple(dict.fromkeys(p.id for p in ps[1:])), quantos=len(ps)) for motivo, ps in sem_conta.items()]
+    return feitos[1] if feitos else []
 
 
-def _juntar(nome: str, c: lr.Cantoneira, quais, d) -> object:
+def _juntar(nome: str, c: lr.Cantoneira, quais, d, segura: bool) -> object:
     pior, quem = {}, {}
     for q, r in quais:
         for chave, x in r.items():
@@ -200,7 +206,7 @@ def _juntar(nome: str, c: lr.Cantoneira, quais, d) -> object:
               f"Aba de {1000 * c.aba_da_peca:.0f} mm na peça que chega, furos a {1000 * c.excentricidade:.0f} mm da dobra; aba de {1000 * c.aba_do_apoio:.0f} mm no apoio, furos a "
               f"{1000 * c.gramil:.0f} mm.",
               f"Mais solicitada: {critico.nome}. Todas: {'; '.join(q.nome for q, _r in quais)}.",
-              "A torção que a ligação de um lado só causa no apoio não é verificada.")
+              SEGURA if segura else NAO_SEGURA)
     ids = tuple(dict.fromkeys(q.peca.id for q in (critico, *(q for q, _r in quais))))
     return ve.LigacaoVerificada(ids[0], f"Ligações de {nome}", ve.LIGACAO_DO_VAO, f"Cantoneira {c.medidas} mm", ACO, c.altura, (0.0, 0.0), 0.0, (),
                                 verificacoes=verificacoes, avisos=avisos, banzos=ids[1:], quantos=len(quais))

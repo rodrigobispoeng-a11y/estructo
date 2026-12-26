@@ -17,6 +17,7 @@ from estructo.aco import verificacao_edificio as ve
 from estructo.aco.barras import NaoPrevisto
 from estructo.aco.materiais import aco
 from estructo.aco.secoes import secao
+from estructo.aco.torcao_do_requadro import DosVaos
 from estructo.analitico import combinacoes as cm
 from estructo.modelo import aberturas_piso as ap
 from estructo.modelo import barras_metalicas as bm
@@ -161,17 +162,22 @@ def test_o_lado_aberto_do_apoio_e_o_do_desenho(obra):
     assert True in lados and False in lados
 
 
-def test_a_chapa_engrossa_quando_precisa(obra):
+@pytest.mark.parametrize("vezes, segura", [(13, False), (0.5, True)])
+def test_a_chapa_engrossa_quando_precisa(obra, vezes, segura):
     """Com 13 vezes a força a chapa de 4,75 mm não passa: a escolhida é a menor em que todas passam ou a que chega mais perto."""
     _p, _e, _t, _c, v, _r = obra
-    leitor = lq._Leitor(v)
-    lista = leitor.encontros()
-    for _p, _a, q in lista:
-        q.forcas = q.forcas * 13
-    r = lq._do_grupo("AC1", [(x, q) for x, _a, q in lista], leitor)
-    piores = [max(x.aproveitamento for _p, _a, q in lista for x in leitor.verificar(q, t)[1].values()) for t in lq.ESPESSURAS]
+    torcao = DosVaos(v)
+    torcao.seguram.clear()
+    lista = [(q, dataclasses.replace(q, forcas=q.forcas * vezes)) for _p, _a, q in torcao.encontros]
+    for d in (torcao._no_apoio, torcao._da_peca):
+        for chave, qs in d.items():
+            d[chave] = [novo for q in qs for velho, novo in lista if velho is q]
+    r = lq.do_grupo("AC1", [(q.peca, q) for _v, q in lista], torcao)
+    assert bool(torcao.seguram) is segura
+    piores = [max(x.aproveitamento for _v, q in lista for x in torcao.leitor.verificar(q, t, torcao.na_ponta(q), torcao.torque(q) if segura else None)[1].values())
+              for t in lq.ESPESSURAS]
     escolhida = next((t for t, u in zip(lq.ESPESSURAS, piores) if u <= 1), lq.ESPESSURAS[int(np.argmin(piores))])
-    assert piores[0] > 1 and all(x.perfil.endswith(f"{1000 * escolhida:g} mm".replace(".", ",")) for x in r)
+    assert (piores[0] > 1) is not segura and all(x.perfil.endswith(f"{1000 * escolhida:g} mm".replace(".", ",")) for x in r)
 
 
 def test_lado_no_portico_fica_para_o_apoio_da_terca():

@@ -202,19 +202,34 @@ def compressao(s: SecaoAco, aco: Aco, lx: float, ly: float, lz: float | None = N
 
 
 def compressao_por_uma_aba(s: SecaoAco, aco: Aco, comprimento: float, espacial: bool = False) -> Resistencia:
-    """5.3.5.4: cantoneira de abas iguais ligada nas pontas pela mesma aba, barra isolada ou de treliça plana (ou espacial)."""
-    if s.forma != "L" or abs(s.h - s.b) > 1e-6:
-        raise NaoPrevisto("só cantoneira de abas iguais")
-    if s.b / s.tf > 0.71 * math.sqrt(E / aco.fy):
+    """5.3.5.4: cantoneira ligada nas pontas pela mesma aba, barra isolada ou de treliça plana (ou espacial). Nas de abas desiguais, a menor das
+    resistências pelas duas abas, porque a barra não diz qual foi ligada (D-3572)."""
+    if s.forma != "L":
+        raise NaoPrevisto("só cantoneira")
+    maior, menor = max(s.h, s.b), min(s.h, s.b)
+    if maior / s.tf > 0.71 * math.sqrt(E / aco.fy):
         raise NaoPrevisto("b/t acima de 0,71·√(E/fy): flexo-torção (5.3.5.4.4)")
-    r, l1 = s.rx, comprimento
+    if maior - menor < 1e-6:
+        return _por_uma_aba(s, aco, s.ix, comprimento, espacial)
+    if maior > 1.7 * menor + 1e-9:
+        raise NaoPrevisto("uma aba tem mais de 1,7 vez a largura da outra (5.3.5.4.1-e)")
+    pela_maior, pela_menor = sorted((s.ix, s.iy))            # o eixo é paralelo à aba ligada: o da maior tem a menor inércia
+    return min(_por_uma_aba(s, aco, pela_maior, comprimento, espacial),
+               _por_uma_aba(s, aco, pela_menor, comprimento, espacial, maior / menor), key=lambda x: x.rd)
+
+
+def _por_uma_aba(s: SecaoAco, aco: Aco, inercia: float, l1: float, espacial: bool, relacao: float = 1.0) -> Resistencia:
+    """`inercia`: em torno do eixo paralelo à aba ligada. `relacao`: a da aba maior para a menor, quando é a menor que se liga."""
+    r = math.sqrt(inercia / s.area)
     if espacial:        # a norma repete «≤ 75» nos dois casos; o segundo é o de esbeltez acima de 75 (D-3044)
         leq = 60 * r + 0.80 * l1 if l1 / r <= 75 else 45 * r + l1
     else:
         leq = 72 * r + 0.75 * l1 if l1 / r <= 80 else 32 * r + 1.25 * l1
+    if relacao > 1:
+        leq = max(leq + (6 if espacial else 4) * (relacao ** 2 - 1) * r, (0.82 if espacial else 0.95) * l1 * r / s.rmin)
     if leq / r > 200:
         raise NaoPrevisto("comprimento equivalente acima de 200·r (5.3.5.4.1-d)")
-    return _compressao(s, aco, [("Flexão no eixo paralelo à aba ligada", math.pi ** 2 * E * s.ix / leq ** 2)],
+    return _compressao(s, aco, [("Flexão no eixo paralelo à aba ligada", math.pi ** 2 * E * inercia / leq ** 2)],
                        [Passo("Lx1,eq", leq, "m", "5.3.5.4"), Passo("L/r", leq / r, "", "5.3.7")])
 
 

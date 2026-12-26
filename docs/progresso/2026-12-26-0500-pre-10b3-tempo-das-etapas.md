@@ -25,3 +25,8 @@ trecho que domine. O pórtico grande ganha só a memória. Não foi medido no no
 Defeito anterior ao item, a tratar à parte: às vezes o Cancelar do global volta na hora, mas o programa não consegue mais encerrar (a linha de
 controle do `ProcessPoolExecutor` fica presa lendo o resultado de um processo terminado no meio da escrita, em `encerrar_processos`). Visto no
 Linux, também no código de antes; `tools/bench/cancelar_global.py` reproduz em algumas repetições. Falta ver no Windows.
+
+**Junção com a main (26/12, à tarde).** Os testes da capa de vãos curtos (PRE.11f, D-3708) fazem uma conta à mão que supõe os momentos do pórtico com a
+rigidez anterior à D-3610. Com a da D-3610 (pilar 0,40, viga 0,50), o negativo do P3 cresce e o do P1 e o do P4 caem. Os esperados não mudaram: o
+teste passou a declarar a rigidez que a conta supõe, e ganhou os mesmos casos com a rigidez atual. No de vãos 3, 3, 7 e 5 m com 50 kN/m, as barras
+do P3 deixam de caber em 3 camadas na capa, e o programa recusa a viga com o aviso.

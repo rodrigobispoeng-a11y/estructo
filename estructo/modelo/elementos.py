@@ -2190,6 +2190,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "ligacoes_projeto", ()):
         x.id = _novo_id()
         trocar_lugares(x, pecas)
+    for x in getattr(edificio, "casos_ignorados", ()):                   # AS.1
+        x.id, x.pecas = _novo_id(), [pecas.get(i, i) for i in x.pecas]
     from estructo.modelo.marcas_fixas import trocar_ids as trocar_pecas                  # AS.2
     for x in getattr(edificio, "numeracao_metalica", ()):
         x.id = _novo_id()

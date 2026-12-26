@@ -413,9 +413,12 @@ class CalculadoraVento(QWidget):
 
     def definir_dados(self, d: cv.DadosVento) -> None:
         campos = self._campos()
-        desconhecidos = [n for n, w in campos.items() if isinstance(w, QComboBox) and w.findData(getattr(d, n)) < 0]
-        if desconhecidos:                                       # antes de mudar a tela
-            raise ValueError(f"o arquivo tem um valor desconhecido em {', '.join(desconhecidos)}")
+        com_faixa = [(n, w, getattr(d, n)) for n, w in campos.items() if isinstance(w, QDoubleSpinBox | QSpinBox)]
+        com_faixa += [("s3", self.s3, d.s3), ("probabilidade", self.probabilidade, 100 * d.probabilidade), *((f, w, d.areas[f]) for f, w in self.areas.items())]
+        ruins = [n for n, w in campos.items() if isinstance(w, QComboBox) and w.findData(getattr(d, n)) < 0]
+        ruins += [n for n, w, valor in com_faixa if not w.minimum() - 1e-6 <= valor <= w.maximum() + 1e-6]
+        if ruins:                                               # antes de mudar a tela
+            raise ValueError(f"o arquivo tem um valor fora da faixa em {', '.join(ruins)}")
         for nome, w in campos.items():
             valor = getattr(d, nome)
             if isinstance(w, QComboBox):

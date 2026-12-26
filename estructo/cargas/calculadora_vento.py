@@ -128,6 +128,15 @@ def para_texto(d: DadosVento) -> str:
     return json.dumps({"formato": "estructo-vento", "versao": 1, "dados": asdict(d)}, ensure_ascii=False, indent=1)
 
 
+def _lido(nome: str, valor, padrao):
+    """O valor do arquivo, no tipo do campo; número precisa ser finito."""
+    if isinstance(padrao, float) and isinstance(valor, int) and not isinstance(valor, bool):
+        valor = float(valor)
+    if type(valor) is not type(padrao) or isinstance(valor, float) and not math.isfinite(valor):
+        raise ValueError(f"valor inválido em {nome}")
+    return valor
+
+
 def de_texto(texto: str) -> DadosVento:
     """Campo que falta no arquivo fica com o padrão, para abrir os gravados por versões anteriores."""
     try:
@@ -135,10 +144,10 @@ def de_texto(texto: str) -> DadosVento:
         if lido["formato"] != "estructo-vento":
             raise KeyError("formato")
         padrao, dados = DadosVento(), lido["dados"]
-        d = replace(padrao, **{c.name: type(getattr(padrao, c.name))(dados[c.name]) for c in fields(DadosVento) if c.name in dados})
-        d = replace(d, areas={face: float(d.areas.get(face, area)) for face, area in padrao.areas.items()})
+        d = replace(padrao, **{c.name: _lido(c.name, dados[c.name], getattr(padrao, c.name)) for c in fields(DadosVento) if c.name in dados})
+        d = replace(d, areas={face: _lido(face, d.areas.get(face, area), area) for face, area in padrao.areas.items()})
         validar(d)
-    except (KeyError, TypeError, AttributeError, ValueError) as erro:
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError, RecursionError) as erro:
         raise ValueError(f"o arquivo não é da calculadora de vento ou está estragado ({erro})") from erro
     return d
 
@@ -414,7 +423,7 @@ def _a_45(d: DadosVento, casos: list[Incidencia]) -> list[Incidencia]:
     h_b = d.altura / min(d.comprimento, d.largura)
     por_angulo = {i.angulo: i for i in casos}
     saida = []
-    for angulo, vizinhos, do_alto in ((45, (0, 90), True), (315, (0, 270), False)):
+    for angulo, vizinhos, do_alto in ((45, (0, 90), True), (135, (180, 90), True), (225, (180, 270), False), (315, (0, 270), False)):
         perto = [por_angulo[a] for a in vizinhos]
         v = max((i.velocidade for i in perto), key=lambda v: v.q)
         cpis = tuple(sorted({c for i in perto for c in i.cpis}, reverse=True))
@@ -515,6 +524,8 @@ COMO_FECHADA = {ISOLADA_UMA: UMA_AGUA, MARQUISE: UMA_AGUA, ISOLADA_DUAS: DUAS_AG
 
 def _obstruidas(d: DadosVento) -> list[tuple[str, int, tuple[Zona, ...]]]:
     """7.2.1: a cobertura com obstrução leva os coeficientes da edificação fechada, com cpi de +0,8 ou −0,3. A marquise tem o edifício de um lado só."""
+    if d.tipo == ISOLADA_CALHA and d.altura_total > 0.5 * min(d.comprimento, d.largura) + 1e-9:
+        raise ForaDaTabela("com obstrução, a cobertura de calha central vai pela Tabela 9, que só tem altura até a metade da profundidade")
     fechada = replace(d, tipo=COMO_FECHADA[d.tipo], platibanda=0.0, altura=d.altura_total if d.tipo == ISOLADA_CALHA else d.altura)
     if fechada.tipo == UMA_AGUA:                                     # a Tabela 8 vai até h/b < 2; os valores dela não mudam com a altura
         fechada = replace(fechada, altura=min(d.altura, 1.99 * min(d.comprimento, d.largura)))
@@ -540,7 +551,7 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     alta = replace(d, tipo=MURO, afastamento=0.0, altura=max(d.altura_total + d.aba, d.altura_edificio if marquise else 0.0))
     if marquise:
         avisos.append("A pressão do vento é a do topo do edifício, a favor da segurança: a norma não trata da marquise (D-4012).")
-    v = velocidade(alta, max(d.comprimento, d.altura_total))
+    no_vao = velocidade(alta, max(d.comprimento, d.altura_total))
     cosseno = math.cos(math.radians(d.inclinacao))
 
     def abas(q: float, frente: float, lado: float) -> tuple[Forca, ...]:
@@ -552,7 +563,11 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
                 Forca("Aba de sotavento", b * q * area, f"{_n(b, 1)} × q × {_n(area, 1)} m² (7.2.5)"),
                 Forca("Atrito nas abas paralelas ao vento", vo.ATRITO_ABA * q * lateral, f"{_n(vo.ATRITO_ABA)} × q × {_n(lateral, 1)} m² (7.2.5)"))
 
+    lateral = velocidade(alta, max(d.largura, d.altura_total))
+
     def juntar(nome: str, angulo: int, zonas: tuple[Zona, ...]) -> None:
+        ao_longo = angulo in (0, 180)
+        v = lateral if ao_longo else no_vao
         vertical = sum(z.medio * z.area_planta for z in zonas) * v.q
         # a força age na normal da água: por metro de planta, a parte horizontal é a vertical vezes tg θ, para o lado que a água desce
         lados = {ISOLADA_DUAS: (1.0, -1.0), ISOLADA_CALHA: (-1.0, 1.0)}.get(d.tipo, (-1.0, -1.0))
@@ -562,7 +577,6 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
             _x0, _x1, y0, y1 = z.caixa
             na_esquerda = max(0.0, min(y1, meio) - y0) / (y1 - y0)
             horizontal += (lados[0] * na_esquerda + lados[1] * (1.0 - na_esquerda)) * z.medio * z.area_planta * v.q * d.tg
-        ao_longo = angulo in (0, 180)
         casos.append(Incidencia(nome, angulo, v, zonas, (0.0,), "coeficientes das duas faces juntas", (
             Forca("Resultante vertical", vertical, "positiva para baixo"),
             Forca("Resultante horizontal", horizontal, "positiva para a direita do corte"),
@@ -586,7 +600,6 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     if d.obstrucao or marquise:
         for caso in _obstruidas(d):
             juntar(*caso)
-    lateral = velocidade(alta, max(d.largura, d.altura_total))
     area = d.comprimento * d.largura
     casos.append(Incidencia("Vento a 0°, atrito", 0, lateral, (), (0.0,), "vento paralelo à geratriz", (
         Forca("Atrito na cobertura", vo.ATRITO_ISOLADA * lateral.q * area, f"{_n(vo.ATRITO_ISOLADA)} × q × {_n(area, 1)} m² (7.2.2)"),

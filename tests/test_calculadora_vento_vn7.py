@@ -40,6 +40,14 @@ def test_uma_agua_como_o_notus():
     assert obliquo.forcas[0].valor == pytest.approx(1.76 * 400 * obliquo.velocidade.q)
 
 
+def test_uma_agua_a_45_graus_e_simetrica():
+    # espelhar o galpão (abertura da frente para os fundos) não muda o maior arrancamento: (1,0 + 0,8 + 0,76 + 0,8)·400·q
+    d = cv.DadosVento(tipo=cv.UMA_AGUA, inclinacao=12.0, aberturas=cv.DOMINANTE, face_dominante=cv.FRENTE, posicao_abertura=10.0, proporcao=6.0)
+    maior = [max(i.forcas[0].valor for i in cv.calcular(replace(d, face_dominante=f)).incidencias if i.angulo in (45, 135, 225, 315)) for f in (cv.FRENTE, cv.FUNDOS)]
+    q = caso(d, "Vento a 45°, pelo lado alto").velocidade.q
+    assert maior[0] == pytest.approx(maior[1]) == pytest.approx((1.8 + 1.56) * 400 * q)
+
+
 def test_marquise_como_o_notus():
     # inclinação de 50 %: contra o edifício, −0,069 e −0,806 com cpi +0,8; por cima do edifício, −0,637 e −0,5 com cpi −0,3
     d = cv.DadosVento(tipo=cv.MARQUISE, comprimento=10.0, largura=2.0, altura=3.0, inclinacao=26.565, altura_edificio=9.0)
@@ -78,6 +86,16 @@ def test_isolada_baixa_so_calcula_com_obstrucao():
     assert {"carregamento" in i.nome for i in alta.incidencias} == {True, False}
 
 
+def test_isolada_com_obstrucao_usa_a_classe_da_fachada():
+    # 60 × 10 m: a 0° a fachada tem 10 m (classe A); a 90°, 60 m (classe C)
+    d = cv.DadosVento(tipo=cv.ISOLADA_UMA, comprimento=60.0, largura=10.0, altura=6.0, obstrucao=True, aba=0.5)
+    ao_longo = caso(d, "Vento a 0°, obstrução a sotavento")
+    assert ao_longo.velocidade == caso(d, "Vento a 0°, atrito").velocidade and ao_longo.velocidade.classe == "A"
+    assert caso(d, "Vento a 90°, obstrução a sotavento").velocidade.classe == "C"
+    # faixas de 5 m (−1,0), 25 m (−0,5) e 30 m (−0,2 além de a/2), todas com mais 0,8, em 10 m de largura
+    assert forca(ao_longo, "Resultante vertical") == pytest.approx(-10 * (5 * 1.8 + 25 * 1.3 + 30 * 1.0) * ao_longo.velocidade.q)
+
+
 def test_abas_da_cobertura_isolada():
     d = cv.DadosVento(tipo=cv.ISOLADA_DUAS, comprimento=20.0, largura=10.0, altura=6.0, aba=0.5)
     i = caso(d, "Vento a 90°, carregamento 1")
@@ -109,7 +127,9 @@ def test_grava_e_le_o_calculo():
     assert cv.de_texto(cv.para_texto(d)) == d
     assert cv.de_texto('{"formato": "estructo-vento", "dados": {"v0": 45}}') == cv.DadosVento(v0=45.0)
     for ruim in ("", "[]", '{"formato": "outro", "dados": {}}', '{"formato": "estructo-vento", "dados": {"tipo": "torre"}}',
-                 '{"formato": "estructo-vento", "dados": {"altura": "alta"}}'):
+                 '{"formato": "estructo-vento", "dados": {"altura": "alta"}}', '{"formato": "estructo-vento", "dados": {"obstrucao": "false"}}',
+                 *('{"formato": "estructo-vento", "dados": {%s}}' % x for x in ('"tramos": 1e999', '"altura": NaN', f'"altura": 1{"0" * 400}')),
+                 "[" * 100000):
         with pytest.raises(ValueError, match="não é da calculadora"):
             cv.de_texto(ruim)
 

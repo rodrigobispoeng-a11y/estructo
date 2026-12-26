@@ -296,6 +296,8 @@ class CroquiVento(Croqui):
         # do lado de onde o vento vem, além dos coeficientes da parede
         pontas = {0: (QPointF(fora.left() - 66, meio.y() - 26), QPointF(fora.left() - 22, meio.y() - 26)),
                   45: (QPointF(fora.left() - 58, fora.top() - 46), QPointF(fora.left() - 24, fora.top() - 16)),
+                  135: (QPointF(fora.right() + 58, fora.top() - 46), QPointF(fora.right() + 24, fora.top() - 16)),
+                  225: (QPointF(fora.right() + 58, fora.bottom() + 46), QPointF(fora.right() + 24, fora.bottom() + 16)),
                   315: (QPointF(fora.left() - 58, fora.bottom() + 46), QPointF(fora.left() - 24, fora.bottom() + 16)),
                   180: (QPointF(fora.right() + 62, meio.y() - 26), QPointF(fora.right() + 18, meio.y() - 26)),
                   270: (QPointF(fora.right() - 14, fora.bottom() + 54), QPointF(fora.right() - 14, fora.bottom() + 14)),

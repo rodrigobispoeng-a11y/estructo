@@ -120,8 +120,9 @@ def test_salva_e_abre_o_calculo(calc, qtbot, tmp_path):
     qtbot.addWidget(outra)
     assert outra.abrir(caminho) and outra.dados() == gravado and outra.grupo_s3.currentData() == 2
     ruim = tmp_path / "ruim.vento.json"
-    ruim.write_text('{"formato": "estructo-vento", "dados": {"categoria": "IX"}}', encoding="utf-8")
-    assert not outra.abrir(str(ruim)) and "categoria" in outra.erro.text() and outra.dados() == gravado
+    for campo, valor in (("categoria", '"IX"'), ("tramos", "1000000000000"), ("comprimento", "2000"), ("s3", "NaN")):
+        ruim.write_text(f'{{"formato": "estructo-vento", "dados": {{"{campo}": {valor}}}}}', encoding="utf-8")
+        assert not outra.abrir(str(ruim)) and campo in outra.erro.text() and outra.dados() == gravado
 
 
 def test_municipio_da_a_velocidade(qtbot):

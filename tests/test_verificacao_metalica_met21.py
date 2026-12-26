@@ -1059,10 +1059,43 @@ def test_braco_inclinado_em_balanco_nao_e_escora(graus, ys, na_ponta):
 
 
 @pytest.mark.parametrize("pe", [-1.2, -1.5, -2.0])
-def test_viga_presa_por_escora_na_ponta_nao_e_balanco(pe):
-    """A escora que desce da ponta da viga ao pilar a sustenta: N·sen α = carga, e a viga leva N·cos α. A flecha se mede entre o pilar e a ponta."""
+def test_viga_presa_por_escora_na_ponta_passa(pe):
+    """A escora que desce da ponta da viga ao pilar a sustenta: N·sen α = carga. Medida também como balanço, a ponta quase não desce."""
     p, e = _galpao()
     b = _barra(e, (0.0, 0.0, Z), (-2.0, 0.0, Z), perfil="W 200 × 46,1", carga_variavel=8.0)
     _barra(e, (-2.0, 0.0, Z), (0.0, 0.0, Z + pe), perfil="W 200 × 46,1")
+    assert _flecha_de(_verificar(p, e), b).aproveitamento < 0.5
+
+
+def _descida(p, e, onde) -> float:
+    """A maior descida (mm) do nó do pórtico nas combinações raras, sem passar pela conta da flecha."""
+    snap = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    res = cm.resolver_casos(snap)
+    raras = ve.Verificador(p, e, (snap, res)).raras
+    no = next(n.id for n in snap.nos if math.dist((n.x, n.y, n.z), onde) < 1e-3)
+    return max(-1000 * sum(f * res[c].deslocamentos[no][2] for c, f in r.parcelas) for r in raras)
+
+
+@pytest.mark.parametrize("h", [0.7, 1.0, 1.3, 1.9])
+def test_escora_presa_em_viga_que_cede_de_lado_nao_esconde_a_descida(h):
+    """O empuxo da escora dobra a viga de borda no eixo fraco, e a ponta do balanço de 2 m desce: vale a descida do nó sobre 2·L/350."""
+    p, e = _galpao()
+    for z in (Z, Z - h):
+        _barra(e, (0.0, 0.0, z), (0.0, 5.0, z), perfil="W 410 × 60,0")
+    b = _barra(e, (0.0, 2.5, Z), (-2.0, 2.5, Z), perfil="W 200 × 46,1", carga_variavel=10.0)
+    _barra(e, (-2.0, 2.5, Z), (0.0, 2.5, Z - h), perfil="W 200 × 46,1")
+    desce = _descida(p, e, (-2.0, 2.5, Z))
     w = _flecha_de(_verificar(p, e), b)
-    assert w.resistente == pytest.approx(2000 / 350, rel=1e-3) and w.aproveitamento < 0.5
+    assert desce > 4000 / 350 and w.solicitante == pytest.approx(desce, rel=0.1) and w.resistente == pytest.approx(4000 / 350)
+
+
+def test_escora_no_plano_da_viga_vale_igual_no_espelho():
+    """Viga de 4 m com uma escora rasa no meio e outra na ponta: para um lado ou para o outro do galpão, a mesma flecha."""
+    lados = []
+    for x0, s in ((0.0, -1.0), (12.0, 1.0)):
+        p, e = _galpao()
+        b = _barra(e, (x0, 0.0, Z), (x0 + 4 * s, 0.0, Z), perfil="W 200 × 46,1", carga_variavel=30.0)
+        _barra(e, (x0 + 2 * s, 0.0, Z), (x0, 0.0, Z - 0.5), perfil="W 200 × 46,1")
+        _barra(e, (x0 + 4 * s, 0.0, Z), (x0, 0.0, 0.4), perfil="W 200 × 46,1")
+        lados.append(_flecha_de(_verificar(p, e), b).aproveitamento)
+    assert lados[0] == pytest.approx(lados[1], rel=1e-3) and lados[0] > 1.0

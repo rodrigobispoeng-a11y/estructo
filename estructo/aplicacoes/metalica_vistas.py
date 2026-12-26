@@ -24,6 +24,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_QUADRO,
     _Folha,
     _largura,
+    _mm,
     _tracejar,
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
@@ -495,7 +496,8 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             f.prim(N_COTA, "Linha", [q(v, pe), q(v, onde + s * 1.2 * f.mm)])
     subiu = 0
     for x, y in pairwise(vs_):
-        texto = f"{medidas[y] - medidas[x] if medidas else 1000 * (y - x):.0f}"
+        mm = abs(medidas[y] - medidas[x]) if medidas else 1000 * (y - x)
+        texto = _mm(mm) if f.com_meio and mm < 1000.0 else f"{mm:.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
         m = (x + y) / 2
         if len(vs_) == 2 and y - x > 6 * w:                  # o total fora do meio, onde passa o eixo do centro

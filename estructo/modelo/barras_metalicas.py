@@ -281,9 +281,12 @@ def pedacos(abertura: float, minimo: int = 1) -> int:
 
 
 def linha(b: BarraMetalica) -> tuple[Ponto3, ...]:
-    """Os vértices da linha de cálculo para desenhar: as duas pontas ou, no arco, uma a cada 5°."""
+    """Os vértices da linha de cálculo para desenhar: as duas pontas ou, no arco, um número par de trechos que se afastam dele até 1 mm."""
     a = arco(b)
-    return (tuple(b.inicio), tuple(b.fim)) if a is None else tuple(a.pontos(pedacos(a.abertura, 8)))
+    if a is None:
+        return tuple(b.inicio), tuple(b.fim)
+    n = math.ceil(a.abertura / (4 * math.acos(max(0.0, 1.0 - 0.001 / a.raio))))
+    return tuple(a.pontos(2 * min(48, max(4, n))))
 
 
 def comprimento_montado(b: BarraMetalica) -> float:

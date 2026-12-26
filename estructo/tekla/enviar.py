@@ -104,6 +104,7 @@ class _Envio:
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
+        self.curvas: dict[str, str] = {}                                 # id → nome das barras curvas (D-3506)
         self.compostos: dict[str, str] = {}                              # id → nome das peças de perfil composto, que o Tekla não tem
         self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
@@ -388,6 +389,9 @@ class _Envio:
         for b in self.e.barras_metalicas:
             if self.composto(b, b.perfil):
                 continue
+            if b.flecha:                                 # AS.4c
+                self.curvas[b.id] = b.nome
+                continue
             pav = bm.pavimento_da_barra(self.e, b)
             a, z = bm.eixo_montado(b)                    # MET.32: onde o perfil fica, não a linha
             _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
@@ -448,6 +452,10 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     if envio.compostos:
         nomes = sorted(set(envio.compostos.values()))
         envio.avisos.append("Não foram ao Tekla (perfil composto ou de altura variável, sem equivalente no envio): " + ", ".join(nomes[:12])
+                            + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
+    if envio.curvas:
+        nomes = sorted(envio.curvas.values())
+        envio.avisos.append("Não foram ao Tekla (perfil curvo, ainda sem equivalente no envio): " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "

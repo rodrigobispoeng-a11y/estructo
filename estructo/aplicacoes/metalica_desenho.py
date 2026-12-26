@@ -509,11 +509,15 @@ def _lista(o: _Obra) -> list:
             continue
         a, b = x.acabado
         funcao = x.funcao if x.elemento == fb.BARRA else "Escada" if x.elemento == pd.AVULSA and len(x.geometria.perfis) > 1 else x.elemento
-        linhas.append([m.marca, str(m.quantidade), funcao, x.perfil, _mm(b - a) + ("*" if x.eixo_a_eixo else ""), _dec(x.peso), _dec(x.peso * m.quantidade)])
+        nota = "**" if x.curva is not None else "*" if x.eixo_a_eixo else ""                          # AS.4c
+        linhas.append([m.marca, str(m.quantidade), funcao, x.perfil, _mm(b - a if x.curva is None else x.comprimento) + nota, _dec(x.peso),
+                       _dec(x.peso * m.quantidade)])
     d1, y1 = _em_colunas(f, 0.0, 0.0, "LISTA DE PEÇAS", (("MARCA", 16), ("QUANT.", 16), ("PEÇA", 32), ("PERFIL", 48), ("COMPRIMENTO (mm)", 34), ("kg/un.", 20), ("kg", 22)),
                     linhas, f"PESO DAS PEÇAS {_dec(total)} kg")
-    if any(x[4].endswith("*") for x in linhas) or fab.trelicas:
-        f.texto(N_QUADRO, "* comprimento de eixo a eixo", (0.0, y1 + 2.0 * mm), alinhar="esquerda")
+    notas = ["* comprimento de eixo a eixo"] if any(x[4].endswith("*") and not x[4].endswith("**") for x in linhas) or fab.trelicas else []
+    notas += ["** perfil curvo: comprimento desenvolvido no eixo"] if any(x[4].endswith("**") for x in linhas) else []
+    if notas:
+        f.texto(N_QUADRO, "; ".join(notas), (0.0, y1 + 2.0 * mm), alinhar="esquerda")
     if separa:
         titulo(f, "LISTA DE MATERIAL - PEÇAS", 0)
         f, d1 = _Folha(ESCALA_DA_LISTA), -entre

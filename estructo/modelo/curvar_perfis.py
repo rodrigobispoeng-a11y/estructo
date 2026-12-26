@@ -29,6 +29,8 @@ def curvar(edificio, ids, flecha: float | None = None, raio: float | None = None
     for b in escolhidas:
         if cj.da_barra(edificio, b.id) is not None:
             raise cm.ComandoRecusado(f"{b.nome}: a macro define a barra; solte as barras dela antes")
+        if macro := next((c for c in edificio.conjuntos_metalicos if b.id in c.base), None):
+            raise cm.ComandoRecusado(f"{b.nome}: {macro.nome} se apoia nela em linha reta; apague a macro ou solte as barras dela antes")
         mudam = {} if curva_para is None else {"curva_para": curva_para}
         if raio is not None:
             try:

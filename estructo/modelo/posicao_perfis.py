@@ -160,13 +160,17 @@ def _ate_a_face(barra, prismas, eixo: int, sinal: float) -> float:
 
     from estructo.modelo import comandos as cm
     direcao = np.array(bm.quadro_da_posicao(barra.inicio, barra.fim, barra.angulo)[eixo]) * sinal
-    achado = None
+    achado, linha = None, bm.linha(barra)
     for prisma in prismas:
         ao_longo = prisma.R[:, 0]
-        p, q = _mais_perto(barra.inicio, barra.fim, prisma.origem + prisma.s0 * ao_longo, prisma.origem + prisma.s1 * ao_longo)
-        if achado is None or math.dist(p, q) < achado[0]:
-            achado = math.dist(p, q), p, prisma
+        for a, b in zip(linha, linha[1:]):
+            p, q = _mais_perto(a, b, prisma.origem + prisma.s0 * ao_longo, prisma.origem + prisma.s1 * ao_longo)
+            if achado is None or math.dist(p, q) < achado[0]:
+                achado = math.dist(p, q), p, prisma
     longe, p, prisma = achado
+    if (arco := bm.arco(barra)) is not None:                 # AS.4c: o perfil se afasta no raio que passa pelo encontro
+        s = arco.abscissa(p)
+        p, direcao = arco.em(s), np.array(arco.girar(tuple(direcao.tolist()), arco.angulo(s)))
     raio = max(math.hypot(*c) for c in prisma.secao)
     normal = direcao - (direcao @ prisma.R[:, 0]) * prisma.R[:, 0]
     if longe > raio + ALCANCE:

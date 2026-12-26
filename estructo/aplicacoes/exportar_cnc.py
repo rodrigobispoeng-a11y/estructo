@@ -24,6 +24,7 @@ from estructo.modelo import pecas_detalhadas as pd
 NC, DXF = "nc", "dxf"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+CURVA = "perfil curvo: o arquivo só descreve a peça reta; corte pelo desenvolvimento da prancha e calandre (D-3506)"
 
 
 @dataclass
@@ -82,7 +83,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         for marca, nome, aco, comprimento, corpo in _perfis_da(m):
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca])
             if m.peca.eixo_a_eixo:
-                nova.avisos.append(EIXO_A_EIXO)
+                nova.avisos.append(EIXO_A_EIXO if not m.peca.curva else CURVA)
             else:
                 try:
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)

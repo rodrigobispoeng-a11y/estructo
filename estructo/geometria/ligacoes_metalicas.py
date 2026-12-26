@@ -1258,8 +1258,11 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         no_apoio = lambda q: (float(q[0] * g[0] + q[1] * g[1]), float(q[1] * g[0] - q[0] * g[1]))  # noqa: E731
         exata = Polygon([no_apoio(q) for q in casco.exterior.coords[:-1]])
         try:
-            dados = medidas_redondas.ler_cantos(v["cantos"])
-            pronta = medidas_redondas.da_conta(dados, [no_apoio(q) for q in pontos[:4 * len(barras)]], exata, v["medidas"])
+            da_marca, dados = medidas_redondas.ler_cantos(v["cantos"])
+            nelas = [no_apoio(q) for q in pontos[:4 * len(barras)]]
+            # o detalhe vale para nós com até 1° de diferença: a aba parafusada pode passar um pouco da borda; o tubo precisa dela para o filete
+            sobra = 1.0 if soldada else 1.0 + math.tan(math.radians(1.0)) * max(math.hypot(*q) for q in nelas)
+            pronta = medidas_redondas.da_conta(dados if da_marca in ("", medidas_redondas.marca(v)) else [], nelas, exata, v["medidas"], sobra)
             cantos = pronta.exterior.coords[:-1] if pronta is not None else medidas_redondas.em_multiplos(exata.exterior.coords[:-1], v["medidas"])
         except ValueError as erro:
             raise LigacaoInvalida(f"cantos da chapa: {erro}") from None

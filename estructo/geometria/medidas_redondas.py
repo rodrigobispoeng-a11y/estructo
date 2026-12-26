@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import math
+import zlib
 
 import numpy as np
 
 TOL = 1e-6
 FOLGA = 0.01                                                # mm: o canto que já está na medida não anda um passo por causa de conta de computador
+DA_FORMA = ("medidas", "pe", "borda", "folga", "cobre", "recuos", "quantidade", "quantidades", "passo", "gabaritos", "n_banzo", "gabarito_banzo", "eixo", "perna")
 ALCANCES = (3, 8, 20)                                        # passos, até onde cada canto pode andar em cada direção; o seguinte só quando o anterior não basta
 
 
@@ -56,7 +58,7 @@ def em_multiplos(contorno, passo: float) -> list[tuple[float, float]]:
         if a and b:
             break
     else:
-        raise ValueError("a chapa não fecha em medidas redondas com este passo")
+        raise ValueError("a chapa não fecha em medidas redondas com este passo: use um menor")
     k = max(range(len(b)), key=lambda n: (-round(b[n][0], 3), b[n][1]))
     return a if Polygon(a).area <= Polygon(b).area + TOL else b[k:] + b[:k]
 
@@ -109,7 +111,8 @@ def _de_um_lado(contorno, passo: float, alcance: int) -> list[tuple[float, float
         i = int(veio[n][i])
         cantos += [lados[n][i], virar(lados[n][i])] if simetrica else [lados[n][i]]
     nova = MultiPoint([tuple(alto), tuple(baixo), *(tuple(c) for c in cantos)]).convex_hull
-    assert isinstance(nova, Polygon) and nova.buffer(5 * FOLGA).contains(exata)
+    if not isinstance(nova, Polygon) or not nova.buffer(5 * FOLGA).contains(exata):           # só com passo grande para a chapa
+        return []
     r = [np.array(c) for c in nova.exterior.coords[:-1]]
     if not nova.exterior.is_ccw:
         r.reverse()
@@ -117,21 +120,38 @@ def _de_um_lado(contorno, passo: float, alcance: int) -> list[tuple[float, float
     return [tuple(map(float, c)) for c in r[k:] + r[:k]]
 
 
-def ler_cantos(texto: str) -> list[tuple[float, float]]:
-    """«x; y; x; y…», mm, do nó: para fora do apoio e ao longo dele. Vazio: nenhum."""
-    v = [float(q.replace(",", ".")) for q in texto.split(";") if q.strip()]
+def marca(v: dict) -> str:
+    """O que a chapa calculada supôs nos parâmetros da macro: mudou um deles, os cantos guardados não valem mais."""
+    texto = "|".join(f"{float(v[k]):g}" if isinstance(v[k], (int, float)) else str(v[k] or "").replace(" ", "") for k in DA_FORMA)
+    return f"{zlib.crc32(texto.encode()):08x}"
+
+
+def ler_cantos(texto: str) -> tuple[str, list[tuple[float, float]]]:
+    """«marca: x; y; x; y…», mm, do nó: para fora do apoio e ao longo dele. Vazio: nenhum. Sem marca, valem sempre que servirem."""
+    da_marca, _, numeros = texto.rpartition(":")
+    v = [float(q.replace(",", ".")) for q in numeros.split(";") if q.strip()]
     if len(v) % 2 or 0 < len(v) < 6:
         raise ValueError("dê x e y de cada canto, em pelo menos três cantos")
-    return list(zip(v[::2], v[1::2]))
+    return da_marca.strip(), list(zip(v[::2], v[1::2]))
 
 
-def escrever_cantos(cantos) -> str:
-    return "; ".join(f"{round(c, 2) + 0.0:g}".replace(".", ",") for q in cantos for c in q)
+def escrever_cantos(cantos, v: dict) -> str:
+    return f"{marca(v)}: " + "; ".join(f"{round(c, 2) + 0.0:g}".replace(".", ",") for q in cantos for c in q)
 
 
-def da_conta(cantos, barras, casco, passo: float):
-    """A chapa calculada, na posição ou espelhada, quando ela ainda cobre as `barras` deste nó e não sobra além do `casco` exato dele; senão, nada."""
+def da_conta(cantos, barras, casco, passo: float, folga: float = 1.0):
+    """A chapa calculada, na posição ou espelhada, quando ela serve neste nó: a borda soldada na face do apoio e do mesmo tamanho da do `casco` exato, e as `barras`
+    cobertas a menos de `folga`. Senão, nada."""
     from shapely.geometry import MultiPoint, Polygon
+
+    def presa(q) -> tuple[float, float, float]:
+        x0 = q.bounds[0]
+        y = [c[1] for c in q.exterior.coords if c[0] < x0 + 0.5]
+        return x0, min(y), max(y)
+
+    def encosta(q) -> bool:
+        (a, b, c), (d, e, f) = presa(q), presa(casco)
+        return abs(a - d) < 0.5 and abs((c - b) - (f - e)) < 0.5 and abs(b + c - e - f) / 2 <= passo + 0.5
     opcoes = [Polygon([(x, k * y) for x, y in cantos]) for k in (1, -1)] if cantos else []
-    serve = [q for q in opcoes if q.is_valid and q.buffer(1.0).contains(MultiPoint(barras)) and q.hausdorff_distance(casco) < 6 * passo]
+    serve = [q for q in opcoes if q.is_valid and encosta(q) and q.buffer(folga).contains(MultiPoint(barras)) and q.hausdorff_distance(casco) < 6 * passo]
     return min(serve, key=lambda q: q.symmetric_difference(casco).area, default=None)

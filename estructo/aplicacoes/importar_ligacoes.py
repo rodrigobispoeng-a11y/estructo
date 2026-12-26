@@ -54,7 +54,10 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
     if p.fw > FW_DO_3D:
         raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
-    return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
+    v = {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
+    if p.tipo == lt.TRELICA and p.passo_chapa:
+        v["cantos"] = medidas_redondas.escrever_cantos(lt.cantos_da_chapa(p), v)
+    return v
 
 
 def _da_outra(p: lt.Parametros) -> lt.Parametros:
@@ -225,7 +228,7 @@ def _trelica(p: lt.Parametros) -> dict:
         return 1000 * (s.yg - x[0] if s.forma == "L" else x[-1] - x[0])
     uma = lambda v: "; ".join(f"{round(x, 3):g}".replace(".", ",") for x in v)  # noqa: E731
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
-             "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None, "cantos": medidas_redondas.escrever_cantos(lt.cantos_da_chapa(p)) if p.passo_chapa else ""}
+             "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
         return {**comum, "prender": lgm.SOLDADA, "cobre": p.cobre}
     return {**comum, "prender": lgm.PARAFUSADA, "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),

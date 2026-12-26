@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from shapely.geometry import MultiPoint, Polygon
 from test_no_de_trelica_duas_pecas_met29j import aprovada, conferir, em_banzo, importar, leitura, macro, tesoura
+from test_no_de_trelica_no_3d_met29h import NO_PLANO, com_pilar, nos
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import medidas_redondas as mr
 
 
@@ -97,7 +101,29 @@ def test_no_3d_a_chapa_e_a_da_conta():
     for y in g.e.ligacoes_projeto:
         conferir(g, y)
         dela = macro(g, y).parametros
-        assert dela["medidas"] == 5.0 and mr.ler_cantos(dela["cantos"])
+        da_marca, cantos = mr.ler_cantos(dela["cantos"])
+        assert dela["medidas"] == 5.0 and len(cantos) >= 4 and da_marca == mr.marca(dela)
+
+
+def _chapa_do_3d(g, m, **mudar):
+    f = gl.gerar(g.e, replace(m, parametros={**m.parametros, **mudar}))
+    return Polygon(next(iter(f.chapas.values())).contorno)
+
+
+def test_mudar_o_3d_a_mao_refaz_a_chapa():
+    """Os cantos da conta só valem com o que ela supôs: outro comprimento soldado, outra borda ou outro apoio pedem outra chapa."""
+    g = com_pilar(NO_PLANO, banzo="W 250 × 32,7")
+    x = aprovada(g, lj.nova(leitura(g), [min(nos(g), key=lambda q: abs(q.ponto[2] - 3.0))]))
+    assert not importar(g).fora
+    m = macro(g, next(y for y in g.e.ligacoes_projeto if y.id == x.id))
+    antes = _chapa_do_3d(g, m)
+    pe = m.parametros["pe"]
+    for mudar in ({"pe": pe + 40}, {"pe": pe - 40}, {"medidas": 10.0}, {"borda": m.parametros["borda"] - 10}):
+        nova = _chapa_do_3d(g, m, **mudar)
+        assert nova.equals_exact(_chapa_do_3d(g, m, **mudar, cantos=""), 2e-5) and nova.symmetric_difference(antes).area > 5e-5                    # m, m²
+    apoio = next(b for b in g.e.barras_metalicas if b.id == m.pecas[0])
+    apoio.perfil = "W 200 × 15,0"
+    assert _chapa_do_3d(g, m).equals_exact(_chapa_do_3d(g, m, cantos=""), 2e-5)
 
 
 def test_a_chapa_que_nao_cobre_mais_as_barras_e_refeita():
@@ -105,7 +131,9 @@ def test_a_chapa_que_nao_cobre_mais_as_barras_e_refeita():
     cantos = [(0, 0), (105, 0), (105, 200), (0, 200)]
     assert mr.da_conta(cantos, [(100, 0), (100, 200)], exata, 5) is not None
     assert mr.da_conta(cantos, [(120, 0)], exata, 5) is None and mr.da_conta([], [(1, 1)], exata, 5) is None
-    assert mr.ler_cantos(mr.escrever_cantos([(0, 2.5), (105, 0), (105, 200)])) == [(0, 2.5), (105, 0), (105, 200)]
+    assert mr.da_conta([(x + 20, y) for x, y in cantos], [(100, 0)], exata, 5) is None          # fora da face do apoio
+    assert mr.da_conta([(0, 20), (105, 0), (105, 200), (0, 200)], [(100, 100)], exata, 5) is None         # outra borda soldada
+    assert mr.ler_cantos("ab: 0; 2,5; 105; 0; 105; 200") == ("ab", [(0, 2.5), (105, 0), (105, 200)])
     with pytest.raises(ValueError):
         mr.ler_cantos("1; 2; 3")
 
@@ -119,3 +147,17 @@ def test_criterio_na_calculadora(qtbot):
     assert c.dados().passo_chapa == 5.0 and not c.passo_chapa.isHidden()
     c.passo_chapa.setValue(0)
     assert c.dados().passo_chapa == 0 and c.passo_chapa.text() == "exatas"
+
+
+def test_passo_grande_demais_diz_o_motivo():
+    """Com 25 mm a chapa ainda fecha ou a mensagem explica; nunca um erro solto na tela."""
+    for passo in (20.0, 25.0, 50.0):
+        for angulos in ((41.7, 18), (45, -45), (70, 30)):
+            p = _no(angulos=angulos)
+            p.passo_chapa = passo
+            try:
+                c = 1000 * lt.montar(p).peca(lt.CHAPA_DE_NO).poligonos[0][:, [0, 2]]
+            except LigacaoInvalida as erro:
+                assert "medidas redondas" in str(erro) or "não cabe" in str(erro) or "sai do trecho" in str(erro)
+            else:
+                assert _na_malha([[c[0, 0] - c[:, 0].min()]], passo)

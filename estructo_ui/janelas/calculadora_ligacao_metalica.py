@@ -442,7 +442,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         nota_barras.setObjectName("textoSecundario")
         self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)
         self.ponta.setToolTip("Do último furo à ponta da cantoneira e à borda da chapa")
-        self.passo_chapa = mm(0, 50, 0, 0)
+        self.passo_chapa = mm(0, 25, 0, 0)
         self.passo_chapa.setSpecialValueText("exatas")
         self.passo_chapa.setToolTip("Os cantos da chapa de nó, os rasgos e o começo das barras vão para a medida redonda, sempre para mais, e a conta usa a chapa já arredondada")
         self.no_x.setToolTip("Da face do pilar ou banzo ao ponto em que os eixos das barras se encontram, para dentro dele; «Sugerir medidas» põe esse ponto no eixo")

@@ -240,8 +240,7 @@ def test_o_centro_de_gravidade_da_cantoneira_fica_na_linha_lancada():
 
 @pytest.mark.parametrize("mudar, motivo", (
     ({"no_x": 30.0}, "se encontram no eixo do apoio"),
-    ({"pecas": 2}, "é uma peça só"),
-    ({"pilar": gd.barra("Banzo", L2, "ASTM A36")}, "parafusado na chapa ainda não existe"),
+    ({"pilar": gd.barra("Banzo", U6, "ASTM A36")}, "dois perfis U"),
     ({"furos": lt.Furacao(12.0)}, "polegadas")))
 def test_o_que_o_3d_nao_repete(mudar, motivo):
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", W15, "ASTM A572 Gr. 50"),
@@ -328,6 +327,26 @@ def test_montante_com_chapa_numa_ponta_so_nao_gira(perfil, angulo, dx):
     [chapa] = g.e.chapas_metalicas
     ys = [1000 * (v[1] - 3.0) for f in q.faces for v in f if v[2] < 8.75]
     assert chapa.espessura == 8.0 and (min(ys) == pytest.approx(4.0, abs=0.01) or max(ys) == pytest.approx(-4.0, abs=0.01)), (min(ys), max(ys))
+
+
+@pytest.mark.parametrize("dx", [0.0, 0.3])
+def test_chapa_de_no_a_mao_nas_duas_pontas_do_u_fica_do_mesmo_lado(dx):
+    """O U ligado pela mesa tem as duas faces iguais: as chapas dos dois nós o deslocam para o mesmo lado, e os furos caem na mesa dele nas duas pontas."""
+    g = galpao()
+    g.e.pilares.clear()
+    for p in g.e.pavimentos:
+        p.vigas.clear()
+    bi, bs, m = (bm.BarraMetalica(n, inicio=a, fim=b, perfil=q) for n, a, b, q in (("BI", (17, 3, 8), (23, 3, 8), "W 310 × 38,7"), ("BS", (17, 3, 9.5), (23, 3, 9.5), "W 310 × 38,7"),
+                                                                                  ("M", (20, 3, 8), (20 + dx, 3, 9.5), U6)))
+    m.angulo = 0.0 if not dx else math.pi / 2
+    g.e.barras_metalicas += [bi, bs, m]
+    for apoio in (bi, bs):
+        g.h.executar(lgm.lancar(g.e, lgm.LigacaoMetalica(nome=apoio.nome, tipo=lgm.NO, pecas=[apoio.id, m.id])))
+    d0, d1 = (next(d for x in g.e.ligacoes_metalicas for i, k, d in x.desvios if k == ponta) for ponta in (0, 1))
+    assert abs(d0[1]) > 0.05 and d0 == pytest.approx(d1)
+    [q] = pa.prismas(g.e, {m.id})
+    furos = [np.array(p) for grupo in g.e.parafusos_metalicos for p in grupo.lugares]
+    assert len(furos) >= 4 and all(q.trechos(p, (0.0, 1.0, 0.0)) for p in furos)
 
 
 def test_montante_com_a_outra_ponta_presa_inclina_sem_girar():

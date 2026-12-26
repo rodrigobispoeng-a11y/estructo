@@ -21,7 +21,7 @@ from functools import cache
 
 from estructo.aco.parede_fina import principais, propriedades_linha_media
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.perfis_metalicos import Perfil
+from estructo.modelo.perfis_metalicos import Perfil, raio_de_concordancia
 
 C_FILETE = (10 - 3 * math.pi) / (12 - 3 * math.pi)      # centroide do raio de concordância, a partir do canto (× r)
 A_FILETE = 1 - math.pi / 4                              # área do raio de concordância (× r²)
@@ -265,14 +265,14 @@ def _dividir(a, b, n: int):
     return itertools.pairwise(pontos)
 
 
-def raio_de_concordancia(p: Perfil) -> float:
-    """Raio (m) entre a alma e a mesa do W e do HP, tirado da área publicada."""
-    falta = p.area * 1e-4 - (2 * p.b * p.tf + (p.h - 2 * p.tf) * p.tw) * 1e-6
-    return math.sqrt(max(falta, 0.0) / (4 * A_FILETE))
-
-
 def de_perfil(p: Perfil) -> SecaoAco:
     h, b, tw, tf, area = p.h / 1000, p.b / 1000, p.tw / 1000, p.tf / 1000, p.area / 1e4
+    if p.familia in (pf.CAIXAO_U, pf.CAIXAO_UE):
+        from estructo.aco.dobrados import secao_dobrada as caixao          # que importa este módulo
+        return replace(caixao(p.forma, h, b / 2, tw, p.enrijecedor / 1000), nome=p.nome)
+    if p.forma == "2L":
+        folga = p.folga / 1000
+        return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
     if p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":

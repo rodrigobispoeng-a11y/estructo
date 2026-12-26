@@ -54,6 +54,13 @@ pilar nasce e a que tem estacas embaixo. Com estacas é bloco; sem elas, sapata.
 Tubulão (peças redondas de mesmo eixo, ou nome com «tubul» ou «caisson»), viga-alavanca («alavanca», «equilíbrio», «strap») e sapata corrida também
 voltam (D-3215). O «Atualizar pelo Tekla» compara todas; as que o edifício já conhece pelo GUID seguem fundações mesmo longe do pilar.
 
+## Pilar inclinado e escada helicoidal (TK.3c)
+
+O lance do pilar inclinado é um `Beam` do tipo COLUMN na reta do eixo, mais comprido que o lance e cortado na horizontal por dois `CutPlane`, nos níveis.
+A linha de centro que a API devolve é a da peça sem os cortes; as cotas saem do sólido. Posto a prumo aqui, o reenvio tira os dois planos.
+
+A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "Escada helicoidal"`, juntas num `Assembly`.
+
 ## Armaduras (TK.4)
 
 `estructo/tekla/armaduras.py` agrupa as barras do detalhamento e as prende às peças; a ponte cria `RebarGroup` e `SingleRebar` com os pontos do eixo.

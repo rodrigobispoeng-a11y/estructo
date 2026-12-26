@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -30,24 +31,6 @@ def cor_do_aproveitamento(v: float) -> str:
     return "verde_ok" if v <= LIMITE_ALERTA else "ambar" if v <= 1.0 + 1e-6 else "vermelho"
 
 
-def _arredondar(pts: list[tuple[float, float]], raios: list[float], passos: int = 6) -> list[tuple[float, float]]:
-    """Troca cada vértice pelo arco de raio dado (cantos a 90°)."""
-    saida = []
-    for i, (x, y) in enumerate(pts):
-        r = raios[i]
-        if r <= 0:
-            saida.append((x, y))
-            continue
-        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
-        ua, ub = ((p[0] - x, p[1] - y) for p in (a, b))
-        ua, ub = (tuple(c / math.hypot(*u) for c in u) for u in (ua, ub))
-        cx, cy = x + r * (ua[0] + ub[0]), y + r * (ua[1] + ub[1])
-        for k in range(passos + 1):
-            t = math.pi / 2 * k / passos
-            saida.append((cx - r * (ub[0] * math.cos(t) + ua[0] * math.sin(t)), cy - r * (ub[1] * math.cos(t) + ua[1] * math.sin(t))))
-    return saida
-
-
 def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, float]], list[tuple[float, float]]]]:
     """(contorno, vazio) de cada peça, com o centro da caixa na origem: uma, os dois perfis do caixão ou as duas cantoneiras com a mesa em
     cima."""
@@ -57,8 +40,8 @@ def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, f
         return [(c, []) for c in do.contornos(s)]
     if p is None or p.forma != "2L":
         return [contornos(nome)]
-    m, b, h, t = afastamento / 2, p.b / 2000, p.h / 2000, p.tf / 1000
-    direita = [(m, -h), (m + t, -h), (m + t, h - t), (m + b, h - t), (m + b, h), (m, h)]
+    m, uma = afastamento / 2, pf.contorno(replace(p, forma="L", familia=pf.CANTONEIRA, b=p.b / 2))
+    direita = [(x + p.b / 4000 + m, -y) for x, y in reversed(uma)]
     return [([(-x, y) for x, y in reversed(direita)], []), (direita, [])]
 
 
@@ -68,13 +51,7 @@ def contornos(nome: str) -> tuple[list[tuple[float, float]], list[tuple[float, f
     if do.e_dobrada(s):
         return do.contorno(s), []
     p = pf.perfil(nome)
-    fora, dentro = pf.contorno(p), pf.vazio(p)
-    if p.forma == "I" and s.raio:
-        fora = _arredondar(fora, [s.raio if k in (3, 4, 9, 10) else 0.0 for k in range(len(fora))])
-    elif p.forma == "TR" and s.raio:
-        fora = _arredondar(fora, [s.raio] * 4)
-        dentro = _arredondar(dentro, [max(s.raio - s.tw, 0.0)] * 4)
-    return fora, dentro
+    return pf.contorno(p), pf.vazio(p)
 
 
 class CroquiPerfil(Croqui):
@@ -325,6 +302,12 @@ class CroquiBarra(QWidget):
             for k in range(1, d.numero_vaos):
                 de, ate = linha.transpasse(k)
                 p.drawLine(QPointF(self._px(de), y + 4), QPointF(self._px(ate), y + 4))
+            if d.parafuso_diametro and self.plano == PLANO_ALMA:                # nas pontas do transpasse e nos suportes
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(QColor(t["ambar"])))
+                for x, dy in tc.linhas_de_parafusos(d, linha):
+                    p.drawEllipse(QPointF(self._px(x), y + dy), 2.6, 2.6)
+                p.setBrush(Qt.BrushStyle.NoBrush)
         travas = tc.travamentos_da_linha(d, linha) if linha is not None else [d.lb * i for i in range(1, d.travamentos + 1)]
         for x in map(self._px, travas):
             p.setPen(QPen(QColor(t["petroleo"]), 2))

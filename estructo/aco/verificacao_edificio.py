@@ -6,6 +6,7 @@ A flecha é a do vão em relação à reta entre os apoios, na combinação rara
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -17,6 +18,7 @@ from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
+from estructo.aco import monossimetricas as mono
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
@@ -51,6 +53,8 @@ AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
+                   pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
+                   **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADO.values()}}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
@@ -499,13 +503,15 @@ class _Pior(dict):
 
 
 @lru_cache(maxsize=20000)
-def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float) -> ba.Resistencia:
-    return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_)
+def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima: bool = True) -> ba.Resistencia:
+    """`em_cima`: o lado comprimido, que só muda a dupla cantoneira."""
+    return do.flexao_x(s, aco, lb, cb_) if dobrado else ba.flexao_x(s, aco, lb, cb_, comprime_em_cima=em_cima)
 
 
 @lru_cache(maxsize=4096)
-def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float) -> dict:
-    """As resistências que não dependem da combinação, cada uma ou o motivo de não haver."""
+def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
+    """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
+    divide pelas ligações intermediárias."""
     m = do if dobrado else ba
 
     def tentar(f):
@@ -516,10 +522,18 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
     def comprimida():
         if s.forma == "L" and abs(s.h - s.b) < 1e-6:
             return ba.compressao_por_uma_aba(s, aco, max(lx, ly))
+        if s.forma == "2L":
+            quantas = mono.ligacoes_minimas(s, L, lx, ly, True)
+            return mono.compressao_composta(s, aco, lx, ly, L / (quantas + 1), quantidade=quantas)
         return m.compressao(s, aco, lx, ly)
+
+    def fraca():
+        if s.forma == "2L":
+            return mono.flexao_y_2l(s, aco, lb)
+        return do.flexao_y(s, aco, lb) if dobrado else ba.flexao_y(s, aco)
     return {"C": tentar(comprimida), "T": tentar(lambda: m.tracao(s, aco)),
-            "MY": tentar(lambda: do.flexao_y(s, aco, lb) if dobrado else ba.flexao_y(s, aco)),
-            "VY": tentar(lambda: m.cortante_y(s, aco)), "VX": tentar(lambda: m.cortante_x(s, aco))}
+            "MY": tentar(fraca), "VY": tentar(lambda: m.cortante_y(s, aco)),
+            "VX": tentar(lambda: m.cortante_x(s, aco))}
 
 
 def _exigir(r):
@@ -535,13 +549,25 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
+def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
+    """O que a conta do perfil composto supõe entre os dois perfis (D-3501)."""
+    if s.forma == "2L" and (comprimida or tracionada):
+        n = mono.ligacoes_minimas(s, p.L, p.lx, p.ly, comprimida)
+        return [f"Conta com {n} chapa{'s' if n > 1 else ''} entre as cantoneiras ao longo da barra, soldada{'s' if n > 1 else ''} ou com parafusos "
+                "protendidos."] if n else []
+    if s.forma in do.CAIXAS:
+        maior = do.espacamento_da_solda(s, p.L, p.lx, p.ly, comprimida, tracionada)
+        return [f"Conta com solda intermitente entre os dois perfis, com até {math.floor(maior * 100 + 1e-6)} cm entre os cordões."]
+    return []
+
+
 def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
-    s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
+    s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
     lb = max(b - a for a, b in p.trechos)
-    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4))
+    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4), round(p.L, 4))
     tol = 1e-3                                                                    # kN e kN·m
     if s.forma == "L":
         b = p.elemento
@@ -564,6 +590,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             rd = _exigir(r[chave])
             c, k = np.unravel_index(np.abs(v).argmax(), v.shape)
             pior.por(nome, abs(v[c, k]), rd.rd, "kN", nomes[c], rd.modo, float(x[k]), "9.8.3" if dobrado else item, rd.passos)
+    avisos += _ligacoes_do_composto(s, p, r_c is not None, r_t is not None)
     axial = np.zeros_like(n)
     for parte, rd, nome, item in ((n, r_c, "Compressão", "9.7" if dobrado else "5.3"), (-n, r_t, "Tração", "9.6" if dobrado else "5.2")):
         if rd is not None:
@@ -594,14 +621,15 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if tem_mx:
         for a, b in p.trechos:
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-            for c in range(len(nomes)):
-                pico = float(mxa[c, dentro].max())
+            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
+                aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
+                pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
-                razao_x[c, dentro] = np.maximum(razao_x[c, dentro], mxa[c, dentro] / rd.rd)
+                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b), em_cima)
+                razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
-                    k = int(np.where(dentro, mxa[c], -1.0).argmax())
+                    k = int(np.where(aqui, mxa[c], -1.0).argmax())
                     pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
@@ -880,10 +908,10 @@ class Verificador:
         try:
             for k in ks:
                 p, aco, _f = self._com(k, "")
-                s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
-                curto = _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
+                s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
+                curto = mono.compressao_sem_flambagem(s, aco) if s.forma == "2L" else _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
                 area, rd0 = area + s.area * aco.fy * 1e3, rd0 + curto.rd
-                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(max(y - x for x, y in p.trechos), 4))["C"])
+                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(max(y - x for x, y in p.trechos), 4), round(p.L, 4))["C"])
                 rd1 = min(rd1, r1.rd)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
@@ -984,7 +1012,7 @@ class Verificador:
         self._por_flecha(k, p, fator, pior)
         if any(q.aproveitamento > limite + 1e-6 for q in pior.values()):
             return True
-        if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(perfil).familia not in pf.DOBRADOS:
             return False
         s, esf = secao(perfil), np.abs(self._esforcos(k)).max(axis=(0, 1))
         teto = aco.fy / do.GAMA * 1e3

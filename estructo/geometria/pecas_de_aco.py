@@ -99,7 +99,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
     from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, reta_inclinada, trechos_da_barra
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    from estructo.modelo.perfis_metalicos import catalogo, contornos
     cat = catalogo()
     ligadas = {} if inteiras else dos_perfis(edificio)
 
@@ -112,9 +112,9 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
         p = np.array([q[:2] for q in pontos], float)
         return bool(np.all(p.min(0) - folga <= perto[1][:2]) and np.all(p.max(0) + folga >= perto[0][:2]))
 
-    def secao(nome: str) -> tuple:
-        p = cat[nome]
-        return tuple(contorno(p)), tuple(vazio(p))
+    def corpos(nome: str) -> list[tuple]:
+        """[(contorno, vazio)]: na dupla cantoneira, um prisma para cada uma."""
+        return [(c.contorno, c.vazio) for c in contornos(cat[nome])]
     saida = []
     for p in edificio.pilares:
         if not quer(p.id) or not any(lc.perfil for lc in p.lances) or not na_planta([(p.x, p.y)], 1.5):
@@ -125,12 +125,12 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
             if isinstance(x, PilarDeAco) and x.perfil in cat:
                 q = np.array(x.contorno) @ np.array([[c, -s], [s, c]])               # na largura e na altura do perfil
                 u, v = (q.min(0) + q.max(0)) / 2
-                cs, vz = secao(x.perfil)
+                (cs, vz), = corpos(x.perfil)
                 saida.append(PrismaDeAco(p.id, np.array([u * c - v * s, u * s + v * c, 0.0]), np.array([[0.0, c, -s], [0.0, s, c], [1.0, 0.0, 0.0]]),
                                          cs, x.z0, x.z1, vz, x.perfil))
     vigas = {v.id: v for pav in edificio.pavimentos for v in pav.vigas if quer(v.id) and v.perfil in cat and na_planta(v.pontos, 0.5)}
     for i, barras in (das_vigas(edificio, set(vigas), inteiras) if vigas else {}).items():
-        cs, vz = secao(vigas[i].perfil)
+        (cs, vz), = corpos(vigas[i].perfil)
         for prisma, a, b, d in _retas_da_viga(barras, vigas[i]):
             if a is None and (t := reta_inclinada(vigas[i], prisma, ligadas.get(i))) is not None:      # MET.28c
                 saida.append(do_trecho(i, t, 0.0, cs, vz, vigas[i].perfil))
@@ -141,7 +141,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     for b in edificio.barras_metalicas:
         if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
-                saida.append(do_trecho(b.id, t, b.angulo, *secao(b.perfil), b.perfil))
+                saida += [do_trecho(b.id, t, b.angulo, cs, vz, b.perfil) for cs, vz in corpos(b.perfil)]
     saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
     if perto is not None:
         saida = [x for x in saida if np.all(x.caixa[0] <= perto[1]) and np.all(x.caixa[1] >= perto[0])]

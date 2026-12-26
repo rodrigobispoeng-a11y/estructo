@@ -16,7 +16,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, aco_do_perfil
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, aco_do_perfil, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
@@ -211,13 +211,12 @@ def _base(p: lt.Parametros) -> dict:
 
 def _trelica(p: lt.Parametros) -> dict:
     """A chapa vai até a borda das barras e se solda no comprimento calculado; cada barra começa onde a conta a pôs (MET.29h)."""
-    if lt.banzo_parafusado(p):
-        raise NaoVaiAo3D("o banzo de duas peças parafusado na chapa ainda não existe no 3D")
-    if any(d.pecas != 1 for d in p.diagonais):
-        raise NaoVaiAo3D("no 3D cada barra é uma peça só, e o cálculo usou duas")
+    banzo = lt.banzo_parafusado(p)
+    if banzo and p.pilar.secao.forma != "L" or any(d.pecas != 1 and d.barra.secao.forma != "L" for d in p.diagonais):
+        raise NaoVaiAo3D("os dois perfis U com a chapa entre eles ainda não existem no 3D")
     if abs(p.no_x - 1000 * (p.pilar.secao.h if p.apoio == lt.MESA else p.pilar.secao.tw) / 2) > 1000 * NO_MESMO_PONTO:
         raise NaoVaiAo3D("no 3D as linhas das barras se encontram no eixo do apoio, e o cálculo pôs o nó fora dele")
-    if any(d.n > 30 for d in p.diagonais):
+    if any(d.n > 30 for d in p.diagonais) or banzo and p.n_banzo > 30:
         raise NaoVaiAo3D("o 3D vai até 30 parafusos por fila")
 
     def furos(d) -> float:
@@ -230,7 +229,8 @@ def _trelica(p: lt.Parametros) -> dict:
     return {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "prender": lgm.PARAFUSADA, "eixo": lgm.PELO_CG,
             "recuos": uma(lt.comeco_das_barras(p)), "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
             "gabaritos": uma(map(furos, p.diagonais)), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
-            "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
+            "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma),
+            **({"n_banzo": p.n_banzo, "gabarito_banzo": p.gabarito_banzo or 1000 * lt.gabarito_da_aba(p.pilar.secao)} if banzo else {})}
 
 
 _DO_TIPO = {lt.TOPO: _topo, lt.SOLDADA: _soldada, lt.CHAPA_SIMPLES: _simples, lt.EMENDA_TOPO: _na_chapa_de_topo, lt.EMENDA_TALAS: _talas, lt.BASE: _base,
@@ -265,13 +265,13 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
 
 
 def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
-    if e["pilar"]["perfil"] != agora.perfis[1]:
+    if e["pilar"]["perfil"] != na_calculadora(agora.perfis[1])[0]:
         return f"o perfil que recebe a chapa é {agora.perfis[1]}, e o cálculo usou {e['pilar']['perfil']}"
     if e["apoio"] != agora.apoio or len(e["diagonais"]) != len(agora.barras):
         return "o nó tem outras barras ou passou a outra face do apoio"
     for d, b in zip(e["diagonais"], agora.barras):
-        if d["perfil"] != b.perfil:
-            return f"o perfil no nó é {b.perfil}, e o cálculo usou {d['perfil']}"
+        if (d["perfil"], d["pecas"]) != (b.peca, b.pecas):
+            return f"o perfil no nó é {b.perfil}, e o cálculo usou {d['pecas'] if d['pecas'] > 1 else ''}{d['perfil']}"
         if abs(d["angulo"] - b.angulo) > MESMO_ANGULO + 0.05:
             return f"o ângulo de {b.perfil} no nó é {b.angulo:.1f}°, e o cálculo usou {d['angulo']:.1f}°".replace(".", ",")
         if (d["vira"], d["atras"]) != (b.vira, b.atras):
@@ -300,6 +300,14 @@ def _atras_da_alma(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
             if len(y.pecas) == 2 and y.pecas[1] == meu.pecas[1] and any(
                     sum(a * b for a, b in zip(p.X, r.X)) < -0.5 and abs(p.o[2] - r.o[2]) < MESMO_PAINEL for p in meu.pontas for r in y.pontas):
                 return "os enrijecedores atrás da alma do pilar batem na peça que chega do outro lado: tire-os"
+    return ""
+
+
+def _nao_cabe_entre_as_duas(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
+    """A chapa de nó tem a espessura do afastamento das duplas cantoneiras lançadas (D-3268)."""
+    for q in x.lugares:
+        if (t := lugares[tuple(q.pecas)].entre_as_duas) and abs(x.entrada["t_chapa"] - t) > 0.05:
+            return f"as cantoneiras estão afastadas {t:g} mm, e a chapa calculada tem {x.entrada['t_chapa']:g}: troque o perfil das barras pelo da outra chapa".replace(".", ",")
     return ""
 
 
@@ -357,7 +365,7 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
         v = dos_lados(x)
     except (NaoVaiAo3D, EntradaInvalida) as erro:
         return Situacao(PRONTA, str(erro))
-    if batem := _atras_da_alma(x, lugares) or _outra_chapa_de_no(edificio, x):
+    if batem := _atras_da_alma(x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _outra_chapa_de_no(edificio, x):
         return Situacao(PRONTA, batem)
     mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares}) if mexidas is None else mexidas
     feitas = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares)

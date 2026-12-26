@@ -269,7 +269,8 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.
         return "ele não encosta no pilar"
     criterios = projeto.criterios
     fck = fck_final_da_peca(edificio, pilar, "Pilar")
-    if fck is None:
+    moldado_no_local = fck is None
+    if moldado_no_local:
         fck, cob = fck_do_pilar(edificio, pilar, pav), cobrimento_do_pilar(edificio, pilar)
     else:
         cob = float(pilar.cobrimento) if pilar.cobrimento is not None else cobrimento_da_peca(edificio, "pilar") / 1000.0
@@ -280,7 +281,7 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.
         hk_min=pc._criterio("pre_moldados_consolo_hk_min", edificio, criterios),
         gama_n=pc._criterio("pre_moldados_consolo_gama_n", edificio, criterios), almofada=None,
         pino=_pino(edificio, pav, consolo, familia, folga, criterios, vigas),
-        cobrimento_no_estribo=bool(pc._criterio("pre_moldados_consolo_cobrimento_no_estribo", edificio, criterios)))
+        cobrimento_no_estribo=not moldado_no_local and bool(pc._criterio("pre_moldados_consolo_cobrimento_no_estribo", edificio, criterios)))
     return replace(base, fg=fd / base.gama_f)
 
 

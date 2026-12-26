@@ -99,3 +99,17 @@ def test_laco_nao_sobe_alem_do_tirante():
         tirante = max(b.pontos[-1][2] for b in dele if b.marca == 1)
         lacos = [b for b in dele if b.uso == "estribo" and abs(b.pontos[0][2] - b.pontos[2][2]) < 1e-9]
         assert len(lacos) == 3 and all(b.pontos[0][2] < tirante and serve(b) for b in lacos)
+
+
+def test_consolo_de_pilar_moldado_no_local_nao_muda():
+    """O critério é da peça pré-moldada: no pilar moldado no local do mesmo edifício o cobrimento segue até o tirante."""
+    p, e = pre_moldado_continuo((0.0, 8.0), 8.0, ((0, 0), (1, 180)))
+    assert all(x.dados.cobrimento_no_estribo for x in cm.calcular(p, e, {}))
+    for q in e.pilares:
+        q.moldada_no_local = True
+    consolos = cm.calcular(p, e, {})
+    assert consolos
+    for x in consolos:
+        d = x.dados
+        assert not d.cobrimento_no_estribo
+        assert x.resultado.d == pytest.approx(d.h_ponta + d.h_misula - d.cobrimento - d.desce - x.resultado.phi / 2000.0)

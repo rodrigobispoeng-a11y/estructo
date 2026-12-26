@@ -29,7 +29,8 @@ DE_UMA_PECA = (BASE, ENRIJECEDORES)
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
 MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
-JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
+JUSTA, RETANGULAR, ENVOLVE = "Acompanha as barras", "Retangular", "Cobre as barras"          # a última, como a da calculadora (MET.29h)
+PELO_MEIO, PELO_CG = "Pelo meio do perfil", "Pelo centro de gravidade"
 NENHUM = "Nenhum"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
@@ -87,6 +88,10 @@ def _conta(chave, rotulo, padrao, maximo=20, grupo=FURACAO, **k) -> Parametro:
 def _passos(chave, rotulo, **k) -> Parametro:
     return Parametro(chave, rotulo, "", grupo=FURACAO, automatico=True,
                      ajuda="Um valor para todos ou um para cada vão, em mm: 75 ou 80; 200; 80 ou 3*75.", **k)
+
+
+def _por_barra(chave, rotulo, grupo, ajuda, **k) -> Parametro:
+    return Parametro(chave, rotulo, "", grupo=grupo, automatico=True, ajuda=ajuda + " Um valor para todas ou um para cada barra, na ordem delas: 30 ou 30; 35.", **k)
 
 
 def _chapa(t: float, chave="espessura", rotulo="Espessura", **k) -> Parametro:
@@ -176,17 +181,25 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("posicao", "Do início à emenda", None, 0.0, 200000.0, ajuda="Numa peça só; vazio: no meio. Entre duas peças vale o encontro delas."),
         *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO)),
     NO: (
-        _chapa(9.5), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR), grupo=CHAPA),
+        _chapa(9.5), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR, ENVOLVE), grupo=CHAPA, ajuda="A que cobre as barras vai até a borda delas e "
+                                     "tem o comprimento soldado escolhido."),
         _mm("largura", "Largura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Ao longo do perfil que recebe a chapa."),
         _mm("altura", "Altura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Para fora dele."),
-        _mm("margem", "Da barra à borda da chapa", 15.0, 0.0, 500.0), _mm("folga", "Folga entre as peças", 15.0, 0.0, 200.0),
+        _mm("pe", "Comprimento soldado", None, 30.0, se=(("forma", (ENVOLVE,)),), ajuda="No perfil que recebe a chapa."),
+        _mm("margem", "Da barra à borda da chapa", 15.0, 0.0, 500.0, se=(("forma", (JUSTA, RETANGULAR)),)), _mm("folga", "Folga entre as peças", 15.0, 0.0, 200.0),
         Parametro("lado", "Posição das barras", AUTOMATICO, opcoes=(AUTOMATICO, FRENTE, ATRAS), grupo=CHAPA,
                   ajuda="Automático encosta a aba ou a alma da barra na face da chapa. O tubo fica no eixo dela, rasgado."),
         _mm("desvio", "Deslocar a chapa", 0.0, -2000.0, 2000.0, ajuda="Perpendicular a ela, a partir do eixo do perfil que a recebe."), _ACO,
         Parametro("prender", "Barras na chapa", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo="Barras"),
+        Parametro("eixo", "Eixo da barra", PELO_MEIO, opcoes=(PELO_MEIO, PELO_CG), grupo="Barras",
+                  ajuda="O que fica sobre a linha lançada. Pelo centro de gravidade, a cantoneira não ganha momento no plano da chapa."),
+        _por_barra("recuos", "Do nó a cada barra", "Barras", "Do começo da linha lançada ao começo da barra, em mm. Vazio: o que a folga pede."),
         _mm("cobre", "Barra sobre a chapa", None, 20.0, grupo="Barras", se=(("prender", (SOLDADA,)),), ajuda="O comprimento em que a barra cobre a chapa."),
         Parametro("onde", "Solda das barras", ps.FABRICA, opcoes=(ps.FABRICA, ps.OBRA), grupo="Barras", se=(("prender", (SOLDADA,)),)),
-        _conta("quantidade", "Parafusos por barra", 2, 12, se=(("prender", (PARAFUSADA,)),)),
+        _conta("quantidade", "Parafusos por fila", 2, 12, se=(("prender", (PARAFUSADA,)),)),
+        _por_barra("quantidades", "Por fila, em cada barra", FURACAO, "Vazio: a mesma quantidade em todas.", se=(("prender", (PARAFUSADA,)),)),
+        _por_barra("gabaritos", "Linha dos furos", FURACAO, "Na cantoneira, da quina aos furos; no perfil U, entre as duas filas, e zero deixa uma só no meio. "
+                   "Vazio: no meio da face que encosta na chapa.", se=(("prender", (PARAFUSADA,)),)),
         _mm("passo", "Entre furos", 60.0, 20.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
         _mm("borda", "Do furo à ponta da barra", None, 5.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
         *_parafusos((("prender", (PARAFUSADA,)),)), *_solda(ps.DOIS_LADOS, "Lados da chapa soldados")),
@@ -228,6 +241,22 @@ def passos(texto: str, vaos: int) -> list[float]:
     if len(saida) != vaos:
         raise LigacaoInvalida(f"{vaos + 1} linhas pedem {vaos} espaçamentos; foram dados {len(saida)}")
     return saida
+
+
+def por_barra(texto: str, barras: int, rotulo: str, minimo: float = 0.0) -> list[float] | None:
+    """Um valor de cada barra: «30», para todas, ou «30; 35»; None com o campo vazio."""
+    if texto in (None, ""):
+        return None
+    try:
+        v = [float(t.strip().replace(",", ".")) for t in str(texto).split(";")]
+    except ValueError:
+        raise LigacaoInvalida(f"{rotulo}: não entendi «{texto}»: use 30 ou 30; 35") from None
+    v = v * barras if len(v) == 1 else v
+    if len(v) != barras:
+        raise LigacaoInvalida(f"{rotulo}: são {barras} barras, e há {len(v)} valores")
+    if any(not math.isfinite(x) or not minimo <= x <= 5000.0 for x in v):
+        raise LigacaoInvalida(f"{rotulo}: fora dos limites")
+    return v
 
 
 def conferir(tipo: str, parametros: dict) -> dict:

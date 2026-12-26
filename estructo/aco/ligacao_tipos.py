@@ -72,6 +72,8 @@ class Diagonal:
     n: int = 2                                              # parafusos por fila
     gabarito: float | None = None                           # mm, da quina à linha dos furos (nada = 0,55 da aba); no U, entre as duas filas, 0 = uma só no meio
     pecas: int = 2
+    vira: bool = False                                      # a quina da cantoneira fica para baixo
+    atras: bool = False                                     # a de uma peça só, na outra face da chapa
 
 
 @dataclass
@@ -861,7 +863,7 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
             raise LigacaoInvalida(f"o ângulo da barra «{nome}» tem de ficar entre −85° e 85°")
         if d.n < 2:
             raise LigacaoInvalida(f"a barra «{nome}» precisa de pelo menos dois parafusos: com um só ela gira na chapa")
-        q = _NaChapa(d, (face - p.no_x / 1000) * X, np.array([math.cos(a), 0, math.sin(a)]), np.array([-math.sin(a), 0, math.cos(a)]),
+        q = _NaChapa(d, (face - p.no_x / 1000) * X, np.array([math.cos(a), 0, math.sin(a)]), (-1 if d.vira else 1) * np.array([-math.sin(a), 0, math.cos(a)]),
                      (2 * p.ponta + (d.n - 1) * p.entre_furos) / 1000, max(2.0 * s.b, s.h, 0.10))
         while q.contorno().bounds[0] < face + folga - 1e-9 or any(q.contorno(VAO).distance(o.contorno(VAO)) < folga - 1e-9 for o in r):
             q.r += 0.0025
@@ -869,6 +871,12 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
                 raise LigacaoInvalida(f"a barra «{nome}» não cabe entre a mesa e as outras barras: mude o ângulo dela")
         r.append(q)
     return r
+
+
+def comeco_das_barras(p: Parametros) -> list[float]:
+    """mm, do encontro dos eixos ao começo de cada barra."""
+    face = _costas_do_banzo(p.pilar.secao)[1] if banzo_parafusado(p) else _face(p)
+    return [1000 * q.r for q in _barras_na_chapa(p, face)]
 
 
 def _trelica(p: Parametros, g: Ligacao) -> None:
@@ -912,11 +920,11 @@ def _costas_do_banzo(s: SecaoAco) -> tuple[float, float]:
 def filas_do_banzo(p: Parametros) -> list[float]:
     """x (m) de cada fila de parafusos, a partir do eixo do banzo."""
     s = p.pilar.secao
-    x = _filas(s, p.gabarito_banzo)
+    x = filas_da_barra(s, p.gabarito_banzo)
     return [-x[0]] if s.forma == "L" else x                 # a quina do banzo fica para trás
 
 
-def _filas(s: SecaoAco, q: float | None) -> list[float]:
+def filas_da_barra(s: SecaoAco, q: float | None) -> list[float]:
     """m, do eixo da barra a cada fila de parafusos, para cima. `q`: o gabarito em mm; nada = o usual."""
     if s.forma == "L":
         return [s.yg - (gabarito_da_aba(s) if q is None else q / 1000)]
@@ -968,10 +976,11 @@ def _barras_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> Non
     for k, q in enumerate(barras):
         barra, u, n, so = q.diagonal.barra, q.u, q.n, q.diagonal.pecas == 1
         s, nome, a, c = barra.secao, barra.nome, q.no + q.r * u, q.no + (q.r + q.liga + q.livre) * u
-        lados = ((COSTAS[0][0], ""),) if so else COSTAS
+        lados = ((COSTAS[q.diagonal.atras][0], ""),) if so else COSTAS
         abas = _encostar(barra, g, a, c, n, t, lados)
-        furos = replace(p.furos, posicoes=[(p.ponta + i * p.entre_furos, 1000 * v) for i in range(q.diagonal.n) for v in _filas(s, q.diagonal.gabarito)])
-        _parafusos(furos, g, a, u, n, Y, (abas[0], CHAPA_DE_NO, *abas[1:]), f"{nome}-", 0)
+        furos = replace(p.furos, posicoes=[(p.ponta + i * p.entre_furos, 1000 * v) for i in range(q.diagonal.n) for v in filas_da_barra(s, q.diagonal.gabarito)])
+        atravessa = (CHAPA_DE_NO, abas[0]) if so and q.diagonal.atras else (abas[0], CHAPA_DE_NO, *abas[1:])        # de −Y para +Y
+        _parafusos(furos, g, a, u, n, Y, atravessa, f"{nome}-", 0)
         # a força corre no centro de gravidade da barra: na de uma peça só, ao lado da chapa (D-3235)
         fora = lados[0][0] * (t / 2 + (s.yg if s.forma == "L" else s.xg)) * Y if so else 0 * Y
         g.extremos.append(lm.Extremo(nome, c + fora, np.array([u, np.cross(n, u), n]), False, q.no + fora,

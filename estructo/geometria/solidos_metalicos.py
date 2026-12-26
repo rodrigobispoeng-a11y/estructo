@@ -161,20 +161,46 @@ class Trecho:
     b: tuple
     na: tuple
     nb: tuple
+    giro: float = 0.0                                        # a mais no giro da seção (MET.29h), para a barra encostada na chapa não rodar
+
+
+def _desvios(x, a, b) -> list:
+    """O desvio de cada ponta. Com chapa de nó numa só, a barra inteira vai para a face da chapa, sem entortar (MET.29h); a outra ponta só fica na linha lançada quando
+    outra ligação a corta ali."""
+    ds = [None if (d := x.desvios.get(k)) is None else np.array(d, float) for k in (0, 1)]
+    if None not in (x.desvios.get(0), x.desvios.get(1)):
+        return ds
+    k = 0 if ds[0] is None else 1                             # a ponta sem chapa
+    livre, chapa = (a, b) if k == 0 else (b, a)
+    presa = any(math.dist((np.array(p) + np.array(q)) / 2, livre) < math.dist((np.array(p) + np.array(q)) / 2, chapa) for p, q, _n in x.cortes)
+    ds[k] = np.zeros(3) if presa else ds[1 - k]
+    return ds
+
+
+def _giro_do_desvio(barra, a, b) -> float:
+    """Quanto girar a seção para a altura dela ficar onde a barra foi lançada. Os eixos saem da projeção horizontal da barra, que na barra a prumo muda toda com
+    qualquer inclinação: o montante com chapa numa ponta só rodaria em torno do próprio eixo."""
+    from estructo.modelo import barras_metalicas as bm
+    d0, d = np.array(barra.fim, float) - np.array(barra.inicio, float), b - a
+    if np.linalg.norm(np.cross(d0, d)) < 1e-9 * (d0 @ d0):
+        return 0.0
+    return math.remainder(bm.giro_para(a, b, bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)[2]) - barra.angulo, 2 * math.pi)
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem o que as ligações cortam (MET.28)."""
     a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
+    giro = 0.0
     if x is not None and x.desvios:
-        a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
+        a, b = (p + d for p, d in zip((a, b), _desvios(x, a, b)))
+        giro = _giro_do_desvio(barra, a, b)
     L = float(np.linalg.norm(b - a))
     if L <= pg.TOL:
         return []
     d = (b - a) / L
     reta = tuple(d.tolist())
     if x is None or not x.cortes:
-        return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta)]
+        return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta, giro)]
     limites, inicio, fim = [], (0.0, reta), (L, reta)
     for p, q, n in x.cortes:
         s, t = (float((np.array(c) - a) @ d) for c in (p, q))
@@ -195,7 +221,7 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
             s, ns = s1, n1
     if L - s > SOBRA:
         saida.append((s, L, ns, nf))
-    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1) for p, q, n0, n1 in saida]
+    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1, giro) for p, q, n0, n1 in saida]
 
 
 def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
@@ -216,7 +242,7 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
     for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
-        x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo)
+        x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo + t.giro)
 
         def ponto(ponta, normal, u, w, x=x, largura=largura, altura=altura):
             fora = [a * u + b * w for a, b in zip(largura, altura)]

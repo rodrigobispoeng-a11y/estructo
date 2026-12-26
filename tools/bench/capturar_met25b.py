@@ -1,4 +1,6 @@
-"""Capturas da MET.25b (resistência e símbolo das soldas dos conjuntos): python tools/bench/capturar_met25b.py <pasta>."""
+"""Capturas da MET.25b (resistência e símbolo das soldas dos conjuntos): python tools/bench/capturar_met25b.py <pasta>.
+
+`capturar_met25b.py <pasta> global` (MET.25c): o relatório dos perfis e a Central de avisos depois do processamento global."""
 from __future__ import annotations
 
 import math
@@ -65,6 +67,33 @@ def capturar(pasta: Path) -> None:
         png(tmp, pasta / f"met25b-folha-{k:02d}.png", 200)
 
 
+def do_global(pasta: Path) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from estructo import avisos as av
+    from estructo import execucao_global as eg
+    from estructo import relatorio_global as rg
+    from estructo import relatorios_resultados as rr
+    from estructo_ui.central_avisos import PainelCentral
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    from estructo_ui.tema.qt import aplicar_tema
+    app = QApplication.instance() or QApplication([])
+    aplicar_tema(app)
+    pasta.mkdir(parents=True, exist_ok=True)
+    g = montar()
+    r = eg.executar(g.projeto, g.e, ("metalicas",), processos=1)
+    j = JanelaRelatorioGlobal(rg.ocorrencias(g.e, r), contexto=rr.Contexto(g.e, r, projeto=g.projeto), inicio="perfis")
+    j.resize(1300, 1420)
+    central = PainelCentral()
+    central.resize(1300, 340)
+    central.mostrar(av.montar_central(g.projeto, g.e, {av.PERFIS_DE_ACO: r.metalicas}), {p.id: p.nome for p in g.e.pavimentos})
+    for w, nome in ((j, "relatorio"), (central, "central")):
+        w.show()
+        for _ in range(8):
+            app.processEvents()
+        w.grab().save(str(pasta / f"met25c-{nome}.png"))
+
+
 if __name__ == "__main__":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    capturar(Path(sys.argv[1]))
+    (do_global if sys.argv[2:] == ["global"] else capturar)(Path(sys.argv[1]))

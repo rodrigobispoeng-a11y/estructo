@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 from test_ligacoes_do_projeto_met29 import _balanco, galpao
-from test_vistas_de_trabalho_met20c import W
+from test_vistas_de_trabalho_met20c import HP, W
 
 from estructo.aco import cordoes as cd
 from estructo.aco.materiais import aco
@@ -20,6 +20,7 @@ from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
 A36 = aco("ASTM A36")
 FACE = 0.123                                                              # m, do eixo do pilar à face da mesa
@@ -275,7 +276,7 @@ def ligado():
     g = com_macros()
     for q in g.e.pilares:
         q.angulo = math.pi / 2
-    for tipo, pecas in ((lgm.BASE, (g.p1,)), (lgm.TOPO, (g.v1, g.p1)), (lgm.NO, (g.d1, g.p1))):
+    for tipo, pecas in ((lgm.BASE, (g.p1,)), (lgm.TOPO, (g.v1, g.p1)), (lgm.NO, (g.d1, g.p1)), (lgm.ENRIJECEDORES, (g.p2,))):
         fazer(g, tipo, *pecas)
     return g
 
@@ -354,3 +355,62 @@ def test_o_conjunto_vai_inteiro_no_ifc(ligado, tmp_path, monkeypatch):
         for x in partes:                                                     # e não sai do lugar
             assert x.ObjectPlacement.PlacementRelTo == a.ObjectPlacement
             assert get_local_placement(x.ObjectPlacement) == pytest.approx(get_local_placement(antes.by_guid(x.GlobalId).ObjectPlacement))
+
+
+# --- MET.25c: o enrijecedor na mesa da viga ---------------------------------------------------------------------------------
+def _enrijecido(mz: float = 0.0):
+    """A barra soldada na mesa do pilar e um par de enrijecedores de 9,5 mm entre as mesas do pilar, na altura da mesa de cima dela."""
+    g, b, *_ = _balanco(1.0)
+    p1 = g.e.pilares[0].id
+    b.inicio = (FACE, 0.0, 3.5)
+    _soldar(g, p1, b.id, perna=8.0)
+    z = 3.5 + (0.310 - 0.0097) / 2 + mz
+    pilar = pf.perfil(HP)
+    largura, altura = 0.110, (pilar.h - 2 * pilar.tf) / 1000
+    chapas = [_ret(f"E{k}", (0.0, k * (pilar.tw / 2000 + largura / 2), z), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), largura, altura, 9.5) for k in (1, -1)]
+    g.e.chapas_metalicas += chapas
+    s = ps.SoldaMetalica("SE", principal=p1, secundarias=[c.id for c in chapas], perna=6.0, lados=ps.CONTORNO)
+    g.e.soldas_metalicas.append(s)
+    return g, b, s, altura
+
+
+def test_enrijecedor_leva_a_mesa_da_viga():
+    g, b, s, altura = _enrijecido()
+    feitas = [x for x in _verificador_falso(g, {b.id: ([20.0, 0.0, -50.0], [0.0, 60.0, 0.0])}).todas_as_soldas() if x.solda_id == s.id]
+    # mesa de cima: 60/0,3003 + 20/2 = 209,8 kN, metade em cada chapa; o cordão da mesa tem os dois lados de 110 mm e o da ponta livre de 9,5 mm
+    # (o da alma é o canto); os da alma têm dois lados de `altura`
+    mesa = (60 / 0.3003 + 10.0) / 2
+    assert len(feitas) == 2 and mesa / (2 * altura) < mesa / 0.2295          # governa o da mesa
+    for x in feitas:
+        solda = next(c for c in x.conferencias if c.titulo == "Metal da solda")
+        assert solda.sd == pytest.approx(mesa / 0.2295, rel=1e-3)
+        assert solda.rd == pytest.approx(0.6 * 485 * 6 / math.sqrt(2) / 1.35) and x.situacao == sm.ATENDE and sm.DA_MESA in x.avisos and x.caso == "ELU 1"
+
+
+def test_enrijecedor_longe_da_mesa_fica_sem_esforco():
+    g, b, s, _altura = _enrijecido(mz=0.08)
+    feitas = [x for x in _verificador_falso(g, {b.id: ([20.0, 0.0, -50.0], [0.0, 60.0, 0.0])}).todas_as_soldas() if x.solda_id == s.id]
+    assert {(x.situacao, x.motivo) for x in feitas} == {(sm.SEM_ESFORCO, sm.NADA_PRESO)}
+
+
+# --- MET.25c: o processamento global ------------------------------------------------------------------------------------------
+def test_o_global_verifica_as_soldas_e_avisa(ligado):
+    from estructo import avisos as av
+    from estructo import execucao_global as eg
+    from estructo import relatorio_global as rg
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import relatorio as ra
+    from estructo.modelo.elementos import CargaAplicada
+    p, e = ligado.projeto, ligado.e
+    for v in (v for pav in e.pavimentos for v in pav.vigas):
+        v.cargas.append(CargaAplicada(valor=20.0))
+    r = eg.executar(p, e, ("metalicas",), processos=1)
+    assert not r.erros and r.metalicas.perfis and len(r.metalicas.soldas) == sum(len(s.secundarias) for s in e.soldas_metalicas)
+    diretas = {(x.solda_id, x.pecas): x.situacao for x in sm.verificar(p, e, eg.portico_para_consulta(p, e, "soldas"))}
+    assert {(x.solda_id, x.pecas): x.situacao for x in r.metalicas.soldas} == diretas and sm.NAO_ATENDE in diretas.values()
+    das_soldas = [a for a in ra.avisos_dos_perfis(p, e, r.metalicas) if a.codigo == ra.SOLDA_NAO_ATENDE]
+    ruins = {x.solda_id for x in r.metalicas.soldas if x.situacao == sm.NAO_ATENDE}
+    assert len(das_soldas) == len(ruins) and all(a.gravidade == av.ERRO and a.elemento_id for a in das_soldas)
+    assert "Soldas: " in ra.mensagem(r.metalicas) and r.metalicas.pendente
+    assert any(o.etapa == "Soldas" and o.gravidade == rg.ERRO for o in rg.ocorrencias(e, r))
+    assert "<h2>Soldas</h2>" in rr.pagina("perfis", rr.Contexto(e, r, projeto=p))

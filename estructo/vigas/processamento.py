@@ -286,12 +286,11 @@ def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple
     (laje, viga, {laje: fator do radier}) ou None."""
     from estructo.criterios import valor_efetivo
     from estructo.analitico import mola_laje
-    from estructo.fundacoes import radier_estacas
     if getattr(edificio, "modelo_estrutural", "IV") != "VI" or not getattr(pavimento, "rpus", None) or \
             valor_efetivo("lajes_prot_grelha_inercia_vi", projeto.criterios, edificio.norma,
                           edificio=edificio.id, pavimento=pavimento.id).valor != "Sim":
         return None
-    return (*mola_laje.reducoes(projeto, edificio), radier_estacas.inercias(projeto, edificio, pavimento.id, ocorrencia))
+    return (*mola_laje.reducoes(projeto, edificio), mola_laje.redutores_proprios(projeto, edificio, pavimento.id, ocorrencia))
 
 
 def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
@@ -313,16 +312,15 @@ def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
 
 
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
-                    hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
+                    hiperestatico: bool = True, automatico: bool = True, normais: dict | None = None) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
-    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido; `normais`: ela já lida.
     `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). As RPUs sem
     o «Calcular hiperestático» (LP.4) entram com o cálculo do processamento (`hiperestatico.pavimento_efetivo`), o
     mesmo do pórtico (D-2103, critério `lajes_prot_hiperestatico_grelha`); `automatico` False, só as calculadas (o
     editor de lajes protendidas, em que o «Calcular hiperestático» parte da grelha sem o caso, como o EAGLPRO)."""
-    normais = None
-    if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
+    if normais is None and portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         from estructo.analitico import pilares_nascendo as pn
         normais = pn.normais_do_portico(edificio, portico)
     snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia, normais)
@@ -434,10 +432,12 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)
         esforcos = [replace(e, avisos=e.avisos + tuple(a for a in extra if a not in e.avisos)) for e in esforcos]
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    das_etapas = ec.diagramas_da_viga(portico, pavimento_id, viga_id)          # PRE.10: a envoltória com as etapas de montagem
     if len(esforcos) == 1:
-        return esforcos[0]
+        return replace(esforcos[0], diagramas=esforcos[0].diagramas + das_etapas) if das_etapas else esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
-                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas)
+                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas) + das_etapas
     avisos = tuple(a for e in esforcos for a in e.avisos)
     return EsforcoViga(viga_id, esforcos[0].origem, diagramas,
                        f"{esforcos[0].identificacao}; ocorrências {', '.join(map(str, ocorrencias))}", avisos)

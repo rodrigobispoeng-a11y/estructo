@@ -9,7 +9,8 @@ Gráfico polar do γz dos casos (ou do FAVt das combinações) por ângulo de ve
 rosa além; o pior valor de cada ângulo (`estabilidade.pontos_polares`).
 Clicar numa linha abre a árvore de explicação dela (PLANEJAMENTO 6.5 e 8): combinação → ações → critérios → fórmula com
 o item da norma → valores intermediários → resultado. Forças e momentos em tf e tf·m na tela (kN interno), com a troca
-para kN. O cálculo roda fora da linha da interface (`em_segundo_plano`, regra de 22/11/2026, #567). Não é modal.
+para kN. No pré-moldado com etapas de montagem (PRE.10b2), o quadro de cima compara a estrutura acabada com cada etapa, e
+a linha escolhida diz de quem são as tabelas, o gráfico e a explicação. O cálculo roda fora da linha da interface (`em_segundo_plano`, regra de 22/11/2026, #567). Não é modal.
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.analitico import estabilidade as es
+from estructo.analitico.estabilidade_limites import NBR_6118
 from estructo.unidades import KN_POR_TF
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -41,6 +43,9 @@ COLUNAS_CASOS = ("Caso", "Âng.", "CTot", "CHor", "M1", "M2", "γz", "α", "α1"
 COLUNAS_DESL = ("Caso", "Topo (cm)", "H/d", "H/1700 (cm)", "Entre pisos (cm)", "hi/850 (cm)", "Piso (m)", "Situação")
 COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "RM2M1",
                 "α", "Situação")
+
+COLUNAS_SITUACOES = ("Edifício", "Maior γz de cálculo", "Combinação", "Pior deslocamento no topo", "Limite", "Situação")
+ACABADA = "Estrutura acabada"
 
 
 def _num(v, casas=3) -> str:
@@ -70,7 +75,17 @@ def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
 def situacao_dos_deslocamentos(d: es.DeslocamentosEls) -> str:
     v = d.verificacao
     falhas = [n for n, ok in (("topo", v.ok_topo), ("entre pisos", all(p.ok for p in v.pisos))) if not ok]
-    return "atende H/1700 e hi/850" if not falhas else "excede: " + " e ".join(falhas)
+    return f"atende H/{v.limites.topo:.0f} e hi/{v.limites.piso:.0f}" if not falhas else "excede: " + " e ".join(falhas)
+
+
+def situacao_do_edificio(r: es.RelatorioEstabilidade) -> tuple[str, str | None]:
+    """(texto, cor do tema ou None) de uma linha do quadro que compara a estrutura acabada com as etapas."""
+    if r.maior_gama_z is None:
+        return "sem combinação com vento ou desaprumo", None
+    gz, falhas = r.maior_gama_z[1], [d for d in r.deslocamentos if not d.verificacao.ok]
+    texto, cor = ("γz não aplicável ou instável", CORES.vermelho) if gz is None else (f"γz acima de {_num(1.3, 1)}", CORES.vermelho) if gz > 1.3 else (
+        "nós fixos", None) if gz <= r.limite_nos_fixos else ("nós móveis", CORES.ambar)
+    return (f"{texto}; deslocamento excedido", CORES.vermelho) if falhas else (texto, cor)
 
 
 def suave(cor: str, fracao: float) -> QColor:
@@ -182,14 +197,24 @@ class GraficoPolar(QWidget):
 
 
 class JanelaEstabilidadeGlobal(QDialog):
-    def __init__(self, relatorio: es.RelatorioEstabilidade, edificio_nome: str = "", pai: QWidget | None = None) -> None:
+    def __init__(self, relatorio: es.RelatorioEstabilidade, edificio_nome: str = "", pai: QWidget | None = None,
+                 etapas=()) -> None:
         super().__init__(pai)
         self.setObjectName("janelaEstabilidadeGlobal")
         self.setWindowTitle(f"Estabilidade global — {edificio_nome}" if edificio_nome else "Estabilidade global")
         self.setModal(False)
         self.resize(1380, 760)
-        self.relatorio = relatorio
+        self.relatorio, self.motivo = relatorio, ""
+        self._edificios = [(ACABADA, relatorio, ""), *((x.nome, x.relatorio, x.motivo) for x in etapas)]
         coluna = QVBoxLayout(self)
+        self.quadro_situacoes = QWidget()                  # PRE.10b2
+        col_s = QVBoxLayout(self.quadro_situacoes)
+        col_s.setContentsMargins(0, 0, 0, 0)
+        col_s.addWidget(self._titulo("Estrutura acabada e etapas de montagem (escolha uma linha para ver o relatório dela)"))
+        self.situacoes = self._tabela("tabelaSituacoesEstabilidade", COLUNAS_SITUACOES)
+        col_s.addWidget(self.situacoes)
+        coluna.addWidget(self.quadro_situacoes)
+        self.quadro_situacoes.setVisible(bool(etapas))
 
         self.resumo = QLabel(self._texto_resumo())
         self.resumo.setObjectName("resumoEstabilidade")
@@ -219,9 +244,9 @@ class JanelaEstabilidadeGlobal(QDialog):
                                      "cada grupo)"))
         self.combinacoes = self._tabela("tabelaCombinacoesVento", COLUNAS_COMB)
         col_t.addWidget(self.combinacoes, 3)
-        col_t.addWidget(self._titulo("Deslocamentos de serviço pelo vento (ELS, 13.3: 30 % do vento, inércia bruta; o "
-                                     "pior piso de cada caso)"))
-        self.deslocamentos = self._tabela("tabelaDeslocamentosEls", COLUNAS_DESL)
+        col_t.addWidget(self._titulo("Deslocamentos de serviço pelo vento (ELS, " + self._norma_dos_deslocamentos()
+                                     + ": 30 % do vento, inércia bruta; o pior piso de cada caso)"))
+        self.deslocamentos = self._tabela("tabelaDeslocamentosEls", self._colunas_dos_deslocamentos())
         col_t.addWidget(self.deslocamentos, 2)
         divisor.addWidget(tabelas)
 
@@ -274,6 +299,46 @@ class JanelaEstabilidadeGlobal(QDialog):
         self.casos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.combinacoes.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.deslocamentos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
+        self._preencher_situacoes()
+        self._mostrar_relatorio()
+        self.situacoes.currentItemChanged.connect(lambda item, _a: self._trocar_situacao(item))
+
+    # --- estrutura acabada e etapas (PRE.10b2) --------------------------------------------------------------------
+    def _preencher_situacoes(self) -> None:
+        for nome, r, motivo in self._edificios:
+            if r is None:
+                textos, cor = (nome, "—", "—", "—", "—", motivo), None if motivo.startswith("sem ") else CORES.vermelho
+            else:
+                comb, gz = r.maior_gama_z or ("—", None)
+                pior = max(r.deslocamentos, key=lambda d: abs(d.verificacao.topo) / d.verificacao.limite_topo, default=None)
+                v = None if pior is None else pior.verificacao
+                topo = "—" if v is None else f"{_num(100 * abs(v.topo), 2)} cm" + (f" (H/{v.htot / abs(v.topo):.0f})" if abs(v.topo) > 1e-12 else "")
+                texto, cor = situacao_do_edificio(r)
+                textos = (nome, _num(gz), comb, topo, "—" if v is None else f"{_num(100 * v.limite_topo, 2)} cm (H/{v.limites.topo:.0f})", texto)
+            item = QTreeWidgetItem(textos)
+            self._alinhar(item, len(COLUNAS_SITUACOES) - 1)
+            item.setTextAlignment(2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            if cor is not None:
+                item.setForeground(len(COLUNAS_SITUACOES) - 1, QBrush(QColor(cor)))
+            self.situacoes.addTopLevelItem(item)
+        self.situacoes.setCurrentItem(self.situacoes.topLevelItem(0))
+        linhas = min(len(self._edificios), 6)
+        altura = self.situacoes.sizeHintForRow(0) * linhas + self.situacoes.header().sizeHint().height() + 2 * self.situacoes.frameWidth() + 4
+        self.situacoes.setFixedHeight(altura)
+
+    def _trocar_situacao(self, item: QTreeWidgetItem | None) -> None:
+        if item is None:
+            return
+        _nome, r, self.motivo = self._edificios[self.situacoes.indexOfTopLevelItem(item)]
+        acabada = self._edificios[0][1]
+        self.relatorio = r or es.RelatorioEstabilidade((), (), acabada.no_dimensionamento, acabada.limite_nos_fixos, None, ())
+        self._mostrar_relatorio()
+
+    def _mostrar_relatorio(self) -> None:
+        self.resumo.setText(self._texto_resumo())
+        for t in (self.casos, self.combinacoes, self.deslocamentos):
+            t.setCurrentItem(None)
+        self.explicacao.clear()
         self._preencher()
         self._atualizar_polar()
         primeira = self.combinacoes.topLevelItem(0) or self.casos.topLevelItem(0)
@@ -299,8 +364,23 @@ class JanelaEstabilidadeGlobal(QDialog):
         t.header().setStretchLastSection(True)
         return t
 
+    def _limites(self):
+        d = self.relatorio.deslocamentos
+        return d[0].verificacao.limites if d else NBR_6118
+
+    def _norma_dos_deslocamentos(self) -> str:
+        limites = self._limites()
+        return "13.3" if limites == NBR_6118 else limites.norma
+
+    def _colunas_dos_deslocamentos(self) -> tuple[str, ...]:
+        limites = self._limites()                    # PRE.7: os do pré-moldado são outros
+        return tuple({"H/1700 (cm)": f"H/{limites.topo:.0f} (cm)", "hi/850 (cm)": f"hi/{limites.piso:.0f} (cm)"}.get(c, c)
+                     for c in COLUNAS_DESL)
+
     def _texto_resumo(self) -> str:
         r = self.relatorio
+        if self.motivo:
+            return self.motivo[:1].upper() + self.motivo[1:] + "."
         if r.no_dimensionamento:
             dim = "vento e desaprumo <b>entram</b> no dimensionamento (critério «Ações horizontais» ligado)"
         else:
@@ -309,9 +389,11 @@ class JanelaEstabilidadeGlobal(QDialog):
         maior = ""
         if r.maior_gama_z is not None:
             nome, gz = r.maior_gama_z
-            maior = f" Maior γz de cálculo entre as combinações de ELU: <b>{_num(gz)}</b> ({nome})."
+            fora = "" if any(c.combinacao == nome for c in r.combinacoes) else ", sem vento ou de outro grupo, fora das tabelas"
+            maior = f" Maior γz de cálculo entre as combinações de ELU: <b>{_num(gz)}</b> ({nome}{fora})."
+        inteiro = " (γz inteiro acima de 1,20, NBR 9062, 5.1.2.12)" if any(c.multiplicador == "γz" for c in r.combinacoes) else ""
         return (f"Limite de nós fixos: γz ≤ {_num(r.limite_nos_fixos, 2)} (15.5.3). Majoração dos horizontais por "
-                f"0,95·γz até 1,3 (15.7.2).{maior}<br>{dim}.")
+                f"0,95·γz até 1,3 (15.7.2){inteiro}.{maior}<br>{dim}.")
 
     def _preencher(self, *_a) -> None:
         _rot, k, uf, um = UNIDADES[self.unidades.currentIndex()]
@@ -441,9 +523,9 @@ def abrir(projeto, edificio, pai: QWidget | None = None, calcular=None) -> Janel
         from estructo.analitico import estabilidade_guardada as eg
 
         def calcular():            # IU.F13: as grelhas do pórtico guardado; R.8: o mesmo relatório do Resumo estrutural
-            return eg.calcular(projeto, edificio)
-    funcao = calcular
-    relatorio = em_segundo_plano.executar(funcao, "Calculando a estabilidade global (vento, γz e α)…", pai)
-    janela = JanelaEstabilidadeGlobal(relatorio, edificio.nome, pai)
+            return eg.calcular(projeto, edificio), eg.das_etapas(projeto, edificio)
+    resultado = em_segundo_plano.executar(calcular, "Calculando a estabilidade global (vento, γz e α)…", pai)
+    relatorio, etapas = resultado if isinstance(resultado, tuple) else (resultado, ())
+    janela = JanelaEstabilidadeGlobal(relatorio, edificio.nome, pai, etapas)
     janela.show()
     return janela

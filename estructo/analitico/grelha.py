@@ -7547,6 +7547,17 @@ def mesas_guardadas():
             _MESAS.guardados = None
 
 
+@_contextmanager
+def mesas_da_etapa():
+    """PRE.10: um contexto só da etapa de montagem, solto no fim; o de fora volta como estava."""
+    anterior = getattr(_MESAS, "guardados", None)
+    _MESAS.guardados = {}
+    try:
+        yield
+    finally:
+        _MESAS.guardados = anterior
+
+
 def _chave_criterios(projeto) -> tuple:
     # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
     return tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios)

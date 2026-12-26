@@ -143,13 +143,13 @@ def main(saida: Path, qual: str) -> None:
         from tools.bench.gif_da_janela import Gif
         m, gif = c.chapas_de_mesa, Gif(app, c, c.vista)
 
-        def passo(legenda: str, item: str, voltas: int = 10) -> None:
+        def passo(legenda: str, item: str, voltas: int = 10, sentido: int = 1) -> None:
             if not c.atualizar_previa():
                 raise SystemExit(c.erro.text())
             c.escolher_item(item)
             gif.quadro(legenda, 1.2)
             for k in range(2 * voltas):                     # vai e volta, para a vista não se perder
-                c.vista.girar(3 if k < voltas else -3)
+                c.vista.girar((3 if k < voltas else -3) * sentido)
                 gif.quadro(legenda, 0.07)
 
         c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPAS_DE_MESA))
@@ -158,7 +158,7 @@ def main(saida: Path, qual: str) -> None:
         passo("Chapas soldadas nas mesas da viga", cm.MESAS)
         m.reforco.setValue(9.5)
         m.lados.setCurrentIndex(m.lados.findData(2))
-        passo("Reforço da alma do pilar", cm.REFORCO)
+        passo("Reforço da alma do pilar", cm.REFORCO, sentido=-1)
         m.reforco.setValue(0)
         m.com_tampa.setChecked(True)
         passo("Tampa do pilar, com a chapa de cima por cima dela", cm.TAMPA)

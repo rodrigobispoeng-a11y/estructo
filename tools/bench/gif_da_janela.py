@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
@@ -46,13 +47,18 @@ class Gif:
         self.tempos.append(round(1000 * segundos))
 
     def salvar(self, caminho: str | Path) -> None:
-        """Uma paleta só, tirada de quadros espalhados, para as cores não piscarem."""
+        """Uma paleta só, para as cores não piscarem: metade dos tons da janela, metade das cores vivas dos resultados, que ocupam pouco lugar nela."""
         n = min(8, len(self.quadros))
-        amostra = [self.quadros[round(k * (len(self.quadros) - 1) / max(n - 1, 1))] for k in range(n)]
-        w, h = amostra[0].size
-        folha = Image.new("RGB", (w // 2, h // 2 * n))
-        for k, q in enumerate(amostra):
-            folha.paste(q.resize((w // 2, h // 2)), (0, h // 2 * k))
-        paleta = folha.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+        cores = np.concatenate([np.asarray(self.quadros[round(k * (len(self.quadros) - 1) / max(n - 1, 1))])[::2, ::2].reshape(-1, 3) for k in range(n)])
+        vivas = cores[np.ptp(cores.astype(int), axis=1) > 90]
+        partes = [_tons(cores, 128 if len(vivas) else 256), *([_tons(vivas, 128)] if len(vivas) else [])]
+        paleta = Image.new("P", (1, 1))
+        paleta.putpalette(np.concatenate(partes).tobytes())
         qs = [q.quantize(palette=paleta, dither=Image.Dither.NONE) for q in self.quadros]
         qs[0].save(caminho, save_all=True, append_images=qs[1:], duration=self.tempos, loop=0, optimize=False)
+
+
+def _tons(cores: np.ndarray, n: int) -> np.ndarray:
+    q = Image.fromarray(cores[None].astype(np.uint8)).quantize(colors=n, method=Image.Quantize.MEDIANCUT)
+    t = np.array(q.getpalette()[:3 * n], np.uint8).reshape(-1, 3)
+    return np.vstack([t, np.repeat(t[-1:], n - len(t), axis=0)])

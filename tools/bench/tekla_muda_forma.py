@@ -143,11 +143,12 @@ def metalica(casos, catalogo, lido):
         conferir(f"{len(grupos)} grupos de chumbadores", grupos)
         for g in grupos[:1]:
             d, r = PARAFUSOS[g.diametro][0], raio_do_gancho(g)
-            for p in [p for i, p in pecas.items() if i.startswith(g.id + ":")]:
-                a, b = p["minimo"], p["maximo"]
+            for q in [q for q in envio["pecas"] if q["id"].startswith(g.id + ":")]:
+                p = pecas[q["id"]]
+                a, b, fundo = p["minimo"], p["maximo"], q["contorno"][1][2] - d / 2
                 largura = math.hypot(b[0] - a[0] - d, b[1] - a[1] - d)        # entre os eixos das duas pernas, na planta
-                conferir(f"{p['nome']} {p['id'].split(':')[-1]}: pernas a {largura:.1f} mm (2 · {r:.1f}), fundo em z {a[2]:.1f} (−{g.graute + g.embutimento:.1f} da chapa)",
-                         abs(largura - 2 * r) < 2.0)
+                conferir(f"{p['nome']} {p['id'].split(':')[-1]}: pernas a {largura:.1f} mm (2 · {r:.1f}), fundo em z {a[2]:.1f} ({fundo:.1f}), {p['volume'] / 1e3:.0f} cm³",
+                         abs(largura - 2 * r) < 2.0 and abs(a[2] - fundo) < 1.0)
     if "diametro" in casos:
         parafuso = next(q for q in lido["parafusos"] if q["id"].startswith(MEU) and abs(q["diametro"] - 19.05) < 0.1)
         conferir("3/4\" como enviado não consta como mudado", not lt.mudou_no_tekla(parafuso))

@@ -723,8 +723,11 @@ def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhad
         monkeypatch.setattr(em_segundo_plano, "executar", lambda conta, *_a, **_k: conta(type("Aviso", (), {"__call__": lambda *_a: None, "cancelar": lambda _s: False})()))
         avisos = []
         j.ligacoes.avisou.connect(avisos.append)
-        if origem == lgp.DIGITADOS:
-            assert j.ligacoes.ajustar([x.id]) == 1
+        passou = j.ligacoes.ajustar([x.id])
+        if origem == lgp.DO_PORTICO:
+            assert not any("chega em outra direção" in a for a in avisos)
+        else:
+            assert passou == 1
             assert "chega em outra direção" in avisos[-1]
             depois = {b.nome: b.forcas["ELU 1"] for n in gd.ler(j.ligacoes.ligacao(x.id).entrada).nos for b in n.barras}
             assert depois == {"B12": 66.0, "B13": -11.0}

@@ -9,6 +9,7 @@
 - Duas barras na mesma chapa: cada faixa só até a bissetriz entre elas, sem sobrepor peças. Pilar girado em relação à diagonal: a força fica no plano da chapa.
 - Na calculadora, a força da diagonal tem coluna própria na tabela de casos; juntar bases digitadas com diagonais diferentes é recusado.
 - Testes: `tests/test_no_na_base_met20r.py`, com equilíbrio à mão e a geometria do galpão. Capturas por `tools/bench/capturar_met20r.py` e `capturar_met22b.py` (`seis tubo`).
-- Oito revisões independentes, todas reprovadas: pilar girado, duas diagonais na mesma chapa, a força digitada que se perdia (juntar, renomear, separar, atualizar) e a força que ia para a outra diagonal ao separar (5ª) e ao atualizar depois de redesenhar as duas (6ª) e a força apagada no «Ajustar até passar» (7ª) e a calculadora que não abria depois de renomear a diagonal (8ª) foram corrigidos com teste.
+- Nove revisões independentes, a última aprovada. As oito primeiras reprovaram, e cada achado foi corrigido com teste: pilar girado; duas diagonais na mesma chapa; força digitada
+  que se perdia ou ia para outra diagonal ao juntar, renomear, separar, atualizar, redesenhar e ajustar; calculadora que não abria depois de renomear a diagonal.
 
 Pendências: MET.20t. O pé espelhado (diagonal para o outro lado) fica em outro grupo, mesmo com o detalhe igual girado de 180°.

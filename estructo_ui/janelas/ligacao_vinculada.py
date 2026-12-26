@@ -205,7 +205,8 @@ class LigacaoVinculada(QObject):
             return
         self._sincronizar()
         e = self.entrada()
-        if e is None or self._em_calculo is None or lgp.assinatura(e) != lgp.assinatura(self._em_calculo):                           # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
+        # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
+        if e is None or self._em_calculo is None or lgp.assinatura(e) != lgp.assinatura(self._em_calculo):
             self.mensagem = "O projeto mudou enquanto a ligação era calculada: calcule de novo."
             self.mostrar()
             return

@@ -210,8 +210,8 @@ class ControleLigacoes(QObject):
             self.avisar("Não há ligação com esforços que precise de ajuste.")
             return 0
         viradas = [x.nome for x, a in feitas if a.ok and (antes := self.ligacao(x.id)) is not None and lj.mudou_de_direcao(antes, x)]
-        if feitas:
-            self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}")
+        if feitas and not self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}"):
+            viradas = []
         partes = [f"{x.nome} atende" + (": " + "; ".join(f"{m.o_que.lower()} de {m.antes} para {m.depois}" for m in a.mudancas) if a.mudancas else " sem mudar nada")
                   for x, a in feitas if a.ok]
         partes += [f"{x.nome} continua sem atender, e o detalhe não mudou: {a.motivo}" for x, a in feitas if not a.ok]

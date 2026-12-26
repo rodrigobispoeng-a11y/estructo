@@ -32,16 +32,17 @@ def _com(p, e, valor):
     return [*p.criterios, Criterio("metalicas_detalhe_ponto_de_trabalho", valor, "edifício", e.id)]
 
 
-@pytest.mark.parametrize("giro, nivel, excentricidade, t", [(0.0, 3.69, 0.155, 95.0), (90.0, 3.77, 0.075, 250.0)])
+@pytest.mark.parametrize("giro, nivel, excentricidade, t", [(0.0, 3.69, 0.155, 95.0), (90.0, 3.765, 0.080, 235.0)])
 def test_o_ponto_de_trabalho_desce_so_o_que_a_viga_afasta(giro, nivel, excentricidade, t):
     """B12, de (0; 0) a (6; 4), com a W 310 × 38,7 (310 mm) embaixo do nível +4,00 e o tubo de raio 44,45. Do eixo da viga, a 3,845, ao topo da base, a 0 (o ponto do
     pé só sobe depois): sen 0,5396, cos 0,8420.
     Pela alma, a 3,8 mm: o pilar afasta (3,8 + 10 + 44,45·sen)/cos = 44,9 mm e a viga pede que o ponto desça 155 + 10 + 44,45·cos − 44,9·sen = 178,2, que para na face dela,
     155. Ali a ponta sai a (10 + 44,45·cos)/sen: com sen 0,5161, 93,2 → 95 mm.
-    Pela mesa, a 158,5 mm: (158,5 + 10 + 24,0)/cos = 228,6; 155 + 10 + 37,4 − 228,6·sen = 79,1 → 80 mm."""
+    Pela mesa, a 158,5 mm: (158,5 + 10 + 24,0)/cos = 228,6; 155 + 10 + 37,4 − 228,6·sen = 79,1 → 80 mm. Ali, com sen 0,5238 e cos 0,8518, a viga
+    ainda governa: (75 + 10 + 44,45·cos)/sen = 234,6 → 235 mm."""
     p, e = galpao()
     for q in e.pilares:
-        q.angulo += giro
+        q.angulo += math.radians(giro)
     saida, nos = _nos(e, p.criterios)
     n, c = nos["B12", 1]
     assert c.origem[2] == pytest.approx(nivel, abs=1e-6)
@@ -71,7 +72,7 @@ def test_cantos_de_5_em_5_mm_e_a_medida_da_lista():
             assert x.largura % 5 == 0 and x.altura % 5 == 0 and max(x.largura, x.altura) <= 410
 
 
-def test_a_medida_redonda_so_passa_na_frente_da_menor_ate_25_por_cento():
+def test_a_medida_redonda_so_passa_na_frente_da_menor_ate_50_por_cento():
     """Triângulo 200 × 100 (hipotenusa 223,6 × 89,4, a mesma área): fica 200 × 100. Tira de 300 × 20 a 45°, com pés de 5 mm no esquadro: continua a tira."""
     @dataclass
     class _E:
@@ -175,3 +176,49 @@ def test_o_rasgo_da_ponta_deixa_a_chapa_redonda_entrar():
             assert len(perto) == 2 and all(entra - 0.01 <= x <= entra + 5.6 and round(x, 3) % 5 == pytest.approx(0, abs=1e-6) for x in perto)
             vistos += 1
     assert vistos == 12 + 4
+
+
+def test_a_barra_lancada_ao_contrario_da_a_mesma_chapa():
+    p, e = galpao()
+    for q in e.pilares:
+        q.angulo += math.pi / 2
+    antes = {k: (tuple(c.origem), c.medidas) for k, (_n, c) in _nos(e, p.criterios)[1].items()}
+    for b in e.barras_metalicas:
+        if b.funcao == "Contraventamento":
+            b.inicio, b.fim = b.fim, b.inicio
+    depois = {(nome, 1 - k): (tuple(c.origem), c.medidas) for (nome, k), (_n, c) in _nos(e, p.criterios)[1].items()}
+    assert antes.keys() == depois.keys()
+    for k, (o, m) in antes.items():
+        assert depois[k][0] == pytest.approx(o, abs=1e-6) and depois[k][1] == pytest.approx(m, abs=1e-6)
+
+
+@pytest.mark.parametrize("perfil", ["TC 88,90 × 3,00", "TC 168,30 × 3,75", "TC 219,10 × 4,75", "TR 120 × 60 × 3,00"])
+def test_o_pe_nao_passa_da_borda_da_chapa_de_base(perfil):
+    """A chapa de base vai a 195 mm do eixo do pilar, e o pé da chapa de nó para a 10 mm dela: 185. Contado da alma, a 3,8, o último múltiplo de 5 é 183,8. No
+    tubo de 219 a quina dele fica a 4 mm da base, sem lugar para a chapa redonda, e vale a exata."""
+    from estructo.modelo import perfis_metalicos as pf
+    assert perfil in pf.catalogo()
+    p, e = galpao()
+    for b in e.barras_metalicas:
+        if b.funcao == "Contraventamento":
+            b.perfil = perfil
+    _t, nos = _nos(e, p.criterios)
+    vistos = 0
+    for (_nome, k), (_n, c) in nos.items():
+        rentes = [c.ponto(*q) for q in c.contorno if abs(c.ponto(*q)[2] - 0.075) < 1e-4]
+        if k == 0 and rentes:
+            assert max(min(abs(x - q.x) for q in e.pilares) for x, _y, _z in rentes) <= (0.185 if "219" in perfil else 0.1838) + 1e-6
+            vistos += 1
+    assert vistos
+
+
+def test_pilar_em_cantoneira_avisa_que_nao_verificou_a_excentricidade():
+    from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+    p, e = galpao()
+    for q in e.pilares:
+        q.perfil = 'L 6" × 1/2"'
+        for x in getattr(q, "lances", None) or ():
+            if hasattr(x, "perfil"):
+                x.perfil = q.perfil
+    r = ve.Verificador(p, e, portico_resolvido(p, e, "teste")).resultado()
+    assert any("não foi verificado com a excentricidade" in a for c in r.chapas for a in c.avisos)

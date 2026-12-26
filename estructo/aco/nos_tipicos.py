@@ -195,6 +195,7 @@ class _Montagem:
         para o cruzamento do eixo do pilar com o eixo da viga (D-3403) e daí desce só o que falta para a viga não afastar a barra mais do que o
         pilar já afasta, no máximo até a face dela; o pilar recebe o momento dessa excentricidade (D-3751). No pé, para o topo da chapa de base."""
         pontas = [np.array(b.inicio, float), np.array(b.fim, float)]
+        lancadas = [q.copy() for q in pontas]                # uma ponta não depende do que já se fez na outra
         for k, apoios in zip(livres, achados):
             p, para = pontas[k], _uni(np.array((b.fim, b.inicio)[k], float) - np.array((b.inicio, b.fim)[k], float))
             for _d, _j, q, n in apoios:
@@ -207,7 +208,7 @@ class _Montagem:
                     ws = [float(y * (v.R[:, 1] @ g) + z * (v.R[:, 2] @ g)) for y, z in v.secao]
                     desce = float((v.origem - p) @ g) + (min(ws) + max(ws)) / 2
                     if desce > ALEM:
-                        mais = self._alem_do_eixo(b, q, n, p + desce * g, g, (max(ws) - min(ws)) / 2, _uni(pontas[1 - k] - p - desce * g))
+                        mais = self._alem_do_eixo(b, q, n, p + desce * g, g, (max(ws) - min(ws)) / 2, _uni(lancadas[1 - k] - p - desce * g))
                         pontas[k] = p + (desce + mais) * g
                         if mais:
                             self.saida.excentricos[b.id, k] = (q.id, mais * g)

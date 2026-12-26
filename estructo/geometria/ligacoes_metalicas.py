@@ -1177,10 +1177,11 @@ def _das_minhas(obra, v, chave: str, rotulo: str, minimo: float, barras) -> list
     return [None if dados is None else dados[todas.index(b.ident)] for b in barras]
 
 
-def _em_medidas(casco, meios, passo: float):
+def _em_medidas(casco, meios, passo: float, barras=(), na_base=()):
     """MET.22b11: a chapa justa com os cantos de `passo` em `passo`, medidos do canto entre os dois perfis ou, com um perfil só, do pé dela. A exata, quando
-    não há lugar para a redonda."""
-    from shapely.geometry import MultiPoint, Polygon
+    não há lugar para a redonda. `barras`: os cantos das partes soldadas ou parafusadas das barras, que ela cobre; `na_base`: (direção, mm) até onde vai o pé na chapa
+    de base."""
+    from shapely.geometry import MultiPoint, Point, Polygon
     (ap, g), *outros = meios
     quadro = np.array([g, [-g[1], g[0]]])                    # para fora do perfil e ao longo dele
     exata = np.array(casco.exterior.coords[:-1]) @ quadro.T
@@ -1195,10 +1196,24 @@ def _em_medidas(casco, meios, passo: float):
         cantos = medidas_redondas.em_multiplos(MultiPoint([*map(tuple, exata), *pontas]).convex_hull.exterior.coords[:-1], passo)
     except ValueError:
         return casco
-    nova = np.array(cantos)
-    if any(float(min(q @ quadro @ h for q in nova)) < outro.face - 0.05 for outro, h in outros):
+    for outro, h in outros:                                  # o canto que entraria no outro perfil fica na face dele
+        lado = float(h @ quadro[1])
+        cantos = [(x, max(y * lado, outro.face) * lado) for x, y in cantos]
+    if na_base:                                              # além do último múltiplo antes do limite, a chapa sobe da base em chanfro
+        (e, limite), (outro, h) = na_base, next(m for m in outros if m[0].ident == NA_BASE)
+        ate = ap.face + passo * math.floor((limite - ap.face) / passo + 1e-3)
+        rente = [(x, y) for x, y in cantos if abs(y * float(h @ quadro[1]) - outro.face) < 0.05]
+        if float(np.dot(e, g)) > 0.999 and max(x for x, _y in rente) > ate + 0.05:
+            cantos = [q for q in cantos if q not in rente or q[0] <= ate] + [(ate, rente[0][1])]
+            lado, fica = float(h @ quadro[1]), MultiPoint(cantos).convex_hull.buffer(0.05)
+            cantos += [(ap.face + _multiplo(x - ap.face, passo), (outro.face + passo * math.floor((y * lado - outro.face) / passo + 1e-3)) * lado)
+                       for x, y in exata if y * lado > outro.face + passo and not fica.contains(Point(x, y))]        # a quina da barra que o chanfro cortaria
+    nova = MultiPoint(cantos).convex_hull
+    # o chanfro pode tirar até 1,5 dos 15 mm da margem da barra; mais do que isso, não
+    cobre = Polygon(exata).intersection(MultiPoint([tuple(quadro @ q) for q in barras]).convex_hull) if barras else Polygon(exata)
+    if nova.geom_type != "Polygon" or not nova.buffer(1.5).contains(cobre):
         return casco
-    return Polygon([tuple(q) for q in nova @ quadro])
+    return Polygon([tuple(np.array(q) @ quadro) for q in nova.exterior.coords[:-1]])
 
 
 def _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, passo: float) -> None:
@@ -1411,7 +1426,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
     if casco.is_empty or casco.geom_type != "Polygon" or casco.area < 400.0:
         raise LigacaoInvalida("não sobra chapa entre os perfis e as barras")
     if v["forma"] == lm.JUSTA and v["medidas"] and not banzo:
-        casco = _em_medidas(casco, meios, v["medidas"])
+        casco = _em_medidas(casco, meios, v["medidas"], pontos[:4] if len(barras) == 1 else (),
+                            next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ()))
         _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, v["medidas"])
     contorno = [(round(x, 2), round(y, 2)) for x, y in casco.simplify(0.05).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:

@@ -129,7 +129,7 @@ def faces_da_parte(q) -> list[np.ndarray]:
 
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
-    """A chapa como sai do corte, no retângulo menor. O de medidas múltiplas de 5 mm passa na frente se gastar até 25 % mais (MET.22b11). Duas chapas iguais,
+    """A chapa como sai do corte, no retângulo menor. O de medidas múltiplas de 5 mm passa na frente se gastar até 50 % mais (MET.22b11). Duas chapas iguais,
     viradas, giradas ou espelhadas pela outra face, dão a mesma."""
     pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
     if ps._area(pontos) < 0:
@@ -156,7 +156,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
             achadas.append((chave, a, b))
     menor = min(x[0][0] for x in achadas)
-    melhor = min(achadas, key=lambda x: (x[0][0] > 1.25 * menor or any(abs(w - 5 * round(w / 5)) > 0.05 for w in x[1:]), x[0]))
+    melhor = min(achadas, key=lambda x: (x[0][0] > 1.5 * menor or any(abs(w - 5 * round(w / 5)) > 0.05 for w in x[1:]), x[0]))
     (_area, _deitada, contorno, os_furos), a, b = melhor
     return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
 

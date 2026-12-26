@@ -58,7 +58,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     if copiar:
         dados = copy.deepcopy(dados)
     e = dados["edificio"]
-    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", [])]
+    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", [])]
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -85,6 +85,8 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     if "barras_metalicas" in e:                              # MET.20c
         e["barras_metalicas"] = sorted(e["barras_metalicas"], key=lambda d: d["id"])
+    if "nos_metalicos" in e:                                 # MET.20g
+        e["nos_metalicos"] = sorted(e["nos_metalicos"], key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):

@@ -215,6 +215,7 @@ class Inspector(QWidget):
     """Mostra e edita as propriedades da seleção. `aplicado` leva {chave: valor interno}."""
 
     aplicado = Signal(dict)
+    trocou = Signal()                   # outro conteúdo: a seleção ou os valores do modelo
     acaoCampo = Signal(str, str)        # (chave do campo, ação) dos botões ao lado do campo
 
     def __init__(self) -> None:
@@ -326,6 +327,7 @@ class Inspector(QWidget):
                 rodape.setVisible(visivel)
                 self.rodape_externo = rodape
         painel.show()
+        self.trocou.emit()
 
     def conteudo_da_rolagem(self) -> QWidget | None:
         """O que a rolagem mostra (o painel do objeto, o painel externo ou o vazio)."""
@@ -388,6 +390,17 @@ class Inspector(QWidget):
             self._por_na_rolagem(self._vazio)
         self.barra.campos = []
         self.barra.hide()
+        self.trocou.emit()
+
+    def espelhar(self, outro: Inspector) -> None:
+        """MET.27: o mesmo objeto que `outro` mostra, com os valores do modelo."""
+        if outro.descricao is not None:
+            self.mostrar(outro.descricao, outro.objetos, outro.titulo.text())
+        elif outro.painel_externo is not None:           # as propriedades da folha ficam no lugar delas
+            self.limpar("Folha aberta no modelador", "Volte ao modelo na janela principal para ver as propriedades da peça aqui.")
+        else:
+            self.limpar(outro.titulo.text(), outro.dica.text())
+        self.cartao.repetir(outro.cartao)
 
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
         self._soltar_painel()
@@ -453,6 +466,7 @@ class Inspector(QWidget):
         self._filtrar("")
         self.barra.show()
         self.barra.atualizar()
+        self.trocou.emit()
 
     def _montar(self, descricao: DescricaoObjeto, valores: dict[str, Any]) -> _Painel:
         """Monta o painel da descrição (campos, grupos, figura) com os valores; as ligações dos sinais valem para

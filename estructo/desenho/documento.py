@@ -47,6 +47,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_consolo": ("armaduras", "Armadura de consolo"),    # P.12e1c2
     "armadura_calice": ("armaduras", "Armadura de cálice"),      # PRE.14
     "forma_pre_moldado": ("formas", "Fôrma de peça pré-moldada"),      # PRE.4
+    "estrutura_metalica": ("formas", "Estrutura metálica"),            # MET.22
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
     "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)

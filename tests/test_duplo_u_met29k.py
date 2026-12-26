@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 from shapely.geometry import Polygon
-from test_ligacoes_do_projeto_met29 import importar
+from test_ligacoes_do_projeto_met29 import galpao, importar
 from test_no_de_trelica_duas_pecas_met29j import ALMA_OU_ABA, BANZO, DUPLA, L2, U6, conferir, em_banzo, em_no, leitura, solto, tesoura
 from test_no_de_trelica_no_3d_met29h import aprovada, nos, trocar
 
@@ -26,6 +26,7 @@ from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_de_aco as bda
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import perfis_metalicos as pf
 from tests.test_verificacao_metalica_met21 import _peca
@@ -153,6 +154,21 @@ def test_barras_dos_dois_lados_do_banzo_duplo(banzo):
     assert not nos(g) and any("dos dois lados do banzo" in x.motivo for x in lp.lugares(g.e))
     with pytest.raises(lgm.LigacaoInvalida, match="dos dois lados de BI"):
         gl.gerar(g.e, lgm.LigacaoMetalica("CN1", lgm.NO, [b.id for b in g.e.barras_metalicas[-5:]], {**lgm.padroes(lgm.NO), "espessura": 8.0}))
+
+
+@pytest.mark.parametrize("giro", (0.0, 30.0, 60.0))
+def test_contraventamento_no_no_nao_e_barra_do_outro_lado(giro):
+    """Tesoura girada em planta, com uma cantoneira horizontal e perpendicular a ela em cada nó: os 13 nós continuam valendo."""
+    g, a = galpao(), math.radians(giro)
+    c, s = math.cos(a), math.sin(a)
+    v = {"banzo_superior": BANZO_U, "banzo_inferior": BANZO_U, "montante": DUPLO, "diagonal": DUPLO}
+    g.h.executar(cj.lancar(g.e, cj.ConjuntoMetalico("TS1", cj.TESOURA, [(20.0, 0.0, 6.0), (20.0 + 12 * c, 12 * s, 6.0)], parametros=v)))
+    antes = em_banzo(g)
+    for k, x in enumerate(antes):
+        n = np.array(x.ponto)
+        for lado in (-1, 1):
+            g.e.barras_metalicas.append(bm.BarraMetalica(f"C{k}{lado}", inicio=tuple(n), fim=tuple(n + 1.5 * lado * np.array([-s, c, 0.0])), perfil=L2))
+    assert {x.pecas for x in antes} <= {x.pecas for x in nos(g)} and len(antes) == 13
 
 
 def test_as_outras_macros_recusam():

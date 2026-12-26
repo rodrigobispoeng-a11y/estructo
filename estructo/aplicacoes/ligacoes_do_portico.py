@@ -278,7 +278,8 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
                 grupos.append((j, w, p, X, [(i, q, dentro)]))
             elif all(i != b[0] for b in meu[4]):     # no encontro de dois lances do pilar o nó está nos dois
                 meu[4].append((i, q, dentro))
-    dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < 0 for h in grupos)  # noqa: E731
+    # a barra de contraventamento ou a terça, fora do plano da treliça, não é a do outro lado
+    dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < -0.5 for h in grupos)  # noqa: E731
     return [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
 
 

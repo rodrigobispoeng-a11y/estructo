@@ -9,13 +9,16 @@ import pytest
 from estructo.analitico import carga_concentrada_piso as ccp
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import flechas_grelha as fg
+from estructo.analitico.solver.casos import ResolvedorDeCasos
 from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.fundacoes import planta_cargas as pc
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import Criterio, Pavimento
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import elementos as el
+from estructo.modelo.casos_carga import CasoCarga
 from estructo.unidades import KN_POR_TF
+from estructo.vigas import leitura as lt
 from estructo.vigas import processamento as pv
 from estructo.vigas.esforcos import ELS_FREQ
 from tests.test_carga_concentrada_concreto_as9i4 import P, _obra
@@ -185,31 +188,97 @@ def test_piso_repetido_com_a_laje_so_na_segunda_ocorrencia():
     assert ganho == pytest.approx(cm.coeficientes_do_projeto(p, e)[1][1] * P * L / 4, rel=0.03)
 
 
-def test_pilar_que_nasce_na_viga():
-    """VT articulada, com o P9 no meio dela e a laje no piso de cima: soma ψ1 · N · L/4, com N a normal do P9 pela força, do pórtico."""
-    def preparar(e):
-        cob = e.pavimentos[-1]
-        piso = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
-        e.pavimentos.insert(1, piso)
-        cob.pe_direito = 3.0
-        for q in e.pilares:
-            el.sincronizar_lances(e, q)
-            for lance in q.lances:
-                lance.perfil, lance.b, lance.h = "", 0.4, 0.4
-        piso.vigas.append(el.Viga("VT", b=0.3, h=1.0, pontos=[(0.0, 0.0), (L, 0.0)],
-                                  articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": L, "lado": "fim", "flexao": 0.0}]))
-        q = el.Pilar("P9", x=6.0, y=0.0, nasce_pavimento_id=piso.id, morre_pavimento_id=cob.id, nasce_em="Viga")
+def _na_transicao(e):
+    """A VT articulada no piso de baixo, com o P9 no meio dela, e a laje no piso de cima."""
+    cob = e.pavimentos[-1]
+    piso = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
+    e.pavimentos.insert(1, piso)
+    cob.pe_direito = 3.0
+    for q in e.pilares:
         el.sincronizar_lances(e, q)
         for lance in q.lances:
-            lance.b = lance.h = 0.3
-        e.pilares.append(q)
-    ganho, v, (p, e, proc) = _ganho_na_frequente(preparar, "VT", 1)
+            lance.perfil, lance.b, lance.h = "", 0.4, 0.4
+    piso.vigas.append(el.Viga("VT", b=0.3, h=1.0, pontos=[(0.0, 0.0), (L, 0.0)],
+                              articulacoes=[{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": L, "lado": "fim", "flexao": 0.0}]))
+    q = el.Pilar("P9", x=6.0, y=0.0, nasce_pavimento_id=piso.id, morre_pavimento_id=cob.id, nasce_em="Viga")
+    el.sincronizar_lances(e, q)
+    for lance in q.lances:
+        lance.b = lance.h = 0.3
+    e.pilares.append(q)
+
+
+def _direto(e, snap):
+    """(o pórtico `snap` com um caso por posição, os resultados, uma combinação por caso), resolvidos aqui."""
+    local, _nomes, _a = ccp.no_portico(e, snap)
+    resolver = ResolvedorDeCasos(minimo=0)
+    com = replace(snap, casos=(*snap.casos, *local.casos), cargas_concentradas=(*snap.cargas_concentradas, *local.cargas_concentradas))
+    return com, {c.id: replace(resolver(local, c.id), hash_snapshot=snap.hash) for c in local.casos}, \
+        [cm.CombinacaoAnalise(c.id, cb.ELU, ((c.id, 1.0),)) for c in local.casos]
+
+
+def test_pilar_que_nasce_na_viga():
+    """Soma ψ1 · N · L/4, com N a normal do P9 pela força no pórtico com a transição enrijecida, de onde a grelha tira as outras cargas dele."""
+    ganho, v, (p, e, proc) = _ganho_na_frequente(_na_transicao, "VT", 1)
     portico = pdm.portico_resolvido(p, e)
-    nas = ccp.nas_vigas(e, portico)
-    normal = max(x.N for x in cm.esforcos_de_pilares(nas.snap, nas.resultados, nas.unitarias) if x.pilar == e.pilares[-1].id)
-    assert normal > 0.3 * P and ganho == pytest.approx(cm.coeficientes_do_projeto(p, e)[1][1] * normal * L / 4, rel=0.03)
+    normal, elastica = (max(x.N for x in cm.esforcos_de_pilares(*_direto(e, s)) if x.pilar == e.pilares[-1].id) for s in (portico.enrijecido[0], portico[0]))
+    assert normal > 1.2 * elastica > 0.3 * P and ganho == pytest.approx(cm.coeficientes_do_projeto(p, e)[1][1] * normal * L / 4, rel=0.03)
     qps = [c.nome for c in ccp.na_flecha(p, e, proc, pv._dados_das_vigas(proc), 1).combinacoes if c.finalidade == cb.QUASE_PERMANENTE]        # noqa: SLF001
     assert len(qps) == 2 and "concentrada" in qps[1] and v.flechas
+
+
+def test_transicao_no_dimensionamento():
+    """Cada combinação da VT, dos pilares e das fundações com a força resolvida no pórtico dela: a envoltória é a de todas as posições, somadas à mão."""
+    p, e = _obra(P)
+    _na_transicao(e)
+    portico = pdm.portico_resolvido(p, e)
+    vt, pav = e.pavimentos[1].vigas[-1], e.pavimentos[1]
+    snaps = {" (transição enrijecida)": portico.enrijecido[0], " (VTN)": portico.vtn[0]}
+    direto = {fim: _direto(e, s) for fim, s in snaps.items()}
+    f = 1.4                                                                                    # a sobrecarga é a única variável
+    diagramas = pv.esforco_do_portico(e, pav.id, vt.id, portico).diagramas
+    por_viga = {fim: lt.esforco_do_solver(*d, vt.id, tipo=lt.PORTICO, ocorrencia=1).diagramas for fim, d in direto.items()}
+    antes = [d for d in diagramas if " com carga" not in d.nome]
+    assert {ccp._qual(d.nome, snaps) for d in antes} >= {" (transição enrijecida)", " (VTN)"}                                          # noqa: SLF001
+    for fim in {ccp._qual(d.nome, snaps) for d in antes}:                                                                              # noqa: SLF001
+        meus = [d for d in diagramas if ccp._qual(ccp.sem_a_posicao(d.nome), snaps) == fim]                                            # noqa: SLF001
+        maior = max(max(d.m) for d in meus if " com carga" not in d.nome)
+        assert max(max(d.m) for d in meus) == pytest.approx(maior + f * max(max(d.m) for d in por_viga[fim]), rel=1e-3)
+    esforcos, base = pdm.esforcos_do_dimensionamento(p, e, portico)[0], e.pilares[0].id
+    da_base = {fim: max(x.N for x in cm.esforcos_de_pilares(*d) if x.pilar == base) for fim, d in direto.items()}
+    _combs, acoes, _tipos, _avisos = pdm.acoes_nas_fundacoes(p, e, portico, ((cb.ELU,),))
+    for fim in (" (transição enrijecida)", " (VTN)"):
+        ns = {com: max(x.N for x in esforcos if x.pilar == base and (" com carga" in x.combinacao) == com and
+                       ccp._qual(ccp.sem_a_posicao(x.combinacao), snaps) == fim) for com in (False, True)}                              # noqa: SLF001
+        assert ns[True] - ns[False] == pytest.approx(f * da_base[fim], rel=1e-3)
+        n = {com: max(a[base].N for c, a in acoes.items() if base in a and (" com carga" in c) == com and
+                      ccp._qual(ccp.sem_a_posicao(c), snaps) == fim) for com in (False, True)}                                          # noqa: SLF001
+        assert n[True] - n[False] == pytest.approx(f * da_base[fim], rel=1e-3)
+
+
+def test_diagramas_em_bloco_iguais_a_um_a_um():
+    p, e = _obra(P)
+    _na_transicao(e)
+    nas = ccp.nas_vigas(e, pdm.portico_resolvido(p, e))
+    for pav in e.pavimentos[1:]:
+        for v in pav.vigas[:4]:
+            casos = [c.id for c in nas.casos]
+            um = lt.esforco_do_solver(nas.snap, nas.resultados, nas.unitarias, v.id, tipo=lt.PORTICO, ocorrencia=1, eixo=v.pontos).diagramas
+            x, *mvt, saltos = lt.das_posicoes(nas.snap, nas.resultados, casos, nas.barras, v.id, ocorrencia=1, eixo=v.pontos)
+            assert x == um[0].x and saltos == um[0].cargas
+            for serie, valores in zip("mvt", mvt):
+                assert np.abs(valores - np.array([getattr(d, serie) for d in um])).max() < 1e-9
+
+
+def test_caso_do_usuario_com_o_nome_parecido():
+    """Um caso «Carga concentrada da ponte» do usuário não tira a força da flecha."""
+    flechas = []
+    for nome in ("Ponte", "Carga concentrada da ponte"):
+        p, e = _obra(P)
+        caso = CasoCarga(nome=nome, natureza="Variável")
+        e.casos_carga = [caso]
+        e.pavimentos[-1].vigas[2].cargas.append(el.CargaAplicada("Variável", 1.0, "ponte", caso=caso.id))
+        flechas.append([f.at for f in _processada(p, e)[1].flechas])
+    assert flechas[0] == pytest.approx(flechas[1], rel=1e-9)
 
 
 def test_o_aviso_so_com_as_vigas_pela_grelha():

@@ -182,7 +182,7 @@ def _do_radier(projeto, edificio, pav, laje, portico, combs, furos, criterio) ->
     if edificio.modelo_estrutural != "VI":
         from estructo.vigas import processamento as vp
         from estructo.analitico import carga_concentrada_piso as ccp
-        nas = ccp.nas_vigas(edificio, portico)
+        nas = ccp.nas_da_transicao(edificio, portico)
         proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
         snap, resultados = proc.snapshot, proc.resultados
         if nas is not None:

@@ -189,7 +189,7 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: di
     if projeto is not None:                                      # a carga concentrada do piso, como no dimensionamento (D-4129)
         from estructo.analitico import carga_concentrada_piso as ccp
         coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-        novas, mais, dos_casos = ccp.na_fundacao(edificio, snap, uteis, acoes, tipos, coef.gama_q, psi[1])
+        novas, mais, dos_casos = ccp.na_fundacao(edificio, snap, uteis, acoes, tipos, coef.gama_q, psi[1], ccp.dos_outros(extras))
         uteis, acoes, tipos = [*uteis, *novas], {**acoes, **mais}, {**tipos, **dos_casos}
     return _por_sapata(edificio, uteis, acoes, tipos)
 

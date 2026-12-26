@@ -332,7 +332,8 @@ def reacoes_e_grupos(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=N
                 [c.curto for c in pedidos if c.grupo == "ELU1" and c.vtn and c.curto in por_pilar]
     if edificio is not None:
         combs = [feitas[n][0] for n in dict.fromkeys(n for nomes in membros.values() for n in nomes)]
-        _novas, mais, _tipos = ccp.na_fundacao(edificio, snap, combs, {c.nome: feitas[c.nome][1] for c in combs}, tipos_dos_casos(snap), 1.0, 1.0)
+        _novas, mais, _tipos = ccp.na_fundacao(edificio, snap, combs, {c.nome: feitas[c.nome][1] for c in combs}, tipos_dos_casos(snap), 1.0, 1.0,
+                                             {fim: par[0] for fim, par in ((SUFIXO_VTN, vtn), (SUFIXO_ELU2, elu2)) if par is not None})
         for nome, por in mais.items():
             v = {p: _vetor(e) for p, e in por.items()}
             por_pilar[nome] = agrupar(v) if agrupar is not None else v

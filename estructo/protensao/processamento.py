@@ -440,7 +440,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
                 vp.esforco, do_portico = pv.esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico, combs)
                 natureza_elu = (natureza_do_portico(edificio, pav.id, v.id, portico, vp.entrada.eixo)
                                 if do_portico else None)
-                concentrada = ccp.nas_vigas(edificio, portico) if do_portico else None
+                concentrada = ccp.nas_da_transicao(edificio, portico) if do_portico else None
                 moveis = concentrada.so_a_forca(edificio, pav.id, v.id, vp.entrada.eixo) if concentrada else ()
             esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
                                          eixo=vp.entrada.eixo)

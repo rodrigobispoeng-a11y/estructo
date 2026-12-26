@@ -393,7 +393,6 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     from estructo.analitico import carga_concentrada_piso as ccp
     snap, resultados, combs, _avisos = portico
     concentrada = ccp.nas_vigas(edificio, portico)                          # AS.9i4 (D-4221)
-    com_as_cargas = concentrada.com_as_cargas if concentrada else lambda s: s
     fatores = ccp._fatores_por_nome(combs, ccp._tipos(snap), gama_q) if concentrada else {}
     if concentrada:
         snap = concentrada.snap
@@ -413,7 +412,9 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         # S.13b2 (D-996): com pilar que nasce em viga, as vigas tomam também os diagramas do pórtico com as vigas de
         # transição enrijecidas (MULETR do TQS), e o dimensionamento, a envoltória dos dois, como o TQS: a viga de
         # transição ganha no enrijecido; as de cima, que «penduram» o pilar, no elástico
-        s2, r2 = com_as_cargas(enrijecido[0]), enrijecido[1]
+        s2, r2 = enrijecido
+        if concentrada:
+            s2 = ccp.nas_vigas(edificio, portico, " (transição enrijecida)").snap
         extras = [lt.esforco_do_solver(s2, r2, combs_aux["enrijecido"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         # D-2310: obra-padrão, Cobertura, V5 no P16 (pilar que nasce na V5 da Transição): a VGESFS do TQS dá Mk− no
@@ -431,14 +432,17 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     vtn = getattr(portico, "vtn", None)
     if vtn is not None:
         # S.11e3g (D-1054): também os diagramas do VTN (verticais com a área dos pilares × MULAXI), envoltória como o TQS
-        s3, r3 = com_as_cargas(vtn[0]), vtn[1]
+        s3, r3 = vtn
+        if concentrada:
+            s3 = ccp.nas_vigas(edificio, portico, " (VTN)").snap
         extras = [lt.esforco_do_solver(s3, r3, combs_aux["vtn"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
     if concentrada:
-        esforcos = [replace(e, diagramas=e.diagramas + concentrada.diagramas(e.diagramas, viga_id, k, eixo, fatores)) for k, e in zip(ocorrencias, esforcos)]
+        esforcos = [replace(e, diagramas=e.diagramas + ccp.dos_porticos(edificio, portico, e.diagramas, viga_id, k, eixo, fatores))
+                    for k, e in zip(ocorrencias, esforcos)]
     if segunda_ordem:
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)

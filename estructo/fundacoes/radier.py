@@ -896,7 +896,7 @@ def do_edificio(projeto, edificio, portico=None, alvos=None, erros: dict | None 
                 proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
                 if nas:
                     movel = ccp.movel(projeto, edificio, proc.combinacoes, proc.snapshot, nas)
-                    s, da_forca = ccp.na_grelha(projeto, edificio, pav.id, proc.snapshot, nas)
+                    s, da_forca = ccp.na_grelha(projeto, edificio, pav.id, proc.snapshot, ccp.nas_da_transicao(edificio, com_ela))
                     proc = SimpleNamespace(snapshot=s, resultados={**proc.resultados, **da_forca}, combinacoes=proc.combinacoes)
             r = dimensionar(projeto, edificio, pav, laje, proc, esforcos, _kv_do_radier(projeto, edificio, pav, laje),
                             *tensao_admissivel(projeto, edificio, pav, laje), movel=movel)

@@ -112,7 +112,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
     o.escalas = ms.escolhidas(edificio, ligacoes, bases)
-    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), dk.areas(edificio))
+    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases), dk.areas(edificio, float(_criterio(edificio, criterios, "peso_especifico_concreto_armado"))))
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""AS.9j: a planta e os cortes da laje de steel deck em PDF, sobre o mezanino da AS.9g.
+"""AS.9j e AS.9k: a planta e os cortes da laje de steel deck em PDF, sobre o mezanino da AS.9g, com um balanço de 1,2 m.
 
 QT_QPA_PLATFORM=offscreen python tools/bench/capturar_as9j.py <pasta de saída>"""
 import os
@@ -15,6 +15,9 @@ if __name__ == "__main__":
     saida = sys.argv[1]
     os.makedirs(saida, exist_ok=True)
     projeto, ed = piso()
+    for c in ed.conjuntos_metalicos:
+        if c.nome.startswith("PN"):
+            c.pontos = [(13.2 if x > 12 else x, *r) for x, *r in c.pontos]
     for d in md.documentos(ed, projeto.criterios)[0]:
         if "steel deck" in d.nome:
             nome = os.path.join(saida, f"AS.9j-{d.nome.replace(' ', '-')}.pdf")

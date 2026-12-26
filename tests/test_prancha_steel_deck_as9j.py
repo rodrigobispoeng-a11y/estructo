@@ -141,9 +141,9 @@ def test_pavimentos_com_perfis_diferentes_nao_se_juntam():
 
 
 def test_balanco_sai_na_nota():
-    p, e = _em_areas((0.0, 3.6, {}))
+    p, e = _em_areas((0.0, 3.6, {"barras_apoio": "Nenhuma"}))
     juntos = " ".join(_textos(_doc(e, p, "Laje de steel deck - PN1")))
-    assert "balanço de 0,60 m" in juntos
+    assert "balanço de 0,60 m" in juntos and "sem armadura negativa" in juntos
 
 
 def test_area_girada_cota_a_medida_de_verdade():

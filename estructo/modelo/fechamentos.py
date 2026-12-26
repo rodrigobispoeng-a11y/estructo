@@ -49,6 +49,7 @@ class Face:
     vaos: list = field(default_factory=list)
     obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
+    paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
 
     def __post_init__(self) -> None:
         self._p, self._n = np.array(self.pontos, dtype=float), np.array(self.normais, dtype=float)
@@ -451,9 +452,9 @@ def areas(edificio, c, v: dict) -> list[Face]:
         total = [sum(x.t1 - x.t0 for x in xs) for xs in nos_eixos]
         # as chapas atravessam os apoios que mais correm na área; sem apoio, o lado menor
         em_u = {cj.HORIZONTAL_DA_VISTA: True, cj.VERTICAL_DA_VISTA: False}.get(v["sentido"], total[0] > total[1] if any(total) else lados[0] < lados[1])
-        s, t, ls, lt, apoios = (u, w, *lados, nos_eixos[0]) if em_u else (w, u, *lados[::-1], nos_eixos[1])
+        s, t, ls, lt, apoios, paralelas = (u, w, *lados, *nos_eixos) if em_u else (w, u, *lados[::-1], *nos_eixos[::-1])
         faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, box(0.0, 0.0, lt, ls),
-                           _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios, obliquas=_obliquas(edificio, o, u, w, n, lados),
+                           _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios, paralelas=paralelas, obliquas=_obliquas(edificio, o, u, w, n, lados),
                            pavimento_id=bm.pavimento_da_cota(edificio, max(o[2], _soma(o, (ls, s))[2]))))
     return faces
 
@@ -604,7 +605,7 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
             por[t.macro, t.pino, t.d, t.hcs] = por.get((t.macro, t.pino, t.d, t.hcs), 0) + t.quantos
     itens += [Item(f"{macro}-C1", macro, pino, n, d, h, CONECTOR, 0.0, n * mistas.massa_do_pino(d, h)) for (macro, pino, d, h), n in por.items()]
     from estructo.aco import armadura_laje_mista as al                      # AS.9j
-    avisos += dict.fromkeys(f"{x.macro.nome}: {a}." for x in al.do_edificio(edificio) for a in x.avisos)
+    avisos += dict.fromkeys(f"{x.macro.nome}: {x.tela_fraca}." for x in al.do_edificio(edificio) if x.tela_fraca)
     return itens, arremates, [*avisos, *dict.fromkeys(texto for _id, texto in sem_pinos)]
 
 

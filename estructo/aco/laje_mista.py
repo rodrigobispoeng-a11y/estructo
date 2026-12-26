@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import numpy as np
 
@@ -255,7 +255,7 @@ def em_servico(produto: Produto, d: DadosDeck, vao: float, ht: float, fck: float
 
 
 def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: float, fck: float, g_chapa: float, g_concreto: float, revestimento: float,
-              sobrecarga: float, escoras: int = 0, gama: float = 25.0) -> Laje:
+              sobrecarga: float, escoras: int = 0, gama: float = 25.0, balanco=None) -> Laje:
     """Uma chapa de `comprimento` metros sobre `apoios` (m, da ponta dela)."""
     apoios = sorted(apoios)
     laje = Laje(vaos=tuple(b - a for a, b in zip(apoios, apoios[1:])))
@@ -272,10 +272,25 @@ def verificar(produto: Produto, d: DadosDeck, comprimento: float, apoios, ht: fl
         for x in itens:
             if x.nome not in piores or x.aproveitamento > piores[x.nome].aproveitamento:
                 piores[x.nome] = x
+    for ponta, vao in ((apoios[0], laje.vaos[0]), (comprimento - apoios[-1], laje.vaos[-1])):
+        if ponta > BALANCO_CURTO + 1e-6:
+            onde = f"o balanço de {ponta:.2f} m em serviço".replace(".", ",")
+            try:
+                r = balanco(ponta, vao) if balanco else None
+            except ValueError as erro:
+                r, onde = None, f"{onde}: {erro}"
+            if r is None:
+                laje.sem_verificar.append(f"{onde}: sem a armadura negativa")
+                continue
+            itens = [Item(SERVICO, "Momento negativo no balanço", r.md, r.mrd, "kN·m/m", "NBR 6118, 17.2.2"),
+                     Item(SERVICO, "Força cortante no balanço", r.vd, r.vrd, "kN/m", "N.3.1.3"),
+                     Item(SERVICO, "Flecha do balanço", r.flecha * 1000, r.limite * 1000, "mm", "N.3.2.2")]
+            for x in itens:
+                if x.nome not in piores or x.aproveitamento > piores[x.nome].aproveitamento:
+                    piores[x.nome] = x
+            laje.sem_verificar += [f"{onde}: {t}" for t in r.avisos]
+            laje.notas.append(f"No {onde[2:]}, a armadura negativa conta só a carga por área; parede ou guarda-corpo na ponta não entra.")
     laje.itens += piores.values()
-    ponta = max(apoios[0], comprimento - apoios[-1])
-    if ponta > BALANCO_CURTO + 1e-6:
-        laje.sem_verificar.append(f"o balanço de {ponta:.2f} m em serviço: pede armadura negativa, que não se calcula aqui".replace(".", ",", 1))
     if tc > 0:                                                # N.3.2.1.2
         laje.notas.append(f"Tela de retração com pelo menos {1000 * tc:.0f} mm²/m em cada direção (N.3.2.1.2); a adotada está na prancha.")
     return laje
@@ -333,6 +348,7 @@ def _sem_repetir(textos) -> tuple[str, ...]:
 
 
 def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
+    from estructo.aco import armadura_laje_mista as al
     from estructo.modelo import cargas_steel_deck as csd
     from estructo.modelo import catalogo_steel_deck as ct
     from estructo.modelo import fechamentos as fc
@@ -362,7 +378,7 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
                         faltou.append("a chapa com menos de dois apoios")
                     else:
                         lajes.append(verificar(produto, d, s1 - s0, dela, v["laje"], v["fck"], q.chapa, q.concreto, q.revestimento, q.sobrecarga,
-                                               v["escoras"], gama))
+                                               v["escoras"], gama, partial(al.do_balanco, edificio, v, gama=gama)))
         piores: dict[tuple, Item] = {}
         for x in (x for laje in lajes for x in laje.itens):
             if (x.fase, x.nome) not in piores or x.aproveitamento > piores[x.fase, x.nome].aproveitamento:

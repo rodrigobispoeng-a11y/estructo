@@ -208,6 +208,9 @@ def test_nome_e_chamada_no_dxf(qtbot):
     assert {"C1", "C5"} <= com                               # à direita do pilar, com o título dele no caminho
     tracos = tracos_da_planta(v)
     assert sorted(t.texto for t in tracos if t.objeto == "Consolo" and t.tipo == "texto") == sorted(c.nome for c in piso.consolos)
+    # a mesma altura e o mesmo traço da seção do pilar, 2,4 mm em 1:50
+    feitio = {(round(t.altura, 6), t.espessura_mm) for t in tracos if t.tipo == "texto" and (t.objeto == "Consolo" or t.texto == "40/40")}
+    assert len(feitio) == 1 and feitio.pop()[0] == pytest.approx(0.12)
     assert sum(t.objeto == "Chamada" and t.tipo == "linha" for t in tracos) == 2 * len(com)       # a linha e a seta
 
 

@@ -29,6 +29,7 @@ FECHADAS = (DUAS_AGUAS, UMA_AGUA, *MULTIPLOS)
 
 FRENTE, FUNDOS, ESQUERDA, DIREITA, TELHADO = "Frente", "Fundos", "Lateral esquerda", "Lateral direita", "Telhado"
 FACES = (FRENTE, FUNDOS, ESQUERDA, DIREITA)
+FACES_DA_SERRA = "Faces do telhado em serra"                               # as verticais ou a 60°, onde ficam os caixilhos
 BARLAVENTO = {0: FRENTE, 180: FUNDOS, 90: ESQUERDA, 270: DIREITA}
 OPOSTA = {FRENTE: FUNDOS, FUNDOS: FRENTE, ESQUERDA: DIREITA, DIREITA: ESQUERDA}
 
@@ -69,7 +70,7 @@ class DadosVento:
     face_dominante: str = FRENTE
     posicao_abertura: float = 5.0    # do começo da face ao meio da abertura
     proporcao: float = 1.0           # abertura dominante ÷ as outras
-    areas: dict[str, float] = field(default_factory=lambda: dict.fromkeys((*FACES, TELHADO), 1.0))
+    areas: dict[str, float] = field(default_factory=lambda: dict.fromkeys((*FACES, TELHADO, FACES_DA_SERRA), 1.0))
     cpi_max: float = 0.2
     cpi_min: float = -0.3
     ct: float = 0.04
@@ -275,8 +276,11 @@ def _telhado(d: DadosVento, angulo: int) -> list[Zona]:
             for de, ate, ce in _ao_longo(faixas, cx, angulo == 180)]
 
 
-def _medio_na_face(zonas, face: str) -> float:
-    da_face = [z for z in zonas if z.face == face]
+def _medio_na_face(d: DadosVento, angulo: int, zonas, face: str) -> float:
+    da_face = [z for z in zonas if z.face == (TELHADO if face == FACES_DA_SERRA else face)]
+    if d.tipo in (SERRA_60, SERRA_VERTICAL) and angulo in (90, 270) and face in (TELHADO, FACES_DA_SERRA):
+        da_face = da_face[0 if face == FACES_DA_SERRA else 1::2]                     # em cada tramo, a face da serra e a água
+        return sum(z.ce for z in da_face) / len(da_face)                             # os tramos são iguais
     pesos = [z.area_planta if face == TELHADO else (z.caixa[1] - z.caixa[0]) + (z.caixa[3] - z.caixa[2]) for z in da_face]
     return sum(p * z.ce for p, z in zip(pesos, da_face)) / sum(pesos)
 
@@ -292,7 +296,8 @@ def pressao_interna(d: DadosVento, angulo: int, zonas) -> tuple[tuple[float, ...
         permeaveis = (ESQUERDA, DIREITA) if d.aberturas == OPOSTAS_LATERAIS else (FRENTE, FUNDOS)
         return ((0.2,), "vento em face permeável") if bar in permeaveis else ((-0.3,), "vento em face impermeável")
     if d.aberturas == AREAS:
-        ci = vo.cpi_pelas_areas([(area, _medio_na_face(zonas, face)) for face, area in d.areas.items()])
+        ci = vo.cpi_pelas_areas([(area, _medio_na_face(d, angulo, zonas, face)) for face, area in d.areas.items()
+                                  if face != FACES_DA_SERRA or d.tipo in (SERRA_60, SERRA_VERTICAL)])
         return (ci,), "equilíbrio das vazões pelas áreas das aberturas"
     if d.aberturas == DIGITADO:
         return tuple(sorted({d.cpi_max, d.cpi_min}, reverse=True)), "valores digitados"
@@ -339,13 +344,15 @@ def _forcas_fechada(d: DadosVento, angulo: int, v: Velocidade, zonas, cpis, avis
 
 def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     avisos: list[str] = []
-    if d.tipo in MULTIPLOS and d.altura > d.largura + 1e-9:
-        raise ForaDaTabela("altura maior que o tramo; as Tabelas 10 a 12 pedem h até a'")
+    if d.tipo in (MULTIPLO, SERRA_60) and d.altura > d.largura + 1e-9:
+        raise ForaDaTabela("altura maior que o tramo; as Tabelas 10 e 11 pedem h até a'")
     if d.tipo not in MULTIPLOS and d.comprimento < d.largura:
         avisos.append("A cumeeira está na menor dimensão da planta; os coeficientes da norma são para a cumeeira na maior.")
     if d.aberturas == DOMINANTE and d.posicao_abertura > (
             d.comprimento if d.face_dominante in (ESQUERDA, DIREITA) else d.largura_total):
         raise ValueError("a abertura dominante está fora da face")
+    if d.aberturas == DOMINANTE and d.proporcao < 1.0:
+        avisos.append("Proporção menor que 1: a abertura não é dominante para a norma (6.3.1). A barlavento, o cpi usado é o de proporção 1.")
     casos = []
     for angulo in (0, 90, 180, 270):
         frontal = max(d.largura_total if angulo in (0, 180) else d.comprimento, d.altura_total)
@@ -362,9 +369,11 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     if d.tipo in MULTIPLOS:
         y, y1 = min(d.altura, 0.1 * d.comprimento), min(d.altura, 0.1 * d.comprimento, 0.25 * d.largura)
         locais += [("Telhado, bordas das pontas do conjunto", f"{_n(y1)} m", vo.CPE_MEDIO_BORDA),
-                   ("Telhado, bordas da frente e dos fundos", f"{_n(y)} m", vo.CPE_MEDIO_INTERNO),
-                   ("Cumeeiras, até h de cada ponta", f"{_n(0.1 * d.largura)} m de cada lado", vo.CPE_MEDIO_BORDA),
-                   ("Cumeeiras, no meio", f"{_n(0.1 * d.largura)} m de cada lado", vo.CPE_MEDIO_INTERNO)]
+                   ("Telhado, frente e fundos no primeiro e no último tramo", f"{_n(y)} m", vo.CPE_MEDIO_BORDA)]
+        if d.tramos > 2:
+            locais.append(("Telhado, frente e fundos nos tramos do meio", f"{_n(y)} m", vo.CPE_MEDIO_INTERNO))
+        onde = f"{_n(0.1 * d.largura)} m " + ("da água, a partir da face vertical" if d.tipo == SERRA_VERTICAL else "de cada lado")
+        locais += [("Cumeeiras, até h de cada ponta", onde, vo.CPE_MEDIO_BORDA), ("Cumeeiras, no meio", onde, vo.CPE_MEDIO_INTERNO)]
     else:
         forma = vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA
         faixa = f"{_n(min(d.altura, 0.15 * b))} m"
@@ -379,7 +388,19 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
             locais += [(f"Telhado, beirais{lado} até {_n(x, 1)} m do oitão", faixa, beiral), (f"Telhado, beirais{lado} no meio", faixa, meio)]
             if cumeeira is not None:
                 locais.append(("Telhado, junto à cumeeira", faixa + " de cada lado", cumeeira))
-    return casos, [Local(n, f, c, cpi, (c - cpi) * q) for n, f, c in locais], avisos
+    # fora das bordas vale o Ce, com a velocidade da classe A; a borda nunca fica abaixo dele
+    saida, resto = [], []
+    for parte, faces in (("Paredes", FACES), ("Telhado", (TELHADO,))):
+        pares = [(z.ce, c) for i in casos for z in i.zonas if z.face in faces for c in i.cpis]
+        pior = min(pares, key=lambda p: p[0] - p[1])
+        for nome, onde, cpe in locais:
+            if nome.startswith(parte):
+                ce, ci = min((cpe, cpi), pior, key=lambda p: p[0] - p[1])
+                saida.append(Local(nome, onde, ce, ci, (ce - ci) * q))
+        for sentido, (ce, ci) in (("sucção", pior), ("pressão", max(pares, key=lambda p: p[0] - p[1]))):
+            if (ce < ci) == (sentido == "sucção"):
+                resto.append(Local(f"{parte}, fora das bordas, {sentido}", "", ce, ci, (ce - ci) * q))
+    return casos, saida + resto, avisos
 
 
 # --- coberturas isoladas e muros -------------------------------------------------------------------------------------

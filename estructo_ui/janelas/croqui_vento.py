@@ -218,37 +218,40 @@ class CroquiVento(Croqui):
 
     # --- planta ------------------------------------------------------------------------------------------------------
     def _planta(self, p) -> None:
-        """x da planta para a direita, y para cima: a lateral esquerda do corte fica embaixo."""
+        """x da planta para a direita, y para baixo: quem olha da frente para os fundos tem a lateral esquerda à esquerda."""
         d, inc = self.dados, self.incidencia
         cx, cy = d.comprimento, d.largura_total
-        fora = QRectF(self.tela(0, cy), self.tela(cx, 0))
+
+        def em(x: float, y: float) -> QPointF:
+            return self.tela(x, cy - y)
+        fora = QRectF(em(0, 0), em(cx, cy))
         p.fillRect(fora, self.cor("bloco_concreto"))
         zonas = [] if inc is None else [z for z in inc.zonas if z.face == cv.TELHADO]
         for z in zonas:
             x0, x1, y0, y1 = z.caixa
-            r = QRectF(self.tela(x0, y1), self.tela(x1, y0))
+            r = QRectF(em(x0, y0), em(x1, y1))
             cor = QColor(PRESSAO if z.medio > 0 else SUCCAO)
             cor.setAlpha(int(18 + 60 * min(abs(z.medio) / 1.5, 1.0)))
             p.fillRect(r, cor)
         p.setPen(QPen(self.cor("texto_secundario"), 1, Qt.PenStyle.DashLine))
         for z in zonas:
             x0, x1, y0, y1 = z.caixa
-            p.drawRect(QRectF(self.tela(x0, y1), self.tela(x1, y0)))
+            p.drawRect(QRectF(em(x0, y0), em(x1, y1)))
         p.setPen(QPen(self.cor("texto"), 2.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(fora)
         for z in zonas:
             x0, x1, y0, y1 = z.caixa
             if z.ce_fim is None and self.esc * (y1 - y0) >= 15.0:        # a faixa estreita só tem o valor no corte e na tabela
-                c = self.tela((x0 + x1) / 2, (y0 + y1) / 2)
+                c = em((x0 + x1) / 2, (y0 + y1) / 2)
                 p.setPen(self.cor("texto"))
                 p.drawText(QRectF(c.x() - 40, c.y() - 9, 80, 18), Qt.AlignmentFlag.AlignCenter, _c(z.ce))
         for z in () if inc is None else inc.zonas:
             if z.face == cv.TELHADO:
                 continue
             x0, x1, y0, y1 = z.caixa
-            a, b = self.tela(x0, y0), self.tela(x1, y1)
-            nx, ny = {cv.FRENTE: (-1, 0), cv.FUNDOS: (1, 0), cv.ESQUERDA: (0, 1), cv.DIREITA: (0, -1)}[z.face]
+            a, b = em(x0, y0), em(x1, y1)
+            nx, ny = {cv.FRENTE: (-1, 0), cv.FUNDOS: (1, 0), cv.ESQUERDA: (0, -1), cv.DIREITA: (0, 1)}[z.face]
             cor = QColor(PRESSAO if z.ce > 0 else SUCCAO)
             p.setPen(QPen(cor, 4.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
             corte = QPointF(2, 0) if nx == 0 else QPointF(0, 2)
@@ -256,7 +259,7 @@ class CroquiVento(Croqui):
             ordem = 1 if (b.x() - a.x() if nx == 0 else b.y() - a.y()) >= 0 else -1
             p.drawLine(a + deslocado + corte * ordem, b + deslocado - corte * ordem)
             self._rotulo(p, (a + b) / 2 + QPointF(nx * 28, ny * 17), _c(z.ce), cor)
-        if inc is not None and inc.angulo == 270:                      # a cota fica do lado oposto ao da seta do vento
+        if inc is not None and inc.angulo == 90:                       # a cota fica do lado oposto ao da seta do vento
             self.cota(p, (cx, 0), (0, 0), f"{_n(cx)} m", 32.0)
         else:
             self.cota(p, (0, cy), (cx, cy), f"{_n(cx)} m", 32.0)
@@ -266,8 +269,8 @@ class CroquiVento(Croqui):
         # do lado de onde o vento vem, além dos coeficientes da parede
         pontas = {0: (QPointF(fora.left() - 66, meio.y() - 26), QPointF(fora.left() - 22, meio.y() - 26)),
                   180: (QPointF(fora.right() + 62, meio.y() - 26), QPointF(fora.right() + 18, meio.y() - 26)),
-                  90: (QPointF(fora.right() - 14, fora.bottom() + 54), QPointF(fora.right() - 14, fora.bottom() + 14)),
-                  270: (QPointF(fora.right() - 14, fora.top() - 44), QPointF(fora.right() - 14, fora.top() - 10))}
+                  270: (QPointF(fora.right() - 14, fora.bottom() + 54), QPointF(fora.right() - 14, fora.bottom() + 14)),
+                  90: (QPointF(fora.right() - 14, fora.top() - 44), QPointF(fora.right() - 14, fora.top() - 10))}
         de, ate = pontas[int(inc.angulo)]
         self._seta(p, de, ate, cor, 3.0)
 

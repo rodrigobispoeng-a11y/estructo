@@ -140,7 +140,7 @@ def muro(l: float, ha: float, afastamento: float = 0.0, placas_nas_pontas: bool 
         solo, livre = (_entre(tuple((p[0], p[coluna]) for p in MURO[c]), r) for c in (True, False))
         return solo + k * (livre - solo)
     casos = [(90.0, ler(1), 0.5 * l)]
-    if r < 60.0:
+    if ler(3) < 89.5:                                           # perto de 60, os dois casos são o mesmo
         casos.append((ler(3), ler(2), ler(4) * l))
     return tuple(casos)
 

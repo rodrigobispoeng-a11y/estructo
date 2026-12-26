@@ -155,7 +155,7 @@ def test_vedacao_usa_a_classe_a():
     assert next(l for l in r.locais if l.nome == "Telhado, junto aos oitões").pressao == pytest.approx(-1.315, abs=2e-3)
     # cumeeira na menor dimensão (D-3983): os oitões valem em toda a borda
     invertido = cv.calcular(cv.DadosVento(comprimento=15.0, largura=20.0))
-    assert [l.cpe for l in invertido.locais if l.nome.startswith("Telhado")] == [-1.4, -1.4, -1.4, -1.2]
+    assert [l.cpe for l in invertido.locais if l.nome.startswith("Telhado, ") and "fora" not in l.nome] == [-1.4, -1.4, -1.4, -1.2]
     assert cv.calcular(cv.DadosVento(reduz_vedacao=True)).vedacao.q == pytest.approx(0.939 * 0.92 ** 2, abs=1e-3)
 
 
@@ -164,3 +164,31 @@ def test_todo_tipo_calcula(tipo):
     d = cv.DadosVento(tipo=tipo, largura=12.0)
     r = cv.calcular(d)
     assert r.incidencias and all(i.forcas and i.velocidade.q > 0 for i in r.incidencias)
+
+
+def test_bordas_do_telhado_multiplo():
+    # Tabela 12: na faixa y da frente e dos fundos, −2,0 no primeiro e no último tramo e −1,5 nos do meio. cpi maior: 0.
+    # q classe A no topo, 6 + 10·tg 30° = 11,77 m: S2 = 1,1774^0,085·1,00 = 1,0140; q = 0,613·40,56² = 1,0085 kN/m²
+    d = cv.DadosVento(tipo=cv.SERRA_VERTICAL, largura=10.0, tramos=4, inclinacao=30.0)
+    p = {l.nome: l.pressao for l in cv.calcular(d).locais}
+    assert p["Telhado, frente e fundos no primeiro e no último tramo"] == pytest.approx(-2.017, abs=2e-3)
+    assert p["Telhado, frente e fundos nos tramos do meio"] == pytest.approx(-1.513, abs=2e-3)
+    assert not any("tramos do meio" in l.nome for l in cv.calcular(replace(d, tramos=2)).locais)
+
+
+def test_pressao_interna_pelas_faces_do_shed():
+    # Tabela 12, 30°, quatro tramos, só as faces verticais abertas: a 90°, (0,7 − 0,6 − 0,3 + 0,1)/4 = −0,025; a 270°, −(0,2 + 0,1 + 0,2 + 0,6)/4
+    so_a_serra = {**dict.fromkeys((*cv.FACES, cv.TELHADO), 0.0), cv.FACES_DA_SERRA: 5.0}
+    d = cv.DadosVento(tipo=cv.SERRA_VERTICAL, largura=10.0, tramos=4, inclinacao=30.0, aberturas=cv.AREAS, areas=so_a_serra)
+    for nome, esperado in (("Vento a 90°", (0.7 - 0.6 - 0.3 + 0.1) / 4), ("Vento a 270°", -0.275)):
+        i = caso(d, nome)
+        verticais = [z.ce for z in i.zonas if "face vertical" in z.nome]
+        assert sum(verticais) / 4 == pytest.approx(esperado) and i.cpis[0] == pytest.approx(esperado)
+
+
+def test_telhas_fora_das_bordas():
+    p = {l.nome: (l.cpe, l.cpi, l.pressao) for l in cv.calcular(cv.DadosVento()).locais}
+    # parede a barlavento com cpi −0,3: (0,7 + 0,3)·0,939 = +0,939. Uma água a 30°: a borda baixa não fica abaixo do Ce de −0,8
+    assert p["Paredes, fora das bordas, pressão"] == (0.7, -0.3, pytest.approx(0.939, abs=1e-3))
+    uma = cv.calcular(cv.DadosVento(tipo=cv.UMA_AGUA, inclinacao=30.0)).locais
+    assert max(l.cpe - l.cpi for l in uma if "beirais" in l.nome) <= -0.8

@@ -183,7 +183,7 @@ class CalculadoraVento(QWidget):
         self.posicao.setToolTip("Do começo da face ao meio da abertura: nas laterais, a partir da frente; na frente e nos fundos, a partir da esquerda")
         self.proporcao = campo_numero(0.0, 100.0, d.proporcao, 2)
         self.proporcao.setToolTip("Área da abertura dominante dividida pela área das outras aberturas em sucção")
-        self.areas = {f: campo_numero(0.0, 1e5, 1.0, 2, "m²") for f in (*cv.FACES, cv.TELHADO)}
+        self.areas = {f: campo_numero(0.0, 1e5, 1.0, 2, "m²") for f in (*cv.FACES, cv.TELHADO, cv.FACES_DA_SERRA)}
         self.cpi_max, self.cpi_min = campo_numero(-1.0, 1.0, d.cpi_max, 2), campo_numero(-1.0, 1.0, d.cpi_min, 2)
         self.ct = _caixa((v, t.capitalize()) for t, v in vo.SUPERFICIES.items())
         self.ct.setCurrentIndex(self.ct.findData(d.ct))
@@ -239,7 +239,7 @@ class CalculadoraVento(QWidget):
         self.abas.addTab(self.todos, "Todos os casos")
         self.forcas = _tabela(("Caso", "Força", "Valor", "Conta"), "tabelaForcasVento", 3)
         self.abas.addTab(self.forcas, "Forças")
-        self.locais = _tabela(("Onde", "Faixa", "cpe", "cpi", "Pressão"), "tabelaLocaisVento")
+        self.locais = _tabela(("Onde", "Faixa", "Ce ou cpe", "cpi", "Pressão"), "tabelaLocaisVento")
         self.abas.addTab(self.locais, "Telhas e fixações")
         self.avisos = QListWidget()
         self.avisos.setWordWrap(True)
@@ -322,7 +322,7 @@ class CalculadoraVento(QWidget):
                                (self.entre_porticos, not muro), (self.ct, fechada), (self.afastamento, muro), (self.placas, muro),
                                (self.reduz_vedacao, not muro), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
                                (self.face, ab == cv.DOMINANTE), (self.posicao, ab == cv.DOMINANTE), (self.proporcao, ab == cv.DOMINANTE),
-                               (self.cpi_max, ab == cv.DIGITADO), (self.cpi_min, ab == cv.DIGITADO), *((c, ab == cv.AREAS) for c in self.areas.values())):
+                               (self.cpi_max, ab == cv.DIGITADO), (self.cpi_min, ab == cv.DIGITADO), *((c, ab == cv.AREAS and (f != cv.FACES_DA_SERRA or tipo in (cv.SERRA_60, cv.SERRA_VERTICAL))) for f, c in self.areas.items())):
             self._campo_visivel(campo, visivel)
         self.secoes["Aberturas"].setVisible(fechada)
         self._rotular(self.largura, "Vão de cada tramo" if tipo in cv.MULTIPLOS else "Profundidade" if tipo in cv.ISOLADAS else "Vão")

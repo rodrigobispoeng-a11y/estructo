@@ -35,7 +35,7 @@ POSICAO = {"pos_plano": MEIO, "pos_altura": MEIO, "desloc_lateral": 0.0, "desloc
 DESLOCAMENTO_MAXIMO = 5.0        # m
 CURVA = {"flecha": 0.0, "curva_para": ACIMA}                  # AS.4c: para onde o meio da barra sai da corda, no quadro da posição
 LADOS_DA_CURVA = (ACIMA, ABAIXO, DIREITA, ESQUERDA)
-CURVAM = (FUNCOES[0], "Viga de cobertura")                    # as funções que aceitam perfil curvo (D-3507)
+CURVAM = (FUNCOES[0], "Viga de cobertura", "Banzo", "Banzo inferior")            # as funções que aceitam perfil curvo (D-3507, D-3736)
 FLECHA_MINIMA = 0.001            # m
 TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
@@ -135,7 +135,7 @@ def erro_da_curva(b: BarraMetalica) -> str:
     if b.flecha > b.comprimento / 2 + 1e-9:
         return "a flecha passa da metade da distância entre as pontas; divida o arco em duas barras."
     if b.funcao not in CURVAM:
-        return f"só barra e viga de cobertura podem ser curvas; esta é {b.funcao.lower()}."
+        return f"só barra, viga de cobertura e banzo podem ser curvos; esta é {b.funcao.lower()}."
     if b.so_tracao:
         return "o perfil curvo não trabalha só à tração."
     p = catalogo().get(b.perfil)

@@ -216,4 +216,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4i [validação] Joelho e cumeeira nas «Ligações do projeto»: ângulos, alturas e esforços lidos do modelo, e o detalhe calculado na macro do 3D (chapas, mísula,
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
 - [ ] AS.4j Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4o [validação] Tesoura de banzo curvo: telhado «Arco de banzo curvo» na macro, com o banzo superior numa peça só (o inferior também, quando paralelo),
+  terças e contraventamento sobre ele, verificação, pranchas e lista de material pelo desenvolvimento (D-3736)
+- [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
+  barra só (D-3737)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

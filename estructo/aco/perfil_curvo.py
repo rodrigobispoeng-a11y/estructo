@@ -186,14 +186,19 @@ def exigir_previsto(s: SecaoAco, no_alma: bool, raio: float) -> None:
 
 def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray, *, raio: float, no_alma: bool, desenvolvimento: float, lx: float,
               ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0,
-              balanco: float = 1.0, tracao_dentro: float = 1.0, livre_no_comeco: bool = False) -> list[str]:
+              balanco: float = 1.0, tracao_dentro: float = 1.0, livre_no_comeco: bool = False,
+              no_plano: float | None = None) -> list[str]:
     """Como `verificacao_edificio._verificar_peca`, com a curva. `raio`: do eixo do perfil; `no_alma`: a curva no plano da alma; `lx`, `ly` e
     `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda;
     `balanco`: o K da linha com a ponta livre, que já está em `lx` e `ly`; `tracao_dentro`:
-    o sinal do momento Mx que traciona a face de dentro da curva; `livre_no_comeco`: a ponta livre está em x = 0. Devolve os avisos."""
+    o sinal do momento Mx que traciona a face de dentro da curva; `livre_no_comeco`: a ponta livre está em x = 0; `no_plano`: no banzo de treliça, o
+    comprimento de flambagem no plano da curva, entre os nós (D-3736). Devolve os avisos."""
     exigir_previsto(s, no_alma, raio)
     n, vx, vy, mx, my, t = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5], np.abs(esf[..., 3])
     dentro, fora = (lx, ly) if no_alma else (max(lx, ly), lx)
+
+    if no_plano is not None:
+        dentro = no_plano
 
     def curva(comprimento: float) -> float:
         """O raio do trecho; no que segue além do arco, reto ou noutros arcos, a curvatura se distribui no comprimento."""

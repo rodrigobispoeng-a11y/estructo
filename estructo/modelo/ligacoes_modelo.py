@@ -264,7 +264,7 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         for i, a, b, n in x.cortes:
             saida.setdefault(i, NoPerfil()).cortes.append((a, b, n))
-        for i, a, b, v0, v1, *raio in x.recortes:             # sem raio no projeto gravado antes da MET.29f
+        for i, a, b, v0, v1, *raio in x.recortes:             # sem raio no projeto gravado antes da MET.29g
             saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1, *(raio or (0.0,))))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d

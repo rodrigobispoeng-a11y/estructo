@@ -1,4 +1,4 @@
-"""O canto de dentro do recorte da viga de aço, arredondado (MET.29f): o raio que cabe e o arco em lados, um só para o 3D, a prancha e o CNC. Sem Qt.
+"""O canto de dentro do recorte da viga de aço, arredondado (MET.29g): o raio que cabe e o arco em lados, um só para o 3D, a prancha e o CNC. Sem Qt.
 
 O canto vivo concentra tensão e não se fabrica: a sugestão é a do cálculo (D-3234), 20 mm ou o que couber entre a alma cortada e a mesa.
 """

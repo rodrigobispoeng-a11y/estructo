@@ -438,7 +438,7 @@ def _marcas(v: Vista, lados: bool) -> None:
 
 
 def _dos_recortes(v: Vista, peca) -> None:
-    """MET.29f: as medidas de cada recorte da viga, uma vez as iguais: da ponta do perfil para dentro, a altura e o raio do canto."""
+    """MET.29g: as medidas de cada recorte da viga, uma vez as iguais: da ponta do perfil para dentro, a altura e o raio do canto."""
     ditos = set()
     meio = (peca.s0 + peca.s1) / 2
     for a, b, v0, v1, raio in sorted(getattr(peca, "recortes", ()), key=lambda r: (r[0], -r[2])):

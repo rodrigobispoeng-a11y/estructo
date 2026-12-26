@@ -1,4 +1,4 @@
-"""MET.29f: o canto de dentro do recorte da viga, arredondado no 3D, na prancha e no CNC (D-3263).
+"""MET.29g: o canto de dentro do recorte da viga, arredondado no 3D, na prancha e no CNC (D-3263).
 
 Oráculo: geometria à mão, em mm, com as seções do catálogo: W 200 × 15,0 (d 200, bf 100, tw 4,3, tf 5,2) apoiada na W 310 × 38,7 (tw 5,8). O arco
 de raio r deixa no canto a área r² − πr²/4 da alma, que o canto vivo tiraria."""

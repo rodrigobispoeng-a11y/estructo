@@ -1,4 +1,4 @@
-"""Capturas da MET.29f (raio do canto do recorte): xvfb-run -a -s "-screen 0 3520x2000x24" env QT_SCALE_FACTOR=2 python tools/bench/capturar_met29f.py <pasta>.
+"""Capturas da MET.29g (raio do canto do recorte): xvfb-run -a -s "-screen 0 3520x2000x24" env QT_SCALE_FACTOR=2 python tools/bench/capturar_met29g.py <pasta>.
 
 O galpão dos testes, sem dados de obra: a V3 apoiada na V1, com o recorte de 40 mm e o raio que a macro sugere."""
 from __future__ import annotations
@@ -30,7 +30,7 @@ def main(pasta: str) -> None:
 
     def foto(janela, nome: str) -> None:
         QTest.qWait(900)
-        janela.grab().save(str(saida / f"met29f-{nome}.png"))
+        janela.grab().save(str(saida / f"met29g-{nome}.png"))
     j = JanelaPrincipal()
     g = galpao()
     # a V3 curta, até uma viga paralela à V1: a peça inteira aparece de perto na prancha e no CNC
@@ -61,7 +61,7 @@ def main(pasta: str) -> None:
     tmp = Path(tempfile.mkdtemp())
     for d in (x.objeto for x in r.diferenca.criados if g.v3.id in str(vars(x.objeto))):
         saida_folha.exportar_pdf_documento(d, tmp / "f.pdf")
-        png(tmp / "f.pdf", saida / f"met29f-3-prancha-{d.nome}.png", 220)
+        png(tmp / "f.pdf", saida / f"met29g-3-prancha-{d.nome}.png", 220)
     from estructo.aco import fabricacao as fb
     marca = next(m.marca for m in fb.fabricacao(e).vigas for p in m.pecas if p.elemento_id == g.v3.id)
     c = JanelaExportarCNC(g.projeto, e, "C:/Obras/Galpão/CNC")

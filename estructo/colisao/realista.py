@@ -22,6 +22,8 @@ from estructo.colisao import barra3d as b3
 
 INCLINACAO_ENGARRAFAMENTO = 6.0          # 1:6 (D-550, como os pilares, D-389)
 FOLGA_DEFASAGEM = 0.0                    # m além do envolvente
+FOLGA_RENTE = 0.001                      # m entre a ponta do gancho e a barra da capa por que ela passa (D-3882)
+ALCANCE_RENTE = 0.12                     # m do canto até a barra mais longe que esse gancho ainda contorna
 
 
 def _v(a, b):
@@ -68,7 +70,7 @@ def canto_de_cima(pts) -> int:
 
 def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: float | None = None,
                         voltas_extra: int = 0, sentido: float = 1.0, local: bool = False, abraco_ini: float = 0.0,
-                        abraco_fim: float = 0.0) -> b3.Barra3D:
+                        abraco_fim: float = 0.0, rente: bool = False) -> b3.Barra3D:
     """O estribo fechado `b` (polígono convexo de cantos retos, `fechada=True`) aberto no `canto` com dois ganchos de
     135°. `voltas_extra`: lados repetidos depois do canto (estribo fechado de torção com o lado de cima sobreposto,
     exemplo do escritório «C = normal + b»). `sentido` (±1) escolhe o lado da defasagem em relação à normal do plano
@@ -76,8 +78,8 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     1:`INCLINACAO_ENGARRAFAMENTO` (o resto do estribo fica no plano: grampos que deitam no estribo não são cruzados,
     D-551). `abraco_ini`/`abraco_fim` (m): o gancho do início (perna no lado que sai do canto) / do fim (lado que chega)
     passa além do canto essa distância a mais, para abraçar também a barra que encosta na de canto pelo outro lado
-    (engarrafada ou de encosto; D-551 opção A, a ponta entra depois das duas). Devolve uma barra aberta com o mesmo
-    id."""
+    (engarrafada ou de encosto; D-551 opção A, a ponta entra depois das duas). `rente` (D-3882): depois da dobra
+    de 45° do abraço, só a ponta reta da norma. Devolve uma barra aberta com o mesmo id."""
     pts = [tuple(float(c) for c in p) for p in b.pontos]
     n = len(pts)
     if not b.fechada or n < 3:
@@ -96,14 +98,15 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     t1, t2 = _m(v1, bis, perna), _m(v2, bis, perna)
     # abraço (D-551 opção A): a dobra de 135° vira 90° no canto + 45° depois da barra que encosta; o vértice dos 45°
     # fica no outro lado, a √2·r + abraço do canto (a ponta, paralela à bissetriz, passa a r do eixo dessa barra)
+    perna_45 = r * math.tan(math.radians(22.5)) + ponta_135(b.bitola) if rente else perna
     inicio = [t1, v1]
     if abraco_ini > 0.0:
         w1 = _m(pts[0], s_in, -(math.sqrt(2.0) * r + abraco_ini))
-        inicio = [_m(w1, bis, perna), w1, pts[0]]
+        inicio = [_m(w1, bis, perna_45), w1, pts[0]]
     fim = [v2, t2]
     if abraco_fim > 0.0:
         w2 = _m(pts[0], s_out, math.sqrt(2.0) * r + abraco_fim)
-        fim = [pts[0], w2, _m(w2, bis, perna)]
+        fim = [pts[0], w2, _m(w2, bis, perna_45)]
     extra = [pts[(1 + j) % n] for j in range(voltas_extra)]
     if voltas_extra:                                  # o lado sobreposto termina no canto seguinte, onde fecha
         v2 = _m(pts[voltas_extra % n], _u(_v(pts[(voltas_extra - 1) % n], pts[voltas_extra % n])), math.sqrt(2.0) * r)
@@ -132,7 +135,7 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
 
 
 def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=(),
-              so_livres: bool = False, serve=None, vizinhas=()) -> list:
+              so_livres: bool = False, serve=None, vizinhas=(), serve_abraco=None) -> list:
     """Os estribos fechados (papel «estribo», uso «estribo», 4 cantos) com ganchos de 135° e defasagem; o resto igual.
     A defasagem vai para o lado do meio da distribuição (o centro dos estribos paralelos do mesmo elemento): o primeiro
     e o último estribo não avançam para as dobras das barras na ponta da peça (D-550). `sentido` (±1 na normal do
@@ -141,7 +144,8 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
     as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551).
     `so_livres`: sem nenhum canto livre, o estribo fica fechado, sem os ganchos (D-3624). `serve(barra)`: o que mais
     o canto livre pede, como o cobrimento na mísula do consolo (D-3700). `vizinhas`: barras de outro desenho, que o gancho
-    evita quando há canto para isso (as da capa, na viga pré-moldada; D-3882)."""
+    evita quando há canto para isso (as da capa, na viga pré-moldada; D-3882); `serve_abraco(barra)`:
+    o que mais se pede (o cobrimento) do gancho que abraça uma barra, que sai do canto, ou que defasa para o lado da ponta da peça."""
     alvo = [b for b in barras if b.fechada and b.papel == "estribo" and b.uso == "estribo" and len(b.pontos) == 4]
     grupos: dict = {}
     for b in alvo:
@@ -164,7 +168,10 @@ def realista(barras, sentido: float | None = None, local: bool = False, livrar: 
 
                 def livra(cand, perto=perto, antes=antes) -> bool:
                     return (serve is None or serve(cand)) and all(v >= antes.get(i, math.inf) - 1e-4 for i, v in _folgas(cand, perto).items())
-                novo, achou = _com_o_gancho_livre(b, k0, lado, outras, local, livrar, contatos, livra, perto)
+                for rente in (False, True):
+                    novo, achou = _com_o_gancho_livre(b, k0, lado, outras, local, livrar, contatos, livra, perto, rente, serve_abraco)
+                    if achou or not livrar:
+                        break
             if not achou:
                 novo, achou = _com_o_gancho_livre(b, k0, lado, outras, local, livrar, contatos, serve)
             b = novo if novo is not None and (achou or not so_livres) else b
@@ -185,24 +192,26 @@ def _folgas(e: b3.Barra3D, vizinhas) -> dict[str, float]:
 
 
 def _com_o_gancho_livre(b, k0: int, lado: float, outras, local: bool, livrar: bool, contatos, serve,
-                        vizinhas=()) -> tuple:
+                        vizinhas=(), rente: bool = False, serve_abraco=None) -> tuple:
     """(o estribo aberto ou None, se o gancho ficou livre). A ordem de preferência: o lado da defasagem do D-550, o gancho justo no canto,
-    o canto de cima; só então o abraço (D-551 opção A) e, por fim, a defasagem para o outro lado."""
+    o canto de cima; só então o abraço (D-551 opção A) e, por fim, a defasagem para o outro lado. `rente`: o abraço é o de `_abraco`
+    com o mesmo nome; `serve_abraco`: o que mais se pede de quem abraça ou defasa para o outro lado."""
     novo = None
     for sinal in ((lado, -lado) if livrar else (lado,)):
         for abracar in ((False, True) if livrar else (False,)):
             for j in range(4 if livrar else 1):
-                ab = _abraco(b, k0 + j, [*outras, *vizinhas]) if abracar else (0.0, 0.0)
+                ab = _abraco(b, k0 + j, [*outras, *vizinhas], rente) if abracar else (0.0, 0.0)
                 if abracar and not any(ab):
                     continue
                 try:
-                    cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local, abraco_ini=ab[0], abraco_fim=ab[1])
+                    cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local, abraco_ini=ab[0], abraco_fim=ab[1], rente=rente)
                     b3.curva(cand)                     # as dobras cabem
                 except (ValueError, ZeroDivisionError):
                     continue                           # trecho curto demais para a dobra
                 if novo is None:
                     novo = cand
-                if not livrar or (_ganchos_livres(cand, outras, contatos) and (serve is None or serve(cand))):
+                if not livrar or (_ganchos_livres(cand, outras, contatos) and (serve is None or serve(cand))
+                                  and (serve_abraco is None or not abracar and sinal == lado or serve_abraco(cand))):
                     return cand, True
     return novo, False
 
@@ -211,17 +220,28 @@ def da_peca(barras, hospedeiros, contatos=()) -> list:
     """Os estribos de uma peça calculada (dente, consolo e cálice das calculadoras) com ganchos e defasagem, só onde não cruzam outra
     barra nem deixam o estribo com menos que o cobrimento nominal ou, se ele já não o tinha, com menos do que tinha; sem lugar em
     nenhum canto, o estribo fica fechado."""
+    return realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True, serve=com_o_cobrimento(barras, hospedeiros))
+
+
+def com_o_cobrimento(barras, hospedeiros):
+    """barra → se ela tem o cobrimento nominal ou, quando a fechada de mesmo id em `barras` já não o tinha, ao menos o que ela tinha."""
     from estructo.colisao import ocorrencias as oc
     externas = oc.externas_do_concreto(hospedeiros)
+    fechadas, antes = {b.id: b for b in barras if b.fechada}, {}
 
     def cobrimento(b) -> float:
         """m: o menor abaixo do nominal; infinito se não falta."""
         return min((o.distancia for o in oc.cobrimentos([b], hospedeiros, externas=externas) if o.severidade != "leve"), default=math.inf)
-    antes = {b.id: cobrimento(b) for b in barras if b.fechada}
-    return realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True, serve=lambda b: cobrimento(b) >= antes[b.id] - oc.TOL)
+
+    def serve(b) -> bool:
+        tem = cobrimento(b)
+        if tem < math.inf and b.id not in antes:
+            antes[b.id] = cobrimento(fechadas[b.id])
+        return tem == math.inf or tem >= antes[b.id] - oc.TOL
+    return serve
 
 
-def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
+def _abraco(b: b3.Barra3D, canto: int, outras, rente: bool = False) -> tuple[float, float]:
     """Quanto cada gancho do canto vai além para abraçar a barra que a ponta cruzaria (D-551 opção A).
 
     No plano do estribo, a partir do vértice do canto: a = avanço ao longo do lado que sai, c = ao longo do lado que
@@ -229,7 +249,9 @@ def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
     ponta do gancho do fim corre paralela à bissetriz em u = √2·r + abraço; a do início em u = −(√2·r + abraço). Uma
     barra que corta o plano perto do canto com eixo a menos de (øe + øl)/2 da reta da ponta faz o gancho ir até
     abraço = |u| + √2·máx(0; (øe + øl)/2 − r) (a ponta passa a máx(r; (øe + øl)/2) do eixo), repetido até nenhuma
-    cruzar. Devolve (abraco_ini, abraco_fim) em m."""
+    cruzar. Devolve (abraco_ini, abraco_fim) em m.
+    `rente` (D-3882): a barra não assenta na dobra, e a ponta passa a (øe + øl)/2 + `FOLGA_RENTE` do eixo dela, mesmo com
+    r maior; vê as barras até `ALCANCE_RENTE` do canto. É o que deixa a ponta descer entre duas barras da capa."""
     pts = [tuple(float(c) for c in p) for p in b.pontos]
     n = len(pts)
     k = canto % n
@@ -238,6 +260,7 @@ def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
     h = _esc(c, nrm)
     r = b3.raio_dobra(b)
     perna = r * math.tan(math.radians(67.5)) + ponta_135(b.bitola)
+    alcance = ALCANCE_RENTE if rente else 0.08
     perto = []                                           # (u, w ao longo da bissetriz, mínimo entre eixos)
     for lb in outras:
         if lb.id == b.id or lb.papel == "estribo" or len(lb.pontos) < 2:
@@ -249,8 +272,8 @@ def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
             t = d0 / (d0 - d1)
             d = _v(c, tuple(p0[i] + t * (p1[i] - p0[i]) for i in range(3)))
             a, cc = _esc(d, s_out), -_esc(d, s_in)
-            if -0.002 < a < 0.08 and -0.002 < cc < 0.08:
-                perto.append((a - cc, (a + cc) / math.sqrt(2.0), (b.bitola + lb.bitola) / 2000.0))
+            if -0.002 < a < alcance and -0.002 < cc < alcance:
+                perto.append((a - cc, (a + cc) / math.sqrt(2.0), (b.bitola + lb.bitola) / 2000.0 + (FOLGA_RENTE if rente else 0.0)))
     ini = fim = 0.0
     for _ in range(4):
         antes = (ini, fim)
@@ -258,10 +281,11 @@ def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
             if w > perna + 2.0 * r:
                 continue                                 # além do alcance da ponta
             falta = math.sqrt(2.0) * (lim - r)           # barra maior que a de canto: a ponta passa a lim, não a r
-            if u > 0.0 and abs(u - (math.sqrt(2.0) * r + fim)) / math.sqrt(2.0) < lim - 1e-6:
-                fim = max(fim, u + max(0.0, falta) + 1e-5)
-            if u < 0.0 and abs(-u - (math.sqrt(2.0) * r + ini)) / math.sqrt(2.0) < lim - 1e-6:
-                ini = max(ini, -u + max(0.0, falta) + 1e-5)
+            falta = falta if rente else max(0.0, falta)
+            if (rente or u > 0.0) and abs(u - (math.sqrt(2.0) * r + fim)) / math.sqrt(2.0) < lim - 1e-6:
+                fim = max(fim, u + falta + 1e-5)
+            if (rente or u < 0.0) and abs(-u - (math.sqrt(2.0) * r + ini)) / math.sqrt(2.0) < lim - 1e-6:
+                ini = max(ini, -u + falta + 1e-5)
         if (ini, fim) == antes:
             break
     return (ini, fim)

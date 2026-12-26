@@ -254,21 +254,23 @@ def test_solda_e_parede_do_poste_a_mao():
     c = ah.duas_linhas("", f, 120.0, 9.5, 6.0, 485.0)
     assert c.sd == pytest.approx(math.hypot(625.0, 16.667), rel=1e-4) and c.rd == pytest.approx(0.6 * 485 * 6 * math.sqrt(0.5) / 1.35)
     # TC 141,30 × 4,75, η = 120/141,3 = 0,8493: N = 5 · 290 · 4,75² · 1,2123/1,10 = 36,06 kN; M = 0,120 · 36,06 = 4,327 kN·m
-    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 9.5, 40.0, 290.0, 0.0)[0]
+    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.0)[0]
     assert c.sd == pytest.approx(3.0 / 4.327, rel=1e-3)
     # com meia tensão no poste, kp = 1 − 0,3 · 0,5 · 1,5 = 0,775
-    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 9.5, 40.0, 290.0, 0.5)[0].sd == pytest.approx(3.0 / 4.327 / 0.775, rel=1e-3)
+    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.5)[0].sd == pytest.approx(3.0 / 4.327 / 0.775, rel=1e-3)
 
 
 def test_puncao_e_par_de_nervuras_a_mao():
     """TC 141,30 × 4,75 com fy 290: a chapa de 120 × 9,5 com 3 kN·m puxa 6 · 3e6/120² = 1.250 N/mm na ponta e a parede aguenta
-    2 · 4,75 · 290/√3/1,10 = 1.446 N/mm. O par de 45,5 mm, β = 0,322: 4 + 20 · 0,322² = 6,074 no lugar de 5."""
+    2 · 4,75 · 290/√3/1,10 = 1.446 N/mm. O par de 45,5 mm, β = 0,322: 4 + 20 · 0,322² = 6,074 e
+    η = 0,8493: N = 6,074 · 290 · 4,75² · 1,2123/1,10 = 43,80 kN; no perfil I, M = 0,120 · 43,80/1,2123 = 4,336 kN·m. Na punção, os 6 kN·m das duas
+    contra os mesmos dois planos: 2.500 N/mm."""
     f = np.array([[0.0, 0.0, 4.0, 0.0, 3.0, 0.0]])
     p = secao("TC 141,30 × 4,75")
-    q = ah.parede_do_tubo("Parede do poste", f, p, 120.0, 9.5, 40.0, 290.0, 0.0)[1]
+    q = ah.parede_do_tubo("Parede do poste", f, p, 120.0, 40.0, 290.0, 0.0)[1]
     assert q.titulo == "Punção na parede do poste" and (q.sd, q.rd) == (pytest.approx(1250.0), pytest.approx(1446.0, abs=0.5))
-    par = ah.parede_no_par("", f, f, p, 120.0, 45.5, 290.0, 0.0)
-    assert par.sd == pytest.approx(6.0 / (4.327 * 6.074 / 5), rel=1e-3)
+    par, sai = ah.parede_no_par("Parede", f, f, p, 120.0, 45.5, 290.0, 0.0)
+    assert par.sd == pytest.approx(6.0 / 4.336, rel=1e-3) and (sai.sd, sai.rd) == (pytest.approx(2500.0), pytest.approx(1446.0, abs=0.5))
     # a escada de 1,80 m com parede de 4,75 não passa na punção
     _p, e = _galpao(2)
     r = _verificar(e, _escada(e, diametro_total=1.80, poste="TC 141,30 × 4,75"))["EH1-degrau"]

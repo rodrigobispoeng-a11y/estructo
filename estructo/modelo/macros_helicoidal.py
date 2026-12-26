@@ -142,7 +142,7 @@ def resolver(c, v: dict) -> Helicoidal:
     if alt > e - 0.02:
         raise ConjuntoInvalido("as nervuras são mais altas que o espelho")
     if e - alt < (v["t_pe"] + v["graute"]) / 1000 + ACIMA_DA_PLACA:
-        raise ConjuntoInvalido("o primeiro degrau encosta na placa do pé: diminua o graute, a placa ou a altura das nervuras")
+        raise ConjuntoInvalido("o primeiro degrau encosta na placa do pé: diminua o graute, a placa ou a altura das nervuras, ou aumente o espelho")
     livre = math.inf
     for i, g in enumerate(degraus):
         for q in degraus[i + 1:]:

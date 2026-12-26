@@ -12,7 +12,7 @@ def galpao():
     p, e = _galpao(2)
     _por(e, cj.HELICOIDAL, [(3.0, -2.0, 0.0), (4.0, -2.0, 0.0)], subida=cj.PELA_ALTURA)
     _por(e, cj.HELICOIDAL, [(8.0, -2.5, 0.0), (9.0, -2.5, 0.0)], subida=cj.PELA_ALTURA, altura=3.4, diametro_total=2.2, por_volta=16, chegada=1.6,
-         sentido=cj.HORARIO, poste="TC 168,30 × 6,30", t_nervura=12.5, perna=8.0)
+         sentido=cj.HORARIO, poste="TC 168,30 × 8,00", t_nervura=12.5, perna=8.0)
     return p, e
 
 

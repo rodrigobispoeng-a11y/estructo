@@ -177,35 +177,41 @@ def duas_linhas(titulo: str, f: np.ndarray, L: float, entre: float, perna: float
                      ba.Passo("Mz", mz[k], "kN·m"), ba.Passo("T", t[k], "kN·m"), ba.Passo("comprimento", 2 * L, "mm"))
 
 
-def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, t: float, entre: float, fy: float, n: float) -> list[Conferencia]:
-    """A parede de um tubo redondo sob uma chapa em pé de `h` × `t` mm: EN 1993-1-8:2005, 7.4.2 (Tabela 7.3), com γa1. Plastificação:
+def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, entre: float, fy: float, n: float) -> list[Conferencia]:
+    """A parede de um tubo redondo sob uma chapa em pé de `h` mm: EN 1993-1-8:2005, 7.4.2 (Tabela 7.3), com γa1. Plastificação:
     N = 5·kp·fy·t0²·(1 + 0,25·η) e M = h·N; punção: (N/A + M/W)·t ≤ 2·t0·fy/√3. `n`: tensão no tubo sobre fy; o momento de lado vira binário entre
     duas linhas a `entre` mm."""
     axial, m = np.abs(f[:, 0]) + 1000 * np.abs(f[:, 5]) / entre, np.abs(f[:, 4])
-    por_mm = 1000 * axial / h + 6e6 * m / h ** 2             # N/mm da chapa, na ponta mais puxada
+    return [_plastifica(titulo, axial, m, s, h, 5.0, 1.0, fy, n), _punciona(titulo, axial, m, s, h, fy)]
+
+
+def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: float, larg: float, fy: float, n: float) -> list[Conferencia]:
+    """Duas nervuras vizinhas, em linhas iguais de `a` e `b`, apertam a mesma faixa da parede: juntas, como as mesas de um perfil I de `larg` mm de
+    largura (Tabela 7.4: 4 + 20·β² no lugar de 5, e M = h·N/(1 + 0,25·η)). Na punção a faixa entre as duas sai inteira, só com os dois planos de fora.
+    A D-3716 marca a analogia."""
+    beta, eta = min(larg / (1000 * s.h), 1.0), min(h / (1000 * s.h), 4.0)
+    axial, m = np.abs(a[:, 0] + b[:, 0]), np.abs(a[:, 4] + b[:, 4])
+    return [_plastifica(titulo, axial, m, s, h, 4 + 20 * beta ** 2, 1 + 0.25 * eta, fy, n), _punciona(titulo, axial, m, s, h, fy)]
+
+
+def _punciona(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fy: float) -> Conferencia:
+    por_mm, t0 = 1000 * axial / h + 6e6 * m / h ** 2, 1000 * s.tw                # N/mm, na ponta mais puxada
     k = int(np.argmax(por_mm))
-    t0 = 1000 * s.tw
-    return [_plastifica(titulo, axial, m, s, h, 5.0, fy, n),
-            Conferencia(titulo.replace("Parede", "Punção na parede", 1), "EN 1993-1-8, 7.4.2", float(por_mm[k]), 2 * t0 * fy / math.sqrt(3) / GAMA_A1, "N/mm", passos=(
-                ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("altura", h, "mm"), ba.Passo("t0", t0, "mm"), ba.Passo("fy", fy, "MPa")))]
+    return Conferencia(titulo.replace("Parede", "Punção na parede", 1), "EN 1993-1-8, 7.4.2", float(por_mm[k]), 2 * t0 * fy / math.sqrt(3) / GAMA_A1, "N/mm", passos=(
+        ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("altura", h, "mm"), ba.Passo("t0", t0, "mm"), ba.Passo("fy", fy, "MPa")))
 
 
-def _plastifica(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fator: float, fy: float, n: float) -> Conferencia:
+def _plastifica(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fator: float, menos: float, fy: float, n: float) -> Conferencia:
+    """N = fator·kp·fy·t0²·(1 + 0,25·η) e M = h·N/menos."""
     eta, t0 = min(h / (1000 * s.h), 4.0), 1000 * s.tw
     kp = min(1.0, max(0.0, 1 - 0.3 * n * (1 + n)))
     nr = fator * kp * fy * t0 * t0 * (1 + 0.25 * eta) / GAMA_A1 / 1000
-    soma = (axial + 1000 * m / h) / max(nr, 1e-9)
+    mr = nr * h / menos / 1000
+    soma = axial / max(nr, 1e-9) + m / max(mr, 1e-9)
     k = int(np.argmax(soma))
     return Conferencia(titulo, "EN 1993-1-8, 7.4.2", float(soma[k]), 1.0, "", passos=(
         ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("η", eta, ""), ba.Passo("kp", kp, ""), ba.Passo("NRd", nr, "kN"),
-        ba.Passo("MRd", nr * h / 1000, "kN·m")))
-
-
-def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: float, larg: float, fy: float, n: float) -> Conferencia:
-    """Duas nervuras vizinhas, em linhas iguais de `a` e `b`, apertam a mesma faixa da parede: juntas, como um perfil de `larg` mm de largura (mesma
-    tabela, linha dos perfis I: 4 + 20·β² no lugar de 5). A D-3716 marca a analogia."""
-    beta = min(larg / (1000 * s.h), 1.0)
-    return _plastifica(titulo, np.abs(a[:, 0] + b[:, 0]), np.abs(a[:, 4] + b[:, 4]), s, h, 4 + 20 * beta ** 2, fy, n)
+        ba.Passo("MRd", mr, "kN·m")))
 
 
 def do_piso(s: mh.Helicoidal, v: dict, aco: Aco, gamas: dict) -> list[Conferencia]:
@@ -315,8 +321,8 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
         raiz, ponta = f[na_raiz, :6], f[nas_pontas, 6:]
         somar(NERVURA, [da_chapa("da nervura", pontas[NERVURA], x.secoes[NERVURA], chapa, lb), da_chapa("da chapa de ponta", pontas[PONTA], x.secoes[PONTA], chapa, lb),
                         duas_linhas("Solda da nervura no poste", raiz, h, t, v["perna"], fw),
-                        *parede_do_tubo("Parede do poste na nervura", raiz, poste, h, t, entre, aco["poste"].fy, cheio),
-                        parede_no_par("Parede do poste nas duas nervuras", raiz[vizinhas], raiz[vizinhas + 1], poste, h, entre + t, aco["poste"].fy, cheio),
+                        *parede_do_tubo("Parede do poste na nervura", raiz, poste, h, entre, aco["poste"].fy, cheio),
+                        *parede_no_par("Parede do poste nas duas nervuras", raiz[vizinhas], raiz[vizinhas + 1], poste, h, entre + t, aco["poste"].fy, cheio),
                         duas_linhas("Solda da nervura na chapa de ponta", ponta, h, t, perna, fw)])
         if MONTANTE in pontas:
             tubo, base = x.secoes[MONTANTE], f[tipos == MONTANTE][:, :6]
@@ -353,7 +359,7 @@ def _pe_do_montante(base: np.ndarray, s: SecaoAco, h: float, t: float, aco: Aco,
     raio = 500 * s.h
     n = float(np.max(np.abs(base[:, 0]) / s.area + np.hypot(base[:, 4], base[:, 5]) / s.wx)) / 1000 / aco.fy
     return [duas_linhas("Solda do montante", q, h, raio, lg.perna_minima(min(1000 * s.tw, t)), fw),
-            *parede_do_tubo("Parede do montante na solda", q, s, h, raio, raio, aco.fy, min(n, 1.0))]
+            *parede_do_tubo("Parede do montante na solda", q, s, h, raio, aco.fy, min(n, 1.0))]
 
 
 def _deslocamento(x: Modelada, casos) -> float:

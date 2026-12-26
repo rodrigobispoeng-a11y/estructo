@@ -10,3 +10,6 @@ Pendência: AS.10d (ligação da chegada e forças da escada nos dois pisos).
 
 - Revisão independente, 1ª rodada: reprovado. Entraram a punção da parede do poste e do montante, a conta das duas nervuras juntas, a recusa do primeiro degrau
   encostado na placa do pé e a do degrau de cima no corrimão. O poste de partida passou a TC 141,30 × 6,30.
+- 2ª rodada: reprovado pelo momento resistente do par de nervuras, alto demais (faltava o divisor 1 + 0,25·η da linha dos perfis I), e pela punção do par, que faltava. O
+  valor de conferência do teste repetia o erro e foi refeito pela fórmula.
+- `test_faixa_botoes_r13`: a largura fixa de 4.000 já não cabia todos os botões; passou a ser a soma das larguras.

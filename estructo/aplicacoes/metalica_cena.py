@@ -392,7 +392,10 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
         meia = (c.caixa[1] - c.caixa[0]) / 2
         if (np.abs(m - (m @ d) * d) > meia + abs(float(meia @ np.abs(d))) + 1.0).any():
             continue
-        hs = sorted({round(float((f[0] - p) @ d), 2) for f in c.faces if np.ptp((f - p) @ d) < 0.5 and _na_face(f, p, R)})
+        juntas = _juntas(c)
+        altura = (juntas.pontos - p) @ d
+        planas = np.maximum.reduceat(altura, juntas.inicio) - np.minimum.reduceat(altura, juntas.inicio) < 0.5
+        hs = sorted({round(h, 2) for h in altura[juntas.inicio[planas & juntas.com(p, R)]].tolist()})
         trechos += [(x, y) for x, y in zip(hs, hs[1:]) if y - x < CHAPA_GROSSA and _no_corpo(c, p + d * (x + y) / 2)]
     trechos = [t for t in trechos if t[0] < 60.0 and t[1] > -60.0]
     if not trechos:
@@ -403,17 +406,45 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
     return a, b
 
 
+class _Juntas:
+    """As faces de um corpo numa conta só: o mesmo de `_na_face` e `vs.normal` em cada uma."""
+
+    def __init__(self, faces) -> None:
+        self.pontos, quantos = np.vstack(faces), np.array([len(f) for f in faces])
+        self.inicio = np.cumsum(quantos) - quantos
+        self.face = np.repeat(np.arange(len(faces)), quantos)
+        self.seguinte = np.arange(len(self.pontos)) + 1
+        self.seguinte[self.inicio + quantos - 1] = self.inicio
+        self.normais = np.array([vs.normal(f) for f in faces])
+        self.origens = self.pontos[self.inicio]
+
+    def com(self, p, R) -> np.ndarray:
+        """Em quais delas cai p (um ponto, ou um por face), visto ao longo de z de R."""
+        w = self.pontos - (p if np.ndim(p) == 1 else p[self.face])
+        x, y = w @ R[:, 0], w @ R[:, 1]
+        c = np.flatnonzero((y > 0) != (y[self.seguinte] > 0))
+        s = self.seguinte[c]
+        cortes = c[x[c] - y[c] * (x[s] - x[c]) / (y[s] - y[c]) > 0]
+        return np.bincount(self.face[cortes], minlength=len(self.inicio)) % 2 == 1
+
+
+def _juntas(c: vs.Corpo) -> _Juntas:
+    guardadas = c.__dict__.get("_juntas")
+    if guardadas is None:
+        guardadas = c.__dict__["_juntas"] = _Juntas(c.faces)
+    return guardadas
+
+
+INCLINADO = np.array([0.36, 0.48, 0.8])
+
+
 def _no_corpo(c: vs.Corpo, p) -> bool:
     """Dentro do sólido: um raio inclinado corta as faces um número ímpar de vezes."""
-    d = np.array([0.36, 0.48, 0.8])
-    R, n = eixos(d), 0
-    for f in c.faces:
-        k = vs.normal(f)
-        if abs(float(k @ d)) < 1e-9:
-            continue
-        t = float((f[0] - p) @ k) / float(k @ d)
-        n += t > 0 and _na_face(f, p + t * d, R)
-    return n % 2 == 1
+    juntas = _juntas(c)
+    ao_longo = juntas.normais @ INCLINADO
+    corta = np.abs(ao_longo) >= 1e-9
+    t = np.einsum("fk,fk->f", juntas.origens - p, juntas.normais) / np.where(corta, ao_longo, 1.0)
+    return int(np.count_nonzero(corta & (t > 0) & juntas.com(p + t[:, None] * INCLINADO, eixos(INCLINADO)))) % 2 == 1
 
 
 def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:

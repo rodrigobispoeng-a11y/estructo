@@ -205,6 +205,24 @@ class ProcessamentoMixin:
         aberta.raise_()
         return aberta
 
+    def curvar_perfis(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = getattr(self, "janela_curva", None)
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_curva = JanelaCurvar(e, self._selecao_3d, self._executar_dominio, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
     def _janela_da_posicao(self):
         return getattr(self, "janela_posicao", None)
 

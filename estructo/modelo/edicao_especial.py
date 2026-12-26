@@ -88,9 +88,16 @@ def _sem_ligacao_nem_solda(edificio, pecas) -> None:
             raise cm.ComandoRecusado(f"{o.nome} tem ligação ou solda: apague-a antes e lance de novo depois")
 
 
+def _reta(barra) -> None:
+    """AS.4c: a flecha é a da corda inteira; noutra corda o raio seria outro."""
+    if barra.flecha:
+        raise cm.ComandoRecusado(f"{barra.nome} é um perfil curvo: mude as pontas dele pelos nós, ou a flecha nas propriedades")
+
+
 def _sem_altura_variavel(barras) -> None:
     """AS.4b: o nome do perfil leva as alturas das duas pontas da peça inteira; no pedaço, a variação toda se repetiria."""
     for b in barras:
+        _reta(b)
         if medidas_do_variavel(b.perfil):
             raise cm.ComandoRecusado(f"{b.nome} tem altura variável: lance cada trecho com as suas alturas")
 
@@ -193,6 +200,7 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
         nova.id, nova.nome, nova.revisao = bm._novo_id(), next(nomes), 0  # noqa: SLF001
         for nome, valor in campos(s0, s1).items():
             setattr(nova, nome, valor)
+        nova.transpasses = bm.transpasses_na_nova_posicao(barra, nova.inicio, nova.fim)
         criados.append(cm.Entrada(nova.id, "BarraMetalica", "", len(edificio.barras_metalicas) + ja_criadas + len(criados), nova))
     return cm.Diferenca("", edificio.id, criados=tuple(criados), alterados=dif.alterados)
 
@@ -245,6 +253,9 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         for b in barras:
             if getattr(b, campo) != getattr(fica, campo):
                 raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm {rotulo} diferentes: iguale antes de unir")
+    for b in barras:                                     # MET.9i
+        if b.transpasses:
+            raise cm.ComandoRecusado(f"{b.nome} é uma terça com transpasse, que não se une a outra: estenda a ponta dela")
     eixo = _direcao(fica.inicio, fica.fim)
 
     def abscissa(p) -> float:
@@ -363,6 +374,7 @@ def _levar_ponta_da_viga(leve, pav_id: str, viga, total: float, ponta: int, s: f
 def _levar_ponta_da_barra(edificio, barra, achado) -> cm.Diferenca | None:
     if achado is None:
         return None
+    _reta(barra)
     ponta, s = achado
     if abs(s - (0.0 if ponta == 0 else barra.comprimento)) <= TOL:
         return None
@@ -404,6 +416,7 @@ def mover_ponta(edificio, ident: str, ponta: int, destino, origem=None) -> cm.Di
     if math.dist(novo, vizinho) < MINIMO:
         raise cm.ComandoRecusado(f"a peça ficaria com menos de {MINIMO * 100:.0f} cm")
     if barras:
+        _reta(peca)
         dif = _mudar_barra(edificio, peca, **{("inicio", "fim")[ponta]: novo})
     else:
         u, trecho = _direcao(vizinho, atual), math.dist(vizinho, atual)

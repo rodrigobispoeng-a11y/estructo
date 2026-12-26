@@ -1,0 +1,138 @@
+"""Acrescentar o enrijecedor sem sair do 3D (MET.36b, pedido do Eng. Rodrigo de 26/12/2026): com a macro «Enrijecedores», ele aparece sob o cursor e o
+clique o põe ali; «Enrijecedor aqui», no botão direito, cria direto. Onde prende é de `aplicacoes.enrijecer_no_ponto`.
+
+O clique com Ctrl e a janela de seleção continuam a escolher vários perfis, cada um com o enrijecedor no meio ou na posição digitada no painel.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QTimer
+
+from estructo.aplicacoes import enrijecer_no_ponto as en
+from estructo.aplicacoes import estrutura_3d as e3
+from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_modelo as lgm
+from estructo.unidades import formatar_numero
+
+PRENDE_PX = 9.0
+PASSOS = (0.01, 0.05, 0.10, 0.50)             # m: o primeiro que na tela tem 2 px
+PEDE = "Enrijecedores: clique no perfil, no ponto em que ele vai. Prende nas mesas e na alma das peças que chegam e no meio do vão. Esc sai."
+
+
+class ModoEnrijecer:
+    """A parte da janela da vista de trabalho que põe o enrijecedor no ponto."""
+
+    def _montar_enrijecer(self) -> None:
+        self.lugar: en.Lugar | None = None                    # o do clique
+        self._retas: dict[str, list] = {}                     # peça → onde ela corre e onde o cursor prende
+        self._sob = None
+        self._vez_do_fantasma = QTimer(self)
+        self._vez_do_fantasma.setSingleShot(True)
+        self._vez_do_fantasma.timeout.connect(self._mostrar_fantasma)
+        self.quadro_3d.passou.connect(self._passou)
+
+    @property
+    def _no_ponto(self) -> bool:
+        return self.em_3d and self.tipo_da_ligacao == lgm.ENRIJECEDORES and self.copia is None and not self.ligando
+
+    def _valores_a_guardar(self) -> dict:
+        """Os do painel, sem a posição que veio do clique: o próximo enrijecedor vai noutro ponto."""
+        valores = self.painel_ligacao.valores()
+        return {**valores, "posicao": None} if self.lugar is not None else valores
+
+    # --- onde ---------------------------------------------------------------------------------------------------------
+    def _lugar_em(self, ident: str, q) -> en.Lugar | None:
+        if ident not in self._retas:
+            try:
+                self._retas[ident] = en.retas(self.edificio, ident)
+            except lgm.LigacaoInvalida:                       # o perfil dobrado, por exemplo
+                self._retas[ident] = []
+        camera = self.quadro_3d.camera
+
+        def na_reta(inicio, eixo, comprimento):
+            s = camera.na_reta(q, inicio, eixo)
+            if s is None:
+                return None
+            s = min(max(s, 0.0), comprimento)
+            return s, math.dist(camera.na_tela(tuple(a + s * e for a, e in zip(inicio, eixo))), q)
+        passo = next((p for p in PASSOS if p * camera.escala >= 2.0), PASSOS[-1])
+        return en.lugar(self._retas[ident], na_reta, passo, PRENDE_PX / camera.escala)
+
+    # --- o fantasma ---------------------------------------------------------------------------------------------------
+    def _passou(self, q) -> None:
+        self._sob = q
+        if q is None or not self._no_ponto:
+            self._vez_do_fantasma.stop()
+            if self.quadro_3d.editor.fantasma is not None:
+                self.quadro_3d.editor.fantasma = None
+                self.quadro_3d.update()
+        elif not self._vez_do_fantasma.isActive():
+            self._vez_do_fantasma.start(0)
+
+    def _mostrar_fantasma(self) -> None:
+        if self._sob is None or not self._no_ponto:
+            return
+        quadro, fantasma = self.quadro_3d, None
+        peca = e3.peca_na_tela(quadro.conteudo, quadro.camera, self._sob, detalhes=quadro._com_corpo, linhas=quadro._linhas)  # noqa: SLF001
+        lugar = self._lugar_em(peca.id, self._sob) if peca is not None and self._que_ligam({peca.id}) else None
+        if lugar is not None:
+            linhas, texto = [], _texto(lugar)
+            try:
+                x = en.enrijecedor(self.edificio, peca.id, lugar.posicao, self.painel_ligacao.valores())
+                feito = en.gerar(self.edificio, x)
+                linhas = [(c.ponto(*a, z), c.ponto(*b, z)) for c in feito.chapas.values() for z in c.faixa for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
+            except lgm.LigacaoInvalida as erro:
+                texto = f"{texto}. Não cabe: {erro}"
+            fantasma = linhas, lugar.ponto, texto
+        quadro.editor.fantasma = fantasma
+        quadro.update()
+
+    # --- o clique -----------------------------------------------------------------------------------------------------
+    def _por_no_ponto(self, ident: str) -> bool:
+        """O clique num perfil escolhe só ele, com o enrijecedor ali. False quando o clique é do jeito de antes."""
+        q = self.quadro.ultimo_clique
+        if not self._no_ponto or q is None or not self._que_ligam({ident}) or not self.painel_ligacao.valido():
+            return False
+        self.lugar = self._lugar_em(ident, q.toTuple())
+        if self.lugar is None:
+            return False
+        self.quadro.editor.fantasma = None
+        self.definir_selecao({ident})
+        self.painel_ligacao.levar({**self.painel_ligacao.valores(), "posicao": self.lugar.posicao})
+        self.quadro.ordem = []
+        self._por_na_ordem()
+        self._atualizar_ligacao()
+        return True
+
+    def pode_enrijecer(self, ident: str) -> bool:
+        """Se o botão direito foi num perfil do 3D que recebe enrijecedor."""
+        q = self.quadro_3d.ultimo_menu
+        return self.em_3d and q is not None and bool(self._que_ligam({ident})) and self._lugar_em(ident, q) is not None
+
+    def enrijecer_aqui(self, ident: str) -> bool:
+        """«Enrijecedor aqui», do botão direito: cria com os últimos valores usados e deixa as alças à mostra."""
+        lugar = self._lugar_em(ident, self.quadro_3d.ultimo_menu)
+        if lugar is None:
+            return False
+        try:
+            dif = lgm.lancar(self.edificio, [en.enrijecedor(self.edificio, ident, lugar.posicao, self.painel_ligacao.guardados.get(lgm.ENRIJECEDORES))])
+        except (lgm.LigacaoInvalida, cm.ComandoRecusado) as erro:
+            self.avisar(f"Não feito: {erro}.")
+            return False
+        if not self.executor(dif):
+            self.avisar(self.recusa() or "Não feito: o modelo recusou.")
+            return False
+        self.usar("selecionar")
+        self.recarregar()
+        novo = next(e.id for e in dif.criados if e.tipo == "LigacaoMetalica")
+        x = next(x for x in self.edificio.ligacoes_metalicas if x.id == novo)
+        self._mostrar_ligacao(x, escolher=True)
+        self.avisar(f"{x.nome} criada {_texto(lugar)}.")
+        return True
+
+
+def _texto(lugar: en.Lugar) -> str:
+    """«a 1.500 mm do começo e 4.500 mm do fim, no meio»."""
+    a, b = (formatar_numero(v, 0) for v in (lugar.posicao, lugar.comprimento - lugar.posicao))
+    return f"a {a} mm do começo e {b} mm do fim" + (f", {lugar.onde}" if lugar.onde else "")

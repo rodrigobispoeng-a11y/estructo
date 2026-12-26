@@ -5,8 +5,10 @@ chapas em volta deles coincidem. O nó pode estar girado em planta. O espelhado 
 """
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -66,24 +68,45 @@ def direcao(v: mc.Peca, p: np.ndarray) -> np.ndarray:
     return d if float((meio - p) @ d) > 0 else -d
 
 
+@lru_cache(maxsize=1024)
+def _vizinhos(lados: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """O vértice de antes e o de depois de cada um, nas faces em sequência."""
+    inicios = np.repeat(np.cumsum((0, *lados[:-1])), lados)
+    n, k = np.repeat(lados, lados), np.arange(sum(lados))
+    return inicios + (k - inicios - 1) % n, inicios + (k - inicios + 1) % n
+
+
 def _cantos(c) -> np.ndarray:
     """Os vértices do corpo, sem os que ficam no meio de uma aresta reta."""
-    saida = []
-    for f in c.faces:
-        a, b = f - np.roll(f, 1, 0), np.roll(f, -1, 0) - f
-        la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
-        fica = np.linalg.norm(np.cross(a, b), axis=1) > 0.02 * la * lb
-        saida.append(f[fica])
-    return np.unique(np.round(np.vstack(saida), 1), axis=0) if saida else np.zeros((0, 3))
+    if not c.faces:
+        return np.zeros((0, 3))
+    p = np.vstack(c.faces)
+    antes, depois = _vizinhos(tuple(map(len, c.faces)))
+    a, b = p - p[antes], p[depois] - p
+    la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    fica = np.linalg.norm(vs.cruz(a, b), axis=1) > 0.02 * la * lb
+    return np.unique(np.round(p[fica], 1), axis=0)
 
 
 def _aco(c) -> str:
     return str(getattr(c.dados, "aco", "") or "")
 
 
+def _area(f: list) -> float:
+    """O dobro da área da face, ao quadrado."""
+    (x0, y0, z0), *outros = f
+    lados = [(x - x0, y - y0, z - z0) for x, y, z in outros]
+    x = y = z = 0.0
+    for (ax, ay, az), (bx, by, bz) in zip(lados, lados[1:]):
+        x += ay * bz - az * by
+        y += az * bx - ax * bz
+        z += ax * by - ay * bx
+    return x * x + y * y + z * z
+
+
 def _espessura(c) -> float:
     """Entre as duas faces maiores; da chapa dobrada, a que o arquivo diz."""
-    f = max(c.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
+    f = max(c.faces, key=lambda f: _area(f.tolist()))
     n = vs.normal(f)
     t, dita = float(np.ptp(np.vstack(c.faces) @ n)), float(getattr(c.dados, "espessura", 0.0) or 0.0)
     return dita if 0.0 < dita < t / 1.5 else t
@@ -111,6 +134,8 @@ def _dos_parafusos(n: mc.No, q: np.ndarray) -> np.ndarray:
 def _origem(n: mc.No) -> np.ndarray:
     """O ponto do nó que não depende do lado da cabeça dos parafusos, que a montagem escolhe."""
     meio = np.mean([b.meio for b in n.parafusos], 0)
+    if n.tipo in mc.DAS_BARRAS:
+        return n.ponto
     if n.tipo == mc.EMENDA:                                  # no plano em que as duas se encostam
         faces = []
         for v in (n.apoio, *n.vigas):
@@ -135,7 +160,7 @@ def _origem(n: mc.No) -> np.ndarray:
 def _forma(n: mc.No) -> _Forma:
     pontos: dict[tuple, list] = defaultdict(list)
     meio = _origem(n)
-    for b in n.parafusos:
+    for b in n.todos:
         q = b.p - float((b.p - meio) @ b.d) * b.d            # o parafuso pelo eixo dele: o ponto mais perto da origem
         pontos["parafuso", b.nome, b.comprimento, b.classe].append(q)
         pontos["eixo do parafuso",] += [q + 50.0 * b.d, q - 50.0 * b.d]
@@ -143,8 +168,8 @@ def _forma(n: mc.No) -> _Forma:
     dirs = [direcao(v, meio) for v in chegam]
     for v, d in zip(chegam, dirs):
         pontos["chega", *_da_peca(v)].append(meio + BRACO * d)
-    ao_longo = _eixo_junto(n.apoio, meio)[0]
-    if n.tipo == mc.NA_VIGA:
+    ao_longo = n.eixo_do_apoio if n.tipo in mc.DAS_BARRAS else _eixo_junto(n.apoio, meio)[0]
+    if n.tipo in (mc.NA_VIGA, *mc.DAS_BARRAS):
         pontos["apoio",] += [meio + BRACO * k * ao_longo for k in (1, -1)]
     pontos = {k: _com(v) for k, v in pontos.items()}
     perto = {k: np.ones(len(v), bool) for k, v in pontos.items()}
@@ -152,8 +177,8 @@ def _forma(n: mc.No) -> _Forma:
     lo = np.min([np.minimum(b.p, b.p + b.d * b.mm) for b in n.parafusos], 0) - alcance
     hi = np.max([np.maximum(b.p, b.p + b.d * b.mm) for b in n.parafusos], 0) + alcance
     em_volta: dict[tuple, list] = defaultdict(list)
-    for p in (n.apoio, *n.vigas):
-        for c in p.corpos:
+    for p, corpos in ((n.apoio, n.do_apoio), *((v, v.corpos) for v in n.vigas)):
+        for c in corpos:
             if (c.caixa[1] < lo).any() or (c.caixa[0] > hi).any():
                 continue
             if c.tipo == pd.CHAPA:
@@ -168,7 +193,7 @@ def _forma(n: mc.No) -> _Forma:
             pontos[k], perto[k] = q[d < alcance], d[d < alcance] < EM_VOLTA
     pontos = {k: v - np.append(meio, 0.0) for k, v in pontos.items()}
     quantos = tuple(sorted((k, len(v)) for k, v in pontos.items() if k[0] in ("parafuso", "chega")))
-    apoio = "" if n.tipo == mc.EMENDA else _da_peca(n.apoio)
+    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo == mc.DE_BARRA or n.em_tubo else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
@@ -177,10 +202,14 @@ def chave(n: mc.No) -> tuple:
     return _forma(n).chave
 
 
+def perfil_do_apoio(n: mc.No) -> str:
+    return getattr(n.perfil_do_apoio.dados, "perfil", "") or n.apoio.perfil
+
+
 def chapas(n: mc.No) -> tuple[list[list], list[list]]:
     """[[aço, espessura em mm]] das chapas em volta dos parafusos e das que ficam na beira de `EM_VOLTA`: estas, milímetros põem ou tiram."""
     dentro, beira = [], []
-    for c in (c for p in (n.apoio, *n.vigas) for c in p.corpos if c.tipo == pd.CHAPA):
+    for c in (c for corpos in (n.do_apoio, *(v.corpos for v in n.vigas)) for c in corpos if c.tipo == pd.CHAPA):
         d = _dos_parafusos(n, _cantos(c)).min(initial=np.inf)
         if d < EM_VOLTA + 2 * IGUAL:
             (dentro if d < EM_VOLTA - 2 * IGUAL else beira).append([_aco(c), round(_espessura(c), 1)])
@@ -195,9 +224,13 @@ def _forma_do(v: mc.Peca) -> str:
 
 
 def _quadros(n: mc.No, chegam, ao_longo) -> list:
-    """Os eixos em planta que o nó pode ter. O tubo redondo não tem um lado próprio: valem os das peças que chegam."""
+    """Os eixos (x, y), em planta, que o nó pode ter. O tubo redondo não tem um lado próprio: valem os das peças que chegam."""
     z = np.array([0.0, 0.0, 1.0])
-    if n.tipo == mc.NO_PILAR:
+    if n.tipo == mc.DE_BARRA and n.apoio.elemento == mc.fb.TRELICA:              # no plano da chapa: a inclinação da água não muda o nó
+        z = n.parafusos[0].d * math.copysign(1.0, n.parafusos[0].d[2])
+        x = ao_longo - float(ao_longo @ z) * z
+        return [(x / np.linalg.norm(x), np.cross(z, x / np.linalg.norm(x)))]
+    if n.tipo == mc.NO_PILAR or n.tipo == mc.DE_BARRA and n.apoio.elemento == pd.PILAR:
         forma = _forma_do(n.apoio)
         if forma == "TC":
             xs = chegam
@@ -234,20 +267,19 @@ def comparar(a: _Forma, b: _Forma) -> int:
     if a.chave != b.chave:
         return 0
     x, y = a.quadros[0]
-    z = np.array([0.0, 0.0, 1.0])
     vazio, nenhum = np.zeros((0, 4)), np.zeros(0, bool)
     nomes = {**a.pontos, **b.pontos}
-    meus = {k: v @ _eixos(x, y, z) for k, v in a.pontos.items()}
+    meus = {k: v @ _eixos(x, y, np.cross(x, y)) for k, v in a.pontos.items()}
     for mao in (1, -1):
         for u, v in b.quadros:
             for s in (1.0, -1.0):
-                M = _eixos(s * u, s * mao * v, z)
+                M = _eixos(s * u, s * mao * v, np.cross(u, v))
                 if all(_mesmos(meus.get(k, vazio), a.perto.get(k, nenhum), b.pontos.get(k, vazio) @ M, b.perto.get(k, nenhum)) for k in nomes):
                     return mao
     return 0
 
 
-ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3}
+ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5}
 
 
 def _lugar(n: mc.No) -> tuple:
@@ -293,7 +325,8 @@ def titulo(t: Tipo) -> tuple[str, str]:
     return f"{t.nome} ({t.quantidade}X)", f"SENDO {e} ESPELHADO{'S' if e > 1 else ''}" if e else ""
 
 
-LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga"}
+LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga", mc.DE_BARRA: "Contraventamento",
+           mc.CRUZAMENTO: "Cruzamento do X"}
 
 
 def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
@@ -303,7 +336,8 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
     saida = []
     for t in lista:
         n = t.nos[0]
-        bs = Counter((b.nome, b.comprimento) for b in n.parafusos)
-        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], n.apoio.perfil, soma(v.perfil for v in n.vigas),
-                      " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))])
+        bs = Counter((b.nome, b.comprimento) for b in n.todos if not isinstance(b, mc.SoldaDaBarra))
+        presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
+        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
+                      presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])
     return saida

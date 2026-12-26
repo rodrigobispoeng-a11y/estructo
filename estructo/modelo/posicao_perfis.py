@@ -42,6 +42,9 @@ def campos_de(edificio, tipo: str, x) -> tuple[str, ...]:
     macro = cj.da_barra(edificio, x.id)
     if macro is None:
         return CAMPOS
+    from estructo.modelo import encosto_longarinas as el
+    if macro.tipo in (cj.FECHAMENTO, cj.ABERTURA) and el.manda(macro, edificio.conjuntos_metalicos):
+        return ()                                           # AS.9e
     return () if macro.tipo in (cj.TESOURA, cj.PILAR) else tuple(bm.POSICAO)        # o giro é o que a macro calcula
 
 
@@ -199,13 +202,13 @@ def _linhas_da_viga(edificio, x, do_lado: bool) -> list[tuple]:
     return saida
 
 
-def _no_plano_a_prumo(a, b, prisma) -> list[float]:
+def _no_plano_a_prumo(a, b, faces) -> list[float]:
     """m, a prumo, da reta ab aos cantos do corte da peça pelo plano a prumo que passa por ela, só entre a e b. Vazio: ab não passa pela peça."""
     import numpy as np
     comprimento = math.dist(a[:2], b[:2])
     u = np.subtract(b[:2], a[:2]) / comprimento
     saida = []
-    for face in prisma.faces:
+    for face in faces:
         q = face - np.array(a, float)
         s, fora = q[:, :2] @ u, q[:, :2] @ (-u[1], u[0])
         z = q[:, 2] - (b[2] - a[2]) / comprimento * s
@@ -255,6 +258,10 @@ def _ate_a_face(edificio, x, linhas, giro: float, prismas, eixo: int, sinal: flo
                 achado = longe, p, prisma, bm.quadro_da_posicao(a, b, giro)
     longe, p, prisma, quadro = achado
     direcao = np.array(quadro[eixo]) * sinal
+    if getattr(x, "flecha", 0.0):                            # AS.4c: o perfil se afasta no raio que passa pelo encontro
+        arco = bm.arco(x)
+        s, direcao = arco.abscissa(p), tuple(sinal * c for c in bm.quadro_da_posicao(x.inicio, x.fim, giro)[eixo])
+        p, direcao = arco.em(s), np.array(arco.girar(direcao, arco.angulo(s)))
     normal = _conferir_apoio(edificio, x, prisma, direcao, longe)
     face = max(float(np.max(f @ normal)) for f in prisma.faces[:2])
     return (face - float(np.dot(p, normal))) / float(direcao @ normal)
@@ -281,7 +288,7 @@ def _a_prumo(edificio, x, prismas, sinal: float) -> tuple[float, float]:
     cortes, copias = [], _copias(edificio, prismas[0].id, prismas)
     for a, b, desce, k in linhas:
         for n, prisma in enumerate(prismas):
-            if z := _no_plano_a_prumo(a, b, prisma):
+            if z := _no_plano_a_prumo(a, b, prisma.faces):
                 cortes.append((max(0.0, min(z) + desce, -max(z) - desce), k, n, max(sinal * c for c in z), np.array(bm.quadro_da_posicao(a, b)[1])))
     if cortes:
         longe, k, n, _t, cima = min(cortes, key=lambda c: c[:3])
@@ -290,6 +297,76 @@ def _a_prumo(edificio, x, prismas, sinal: float) -> tuple[float, float]:
     if cima[2] < 1.0 - 1e-9:
         raise cm.ComandoRecusado(f"{x.nome}: a viga é inclinada e não passa por cima nem por baixo da peça de apoio")
     return _ate_a_face(edificio, x, linhas, 0.0, prismas, 1, sinal), 1.0
+
+
+def _ate_o_plano(prisma, a, fora):
+    """A peça que o plano por `a`, de normal `fora`, corta, prolongada até o corte mostrar a seção toda quando ele sai pela ponta dela. A face de
+    cima do apoio inclinado acaba antes ou depois do eixo, e a mesa da barra que está na ponta ainda pega nela."""
+    from dataclasses import replace
+
+    import numpy as np
+    n = prisma.R.T @ fora
+    onde = np.dot(np.array(a, float) - prisma.origem, fora)
+    s = (onde - np.array([*prisma.secao, *prisma.secao1], float) @ n[1:]) / n[0]
+    s0, s1 = min(prisma.s0, float(s.min())), max(prisma.s1, float(s.max()))
+    if (s0, s1) == (prisma.s0, prisma.s1) or s.max() < prisma.s0 or s.min() > prisma.s1:
+        return prisma
+    if not prisma.secao1:
+        return replace(prisma, s0=s0, s1=s1, n0=None, n1=None)
+    q0, q1 = np.array(prisma.secao, float), np.array(prisma.secao1, float)
+    pontas = [tuple(map(tuple, q0 + (q1 - q0) * (k - prisma.s0) / (prisma.s1 - prisma.s0))) for k in (s0, s1)]
+    return replace(prisma, s0=s0, s1=s1, n0=None, n1=None, secao=pontas[0], secao1=pontas[1])
+
+
+def _envolventes(prismas) -> list:
+    """Cada trecho do apoio com a caixa da seção no lugar dela; os perfis que correm juntos (a dupla cantoneira) ficam numa caixa só."""
+    from dataclasses import replace
+
+    import numpy as np
+    juntos: dict = {}
+    for q in prismas:
+        juntos.setdefault((*np.round(q.origem, 6), *np.round(q.R, 6).flat, round(q.s0, 6), round(q.s1, 6)), []).append(q)
+
+    def caixa(secoes) -> tuple:
+        pontos = np.array([c for secao in secoes for c in secao], float)
+        if not len(pontos):
+            return ()
+        (u0, v0), (u1, v1) = pontos.min(0), pontos.max(0)
+        return ((u0, v0), (u1, v0), (u1, v1), (u0, v1))
+    return [replace(g[0], secao=caixa([q.secao for q in g]), secao1=caixa([q.secao1 for q in g]), vazio=()) for g in juntos.values()]
+
+
+def _da_barra(edificio, x, prismas, eixo: int, sinal: float, folga: float) -> float:
+    """m, na direção do quadro da barra, da linha até a barra só tocar o apoio no meio da mesa, sem entrar em nenhuma parte dele (D-3392)."""
+    import numpy as np
+
+    from estructo.modelo import comandos as cm
+    a, b = x.inicio, x.fim
+    quadro = bm.quadro_da_posicao(a, b, x.angulo)
+    direcao = np.array(quadro[eixo]) * sinal
+    ao_longo = np.subtract(b, a) / math.dist(a, b)
+    fora = np.cross(direcao, ao_longo)
+    eixos = np.column_stack([ao_longo, fora, direcao])
+    chapa = any(c.id == prismas[0].id for c in edificio.chapas_metalicas)
+    # o plano que corre ao longo do apoio pode passar só pela alma: ali quem conta é a caixa do perfil
+    corre = [not chapa and abs(fora @ q.R[:, 0]) < 0.2 for q in prismas]
+    inteiras = [q if chapa else _ate_o_plano(q, a, fora) for q, c in zip(prismas, corre) if not c]
+    outras = _envolventes([q for q, c in zip(prismas, corre) if c])
+    cortes = []
+    for q in (*inteiras, *outras):
+        if z := _no_plano_a_prumo((0.0, 0.0, 0.0), (math.dist(a, b), 0.0, 0.0), [(f - np.array(a, float)) @ eixos for f in q.faces]):
+            cortes.append((min(z), max(z), q))
+    if not cortes:
+        return _ate_a_face(edificio, x, [(a, b, 0.0, 0)], x.angulo, prismas, eixo, sinal)
+    baixo, t, perto = min(cortes, key=lambda c: max(0.0, c[0], -c[1]))
+    _conferir_apoio(edificio, x, perto, direcao, max(0.0, baixo, -t))
+    if not chapa and abs(direcao @ perto.R[:, 0]) > 0.4 and abs(fora @ perto.R[:, 0]) < 0.2:
+        raise cm.ComandoRecusado(f"{x.nome}: a peça de apoio corre na direção escolhida; use outro lado")
+    ocupa = max(0.0, folga) + 2 * max(bm.meias_medidas(x.perfil, quadro[2], k)[eixo] for k in (0.0, 1.0))
+    for z0, z1, _q in sorted(cortes, key=lambda c: c[:2]):               # a parte que ainda fica no caminho empurra a barra; a que está além dela, não
+        if z1 > t and z0 < t + ocupa - 1e-9:
+            t = z1
+    return t
 
 
 def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0.0):
@@ -312,7 +389,12 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
     for tipo, x in escolha:
         a_prumo = 1.0
         if tipo == "BarraMetalica":
-            t = _ate_a_face(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, 0 if posicao == "pos_plano" else 1, sinal)
+            eixo = 0 if posicao == "pos_plano" else 1
+            if x.flecha:                                                     # no arco, a medida é no raio do encontro (AS.4c)
+                linha = bm.linha(x)
+                t = _ate_a_face(edificio, x, [(a, b, 0.0, 0) for a, b in zip(linha, linha[1:])], x.angulo, prismas, eixo, sinal)
+            else:
+                t = _da_barra(edificio, x, prismas, eixo, sinal, folga)
         elif posicao == "pos_plano":
             t = _ate_a_face(edificio, x, _linhas_da_viga(edificio, x, True), 0.0, prismas, 0, sinal)
         else:

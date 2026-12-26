@@ -1,12 +1,18 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import NomesDosAcos
+from estructo.aco.materiais import CLASSES, DIAMETROS, NomesDosAcos
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
 _ACOS = NomesDosAcos()
+SEM_PARAFUSO = "Não verificar"
+CHAPA_AUTOMATICA = "Automática"
+NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
+NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE = "Central, quando a chapa sozinha não passa", "Central, em todos"
+CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
+SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
@@ -37,7 +43,8 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "viga_cobertura": ("vigas de cobertura", "VC"), "contraventamento": ("contraventamentos", "CV"), "tirante": ("tirantes", "TI"),
     "corrente": ("linhas de corrente", "BR"), "longarina": ("longarinas", "BR"), "montante": ("montantes de fechamento", "BR"),
     "mao_francesa": ("mãos-francesas", "BR"), "tesoura": ("tesouras", "TS"), "pilar_trelicado": ("pilares treliçados", "PT"),
-    "conjunto": ("conjuntos só de chapas", "CJ"), "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
+    "conjunto": ("conjuntos só de chapas", "CJ"), "cantoneira": ("cantoneiras de ligação", "CL"),
+    "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
     "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
     "arruela": ("arruelas de chapa", "AR")}
 
@@ -55,6 +62,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
     DefinicaoCriterio("metalicas_travamento_lateral", "Metálicas: travamento lateral das barras", _G, VAO_INTEIRO, 0.0, 0.0, "adimensional",
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
+    DefinicaoCriterio("metalicas_telha_nas_tercas", "Metálicas: telha como travamento das terças", _G, SEM_TELHA, 0.0, 0.0, "adimensional",
+                      "D-3321 (NBR 14762:2010, Anexo F)", _ESC, _DIM, tipo="escolha", opcoes=(SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F)),
     DefinicaoCriterio(EXCENTRICIDADE, "Metálicas: excentricidade das barras deslocadas no pórtico", _G, SIM, 0.0, 0.0,
                       "adimensional", "D-3390", _ESC, _DIM, tipo="escolha", opcoes=(SIM, NAO)),
     _numero("metalicas_gama_peso_proprio", "γ do peso próprio do aço", 1.25, 1.0, 2.0, "NBR 8800:2024, Tabela 1"),
@@ -64,6 +73,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_flecha_viga", "flecha das vigas, vão dividido por", 350.0, 100.0, 1000.0, "NBR 8800:2024, Tabela B.1"),
     _numero("metalicas_flecha_cobertura", "flecha das terças e vigas de cobertura, vão dividido por", 250.0, 100.0, 1000.0,
             "NBR 8800:2024, Tabela B.1"),
+    DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse e dos suportes", _G, '1/2"', 0.0, 0.0, "adimensional",
+                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=(SEM_PARAFUSO, *(nome for nome, _d in DIAMETROS))),
+    DefinicaoCriterio("metalicas_terca_parafuso_classe", "Metálicas: classe do parafuso das terças", _G, "ASTM A307", 0.0, 0.0, "adimensional",
+                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=tuple(CLASSES)),
+    _numero("metalicas_terca_parafusos_ponta", "parafusos em cada ponta do transpasse", 2.0, 1.0, 6.0, "D-3068"),
+    _numero("metalicas_terca_parafusos_suporte", "parafusos da terça em cada suporte", 2.0, 1.0, 6.0, "D-3068"),
+    _numero("metalicas_terca_parafuso_borda", "do parafuso à ponta da terça (mm)", 40.0, 15.0, 300.0, "D-3068"),
+    DefinicaoCriterio("metalicas_suporte_chapa", "Metálicas: chapa do suporte das terças e longarinas de perfil dobrado", _G, CHAPA_AUTOMATICA, 0.0, 0.0,
+                      "adimensional", "D-3324", _ESC, _DIM, tipo="escolha",
+                      opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
+    DefinicaoCriterio("metalicas_suporte_nervura", "Metálicas: nervura na chapa do suporte das terças e longarinas", _G, NERVURA_QUANDO_PRECISA, 0.0, 0.0,
+                      "adimensional", "D-3327", _ESC, _DIM, tipo="escolha", opcoes=(NERVURA_QUANDO_PRECISA, NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE, SEM_NERVURA)),
+    _numero("metalicas_suporte_folga", "da viga à terça ou do pilar à longarina, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
     _escolha("escala_viga", "escala dos conjuntos de viga, a maior", "5", ("5", "10", "15", "20", "25")),
@@ -86,6 +108,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _medida("barra_maxima", "maior barra sem emenda (mm)", 12000.0, 3000.0, 24000.0),
     _medida("emenda", "altura da emenda do pilar acima do piso (mm)", 500.0, 0.0, 1500.0),
     *(_prefixo(chave, quais, padrao) for chave, (quais, padrao) in PREFIXOS.items()),
+    # MET.22b (D-3400 e D-3401)
+    _escolha("no_trelica", "nós das tesouras e dos pilares treliçados", "Barras soldadas nos banzos",
+             ("Barras soldadas nos banzos", "Chapa de nó em todos os nós")),
+    _escolha("ponto_de_trabalho", "ponto de trabalho do contraventamento sob a viga", "Junto da viga, com a chapa menor",
+             ("Junto da viga, com a chapa menor", "No eixo da viga")),                       # MET.22b11 (D-3751)
+    _escolha("parafusos_contraventamento", "parafusos em cada ponta do contraventamento", "2", ("2", "3", "4", "5", "6")),
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

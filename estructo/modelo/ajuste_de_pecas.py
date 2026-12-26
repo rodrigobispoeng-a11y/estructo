@@ -143,6 +143,8 @@ def estender(edificio, ident: str, lado: int, alvo: str = "", plano: vt.VistaTra
     if ident == alvo:
         raise cm.ComandoRecusado("escolha outra peça para ser o limite")
     tipo, obj = _peca(edificio, ident)
+    if tipo == ps.CHAPA and obj.perfil:                      # MET.28d: o contorno dela é a seção do perfil
+        raise cm.ComandoRecusado("a cantoneira de ligação muda pelas medidas da ligação dela")
     if tipo == ps.CHAPA:
         return _estender_chapa(edificio, obj, lado, alvo, plano, distancia, folga)
     if tipo == ps.PILAR:
@@ -161,6 +163,8 @@ def estender(edificio, ident: str, lado: int, alvo: str = "", plano: vt.VistaTra
         destino = ponta + (anda - folga) * fora
         dif = ee.mover_ponta(edificio, ident, lado, tuple(destino[:2]))
         return cm.Diferenca(f"Estender {obj.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+    if obj.flecha and (alvo or plano is not None):           # AS.4c: a ponta corre no arco, e não na reta até o limite
+        raise cm.ComandoRecusado(f"{obj.nome} é um perfil curvo: estenda-o por uma distância, que é medida no arco")
     a, b = (np.array(p, float) for p in bm.eixo_montado(obj))
     ponta, fora = (b, _uni(b - a)) if lado else (a, _uni(a - b))
     if alvo:
@@ -431,15 +435,29 @@ def espelhar(edificio, ids, plano: vt.VistaTrabalho, apagar_originais: bool = Fa
     return cm.Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
 
 
+def _lados_da_curva(b) -> dict[str, tuple]:
+    """Para onde a barra se curva em cada opção, no quadro da posição dela."""
+    direita, cima, _q = bm.quadro_da_posicao(b.inicio, b.fim, b.angulo)
+    return {bm.ACIMA: cima, bm.ABAIXO: tuple(-c for c in cima), bm.DIREITA: direita, bm.ESQUERDA: tuple(-c for c in direita)}
+
+
+def _lado_da_curva(b, para) -> str:
+    lados = _lados_da_curva(b)
+    return max(lados, key=lambda k: float(np.dot(lados[k], para)))
+
+
 def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
     """Leva a peça por uma isometria; `espelho` False: a que só gira."""
     if isinstance(x, bm.BarraMetalica):
         altura, d = vetor(bm.eixos_locais(x.inicio, x.fim, x.angulo)[2]), vetor(bm.deslocamento(x))
+        curva = vetor(_lados_da_curva(x)[x.curva_para]) if x.flecha else None
         x.inicio, x.fim = ponto(x.inicio), ponto(x.fim)
         x.angulo = bm.giro_para(x.inicio, x.fim, altura) + (bm.giro_do_espelho(x.perfil) if espelho else 0.0)
         x.angulo = math.remainder(x.angulo, 2 * math.pi) + 0.0
         if any(d):
             bm._manter_lugar(x, d)  # noqa: SLF001
+        if curva is not None:                                # AS.4c: o arco continua para o mesmo lado no espaço
+            x.curva_para = _lado_da_curva(x, curva)
     elif isinstance(x, ps.ChapaMetalica):
         x.origem, x.u, x.v = ponto(x.origem), vetor(x.u), vetor(x.v)
         if espelho:
@@ -716,10 +734,13 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         p, q = (a.local(e) for e in (x.inicio, x.fim))
         anda = _anda(min((p, q), key=lambda e: math.hypot(e[1], e[2])), a, b, medir)
         altura, d = (b.R @ (np.array(e) @ a.R) for e in (bm.eixos_locais(x.inicio, x.fim, x.angulo)[2], bm.deslocamento(x)))
+        curva = b.R @ (np.array(_lados_da_curva(x)[x.curva_para]) @ a.R) if x.flecha else None
         x.inicio, x.fim = (_t(b.o + b.R @ (e + anda)) for e in (p, q))
         x.angulo = bm.giro_para(x.inicio, x.fim, altura)
         if float(np.linalg.norm(d)) > 0:
             bm._manter_lugar(x, d)  # noqa: SLF001
+        if curva is not None:
+            x.curva_para = _lado_da_curva(x, curva)
 
 
 def _anda(p, a: _Quadro, b: _Quadro, medir: str) -> np.ndarray:

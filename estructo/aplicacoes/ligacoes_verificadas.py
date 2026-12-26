@@ -134,7 +134,7 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
 
 def _como_e(no, das_macros) -> tuple:
     """O que o nó tem, sem o nome da ligação: as peças iguais no desenho podem ter soldas e aços diferentes."""
-    return tuple(sorted(repr((das_macros[m].tipo, sorted(das_macros[m].parametros.items()))) for _x, m in no))
+    return tuple(sorted(repr((das_macros[m].tipo, sorted(lgm.completos(das_macros[m]).items()))) for _x, m in no))
 
 
 def _bloco(x: lgp.LigacaoDeProjeto) -> str:

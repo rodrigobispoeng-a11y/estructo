@@ -103,7 +103,7 @@ def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
 
 def do_trecho(ident: str, t, angulo: float, contorno, vazio, perfil: str) -> PrismaDeAco:
     """A barra reta de um `solidos_metalicos.Trecho`, com o esquadro de cada ponta."""
-    R = np.column_stack(bm.eixos_locais(t.a, t.b, angulo))
+    R = np.column_stack(bm.eixos_locais(t.a, t.b, angulo + t.giro))
     n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
     return PrismaDeAco(ident, np.array(t.a, float), R, contorno, 0.0, math.dist(t.a, t.b), vazio, perfil, n0, n1)
 
@@ -114,6 +114,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     from estructo.aco.fabricacao import _retas_da_viga
     from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
     from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, eixos_do_trecho, reta_inclinada, trechos_da_barra
+    from estructo.modelo.barras_metalicas import linha
     from estructo.modelo.ligacoes_modelo import dos_perfis
     from estructo.modelo.perfis_metalicos import catalogo, contorno, contornos, na_altura
     cat = catalogo()
@@ -156,17 +157,17 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
                 ns = [ligadas[i].normal_em(o + s * R[:, 0], R[:, 0]) if i in ligadas else None for s in (0.0, L)]      # MET.34
                 saida.append(PrismaDeAco(i, o, R, cs, 0.0, L, vz, vigas[i].perfil, *(tuple((np.array(n) @ R).tolist()) if n else None for n in ns)))
     for b in edificio.barras_metalicas:
-        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5 + cat[b.perfil].h / 1000.0):
+        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta(linha(b), 0.5 + cat[b.perfil].h / 1000.0):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
-                R = np.column_stack(eixos_do_trecho(b, t))
-                n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                 if cat[b.perfil].alturas:                    # AS.4b
+                    R = np.column_stack(eixos_do_trecho(b, t))
+                    n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                     fim = (np.array(t.b, float) - t.a) @ R
                     pontas = [tuple((u, v + d) for u, v in contorno(na_altura(cat[b.perfil], f))) for f, d in ((t.t0, 0.0), (t.t1, fim[2]))]
                     saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, pontas[0], 0.0, float(fim[0]), (), b.perfil, n0, n1, pontas[1]))
                     continue
-                saida += [PrismaDeAco(b.id, np.array(t.a, float), R, cs, 0.0, math.dist(t.a, t.b), vz, b.perfil, n0, n1)
-                          for cs, vz in corpos(b.perfil)]
+                nome = t.perfil or b.perfil
+                saida += [do_trecho(b.id, t, b.angulo, cs, vz, nome) for cs, vz in corpos(nome)]
     saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
     if perto is not None:
         saida = [x for x in saida if np.all(x.caixa[0] <= perto[1]) and np.all(x.caixa[1] >= perto[0])]

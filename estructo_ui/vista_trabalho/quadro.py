@@ -15,7 +15,7 @@ from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.lancar_pecas import medidas
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
-from estructo_ui.vista_trabalho.alcas import ANDOU_PX, AlcasDoQuadro
+from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
@@ -119,6 +119,10 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.onde_clicou = QPointF()
         self._pegou_em = None                    # onde a alça foi pega, enquanto o botão não solta
         self._iniciar_alcas()
+        from estructo_ui.vista_trabalho.alcas import Editor   # aqui: `alcas` usa as canetas deste módulo
+        self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
+        self.ultimo_clique = None
+        self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -173,6 +177,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
+        if self.editor.apertar(ev):
+            return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
         elif ev.button() == Qt.MouseButton.RightButton:
@@ -190,6 +196,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
                 self.soltar_alca(self._destino())
             elif self.ferramenta in ESCOLHEM:
                 self.onde_clicou = ev.position()
+                self.ultimo_clique = ev.position()
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
@@ -202,9 +209,13 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self._centro = (self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala)
             self.update()
             return
+        if self.editor.mover(ev):
+            return
         self.apontar(ev.position(), ev.modifiers())
 
     def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
+        if self.editor.soltar(ev):
+            return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
         elif ev.button() == Qt.MouseButton.LeftButton and self._pegou_em is not None:
@@ -315,6 +326,10 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._desenhar_alcas(p)
         if self.alca is not None and self.captura is not None:
             self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
+        self.editor.pintar(p)
+        if self.ordem:
+            from estructo_ui.vista_trabalho.ligar import pintar_ordem
+            pintar_ordem(self, p, self.editor.na_tela)
         self._eixos_da_vista(p)
         if self.scu is not None:
             desenhar_scu(p, self.scu, self._ponto_na_tela, self.scu_em_uso)
@@ -369,10 +384,10 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             p.setPen(_caneta(CORES.borda, 1.0))
             for x in self.conteudo.pecas:
                 if x.situacao == "fora":
-                    p.drawLine(self.na_tela(x.a), self.na_tela(x.b))
+                    p.drawPolyline(QPolygonF([self.na_tela(q) for q in x.linha]))
         nomes = []
         for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.tipo in av.DETALHES, x.peca.id in self.selecao, x.situacao == "cruza")):
-            if x.situacao == "fora":
+            if x.situacao == "fora" or x.peca.id in self.editor.esconde:
                 continue
             escolhida = x.peca.id in self.selecao
             cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else self.cores.get(x.peca.id) or (
@@ -392,7 +407,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
                     nomes.append((x, cor))
             elif x.situacao == "no plano":
                 p.setPen(_caneta(cor, 1.2, Qt.PenStyle.DashLine))
-                p.drawLine(self.na_tela(x.a), self.na_tela(x.b))
+                p.drawPolyline(QPolygonF([self.na_tela(q) for q in x.linha]))
                 nomes.append((x, cor))
             elif not x.arestas:                            # corta o plano em diagonal: só a marca
                 c = self.na_tela(x.a)
@@ -418,7 +433,12 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         # as diagonais em X se cruzam no meio: o nome da barra fica no terço, onde os dois não se encontram
         k = 0.3 if x.peca.tipo == "Barra" else 0.5
         meio = (a.x() + k * (b.x() - a.x()), a.y() + k * (b.y() - a.y()))
-        saliencia = max(((q.x() - meio[0]) * n[0] + (q.y() - meio[1]) * n[1] for q in map(self.na_tela, x.contorno)), default=0.0)
+        corpo = [self.na_tela(q) for q in x.contorno]
+        if x.arco:                                         # AS.4c: no meio do arco, paralelo à corda, por fora do pedaço que fica junto do texto
+            q = self.na_tela(self.conteudo.vista.no_plano(x.peca.em(0.5))[:2])
+            meio = q.x(), q.y()
+            corpo = [q for q in corpo if abs((q.y() - meio[1]) * n[0] - (q.x() - meio[0]) * n[1]) <= max(largo(texto) / 2, comprimento / 8)]
+        saliencia = max(((q.x() - meio[0]) * n[0] + (q.y() - meio[1]) * n[1] for q in corpo), default=0.0)
         base, altura = QPointF(meio[0] + n[0] * (saliencia + 5), meio[1] + n[1] * (saliencia + 5)), p.fontMetrics().ascent()
         lugar = Ocupados.girado(base + QPointF(n[0], n[1]) * (altura / 2), ang, largo(texto), altura)
         if x.peca.id not in self.selecao and any(self._ocupados.toca(r) for r in lugar):
@@ -552,7 +572,7 @@ class PosicaoNoEdificio(QWidget):
         return sg * p[0] - cg * p[1], -(p[2] * ca + fundo * sa)
 
     def _transformacao(self):
-        cantos = [self._projetar(q) for x in self.pecas for q in (x.a, x.b)] or [(0.0, 0.0), (1.0, 1.0)]
+        cantos = [self._projetar(q) for x in self.pecas for q in x.linha] or [(0.0, 0.0), (1.0, 1.0)]
         xs, ys = zip(*cantos)
         k = min((self.width() - 44) / max(max(xs) - min(xs), 1e-3), (self.height() - 44) / max(max(ys) - min(ys), 1e-3))
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -576,7 +596,7 @@ class PosicaoNoEdificio(QWidget):
                 p.drawPolygon(QPolygonF([t(q) for q in cantos]))
         for x in self.pecas:
             p.setPen(_caneta(CORES.petroleo if x.tipo == "Barra" else CORES.texto_secundario, 1.2))
-            p.drawLine(t(x.a), t(x.b))
+            p.drawPolyline(QPolygonF([t(q) for q in x.linha]))
         p.setPen(_caneta(CORES.ambar, 1.2))
         for a, b in self.previa:
             p.drawLine(t(a), t(b))
@@ -596,7 +616,7 @@ class PosicaoNoEdificio(QWidget):
 
     def _plano_no_edificio(self) -> list:
         """O pedaço do plano dentro da caixa do edifício, com folga."""
-        pts = [q for x in self.pecas for q in (x.a, x.b)]
+        pts = [q for x in self.pecas for q in x.linha]
         menor, maior = ([f(c) for c in zip(*pts)] for f in (min, max))
         folga = 0.06 * max(b - a for a, b in zip(menor, maior)) + 0.3
         menor, maior = [c - folga for c in menor], [c + folga for c in maior]

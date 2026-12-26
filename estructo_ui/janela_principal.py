@@ -55,6 +55,7 @@ from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
@@ -359,6 +360,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.conjuntos = ControleConjuntos(self)         # MET.26
         self.grupos = ControleGrupos(self)               # MET.22g
         self.vistas_desenho = ControleVistasDesenho(self)
+        self.pecas_exatas = ControlePecasExatas(self)    # MET.22f
         self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -576,6 +578,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.pecas_exatas.modelo_mudou())
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
@@ -2200,6 +2203,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.definir_selecao(self._selecao_3d)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.definir_selecao(self._selecao_3d)
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2726,6 +2731,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
             if barra is not None:
                 return barra
+            chapas = next((x for x in e.conjuntos_metalicos if x.id == ident), None)   # AS.9a: telhas e painéis
+            if chapas is not None:
+                return chapas
             detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
             if detalhe is not None:
                 return detalhe
@@ -2938,6 +2946,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
             self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
+            return
+        if type(objetos[0]).__name__ == "ConjuntoMetalico" and len(objetos) == 1:         # AS.9a
+            from estructo.modelo import fechamentos as fc
+            o = objetos[0]
+            e = next(e for e in self.projeto.edificios if any(x is o for x in e.conjuntos_metalicos))
+            self.inspector.limpar(o.nome, f"{o.tipo}, {fc.descrever(e, o)} Aço › {o.tipo} abre os valores desta macro para mudar. Delete apaga.")
             return
         painel = self._painel_do_tipo(objetos)
         if painel is not None:
@@ -4514,6 +4528,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
+        self.pecas_exatas.diferenca(diferenca)       # MET.22f: antes das vistas, que voltam ao modelo o que mudou
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
@@ -4527,6 +4542,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6440,6 +6457,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if len(janela.selecao) == 1 and janela.pode_enrijecer(ident):              # MET.36b
+            menu.addAction(icone("ligacao_enrijecedores"), "Enrijecedor aqui", lambda: janela.enrijecer_aqui(ident))
         janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))
@@ -6488,6 +6507,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_listas_do_aco(self):
+        """AS.8: busca, peso, lote, fase e planilha das peças de aço."""
+        from estructo_ui.janelas import listas_aco
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = listas_aco.abrir(self.projeto, e, self._executar_dominio, self, self._selecao_3d, self._marca_do_modelo)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
+
+        def no_3d(ponto, ids) -> None:
+            if (vista := self.abrir_nos_e_barras()) is not None:
+                vista.mostrar_centro_de_gravidade(ponto, ids)
+        janela.centroPedido.connect(no_3d)
+        return janela
+
     def abrir_exportar_cnc(self, marcas=()):
         """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
         from estructo_ui.janelas import exportar_cnc
@@ -6515,10 +6550,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
         janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
         if janela is not None:
-            janela.usar(tipo)
+            escolhida = next((c for c in janela.edificio.conjuntos_metalicos if c.tipo == tipo and c.id in getattr(self, "_fora_da_arvore", ())), None)
+            if escolhida is not None:                      # AS.9a: a telha escolhida no 3D abre com os valores dela
+                janela.abrir_macro(escolhida.id)
+            else:
+                janela.usar(tipo)
             janela.raise_()
             janela.activateWindow()
         return janela
+
+    def abrir_lista_de_chapas(self):
+        """AS.9a: telhas e painéis do edifício, com as quantidades."""
+        from estructo_ui.janelas.lista_chapas import ListaChapas
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        ListaChapas(e, self).exec()
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
                                     finalidade: str | None = None):

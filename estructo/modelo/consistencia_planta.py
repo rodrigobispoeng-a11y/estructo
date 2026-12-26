@@ -285,12 +285,16 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
 
 
 def _secoes_dos_trelicados(edificio, pav) -> tuple:
-    """MET.20f2: os contornos dos banzos dos pilares treliçados metálicos que passam pela cota da planta ou acabam nela."""
-    if not getattr(edificio, "conjuntos_metalicos", None):
+    """MET.20f2: os contornos dos banzos dos pilares treliçados metálicos que passam pela cota da planta ou acabam nela; e os das barras
+    «Pilar» (D-3430)."""
+    if not getattr(edificio, "barras_metalicas", None):
         return ()
-    from estructo.modelo.conjuntos_metalicos import PERTO_DA_BASE, contornos_dos_banzos, pilares_trelicados
+    from estructo.modelo.conjuntos_metalicos import (PERTO_DA_BASE, contornos_do_prumo, contornos_dos_banzos, pilares_trelicados,
+                                                     prumos_da_fundacao)
     cotas = [i.cota for i in edificio.instancias() if i.pavimento_id == pav.id]
-    return tuple(tuple(c) for q in pilares_trelicados(edificio)[0]
+    prumos = tuple(tuple(c) for q in prumos_da_fundacao(edificio) if q.pilar
+                   for z in cotas if q.pe[2] - PERTO_DA_BASE <= z <= q.topo + PERTO_DA_BASE for c in contornos_do_prumo(q, z))
+    return prumos + tuple(tuple(c) for q in pilares_trelicados(edificio)[0]
                  if any(q.pe[2] - PERTO_DA_BASE <= z <= q.pe[2] + q.comprimento * q.t[2] + PERTO_DA_BASE for z in cotas)
                  for c in contornos_dos_banzos(q))
 
@@ -300,7 +304,7 @@ def vigas_soltas(edificio, pav) -> list[str]:
     trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
     duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
-    nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`). O banzo do pilar treliçado metálico conta como pilar.
+    nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`). O banzo do pilar treliçado metálico e a barra «Pilar» contam como pilar.
 
     MS.4 (11/12/2026, modelador sem travar): (1) e (3) só leem as vigas da planta e ficam guardados pelo valor delas
     (`_apoiadas_em_vigas`); mover um pilar refaz só o (2) das vigas que não se apoiam em outra."""
@@ -457,6 +461,19 @@ def _centro_da_secao(edificio, pilar, pav):
     return pg.centroide(list(sec)) if sec else None
 
 
+def _sob_o_centro(pilar, pav, centro) -> list:
+    """As vigas (centro a até b/2 do eixo) ou as lajes (centro no contorno) da planta sob o pilar que nasce em «Viga» ou em «Laje»."""
+    if pilar.nasce_em == "Viga":
+        return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))]
+    return [lj for lj in pav.lajes if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA]
+
+
+def base_do_pilar(edificio, pilar, pav) -> list:
+    """PRE.9: as vigas ou as lajes que recebem o pilar que nasce em «Viga» ou em «Laje»."""
+    centro = _centro_da_secao(edificio, pilar, pav)
+    return _sob_o_centro(pilar, pav, centro) if centro is not None else []
+
+
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
     - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
@@ -488,12 +505,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
-    if pilar.nasce_em == viga:
-        return any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO
-                   for v in pav.vigas for a, b in _trechos(v))
-    if pilar.nasce_em == laje:
-        return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
-                   for lj in pav.lajes)
+    if pilar.nasce_em in (viga, laje):
+        return bool(_sob_o_centro(pilar, pav, centro))
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True

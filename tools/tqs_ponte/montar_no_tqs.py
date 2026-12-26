@@ -946,8 +946,9 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                    if t["secao"] == "P" else None)
             if aco:
                 ops.append(("perfil", t.get("perfil")))
+            centro = _aco().insercao(t["perfil"], t["angulo"], t["centro"]) if t.get("perfil") else tuple(t["centro"])
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
+                        centro, t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         "Vinculado no solo" if acima and (trechos[0]["plantas"][0], pil["nome"]) not in sobre_fundacao
                         else nasce_em, bool(pil.get("inclinado"))))
         if acima:

@@ -29,11 +29,12 @@ FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensio
 SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tesoura", "metalica.tercas",
                             "metalica.contraventamento_cobertura", "metalica.contraventamento", "metalica.pilar_trelicado", "metalica.correntes",
                             "metalica.fechamento", "metalica.maos_francesas", "metalica.soldar", "metalica.separar", "metalica.ligacoes",
-                            "metalica.pecas_conjuntos", "metalica.numerar", "metalica.conferir_modelo", "metalica.exportar_cnc", "metalica.selecionar_conjunto", "metalica.isolar_conjunto",
-                            "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
+                            "metalica.pecas_conjuntos", "metalica.numerar", "metalica.listas", "metalica.conferir_modelo", "metalica.exportar_cnc", "metalica.selecionar_conjunto",
+                            "metalica.isolar_conjunto", "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
-                            "metalica.posicao",
-                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32 e AS.1
+                            "metalica.posicao", "metalica.curvar",
+                            "metalica.abertura", "metalica.telhas", "metalica.telhas_parede", "metalica.steel_deck", "metalica.lista_chapas",      # MET.20h e AS.9a
+                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, AS.1 e AS.4c
 
 
 def fora(ids) -> frozenset[str]:

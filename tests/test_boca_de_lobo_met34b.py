@@ -133,3 +133,20 @@ def test_recusas_e_perfil_aberto(g):  # noqa: F811
     aberto = barra(g, "B3", (21.0, 0.0, 10.0), (21.0, 3.0, 10.0), W310)
     f = gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.ENCONTRO, pecas=[aberto.id, grande.id], parametros=lgm.padroes(lgm.ENCONTRO)))
     assert f.cortes and not f.bocas                                                              # o perfil aberto segue com a ponta plana
+
+
+def test_boca_de_lobo_com_rasgo_na_outra_ponta(g):  # noqa: F811
+    """MET.22b10: o rasgo da chapa de nó não desfaz a boca. Ele tira da parede 12 mm × 100 mm, entre os círculos de 44,45 e 41,80."""
+    grande, pequeno = barra(g, "B1", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), GRANDE), barra(g, "B2", (23.0, 0.0, 10.0), (23.0, 3.0, 10.0), PEQUENO)
+    [x] = fazer(g, lgm.ENCONTRO, pequeno, grande)
+    [antes] = solidos_do_elemento(g.e, pequeno.id)
+    x.rasgos = [(pequeno.id, (23.0, 2.9, 10.0 + RO / 1000), (23.0, 3.0, 10.0 + RO / 1000), (1.0, 0.0, 0.0), 12.0)]
+    [s] = solidos_do_elemento(g.e, pequeno.id)
+    assert fechada(s) and len(s.vertices) > len(antes.vertices)
+
+    com = em_y(s.vertices)                                    # as bordas do rasgo correm o tubo todo: a ponta ganha vértices e não perde nenhum
+    assert all(min(math.dist(p, q) for q in com) < 2e-3 for p in em_y(antes.vertices))
+
+    def faixa(raio):
+        return 6 * math.sqrt(raio ** 2 - 36) + raio ** 2 * math.asin(6 / raio)
+    assert antes.volume_exato - s.volume_exato == pytest.approx((faixa(RO) - faixa(RI)) * 100 * 1e-9, rel=0.02)

@@ -118,7 +118,7 @@ def _reto(obra, v: dict, f) -> None:
         ate = f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
             if tira and ate > x + 0.5:
-                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000))  # noqa: SLF001
+                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000, 0.0))  # noqa: SLF001
                 fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
                 borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
                 f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001

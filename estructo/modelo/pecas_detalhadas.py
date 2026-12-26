@@ -37,6 +37,7 @@ class ParteDetalhada:
     eixo: list = field(default_factory=list)          # do chumbador: os pontos do eixo da barra
     espessura: float = 0.0                            # da chapa, ou o ø do chumbador
     vazios: list = field(default_factory=list)        # [(índice da face, [(s, u, v), ...]), ...]
+    rasgos: list = field(default_factory=list)        # do tubo, fora das faces: [(A, B, normal da chapa, largura)], um por parede (MET.22b10)
 
 
 @dataclass

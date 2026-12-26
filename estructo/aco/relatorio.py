@@ -6,13 +6,14 @@ import math
 from collections import defaultdict
 from html import escape
 
-from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
+from estructo.aco.verificacao_edificio import SUPORTE_DA_LONGARINA, PerfilVerificado, ResultadoMetalicas, SuporteVerificado
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 SOLDA_NAO_ATENDE, SOLDA_SEM_CONTA = "MET-04", "MET-05"
 ALMA_NAO_ATENDE, ALMA_SEM_CONTA = "MET-06", "MET-07"          # MET.25f: a alma do pilar no nó
 NOTA_DA_ALMA = ("Alma dos pilares nos nós: cisalhamento entre as mesas das vigas engastadas (NBR 8800:2024, 5.7.7). Fora da conta: viga na alma do pilar ou por cima dele, "
                 "diagonal, barra que atravessa o pilar sem parar nele e nó já dimensionado em «Ligações do projeto».")
+CHAPA = "MET-08"                                                # MET.22b4: a de nó dos contraventamentos
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
 
 
@@ -41,18 +42,26 @@ def _local(p: PerfilVerificado) -> str:
     return f", {p.local}" if p.local else ""
 
 
+def _dos_suportes(r: ResultadoMetalicas) -> str:
+    da_longarina = {s.tipo == SUPORTE_DA_LONGARINA for s in r.suportes}
+    return "suportes das terças" if da_longarina == {False} else "suportes das longarinas" if da_longarina == {True} else "suportes das terças e longarinas"
+
+
 def mensagem(r: ResultadoMetalicas) -> str:
     """A linha do painel Processamento."""
     n = len(r.perfis)
     texto = f"Perfis de aço: {sum(p.ok for p in r.perfis)} de {n} trechos atendem"
     texto += f"; {len(r.sem_verificacao)} não verificado(s)" if r.sem_verificacao else ""
+    if r.suportes:
+        texto += f"; {_dos_suportes(r)} " + ("atendem" if not r.suportes_a_ver else "com pendência")
     if r.soldas:
         from estructo.aplicacoes import soldas_do_modelo as sm
         texto += f". Soldas: {sm.resumo(r.soldas)}"
     if r.paineis:
         from estructo.aplicacoes import alma_do_pilar as ap
         texto += f". Alma dos pilares: {ap.resumo(r.paineis)}"
-    return texto
+    ruins = sum(not c.ok for c in getattr(r, "chapas", ()))
+    return texto + (f". {ruins} chapa(s) de nó não atende(m)" if ruins else "")
 
 
 def avisos_das_soldas(edificio, soldas) -> list:
@@ -163,7 +172,10 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
     if r is None:
         return []
     saida = [av.Aviso(GERAL, av.AVISO, texto, None, av.PERFIS_DE_ACO) for texto in r.avisos if not texto.startswith("S6-")]
-    for codigo, gravidade, lista in ((NAO_ATENDE, av.ERRO, r.reprovados), (NAO_VERIFICADO, av.AVISO, r.sem_verificacao)):
+    nao_atende, sem_conta = ([s for s in r.suportes_a_ver if s.verificado is v] for v in (True, False))
+    # os suportes à parte, para não se somarem aos trechos do perfil da terça
+    for codigo, gravidade, lista in ((NAO_ATENDE, av.ERRO, r.reprovados), (NAO_ATENDE, av.ERRO, nao_atende),
+                                     (NAO_VERIFICADO, av.AVISO, r.sem_verificacao), (NAO_VERIFICADO, av.AVISO, sem_conta)):
         por_elemento: dict[str, list[PerfilVerificado]] = defaultdict(list)
         for p in lista:
             por_elemento[p.elemento_id].append(p)
@@ -174,8 +186,13 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
                 texto = f"{pior.nome}{_local(pior)} ({pior.perfil}): {v.nome.lower()} {_com(v.aproveitamento)}" + (f", {v.modo.lower()}" if v.modo else "")
             else:
                 texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
-            mais = f"; e mais {len(ps) - 1} trecho(s)" if len(ps) > 1 else ""
+            mais = f"; e mais {len(ps) - 1} {'trecho' if lista is not nao_atende and lista is not sem_conta else 'chapa'}(s)" if len(ps) > 1 else ""
             saida.append(av.Aviso(codigo, gravidade, f"{texto}{mais}.", ident, av.PERFIS_DE_ACO))
+    for c in getattr(r, "chapas", ()):
+        if not c.ok:
+            v = c.verificacoes[0]
+            saida.append(av.Aviso(CHAPA, av.ERRO, f"Chapa de nó de {c.nome} ({c.perfil}): {v.nome[0].lower()}{v.nome[1:]} com {_pct(v.aproveitamento)}.", c.elemento_id,
+                                  av.PERFIS_DE_ACO))
     return saida + avisos_das_soldas(edificio, r.soldas) + avisos_da_alma(edificio, r.paineis)
 
 
@@ -223,6 +240,22 @@ def pagina(ctx) -> str:
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
                   rr._tabela(["Peça", *(["Pavimento"] if com_local else []), "Perfil", "Aço", "L (m)", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
                              ["left"] * (4 if com_local else 3) + ["center", "left", "left", "left"])]
+    if r.suportes:
+        corpo += [f"<h2>{_dos_suportes(r).capitalize()}</h2>", rr._tabela(
+            ["Suportes", "Chapa", "Aço", "Quantidade", "Verificação que governa", "Aproveitamento", "Situação"],
+            [[f'<a href="estructo:perfil/{s.elemento_id}">{escape(s.nome)}</a>', escape(s.perfil), escape(s.aco), str(s.quantos),
+              escape(s.verificacoes[0].nome if s.verificacoes else s.motivo or "Sem esforço"),
+              _aproveitamento(s.verificacoes[0] if s.verificacoes else None), _situacao(s)] for s in sorted(r.suportes, key=_ordem)],
+            ["left", "left", "left", "center", "left", "left", "left"])]
+    if chapas := getattr(r, "chapas", ()):
+        linhas = []
+        for c in sorted(chapas, key=_ordem):
+            v = c.verificacoes[0] if c.verificacoes else None
+            linhas.append([f'<a href="estructo:perfil/{c.elemento_id}">{escape(c.nome)}</a>', escape(c.perfil), escape(c.aco), escape(v.nome if v else "Sem esforço"),
+                           _aproveitamento(v), _situacao(c)])
+        corpo += ["<h2>Chapas de nó dos contraventamentos</h2>",
+                  rr._tabela(["Chapa", "Medidas (mm)", "Aço", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
+                             ["left", "left", "left", "left", "left", "left"])]
     if r.soldas:
         corpo.append(_quadro_das_soldas(ctx.edificio, r.soldas))
     if r.paineis:
@@ -236,18 +269,22 @@ def pagina(ctx) -> str:
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
     corpo.append(rr._notas(
-        "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
-        "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
+        "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
+        "Sem travamento lateral no vão, salvo pelos critérios «Metálicas: travamento lateral das barras» e «Metálicas: telha como travamento das terças».",
+        "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         *(["Soldas do modelo pelo método elástico, sem o ganho da força transversal ao filete."] if r.soldas else []),
         *([NOTA_DA_ALMA] if r.paineis or any(p.tipo == "Pilar" for p in r.perfis) else []),
-        "Chapas de ligação e de base, parafusos, furos e força concentrada na alma não entram nesta verificação."))
+        "As chapas de nó típicas dos contraventamentos são verificadas; as outras ligações, chapas de base, parafusos, furos e força concentrada na alma, não, salvo os "
+        "parafusos da terça com transpasse" + (
+            f" e a chapa dos {_dos_suportes(r)}." if r.suportes else ". A chapa do suporte das terças e longarinas só entra com os critérios dela e do parafuso ligados.")))
     return rr._pagina("".join(corpo))
 
 
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
-          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
+          "Ombreira": "Ombreiras"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
@@ -261,14 +298,16 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     """Todas as verificações do elemento, com a conta das resistências."""
     from estructo import relatorios_resultados as rr
     r = getattr(ctx.resultado, "metalicas", None)
+    chapas = [c for c in getattr(r, "chapas", ()) if c.elemento_id == elemento_id or nome_do_elemento(ctx, elemento_id) in c.nome.partition(" em ")[0].split("/")]
     lista = [p for p in r.perfis if p.e_de(elemento_id)] if r is not None else []
     nome = escape(nome_do_elemento(ctx, elemento_id))
     if not lista:
         return rr._pagina(f"<h1>{nome}</h1><p>Sem verificação de perfil de aço no último processamento.</p>")
     corpo = [f"<h1>{nome}</h1>"]
-    for p in sorted(lista, key=lambda p: p.nome):
-        corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m; {_comprimentos(p)}. {_situacao(p)}</p>"]
+    for p in (*sorted(lista, key=lambda p: p.nome), *sorted(chapas, key=lambda p: p.nome), *(s for s in r.suportes if s.e_de(elemento_id))):
+        medidas = "" if p in chapas else f"{p.quantos} iguais. " if isinstance(p, SuporteVerificado) else f"L = {_n(p.comprimento)} m; {_comprimentos(p)}. "
+        corpo += [f"<h2>{'Chapa de nó de ' if p in chapas else ''}{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
+                  f"<p class='sub'>{medidas}{_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

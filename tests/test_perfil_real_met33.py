@@ -200,3 +200,12 @@ def test_vista_de_trabalho_nao_risca_os_raios_do_pilar():
     """Só as oito pontas das mesas do W têm linha de pé; pilar de concreto e contorno que não é o do perfil ficam com todas."""
     assert len(pf.linhas_do_lance("W 200 × 15,0", len(pf.contorno(pf.perfil("W 200 × 15,0"))))) == 8
     assert pf.linhas_do_lance("", 4) == range(4) and pf.linhas_do_lance("W 200 × 15,0", 12) == range(12)
+
+
+def test_o_resto_da_subtracao_na_espessura_nao_faz_outra_chapa():
+    """No galpão, com o recuo da viga pelo raio real, a chapa da outra ponta saía com 15,999999999999998 mm e ganhava a marca TP2."""
+    from estructo.aco.fabricacao import Parte
+    s = 6.4
+    inicio, fim = Parte("TP", (0.0, 16.0, -82.5, 82.5, -170.0, 170.0)), Parte("TP", (s, s + 16.0, -82.5, 82.5, -170.0, 170.0))
+    assert fim.chapa.t != 16.0
+    assert fim.chapa.forma == inicio.chapa.forma

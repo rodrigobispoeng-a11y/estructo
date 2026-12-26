@@ -115,7 +115,7 @@ def test_o_empenamento_puxa_mais_torcao_do_que_o_portico_da(beta):
     x = np.concatenate([np.linspace(0.0, l, 31), np.linspace(l, 2 * l, 31)])
     torcao, momento = np.repeat([t, -t], 31)[None], np.interp(np.abs(x - l), [0.0, l], [m1, m0])[None]
     ponta = (l * math.cos(beta), l * math.sin(beta))
-    direta, a_mais = tq.das_cargas(W, _eixo([(0.0, 0.0), ponta, (2 * ponta[0], 0.0)]), x, torcao, momento)
+    direta, a_mais, _inteiros = tq.das_cargas(W, _eixo([(0.0, 0.0), ponta, (2 * ponta[0], 0.0)]), x, torcao, momento)
     assert abs(real) * k > a * abs(t)                        # passa do limite tirado da torção do pórtico
     assert direta[0].max() == pytest.approx(abs(real) * k, rel=5e-3)
     assert a_mais[0] >= 0.99 * (max(abs(n0), abs(n1)) - max(abs(m0), abs(m1)))

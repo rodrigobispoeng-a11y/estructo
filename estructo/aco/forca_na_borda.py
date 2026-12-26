@@ -21,7 +21,6 @@ from estructo.cargas import forcas_vento as fv
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import conjuntos_metalicos as cj
-from estructo.unidades import formatar_grandeza
 
 CF = 1.5                                 # NBR 6123:2023, Tabela 23: parede sobre uma superfície, com o vento oblíquo, o mais desfavorável
 PASSO = 0.10                             # m entre as forças em que a linha se divide
@@ -57,7 +56,7 @@ class NaBorda:
     """`v`: o `Verificador` do edifício. Falso sem força horizontal em peça de aço do pórtico."""
 
     def __init__(self, v, edificio, com_vento: bool) -> None:
-        self._v, self._por_peca, self._feitas, self._flechas, self._giros, self._a_mais = v, {}, {}, {}, {}, {}
+        self._v, self._por_peca, self._feitas, self._flechas, self._giros, self._a_mais, self._inteiros = v, {}, {}, {}, {}, {}, {}
         self.avisos: list[str] = []
         self._partes: list[_Parte] = []
         self._do_elemento = defaultdict(list)
@@ -167,16 +166,37 @@ class NaBorda:
     def _no_sinal(self, k: int, esf: np.ndarray) -> np.ndarray:
         return esf + np.where(esf < 0, -self._por_peca[k], self._por_peca[k])
 
-    def nas_ligacoes(self, k: int, esf: np.ndarray, nomes: list[str]) -> tuple[np.ndarray, list[str]]:
-        """Para as ligações, em que a tração carrega os parafusos que a compressão alivia: cada combinação duas vezes, com a força da borda tracionando e comprimindo a peça."""
+    def nas_ligacoes(self, k: int, esf: np.ndarray, nomes: list[str], p=None) -> tuple[np.ndarray, list[str]]:
+        """Para as ligações, em que a tração carrega os parafusos que a compressão alivia e a chapa fica de um lado só da alma: cada combinação com a força da borda tracionando e
+        comprimindo a peça e, onde ela a torce, com a torção para os dois lados. A torção é a da conta da peça, com os vínculos incertos, quando passa da do pórtico
+        (D-4047). `p`: a peça com outro perfil."""
         if k not in self._por_peca or k in self._v._x:  # noqa: SLF001
             return self.somar(k, esf), list(nomes)
-        mais, saida = self._por_peca[k][..., 0], []
-        for sinal in (1.0, -1.0):
-            x = self._no_sinal(k, esf)
-            x[..., 0] = esf[..., 0] + sinal * mais
-            saida.append(x)
-        return np.concatenate(saida), [f"{n}, {como}" for como in ("borda do vão tracionando", "borda do vão comprimindo") for n in nomes]
+        mais, torcao, fletida = self._por_peca[k][..., 0], *self._na_ligacao(k, p)
+        giros = ((1.0, ", torção positiva"), (-1.0, ", torção negativa")) if torcao.max() > SEM_MOMENTO else ((1.0, ""),)
+        solta = np.abs(esf[..., 4]).max(axis=0) + self._por_peca[k][..., 4] < SEM_MOMENTO                 # a ponta articulada continua sem momento
+        saida, como = [], []
+        for sinal, lado in ((1.0, "tracionando"), (-1.0, "comprimindo")):
+            for giro, para in giros:
+                x = self._no_sinal(k, esf)
+                x[..., 0], x[..., 3] = esf[..., 0] + sinal * mais, esf[..., 3] + giro * torcao
+                x[..., 4] += np.where(solta, 0.0, np.where(esf[..., 4] < 0, -fletida, fletida))
+                saida.append(x)
+                como.append(f"borda do vão {lado}{para}")
+        return np.concatenate(saida), [f"{n}, {c}" for c in como for n in nomes]
+
+    def _na_ligacao(self, k: int, p=None) -> tuple[np.ndarray, np.ndarray]:
+        """Por estação, em módulo: a torção que a força da borda põe na seção e o que o Mx passa do que o pórtico deu (só na viga com quebra). Sem a conta da peça, os do pórtico."""
+        do_portico = self._por_peca[k]
+        p = p or (self._v.pecas[k] if self._partes else None)
+        if p is None or not self.na_peca(p.elemento.id):
+            return do_portico[:, 3], np.zeros(len(do_portico))
+        try:
+            self.direta(k, p, self._v._estacoes[k][1])  # noqa: SLF001
+        except NaoPrevisto:
+            return do_portico[:, 3], np.zeros(len(do_portico))
+        inteira, fletida = self._inteiros[k, p.perfil]
+        return np.maximum(do_portico[:, 3], inteira), np.maximum(fletida - do_portico[:, 4], 0.0)
 
     def na_peca(self, ident: str) -> bool:
         return any(q.f.apoio.id == ident for q in self._partes)
@@ -241,14 +261,15 @@ class NaBorda:
                 if (eixo := tq.da_viga(self._v, self._do_elemento[ident])) is not None:
                     comprimento, aqui = eixo.comprimento, eixo.posicao(self._v._juncoes.xyz[p.barras[0].no_i]) + x  # noqa: SLF001
                 fletida = np.zeros(len(x))
-                nos, soma, giro = self._vinculos(ident, comeco, rumo, comprimento, eixo), np.zeros((3, len(x))), np.zeros(len(x))
+                nos, soma, giro, inteira = self._vinculos(ident, comeco, rumo, comprimento, eixo), np.zeros((3, len(x))), np.zeros(len(x)), np.zeros(len(x))
                 gamas = [q.gama for q in self._partes if q.f.apoio.id == ident]
                 for formas, gama in zip(self._torques(ident, s, comeco, rumo, eixo), gamas, strict=True):
                     uma = np.max([self._de_uma(s, comprimento, posicoes, torques, nos, aqui, eixo) for posicoes, torques in formas], axis=0)
                     soma, giro, fletida = soma + uma[:3], giro + uma[3] / gama, fletida + (uma[4] if eixo is not None else 0.0)
+                    inteira = inteira + uma[-1]
             except NaoPrevisto as motivo:
                 raise NaoPrevisto(f"torção {DA_BORDA}: {motivo}") from None
-            self._feitas[k, p.perfil], self._giros[k, p.perfil] = soma, giro
+            self._feitas[k, p.perfil], self._giros[k, p.perfil], self._inteiros[k, p.perfil] = soma, giro, (inteira, fletida)
             # na viga com quebra, o Mx que a torção dá e o pórtico, que não conhece os vínculos incertos, não viu
             self._a_mais[k, p.perfil] = max(0.0, float((fletida - (self._por_peca[k][:, 4] if k in self._por_peca else 0.0)).max())) if eixo is not None else 0.0
         return self._feitas[k, p.perfil]
@@ -259,16 +280,16 @@ class NaBorda:
 
     @staticmethod
     def _de_uma(s: SecaoAco, comprimento: float, posicoes, torques, nos, x, eixo: tq.Eixo | None = None) -> np.ndarray:
-        """(bimomento, T de Saint-Venant, T do empenamento, giro em rad) × estação; na viga com quebra, também o Mx."""
+        """(bimomento, T de Saint-Venant, T do empenamento, giro em rad) × estação; na viga com quebra, também o Mx; e, no fim, a torção inteira."""
         dele = [(min(max(float(q), 0.0), comprimento), float(t)) for q, t in zip(posicoes, torques)]
         if eixo is not None:
-            return tq.esforcos(s, comprimento, eixo.quebras, dele, nos, x)
+            return tq.esforcos(s, comprimento, eixo.quebras, dele, nos, x, True)
         if s.forma in tb.TUBOS:
             t = tdc.envoltoria_no_tubo(dele, nos, x)
             # quase sem empenamento: a distância em que ele se apaga fica em 1/200 da peça
             fino = replace(s, cw=tb.G * s.j / tb.E * (comprimento / 200) ** 2)
-            return np.array([np.zeros_like(t), t, np.zeros_like(t), tb.empenamento(fino, comprimento, dele, nos, x, MOLA_NENHUMA)[3]])
-        return np.array(tb.empenamento(s, comprimento, dele, nos, x, MOLA_NENHUMA))
+            return np.array([np.zeros_like(t), t, np.zeros_like(t), tb.empenamento(fino, comprimento, dele, nos, x, MOLA_NENHUMA)[3], t])
+        return np.array(tb.empenamento(s, comprimento, dele, nos, x, MOLA_NENHUMA, True))
 
     # --- em serviço (D-4045) --------------------------------------------------------------------------------------------
     @staticmethod
@@ -359,9 +380,3 @@ class NaBorda:
             return 0.0
         comeco, rumo, comprimento, _x = self._v._calha._linha(self._do_elemento[ident][0], ident, np.zeros(1))  # noqa: SLF001
         return pontas[int(float((np.asarray(ponto) - comeco) @ rumo) > comprimento / 2)]
-
-    def notas(self, p) -> list[str]:
-        """No piso, o que as ligações das pontas têm de segurar: na cobertura a cantoneira já é verificada com isso."""
-        if p.tipo == bm.BARROTE or p.tipo == "Terça" or not any(pontas := self.nas_pontas(p.elemento.id, p.perfil)):
-            return []
-        return [f"As ligações das pontas têm de segurar o giro desta peça: torção de até {formatar_grandeza(max(pontas), 'momento', 2, com_unidade=True)} de projeto pela força no guarda-corpo. Confira-as com ela."]

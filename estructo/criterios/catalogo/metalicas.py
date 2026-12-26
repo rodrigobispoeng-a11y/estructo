@@ -1,12 +1,12 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import NomesDosAcos
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
-_ACOS = tuple(a.nome for a in ACOS)
+_ACOS = NomesDosAcos()
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
@@ -37,7 +37,8 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "viga_cobertura": ("vigas de cobertura", "VC"), "contraventamento": ("contraventamentos", "CV"), "tirante": ("tirantes", "TI"),
     "corrente": ("linhas de corrente", "BR"), "longarina": ("longarinas", "BR"), "montante": ("montantes de fechamento", "BR"),
     "mao_francesa": ("mãos-francesas", "BR"), "tesoura": ("tesouras", "TS"), "pilar_trelicado": ("pilares treliçados", "PT"),
-    "conjunto": ("conjuntos só de chapas", "CJ"), "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
+    "conjunto": ("conjuntos só de chapas", "CJ"), "cantoneira": ("cantoneiras de ligação", "CL"),
+    "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
     "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
     "arruela": ("arruelas de chapa", "AR")}
 

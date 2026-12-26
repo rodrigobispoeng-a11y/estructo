@@ -1258,6 +1258,13 @@ def desagrupar_perfis(edificio, ids: list[str]):
     return gp.desagrupar(edificio, ids)
 
 
+@registrar("atribuir_regiao_de_montagem", MODELAGEM, "Põe os pilares, vigas e lajes `ids` do edifício pré-moldado na região de montagem `regiao` "
+           "(o id da região); vazia, tira a região e o elemento entra em todas as etapas.")
+def atribuir_regiao_de_montagem(edificio, ids: list[str], regiao: str = ""):
+    from estructo.modelo import etapas_montagem as em
+    return em.atribuir_regiao(edificio, ids, regiao)
+
+
 @registrar("posicionar_perfis", MODELAGEM, "Ajusta a posição das peças de aço `ids` em relação à linha lançada, sem mudar a linha. `campos`: pos_plano "
            "(Meio, Esquerda, Direita), pos_altura (Meio, Acima, Abaixo), desloc_lateral e desloc_altura (m, para a direita e para cima), ponta_inicio e "
            "ponta_fim (m; positivo passa da ponta da linha) e angulo (rad). Os lados são os de quem olha do início para o fim. A viga não gira nem "
@@ -1270,8 +1277,8 @@ def posicionar_perfis(edificio, ids: list[str], campos: dict):
     return pp.posicionar(edificio, ids, **campos)
 
 
-@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, À direita ou "
-           "À esquerda do apoio; `folga` em m.")
+@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras e vigas de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, "
+           "À direita ou À esquerda do apoio; `folga` em m.")
 def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cima", folga: float = 0.0):
     from estructo.modelo import posicao_perfis as pp
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
@@ -1287,6 +1294,14 @@ def _criterios_da_sessao():
 def numerar_pecas(edificio, do_zero: bool = False):
     from estructo.aplicacoes import numerar_pecas as np
     return np.numerar(edificio, _criterios_da_sessao(), do_zero)
+
+
+@registrar("trocar_marca", MODELAGEM, "Troca à mão a marca `marca` de uma peça de aço por `nova`, na obra já numerada. `chapa`: a marca é de uma chapa. O nome "
+           "antigo não se usa em outra peça.")
+def trocar_marca(edificio, marca: str, nova: str, chapa: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    from estructo.modelo.marcas_fixas import CHAPA, PECA
+    return np.trocar_marca(edificio, CHAPA if chapa else PECA, marca, nova, _criterios_da_sessao())
 
 
 @registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "

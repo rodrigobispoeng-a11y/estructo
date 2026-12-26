@@ -13,19 +13,20 @@ import copy
 import math
 from dataclasses import dataclass, field
 
+from estructo.aco.materiais import NomesDosAcos
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
 from estructo.modelo.elementos import _novo_id
 
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
-NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
+NO, ENRIJECEDORES, VIGA_SOLDADA, CANTONEIRAS = "Chapa de nó", "Enrijecedores", "Viga soldada", "Cantoneiras na alma"
 JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
 MONTADA = "Montada à mão"                                    # AS.3b: chapas, parafusos e soldas soltos guardados como modelo
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, MONTADA)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV",
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, MONTADA)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", CANTONEIRAS: "CL",
             JOELHO: "JO", CUMEEIRA: "CM", MONTADA: "LM"}
-DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
+DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
@@ -78,11 +79,15 @@ class LigacaoMetalica:
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
-CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil"
+CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE, CANTONEIRA = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil", "Cantoneira"
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
-ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400")          # de `aco.materiais`, para chapas
+ACOS = NomesDosAcos(("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400"))          # para chapas
+# as de abas iguais do catálogo, de 2" para cima, da menor à maior (MET.28d)
+CANTONEIRAS_DO_CATALOGO = tuple(f'L {aba}" × {t}"' for aba, ts in (
+    ("2", ("3/16", "1/4", "5/16", "3/8")), ("2.1/2", ("3/16", "1/4", "5/16", "3/8")), ("3", ("3/16", "1/4", "5/16", "3/8", "1/2")), ("3.1/2", ("1/4", "5/16", "3/8")),
+    ("4", ("1/4", "5/16", "3/8", "7/16", "1/2")), ("5", ("1/4", "5/16", "3/8", "1/2", "5/8")), ("6", ("3/8", "1/2", "5/8", "3/4")), ("8", ("5/8", "3/4"))) for t in ts)
 
 
 def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, **k) -> Parametro:
@@ -110,15 +115,17 @@ def _parafusos(se=()) -> tuple[Parametro, ...]:
 
 
 def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
-    return (Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
-            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.", se=se))
+    return (Parametro("solda", "Tipo de solda", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, se=se),
+            Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
+            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.",
+                se=(*se, ("solda", (ps.FILETE,)))))
 
 
 _ACO = Parametro("aco", "Aço da chapa", "ASTM A36", opcoes=ACOS, grupo=CHAPA)
 _CHANFRO = _mm("chanfro", "Chanfro dos cantos", 0.0, 0.0, 500.0)
-_SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
-               "parafusos para fora do perfil."),
-           _mm("sobra_baixo", "Sobra embaixo", None, 0.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa."))
+_SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, -2000.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
+               "parafusos para fora do perfil. Negativa: a chapa acaba antes do topo."),
+           _mm("sobra_baixo", "Sobra embaixo", None, -2000.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa. Negativa: a chapa acaba antes do fundo."))
 _NO_PILAR = (Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrijecedores", ajuda="Na altura das mesas da viga que chega à mesa do pilar."),
              Parametro("atras", "Também atrás da alma", False, grupo="Enrijecedores", se=(("enrijecer", (True,)),),
                        ajuda="Na viga que chega à alma do pilar: uma chapa na altura de cada mesa dela, do outro lado da alma."),
@@ -129,6 +136,9 @@ _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", 
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
             _mm("passo_colunas", "Entre as outras colunas", None, 20.0, grupo=FURACAO, se=(("colunas", ("4",)),)))
 
+_RECORTES = (_mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
+             _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
+             _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte."))
 
 
 def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
@@ -191,7 +201,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("diametro_graute", "Diâmetro do furo", 50.0, 10.0, 300.0, grupo="Graute", se=(("furos_graute", ("1", "2", "4")),)),
         *_solda(ps.CONTORNO)),
     TOPO: (
-        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR),
+        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR,
+        *_RECORTES),
     VIGA_SOLDADA: (                                                         # MET.29
         *_solda(ps.CONTORNO), Parametro("onde", "Onde se solda", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA), *_NO_PILAR,
         Parametro("aco", "Aço dos enrijecedores", "ASTM A36", opcoes=ACOS, grupo="Enrijecedores", se=(("enrijecer", (True,)),))),
@@ -200,14 +211,31 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("lado", "Posição na alma", UM_LADO, opcoes=(UM_LADO, OUTRO_LADO, DOIS_LADOS), grupo=CHAPA),
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
         _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
-        Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."), _ACO, _CHANFRO,
+        Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."),
+        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo e as linhas de furos "
+                  "acompanham a viga, e o lado soldado fica a prumo. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
         *_parafusos(), *_solda(ps.DOIS_LADOS),
-        _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
-        _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
-        _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte.")),
+        *_RECORTES),
+    CANTONEIRAS: (                                                          # MET.28d
+        Parametro("perfil", "Perfil", AUTOMATICO, opcoes=(AUTOMATICO, *CANTONEIRAS_DO_CATALOGO), grupo=CANTONEIRA, ajuda="Automático: a menor em que os furos cabem."),
+        _mm("altura", "Comprimento", None, 30.0, grupo=CANTONEIRA),
+        Parametro("lado", "Posição na alma", DOIS_LADOS, opcoes=(DOIS_LADOS, UM_LADO, OUTRO_LADO), grupo=CANTONEIRA),
+        _mm("do_topo", "Do topo do perfil à cantoneira", None, 0.0, grupo=CANTONEIRA, ajuda="Vazio: no meio da altura do perfil."),
+        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0, grupo=CANTONEIRA),
+        Parametro("aco", "Aço", "ASTM A36", opcoes=ACOS, grupo=CANTONEIRA),
+        Parametro("na_viga", "Aba na viga", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CANTONEIRA),
+        Parametro("no_apoio", "Aba no apoio", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CANTONEIRA,
+                  ajuda="Com as duas abas soldadas, a do apoio é solda de obra."),
+        _conta("linhas", "Linhas", 0), _passos("passos", "Entre as linhas"), _mm("borda", "Do furo à ponta da cantoneira", None, 5.0, grupo=FURACAO),
+        _mm("furo_na_viga", "Do apoio ao furo na viga", None, 20.0, grupo=FURACAO, se=(("na_viga", (PARAFUSADA,)),)),
+        _mm("entre_colunas", "Entre as colunas no apoio", None, 40.0, grupo=FURACAO, se=(("no_apoio", (PARAFUSADA,)),), ajuda="Uma de cada lado da alma da viga."),
+        *_parafusos(), *_solda(ps.CONTORNO),
+        Parametro("lados_no_apoio", "Lados soldados no apoio", ps.CONTORNO, opcoes=ps.LADOS, grupo=SOLDA, se=(("no_apoio", (SOLDADA,)),),
+                  ajuda="Um lado: só a ponta da aba, como na calculadora."),
+        *_RECORTES),
     TALAS: (
         Parametro("talas", "Talas", MESAS_E_ALMA, opcoes=(MESAS_E_ALMA, SO_MESAS, SO_ALMA), grupo=CHAPA),
         _mm("folga", "Folga entre os perfis", 10.0, 0.0, 200.0), _ACO,
@@ -257,6 +285,11 @@ MODELO = "modelo"                                            # em `parametros` d
 
 def padroes(tipo: str) -> dict:
     return {**{p.chave: p.padrao for p in PARAMETROS[tipo]}, **({MODELO: {}} if tipo == MONTADA else {})}
+
+
+def completos(x: LigacaoMetalica) -> dict:
+    """Os parâmetros dela. O que ela não guarda, por ser de antes de o parâmetro existir, vale o padrão."""
+    return {**padroes(x.tipo), **x.parametros}
 
 
 def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:

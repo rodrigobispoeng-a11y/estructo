@@ -94,6 +94,19 @@ def test_encostar_pelo_clique_na_peca_de_apoio(janela, qtbot):
     assert "corre na direção" in j.aviso.text()
 
 
+def test_encostar_a_viga_do_pavimento_pela_janela(janela):
+    j, e, a, _b, _h = janela
+    v = e.pavimentos[1].vigas[0]
+    j.definir_selecao([e.pilares[0].id])
+    assert not j.grupo_encostar.isVisible()
+    j.definir_selecao([v.id])
+    assert j.grupo_encostar.isVisible() and j.grupo_encostar.isEnabled()
+    j.lado.definir_valor(pp.A_ESQUERDA)
+    j.botao_apoio.click()
+    j.definir_selecao([e.pilares[0].id])
+    assert v.alinhamento == "Face inferior" and v.excentricidade > 0.1 and j.lugar.text().startswith("Perfil à esquerda")
+
+
 def test_figura_desenha_a_secao_no_lugar(janela):
     """O retângulo que envolve a figura é o do perfil: no canto direito de baixo, de 0 a B e de −H a 0; girado, de 0 a H e de −B a 0."""
     _j, _e, a, _b, _h = janela

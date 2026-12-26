@@ -55,6 +55,7 @@ from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
@@ -86,6 +87,7 @@ from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes
     ALTURA_REVISAO_MM, ANOTACOES_DESENHO, AVISO_LAJE_PRESA, FORMAS_DESENHO, PREFIXO_DESENHO, TIPOS_SELECIONAVEIS,
     CargaInternaPlanta, _edificio_do_local, _mesmo_editor,
 )
+from estructo_ui.principal import perfis_e_materiais
 from estructo_ui.principal.detalhes_tipicos import DetalhesTipicosMixin
 from estructo_ui.principal.edicao import EdicaoPlantaMixin
 from estructo_ui.principal.mapa import MapaAproveitamentoMixin
@@ -357,6 +359,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.conjuntos = ControleConjuntos(self)         # MET.26
         self.grupos = ControleGrupos(self)               # MET.22g
         self.vistas_desenho = ControleVistasDesenho(self)
+        self.pecas_exatas = ControlePecasExatas(self)    # MET.22f
         self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -570,6 +573,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.pecas_exatas.modelo_mudou())
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
@@ -657,6 +661,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
         self.projeto: Projeto | None = None
+        perfis_e_materiais.carregar(self)      # BP.1
         self.historico = None          # Historico dos comandos de domínio (H.2), um por projeto
         self.caminho_projeto = None
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
@@ -4503,6 +4508,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
+        self.pecas_exatas.diferenca(diferenca)       # MET.22f: antes das vistas, que voltam ao modelo o que mudou
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
@@ -5882,7 +5888,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                         None) if self.projeto is not None else None
         from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
         metalico = edificio is not None and e_metalico(edificio)
-        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO if edificio is not None else frozenset()
+        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids
@@ -5968,6 +5974,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.aplicar_tamanho_texto(self.preferencias.tamanho_texto)
             self.ribbon.definir_ocultar_em_construcao(self.preferencias.ocultar_em_construcao)
             self.caminho_detalhes_tipicos()
+            perfis_e_materiais.carregar(self)
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
             self._aplicar_opcoes_ia(antes, self.preferencias)
@@ -6428,6 +6435,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))
         return menu
@@ -6492,6 +6500,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.raise_()
             janela.activateWindow()
         return janela
+
+    def conferir_modelo_de_aco(self):
+        """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
+        janela = self.abrir_nos_e_barras()
+        return janela.abrir_conferencia() if janela is not None else None
 
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""

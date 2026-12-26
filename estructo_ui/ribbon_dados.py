@@ -10,7 +10,8 @@ from estructo.estilo3d import EXIBICOES
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
 # abas_por_etapa: 7 → 8 por decisão do Eng. Rodrigo (09/11/2026, aba Desenho na etapa Modelo; D-45)
-LIMITES = {"etapas": 11, "abas_por_etapa": 8, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+# abas_por_etapa_no_aco: as duas abas da estrutura metálica, só no edifício metálico (IU.RM1, D-3560)
+LIMITES = {"etapas": 11, "abas_por_etapa": 8, "abas_por_etapa_no_aco": 10, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 # Aba com poucos comandos (pedido de 08/11/2026): até este total de comandos, os grupos que cabem inteiros em
 # botões grandes (no máximo `grandes_por_grupo` comandos) mostram todos grandes, como na aba Modelo.
 ITENS_ABA_ESPACOSA = 12
@@ -49,6 +50,7 @@ class AbaRibbon:
     nome: str
     grupos: tuple[GrupoRibbon, ...] = field(default_factory=tuple)
     funcionalidade: str = ""           # a aba toda some com a funcionalidade desligada (3.12)
+    copias: frozenset[str] = frozenset()   # IU.RM1: ids que moram em outra aba e aqui só se repetem
 
 
 @dataclass(frozen=True)

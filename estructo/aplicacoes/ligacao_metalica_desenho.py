@@ -419,9 +419,12 @@ class Folha:
         return min(formas), round(self.t, 2), self.aco
 
 
+INCLINADA = math.sin(math.radians(16.0))                    # da mesa do perfil de altura variável com o eixo dele (`ligacao_tipos.CONE_MAXIMO`)
+
+
 def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     """A peça plana posta de pé: o eixo Z para cima, ou o eixo da barra quando ela é inclinada. A aba da cantoneira de ligação é vista por fora."""
-    n, eixos = p.normal, [e for e in g.extremos if e.barra == p.barra and abs(e.eixos[0] @ p.normal) < 0.01]
+    n, eixos = p.normal, [e for e in g.extremos if e.barra == p.barra and abs(e.eixos[0] @ p.normal) < INCLINADA]
     u = np.cross(Z, n) if abs(n @ Z) < 0.99 else X
     if eixos and abs(eixos[0].eixos[0] @ Z) < 0.99:
         u = eixos[0].eixos[0]
@@ -441,9 +444,9 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
     abertas = set()
     for e in eixos:
         k, m = float(u @ e.eixos[0]), float(v @ e.eixos[0])
-        for lado, vale, onde in (("dir", k > 0.99, x1 - u @ e.origem), ("esq", k < -0.99, x0 - u @ e.origem), ("cima", m > 0.99, y1 - v @ e.origem),
-                                 ("baixo", m < -0.99, y0 - v @ e.origem)):
-            if vale and abs(onde) < 1e-3:
+        ate = max(float((x - e.origem) @ e.eixos[0]) for q in s.partes for x in q)          # até o plano do corte, onde a barra continua
+        for lado, vale in (("dir", k > 0.95), ("esq", k < -0.95), ("cima", m > 0.95), ("baixo", m < -0.95)):
+            if vale and abs(ate) < 1e-3 + p.t / 2 * abs(e.eixos[0] @ n):
                 abertas.add(lado)
     if abertas and furos:                                   # da barra basta o trecho dos furos
         cantos = [c for c, _ in _recortes(forma.exterior.coords[:-1], (x0, y0, x1, y1))]            # e o recorte da viga, inteiro
@@ -472,7 +475,7 @@ def folha(g: lm.Ligacao, p: lm.Peca) -> Folha:
 def _recortes(contorno, caixa) -> list[tuple[tuple[float, float], float]]:
     """(canto, raio) de cada canto de dentro do contorno, o que não está em nenhum lado da caixa dele. No arredondado, o canto é o encontro dos lados."""
     x0, y0, x1, y1 = caixa
-    dentro = [x0 + 1e-4 < x < x1 - 1e-4 and y0 + 1e-4 < y < y1 - 1e-4 for x, y in contorno]
+    dentro = [x0 + 1e-3 < x < x1 - 1e-3 and y0 + 1e-3 < y < y1 - 1e-3 for x, y in contorno]          # a espessura da mesa inclinada passa do corte menos que isto
     if all(dentro) or not any(dentro):
         return []
     k = dentro.index(False)                                 # a partir de um ponto da caixa, para não partir um arco
@@ -626,6 +629,12 @@ class Cordao:
     bordas: int                                             # quantas bordas soldadas ela representa
     ponto: tuple[float, float, float]                       # meio de um dos cordões
     peca: str                                               # e a peça dele
+    trechos: int = 1                                        # na aba deitada, quantas bordas dela o cordão percorre
+
+    @property
+    def nota(self) -> str:
+        """O que vai na cauda do símbolo."""
+        return " ".join(x for x in ("TIP." if self.bordas > 1 else "", f"{self.trechos} LADOS" if self.trechos > 1 else "") if x)
 
 
 def cordoes(g: lm.Ligacao) -> list[Cordao]:
@@ -633,13 +642,17 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
     for s in g.soldas:
         perna = round(s.perna, 1)
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
-        # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda
-        grupos.setdefault((_familia(g.peca(s.de)), perna), {}).setdefault((s.de, s.na), []).append((meio, np.asarray(s.lado, float)))
+        # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda; as duas abas da cantoneira soldam-se em peças diferentes
+        onde = _familia(g.peca(s.na)) if lm.de_borda(g, s) else ""
+        de = _familia(g.peca(s.de))
+        if onde:                                            # a da esquerda e a da direita são iguais
+            de = de.replace(" esq.", "").replace(" dir.", "")
+        grupos.setdefault((de, perna, onde), {}).setdefault((s.de, s.na), []).append((meio, np.asarray(s.lado, float)))
     r = []
-    for (de, perna), bordas in grupos.items():
+    for (de, perna, onde), bordas in grupos.items():
         (peca, na), lista = next(iter(bordas.items()))
-        dois = all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
-        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca))
+        dois = not onde and all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
+        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca, len(lista) if onde else 1))
     return r
 
 
@@ -823,11 +836,11 @@ def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = Tru
         f.poli(vd.N_TEXTOS, [(x + 0.55, em[1]), (x + 0.55, em[1] + lado * 0.24), (x + 0.79, em[1])], fechada=True)
         t = _num(c.perna)
         f.texto(vd.N_TEXTOS, t, (x + 0.48 - largura(t), em[1] + (0.06 if lado > 0 else -0.26)), pd.T)
-    if c.bordas > 1:
+    if c.nota:
         px = em[0] + s * comp
         f.linha(vd.N_TEXTOS, (px, em[1]), (px + s * 0.15, em[1] + 0.15))
         f.linha(vd.N_TEXTOS, (px, em[1]), (px + s * 0.15, em[1] - 0.15))
-        f.texto(vd.N_TEXTOS, "TIP.", (px + 0.22 if para_direita else px - 0.22 - largura("TIP."), em[1] - 0.1), pd.T)
+        f.texto(vd.N_TEXTOS, c.nota, (px + 0.22 if para_direita else px - 0.22 - largura(c.nota), em[1] - 0.1), pd.T)
 
 
 def _furos_iguais(folhas) -> str:
@@ -1157,7 +1170,7 @@ class _Etiquetas:
 
     def _com_seta(self, c: _Chamada) -> None:
         """No lugar livre com a seta mais curta e que menos cruza o desenho."""
-        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 if c.solda.bordas > 1 else 1.25, 0.3, 0.3)
+        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 + largura(c.solda.nota) - largura("TIP.") if c.solda.nota else 1.25, 0.3, 0.3)
         k, s, v, a, comp = (x.ravel() for x in np.meshgrid(np.arange(len(c.alvos)), (1, -1), (1, -1), _ANGULOS, _COMPRIMENTOS, indexing="ij"))
         alvo = np.array(c.alvos)[k]
         em = alvo + np.stack([s * np.cos(a), v * np.sin(a)], axis=1) * comp[:, None]
@@ -1474,6 +1487,8 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.soldas:
         eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
+        if any(lm.de_borda(g, s) and " na viga, " not in s.nome for s in g.soldas):
+            n.append("Aba da cantoneira no apoio: solda só na ponta, sem contornar em cima nem embaixo.")
         if abertas := [s for s in g.soldas if s.nome in set(po.soldas_fora_do_filete(g))]:
             onde = _e(sorted({_nome_corrido(g.peca(s.de)) for s in abertas}))
             minima = _num(max(round(s.garganta, 1) for s in abertas))
@@ -1521,10 +1536,12 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
         inclinado = 0.5 + 100 / ESCALA * (max(vs) - min(vs)) / 2
     _marcar_corte(f, q, ponto, vista, meia=inclinado)
     dois = _do_outro_lado(g)
+    marcas = [(vista, ponto)]
     if dois:
         do_outro, ponto_b = _corte_do_outro_lado(g)
         _marcar_corte(f, q, ponto_b, do_outro, "B")
-    embaixo = abs(vista.fundo[0]) > 0.99 and q.de(ponto)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3           # a letra do corte cai em cima do título
+        marcas.append((do_outro, ponto_b))
+    embaixo = any(abs(v.fundo[0]) > 0.99 and q.de(o)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3 for v, o in marcas)   # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)
     e = _Etiquetas(f, q, y_min=base - 0.5)

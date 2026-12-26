@@ -135,6 +135,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
     """chave «elemento|pavimento» → ficha do elemento (grupos de linhas rótulo/valor) para o painel do viewer.
     `pecas_por_chave`: chave → prismas exibidos desse elemento nesse pavimento (todas as ocorrências)."""
     from estructo.desenho import quantitativos_planta as qp
+    from estructo.modelo.elementos import LAJE_PI
     try:
         quant = {(q.pavimento_id, q.elemento_id): q for q in qp.quantitativos_por_elemento(edificio)}
     except Exception:          # modelo incompleto: a ficha sai sem a fôrma
@@ -165,7 +166,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
             linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
         if paineis:
             linhas_q = [("Capa e faixas moldadas no local", f"{_n(concreto, 3)} m³"),
-                        (f"Painéis alveolares ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
+                        (f"{'Painéis π' if getattr(obj, "tipo", "") == LAJE_PI else 'Painéis alveolares'} ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
         if q is not None and q.forma > 1e-9 and not perfil:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
         if repeticoes > 1 and not perfil:

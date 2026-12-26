@@ -328,7 +328,9 @@ def test_alma_de_pe_na_tesoura_e_na_cumeeira(rampa):
         _b(e, (3.0, 0.0, 4.0 + 3 * rampa), (3.0, VAO, 4.0 + 3 * rampa), perfil=UE, funcao="Terça", articulada_inicio=True, articulada_fim=True,
            carga_permanente=G)
     s = _verificador(p, e).resultado().suportes
-    assert s and all(x.verificado and not any("perpendicular" in a for a in x.avisos) for x in s)
+    assert any(x.verificado for x in s) and not any("perpendicular" in a for x in s for a in x.avisos)
+    # a única terça sem conta é a do beiral, com as costas para fora da ponta do banzo
+    assert all(x.verificado or "além da ponta" in x.motivo for x in s) and (rampa == 0.1 or all(x.verificado for x in s))
 
 
 def test_a_viga_acaba_na_emenda_com_a_seguinte():

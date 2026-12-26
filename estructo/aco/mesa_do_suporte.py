@@ -29,7 +29,7 @@ class Apoio:
 
 
 def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
-    """None quando a face de cima não é plana ou não se conhece (tubo redondo, perfil girado)."""
+    """None quando a face de cima não é plana ou não se conhece (tubo redondo, perfil girado, U com a alma embaixo)."""
     p = pf.perfil(nome)
     seno = abs(math.sin(angulo))
     b, h, tw, tf = p.b / 1000, p.h / 1000, p.tw / 1000, p.tf / 1000
@@ -40,7 +40,7 @@ def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
         return Apoio(face, tw, tw, (-(face - tw) / 2, (face - tw) / 2), fy)
     if p.forma in ("U", "Ue") and seno < 0.1:
         return Apoio(b, tf, tw, (-(b - tw) / 2,), fy)
-    if p.forma in ("U", "Ue") and seno > 0.99:                      # deitado: a alma em cima, segura pelas duas mesas
+    if p.forma in ("U", "Ue") and math.sin(angulo) < -0.99:         # deitado com a alma em cima, segura pelas duas mesas
         return Apoio(h, tw, tf, (-(h - tf) / 2, (h - tf) / 2), fy)
     return None
 

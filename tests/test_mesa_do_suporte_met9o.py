@@ -6,11 +6,16 @@ import pytest
 
 from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import suporte_terca as st
+from estructo.aco import suportes_do_edificio as sd
 from estructo.aco.materiais import aco
 from estructo.aco.secoes import secao
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
+from estructo.modelo import barras_metalicas as bm
+from tests.test_nos_e_barras_met20g import _b, _vazio
+from tests.test_suporte_no_edificio_met9l import _nos
+from tests.test_terca_continua_edificio_met9g import UE
 
 U75 = ms.Apoio(0.075, 0.003, 0.003, (-0.036,), 250.0)
 W15 = ms.Apoio(0.100, 0.0052, 0.0043, (0.0,), 345.0)
@@ -46,7 +51,8 @@ def test_a_face_de_cada_perfil():
     u = ms.do_perfil("U 200 × 75 × 3,00", 0.0, 250.0)
     assert (u.largura, u.espessura, u.alma) == (0.075, 0.003, 0.003)
     assert u.almas == pytest.approx((-0.036,))
-    deitado = ms.do_perfil("U 200 × 75 × 3,00", math.pi / 2, 250.0)
+    deitado = ms.do_perfil("U 200 × 75 × 3,00", -math.pi / 2, 250.0)
+    assert ms.do_perfil("U 200 × 75 × 3,00", math.pi / 2, 250.0) is None                 # a alma fica embaixo
     assert deitado.largura == 0.2 and deitado.almas == pytest.approx((-0.0985, 0.0985))
     assert ms.do_perfil("W 200 × 15,0", 0.0, 345.0).almas == (0.0,)
     assert ms.do_perfil("W 200 × 15,0", 0.5, 345.0) is None
@@ -56,16 +62,17 @@ def test_entra_na_verificacao_do_suporte():
     """t = 0,5 kN a 210 mm da solda e p = 0: 0,105 kN·m contra 0,22836."""
     ponta = st.Ponta((secao("Ue 200 × 75 × 25 × 2,65"),), 0.0127, "ASTM A307", 2, 0.08)
     s = st.Suporte(aco("ASTM A36"), 0.0063, 0.075, 0.18)
-    v = st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, face=U75)
+    v = st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))
     assert v[st.FACE].aproveitamento == pytest.approx(0.105 / 0.22836, rel=1e-3)
-    com_p = st.verificar(s, (ponta,), [[2.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, face=U75)[st.FACE]
+    com_p = st.verificar(s, (ponta,), [[2.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))[st.FACE]
     assert com_p.aproveitamento == pytest.approx((0.105 + 2.0 * 0.004475) / 0.22836 + 2.0 / 21.341, rel=1e-3)
     assert st.FACE not in st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075)
 
 
-def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125) -> float:
+def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125,
+             ponta: float | None = None) -> float:
     """O fator de (M, P) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
-    chapa sem andar de lado nem girar no plano dela, como na terça."""
+    chapa sem andar de lado nem girar no plano dela, como na terça. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
     trecho, alto, et = 0.5, 0.10, 200.0
     duro = mo.aco()
     duro.nome = "Rígido"
@@ -74,7 +81,8 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
     bordas = (a.almas[0], -a.almas[0]) if a.almas[0] else (-a.largura / 2, a.largura / 2)
     larg = min(larg, bordas[1] - bordas[0])
     xs = sorted({round(x, 5) for x in (*bordas, -larg / 2, larg / 2, *nervuras, *a.almas)})
-    ys = sorted({-trecho / 2, 0.0, comp, trecho / 2})
+    fim = trecho / 2 if ponta is None else ponta
+    ys = sorted({-trecho / 2, 0.0, comp, fim})
     for y0, y1 in zip(ys, ys[1:]):
         for x0, x1 in zip(xs, xs[1:]):
             for z in (0.0, -h):
@@ -89,7 +97,7 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
 
     def presa(p, q, gl):
         m.vinculos_linha.append(mo.VinculoLinha(m.ponto_em(p), m.ponto_em(q), gl))
-    for y in (-trecho / 2, trecho / 2):
+    for y in (-trecho / 2, *([fim] if ponta is None else [])):
         for x0, x1 in zip(xs, xs[1:]):
             for z in (0.0, -h):
                 presa((x0, y, z), (x1, y, z), mo.ENGASTE)
@@ -117,3 +125,65 @@ def test_a_conta_fica_abaixo_do_colapso(apoio, h, larg, nervuras, comp):
     for m, p in ((mrd, 0.0), (0.5 * mrd, -0.5 * nrd)):
         fator = _colapso(apoio, h, larg, nervuras, comp, m, p)
         assert 1.0 < fator < 3.5
+
+
+W26 = ms.Apoio(0.133, 0.0084, 0.0058, (0.0,), 345.0)
+
+
+@pytest.mark.parametrize(("apoio", "h", "nervuras", "comp"), [
+    (U75, 0.197, (-0.0235, 0.0235), 0.120), pytest.param(U75, 0.197, (), 0.0, marks=pytest.mark.lento), (W26, 0.199, (0.0,), 0.150)],
+    ids=["U com duas", "U", "I com uma"])
+def test_na_ponta_livre_metade_da_resistencia(apoio, h, nervuras, comp):
+    """A viga acaba junto do fim da nervura ou a 12,5 mm da chapa sozinha."""
+    larg = min(apoio.largura, 0.100)
+    m = 1.1 * ms.resistencias(apoio, larg, 0.0, nervuras, comp, na_ponta=True)[0]
+    assert 1.4 < _colapso(apoio, h, larg, nervuras, comp, m, 0.0, ponta=comp or 0.0125) < 4.0
+
+
+def test_so_conta_a_nervura_que_tem_viga_embaixo():
+    """Viga que acaba 20 mm atrás da chapa: das nervuras de 60 contam 20 e, com a ponta junto, metade. Com 60 + 75 de viga, inteira."""
+    ponta = st.Ponta((secao("Ue 200 × 75 × 25 × 2,65"),), 0.0127, "ASTM A307", 2, 0.08)
+    s = st.Suporte(aco("ASTM A36"), 0.0063, 0.075, 0.18, nervura=st.Nervura(0.0063, 0.060, 0.18, x=0.02435))
+
+    def face(**k):
+        return st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,), **k)[st.FACE].aproveitamento
+    lados = (-0.02435, 0.02435)
+    assert face(atras=0.020) == pytest.approx(0.105 / ms.resistencias(U75, 0.075, 0.0163, lados, 0.020, na_ponta=True)[0], rel=1e-6)
+    inteira = 0.105 / ms.resistencias(U75, 0.075, 0.0163, lados, 0.060)[0]
+    assert face(atras=0.136) == face() == pytest.approx(inteira, rel=1e-6)
+    assert face(atras=0.134) == face(adiante=0.074) == pytest.approx(2 * inteira, rel=1e-6)
+
+
+# --- no edifício ------------------------------------------------------------------------------------------------------
+def _banzos(perfis, y=6.0, x=3.0, fim=6.0):
+    """Banzos em U deitados no plano, a 4 m, e uma terça em x; com dois perfis, a emenda é em x."""
+    p, e = _vazio()
+    for k in (0.0, y):
+        for px in (0.0, fim):
+            _b(e, (px, k, 0.0), (px, k, 4.0), perfil="HP 250 × 62,0", funcao=bm.PILAR)
+        trechos = [(0.0, fim)] if len(perfis) == 1 else [(0.0, x), (x, fim)]
+        for perfil, (a, b) in zip(perfis, trechos, strict=True):
+            _b(e, (a, k, 4.0), (b, k, 4.0), perfil=perfil, funcao="Banzo")
+    _b(e, (x, 0.0, 4.0), (x, y, 4.0), perfil=UE, funcao="Terça", articulada_inicio=True, articulada_fim=True, carga_permanente=0.4)
+    return _nos(p, e)[1]
+
+
+def test_da_terca_a_ponta_livre_da_viga():
+    """Na ponta livre a 0,20 m do nó, também no meio da barra; do outro lado a viga segue por mais de um metro."""
+    p, e = _vazio()
+    for k in (0.0, 6.0):
+        for px in (0.0, 5.0):
+            _b(e, (px, k, 0.0), (px, k, 4.0), perfil="HP 250 × 62,0", funcao=bm.PILAR)
+        _b(e, (0.0, k, 4.0), (6.0, k, 4.0), perfil="U 200 × 75 × 3,00", funcao="Banzo")
+    _b(e, (5.8, 0.0, 4.0), (5.8, 6.0, 4.0), perfil=UE, funcao="Terça", articulada_inicio=True, articulada_fim=True, carga_permanente=0.4)
+    for n in _nos(p, e)[1]:
+        assert sorted(n.ate_a_ponta) == [pytest.approx(0.2), math.inf]
+
+
+def test_na_emenda_a_mesa_mais_fina_nas_duas_ordens():
+    usos = []
+    for perfis in (("U 200 × 75 × 4,75", "U 200 × 75 × 3,00"), ("U 200 × 75 × 3,00", "U 200 × 75 × 4,75")):
+        n = _banzos(perfis)[0]
+        assert {f.espessura for f in n.faces} == {0.003, 0.00475} and n.ate_a_ponta == (math.inf, math.inf)
+        usos.append(sd._verificar(n, 0.0063, 0.010)[st.FACE].aproveitamento)
+    assert usos[0] == pytest.approx(usos[1], rel=0.02)

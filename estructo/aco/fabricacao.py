@@ -179,6 +179,39 @@ class Conjunto:
         t = (s - self.s0) / self.comprimento
         return h0 + (h1 - h0) * t, c0 + (c1 - c0) * t
 
+    def eixos_dos_cortes(self, secao) -> tuple[float, float]:
+        """A abscissa em que o corte de cada ponta passa pelo eixo: a peça vai até o vértice mais comprido, em `s0` e em `s1`."""
+        saida = []
+        for k, (ponta, s) in enumerate(zip(self.pontas or ((), ()), (self.s0, self.s1))):
+            e = s
+            for _ in range(8 if ponta and self.variacao else 1 if ponta else 0):
+                e = s - (-1.0, 1.0)[k] * _sobra(ponta, k, secao, *self._no_eixo_da_ponta(e))
+            saida.append(e)
+        return saida[0], saida[1]
+
+    def _no_eixo_da_ponta(self, s: float) -> tuple:
+        if not self.variacao:
+            return ()
+        (h0, c0), (h1, c1) = self.variacao
+        return pf.perfil(self.perfil).h, self.em(s)[0], (h1 - h0) / self.comprimento, (c1 - c0) / self.comprimento
+
+    def normais_das_mesas(self) -> tuple:
+        """Nos eixos da peça, a da mesa de v menor e a da outra: na altura variável elas não estão no esquadro do eixo."""
+        if not self.variacao:
+            return (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)
+        (h0, c0), (h1, c1) = self.variacao
+        saida = []
+        for lado in (-0.5, 0.5):
+            m = (c1 - c0 + lado * (h1 - h0)) / self.comprimento
+            saida.append((-m / math.hypot(1.0, m), 0.0, 1.0 / math.hypot(1.0, m)))
+        return tuple(saida)
+
+    def direcao_do_furo(self, f: Furo) -> tuple[float, float, float]:
+        """Nos eixos da peça: o da mesa inclinada é no esquadro dela (AS.4h)."""
+        if f.eixo == "v" and self.variacao:
+            return self.normais_das_mesas()[f.v > self.em(f.s)[1]]
+        return {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}[f.eixo]
+
     def afunilado(self, pontos):
         """Os pontos (s, u, v) da peça com a maior altura constante levados à altura de cada seção: a mesa acompanha a inclinação e a alma
         encolhe. Sem mudança no perfil de altura constante."""
@@ -252,6 +285,17 @@ class Conjunto:
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
         return min(self._virado(k)._chave() for k in ((0, 1, 2) if self.variacao else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
+
+
+def _sobra(n, k: int, secao, cheia: float = 0.0, altura: float = 0.0, dh: float = 0.0, dc: float = 0.0) -> float:
+    """mm que a ponta `k`, cortada no plano de normal `n`, passa do eixo no vértice mais comprido. Na altura variável, `secao` é a da altura `cheia`, e na
+    ponta a peça tem `altura`, que cresce `dh` por mm com o meio dela a subir `dc`: cada vértice corre na mesa dele (AS.4h)."""
+    saida = [0.0]
+    for u, v in secao:
+        lado = math.copysign(1.0, v)
+        v, m = (lado * (altura / 2 - cheia / 2 + abs(v)), dc + lado * dh / 2) if cheia else (v, 0.0)
+        saida.append((-1.0, 1.0)[k] * -(n[1] * u + n[2] * v) / (n[0] + n[2] * m))
+    return max(saida)
 
 
 def perimetro(nome: str) -> float:
@@ -915,7 +959,11 @@ class _Montador:
         # emendas: acima do nível em que o perfil muda ou em que a barra passaria do comprimento de fornecimento
         cortes, inicio = [], 0.0
         macro = self.ligadas.get(pilar.id)                   # MET.28: a placa de base e as emendas lançadas no modelo valem no lugar das típicas
-        faixas = sorted(tuple(sorted((1000 * a[2] - q.origem[2], 1000 * b[2] - q.origem[2]))) for a, b, _n in macro.cortes) if macro else []
+        faixas = []
+        if macro:                                            # e a do topo o corta ou estica (AS.4h)
+            from estructo.geometria.solidos_metalicos import faixas_do_pilar
+            em_z, (_lancado, novo) = faixas_do_pilar(macro.cortes, lances[-1][1] / 1000)
+            faixas, topo = sorted((1000 * a - q.origem[2], 1000 * b - q.origem[2]) for a, b in em_z), 1000 * novo - q.origem[2]
         pe = max((b for a, b in faixas if a < 0.0), default=None)
         dela = [(a, b) for a, b in faixas if a > 0.0]
         for (_a, b, nome), (_c, d, seguinte) in pairwise(lances) if not dela else ():
@@ -1010,12 +1058,13 @@ class _Montador:
         comprimento = _esc(reta, es)                         # na altura variável `s` corre na linha lançada, e o meio da seção se afasta dela (AS.4b)
         # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
         normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
-        sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(p))) if abs(n[0]) < 0.99999 else 0.0
-                  for k, n in ((-1, normais[0]), (1, normais[1]))]
+        secao = [(1000 * u, 1000 * v) for u, v in pf.contorno(p)]
+        h0, h1, sobe = pf.na_altura(p, t.t0).h, pf.na_altura(p, t.t1).h, _esc(reta, ev)
+        varia = lambda h: (p.h, h, (h1 - h0) / comprimento, sobe / comprimento) if p.alturas else ()  # noqa: E731
+        sobras = [_sobra(n, k, secao, *varia((h0, h1)[k])) if abs(n[0]) < 0.99999 else 0.0 for k, n in enumerate(normais)]
         s0, s1 = -sobras[0], comprimento + sobras[1]
         alturas = ()
         if p.alturas:
-            h0, h1, sobe = pf.na_altura(p, t.t0).h, pf.na_altura(p, t.t1).h, _esc(reta, ev)
             alturas = tuple((h0 + (h1 - h0) * s / comprimento, sobe * s / comprimento) for s in (s0, s1))
         recortes = []
         for r in x.recortes if x else ():

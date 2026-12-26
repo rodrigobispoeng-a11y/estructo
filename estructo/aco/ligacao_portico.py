@@ -570,12 +570,20 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, portico: Portico
     if not q.parafusada:
         p.furos, p.sobra_sup, p.sobra_inf, p.t_chapa = replace(p.furos, posicoes=[]), 10.0, 10.0, lt._chapa(1000 * s.tf)
         return p
+    furar(p)
+    return p
+
+
+def furar(p: Parametros) -> None:
+    """As filas de parafusos e a sobra de cima, para o diâmetro, as colunas e as medidas que estão em `p`."""
+    q = p.portico
+    deitada = p.tipo == lt.JOELHO and q.chapa == HORIZONTAL
+    porta = p.tipo == lt.JOELHO and q.chapa != DIAGONAL
     d, ys = p.furos.d, sorted({y for y, _ in p.furos.posicoes})
     borda, entre = 5 * round(1.75 * d / 5 + 0.49), 5 * round(3 * d / 5 + 0.49)
-    alem = q.fim == RETO and porta is not None and not deitada and q.chapa == VERTICAL or bool(q.nervura) or (porta is not None and q.fim == CONTINUA)
+    alem = q.fim == RETO and porta and not deitada and q.chapa == VERTICAL or bool(q.nervura) or (porta and q.fim == CONTINUA)
     p.sobra_sup, p.sobra_inf = (2 * borda + 10.0) if alem else 10.0, 10.0
     p.furos = replace(p.furos, posicoes=[(y, z) for z in _filas(p, d, borda, entre, alem) for y in ys])
-    return p
 
 
 def _filas(p: Parametros, d: float, borda: float, entre: float, alem: bool) -> list[float]:

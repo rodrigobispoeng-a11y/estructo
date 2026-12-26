@@ -103,7 +103,7 @@ def da_peca(o, peca) -> Desenho:
                        g.acabado if varios else g.do_perfil, peca.elemento == pd.PILAR, escada=avulsa and varios)
     eixo = {"s": ES, "u": EU, "v": EV}
     p = pf.perfil(peca.perfil)
-    furos = [(np.array([x.s, x.u, _na_mesa(p, x)]), eixo[x.eixo], x.d, 0) for x in peca.furos] + \
+    furos = [(np.array([x.s, x.u, x.v if peca.variacao else _na_mesa(p, x)]), np.array(peca.direcao_do_furo(x)), x.d, 0) for x in peca.furos] + \
             [(np.array([x.s, x.u, x.v]), eixo[x.eixo], x.d, k) for k, q in enumerate(peca.partes, 1) for x in q.furos]
     return Desenho([mc.corpo_do_perfil(peca), *(mc.corpo_da_parte(q) for q in peca.partes)], ["", *(o.f.marca_da_chapa(q) for q in peca.partes)],
                    furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo)

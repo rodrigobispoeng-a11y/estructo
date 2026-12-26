@@ -20,10 +20,13 @@ from estructo.modelo.elementos import _novo_id
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
+JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV",
+            JOELHO: "JO", CUMEEIRA: "CM"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
+DE_PORTICO = (JOELHO, CUMEEIRA)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
@@ -31,6 +34,10 @@ MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
+EM_PE, DEITADA, NO_CANTO, NA_BISSETRIZ = "Em pé, na mesa do pilar", "Deitada, no topo do pilar", "Na diagonal do canto", "Na bissetriz das duas vigas"
+A_PRUMO = "Em pé"
+SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS = "Sem mísula", "Embaixo da viga", "Em cima da viga", "Embaixo e em cima"
+PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA = "Reta, acima da viga", "Na inclinação da viga", "Continua para cima"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -118,7 +125,46 @@ _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", 
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
             _mm("passo_colunas", "Entre as outras colunas", None, 20.0, grupo=FURACAO, se=(("colunas", ("4",)),)))
 
+
+
+def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
+    """O que o joelho e a cumeeira têm em comum (AS.4h)."""
+    aparafusada, com_misula = (("uniao", (PARAFUSADA,)),), (("misula", tuple(m for m in misulas if m != SEM_MISULA)),)
+    return (
+        Parametro("posicao_chapa", "Posição", chapas[0], opcoes=chapas, grupo=CHAPA),
+        Parametro("uniao", "União", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CHAPA),
+        _mm("espessura", "Espessura", None, 1.0, 300.0), _mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, se=aparafusada),
+        _mm("sobra_baixo", "Sobra embaixo", None, 0.0, 1000.0, se=aparafusada), _mm("sobra_lado", "Sobra de cada lado", 10.0, 0.0, 500.0), _ACO,
+        Parametro("nervura", "Nervura na sobra da chapa", False, grupo=CHAPA, se=aparafusada, ajuda="Um triângulo no plano da alma, além da mesa da viga."),
+        Parametro("misula", "Posição", SEM_MISULA, opcoes=misulas, grupo="Mísula de chapas soldadas"),
+        *(_mm(c, r, None, m, x, grupo="Mísula de chapas soldadas", se=com_misula, **k) for c, r, m, x, k in (
+            ("misula_h", "Altura na chapa", 50.0, 3000.0, {"ajuda": "Da mesa da viga à face de fora da mísula."}),
+            ("misula_l", "Comprimento", 100.0, 10000.0, {"ajuda": "Da chapa à ponta da mísula, na perpendicular à chapa."}),
+            ("misula_b", "Largura da mesa", 40.0, 1000.0, {}), ("misula_tf", "Espessura da mesa", 3.0, 100.0, {}), ("misula_tw", "Espessura da alma", 3.0, 100.0, {}))),
+        Parametro("enrijecer_viga", "Enrijecedores na ponta da mísula", False, grupo="Mísula de chapas soldadas", se=com_misula),
+        *do_pilar,
+        _conta("linhas", "Linhas", 0, se=aparafusada), _mm("borda", "Da borda de cima ao furo", None, 5.0, grupo=FURACAO, se=aparafusada),
+        _passos("passos", "Entre as linhas", se=aparafusada), _mm("gabarito", "Entre as duas colunas", None, 20.0, grupo=FURACAO, se=aparafusada),
+        Parametro("diametro", "Diâmetro", AUTOMATICO, opcoes=(AUTOMATICO, *DIAMETROS), grupo=PARAFUSOS_, se=aparafusada),
+        Parametro("classe", "Tipo", CLASSES[0], opcoes=CLASSES, grupo=PARAFUSOS_, se=aparafusada),
+        _mm("perna_mesa", "Perna nas mesas", None, 3.0, 50.0, grupo=SOLDA), _mm("perna", "Perna na alma e nas chapas", None, 3.0, 50.0, grupo=SOLDA))
+
+
+_COM_PILAR = (("posicao_chapa", (EM_PE, DEITADA)),)
+_NO_TOPO_DO_PILAR = (
+    Parametro("fim", "Acaba", AUTOMATICO, opcoes=(AUTOMATICO, PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA), grupo="Ponta do pilar", se=_COM_PILAR,
+              ajuda="Com a chapa deitada, é a ponta da viga que passa por cima do pilar. Automático: reta, ou contínua quando a peça segue bem além do nó."),
+    _mm("sobra_pilar", "Passa da chapa", None, 0.0, 1000.0, grupo="Ponta do pilar", se=_COM_PILAR),
+    Parametro("tampa", "Chapa de fechamento", True, grupo="Ponta do pilar", se=_COM_PILAR),
+    _mm("t_tampa", "Espessura", None, 3.0, 100.0, grupo="Ponta do pilar", se=(*_COM_PILAR, ("tampa", (True,)))),
+    Parametro("enrijecer", "Na altura das mesas da viga", True, grupo="Enrijecedores", se=_COM_PILAR),
+    _mm("t_enrijecedor", "Espessura", None, 3.0, 100.0, grupo="Enrijecedores", se=(*_COM_PILAR, ("enrijecer", (True,)))),
+    Parametro("diagonal", "Diagonal no painel da alma", False, grupo="Enrijecedores", se=(*_COM_PILAR, ("enrijecer", (True,)))),
+    _mm("t_diagonal", "Espessura da diagonal", None, 3.0, 100.0, grupo="Enrijecedores", se=(*_COM_PILAR, ("enrijecer", (True,)), ("diagonal", (True,)))))
+
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
+    JOELHO: _do_portico((EM_PE, DEITADA, NO_CANTO), (SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS), _NO_TOPO_DO_PILAR),
+    CUMEEIRA: _do_portico((NA_BISSETRIZ, A_PRUMO), (SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS), ()),
     BASE: (
         _chapa(25.0), _mm("largura", "Largura", None, 50.0, ajuda="No sentido da largura do perfil (das mesas)."),
         _mm("comprimento", "Comprimento", None, 50.0, ajuda="No sentido da altura do perfil (da alma)."), _ACO, _CHANFRO,

@@ -184,5 +184,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.4c Perfil curvo (calandrado)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e
   no CNC, em três chapas (D-3690, D-3691). Pronto com ok visual
-- [ ] AS.4h Joelho e cumeeira como macro no 3D, com perfil constante e variável; emenda, chapa de topo e chapa simples no I de altura variável (D-3504)
+- [x] AS.4h [validação] Joelho e cumeeira como macro no 3D, com perfil constante e de altura variável, mísula de chapas, pranchas e CNC do pórtico
+  inteiro (D-3691, D-3692). Pronto com ok visual
+- [ ] AS.4i Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); medidas da calculadora na macro do joelho e da cumeeira (D-3692)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

@@ -75,20 +75,18 @@ def no_lugar(c, secao, pontos):
     if not any(c.pontas):
         return c.afunilado(pontos)
     retos = np.array(pontos, float)
-    p = np.array(c.afunilado(retos), float)
+    p, eixos = np.array(c.afunilado(retos), float), c.eixos_dos_cortes(secao)
     for _ in range(6 if c.variacao else 1):                  # o corte inclinado muda a abscissa, e com ela a altura
-        s = [no_corte(c, secao, r[0], q[1], q[2]) for r, q in zip(retos, p)]
+        s = [no_corte(c, eixos, r[0], q[1], q[2]) for r, q in zip(retos, p)]
         p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]])), float)
     return p
 
 
-def no_corte(c, secao, s: float, u: float, v: float) -> float:
-    """O s do ponto, trazido para o plano do corte quando passa dele. O plano corta o eixo onde a sobra começa (MET.28)."""
-    if c.pontas and (n := c.pontas[0]):
-        s = max(s, -(n[1] * u + n[2] * v) / n[0])
-    if c.pontas and (n := c.pontas[1]):
-        eixo = c.s1 - max(-(n[1] * x + n[2] * y) / n[0] for x, y in secao)
-        s = min(s, eixo - (n[1] * u + n[2] * (v - (c.em(eixo)[1] if c.variacao else 0.0))) / n[0])
+def no_corte(c, eixos, s: float, u: float, v: float) -> float:
+    """O s do ponto, trazido para o plano do corte quando passa dele. `eixos`: onde o plano de cada ponta corta o eixo (MET.28)."""
+    for n, eixo, limite in zip(c.pontas, eixos, (max, min)):
+        if n:
+            s = limite(s, eixo - (n[1] * u + n[2] * (v - (c.em(eixo)[1] if c.variacao else 0.0))) / n[0])
     return s
 
 
@@ -184,7 +182,7 @@ def _do_conjunto(c) -> list[_Parte]:
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
 
     def furo(f):
-        return R @ np.array([f.s, f.u, f.v]) + T, R[:, "suv".index(f.eixo)], f.d
+        return R @ np.array([f.s, f.u, f.v]) + T, R @ np.array(c.direcao_do_furo(f)), f.d
     faces, vazios = corpo_do_perfil(c)
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
                     vazios=[(k, a @ R.T + T) for k, a in vazios])]
@@ -497,7 +495,10 @@ def _furo_local(c, furo):
     o, *eixos = (np.array(x, float) for x in c.origem)
     cos = [abs(float(d @ e)) for e in eixos]
     k = int(np.argmax(cos))
-    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if cos[k] > pa.DIRETO else None
+    direto = cos[k] > pa.DIRETO
+    if not direto and k == 2 and c.variacao:                 # na altura variável, o parafuso é perpendicular à mesa, que se inclina (AS.4h)
+        direto = any(abs(float(d @ (a * eixos[0] + b * eixos[2]))) > pa.DIRETO for a, _u, b in c.normais_das_mesas())
+    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if direto else None
 
 
 def _quadro(x) -> tuple[np.ndarray, np.ndarray]:

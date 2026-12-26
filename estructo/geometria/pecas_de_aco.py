@@ -45,8 +45,15 @@ class PrismaDeAco:
     def faces(self) -> list[np.ndarray]:
         """Os polígonos da superfície, nos eixos do edifício (o tubo, fechado na ponta)."""
         n = len(self.secao)
-        a, b = (np.array([(s - ((c[1] * u + c[2] * v) / c[0] if c else 0.0), u, v) for u, v in q])
-                for s, c, q in ((self.s0, self.n0, self.secao), (self.s1, self.n1, self.secao1 or self.secao)))
+        retas = [np.column_stack([np.full(n, s), np.array(q, float)]) for s, q in ((self.s0, self.secao), (self.s1, self.secao1 or self.secao))]
+        aresta, pontas = retas[1] - retas[0], []
+        for r, c in zip(retas, (self.n0, self.n1)):          # cada vértice corre na aresta dele até o plano do corte, que passa pelo eixo
+            if c:
+                vs = r[:, 2]
+                meio = (vs.min() + vs.max()) / 2 if self.secao1 else 0.0
+                r = r - ((r - (r[0, 0], 0.0, meio)) @ np.array(c, float) / (aresta @ np.array(c, float)))[:, None] * aresta
+            pontas.append(r)
+        a, b = pontas
         locais = [a, b, *(np.array([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]]) for i in range(n))]
         return [f @ self.R.T + self.origem for f in locais]
 
@@ -148,15 +155,15 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
                 saida.append(PrismaDeAco(i, o, np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]]), cs, 0.0, math.dist(a, b) / 1000.0, vz,
                                          vigas[i].perfil))
     for b in edificio.barras_metalicas:
-        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
+        if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5 + cat[b.perfil].h / 1000.0):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
                 R = np.column_stack(eixos_do_trecho(b, t))
+                n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                 if cat[b.perfil].alturas:                    # AS.4b
                     fim = (np.array(t.b, float) - t.a) @ R
                     pontas = [tuple((u, v + d) for u, v in contorno(na_altura(cat[b.perfil], f))) for f, d in ((t.t0, 0.0), (t.t1, fim[2]))]
-                    saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, pontas[0], 0.0, float(fim[0]), (), b.perfil, secao1=pontas[1]))
+                    saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, pontas[0], 0.0, float(fim[0]), (), b.perfil, n0, n1, pontas[1]))
                     continue
-                n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                 saida += [PrismaDeAco(b.id, np.array(t.a, float), R, cs, 0.0, math.dist(t.a, t.b), vz, b.perfil, n0, n1)
                           for cs, vz in corpos(b.perfil)]
     saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]

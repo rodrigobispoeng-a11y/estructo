@@ -21,6 +21,7 @@ from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, des
                                         faixas_da_polilinha, solidos_do_pilar)
 
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
+ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
 
 
@@ -196,9 +197,9 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
         cos = float(np.array(n) @ d)
         normal = tuple((np.array(n) * math.copysign(1.0, cos)).tolist()) if abs(cos) > 0.3 else reta
         # a barra que acaba antes da chapa segue até ela (MET.28c)
-        if t < s < 0.0 and -s <= ALCANCE:
+        if t < s < 0.0 and -s <= ESTICA:
             inicio = min(inicio, (s, normal), key=lambda c: c[0])
-        elif t > s > L and s - L <= ALCANCE:
+        elif t > s > L and s - L <= ESTICA:
             fim = max(fim, (s, normal), key=lambda c: c[0])
         limites.append((s, t, normal, reta) if s < t else (t, s, reta, normal))        # (começo, fim, normal no começo, no fim)
     # a emenda corta dos dois lados com o mesmo esquadro
@@ -289,9 +290,10 @@ def do_pilar(edificio, pilar, prismas, ligadas=None) -> list[Prisma]:
     x = (dos_perfis(edificio) if ligadas is None else ligadas).get(pilar.id)
     if x is None or not x.cortes:
         return prismas
-    faixas = [tuple(sorted((a[2], b[2]))) for a, b, _n in x.cortes]
+    faixas, topo = faixas_do_pilar(x.cortes, max(p.z1 for p in prismas))
     saida = []
-    for p in prismas:
+    for q in prismas:
+        p = q if q.z1 < topo[0] - pg.TOL else replace(q, z1=max(q.z0 + pg.TOL, topo[1]))
         z = p.z0
         partes = []
         for z0, z1 in sorted(f for f in faixas if f[0] < p.z1):          # a de cima é dos lances de cima
@@ -300,8 +302,19 @@ def do_pilar(edificio, pilar, prismas, ligadas=None) -> list[Prisma]:
             z = max(z, z1)
         if p.z1 - z > SOBRA:
             partes.append((z, p.z1))
-        saida += [p if (z0, z1) == (p.z0, p.z1) else replace(p, id=p.id if not k else f"{p.id}:{k + 1}", z0=z0, z1=z1) for k, (z0, z1) in enumerate(partes)]
+        saida += [p if (z0, z1) == (q.z0, q.z1) else replace(p, id=p.id if not k else f"{p.id}:{k + 1}", z0=z0, z1=z1) for k, (z0, z1) in enumerate(partes)]
     return saida
+
+
+def faixas_do_pilar(cortes, topo: float) -> tuple[list, tuple[float, float]]:
+    """(as faixas de altura que as ligações tiram do pilar, (o topo lançado, o topo com a ligação que o corta ou estica: AS.4h))."""
+    faixas, novo = [], topo
+    for a, b, _n in cortes:
+        if b[2] > a[2] and b[2] > topo and abs(a[2] - topo) <= ESTICA:
+            novo = a[2]
+        else:
+            faixas.append(tuple(sorted((a[2], b[2]))))
+    return faixas, (topo, novo)
 
 
 def _silhueta(vertices) -> tuple:

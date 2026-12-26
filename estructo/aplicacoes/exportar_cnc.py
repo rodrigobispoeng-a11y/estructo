@@ -49,8 +49,7 @@ def _perfis_da(m: fb.Marca) -> list[tuple]:
     """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m))] de uma peça da marca."""
     x = m.peca
     if isinstance(x, fb.Conjunto):
-        eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
-        furos = [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]
+        furos = [((f.s, f.u, f.v), x.direcao_do_furo(f), f.d) for f in x.furos]
         soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
         if soltos:
             return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0])) for nome, faces, lado in soltos]

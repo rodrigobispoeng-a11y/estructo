@@ -17,6 +17,7 @@ import pytest
 from test_grelha_pavimento import _caso, _gerar
 from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
 
+from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 
 pytestmark = pytest.mark.usefixtures("vigas_sem_trecho_rigido")    # D-1078: barra da viga no nó do pilar
@@ -53,8 +54,10 @@ def test_viga_inclinada_saindo_pelo_lado_vizinho():
 
 def test_pilar_circular_corda_pelo_eixo_da_viga():
     """P1 circular Ø 0,40 em (0; 0); V1 em X com o eixo em y = 0,05: d_t = 2·√(0,20² − 0,05²) = 0,387298;
-    d_n = 0,40. Torção 4·E·(d_t·d_n³/12)/3/4; flexão 4·E·0,20·d_t³/12/3/4."""
+    d_n = 0,40. Torção 4·E·(d_t·d_n³/12)/3/4; flexão 4·E·0,20·d_t³/12/3/4. É a corda do círculo, a regra de `grelha_pilar_circular_poligono`
+    = 0; a do polígono de 16 lados, de fábrica, tem os números do .GRE em `test_grelha_viga_passa_pilar_d1526` (D-4083)."""
     proj, ed, cob = _sem_laje()
+    proj.criterios.append(Criterio("grelha_pilar_circular_poligono", 0.0, "edifício", ed.id))
     p1 = ed.pilares[0]
     p1.forma = "Circular"
     for lc in p1.lances:

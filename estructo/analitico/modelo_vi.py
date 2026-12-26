@@ -37,15 +37,19 @@ from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.mola_laje import redutores_proprios
 from estructo.analitico import grelha as gr
 from estructo.analitico import pilar_em_faixas as pf
+from estructo.analitico import pilares_nascendo as pn
 from estructo.analitico import rampas
 from estructo.analitico.articulacao import ponta_interna
 from estructo.fundacoes import radier_estacas as res
+from estructo.geometria import poligonos as pg
 from estructo.modelo import pavimento_tipo as pt
+from estructo.vigas import entrada as ve
 
 TOL = 1e-3            # m: nós coincidentes
 TOL_EIXO = 0.50       # m: distância em planta do nó da grelha ao eixo da mesma viga no pórtico (excentricidade)
 COMPRIMENTO_NO_MURO = 0.10     # m: barra que liga a laje ao topo do muro integrado
 JUNTO_DO_APOIO = 0.01     # m: do ponto de apoio da peça pré-moldada ao corte que recebe a laje da ponta (PRE.6b)
+OUTRO_VAO_MINIMO = 0.50   # m: a viga de transição só tem outro vão com mais que isto fora dos vãos em que os pilares nascem (D-4087)
 TODOS = (True,) * 6
 CONJUNTOS = ("ELS", "ELU_horizontal", "ELU_vertical")
 
@@ -88,9 +92,13 @@ class _Montagem:
         self.pilar_da_grelha = False            # D-3990: critério `portico_vi_face_no_pilar_da_grelha`
         self.laje_lisa_nos_lados = False        # D-3991: critério `portico_vi_laje_lisa_lados_do_pilar`
         self.central_so_no_centro = False       # D-3911: critério `portico_vi_central_so_no_centro_do_pilar`
+        self.laje_lisa_viga_ao_lado = False     # D-4084: critério `portico_vi_laje_lisa_viga_ao_lado`
+        self.apoio_junto_do_centro = False      # D-4232: critério `portico_vi_laje_no_apoio_junto_do_centro`
         self.apoio_fora_do_centro = False       # D-3893: critério `portico_vi_no_do_apoio_fora_do_centro`
         self.no_do_apoio: dict[tuple, str] = {}      # D-3893: (nó do pilar, ponto do apoio) → nó da viga nele
         self.p1_do_super: dict[str, str] = {}   # D-3018: nó central → a barra da P1 do superelemento
+        self.tramos_de_transicao: dict[tuple, tuple] = {}       # D-4087: (viga, ocorrência) → (eixo, vãos só do pórtico)
+        self.eixos_das_vigas: dict[str, tuple] = {}     # D-4089: viga → (planta, eixo); vazio = critério desligado
         self.nos_centrais: set[str] = set()    # todos (D-2946: um por eixo de viga, pode haver mais de um no pilar)
 
     def xyz(self, no: str) -> tuple[float, float, float]:
@@ -379,6 +387,7 @@ class _Montagem:
                           or (x.no_j == pilar and x.mola_j is not None and x.mola_j.comprimento > 0.0))]
             if not lados:
                 return False
+            lados = [x for x in lados if not self.so_do_portico(x) or self.no_cruzamento(x, pilar)] or lados       # D-4087
             p = self.nos[pilar]
             self.nos[c_id] = replace(p, id=c_id)
             mola, t = self._ao_no_central(c_id, pilar, lados)
@@ -389,6 +398,40 @@ class _Montagem:
             self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave)
         self.elo(c_id, face, origem, "vi_laje_pilar")
         return True
+
+    def so_do_portico(self, b) -> bool | None:
+        """D-4087: a barra da viga fica no vão em que o pilar nasce (True) ou em outro vão da mesma viga (False)? None quando
+        a viga não tem os vãos separados (`tramos_de_transicao`)."""
+        o = b.origem[0] if b.origem else None
+        tramos = self.tramos_de_transicao.get((o.elemento_id, o.ocorrencia)) if o is not None else None
+        if tramos is None:
+            return None
+        eixo, vaos = tramos
+        a, c = self.ponta(b.no_i, b.offset_i)[:2], self.ponta(b.no_j, b.offset_j)[:2]
+        ponto = tuple((p + q) / 2 for p, q in zip(a, c))
+        if (b.mola_i is None) != (b.mola_j is None):       # no cruzamento, a ponta no pilar pode passar do centro dele
+            ponto = c if b.mola_j is None else a
+        s = ve.posicao_no_eixo(eixo, ponto)[0]
+        return any(s0 <= s <= s1 for s0, s1 in vaos)
+
+    def no_cruzamento(self, b, no: str) -> bool:
+        """D-4089 (FOR0001SE.POR do TQS: V907 no P23 da OBRA-15; V211 no P1 e no P12 da OBRA-9): a viga chega ao pilar no
+        ponto em que o eixo dela cruza o de outra viga, e não na projeção do centro dele (D-2042)? Ali o pórtico do TQS não
+        põe a P1: a barra do vão da transição vai ao nó da viga no superelemento, e a viga segue contínua. A rigidez medida
+        é a da P1 em dobro (P12: giro do pilar 0,22 mrad no TQS, 0,23 em dobro e −0,25 com uma só)."""
+        o = b.origem[0] if b.origem else None
+        off = b.offset_i if b.no_i == no else b.offset_j
+        if o is None or off is None or not self.eixos_das_vigas:
+            return False
+        a, c = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+        u, v = (c[0] - a[0], c[1] - a[1]), self.offsets[off].vetor
+        if abs(u[0] * v[0] + u[1] * v[1]) <= TOL * math.hypot(*u):
+            return False                          # na projeção do centro
+        p = (a if b.no_i == no else c)[:2]
+        planta = self.eixos_das_vigas.get(o.elemento_id, (None, ()))[0]
+        return any(vid != o.elemento_id and pav == planta and any(
+            pg.distancia_ponto_segmento(p, q0, q1) <= gr.APOIOS_JUNTOS for q0, q1 in zip(eixo, eixo[1:]))
+            for vid, (pav, eixo) in self.eixos_das_vigas.items())
 
     def _ao_no_central(self, c_id: str, pilar: str, lados) -> tuple:
         """As barras `lados` (do pórtico, com a mola P1 no `pilar`) passam a sair do nó central `c_id` sem a mola, com o
@@ -475,6 +518,9 @@ class _Montagem:
         da viga no superelemento é a projeção do centro do pilar no eixo DELA; com eixos fora do centro (V208 a 5,5 cm e
         V213 a 8 cm no P31) os nós não coincidem e cada viga trabalha com a P1 própria: a da V208 em dobro (725 do
         pórtico, 1,50 tf·m, com a 1846 do superelemento, 1,56), sem a P1 perpendicular da V213 a prendê-la.
+        D-4087 (VI.11j7; FOR0001.POR/.RSX + FOR0007MSE.GRE da OBRA-15 limpa, V302 e V305 no P11 e no P10): só o vão em que
+        o pilar nasce fica no pórtico; os outros vãos da mesma viga ficam no superelemento. No pilar entre os dois cada
+        lado chega pela sua P1 (1727 do pórtico, 56 kN·m, todo o momento do vão da transição), sem continuidade direta.
         Aqui: nó central (D-2406) da viga hospedeira; as barras A/B que chegam ao pilar saem dele sem a mola; cada viga
         A soma a P1 própria em paralelo. Devolve o número de pilares mudados."""
         nasce_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
@@ -511,6 +557,11 @@ class _Montagem:
         if not a_set:
             return 0
 
+        def chave_de(b):
+            """A viga da barra; D-4087: os vãos comuns da viga de transição contam como outra viga."""
+            k = da_viga(b)
+            return (*k, "comum") if k in a_set and self.so_do_portico(b) is False else k
+
         def com_mola(b, no):
             m_ = b.mola_i if b.no_i == no else b.mola_j if b.no_j == no else None
             return m_ is not None and m_.comprimento > 0.0
@@ -544,15 +595,25 @@ class _Montagem:
             return (0.0, 0.0)
 
         # 2) os pilares onde barras A/B chegam com a mola P1
-        alvos = sorted({n for b in self.barras if b.tipo == "portico" and da_viga(b) in a_set | b_set
+        alvos = sorted({n for b in self.barras if b.tipo == "portico" and chave_de(b) in a_set | b_set
                         for n in (b.no_i, b.no_j) if com_mola(b, n)})
         feitos = 0
         for pilar in alvos:
             por: dict = {}
+            cruzam = {da_viga(b) for b in self.barras if b.tipo == "portico" and pilar in (b.no_i, b.no_j)
+                      and da_viga(b) in a_set and self.no_cruzamento(b, pilar)}
+
+            def viga_no_pilar(b, cruzam=cruzam):
+                k = da_viga(b)
+                return k if k in cruzam else chave_de(b)      # D-4089: os dois lados no mesmo nó
+
+            aqui = {pilar, *(c for c in self.nos_centrais if math.dist(self.xyz(c), self.xyz(pilar)) <= TOL)}
+            separadas = {da_viga(b) for b in self.barras if b.tipo == "portico" and aqui & {b.no_i, b.no_j}
+                         and self.so_do_portico(b) is False} - cruzam
             for b in self.barras:                 # as barras de agora (as de um pilar já feito mudaram de nó)
                 if b.tipo != "portico" or pilar not in (b.no_i, b.no_j):
                     continue
-                k = da_viga(b)
+                k = viga_no_pilar(b)
                 if k is not None:
                     por.setdefault(k, []).append(b)
             fora = {k for k, bs in por.items() if fora_do_centro(bs, pilar)}
@@ -575,20 +636,23 @@ class _Montagem:
                 chave = ("vi_trans_no_super", pilar) if math.hypot(*lado) <= TOL else \
                     ("vi_trans_no_super", pilar, ct.arred(lado[0]), ct.arred(lado[1]))
                 mudou = self._transicao_num_no(pilar, {k: por[k] for k in ks}, a_set, b_set, fora, existente, chave,
-                                               da_viga, com_mola) or mudou
+                                               viga_no_pilar, com_mola, separadas) or mudou
             feitos += mudou
         return feitos
 
     def _transicao_num_no(self, pilar: str, por: dict, a_set: set, b_set: set, fora: set, c_existente, chave,
-                          da_viga, com_mola) -> bool:
+                          da_viga, com_mola, separadas: set) -> bool:
         """As vigas `por` (com o nó no mesmo ponto do `pilar`, D-2946) no nó central da hospedeira, ou no da própria
-        viga de transição (D-2440 e D-2564). Devolve se mudou o pilar."""
+        viga de transição (D-2440 e D-2564). `separadas`: as que têm outro vão, comum, do outro lado deste pilar
+        (D-4087); a que só tem o vão da transição ali segue com a P1 em dobro (V907 no P44 da OBRA-15: metade do momento
+        em cada uma). Devolve se mudou o pilar."""
         trans = [k for k in sorted(por) if k in a_set or (k in b_set and k not in fora)]
         if not trans:
             return False                          # só B com o nó fora do centro: a P1 própria, como está
         propria = any(k in fora for k in trans)          # A com o nó fora do centro: não entra no de outra viga
         termina_todas = all(len(por[k]) == 1 for k in trans)
-        comuns = sorted((k for k in por if k not in a_set and k not in b_set and k not in fora),
+        # D-4087: os outros vãos da própria viga de transição não a hospedam: cada lado chega pela sua P1
+        comuns = sorted((k for k in por if k not in a_set and k not in b_set and k not in fora and k[:2] not in trans),
                         key=lambda k: (-len(por[k]), k))
         hospede = None
         for k in comuns:
@@ -600,6 +664,8 @@ class _Montagem:
                 break
         if hospede is None and not any(k in a_set for k in trans):
             return False                          # B sozinha: fica como está
+        if hospede is None and any(k in separadas for k in trans):
+            c_existente = None                    # D-4087: o nó central que existe é o dos outros vãos da viga
         c_id = c_existente or ct.id_curto("N", *chave)
         if c_id not in self.nos:
             self.nos[c_id] = replace(self.nos[pilar], id=c_id)
@@ -613,7 +679,9 @@ class _Montagem:
             mola, t = self._ao_no_central(c_id, pilar, lados)
             if k in a_set:
                 self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0],), do_super=False)
-                if hospede is None:               # a viga A é a hospedeira: a P1 do superelemento em paralelo
+                if hospede is None and k in separadas:
+                    hospede = (k, lados)          # D-4087: no superelemento não há barra deste vão, nem a P1 dela
+                elif hospede is None:             # a viga A é a hospedeira: a P1 do superelemento em paralelo
                     self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0], "super"))
                     hospede = (k, lados)
         return True
@@ -707,9 +775,11 @@ class _Montagem:
         1469 e 1470 da linha y = 1,121 e a P1 3553; o 553 (V106 no P10), com os RIGID 1299 e 1300 e a P1 3555. Cria o nó
         central (D-2406) dessas vigas; as faces vão a ele em `faces_no_apoio_da_viga`."""
         for _face, pilar, ponto, _o, vigas in self.faces_no_pilar:
+            no_centro = math.dist(self.xyz(pilar), ponto) <= TOL
+            if not vigas and no_centro and self.apoio_junto_do_centro:
+                vigas = self._viga_que_acaba_no_centro(pilar)
             if (pilar, ponto) in self.no_do_apoio or not vigas:
                 continue
-            no_centro = math.dist(self.xyz(pilar), ponto) <= TOL
             lados = [b for b in self.barras if b.tipo == "portico" and b.origem and b.origem[0].elemento_id in vigas and any(
                 no == pilar and mola is not None and mola.comprimento > 0.0
                 and (no_centro or math.dist(self.ponta(no, off), ponto) <= gr.APOIOS_JUNTOS)
@@ -721,6 +791,25 @@ class _Montagem:
             self.nos[c_id] = replace(self.nos[pilar], id=c_id)
             mola, t = self._ao_no_central(c_id, pilar, lados)
             self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave)
+
+    def _viga_que_acaba_no_centro(self, pilar: str) -> tuple[str, ...]:
+        """D-4232 (OBRA-15, FOR0006MSE.GRE do TQS V25, P28 do Superior): a viga que acaba no pilar com o apoio ao lado do centro, a
+        até `APOIOS_JUNTOS` (a V903, a 5 mm). Os RIGID da laje (3190 e 3191) vão ao nó dela (1729), que gira com a P1, e não ao do
+        pilar. A que tem o apoio no próprio centro fica com a ligação de sempre."""
+        chegam: dict[str, list] = {}
+        for b in self.barras:
+            if b.tipo == "portico" and b.origem and b.origem[0].motivo == "trecho_viga":
+                for no, off, mola in ((b.no_i, b.offset_i, b.mola_i), (b.no_j, b.offset_j, b.mola_j)):
+                    if no == pilar:
+                        chegam.setdefault(b.origem[0].elemento_id, []).append((off, mola))
+        candidatas = []
+        for viga_id, pontas in chegam.items():
+            off, mola = pontas[0]
+            if len(pontas) == 1 and off is not None and mola is not None:
+                x, y = self.offsets[off].vetor[:2]
+                if TOL < math.hypot(x, y) <= gr.APOIOS_JUNTOS + 1e-6:
+                    candidatas.append((round(math.hypot(x, y), 5), round(x, 5), round(y, 5), viga_id))
+        return (min(candidatas)[3],) if candidatas else ()       # duas vigas: a mais perto do centro e, no empate, a da esquerda
 
     def _p1_perpendicular_a(self, c_id: str, t: tuple[float, float]) -> None:
         """Gira a P1 do superelemento do nó central `c_id`: perpendicular à direção `t` em planta (D-3018)."""
@@ -1048,6 +1137,25 @@ def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
             "deformacoes_impostas": tuple(impostas)}
 
 
+def _tramos_de_transicao(projeto, edificio) -> dict[tuple, tuple]:
+    """D-4087: {(viga, ocorrência): (eixo, vãos)} das vigas de transição achadas pela geometria em que só os vãos onde o
+    pilar nasce são de transição (`portico_transicao_extensao`); as marcadas «Sempre» e as de um vão só vão inteiras."""
+    if cr.valor_efetivo("portico_transicao_extensao", projeto.criterios, edificio.norma, edificio=edificio.id).valor \
+            == pn.VIGA_INTEIRA:
+        return {}
+    vigas = {v.id: (pav.id, v) for pav in edificio.pavimentos for v in pav.vigas}
+    achados = pn.trechos_de_transicao(edificio)
+    saida = {}
+    for (vid, oc), vaos in achados.items():
+        if vaos is None or (vid, None) in achados:
+            continue
+        pav, v = vigas[vid]
+        eixo = [tuple(map(float, q)) for q in pt.ler(v, pav, oc).pontos]
+        if sum(s1 - s0 for s0, s1 in vaos) < pg.comprimento(eixo) - OUTRO_VAO_MINIMO:
+            saida[vid, oc] = (eixo, vaos)
+    return saida
+
+
 def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple | None:
     """D-2405: (viga, ponto) do nó da viga em cujo eixo começa a linha da laje que termina em `no` (face do pilar): anda
     pelas barras de laje a partir de `no` (a linha tem até 3 barras do eixo à face) até um nó de viga."""
@@ -1264,6 +1372,10 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     # viga no pilar (a P1 dela) ou mudança de seção (elo ao lance, sem medida no TQS). D-3990: com o pilar que nasce sobre ele
     # (P102 sobre o P17 da OBRA-6) o TQS põe a mesma ligação: 3580, do nó da laje 1467 ao do pilar 2043
     do_pilar = {"lance_pilar", "pilar_sobre_pilar"} if m.pilar_da_grelha else {"lance_pilar"}
+    # D-4084: a viga que só passa ao lado do centro (D-3911) tem o nó dela à parte, e as faces ficam com a ligação da laje lisa
+    ao_lado = [b for b in no_pilar if m.central_so_no_centro and m.laje_lisa_viga_ao_lado and b.tipo == "portico" and b.origem
+               and b.origem[0].motivo.startswith("trecho_viga") and m._afastamento(b, m.nos[pilar_no]) > gr.APOIOS_JUNTOS]
+    no_pilar = [b for b in no_pilar if b not in ao_lado]
     if any(b.origem and b.origem[0].motivo not in do_pilar for b in no_pilar):
         return None
     no_pilar = [b for b in no_pilar if b.tipo != "elo_rigido"]
@@ -1356,9 +1468,11 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     plano_da_alma = _criterio(projeto, edificio, "portico_vi_nervura_plano_da_alma") >= 0.5   # D-3915
     mais_perto = _criterio(projeto, edificio, "portico_vi_nasce_laje_no_mais_perto") >= 0.5   # D-2407
     no_mais_perto = _criterio(projeto, edificio, "grelha_face_no_apoio_mais_perto") >= 0.5   # D-3890
+    m.apoio_junto_do_centro = _criterio(projeto, edificio, "portico_vi_laje_no_apoio_junto_do_centro") >= 0.5   # D-4232
     m.apoio_fora_do_centro = _criterio(projeto, edificio, "portico_vi_no_do_apoio_fora_do_centro") >= 0.5   # D-3893
     m.pilar_da_grelha = _criterio(projeto, edificio, "portico_vi_face_no_pilar_da_grelha") >= 0.5   # D-3990
     m.laje_lisa_nos_lados = _criterio(projeto, edificio, "portico_vi_laje_lisa_lados_do_pilar") >= 0.5   # D-3991
+    m.laje_lisa_viga_ao_lado = _criterio(projeto, edificio, "portico_vi_laje_lisa_viga_ao_lado") >= 0.5   # D-4084
     m.central_so_no_centro = _criterio(projeto, edificio, "portico_vi_central_so_no_centro_do_pilar") >= 0.5   # D-3911
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
@@ -1366,6 +1480,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     if _criterio(projeto, edificio, "portico_vi_pilar_em_faixas") >= 0.5:   # D-2930
         snap = pf.cargas_nas_faixas(snap, pf.expandir(projeto, edificio, m))
     lajes_no_solo = {laje.id: laje for pav in edificio.pavimentos for laje in pav.lajes}
+    if _criterio(projeto, edificio, "portico_vi_transicao_por_vao") >= 0.5:
+        m.tramos_de_transicao = _tramos_de_transicao(projeto, edificio)      # D-4087
+        m.eixos_das_vigas = {v.id: (p.id, [tuple(map(float, q)) for q in v.pontos]) for p in edificio.pavimentos for v in p.vigas}
     pavs = {p.id: p for p in edificio.pavimentos}
     estacas: dict = {}
 

@@ -53,7 +53,7 @@ def _ligacoes(snap, pilar, viga_id):
     return saida
 
 
-def _cruzamento(**crit):
+def _cruzamento(ponta_da_va=8.0, **crit):
     ed = Edificio("D-2042", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
     fund, piso = ed.pavimentos
@@ -62,7 +62,7 @@ def _cruzamento(**crit):
         lc.b, lc.h = 0.14, 0.40
     for nome, x, y in (("P1", 0.0, -0.13), ("P3", 8.0, -0.13), ("P4", 4.08, -3.0), ("P5", 4.08, 3.0)):
         _pilar(ed, nome, x, y, fund, fund)
-    va = el.Viga("VA", b=0.19, h=0.40, pontos=[(0.0, -0.13), (8.0, -0.13)])
+    va = el.Viga("VA", b=0.19, h=0.40, pontos=[(0.0, -0.13), (ponta_da_va, -0.13)])
     vb = el.Viga("VB", b=0.30, h=0.40, pontos=[(4.08, -3.0), (4.08, 3.0)])
     piso.vigas += [va, vb]
     snap = _gerar(ed, **crit)
@@ -83,6 +83,13 @@ def test_sem_o_criterio_a_viga_de_eixo_fora_liga_na_projecao_do_centro():
     for dx, dy in pontos:
         assert dx == pytest.approx(0.08, abs=1e-6)
         assert dy == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_viga_que_para_ao_lado_do_eixo_nao_leva_a_ligacao_consigo_d4086():
+    """D-4086 (OBRA-15, FOR0001.POR do TQS V25, V907 no P14): a VA para em x = 4,00, 8 cm antes do eixo da VB (4,08); os eixos não
+    se cruzam, e a VB liga na projeção do centro (0,08; 0)."""
+    pontos = _cruzamento(ponta_da_va=4.0)
+    assert pontos == [(0.08, 0.0), (0.08, 0.0)]
 
 
 def _ate_a_face(x_ponta=3.85, **crit):

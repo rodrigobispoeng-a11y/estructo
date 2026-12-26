@@ -28,6 +28,7 @@ def _caso(ligado: bool, x_v7: float = 6.0):
     for i, (x, y) in enumerate(((0.0, 0.0), (6.0, 0.0), (12.0, 0.0), (0.0, 6.0), (6.0, 6.0), (12.0, 6.0)), start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund, b=0.30, h=0.30)
     _pilar(ed, "PN", 3.0, 0.0, tra, tra, nasce_em="Viga")
+    _pilar(ed, "PN2", 9.0, 0.0, tra, tra, nasce_em="Viga")       # nos dois vãos, como o P2 e o P4 na V1 (D-4087)
     for pav, h_t in ((tra, 1.00), (cob, 0.50)):
         for nome, pts, b, h in (("VT", [(0.0, 0.0), (12.0, 0.0)], 0.30, h_t),
                                 ("V2", [(0.0, 6.0), (12.0, 6.0)], 0.20, 0.50),

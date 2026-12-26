@@ -97,7 +97,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_trecho_rigido_no_bloco", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_molas_dos_blocos", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_apoio_na_planta_com_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
+                  "portico_mesa_nervurada_sem_vao", "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_molas_dos_blocos", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_apoio_na_planta_com_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
                   "portico_viga_torcao_da_alma",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_desempate_so_girado",
                   "portico_faixa_secao_tqs", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
@@ -2282,10 +2282,12 @@ class _Gerador:
             furo_na_viga = furo_na_viga or livre <= pg.TOL
             lados.append((distancia, vizinha, hf_laje, vao_nervuras, max(0.0, livre)))
         if (len(lajes_lados) == 2 and lajes_lados[0] == lajes_lados[1]
-                and self.p("portico_mesa_mesma_laje_retangular") >= 0.5):
+                and self.p("portico_mesa_mesma_laje_retangular") >= 0.5
+                and not self.no_contorno_da_laje(lajes_lados[0], m, d, r.b)):
             # D-1966 (OBRA-4, FOR0001.POR do TQS V26 em Modelo IV): a viga com a MESMA laje dos dois lados (viga dentro
             # da laje) sai retangular no pórtico do TQS (V514, V522, V523 em todos os pisos tipo; 7 vigas a 6,43 m);
             # nenhuma viga assim com mesa
+            # D-3910: só a viga que atravessa a laje; a que corre no contorno dela, com a laje dando a volta, tem as duas abas
             self.aviso("K2-MESA-MESMA-LAJE", f"{v.nome}: mesma laje dos dois lados; sem mesa colaborante no pórtico, "
                        "como o TQS (D-1966)", v.id)
             return [(0.0, 0.0), (0.0, 0.0)]
@@ -2326,9 +2328,11 @@ class _Gerador:
                 b = min(limite if r.mesa == "Máxima" else min(0.1 * a, limite), livre)
                 b_flexao = b
                 # D-1965: ao lado de nervurada, b1 ≤ 0,5·b2 com b2 = vão livre entre as nervuras paralelas à viga
+                if vao_nervuras < math.inf and self.p("portico_mesa_nervurada_sem_vao") >= 0.5:
+                    b = min(limite, livre, 0.5 * vao_nervuras)      # D-3910: o meio vazio, também no vão curto (0,1·a menor que ele)
                 b = min(b, 0.5 * vao_nervuras)
                 if self.p("portico_mesa_flexao_sem_meio_vazio") < 0.5:
-                    b_flexao = b
+                    b_flexao = min(b_flexao, 0.5 * vao_nervuras)       # D-3910: a da flexão nunca passa de 0,1·a (NBR 6118, 14.6.2.2)
             if b > pg.TOL and not 0 < hf < r.h:
                 self.aviso("K2-MESA-ESPESSURA", f"{v.nome}: laje ao lado com espessura ≥ altura da viga; sem mesa "
                            "colaborante", v.id)
@@ -2365,6 +2369,13 @@ class _Gerador:
             return False
         trechos = trechos_do_pilar(self.ed, pilar)
         return bool(trechos) and (trechos[-1].topo.pavimento_id, trechos[-1].topo.indice) == (self._pav_id, self._ocorrencia)
+
+    def no_contorno_da_laje(self, laje_id, m, d, b) -> bool:
+        """D-3910: o trecho de viga de meio `m` e direção `d` corre sobre um lado do contorno da laje (até meia largura `b`)."""
+        contorno = next(c for x, _rl, c, _v in self._nivel_lajes if x.id == laje_id)
+        return any(pg.distancia_ponto_segmento(m, q0, q1) <= b / 2 and
+                   abs(d[0] * (q1[1] - q0[1]) - d[1] * (q1[0] - q0[0])) <= 0.05 * math.dist(q0, q1)
+                   for q0, q1 in zip(contorno, contorno[1:] + contorno[:1]) if math.dist(q0, q1) > pg.TOL)
 
     def meia_viga_na_ponta(self, v, eixo, s) -> float:
         """D-3151: meia largura da viga em que a ponta livre `s` do balanço termina; 0 sem viga nela."""

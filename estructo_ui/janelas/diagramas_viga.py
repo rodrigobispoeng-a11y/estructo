@@ -1029,6 +1029,10 @@ class JanelaDiagramasViga(QDialog):
     def desfazer_cabo(self) -> bool:
         return bool(self.d.protensao.edicoes) and self.editar_cabo_lista(self.d.protensao.edicoes[:-1])
 
+    def cabo_por_gravar(self) -> bool:
+        """Cabo puxado e ainda não gravado na viga: fechar a janela perderia a edição."""
+        return self.prot is not None and self.d.protensao.edicoes != self.edicoes_gravadas
+
     def gravar_cabo(self) -> bool:
         ok = bool(self.prot["gravar"](self.d.protensao.edicoes))
         if ok:

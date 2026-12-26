@@ -581,7 +581,7 @@ class _Malha:
                 if (s, t) in faces:
                     nos[(s, t)] = self.no(p, *faces[(s, t)])
                 else:
-                    nos[(s, t)] = self.ponta(p, k, t, t in (t0, t1)) if p.lance and k is not None else self.no(p, s, t)
+                    nos[(s, t)] = self.ponta(p, k, t, t in (t0, t1) or t in p.bordas(s)) if p.lance and k is not None else self.no(p, s, t)
             return nos[(s, t)]
         b_i = self.e / p.cosseno
         torcao = sec.propriedades("retangular", {"b": b_i, "h": p.h}).j / sec.propriedades("retangular", {"b": self.e, "h": p.h}).j
@@ -589,7 +589,9 @@ class _Malha:
         for linhas, ao_longo, bordas in ((ts, True, bordas_t), (ss, False, bordas_s)):
             for c in (*linhas, *bordas):
                 borda = c in bordas
-                pontos = [x for x in cruzam(c, ao_longo) if ((x, c) if ao_longo else (c, x)) not in pulados]
+                lado = (t0, t1).index(c) if borda and ao_longo else None         # a faixa segue a borda da malha, inclinada com o canto preso (D-3943)
+                pontos = [s0, *(x for x in ss if s0 + TOL_NO < x < s1 - TOL_NO), s1] if lado is not None else cruzam(c, ao_longo)
+                pontos = [x for x in pontos if ((x, c) if ao_longo else (c, x)) not in pulados]
                 pontas = {}
                 if not borda and self.c_ponta > 0.0 and not (p.lance and ao_longo):
                     for k, x in ((0, pontos[0]), (-1, pontos[-1])):
@@ -597,7 +599,7 @@ class _Malha:
                             pontas[k] = st[0 if ao_longo else 1] + (self.c_ponta if k == 0 else -self.c_ponta)
                     pontos = [pontos[0], *([pontas[0]] if 0 in pontas else []), *pontos[1:-1], *([pontas[-1]] if -1 in pontas else []), pontos[-1]]
                 for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
-                    ni, nj = (no(a, c), no(b, c)) if ao_longo else (no(c, a), no(c, b))
+                    ni, nj = (no(a, p.bordas(a)[lado]), no(b, p.bordas(b)[lado])) if lado is not None else (no(a, c), no(b, c)) if ao_longo else (no(c, a), no(c, b))
                     plastica = (i == 0 and 0 in pontas) or (i == len(pontos) - 2 and -1 in pontas)
                     feita = self.barra(p, ni, nj, faixa if borda else self.e, MOTIVO_BORDA if borda else MOTIVO, 1.0 if ao_longo or borda else torcao, ao_longo,
                                        self.div_ponta if plastica else 1.0)

@@ -13,6 +13,7 @@ from estructo.analitico import cargas as cg
 from estructo.analitico import escadas_no_portico as ep
 from estructo.analitico import portico
 from estructo.analitico import transferencia as tr
+from estructo.analitico.solver import snapshot as ss
 from estructo.modelo import Criterio
 from tests.test_grelha_pavimento import _de_tipo, _gerar, _pontos
 from tools.obra_padrao_lajes_c50_tqs import projeto_lajes_c50
@@ -92,6 +93,26 @@ def test_mola_do_ultimo_pavimento_repetido_e_a_do_tipo(sonda):
             if mola is not None and z in valores and (round(nos[n].x, 3), round(nos[n].y, 3)) == (10.0, 0.0):
                 valores[z].add(round(mola.inercia, 7))
     assert valores == {6.8: {2.813e-4}, 10.2: {2.813e-4}}
+
+
+def test_faixa_da_borda_segue_o_canto_preso():
+    """D-3943 com a D-3877: com a faixa da borda ligada, a do E21 vai do nó do P5 (10; 0) na viga ao canto desenhado (10,1; 2,60) no patamar, pelas pontas
+    das transversais. Nenhum nó dela fica fora da malha, e o pórtico resolve; a soma das reações é a mesma de sem a faixa."""
+    somas = []
+    for faixa in (2, 0):
+        s = _sonda(("portico_vi_escadas_faixa_da_borda", faixa))
+        bordas = list(_da_escada(s, ep.MOTIVO_BORDA))
+        assert bool(bordas) == (faixa == 2)
+        da_malha = {tuple(round(v, 4) for v in q) for _b, *pq in _da_escada(s) for q in pq}
+        for _b, *pq in bordas:
+            for q in pq:
+                if 9.9 < q[0] < 13.1 and 0.2 < q[1] < 2.5 and q[2] > 5.2:
+                    assert tuple(round(v, 4) for v in q) in da_malha
+        if faixa == 2:
+            esquerda = [q for _b, *pq in bordas for q in pq if 9.9 < q[0] < 10.2 and q[2] > 5.2 and 0.2 < q[1] < 2.5]
+            assert esquerda and all(q[0] == pytest.approx(10.0 + 0.1 * q[1] / 2.60, abs=2e-3) for q in esquerda)
+        somas.append(sum(v[2] for v in ss.resolver_snapshot(s, "PP").reacoes.values()))
+    assert somas[0] == pytest.approx(somas[1], rel=1e-6)
 
 
 def _da_escada(s, titulo=ep.MOTIVO):

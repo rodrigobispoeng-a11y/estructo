@@ -407,9 +407,11 @@ class VistaDocumento(VistaDesenho2D):
                 anotacao = dataclasses.replace(anotacao, cor="")      # na tela vale a paleta (16/11/2026)
             _dono, partes = self.desenhar_anotacao(anotacao, QColor(caneta.color()))
             if not self.modo_plotagem and not selecionado and getattr(anotacao, "tipo", "").startswith("Cota"):
-                from estructo.desenho.cores_tela import texto_da_cota_na_tela
+                from estructo.desenho.cores_tela import AMARELO, texto_da_cota_na_tela
                 from estructo.desenho.esquema_plotagem import cor_aci
                 aci_texto = texto_da_cota_na_tela(getattr(anotacao, "texto", "") or "")
+                if anotacao.modo_cota == "metalica":          # MET.30: amarelo, como as cotas que a folha escreve
+                    aci_texto = AMARELO
                 if aci_texto:                    # a distribuição na cota («2x14 N1 C/15»): o texto verde
                     verde = QColor(cor_aci(aci_texto, True))
                     for parte in partes:
@@ -1007,6 +1009,11 @@ class VistaDocumento(VistaDesenho2D):
                     for a, b in zip(pts, pts[1:]):
                         melhor = min(melhor, sel._distancia_segmento((ponto.x(), ponto.y()), a, b))
         return melhor, texto
+
+    # --- a metálica (MET.30) ----------------------------------------------------------------------------------------
+    def partes_da_metalica(self, d):
+        from estructo.desenho import cotas_metalica as cm
+        return cm.partes(self.doc, d)
 
     # --- grips de vértice -----------------------------------------------------------------------------------------
     BLOCO_DE_TEXTO = "\x00bloco"

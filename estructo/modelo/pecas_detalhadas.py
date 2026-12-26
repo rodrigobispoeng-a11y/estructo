@@ -1,0 +1,161 @@
+"""Peças de aço já detalhadas (MET.22d, pedido do Eng. Rodrigo de 25/12/2026): a geometria exata de cada peça de uma estrutura metálica, com
+as chapas, os furos, os parafusos, os chumbadores e os blocos, lida de um modelo de fabricação. Sem Qt.
+
+O pilar e a viga continuam sendo os do modelo; aqui fica o que a fábrica solda neles e onde cada conjunto está. As peças iguais têm uma
+geometria só, nos eixos dela, e um lugar no edifício para cada uma. Tudo em mm, menos o que diz outra coisa.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.modelo.elementos import _novo_id
+
+PERFIL, CHAPA, CHUMBADOR, PORCA, CONCRETO, GROUT = "Perfil", "Chapa", "Chumbador", "Porca", "Concreto", "Grout"
+TIPOS = (PERFIL, CHAPA, CHUMBADOR, PORCA, CONCRETO, GROUT)
+DE_ACO = (PERFIL, CHAPA, CHUMBADOR, PORCA)
+PILAR, VIGA, ESCADA, AVULSA = "Pilar", "Viga", "Escada", "Avulsa"
+ELEMENTOS = (PILAR, VIGA, ESCADA, AVULSA)
+
+Ponto3 = tuple[float, float, float]
+
+
+class DetalheInvalido(ValueError):
+    pass
+
+
+@dataclass
+class ParteDetalhada:
+    """Um corpo da peça: o contorno de cada face, nos eixos da peça. O furo redondo sai das faces e entra em `furos`; o
+    vazio de outra forma (a boca do tubo, o furo oblongo) fica nas faces, com o contorno dele em `vazios`."""
+    tipo: str = CHAPA
+    nome: str = ""                                    # o perfil do catálogo, ou as medidas da chapa
+    marca: str = ""
+    aco: str = ""
+    faces: list = field(default_factory=list)         # [[(s, u, v), ...], ...]
+    furos: list = field(default_factory=list)         # [(s, u, v, direção s, u, v, ø, e a distância de cada face furada ao ponto), ...]
+    eixo: list = field(default_factory=list)          # do chumbador: os pontos do eixo da barra
+    espessura: float = 0.0                            # da chapa, ou o ø do chumbador
+    vazios: list = field(default_factory=list)        # [(índice da face, [(s, u, v), ...]), ...]
+
+
+@dataclass
+class LugarDaPeca:
+    """Onde uma das peças iguais está: a origem (mm) e as direções de s e u no edifício, e o elemento do modelo que ela é."""
+    origem: Ponto3 = (0.0, 0.0, 0.0)
+    es: Ponto3 = (1.0, 0.0, 0.0)
+    eu: Ponto3 = (0.0, 1.0, 0.0)
+    elemento_id: str = ""
+
+    @property
+    def ev(self) -> Ponto3:
+        a, b = self.es, self.eu
+        return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+
+
+@dataclass
+class PecaDetalhada:
+    marca: str = ""
+    elemento: str = VIGA
+    partes: list[ParteDetalhada] = field(default_factory=list)            # a primeira é o perfil principal
+    lugares: list[LugarDaPeca] = field(default_factory=list)
+
+
+@dataclass
+class ParafusoDetalhado:
+    """Parafusos do mesmo diâmetro e comprimento: a face de baixo da cabeça e a direção da ponta de cada um, no edifício."""
+    diametro: str = '3/4"'
+    comprimento: str = '2"'
+    classe: str = "ASTM A325"
+    lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz, lx, ly, lz), ...]: l é o lado de `faces`, quando há
+    faces: list = field(default_factory=list)         # o corpo, em mm: z da face de baixo da cabeça para a ponta e x ao longo de l
+
+
+@dataclass
+class DetalhamentoMetalico:
+    nome: str = "Estrutura metálica"
+    prefixo: str = ""                                 # o que as marcas têm em comum e a prancha põe só na legenda
+    pecas: list[PecaDetalhada] = field(default_factory=list)
+    parafusos: list[ParafusoDetalhado] = field(default_factory=list)
+    assinaturas: dict[str, str] = field(default_factory=dict)             # id do elemento → como ele estava no modelo ao detalhar
+    revisao: int = 0
+    id: str = field(default_factory=_novo_id)
+
+
+def construir_detalhamento(dados: dict, construir) -> DetalhamentoMetalico:
+    dados = dict(dados)
+    dados["pecas"] = [construir(PecaDetalhada, {**p, "partes": [construir(ParteDetalhada, x, "peca") for x in p.get("partes", ())],
+                                                "lugares": [construir(LugarDaPeca, {k: tuple(v) if isinstance(v, list) else v for k, v in x.items()}, "peca")
+                                                            for x in p.get("lugares", ())]}, "peca") for p in dados.get("pecas", ())]
+    dados["parafusos"] = [construir(ParafusoDetalhado, p, "parafuso") for p in dados.get("parafusos", ())]
+    return construir(DetalhamentoMetalico, dados, "detalhamento")
+
+
+def validar_detalhamentos(lista) -> list[str]:
+    saida = []
+    for d in lista:
+        for p in d.pecas:
+            nome = f"{d.nome}, peça {p.marca or '(sem marca)'}"
+            if p.elemento not in ELEMENTOS:
+                saida.append(f"{nome}: tipo de elemento desconhecido ({p.elemento}).")
+            if not p.partes or any(x.tipo not in TIPOS for x in p.partes):
+                saida.append(f"{nome}: sem partes ou com parte de tipo desconhecido.")
+            if any(not _unitario(v) for x in p.lugares for v in (x.es, x.eu)) or \
+                    any(abs(sum(a * b for a, b in zip(x.es, x.eu))) > 1e-3 for x in p.lugares):
+                saida.append(f"{nome}: lugar com eixos inválidos.")
+    return saida
+
+
+def _unitario(v) -> bool:
+    return len(v) == 3 and all(isinstance(c, (int, float)) and math.isfinite(c) for c in v) and abs(math.hypot(*v) - 1.0) < 1e-3
+
+
+# --- o detalhe vale enquanto o elemento é o mesmo -----------------------------------------------------------------------
+def assinatura(edificio, elemento) -> str:
+    """O que muda a peça: o perfil e o lugar. Mudou no modelo, o detalhe daquele elemento deixa de valer."""
+    if hasattr(elemento, "lances"):
+        cotas = {p.id: round(p.cota, 3) for p in edificio.pavimentos}
+        dados = (round(elemento.x, 3), round(elemento.y, 3), round(elemento.angulo, 4), elemento.insercao, cotas.get(elemento.nasce_pavimento_id),
+                 [(cotas.get(x.pavimento_id), x.perfil) for x in elemento.lances])
+    else:
+        cota = next((p.cota for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)), 0.0)
+        dados = (elemento.perfil, [tuple(round(c, 3) for c in p) for p in elemento.pontos], round(cota - elemento.dfs, 3), elemento.alinhamento)
+    return repr(dados)
+
+
+def transladar(d: DetalhamentoMetalico, dx: float, dy: float) -> None:
+    """O detalhamento inteiro anda (dx; dy), em m. As assinaturas quem refaz é `reassinar`."""
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem = (x.origem[0] + 1000 * dx, x.origem[1] + 1000 * dy, x.origem[2])
+    for q in d.parafusos:
+        q.lugares = [(x[0] + 1000 * dx, x[1] + 1000 * dy, *x[2:]) for x in q.lugares]
+
+
+def girar(d: DetalhamentoMetalico, centro, angulo: float) -> None:
+    """O detalhamento inteiro gira de `angulo` (rad) em volta do centro (m), em planta."""
+    c, s, cx, cy = math.cos(angulo), math.sin(angulo), 1000 * centro[0], 1000 * centro[1]
+
+    def dire(v):
+        return c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]
+
+    def ponto(p):
+        x, y, z = dire((p[0] - cx, p[1] - cy, p[2]))
+        return x + cx, y + cy, z
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem, x.es, x.eu = ponto(x.origem), dire(x.es), dire(x.eu)
+    for q in d.parafusos:
+        q.lugares = [(*ponto(x[:3]), *(v for k in range(3, len(x), 3) for v in dire(x[k:k + 3]))) for x in q.lugares]
+
+
+def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict) -> None:
+    """Os elementos andaram junto com o detalhe (`novos`: {id: elemento já no lugar novo}): o que valia continua valendo."""
+    fora = vencidos(edificio, antes)
+    depois.assinaturas = {i: assinatura(edificio, novos[i]) if i in novos and i not in fora else a for i, a in antes.assinaturas.items()}
+
+
+def vencidos(edificio, detalhamento) -> set[str]:
+    """Ids dos elementos que mudaram ou saíram do modelo depois do detalhe."""
+    atuais = {x.id: x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas))}
+    return {i for i, a in detalhamento.assinaturas.items() if i not in atuais or assinatura(edificio, atuais[i]) != a}

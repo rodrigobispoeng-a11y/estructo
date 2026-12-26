@@ -118,6 +118,8 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
         campos["pilares"] = [_sem_desenho(p) for p in campos.get("pilares", [])]
         if barras := campos.pop("barras_metalicas", None):               # MET.20c
             campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
+        if nos := campos.pop("nos_metalicos", None):                     # MET.20g
+            campos["nos_metalicos"] = [_sem_desenho(n) for n in nos]
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

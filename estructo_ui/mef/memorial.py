@@ -9,6 +9,7 @@ from estructo.mef import malha_solidos as ms
 from estructo.mef import modelo as mo
 from estructo_ui.mef.paineis import elementos, numero
 
+LINHAS_PDF = 400
 FORMULACAO_SOLIDOS = ("<p>Sólidos em hexaedros de oito nós com modos incompatíveis (Wilson e Ibrahimbegovic, 1990), a formulação do elemento sólido do "
                       "SAP2000.</p>")
 
@@ -17,6 +18,12 @@ def tabela(cab, linhas) -> str:
     c = "".join(f"<th>{html.escape(str(x))}</th>" for x in cab)
     return ("<table class='t' cellspacing='0' width='100%'><thead><tr>" + c + "</tr></thead>" + "".join(
         "<tr>" + "".join(f"<td>{html.escape(str(x))}</td>" for x in linha) + "</tr>" for linha in linhas) + "</table>")
+
+
+def _tabela_do_resultado(titulo: str, cab, linhas) -> str:
+    """Tabela com o título; acima de `LINHAS_PDF` linhas, só as primeiras, com o aviso."""
+    corte = f"<p>Mostradas {LINHAS_PDF} de {len(linhas)} linhas.</p>" if len(linhas) > LINHAS_PDF else ""
+    return f"<h3>{html.escape(titulo)}</h3>{tabela(cab, linhas[:LINHAS_PDF])}{corte}"
 
 
 def _g(v: float, grandeza: str, casas: int = 2) -> str:
@@ -103,7 +110,7 @@ def gravar_ultima(janela, caminho: str) -> str:
          + f" Fim do cálculo: {html.escape(r.motivo)}.</p>", figura("figura:ultima"),
          f"<p align='center'>{html.escape(janela.pg_ultima.grandeza.currentText())}, com {numero(r.fatores[k], 2)} da combinação</p>"]
     for titulo, cab, linhas in ar.tabelas(r, k):
-        p += [f"<h3>{html.escape(titulo)}</h3>", tabela(cab, linhas[:400])]
+        p.append(_tabela_do_resultado(titulo, cab, linhas))
     p += [f"<p><b>Aviso:</b> {html.escape(x)}</p>" for x in r.avisos]
     pags = [("Modelo", f"<html><body>{entrada}</body></html>"), ("Carga última", f"<html><body>{''.join(p)}</body></html>")]
     return gravar_pdf(pags, imagens, caminho, "Análise por elementos finitos", m.nome)
@@ -166,9 +173,7 @@ def gravar(janela, caminho: str) -> str:
         p.append(f"<p align='center'>{html.escape(' e '.join(legenda))}, {html.escape(nome)}</p>")
     for titulo, cab, linhas in janela.tabelas(nome):
         if linhas:
-            p += [f"<h3>{html.escape(titulo)}</h3>", tabela(cab, linhas[:400])]
-            if len(linhas) > 400:
-                p.append(f"<p>Mostradas 400 de {len(linhas)} linhas.</p>")
+            p.append(_tabela_do_resultado(titulo, cab, linhas))
     for a in r.avisos:
         p.append(f"<p><b>Aviso:</b> {html.escape(a)}</p>")
     pags = [("Modelo", f"<html><body>{_entrada(m, fig_modelo)}</body></html>"),

@@ -77,6 +77,7 @@ class LigacaoMetalica:
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
 CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE, CANTONEIRA = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil", "Cantoneira"
+REFORCO = "Reforço da alma recortada"
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
@@ -136,6 +137,11 @@ _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", 
 _RECORTES = (_mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
              _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
              _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte."))
+_REFORCADA = (("reforcar", (True,)),)
+_REFORCO = (Parametro("reforcar", "Chapa em cada lado da alma", False, grupo=REFORCO, ajuda="Soldadas na chapa de topo e na alma, para a ponta sem as mesas resistir à torção."),
+            _mm("t_reforco", "Espessura", 6.3, 3.0, 50.0, grupo=REFORCO, se=_REFORCADA),
+            _mm("reforco_comprimento", "Além do recorte", 200.0, 50.0, 2000.0, grupo=REFORCO, se=_REFORCADA, ajuda="Do fim do recorte à ponta das chapas."),
+            _mm("perna_reforco", "Perna do filete", 6.0, 3.0, 50.0, grupo=REFORCO, se=_REFORCADA))
 
 
 def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
@@ -199,7 +205,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         *_solda(ps.CONTORNO)),
     TOPO: (
         _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR,
-        *_RECORTES),
+        *_RECORTES, *_REFORCO),
     VIGA_SOLDADA: (                                                         # MET.29
         *_solda(ps.CONTORNO), Parametro("onde", "Onde se solda", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA), *_NO_PILAR,
         Parametro("aco", "Aço dos enrijecedores", "ASTM A36", opcoes=ACOS, grupo="Enrijecedores", se=(("enrijecer", (True,)),))),

@@ -148,6 +148,8 @@ def _topo(p: lt.Parametros) -> dict:
     if p.apoio != lt.VIGA:
         return {**_na_chapa_de_topo(p), **_enrijecer(p)}
     v = {**_na_chapa_de_topo(p), **_recortes(p)}
+    if p.reforco > 0:
+        v.update(reforcar=True, t_reforco=p.reforco, reforco_comprimento=p.reforco_comprimento, perna_reforco=_perna(p.solda_alma))
     return {**v, "perna": _perna(p.solda_alma)} if p.recorte_cima and p.recorte_baixo else v              # sem mesas, só a alma se solda
 
 

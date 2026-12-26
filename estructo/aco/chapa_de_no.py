@@ -5,8 +5,9 @@ se espalha a 30° ao longo da ligação e chega à chapa na seção de Whitmore;
 dela até a solda (Thornton). As soldas nos perfis, pelo método elástico do grupo. Entradas em mm e MPa, forças em kN; tração positiva."""
 from __future__ import annotations
 
+import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -21,6 +22,8 @@ RASGO = 3.0                              # mm: quanto o rasgo do tubo passa da e
 SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
               "Seção líquida da barra")
 ELETRODO = lg.ELETRODOS["E70"]
+PASSO_DO_PE = 5.0                        # mm
+FORCA_MINIMA = 45.0                      # kN, NBR 8800, 6.1.5.2
 
 
 @dataclass(frozen=True)
@@ -183,7 +186,6 @@ def _secao_furada(q: Parafusada, comprimento: float, n: float) -> lg.Conferencia
 
 
 def _com_nome(x: lg.Conferencia, nome: str) -> lg.Conferencia:
-    from dataclasses import replace
     return replace(x, titulo=nome)
 
 
@@ -216,3 +218,45 @@ def nos_apoios(c: Chapa, forcas, pontos) -> list[tuple[lg.Conferencia, int]]:
     chapa = lg.Conferencia("Chapa junto da solda nos perfis", "6.5.3" if normal else "6.5.5", float(sd) / 1e3, rd / 1e3, "kN/mm", passos=(
         Passo("t", c.t, "mm"), Passo("fy", c.aco.fy, "MPa"), Passo("fu", c.aco.fu, "MPa")))
     return [(solda, k), (chapa, int(onde[0]))]
+
+
+def resistencia_da_barra(c: Chapa, p: Ponta) -> float:
+    """kN: o que a ligação da barra na chapa, e a chapa junto dela, aguentam no sentido mais fraco."""
+    return 1.0 / max(x.aproveitamento for x in da_barra(c, p, 1.0, 1.0))
+
+
+def pe_maior(c: Chapa, pontas, eixos, livre) -> tuple | None:
+    """MET.22b6: na chapa soldada numa borda só, o pé [a, b] que falta para a solda não ser a parte fraca (D-3406); None se o de agora basta. `eixos`: um ponto
+    do eixo de cada barra; `livre`: mm que o pé pode crescer além de a e além de b.
+
+    Primeiro cresce para o lado em que o eixo passa e, com o eixo já no meio, para os dois, até a solda aguentar o mesmo que as barras. Se não houver
+    lugar do lado do eixo, cresce para o outro só até aguentar a força mínima da 6.1.5.2, porque ali a excentricidade cresce junto."""
+    a, b = (np.array(q, float) for q in c.apoios[0])
+    comp = float(np.linalg.norm(b - a))
+    u = (b - a) / comp
+    n = np.array([-u[1], u[0]])
+    ds = np.array([p.direcao for p in pontas], float)
+    cruzam = [float((np.array(e, float) - (np.array(e, float) - a) @ n / (d @ n) * d - a) @ u) for e, d in zip(eixos, ds)]
+    menor, maior, meio = -livre[0], comp + livre[1], PASSO_DO_PE / 2 + 1e-6
+    aguenta = np.array([resistencia_da_barra(c, p) for p in pontas])
+    # cada barra puxa ou empurra: todos os sinais, a menos do conjunto trocado
+    sinais = np.array([(1.0, *q) for q in itertools.product((1.0, -1.0), repeat=len(pontas) - 1)])
+
+    def uso(e, forca) -> float:
+        d = replace(c, apoios=((tuple(a + e[0] * u), tuple(a + e[1] * u)),))
+        return max(x.aproveitamento for x, _k in nos_apoios(d, sinais[:, :, None] * (forca[:, None] * ds)[None], eixos))
+
+    def crescer(e, forca, para_o_eixo: bool) -> tuple:
+        while uso(e, forca) > 1.0:
+            tentar = []
+            if e[0] > menor and (not para_o_eixo or (e[0] + e[1]) / 2 > min(cruzam) - meio):
+                tentar.append((max(menor, e[0] - PASSO_DO_PE), e[1]))
+            if e[1] < maior and (not para_o_eixo or (e[0] + e[1]) / 2 < max(cruzam) + meio):
+                tentar.append((e[0], min(maior, e[1] + PASSO_DO_PE)))
+            if not tentar:
+                break
+            e = min(tentar, key=lambda q: uso(q, forca))
+        return e
+    e = crescer((0.0, comp), aguenta, True)
+    e = crescer(e, np.minimum(aguenta, FORCA_MINIMA), False)
+    return None if e == (0.0, comp) else (tuple(a + e[0] * u), tuple(a + e[1] * u))

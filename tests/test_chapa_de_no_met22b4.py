@@ -114,7 +114,7 @@ def test_solda_nos_dois_perfis(obra):
     t = fb.nos_da_fabricacao(e, p.criterios)
     for f in t.contraventamentos:                            # no pé, o segundo apoio é a chapa de base
         for n in f.nos:
-            onde = vc._apoios(n, tuple((1000 * x, 1000 * y) for x, y in f.chapas[n.chave].contorno))
+            onde = vc.apoios_da_chapa(n, tuple((1000 * x, 1000 * y) for x, y in f.chapas[n.chave].contorno))
             assert {i for i, _s in onde} == {i for i, _g, _f in n.apoios}
             assert all(s.lados == "Dois lados" for s in f.soldas.values())
 
@@ -132,7 +132,7 @@ def test_as_duas_diagonais_do_mesmo_no_num_detalhe_so(obra):
 
 
 def test_cada_chapa_com_a_forca_da_barra(obra):
-    """A compressão da chapa é a maior da diagonal no pórtico."""
+    """A compressão da chapa é a maior da diagonal no pórtico, na proporção que leva a maior força dela à mínima de 45 kN (NBR 8800, 6.1.5.2)."""
     p, e, port = obra
     v = ve.Verificador(p, e, port)
     r = v.resultado()
@@ -140,7 +140,9 @@ def test_cada_chapa_com_a_forca_da_barra(obra):
     assert r.chapas and all(c.ok and c.tipo == vc.TIPO for c in r.chapas)
     for c in r.chapas:
         k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == c.elemento_id)
-        n = -float(v._esforcos(k)[..., 0].min())
+        forcas = v._esforcos(k)[..., 0]
+        assert abs(forcas).max() < 45
+        n = -float(forcas.min()) * 45 / abs(forcas).max()
         assert next(x for x in c.verificacoes if x.nome.startswith("Flambagem")).solicitante == pytest.approx(n)
     assert not any(a.codigo == rl.CHAPA for a in rl.avisos_dos_perfis(p, e, r))
 

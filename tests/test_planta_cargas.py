@@ -120,7 +120,7 @@ def _edificio(bloco_com_os_dois=False):
                                   contorno=[(0, 0), (3, 0), (3, 1), (0, 1)])]
     else:
         blocos = [SimpleNamespace(nome="B1", pilares=["p1"]), SimpleNamespace(nome="B2", pilares=["p2"])]
-    return SimpleNamespace(pilares=pilares, pavimentos=[SimpleNamespace(id="f", blocos=blocos, sapatas=[])])
+    return SimpleNamespace(pilares=pilares, pavimentos=[SimpleNamespace(id="f", blocos=blocos, sapatas=[])], conjuntos_metalicos=[])
 
 
 def test_linhas_com_majorador_modulo_e_sistema_local(monkeypatch):

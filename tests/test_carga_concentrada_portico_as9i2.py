@@ -208,13 +208,16 @@ def test_ponta_curta_desce_direto_ou_fica_sem_verificar():
 
 
 def test_o_processamento_avisa_quem_nao_recebe():
-    """Viga de concreto, tubulão e planta de cargas: o aviso traz os nomes e o valor e vai à Central."""
+    """Viga de concreto pela grelha: o aviso traz os nomes e o valor e vai à Central. Pelo pórtico e com tubulão, todos recebem (AS.9i5, AS.9i7)."""
     from estructo.analitico import central
+    from estructo.modelo import Criterio
     from estructo.modelo import elementos as el
+    from estructo.vigas.processamento import ESFORCOS_GRELHA
 
-    def avisos(carga, preparar=lambda e: None):
+    def avisos(carga, preparar=lambda e: None, criterios=()):
         p, e, a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=carga)
         preparar(e)
+        p.criterios = [*criterios] or p.criterios
         s = cg.carregar_portico(p, e, po.gerar(p, e))
         return e, a, [d for d in s.diagnosticos if d.codigo == "K4-CARGA-CONCENTRADA-FORA"]
 
@@ -224,8 +227,7 @@ def test_o_processamento_avisa_quem_nao_recebe():
     def com_tubulao(e):
         e.pavimentos[0].tubuloes.append(el.Tubulao("TB1", pilares=[e.pilares[0].id]))
     assert avisos(0.0)[2] == []
-    _e, a, (d,) = avisos(40.0)
-    assert d.elemento_id == a.id and "40,0 kN não entra na planta de cargas." in d.mensagem and d.codigo in central.DO_GLOBAL
-    e, _a, (d,) = avisos(40.0, de_concreto)
-    assert f"na flecha e na fissuração das vigas de concreto ({e.pavimentos[-1].vigas[2].nome}) nem na planta de cargas" in d.mensagem
-    assert "40,0 kN não entra na planta de cargas." in avisos(40.0, com_tubulao)[2][0].mensagem      # AS.9i5: o tubulão recebe
+    assert avisos(40.0)[2] == avisos(40.0, de_concreto)[2] == avisos(40.0, com_tubulao)[2] == []
+    e, a, (d,) = avisos(40.0, de_concreto, [Criterio("vigas_esforcos", ESFORCOS_GRELHA)])
+    assert d.elemento_id == a.id and d.codigo in central.DO_GLOBAL
+    assert f"40,0 kN não entra nas vigas de concreto ({e.pavimentos[-1].vigas[2].nome})" in d.mensagem

@@ -175,6 +175,6 @@ def test_os_nomes_nao_quebram_a_lista_das_combinacoes():
 
 def test_pela_grelha_o_aviso_cita_as_vigas():
     p, e = _obra(P)
-    assert "na flecha e na fissuração das vigas de concreto" in ccp.quem_nao_recebe(p, e)[0][1]
+    assert ccp.quem_nao_recebe(p, e) == []
     p.criterios = [Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA)]
     assert "não entra nas vigas de concreto (" in ccp.quem_nao_recebe(p, e)[0][1]

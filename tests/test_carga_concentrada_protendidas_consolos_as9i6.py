@@ -160,8 +160,7 @@ def test_o_aviso_nao_cita_protendidas_nem_consolos():
     from estructo.modelo import Criterio
     p, e = _pre_moldado(P, (0.0, 8.0))
     e.pavimentos[1].vigas[0].protensao = "Viga protendida"
-    (_i, texto), = ccp.quem_nao_recebe(p, e)
-    assert "protendidas" not in texto and "consolos" not in texto and "flecha" in texto
+    assert ccp.quem_nao_recebe(p, e) == []
     p.criterios = [Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA)]                 # o exemplo já traz o critério do pórtico
     (_i, texto), = ccp.quem_nao_recebe(p, e)
     assert "nas vigas protendidas (V1)" in texto and "nos consolos" in texto

@@ -16,6 +16,7 @@ from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import viga_pre_moldada_desenho as vpd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO
+from estructo.colisao import painel_pi_3d as p3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS
 from estructo.geometria import secao_pi
@@ -61,7 +62,7 @@ def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, 
         doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=peca.nome, escala=escala, niveis=[dd.NivelDesenho(*x) for x in niveis], objetos=objetos)
     else:
         d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
-        _armadura(d, peca, com_estribos)
+        modelo_3d = _armadura(d, peca, com_estribos)
         _a_esquerda(d, objetos, f, E / escala)
         proprios = {n for n, _t in niveis}
         niveis += [x for x in pdt.NIVEIS if x[0] not in proprios]
@@ -70,7 +71,8 @@ def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, 
         comum |= {"peca_pre_moldada": True, "formato": FORMATO_TQS, "escala": E, "escala_secao": S, "forma_ao_lado": True,
                   "telas": {"mesa": armado.mesa.tela, "capa": armado.mesa.tela_capa},
                   "conferencias": [{"nome": c.nome, "solicitante": round(c.solicitante, 3), "resistente": round(c.resistente, 3),
-                                    "unidade": c.unidade} for c in armado.conferencias]}
+                                    "unidade": c.unidade} for c in armado.conferencias],
+                  "modelo_3d": modelo_3d, "elementos": [list(x) for x in posicao.ocorrencias]}
     doc.pasta = pd.PASTA
     doc.aplicacao = {**comum, "objetos": [o.id for o in doc.objetos]}
     return doc
@@ -181,9 +183,9 @@ class _Nervura(vpd._Prancha):
         comprimento = armado.dados.comprimento
         # as barras de cima ficam dentro do estribo, que tem a largura de baixo da nervura
         viga = replace(v, secao=replace(s, cima=s.alma))
-        trecho = SimpleNamespace(s0=0.0, s1=comprimento, v0=0.0, v1=s.h)
+        trecho = SimpleNamespace(s0=0.0, s1=comprimento, v0=0.0, v1=s.h, area=0.0, poligono=s.contorno)
         super().__init__(d, SimpleNamespace(
-            peca=SimpleNamespace(comprimento=comprimento, dentes=(None, None), trechos=(trecho,)),
+            peca=SimpleNamespace(nome="", comprimento=comprimento, dentes=(None, None), trechos=(trecho,)),
             armada=SimpleNamespace(dados=viga, baixo=armado.baixo, cima=armado.cima, pele=None, construtivas=(), mesas=(), faixas=armado.faixas,
                                    pontas=armado.pontas, estribo_mm=armado.estribo_mm)), com_estribos)
         self.vezes = NERVURAS
@@ -198,12 +200,16 @@ class _Nervura(vpd._Prancha):
             self.k = da_elevacao
 
 
-def _armadura(d, peca: lpi.PecaPi, com_estribos: bool) -> None:
+def _armadura(d, peca: lpi.PecaPi, com_estribos: bool) -> dict:
+    """Devolve os dados de «Ferros em 3D»."""
     a = peca.armado
-    _Nervura(d, a, com_estribos).desenhar(peca.nome, peca.posicao.quantidade)
+    nervura = _Nervura(d, a, com_estribos)
+    nervura.desenhar(peca.nome, peca.posicao.quantidade)
+    modelo_3d = p3.dados(nervura, NERVURAS, peca, secao_pi.ler(peca.posicao.secao.contorno).cortada(peca.posicao.largura), FORA_DA_TELA)
     titulo = next(o.anotacao for o in d.objetos if o.nivel == pdt.N_TITULO)
     d.texto(pdt.N_INDICACAO, f"ARMADURA DE CADA NERVURA (ESCALA 1:{d.E}, SEÇÕES E PONTAS 1:{d.S})", (0.0, titulo.pontos[0][1] / d.m), vpd.SUB)
     _notas(d, a)
+    return modelo_3d
 
 
 def _notas(d, a: pp.PainelArmado) -> None:

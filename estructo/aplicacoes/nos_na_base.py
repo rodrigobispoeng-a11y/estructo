@@ -191,6 +191,9 @@ def _igual(a: lt.NoNaBase, b: lt.NoNaBase) -> bool:
     if max(abs(float(np.cross((0, 0, 1), e) @ np.array(q)) - float(np.cross((0, 0, 1), e) @ np.array(a.contorno[0]))) for q in b.contorno) > MESMA:
         return False
     um, outro = (Polygon([(float(e @ np.array(q)), q[2]) for q in n.contorno]) for n in (a, b))
+    na_placa = lambda n: [float(e @ np.array(q)) for q in n.contorno if abs(q[2]) < 1.0] or [0.0]  # noqa: E731
+    if max(abs(min(na_placa(a)) - min(na_placa(b))), abs(max(na_placa(a)) - max(na_placa(b)))) > MESMA:       # a ponta fina que cresce sobre a placa mal muda a distância
+        return False
     return um.hausdorff_distance(outro) <= MESMA
 
 
@@ -217,12 +220,17 @@ def com_forcas(nos, das_barras: dict[str, tuple[float, ...]]) -> tuple[lt.NoNaBa
     return tuple(saida)
 
 
-def por_na_entrada(entrada: dict, nos) -> None:
-    """Só mexe no que mudou, para o resultado continuar valendo. As forças guardadas ficam, enquanto as barras forem as mesmas."""
+def por_na_entrada(entrada: dict, nos, pela_ordem: bool = False) -> None:
+    """Só mexe no que mudou, para o resultado continuar valendo. As forças guardadas ficam, enquanto as barras forem as mesmas; com `pela_ordem`, enquanto forem tantas
+    quantas eram: é o nó que sai de um grupo, com a diagonal que mudou de inclinação depois."""
     antes = gd.ler(entrada).nos
     if iguais(antes, nos):
         return
-    guardar(entrada, com_forcas(nos, forcas(antes)) if _mesmas_barras(antes, nos) else nos)
+    guardar(entrada, com_forcas(nos, forcas(antes)) if _mesmas_barras(antes, nos) or pela_ordem and _quantas(antes) == _quantas(nos) else nos)
+
+
+def _quantas(nos) -> int:
+    return sum(len(n.barras) for n in nos)
 
 
 def _mesmas_barras(uns, outros) -> bool:

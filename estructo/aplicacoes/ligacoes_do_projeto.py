@@ -268,10 +268,10 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     y.lugares = [lgp.LugarDaLigacao(list(q), macros.get(tuple(q), "")) for q in listas]
     antigos = {tuple(q.pecas): q.lado for q in x.lugares}
     _dar_os_lados(leitura, y, antigos, x.dois_detalhes)
-    z = reler(leitura, y)
-    if x.origem == lgp.DIGITADOS:
-        _sem_perder_as_forcas(x, z)
     novos = [tuple(q) for q in listas if tuple(q) not in antigos]
+    z = reler(leitura, y, mudam_os_nos=True)
+    if novos and x.origem == lgp.DIGITADOS:
+        _sem_perder_as_forcas(x, z)
     if not novos or x.origem == lgp.DE_EXEMPLO:
         return z
     todos = leitura.por_pecas()
@@ -431,9 +431,15 @@ def _perfis(x: lgp.LigacaoDeProjeto) -> tuple:
     return tuple((x.entrada.get(c) or {}).get("perfil") for c in (("pilar",) if x.no == lgp.BASE else ("viga",) if x.no == lgp.EMENDA else ("viga", "pilar")))
 
 
-def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -> lgp.LigacaoDeProjeto:
-    """`x` com os esforços e os perfis do modelo de agora. Os esforços digitados ficam, a não ser com `do_portico`. O resultado continua valendo se
-    nada mudou na entrada."""
+def perdeu_a_forca(antes: lgp.LigacaoDeProjeto, depois: lgp.LigacaoDeProjeto) -> bool:
+    """A força digitada na diagonal que não ficou em `depois`."""
+    ha = lambda x: "nos" in x.entrada and any(map(any, nb.forcas(gd.ler(x.entrada).nos).values()))  # noqa: E731
+    return antes.origem == depois.origem == lgp.DIGITADOS and ha(antes) and not ha(depois)
+
+
+def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, mudam_os_nos: bool = False) -> lgp.LigacaoDeProjeto:
+    """`x` com os esforços e os perfis do modelo de agora. Os esforços digitados ficam, a não ser com `do_portico`; a força digitada na diagonal que não teria mais
+    onde ficar recusa a leitura, a não ser que os nós da ligação estejam mudando (`mudam_os_nos`). O resultado continua valendo se nada mudou na entrada."""
     y, todos = copy.deepcopy(x), leitura.por_pecas()
     lugares = [todos.get(tuple(q.pecas)) for q in y.lugares]
     if any(q is None or not q.calculavel for q in lugares):
@@ -464,7 +470,10 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     dos_nos = nb.NosDoDetalhe()
     if y.no == lgp.BASE:
         dos_nos = nb.do_detalhe(leitura.projeto, leitura.edificio, lugares, gd.ler(entrada))
-        nb.por_na_entrada(entrada, dos_nos.nos)
+        nb.por_na_entrada(entrada, dos_nos.nos, pela_ordem=mudam_os_nos)
+        if not (do_portico or mudam_os_nos) and perdeu_a_forca(x, replace(y, entrada=entrada)):
+            raise lm.LigacaoInvalida(f"{x.nome}: o contraventamento de um dos nós mudou ou saiu, e a força digitada nele se perderia. Separe os nós diferentes ou escolha "
+                                     "a ligação e volte aos esforços do pórtico")
         bv.por_na_entrada(entrada, bv.do_detalhe(leitura.edificio, lugares, leitura.lugares, leitura.edificio.ligacoes_projeto))
     if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))

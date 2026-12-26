@@ -265,7 +265,15 @@ class JanelaLigacoesDoProjeto(QWidget):
 
     def separar(self) -> bool:
         x, nos = self.controle.ligacao(self.escolhidas_ids()[0]), [pecas for _p, pecas in self._nos_escolhidos()]
-        return self._com(lambda lida: lj.separar(lida, x, nos), f"Separar nós de {x.nome}")
+        feitas = []
+
+        def comando(lida):
+            feitas[:] = lj.separar(lida, x, nos)
+            return feitas
+        feito = self._com(comando, f"Separar nós de {x.nome}")
+        if feito and (sem := [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]):
+            self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
+        return feito
 
     def atualizar_esforcos(self) -> bool:
         """Sem escolha, todas; as de esforços digitados só voltam aos do pórtico quando escolhidas."""

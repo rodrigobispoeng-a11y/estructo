@@ -161,7 +161,7 @@ class LigacaoVinculada(QObject):
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
             if _esforcos_de(e) != _esforcos_de(self.x.entrada):
-                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"]:      # só os da oposta: os desta ainda são de exemplo
+                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"] or _esforcos_de(e)[2] != _esforcos_de(self.x.entrada)[2]:      # só os da oposta: os desta ainda são de exemplo
                     y.origem = lgp.DIGITADOS
                 y.modelo = ""
             y.entrada = e

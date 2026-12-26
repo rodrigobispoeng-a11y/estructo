@@ -348,6 +348,60 @@ def test_a_forca_digitada_nao_se_perde_ao_juntar_bases_diferentes(com_portico):
     assert len(lj.juntar(lida, [digitada("P1", 0.0), digitada("P2", 0.0)]).lugares) == 2
 
 
+def _par_digitado():
+    """P1 e P4 juntos, com 66 kN digitados na diagonal, e a diagonal do P4, que ainda se pode mudar."""
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x = lj.nova(lida, _bases(lida, "P1", "P4"))
+    x.origem, x.nome, x.entrada["casos"] = lgp.DIGITADOS, "LG1", {"ELU 1": [39.6, -52.8, 0.0, 0.0, 0.0, 2.64]}
+    nb.guardar(x.entrada, nb.com_forcas(gd.ler(x.entrada).nos, {"ELU 1": (66.0,)}))
+    x.resultado = {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(x.entrada)}
+    e.ligacoes_projeto.append(x)
+    p4, = _bases(lida, "P4")
+    return p, e, x, p4.pecas, next(b for b in e.barras_metalicas if b.funcao == "Contraventamento" and math.dist(b.inicio, p4.ponto) < 0.1)
+
+
+_FORCAS = lambda y: nb.forcas(gd.ler(y.entrada).nos)  # noqa: E731
+
+
+def test_a_diagonal_que_muda_num_dos_nos_nao_apaga_a_forca_digitada():
+    """A diagonal do P4 passa a subir menos. Atualizar recusa e deixa a ligação como estava; separar, que é o que o aviso pede, deixa os 66 kN nas duas."""
+    p, e, x, p4, diagonal = _par_digitado()
+    diagonal.fim = (*diagonal.fim[:2], 3.0)
+    lida = _leitura(p, e)
+    assert il.situacao(e, x, projeto=p).motivo == nb.DIFERENTES
+    with pytest.raises(lm.LigacaoInvalida, match="Separe os nós diferentes"):
+        lj.reler(lida, x)
+    fica, saiu = lj.separar(lida, x, [p4])
+    assert _FORCAS(fica) == _FORCAS(saiu) == {"ELU 1": (66.0,)} and not lj.perdeu_a_forca(x, fica) and not lj.perdeu_a_forca(x, saiu)
+    assert gd.ler(fica.entrada).nos[0].barras[0].direcao == gd.ler(x.entrada).nos[0].barras[0].direcao
+    subida = gd.ler(saiu.entrada).nos[0].barras[0].direcao[2]
+    assert subida < gd.ler(fica.entrada).nos[0].barras[0].direcao[2] - 0.05
+    assert lj.reler(lida, saiu).entrada == saiu.entrada
+
+
+def test_o_no_que_perdeu_a_diagonal_sai_sem_a_forca_e_a_lista_diz():
+    p, e, x, p4, diagonal = _par_digitado()
+    e.barras_metalicas.remove(diagonal)
+    lida = _leitura(p, e)
+    with pytest.raises(lm.LigacaoInvalida, match="mudou ou saiu"):
+        lj.reler(lida, x)
+    fica, saiu = lj.separar(lida, x, [p4])
+    assert _FORCAS(fica) == {"ELU 1": (66.0,)} and "nos" not in saiu.entrada
+    assert lj.perdeu_a_forca(x, saiu) and not lj.perdeu_a_forca(x, fica)
+
+
+def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():
+    """A placa que passa de 200 para 260 leva a ponta fina da chapa 30 mm mais longe: a solda na placa muda, embora o contorno mal se afaste."""
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x, = _bases(lida, "P1")
+    q = gd.ler(lj.nova(lida, [x]).entrada)
+    maior, _ids = nb.do_lugar(p, e, x, replace(q, placa_y=q.placa_y + 60.0))
+    assert max(abs(v[1]) for v in maior[0].contorno if v[2] == 0) == pytest.approx(120.0, abs=0.1)
+    assert not nb.iguais(q.nos, maior)
+
+
 # --- o chumbador no plano da chapa ----------------------------------------------------------------------------------------
 @pytest.mark.parametrize("quantos", ["6", "8"])
 def test_com_chumbador_no_plano_a_chapa_vai_so_no_pilar(quantos):
@@ -430,5 +484,22 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
         j.ligacoes.guardar(y)
         v.modelo_mudou()
         assert forcas()["Vento"] == (77.0,)
+        # na lista, atualizar todas não apaga a força quando a diagonal de um dos nós saiu, e separar avisa a que ficou sem ela
+        from estructo_ui.janelas.ligacoes_do_projeto import PAPEL, JanelaLigacoesDoProjeto
+        v.guardar()
+        ed = j.ligacoes.edificio
+        p4, = _bases(j.ligacoes.leitura(com_esforcos=False), "P4")
+        ed.barras_metalicas.remove(next(b for b in ed.barras_metalicas if b.funcao == "Contraventamento" and math.dist(b.inicio, p4.ponto) < 0.1))
+        lida = j.ligacoes.leitura(com_esforcos=False)
+        w, avisos = JanelaLigacoesDoProjeto(j.ligacoes), []
+        j.ligacoes.leitura = lambda *_a, **_k: replace(lida, esforcos=object())
+        j.ligacoes.avisou.connect(avisos.append)
+        w.arvore.clearSelection()
+        assert not w.atualizar_esforcos() and "Separe os nós diferentes" in avisos[-1]
+        assert nb.forcas(gd.ler(j.ligacoes.ligacao(x.id).entrada).nos)["Vento"] == (77.0,)
+        pais = [w.arvore.topLevelItem(k) for k in range(w.arvore.topLevelItemCount())]
+        next(i for q in pais for i in map(q.child, range(q.childCount())) if tuple(i.data(0, PAPEL)) == p4.pecas).setSelected(True)
+        assert w.separar() and "a força digitada nele saiu" in avisos[-1]
+        w.close()
     finally:
         j.ligacoes.fechar()

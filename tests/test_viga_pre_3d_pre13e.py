@@ -102,8 +102,7 @@ CASOS = {
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_nenhuma_barra_atravessa_outra(caso):
-    """Nem barra fora do concreto. Sobram os avisos leves: o cobrimento com a nervura do estribo (e o do estribo da mesa junto da mísula, que
-    é o da prancha) e o vão entre as barras que a própria prancha dá."""
+    """Nem barra fora do concreto. Sobram os avisos leves: o cobrimento com a nervura do estribo e o vão entre as barras que a própria prancha dá."""
     barras, concreto, contatos = vp3.colocar(_modelo(CASOS[caso]()))
     barras = rl.realista(barras, local=True, livrar=True, contatos=contatos, so_livres=True)
     itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(barras), list(concreto), tuple(contatos)).itens]

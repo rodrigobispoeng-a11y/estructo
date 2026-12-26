@@ -744,7 +744,10 @@ def _linha_da_mesa(c, onde: str) -> tuple[list, tuple]:
         pts = [(u0, v(cob)), (u1, v(cob)), (u1, v(reta - cob)), (u0, v(reta - cob)), (u0, v(cob))]
         return pts, ((u1 - u0) * 100, (reta - 2 * cob) * 100)
     u0, u1, a0, a1 = mesa[0] + cob, mesa[1] - cob, s.alma[0] + cob, s.alma[1] - cob
-    lado, no = max(reta - cob / 2, cob + 0.02), reta + misula
+    # a diagonal acompanha a mísula com o cobrimento medido na perpendicular a ela, e não sobe além do encontro com a alma (D-3703)
+    tang = misula / max(s.alma[0] - mesa[0], 1e-6)
+    lado = max(reta + tang * cob - cob * math.hypot(1.0, tang), cob + 0.02)
+    no = min(reta + misula, lado + tang * (a1 - u0))
     pts = [(a1, no + CAUDA_CM / 100), (a1, no), (u0, lado), (u0, cob), (u1, cob), (u1, lado), (a0, no), (a0, no + CAUDA_CM / 100)]
     diag = math.dist(pts[1], pts[2])
     return [(u, v(y)) for u, y in pts], ((u1 - u0) * 100, (lado - cob) * 100, diag * 100, CAUDA_CM)

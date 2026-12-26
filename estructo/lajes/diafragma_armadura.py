@@ -382,10 +382,12 @@ def _do_lado(a, b, u, dentro, nec: float, z: float, oposta: float | None, alem, 
     return BarrasDaBorda(*fim[:2], dentro, recuo, pede, phi, n, dividir(math.dist(*fim[:2]), lt), lt, fim[2])
 
 
-def _ate_a_barra(borda: BarrasDaBorda, p) -> float:
-    """m, de `p` à barra da borda mais perto, de través: o que o traspasse cresce quando elas não se encostam (EN 1992-1-1:2004, 8.7.2(3))."""
-    d = (p[0] - borda.a[0]) * borda.dentro[0] + (p[1] - borda.a[1]) * borda.dentro[1]
-    return min(abs(d - i * ENTRE_BARRAS) for i in range(borda.n))
+def _entre_as_barras(borda: BarrasDaBorda, pontos) -> float:
+    """m, de través, da barra mais isolada, da borda ou da ligação (em `pontos`), à mais perto das outras: o que o traspasse cresce quando elas não se encostam
+    (EN 1992-1-1:2004, 8.7.2(3))."""
+    ds = [(p[0] - borda.a[0]) * borda.dentro[0] + (p[1] - borda.a[1]) * borda.dentro[1] for p in pontos]
+    da_borda = [i * ENTRE_BARRAS for i in range(borda.n)]
+    return max(*(min(abs(d - q) for q in da_borda) for d in ds), *(min(abs(d - q) for d in ds) for q in da_borda))
 
 
 def traspasse(fck: float, phi: float) -> float:
@@ -506,7 +508,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
         def ponto(ao_longo, de_traves, k=k):
             return mundo(ao_longo, de_traves) if k == 0 else mundo(de_traves, ao_longo)
         for phi in BITOLAS_LIGACAO:
-            lb = traspasse(piso.fck, phi) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
+            lb = traspasse(piso.fck, max(phi, corre.phi)) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
             furo = pc.diametro_do_furo(phi / 1000.0, 2.0 * raio)
             r = COBRIMENTO + phi / 2000.0
 
@@ -532,7 +534,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                     porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
                 if corre:
-                    lb = _para_cima(traspasse(piso.fck, phi) + max(_ate_a_barra(corre, ponto((de + ate) / 2.0, p)) for p in posicoes))
+                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]))
                     if not all(na_laje(faces_com_laje, p, lb) for p in posicoes):
                         porque.append((2, "o traspasse com as barras da borda não cabe na cinta"))
                         continue

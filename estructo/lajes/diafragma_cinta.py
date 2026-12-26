@@ -12,9 +12,10 @@ Unidades: m, kN e MPa; bitola em mm; área em cm².
 """
 from __future__ import annotations
 
+import copy
 import math
 
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from estructo.concreto import ancoragem as anc
@@ -27,6 +28,7 @@ ESTRIBO = 0.005                      # m, o da viga que envolve as barras
 ALTURA_NA_PI = 0.20                  # m: a π é alta, e a cinta fica só na parte de cima
 PONTA_DO_GANCHO = 8.0                # bitolas, a parte reta do de 90° (NBR 6118:2023, 9.4.2.3)
 EM_FRENTE = 0.02                     # m, de desalinhamento entre as juntas dos dois lados da viga
+VAO_MINIMO = 0.10                    # m, de barra entre dois pilares
 MAIOR_VIGA = 1.5                     # m, entre as pontas de painéis em frente
 
 
@@ -52,7 +54,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
         bordas += mais
         faltas += [nome + x for x in falta]
         com_forca = {i for d in deles for i, _f in d.por_pilar}
-        ligacoes += [da._ligacao(projeto, edificio, pav, q, este, altura, deles, ocupadas.get(q.id, ()), passam.get(q.id), "cinta")  # noqa: SLF001
+        ligacoes += [da._ligacao(projeto, edificio, pav, q, _sem_os_outros(este, pilares, q.id), altura, deles, ocupadas.get(q.id, ()), passam.get(q.id), "cinta")  # noqa: SLF001
                      for q in edificio.pilares if q.id in com_forca]
         faltas += [f"{next(q.nome for q in edificio.pilares if q.id == i)}: interrompe a cinta e não recebe força do piso: ligue os dois lados dela"
                    for i in passam if i not in com_forca]
@@ -79,6 +81,13 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
         avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a da armadura da capa da viga na mesma altura: desça as barras da viga")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
     return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), avisos=tuple(dict.fromkeys(avisos)), cinta=True, pontas=tuple(pontas))
+
+
+def _sem_os_outros(piso, pilares: dict, dele: str):
+    """O `piso` sem os outros pilares: a barra que atravessa um não pode entrar no vizinho."""
+    x = copy.copy(piso)
+    x.tudo = piso.tudo.difference(unary_union([p.buffer(1e-3) for i, p in pilares.items() if i != dele]))
+    return x
 
 
 def _faixa_da_viga(viga):
@@ -160,23 +169,27 @@ def _vaos(a, b, u, dentro, recuo: float, n: int, cinta, pilares: dict):
         dela = [sorted((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in (g.coords[0], g.coords[-1]))
                 for g in getattr(x, "geoms", [x]) if g.geom_type == "LineString" and g.length > 0.0]
         comuns = [(max(s0, t0), min(s1, t1)) for s0, s1 in comuns for t0, t1 in dela if min(s1, t1) - max(s0, t0) > 0.0]
-    vaos = sorted((s0, s1) for s0, s1 in comuns if s1 - s0 >= da.LADO_MINIMO)
+    vaos = sorted((s0, s1) for s0, s1 in comuns if s1 - s0 >= VAO_MINIMO)
     if not vaos:
-        return "não há cinta entre a borda e os painéis"
+        return "não há cinta livre: um painel ou uma abertura encosta na borda"
     no_meio, fim = [], recuo + (n - 1) * da.ENTRE_BARRAS
 
-    def pilar_entre(s0, s1):
+    def pilares_entre(s0, s1):
         p, q = (tuple(a[i] + u[i] * s for i in (0, 1)) for s in (s0, s1))
         trecho = Polygon([*(tuple(x[i] + dentro[i] * recuo for i in (0, 1)) for x in (p, q)), *(tuple(x[i] + dentro[i] * fim for i in (0, 1)) for x in (q, p))])
-        return next((k for k, x in pilares.items() if x.intersection(trecho).area > 1e-6), None)
+        return [k for k, x in pilares.items() if x.intersection(trecho).area > 1e-6]
     for (_s0, s1), (t0, _t1) in zip(vaos, vaos[1:]):
-        dele = pilar_entre(s1, t0)
-        if dele is None:
+        deles = pilares_entre(s1, t0)
+        if not deles:
             return "um painel ou uma abertura interrompe a cinta"
-        no_meio.append(dele)
-    for s0, s1 in ((0.0, vaos[0][0]), (vaos[-1][1], comprimento)):
-        if s1 - s0 > da.DENTE + da.COBRIMENTO and pilar_entre(s0, s1) is None:
+        no_meio += deles
+    for s0, s1, ponta in ((0.0, vaos[0][0], 0.0), (vaos[-1][1], comprimento, comprimento)):
+        deles = pilares_entre(s0, s1)
+        if s1 - s0 > da.DENTE + da.COBRIMENTO and not deles:
             return "um painel ou uma abertura interrompe a cinta"
+        if len(deles) > 1:                                    # encostados no do canto: só ele fica na ponta da cinta
+            canto = Point(a[0] + u[0] * ponta, a[1] + u[1] * ponta)
+            no_meio += sorted(deles, key=lambda k: pilares[k].distance(canto))[1:]
     return vaos, no_meio
 
 
@@ -220,14 +233,14 @@ def _pontas(piso, pilares: dict, v: float) -> tuple[list, list[str]]:
     for i, (laje, nome, p, o, largura) in enumerate(juntas):
         if i in usadas:
             continue
-        nec = as_da_ponta(v, largura)
+        frente = _em_frente(juntas, i, usadas)
+        nec = as_da_ponta(v, max(largura, juntas[frente][4] if frente is not None else 0.0))
         phi = next((f for f in BITOLAS if da._area(f) >= nec - 1e-9), None)  # noqa: SLF001
         if phi is None:
             faltas.setdefault("a força da junta pede mais que uma barra ø16 em cada uma: preveja a capa", []).append(nome)
             continue
         lb = da._para_cima(anc.lb(piso.fck, phi) / 1000.0)  # noqa: SLF001
         dentro = tuple(round(p[k] - o[k] * lb, 4) for k in (0, 1))
-        frente = _em_frente(juntas, i, usadas)
         if frente is not None:
             q = juntas[frente][2]
             entre = max((q[0] - p[0]) * o[0] + (q[1] - p[1]) * o[1], 0.0)

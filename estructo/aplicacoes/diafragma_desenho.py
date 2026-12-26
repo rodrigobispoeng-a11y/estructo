@@ -459,27 +459,33 @@ class _Desenho:
         f.prim(sd.N_COTA, "Linha", [(centros[-1][0], centros[-1][1] - 1.2 * mm), (centros[-1][0], y - (capa + baixo) * k - 3.4 * mm)])
         return x1
 
-    def _viga_e_cinta(self, x0: float, x1: float, y: float, fecha: tuple) -> float:
-        """A cinta cortada, de `x0` a `x1`, com a viga embaixo; `fecha`: os lados sem painel. Devolve o y do fundo."""
+    def _viga_e_cinta(self, x0: float, x1: float, viga: tuple, y: float) -> float:
+        """A cinta cortada, de `x0` a `x1`, sobre a viga, de face a face em `viga`; do lado em que a face é a da cinta, não há painel. Devolve o y do
+        fundo."""
         f, k, mm, alto = self.f, self.k, self.mm, self.arm.capa * self.k
         if x1 - x0 > 1e-6:                                         # painéis até o eixo: um encosta no outro
             self._cheio(N_CAPA, [(x0, y - alto), (x1, y - alto), (x1, y), (x0, y)])
             f.prim(sd.N_SECAO, "Linha", [(x0, y), (x1, y)])
+            f.prim(sd.N_SECAO, "Linha", [(x0, y - alto), (x1, y - alto)])
         fundo = y - alto - VIGA_NO_DETALHE * k
-        for xx, livre in zip((x0, x1), fecha):
-            if livre:
-                f.prim(sd.N_SECAO, "Linha", [(xx, y), (xx, fundo)])
-        self._ruptura((x0 - 2.0 * mm, fundo), (x1 + 2.0 * mm, fundo))
+        f.prim(sd.N_SECAO, "Linha", [(viga[0], y if abs(viga[0] - x0) < 1e-6 else y - alto), (viga[0], fundo)])
+        f.prim(sd.N_SECAO, "Linha", [(viga[1], y - alto), (viga[1], fundo)])
+        self._ruptura((viga[0] - 2.0 * mm, fundo), (viga[1] + 2.0 * mm, fundo))
         return fundo
 
-    def _painel_no_corte(self, face: float, sentido: float, comprimento: float, y: float, apoio: float) -> None:
-        """O painel que chega à cinta em `face` e entra `apoio` m na viga."""
+    def _painel_no_corte(self, face: float, sentido: float, comprimento: float, y: float) -> None:
+        """O painel que chega à cinta em `face`."""
         f, k, mm, baixo = self.f, self.k, self.mm, y - self.arm.capa * self.k
         longe = face + sentido * comprimento * k
         f.prim(sd.N_SECAO, "Polilinha", [(longe, y), (face, y), (face, baixo), (longe, baixo)])
         self._ruptura((longe, y + 2.0 * mm), (longe, baixo - 2.0 * mm))
-        if apoio:
-            f.prim(sd.N_SECAO, "Linha", [(face + sentido * apoio * k, baixo), (face + sentido * apoio * k, baixo - VIGA_NO_DETALHE * k)])
+
+    def _largura_da_viga(self, p, u) -> float:
+        """m, da viga em `p` que corre de través a `u`; 0 se não há."""
+        from shapely.geometry import LineString, Point
+        achadas = [float(v.b) for v in self.pav.vigas for a, b in zip(v.pontos, v.pontos[1:])
+                   if abs(_direcao(a, b)[0] * u[0] + _direcao(a, b)[1] * u[1]) < 0.7 and LineString([a, b]).distance(Point(p)) <= float(v.b) / 2.0 + 0.05]
+        return max(achadas, default=0.0)
 
     def _corte_da_cinta(self, bordas, x: float, topo: float) -> float:
         """PRE.23n: da borda do piso para dentro: a cinta sobre a viga, o painel e as barras."""
@@ -487,32 +493,43 @@ class _Desenho:
         numeros = sorted({self.marca(q.phi, c) for q in bordas for c in q.pecas})
         y = self._titulo("CINTA: " + ", ".join(f"N{i}" for i in numeros), x, topo)
         x1 = x + b.largura * k
-        fundo = self._viga_e_cinta(x, x1, y, (True, False))
-        self._painel_no_corte(x1, 1.0, PAINEL_NO_DETALHE, y, 0.0)
+        meio = [(b.a[i] + b.b[i]) / 2.0 for i in (0, 1)]
+        entra = max(self._largura_da_viga(meio, b.dentro) - b.largura, 0.0)
+        entra = entra if entra > 0.005 else 0.0
+        painel = max(PAINEL_NO_DETALHE, entra + 0.12)
+        fundo = self._viga_e_cinta(x, x1, (x, x1 + entra * k), y)
+        self._painel_no_corte(x1, 1.0, painel, y)
         centros = [(x + (b.recuo + i * da.ENTRE_BARRAS) * k, y - alto / 2 * k) for i in range(b.n)]
         for c in centros:
             self._barra_cortada(c, b.phi)
         self._cota((x, y), (x1, y), (0.0, 1.0), 2.5 * t, b.largura)
+        if entra:
+            self._cota((x1, y), (x1 + entra * k, y), (0.0, 1.0), 2.5 * t, entra)
         self._cota((x, y - alto * k), (x, y), (-1.0, 0.0), 2.5 * t, alto)
-        td._txt(f.objetos, sd.N_COTA, "Painel", x1 + PAINEL_NO_DETALHE / 2 * k, y - (alto * k + TEXTO_MM * mm) / 2, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        td._txt(f.objetos, sd.N_COTA, "Painel", x1 + painel / 2 * k, y - (alto * k + TEXTO_MM * mm) / 2, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
         td._txt(f.objetos, sd.N_COTA, "Viga", centros[-1][0] + 1.5 * mm, fundo + (VIGA_NO_DETALHE * k - TEXTO_MM * mm) / 2, TEXTO_MM, mm=mm)  # noqa: SLF001
         for i, texto in enumerate((f"{b.n} ø {texto_bitola(b.phi)} a cada {da.ENTRE_BARRAS * 100:.0f} cm", f"a primeira a {b.recuo * 100:.0f} cm da borda")):
             td._txt(f.objetos, sd.N_COTA, texto, x, fundo - 6.0 * mm - i * NOTA_MM * mm, TEXTO_MM, mm=mm)  # noqa: SLF001
         f.prim(sd.N_COTA, "Linha", [(centros[-1][0], centros[-1][1] - 1.2 * mm), (centros[-1][0], fundo - 3.4 * mm)])
-        return x1 + PAINEL_NO_DETALHE * k
+        return x1 + painel * k
 
     def _ponta_do_painel(self, deles, x: float, topo: float) -> float:
         """PRE.23n: o corte pela junta entre painéis, com a barra; na borda, com o gancho rebatido."""
         f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, deles[0], self.arm.capa
         numero, gancho = self.marca(b.phi, b.comprimento), bool(b.gancho)
         y = self._titulo(f"{'PONTA DOS PAINÉIS' if gancho else 'APOIO DO MEIO'}: N{numero}", x, topo)
-        fora = b.na_junta + 0.10
+        u = _direcao(b.a, b.b)
+        ponta = [b.a[i] + u[i] * b.na_junta for i in (0, 1)]
+        cinta = b.na_cinta + (da.COBRIMENTO if gancho else 0.0)
+        sobra = max(self._largura_da_viga([ponta[i] + u[i] * b.na_cinta / 2.0 for i in (0, 1)], u) - cinta, 0.0)
+        entra = sobra if gancho else sobra / 2.0
+        fora = max(b.na_junta + 0.10, entra + 0.12)
         x0 = x if gancho else x + fora * k
-        x1 = x0 + (b.na_cinta + (da.COBRIMENTO if gancho else 0.0)) * k
-        fundo = self._viga_e_cinta(x0, x1, y, (gancho, False))
+        x1 = x0 + cinta * k
+        fundo = self._viga_e_cinta(x0, x1, (x0 - (0.0 if gancho else entra * k), x1 + entra * k), y)
         if not gancho:
-            self._painel_no_corte(x0, -1.0, fora, y, 0.0)
-        self._painel_no_corte(x1, 1.0, fora, y, 0.0)
+            self._painel_no_corte(x0, -1.0, fora, y)
+        self._painel_no_corte(x1, 1.0, fora, y)
         meio = y - alto / 2 * k
         ini, fim = (x0 + da.COBRIMENTO * k if gancho else x0 - b.na_junta * k), x1 + b.na_junta * k
         f.prim(ld.N_FERRO, "Linha", [(ini, meio), (fim, meio)])

@@ -161,3 +161,37 @@ def test_bainhas_da_cinta_na_forma_do_pilar():
     do_pilar, esperas = ldp.do_piso(projeto, e, {}, lista)
     p2 = next(q.id for q in e.pilares if q.nome == "P2")
     assert do_pilar[p2] == da.bainhas([arm])[p2] and not esperas
+
+
+@pytest.mark.parametrize("x", [11.2, 1.2])
+def test_pilares_a_menos_de_um_metro(x):
+    """Um pilar a mais na viga de baixo, com 0,80 m até o vizinho: a borda não pode passar por ele sem o traspasse de 0,70 m. O vão curto fica com a barra, e o pilar que não tem
+    onde emendar sai com aviso, nunca como ligação comum."""
+    from estructo.modelo import elementos as el
+
+    def mais_um(e):
+        fund, pav = e.pavimentos
+        q = el.Pilar("P9", x=x, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=pav.id, insercao=el.INSERCOES_PILAR[0], altura_fundacao=0.60)
+        el.sincronizar_lances(e, q)
+        for lance in q.lances:
+            lance.b = lance.h = 0.40
+        e.pilares.append(q)
+    arm = _piso(ate=al.ENTRADA, apoio=0.12, mudar=mais_um)[3]
+    baixo = sorted((min(b.a[0], b.b[0]), max(b.a[0], b.b[0])) for b in arm.bordas if b.a[1] == b.b[1] and b.a[1] < 0.0)
+    assert any(s1 - s0 == pytest.approx(0.74, abs=1e-3) for s0, s1 in baixo) and len(baixo) == 4
+    p9 = next(q for q in arm.ligacoes if q.nome == "P9")
+    assert p9.motivo or (p9.passa and p9.ancoragem >= 0.70)
+    assert not p9.motivo or any("P9" in a and "não detalhada" in a for a in arm.avisos)
+
+
+def test_paineis_de_larguras_diferentes_em_frente():
+    """A barra reta leva a junta do painel mais largo, venha ele antes ou depois: v · 2,40/(0,6 · fyd)."""
+    projeto, e, pav = galpao()
+    for x, largura in zip(pav.lajes, (1.20, 2.40, 1.20)):
+        secao = al.secao_por_medidas(f"L{largura}", largura, 0.20, 6 if largura < 2 else 12, 0.15, 0.15)
+        cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [x.id], secao, 0.0, 0.0, al.CriteriosPaineis(ate=al.ENTRADA, apoio=0.12)))
+    lista = dg.verificar(projeto, e)
+    (arm,) = da.do_edificio(projeto, e, lista)
+    v = max(d.junta for d in lista)
+    retas = [b for b in arm.pontas if not b.gancho]
+    assert len(retas) == 6 and all(b.necessaria == pytest.approx(dc.as_da_ponta(v, 2.40)) for b in retas)

@@ -48,6 +48,7 @@ class Esforcos:
     corte: float                                             # kN, vertical, na ponta de um degrau
     travessa: float                                          # kN·m na ponta de uma travessa, na vertical
     travessa_de_lado: float
+    travessa_corte: float                                    # kN, vertical
     na_solda: float                                          # kN na ponta dela, de través e ao longo da escada, com o piso do patamar
 
 
@@ -117,35 +118,35 @@ def montar(s, sec, d: cg.Degrau, no_meio: float, travessas: dict[float, tuple], 
     return q, cargas, linhas
 
 
-def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: list[Montante], q: float) -> Esforcos:
+def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: list[Montante], q: float, livres: tuple[bool, bool] = (False, False)) -> Esforcos:
     """`q`: kN/m de cálculo no corrimão de um lado por vez, o pior de quatro quadros: o topo solto ou preso ao longo da escada, e as longarinas presas ao
     giro nas pontas ou não. Presas, dão as tensões; soltas, os degraus levam a torção toda, que é o que as cascas mostram perto das pontas, onde a alma se
-    dobra e a longarina não a leva até o apoio."""
-    pior, n = np.zeros(9), sum(not g.patamar for g in s.degraus)
+    dobra e a longarina não a leva até o apoio. `livres`: o pé e o topo que não têm ligação capaz de prender o giro; ficam soltos também nas tensões."""
+    pior, n = np.zeros(10), sum(not g.patamar for g in s.degraus)
     for lado in {m.lado for m in montantes}:
         dele = [m for m in montantes if m.lado == lado]
         for solta, gira in itertools.product((True, False), (False, True)):
             quadro, cargas, linhas = montar(s, sec, d, no_meio, travessas, dele, solta)
-            if gira:
-                quadro.soltar_o_giro([ids[i] for ids in linhas.values() for i in (0, -1)])
+            quadro.soltar_o_giro([ids[i] for ids in linhas.values() for i, livre in zip((0, -1), livres) if gira or livre])
             r = quadro.resolver([(no, np.array([0.0, q * m.leva, 0.0]), np.array([0.0, m.y, m.altura]) - quadro.nos[no] * (0.0, 1.0, 1.0)) for no, m in cargas])
             meio = len(r.trechos) // 2
             sigma = 0.0 if gira else max(float(qe.tensao(sec, y, r.trechos[i * meio:(i + 1) * meio]).max()) for i, y in enumerate((1.0, -1.0)))
             dos, das = np.abs(r.travessas[:n]), np.abs(r.travessas[n:])
             pior = np.maximum(pior, (sigma, dos[..., 4].max(), dos[-1, :, 4].max(), dos[..., 5].max(), dos[-1, :, 5].max(), dos[..., 2].max(), *(
-                (das[..., 4].max(), das[..., 5].max(), np.hypot(r.molas[:, 0], r.molas[:, 1]).max()) if len(das) else (0.0, 0.0, 0.0))))
+                (das[..., 4].max(), das[..., 5].max(), das[..., 2].max(), np.hypot(r.molas[:, 0], r.molas[:, 1]).max()) if len(das) else (0.0, 0.0, 0.0, 0.0))))
     # do meio da alma: o binário com que o montante a dobra empurra o degrau vizinho por um canto
     local = NA_ALMA * max(q * m.leva * (m.altura - s.eixo(m.x)) for m in montantes)
     pior[1:] *= DAS_CASCAS
     pior[0] *= DAS_CASCAS if n >= POUCOS else EM_POUCOS
-    sigma, md, ultimo, de_lado, ultimo_de_lado, corte, travessa, deitada, na_solda = map(float, pior)
-    return Esforcos(sigma, md, ultimo, de_lado, ultimo_de_lado, local, corte, travessa, deitada, na_solda)
+    sigma, md, ultimo, de_lado, ultimo_de_lado, corte, travessa, deitada, em_pe, na_solda = map(float, pior)
+    return Esforcos(sigma, md, ultimo, de_lado, ultimo_de_lado, local, corte, travessa, deitada, em_pe, na_solda)
 
 
-def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variavel: float, d: cg.Degrau, w: float, w_na_ponta: float, md: float, reacao: tuple[float, float],
+def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variavel: float, d: cg.Degrau, w: float, w_na_ponta: float, md: float,
+             concentrada: tuple[float, float, float], reacao: tuple[float, float],
              travessa: tuple | None, aco: Aco, ultimo: cg.Degrau) -> list[Conferencia]:
     """`no_portico`: aproveitamento da longarina à flexão com axial; `variavel`: a parte da sobrecarga nele. `w` e `w_na_ponta`: m³ do degrau no vão e do
-    que chega à ligação; `md`: kN·m das outras cargas no vão; `reacao`: kN (permanente, variável) numa ponta do degrau. `travessa`: (seção, fy, momento no
+    que chega à ligação; `md`: kN·m das outras cargas no vão; `concentrada`: (kN·m da permanente, da força de 2,5 kN no meio, W da faixa que a leva); `reacao`: kN (permanente, variável) numa ponta do degrau. `travessa`: (seção, fy, momento no
     pórtico). `ultimo`: o último degrau, mais estreito nas pontas por causa da ligação do topo."""
     fy, saida = fy_da_longarina / GAMA_A1, []
     extra = e.tensao / fy
@@ -153,9 +154,13 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
         Passo("aproveitamento no pórtico", no_portico), Passo("parte da sobrecarga", variavel), Passo("σ da força no corrimão", e.tensao, "MPa"), Passo("fy", fy_da_longarina, "MPa"),
         Passo("ψ0", PSI0, "", "NBR 8681"))))
     rd = aco.fy * 1000 / GAMA_A1
-    saida.append(max((Conferencia("Flexão do degrau", "5.4.2", m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("M das outras cargas", md, "kN·m"),
+    # no meio do vão, a metade do momento da ponta, porque na outra ele é quase zero, repartida pela largura toda
+    fixa, forca, da_faixa = concentrada
+    no_meio = e.degrau / 2 * da_faixa / w
+    saida.append(max((Conferencia("Flexão do degrau", "5.4.2", m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("M das outras cargas", outras, "kN·m"),
                                                                                         Passo("W", r * 1e6, "cm³")))
-                      for m, r in ((e.degrau + md, w), (e.degrau, w_na_ponta))), key=lambda c: c.aproveitamento))
+                      for m, outras, r in ((e.degrau + md, md, w), (e.degrau, 0.0, w_na_ponta), (fixa + forca + PSI0 * no_meio, fixa + forca, da_faixa),
+                                           (fixa + PSI0 * forca + no_meio, fixa + PSI0 * forca, da_faixa))), key=lambda c: c.aproveitamento))
     fora, tw = cg.fora_do_centro(sec), 1000 * sec.tw
     for (qual, m, de_lado), (a, b) in itertools.product(((d, e.degrau, e.de_lado), (ultimo, e.ultimo, e.ultimo_de_lado)), ((1.0, PSI0), (PSI0, 1.0))):          # a principal: o corrimão ou a sobrecarga
         v, concentra = reacao[0] + b * reacao[1], CONCENTRA * m if d.fechado else 0.0
@@ -167,7 +172,13 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
         saida.append(Conferencia("Flexão da travessa", "5.5.1.2", m / (t.wx * rd) + e.travessa_de_lado / (t.wy * rd), 1.0, "", passos=(
             Passo("M do corrimão", e.travessa, "kN·m"), Passo("M do piso", do_piso, "kN·m"), Passo("W", t.wx * 1e6, "cm³"), Passo("M de lado", e.travessa_de_lado, "kN·m"),
             Passo("W de lado", t.wy * 1e6, "cm³"))))
-        linha, comprimento = 1e6 * (t.b * t.h + t.h ** 2 / 6), 1000 * (2 * t.b + t.h)          # um filete só, por fora das mesas e da alma
-        saida.append(cordao("Solda da travessa", 1e6 * m / linha + 1000 * e.na_solda / comprimento, lg.perna_minima(1000 * min(t.tw, sec.tw)), eletrodo("E70XX"),
-                            Passo("M", m, "kN·m"), Passo("W da linha", linha, "mm²"), Passo("força no plano do piso", e.na_solda, "kN"), Passo("comprimento", comprimento, "mm")))
+        # um filete só, por fora das mesas e da alma: a linha em U à flexão nos dois rumos, mais as forças
+        linha, comprimento, xc = 1e6 * (t.b * t.h + t.h ** 2 / 6), 1000 * (2 * t.b + t.h), t.b ** 2 / (2 * t.b + t.h)
+        deitada = 1e6 * (2 * (t.b ** 3 / 12 + t.b * (t.b / 2 - xc) ** 2) + t.h * xc ** 2) / (t.b - xc)
+        corte = e.travessa_corte + 4 * do_piso / d.vao
+        # o piso na ponta: a travessa presa à alma, que gira; a mola é dez vezes a da norma, mais firme do que as cascas mostram
+        mola = 10 * cg.rigidez_da_alma(1000 * (sec.h - sec.tf), tw)
+        m = e.travessa + do_piso * 2 / 3 / (1 + 2 * qe.E_KN * t.ix / (mola * d.vao))
+        saida.append(cordao("Solda da travessa", math.hypot(1e6 * m / linha + 1e6 * e.travessa_de_lado / deitada + 1000 * e.na_solda / comprimento, 1000 * corte / comprimento), lg.perna_minima(1000 * min(t.tw, sec.tw)), eletrodo("E70XX"),
+                            Passo("M", m, "kN·m"), Passo("W da linha", linha, "mm²"), Passo("M de lado", e.travessa_de_lado, "kN·m"), Passo("W da linha, de lado", deitada, "mm²"), Passo("V", corte, "kN"), Passo("força no plano do piso", e.na_solda, "kN"), Passo("comprimento", comprimento, "mm")))
     return saida

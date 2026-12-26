@@ -384,7 +384,10 @@ def _degraus(s: Escada, v: dict, f) -> None:
 def _perna(v: dict, na_longarina: bool = False) -> float:
     """mm: os filetes do degrau levam o que a chapa escoando manda (D-3723), e não só a perna mínima; soldado direto na longarina, a espessura dela."""
     from estructo.aco.ligacoes import perna_minima
-    return max(perna_minima(v["espessura"]), math.ceil((1.0 if na_longarina else 0.75) * v["espessura"] - 1e-9))
+    minima, pedida = perna_minima(v["espessura"]), math.ceil((1.0 if na_longarina else 0.75) * v["espessura"] - 1e-9)
+    if v["degrau"] == cj.DE_GRADE:                                       # as portantes, mais finas, não acompanham
+        pedida = min(pedida, math.floor(ps.medidas_da_grade(v["grade"])[1]))
+    return max(minima, pedida)
 
 
 def _cargas(s: Escada, v: dict, f) -> dict:

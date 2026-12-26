@@ -234,20 +234,23 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
             g = next(g for g in s.degraus if g.patamar and g.k == int(k[1:].partition(".")[0]))
             travessas[x] = (t, g.z - chapas[c.criadas[f"PT{g.k}"]].espessura / 1000 - t.h / 2)
             do_piso = max(do_piso, *(float(np.abs(portico._esforcos(n)[..., 4]).max()) for n in portico.da_peca(i)))  # noqa: SLF001
-    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q)
+    esf = cr.esforcos(s, sec, d, ((d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000, travessas, montantes, q, (v["pe"] == cj.SEM_CHAPA, s.apoio is None))
     flexao = max((x.aproveitamento for k in todas for x in portico.peca(k).verificacoes if x.nome == MX), default=0.0)
     g, p = v_["gama_permanente"] * dela.carga_permanente + v_["gama_peso_proprio"] * sec.area * PESO_ESPECIFICO, v_["gama_variavel"] * dela.carga_variavel
     largura, grade = d.largura / 1000, v["degrau"] == cj.DE_GRADE
     frente = _frente(v) / 1000
     w = (degrau_de_grade(largura, d.t / 1000, frente, v["grade"]) if grade else degrau_de_chapa(largura, d.t / 1000, frente, aco))[1]
     na_ponta = cg.inercia_da_grade(d.largura, v["grade"]) / (d.piso / 2000) if grade else w
-    # no vão: a distribuída inteira, sem ψ0, e a força no corrimão inteira
-    md = (2 * reacao[0] + v_["gama_variavel"] * v["variavel"] * largura * d.vao) * d.vao / 8
+    # no vão: a distribuída inteira, sem ψ0, e a força no corrimão inteira; ou a concentrada na borda da frente
+    fixa = 2 * reacao[0] * d.vao / 8
+    md = fixa + v_["gama_variavel"] * v["variavel"] * largura * d.vao ** 2 / 8
+    na_frente = degrau_de_grade(min(DA_FRENTE, largura), d.t / 1000, frente, v["grade"])[1] if grade else w
+    concentrada = (fixa, v_["gama_variavel"] * CONCENTRADA * d.vao / 4, na_frente)
     aco_da_longarina = aco_do_perfil(sec.nome)
     estreito = min(d.largura, 1000 * (s.fundo(s.degraus[-1]) - s.degraus[-1].x + s.bocel))
     ultimo = replace(d, largura=estreito, entre=estreito - 2 * cg.DA_BORDA if d.lateral else 0.0)
     travessa = (next(iter(travessas.values()))[0], aco_do_perfil(next(iter(travessas.values()))[0].nome).fy, do_piso) if travessas else None
-    casos = cr.conferir(esf, sec, aco_da_longarina.fy, flexao, p / (g + p) if g + p > 0.0 else 0.0, d, w, na_ponta, md, reacao, travessa, aco, ultimo)
+    casos = cr.conferir(esf, sec, aco_da_longarina.fy, flexao, p / (g + p) if g + p > 0.0 else 0.0, d, w, na_ponta, md, concentrada, reacao, travessa, aco, ultimo)
     return piso, d.vao, aco, _conferidas(casos, "Força no corrimão")
 
 

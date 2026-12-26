@@ -120,20 +120,35 @@ def test_ligacao_com_as_frentes_soldadas_a_mao():
 def test_combinacoes_a_mao():
     """Longarina: 0,5 no pórtico, 80 % da sobrecarga, 100 MPa do corrimão em 250/1,1: 0,44. Sobrecarga principal: 0,5 + 0,7 · 0,44 = 0,808; corrimão:
     0,5 · (1 − 0,3 · 0,8) + 0,44 = 0,82. Degrau: 0,3 + 0,2 contra 5 cm³ · 227,3 = 1,1364 kN·m, e 0,3 sozinho na ponta de 2 cm³, 0,4545: 0,66 manda.
+    No meio do vão com a concentrada: 0,05 + 0,9 + 0,7 · 0,15 · 4/5 = 1,034 contra 4 cm³, 0,9091 kN·m: 1,137, que é o que manda.
     Travessa: (0,4 + 0,1)/(8 · 0,22727) + 0,05/(2 · 0,22727) = 0,385."""
     s = SimpleNamespace(forma="U", h=0.254, b=0.066, tw=0.0061, tf=0.0111, xg=0.0159, x0=-0.0361)
-    t = SimpleNamespace(b=0.040, h=0.0762, tw=0.0043, wx=8e-6, wy=2e-6)
-    e = cr.Esforcos(100.0, 0.3, 0.2, 0.02, 0.01, 0.03, 0.5, 0.4, 0.05, 2.0)
-    casos = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.1, 2.0), (t, 250.0, 0.1), A36, replace(FECHADO, largura=230.0, entre=140.0))
+    t = SimpleNamespace(b=0.040, h=0.0762, tw=0.0043, wx=8e-6, wy=2e-6, ix=30e-8)
+    e = cr.Esforcos(100.0, 0.3, 0.2, 0.02, 0.01, 0.03, 0.5, 0.4, 0.05, 1.5, 2.0)
+    casos = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.05, 0.9, 4e-6), (0.1, 2.0), (t, 250.0, 0.1), A36, replace(FECHADO, largura=230.0, entre=140.0))
     pior = {}
     for x in casos:
         pior[x.titulo] = max(pior.get(x.titulo, 0.0), x.aproveitamento)
-    assert pior["Longarina com a força no corrimão"] == pytest.approx(0.82) and pior["Flexão do degrau"] == pytest.approx(0.66, rel=1e-3)
+    assert pior["Longarina com a força no corrimão"] == pytest.approx(0.82) and pior["Flexão do degrau"] == pytest.approx(1.137, rel=1e-3)
+    sem = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.0, 0.0, 4e-6), (0.1, 2.0), None, A36, FECHADO)
+    assert next(x for x in sem if x.titulo == "Flexão do degrau").aproveitamento == pytest.approx(0.66, rel=1e-3)
     assert pior["Flexão da travessa"] == pytest.approx(0.385, rel=1e-3)
-    # solda da travessa: 0,5 kN·m em 40 · 76,2 + 76,2²/6 = 4015,7 mm² → 124,5 N/mm, e 2 kN em 156,2 mm → 12,8
-    assert next(x for x in casos if x.titulo == "Solda da travessa").sd == pytest.approx(124.5 + 12.8, rel=1e-3)
+    # solda da travessa, linha em U de 40 e 76,2: W = 4015,7 mm² e, de lado, xc = 1600/156,2 = 10,24 e W = (2 · (40³/12 + 40 · 9,76²) + 76,2 · 10,24²)/29,76
+    # = 883 mm². O piso na ponta: mola de 10 · 3,3 · 200 · 1,5 · 6,1³/12/1000 = 187,3 kN·m/rad e 2EI/L = 120: 0,1 · 2/3/(1 + 120/187,3) = 0,0406.
+    # 440,6/4,0157 = 109,7; 50/0,883 = 56,6; 2000/156,2 = 12,8; em esquadro, (1,5 + 4 · 0,1) kN em 156,2 mm = 12,2
+    assert next(x for x in casos if x.titulo == "Solda da travessa").sd == pytest.approx(math.hypot(109.7 + 56.6 + 12.8, 12.2), rel=2e-3)
     # lateral, com a sobrecarga principal ou o corrimão: 0,3 + (0,1 + 0,7 · 2) · 0,0202 = 0,3303 ou 0,21 + 2,1 · 0,0202 = 0,2524 kN·m
     assert pior["Flexão da chapa lateral"] == pytest.approx(330.3 / 35.125 / 2 / 12.470, rel=1e-3)
+
+
+def test_alma_no_degrau_soldado_com_as_frentes_e_filete_na_grade():
+    """Uma charneira de cada lado da linha do piso: 200 contra 2 · 280 · 6,1²/4 · 250/1,1 = 1184 kN·mm; de lado, 19 contra 2π · 2,1142 · 2 · 280/3 = 2480."""
+    d = replace(FECHADO, lateral=0.0, entre=0.0, parafuso=0.0)
+    c = {x.titulo: x for x in cg.da_ligacao(d, 0.2, 0.019, A36, 6.1, 250.0)}
+    assert c["Flexão da alma da longarina"].aproveitamento == pytest.approx(200 / 1184 + 19 / 2480, rel=1e-3)
+    # filete de 13 mm em barra portante de 5: conta como 5
+    g = replace(d, grade="25 × 5 / 30 × 100", piso=25.0, perna=13.0)
+    assert {x.titulo: x for x in cg.da_ligacao(g, 0.2, 0.0, A36, 6.1, 250.0)}["Solda do degrau"].rd == pytest.approx(0.6 * 485 * 5 * 0.70711 / 1.35, rel=1e-3)
 
 
 # ------------------------------------------------------------------------------------------------ as cascas
@@ -209,3 +224,20 @@ def test_rodape_do_patamar_com_a_longarina_acima_do_piso():
         c = _escada(e, longarina=longarina)
         g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
         assert ("RD2" in g.criadas) == tem and {"RD1", "RD3"} <= set(g.criadas) and sem_contato(e) == []
+
+
+def test_sem_placa_no_pe_a_longarina_gira_ali():
+    """Sem ligação que a prenda ao giro, a torção do pé vai pelos degraus: a escada fica mais solicitada."""
+    from estructo.aco import escadas as ed
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    from tests.test_escada_metalica_as5 import _por
+    pior = []
+    for pe in (cj.CHUMBADO, cj.SEM_CHAPA):
+        p, e = _com_viga()
+        c = _por(e, cj.ESCADA, [(6.0, -8.0, 0.0), (6.0, 0.0, 6.0)], pe=pe)
+        _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+        r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+        pior.append({v.nome: v.aproveitamento for x in r.perfis if x.tipo == ed.CORRIMAO for v in x.verificacoes})
+    com, sem = pior
+    assert sem["Longarina com a força no corrimão"] > 1.02 * com["Longarina com a força no corrimão"]

@@ -172,8 +172,8 @@ def fora_do_centro(s) -> float:
 def faixas_da_lateral(d: Degrau, fy: float) -> list[tuple[float, float, float, float, float]]:
     """A chapa lateral de um degrau com as frentes soldadas nela, puxada num parafuso: (força que a faixa leva em kN, largura, vão até a borda, espessura
     da chapa em que ela se solda, momento plástico na borda em kN·mm/mm). Uma faixa vai do parafuso ao piso, em balanço; a outra, de uma frente à outra,
-    com charneira na borda e no parafuso. Na borda manda a chapa mais fina. A soma está em equilíbrio sem passar do escoamento em nenhum ponto: fica abaixo
-    do colapso (teorema estático). `fy`: de cálculo, kN/mm²."""
+    com charneira na borda e no parafuso. Na borda manda a chapa mais fina. As faixas se cruzam na borda do piso, onde os dois momentos não
+    respeitam juntos o critério de Mises; por análise limite de placa em 8 geometrias o colapso fica de 1,17 a 2,0 vezes a soma. `fy`: de cálculo, kN/mm²."""
     def mp(t: float) -> float:
         return t ** 2 / 4 * fy
     z, a = d.ate_o_piso, DA_BORDA - d.t
@@ -216,7 +216,7 @@ def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma
         n, alto, tb = portantes(d)                          # soldadas em pé, dos dois lados
         q = max(na_solda, 1000 * das_portantes * (3 * m_fragil / (n * alto ** 2) + 3 * de_lado_fragil / (n * alto * d.largura)))
         corre = 1000 * 4 * reacao / (2 * n * alto)
-        perna = d.perna or lg.perna_minima(min(tb, outra))
+        perna = min(d.perna, max(tb, lg.perna_minima(tb))) or lg.perna_minima(min(tb, outra))       # a barra portante não acompanha um filete mais grosso que ela
     else:                                                    # o piso, com um filete de cada lado
         if not d.fechado:
             saida.append(Conferencia("Flexão do piso na ligação", "5.4.2", m / 1000, d.largura * d.piso ** 2 / 4 * fy / 1000, "kN·m", passos=(
@@ -229,6 +229,8 @@ def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma
     plastico = tw ** 2 / 4 * fy_alma / GAMA_A1 / 1000        # kN·mm/mm
     if d.lateral:                                            # força concentrada na alma: charneira em leque, 2π·mp
         saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", puxa, 2 * math.pi * plastico, passos=(Passo("força no parafuso", puxa, "kN"), Passo("tw", tw, "mm"))))
+    elif not d.fechado:
+        saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", (m + de_lado) / 1000, d.largura * plastico / 1000, "kN·m", passos=(Passo("tw", tw, "mm"),)))
     else:
         # em torno da longarina, uma charneira acima e outra abaixo da linha do piso; de lado, um binário com o leque de 2π·mp em cada metade
         em_torno, deitado = 2 * d.largura * plastico, 2 * math.pi * plastico * 2 * d.largura / 3

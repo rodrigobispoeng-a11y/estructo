@@ -36,7 +36,7 @@ NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # a
 NO_SUPORTE = ("Terça", *bm.SECUNDARIAS)      # correm por cima ou por fora do perfil que as recebe
 TUBOS = ("TR", "TC")
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
-DE_DOIS = "perfil duplo: crie o nó pela macro «Chapa de nó»"          # a chapa vai entre os dois (D-3268), ou no caixão, que não é tubo
+DE_DOIS = "a chapa de nó do perfil duplo ainda não existe"          # vai entre os dois, ou no caixão, que não é tubo (D-3500)
 DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
@@ -674,7 +674,7 @@ class _Montagem:
                 getattr(self.e, lm._LISTA_DO_TIPO[e.tipo]).append(e.objeto)
                 self.saida.ids.add(e.id)
         for x, _f in self.pares:
-            self.saida.onde.update({i: f"{x.pecas[0]}/{chave}-{'-'.join(x.pecas[1:])}" for chave, i in x.criadas.items()})
+            self.saida.onde.update({i: f"{x.pecas[0]}/{chave}/{'/'.join(sorted(x.pecas[1:]))}" for chave, i in x.criadas.items()})
 
 
 @dataclass

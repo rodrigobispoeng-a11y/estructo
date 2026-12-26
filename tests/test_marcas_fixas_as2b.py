@@ -78,6 +78,29 @@ def test_chapa_de_no_tipica_fica_com_a_marca_quando_muda(numerado):
     assert {m: c.t for c, m in depois.chapas.items() if m in depois.chapas_de_no} == {m: 12.5 for m in das_tipicas}
 
 
+def test_chapa_de_no_tipica_fica_com_a_marca_na_copia_do_edificio():
+    """Os ids de dentro do lugar da chapa trocam todos com os do edifício copiado."""
+    from estructo.aco import fabricacao as fb
+    p, e = galpao()
+    lugares = set(fb.nos_da_fabricacao(e, p.criterios).onde.values())
+    ids = sorted({i for x in lugares for i in x.split("/") if len(i) == 36})
+    n = mf.NumeracaoMetalica([mf.MarcaFixa("CH1", mf.CHAPA, "", sorted(lugares))])
+    mf.trocar_ids(n, {i: f"novo{k}" for k, i in enumerate(ids)})
+    assert ids and lugares and not any(i in x for x in n.marcas[0].pecas for i in ids)
+
+
+def test_calco_do_x_fica_com_o_nome_depois_de_numerar():
+    """O calço das cantoneiras em X não está no modelo e nasce em cada montagem: numerada a obra, os nomes ficam e não há o que numerar de novo."""
+    from test_macros_metalicas_met20d import _completo
+    p, e, *_x = _completo()
+    h = cm.Historico(p)
+    antes = _nos(p, e)
+    h.executar(np_.numerar(e, p.criterios))
+    assert _nos(p, e) == antes and not md.montar(e, p.criterios).nomes.avisos()
+    with pytest.raises(cm.ComandoRecusado):
+        np_.numerar(e, p.criterios)
+
+
 def test_desenho_do_no_e_nome_na_planta_sao_o_mesmo(numerado):
     p, e, h = numerado
     h.executar(_mudar_uma(e))

@@ -7,11 +7,27 @@ from __future__ import annotations
 
 ACOES = (
     ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
+    ("metalica.nos_e_barras", "abrir_nos_e_barras"),  # MET.20g
     ("metalica.tesoura", lambda j: j.abrir_macro_metalica("Tesoura")),  # MET.20d
     ("metalica.tercas", lambda j: j.abrir_macro_metalica("Terças")),
     ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
     ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
+    ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("Chapa de topo")),  # MET.28
+    ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
+    ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
+    ("metalica.soldar", "soldar_pecas"),  # MET.25
+    ("metalica.separar", "separar_pecas"),
+    ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
+    ("metalica.numerar", lambda j: j.abrir_pecas_e_conjuntos(marcas=True)),  # AS.2
+    ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
+    ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
+    ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
+    ("metalica.ocultar_conjunto", lambda j: j.conjuntos.ocultar()),
+    ("metalica.reexibir_pecas", lambda j: j.conjuntos.reexibir()),
+    ("metalica.vistas_desenho", lambda j: j.vistas_desenho.abrir()),  # MET.22g
+    ("metalica.detalhar_selecao", "detalhar_selecao"),  # MET.22e
+    ("modelo.grupos", lambda j: j.grupos.abrir_caixa()),  # MET.22g
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),

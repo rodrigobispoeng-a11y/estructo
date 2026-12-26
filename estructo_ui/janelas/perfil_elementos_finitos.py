@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
 from estructo.aco import cantoneira_dupla as cd
+from estructo.aco import concordancia as cc
 from estructo.aco import dobrados as do
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
@@ -520,7 +521,7 @@ class JanelaPerfilMEF(QWidget):
     # --- 3D ----------------------------------------------------------------------------------------------------------
     @staticmethod
     def _corpos(malha: pm.Malha, u: np.ndarray | None = None, escala: float = 0.0,
-                trecho: tuple[float, float] | None = None) -> tuple[list[vl.Corpo], np.ndarray]:
+                trecho: tuple[float, float] | None = None, raios: dict | None = None) -> tuple[list[vl.Corpo], np.ndarray]:
         dona = malha.chapa[malha.tira]
         uma = malha.camada == 0                                                     # no transpasse os dois perfis estão no mesmo lugar
         if trecho:
@@ -530,9 +531,14 @@ class JanelaPerfilMEF(QWidget):
         for i, c in enumerate(malha.contorno.chapas):
             k = int(np.argmax(dona == i))
             t = min(c.t, 0.02) if c.ligacao else c.t
-            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),)))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None)
+            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),), barra="solda" if c.ligacao else ""))
+        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios or {})
         return vl.corpos(g, malha.nos, malha.quads[uma], dona[uma], u, escala), dona
+
+    def _raios(self) -> dict[str, cc.Curva]:
+        """O raio entre a alma e a mesa do laminado; a linha média do dobrado e do tubo já traz a curva."""
+        s = bc.secao_da_barra(self.dados.perfil, self.dados.afastamento, self.dados.solda_continua)
+        return {"": cc.da_secao(s)} if s.forma in ("I", "U", "L", "2L") and not do.e_dobrada(s) else {}
 
     def _previa(self) -> None:
         """A barra ainda sem cálculo."""
@@ -542,7 +548,7 @@ class JanelaPerfilMEF(QWidget):
             self.estado.definir(FALHA, str(erro))
             self.calcular_bt.setEnabled(False)
             return
-        self.vista.mostrar(self._corpos(m)[0])
+        self.vista.mostrar(self._corpos(m, raios=self._raios())[0])
         self.vista.vista_inicial()
 
     def redesenhar(self) -> None:
@@ -561,7 +567,7 @@ class JanelaPerfilMEF(QWidget):
             v, titulo, maximo = None, "relativo", 1.0
         else:
             v, titulo, maximo = (c.tensao if qual == TENSAO else c.colapso.tensao), "MPa", None
-        lista, dona = self._corpos(m, u, escala, self.trecho.currentData())
+        lista, dona = self._corpos(m, u, escala, self.trecho.currentData(), self._raios())
         if v is None:
             no = np.linalg.norm(u[:, :3], axis=1) / maior
             campo = {x.nome: no for x in lista}

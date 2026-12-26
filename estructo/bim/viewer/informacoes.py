@@ -69,6 +69,11 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         return f"Estaca Ø {_cm(min(x1 - x0, y1 - y0))} cm, comprimento {_n(z1 - z0)} m"
     if obj is None:
         return f"{tipo}: {_dimensoes(caixa)}"
+    if tipo == "Chapa metálica":                           # MET.25
+        return f"Chapa de aço {obj.descricao} mm, {obj.aco}"
+    if tipo == "Parafusos":
+        n = len(obj.lugares)
+        return f"{n} parafuso{'s' if n > 1 else ''} ø{obj.diametro}, {obj.classe}"
     perfil = _perfil(obj, tipo, pavimento_id)
     if perfil:                                             # MET.20
         nome = getattr(obj, "funcao", "Barra") if tipo == "Barra metálica" else tipo

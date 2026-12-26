@@ -12,16 +12,19 @@ import pytest
 from estructo.aco import barra_carregada as bc
 from estructo.aco import barras as ba
 from estructo.aco import caixao_dobrado as cx
+from estructo.aco import cantoneira_dupla as cd
 from estructo.aco import faixas_finitas as ff
 from estructo.aco import ligacoes as lg
 from estructo.aco import perfil_malha as pm
 from estructo.aco import perfil_mef as pf
+from estructo.aco import perfil_mef_processo as pp
 from estructo.aco import perfis_dobrados as pd
 from estructo.aco.materiais import E, G
 from estructo.mef import analise as an
 from estructo.mef import cascas_lote as cl
 from estructo.mef import corrotacional as co
 from estructo.mef import nao_linear as nl
+from estructo.processos_trabalho import um_fio_de_algebra
 
 NADA = bc.Carga()
 
@@ -67,13 +70,49 @@ def test_elastica_do_balanco():
     livres = np.arange(12, 6 * len(nos))
     f = np.zeros(6 * len(nos))
     f[[-10, -4]] = e * b * t ** 3 / 12 / L ** 2 / 2                                  # P·L²/EI = 1
-    sis = nl.Sistema(pf._Montagem(k, k[livres][:, livres].tocsr(), livres, type("N", (), {"nos": nos})()), [casca], f)
+    sis = nl.Sistema(pf._Montagem(k, k[livres][:, livres].tocsr(), livres, type("N", (), {"nos": nos})()), [casca], f, em_frentes=True)
+    sis.livre = np.isin(np.arange(len(f)), livres)
     u, achados = np.zeros(len(f)), []
     for p in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0):
         u = pf._equilibrar(sis, u, p, np.linalg.norm(f))
         achados.append(u.reshape(-1, 6)[-1, [2, 0]])
     assert achados[3] == pytest.approx([0.3017, -0.0564], abs=0.002)
     assert achados[7] == pytest.approx([0.4935, -0.1606], abs=0.004)
+
+
+def test_giro_do_triedro_pela_diferenca_dos_triedros():
+    x = np.array([[[0, 0, 0], [1, 0, 0.05], [1.1, 0.9, 0], [0, 1, 0.03]]]) @ co.rotacao(np.array([0.3, 0.5, 0.2]))
+    r, h = co.triedros(x), 1e-6
+    g = co.giro_do_triedro(x, r)[0]
+    for j in range(12):
+        d = np.zeros(12)
+        d[j] = h
+        S = (co.triedros(x + d.reshape(1, 4, 3))[0] - co.triedros(x - d.reshape(1, 4, 3))[0]).T @ r[0] / (2 * h)
+        assert g[:, j] == pytest.approx([S[2, 1], S[0, 2], S[1, 0]], abs=1e-7)
+
+
+def test_tangente_com_grandes_giros_pela_diferenca_das_forcas():
+    """O elemento gira 1 rad como corpo rígido e se deforma pouco: a tangente é a derivada das forças, com o acréscimo dos giros composto (MET.24f)."""
+    nos = np.array([[0.0, 0, 0], [0.05, 0, 0], [0.05, 0.04, 0], [0, 0.04, 0]])
+    um = np.ones(1)
+    lote = cl.Lote(nos[None, :, :2], 2e8 * um, 0.3 * um, 0.002 * um, 0 * um, 2e8 * um, 0.3 * um, um > 0)
+    casca = co.CascaCorrotacional(lote, np.arange(4)[None], 1e9 * um, 1e5 * um, nos)
+    w = np.array([0.6, -0.5, 0.62])
+    u = np.column_stack([nos @ co.rotacao(w).T - nos, np.tile(w, (4, 1))])
+    u[2] += [1e-5, -2e-5, 3e-5, 0, 2e-3, 1e-3]
+    def forca(du):
+        v = u.copy()
+        v[:, :3] += du[:, :3]
+        v[:, 3:] = co.compor(u[:, 3:], du[:, 3:])
+        return casca.avaliar(v.ravel(), False)[0][0]
+    k, h, achada = casca.avaliar(u.ravel(), True)[1][0], 1e-6, np.empty((24, 24))
+    for j in range(24):
+        d = np.zeros(24)
+        d[j] = h
+        achada[:, j] = (forca(d.reshape(4, 6)) - forca(-d.reshape(4, 6))) / (2 * h)
+    achada = (achada + achada.T) / 2
+    escala = np.sqrt(np.outer(np.diag(k), np.diag(k)))
+    assert (np.abs(k - achada) / escala).max() < 0.01
 
 
 # ------------------------------------------------------------------------------------------------ seção
@@ -336,6 +375,27 @@ def test_colapso_fica_com_o_pior_sentido_da_onda_da_chapa(monkeypatch, perfil, a
     assert m.pior_colapso({bc.Q: 1.0}, e, modos, estimado).fator == pytest.approx(min(fatores), rel=0.003)
 
 
+def test_dois_lados_ao_mesmo_tempo_dao_o_mesmo_que_um_depois_do_outro():
+    """MET.24f: o segundo lado no processo de trabalho. E a flambagem com a matriz deslocada dá os modos da procura direta."""
+    d, op = _dados(perfil="VS 250 × 27", aco="ASTM A36", vao=2.0, variavel=bc.Carga(q=62.0)), pf.Opcoes(finura=3, ponto_da_carga=pm.SOBRE_A_ALMA)
+    with um_fio_de_algebra():
+        m, _, u, e = _analise(d, op)
+        for _ in range(2):                                                            # sem e com as formas da combinação anterior
+            modos, direta = m.flambagem(e), m._modos(m._geometrica(e), m.kl, m.lu, pf.MODOS)
+            assert [k.fator for k in modos] == pytest.approx([k.fator for k in direta], rel=1e-6)
+            assert max(np.abs(a.forma - b.forma).max() for a, b in zip(modos, direta, strict=True)) < 1e-3
+        estimado = pf._estimativa(pf.Combinacao("", {bc.Q: 1.0}, u, m.von_mises(e), modos), m.aco.fy)
+        sozinho, cargas = m.pior_colapso({bc.Q: 1.0}, e, modos, estimado), []
+        with pp.Ajudante(d, op) as ajudante:
+            ajudante.serve = True
+            junto = m.pior_colapso({bc.Q: 1.0}, e, modos, estimado, avanco=cargas.append, ajudante=ajudante)
+            assert ajudante.serve and cargas
+        assert junto.fator == pytest.approx(sozinho.fator, rel=1.5 * pf.PRECISAO)
+        ajudante = pp.Ajudante(d, op)
+        ajudante.serve = False                                                        # sem memória para outro processo
+        assert m.pior_colapso({bc.Q: 1.0}, e, modos, estimado, ajudante=ajudante).fator == pytest.approx(sozinho.fator, rel=1e-9)
+
+
 # ------------------------------------------------------------------------------------------------ MET.24c: força que entra pela mesa
 def _travada(perfil, onde, **k):
     d = _dados(perfil=perfil, travamentos=1, **k)
@@ -362,7 +422,7 @@ def test_enrugamento_no_perfil_soldado_fica_entre_a_formula_e_a_flambagem_elasti
     assert enruga < achado < 1.4 * enruga and achado < 100 * modos[0].fator
 
 
-@pytest.mark.parametrize("no_apoio, menor, maior", [(False, 0.6, 1.0), (True, 0.7, 1.0)])
+@pytest.mark.parametrize("no_apoio, menor, maior", [(False, 0.72, 1.0), (True, 0.85, 1.0)])
 def test_enrugamento_no_perfil_dobrado_contra_o_anexo_d(no_apoio, menor, maior):
     """NBR 14762:2010, Anexo D, Ue com a mesa solta: Pn = α·t²·fy·(1 − αr·√(ri/t))·(1 + αc·√(c/t))·(1 − αh·√(h/t)), sem γ. A malha fica abaixo, a favor da
     segurança (D-3191)."""
@@ -374,6 +434,43 @@ def test_enrugamento_no_perfil_dobrado_contra_o_anexo_d(no_apoio, menor, maior):
     assert modos[0].tipo == pf.ENRUGAMENTO
     achado = m.colapso(f, modos, 0.8).fator * 1.10 * 20 / (2 if no_apoio else 1)
     assert menor * pn < achado < maior * pn
+
+
+def _arco(lado, dobra=0.0045):
+    """Um nó no fim de uma dobra, preso à chapa por uma mola de 1.000 kN/m."""
+    return pf.Rolagem(pf.Assento(np.array([0]), np.array([[1000.0]]), lado, True, np.array([dobra])), np.zeros(1))
+
+
+@pytest.mark.parametrize("lado, sentido", [(0, 1), (1, -1)])
+def test_dobra_rola_na_chapa_como_um_circulo(lado, sentido):
+    """À mão: a dobra de raio 4,5 mm gira 0,2 rad e a mesa levanta. O contato fica na vertical do centro do arco, a 4,5·sen 0,2 = 0,894 mm do fim da
+    dobra, e a força R na chapa dá ali o momento R·0,894 mm, que se opõe ao giro."""
+    r, giro, w = 4.5e-3, 0.2, -sentido * 2e-3
+    p, u = _arco(lado), np.zeros(6)
+    u[2], u[3] = w, sentido * giro
+    contato = w - sentido * r * (1 - math.cos(giro))                                 # o que a chapa sente
+    f = p.avaliar(u, False)[0][0]
+    assert 1000 * w + f[0] == pytest.approx(1000 * contato)
+    assert f[1] == pytest.approx(sentido * 1000 * abs(contato) * r * math.sin(giro))
+    assert f[1] * u[3] > 0                                                           # força interna no sentido do giro: resiste
+    k, passo = p.avaliar(u, True)[1][0], 1e-7
+    for j, g in enumerate((2, 3)):
+        a, b = u.copy(), u.copy()
+        a[g], b[g] = a[g] + passo, b[g] - passo
+        assert k[:, j] == pytest.approx((p.avaliar(a, False)[0][0] - p.avaliar(b, False)[0][0]) / (2 * passo), rel=1e-5, abs=1e-6)
+    u[3] *= -1                                                                       # a mesa encosta na chapa: a força fica no fim da dobra
+    assert not p.avaliar(u, False)[0].any()
+
+
+def test_so_rola_o_que_e_empurrado_contra_a_chapa():
+    d = _dados(perfil="Ue 200 × 75 × 20 × 2,00", aco="NBR 6650 CF-30", vao=1.2, posicao_p=0.6, apoio=0.05, apoio_p=0.05, variavel=bc.Carga(p=10.0))
+    def rolagens(d, onde=pm.SOBRE_A_ALMA):
+        m = pf.Modelo(d, pf.Opcoes(ponto_da_carga=onde, finura=4))
+        return [(r.a.lado, r.a.e_apoio) for r in m._rolagens(m.carga({bc.Q: 1.0}))]
+    assert rolagens(d) == [(0, True), (0, True), (1, False)]
+    assert rolagens(d, pm.NO_MEIO_DA_MESA) == [(0, True), (0, True)]
+    assert rolagens(replace(d, variavel=bc.Carga(p=-10.0))) == []                    # arrancamento: quem segura é a fixação
+    assert rolagens(replace(d, perfil="VS 200 × 25", aco="ASTM A572 Gr. 50")) == []
 
 
 def test_mesa_apoiada_nao_engasta():
@@ -473,6 +570,103 @@ def test_dupla_cantoneira_flamba_inteira_ou_um_perfil_de_cada_vez():
     um = math.pi ** 2 * E * s.area * s.rmin_componente ** 2 * 1e3 / L ** 2
     assert achado[5].tipo == pf.FLEXAO and n * achado[5].fator == pytest.approx(euler, rel=0.03)
     assert achado[0].tipo == pf.COMPONENTE and um < n * achado[0].fator < 4 * um
+
+
+# ------------------------------------------------------------------------------------------------ MET.24g: ligação da dupla cantoneira
+def _dupla(op=None, **k):
+    return _analise(_dados(**({"perfil": '2L 3" × 1/4"', "aco": "ASTM A36", "vao": 2.0, "ligacoes": 5} | k)), op or pf.Opcoes(finura=5, parafuso=12.7))
+
+
+def test_forca_na_ligacao_da_dupla_cantoneira():
+    """Fletida no plano das abas horizontais, cada chapa passa o que muda na força normal de uma cantoneira: sem carga ao longo da barra, é o
+    equilíbrio dela. Com as chapas flexíveis, fica um pouco abaixo de V·Q/I vezes o espaçamento, e a soma até o meio não passa de M·Q/I."""
+    q, L = 3.0, 2.0
+    m, _, u, _ = _dupla(variavel=bc.Carga(qx=q))
+    x = m.malha.nos[m.malha.quads[:, :2], 0]
+
+    def normal(corte: float) -> float:
+        e = np.flatnonzero((x[:, 0] < corte) & (x[:, 1] > corte) & (m.malha.nos[m.malha.quads, 1].mean(axis=1) < 0))
+        return np.einsum("mij,mj->mi", m.ke[e], u[m.gl[e]]).reshape(-1, 4, 6)[:, [1, 2], 0].sum()                  # na face da direita
+
+    f = m.forcas_nas_ligacoes(u)
+    centros = [(a + b) / 2 for a, b in m.malha.ligados[1:-1]]
+    assert len(f) == 5
+    for c, v in zip(centros, f):
+        assert v[0] == pytest.approx(normal(c + 0.08) - normal(c - 0.08), abs=1e-6)          # N à direita − N à esquerda − o que a chapa leva = 0
+    um = m.secao.area / 2
+    e = math.sqrt((m.secao.iy - m.secao.ix) / m.secao.area)                             # abas iguais: as duas inércias próprias são iguais
+    cheia = q * (L / 2 - centros[0]) * um * e / m.secao.iy * L / 6
+    assert 0.7 * cheia < abs(f[0, 0]) < cheia
+    assert abs(f[2, 0]) < 1e-6 * cheia                                                  # no meio do vão não há cortante
+
+
+def test_o_que_separa_as_cantoneiras_e_tracao_no_parafuso():
+    m, *_ = _dupla(variavel=bc.Carga(q=1.0))
+    f = np.zeros((len(m.malha.nos), 6))
+    nos = m.malha.nos_da_secao(m.malha.secao(1.0))
+    y = m.malha.nos[nos, 1]
+    for lado in (-1, 1):
+        k = nos[np.sign(y) == lado]
+        f[k, 1] = lado * 2.0 / len(k)
+    v = m.forcas_nas_ligacoes(m.linear(f.ravel()))
+    assert 1.0 < v[2, 1] <= 2.5 and cd.Forcas(*v[2]).tracao(76.2) >= v[2, 1]
+    assert cd.Forcas(0, -5.0, 0).tracao(76.2) == 0
+
+
+def test_forca_minima_na_ligacao_comprimida():
+    """EN 1993-1-1, 6.4.1, à mão: e0 = L/500, M = N·e0/(1 − N/Ncr), V = π·M/L e V·Q/I no espaçamento."""
+    n, L = 100.0, 2.5
+    m, *_ = _dupla(vao=L, ligacoes=2, variavel=bc.Carga(n=n))
+    s = m.secao
+    e = math.sqrt((s.iy - s.ix) / s.area)
+    ncr = math.pi ** 2 * 200e6 * s.iy / L ** 2
+    v = math.pi / L * n * L / 500 / (1 - n / ncr)
+    assert m.forca_minima_na_ligacao({bc.Q: 1.0}) == pytest.approx(v * s.area / 2 * e / s.iy * L / 3, rel=0.02)
+    assert m.forca_minima_na_ligacao({bc.Q: -1.0}) == 0
+
+
+def test_parafuso_da_ligacao_a_mao():
+    """A325 de 1/2" protendido numa aba de 76,2 × 6,35 mm (A36), chapa de 8 mm: 12 kN de corte, 1 kN que separa e 6 kN·cm."""
+    aco, f = bc.buscar_aco("ASTM A36"), cd.Forcas(12.0, 1.0, 0.0, mz=0.06)
+    c = {k.titulo: k for k in cd.conferir_parafuso(f, 12.7, "ASTM A325", 76.2, 6.35, 8.0, aco, True)}
+    ab, k = math.pi * 12.7 ** 2 / 4, 1 - 0.4 * (8 / 25.4 - 0.25)
+    corte, tracao = k * 0.4 * ab * 825 / 1.35 / 1000, 0.75 * ab * 825 / 1.35 / 1000
+    ft = 1.0 + 0.06 / 0.03
+    assert c["Cisalhamento no parafuso"].rd == pytest.approx(corte) and c["Tração no parafuso"].rd == pytest.approx(tracao)
+    assert c["Tração no parafuso"].sd == pytest.approx(ft)
+    assert c["Tração e cisalhamento combinados"].sd == pytest.approx((12 / corte) ** 2 + (ft / tracao) ** 2)
+    lf = 30 - 14.2 / 2
+    assert c["Pressão de contato na aba"].rd == pytest.approx(min(1.2 * lf, 2.4 * 12.7) * 6.35 * 400 / 1.35 / 1000)
+    assert c["Pressão de contato na chapa"].rd == pytest.approx(min(1.2 * lf, 2.4 * 12.7) * 8 * 400 / 1.35 / 1000)
+    assert c["Deslizamento em serviço"].rd == pytest.approx(0.8 * 0.3 * 53 * (1 - 0.7 * ft / (0.8 * 53)))
+    assert "Deslizamento em serviço" not in {k.titulo for k in cd.conferir_parafuso(f, 12.7, "4.6", 76.2, 6.35, 8.0, aco, False)}
+
+
+def test_solda_da_ligacao_a_mao():
+    """Dois filetes de 60 mm, a 76,2 mm um do outro, perna de 4 mm: cada esforço sozinho e depois juntos."""
+    aco, lw, h = bc.buscar_aco("ASTM A36"), 0.06, 0.0762
+
+    def total(**k):
+        return cd.conferir_solda(cd.Forcas(**({"longitudinal": 0.0, "lateral": 0.0, "vertical": 0.0} | k)), 4.0, "E70", 76.2, 6.35, 8.0, aco)[0]
+    assert total(longitudinal=12.0).sd == pytest.approx(12 / 0.12)
+    assert total(mx=0.06).sd == pytest.approx(0.06 / h / lw)
+    assert total(mz=0.06).sd == pytest.approx(0.06 / 2 / (lw ** 2 / 6))
+    raio, polar = math.hypot(lw / 2, h / 2), 2 * lw ** 3 / 12 + 2 * lw * (h / 2) ** 2
+    assert total(my=0.06).sd == pytest.approx(0.06 * raio / polar)
+    a = 4 / math.sqrt(2)
+    assert total(longitudinal=12.0).rd == pytest.approx(0.6 * 485 * a / 1.35)
+    assert total(vertical=12.0).rd == pytest.approx(1.5 * 0.6 * 485 * a / 1.35)
+
+
+def test_barra_so_atende_com_a_ligacao(monkeypatch):
+    d = _dados(perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, ligacoes=2, variavel=bc.Carga(n=60.0))
+    r = pf.verificar(d, pf.Opcoes(finura=4, parafuso=12.7))
+    g = r.ligacao
+    assert g.minima and r.ok and g.pela_forca < 1 and not any("não são verificadas" in a for a in r.avisos)
+    ruim = lg.Conferencia("x", "", 2.0, 1.0)
+    assert not replace(r, ligacao=replace(g, conferencias=(ruim,))).ok
+    sem = pf.Modelo(replace(d, afastamento=0.0), pf.Opcoes(finura=4, perna=3.0))
+    assert not sem.confere_ligacoes and any("não há onde soldar" in a for a in pf._avisos(sem))
 
 
 # ------------------------------------------------------------------------------------------------ MET.24c: caixão e a solda dele

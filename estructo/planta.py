@@ -2157,13 +2157,13 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
 
 
 def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
-    """PRE.8: os painéis alveolares de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
+    """PRE.8: os painéis pré-moldados de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
     painel, sobre a viga (PRE.8d), e param na face dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
     from estructo.modelo import alveolares as al
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pecas_alveolares as pa
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
-    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_alveolar(x)]
+    lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_de_paineis(x)]
     if not lajes:
         return []
     nomes, saida = pa.nomes(edificio, pavimento_id), []
@@ -2194,10 +2194,10 @@ def _linhas_dos_paineis(contornos, apoios) -> tuple[tuple[Ponto, ...], ...]:
 
 
 def dimensao_da_laje(laje) -> str:
-    """«h=12»; na alveolar, o painel mais a capa: «h=20+5»."""
-    from estructo.modelo.elementos import ALVEOLAR
+    """«h=12»; na laje de painéis, o painel mais a capa: «h=20+5»."""
+    from estructo.modelo.elementos import LAJES_DE_PAINEIS
     n = getattr(laje, "nervura", None)
-    if laje.tipo == ALVEOLAR and n is not None and n.painel is not None:
+    if laje.tipo in LAJES_DE_PAINEIS and n is not None and n.painel is not None:
         return f"h={_cm(n.painel.altura)}+{_cm(n.capa)}"
     return f"h={_cm(laje.espessura)}"
 

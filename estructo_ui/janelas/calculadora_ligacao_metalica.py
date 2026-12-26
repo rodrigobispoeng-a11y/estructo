@@ -68,6 +68,7 @@ from estructo_ui.ferramenta_isolada import (
     marcar_desatualizado,
     secao_formulario,
 )
+from estructo_ui.janelas import cargas_ligacao as cg
 from estructo_ui.janelas import vista_ligacao as vl
 from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
 from estructo_ui.janelas.diagrama_momento_rotacao import DiagramaMomentoRotacao
@@ -731,6 +732,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         cv = QVBoxLayout(caixa)
         cv.setContentsMargins(0, 0, 0, 0)
         cv.addWidget(self.barra_resultados)
+        cv.addWidget(self._barra_das_cargas())
         cv.addWidget(self.vista, 1)
         lado = QWidget()
         ld = QVBoxLayout(lado)
@@ -739,6 +741,49 @@ class CalculadoraLigacaoMetalica(QWidget):
         ld.addWidget(self.erro)
         ld.addWidget(cartao(caixa), 1)
         return lado
+
+    def _barra_das_cargas(self) -> QWidget:
+        """Em cima do 3D, na modelagem e na verificação: ligar as cargas e a cor de cada tipo."""
+        self.ver_cargas = QPushButton("Ocultar cargas")
+        self.ver_cargas.setObjectName("botaoEsquema")
+        self.ver_cargas.setCheckable(True)
+        self.ver_cargas.setChecked(True)
+        self.ver_cargas.setToolTip("Mostra no 3D os esforços do caso, no eixo de cada barra: normal, cortantes, fletores e torsor. "
+                                   "Ficam na seção em que a barra foi cortada; o momento lá inclui o do cortante até a ligação, e o da tabela vai entre parênteses. "
+                                   "A seta aponta para onde a barra leva a ligação")
+        self.ver_cargas.toggled.connect(lambda sim: (self.ver_cargas.setText("Ocultar cargas" if sim else "Mostrar cargas"), self.redesenhar()))
+        self.casos.currentCellChanged.connect(lambda i, _j, antes, _k: self.redesenhar() if i != antes and not self._preenchendo else None)
+        self.texto_cargas = QLabel()
+        self.texto_cargas.setTextFormat(Qt.TextFormat.RichText)
+        w = QWidget()
+        linha = QHBoxLayout(w)
+        linha.setContentsMargins(0, 0, 0, 4)
+        linha.setSpacing(12)
+        linha.addWidget(self.ver_cargas)
+        linha.addWidget(self.texto_cargas, 1)
+        pintar(w, _estilo_dos_botoes)
+        return w
+
+    def _mostrar_cargas(self, c: lm.ResultadoCaso | None, parcela: float, u: np.ndarray | None, escala: float, cabem: bool) -> None:
+        """Na modelagem, as do caso da linha escolhida na tabela de esforços; na verificação, as do caso à vista, com a parcela da carga."""
+        g, nos, *_ = self._malha
+        i = max(self.casos.currentRow(), 0)                                                 # pelo nome: a malha pode ser de antes da última mudança
+        caso = c.caso if c is not None else self._texto(self.casos, i, 0) or f"ELU {i + 1}"
+        medida = float((nos.max(axis=0) - nos.min(axis=0)).max())
+        if g.base is not None:                                                              # o bloco é maior que o pedaço de pilar
+            medida = max(medida, (g.base.altura + g.base.argamassa) / 1000)
+        lista = cg.cargas(g, nos, caso, parcela, u, escala, medida) if self.ver_cargas.isChecked() and cabem else []
+        titulo = f"Cargas do caso {caso} na seção de corte" + ("" if parcela > 0.9995 else f", {_pct(parcela)}")
+        trelica = self.tipo.currentData() == lt.TRELICA
+        self.vista.mostrar_cargas(lista, lambda x: (f"{x.esforco} {x.barra}" if trelica else x.esforco) + " = " + self._valor_da_carga(x), titulo)
+        cores = " &nbsp; ".join(f'<span style="color:rgb({",".join(str(round(255 * v)) for v in cg.CORES[t])})">■</span> {t}'
+                                for t in cg.TIPOS if any(x.tipo == t for x in lista))
+        self.texto_cargas.setText(cores)
+
+    def _valor_da_carga(self, x: cg.Carga) -> str:
+        grandeza, unidade = ("momento", self.u_m) if x.tipo == cg.MOMENTOS else ("forca", self.u_f)
+        valor, dado = (un.formatar_numero(un.de_interna(v, grandeza, unidade), 2) for v in (x.valor, x.dado))
+        return f"{valor} {unidade}" + ("" if valor == dado else f" ({dado} na ligação)")
 
     def _montar_painel(self, propriedades: QWidget) -> QWidget:
         self.arvore = QTreeWidget()
@@ -1414,10 +1459,13 @@ class CalculadoraLigacaoMetalica(QWidget):
     def escrever_casos(self, casos: dict) -> None:
         """Os casos, em kN e kN·m."""
         antes, self._preenchendo = self._preenchendo, True
+        linha = self.casos.currentRow()
         self.casos.setRowCount(0)
         for nome, v in casos.items():
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
                                        for e, x in zip(ESFORCOS, v)], v)
+        if 0 <= linha < self.casos.rowCount():                                              # o caso à vista no 3D continua o mesmo
+            self.casos.setCurrentCell(linha, 0)
         self._preenchendo = antes
 
     def casos_dos_lados(self) -> tuple[dict, dict]:
@@ -2205,6 +2253,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             nas_pecas = lambda q: vl.valores_nos_nos(len(nos), quads, peca, q)  # noqa: E731
             maximo = 100 * g.limite if qual == DEFORMACAO else max(float(x.max()) for x in nas_pecas(c.von_mises).values())
             campo = {g.pecas[i].nome: x for i, x in nas_pecas(v).items()}
+        self._mostrar_cargas(c, 1.0 if flamba or e is None else e.fator, None if flamba else u, escala, c is None or qual != PRESSAO)
         self.vista.mostrar(lista, uso, campo, titulo, self.ver_malha.isChecked() and r is not None, maximo)
         forcas = {}
         if c is not None and self.ver_forcas.isChecked():

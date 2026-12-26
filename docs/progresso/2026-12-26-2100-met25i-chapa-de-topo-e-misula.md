@@ -14,3 +14,5 @@ Testes: `tests/test_topo_e_misula_met25i.py`, com as contas à mão. Capturas: `
 Obras já processadas: processe de novo as «Estruturas metálicas». Nós com mísula ou chapa de topo que saíam «Não verificada» podem sair «Não atende».
 
 Pendências: macro que lança a chapa de reforço no 3D; resistência da solda da mesa inclinada da mísula, que continua «Não verificada».
+
+Tela aprovada pelo Eng. Rodrigo em 26/12/2026.

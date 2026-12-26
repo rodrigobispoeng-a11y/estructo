@@ -11,4 +11,4 @@
 
 Testes: `tests/test_enrijecedor_na_inclinada_met36c.py`. Capturas e GIF: `tools/bench/capturar_met36c.py`.
 
-AGUARDA VALIDAÇÃO: ok visual das cotas de posição e do cursor na viga inclinada.
+VALIDADO por Eng. Rodrigo em 26/12/2026.
